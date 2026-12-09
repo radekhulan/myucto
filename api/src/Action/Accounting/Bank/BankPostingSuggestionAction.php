@@ -53,7 +53,8 @@ final class BankPostingSuggestionAction
         $page = max(1, (int) ($q['page'] ?? 1));
         $perPage = max(1, min(self::MAX_PER_PAGE, (int) ($q['per_page'] ?? 50)));
 
-        $res = $this->suggestions->paginate($supplierId, $status, $account, $perPage, ($page - 1) * $perPage);
+        $aiBand = in_array($q['ai_band'] ?? null, ['review', 'confident'], true) ? (string) $q['ai_band'] : null;
+        $res = $this->suggestions->paginate($supplierId, $status, $account, $perPage, ($page - 1) * $perPage, $aiBand);
         return Json::ok($response, [
             'items'    => $res['items'],
             'total'    => $res['total'],

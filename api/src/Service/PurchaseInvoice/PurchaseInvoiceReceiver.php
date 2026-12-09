@@ -34,6 +34,7 @@ final class PurchaseInvoiceReceiver
         private readonly \MyInvoice\Service\Invoice\CreditNoteOffsetService $creditNoteOffsets,
         private readonly \MyInvoice\Service\TaxEvidence\TaxEvidenceExpenseRules $taxEvidenceRules,
         private readonly \MyInvoice\Service\Bank\PurchaseBankRematch $bankRematch,
+        private readonly \MyInvoice\Service\Ai\AiSuggestionRepository $aiSuggestions,
     ) {}
 
     /**
@@ -87,6 +88,14 @@ final class PurchaseInvoiceReceiver
      */
     public function afterReceived(int $supplierId, int $id, ?int $userId, ?string $ip = null, ?string $userAgent = null): ?array
     {
+        // Čekající AI návrh z konceptu už nikdo nepotvrdí (editor konceptu je zavřený),
+        // uzavře se jako nahrazený. Potvrzený návrh zůstává, podle něj se doklad zaúčtuje.
+        try {
+            $this->aiSuggestions->supersedePending($supplierId, 'purchase_invoice', $id);
+        } catch (\Throwable $e) {
+            if (TransactionFailure::aborted($e)) throw $e;
+        }
+
         // Auto-post hook (A2): přijetí přijaté faktury je analog vystavení FV — má-li firma
         // zapnutý auto_post_purchases a běží v podvojném účetnictví, zaúčtuj PF hned.
         // Idempotentní, takže opakované dosažení stavu received (un-cancel) zápis neduplikuje.

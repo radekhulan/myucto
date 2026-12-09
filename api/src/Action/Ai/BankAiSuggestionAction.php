@@ -44,14 +44,23 @@ final class BankAiSuggestionAction
         $supplierId = (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);
         $result = $this->service->suggestBankNow($supplierId, (int) $args['id'], $query);
         if (($result['ok'] ?? false) !== true) {
-            $code = (string) ($result['error'] ?? 'ai_unavailable');
-            $status = $code === 'not_found' ? 404
-                : ($code === 'invalid_accounts' ? 422
-                    : (in_array($code, ['ai_disabled', 'dpa_not_confirmed', 'source_muted', 'residency_conflict', 'daily_limit'], true) ? 409 : 502));
-            $message = $code === 'invalid_accounts'
-                ? 'AI navrhlo kontaci, která neodpovídá směru transakce nebo účetní osnově.'
-                : 'AI návrh teď není dostupný.';
-            return Json::error($response, $code, $message, $status);
+            $error = (string) ($result['error'] ?? 'ai_unavailable');
+            [$code, $detail] = array_pad(explode(':', $error, 2), 2, '');
+            $status = match (true) {
+                $code === 'not_found' => 404,
+                in_array($code, ['invalid_accounts', 'low_confidence'], true) => 422,
+                in_array($code, ['ai_disabled', 'dpa_not_confirmed', 'source_muted', 'residency_conflict', 'daily_limit',
+                    'already_posted', 'previously_rejected', 'before_accounting_start', 'accounting_not_active'], true) => 409,
+                default => 502,
+            };
+            $message = match ($code) {
+                'invalid_accounts' => 'AI navrhlo kontaci, která neodpovídá směru transakce nebo účetní osnově.',
+                'low_confidence' => 'AI si návrhem není dost jisté.',
+                'before_accounting_start' => 'Pohyb je před začátkem vedení účetnictví.',
+                'accounting_not_active' => 'Účetnictví firmy ještě není aktivní.',
+                default => 'AI návrh teď není dostupný.',
+            };
+            return Json::error($response, $code, $message, $status, $detail !== '' ? ['detail' => $detail] : []);
         }
         $item = (array) ($result['suggestion'] ?? []);
         return Json::ok($response, [
@@ -60,6 +69,8 @@ final class BankAiSuggestionAction
             'credit_account_code' => (string) ($item['credit_account_code'] ?? ''),
             'reasoning' => (string) ($item['ai_reasoning'] ?? ''),
             'confidence' => (float) ($item['confidence'] ?? 0),
+            'raw_confidence' => isset($item['ai_raw_confidence']) ? (float) $item['ai_raw_confidence'] : null,
+            'confidence_band' => \MyInvoice\Service\Ai\AiConfidence::band(isset($item['ai_raw_confidence']) ? (float) $item['ai_raw_confidence'] : null),
         ]);
     }
 }

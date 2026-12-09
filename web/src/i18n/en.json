@@ -21507,7 +21507,9 @@
       "ai_hint": "Add the context the invoice does not show — that is what decides the expense account.",
       "ai_placeholder": "e.g. server room rent, not office",
       "ai_apply": "Use this account",
-      "ai_unavailable": "The AI suggestion is not available right now."
+      "ai_unavailable": "The AI suggestion is not available right now.",
+      "ai_invalid_accounts": "AI suggested an account that cannot be used in the chart of accounts. Try describing the context more precisely.",
+      "ai_low_confidence": "AI is not confident enough about the suggestion. Try describing the context more precisely."
     },
     "posting_warnings": {
       "entry_date_outside_document_year": "The document was posted, but the entry date is in a different year from the tax point. Verify that it belongs to the intended accounting period."
@@ -25788,6 +25790,14 @@
       "not_listed_title": "The account on the invoice is not among the accounts the vendor published in the VAT payer registry. Paying to an unpublished account may make you liable for the VAT (§ 109 of the Czech VAT Act).",
       "unreliable": "unreliable VAT payer",
       "unreliable_title": "The vendor is listed as an unreliable VAT payer in the registry. Paying them may make you liable for the VAT (§ 109 of the Czech VAT Act)."
+    },
+    "vendor_history": {
+      "chip": "Same as before: {account} · {hits}× of {total}",
+      "hint": "Account taken from previously posted documents of this vendor. It is used only for items without their own account and without a rule.",
+      "warning": "The items would be posted to {fallback}, but documents of this vendor have so far been posted to {account} ({hits}× of {total}).",
+      "fix": "Change to {account}",
+      "apply": "Apply",
+      "dismiss": "Hide"
     }
   },
   "payment_order": {
@@ -29972,7 +29982,18 @@
       "rule_origin_learning": "learning from corrections",
       "rule_origin_assistant": "setup assistant",
       "rule_origin_manual": "manual",
-      "rule_origin_migration": "data migration"
+      "rule_origin_migration": "data migration",
+      "tab_ai_review": "To review (AI)",
+      "ai_band_review": "to review",
+      "settlement_case_badge": "Match with a document",
+      "settlement_case_hint": {
+        "history": "Payments to this counter account have so far been posted to settlement accounts (customers, vendors, employees, taxes). Match the transaction with a document or create one for it, no AI suggestion is computed here.",
+        "institution": "Payment to the tax office, social security administration or a health insurer. Match it with the assessment or advance, no AI suggestion is computed here.",
+        "known_partner": "The counterparty account belongs to a known customer or vendor. Match the transaction with their document or create one, no AI suggestion is computed here."
+      },
+      "ai_uncertain_title": "AI is not sure about the posting",
+      "ai_uncertain_hint": "The AI suggestion has lower confidence. If the transaction has no document, request it from the client, the posting then follows from the document.",
+      "ai_request_document": "Document missing, request it from the client"
     },
     "idoklad_source_badge": "iDoklad",
     "idoklad_source_hint": "Monthly summary of bank movements imported from iDoklad (not an uploaded statement). A GPC/PDF bank statement takes precedence.",
@@ -35823,7 +35844,9 @@
       "manual_query_apply": "Apply suggestion",
       "manual_query_unavailable": "AI suggestions are not available for this company.",
       "manual_query_invalid_accounts": "AI suggested a posting that does not match the transaction direction or your chart of accounts. Try describing the context more precisely.",
-      "manual_query_error": "The AI suggestion could not be retrieved. Please try again."
+      "manual_query_error": "The AI suggestion could not be retrieved. Please try again.",
+      "reasoning_prefix": "AI reasoning:",
+      "looks_like": "resembles a previously posted transaction"
     },
     "digest": {
       "enable": "Send a morning e-mail digest"
@@ -35998,7 +36021,13 @@
       "open_recommendations": "Open recommendations"
     },
     "filters_show": "Show filters",
-    "filters_hide": "Hide filters"
+    "filters_hide": "Hide filters",
+    "ai_band": {
+      "suggest": "AI suggestion (confidence {pct} %)",
+      "review": "To review (AI confidence {pct} %)"
+    },
+    "ai_review_section": "To review: AI suggestions with lower confidence. Check the accounts before approving.",
+    "reject_without_reason": "Reject without a reason"
   },
   "documentCompleteness": {
     "title": "Document completeness vs. bank",

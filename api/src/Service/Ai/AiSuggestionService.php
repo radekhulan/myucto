@@ -7,14 +7,12 @@ namespace MyInvoice\Service\Ai;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankPostingRuleRepository;
 use MyInvoice\Repository\BankPostingSuggestionRepository;
+use MyInvoice\Service\Accounting\Bank\BankPostingPreview;
 use MyInvoice\Service\Accounting\Bank\BankRuleMatcher;
 use PDO;
 
 final class AiSuggestionService
 {
-    /** Pod touto jistotou se automatický návrh kontace od LLM neukládá. */
-    private const MIN_LLM_CONFIDENCE = 0.2;
-
     public function __construct(
         private readonly Connection $db,
         private readonly AiPayloadSanitizer $sanitizer,
@@ -27,16 +25,30 @@ final class AiSuggestionService
         private readonly AiJobService $jobs,
         private readonly BankPostingRuleRepository $bankRules,
         private readonly BankRuleMatcher $ruleMatcher,
+        private readonly AiAccountingScope $accountingScope,
+        private readonly BankSettlementCaseDetector $settlementCases,
+        private readonly BankPostingPreview $bankPreview,
+        private readonly \MyInvoice\Service\Accounting\Expense\SupplierPostingHistory $vendorHistory,
     ) {}
 
-    public function enqueueBank(int $supplierId, int $txId): bool
+    /**
+     * `$postedAt` = datum pohybu, když ho volající má po ruce (ušetří dotaz). Pohyb mimo
+     * vedené účetnictví se do fronty nezařadí ({@see AiAccountingScope}).
+     */
+    public function enqueueBank(int $supplierId, int $txId, ?string $postedAt = null): bool
     {
+        if (!$this->scopeEnabled($supplierId, 'bank_tx')) {
+            return false;
+        }
+        $postedAt ??= $this->bankTransaction($supplierId, $txId)['posted_at'] ?? null;
+        if ($this->accountingScope->bankTransactionOutside($supplierId, is_string($postedAt) ? $postedAt : null) !== null) {
+            return false;
+        }
         $knnAvailable = !$this->killSwitch->isMuted($supplierId, 'knn')
             && !$this->bankSuggestions->hasRejectedSource($supplierId, $txId, 'knn');
         $llmAvailable = !$this->killSwitch->isMuted($supplierId, 'llm')
             && !$this->bankSuggestions->hasRejectedSource($supplierId, $txId, 'llm');
-        return $this->scopeEnabled($supplierId, 'bank_tx')
-            && ($knnAvailable || $llmAvailable)
+        return ($knnAvailable || $llmAvailable)
             && $this->jobs->enqueue($supplierId, 'classify_bank_tx', 'bank_transaction', $txId);
     }
 
@@ -72,6 +84,20 @@ final class AiSuggestionService
         if ($userQuery === null && $this->awaitsDocument($supplierId, $tx)) {
             return ['ok' => false, 'error' => 'document_match'];
         }
+        // Pohyb, který se v MyÚčtu účtovat nebude (firma účetnictví nevede, pohyb je před
+        // jeho začátkem). Na výslovný dotaz účetní se odpoví i tak — ta ví, proč se ptá.
+        if ($userQuery === null) {
+            $outside = $this->accountingScope->bankTransactionOutside($supplierId, (string) ($tx['posted_at'] ?? ''));
+            if ($outside !== null) {
+                return ['ok' => false, 'error' => $outside];
+            }
+            // Úhrada faktury, odvod, výplata: správná odpověď je zúčtovací účet, který
+            // model navrhnout nesmí. Pohyb patří k párování nebo dokladu, ne do LLM.
+            $settlement = $this->settlementCases->reason($supplierId, $tx);
+            if ($settlement !== null) {
+                return ['ok' => false, 'error' => 'settlement_case:' . $settlement];
+            }
+        }
         $pending = $this->bankSuggestions->pendingForTx($supplierId, $txId);
         if ($pending !== null && $userQuery === null) {
             return ['ok' => true, 'suggestion' => $pending];
@@ -97,11 +123,13 @@ final class AiSuggestionService
             if (($embedded['ok'] ?? false) === true && is_array($embedded['embeddings'][0] ?? null)) {
                 $vector = json_encode(array_map('floatval', $embedded['embeddings'][0]), JSON_THROW_ON_ERROR);
                 $neighbor = $this->knn->suggestForVector($supplierId, 'bank_transaction', $vector);
-                if ($neighbor !== null && $this->validBankPair($supplierId, $neighbor['debit'], $neighbor['credit'], (string) $sanitized['data']['direction'])) {
+                $pair = $neighbor === null ? null : $this->statementPair($supplierId, $tx, $neighbor['debit'], $neighbor['credit']);
+                if ($pair !== null && $this->validBankPair($supplierId, $pair['debit'], $pair['credit'], (string) $sanitized['data']['direction'])) {
                     $source = 'knn';
                     $result = [
-                        'ok' => true, 'debit' => $neighbor['debit'], 'credit' => $neighbor['credit'],
-                        'confidence' => $neighbor['confidence'], 'reasoning' => 'looks_like:#' . $neighbor['neighbor_tx_id'],
+                        'ok' => true, 'debit' => $pair['debit'], 'credit' => $pair['credit'],
+                        'confidence' => $neighbor['confidence'], 'raw_confidence' => $neighbor['raw_confidence'] ?? null,
+                        'reasoning' => 'looks_like:#' . $neighbor['neighbor_tx_id'],
                         'model' => $embedded['model'] ?? null, 'provider' => $embedded['provider'] ?? null,
                         'operation_type' => 'other',
                     ];
@@ -116,14 +144,28 @@ final class AiSuggestionService
                 return ['ok' => false, 'error' => $knnRejected ? 'previously_rejected' : 'source_muted'];
             }
             $result = $this->classifier->classifyBankTransaction($supplierId, $sanitized['data'], $this->fewShot($supplierId, 'bank_transaction'));
+            // Náklad se počítá u KAŽDÉHO volání, i u odpovědi, která se neuloží
+            // (nízká jistota, nepovolený účet) — jinak metrika náklady podhodnocuje.
+            $this->cost($supplierId, 'llm', $result);
         }
         if (($result['ok'] ?? false) !== true) {
             return $result;
         }
+        if ($source === 'llm') {
+            // Bankovní stranu určuje výpis, ne model: model volí jen protiúčet. Syntetika
+            // protiúčtu s jedinou aktivní analytikou se svede na ni (stejně jako zápis).
+            $pair = $this->statementPair($supplierId, $tx, (string) $result['debit'], (string) $result['credit']);
+            if ($pair === null || !$this->validBankPair($supplierId, $pair['debit'], $pair['credit'], (string) $sanitized['data']['direction'])) {
+                return ['ok' => false, 'error' => 'invalid_accounts:' . $result['debit'] . '/' . $result['credit']];
+            }
+            $result['debit'] = $pair['debit'];
+            $result['credit'] = $pair['credit'];
+        }
+        $raw = isset($result['raw_confidence']) ? (float) $result['raw_confidence'] : null;
         // Model sám přiznal, že účel platby nepozná. Takový návrh účetní jen odmítá,
         // proto se automaticky neukládá; na výslovný dotaz se ukáže vždy.
-        if ($userQuery === null && $source === 'llm' && (float) ($result['confidence'] ?? 0) < self::MIN_LLM_CONFIDENCE) {
-            return ['ok' => false, 'error' => 'low_confidence'];
+        if ($userQuery === null && $source === 'llm' && ($raw ?? 0.0) < AiConfidence::MIN_RAW) {
+            return ['ok' => false, 'error' => sprintf('low_confidence:%.2f', $raw ?? 0.0)];
         }
         // §12a — i uživatelský dotaz „Zeptat se AI" se persistuje stejnou cestou (createIfNoPending),
         // aby existoval audit trail (co AI navrhla + na jaký dotaz v note). Idempotence pending návrhů
@@ -142,7 +184,8 @@ final class AiSuggestionService
             'description' => (string) ($tx['description'] ?? $tx['counterparty_name'] ?? ''),
             'status' => 'pending',
             'note' => $note,
-            'confidence' => min(0.40, (float) $result['confidence']),
+            'confidence' => min(AiConfidence::STORED_CAP, (float) $result['confidence']),
+            'ai_raw_confidence' => $raw,
             'operation_type' => 'ai.' . (string) ($result['operation_type'] ?? 'other'),
             'ai_reasoning' => $source === 'llm' ? (string) ($result['reasoning'] ?? '') : null,
             'ai_model' => $result['model'] ?? null,
@@ -150,13 +193,21 @@ final class AiSuggestionService
             'ai_prompt_version' => 'clf-tx-v1',
         ]);
         if ($created['created']) {
-            $this->metric($supplierId, $source, 'suggested_count', $this->estimatedCost($result));
+            $this->metric($supplierId, $source, 'suggested_count');
         }
         $row = $this->bankSuggestions->find($supplierId, $created['id']);
         return ['ok' => true, 'suggestion' => $row];
     }
 
     /**
+     * Návrh pro přijatou fakturu ve chvíli, kdy o ní účetní rozhoduje.
+     *
+     * Bez dotazu jen pro rozpracovaný doklad (editor konceptu, zbylé joby ve frontě). Job,
+     * který doběhne až po přijetí dokladu, skončí `not_draft` a nic nestojí: na snímku
+     * produkce se 98 % dokladů přijalo do pár sekund po uložení konceptu, takže návrh z
+     * fronty přišel vždy pozdě. S dotazem (zaúčtovací popup) i pro přijatý doklad, který
+     * ještě není zaúčtovaný — právě tam se účetní ptá.
+     *
      * `$userQuery` = dotaz účetní ze zaúčtovacího popupu („platba za nájem serverovny").
      * Vlastní dotaz obchází čekající návrh i KNN: existující návrh je odpovědí na doklad
      * BEZ té souvislosti a soused z KNN se hledá podle podobnosti dokladů, kterou text
@@ -169,13 +220,17 @@ final class AiSuggestionService
         if (!$this->scopeEnabled($supplierId, 'purchase_invoices')) {
             return ['ok' => false, 'error' => 'ai_disabled'];
         }
-        $invoice = $this->purchaseInvoice($supplierId, $purchaseId);
+        $undecided = $userQuery !== null;
+        $invoice = $this->purchaseInvoice($supplierId, $purchaseId, !$undecided);
         if ($invoice === null) {
-            return ['ok' => false, 'error' => 'not_found'];
+            return ['ok' => false, 'error' => !$undecided && $this->purchaseInvoice($supplierId, $purchaseId, false) !== null ? 'not_draft' : 'not_found'];
         }
         $pending = $this->suggestions->pendingForEntity($supplierId, 'purchase_invoice', $purchaseId);
         if ($pending !== null && $userQuery === null) {
             return ['ok' => true, 'suggestion' => $pending];
+        }
+        if ($userQuery === null && ($decided = $this->purchaseDecidedWithoutAi($supplierId, $invoice)) !== null) {
+            return ['ok' => false, 'error' => $decided];
         }
         $sanitized = $this->sanitizer->sanitizePurchaseInvoice($supplierId, $invoice, $userQuery);
         if (($sanitized['ok'] ?? false) !== true) {
@@ -196,7 +251,8 @@ final class AiSuggestionService
                     $source = 'knn';
                     $result = [
                         'ok' => true, 'debit' => $neighbor['debit'], 'expense_category_id' => null,
-                        'confidence' => $neighbor['confidence'], 'reasoning' => 'looks_like:#' . $neighbor['neighbor_tx_id'],
+                        'confidence' => $neighbor['confidence'], 'raw_confidence' => $neighbor['raw_confidence'] ?? null,
+                        'reasoning' => 'looks_like:#' . $neighbor['neighbor_tx_id'],
                         'model' => $embedded['model'] ?? null, 'provider' => $embedded['provider'] ?? null,
                     ];
                 }
@@ -208,11 +264,16 @@ final class AiSuggestionService
                 return ['ok' => false, 'error' => 'source_muted'];
             }
             $result = $this->classifier->suggestPurchasePosting($supplierId, $sanitized['data'], $this->fewShot($supplierId, 'purchase_invoice'), $categories);
+            $this->cost($supplierId, 'llm', $result);
         }
         if (($result['ok'] ?? false) !== true) {
             return $result;
         }
-        $current = $this->purchaseInvoice($supplierId, $purchaseId);
+        $raw = isset($result['raw_confidence']) ? (float) $result['raw_confidence'] : null;
+        if ($userQuery === null && $source === 'llm' && ($raw ?? 0.0) < AiConfidence::MIN_RAW) {
+            return ['ok' => false, 'error' => sprintf('low_confidence:%.2f', $raw ?? 0.0)];
+        }
+        $current = $this->purchaseInvoice($supplierId, $purchaseId, !$undecided);
         if ($current === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
@@ -233,8 +294,11 @@ final class AiSuggestionService
             'source' => $source, 'payload' => [
                 'debit_account_code' => $result['debit'], 'expense_category_id' => $result['expense_category_id'] ?? null,
             ],
-            'input_hash' => hash('sha256', $currentSanitized['text']),
-            'confidence' => $result['confidence'], 'model' => $result['model'] ?? null,
+            // Otisk dokladu BEZ dotazu: podle něj potvrzení a zaúčtování poznají, že se doklad
+            // od návrhu nezměnil ({@see purchaseInputHash()}), a dotaz do dokladu nepatří.
+            'input_hash' => $userQuery === null ? hash('sha256', $currentSanitized['text']) : $this->purchaseInputHash($supplierId, $purchaseId),
+            'confidence' => min(AiConfidence::STORED_CAP, (float) $result['confidence']), 'raw_confidence' => $raw,
+            'model' => $result['model'] ?? null,
             'provider' => $result['provider'] ?? null, 'prompt_version' => $source === 'llm' ? 'clf-pf-v1' : null,
             // Dotaz účetní se ukládá do zdůvodnění, aby v auditní stopě zůstalo, NA CO
             // model odpovídal — bez toho je návrh s vlastním dotazem zpětně nečitelný.
@@ -243,9 +307,37 @@ final class AiSuggestionService
                 : ($result['reasoning'] ?? null),
         ]);
         if ($created['created']) {
-            $this->metric($supplierId, $source, 'suggested_count', $this->estimatedCost($result));
+            $this->metric($supplierId, $source, 'suggested_count');
         }
         return ['ok' => true, 'suggestion' => $this->suggestions->find($supplierId, $created['id'])];
+    }
+
+    /**
+     * Deterministika má přednost před AI: když každá položka už nese účet, nebo historie
+     * dodavatele jednoznačně říká, kam jeho doklady patří ({@see SupplierPostingHistory}),
+     * model by jen draze zopakoval známou odpověď. Vrací kód důvodu, nebo null.
+     *
+     * @param array<string,mixed> $invoice
+     */
+    private function purchaseDecidedWithoutAi(int $supplierId, array $invoice): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT COUNT(*) total, SUM(expense_account_code IS NOT NULL AND expense_account_code<>"") with_account
+               FROM purchase_invoice_items WHERE purchase_invoice_id=?'
+        );
+        $stmt->execute([(int) $invoice['id']]);
+        $items = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['total' => 0, 'with_account' => 0];
+        if ((int) $items['total'] > 0 && (int) $items['total'] === (int) $items['with_account']) {
+            return 'items_decided';
+        }
+        $vendorId = (int) ($invoice['vendor_id'] ?? 0);
+        if ($vendorId > 0 && (string) ($invoice['document_kind'] ?? 'invoice') === 'invoice') {
+            $date = $invoice['tax_date'] ?? $invoice['issue_date'] ?? null;
+            if ($this->vendorHistory->forVendor($supplierId, $vendorId, $date !== null ? (string) $date : null, (int) $invoice['id']) !== null) {
+                return 'vendor_history';
+            }
+        }
+        return null;
     }
 
     public function purchaseInputHash(int $supplierId, int $purchaseId): ?string
@@ -272,6 +364,23 @@ final class AiSuggestionService
             return false;
         }
         return in_array($scope, array_filter(explode(',', (string) $row['ai_assist_scope'])), true);
+    }
+
+    /**
+     * Připíše náklad jednoho volání modelu do denní metriky bez ohledu na výsledek.
+     *
+     * @param array<string,mixed> $result
+     */
+    private function cost(int $supplierId, string $source, array $result): void
+    {
+        $cost = $this->estimatedCost($result);
+        if ($cost <= 0.0) {
+            return;
+        }
+        $this->db->pdo()->prepare(
+            'INSERT INTO ai_metrics (supplier_id,source,metric_date,cost_czk) VALUES (?,?,CURDATE(),?)
+             ON DUPLICATE KEY UPDATE cost_czk=cost_czk+VALUES(cost_czk)'
+        )->execute([$supplierId, $source, $cost]);
     }
 
     public function metric(int $supplierId, string $source, string $column, float $cost = 0.0): void
@@ -389,9 +498,18 @@ final class AiSuggestionService
         return is_array($tx) ? $tx : null;
     }
 
+    /**
+     * `$draftOnly` = jen koncept; jinak nestornovaný doklad, který ještě nemá živý zápis
+     * v deníku (o kontaci se pořád rozhoduje).
+     */
     private function purchaseInvoice(int $supplierId, int $purchaseId, bool $draftOnly = true): ?array
     {
-        $statusClause = $draftOnly ? ' AND pi.status="draft"' : ' AND pi.status<>"cancelled"';
+        $statusClause = $draftOnly ? ' AND pi.status="draft"' : ' AND pi.status<>"cancelled"
+                AND NOT EXISTS (
+                    SELECT 1 FROM journal_entries je
+                     WHERE je.supplier_id=pi.supplier_id AND je.source_type="purchase_invoice"
+                       AND je.source_id=pi.id AND je.reversed_by IS NULL
+                )';
         $stmt = $this->db->pdo()->prepare(
             'SELECT pi.*,c.company_name vendor_name,cur.code currency,
                     CONCAT_WS(" ",pi.note_above_items,pi.note_below_items) description
@@ -423,6 +541,29 @@ final class AiSuggestionService
         );
         $stmt->execute([$supplierId, $debit, $credit]);
         return (int) $stmt->fetchColumn() === ($debit === $credit ? 1 : 2);
+    }
+
+    /**
+     * Kontace tak, jak ji zapíše deník: bankovní noha `221*` na analytiku účtu výpisu,
+     * protiúčet se syntetikou s jedinou aktivní analytikou na tu analytiku
+     * ({@see BankPostingPreview}). Návrh pak schvaluje přesně to, co se zaúčtuje — dřív
+     * AI navrhla holé `221` a účetní ho musela opravovat na `221.100`.
+     *
+     * Null = pár nemá právě jednu bankovní stranu.
+     *
+     * @param array<string,mixed> $tx
+     * @return array{debit:string,credit:string}|null
+     */
+    private function statementPair(int $supplierId, array $tx, string $debit, string $credit): ?array
+    {
+        if (!BankAccountPairNormalizer::hasExactlyOneBankSide($debit, $credit)) {
+            return null;
+        }
+        $debitBank = str_starts_with($debit, '221');
+        $debit = $debitBank ? '221' : $debit;
+        $credit = $debitBank ? $credit : '221';
+        $codes = $this->bankPreview->codes($supplierId, $tx, $debit, $credit);
+        return ['debit' => $codes['debit'], 'credit' => $codes['credit']];
     }
 
     private function validPurchaseDebit(int $supplierId, string $debit): bool

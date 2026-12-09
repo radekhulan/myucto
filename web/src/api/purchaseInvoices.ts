@@ -120,6 +120,19 @@ export interface ExpenseSuggestionsResponse {
   purchase_invoice_id: number
   /** Klíč = id položky (`PurchaseInvoiceItem.id`). Nové neuložené řádky tu nejsou. */
   items: Record<string, ExpenseKindSuggestion>
+  /** „Účet jako minule": převažující účet z dříve zaúčtovaných dokladů dodavatele. */
+  vendor_history?: VendorPostingHistory | null
+  /** Účet, na který spadne položka bez účtu, pravidla a druhu výdaje. */
+  default_account_code?: string
+}
+
+export interface VendorPostingHistory {
+  account_code: string
+  account_name: string | null
+  hits: number
+  total: number
+  last_date: string
+  recent: boolean
 }
 
 /** Strukturovaný platební účet dodavatele (pro QR platbu / ruční editaci). */
@@ -324,6 +337,9 @@ export interface AiPostingSuggestion {
     expense_category_id?: number | null
   }
   confidence: number
+  /** Jistota modelu nebo KNN 0..1; chybí u starších návrhů. */
+  raw_confidence?: number | null
+  confidence_band?: 'suggest' | 'review' | null
   reasoning: string | null
 }
 

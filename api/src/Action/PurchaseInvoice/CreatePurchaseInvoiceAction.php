@@ -8,7 +8,6 @@ use MyInvoice\Service\NumberSeries\NumberSeriesException;
 use MyInvoice\Service\NumberSeries\NumberSeriesSelection;
 use MyInvoice\Infrastructure\Database\DbErrorLogger;
 use MyInvoice\Action\Invoice\HandlesVarsymbolDuplicate;
-use MyInvoice\Infrastructure\Database\AfterCommit;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Http\GuardsDocumentLock;
 use MyInvoice\Http\IsoDate;
@@ -35,7 +34,6 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionCompletionService
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionException;
 use MyInvoice\Service\PurchaseInvoice\VendorNumberDuplicates;
 use MyInvoice\Service\Validation\PurchaseInvoiceValidation;
-use MyInvoice\Service\Ai\AiSuggestionService;
 use MyInvoice\Support\AdvanceTaxDocumentText;
 use MyInvoice\Support\ExchangeRateDate;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -61,7 +59,6 @@ final class CreatePurchaseInvoiceAction
         private readonly DocumentLockService $locks,
         private readonly CrpDphClient $crpdph,
         private readonly Connection $db,
-        private readonly AiSuggestionService $aiSuggestions,
         private readonly CnbRateDeviationChecker $rateChecker,
         private readonly TenantReferenceGuard $tenantRefs,
         private readonly PurchaseInvoiceSubmissionRepository $submissions,
@@ -366,12 +363,8 @@ final class CreatePurchaseInvoiceAction
             );
         }
         $preview = $request->getAttribute(\MyInvoice\Action\Accounting\DraftPostingPreviewAction::ATTR) === true;
-        // Fronta AI návrhů je vedlejší zápis: až po commitu a v náhledu zápisu vůbec.
-        if (!$preview) {
-            AfterCommit::run($this->db->pdo(), 'ai_suggestions.purchase.' . $id, function () use ($supplierId, $id): void {
-                $this->aiSuggestions->enqueuePurchase($supplierId, $id);
-            });
-        }
+        // AI návrh se nepočítá ve frontě: doklad se zpravidla přijme dřív, než by job doběhl.
+        // Editor konceptu si návrh vyžádá synchronně (POST /ai/purchase-invoices/{id}/suggest).
 
         $transition = null;
         if ($requestedStatus === 'received' && !$preview) {

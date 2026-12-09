@@ -30,35 +30,7 @@ final class AiWorker
             foreach ($this->jobs->claimBatch($supplierId, $limit) as $job) {
                 $stats['processed']++;
                 try {
-                    $result = $this->process($supplierId, $job);
-                    if (($result['ok'] ?? false) === true) {
-                        $this->jobs->done((int) $job['id']);
-                        $stats['done']++;
-                    } else {
-                        $error = (string) ($result['error'] ?? 'failed');
-                        if ($error === 'daily_limit') {
-                            $this->jobs->deferUntilTomorrow((int) $job['id']);
-                            $stats['skipped']++;
-                        } elseif ($error === 'stale_document') {
-                            $this->jobs->skipped((int) $job['id'], $error);
-                            $this->jobs->enqueue(
-                                $supplierId,
-                                (string) $job['job_type'],
-                                (string) $job['entity_type'],
-                                (int) $job['entity_id'],
-                            );
-                            $stats['skipped']++;
-                        // `already_posted` / `rule_matched` = job zestárl ve frontě, mezitím
-                        // se tx vyřešila bez AI. Není to chyba a nemá smysl ho vracet zpět
-                        // (na rozdíl od `stale_document`) — jen se uzavře jako skipped.
-                        } elseif (in_array($error, ['ai_disabled', 'dpa_not_confirmed', 'residency_conflict', 'source_muted', 'previously_rejected', 'not_found', 'already_posted', 'rule_matched'], true)) {
-                            $this->jobs->skipped((int) $job['id'], $error);
-                            $stats['skipped']++;
-                        } else {
-                            $this->jobs->failed((int) $job['id'], $error, $this->transient($error), (int) $job['attempts']);
-                            $stats['failed']++;
-                        }
-                    }
+                    $stats[$this->settle($supplierId, $job, $this->process($supplierId, $job))]++;
                 } catch (\Throwable $e) {
                     $this->jobs->failed((int) $job['id'], 'worker_error', false, (int) $job['attempts']);
                     $stats['failed']++;
@@ -66,6 +38,49 @@ final class AiWorker
             }
         }
         return $stats;
+    }
+
+    /**
+     * Uzavře job podle výsledku zpracování. Vrací klíč statistiky (`done`/`skipped`/`failed`).
+     *
+     * @param array<string,mixed> $job
+     * @param array<string,mixed> $result
+     */
+    public function settle(int $supplierId, array $job, array $result): string
+    {
+        if (($result['ok'] ?? false) === true) {
+            $this->jobs->done((int) $job['id']);
+            return 'done';
+        }
+        $error = (string) ($result['error'] ?? 'failed');
+        // Chyba může nést diagnostiku za dvojtečkou (`low_confidence:0.42`,
+        // `invalid_accounts:518.100/221`); rozhoduje se podle kódu před ní.
+        $code = explode(':', $error, 2)[0];
+        if ($code === 'daily_limit') {
+            $this->jobs->deferUntilTomorrow((int) $job['id']);
+            return 'skipped';
+        }
+        if ($code === 'provider_not_configured') {
+            $this->jobs->deferUntilProviderConfigured((int) $job['id']);
+            return 'skipped';
+        }
+        if ($code === 'stale_document') {
+            $this->jobs->skipped((int) $job['id'], $error);
+            $this->jobs->enqueue($supplierId, (string) $job['job_type'], (string) $job['entity_type'], (int) $job['entity_id']);
+            return 'skipped';
+        }
+        // `already_posted` / `rule_matched` = job zestárl ve frontě, mezitím se tx vyřešila
+        // bez AI. Není to chyba a nemá smysl ho vracet zpět (na rozdíl od `stale_document`).
+        // `before_accounting_start` / `accounting_not_active` = pohyb se v MyÚčtu účtovat
+        // nebude, `settlement_case` = vyřeší ho párování s dokladem, `not_draft` = doklad už
+        // je přijatý a návrh by přišel po rozhodnutí, `items_decided` a `vendor_history` = doklad
+        // rozhodne deterministika bez AI.
+        if (in_array($code, ['ai_disabled', 'dpa_not_confirmed', 'residency_conflict', 'source_muted', 'previously_rejected', 'not_found', 'already_posted', 'rule_matched', 'document_match', AiAccountingScope::BEFORE_START, AiAccountingScope::NOT_ACTIVE, 'settlement_case', 'not_draft', 'items_decided', 'vendor_history'], true)) {
+            $this->jobs->skipped((int) $job['id'], $error);
+            return 'skipped';
+        }
+        $this->jobs->failed((int) $job['id'], $error, $this->transient($error), (int) $job['attempts']);
+        return 'failed';
     }
 
     /** @param array<string,mixed> $job @return array<string,mixed> */

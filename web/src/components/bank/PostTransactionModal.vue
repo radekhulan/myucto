@@ -23,8 +23,8 @@ const SALDO_PREFIXES = ['311', '321', '314', '324', '325']
 /** Bankovní strana zápisu je vždy 221* (R6) — back-end to vynucuje, nabídka to respektuje. */
 const BANK_PREFIX = '221'
 
-const props = defineProps<{ tx: BankTransaction; currency: string }>()
-const emit = defineEmits<{ posted: [{ result: PostResult; debit: string; credit: string }]; close: [] }>()
+const props = defineProps<{ tx: BankTransaction; currency: string; canRequestDocument?: boolean }>()
+const emit = defineEmits<{ posted: [{ result: PostResult; debit: string; credit: string }]; close: []; 'request-document': [] }>()
 
 const { t } = useI18n()
 const toast = useToast()
@@ -74,6 +74,20 @@ const aiLoading = ref(false)
 const aiSuggestion = ref<AiManualPostingSuggestion | null>(null)
 const aiError = ref<string | null>(null)
 const aiAvailable = ref(false)
+// Nejistý pohyb (AI návrh jen ke kontrole nebo neobvyklá částka): s AI nabídneme vyžádání
+// chybějícího dokladu od klienta a krátké vysvětlení. Bez AI se nic z toho neukáže.
+const isAnomaly = computed(() => (props.tx.posting?.note ?? '').startsWith('anomaly'))
+const uncertainReasoning = computed(() => {
+  const text = (aiSuggestion.value?.reasoning ?? props.tx.posting?.ai_reasoning ?? '').trim()
+  return text.startsWith('looks_like:') ? t('automation.ai.looks_like') : text
+})
+const showUncertain = computed(() => aiAvailable.value && (isAnomaly.value
+  || props.tx.posting?.ai_confidence_band === 'review'
+  || aiSuggestion.value?.confidence_band === 'review'))
+function requestDocument() {
+  emit('request-document')
+  emit('close')
+}
 
 function accountName(code: string): string {
   return accountByCode.value[code]?.name ?? ''
@@ -564,6 +578,20 @@ onMounted(async () => {
           class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm resize-y" />
       </div>
 
+      <section v-if="showUncertain" data-test="ai-uncertain" class="mt-3 rounded-md border border-warning-200 bg-warning-50 p-3 text-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <AutomationBadge variant="ai" />
+          <span class="font-medium text-neutral-800">{{ t('bank.posting.ai_uncertain_title') }}</span>
+        </div>
+        <p class="mt-1 text-xs text-neutral-700">{{ isAnomaly ? t('automation.reason.anomaly') : t('bank.posting.ai_uncertain_hint') }}</p>
+        <p v-if="uncertainReasoning" class="mt-1 text-xs text-neutral-600">{{ t('automation.ai.reasoning_prefix') }} {{ uncertainReasoning }}</p>
+        <button v-if="canRequestDocument" type="button" data-test="ai-request-document"
+          class="mt-2 inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-warning-500 px-3 text-sm font-medium text-warning-700 hover:bg-warning-100"
+          @click="requestDocument">
+          {{ t('bank.posting.ai_request_document') }}
+        </button>
+      </section>
+
       <section v-if="aiAvailable" class="mt-3 min-w-0 max-w-full whitespace-normal break-words rounded-md border border-neutral-200">
         <button type="button" class="flex w-full cursor-pointer items-center justify-between gap-3 p-3 text-left hover:bg-neutral-50" :aria-expanded="aiOpen" @click="aiOpen = !aiOpen">
           <span class="flex min-w-0 flex-wrap items-center gap-2">
@@ -584,7 +612,7 @@ onMounted(async () => {
           <div v-if="aiSuggestion" class="rounded-md border border-warning-200 bg-warning-50/50 p-3">
             <div class="flex flex-wrap items-center gap-2">
               <AutomationBadge variant="ai" />
-              <ConfidenceLabel :confidence="aiSuggestion.confidence" />
+              <ConfidenceLabel :confidence="aiSuggestion.confidence" :raw="aiSuggestion.raw_confidence" :band="aiSuggestion.confidence_band ?? 'review'" />
             </div>
             <div class="mt-2 flex flex-wrap items-center gap-2 text-sm font-medium text-neutral-700">
               <span class="font-mono">{{ t('bank.posting.debit') }} {{ aiSuggestion.debit_account_code }}</span>

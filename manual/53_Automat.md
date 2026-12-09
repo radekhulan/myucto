@@ -376,7 +376,8 @@ atomické: pokud by jediný zápis narazil na uzavřené nebo zamčené období,
 nevrátí se z dávky této firmy nic. Do hromadného výběru se
 nezahrnou:
 
-- AI návrhy,
+- AI návrhy (návrhy s nižší jistotou jsou v oddílu „Ke kontrole“ na konci
+  záložky, viz [§ 53.11.9](#53119-ai-navrhy-uctovani)),
 - položky v uzavřeném nebo zamčeném období,
 - položky, ke kterým uživatel nemá právo zápisu,
 - jiné typy řádků než bankovní návrhy.
@@ -596,11 +597,48 @@ AI používá dva zdroje návrhů:
   nejméně 20 naučených rozhodnutích a nikdy neporovnává data jiné firmy,
 - jazykový model pro případy, kde známý vzor nestačí.
 
+AI klasifikuje jen pohyby, které firma v MyÚčtu skutečně účtuje: firma musí mít
+dokončenou nebo běžící aktivaci účetnictví (případně už zápisy v deníku) a pohyb
+nesmí být starší než začátek vedení účetnictví. Pohyby mimo tento rozsah se AI
+neposílají a nespotřebují denní limit. Bankovní stranu zápisu (analytiku účtu
+221 nebo 211) AI nevolí, bere se vždy z účtu výpisu; AI navrhuje jen protiúčet.
+
+**Zúčtovací případy.** Platba známému odběrateli nebo dodavateli (podle čísla
+účtu protistrany), platba finančnímu úřadu, správě sociálního zabezpečení nebo
+zdravotní pojišťovně a platba protistraně, jejíž předchozí platby šly na
+saldokontní účty, se AI neposílá. Kontaci takové platby určuje doklad, ne odhad.
+U nezaúčtovaného pohybu se místo AI návrhu zobrazí štítek **Spárujte s
+dokladem** s vysvětlením; pohyb spárujte s dokladem nebo předpisem, případně
+doklad vytvořte.
+
+**Jistota AI návrhu.** Návrh s jistotou modelu aspoň 95 % se zobrazí jako
+**Návrh AI**. Návrh s jistotou od 50 do 95 % se zobrazí jako **Ke kontrole**:
+v bankovní frontě návrhů je na samostatné záložce **Ke kontrole (AI)**, v
+Automatu na záložce **Ke schválení** až za ostatními návrhy v oddílu „Ke
+kontrole“. Návrh pod 50 % se neuloží vůbec. U každého AI návrhu se zobrazuje
+zdůvodnění modelu (ve frontě, v Automatu, u pohybu i v dialogu
+**Zaúčtovat**).
+
+Když AI návrh zamítnete, můžete vybrat důvod (chybný účet, není náš pohyb,
+duplicita, jiný). Výběr je volitelný, tlačítko **Odmítnout bez důvodu** návrh
+zamítne hned. Důvod pomáhá vyhodnotit kvalitu návrhů.
+
+U pohybu s nejistým AI návrhem nebo s upozorněním na neobvyklou platbu ukáže
+dialog **Zaúčtovat** vysvětlení a tlačítko **Chybí doklad, vyžádat od klienta**.
+To založí běžnou žádost o doklad (viz [§ 9.6](09_Klientsky_portal.md#96-krok-za-krokem-vyzadani-dokladu-od-klienta)), kontace
+pak plyne z doručeného dokladu.
+
+Pokud firma nemá nastaveného poskytovatele AI, úlohy klasifikace se nezahodí,
+ale počkají. Po uložení nastavení poskytovatele se čekající úlohy uvolní a
+doplní se i podklady pro podobnost s dřívějšími zápisy.
+
 V dialogu **Zaúčtovat** lze rozbalit položku **Zeptat se AI na kontaci** a
 doplnit účetní kontext, například „jde o výběr kartou do pokladny“. Dotaz se
 před odesláním rovněž očistí od osobních a identifikačních údajů. Výsledek pouze
 předvyplní účty MD/D; zápis vznikne až po jejich kontrole a potvrzení tlačítkem
-pro zaúčtování. Dotaz lze upravit a odeslat znovu.
+pro zaúčtování. Dotaz lze upravit a odeslat znovu. Odpověď na dotaz se uloží
+jako AI návrh u pohybu; když pohyb potom zaúčtujete se stejným protiúčtem,
+započítá se jako přijatý návrh, jinak jako přepsaný.
 
 Každé použití **Zeptat se AI** se uloží do auditní stopy návrhu, včetně použitého
 poskytovatele/modelu a výsledku. Pokud úsporný model vrátí prázdnou, neplatnou
@@ -611,9 +649,14 @@ položka zůstane k ručnímu zpracování; nevzniká žádná opakovací smyčk
 náhradní automatické zaúčtování.
 
 U rozpracované přijaté faktury může AI navrhnout nákladový nebo majetkový účet
-a kategorii. Návrh lze jednotlivě použít nebo odmítnout. Doklady s ručním
-rozdělením DPH, dlouhodobým majetkem nebo již uzamčené doklady zůstávají pod
-výhradně ruční kontrolou.
+a kategorii. Návrh se spočítá v okamžiku, kdy koncept otevřete, a jen tehdy,
+když účet neurčí položky, pravidlo ani historie dodavatele (štítek **Jako
+minule**, viz [§ 23.11.6](23_Prijate_faktury.md)). Návrh lze jednotlivě použít
+nebo odmítnout. Na přijatou, dosud nezaúčtovanou fakturu se lze AI zeptat v
+náhledu zaúčtování; **Použít** pak účet předvyplní do zaúčtování. Při přijetí
+faktury se nepoužitý čekající návrh uzavře. Doklady s ručním rozdělením DPH,
+dlouhodobým majetkem nebo již uzamčené doklady zůstávají pod výhradně ruční
+kontrolou.
 
 Každý AI návrh má nízký strop jistoty, nikdy se nezaúčtuje automaticky a není
 součástí hromadného schválení. Pokud účetní schválí méně než polovinu posledních

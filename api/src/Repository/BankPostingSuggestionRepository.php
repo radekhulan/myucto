@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Repository;
 
+use MyInvoice\Service\Ai\AiConfidence;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\DbErrorLogger;
 use MyInvoice\Service\Bank\BankTransactionPostingScope;
@@ -30,7 +31,7 @@ final class BankPostingSuggestionRepository
     private const COLS = 'id, supplier_id, bank_transaction_id, rule_id, source, debit_account_code,
         credit_account_code, amount, description, status, note, journal_entry_id, reviewed_by,
         reviewed_at, confidence, detector, operation_type, tax_advance_schedule_id,
-        ai_reasoning, ai_model, ai_provider, ai_prompt_version, batch_id,
+        ai_reasoning, ai_model, ai_provider, ai_prompt_version, ai_raw_confidence, batch_id,
         snoozed_until, snooze_reason, snoozed_by, created_at';
 
     public function __construct(private readonly Connection $db) {}
@@ -56,8 +57,8 @@ final class BankPostingSuggestionRepository
                     (supplier_id, bank_transaction_id, rule_id, source, debit_account_code,
                      credit_account_code, amount, description, status, note, confidence, detector,
                      operation_type, tax_advance_schedule_id, ai_reasoning, ai_model,
-                     ai_provider, ai_prompt_version)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     ai_provider, ai_prompt_version, ai_raw_confidence)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
                 $data['supplier_id'],
                 $data['bank_transaction_id'],
@@ -77,6 +78,7 @@ final class BankPostingSuggestionRepository
                 $data['ai_model'] ?? null,
                 $data['ai_provider'] ?? null,
                 $data['ai_prompt_version'] ?? null,
+                $data['ai_raw_confidence'] ?? null,
             ]));
             return ['id' => (int) $pdo->lastInsertId(), 'created' => true];
         } catch (PDOException $e) {
@@ -563,9 +565,19 @@ final class BankPostingSuggestionRepository
      *
      * @return array{items:list<array<string,mixed>>, total:int}
      */
-    public function paginate(int $supplierId, string $status, ?string $account, int $limit, int $offset): array
+    public function paginate(int $supplierId, string $status, ?string $account, int $limit, int $offset, ?string $aiBand = null): array
     {
         $where = ['s.supplier_id = ?'];
+        // Pásmo AI návrhu: „review" = KNN/LLM návrh pod prahem návrhu (ke kontrole),
+        // „confident" = vše ostatní. Surová jistota chybí jen u starých řádků, ty se
+        // dopočítají ze škálované.
+        $reviewSql = 's.source IN ("knn","llm") AND COALESCE(s.ai_raw_confidence, s.confidence / '
+            . AiConfidence::STORED_CAP . ', 0) < ' . AiConfidence::SUGGEST_RAW;
+        if ($aiBand === 'review') {
+            $where[] = $reviewSql;
+        } elseif ($aiBand === 'confident') {
+            $where[] = 'NOT (' . $reviewSql . ')';
+        }
         $params = [$supplierId];
         if ($status === 'needs_input') {
             $where[] = 's.status IN ("needs_input","blocked")';
@@ -592,7 +604,7 @@ final class BankPostingSuggestionRepository
         $sql = "SELECT s.id, s.source, s.rule_id, s.debit_account_code, s.credit_account_code,
                        s.amount, s.status, s.note, s.journal_entry_id, s.confidence, s.detector,
                        s.operation_type, s.tax_advance_schedule_id, s.ai_reasoning, s.ai_model,
-                       s.ai_provider, s.ai_prompt_version, s.created_at,
+                       s.ai_provider, s.ai_prompt_version, s.ai_raw_confidence, s.created_at,
                        bt.id AS tx_id, bt.posted_at AS tx_posted_at, bt.amount AS tx_amount, bt.currency AS tx_currency,
                        bt.counterparty_account, bt.counterparty_bank, bt.counterparty_name, bt.description AS tx_description,
                        bt.variable_symbol, bt.constant_symbol, bt.specific_symbol,
@@ -661,6 +673,12 @@ final class BankPostingSuggestionRepository
                 'ai_model'             => $r['ai_model'] === null ? null : (string) $r['ai_model'],
                 'ai_provider'          => $r['ai_provider'] === null ? null : (string) $r['ai_provider'],
                 'ai_prompt_version'    => $r['ai_prompt_version'] === null ? null : (string) $r['ai_prompt_version'],
+                'ai_raw_confidence'    => $r['ai_raw_confidence'] === null ? null : (float) $r['ai_raw_confidence'],
+                'ai_confidence_band'   => in_array((string) $r['source'], self::AI_SOURCES, true)
+                    ? AiConfidence::band($r['ai_raw_confidence'] !== null
+                        ? (float) $r['ai_raw_confidence']
+                        : ($r['confidence'] === null ? null : (float) $r['confidence'] / AiConfidence::STORED_CAP))
+                    : null,
                 'journal_entry_id'    => $r['journal_entry_id'] === null ? null : (int) $r['journal_entry_id'],
                 'document_no'         => $r['document_no'] === null ? null : (string) $r['document_no'],
                 'period_closed'       => (bool) $r['period_closed'],
@@ -1170,6 +1188,9 @@ final class BankPostingSuggestionRepository
         $r['journal_entry_id'] = $r['journal_entry_id'] === null ? null : (int) $r['journal_entry_id'];
         $r['reviewed_by'] = $r['reviewed_by'] === null ? null : (int) $r['reviewed_by'];
         $r['confidence'] = $r['confidence'] === null ? null : (float) $r['confidence'];
+        if (array_key_exists('ai_raw_confidence', $r)) {
+            $r['ai_raw_confidence'] = $r['ai_raw_confidence'] === null ? null : (float) $r['ai_raw_confidence'];
+        }
         $r['tax_advance_schedule_id'] = $r['tax_advance_schedule_id'] === null ? null : (int) $r['tax_advance_schedule_id'];
         $r['snoozed_by'] = $r['snoozed_by'] === null ? null : (int) $r['snoozed_by'];
         return $r;

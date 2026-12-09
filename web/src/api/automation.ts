@@ -82,6 +82,10 @@ export interface AutomationFeedItem {
   accounts_resolved?: boolean
   source: string
   confidence: number | null
+  /** Zdůvodnění AI (LLM text, u KNN „looks_like:#id"). */
+  ai_reasoning?: string | null
+  ai_raw_confidence?: number | null
+  ai_confidence_band?: 'suggest' | 'review' | null
   detector: string | null
   operation_type: string | null
   rule_id: number | null

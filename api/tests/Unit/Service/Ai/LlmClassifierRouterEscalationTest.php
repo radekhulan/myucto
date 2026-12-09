@@ -130,6 +130,33 @@ final class LlmClassifierRouterEscalationTest extends TestCase
         self::assertTrue($result['escalated'] ?? false);
         self::assertSame('claude-sonnet-5-5', $result['model']);
         self::assertSame(0.36, $result['confidence']);
+        self::assertSame(0.9, $result['raw_confidence'], 'raw jistota se vrací vedle škálované');
+    }
+
+    /**
+     * Jeden práh v raw jednotkách (AiConfidence::MIN_RAW = 0,5). Dřív router eskaloval až
+     * pod raw 0,3, zatímco služba zahazovala vše pod raw 0,5 — odpověď 0,4 tak skončila
+     * zahozená, aniž by se zkusil silnější model.
+     */
+    public function testEscalatesBelowUnifiedRawThreshold(): void
+    {
+        $mock = new MockHandler([
+            $this->anthropicResponse('claude-haiku-4-5', [
+                'debit_account' => '518000', 'credit_account' => '221000',
+                'operation_type' => 'fee', 'confidence' => 0.4, 'reasoning' => 'haiku unsure',
+            ]),
+            $this->anthropicResponse('claude-sonnet-5-5', [
+                'debit_account' => '518000', 'credit_account' => '221000',
+                'operation_type' => 'fee', 'confidence' => 0.97, 'reasoning' => 'sonnet confident',
+            ], true),
+        ]);
+        $requests = [];
+        $result = $this->router($mock, $requests)->classifyBankTransaction(1, ['direction' => 'out'], []);
+
+        self::assertCount(2, $requests);
+        self::assertTrue($result['ok']);
+        self::assertSame(0.97, $result['raw_confidence']);
+        self::assertSame(\MyInvoice\Service\Ai\AiConfidence::stored(0.97), $result['confidence']);
     }
 
     public function testDoesNotEscalateWhenHaikuUsable(): void

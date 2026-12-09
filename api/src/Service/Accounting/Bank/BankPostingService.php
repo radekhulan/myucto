@@ -2675,7 +2675,7 @@ final class BankPostingService
             return ['action' => 'suggested', 'reason' => 'learned', 'suggestion_id' => $res['id']];
         }
 
-        if ($this->aiSuggestions?->enqueueBank($supplierId, $txId)) {
+        if ($this->aiSuggestions?->enqueueBank($supplierId, $txId, isset($tx['posted_at']) ? (string) $tx['posted_at'] : null)) {
             return ['action' => 'skipped', 'reason' => 'ai_queued'];
         }
         return ['action' => 'skipped', 'reason' => 'no_rule'];
@@ -3934,6 +3934,14 @@ final class BankPostingService
             throw $e;
         }
 
+        // Ruční zaúčtování pohybu s čekajícím AI návrhem (i z dotazu „Zeptat se AI")
+        // je rozhodnutí o tom návrhu: shodný protiúčet = přijatý, jiný = přepsaný.
+        // Bankovní strana se bere z výpisu (analytika), rozhoduje jen protiúčet.
+        if (isset($pending) && is_array($pending)) {
+            $counterSide = $signedAmount >= 0 ? 'credit' : 'debit';
+            $same = (string) ($pending[$counterSide . '_account_code'] ?? '') === ($counterSide === 'credit' ? $credit : $debit);
+            $this->recordAiDecision($supplierId, (string) ($pending['source'] ?? ''), $txId, $same ? 'accepted_count' : 'overridden_count');
+        }
         $this->enqueueBankEmbedding($supplierId, $txId);
         $hint = $ruleId === null ? $this->ruleHintFor($supplierId, $txId) : null;
         return ['entry_id' => $entryId, 'rule_id' => $ruleId, 'rule_hint' => $hint];
@@ -5781,7 +5789,8 @@ final class BankPostingService
 
         $sugs = $pdo->prepare(
             "SELECT s.bank_transaction_id AS tx_id, s.id, s.source, s.rule_id,
-                    s.debit_account_code, s.credit_account_code, s.note, r.name AS rule_name
+                    s.debit_account_code, s.credit_account_code, s.note, r.name AS rule_name,
+                    s.ai_reasoning, s.ai_raw_confidence
                FROM bank_posting_suggestions s
           LEFT JOIN bank_posting_rules r ON r.id = s.rule_id
               WHERE s.supplier_id = ? AND s.status = 'pending' AND s.bank_transaction_id IN ($ph)"
@@ -5801,7 +5810,35 @@ final class BankPostingService
                 'debit_account_code'  => (string) $r['debit_account_code'],
                 'credit_account_code' => (string) $r['credit_account_code'],
                 'note'                => $r['note'] !== null ? (string) $r['note'] : null,
+                'ai_reasoning'        => $r['ai_reasoning'] !== null && $r['ai_reasoning'] !== '' ? (string) $r['ai_reasoning'] : null,
+                'ai_confidence_band'  => in_array((string) $r['source'], BankPostingSuggestionRepository::AI_SOURCES, true)
+                    ? \MyInvoice\Service\Ai\AiConfidence::band($r['ai_raw_confidence'] !== null ? (float) $r['ai_raw_confidence'] : null)
+                    : null,
             ] + ($out[$txId] ?? []);
+        }
+
+        // Pohyb, který AI záměrně neklasifikovala, protože jde o zúčtovací případ (známý
+        // partner, instituce, historie na saldokontních účtech): nápověda vede k párování
+        // nebo k vytvoření dokladu místo čekání na AI návrh. Jen u firem se zapnutou AI.
+        $aiOn = $pdo->prepare('SELECT ai_assist_enabled FROM supplier WHERE id = ?');
+        $aiOn->execute([$supplierId]);
+        if ((int) $aiOn->fetchColumn() === 1) {
+            $hints = $pdo->prepare(
+                "SELECT entity_id, last_error FROM ai_jobs
+                  WHERE supplier_id = ? AND entity_type = 'bank_transaction' AND entity_id IN ($ph)
+                    AND job_type = 'classify_bank_tx' AND status = 'skipped' AND last_error LIKE 'settlement\\_case:%'"
+            );
+            $hints->execute(array_merge([$supplierId], $txIds));
+            foreach ($hints->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $txId = (int) $r['entity_id'];
+                if (isset($out[$txId]['status'])) {
+                    continue;
+                }
+                $out[$txId] = ($out[$txId] ?? []) + [
+                    'ai_hint' => 'settlement_case',
+                    'ai_hint_reason' => substr((string) $r['last_error'], strlen('settlement_case:')),
+                ];
+            }
         }
 
         $accountStmt = $pdo->prepare(

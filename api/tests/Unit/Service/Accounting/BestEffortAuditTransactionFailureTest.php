@@ -116,6 +116,9 @@ final class BestEffortAuditTransactionFailureTest extends TestCase
         } else {
             $dependency = (new \ReflectionClass(\MyInvoice\Service\Ai\EmbeddingWriter::class))->newInstanceWithoutConstructor();
             (new \ReflectionProperty($dependency, 'jobs'))->setValue($dependency, new \MyInvoice\Service\Ai\AiJobService($db));
+            // Zařazení embeddingu se nejdřív ptá, jestli má firma zapnutou AI — i ten dotaz
+            // jde přes PDO, které tu selhává, a abort transakce nesmí spolknout.
+            (new \ReflectionProperty($dependency, 'db'))->setValue($dependency, $db);
             (new \ReflectionProperty($service, 'embeddingWriter'))->setValue($service, $dependency);
         }
         $caught = null;

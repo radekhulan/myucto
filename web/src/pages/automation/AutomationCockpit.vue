@@ -387,7 +387,7 @@ onMounted(async () => {
     <template v-else-if="tab==='rules' || tab==='checklist'"><p v-if="currentSupplier" class="text-sm text-neutral-500">{{ t('automation.single_supplier_context',{name:currentSupplier.company_name}) }}</p><AutomationRules v-if="tab==='rules' && currentSupplier" :key="`rules-${currentSupplier.id}`"/><AutomationChecklist v-else-if="currentSupplier" :key="`checklist-${currentSupplier.id}`" :supplier-id="currentSupplier.id"/></template><AutomationHistory v-else-if="currentSupplier" :key="`history-${suppliers.currentSupplierId}`" :suppliers="activeSupplierIds"/>
     <AutomationWizard v-if="wizardOpen && currentSupplier" :supplier-id="currentSupplier.id" @close="wizardOpen=false" @done="refresh"/>
     <BulkImpactDialog v-if="preview" :count="preview.count" :supplier-count="preview.supplierCount" :accounts="preview.accounts" :failed="preview.failed" :busy="busy" @confirm="confirmBulkApprove" @close="preview=null" />
-    <RejectReasonDialog v-if="rejectTarget" :count="rejectCount" :busy="busy" @confirm="confirmReject" @close="rejectTarget=null" />
+    <RejectReasonDialog v-if="rejectTarget" :count="rejectCount" :busy="busy" :optional="rejectTarget !== 'bulk' && ['knn','llm'].includes(rejectTarget.source)" @confirm="confirmReject" @close="rejectTarget=null" />
     <SourceDetailDrawer v-if="sourceDetail" :item="sourceDetail" @close="sourceDetail=null" />
   </div>
 </template>

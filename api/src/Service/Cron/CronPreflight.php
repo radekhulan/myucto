@@ -181,12 +181,17 @@ final class CronPreflight
      * Permisivní protějšek {@see \MyInvoice\Service\Ai\AiJobService::claimBatch()}.
      * Stav 'running' je ve výběru schválně: claimBatch zároveň recykluje joby,
      * které zůstaly viset déle než 15 minut, a o tu recyklaci se nesmíme připravit.
+     * Počítají se jen firmy se zapnutou AI — worker jiné nezpracovává
+     * ({@see \MyInvoice\Service\Ai\AiJobService::enabledSuppliers()}), takže job vypnuté
+     * firmy by cron budil zbytečně pořád dokola.
      */
     public static function hasAiWork(PDO $pdo): bool
     {
         return self::probe($pdo, "
-            SELECT 1 FROM ai_jobs
-             WHERE status IN ('queued','running')
+            SELECT 1 FROM ai_jobs j
+              JOIN supplier s ON s.id = j.supplier_id AND s.ai_assist_enabled = 1
+             WHERE j.status IN ('queued','running')
+               AND (j.status = 'running' OR j.available_at IS NULL OR j.available_at <= NOW())
              LIMIT 1
         ");
     }

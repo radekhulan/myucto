@@ -127,6 +127,10 @@ final class AutomationFeedService
             $aAnomaly = str_starts_with((string) ($a['note'] ?? ''), 'anomaly');
             $bAnomaly = str_starts_with((string) ($b['note'] ?? ''), 'anomaly');
             if ($query->tab !== 'auto' && $aAnomaly !== $bAnomaly) return $aAnomaly ? -1 : 1;
+            // AI návrhy s nižší jistotou (pásmo „ke kontrole") až za návrhy ke schválení.
+            $aReview = ($a['ai_confidence_band'] ?? null) === 'review';
+            $bReview = ($b['ai_confidence_band'] ?? null) === 'review';
+            if ($query->tab === 'pending' && $aReview !== $bReview) return $aReview ? 1 : -1;
             if ($query->sort !== 'default') {
                 $field = $query->sort;
                 $av = match ($field) {
@@ -505,6 +509,12 @@ final class AutomationFeedService
                 'accounts_resolved' => $codes['resolved'], 'source' => (string) $r['source'],
                 'confidence' => $r['confidence_value'] === null ? null : (float) $r['confidence_value'],
                 'detector' => $r['detector_value'], 'operation_type' => $r['operation_value'],
+                // AI návrh: zdůvodnění modelu a pásmo jistoty (návrh / ke kontrole) podle raw jistoty.
+                'ai_reasoning' => isset($r['ai_reasoning']) && $r['ai_reasoning'] !== '' ? (string) $r['ai_reasoning'] : null,
+                'ai_raw_confidence' => isset($r['ai_raw_confidence']) ? (float) $r['ai_raw_confidence'] : null,
+                'ai_confidence_band' => in_array((string) $r['source'], ['knn', 'llm'], true)
+                    ? \MyInvoice\Service\Ai\AiConfidence::band(isset($r['ai_raw_confidence']) ? (float) $r['ai_raw_confidence'] : null)
+                    : null,
                 'rule_id' => $r['rule_id'] === null ? null : (int) $r['rule_id'], 'rule_name' => $r['rule_name'],
                 'rule_hit_count' => $r['rule_hit_count'] === null ? null : (int) $r['rule_hit_count'],
                 'rule_approved_streak' => $r['rule_approved_streak'] === null ? null : (int) $r['rule_approved_streak'],

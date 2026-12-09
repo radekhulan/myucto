@@ -21507,7 +21507,9 @@
       "ai_hint": "Doplňte souvislost, kterou z faktury není vidět - právě ta rozhoduje o nákladovém účtu.",
       "ai_placeholder": "např. nájem serverovny, ne kancelář",
       "ai_apply": "Použít účet",
-      "ai_unavailable": "AI návrh teď není dostupný."
+      "ai_unavailable": "AI návrh teď není dostupný.",
+      "ai_invalid_accounts": "AI navrhla účet, který v účtové osnově nelze použít. Zkuste souvislost popsat přesněji.",
+      "ai_low_confidence": "AI si návrhem není dost jistá. Zkuste souvislost popsat přesněji."
     },
     "posting_warnings": {
       "entry_date_outside_document_year": "Doklad byl zaúčtován, ale datum zápisu leží v jiném roce než DUZP. Ověřte, že účtování patří do správného období."
@@ -25788,6 +25790,14 @@
       "not_listed_title": "Účet na faktuře není mezi účty, které dodavatel zveřejnil v registru plátců DPH. Úhrada na nezveřejněný účet může založit ručení za DPH (§ 109 ZDPH).",
       "unreliable": "nespolehlivý plátce",
       "unreliable_title": "Dodavatel je v registru plátců DPH veden jako nespolehlivý plátce. Úhrada mu může založit ručení za DPH (§ 109 ZDPH)."
+    },
+    "vendor_history": {
+      "chip": "Jako minule: {account} · {hits}× z {total}",
+      "hint": "Účet z dříve zaúčtovaných dokladů tohoto dodavatele. Použije se jen na položky bez vlastního účtu a bez pravidla.",
+      "warning": "Položky by se zaúčtovaly na {fallback}, doklady tohoto dodavatele se ale dosud účtovaly na {account} ({hits}× z {total}).",
+      "fix": "Opravit na {account}",
+      "apply": "Použít",
+      "dismiss": "Skrýt"
     }
   },
   "payment_order": {
@@ -29972,7 +29982,18 @@
       "rule_origin_learning": "učení z oprav",
       "rule_origin_assistant": "asistent nastavení",
       "rule_origin_manual": "ručně",
-      "rule_origin_migration": "převod dat"
+      "rule_origin_migration": "převod dat",
+      "tab_ai_review": "Ke kontrole (AI)",
+      "ai_band_review": "ke kontrole",
+      "settlement_case_badge": "Spárujte s dokladem",
+      "settlement_case_hint": {
+        "history": "Platby tomuto protiúčtu se dosud účtovaly na saldokontní účty (odběratelé, dodavatelé, zaměstnanci, daně). Spárujte pohyb s dokladem nebo k němu doklad vytvořte, AI návrh se tu nepočítá.",
+        "institution": "Platba finančnímu úřadu, správě sociálního zabezpečení nebo zdravotní pojišťovně. Spárujte ji s předpisem nebo zálohou, AI návrh se tu nepočítá.",
+        "known_partner": "Účet protistrany patří známému odběrateli nebo dodavateli. Spárujte pohyb s jeho dokladem nebo doklad vytvořte, AI návrh se tu nepočítá."
+      },
+      "ai_uncertain_title": "AI si kontací není jistá",
+      "ai_uncertain_hint": "Návrh AI má nižší jistotu. Pokud k pohybu chybí doklad, vyžádejte ho od klienta, kontace pak plyne z dokladu.",
+      "ai_request_document": "Chybí doklad, vyžádat od klienta"
     },
     "idoklad_source_badge": "iDoklad",
     "idoklad_source_hint": "Měsíční souhrn bankovních pohybů importovaných z iDokladu (ne nahraný výpis). GPC/PDF výpis z banky má přednost.",
@@ -35823,7 +35844,9 @@
       "manual_query_apply": "Použít návrh",
       "manual_query_unavailable": "AI návrh není pro tuto firmu dostupný.",
       "manual_query_invalid_accounts": "AI navrhla kontaci, která neodpovídá směru transakce nebo vaší účetní osnově. Zkuste souvislost popsat přesněji.",
-      "manual_query_error": "AI návrh se nepodařilo získat. Zkuste to znovu."
+      "manual_query_error": "AI návrh se nepodařilo získat. Zkuste to znovu.",
+      "reasoning_prefix": "Zdůvodnění AI:",
+      "looks_like": "podobá se dříve zaúčtovanému pohybu"
     },
     "digest": {
       "enable": "Posílat ranní e-mailový přehled"
@@ -35998,7 +36021,13 @@
       "open_recommendations": "Otevřít doporučení"
     },
     "filters_show": "Zobrazit filtry",
-    "filters_hide": "Skrýt filtry"
+    "filters_hide": "Skrýt filtry",
+    "ai_band": {
+      "suggest": "Návrh AI (jistota {pct} %)",
+      "review": "Ke kontrole (jistota AI {pct} %)"
+    },
+    "ai_review_section": "Ke kontrole: AI návrhy s nižší jistotou. Před schválením ověřte účty.",
+    "reject_without_reason": "Odmítnout bez důvodu"
   },
   "documentCompleteness": {
     "title": "Úplnost dokladů",

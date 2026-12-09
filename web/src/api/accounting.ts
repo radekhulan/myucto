@@ -735,7 +735,16 @@ export interface PurchaseAiSuggestion {
   debit_account_code: string
   reasoning: string
   confidence: number
+  /** Jistota modelu nebo KNN 0..1 (uložená `confidence` je škálovaná do 0,40). */
+  raw_confidence?: number | null
+  confidence_band?: 'suggest' | 'review' | null
+  source?: 'knn' | 'llm'
 }
+
+/** Automatický návrh pro editor konceptu: buď návrh, nebo důvod, proč nevznikl. */
+export type PurchaseAutoSuggestion =
+  | (PurchaseAiSuggestion & { reason?: undefined })
+  | { suggestion_id: null; reason: string }
 
 export interface ManualEntryPayload {
   entry_date: string
@@ -2896,6 +2905,9 @@ export const accountingApi = {
   // „Zeptat se AI na kontaci" u přijaté faktury — protějšek bankovního ai-suggest.
   purchaseAiSuggest: (id: number, query: string) =>
     api.post<PurchaseAiSuggestion>(`/purchase-invoices/${id}/ai-suggest`, { query }).then(r => r.data),
+  // Bez dotazu: návrh pro editor konceptu (deterministika a KNN napřed, model jen se zapnutou AI).
+  purchaseAutoSuggest: (id: number) =>
+    api.post<PurchaseAutoSuggestion>(`/purchase-invoices/${id}/ai-suggest`, {}).then(r => r.data),
   purchaseAiAvailability: () =>
     api.get<{ available: boolean }>('/purchase-ai-suggestion-availability').then(r => r.data),
   /**

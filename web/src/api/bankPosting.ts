@@ -86,6 +86,11 @@ export interface PostingSuggestion {
   document_no: string | null
   period_closed: boolean
   confidence: number | null
+  /** Zdůvodnění AI (LLM text, u KNN „looks_like:#id"). */
+  ai_reasoning?: string | null
+  /** Jistota KNN/LLM 0..1; uložená `confidence` je u AI škálovaná do 0,40. */
+  ai_raw_confidence?: number | null
+  ai_confidence_band?: 'suggest' | 'review' | null
   detector: string | null
   operation_type: string | null
   tax_advance_schedule_id?: number | null
@@ -182,6 +187,8 @@ export interface AiManualPostingSuggestion {
   credit_account_code: string
   reasoning: string
   confidence: number
+  raw_confidence?: number | null
+  confidence_band?: 'suggest' | 'review' | null
 }
 
 export interface BankTransactionPostingPreview {
@@ -218,7 +225,7 @@ export const bankPostingApi = {
   aiAvailability: () =>
     api.get<{ available: boolean }>('/bank-ai-suggestion-availability').then(r => r.data),
 
-  listSuggestions: (params: { status?: SuggestionStatus; account?: string; page?: number; per_page?: number } = {}) =>
+  listSuggestions: (params: { status?: SuggestionStatus; account?: string; page?: number; per_page?: number; ai_band?: 'review' | 'confident' } = {}) =>
     api.get<{ items: PostingSuggestion[]; total: number; page: number; per_page: number }>(
       '/accounting/bank-posting-suggestions', { params }).then(r => r.data),
   suggestionsCount: () =>

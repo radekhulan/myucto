@@ -14,6 +14,7 @@ import {
   type PurchaseDocumentKind,
   type ExpenseKind,
   type ExpenseKindSuggestion,
+  type VendorPostingHistory,
   type ExtractionExpenseKindProposal,
   type ExtractionReview,
   type ExchangeRateSource,
@@ -255,6 +256,11 @@ const aiSuggestionSaving = ref(false)
 const expenseSuggestions = ref<Record<number, ExpenseKindSuggestion>>({})
 /** Ručně zavřené návrhy — jen pro tuhle relaci editoru, nic se neukládá. */
 const dismissedSuggestions = ref<Set<number>>(new Set())
+// „Účet jako minule": deterministický návrh z dříve zaúčtovaných dokladů dodavatele (bez AI).
+const vendorHistory = ref<VendorPostingHistory | null>(null)
+const vendorHistoryVendorId = ref<number | null>(null)
+const vendorHistoryDismissed = ref(false)
+const defaultExpenseAccount = ref('518')
 const vatClassifications = ref<VatClassification[]>([])
 const accountingAccounts = ref<ChartAccount[]>([])
 const expenseAccounts = computed(() => purchaseExpenseAccountOptions(accountingAccounts.value))
@@ -951,7 +957,7 @@ function applyLoadedInvoice(id: number, inv: PurchaseInvoice) {
     populate(inv)
     void verifyPaymentAccount()
     void docDims.load(id, form.value.items)
-    void loadExpenseSuggestions(id)
+    void loadExpenseSuggestions(id).then(() => loadAutoAiSuggestion(id, inv))
   } catch (e) {
     error.value = apiErrorMessage(e)
   }
@@ -971,8 +977,39 @@ async function loadExpenseSuggestions(id: number) {
     }
     expenseSuggestions.value = next
     dismissedSuggestions.value = new Set()
+    vendorHistory.value = res.vendor_history ?? null
+    vendorHistoryVendorId.value = form.value.vendor_id ?? null
+    vendorHistoryDismissed.value = false
+    if (res.default_account_code) defaultExpenseAccount.value = res.default_account_code
   } catch {
     expenseSuggestions.value = {}
+    vendorHistory.value = null
+  }
+}
+
+/**
+ * AI návrh v okamžiku rozhodnutí: jen u konceptu bez čekajícího návrhu, se zapnutou AI
+ * a když deterministika (historie dodavatele) nic nenabízí. Server sám zkusí čekající
+ * návrh a KNN, teprve potom model; nepotřebný návrh vrátí jen jako důvod.
+ */
+async function loadAutoAiSuggestion(id: number, inv: PurchaseInvoice) {
+  if (inv.status !== 'draft' || aiPostingSuggestion.value || vendorHistory.value || !showItemAccount.value) return
+  if (!inv.vendor_id || form.value.items.length === 0 || !auth.canWrite('accounting')) return
+  try {
+    if (!(await accountingApi.purchaseAiAvailability()).available) return
+    const res = await accountingApi.purchaseAutoSuggest(id)
+    if (res.suggestion_id === null || route.params.id === undefined || Number(route.params.id) !== id) return
+    aiPostingSuggestion.value = {
+      id: res.suggestion_id,
+      source: res.source ?? 'llm',
+      payload: { debit_account_code: res.debit_account_code },
+      confidence: res.confidence,
+      raw_confidence: res.raw_confidence ?? null,
+      confidence_band: res.confidence_band ?? null,
+      reasoning: res.reasoning || null,
+    }
+  } catch {
+    // Návrh je doplněk editoru, chyba AI nesmí rušit práci s dokladem.
   }
 }
 
@@ -994,6 +1031,38 @@ function applySuggestion(it: PurchaseInvoiceItem) {
   if (!s) return
   it.expense_kind = s.expense_kind
   it.expense_account_code = s.expense_account_code ?? null
+}
+
+const synthetic = (code: string) => code.split('.')[0]
+/** Účet, na který položka bez vlastního účtu spadne podle druhu výdaje. */
+function fallbackAccountFor(it: PurchaseInvoiceItem): string {
+  return it.expense_kind === 'material' || it.expense_kind === 'small_asset' ? '501' : defaultExpenseAccount.value
+}
+/**
+ * Položky, kterým historie dodavatele může doplnit účet: bez vlastního účtu, mimo majetek
+ * a bez návrhu z pravidla (pravidlo účetní má před historií přednost).
+ */
+const vendorHistoryTargets = computed(() => {
+  if (!vendorHistory.value || !showItemAccount.value || hasVatAllocations.value) return []
+  if ((form.value.vendor_id ?? null) !== vendorHistoryVendorId.value) return []
+  return form.value.items.filter(it => it.expense_kind !== 'fixed_asset' && !it.expense_account_code
+    && !(it.id != null && expenseSuggestions.value[it.id]?.source === 'rule'))
+})
+const vendorHistoryVisible = computed(() => !vendorHistoryDismissed.value && vendorHistoryTargets.value.length > 0)
+/** Bez zásahu by položky spadly na výchozí účet jiné skupiny, než kam dodavatel dosud patřil. */
+const vendorHistoryWarns = computed(() => {
+  const history = vendorHistory.value
+  return !!history && vendorHistoryTargets.value.some(it => synthetic(fallbackAccountFor(it)) !== synthetic(history.account_code))
+})
+const vendorHistoryFallback = computed(() => {
+  const first = vendorHistoryTargets.value[0]
+  return first ? fallbackAccountFor(first) : defaultExpenseAccount.value
+})
+/** Zápis účtu z historie na položky. Jen na klik uživatele, nic se neukládá samo. */
+function applyVendorHistory() {
+  const history = vendorHistory.value
+  if (!history) return
+  for (const it of vendorHistoryTargets.value) it.expense_account_code = history.account_code
 }
 
 function dismissSuggestion(it: PurchaseInvoiceItem) {
@@ -2701,6 +2770,25 @@ useWindowTitle(
             </button>
           </div>
         </header>
+        <div v-if="vendorHistoryVisible && vendorHistory" data-test="vendor-history"
+          class="mx-5 mt-3 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm"
+          :class="vendorHistoryWarns ? 'border-warning-300 bg-warning-50' : 'border-primary-200 bg-primary-50'">
+          <span v-if="vendorHistoryWarns" class="text-neutral-800" data-test="vendor-history-warning">
+            {{ t('purchase_invoice.vendor_history.warning', { fallback: vendorHistoryFallback, account: vendorHistory.account_code, hits: vendorHistory.hits, total: vendorHistory.total }) }}
+          </span>
+          <span v-else class="inline-flex items-center rounded-full bg-surface px-2 py-0.5 font-medium text-primary-700"
+            :title="t('purchase_invoice.vendor_history.hint')">
+            {{ t('purchase_invoice.vendor_history.chip', { account: vendorHistory.account_code, hits: vendorHistory.hits, total: vendorHistory.total }) }}
+          </span>
+          <span v-if="vendorHistory.account_name" class="text-xs text-neutral-600">{{ vendorHistory.account_name }}</span>
+          <button type="button" data-test="vendor-history-apply"
+            :class="[btnOutline(vendorHistoryWarns ? 'warning' : 'primary'), 'h-8!']" @click="applyVendorHistory">
+            {{ vendorHistoryWarns ? t('purchase_invoice.vendor_history.fix', { account: vendorHistory.account_code }) : t('purchase_invoice.vendor_history.apply') }}
+          </button>
+          <button type="button" class="cursor-pointer text-xs text-neutral-500 hover:underline" @click="vendorHistoryDismissed = true">
+            {{ t('purchase_invoice.vendor_history.dismiss') }}
+          </button>
+        </div>
         <EmptyState v-if="form.items.length === 0" dense icon="doc"
           :title="t('purchase_invoice.items.empty')" :cta="t('purchase_invoice.items.add')" @action="addItem()" />
         <!-- Desktop: tabulka -->
@@ -3416,7 +3504,7 @@ useWindowTitle(
             <div v-if="aiPostingSuggestion" class="mb-3 rounded-md border border-warning-200 bg-warning-50 p-3">
               <div class="flex flex-wrap items-center gap-2">
                 <AutomationBadge variant="ai" />
-                <ConfidenceLabel :confidence="aiPostingSuggestion.confidence" />
+                <ConfidenceLabel :confidence="aiPostingSuggestion.confidence" :raw="aiPostingSuggestion.raw_confidence" :band="aiPostingSuggestion.confidence_band ?? 'review'" />
               </div>
               <p class="mt-2 text-sm text-neutral-700">{{ t('automation.ai.pf_suggestion', { md: aiPostingSuggestion.payload.debit_account_code }) }}</p>
               <p v-if="aiPostingSuggestion.reasoning" class="mt-1 text-xs text-neutral-600">{{ aiPostingSuggestion.reasoning }}</p>

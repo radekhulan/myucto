@@ -584,8 +584,8 @@ function candidateReject() {
         <div class="flex flex-wrap items-center justify-end gap-1 min-w-60">
           <BankTransactionJournalLink :tx="tx" />
           <PostingRowActions v-if="isDoubleEntry"
-            :tx="tx" :currency="currency()"
-            @changed="emit('changed')" @posted="onPosted" />
+            :tx="tx" :currency="currency()" :can-request-document="actions.canRunDetailAction(tx, 'request')"
+            @changed="emit('changed')" @posted="onPosted" @request-document="openRequestDoc(tx)" />
           <RowActionsMenu :actions="matchActions(tx)" :inline-count="0" />
           <button type="button" @click="actions.textDetail.value = tx" :title="t('bank.show_transaction_text')" :aria-label="t('bank.show_transaction_text')"
             :class="[BTN_ICON_SM_BASE, OUTLINE.primary]">
@@ -783,15 +783,15 @@ function candidateReject() {
     <div v-if="isPhone" data-test="tx-phone-actions"
       class="flex flex-wrap items-center justify-end gap-1.5 pt-1 [&_button]:min-h-10 [&_a]:min-h-10 [&_button]:min-w-10">
       <PostingRowActions v-if="isDoubleEntry"
-        :tx="tx" :currency="currency()"
-        @changed="emit('changed')" @posted="onPosted" />
+        :tx="tx" :currency="currency()" :can-request-document="actions.canRunDetailAction(tx, 'request')"
+        @changed="emit('changed')" @posted="onPosted" @request-document="openRequestDoc(tx)" />
       <RowActionsMenu :actions="phoneActions" :inline-count="isDoubleEntry ? 0 : 1" />
     </div>
     <div v-else class="flex flex-wrap items-center justify-end gap-1.5 pt-1">
       <BankTransactionJournalLink :tx="tx" />
       <PostingRowActions v-if="isDoubleEntry"
-        :tx="tx" :currency="currency()"
-        @changed="emit('changed')" @posted="onPosted" />
+        :tx="tx" :currency="currency()" :can-request-document="actions.canRunDetailAction(tx, 'request')"
+        @changed="emit('changed')" @posted="onPosted" @request-document="openRequestDoc(tx)" />
       <RowActionsMenu :actions="matchActions(tx)" :inline-count="1" />
           <button type="button" @click="actions.textDetail.value = tx" :title="t('bank.show_transaction_text')" :aria-label="t('bank.show_transaction_text')"
             :class="[BTN_ICON_SM_BASE, OUTLINE.primary]">
