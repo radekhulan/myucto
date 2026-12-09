@@ -117,6 +117,9 @@ final class AbraDocumentRelationLinker
                 AND reversed_by IS NULL
             UNION ALL SELECT 1 FROM journal_document_postings WHERE supplier_id = ? AND doc_type = ? AND doc_id = ?
             LIMIT 1');
+        $paid = $pdo->prepare('SELECT 1 FROM payment_matches WHERE supplier_id = ? AND purchase_invoice_id = ?
+            UNION ALL SELECT 1 FROM cash_documents WHERE supplier_id = ? AND purchase_invoice_id = ?
+            LIMIT 1');
         $link = $pdo->prepare('INSERT IGNORE INTO journal_entry_document_links
             (supplier_id, entry_id, doc_type, doc_id, note, created_by) VALUES (?, ?, ?, ?, ?, ?)');
         $note = OpeningBalanceDocuments::NOTE . ' (' . self::NOTE . ')';
@@ -131,6 +134,15 @@ final class AbraDocumentRelationLinker
             $own->execute([$supplierId, $document['type'], $document['id'], $supplierId, $document['type'], $document['id']]);
             if ($own->fetchColumn() !== false) {
                 continue;
+            }
+            // Záloha minulého roku zaplacená až ve vybraném roce na zálohovém účtu v počátečním
+            // stavu není: převod přebírá úhrady jen z vybraných let a saldokonto ji ukáže
+            // podle úhrady. Vazba na otevírací zápis by ji započetla ještě jednou.
+            if ($document['kind'] === 'advance' && $document['type'] === 'purchase_invoice') {
+                $paid->execute([$supplierId, $document['id'], $supplierId, $document['id']]);
+                if ($paid->fetchColumn() !== false) {
+                    continue;
+                }
             }
             $link->execute([$supplierId, $entryId, $document['type'], $document['id'], $note, $userId]);
             if ($link->rowCount() > 0) {

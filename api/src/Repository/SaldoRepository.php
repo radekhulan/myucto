@@ -685,6 +685,8 @@ final class SaldoRepository
             $booked = round((float) $r['booked'] - ((int) $r['tax_documents'] === 0 ? (float) $r['vat'] : 0.0), 2);
             $ratio = $booked > 0.0 ? min(1.0, max(0.0, (float) $r['settled'] / $booked)) : 0.0;
             // Zálohu z počátečního stavu vyrovná čerpání konečnou fakturou (`settled` ho nese).
+            // Debet ZDD na zálohovém účtu tu pohybem zálohy není (na rozdíl od fetchPaidAdvances):
+            // předpis položky je záloha zaplacená před počátečním stavem, který ji už nese.
             $out[] = [...self::openingItem('purchase_invoice', $r, $booked, $ratio), 'settleable' => true];
         }
         return array_values(array_filter($out, static fn (array $i): bool => self::settlementAmounts($i['booked_signed'], $i['paid_ratio'])['open']));
@@ -722,7 +724,8 @@ final class SaldoRepository
                    AND e.posted_at IS NOT NULL AND e.entry_date <= ? AND (e.reversed_by IS NULL OR rev.entry_date > ?)
                    AND (ca.id = {$accountId} OR ca.parent_id = {$accountId})
                    AND EXISTS (SELECT 1 FROM journal_entry_lines dl JOIN chart_of_accounts dca ON dca.id = dl.account_id
-                                WHERE dl.entry_id = e.id AND dl.supplier_id = e.supplier_id AND dl.side = 'debit'
+                                WHERE dl.entry_id = e.id AND dl.supplier_id = e.supplier_id
+                                  AND (dl.side = 'debit') = (dl.signed_amount > 0)
                                   AND (dca.id = {$accountId} OR dca.parent_id = {$accountId}))"
                    . self::partnerSql($partnerId) . self::dueBeforeSql('d', $dueBefore) . "
                  ORDER BY d.id, e.id, l.id";
@@ -738,21 +741,26 @@ final class SaldoRepository
             // Debet, ke kterému má tentýž zápis stejně velký kredit na jiné analytice účtu,
             // je přeúčtování uvnitř zálohového účtu (např. DPH zálohy 314.641 / 314.640 v
             // konečné faktuře z Money S3), ne záloha placená fakturou.
+            // Strana řádku podle znaménka jako v hlavní knize: červené storno debetu
+            // (ABRA Flexi tak účtuje odpočet zálohy, 314 MD −x / 321 D −x) je pohyb na
+            // DAL, tedy čerpání zálohy. To vede `purchase_advance_deductions` u zálohy;
+            // jako záporná záloha placená fakturou by se odečetlo podruhé.
             $booked = 0.0;
             foreach ($doc['lines'] as $lines) {
                 $credits = [];
+                $debits = [];
                 foreach ($lines as $l) {
-                    if ($l['side'] === 'credit') {
-                        $credits[] = [(int) $l['account_id'], round((float) $l['signed_amount'], 2)];
+                    $signed = round((float) $l['signed_amount'], 2);
+                    $debit = ($l['side'] === 'debit') === ($signed > 0);
+                    if ($debit) {
+                        $debits[] = [(int) $l['account_id'], abs($signed)];
+                    } else {
+                        $credits[] = [(int) $l['account_id'], abs($signed)];
                     }
                 }
-                foreach ($lines as $l) {
-                    if ($l['side'] !== 'debit') {
-                        continue;
-                    }
-                    $amount = round((float) $l['signed_amount'], 2);
+                foreach ($debits as [$debitAccount, $amount]) {
                     foreach ($credits as $i => [$creditAccount, $creditAmount]) {
-                        if ($creditAccount !== (int) $l['account_id'] && abs($creditAmount - $amount) < 0.005) {
+                        if ($creditAccount !== $debitAccount && abs($creditAmount - $amount) < 0.005) {
                             unset($credits[$i]);
                             continue 2;
                         }
@@ -1654,6 +1662,17 @@ final class SaldoRepository
                          AND parent_purchase_invoice_id IS NULL
                          AND advance_purchase_invoice_id IS NULL";
         }
+        // Daňový doklad k platbě s čistým DEBETEM na zálohovém účtu zálohu nečerpá, ale
+        // přeúčtovává na něj: ABRA Flexi účtuje úhradu zálohy 321 MD / 221 D a ZDD pak
+        // 314 MD základ + 343 MD daň / 321 D. Na 314 tak záloha dopadne jen tímhle debetem
+        // a bez něj by v saldokontu chyběla, přestože ji hlavní kniha nese až do čerpání
+        // konečnou fakturou. Debet se proto přičte k pohybu zálohy, ne odečte od čerpání
+        // (záporné čerpání by poměr srazilo na nulu a položka by se vůbec nevybrala).
+        // Na saldokontním účtu (`$onPayable`) ZDD dál jen čerpá: debet ZDD na 321 by byl
+        // úhradou, kterou vede banka.
+        $childSettled = $onPayable ? 'amount' : "CASE WHEN document_kind = 'tax_document' AND amount < 0 THEN 0 ELSE amount END";
+        $childFunded = $onPayable ? '0' : "CASE WHEN document_kind = 'tax_document' AND amount < 0 THEN -amount ELSE 0 END";
+        $movement = 'COALESCE(paid.paid_czk, 0) + COALESCE(s.funded_czk, 0)';
 
         $sql =
             "WITH params AS (
@@ -1708,8 +1727,8 @@ final class SaldoRepository
                          )
                   ) movements
                  GROUP BY advance_id
-            ), settled AS (
-                SELECT link.advance_id, SUM({$settledAmount}) AS settled_czk
+            ), settled_child AS (
+                SELECT link.advance_id, link.child_id, chd.document_kind, SUM({$settledAmount}) AS amount
                   FROM (
                       {$links}
                   ) link
@@ -1725,7 +1744,11 @@ final class SaldoRepository
                    AND (e.reversed_by IS NULL OR rev.entry_date > x.as_of)
                    {$settledSide}
                    AND (ca.id = x.account_id OR ca.parent_id = x.account_id)
-                 GROUP BY link.advance_id
+                 GROUP BY link.advance_id, link.child_id, chd.document_kind
+            ), settled AS (
+                SELECT advance_id, SUM({$childSettled}) AS settled_czk, SUM({$childFunded}) AS funded_czk
+                  FROM settled_child
+                 GROUP BY advance_id
             ), deducted AS (
                 -- Čerpání po dvojicích záloha × konečná faktura (purchase_advance_deductions):
                 -- faktura, která odečítá víc záloh, nebo záloha čerpaná víc fakturami.
@@ -1762,20 +1785,23 @@ final class SaldoRepository
                    p.issue_date, p.due_date, p.status,
                    cl.id AS partner_id, cl.company_name AS partner_name,
                    cur.code AS currency_code,
-                   paid.paid_czk, COALESCE(s.settled_czk, 0) + COALESCE(dd.amount, 0) AS settled_czk,
+                   {$movement} AS paid_czk, COALESCE(s.settled_czk, 0) + COALESCE(dd.amount, 0) AS settled_czk,
                    (SELECT td.id FROM purchase_invoices td
                      WHERE td.supplier_id = p.supplier_id AND td.parent_purchase_invoice_id = p.id
                        AND td.document_kind = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')
                      ORDER BY td.id LIMIT 1) AS tax_document_id
-              FROM paid
-              JOIN purchase_invoices p ON p.id = paid.advance_id
+              FROM (SELECT advance_id FROM paid
+                    UNION
+                    SELECT advance_id FROM settled WHERE funded_czk > 0) src
+              JOIN purchase_invoices p ON p.id = src.advance_id
               JOIN params x ON x.supplier_id = p.supplier_id
               JOIN clients cl ON cl.id = p.vendor_id
               JOIN currencies cur ON cur.id = p.currency_id
+              LEFT JOIN paid ON paid.advance_id = p.id
               LEFT JOIN settled s ON s.advance_id = p.id
               LEFT JOIN deducted_sum dd ON dd.advance_id = p.id
              WHERE {$kindFilter}
-               AND " . self::advanceOpenFilterSql('paid.paid_czk', 'COALESCE(s.settled_czk, 0) + COALESCE(dd.amount, 0)')
+               AND " . self::advanceOpenFilterSql($movement, 'COALESCE(s.settled_czk, 0) + COALESCE(dd.amount, 0)')
                . self::partnerSql($partnerId)
                . self::dueBeforeSql('p', $dueBefore)
                . self::orderSql('p', $orderByDue);
