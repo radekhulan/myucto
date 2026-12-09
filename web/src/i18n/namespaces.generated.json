@@ -43,6 +43,7 @@
   ],
   "lazy": [
     "abra_flexi",
+    "accounting_view",
     "accrual_period",
     "accrual_suggest",
     "accruals",
@@ -384,6 +385,7 @@
       "integrations"
     ],
     "invoice-new": [
+      "accounting_view",
       "accrual_period",
       "accrual_suggest",
       "cash",
@@ -438,6 +440,7 @@
       "work_report_billing"
     ],
     "invoice-edit": [
+      "accounting_view",
       "accrual_period",
       "accrual_suggest",
       "cash",
@@ -602,6 +605,7 @@
       "purchase_invoice"
     ],
     "purchase-invoice-new": [
+      "accounting_view",
       "accrual_suggest",
       "automation",
       "capture_photo",
@@ -642,6 +646,7 @@
       "vendor"
     ],
     "purchase-invoice-edit": [
+      "accounting_view",
       "accrual_suggest",
       "automation",
       "capture_photo",

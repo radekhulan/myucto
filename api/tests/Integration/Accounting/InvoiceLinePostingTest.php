@@ -450,6 +450,42 @@ final class InvoiceLinePostingTest extends TestCase
         self::assertSame([], $preview['body']['lines']);
     }
 
+    #[Group('fulltext-transactions')]
+    public function testDraftPreviewReturnsDefaultAccountOfEachItem(): void
+    {
+        $items = [
+            $this->purchaseItem(['expense_kind' => 'material', 'order_index' => 0]),
+            $this->purchaseItem(['expense_kind' => 'service', 'unit_price_without_vat' => 3000, 'order_index' => 1]),
+        ];
+        $auto = $this->draftPreview('purchase-invoices', null, $this->purchasePayload($items));
+        $items[0]['expense_account_code'] = '548';
+        $manual = $this->draftPreview('purchase-invoices', null, $this->purchasePayload($items));
+
+        self::assertSame(200, $manual['status'], json_encode($manual['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame($auto['body']['item_defaults'], $manual['body']['item_defaults']);
+        self::assertSame([0, 1], array_column($manual['body']['item_defaults'], 'order_index'));
+        [$material, $service] = array_column($manual['body']['item_defaults'], 'account_code');
+        self::assertContains($material . '|debit|10000.00', self::signature($auto['body']['lines']));
+        self::assertContains($service . '|debit|3000.00', self::signature($auto['body']['lines']));
+        self::assertContains('548|debit|10000.00', self::signature($manual['body']['lines']));
+
+        $sale = [
+            $this->saleItem(['order_index' => 0]),
+            $this->saleItem(['unit_price_without_vat' => 3000, 'order_index' => 1]),
+        ];
+        $auto = $this->draftPreview('invoices', null, $this->invoicePayload($sale));
+        $sale[0]['revenue_account_code'] = '604';
+        $manual = $this->draftPreview('invoices', null, $this->invoicePayload($sale));
+
+        self::assertSame(200, $manual['status'], json_encode($manual['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame($auto['body']['item_defaults'], $manual['body']['item_defaults']);
+        self::assertSame([0, 1], array_column($manual['body']['item_defaults'], 'order_index'));
+        $default = $manual['body']['item_defaults'][0]['account_code'];
+        self::assertNotSame('604', $default);
+        self::assertContains($default . '|credit|13000.00', self::signature($auto['body']['lines']));
+        self::assertContains('604|credit|10000.00', self::signature($manual['body']['lines']));
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     /** @param list<array<string,mixed>> $lines @return list<string> */

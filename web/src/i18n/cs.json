@@ -165,6 +165,11 @@
     "category_hide": "Skrýt účtování",
     "category_hint": "Platí pro produkty, které mají tuto kategorii jako primární a vlastní účet či dimenzi nemají. Dědí se do podkategorií."
   },
+  "accounting_view": {
+    "show": "Účetní pohled",
+    "hide": "Skrýt účetní pohled",
+    "hint": "Rozbalí u všech položek účet, členění DPH a další podrobnosti. Výchozí stav řídí předvolba „Rozbalovat sekci Zaúčtování v detailu dokladů“."
+  },
   "accrual_period": {
     "show": "Časové rozlišení",
     "hide": "Skrýt časové rozlišení",
@@ -24780,13 +24785,13 @@
       "document_kind": "Typ dokladu",
       "issue_date": "Datum vystavení",
       "tax_date": "DUZP",
-      "tax_date_rc_hint": "U reverse charge se doklad zařazuje do DPH období podle DUZP (povinnost přiznat daň vzniká bez ohledu na doručení dokladu). U pořízení zboží z EU je DUZP dle § 25 ZDPH 15. den měsíce následujícího po dodání, pokud doklad nebyl vystaven dříve.",
+      "tax_date_rc_hint": "U reverse charge se doklad zařazuje do DPH období podle DUZP.",
       "due_date": "Splatnost",
       "received_at": "Datum přijetí",
       "received_at_source_import": "(z importu)",
       "delivery_date": "Datum dodání",
       "delivery_date_hint": "Datum dodání či převzetí uvedené na dokladu (Leistungsdatum, date of supply) - evidenční údaj, DUZP zůstává ve svém poli. U pořízení zboží z jiného členského státu z něj vzniká zákonné DUZP dle § 25 ZDPH; když ho nevyplníte, systém ho nedomýšlí a jen upozorní.",
-      "vat_claim_hint": "Nárok na odpočet DPH z tohoto dokladu spadá do období {period} - {basis}. Podle § 73 odst. 1 písm. a) ZDPH lze odpočet uplatnit nejdříve za období, ve kterém máte doklad k dispozici; samotné DUZP proto doklad do svého měsíce nestáhne, pokud byl vystaven nebo přijat později.",
+      "vat_claim_hint": "Nárok na odpočet DPH z tohoto dokladu spadá do období {period} - {basis}.",
       "vat_claim_basis": {
         "tax_date": "rozhoduje DUZP",
         "issue_date": "rozhoduje datum vystavení (dřív doklad nemůžete mít)",
@@ -24816,7 +24821,9 @@
       "note_above_items": "Poznámka nad položkami",
       "note_below_items": "Poznámka pod položkami",
       "advance_paid_amount": "Záloha uhrazená předem",
-      "vat_classification_code": "Klasifikace DPH (MFČR)"
+      "vat_classification_code": "Klasifikace DPH (MFČR)",
+      "tax_date_rc_hint_more": "Povinnost přiznat daň vzniká bez ohledu na doručení dokladu. U pořízení zboží z EU je DUZP dle § 25 ZDPH 15. den měsíce následujícího po dodání, pokud doklad nebyl vystaven dříve.",
+      "vat_claim_hint_more": "Podle § 73 odst. 1 písm. a) ZDPH lze odpočet uplatnit nejdříve za období, ve kterém máte doklad k dispozici; samotné DUZP proto doklad do svého měsíce nestáhne, pokud byl vystaven nebo přijat později."
     },
     "expense_kind": {
       "service": "Služba",
@@ -24858,6 +24865,8 @@
       "expense_kind_unset": "Neurčeno",
       "expense_account": "Účet položky",
       "expense_account_default": "Účet podle druhu nákladu",
+      "expense_account_default_resolved": "Podle druhu nákladu: {account}",
+      "account_column": "Účet",
       "details_open": "Zobrazit účet, členění DPH a kód zboží položky",
       "details_close": "Skrýt účet, členění DPH a kód zboží položky",
       "seller_item_code": "Kód zboží dodavatele",
@@ -25550,6 +25559,14 @@
         "draft": "Koncept",
         "cancelled": "Stornováno"
       }
+    },
+    "account_registry": {
+      "verified": "účet zveřejněný",
+      "verified_title": "Účet na faktuře je mezi účty, které dodavatel zveřejnil v registru plátců DPH.",
+      "not_listed": "účet nezveřejněný v registru",
+      "not_listed_title": "Účet na faktuře není mezi účty, které dodavatel zveřejnil v registru plátců DPH. Úhrada na nezveřejněný účet může založit ručení za DPH (§ 109 ZDPH).",
+      "unreliable": "nespolehlivý plátce",
+      "unreliable_title": "Dodavatel je v registru plátců DPH veden jako nespolehlivý plátce. Úhrada mu může založit ručení za DPH (§ 109 ZDPH)."
     }
   },
   "payment_order": {
@@ -27116,7 +27133,10 @@
     "bulk_actions": "Akce",
     "saved_filters_short": "Uložené",
     "item_colors_short": "Barvy",
-    "book_short": "Kniha"
+    "book_short": "Kniha",
+    "field_hint_show": "Zobrazit nápovědu",
+    "field_hint_more": "Více",
+    "field_hint_less": "Méně"
   },
   "markdown_editor": {
     "bold": "Tučně",
@@ -27211,7 +27231,8 @@
     "item_account": {
       "hint": "Účet jednotlivých položek: výnosový, u přefakturace i rozvahový (kromě saldokontních, daňových a peněžních účtů). Prázdné pole = účet produktu, jeho kategorie, pravidlo výnosů, jinak předkontace faktury.",
       "label": "Účet položky",
-      "placeholder": "podle produktu / dokladu"
+      "placeholder": "podle produktu / dokladu",
+      "placeholder_resolved": "podle produktu / dokladu: {account}"
     },
     "item_details": {
       "open": "Zobrazit podrobnosti položky",
@@ -28069,6 +28090,7 @@
     "stock_item_placeholder": "Skladová karta (volitelné)",
     "issued_stock_document": "Výdejka {number} vytvořena",
     "items_table": {
+      "account": "Účet",
       "description": "Popis",
       "qty": "Množ.",
       "unit": "Jed.",
@@ -28761,6 +28783,15 @@
       "call": "Zavolat",
       "email": "E-mail",
       "new_invoice": "Nová faktura"
+    },
+    "partner_info": {
+      "ic": "IČO {value}",
+      "dic": "DIČ {value}",
+      "vat_payer": "plátce DPH",
+      "non_vat_payer": "neplátce DPH",
+      "vat_unverified": "plátcovství neověřeno",
+      "non_vat_payer_with_vat": "Kontakt je na kartě veden jako neplátce DPH, doklad ale obsahuje DPH.",
+      "new_short": "Nový"
     }
   },
   "project": {

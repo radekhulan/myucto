@@ -21,6 +21,8 @@ const props = defineProps<{
   missing?: string[]
 }>()
 
+const emit = defineEmits<{ loaded: [preview: DraftPostingPreview | null] }>()
+
 const { t } = useI18n()
 
 const preview = ref<DraftPostingPreview | null>(null)
@@ -45,9 +47,11 @@ async function load(): Promise<void> {
     preview.value = data
     error.value = ''
     invalid.value = false
+    emit('loaded', data)
   } catch (e: any) {
     if (controller !== current || e?.code === 'ERR_CANCELED') return
     preview.value = null
+    emit('loaded', null)
     const status = Number(e?.response?.status)
     // Chybu zaúčtování (`stage: posting`) ukážeme hned s textem ze serveru; neutrální věta
     // patří jen neúplnému dokladu, který se ještě nedá uložit.
@@ -71,6 +75,7 @@ watch(key, (value) => {
     error.value = ''
     invalid.value = false
     loading.value = false
+    emit('loaded', null)
     return
   }
   timer = setTimeout(() => { void load() }, 700)

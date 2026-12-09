@@ -52,6 +52,14 @@ describe('ClientRegistryCheck', () => {
     expect(w.find('[data-test="registry-check"]').exists()).toBe(false)
   })
 
+  it('ikonová varianta nemá text, název registru nese title a aria-label', () => {
+    const w = mount(ClientRegistryCheck, { props: { clientId: 7, client: stored as never, iconOnly: true } })
+    const btn = w.find('[data-test="registry-check"]')
+    expect(btn.text()).toBe('')
+    expect(btn.attributes('title')).toBe('client.registry_check.title_ares')
+    expect(btn.attributes('aria-label')).toBe('client.registry_check.title_ares')
+  })
+
   it('bez IČO i DIČ je tlačítko neaktivní s důvodem', () => {
     const w = mountWith({ ...stored, ic: null, dic: null })
     const btn = w.find('[data-test="registry-check"]')

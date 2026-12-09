@@ -326,6 +326,7 @@ export interface DraftPostingPreview {
   balanced: boolean
   /** Id živého zápisu, když je doklad už zaúčtovaný (pak se nesimuluje a `lines` je prázdné). */
   already_posted: number | null
+  item_defaults?: Array<{ order_index: number, account_code: string }>
 }
 
 /**

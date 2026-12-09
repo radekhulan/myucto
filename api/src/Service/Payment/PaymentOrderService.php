@@ -930,7 +930,7 @@ final class PaymentOrderService
         $pBank = (string) preg_replace('/\D/', '', (string) ($payee['bank_code'] ?? ''));
 
         foreach ($accounts as $a) {
-            $aIban = strtoupper((string) ($a['iban'] ?? ''));
+            $aIban = strtoupper((string) preg_replace('/\s+/', '', (string) ($a['iban'] ?? '')));
             if ($payeeIban !== '' && $aIban !== '' && $payeeIban === $aIban) {
                 return true;
             }

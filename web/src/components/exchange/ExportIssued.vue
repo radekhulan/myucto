@@ -81,7 +81,7 @@ async function downloadExport() {
     if (type.value) params.set('type', type.value)
     if (format.value === 'pdf-zip' && mergePdf.value) params.set('merge_pdf', '1')
     if (format.value === 'pdf-zip' && mergePdf.value && signPdf.value) params.set('sign_pdf', '1')
-    const url = `/api/admin/export?${params.toString()}`
+    const url = `/api/invoices/export?${params.toString()}`
 
     // fetch + Blob → trigger download. Posíláme X-Supplier-Id explicitně (není to axios).
     const sid = requestSupplierId() || ''

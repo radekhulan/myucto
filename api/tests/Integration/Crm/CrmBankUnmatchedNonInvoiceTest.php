@@ -281,10 +281,11 @@ final class CrmBankUnmatchedNonInvoiceTest extends TestCase
             self::assertSame('Bankovní účet', $sheet->getCell('A5')->getValue());
             self::assertSame(self::TEST_ACCOUNT . '/' . self::TEST_BANK_CODE, $sheet->getCell('A6')->getValue());
             self::assertSame('Datum platby', $sheet->getCell('B5')->getValue());
-            self::assertSame('Částka', $sheet->getCell('F5')->getValue());
-            self::assertSame(10000.0, (float) $sheet->getCell('F6')->getValue());
-            self::assertSame(10000.0, (float) $sheet->getCell('F7')->getValue());
-            self::assertNull($sheet->getCell('F8')->getValue());
+            self::assertSame('VS', $sheet->getCell('F5')->getValue());
+            self::assertSame('Částka', $sheet->getCell('G5')->getValue());
+            self::assertSame(10000.0, (float) $sheet->getCell('G6')->getValue());
+            self::assertSame(10000.0, (float) $sheet->getCell('G7')->getValue());
+            self::assertNull($sheet->getCell('G8')->getValue());
         } finally {
             @unlink($path);
         }

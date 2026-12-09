@@ -59,13 +59,17 @@ import ItemPostingFields from '@/components/accounting/ItemPostingFields.vue'
 import DraftPostingPreviewPanel from '@/components/accounting/DraftPostingPreviewPanel.vue'
 import { partnerCounterAccount, useEditorPosting } from '@/composables/useEditorPosting'
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
-import type { PostingRule } from '@/api/accounting'
+import { useItemAccountingView } from '@/composables/useItemAccountingView'
+import type { DraftPostingPreview, PostingRule } from '@/api/accounting'
 import { detectAccrualPeriod, type AccrualPeriod } from '@/utils/accrualPeriod'
 import { reverseChargeCodeForKind } from '@/utils/reverseChargeSupplyCode'
 import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.vue'
 import VendorPicker from '@/components/purchase/VendorPicker.vue'
 import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'
+import InfoToggle from '@/components/ui/InfoToggle.vue'
+import PartnerIdentityLine, { type PartnerIdentityPart } from '@/components/clients/PartnerIdentityLine.vue'
+import { paymentOrdersApi, type PaymentAccountVerified } from '@/api/paymentOrders'
 import { clientsApi, type Client } from '@/api/clients'
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
@@ -924,6 +928,7 @@ async function loadInvoice(id: number) {
     }
     aiPostingSuggestion.value = inv.ai_posting_suggestion ?? null
     populate(inv)
+    void verifyPaymentAccount()
     void docDims.load(id, form.value.items)
     void loadExpenseSuggestions(id)
   } catch (e) {
@@ -1165,7 +1170,9 @@ function accrualVisible(it: PurchaseInvoiceItem, i: number): boolean {
 // Podrobnosti položky (účet, členění DPH) jsou zabalené za šipkou u druhu nákladu,
 // aby se řádek vešel na jeden řádek; rozbalené zůstávají, dokud je uživatel nezavře.
 const itemDetailsOpen = reactive(new Set<PurchaseInvoiceItem>())
+const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
 const showItemAccount = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.accounting_mode === 'double_entry')
+const accountColumn = computed(() => accountingView.value && showItemAccount.value)
 const ExpenseRuleTemplateModal = defineAsyncComponent(() => import('@/components/accounting/ExpenseRuleTemplateModal.vue'))
 const expenseRuleTemplateOpen = ref(false)
 // Stejné podmínky jako akce „Vytvořit nákladovou šablonu“ v detailu dokladu.
@@ -1203,6 +1210,40 @@ const postingErrorToast = useAccountingPeriodToast()
 onMounted(() => { void editorPosting.load() })
 /** Karta vybraného dodavatele (z VendorPickeru, bez dotazu navíc). */
 const vendorCard = ref<Client | null>(null)
+const vendorCardForForm = computed(() => (vendorCard.value?.id === form.value.vendor_id ? vendorCard.value : null))
+const accountVerification = ref<{ key: string; status: PaymentAccountVerified } | null>(null)
+let accountVerifyVersion = 0
+function paymentAccountKey(): string {
+  const f = form.value
+  return [f.vendor_id ?? '', f.payment_account_number.trim(), f.payment_bank_code.trim(), f.payment_iban.replace(/\s+/g, '').toUpperCase()].join('|')
+}
+async function verifyPaymentAccount() {
+  const version = ++accountVerifyVersion
+  const id = invoiceId.value
+  const f = form.value
+  if (!id || !f.vendor_id || (!f.payment_account_number.trim() && !f.payment_iban.trim())) {
+    accountVerification.value = null
+    return
+  }
+  const key = paymentAccountKey()
+  try {
+    const r = await paymentOrdersApi.verifyAccount(id)
+    if (version === accountVerifyVersion) accountVerification.value = { key, status: r.account_verified }
+  } catch {
+    if (version === accountVerifyVersion) accountVerification.value = null
+  }
+}
+const vendorAccountParts = computed<PartnerIdentityPart[]>(() => {
+  const v = accountVerification.value
+  if (!v || v.key !== paymentAccountKey()) return []
+  if (v.status === 'verified') {
+    return [{ key: 'account', text: t('purchase_invoice.account_registry.verified'), title: t('purchase_invoice.account_registry.verified_title') }]
+  }
+  if (v.status === 'not_listed' || v.status === 'unreliable') {
+    return [{ key: 'account', text: t(`purchase_invoice.account_registry.${v.status}`), warn: true, title: t(`purchase_invoice.account_registry.${v.status}_title`) }]
+  }
+  return []
+})
 /**
  * Závazek, který platí bez volby na řádku — nápověda v poli protiúčtu: účet z karty
  * dodavatele, jinak účet firmy pro zahraniční dodavatele (server ho dává jako
@@ -1227,11 +1268,23 @@ function itemEanInvalid(it: PurchaseInvoiceItem): boolean {
   for (let i = 0; i < ean.length - 1; i++) sum += Number(ean[i]) * (i % 2 === parity ? 3 : 1)
   return (10 - (sum % 10)) % 10 !== Number(ean[ean.length - 1])
 }
+function expenseAccountDefaultLabel(it: PurchaseInvoiceItem): string {
+  const account = editorPosting.itemDefaultAccount(form.value.items.indexOf(it))
+  return account ? t('purchase_invoice.items.expense_account_default_resolved', { account }) : t('purchase_invoice.items.expense_account_default')
+}
+function expenseAccountTitle(it: PurchaseInvoiceItem): string {
+  const code = it.expense_account_code
+  if (!code) return expenseAccountDefaultLabel(it)
+  const account = accountsForExpenseKind(it.expense_kind).find(a => a.account_code === code)
+  return account ? `${code} ${account.name}` : code
+}
 function toggleItemDetails(it: PurchaseInvoiceItem) {
   if (itemDetailsOpen.has(it)) itemDetailsOpen.delete(it)
   else itemDetailsOpen.add(it)
 }
 const vatClassHintOpen = ref(false)
+const fieldHintId = useId()
+const fieldHintOpen = reactive({ varsymbol: false, delivery: false, rc: false, vatClaim: false })
 const itemsDifferFromHeader = computed(() => form.value.items.some(itemClassDiffers))
 function applyHeaderClassificationToItems() {
   const code = form.value.vat_classification_code
@@ -2297,8 +2350,8 @@ useWindowTitle(
         </h2>
 
         <!-- Vendor + document kind -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
+        <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
+          <div data-test="vendor-header" class="min-w-0">
             <div class="flex gap-2">
               <div class="flex-1 min-w-0">
                 <VendorPicker
@@ -2308,16 +2361,17 @@ useWindowTitle(
                   @resolved="(v: Client | null) => { vendorCard = v }"
                 />
               </div>
-              <ClientRegistryCheck :client-id="form.vendor_id" button-class="mt-[26px]" @updated="onVendorRegistryUpdated" />
-              <button type="button" @click="vendorModalOpen = true"
+              <ClientRegistryCheck :client-id="form.vendor_id" :client="vendorCardForForm" icon-only button-class="mt-[26px]" @updated="onVendorRegistryUpdated" />
+              <button type="button" data-test="new-vendor" @click="vendorModalOpen = true"
                 class="cursor-pointer shrink-0 h-9 px-3 mt-[26px] inline-flex items-center gap-1.5 border border-primary-500/40 text-primary-700 hover:bg-primary-50 rounded-md text-sm font-medium"
-                :title="t('purchase_invoice.new_vendor')">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                :title="t('purchase_invoice.new_vendor')" :aria-label="t('purchase_invoice.new_vendor')">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
                 </svg>
-                <span class="hidden sm:inline">{{ t('purchase_invoice.new_vendor') }}</span>
+                <span class="hidden sm:inline">{{ t('client.partner_info.new_short') }}</span>
               </button>
             </div>
+            <PartnerIdentityLine :client="vendorCardForForm" :document-has-vat="totals.vat !== 0" :extra-parts="vendorAccountParts" />
           </div>
           <div>
             <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.document_kind') }}</label>
@@ -2445,11 +2499,14 @@ useWindowTitle(
             <p v-if="fieldErr('vendor_invoice_number')" class="text-xs text-danger-600 mt-1">{{ fieldErr('vendor_invoice_number') }}</p>
           </div>
           <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.varsymbol') }}</label>
-            <input v-model="form.varsymbol" type="text" maxlength="20"
+            <div class="flex items-center gap-1 mb-1">
+              <label :for="`${fieldHintId}-varsymbol-input`" class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.varsymbol') }}</label>
+              <InfoToggle v-model="fieldHintOpen.varsymbol" :controls="`${fieldHintId}-varsymbol`" />
+            </div>
+            <input :id="`${fieldHintId}-varsymbol-input`" v-model="form.varsymbol" type="text" maxlength="20"
                    class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono"
                    placeholder="PF2605001" />
-            <p class="text-xs text-neutral-500 mt-1 max-md:hidden">{{ t('purchase_invoice.fields.varsymbol_hint') }}</p>
+            <p v-show="fieldHintOpen.varsymbol" :id="`${fieldHintId}-varsymbol`" data-test="hint-varsymbol" class="text-xs text-neutral-500 mt-1">{{ t('purchase_invoice.fields.varsymbol_hint') }}</p>
           </div>
           <NumberSeriesSelect v-if="!form.varsymbol" class="sm:col-span-2"
             :scope="{ module: 'purchase-invoices' }" v-model="numberSeriesId" />
@@ -2476,27 +2533,36 @@ useWindowTitle(
           <!-- Datum dodání je EVIDENČNÍ vstup § 25 (DUZP zůstává v tax_date), proto až
                za povinnými daty a jen s vysvětlením, k čemu slouží. -->
           <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.delivery_date') }}</label>
+            <div class="flex items-center gap-1 mb-1">
+              <label class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.delivery_date') }}</label>
+              <InfoToggle v-model="fieldHintOpen.delivery" :controls="`${fieldHintId}-delivery`" />
+            </div>
             <DateInput v-model="form.delivery_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
         </div>
-        <p class="text-xs text-neutral-500 -mt-2 max-md:hidden">{{ t('purchase_invoice.fields.delivery_date_hint') }}</p>
+        <p v-show="fieldHintOpen.delivery" :id="`${fieldHintId}-delivery`" data-test="hint-delivery-date" class="text-xs text-neutral-500 -mt-2">{{ t('purchase_invoice.fields.delivery_date_hint') }}</p>
         <!-- RC: DPH období se řídí DUZP (§ 25 / § 24), ne datem vystavení — issue #117 -->
-        <p v-if="form.reverse_charge" class="text-xs text-neutral-500 -mt-2 max-md:hidden">
-          {{ t('purchase_invoice.fields.tax_date_rc_hint') }}
-        </p>
+        <div v-if="form.reverse_charge" data-test="hint-tax-date-rc" class="text-xs text-neutral-500 -mt-2">
+          <p>
+            {{ t('purchase_invoice.fields.tax_date_rc_hint') }}
+            <InfoToggle v-model="fieldHintOpen.rc" variant="link" :controls="`${fieldHintId}-rc`" />
+          </p>
+          <p v-show="fieldHintOpen.rc" :id="`${fieldHintId}-rc`" class="mt-1">{{ t('purchase_invoice.fields.tax_date_rc_hint_more') }}</p>
+        </div>
         <!-- Období odpočtu (§ 73/1/a) — issue #9: uživatel musí z formuláře poznat, do
              kterého období DPH doklad půjde a proč, ne to zjišťovat až z Knihy DPH. -->
         <div v-else-if="vatClaim" class="-mt-2 text-xs rounded-md px-3 py-2"
              :class="vatClaim.basis === 'received_at'
                ? 'bg-warning-50 text-warning-700 border border-warning-500/30'
                : 'bg-neutral-50 text-neutral-600 border border-neutral-200 max-md:hidden'">
-          <p>
+          <p data-test="hint-vat-claim">
             {{ t('purchase_invoice.fields.vat_claim_hint', {
               period: vatClaimPeriodLabel,
               basis: t('purchase_invoice.fields.vat_claim_basis.' + vatClaim.basis),
             }) }}
+            <InfoToggle v-model="fieldHintOpen.vatClaim" variant="link" :controls="`${fieldHintId}-vat-claim`" />
           </p>
+          <p v-show="fieldHintOpen.vatClaim" :id="`${fieldHintId}-vat-claim`" class="mt-1">{{ t('purchase_invoice.fields.vat_claim_hint_more') }}</p>
           <p v-if="vatClaim.basis === 'received_at'" class="mt-1">
             {{ t('purchase_invoice.fields.vat_claim_received_note') }}
           </p>
@@ -2505,20 +2571,31 @@ useWindowTitle(
         <!-- Currency + exchange rate -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.currency') }} <span class="text-danger-500">*</span></label>
-            <div class="flex items-center gap-2">
-              <select v-model="form.currency_id" required class="flex-1 h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
-                <option :value="null">—</option>
-                <option v-for="c in currencyOptions" :key="c.id" :value="c.id">
-                  {{ c.code }}{{ !c.is_active ? ' · ' + t('purchase_invoice.fields.currency_purchase_only') : '' }}
-                </option>
-              </select>
-              <button
-                type="button"
-                @click="showAddCurrency = true"
-                class="cursor-pointer h-10 px-3 text-sm border border-neutral-300 rounded-md hover:bg-neutral-50 whitespace-nowrap"
-                :title="t('purchase_invoice.fields.currency_add_hint')"
-              >+ měna</button>
+            <div data-test="currency-language-row" class="flex flex-wrap items-end gap-x-2 gap-y-3">
+              <div class="flex-1 min-w-[12rem]">
+                <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.currency') }} <span class="text-danger-500">*</span></label>
+                <div class="flex items-center gap-2">
+                  <select v-model="form.currency_id" required class="flex-1 min-w-0 h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
+                    <option :value="null">—</option>
+                    <option v-for="c in currencyOptions" :key="c.id" :value="c.id">
+                      {{ c.code }}{{ !c.is_active ? ' · ' + t('purchase_invoice.fields.currency_purchase_only') : '' }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    @click="showAddCurrency = true"
+                    class="cursor-pointer h-10 px-3 text-sm border border-neutral-300 rounded-md hover:bg-neutral-50 whitespace-nowrap"
+                    :title="t('purchase_invoice.fields.currency_add_hint')"
+                  >+ měna</button>
+                </div>
+              </div>
+              <div data-test="document-language" class="w-28 shrink-0">
+                <label :for="`${fieldHintId}-language`" class="block text-sm text-neutral-700 mb-1 whitespace-nowrap">{{ t('purchase_invoice.fields.language') }}</label>
+                <select :id="`${fieldHintId}-language`" v-model="form.language" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
+                  <option value="cs">CS</option>
+                  <option value="en">EN</option>
+                </select>
+              </div>
             </div>
             <p v-if="form.currency_id && !currencyOptions.find(c => c.id === form.currency_id)?.is_active"
                class="text-xs text-neutral-500 mt-1">
@@ -2535,7 +2612,7 @@ useWindowTitle(
           />
         </div>
 
-        <!-- Reverse charge + fixed asset + language -->
+        <!-- Reverse charge + fixed asset -->
         <div class="flex flex-wrap items-center gap-6 pt-2 border-t border-neutral-100">
           <label class="inline-flex items-center gap-2 text-sm">
             <input type="checkbox" v-model="form.reverse_charge" class="rounded" />
@@ -2558,13 +2635,6 @@ useWindowTitle(
             <input type="checkbox" v-model="form.prices_include_vat" class="rounded" />
             {{ t('purchase_invoice.fields.prices_include_vat') }}
           </label>
-          <div class="inline-flex items-center gap-2">
-            <label class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.language') }}:</label>
-            <select v-model="form.language" class="h-8 px-2 border border-neutral-300 rounded-md bg-surface text-sm">
-              <option value="cs">CS</option>
-              <option value="en">EN</option>
-            </select>
-          </div>
         </div>
       </div>
 
@@ -2572,10 +2642,19 @@ useWindowTitle(
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm">
         <header class="flex items-center justify-between px-5 py-3 border-b border-neutral-100">
           <h2 class="text-sm font-medium text-neutral-700">{{ t('purchase_invoice.items.title') }}</h2>
-          <button type="button" @click="addItem()" class="cursor-pointer px-3 h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-md font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
-            {{ t('purchase_invoice.items.add') }}
-          </button>
+          <div class="flex flex-wrap items-center justify-end gap-3">
+            <button v-if="form.items.length > 0" type="button" data-test="accounting-view-toggle"
+              :aria-pressed="accountingView" :title="t('accounting_view.hint')"
+              class="cursor-pointer text-xs hover:underline whitespace-nowrap"
+              :class="accountingView ? 'text-danger-600' : 'text-primary-700'"
+              @click="toggleAccountingView">
+              {{ accountingView ? t('accounting_view.hide') : t('accounting_view.show') }}
+            </button>
+            <button type="button" @click="addItem()" class="cursor-pointer px-3 h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-md font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+              {{ t('purchase_invoice.items.add') }}
+            </button>
+          </div>
         </header>
         <EmptyState v-if="form.items.length === 0" dense icon="doc"
           :title="t('purchase_invoice.items.empty')" :cta="t('purchase_invoice.items.add')" @action="addItem()" />
@@ -2584,12 +2663,12 @@ useWindowTitle(
         <table class="w-full text-sm border-collapse">
           <thead>
             <tr class="text-xs text-neutral-500 bg-neutral-50">
-              <th class="text-left py-2 pl-5 pr-2 font-normal">{{ t('purchase_invoice.items.description') }}</th>
+              <th class="text-left py-2 pl-5 pr-2 font-normal min-w-48" data-test="item-description-header">{{ t('purchase_invoice.items.description') }}</th>
               <th class="text-right py-2 px-1 font-normal w-20">{{ t('purchase_invoice.items.quantity') }}</th>
               <th class="text-left py-2 px-1 font-normal w-20">{{ t('purchase_invoice.items.unit') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ unitPriceHeaderLabel }}</th>
               <th class="text-left py-2 px-1 font-normal w-24">{{ t('purchase_invoice.items.vat_rate') }}</th>
-              <th class="text-left py-2 px-1 font-normal w-36">{{ t('purchase_invoice.items.expense_kind') }}</th>
+              <th class="text-left py-2 px-1 font-normal" :class="accountColumn ? 'w-44' : 'w-36'">{{ accountColumn ? t('purchase_invoice.items.account_column') : t('purchase_invoice.items.expense_kind') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ t('purchase_invoice.items.total_with_vat') }}</th>
               <th class="w-10 pr-3"></th>
             </tr>
@@ -2646,7 +2725,17 @@ useWindowTitle(
               </td>
               <td class="py-2 px-1 align-top">
                 <div class="flex items-center gap-1">
+                  <select v-if="accountColumn" v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
+                    :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : expenseAccountTitle(it)"
+                    :disabled="hasVatAllocations" data-test="item-account-column"
+                    class="min-w-0 w-full flex-1 h-9 px-1 border border-neutral-300 rounded bg-surface text-xs text-neutral-900 text-ellipsis disabled:bg-neutral-100 disabled:text-neutral-500">
+                    <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
+                    <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
+                      :value="it.expense_account_code">{{ it.expense_account_code }}</option>
+                    <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
+                  </select>
                   <select
+                    v-else
                     v-model="it.expense_kind"
                     :title="t('purchase_invoice.items.expense_kind_hint')"
                     class="min-w-0 flex-1 h-9 px-1 border rounded bg-surface text-sm"
@@ -2666,6 +2755,13 @@ useWindowTitle(
                     <svg class="w-4 h-4 transition-transform" :class="itemDetailsOpen.has(it) ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
                   </button>
                 </div>
+                <select v-if="accountColumn" v-model="it.expense_kind" data-test="item-kind-compact"
+                  :title="t('purchase_invoice.items.expense_kind_hint')" :aria-label="t('purchase_invoice.items.expense_kind')"
+                  class="mt-1 w-full h-7 px-1 border rounded bg-surface text-xs text-neutral-500"
+                  :class="needsKindAttention(it) ? 'border-danger-500' : 'border-transparent hover:border-neutral-300'">
+                  <option :value="null">{{ t('purchase_invoice.items.expense_kind_unset') }}</option>
+                  <option v-for="k in EXPENSE_KINDS" :key="k" :value="k">{{ t(`purchase_invoice.expense_kind.${k}`) }}</option>
+                </select>
                 <div v-if="aiProposalFor(it) && it.expense_kind !== aiProposalFor(it)!.kind" class="mt-1 flex flex-wrap items-center gap-1 text-xs text-neutral-600">
                   <span :title="aiProposalFor(it)!.reason">{{ t('purchase_invoice.extraction_review.proposal', { kind: t(`purchase_invoice.expense_kind.${aiProposalFor(it)!.kind}`), pct: Math.round(aiProposalFor(it)!.confidence * 100) }) }}</span>
                   <button type="button" class="text-primary-600 hover:underline" @click="it.expense_kind = aiProposalFor(it)!.kind">{{ t('purchase_invoice.extraction_review.apply') }}</button>
@@ -2705,19 +2801,19 @@ useWindowTitle(
             <tr v-if="itemDetailsOpen.has(it)" data-test="item-details-row">
               <td colspan="8" class="pb-2 pl-5 pr-3">
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <label v-if="showItemAccount" class="flex items-center gap-2 text-xs text-neutral-500"
+                  <label v-if="showItemAccount && !accountColumn" class="flex items-center gap-2 text-xs text-neutral-500"
                     :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : undefined">
                     <span class="shrink-0">{{ t('purchase_invoice.items.expense_account') }}</span>
                     <select v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
                       :disabled="hasVatAllocations" data-test="item-expense-account"
                       class="w-64 h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900 disabled:bg-neutral-100 disabled:text-neutral-500">
-                      <option :value="null">{{ t('purchase_invoice.items.expense_account_default') }}</option>
+                      <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
                       <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
                         :value="it.expense_account_code">{{ it.expense_account_code }}</option>
                       <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
                     </select>
                   </label>
-                  <span v-if="showItemAccount && hasVatAllocations" class="text-xs text-neutral-500" data-test="item-account-allocations">
+                  <span v-if="showItemAccount && !accountColumn && hasVatAllocations" class="text-xs text-neutral-500" data-test="item-account-allocations">
                     {{ t('purchase_invoice.items.expense_account_allocations') }}
                   </span>
                   <ItemPostingFields v-if="editorPosting.enabled.value" direction="purchase"
@@ -2883,7 +2979,7 @@ useWindowTitle(
                   <select v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
                     :disabled="hasVatAllocations"
                     class="mt-1 w-full h-10 px-2 border border-neutral-300 rounded bg-surface text-sm disabled:bg-neutral-100 disabled:text-neutral-500">
-                    <option :value="null">{{ t('purchase_invoice.items.expense_account_default') }}</option>
+                    <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
                     <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
                       :value="it.expense_account_code">{{ it.expense_account_code }}</option>
                     <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
@@ -3004,7 +3100,8 @@ useWindowTitle(
 
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
       <DraftPostingPreviewPanel v-if="editorPosting.enabled.value" source="purchase-invoices"
-        :doc-id="invoiceId" :payload="previewPayload" :missing="previewMissing" />
+        :doc-id="invoiceId" :payload="previewPayload" :missing="previewMissing"
+        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p)" />
 
       <!-- Box 2b: Rekapitulace DPH — editovatelná dle dokladu dodavatele (§ 73 ZDPH).
            Pod reverse-charge se skrývá (na dokladu zahr. dodavatele není česká DPH). -->

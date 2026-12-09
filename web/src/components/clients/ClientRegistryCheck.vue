@@ -23,6 +23,7 @@ const props = defineProps<{
   /** Kontakt z cache editoru; bez něj (nebo s jiným id) se karta dotáhne sama. */
   client?: Pick<Client, 'id' | 'ic' | 'dic' | 'country_iso2'> | null
   buttonClass?: string
+  iconOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -223,7 +224,7 @@ async function save() {
     <button type="button" data-test="registry-check" :class="[btnOutline('neutral'), 'shrink-0', buttonClass]"
       :disabled="!source" :title="buttonTitle" :aria-label="buttonTitle" @click="check">
       <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" /></svg>
-      {{ source === 'vies' ? 'VIES' : 'ARES' }}
+      <template v-if="!iconOnly">{{ source === 'vies' ? 'VIES' : 'ARES' }}</template>
     </button>
     <Modal v-if="open" :title="t('client.registry_check.modal_title', { source: usedSource === 'vies' ? 'VIES' : 'ARES' })"
       width-class="max-w-2xl" @close="open = false">

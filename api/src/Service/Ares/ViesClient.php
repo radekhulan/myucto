@@ -90,7 +90,28 @@ final class ViesClient
             return $soap;
         }
 
+        if ($country === 'CZ') {
+            return $this->tryCrpDph($number, $vatId, false);
+        }
+
         return ['valid' => false, 'source' => 'error'];
+    }
+
+    /**
+     * VIES REST vrací při přetížení nebo výpadku členského státu `isValid: false`
+     * s chybou v `userError` (MS_MAX_CONCURRENT_REQ, MS_UNAVAILABLE, TIMEOUT...).
+     * Taková odpověď o platnosti DIČ nic neříká a nesmí skončit jako „neplatné".
+     *
+     * @param array<string,mixed> $body
+     */
+    public static function isDefinitiveRestAnswer(array $body): bool
+    {
+        if (!array_key_exists('isValid', $body)) {
+            return false;
+        }
+        $error = strtoupper(trim((string) ($body['userError'] ?? '')));
+
+        return $error === '' || in_array($error, ['VALID', 'INVALID', 'INVALID_INPUT'], true);
     }
 
     /**
@@ -105,7 +126,7 @@ final class ViesClient
      *
      * @return array{valid:bool, name?:string, address?:string, parsed?:null, country?:string, vat_number?:string, group_registration?:bool, source:'crpdph'|'error'}
      */
-    private function tryCrpDph(string $number, string $vatId): array
+    private function tryCrpDph(string $number, string $vatId, bool $groupRegistration = true): array
     {
         try {
             $r = $this->crpdph->lookup($number);
@@ -125,7 +146,7 @@ final class ViesClient
             'country'            => 'CZ',
             'vat_number'         => $vatId,
             'source'             => 'crpdph',
-            'group_registration' => true,
+            'group_registration' => $groupRegistration,
         ];
     }
 
@@ -187,6 +208,10 @@ final class ViesClient
 
             $body = json_decode((string) $resp->getBody(), true);
             if (!is_array($body)) return null;
+            if (!self::isDefinitiveRestAnswer($body)) {
+                $this->logger->warning('VIES REST bez rozhodnutí: ' . (string) ($body['userError'] ?? 'chybí isValid'), ['vat' => $vatId]);
+                return null;
+            }
 
             $valid = (bool) ($body['isValid'] ?? false);
             $address = trim((string) ($body['address'] ?? ''));
