@@ -1,5 +1,8 @@
-import { describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+const getVatStatus = vi.fn()
+vi.mock('@/api/clients', () => ({ clientsApi: { getVatStatus: (id: number) => getVatStatus(id) } }))
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string, p?: Record<string, unknown>) => (p?.value ? `${key}:${p.value}` : key) }),
@@ -12,15 +15,42 @@ function line(client: Record<string, unknown> | null, documentHasVat = false, ex
 }
 
 describe('PartnerIdentityLine', () => {
+  beforeEach(() => getVatStatus.mockReset())
+
   it('skládá IČO, DIČ a plátcovství z karty', () => {
     const w = line({ ic: '12345678', dic: 'CZ12345678', is_vat_payer: true })
     expect(w.text()).toBe('client.partner_info.ic:12345678 · client.partner_info.dic:CZ12345678 · client.partner_info.vat_payer')
   })
 
-  it('chybějící údaje vynechá bez visících oddělovačů', () => {
-    const w = line({ ic: '', dic: null })
-    expect(w.text()).toBe('client.partner_info.vat_unverified')
-    expect(w.text()).not.toContain('·')
+  it('chybějící údaje vynechá bez visících oddělovačů a bez IČO ani DIČ nic neověřuje', () => {
+    const w = line({ id: 5, ic: '', dic: null, is_vat_payer: null })
+    expect(w.text()).toBe('')
+    expect(getVatStatus).not.toHaveBeenCalled()
+  })
+
+  it('nezjištěné plátcovství ověří na pozadí a ukáže výsledek z registru', async () => {
+    let resolve!: (v: unknown) => void
+    getVatStatus.mockReturnValue(new Promise((r) => { resolve = r }))
+    const w = line({ id: 7, ic: '49437381', dic: 'CZ49437381', is_vat_payer: null })
+    expect(getVatStatus).toHaveBeenCalledWith(7)
+    expect(w.get('[data-test="partner-identity-vat"]').text()).toBe('client.partner_info.vat_checking')
+    resolve({ id: 7, is_vat_payer: true, source: 'ares', ic: '49437381', dic: 'CZ49437381' })
+    await flushPromises()
+    expect(w.get('[data-test="partner-identity-vat"]').text()).toBe('client.partner_info.vat_payer')
+  })
+
+  it('když registry nerozhodnou, řekne to srozumitelně s nápovědou', async () => {
+    getVatStatus.mockResolvedValue({ id: 8, is_vat_payer: true, source: 'unknown', ic: '12345678', dic: null })
+    const w = line({ id: 8, ic: '12345678', is_vat_payer: null })
+    await flushPromises()
+    const vat = w.get('[data-test="partner-identity-vat"]')
+    expect(vat.text()).toBe('client.partner_info.vat_unknown')
+    expect(vat.attributes('title')).toBe('client.partner_info.vat_unknown_hint')
+  })
+
+  it('zjištěné plátcovství z karty znovu neověřuje', () => {
+    line({ id: 9, ic: '12345678', is_vat_payer: false })
+    expect(getVatStatus).not.toHaveBeenCalled()
   })
 
   it('neplátce na dokladu s DPH zvýrazní varováním s vysvětlením', () => {

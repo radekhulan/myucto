@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { Client } from '@/api/clients'
+import { clientsApi, type Client } from '@/api/clients'
 import type { PartnerDocumentCheck } from '@/api/partnerIdentity'
 import { btnOutlineSm } from '@/components/ui/buttonStyles'
 import { partnerChangeBlockedText, partnerIdentityMismatches } from './partnerIdentity'
@@ -13,6 +13,9 @@ export type PartnerIdentityPart = { key: string; text: string; warn?: boolean; t
  * dokladu). Údaje jsou z karty. S `documentCheck` porovná kartu s údaji uloženými na
  * dokladu (snapshot): do Knihy DPH a KH jde údaj z dokladu, takže rozdíl IČO nebo DIČ
  * ukáže upozornění s akcí „Převzít údaje z karty" (vlastní provedení dělá rodič).
+ *
+ * Karta s nezjištěným plátcovstvím (`is_vat_payer` null) se ověří na pozadí v ARES/VIES;
+ * výsledek uloží server na kartu, takže se dotaz pro tutéž kartu neopakuje.
  */
 const props = defineProps<{
   client: (Pick<Client, 'ic' | 'dic'> & { is_vat_payer?: boolean | null; id?: number | null }) | null
@@ -26,6 +29,25 @@ const emit = defineEmits<{ (e: 'take-from-card'): void }>()
 
 const { t } = useI18n()
 
+/** Výsledky ověření plátcovství v této relaci podle ID karty (null = registry nerozhodly). */
+const vatChecks = ref(new Map<number, boolean | null>())
+const vatChecking = ref<number | null>(null)
+const attempted = new Set<number>()
+
+watch(() => [props.client?.id, props.client?.is_vat_payer, props.client?.ic, props.client?.dic] as const, async ([id, isVatPayer, ic, dic]) => {
+  if (!id || isVatPayer != null || attempted.has(id) || !((ic ?? '').trim() || (dic ?? '').trim())) return
+  attempted.add(id)
+  vatChecking.value = id
+  try {
+    const r = await clientsApi.getVatStatus(id)
+    vatChecks.value.set(id, r.source === 'unknown' ? null : r.is_vat_payer)
+  } catch {
+    vatChecks.value.set(id, null)
+  } finally {
+    if (vatChecking.value === id) vatChecking.value = null
+  }
+}, { immediate: true })
+
 const parts = computed<PartnerIdentityPart[]>(() => {
   const c = props.client
   if (!c) return []
@@ -35,13 +57,17 @@ const parts = computed<PartnerIdentityPart[]>(() => {
   if (ic) out.push({ key: 'ic', text: t('client.partner_info.ic', { value: ic }) })
   // Slovenské DIČ s prefixem je IČ DPH (#120).
   if (dic) out.push({ key: 'dic', text: t(dic.toUpperCase().startsWith('SK') ? 'client.partner_info.ic_dph' : 'client.partner_info.dic', { value: dic }) })
-  if (c.is_vat_payer === true) {
+  const checked = c.id != null && vatChecks.value.has(c.id) ? vatChecks.value.get(c.id) : undefined
+  const isVatPayer = c.is_vat_payer ?? checked
+  if (isVatPayer === true) {
     out.push({ key: 'vat', text: t('client.partner_info.vat_payer') })
-  } else if (c.is_vat_payer === false) {
+  } else if (isVatPayer === false) {
     const warn = !!props.documentHasVat
     out.push({ key: 'vat', text: t('client.partner_info.non_vat_payer'), warn, title: warn ? t('client.partner_info.non_vat_payer_with_vat') : undefined })
-  } else {
-    out.push({ key: 'vat', text: t('client.partner_info.vat_unverified') })
+  } else if (c.id != null && vatChecking.value === c.id) {
+    out.push({ key: 'vat', text: t('client.partner_info.vat_checking') })
+  } else if (checked === null) {
+    out.push({ key: 'vat', text: t('client.partner_info.vat_unknown'), title: t('client.partner_info.vat_unknown_hint') })
   }
   return [...out, ...(props.extraParts ?? [])]
 })

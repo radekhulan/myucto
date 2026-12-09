@@ -29116,7 +29116,9 @@
       "ic_dph": "IČ DPH {value}",
       "vat_payer": "plátce DPH",
       "non_vat_payer": "neplátce DPH",
-      "vat_unverified": "plátcovství neověřeno",
+      "vat_checking": "ověřuji plátcovství DPH…",
+      "vat_unknown": "plátcovství DPH nezjištěno",
+      "vat_unknown_hint": "Registry ARES ani VIES teď plátcovství nepotvrdily. Zkuste to později, nebo plátce DPH nastavte na kartě kontaktu.",
       "non_vat_payer_with_vat": "Kontakt je na kartě veden jako neplátce DPH, doklad ale obsahuje DPH.",
       "new_short": "Nový"
     },

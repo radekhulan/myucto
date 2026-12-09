@@ -29116,7 +29116,9 @@
       "ic_dph": "VAT ID {value}",
       "vat_payer": "VAT payer",
       "non_vat_payer": "not a VAT payer",
-      "vat_unverified": "VAT status not verified",
+      "vat_checking": "checking VAT registration…",
+      "vat_unknown": "VAT registration unknown",
+      "vat_unknown_hint": "Neither ARES nor VIES confirmed the VAT registration right now. Try again later, or set the VAT payer flag on the contact card.",
       "non_vat_payer_with_vat": "The contact card says this is not a VAT payer, but the document includes VAT.",
       "new_short": "New"
     },
