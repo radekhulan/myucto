@@ -25557,6 +25557,14 @@
         "draft": "Draft",
         "cancelled": "Cancelled"
       }
+    },
+    "account_registry": {
+      "verified": "account published",
+      "verified_title": "The account on the invoice is among the accounts the vendor published in the VAT payer registry.",
+      "not_listed": "account not published in the registry",
+      "not_listed_title": "The account on the invoice is not among the accounts the vendor published in the VAT payer registry. Paying to an unpublished account may make you liable for the VAT (§ 109 of the Czech VAT Act).",
+      "unreliable": "unreliable VAT payer",
+      "unreliable_title": "The vendor is listed as an unreliable VAT payer in the registry. Paying them may make you liable for the VAT (§ 109 of the Czech VAT Act)."
     }
   },
   "payment_order": {

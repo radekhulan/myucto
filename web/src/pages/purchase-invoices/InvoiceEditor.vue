@@ -67,7 +67,8 @@ import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.v
 import VendorPicker from '@/components/purchase/VendorPicker.vue'
 import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'
-import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
+import PartnerIdentityLine, { type PartnerIdentityPart } from '@/components/clients/PartnerIdentityLine.vue'
+import { paymentOrdersApi, type PaymentAccountVerified } from '@/api/paymentOrders'
 import { clientsApi, type Client } from '@/api/clients'
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import CapturePhotoButton from '@/components/upload/CapturePhotoButton.vue'
@@ -926,6 +927,7 @@ async function loadInvoice(id: number) {
     }
     aiPostingSuggestion.value = inv.ai_posting_suggestion ?? null
     populate(inv)
+    void verifyPaymentAccount()
     void docDims.load(id, form.value.items)
     void loadExpenseSuggestions(id)
   } catch (e) {
@@ -1208,6 +1210,39 @@ onMounted(() => { void editorPosting.load() })
 /** Karta vybraného dodavatele (z VendorPickeru, bez dotazu navíc). */
 const vendorCard = ref<Client | null>(null)
 const vendorCardForForm = computed(() => (vendorCard.value?.id === form.value.vendor_id ? vendorCard.value : null))
+const accountVerification = ref<{ key: string; status: PaymentAccountVerified } | null>(null)
+let accountVerifyVersion = 0
+function paymentAccountKey(): string {
+  const f = form.value
+  return [f.vendor_id ?? '', f.payment_account_number.trim(), f.payment_bank_code.trim(), f.payment_iban.replace(/\s+/g, '').toUpperCase()].join('|')
+}
+async function verifyPaymentAccount() {
+  const version = ++accountVerifyVersion
+  const id = invoiceId.value
+  const f = form.value
+  if (!id || !f.vendor_id || (!f.payment_account_number.trim() && !f.payment_iban.trim())) {
+    accountVerification.value = null
+    return
+  }
+  const key = paymentAccountKey()
+  try {
+    const r = await paymentOrdersApi.verifyAccount(id)
+    if (version === accountVerifyVersion) accountVerification.value = { key, status: r.account_verified }
+  } catch {
+    if (version === accountVerifyVersion) accountVerification.value = null
+  }
+}
+const vendorAccountParts = computed<PartnerIdentityPart[]>(() => {
+  const v = accountVerification.value
+  if (!v || v.key !== paymentAccountKey()) return []
+  if (v.status === 'verified') {
+    return [{ key: 'account', text: t('purchase_invoice.account_registry.verified'), title: t('purchase_invoice.account_registry.verified_title') }]
+  }
+  if (v.status === 'not_listed' || v.status === 'unreliable') {
+    return [{ key: 'account', text: t(`purchase_invoice.account_registry.${v.status}`), warn: true, title: t(`purchase_invoice.account_registry.${v.status}_title`) }]
+  }
+  return []
+})
 /**
  * Závazek, který platí bez volby na řádku — nápověda v poli protiúčtu: účet z karty
  * dodavatele, jinak účet firmy pro zahraniční dodavatele (server ho dává jako
@@ -2333,7 +2368,7 @@ useWindowTitle(
                 <span class="hidden sm:inline">{{ t('client.partner_info.new_short') }}</span>
               </button>
             </div>
-            <PartnerIdentityLine :client="vendorCardForForm" :document-has-vat="totals.vat !== 0" />
+            <PartnerIdentityLine :client="vendorCardForForm" :document-has-vat="totals.vat !== 0" :extra-parts="vendorAccountParts" />
           </div>
           <div>
             <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.document_kind') }}</label>

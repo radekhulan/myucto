@@ -25557,6 +25557,14 @@
         "draft": "Koncept",
         "cancelled": "Stornováno"
       }
+    },
+    "account_registry": {
+      "verified": "účet zveřejněný",
+      "verified_title": "Účet na faktuře je mezi účty, které dodavatel zveřejnil v registru plátců DPH.",
+      "not_listed": "účet nezveřejněný v registru",
+      "not_listed_title": "Účet na faktuře není mezi účty, které dodavatel zveřejnil v registru plátců DPH. Úhrada na nezveřejněný účet může založit ručení za DPH (§ 109 ZDPH).",
+      "unreliable": "nespolehlivý plátce",
+      "unreliable_title": "Dodavatel je v registru plátců DPH veden jako nespolehlivý plátce. Úhrada mu může založit ručení za DPH (§ 109 ZDPH)."
     }
   },
   "payment_order": {

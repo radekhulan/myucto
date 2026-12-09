@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   release: null as null | (() => void),
   listAccounts: vi.fn(),
   vendor: null as null | Record<string, unknown>,
+  verifyAccount: vi.fn(),
 }))
 const phoneRef = ref(false)
 
@@ -62,6 +63,7 @@ vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: vi.fn().mockResolvedVal
 vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: { list: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/settings', () => ({ settingsApi: { createCurrency: vi.fn() } }))
 vi.mock('@/api/clients', () => ({ clientsApi: { getVatStatus: vi.fn() } }))
+vi.mock('@/api/paymentOrders', () => ({ paymentOrdersApi: { verifyAccount: m.verifyAccount } }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e) }))
 vi.mock('@/composables/useFormat', () => ({ formatMoney: (v: number, c?: string) => `${v} ${c ?? ''}`.trim() }))
 vi.mock('@/composables/useToast', () => ({
@@ -146,6 +148,7 @@ describe('InvoiceEditor.vue (přijaté) - hlavička dodavatele', () => {
     m.release = null
     m.listAccounts.mockReset().mockResolvedValue([])
     m.vendor = { id: 5, company_name: 'Dodavatel s.r.o.', ic: '12345678', dic: 'CZ12345678', country_iso2: 'CZ', is_vat_payer: true }
+    m.verifyAccount.mockReset().mockResolvedValue({ account_verified: 'na', found: false, unreliable: null, accounts: [], dic: null })
     setLoadedDisplayPrefs({})
     phoneRef.value = false
   })
@@ -183,5 +186,62 @@ describe('InvoiceEditor.vue (přijaté) - hlavička dodavatele', () => {
     expect(vat.text()).toBe('client.partner_info.non_vat_payer')
     expect(vat.classes()).toContain('text-warning-700')
     expect(wrapper.get('[data-test="vendor-header"] [data-test="partner-identity"]').text()).not.toContain('dic')
+  })
+
+  const withIban = () => ({ ...makeInvoice(), payment_iban: 'DE09100700000987654300' }) as unknown as PurchaseInvoice
+  const accountPart = (w: Awaited<ReturnType<typeof mounted>>) => w.find('[data-test="vendor-header"] [data-test="partner-identity-account"]')
+
+  it('účet nezveřejněný v registru plátců ukáže varováním s vysvětlením', async () => {
+    m.get.mockResolvedValue(withIban())
+    m.verifyAccount.mockResolvedValue({ account_verified: 'not_listed', found: true, unreliable: false, accounts: ['DE64100700000123456700'], dic: 'CZ12345678' })
+    const wrapper = await mounted()
+    expect(m.verifyAccount).toHaveBeenCalledTimes(1)
+    expect(m.verifyAccount).toHaveBeenCalledWith(301)
+    const part = accountPart(wrapper)
+    expect(part.text()).toBe('purchase_invoice.account_registry.not_listed')
+    expect(part.classes()).toContain('text-warning-700')
+    expect(part.attributes('title')).toBe('purchase_invoice.account_registry.not_listed_title')
+  })
+
+  it('zveřejněný účet je nenápadný, neověřitelný se neukáže', async () => {
+    m.get.mockResolvedValue(withIban())
+    m.verifyAccount.mockResolvedValue({ account_verified: 'verified', found: true, unreliable: false, accounts: [], dic: 'CZ12345678' })
+    const verified = await mounted()
+    expect(accountPart(verified).text()).toBe('purchase_invoice.account_registry.verified')
+    expect(accountPart(verified).classes()).not.toContain('text-warning-700')
+    verified.unmount()
+
+    m.verifyAccount.mockResolvedValue({ account_verified: 'na', found: false, unreliable: null, accounts: [], dic: null })
+    const na = await mounted()
+    expect(accountPart(na).exists()).toBe(false)
+  })
+
+  it('bez účtu se registr nevolá a chyba ověření editor nerozbije', async () => {
+    const noAccount = await mounted()
+    expect(m.verifyAccount).not.toHaveBeenCalled()
+    expect(accountPart(noAccount).exists()).toBe(false)
+    noAccount.unmount()
+
+    m.get.mockResolvedValue(withIban())
+    m.verifyAccount.mockRejectedValue(new Error('crpdph down'))
+    const failed = await mounted()
+    expect(m.verifyAccount).toHaveBeenCalledTimes(1)
+    expect(accountPart(failed).exists()).toBe(false)
+    expect(failed.find('[data-test="vendor-header"] [data-test="partner-identity"]').exists()).toBe(true)
+  })
+
+  it('po změně účtu ve formuláři stav uloženého účtu zmizí a při psaní se registr nevolá', async () => {
+    m.get.mockResolvedValue(withIban())
+    m.verifyAccount.mockResolvedValue({ account_verified: 'not_listed', found: true, unreliable: false, accounts: [], dic: 'CZ12345678' })
+    const wrapper = await mounted()
+    expect(accountPart(wrapper).exists()).toBe(true)
+    const vm = wrapper.vm as unknown as { form: { payment_iban: string } }
+    vm.form.payment_iban = 'DE64100700000123456700'
+    await flushPromises()
+    expect(accountPart(wrapper).exists()).toBe(false)
+    expect(m.verifyAccount).toHaveBeenCalledTimes(1)
+    vm.form.payment_iban = 'DE09 1007 0000 0987 6543 00'
+    await flushPromises()
+    expect(accountPart(wrapper).exists()).toBe(true)
   })
 })
