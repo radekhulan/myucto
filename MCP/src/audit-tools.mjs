@@ -253,6 +253,12 @@ export const AUDIT_TOOLS = [
       group_by: str('Seskupení výsledků.', { enum: ['none', 'client', 'item'] }),
       page: PAGING.page, per_page: int('Záznamů na stránce.', { minimum: 1, maximum: 500 }),
     }, '/stock/reports/sales', ['date_from', 'date_to', 'client_id', 'category_id', 'warehouse_id', 'stock_item_id', 'query', 'group_by', 'page', 'per_page'], [], { query: 'q' }),
+  read('recycling_fee_summary', 'Prodané recyklační příspěvky',
+    'Podklad k hlášení kolektivnímu systému (zákon č. 542/2020 Sb.): řádky recyklačního příspěvku vystavených '
+    + 'faktur a dobropisů podle DUZP, sečtené po typu poplatku a skupině kolektivního systému. Dobropisy jsou '
+    + 'vrácené množství a částku odečítají; částky bez DPH v Kč.', {
+      date_from: date('Od data DUZP, jinak 1. 1. aktuálního roku.'), date_to: date('Do data DUZP, jinak dnešek.'),
+    }, '/invoices/recycling-fees'),
   {
     name: 'intrastat_preview',
     api: false,

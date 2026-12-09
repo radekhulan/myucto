@@ -5627,6 +5627,15 @@
       ]
     ]
   },
+  "recycling_fee_summary": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/invoices/recycling-fees"
+      ]
+    ]
+  },
   "reminder_effectiveness": {
     "write": false,
     "api": [

@@ -73,6 +73,7 @@ const routes = [
   ['get_document_request', { id: 9 }, '/document-requests/9'],
   ['catalog_changes', {}, '/catalog/changes'],
   ['stock_sales_report', {}, '/stock/reports/sales'],
+  ['recycling_fee_summary', { date_from: '2026-01-01' }, '/invoices/recycling-fees'],
   ['intrastat_preview', { period: '2026-09', direction: 'arrival' }, '/stock/intrastat/preview', 'POST_READ'],
 ];
 
