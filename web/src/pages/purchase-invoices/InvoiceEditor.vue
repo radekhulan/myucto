@@ -78,7 +78,7 @@ import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vu
 import PaymentCurrencyBlock from '@/components/purchase/PaymentCurrencyBlock.vue'
 import ExchangeRateInput from '@/components/purchase/ExchangeRateInput.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnFilledSm, btnIconSm, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formControl, formInput } from '@/components/ui/formStyles'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
@@ -1180,7 +1180,10 @@ function accrualBadgeTitle(it: PurchaseInvoiceItem): string {
   })
 }
 const showItemAccount = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.accounting_mode === 'double_entry')
+/** V účetním pohledu je účet v podřádku pod položkou, ne v detailu. */
 const accountColumn = computed(() => accountingView.value && showItemAccount.value)
+/** Účetní pohled nemá sloupec druhu nákladu, druh i účet jsou v podřádku. */
+const itemColumns = computed(() => accountingView.value ? 7 : 8)
 const ExpenseRuleTemplateModal = defineAsyncComponent(() => import('@/components/accounting/ExpenseRuleTemplateModal.vue'))
 const expenseRuleTemplateOpen = ref(false)
 // Stejné podmínky jako akce „Vytvořit nákladovou šablonu“ v detailu dokladu.
@@ -2652,9 +2655,9 @@ useWindowTitle(
           <div class="flex flex-wrap items-center justify-end gap-3">
             <button v-if="form.items.length > 0" type="button" data-test="accounting-view-toggle"
               :aria-pressed="accountingView" :title="t('accounting_view.hint')"
-              class="cursor-pointer text-xs hover:underline whitespace-nowrap"
-              :class="accountingView ? 'text-danger-600' : 'text-primary-700'"
+              :class="[btnOutline(accountingView ? 'primary' : 'neutral'), 'h-8!', accountingView ? 'bg-primary-50' : '']"
               @click="toggleAccountingView">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.book" /></svg>
               {{ accountingView ? t('accounting_view.hide') : t('accounting_view.show') }}
             </button>
             <button type="button" @click="addItem()" class="cursor-pointer px-3 h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-md font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -2675,14 +2678,14 @@ useWindowTitle(
               <th class="text-left py-2 px-1 font-normal w-20">{{ t('purchase_invoice.items.unit') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ unitPriceHeaderLabel }}</th>
               <th class="text-left py-2 px-1 font-normal w-24">{{ t('purchase_invoice.items.vat_rate') }}</th>
-              <th class="text-left py-2 px-1 font-normal" :class="accountColumn ? 'w-44' : 'w-36'">{{ accountColumn ? t('purchase_invoice.items.account_column') : t('purchase_invoice.items.expense_kind') }}</th>
+              <th v-if="!accountingView" class="text-left py-2 px-1 font-normal w-36">{{ t('purchase_invoice.items.expense_kind') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ t('purchase_invoice.items.total_with_vat') }}</th>
-              <th class="w-10 pr-3"></th>
+              <th class="pr-3" :class="accountingView ? 'w-20' : 'w-10'"></th>
             </tr>
           </thead>
           <tbody>
             <template v-for="(it, i) in form.items" :key="rowKey(it)">
-            <tr class="border-t border-neutral-200" :class="needsKindAttention(it) ? 'bg-danger-50/40 outline outline-2 -outline-offset-2 outline-danger-500/60' : ''">
+            <tr class="border-t border-neutral-200" :class="needsKindAttention(it) ? (accountingView ? 'bg-danger-50/40' : 'bg-danger-50/40 outline outline-2 -outline-offset-2 outline-danger-500/60') : ''">
               <td class="py-2 pl-5 pr-2">
                 <div class="flex items-start gap-1">
                 <StockDescriptionField
@@ -2709,7 +2712,7 @@ useWindowTitle(
                 <p v-if="fieldErr(`items.${i}.description`)" class="text-xs text-danger-600 mt-1">{{ fieldErr(`items.${i}.description`) }}</p>
                 <span v-if="it.advance_purchase_invoice_id" class="inline-flex mt-1 px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200"
                   :title="t('purchase_invoice.advance_deduction.badge_hint')">{{ t('purchase_invoice.advance_deduction.badge') }}</span>
-                <AccrualSuggestionHint v-if="accrualSuggestionFor(it)"
+                <AccrualSuggestionHint v-if="!accountingView && accrualSuggestionFor(it)"
                   :from="accrualSuggestionFor(it)!.from" :to="accrualSuggestionFor(it)!.to"
                   @apply="applyAccrualSuggestion(it)" @dismiss="dismissAccrualSuggestion(it)" />
               </td>
@@ -2730,19 +2733,9 @@ useWindowTitle(
                   <option v-for="v in vatRates" :key="v.id" :value="v.id">{{ vatRateLabel(v) }}</option>
                 </select>
               </td>
-              <td class="py-2 px-1 align-top">
+              <td v-if="!accountingView" class="py-2 px-1 align-top">
                 <div class="flex items-center gap-1">
-                  <select v-if="accountColumn" v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
-                    :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : expenseAccountTitle(it)"
-                    :disabled="hasVatAllocations" data-test="item-account-column"
-                    class="min-w-0 w-full flex-1 h-9 px-1 border border-neutral-300 rounded bg-surface text-xs text-neutral-900 text-ellipsis disabled:bg-neutral-100 disabled:text-neutral-500">
-                    <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
-                    <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
-                      :value="it.expense_account_code">{{ it.expense_account_code }}</option>
-                    <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
-                  </select>
                   <select
-                    v-else
                     v-model="it.expense_kind"
                     :title="t('purchase_invoice.items.expense_kind_hint')"
                     class="min-w-0 flex-1 h-9 px-1 border rounded bg-surface text-sm"
@@ -2762,13 +2755,6 @@ useWindowTitle(
                     <svg class="w-4 h-4 transition-transform" :class="itemDetailsOpen.has(it) ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
                   </button>
                 </div>
-                <select v-if="accountColumn" v-model="it.expense_kind" data-test="item-kind-compact"
-                  :title="t('purchase_invoice.items.expense_kind_hint')" :aria-label="t('purchase_invoice.items.expense_kind')"
-                  class="mt-1 w-full h-7 px-1 border rounded bg-surface text-xs text-neutral-500"
-                  :class="needsKindAttention(it) ? 'border-danger-500' : 'border-transparent hover:border-neutral-300'">
-                  <option :value="null">{{ t('purchase_invoice.items.expense_kind_unset') }}</option>
-                  <option v-for="k in EXPENSE_KINDS" :key="k" :value="k">{{ t(`purchase_invoice.expense_kind.${k}`) }}</option>
-                </select>
                 <div v-if="aiProposalFor(it) && it.expense_kind !== aiProposalFor(it)!.kind" class="mt-1 flex flex-wrap items-center gap-1 text-xs text-neutral-600">
                   <span :title="aiProposalFor(it)!.reason">{{ t('purchase_invoice.extraction_review.proposal', { kind: t(`purchase_invoice.expense_kind.${aiProposalFor(it)!.kind}`), pct: Math.round(aiProposalFor(it)!.confidence * 100) }) }}</span>
                   <button type="button" class="text-primary-600 hover:underline" @click="it.expense_kind = aiProposalFor(it)!.kind">{{ t('purchase_invoice.extraction_review.apply') }}</button>
@@ -2779,45 +2765,103 @@ useWindowTitle(
                   @apply="applySuggestion(it)"
                   @dismiss="dismissSuggestion(it)"
                 />
-                <button v-if="!showAccrual && hasAccrual(it)" type="button" data-test="item-accrual-badge"
+                <button v-if="hasAccrual(it)" type="button" data-test="item-accrual-badge"
                   :title="accrualBadgeTitle(it)" @click="toggleAccountingView"
                   class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('purchase_invoice.items.accrual_badge') }}</button>
-                <button v-if="showAccrual && !accrualVisible(it, i)"
-                  type="button"
-                  @click="toggleAccrual(it, i)"
-                  :title="t('purchase_invoice.items.accrual_hint')"
-                  class="mt-1 text-xs text-primary-600 hover:underline"
-                >
-                  {{ t('purchase_invoice.items.accrual_add') }}
-                </button>
               </td>
               <td class="py-2 px-1">
                 <input :value="itemTotal(it).with" @change="setItemGross(it, ($event.target as HTMLInputElement).value)"
                   type="text" inputmode="decimal" :title="t('purchase_invoice.items.gross_edit_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-sm text-right font-mono" />
               </td>
-              <td class="py-2 px-1 pr-3 text-center">
-                <button type="button" @click="removeItem(i)" class="cursor-pointer w-8 h-8 inline-flex items-center justify-center text-neutral-400 hover:text-danger-600 hover:bg-danger-50 rounded" :title="t('purchase_invoice.items.remove')">✕</button>
+              <td class="py-2 px-1 pr-3">
+                <div class="flex items-center justify-end gap-1">
+                  <button v-if="accountingView" type="button" data-test="item-details-toggle"
+                    :title="itemDetailsOpen.has(it) ? t('purchase_invoice.items.details_close') : t('purchase_invoice.items.details_open')"
+                    :aria-expanded="itemDetailsOpen.has(it)"
+                    class="shrink-0 w-8 h-8 inline-flex items-center justify-center rounded border"
+                    :class="itemDetailsFilled(it)
+                      ? 'border-primary-300 bg-primary-50 text-primary-700'
+                      : itemDetailsOpen.has(it) ? 'border-neutral-300 bg-neutral-100 text-neutral-700' : 'border-transparent text-neutral-400 hover:text-neutral-700 hover:border-neutral-300'"
+                    @click="toggleItemDetails(it)">
+                    <svg class="w-4 h-4 transition-transform" :class="itemDetailsOpen.has(it) ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
+                  </button>
+                  <button type="button" @click="removeItem(i)" class="cursor-pointer w-8 h-8 inline-flex items-center justify-center text-neutral-400 hover:text-danger-600 hover:bg-danger-50 rounded" :title="t('purchase_invoice.items.remove')">✕</button>
+                </div>
               </td>
             </tr>
-            <tr v-if="showAccrual && accrualVisible(it, i)" data-test="item-accrual-row">
-              <td colspan="8" class="pb-2 pl-5 pr-3">
-                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-500">
-                  <span class="whitespace-nowrap" :title="t('purchase_invoice.items.accrual_hint')">{{ t('purchase_invoice.items.accrual_period') }}</span>
-                  <DateInput v-model="it.accrual_from" :title="t('purchase_invoice.items.accrual_from')" :aria-label="t('purchase_invoice.items.accrual_from')"
-                    class="w-36 h-8 px-1 border border-neutral-300 rounded bg-surface text-xs" />
-                  <span aria-hidden="true">–</span>
-                  <DateInput v-model="it.accrual_to" :title="t('purchase_invoice.items.accrual_to')" :aria-label="t('purchase_invoice.items.accrual_to')"
-                    class="w-36 h-8 px-1 border border-neutral-300 rounded bg-surface text-xs" />
-                  <button type="button" data-test="item-accrual-remove" @click="toggleAccrual(it, i)"
-                    class="ml-1 whitespace-nowrap text-primary-600 hover:underline">{{ t('purchase_invoice.items.accrual_remove') }}</button>
+            <!-- Účetní pohled: účet, druh a časové rozlišení v jedné lince pod cenou položky. -->
+            <tr v-if="accountingView" data-test="item-accounting-row"
+              :class="needsKindAttention(it) ? 'bg-danger-50/40' : ''">
+              <td :colspan="itemColumns" class="pb-2 pl-5 pr-3">
+                <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-1.5 text-xs text-neutral-500">
+                  <span v-if="showItemAccount && hasVatAllocations" class="text-neutral-500" data-test="item-account-allocations">
+                    {{ t('purchase_invoice.items.expense_account_allocations') }}
+                  </span>
+                  <label v-if="showItemAccount" class="flex min-w-0 items-center gap-1.5"
+                    :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : expenseAccountTitle(it)">
+                    <span class="shrink-0">{{ t('purchase_invoice.items.account_column') }}</span>
+                    <select v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
+                      :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : expenseAccountTitle(it)"
+                      :disabled="hasVatAllocations" data-test="item-account-column"
+                      class="w-64 max-w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-xs text-neutral-900 text-ellipsis disabled:bg-neutral-100 disabled:text-neutral-500">
+                      <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
+                      <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
+                        :value="it.expense_account_code">{{ it.expense_account_code }}</option>
+                      <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
+                    </select>
+                  </label>
+                  <label class="flex items-center gap-1.5" :title="t('purchase_invoice.items.expense_kind_hint')">
+                    <span class="shrink-0">{{ t('purchase_invoice.items.kind_short') }}</span>
+                    <select v-model="it.expense_kind" data-test="item-kind-compact"
+                      :aria-label="t('purchase_invoice.items.expense_kind')"
+                      class="w-36 h-8 px-1 border rounded bg-surface text-xs text-neutral-900"
+                      :class="needsKindAttention(it) ? 'border-danger-500' : 'border-neutral-300'">
+                      <option :value="null">{{ t('purchase_invoice.items.expense_kind_unset') }}</option>
+                      <option v-for="k in EXPENSE_KINDS" :key="k" :value="k">{{ t(`purchase_invoice.expense_kind.${k}`) }}</option>
+                    </select>
+                  </label>
+                  <div v-if="accrualVisible(it, i)" data-test="item-accrual-row" class="flex items-center gap-1.5">
+                    <span class="whitespace-nowrap" :title="t('purchase_invoice.items.accrual_hint')">{{ t('purchase_invoice.items.accrual_period') }}</span>
+                    <DateInput v-model="it.accrual_from" :title="t('purchase_invoice.items.accrual_from')" :aria-label="t('purchase_invoice.items.accrual_from')"
+                      class="w-32 h-8 px-1 border border-neutral-300 rounded bg-surface text-xs text-neutral-900" />
+                    <span aria-hidden="true">–</span>
+                    <DateInput v-model="it.accrual_to" :title="t('purchase_invoice.items.accrual_to')" :aria-label="t('purchase_invoice.items.accrual_to')"
+                      class="w-32 h-8 px-1 border border-neutral-300 rounded bg-surface text-xs text-neutral-900" />
+                    <button type="button" data-test="item-accrual-remove" @click="toggleAccrual(it, i)"
+                      :title="t('purchase_invoice.items.accrual_remove')" :aria-label="t('purchase_invoice.items.accrual_remove')"
+                      :class="btnIconSm('neutral')">
+                      <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+                    </button>
+                  </div>
+                  <button v-else type="button" data-test="item-accrual-add" @click="toggleAccrual(it, i)"
+                    :title="t('purchase_invoice.items.accrual_hint')" :class="btnOutlineSm('neutral')">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.calendar" /></svg>
+                    {{ t('purchase_invoice.items.accrual_add') }}
+                  </button>
+                  <div v-if="aiProposalFor(it) && it.expense_kind !== aiProposalFor(it)!.kind" class="basis-full flex flex-wrap items-center justify-end gap-1 text-neutral-600">
+                    <span :title="aiProposalFor(it)!.reason">{{ t('purchase_invoice.extraction_review.proposal', { kind: t(`purchase_invoice.expense_kind.${aiProposalFor(it)!.kind}`), pct: Math.round(aiProposalFor(it)!.confidence * 100) }) }}</span>
+                    <button type="button" class="text-primary-600 hover:underline" @click="it.expense_kind = aiProposalFor(it)!.kind">{{ t('purchase_invoice.extraction_review.apply') }}</button>
+                  </div>
+                  <div v-if="suggestionFor(it)" class="basis-full flex justify-end">
+                    <ExpenseKindSuggestionHint class="max-w-2xl"
+                      :suggestion="suggestionFor(it)!"
+                      @apply="applySuggestion(it)"
+                      @dismiss="dismissSuggestion(it)"
+                    />
+                  </div>
+                  <div v-if="accrualSuggestionFor(it)" class="basis-full flex justify-end">
+                    <AccrualSuggestionHint
+                      :from="accrualSuggestionFor(it)!.from" :to="accrualSuggestionFor(it)!.to"
+                      @apply="applyAccrualSuggestion(it)" @dismiss="dismissAccrualSuggestion(it)" />
+                  </div>
                 </div>
               </td>
             </tr>
             <tr v-if="itemDetailsOpen.has(it)" data-test="item-details-row">
-              <td colspan="8" class="pb-2 pl-5 pr-3">
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <label v-if="showItemAccount && !accountColumn" class="flex items-center gap-2 text-xs text-neutral-500"
+              <td :colspan="itemColumns" class="pb-2 pl-5 pr-3">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-neutral-500" :class="accountingView ? 'justify-end' : ''">
+                  <label v-if="showItemAccount && !accountColumn" class="flex items-center gap-2"
                     :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : undefined">
                     <span class="shrink-0">{{ t('purchase_invoice.items.expense_account') }}</span>
                     <select v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
@@ -2829,19 +2873,19 @@ useWindowTitle(
                       <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
                     </select>
                   </label>
-                  <span v-if="showItemAccount && !accountColumn && hasVatAllocations" class="text-xs text-neutral-500" data-test="item-account-allocations">
+                  <span v-if="showItemAccount && !accountColumn && hasVatAllocations" data-test="item-account-allocations">
                     {{ t('purchase_invoice.items.expense_account_allocations') }}
                   </span>
-                  <ItemPostingFields v-if="editorPosting.enabled.value" direction="purchase"
+                  <ItemPostingFields v-if="editorPosting.enabled.value" direction="purchase" dense
                     v-model:rule-key="it.posting_rule_key" v-model:counter-account="it.counter_account_code"
                     :rules="editorPosting.rules.value" :accounts="editorPosting.accounts.value"
                     :default-counter="defaultCounterAccount" :default-counter-source="defaultCounterSource"
                     @rule-applied="(r: PostingRule) => applyItemRule(it, r)" />
-                  <label class="flex items-center gap-2 text-xs text-neutral-500">
+                  <label class="flex items-center gap-2">
                     <span class="shrink-0">{{ t('purchase_invoice.items.vat_classification') }}</span>
                     <select v-model="it.vat_classification_code" :aria-label="t('purchase_invoice.items.vat_classification')"
                       data-test="item-vat-classification"
-                      class="w-72 h-8 px-1 border rounded bg-surface text-sm text-neutral-900"
+                      class="w-40 max-w-full h-8 px-1 border rounded bg-surface text-sm text-neutral-900"
                       :class="itemClassDiffers(it) || itemVatConflict(it) ? 'border-warning-500' : 'border-neutral-300'">
                       <option :value="null">{{ t('purchase_invoice.items.vat_classification_auto') }}</option>
                       <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
@@ -2849,37 +2893,37 @@ useWindowTitle(
                       </option>
                     </select>
                   </label>
-                  <span v-if="itemVatConflict(it)" class="text-xs text-warning-700" data-test="item-vat-conflict">
+                  <span v-if="itemVatConflict(it)" class="basis-full text-warning-700" :class="accountingView ? 'text-right' : ''" data-test="item-vat-conflict">
                     {{ t('purchase_invoice.items.vat_state_conflict', { code: itemVat(it).effectiveCode ?? '' }) }}
                   </span>
-                  <span v-else-if="itemVat(it).state === 'allocations'" class="text-xs text-neutral-500" data-test="item-vat-state">
+                  <span v-else-if="itemVat(it).state === 'allocations'" class="basis-full" :class="accountingView ? 'text-right' : ''" data-test="item-vat-state">
                     {{ t('purchase_invoice.items.vat_state_allocations') }}
                   </span>
-                  <span v-else-if="itemVat(it).state === 'no_claim_header'" class="text-xs text-neutral-500" data-test="item-vat-state">
+                  <span v-else-if="itemVat(it).state === 'no_claim_header'" class="basis-full" :class="accountingView ? 'text-right' : ''" data-test="item-vat-state">
                     {{ t('purchase_invoice.items.vat_state_no_claim_header', { code: itemVat(it).effectiveCode ?? '—' }) }}
                   </span>
-                  <span v-else-if="itemClassDiffers(it)" class="text-xs text-warning-700">
+                  <span v-else-if="itemClassDiffers(it)" class="basis-full text-warning-700" :class="accountingView ? 'text-right' : ''">
                     {{ t('purchase_invoice.items.vat_classification_differs', { code: form.vat_classification_code }) }}
                   </span>
-                  <span v-else-if="it.vat_classification_code && it.vat_classification_code === form.vat_classification_code" class="text-xs text-neutral-500">
+                  <span v-else-if="it.vat_classification_code && it.vat_classification_code === form.vat_classification_code">
                     {{ t('purchase_invoice.items.vat_classification_same') }}
                   </span>
-                  <label class="flex items-center gap-2 text-xs text-neutral-500">
+                  <label class="flex items-center gap-2">
                     <span class="shrink-0">{{ t('purchase_invoice.items.seller_item_code') }}</span>
                     <input v-model="it.seller_item_code" type="text" maxlength="80" data-test="item-seller-code"
-                      :class="[formControl, 'w-44 h-8! text-neutral-900 font-mono']" />
+                      :class="[formControl, 'w-36 h-8! text-neutral-900 font-mono']" />
                   </label>
-                  <label class="flex items-center gap-2 text-xs text-neutral-500">
+                  <label class="flex items-center gap-2">
                     <span class="shrink-0">{{ t('purchase_invoice.items.item_ean') }}</span>
                     <input v-model="it.item_ean" type="text" inputmode="numeric" maxlength="14" data-test="item-ean"
-                      :class="[formControl, 'w-40 h-8! text-neutral-900 font-mono', { 'border-warning-500!': itemEanInvalid(it) }]" />
+                      :class="[formControl, 'w-36 h-8! text-neutral-900 font-mono', { 'border-warning-500!': itemEanInvalid(it) }]" />
                   </label>
-                  <span v-if="itemEanInvalid(it)" class="text-xs text-warning-700" data-test="item-ean-invalid">{{ t('purchase_invoice.items.item_ean_invalid') }}</span>
+                  <span v-if="itemEanInvalid(it)" class="text-warning-700" data-test="item-ean-invalid">{{ t('purchase_invoice.items.item_ean_invalid') }}</span>
                 </div>
               </td>
             </tr>
             <tr v-if="docDims.enabled.value && docDims.isItemOpen(it)">
-              <td colspan="8" class="pb-2 pl-5 pr-3">
+              <td :colspan="itemColumns" class="pb-2 pl-5 pr-3">
                 <div class="flex items-center gap-2">
                   <span class="shrink-0 text-xs text-neutral-500">{{ t('dimensions.items_title') }}</span>
                   <DimensionFields class="flex-1 flex-nowrap!" compact teleport

@@ -24,8 +24,10 @@ const props = withDefaults(defineProps<{
   defaultCounterSource?: 'rule' | 'partner'
   /** Pole pod sebou (mobilní karta). */
   stacked?: boolean
+  /** Užší pole, aby se předkontace, protiúčet a členění DPH vešly do jedné linky. */
+  dense?: boolean
   disabled?: boolean
-}>(), { defaultCounter: null, defaultCounterSource: 'rule', stacked: false, disabled: false })
+}>(), { defaultCounter: null, defaultCounterSource: 'rule', stacked: false, dense: false, disabled: false })
 
 const emit = defineEmits<{
   'update:ruleKey': [string | null]
@@ -79,7 +81,7 @@ const counterLabel = computed(() => t(props.direction === 'purchase'
       <span class="shrink-0" :class="stacked ? 'block mb-1' : ''">{{ t('accounting.editor_posting.rule') }}</span>
       <select :value="ruleKey ?? ''" :disabled="disabled" :aria-label="t('accounting.editor_posting.rule')"
         class="h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900"
-        :class="stacked ? 'w-full h-10! px-2' : 'w-64 max-w-full'"
+        :class="stacked ? 'w-full h-10! px-2' : dense ? 'w-48 max-w-full' : 'w-64 max-w-full'"
         @change="onRule(($event.target as HTMLSelectElement).value)">
         <option value="">{{ t('accounting.editor_posting.rule_none') }}</option>
         <option v-if="ruleKey && !ruleOptions.some(r => r.rule_key === ruleKey)" :value="ruleKey">{{ ruleKey }}</option>
@@ -92,7 +94,7 @@ const counterLabel = computed(() => t(props.direction === 'purchase'
       :title="t('accounting.editor_posting.counter_hint')" data-test="item-counter-account">
       <span class="shrink-0" :class="stacked ? 'block mb-1' : ''">{{ counterLabel }}</span>
       <ChartAccountSelect :model-value="counterAccount ?? ''" :accounts="counterAccounts" :disabled="disabled"
-        :compact="!stacked" :aria-label="counterLabel" :class="stacked ? 'w-full' : 'w-44 max-w-full'"
+        :compact="!stacked" :aria-label="counterLabel" :class="stacked ? 'w-full' : dense ? 'w-44 max-w-full' : 'w-44 max-w-full'"
         :placeholder="defaultCounter ? t(defaultCounterSource === 'partner'
           ? 'accounting.editor_posting.counter_default_partner'
           : 'accounting.editor_posting.counter_default', { code: defaultCounter }) : undefined"

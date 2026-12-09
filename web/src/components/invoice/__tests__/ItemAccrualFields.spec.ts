@@ -39,4 +39,23 @@ describe('ItemAccrualFields — časové rozlišení výnosu na řádku', () => 
     expect(wrapper.emitted('update:from')?.[0]).toEqual([null])
     expect(wrapper.emitted('update:to')?.[0]).toEqual([null])
   })
+
+  it('řádková varianta: tlačítko Časově rozlišit, pak od – do a zrušení v jedné lince', async () => {
+    const wrapper = mount(ItemAccrualFields, { props: { from: null, to: null, description: 'Služba', inline: true } })
+    expect(wrapper.find('[data-test="item-accrual-row"]').exists()).toBe(false)
+    await wrapper.get('[data-test="item-accrual-add"]').trigger('click')
+    const row = wrapper.get('[data-test="item-accrual-row"]')
+    expect(row.text()).toContain('T:accrual_period.label')
+
+    await wrapper.setProps({ from: '2026-01-01', to: '2026-12-31' })
+    await wrapper.get('[data-test="item-accrual-remove"]').trigger('click')
+    expect(wrapper.emitted('update:from')?.at(-1)).toEqual([null])
+    expect(wrapper.emitted('update:to')?.at(-1)).toEqual([null])
+  })
+
+  it('řádková varianta ukáže návrh období na vlastním řádku', async () => {
+    const wrapper = mount(ItemAccrualFields, { props: { from: null, to: null, description: SUBSCRIPTION, inline: true } })
+    const hint = wrapper.get('[data-test="accrual-suggestion"]')
+    expect(hint.element.parentElement?.classList.contains('basis-full')).toBe(true)
+  })
 })

@@ -10,7 +10,7 @@
 import { useI18n } from 'vue-i18n'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 
-defineProps<{ href: string; cardRequired: boolean; message: string }>()
+defineProps<{ href: string; cardRequired: boolean; message: string; keepSavedCard?: boolean }>()
 
 const { t } = useI18n()
 </script>
@@ -28,6 +28,6 @@ const { t } = useI18n()
         {{ cardRequired ? t('license.card_payment_cta') : t('license.pay_other_card_cta') }}
       </a>
     </div>
-    <p v-if="cardRequired" class="mt-2 text-xs text-neutral-600">{{ t('license.card_payment_hint') }}</p>
+    <p v-if="cardRequired && !keepSavedCard" class="mt-2 text-xs text-neutral-600">{{ t('license.card_payment_hint') }}</p>
   </div>
 </template>

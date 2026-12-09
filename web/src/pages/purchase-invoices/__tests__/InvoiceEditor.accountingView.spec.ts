@@ -217,15 +217,23 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     expect(defaultOption()).toBe('purchase_invoice.items.expense_account_default')
   })
 
-  it('v účetním pohledu je místo druhu nákladu sloupec Účet, druh jde změnit pod ním', async () => {
+  it('v účetním pohledu jsou účet a druh nákladu v podřádku pod položkou, ne ve sloupci', async () => {
     const wrapper = await mounted({})
     const headers = () => wrapper.findAll('th').map(th => th.text())
     expect(headers()).toContain('purchase_invoice.items.expense_kind')
     expect(wrapper.find('[data-test="item-account-column"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="item-accounting-row"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
-    expect(headers()).toContain('purchase_invoice.items.account_column')
+    expect(headers()).not.toContain('purchase_invoice.items.account_column')
     expect(headers()).not.toContain('purchase_invoice.items.expense_kind')
+    const rows = wrapper.findAll('[data-test="item-accounting-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].get('td').attributes('colspan')).toBe('7')
+    expect(rows[0].find('.justify-end').exists()).toBe(true)
+    expect(rows[0].find('[data-test="item-account-column"]').exists()).toBe(true)
+    expect(rows[0].find('[data-test="item-kind-compact"]').exists()).toBe(true)
+    expect(rows[0].find('[data-test="item-accrual-add"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-test="item-account-column"]')).toHaveLength(2)
     expect(wrapper.find('[data-test="item-expense-account"]').exists()).toBe(false)
 
@@ -253,6 +261,29 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     const account = wrapper.findAll('[data-test="item-account-column"]')[0]
     expect(account.classes()).toContain('text-xs')
     expect(account.attributes('title')).toBe('purchase_invoice.items.expense_account_default')
-    expect(wrapper.findAll('[data-test="item-kind-compact"]')[0].classes()).toContain('text-xs')
+    const kind = wrapper.findAll('[data-test="item-kind-compact"]')[0]
+    expect(kind.classes()).toContain('text-xs')
+    expect(kind.classes()).toContain('border-neutral-300')
+    expect(kind.classes()).not.toContain('border-transparent')
+  })
+
+  it('přepínač účetního pohledu je tlačítko s ikonou a zvýrazněným zapnutým stavem', async () => {
+    const wrapper = await mounted({})
+    const toggle = wrapper.get('[data-test="accounting-view-toggle"]')
+    expect(toggle.find('svg').exists()).toBe(true)
+    expect(toggle.classes()).toContain('h-8!')
+    expect(toggle.classes()).toContain('border-neutral-300')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(toggle.classes()).toContain('bg-primary-50')
+  })
+
+  it('v účetním pohledu se rozbalení a smazání položky přesune do posledního sloupce', async () => {
+    const wrapper = await mounted({ posting_open: true })
+    const lastCells = wrapper.findAll('tbody > tr').map(tr => tr.findAll('td').at(-1)!)
+      .filter(td => td?.find('button[title="purchase_invoice.items.remove"]').exists())
+    expect(lastCells).toHaveLength(2)
+    expect(lastCells[0].find('[data-test="item-details-toggle"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test="item-details-toggle"]')).toHaveLength(2)
   })
 })

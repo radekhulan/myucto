@@ -35,6 +35,7 @@ final class UpgradeLicenseAction
         'no_parent_payment'     => 'Navýšení je možné jen u předplatného s uloženou kartou.',
         'charge_failed'         => 'Platbu se nepodařilo strhnout z uložené karty. Doplatek zaplatíte '
             . 'jinou kartou přes odkaz níž — poslali jsme ho i e-mailem.',
+        'recurrence_daily_limit' => 'GoPay dosáhl denního limitu automatických plateb. Doplatek zaplaťte jednorázově kartou. Pro příští obnovu použijeme dosud uloženou kartu.',
         'charge_pending'        => 'Platba se zpracovává. Nekupujte prosím znovu — jakmile ji brána potvrdí, změna se projeví sama.',
         'upgrade_in_progress'   => self::UPGRADE_IN_PROGRESS_MESSAGE,
         'quote_changed'         => self::QUOTE_CHANGED_MESSAGE,
@@ -78,6 +79,9 @@ final class UpgradeLicenseAction
             // ⚠️ `pay_url` musí projít až na obrazovku: po neprojité kartě je to
             // jediná nabídka, která dává smysl — opakovat totéž nepomůže.
             $extra = isset($result['pay_url']) ? ['pay_url' => (string) $result['pay_url']] : [];
+            if ($error === 'recurrence_daily_limit' && isset($result['pay_url'], $result['order_id'])) {
+                $extra['order_id'] = (string) $result['order_id'];
+            }
             return Json::error($response, $error, $message, $status, $extra);
         }
 

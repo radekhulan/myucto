@@ -129,6 +129,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/activation/purchase')
   vi.stubGlobal('confirm', () => true)
   auth.isSuperadmin = true
+  auth.refresh.mockClear()
   for (const fn of Object.values(api)) fn.mockReset()
   api.resumePendingChanges.mockResolvedValue([])
   api.payrollPaymentRetry.mockResolvedValue(null)
@@ -151,6 +152,59 @@ beforeEach(() => {
     scheduled: false,
     effective_at: null,
   })
+})
+
+it.each([
+  { scenario: 'bez nového výpočtu', requote: false },
+  { scenario: 'po přepočtu nabídky', requote: true },
+])('denní limit GoPay nabídne jednorázovou platbu a po úhradě obnoví licenci ($scenario)', async ({ requote }) => {
+  const subscription = invoicePaid({ state: 'active', auto_renew: true })
+  const message = 'GoPay dosáhl denního limitu automatických plateb.'
+  api.status.mockResolvedValue(status(subscription))
+  api.upgrade.mockRejectedValue({
+    response: { data: { error: { code: 'recurrence_daily_limit', message, pay_url: PAY_URL, order_id: '42' } } },
+  })
+  const renewed = { ...status(subscription), users_licensed: 3 }
+  let apply = () => {}
+  api.waitForCheckout.mockReturnValue(new Promise(resolve => {
+    apply = () => resolve({ applied: true, license: renewed })
+  }))
+
+  const wrapper = await mountPage()
+  await wrapper.get('#upgrade input').setValue('3')
+  await wrapper.get('#upgrade button').trigger('click')
+  await flushPromises()
+  await wrapper.get('#upgrade .mt-4 button').trigger('click')
+  await flushPromises()
+
+  const notice = wrapper.get('#upgrade [data-change-card-payment="required"]')
+  const noticeText = notice.text()
+  expect(notice.text()).not.toContain('license.card_payment_hint')
+  const cta = notice.get('[data-change-card-payment-cta]')
+  expect(cta.attributes('href')).toBe(PAY_URL)
+  expect(cta.text()).toContain('license.card_payment_cta')
+  expect(api.waitForCheckout).toHaveBeenCalledWith('42')
+
+  if (requote) {
+    await wrapper.get('#upgrade input').setValue('4')
+    await wrapper.get('#upgrade button').trigger('click')
+    await flushPromises()
+    expect(api.upgradeQuote).toHaveBeenLastCalledWith(4)
+  }
+
+  apply()
+  await flushPromises()
+  expect(wrapper.find('[data-change-card-payment-cta]').exists()).toBe(false)
+  const users = wrapper.findAll('dt').find(label => label.text() === 'license.users')
+  expect(users?.element.nextElementSibling?.textContent?.trim()).toBe('1 / 3')
+  expect(auth.refresh).toHaveBeenCalledTimes(1)
+  expect(noticeText).toContain('license.recurrence_daily_limit')
+  if (requote) {
+    expect(wrapper.get('#upgrade input').element.value).toBe('4')
+    expect(wrapper.find('#upgrade .mt-4 button').exists()).toBe(true)
+  } else {
+    expect(wrapper.get('#upgrade').text()).toContain('license.upgrade_success')
+  }
 })
 
 describe('zrušené, ale zaplacené předplatné', () => {

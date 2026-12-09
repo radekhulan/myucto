@@ -458,8 +458,10 @@ function fmtAmount(amount: number | null, currency: string | null): string {
 }
 
 function upgradeErrMsg(e: unknown): string {
-  const err = e as { response?: { data?: { error?: { message?: string } } } }
-  return err.response?.data?.error?.message ?? t('license.upgrade_failed')
+  const err = e as { response?: { data?: { error?: { code?: string; message?: string } } } }
+  const error = err.response?.data?.error
+  if (error?.code === 'recurrence_daily_limit') return t('license.recurrence_daily_limit')
+  return error?.message ?? t('license.upgrade_failed')
 }
 
 /**
@@ -480,14 +482,15 @@ function errBuyUrl(e: unknown): string | null {
  * změna se zaplatí jednorázově kartou. `charge_failed`: uložená karta neprošla.
  * V obou případech je to jediná cesta dál — opakování vrátí tutéž objednávku.
  */
-interface ChangePayLink { url: string; cardRequired: boolean; orderId?: string }
+interface ChangePayLink { url: string; cardRequired: boolean; keepSavedCard: boolean; orderId?: string }
 
 function errPayLink(e: unknown): ChangePayLink | null {
   const err = e as { response?: { data?: { error?: { code?: string; pay_url?: string; order_id?: string } } } }
   const error = err.response?.data?.error
   const url = error?.pay_url
   if (typeof url !== 'string' || url === '') return null
-  return { url, cardRequired: error?.code === 'card_payment_required', orderId: error?.order_id }
+  const keepSavedCard = error?.code === 'recurrence_daily_limit'
+  return { url, cardRequired: keepSavedCard || error?.code === 'card_payment_required', keepSavedCard, orderId: error?.order_id }
 }
 
 const upgradePayLink = ref<ChangePayLink | null>(null)
@@ -539,6 +542,21 @@ async function doUpgrade() {
   } catch (e: unknown) {
     upgradeError.value = upgradeErrMsg(e)
     upgradePayLink.value = errPayLink(e)
+    const link = upgradePayLink.value
+    if (link?.keepSavedCard && link.orderId) {
+      void licenseApi.waitForCheckout(link.orderId).then(async result => {
+        if (!result.applied || !result.license) return
+        status.value = result.license
+        if (upgradePayLink.value === link) {
+          quote.value = null
+          upgradeError.value = null
+          upgradePayLink.value = null
+          upgradeUsers.value = Math.max(result.license.users_active, result.license.users_licensed)
+          upgradeSuccess.value = t('license.upgrade_success', { n: result.license.users_licensed })
+        }
+        await auth.refresh()
+      }).catch(() => undefined)
+    }
   } finally {
     upgrading.value = false
   }
@@ -690,7 +708,7 @@ function showPayrollPaymentFailure(retry: PayrollPaymentRetry | null): void {
   payrollQuote.value = null
   payrollError.value = t('license.payroll_payment_failed')
   if (!retry) return
-  payrollPayLink.value = { url: retry.pay_url, cardRequired: false, orderId: retry.order_id }
+  payrollPayLink.value = { url: retry.pay_url, cardRequired: false, keepSavedCard: false, orderId: retry.order_id }
   watchPayrollCheckout()
 }
 
@@ -1573,7 +1591,7 @@ onMounted(async () => {
         <div v-if="upgradeSuccess" class="mt-3 rounded-md bg-success-50 border border-success-300 p-3 text-sm text-success-700">
           {{ upgradeSuccess }}
         </div>
-        <ChangePayNotice v-if="upgradeError && upgradePayLink" :href="upgradePayLink.url" :card-required="upgradePayLink.cardRequired" :message="upgradeError" />
+        <ChangePayNotice v-if="upgradeError && upgradePayLink" :href="upgradePayLink.url" :card-required="upgradePayLink.cardRequired" :keep-saved-card="upgradePayLink.keepSavedCard" :message="upgradeError" />
         <div v-else-if="upgradeError" class="mt-3 rounded-md bg-danger-50 border border-danger-500/40 p-3 text-sm text-danger-600">
           {{ upgradeError }}
         </div>
