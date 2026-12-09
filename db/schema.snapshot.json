@@ -1316,7 +1316,10 @@
         "2410_supplier_credit_note_auto_offset.sql",
         "2411_mobile_oidc_native.sql",
         "2412_activity_log_supplier_action_index.sql",
-        "2413_accounting_setup_decisions.sql"
+        "2413_accounting_setup_decisions.sql",
+        "2414_internal_document_schedules.sql",
+        "2415_ai_raw_confidence_and_queue_cleanup.sql",
+        "2416_automation_recommendation_state.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2647,6 +2650,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_aij_entity": "BTREE (supplier_id, entity_type, entity_id)",
                 "idx_aij_supplier_status": "BTREE (supplier_id, status, available_at, id)",
                 "uq_aij_open": "UNIQUE BTREE (supplier_id, open_key)"
             },
@@ -2725,6 +2729,7 @@
                 "pending_entity": "varchar(80) NULL DEFAULT NULL STORED GENERATED AS (if(`status` = 'pending',concat(`entity_type`,':',`entity_id`),NULL))",
                 "prompt_version": "varchar(16) NULL DEFAULT NULL",
                 "provider": "varchar(32) NULL DEFAULT NULL",
+                "raw_confidence": "decimal(3,2) NULL DEFAULT NULL",
                 "reasoning": "varchar(500) NULL DEFAULT NULL",
                 "source": "enum('knn','llm') NOT NULL",
                 "status": "enum('pending','accepted','rejected','superseded','expired') NOT NULL DEFAULT 'pending'",
@@ -3077,12 +3082,37 @@
             },
             "checks": []
         },
+        "automation_recommendation_dismissals": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "recommendation_id": "varchar(120) NOT NULL",
+                "snoozed_until": "date NULL DEFAULT NULL",
+                "status": "enum('dismissed','snoozed') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, recommendation_id)",
+                "fk_automation_recommendation_dismissal_user": "BTREE (created_by)",
+                "idx_automation_recommendation_dismissal_status": "BTREE (supplier_id, status, snoozed_until)"
+            },
+            "foreign_keys": {
+                "fk_automation_recommendation_dismissal_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_automation_recommendation_dismissal_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": []
+        },
         "automation_recommendation_items": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "document_date": "date NOT NULL",
+                "impact_score": "decimal(18,2) NOT NULL DEFAULT 0.00",
+                "is_good": "tinyint(1) NOT NULL DEFAULT 0",
                 "payload": "longtext NOT NULL COLLATE utf8mb4_bin",
                 "recommendation_id": "varchar(120) NOT NULL",
                 "recommendation_type": "varchar(32) NOT NULL",
@@ -3091,6 +3121,7 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (supplier_id, recommendation_id)",
                 "idx_automation_recommendations_date": "BTREE (supplier_id, document_date)",
+                "idx_automation_recommendations_rank": "BTREE (supplier_id, is_good, impact_score)",
                 "idx_automation_recommendations_type_date": "BTREE (supplier_id, recommendation_type, document_date)"
             },
             "foreign_keys": {
@@ -3880,6 +3911,7 @@
                 "ai_model": "varchar(64) NULL DEFAULT NULL",
                 "ai_prompt_version": "varchar(16) NULL DEFAULT NULL",
                 "ai_provider": "varchar(32) NULL DEFAULT NULL",
+                "ai_raw_confidence": "decimal(3,2) NULL DEFAULT NULL",
                 "ai_reasoning": "varchar(500) NULL DEFAULT NULL",
                 "amount": "decimal(14,2) NOT NULL",
                 "bank_transaction_id": "bigint(20) unsigned NOT NULL",
@@ -7752,6 +7784,95 @@
             "checks": {
                 "chk_internal_document_line_amount": "`amount` > 0",
                 "chk_internal_document_line_dims": "`dimensions_json` is null or json_valid(`dimensions_json`)"
+            }
+        },
+        "internal_document_schedule_dismissals": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "dismissed_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "signature": "char(40) NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, signature)",
+                "fk_internal_document_dismissal_user": "BTREE (dismissed_by)"
+            },
+            "foreign_keys": {
+                "fk_internal_document_dismissal_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_internal_document_dismissal_user": "(dismissed_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": []
+        },
+        "internal_document_schedule_occurrences": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "internal_document_id": "bigint(20) unsigned NOT NULL",
+                "occurrence_index": "int(10) unsigned NOT NULL",
+                "occurs_on": "date NOT NULL",
+                "schedule_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_internal_document_occurrence_doc": "BTREE (internal_document_id, supplier_id)",
+                "fk_internal_document_occurrence_schedule": "BTREE (schedule_id, supplier_id)",
+                "idx_internal_document_occurrence_supplier": "BTREE (supplier_id, schedule_id, occurs_on)",
+                "uq_internal_document_occurrence": "UNIQUE BTREE (schedule_id, occurrence_index)",
+                "uq_internal_document_occurrence_doc": "UNIQUE BTREE (internal_document_id)"
+            },
+            "foreign_keys": {
+                "fk_internal_document_occurrence_doc": "(internal_document_id, supplier_id) -> internal_documents (id, supplier_id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_internal_document_occurrence_schedule": "(schedule_id, supplier_id) -> internal_document_schedules (id, supplier_id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "internal_document_schedules": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "day_of_month": "tinyint(3) unsigned NOT NULL",
+                "ends_on": "date NULL DEFAULT NULL",
+                "frequency": "enum('monthly','quarterly','yearly') NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "last_error": "varchar(500) NULL DEFAULT NULL",
+                "last_run_at": "datetime NULL DEFAULT NULL",
+                "mode": "enum('draft','post') NOT NULL DEFAULT 'draft'",
+                "name": "varchar(255) NOT NULL",
+                "next_index": "int(10) unsigned NOT NULL DEFAULT 0",
+                "source_document_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "starts_on": "date NOT NULL",
+                "status": "enum('active','paused') NOT NULL DEFAULT 'active'",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "template_json": "longtext NOT NULL",
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_internal_document_schedule_source": "BTREE (source_document_id)",
+                "fk_internal_document_schedule_user": "BTREE (created_by)",
+                "idx_internal_document_schedule_due": "BTREE (status, starts_on)",
+                "idx_internal_document_schedule_source": "BTREE (supplier_id, source_document_id)",
+                "idx_internal_document_schedule_status": "BTREE (supplier_id, status, id)",
+                "uq_internal_document_schedule_tenant": "UNIQUE BTREE (id, supplier_id)"
+            },
+            "foreign_keys": {
+                "fk_internal_document_schedule_source": "(source_document_id) -> internal_documents (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_internal_document_schedule_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_internal_document_schedule_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": {
+                "chk_internal_document_schedule_day": "`day_of_month` between 1 and 31",
+                "chk_internal_document_schedule_template": "json_valid(`template_json`)"
             }
         },
         "internal_documents": {
