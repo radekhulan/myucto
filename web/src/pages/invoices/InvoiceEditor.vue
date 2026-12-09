@@ -1762,19 +1762,24 @@ watch(() => form.value.invoice_type, (newType, oldType) => {
 })
 
 onMounted(async () => {
-  const [vr, cur, un, vc, rcat] = await Promise.all([
-    loadInvoiceVatRates(),
-    codebooksApi.currencies(),
-    codebooksApi.units(),
-    vatClassificationsApi.list('sale'),
-    revenueCategoriesApi.list(false),
+  // Doklad se načítá souběžně s číselníky a sklady; do formuláře se ale propíše až po nich.
+  const invoiceRequest = isEdit.value && invoiceId.value ? invoicesApi.get(invoiceId.value) : null
+  invoiceRequest?.catch(() => {})
+  const [[vr, cur, un, vc, rcat]] = await Promise.all([
+    Promise.all([
+      loadInvoiceVatRates(),
+      codebooksApi.currencies(),
+      codebooksApi.units(),
+      vatClassificationsApi.list('sale'),
+      revenueCategoriesApi.list(false),
+    ]),
+    loadStockWarehouses(),
   ])
   vatRates.value = vr
   currencies.value = cur
   units.value = un
   vatClassifications.value = vc
   revenueCategories.value = rcat
-  await loadStockWarehouses()
   void loadCashRegisters()
   if (form.value.currency_id === 0) {
     const def = cur.find(c => c.is_default && c.code === 'CZK') || cur[0]
@@ -1783,12 +1788,12 @@ onMounted(async () => {
       form.value.currency = def.code
     }
   }
-  await loadPriceListItems()
 
   // Klienti se hledají server-side (onClientSearch); cache `clients` se plní výsledky + vybraným.
+  // Ceník se načte jednou až na konci, s odběratelem, měnou a daty hotového formuláře.
 
-  if (isEdit.value && invoiceId.value) {
-    const inv = await invoicesApi.get(invoiceId.value)
+  if (invoiceRequest) {
+    const inv = await invoiceRequest
     storedTagNames.value = (inv.tags ?? []).map(tag => tag.name)
     tagNames.value = [...storedTagNames.value]
     // Zamčený doklad (F6): klient editor vůbec neotevře — UX vrstva, BE by PUT stejně 403nul.
@@ -1861,18 +1866,20 @@ onMounted(async () => {
           referenceDate: form.value.tax_date || form.value.issue_date,
         }
       : null
-    if (inv.client_id && !inv.client_is_walk_in) {
-      await ensureClientLoaded(inv.client_id, (inv as any).client_company_name, (inv as any).client_ic)
-      await loadProjects(inv.client_id)
-      void verifyClientVies(inv.client_id)
-    }
-    // Načti existující work_report (pokud existuje)
-    await loadWorkReport()
-    await loadAttachments()
-    await hydrateStockSelections()
-    await recyclingFees.hydrate()
+    const clientId = inv.client_id && !inv.client_is_walk_in ? inv.client_id : null
+    await Promise.all([
+      // VIES čte odběratele z cache, proto až po ensureClientLoaded (a dál na pozadí).
+      clientId ? ensureClientLoaded(clientId, (inv as any).client_company_name, (inv as any).client_ic)
+        .then(() => { void verifyClientVies(clientId) }) : null,
+      clientId ? loadProjects(clientId) : null,
+      loadWorkReport(),
+      loadAttachments(),
+      // Varování recyklačních příspěvků pojmenují kartu z cache, kterou plní hydrateStockSelections.
+      hydrateStockSelections().then(() => recyclingFees.hydrate()),
+      editedStatus.value === 'draft' ? loadVarsymbolPreview() : null,
+      loadPriceListItems(),
+    ])
     hydrateAssetSelections()
-    if (editedStatus.value === 'draft') await loadVarsymbolPreview()
   } else {
     // New invoice — pre-select from query
     // Typ dokladu z URL (?type=proforma → zálohová faktura), jinak zůstává 'invoice'.
@@ -1884,8 +1891,8 @@ onMounted(async () => {
     form.value.rounding_mode = supplierStore.currentSupplier?.default_rounding_mode ?? 'auto'
     if (route.query.client_id) {
       form.value.client_id = Number(route.query.client_id)
-      await ensureClientLoaded(form.value.client_id!)
-      await loadProjects(form.value.client_id!)
+      // applyClientDefaults čte odběratele z cache, takže čeká na ensureClientLoaded.
+      await Promise.all([ensureClientLoaded(form.value.client_id!), loadProjects(form.value.client_id!)])
       await applyClientDefaults(form.value.client_id!)
     }
     if (route.query.project_id) {
@@ -1911,10 +1918,9 @@ onMounted(async () => {
     if (form.value.note_below_items.trim() === '') {
       form.value.note_below_items = defaultNoteFor(supplierStore.currentSupplier, form.value.language)
     }
-    await loadVarsymbolPreview()
+    await Promise.all([loadVarsymbolPreview(), loadPriceListItems()])
   }
 
-  await loadPriceListItems()
   loaded.value = true
 })
 
