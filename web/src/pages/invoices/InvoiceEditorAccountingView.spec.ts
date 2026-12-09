@@ -2,6 +2,8 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import { accessLevelValue } from '@/security/permissions'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
 
@@ -35,6 +37,7 @@ import InvoiceEditor from './InvoiceEditor.vue'
 async function mountEditor() {
   const pinia = createPinia()
   setActivePinia(pinia)
+  useAuthStore().$patch({ permissions: { accounting: accessLevelValue.write } })
   const store = useSupplierStore()
   store.availableSuppliers = [{ id: 1, accounting_mode: 'double_entry' } as never]
   store.currentSupplierId = 1
@@ -95,6 +98,20 @@ describe('InvoiceEditor účetní pohled', () => {
     expect(opened(open.wrapper)).toBe(2)
     expect(open.wrapper.get('[data-test="accounting-view-toggle"]').attributes('aria-pressed')).toBe('true')
     open.wrapper.unmount()
+  })
+
+  it('bez práva zápisu do účetnictví není přepínač vidět a editor zůstane v jednoduchém pohledu', async () => {
+    const { wrapper, vm } = await mountEditor()
+    useAuthStore().permissions = { invoices: accessLevelValue.write }
+    await arrive({ posting_open: true })
+    vm.form.items = [item({ accrual_from: '2026-01-01', accrual_to: '2026-12-31' }), item({ description: 'Servis' })]
+    await nextTick()
+    expect(wrapper.find('[data-test="accounting-view-toggle"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="invoice-item-accounting-row"]')).toHaveLength(0)
+    expect(opened(wrapper)).toBe(0)
+    const badge = wrapper.get('[data-test="item-accrual-badge"]')
+    expect(badge.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
   })
 
   it('pozdě načtená předvolba rozbalí už zobrazené položky', async () => {

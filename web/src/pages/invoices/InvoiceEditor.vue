@@ -1323,7 +1323,7 @@ const form = ref<{
   calendar_contract_ref: '',
 })
 
-const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen, it => !isTextItem(it))
+const { accountingView, accountingViewAllowed, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen, it => !isTextItem(it))
 
 // Recyklační příspěvek (§ 73 z. 542/2020 Sb.): řádek pod zbožím s recyklační kartou.
 const recyclingFees = useRecyclingFeeRows({
@@ -3857,7 +3857,7 @@ useWindowTitle(
         <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('invoice.items') }}</h3>
           <div class="flex flex-wrap items-center justify-end gap-2">
-            <button v-if="accountingViewAvailable" type="button"
+            <button v-if="accountingViewAllowed && accountingViewAvailable" type="button"
               :class="[btnOutline(accountingView ? 'primary' : 'neutral'), 'h-8! max-md:h-11!', accountingView ? 'bg-primary-50' : '']"
               :title="t('accounting_view.hint')" :aria-pressed="accountingView" data-test="accounting-view-toggle"
               @click="toggleAccountingView">
@@ -3999,7 +3999,7 @@ useWindowTitle(
                   :required-on-issue="form.invoice_type === 'invoice' || form.invoice_type === 'credit_note'"
                   @retry="ensureRowTracking(item, true)"
                   @update:model-value="(v) => onTrackingChange(item, v)" />
-                <button v-if="!accountingView && hasAccrual(item)" type="button" data-test="item-accrual-badge"
+                <button v-if="!accountingView && hasAccrual(item)" type="button" data-test="item-accrual-badge" :disabled="!accountingViewAllowed"
                   :title="accrualFlagTitle(item)" @click="toggleAccountingView"
                   class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('accrual_period.flag') }}</button>
                 <div v-if="isFeeRow(item)" data-test="recycling-fee-row" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
@@ -4318,7 +4318,7 @@ useWindowTitle(
                 @update:model-value="(v) => onTrackingChange(item, v)" />
               <ItemAccrualFields v-if="accountingView" stacked :description="item.description"
                 v-model:from="item.accrual_from" v-model:to="item.accrual_to" />
-              <button v-else-if="hasAccrual(item)" type="button" data-test="item-accrual-badge-mobile"
+              <button v-else-if="hasAccrual(item)" type="button" data-test="item-accrual-badge-mobile" :disabled="!accountingViewAllowed"
                 :title="accrualFlagTitle(item)" @click="toggleAccountingView"
                 class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('accrual_period.flag') }}</button>
               <label v-if="itemAccountEditable(item) && itemDetailsOpen.has(item)" :title="t('invoice.item_account.hint')"

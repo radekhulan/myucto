@@ -2,6 +2,8 @@ import { shallowMount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import { accessLevelValue } from '@/security/permissions'
 import { describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
 import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
@@ -38,6 +40,7 @@ import InvoiceEditor from './InvoiceEditor.vue'
 async function mountEditor() {
     const pinia = createPinia()
     setActivePinia(pinia)
+    useAuthStore().$patch({ permissions: { accounting: accessLevelValue.write } })
     const store = useSupplierStore()
     store.availableSuppliers = [{ id: 1, accounting_mode: 'double_entry' } as never]
     store.currentSupplierId = 1

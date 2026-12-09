@@ -1174,7 +1174,7 @@ function itemGoodsCodesShown(it: PurchaseInvoiceItem): boolean {
   return !!it.stock_item_id || it.expense_kind === 'material'
     || !!it.seller_item_code?.trim() || !!it.item_ean?.trim() || goodsCodesRevealed.has(it)
 }
-const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
+const { accountingView, accountingViewAllowed, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
 /** Časové rozlišení se zadává v účetním pohledu, mimo něj má položka jen příznak. */
 const showAccrual = computed(() => accountingView.value)
 function hasAccrual(it: PurchaseInvoiceItem): boolean {
@@ -2660,7 +2660,7 @@ useWindowTitle(
         <header class="flex items-center justify-between px-5 py-3 border-b border-neutral-100">
           <h2 class="text-sm font-medium text-neutral-700">{{ t('purchase_invoice.items.title') }}</h2>
           <div class="flex flex-wrap items-center justify-end gap-3">
-            <button v-if="form.items.length > 0" type="button" data-test="accounting-view-toggle"
+            <button v-if="accountingViewAllowed && form.items.length > 0" type="button" data-test="accounting-view-toggle"
               :aria-pressed="accountingView" :title="t('accounting_view.hint')"
               :class="[btnOutline(accountingView ? 'primary' : 'neutral'), 'h-8!', accountingView ? 'bg-primary-50' : '']"
               @click="toggleAccountingView">
@@ -2772,7 +2772,7 @@ useWindowTitle(
                   @apply="applySuggestion(it)"
                   @dismiss="dismissSuggestion(it)"
                 />
-                <button v-if="hasAccrual(it)" type="button" data-test="item-accrual-badge"
+                <button v-if="hasAccrual(it)" type="button" data-test="item-accrual-badge" :disabled="!accountingViewAllowed"
                   :title="accrualBadgeTitle(it)" @click="toggleAccountingView"
                   class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('purchase_invoice.items.accrual_badge') }}</button>
               </td>
@@ -3108,7 +3108,7 @@ useWindowTitle(
                   + {{ t('purchase_invoice.items.goods_codes_add') }}
                 </button>
               </template>
-              <button v-if="!showAccrual && hasAccrual(it)" type="button" data-test="item-accrual-badge"
+              <button v-if="!showAccrual && hasAccrual(it)" type="button" data-test="item-accrual-badge" :disabled="!accountingViewAllowed"
                 :title="accrualBadgeTitle(it)" @click="toggleAccountingView"
                 class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('purchase_invoice.items.accrual_badge') }}</button>
               <template v-if="showAccrual">
