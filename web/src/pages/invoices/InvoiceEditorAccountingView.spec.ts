@@ -137,4 +137,26 @@ describe('InvoiceEditor účetní pohled', () => {
     expect(opened(wrapper)).toBe(2)
     wrapper.unmount()
   })
+
+  it('výchozí účet položky ukáže účet z náhledu zápisu', async () => {
+    const { wrapper, vm } = await mountEditor()
+    await arrive({ posting_open: true })
+    vm.form.items = [item(), item({ description: 'Servis' })]
+    await nextTick()
+    const editor = vm as unknown as {
+      editorPosting: {
+        accounts: { value: unknown[] }
+        setItemDefaults: (p: unknown, at: (i: number) => object | undefined) => void
+      }
+    }
+    const placeholders = () => wrapper.findAll('[data-test="invoice-item-account"]')
+      .map(l => l.findComponent({ name: 'ChartAccountSelect' }).props('placeholder'))
+    expect(placeholders()).toEqual(['invoice.item_account.placeholder', 'invoice.item_account.placeholder'])
+
+    editor.editorPosting.accounts.value = [{ id: 1, account_code: '602', name: 'Tržby z prodeje služeb' }]
+    editor.editorPosting.setItemDefaults({ item_defaults: [{ order_index: 1, account_code: '602' }] }, i => vm.form.items[i] as object)
+    await nextTick()
+    expect(placeholders()).toEqual(['invoice.item_account.placeholder', 'invoice.item_account.placeholder_resolved'])
+    wrapper.unmount()
+  })
 })

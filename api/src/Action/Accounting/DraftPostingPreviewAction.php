@@ -18,6 +18,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\InvoicePostingProposal;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\UnbalancedEntryException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -60,6 +61,7 @@ final class DraftPostingPreviewAction
         private readonly UpdatePurchaseInvoiceAction $updatePurchase,
         private readonly CreateInvoiceAction $createInvoice,
         private readonly UpdateInvoiceAction $updateInvoice,
+        private readonly PostingService $posting,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -200,7 +202,37 @@ final class DraftPostingPreviewAction
             $this->proposal->describe($supplierId, $lines),
             InvoicePostingProposal::balanced($lines),
             null,
+            $this->itemDefaultAccounts($supplierId, $isPurchase, $id, $entryDate),
         ));
+    }
+
+    /**
+     * @return list<array{order_index:int, account_code:string}>
+     */
+    private function itemDefaultAccounts(int $supplierId, bool $isPurchase, int $id, string $entryDate): array
+    {
+        [$table, $parent, $column] = $isPurchase
+            ? ['purchase_invoice_items', 'purchase_invoice_id', 'expense_account_code']
+            : ['invoice_items', 'invoice_id', 'revenue_account_code'];
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE {$table} SET {$column} = NULL WHERE {$parent} = ?")->execute([$id]);
+        try {
+            $accounts = $isPurchase
+                ? $this->posting->purchaseItemExpenseAccounts($supplierId, $id, $entryDate)
+                : $this->posting->issuedItemRevenueAccounts($supplierId, $id, $entryDate)['accounts'];
+        } catch (PostingException) {
+            return [];
+        }
+        $stmt = $pdo->prepare("SELECT id, order_index FROM {$table} WHERE {$parent} = ? ORDER BY order_index, id");
+        $stmt->execute([$id]);
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $code = $accounts[(int) $row['id']] ?? null;
+            if ($code === null || $code === '') continue;
+            $out[] = ['order_index' => (int) $row['order_index'], 'account_code' => (string) $code];
+        }
+
+        return $out;
     }
 
     private static function conflict(Response $response): Response
@@ -210,9 +242,10 @@ final class DraftPostingPreviewAction
 
     /**
      * @param list<array<string,mixed>> $lines
+     * @param list<array{order_index:int, account_code:string}> $itemDefaults
      * @return array<string,mixed>
      */
-    private static function payload(string $sourceType, ?int $docId, ?string $entryDate, array $lines, bool $balanced, ?int $alreadyPosted): array
+    private static function payload(string $sourceType, ?int $docId, ?string $entryDate, array $lines, bool $balanced, ?int $alreadyPosted, array $itemDefaults = []): array
     {
         return [
             'source_type'    => $sourceType,
@@ -221,6 +254,7 @@ final class DraftPostingPreviewAction
             'lines'          => $lines,
             'balanced'       => $balanced,
             'already_posted' => $alreadyPosted,
+            'item_defaults'  => $itemDefaults,
         ];
     }
 

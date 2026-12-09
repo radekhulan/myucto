@@ -60,7 +60,7 @@ import DraftPostingPreviewPanel from '@/components/accounting/DraftPostingPrevie
 import { partnerCounterAccount, useEditorPosting } from '@/composables/useEditorPosting'
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
 import { useItemAccountingView } from '@/composables/useItemAccountingView'
-import type { PostingRule } from '@/api/accounting'
+import type { DraftPostingPreview, PostingRule } from '@/api/accounting'
 import { detectAccrualPeriod, type AccrualPeriod } from '@/utils/accrualPeriod'
 import { reverseChargeCodeForKind } from '@/utils/reverseChargeSupplyCode'
 import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.vue'
@@ -1228,6 +1228,10 @@ function itemEanInvalid(it: PurchaseInvoiceItem): boolean {
   let sum = 0
   for (let i = 0; i < ean.length - 1; i++) sum += Number(ean[i]) * (i % 2 === parity ? 3 : 1)
   return (10 - (sum % 10)) % 10 !== Number(ean[ean.length - 1])
+}
+function expenseAccountDefaultLabel(it: PurchaseInvoiceItem): string {
+  const account = editorPosting.itemDefaultAccount(it)
+  return account ? t('purchase_invoice.items.expense_account_default_resolved', { account }) : t('purchase_invoice.items.expense_account_default')
 }
 function toggleItemDetails(it: PurchaseInvoiceItem) {
   if (itemDetailsOpen.has(it)) itemDetailsOpen.delete(it)
@@ -2722,7 +2726,7 @@ useWindowTitle(
                     <select v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
                       :disabled="hasVatAllocations" data-test="item-expense-account"
                       class="w-64 h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900 disabled:bg-neutral-100 disabled:text-neutral-500">
-                      <option :value="null">{{ t('purchase_invoice.items.expense_account_default') }}</option>
+                      <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
                       <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
                         :value="it.expense_account_code">{{ it.expense_account_code }}</option>
                       <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
@@ -2894,7 +2898,7 @@ useWindowTitle(
                   <select v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
                     :disabled="hasVatAllocations"
                     class="mt-1 w-full h-10 px-2 border border-neutral-300 rounded bg-surface text-sm disabled:bg-neutral-100 disabled:text-neutral-500">
-                    <option :value="null">{{ t('purchase_invoice.items.expense_account_default') }}</option>
+                    <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
                     <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
                       :value="it.expense_account_code">{{ it.expense_account_code }}</option>
                     <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
@@ -3015,7 +3019,8 @@ useWindowTitle(
 
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
       <DraftPostingPreviewPanel v-if="editorPosting.enabled.value" source="purchase-invoices"
-        :doc-id="invoiceId" :payload="previewPayload" :missing="previewMissing" />
+        :doc-id="invoiceId" :payload="previewPayload" :missing="previewMissing"
+        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p, i => form.items[i])" />
 
       <!-- Box 2b: Rekapitulace DPH — editovatelná dle dokladu dodavatele (§ 73 ZDPH).
            Pod reverse-charge se skrývá (na dokladu zahr. dodavatele není česká DPH). -->

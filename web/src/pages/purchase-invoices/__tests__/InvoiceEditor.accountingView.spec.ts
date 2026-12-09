@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   get: vi.fn(),
   overview: vi.fn(),
   release: null as null | (() => void),
+  listAccounts: vi.fn(),
 }))
 const phoneRef = ref(false)
 
@@ -23,7 +24,7 @@ vi.mock('@/composables/useUserPrefs', () => ({
   patchPagePrefs: vi.fn(),
 }))
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key, locale: { value: 'cs' } }),
+  useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${Object.values(params).join(' ')}` : key, locale: { value: 'cs' } }),
 }))
 vi.mock('@/api/purchaseInvoices', () => ({
   purchaseInvoicesApi: {
@@ -45,7 +46,7 @@ vi.mock('@/api/dimensions', () => ({
   compactDimensions: () => ({}),
 }))
 vi.mock('@/api/invoices', () => ({ PAYMENT_METHODS: ['bank_transfer', 'cash', 'card', 'direct_debit'] }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts, listPostingRules: vi.fn().mockResolvedValue({}) } }))
 vi.mock('@/api/codebooks', () => ({
   codebooksApi: {
     vatRates: vi.fn().mockResolvedValue([{ id: 1, rate_percent: 21, is_default: true }]),
@@ -116,6 +117,7 @@ const stubs = {
   ExchangeRateInput: true,
   EmptyState: true,
   DocumentSidePreview: true,
+  DraftPostingPreviewPanel: true,
   CapturePhotoButton: { template: '<button type="button" data-testid="capture-photo">foto</button>' },
 }
 
@@ -138,6 +140,7 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     m.get.mockReset().mockResolvedValue(makeInvoice())
     m.overview.mockReset().mockResolvedValue({ enabled: false, group: null, types: [], values: [] })
     m.release = null
+    m.listAccounts.mockReset().mockResolvedValue([{ id: 1, account_code: '501', name: 'Spotřeba materiálu' }])
     setLoadedDisplayPrefs({})
     phoneRef.value = false
   })
@@ -195,5 +198,22 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
     const { storedDisplayPrefs } = await import('@/composables/useDisplayPrefs')
     expect(storedDisplayPrefs.value).toEqual({})
+  })
+
+  it('výchozí volba účtu ukáže účet, na který se položka zaúčtuje', async () => {
+    const wrapper = await mounted({ posting_open: true })
+    const defaultOption = () => wrapper.findAll('[data-test="item-expense-account"]')[0].find('option').text()
+    expect(defaultOption()).toBe('purchase_invoice.items.expense_account_default')
+
+    wrapper.findComponent({ name: 'DraftPostingPreviewPanel' }).vm.$emit('loaded', {
+      lines: [], balanced: true, already_posted: null, item_defaults: [{ order_index: 0, account_code: '501' }],
+    })
+    await flushPromises()
+    expect(defaultOption()).toBe('purchase_invoice.items.expense_account_default_resolved 501 Spotřeba materiálu')
+    expect(wrapper.findAll('[data-test="item-expense-account"]')[1].find('option').text()).toBe('purchase_invoice.items.expense_account_default')
+
+    wrapper.findComponent({ name: 'DraftPostingPreviewPanel' }).vm.$emit('loaded', null)
+    await flushPromises()
+    expect(defaultOption()).toBe('purchase_invoice.items.expense_account_default')
   })
 })

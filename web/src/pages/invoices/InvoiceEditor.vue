@@ -76,7 +76,7 @@ import { partnerCounterAccount, useEditorPosting } from '@/composables/useEditor
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
 import { useItemAccountingView } from '@/composables/useItemAccountingView'
 import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
-import { accountingApi, type PostingRule } from '@/api/accounting'
+import { accountingApi, type DraftPostingPreview, type PostingRule } from '@/api/accounting'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 import { documentVatInputs, itemVatInputs, loadedItemVatCode, type LoadedItemVat } from './itemVatClassification'
 import { useResultAccounts } from '@/composables/useResultAccounts'
@@ -1114,6 +1114,10 @@ const defaultCounterAccount = computed(() => clientCounterAccount.value
 /** Předkontace řádku doplní výnosový účet, který řádek ještě nemá (server pak totéž). */
 function applyItemRule(item: InvoiceItem, rule: PostingRule) {
   if (!item.revenue_account_code && rule.credit_account_code) item.revenue_account_code = rule.credit_account_code
+}
+function itemAccountPlaceholder(item: InvoiceItem): string {
+  const account = editorPosting.itemDefaultAccount(item)
+  return account ? t('invoice.item_account.placeholder_resolved', { account }) : t('invoice.item_account.placeholder')
 }
 function toggleItemDetails(item: InvoiceItem) {
   if (itemDetailsOpen.has(item)) itemDetailsOpen.delete(item)
@@ -3292,10 +3296,11 @@ const previewMissing = computed<string[]>(() => {
   else if (!filled.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)) missing.push('item_detail')
   return missing
 })
+const previewItems = computed(() => form.value.items.filter(it =>
+  (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0))
 const previewPayload = computed<InvoicePayload | null>(() => {
   if (!editorPostable.value || !form.value.currency_id || (!form.value.client_id && !form.value.is_simplified)) return null
-  const items = form.value.items.filter(it =>
-    (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0)
+  const items = previewItems.value
   const complete = items.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)
   return items.length > 0 && complete ? buildPayload(items) : null
 })
@@ -3996,7 +4001,7 @@ useWindowTitle(
                     class="flex items-center gap-2" data-test="invoice-item-account">
                     <span class="whitespace-nowrap">{{ t('invoice.item_account.label') }}</span>
                     <ChartAccountSelect v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
-                      class="w-56 max-w-full" compact :placeholder="t('invoice.item_account.placeholder')" />
+                      class="w-56 max-w-full" compact :placeholder="itemAccountPlaceholder(item)" />
                   </label>
                   <ItemPostingFields v-if="editorPostable && itemAccountEditable(item)" direction="sale"
                     v-model:rule-key="item.posting_rule_key" v-model:counter-account="item.counter_account_code"
@@ -4209,7 +4214,7 @@ useWindowTitle(
                 class="mt-1.5 block text-xs font-medium text-neutral-600">
                 <span class="mb-1 block">{{ t('invoice.item_account.label') }}</span>
                 <ChartAccountSelect v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
-                  compact :placeholder="t('invoice.item_account.placeholder')" />
+                  compact :placeholder="itemAccountPlaceholder(item)" />
               </label>
               <ItemPostingFields v-if="editorPostable && itemAccountEditable(item) && itemDetailsOpen.has(item)"
                 class="mt-1.5" direction="sale" stacked
@@ -4377,7 +4382,8 @@ useWindowTitle(
 
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
       <DraftPostingPreviewPanel v-if="editorPostable" source="invoices"
-        :doc-id="invoiceId ?? null" :payload="previewPayload" :missing="previewMissing" />
+        :doc-id="invoiceId ?? null" :payload="previewPayload" :missing="previewMissing"
+        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p, i => previewItems[i])" />
 
       <!-- Klasifikace (VAT pro DPH přiznání + volitelný revenue tag) -->
       <div v-show="showSecondary" class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">

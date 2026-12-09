@@ -24863,6 +24863,7 @@
       "expense_kind_unset": "— unspecified —",
       "expense_account": "Line account",
       "expense_account_default": "Account by expense kind",
+      "expense_account_default_resolved": "By expense kind: {account}",
       "details_open": "Show item account, VAT classification and product code",
       "details_close": "Hide item account, VAT classification and product code",
       "seller_item_code": "Supplier product code",
@@ -27216,7 +27217,8 @@
     "item_account": {
       "hint": "Account of individual lines: a revenue account, or a balance sheet account for rebilling (except receivable, payable, tax and cash accounts). Empty = product account, its category, a revenue rule, otherwise the invoice posting template.",
       "label": "Line account",
-      "placeholder": "by product / document"
+      "placeholder": "by product / document",
+      "placeholder_resolved": "by product / document: {account}"
     },
     "item_details": {
       "open": "Show line details",
