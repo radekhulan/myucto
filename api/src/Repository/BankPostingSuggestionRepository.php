@@ -720,6 +720,37 @@ final class BankPostingSuggestionRepository
             return ['items' => [], 'total' => $total];
         }
 
+        // Spárovaná přijatá faktura = nejstarší párování pohybu. Korelované MIN jde po
+        // idx_pm_tx jen pro řádky, které dotaz čte; odvozená tabulka s GROUP BY dřív
+        // seskupovala celé payment_matches instance při každém požadavku.
+        $purchaseJoins = "LEFT JOIN payment_matches pm
+                 ON pm.id = (SELECT MIN(pmx.id) FROM payment_matches pmx WHERE pmx.bank_transaction_id = bt.id)
+          LEFT JOIN purchase_invoices p ON p.id = pm.purchase_invoice_id AND p.supplier_id = {$supplierId}";
+
+        // Nejdřív jen id stránky. Sloupce s poddotazy na řádek (účet, období, spárované
+        // doklady) se pak počítají jen pro ni, ne pro celý rozsah před řazením a LIMIT.
+        // Řazení podle faktury potřebuje JOINy `i` a `p` už tady; obojí jsou vazby 1:1,
+        // počet ani pořadí řádků proti původnímu dotazu nemění.
+        $sortJoins = $sort['key'] === 'invoice'
+            ? "LEFT JOIN invoices i ON i.id = bt.matched_invoice_id AND i.supplier_id = {$supplierId}
+          {$purchaseJoins}"
+            : '';
+        $pageStmt = $pdo->prepare(
+            "SELECT bt.id
+               FROM bank_transactions bt
+               JOIN bank_statements bs ON bs.id = bt.statement_id
+          {$sortJoins}
+              WHERE {$scopeSql}
+              ORDER BY {$orderBy}
+              LIMIT {$limit} OFFSET {$offset}"
+        );
+        $pageStmt->execute($scopeParams);
+        $pageIds = array_map('intval', $pageStmt->fetchAll(PDO::FETCH_COLUMN));
+        if ($pageIds === []) {
+            return ['items' => [], 'total' => $total];
+        }
+        $pageIn = implode(',', $pageIds);
+
         // account_number/bank_code/account_label = NÁŠ zdrojový účet výpisu (bs.*), stejný
         // vzor jako BankStatementAction::detail/list — bank_code autoritativně z currencies
         // (GPC výpisy ho neukládají), label z konfigurovaného účtu dodavatele.
@@ -765,21 +796,21 @@ final class BankPostingSuggestionRepository
                JOIN bank_statements bs ON bs.id = bt.statement_id
           LEFT JOIN invoices i ON i.id = bt.matched_invoice_id AND i.supplier_id = {$supplierId}
           LEFT JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
-          LEFT JOIN (SELECT bank_transaction_id, MIN(id) AS min_id
-                       FROM payment_matches GROUP BY bank_transaction_id) pmx
-                 ON pmx.bank_transaction_id = bt.id
-          LEFT JOIN payment_matches pm ON pm.id = pmx.min_id
-          LEFT JOIN purchase_invoices p ON p.id = pm.purchase_invoice_id AND p.supplier_id = {$supplierId}
+          {$purchaseJoins}
           LEFT JOIN clients vc ON vc.id = p.vendor_id AND vc.supplier_id = p.supplier_id
-              WHERE {$scopeSql}
-              ORDER BY {$orderBy}
-              LIMIT {$limit} OFFSET {$offset}"
+              WHERE bt.id IN ({$pageIn})"
         );
-        $stmt->execute(array_merge(
-            [$supplierId, $supplierId, $supplierId, $supplierId],
-            $scopeParams,
-        ));
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt->execute([$supplierId, $supplierId, $supplierId, $supplierId]);
+        $rowsById = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rowsById[(int) $row['id']] = $row;
+        }
+        $rows = [];
+        foreach ($pageIds as $pageId) {
+            if (isset($rowsById[$pageId])) {
+                $rows[] = $rowsById[$pageId];
+            }
+        }
 
         // Sloučená úhrada (split): jedna transakce může mít platby na VÍCE vystavených
         // faktur (migrace 0119) — stejný dopočet jako BankStatementAction::detail().

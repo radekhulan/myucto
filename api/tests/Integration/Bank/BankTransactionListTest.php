@@ -193,6 +193,116 @@ final class BankTransactionListTest extends TestCase
         self::assertSame(404, $this->detail(0)['status']);
     }
 
+    public function testPurchaseMatchIsOldestOwnMatchAndForeignMatchDoesNotLeak(): void
+    {
+        $this->setMode('tax_evidence');
+        $foreign = $this->cloneSupplier();
+        $old = $this->addPurchase($this->supplierId, 'FP-136-OLD');
+        $new = $this->addPurchase($this->supplierId, 'FP-136-NEW');
+        $alien = $this->addPurchase($foreign, 'FP-136-CIZI');
+
+        // Příjem: dvě vlastní párování, přehled ukazuje nejstarší z nich.
+        $this->addPaymentMatch($this->supplierId, $this->tx['income'], $old);
+        $this->addPaymentMatch($this->supplierId, $this->tx['income'], $new);
+        // Výdej: nejstarší párování patří cizí firmě, její doklad se nesmí ukázat.
+        $this->addPaymentMatch($foreign, $this->tx['expense'], $alien);
+        $this->addPaymentMatch($this->supplierId, $this->tx['expense'], $new);
+
+        $byId = array_column($this->movements(['q' => self::MARK])['body']['items'], null, 'id');
+        self::assertSame($old, $byId[$this->tx['income']]['matched_purchase_invoice_id']);
+        self::assertSame('FP-136-OLD', $byId[$this->tx['income']]['matched_purchase_ref']);
+        self::assertNotSame($alien, $byId[$this->tx['expense']]['matched_purchase_invoice_id']);
+        self::assertNotSame('FP-136-CIZI', $byId[$this->tx['expense']]['matched_purchase_ref']);
+
+        // Řazení podle dokladu stránkuje celý rozsah: pohyb bez vlastního dokladu je poslední.
+        foreach (['asc', 'desc'] as $direction) {
+            $pages = [];
+            foreach ([1, 2] as $page) {
+                $res = $this->movements([
+                    'q' => self::MARK, 'sort' => 'invoice', 'direction' => $direction,
+                    'per_page' => '1', 'page' => (string) $page,
+                ]);
+                self::assertSame(2, $res['body']['total']);
+                $pages[] = array_column($res['body']['items'], 'id');
+            }
+            self::assertSame([[$this->tx['income']], [$this->tx['expense']]], $pages, $direction);
+        }
+    }
+
+    public function testAutoPostedActivityLogMarksOnlyOwnEntries(): void
+    {
+        $this->setMode('double_entry');
+        $this->seeder->seedForSupplier($this->supplierId);
+        $periodId = $this->periods->create($this->supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
+        $accountId = (int) $this->db->pdo()->query(
+            "SELECT id FROM chart_of_accounts WHERE supplier_id = {$this->supplierId} AND account_code = '221' LIMIT 1"
+        )->fetchColumn();
+        if ($accountId === 0) {
+            $this->markTestSkipped('Osnova nemá účet 221.');
+        }
+        $entries = [];
+        foreach (['income' => 1200.0, 'expense' => 300.0] as $key => $amount) {
+            $entries[$key] = $this->journal->insert(
+                [
+                    'supplier_id' => $this->supplierId, 'period_id' => $periodId, 'entry_date' => self::YEAR . '-05-02',
+                    'source_type' => 'bank', 'source_id' => $this->tx[$key],
+                    'posted_at' => date('Y-m-d H:i:s'), 'posted_by' => $this->userId,
+                ],
+                [
+                    ['account_id' => $accountId, 'side' => 'debit', 'amount' => $amount],
+                    ['account_id' => $accountId, 'side' => 'credit', 'amount' => $amount],
+                ],
+            );
+        }
+        $foreign = $this->cloneSupplier();
+        $log = $this->db->pdo()->prepare(
+            "INSERT INTO activity_log (supplier_id, user_id, action, payload) VALUES (?, NULL, 'bank_match.auto_posted', ?)"
+        );
+        $log->execute([$this->supplierId, json_encode(['journal_entry_id' => $entries['income']])]);
+        // Záznam cizí firmy se stejným id zápisu nesmí výdej označit za automatický.
+        $log->execute([$foreign, json_encode(['journal_entry_id' => $entries['expense']])]);
+
+        $byId = array_column($this->movements(['q' => self::MARK])['body']['items'], null, 'id');
+        $income = $byId[$this->tx['income']]['posting'];
+        self::assertSame($entries['income'], $income['journal_entry_id']);
+        self::assertTrue($income['automated']);
+        self::assertSame('payment_match', $income['automation_source']);
+        $expense = $byId[$this->tx['expense']]['posting'];
+        self::assertSame($entries['expense'], $expense['journal_entry_id']);
+        self::assertFalse($expense['automated']);
+        self::assertNull($expense['automation_source']);
+    }
+
+    private function addPurchase(int $supplierId, string $number): int
+    {
+        $pdo = $this->db->pdo();
+        $currencyId = (int) ($pdo->query('SELECT id FROM currencies ORDER BY id LIMIT 1')->fetchColumn() ?: 0);
+        $countryId = (int) ($pdo->query('SELECT id FROM countries ORDER BY id LIMIT 1')->fetchColumn() ?: 0);
+        $pdo->prepare(
+            "INSERT INTO clients (supplier_id, company_name, street, city, zip, country_id,
+                                  main_email, currency_default_id, is_customer, is_vendor)
+             VALUES (?, ?, 'Test 1', 'Praha', '11000', ?, 'vendor136@example.test', ?, 0, 1)"
+        )->execute([$supplierId, self::MARK . ' ' . $number, $countryId, $currencyId]);
+        $vendorId = (int) $pdo->lastInsertId();
+        $d = self::YEAR . '-04-01';
+        $pdo->prepare(
+            "INSERT INTO purchase_invoices
+                (supplier_id, vendor_id, varsymbol, vendor_invoice_number, document_kind,
+                 issue_date, tax_date, due_date, received_at, currency_id, vendor_snapshot,
+                 total_without_vat, total_with_vat, status, created_by)
+             VALUES (?, ?, ?, ?, 'invoice', ?, ?, ?, ?, ?, '{}', 100, 100, 'received', ?)"
+        )->execute([$supplierId, $vendorId, (string) random_int(10000000, 99999999), $number, $d, $d, $d, $d, $currencyId, $this->userId]);
+        return (int) $pdo->lastInsertId();
+    }
+
+    private function addPaymentMatch(int $supplierId, int $txId, int $purchaseId): void
+    {
+        $this->db->pdo()->prepare(
+            "INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount, match_type)
+             VALUES (?, ?, ?, 100, 'manual')"
+        )->execute([$supplierId, $txId, $purchaseId]);
+    }
+
     /** @return array{status:int, body:array<string,mixed>} */
     private function detail(int $id): array
     {

@@ -1314,7 +1314,8 @@
         "2408_recycling_fee_invoice_lines.sql",
         "2409_invoice_retention.sql",
         "2410_supplier_credit_note_auto_offset.sql",
-        "2411_mobile_oidc_native.sql"
+        "2411_mobile_oidc_native.sql",
+        "2412_activity_log_supplier_action_index.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2471,6 +2472,7 @@
                 "idx_al_action": "BTREE (action, created_at)",
                 "idx_al_entity": "BTREE (entity_type, entity_id, created_at)",
                 "idx_al_supplier": "BTREE (supplier_id, created_at)",
+                "idx_al_supplier_action": "BTREE (supplier_id, action)",
                 "idx_al_user": "BTREE (user_id, created_at)",
                 "uq_activity_seal_seq": "UNIQUE BTREE (seal_seq)"
             },

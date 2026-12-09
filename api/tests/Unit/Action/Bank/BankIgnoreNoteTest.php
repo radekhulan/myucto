@@ -235,11 +235,14 @@ final class BankIgnoreNoteTest extends TestCase
         $count->method('fetchColumn')->willReturn(1);
         $list = $this->createStub(\PDOStatement::class);
         $list->method('fetchAll')->willReturn([$row]);
+        $page = $this->createStub(\PDOStatement::class);
+        $page->method('fetchAll')->willReturn([1]);
         $payments = $this->createStub(\PDOStatement::class);
         $payments->method('fetchAll')->willReturn([]);
         $pdo = $this->createStub(PDO::class);
-        $pdo->method('prepare')->willReturnCallback(static function (string $sql) use ($count, $list, $payments) {
+        $pdo->method('prepare')->willReturnCallback(static function (string $sql) use ($count, $page, $list, $payments) {
             if (str_contains($sql, 'SELECT COUNT(*)')) return $count;
+            if (str_contains($sql, 'LIMIT 50 OFFSET 0')) return $page;
             if (str_contains($sql, 'bt.source AS transaction_source')) {
                 self::assertStringContainsString('bt.ignore_note', $sql);
                 return $list;

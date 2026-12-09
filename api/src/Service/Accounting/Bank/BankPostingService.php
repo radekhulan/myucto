@@ -5641,6 +5641,35 @@ final class BankPostingService
     }
 
     /**
+     * Zápisy, které automatické párování zaúčtovalo bez návrhu (záznam
+     * `bank_match.auto_posted` v auditním logu). Jeden dotaz pro celou stránku: korelovaný
+     * EXISTS na řádek dřív procházel JSON payload všech těchto záznamů instance pro každý zápis.
+     *
+     * @param list<int> $entryIds
+     * @return array<int,true>
+     */
+    private function loggedAutoPostedEntries(int $supplierId, array $entryIds): array
+    {
+        if ($entryIds === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT DISTINCT CAST(JSON_UNQUOTE(JSON_EXTRACT(aal.payload, '$.journal_entry_id')) AS UNSIGNED) AS entry_id
+               FROM activity_log aal
+              WHERE aal.supplier_id = ? AND aal.action = 'bank_match.auto_posted'
+                AND CAST(JSON_UNQUOTE(JSON_EXTRACT(aal.payload, '$.journal_entry_id')) AS UNSIGNED)
+                    IN (" . implode(',', array_map('intval', $entryIds)) . ')'
+        );
+        $stmt->execute([$supplierId]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $entryId) {
+            $out[(int) $entryId] = true;
+        }
+        return $out;
+    }
+
+
+    /**
      * Stav zaúčtování transakcí — jediný zdroj pravdy sdílený mezi detailem výpisu
      * ({@see \MyInvoice\Action\Bank\BankStatementAction}) a záložkou „Všechny pohyby"
      * / frontou k zaúčtování ({@see \MyInvoice\Action\Accounting\Bank\BankPostingSuggestionAction}),
@@ -5672,20 +5701,13 @@ final class BankPostingService
             "SELECT je.source_id AS tx_id, je.id AS entry_id, je.document_no,
                     " . \MyInvoice\Service\Bank\NonInvoiceBankTransactionScope::postedOutsideSaldoSql(
                         (int) $supplierId, 'je.source_id') . " AS outside_saldo,
-                    (EXISTS(SELECT 1 FROM bank_posting_suggestions aps
-                             WHERE aps.supplier_id = je.supplier_id AND aps.journal_entry_id = je.id
-                               AND aps.status = 'auto_posted')
-                     OR EXISTS(SELECT 1 FROM activity_log aal
-                                WHERE aal.supplier_id = je.supplier_id AND aal.action = 'bank_match.auto_posted'
-                                  AND CAST(JSON_UNQUOTE(JSON_EXTRACT(aal.payload, '$.journal_entry_id')) AS UNSIGNED) = je.id)) AS automated,
-                    COALESCE((SELECT aps.source FROM bank_posting_suggestions aps
+                    EXISTS(SELECT 1 FROM bank_posting_suggestions aps
+                            WHERE aps.supplier_id = je.supplier_id AND aps.journal_entry_id = je.id
+                              AND aps.status = 'auto_posted') AS automated,
+                    (SELECT aps.source FROM bank_posting_suggestions aps
                       WHERE aps.supplier_id = je.supplier_id AND aps.journal_entry_id = je.id
                         AND aps.status IN ('auto_posted', 'approved')
-                      ORDER BY aps.id DESC LIMIT 1),
-                      CASE WHEN EXISTS(SELECT 1 FROM activity_log aal
-                                        WHERE aal.supplier_id = je.supplier_id AND aal.action = 'bank_match.auto_posted'
-                                          AND CAST(JSON_UNQUOTE(JSON_EXTRACT(aal.payload, '$.journal_entry_id')) AS UNSIGNED) = je.id)
-                           THEN 'payment_match' ELSE NULL END) AS automation_source,
+                      ORDER BY aps.id DESC LIMIT 1) AS automation_source,
                     (SELECT r.name FROM bank_posting_suggestions aps
                        JOIN bank_posting_rules r ON r.id = aps.rule_id AND r.supplier_id = aps.supplier_id
                       WHERE aps.supplier_id = je.supplier_id AND aps.journal_entry_id = je.id
@@ -5696,7 +5718,13 @@ final class BankPostingService
                 AND je.source_id IN ($ph)"
         );
         $entries->execute(array_merge([$supplierId], $txIds));
-        foreach ($entries->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $entryRows = $entries->fetchAll(PDO::FETCH_ASSOC);
+        $loggedAutoPosted = $this->loggedAutoPostedEntries(
+            $supplierId,
+            array_map(static fn (array $r): int => (int) $r['entry_id'], $entryRows),
+        );
+        foreach ($entryRows as $r) {
+            $logged = isset($loggedAutoPosted[(int) $r['entry_id']]);
             $out[(int) $r['tx_id']] = [
                 'status'           => 'posted',
                 'journal_entry_id' => (int) $r['entry_id'],
@@ -5705,8 +5733,10 @@ final class BankPostingService
                 // žádnou fakturu nečeká a „Nespárováno" u něj jen mate. SSOT predikátu:
                 // {@see \MyInvoice\Service\Bank\NonInvoiceBankTransactionScope}.
                 'outside_saldo'    => (bool) $r['outside_saldo'],
-                'automated'        => (bool) $r['automated'],
-                'automation_source'=> $r['automation_source'] !== null ? (string) $r['automation_source'] : null,
+                'automated'        => (bool) $r['automated'] || $logged,
+                'automation_source'=> $r['automation_source'] !== null
+                    ? (string) $r['automation_source']
+                    : ($logged ? 'payment_match' : null),
                 'rule_name'        => $r['automation_rule_name'] !== null ? (string) $r['automation_rule_name'] : null,
             ];
         }
