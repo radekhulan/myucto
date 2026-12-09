@@ -1047,8 +1047,8 @@ Pozastávka je smluvně zadržená část ceny (typicky 5 až 10 % u stavebních
 zakázek), kterou odběratel zaplatí později: po dokončení a předání díla nebo po uplynutí
 záruky. Na faktuře se nemění **Celkem** ani DPH, mění se jen to, kolik je k úhradě hned.
 
-Pozastávka se používá výjimečně, proto sekce s jejími poli v editoru normálně není vidět.
-Zapnete ji zaškrtnutím volby **Pozastávka** v části **Další nastavení dokladu** (na telefonu
+Pozastávka se používá výjimečně, proto ji editor normálně neukazuje. V části **Další nastavení
+dokladu** klikněte na nenápadné tlačítko **…** (Další volby dokladu) a zaškrtněte volbu **Pozastávka** (na telefonu
 sbalená pod stejnojmenným řádkem, který pak zapnutou pozastávku ukáže jako štítek). Doklad,
 který pozastávku už má, ukáže sekci rovnou; odškrtnutím volby ji odeberete. Pozastávku má jen typ **Faktura**; zálohová faktura,
 dobropis, storno, penalizační faktura ani platební či splátkový kalendář ji mít nemohou.

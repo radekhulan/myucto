@@ -92,7 +92,9 @@ describe('Pozastávka v editoru faktury', () => {
     const { wrapper, vm } = await mountEditor()
     setTotal(vm, 1000)
     await flushPromises()
-    expect(wrapper.find('[data-test="retention-option"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="retention-option"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="doc-options-more"]').exists()).toBe(true)
+    await wrapper.get('[data-test="doc-options-more"]').trigger('click')
     expect(wrapper.find('[data-test="retention-toggle"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="summary-retention"]').exists()).toBe(false)
@@ -104,6 +106,7 @@ describe('Pozastávka v editoru faktury', () => {
   it('zapnutí volbou zobrazí sekci, přepíná % a částku a počítá K úhradě nyní', async () => {
     const { wrapper, vm } = await mountEditor()
     setTotal(vm, 10000)
+    await wrapper.get('[data-test="doc-options-more"]').trigger('click')
     await wrapper.get('[data-test="retention-toggle"]').setValue(true)
     expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(true)
 
@@ -189,6 +192,7 @@ describe('Pozastávka v editoru faktury', () => {
     vm.form.invoice_type = 'credit_note'
     await flushPromises()
     expect(wrapper.find('[data-test="retention-option"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="doc-options-more"]').exists()).toBe(false)
     expect(vm.buildPayload(vm.form.items as unknown as InvoiceItem[]).retention_mode).toBeNull()
     wrapper.unmount()
   })

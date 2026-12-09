@@ -1329,6 +1329,8 @@ const retention = ref<RetentionDraft>(emptyRetention())
 const retentionServerErr = ref<Partial<Record<RetentionField, string>>>({})
 const retentionAvailable = computed(() => retentionAllowed(form.value.invoice_type))
 const retentionVisible = computed(() => retentionAvailable.value && retention.value.enabled)
+const retentionOptionRevealed = ref(false)
+const retentionOptionShown = computed(() => retentionAvailable.value && (retention.value.enabled || retentionOptionRevealed.value))
 const retentionPreview = computed(() => retentionAmount(retention.value, computed_totals.value.with_vat))
 const retentionAmountNow = computed(() => Math.round((computed_totals.value.amount_to_pay - retentionPreview.value) * 100) / 100)
 const retentionClientErr = computed(() => retentionVisible.value
@@ -1351,6 +1353,7 @@ function setRetentionMode(mode: RetentionDraft['mode']) {
   retentionServerErr.value = {}
 }
 function toggleRetention(on: boolean) {
+  retentionOptionRevealed.value = true
   retention.value.enabled = on
   retentionServerErr.value = {}
 }
@@ -3792,7 +3795,7 @@ useWindowTitle(
               </div>
             </div>
             <!-- Pozastávka (zádržné): výjimečná volba, bez zapnutí editor vypadá jako dřív. -->
-            <div v-if="retentionAvailable" data-test="retention-option">
+            <div v-if="retentionOptionShown" data-test="retention-option">
               <label class="flex items-center gap-2 text-sm text-neutral-700">
                 <input :checked="retention.enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600"
                   data-test="retention-toggle" @change="toggleRetention(($event.target as HTMLInputElement).checked)" />
@@ -3846,6 +3849,10 @@ useWindowTitle(
                 </div>
               </div>
             </div>
+            <button v-else-if="retentionAvailable" type="button" data-test="doc-options-more"
+              class="cursor-pointer self-start rounded px-2 py-0.5 text-sm leading-none text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              :title="t('invoice.doc_options_more')" :aria-label="t('invoice.doc_options_more')"
+              @click="retentionOptionRevealed = true">…</button>
             </div>
           </div>
         </div>
