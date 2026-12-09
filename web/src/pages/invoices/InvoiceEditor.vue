@@ -4380,7 +4380,7 @@ useWindowTitle(
       </div>
 
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
-      <DraftPostingPreviewPanel v-if="editorPostable" source="invoices"
+      <DraftPostingPreviewPanel v-if="editorPostable && accountingView" source="invoices"
         :doc-id="invoiceId ?? null" :payload="previewPayload" :missing="previewMissing"
         @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p)" />
 

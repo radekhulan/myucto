@@ -336,4 +336,27 @@ describe('InvoiceEditor.vue — návrh časového rozlišení z textu položky',
     expect([items[0].accrual_from, items[0].accrual_to]).toEqual(['2026-09-28', '2027-09-27'])
     expect([items[1].accrual_from, items[1].accrual_to]).toEqual([null, null])
   })
+
+  it('rozlišení je mimo účetní pohled jen příznak, v něm jeden řádek pod položkou a Zrušit ho smaže', async () => {
+    const wrapper = await mountEditor([
+      item(1, 'Licence 10/2026 – 09/2027', ['2026-10-01', '2027-09-30']),
+      item(2, 'Konzultace'),
+    ])
+    // desktop tabulka + mobilní karta
+    expect(wrapper.findAll('[data-test="item-accrual-badge"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-test="item-accrual-row"]')).toHaveLength(0)
+
+    await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
+    expect(wrapper.findAll('[data-test="item-accrual-badge"]')).toHaveLength(0)
+    const rows = wrapper.findAll('[data-test="item-accrual-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].findAllComponents({ name: 'DateInput' })).toHaveLength(2)
+
+    await wrapper.get('[data-test="item-accrual-remove"]').trigger('click')
+    expect(wrapper.findAll('[data-test="item-accrual-row"]')).toHaveLength(0)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    const saved = m.update.mock.calls[0][1].items[0]
+    expect([saved.accrual_from, saved.accrual_to]).toEqual([null, null])
+  })
 })

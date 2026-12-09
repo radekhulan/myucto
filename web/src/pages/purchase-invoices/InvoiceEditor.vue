@@ -1101,8 +1101,6 @@ function populate(inv: PurchaseInvoice) {
     vat_classification_code: it.vat_classification_code ?? null,
   }))
   linkedAdvances.value = inv.linked_advances ?? (inv.linked_advance ? [inv.linked_advance] : [])
-  // Faktura s už zadaným časovým rozlišením → odkryj celý blok (jinak by řádek s pickery byl schovaný).
-  showAccrual.value = form.value.items.some(it => !!it.accrual_from || !!it.accrual_to)
   // §DM legacy: doklad označený hlavičkovým `is_fixed_asset` z doby před item-level
   // klasifikací. Bez přepisu do položek by ho odvozený příznak při uložení tiše shodil
   // na 0 — starý příznak platil pro celý doklad, tak ho tak i přeneseme (uživatel může
@@ -1162,7 +1160,6 @@ const derivedIsFixedAsset = computed(() =>
 // §DČR — časové rozlišení nákladu (381). 99 % faktur ho nepoužije, proto je celý blok
 // SKRYTÝ za jedním master přepínačem u rekapitulace DPH; teprve po jeho zapnutí se u
 // položek ukáže per-řádek „časově rozlišit". Faktura s už zadaným rozlišením ho odkryje sama.
-const showAccrual = ref(false)
 const accrualOpen = reactive(new Set<number>())
 function accrualVisible(it: PurchaseInvoiceItem, i: number): boolean {
   return accrualOpen.has(i) || !!it.accrual_from || !!it.accrual_to
@@ -1171,6 +1168,17 @@ function accrualVisible(it: PurchaseInvoiceItem, i: number): boolean {
 // aby se řádek vešel na jeden řádek; rozbalené zůstávají, dokud je uživatel nezavře.
 const itemDetailsOpen = reactive(new Set<PurchaseInvoiceItem>())
 const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
+/** Časové rozlišení se zadává v účetním pohledu, mimo něj má položka jen příznak. */
+const showAccrual = computed(() => accountingView.value)
+function hasAccrual(it: PurchaseInvoiceItem): boolean {
+  return !!it.accrual_from || !!it.accrual_to
+}
+function accrualBadgeTitle(it: PurchaseInvoiceItem): string {
+  return t('purchase_invoice.items.accrual_badge_title', {
+    from: it.accrual_from ? formatDate(it.accrual_from) : '…',
+    to: it.accrual_to ? formatDate(it.accrual_to) : '…',
+  })
+}
 const showItemAccount = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.accounting_mode === 'double_entry')
 const accountColumn = computed(() => accountingView.value && showItemAccount.value)
 const ExpenseRuleTemplateModal = defineAsyncComponent(() => import('@/components/accounting/ExpenseRuleTemplateModal.vue'))
@@ -1333,7 +1341,6 @@ function applyAccrualSuggestion(it: PurchaseInvoiceItem) {
   if (!period) return
   it.accrual_from = period.from
   it.accrual_to = period.to
-  showAccrual.value = true
 }
 function dismissAccrualSuggestion(it: PurchaseInvoiceItem) {
   dismissedAccrual.set(it, it.description ?? '')
@@ -2772,22 +2779,17 @@ useWindowTitle(
                   @apply="applySuggestion(it)"
                   @dismiss="dismissSuggestion(it)"
                 />
-                <template v-if="showAccrual">
-                  <button
-                    type="button"
-                    @click="toggleAccrual(it, i)"
-                    :title="t('purchase_invoice.items.accrual_hint')"
-                    class="mt-1 text-xs text-primary-600 hover:underline"
-                  >
-                    {{ accrualVisible(it, i) ? t('purchase_invoice.items.accrual_remove') : t('purchase_invoice.items.accrual_add') }}
-                  </button>
-                  <div v-if="accrualVisible(it, i)" class="mt-1 space-y-1">
-                    <DateInput v-model="it.accrual_from" :title="t('purchase_invoice.items.accrual_from')"
-                      class="w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-xs" />
-                    <DateInput v-model="it.accrual_to" :title="t('purchase_invoice.items.accrual_to')"
-                      class="w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-xs" />
-                  </div>
-                </template>
+                <button v-if="!showAccrual && hasAccrual(it)" type="button" data-test="item-accrual-badge"
+                  :title="accrualBadgeTitle(it)" @click="toggleAccountingView"
+                  class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('purchase_invoice.items.accrual_badge') }}</button>
+                <button v-if="showAccrual && !accrualVisible(it, i)"
+                  type="button"
+                  @click="toggleAccrual(it, i)"
+                  :title="t('purchase_invoice.items.accrual_hint')"
+                  class="mt-1 text-xs text-primary-600 hover:underline"
+                >
+                  {{ t('purchase_invoice.items.accrual_add') }}
+                </button>
               </td>
               <td class="py-2 px-1">
                 <input :value="itemTotal(it).with" @change="setItemGross(it, ($event.target as HTMLInputElement).value)"
@@ -2796,6 +2798,20 @@ useWindowTitle(
               </td>
               <td class="py-2 px-1 pr-3 text-center">
                 <button type="button" @click="removeItem(i)" class="cursor-pointer w-8 h-8 inline-flex items-center justify-center text-neutral-400 hover:text-danger-600 hover:bg-danger-50 rounded" :title="t('purchase_invoice.items.remove')">✕</button>
+              </td>
+            </tr>
+            <tr v-if="showAccrual && accrualVisible(it, i)" data-test="item-accrual-row">
+              <td colspan="8" class="pb-2 pl-5 pr-3">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-500">
+                  <span class="whitespace-nowrap" :title="t('purchase_invoice.items.accrual_hint')">{{ t('purchase_invoice.items.accrual_period') }}</span>
+                  <DateInput v-model="it.accrual_from" :title="t('purchase_invoice.items.accrual_from')" :aria-label="t('purchase_invoice.items.accrual_from')"
+                    class="w-36 h-8 px-1 border border-neutral-300 rounded bg-surface text-xs" />
+                  <span aria-hidden="true">–</span>
+                  <DateInput v-model="it.accrual_to" :title="t('purchase_invoice.items.accrual_to')" :aria-label="t('purchase_invoice.items.accrual_to')"
+                    class="w-36 h-8 px-1 border border-neutral-300 rounded bg-surface text-xs" />
+                  <button type="button" data-test="item-accrual-remove" @click="toggleAccrual(it, i)"
+                    class="ml-1 whitespace-nowrap text-primary-600 hover:underline">{{ t('purchase_invoice.items.accrual_remove') }}</button>
+                </div>
               </td>
             </tr>
             <tr v-if="itemDetailsOpen.has(it)" data-test="item-details-row">
@@ -3029,6 +3045,9 @@ useWindowTitle(
                 </label>
                 <p v-if="itemEanInvalid(it)" class="mt-1 text-xs text-warning-700">{{ t('purchase_invoice.items.item_ean_invalid') }}</p>
               </template>
+              <button v-if="!showAccrual && hasAccrual(it)" type="button" data-test="item-accrual-badge"
+                :title="accrualBadgeTitle(it)" @click="toggleAccountingView"
+                class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('purchase_invoice.items.accrual_badge') }}</button>
               <template v-if="showAccrual">
                 <button
                   type="button"
@@ -3099,7 +3118,7 @@ useWindowTitle(
       </div>
 
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
-      <DraftPostingPreviewPanel v-if="editorPosting.enabled.value" source="purchase-invoices"
+      <DraftPostingPreviewPanel v-if="editorPosting.enabled.value && accountingView" source="purchase-invoices"
         :doc-id="invoiceId" :payload="previewPayload" :missing="previewMissing"
         @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p)" />
 
@@ -3112,12 +3131,6 @@ useWindowTitle(
             <button v-if="canCreateExpenseTemplate" type="button" @click="expenseRuleTemplateOpen = true"
               class="cursor-pointer text-xs text-primary-700 hover:underline whitespace-nowrap">
               {{ t('accounting.template.create_expense') }}
-            </button>
-            <button type="button" @click="showAccrual = !showAccrual"
-              :title="t('purchase_invoice.items.accrual_hint')"
-              class="cursor-pointer text-xs hover:underline whitespace-nowrap"
-              :class="showAccrual ? 'text-danger-600' : 'text-primary-700'">
-              {{ showAccrual ? t('purchase_invoice.items.accrual_hide') : t('purchase_invoice.items.accrual_show') }}
             </button>
             <button v-if="!hasVatAllocations" type="button" @click="startVatAllocations"
               class="cursor-pointer text-xs text-primary-700 hover:underline whitespace-nowrap">
