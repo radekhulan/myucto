@@ -3,10 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   accountingSetupAssistantApi,
+  type ApprovalError,
+  type ApprovalPreview,
   type ReclassificationItem,
   type ReclassificationLine,
   type SetupJob,
   type SetupProposal,
+  type SetupProposalGroup,
   type SetupProposalUpdate,
   type SetupRun,
 } from '@/api/accountingSetupAssistant'
@@ -20,8 +23,10 @@ import JournalSourceDrawer from '@/components/accounting/JournalSourceDrawer.vue
 import Modal from '@/components/ui/Modal.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { bulkSelection, dependentProposalIds, requiredChartProposalIds } from '@/utils/accountingSetupDependencies'
+import { groupSelectionState, safeSelection, toggleGroupSelection, visibleGroups, type SetupGroupView } from '@/utils/accountingSetupGroups'
+import ExpenseRuleTemplateModal from '@/components/accounting/ExpenseRuleTemplateModal.vue'
 import DateInput from '@/components/ui/DateInput.vue'
-import { formatDate } from '@/composables/useFormat'
+import { formatDate, formatMoney } from '@/composables/useFormat'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -31,6 +36,11 @@ const analysisJobs = ref<SetupJob[]>([])
 const jobs = ref<SetupJob[]>([])
 const dryRunItems = ref<ReclassificationItem[]>([])
 const proposals = ref<SetupProposal[]>([])
+const groups = ref<SetupProposalGroup[]>([])
+const expandedGroups = ref(new Set<string>())
+const approvalPreview = ref<ApprovalPreview | null>(null)
+const approvalErrors = ref<ApprovalError[]>([])
+const ruleDraft = ref<{ vendorId: number; vendorName: string | null; description: string | null } | null>(null)
 const accounts = ref<ChartAccount[]>([])
 const selected = ref(new Set<number>())
 const loading = ref(true)
@@ -93,6 +103,18 @@ const rollbackExists = computed(() => appliedJob.value !== null && jobs.value.so
 const historyRangeValid = computed(() => !historyDateFrom.value || !historyDateTo.value
   || historyDateFrom.value <= historyDateTo.value)
 const canPrepareBundle = computed(() => selected.value.size > 0 || activeExpenseRuleCount.value > 0)
+const selectedPendingIds = computed(() => proposals.value
+  .filter(item => selected.value.has(item.id) && item.decision === 'pending' && item.proposal_type !== 'data_quality')
+  .map(item => item.id))
+const groupViews = computed<SetupGroupView[]>(() => visibleGroups(groups.value, visibleProposals.value, isSelectable))
+const errorsById = computed(() => new Map(approvalErrors.value.map(error => [error.proposal_id, error])))
+const safePendingCount = computed(() => proposals.value.filter(item => item.decision === 'pending' && item.is_safe).length)
+const lockedShare = computed(() => {
+  const summary = run.value?.summary_json
+  const total = Number(summary?.period_documents_total ?? summary?.documents ?? 0)
+  const locked = Number(summary?.locked_period_documents ?? 0)
+  return { locked, total, percent: total > 0 ? Math.round(1000 * locked / total) / 10 : 0 }
+})
 const hasActiveWork = computed(() => [...analysisJobs.value, ...jobs.value]
   .some(j => j.status === 'queued' || j.status === 'running'))
 const progress = computed(() => {
@@ -205,13 +227,13 @@ async function load() {
     jobs.value = status.reclassification_jobs
     activeExpenseRuleCount.value = status.active_expense_rule_count
     if (run.value?.completed_at) {
-      proposals.value = (await accountingSetupAssistantApi.proposals(run.value.id)).items
-      selected.value = new Set(proposals.value.filter(p => p.decision === 'pending' && (
-        ((p.proposal_type !== 'chart_account' || p.proposal_json.create !== false)
-          && ['chart_account', 'expense_rule', 'posting_rule'].includes(p.proposal_type))
-        || (p.proposal_type === 'bank_rule' && auth.canWrite('bank.rules'))
-      ))
-        .map(p => p.id))
+      const loaded = await accountingSetupAssistantApi.proposals(run.value.id)
+      proposals.value = loaded.items
+      groups.value = loaded.groups ?? []
+      selected.value = safeSelection(proposals.value, isSelectable)
+    } else {
+      proposals.value = []
+      groups.value = []
     }
     if (dryRunJob.value) {
       dryRunItems.value = (await accountingSetupAssistantApi.job(dryRunJob.value.id)).items ?? []
@@ -295,19 +317,91 @@ function toggle(id: number) {
   selected.value = next
 }
 
-function selectVisible(mode: 'all' | 'none' | 'threshold') {
+function selectVisible(mode: 'all' | 'none' | 'threshold' | 'safe') {
   selected.value = bulkSelection(proposals.value, selected.value, selectableVisible.value, item =>
-    mode === 'all' || (mode === 'threshold' && Math.round(item.confidence * 100) >= minConfidence.value))
+    mode === 'all' || (mode === 'safe' && item.is_safe === true)
+    || (mode === 'threshold' && Math.round(item.confidence * 100) >= minConfidence.value))
+}
+
+function toggleGroup(view: SetupGroupView) {
+  selected.value = toggleGroupSelection(proposals.value, selected.value, view)
+}
+
+function toggleExpanded(key: string) {
+  const next = new Set(expandedGroups.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  expandedGroups.value = next
+}
+
+function isExpanded(view: SetupGroupView): boolean {
+  return view.group.type === 'data_quality' || expandedGroups.value.has(view.group.key)
+}
+
+function groupLabel(view: SetupGroupView): string {
+  const group = view.group
+  if (group.type === 'data_quality') return proposalTitle(view.items[0])
+  if (group.ai_label) return group.ai_label
+  const account = group.account_code
+    ? `${group.account_code}${group.account_name ? ` ${group.account_name}` : ''}`
+    : t('accounting.setup_assistant.group_no_account')
+  return t(`accounting.setup_assistant.group_labels.${group.type}`, { account })
+}
+
+function approvalErrorText(error: ApprovalError): string {
+  const key = `accounting.setup_assistant.approval_errors.${error.code}`
+  const translated = t(key, { max: error.max_length ?? 0, length: error.length ?? 0 })
+  return translated === key ? t('accounting.setup_assistant.approval_errors.unknown', { code: error.code }) : translated
+}
+
+function bankContext(item: SetupProposal): { counterparty: string; symbol: string; range: string; period: string; paired: number; open: number } | null {
+  if (item.proposal_type !== 'bank_rule') return null
+  const e = item.evidence_json
+  const account = e.counterparty_account ? `${String(e.counterparty_account)}${e.counterparty_bank ? `/${String(e.counterparty_bank)}` : ''}` : ''
+  const counterparty = [e.counterparty_name, account].filter(Boolean).map(String).join(', ')
+  const min = Number(e.amount_min ?? 0)
+  const max = Number(e.amount_max ?? 0)
+  return {
+    counterparty: counterparty || String(e.message_prefix || ''),
+    symbol: String(e.variable_symbol || ''),
+    range: min === max ? formatMoney(min, 'CZK') : t('accounting.setup_assistant.range', { from: formatMoney(min, 'CZK'), to: formatMoney(max, 'CZK') }),
+    period: e.first_seen ? t('accounting.setup_assistant.range', { from: formatDate(String(e.first_seen)), to: formatDate(String(e.last_seen ?? '')) }) : '',
+    paired: Number(e.paired ?? 0),
+    open: Number(e.open_recent ?? 0),
+  }
+}
+
+function bankSamples(item: SetupProposal): Array<{ id: number; posted_at: string; amount: number; variable_symbol: string | null; description: string | null }> {
+  const samples = item.evidence_json.samples
+  return Array.isArray(samples) ? samples as Array<{ id: number; posted_at: string; amount: number; variable_symbol: string | null; description: string | null }> : []
+}
+
+type QualityVendor = { vendor_id: number | null; vendor_name: string | null; items?: number; documents?: number; amount?: number; sample?: string; accounts?: Record<string, number> }
+type QualityItem = { purchase_invoice_id: number; item_id: number; description: string; vendor_id: number | null; vendor_name: string | null; amount: number }
+
+function qualityVendors(item: SetupProposal): QualityVendor[] {
+  const vendors = item.evidence_json.vendors
+  return Array.isArray(vendors) ? vendors as QualityVendor[] : []
+}
+
+function qualityItems(item: SetupProposal): QualityItem[] {
+  const items = item.evidence_json.items
+  return Array.isArray(items) ? items as QualityItem[] : []
+}
+
+function openRuleDraft(vendor: { vendor_id: number | null; vendor_name: string | null; sample?: string; description?: string }) {
+  if (!vendor.vendor_id) return
+  ruleDraft.value = { vendorId: vendor.vendor_id, vendorName: vendor.vendor_name, description: vendor.sample ?? vendor.description ?? null }
 }
 
 function isSelectable(item: SetupProposal): boolean {
+  if (item.decision !== 'pending') return false
   if (item.proposal_type === 'data_quality') return false
   if (item.proposal_type === 'chart_account' && item.proposal_json.create === false) return false
   return item.proposal_type !== 'bank_rule' || auth.canWrite('bank.rules')
 }
 
 function canEdit(item: SetupProposal): boolean {
-  return !bundleId.value && item.decision === 'pending' && canApprove.value
+  return item.decision === 'pending' && canApprove.value
     && ['chart_account', 'expense_rule', 'posting_rule', 'bank_rule'].includes(item.proposal_type)
     && (item.proposal_type !== 'bank_rule' || auth.canWrite('bank.rules'))
 }
@@ -386,12 +480,49 @@ async function saveEdit() {
   }
 }
 
+async function openApprovalSummary() {
+  if (!run.value || !canPrepareBundle.value) return
+  busy.value = true
+  try {
+    approvalPreview.value = (await accountingSetupAssistantApi.approvalPreview(run.value.id, selectedPendingIds.value)).preview
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    busy.value = false
+  }
+}
+
 async function approve() {
   if (!run.value || !canPrepareBundle.value) return
   busy.value = true
   try {
-    await accountingSetupAssistantApi.approve(run.value.id, [...selected.value])
-    toast.success(t('accounting.setup_assistant.approved'))
+    const result = await accountingSetupAssistantApi.approve(run.value.id, selectedPendingIds.value)
+    approvalErrors.value = result.errors ?? []
+    approvalPreview.value = null
+    if (approvalErrors.value.length > 0) toast.warning(t('accounting.setup_assistant.approved_partly', { count: approvalErrors.value.length }))
+    else toast.success(t('accounting.setup_assistant.approved'))
+    await load()
+  } catch (e) {
+    const errors = (e as { response?: { data?: { error?: { errors?: ApprovalError[] } } } }).response?.data?.error?.errors
+    if (Array.isArray(errors)) {
+      approvalErrors.value = errors
+      approvalPreview.value = null
+      toast.error(t('accounting.setup_assistant.approved_none'))
+    } else {
+      toast.error(apiErrorMessage(e))
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function rejectSelected() {
+  if (!run.value || selectedPendingIds.value.length === 0) return
+  if (!window.confirm(t('accounting.setup_assistant.reject_confirm', { count: selectedPendingIds.value.length }))) return
+  busy.value = true
+  try {
+    const result = await accountingSetupAssistantApi.reject(run.value.id, selectedPendingIds.value)
+    toast.success(t('accounting.setup_assistant.rejected', { count: result.rejected }))
     await load()
   } catch (e) {
     toast.error(apiErrorMessage(e))
@@ -676,18 +807,35 @@ onBeforeUnmount(stopPolling)
           <h2 class="text-lg font-semibold">2. {{ t('accounting.setup_assistant.review_title') }}</h2>
           <p class="mt-1 text-sm text-neutral-500">{{ t('accounting.setup_assistant.review_help') }}</p>
         </div>
-        <button v-if="canApprove && !bundleId" :disabled="busy || !canPrepareBundle" :class="btnFilled('success')" @click="approve">
-          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.check" /></svg>
-          {{ selected.size > 0
-            ? t('accounting.setup_assistant.approve_selected', { count: selected.size })
-            : t('accounting.setup_assistant.prepare_active_rules', { count: activeExpenseRuleCount }) }}
-        </button>
+        <div v-if="canApprove" class="flex flex-wrap gap-2">
+          <button type="button" :disabled="busy || selectedPendingIds.length === 0" :class="btnOutline('danger')" class="whitespace-nowrap" @click="rejectSelected">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.x" /></svg>
+            {{ t('accounting.setup_assistant.reject_selected', { count: selectedPendingIds.length }) }}
+          </button>
+          <button type="button" :disabled="busy || !canPrepareBundle" :class="btnFilled('success')" class="whitespace-nowrap" @click="openApprovalSummary">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.check" /></svg>
+            {{ selectedPendingIds.length > 0
+              ? t('accounting.setup_assistant.approve_selected', { count: selectedPendingIds.length })
+              : t('accounting.setup_assistant.prepare_active_rules', { count: activeExpenseRuleCount }) }}
+          </button>
+        </div>
       </div>
-      <p v-if="activeExpenseRuleCount > 0 && !bundleId" class="mt-3 rounded-md bg-primary-50 p-3 text-sm text-primary-800">
+      <p v-if="safePendingCount > 0" class="mt-3 rounded-md bg-success-50 p-3 text-sm text-success-700">
+        {{ t('accounting.setup_assistant.safe_preselected', { count: safePendingCount }) }}
+      </p>
+      <p v-if="activeExpenseRuleCount > 0 && proposals.length === 0" class="mt-3 rounded-md bg-primary-50 p-3 text-sm text-primary-800">
         {{ t('accounting.setup_assistant.active_rules_available', { count: activeExpenseRuleCount }) }}
       </p>
-      <p v-if="bundleId" class="mt-3 rounded-md bg-success-50 p-3 text-sm text-success-600">{{ t('accounting.setup_assistant.bundle_ready') }}</p>
-      <p v-else-if="!loading && proposals.length === 0" class="mt-4 text-sm text-neutral-500">
+      <p v-if="bundleId" class="mt-3 rounded-md bg-neutral-50 p-3 text-sm text-neutral-700">
+        {{ t('accounting.setup_assistant.bundle_ready', { count: run?.bundle_count ?? 1 }) }}
+      </p>
+      <div v-if="approvalErrors.length" class="mt-3 rounded-md border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800" role="alert">
+        <div class="font-medium">{{ t('accounting.setup_assistant.approval_errors_title', { count: approvalErrors.length }) }}</div>
+        <ul class="mt-1 list-disc space-y-0.5 pl-5">
+          <li v-for="error in approvalErrors" :key="error.proposal_id">{{ error.title || `#${error.proposal_id}` }}: {{ approvalErrorText(error) }}</li>
+        </ul>
+      </div>
+      <p v-if="!loading && proposals.length === 0" class="mt-4 text-sm text-neutral-500">
         {{ t(run?.completed_at ? 'accounting.setup_assistant.no_new_proposals' : 'accounting.setup_assistant.no_proposals') }}
       </p>
       <div v-if="availableTypes.length" class="mt-5">
@@ -709,10 +857,14 @@ onBeforeUnmount(stopPolling)
             {{ t(`accounting.setup_assistant.sources.${source}`) }} ({{ sourceCounts[source] ?? 0 }})
           </button>
         </div>
-        <div v-if="!bundleId && selectableVisible.length > 0" class="flex flex-wrap items-center gap-2 py-3">
+        <div v-if="selectableVisible.length > 0" class="flex flex-wrap items-center gap-2 py-3">
           <span class="whitespace-nowrap text-sm text-neutral-600">
             {{ t('accounting.setup_assistant.bulk_selected', { selected: selectedVisibleCount, total: selectableVisible.length }) }}
           </span>
+          <button type="button" :class="btnOutlineSm('success')" class="whitespace-nowrap" @click="selectVisible('safe')">
+            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.check" /></svg>
+            {{ t('accounting.setup_assistant.bulk_select_safe') }}
+          </button>
           <button type="button" :class="btnOutlineSm('primary')" class="whitespace-nowrap" @click="selectVisible('all')">
             <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.check" /></svg>
             {{ t('accounting.setup_assistant.bulk_select_all') }}
@@ -732,8 +884,29 @@ onBeforeUnmount(stopPolling)
             </button>
           </span>
         </div>
-        <div class="divide-y divide-neutral-100 rounded-md border border-neutral-200">
-          <div v-for="item in visibleProposals" :key="item.id" class="grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div class="divide-y divide-neutral-200 rounded-md border border-neutral-200">
+          <div v-for="view in groupViews" :key="view.group.key">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-neutral-50 px-3 py-2">
+            <input v-if="view.selectableIds.length > 0" type="checkbox" class="h-4 w-4 cursor-pointer"
+              :checked="groupSelectionState(view, selected) === 'all'"
+              :indeterminate="groupSelectionState(view, selected) === 'some'"
+              :aria-label="t('accounting.setup_assistant.select_group')" @change="toggleGroup(view)" />
+            <button type="button" class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left" :aria-expanded="isExpanded(view)"
+              @click="toggleExpanded(view.group.key)">
+              <svg class="h-4 w-4 shrink-0 text-neutral-500 transition-transform" :class="isExpanded(view) ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+              <span class="truncate font-medium text-neutral-800">{{ groupLabel(view) }}</span>
+            </button>
+            <span v-if="view.group.ai_label && view.group.account_code" class="font-mono text-xs text-neutral-500">{{ view.group.account_code }}</span>
+            <span v-if="view.group.type !== 'data_quality'" class="whitespace-nowrap text-xs text-neutral-500">
+              {{ t('accounting.setup_assistant.group_counts', { proposals: view.items.length, documents: view.group.occurrence_count }) }}
+            </span>
+            <span v-if="view.group.all_safe" class="rounded-full bg-success-50 px-2 py-0.5 text-xs text-success-700">{{ t('accounting.setup_assistant.safe_badge') }}</span>
+            <span v-if="view.group.decision !== 'pending'" class="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
+              {{ t(`accounting.setup_assistant.decisions.${view.group.decision}`) }}
+            </span>
+          </div>
+          <div v-if="isExpanded(view)" class="divide-y divide-neutral-100">
+          <div v-for="item in view.items" :key="item.id" class="grid gap-2 px-3 py-2 pl-9 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <div class="min-w-0">
               <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span class="truncate font-medium text-neutral-800">{{ proposalTitle(item) }}</span>
@@ -757,6 +930,47 @@ onBeforeUnmount(stopPolling)
                     {{ t('accounting.setup_assistant.history_overrides', { name: rule.name }) }}
                   </span>
                 </template>
+                <span v-if="item.is_safe && item.decision === 'pending'" class="rounded-full bg-success-50 px-2 py-0.5 text-success-700">{{ t('accounting.setup_assistant.safe_badge') }}</span>
+                <span v-if="item.decision !== 'pending'" class="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{{ t(`accounting.setup_assistant.decisions.${item.decision}`) }}</span>
+              </div>
+              <div v-if="errorsById.get(item.id)" class="mt-1 text-xs text-warning-700">{{ approvalErrorText(errorsById.get(item.id)!) }}</div>
+              <div v-if="bankContext(item)" class="mt-1 space-y-0.5 text-xs text-neutral-600">
+                <div>{{ t('accounting.setup_assistant.bank_context', bankContext(item)!) }}</div>
+                <div v-if="bankContext(item)!.symbol">{{ t('accounting.setup_assistant.bank_symbol', { value: bankContext(item)!.symbol }) }}</div>
+                <div v-if="bankContext(item)!.paired > 0" class="text-warning-700">{{ t('accounting.setup_assistant.bank_paired', { count: bankContext(item)!.paired }) }}</div>
+                <ul v-if="bankSamples(item).length" class="text-neutral-500">
+                  <li v-for="sample in bankSamples(item)" :key="sample.id">
+                    {{ formatDate(sample.posted_at) }} · {{ formatMoney(sample.amount, 'CZK') }}<span v-if="sample.variable_symbol"> · VS {{ sample.variable_symbol }}</span><span v-if="sample.description"> · {{ sample.description }}</span>
+                  </li>
+                </ul>
+              </div>
+              <div v-if="item.proposal_type === 'asset_candidate' && item.proposal_json.purchase_invoice_id" class="mt-1 text-xs">
+                <RouterLink :to="{ name: 'purchase-invoice-detail', params: { id: Number(item.proposal_json.purchase_invoice_id) } }" class="text-primary-700 hover:underline">
+                  {{ t('accounting.setup_assistant.open_document') }}
+                </RouterLink>
+              </div>
+              <div v-if="item.proposal_type === 'data_quality' && qualityVendors(item).length" class="mt-2 space-y-1 text-xs">
+                <div class="text-neutral-600">{{ t(`accounting.setup_assistant.quality_help.${String(item.proposal_json.code || 'unknown')}`) }}</div>
+                <div v-for="vendor in qualityVendors(item).slice(0, 15)" :key="`${vendor.vendor_id}-${vendor.vendor_name}`" class="flex flex-wrap items-center gap-2">
+                  <RouterLink v-if="vendor.vendor_id" :to="{ name: 'client-detail', params: { id: vendor.vendor_id } }" class="font-medium text-primary-700 hover:underline">{{ vendor.vendor_name || `#${vendor.vendor_id}` }}</RouterLink>
+                  <span v-else class="font-medium">{{ vendor.vendor_name || t('accounting.setup_assistant.no_vendor') }}</span>
+                  <span v-if="vendor.items" class="text-neutral-500">{{ t('accounting.setup_assistant.quality_vendor_items', { count: vendor.items, amount: formatMoney(vendor.amount ?? 0, 'CZK') }) }}</span>
+                  <span v-if="vendor.accounts" class="font-mono text-neutral-500">{{ Object.keys(vendor.accounts).join(', ') }}</span>
+                  <button v-if="vendor.vendor_id && auth.canWrite('accounting')" type="button" :class="btnOutlineSm('primary')" class="whitespace-nowrap" @click="openRuleDraft(vendor)">
+                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.plus" /></svg>
+                    {{ t('accounting.setup_assistant.create_rule') }}
+                  </button>
+                </div>
+                <details v-if="qualityItems(item).length" class="mt-1">
+                  <summary class="cursor-pointer text-primary-700">{{ t('accounting.setup_assistant.quality_items', { count: qualityItems(item).length }) }}</summary>
+                  <ul class="mt-1 max-h-64 space-y-0.5 overflow-y-auto">
+                    <li v-for="row in qualityItems(item)" :key="row.item_id" class="flex flex-wrap gap-x-2">
+                      <RouterLink :to="{ name: 'purchase-invoice-detail', params: { id: row.purchase_invoice_id } }" class="text-primary-700 hover:underline">#{{ row.purchase_invoice_id }}</RouterLink>
+                      <span>{{ row.description }}</span>
+                      <span class="text-neutral-500">{{ row.vendor_name }} · {{ formatMoney(row.amount, 'CZK') }}</span>
+                    </li>
+                  </ul>
+                </details>
               </div>
             </div>
             <div class="flex flex-wrap items-center justify-end gap-2">
@@ -765,9 +979,11 @@ onBeforeUnmount(stopPolling)
                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.edit" /></svg>
                 {{ t('accounting.setup_assistant.edit_proposal') }}
               </button>
-              <input v-if="isSelectable(item) && !bundleId" type="checkbox" class="h-4 w-4 cursor-pointer"
+              <input v-if="isSelectable(item)" type="checkbox" class="h-4 w-4 cursor-pointer"
                 :checked="selected.has(item.id)" :aria-label="t('accounting.setup_assistant.select_proposal')" @change="toggle(item.id)" />
             </div>
+          </div>
+          </div>
           </div>
           <p v-if="visibleProposals.length === 0" class="p-4 text-sm text-neutral-500">{{ t('accounting.setup_assistant.no_source_proposals') }}</p>
         </div>
@@ -777,6 +993,10 @@ onBeforeUnmount(stopPolling)
     <section class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
       <h2 class="text-lg font-semibold">3. {{ t('accounting.setup_assistant.history_title') }}</h2>
       <p class="mt-1 text-sm text-neutral-500">{{ t('accounting.setup_assistant.history_help') }}</p>
+      <p v-if="lockedShare.locked > 0" class="mt-3 rounded-md bg-warning-50 p-3 text-sm text-warning-800">
+        {{ t('accounting.setup_assistant.locked_share', { locked: lockedShare.locked, total: lockedShare.total, percent: lockedShare.percent.toLocaleString(undefined, { maximumFractionDigits: 1 }) }) }}
+      </p>
+      <p v-if="!bundleId" class="mt-3 text-sm text-neutral-500">{{ t('accounting.setup_assistant.history_needs_approval') }}</p>
       <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="text-sm">{{ t('accounting.setup_assistant.history_date_from') }}<DateInput v-model="historyDateFrom" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" /></label>
         <label class="text-sm">{{ t('accounting.setup_assistant.history_date_to') }}<DateInput v-model="historyDateTo" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" /></label>
@@ -955,6 +1175,56 @@ onBeforeUnmount(stopPolling)
         </div>
       </template>
     </Modal>
+
+    <Modal v-if="approvalPreview" :title="t('accounting.setup_assistant.summary_title')" width-class="max-w-2xl" @close="approvalPreview = null">
+      <div class="space-y-4 text-sm">
+        <ul class="space-y-1">
+          <li v-for="(count, type) in approvalPreview.counts" v-show="count > 0" :key="type">
+            {{ t(`accounting.setup_assistant.summary_counts.${type}`, { count }) }}
+          </li>
+        </ul>
+        <p>{{ t('accounting.setup_assistant.summary_documents', { documents: approvalPreview.documents, transactions: approvalPreview.bank_transactions }) }}</p>
+        <p v-if="approvalPreview.auto_rules > 0" class="rounded-md bg-success-50 p-2 text-success-700">{{ t('accounting.setup_assistant.summary_auto', { count: approvalPreview.auto_rules }) }}</p>
+        <div v-if="approvalPreview.posting_changes.length">
+          <div class="font-medium">{{ t('accounting.setup_assistant.summary_posting_changes') }}</div>
+          <table class="mt-1 w-full text-xs">
+            <thead><tr class="text-left text-neutral-500"><th class="py-1">{{ t('accounting.setup_assistant.summary_rule') }}</th><th>{{ t('accounting.setup_assistant.before') }}</th><th>{{ t('accounting.setup_assistant.after') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="change in approvalPreview.posting_changes" :key="change.proposal_id" class="border-t border-neutral-100">
+                <td class="py-1">{{ change.description }}</td>
+                <td class="font-mono">{{ change.current_debit || '?' }} / {{ change.current_credit || '?' }}</td>
+                <td class="font-mono">{{ change.debit }} / {{ change.credit }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="approvalPreview.new_accounts.length">
+          <div class="font-medium">{{ t('accounting.setup_assistant.summary_new_accounts') }}</div>
+          <div class="mt-1 text-xs">{{ approvalPreview.new_accounts.map(a => `${a.account_code} ${a.name}`).join(', ') }}</div>
+        </div>
+        <div v-if="approvalPreview.errors.length" class="rounded-md border border-warning-200 bg-warning-50 p-3 text-warning-800">
+          <div class="font-medium">{{ t('accounting.setup_assistant.summary_errors', { count: approvalPreview.errors.length }) }}</div>
+          <ul class="mt-1 list-disc pl-5 text-xs">
+            <li v-for="error in approvalPreview.errors" :key="error.proposal_id">{{ error.title || `#${error.proposal_id}` }}: {{ approvalErrorText(error) }}</li>
+          </ul>
+        </div>
+        <p class="text-xs text-neutral-500">{{ t('accounting.setup_assistant.summary_history_note') }}</p>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" @click="approvalPreview = null">
+            {{ t('accounting.setup_assistant.cancel_edit') }}
+          </button>
+          <button type="button" :disabled="busy || approvalPreview.selected === 0 && activeExpenseRuleCount === 0" :class="btnFilled('success')" class="whitespace-nowrap" @click="approve">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.check" /></svg>
+            {{ t('accounting.setup_assistant.summary_confirm', { count: approvalPreview.selected }) }}
+          </button>
+        </div>
+      </template>
+    </Modal>
+
+    <ExpenseRuleTemplateModal v-if="ruleDraft" :vendor-id="ruleDraft.vendorId" :vendor-name="ruleDraft.vendorName"
+      :initial-description="ruleDraft.description" @close="ruleDraft = null" @saved="ruleDraft = null" />
 
     <JournalSourceDrawer v-if="previewEntryId" :entry-id="previewEntryId" @close="previewEntryId = null" />
   </div>
