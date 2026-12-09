@@ -215,7 +215,9 @@ v kapitole [Platební příkazy](26_Platebni_prikazy.md).
 ## 23.7 Krok za krokem: zaúčtovat fakturu
 
 1. Otevřete detail faktury ve stavu přijatá, zaúčtovaná nebo uhrazená.
-2. Klikněte na **Zaúčtovat** a potvrďte dialog.
+2. Klikněte na **Zaúčtovat** a zkontrolujte návrh kontace a **Datum zápisu**. Výchozí je DUZP, případně datum vystavení.
+   Pokud účetní případ patří k jinému datu, zadejte je a klikněte na **Přepočítat náhled**. Datum se použije pro zápis do deníku.
+   Po kontrole návrhu klikněte na **Zaúčtovat**. Pro zvolené datum platí zámek účetního období.
 3. Pro více dokladů označte faktury v seznamu a klikněte na **Zaúčtovat (N)**.
 
 **Jak poznáte, že je hotovo:** u faktury je účetní ikona **Zaúčtováno** (datum je v tooltipu)

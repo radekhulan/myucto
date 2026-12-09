@@ -244,6 +244,67 @@ final class PostingPreviewTest extends TestCase
         self::assertSame($realLines, $previewLines);
     }
 
+    public function testPaidPurchaseCanBePreviewedAndPostedAtAnExplicitEntryDate(): void
+    {
+        $id = $this->purchase(12_100.0);
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "UPDATE purchase_invoices SET status = 'paid', tax_date = '2026-07-15', issue_date = '2026-11-01',
+                    received_at = '2026-11-01', paid_at = '2026-11-23' WHERE id = ?"
+        )->execute([$id]);
+        $pdo->prepare(
+            "INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, '2026-10-31')
+             ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)"
+        )->execute([$this->supplierId]);
+        $before = $this->entryCount();
+        $post = fn (array $body): Psr7Response => $this->action->postPurchase(
+            $this->request('POST', '/api/accounting/journal/post-purchase/' . $id)->withParsedBody($body),
+            new Psr7Response(),
+            ['id' => (string) $id],
+        );
+
+        self::assertSame('2026-07-15', $this->preview($id)['entry_date']);
+        $locked = $post([]);
+        self::assertSame('date_locked', json_decode((string) $locked->getBody(), true)['error']['code']);
+        self::assertSame($before, $this->entryCount());
+
+        $preview = $this->preview($id, ['entry_date' => '2026-11-01']);
+        self::assertSame('2026-11-01', $preview['entry_date']);
+        self::assertSame('2026-07-15', $preview['document_date']);
+        self::assertTrue($preview['balanced']);
+        self::assertSame($before, $this->entryCount());
+
+        $body = ['entry_date' => $preview['entry_date']];
+        $posted = $post($body);
+        self::assertSame(200, $posted->getStatusCode(), (string) $posted->getBody());
+        $entry = json_decode((string) $posted->getBody(), true);
+        self::assertSame('2026-11-01', $entry['entry_date']);
+        $repeated = $post($body);
+        self::assertSame($entry['id'], json_decode((string) $repeated->getBody(), true)['id']);
+
+        $doc = $pdo->prepare('SELECT status, tax_date, issue_date, received_at, paid_at, booked_at
+                              FROM purchase_invoices WHERE id = ?');
+        $doc->execute([$id]);
+        $row = $doc->fetch(\PDO::FETCH_ASSOC);
+        self::assertNotNull($row['booked_at']);
+        unset($row['booked_at']);
+        self::assertSame([
+            'status' => 'paid',
+            'tax_date' => '2026-07-15',
+            'issue_date' => '2026-11-01',
+            'received_at' => '2026-11-01',
+            'paid_at' => '2026-11-23',
+        ], $row);
+    }
+
+    public function testPreviewRejectsInvalidEntryDates(): void
+    {
+        $id = $this->purchase(12_100.0);
+        foreach (['2026-02-31', '1899-12-31', ['2026-11-01']] as $date) {
+            self::assertSame(422, $this->call($id, ['entry_date' => $date])->getStatusCode());
+        }
+    }
+
     /** Doklad ve stavu, který zaúčtovat nelze, vrátí chybu — ne prázdný návrh. */
     public function testPreviewReportsNonPostableDocument(): void
     {
@@ -286,9 +347,9 @@ final class PostingPreviewTest extends TestCase
     }
 
     /** @return array<string,mixed> */
-    private function preview(int $docId): array
+    private function preview(int $docId, array $query = []): array
     {
-        $res = $this->call($docId);
+        $res = $this->call($docId, $query);
         self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
         $res->getBody()->rewind();
 
@@ -296,13 +357,18 @@ final class PostingPreviewTest extends TestCase
         return (array) json_decode((string) $res->getBody(), true);
     }
 
-    private function call(int $docId): Psr7Response
+    private function request(string $method, string $route): \Psr\Http\Message\ServerRequestInterface
     {
-        $req = (new ServerRequestFactory())
-            ->createServerRequest('GET', '/api/accounting/journal/posting-preview/purchase-invoices/' . $docId)
+        return (new ServerRequestFactory())
+            ->createServerRequest($method, $route)
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin']);
+    }
 
+    private function call(int $docId, array $query = []): Psr7Response
+    {
+        $req = $this->request('GET', '/api/accounting/journal/posting-preview/purchase-invoices/' . $docId)
+            ->withQueryParams($query);
         return ($this->action)->postingPreview($req, new Psr7Response(), [
             'source' => 'purchase-invoices',
             'id'     => (string) $docId,

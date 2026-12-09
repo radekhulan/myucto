@@ -11,13 +11,14 @@ import { journalAmount } from '@/utils/journalAmount'
  * Návrh přichází ze serveru z TÝCHŽ builderů, které zápis opravdu vyrobí — vlastní
  * dopočet na klientovi by se s nimi rozešel a byl by horší než žádný náhled.
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   accountingApi, postingErrorMessage,
   type PostingPreview, type ChartAccount, type JournalTemplateSummary,
 } from '@/api/accounting'
 import Modal from '../ui/Modal.vue'
+import DateInput from '../ui/DateInput.vue'
 import JournalLinesEditor, { type EditorLine } from './JournalLinesEditor.vue'
 import { btnOutline, btnFilled } from '../ui/buttonStyles'
 import { formatMoney } from '@/composables/useFormat'
@@ -44,6 +45,10 @@ const preview = ref<PostingPreview | null>(null)
 const loading = ref(false)
 const posting = ref(false)
 const error = ref('')
+const entryDate = ref('')
+const entryDateInputId = useId()
+const dateForm = ref<HTMLFormElement | null>(null)
+let previewRequest: AbortController | null = null
 
 const totals = computed(() => {
   const rows = preview.value?.lines ?? []
@@ -65,11 +70,13 @@ const editorRef = ref<InstanceType<typeof JournalLinesEditor> | null>(null)
 const isPurchase = computed(() => props.source === 'purchase-invoices')
 
 async function startEditing(): Promise<void> {
-  if (!preview.value) return
+  const proposal = preview.value
+  if (!proposal || dateForm.value?.reportValidity() === false) return
   if (accounts.value.length === 0) {
     accounts.value = await accountingApi.listAccounts()
   }
-  lines.value = preview.value.lines.map(l => ({
+  if (!props.open || preview.value !== proposal || !dateIsCurrent.value || posting.value) return
+  lines.value = proposal.lines.map(l => ({
     account_code: l.account_code,
     side: l.side as 'debit' | 'credit',
     amount: l.amount,
@@ -181,7 +188,10 @@ function applyAiSuggestion(): void {
   if (target) target.account_code = code
 }
 
-async function load(): Promise<void> {
+async function load(date?: string): Promise<void> {
+  previewRequest?.abort()
+  const request = new AbortController()
+  previewRequest = request
   loading.value = true
   error.value = ''
   preview.value = null
@@ -190,26 +200,42 @@ async function load(): Promise<void> {
   aiSuggestion.value = null
   aiQuery.value = ''
   try {
-    preview.value = await accountingApi.postingPreview(props.source, props.docId)
+    const result = await accountingApi.postingPreview(props.source, props.docId, date, request.signal)
+    if (request.signal.aborted) return
+    preview.value = result
+    entryDate.value = result.entry_date
     description.value = ''
   } catch (e: any) {
-    error.value = postingErrorMessage(t, e)
+    if (!request.signal.aborted) error.value = postingErrorMessage(t, e)
   } finally {
-    loading.value = false
+    if (!request.signal.aborted) loading.value = false
   }
 }
 
-watch(() => [props.open, props.docId], ([open]) => {
-  if (open) load()
+watch(() => [props.open, props.docId, props.source] as const, ([open], _, onCleanup) => {
+  if (!open) return
+  entryDate.value = ''
+  void load()
+  onCleanup(() => previewRequest?.abort())
 }, { immediate: true })
 
+const dateIsCurrent = computed(() => entryDate.value === preview.value?.entry_date)
+const differentYear = computed(() => preview.value
+  && preview.value.entry_date.slice(0, 4) !== preview.value.document_date.slice(0, 4))
+
+function refreshDate(): void {
+  if (entryDate.value && !dateIsCurrent.value && !loading.value && !posting.value) {
+    void load(entryDate.value)
+  }
+}
+
 const canPost = computed(() => {
-  if (!preview.value || loading.value || posting.value || preview.value.already_posted) return false
+  if (!preview.value || !dateIsCurrent.value || loading.value || posting.value || preview.value.already_posted) return false
   return editing.value ? (editorRef.value?.valid ?? false) : preview.value.balanced
 })
 
 async function confirmPost(): Promise<void> {
-  if (!canPost.value) return
+  if (!canPost.value || dateForm.value?.reportValidity() === false) return
   posting.value = true
   error.value = ''
   try {
@@ -225,7 +251,7 @@ async function confirmPost(): Promise<void> {
         }
       : undefined
     if (isPurchase.value) {
-      await accountingApi.postPurchase(props.docId, body)
+      await accountingApi.postPurchase(props.docId, { ...body, entry_date: entryDate.value })
     } else {
       await accountingApi.postInvoice(props.docId, body)
     }
@@ -270,6 +296,18 @@ async function confirmPost(): Promise<void> {
         {{ t('accounting.posting_preview.document') }}: <span class="font-mono">{{ docLabel }}</span>
       </p>
 
+      <form v-if="isPurchase && !editing && !preview?.already_posted" ref="dateForm"
+        class="flex flex-wrap items-end gap-2" @submit.prevent="refreshDate">
+        <div class="flex flex-col gap-1 text-sm text-neutral-600">
+          <label :for="entryDateInputId">{{ t('accounting.posting_preview.entry_date') }}</label>
+          <DateInput v-model="entryDate" :input-id="entryDateInputId" required :disabled="loading || posting" />
+        </div>
+        <button type="submit" :class="btnOutline('neutral')"
+          :disabled="!entryDate || dateIsCurrent || loading || posting">
+          {{ t('accounting.posting_preview.refresh_date') }}
+        </button>
+      </form>
+
       <div v-if="loading" class="text-sm text-neutral-500">{{ t('common.loading') }}</div>
 
       <div v-if="error" class="px-3 py-2 rounded-md bg-danger-50 border border-danger-500/30 text-danger-600 text-sm">
@@ -284,9 +322,13 @@ async function confirmPost(): Promise<void> {
           {{ t('accounting.posting_preview.already_posted', { id: preview.already_posted }) }}
         </div>
 
-        <div class="text-sm text-neutral-600">
+        <div v-if="!isPurchase || editing || preview.already_posted" class="text-sm text-neutral-600">
           {{ t('accounting.posting_preview.entry_date') }}: <span class="font-mono">{{ preview.entry_date }}</span>
         </div>
+
+        <p v-if="isPurchase && differentYear" class="text-sm text-warning-700">
+          {{ t('accounting.posting_preview.different_year') }}
+        </p>
 
         <!-- Editace návrhu: MD/D, rozúčtování na víc řádků, šablony, dotaz na AI. -->
         <template v-if="editing">
@@ -424,6 +466,7 @@ async function confirmPost(): Promise<void> {
 
       <div class="flex items-center justify-end gap-2 pt-2 border-t border-neutral-200">
         <button v-if="preview && !editing && !preview.already_posted" type="button" :class="btnOutline('neutral')"
+          :disabled="!dateIsCurrent || posting"
           @click="startEditing">
           {{ t('accounting.posting_preview.edit') }}
         </button>

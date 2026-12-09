@@ -293,6 +293,7 @@ export interface PostingPreview {
   source_type: 'invoice' | 'purchase_invoice'
   doc_id: number
   entry_date: string
+  document_date: string
   lines: PostingPreviewLine[]
   balanced: boolean
   /** Účet z AI klasifikace, pokud ji doklad má — návrh z ní vychází. */
@@ -2872,8 +2873,9 @@ export const accountingApi = {
    * Náhled kontace PŘED zaúčtováním — tatáž cesta jako post, jen bez zápisu.
    * Volá stejné buildery, takže se návrh nemůže rozejít s tím, co se opravdu zaúčtuje.
    */
-  postingPreview: (source: 'invoices' | 'purchase-invoices', id: number) =>
-    api.get<PostingPreview>(`/accounting/journal/posting-preview/${source}/${id}`).then(r => r.data),
+  postingPreview: (source: 'invoices' | 'purchase-invoices', id: number, entryDate?: string, signal?: AbortSignal) =>
+    api.get<PostingPreview>(`/accounting/journal/posting-preview/${source}/${id}`, { params: { entry_date: entryDate }, signal })
+      .then(r => r.data),
   /** Náhled zápisu v editoru faktury: tělo dokladu jako při uložení, nic se neuloží. */
   draftPostingPreview: (source: 'invoices' | 'purchase-invoices', docId: number | null, document: object, signal?: AbortSignal) =>
     api.post<DraftPostingPreview>(`/accounting/journal/draft-posting-preview/${source}`, { doc_id: docId, document }, { signal })

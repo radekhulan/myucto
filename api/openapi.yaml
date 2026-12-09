@@ -18417,6 +18417,16 @@ paths:
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entry_date:
+                  type: string
+                  format: date
+                  description: Datum zápisu v deníku. Výchozí je DUZP, případně datum vystavení.
       responses:
         '200':
           description: Zaúčtováno (idempotentní)
@@ -36135,6 +36145,12 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - in: query
+        name: entry_date
+        description: Datum, pro které se má sestavit návrh kontace. Výchozí je DUZP, případně datum vystavení.
+        schema:
+          type: string
+          format: date
       responses:
         '200':
           description: OK
@@ -62779,6 +62795,7 @@ components:
       - source_type
       - doc_id
       - entry_date
+      - document_date
       - lines
       - balanced
       - ai_override
@@ -62794,6 +62811,11 @@ components:
           type: integer
         entry_date:
           type: string
+          format: date
+        document_date:
+          type: string
+          format: date
+          description: Výchozí datum zápisu podle dokladu (DUZP, případně vystavení).
         lines:
           type: array
           items:
