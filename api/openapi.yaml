@@ -9623,6 +9623,8 @@ paths:
                   credit_account_code: { type: string }
                   reasoning: { type: string }
                   confidence: { type: number, minimum: 0, maximum: 0.4 }
+                  raw_confidence: { type: number, nullable: true, minimum: 0, maximum: 1, description: Původní jistota modelu před škálováním }
+                  confidence_band: { type: string, enum: [suggest, review], description: "suggest = jistota alespoň 0,95, review = ke kontrole" }
         '404': { description: Bankovní transakce neexistuje v aktuální firmě }
         '409': { description: "AI je vypnutá, pozastavená, bez DPA nebo v konfliktu rezidence" }
         '422': { description: Neplatná délka dotazu nebo AI navrhla neplatný pár účtů (invalid_accounts) }
@@ -10001,6 +10003,10 @@ paths:
         - in: query
           name: account
           schema: { type: string }
+        - in: query
+          name: ai_band
+          description: "review = návrhy kNN a LLM s jistotou pod 0,95 (přehled ke kontrole), confident = ostatní návrhy"
+          schema: { type: string, enum: [review, confident] }
         - { in: query, name: page, schema: { type: integer, minimum: 1 } }
         - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
       responses:

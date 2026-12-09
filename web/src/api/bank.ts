@@ -172,7 +172,7 @@ export interface BankTransaction {
   rule_dimension_types?: number[]
   /** Stav zaúčtování transakce (Epic AUTOMATIZACE) — jen u double_entry firmy, jinak null. */
   posting?: {
-    status: 'posted' | 'suggested' | null
+    status?: 'posted' | 'suggested' | null
     counter_account_codes?: string[]
     payroll_matched?: boolean
     /** Zaúčtováno mimo saldokontní účty (daň, odvod, poplatek, splátka) — pohyb doklad nečeká. */
@@ -191,6 +191,12 @@ export interface BankTransaction {
     debit_account_code?: string
     credit_account_code?: string
     note?: string
+    /** Zdůvodnění čekajícího AI návrhu (LLM text, u KNN „looks_like:#id"). */
+    ai_reasoning?: string | null
+    ai_confidence_band?: 'suggest' | 'review' | null
+    /** AI pohyb neklasifikovala: zúčtovací případ, patří spárovat nebo k němu vytvořit doklad. */
+    ai_hint?: 'settlement_case'
+    ai_hint_reason?: 'history' | 'institution' | 'known_partner' | string
     transfer?: {
       direction: 'out' | 'in'
       own_account_label: string | null

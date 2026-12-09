@@ -769,6 +769,18 @@ U uložených řádků může aplikace zobrazit návrh se zdrojem, jistotou a st
 po kliknutí na **Použít**, nejasný nebo rozporný návrh se sám neaplikuje. Ruční volba má přednost a u dobropisu se zachová
 věcný druh původního výdaje, při zaúčtování se pouze obrátí strany.
 
+**Účet jako minule.** Když dodavatel má aspoň tři zaúčtované doklady a z posledních deseti (přednostně za
+poslední dva roky) se aspoň 80 % zaúčtovalo na stejný nákladový účet, ukáže koncept nad položkami štítek
+**Jako minule: 518.003 · 7× z 8** (účet a počet dokladů). Tlačítko **Použít** doplní účet do položek, které
+nemají vlastní účet ani návrh z pravidla. Pokud by položky bez účtu jinak spadly na výchozí účet (typicky 518) a
+dodavatel se dosud účtoval jinam, zobrazí se upozornění s tlačítkem **Opravit na …**, které chybu opraví jedním
+kliknutím. Výpočet je deterministický z vašeho deníku, AI se při něm nevolá. Stejnou historii dodavatele používá
+i Automat pro doporučení pravidel účtování přijatých faktur
+([§ 53](53_Automat.md)); katalog klíčových slov slouží jen pro dodavatele bez historie.
+
+Když účet neurčí položky, pravidlo ani historie dodavatele a firma má zapnutou AI asistenci pro přijaté faktury,
+spočítá se při otevření konceptu AI návrh (viz [§ 53.11.9](53_Automat.md#53119-ai-navrhy-uctovani)).
+
 **Ceny s DPH (brutto režim).** Přepínačem **Ceny položek včetně DPH** (u DPH v hlavičce) lze zadat položky **včetně DPH**
 (typicky účtenka nebo paragon), takže celková částka sedí na haléř. DPH se pak počítá „shora" koeficientovou metodou
 (§ 37 ZDP). Zadání ceny do sloupce „Celkem s DPH" respektuje aktuální režim (nepřepíná ho), jednotková cena se v detailu

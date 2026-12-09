@@ -29796,7 +29796,18 @@
       "rule_dimensions": "Dimenze pravidla",
       "rule_dimensions_hint": "Zapíší se k pohybu při schválení návrhu nebo automatickém zaúčtování. Ruční dimenze pohybu a dimenze hrazených dokladů mají přednost.",
       "tab_unposted_short": "Nezaúčtované",
-      "tab_suggestions_history_short": "Historie"
+      "tab_suggestions_history_short": "Historie",
+      "tab_ai_review": "Ke kontrole (AI)",
+      "ai_band_review": "ke kontrole",
+      "settlement_case_badge": "Spárujte s dokladem",
+      "settlement_case_hint": {
+        "history": "Platby tomuto protiúčtu se dosud účtovaly na saldokontní účty (odběratelé, dodavatelé, zaměstnanci, daně). Spárujte pohyb s dokladem nebo k němu doklad vytvořte, AI návrh se tu nepočítá.",
+        "institution": "Platba finančnímu úřadu, správě sociálního zabezpečení nebo zdravotní pojišťovně. Spárujte ji s předpisem nebo zálohou, AI návrh se tu nepočítá.",
+        "known_partner": "Účet protistrany patří známému odběrateli nebo dodavateli. Spárujte pohyb s jeho dokladem nebo doklad vytvořte, AI návrh se tu nepočítá."
+      },
+      "ai_uncertain_title": "AI si kontací není jistá",
+      "ai_uncertain_hint": "Návrh AI má nižší jistotu. Pokud k pohybu chybí doklad, vyžádejte ho od klienta, kontace pak plyne z dokladu.",
+      "ai_request_document": "Chybí doklad, vyžádat od klienta"
     },
     "idoklad_source_badge": "iDoklad",
     "idoklad_source_hint": "Měsíční souhrn bankovních pohybů importovaných z iDokladu (ne nahraný výpis). GPC/PDF výpis z banky má přednost.",
@@ -35615,7 +35626,9 @@
       "manual_query_apply": "Použít návrh",
       "manual_query_unavailable": "AI návrh není pro tuto firmu dostupný.",
       "manual_query_invalid_accounts": "AI navrhla kontaci, která neodpovídá směru transakce nebo vaší účetní osnově. Zkuste souvislost popsat přesněji.",
-      "manual_query_error": "AI návrh se nepodařilo získat. Zkuste to znovu."
+      "manual_query_error": "AI návrh se nepodařilo získat. Zkuste to znovu.",
+      "reasoning_prefix": "Zdůvodnění AI:",
+      "looks_like": "podobá se dříve zaúčtovanému pohybu"
     },
     "digest": {
       "enable": "Posílat ranní e-mailový přehled"
@@ -35751,7 +35764,9 @@
     "ai_band": {
       "suggest": "Návrh AI (jistota {pct} %)",
       "review": "Ke kontrole (jistota AI {pct} %)"
-    }
+    },
+    "ai_review_section": "Ke kontrole: AI návrhy s nižší jistotou. Před schválením ověřte účty.",
+    "reject_without_reason": "Odmítnout bez důvodu"
   },
   "documentCompleteness": {
     "title": "Úplnost dokladů",

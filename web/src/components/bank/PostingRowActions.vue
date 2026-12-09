@@ -12,8 +12,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import RepostModal from '@/components/accounting/RepostModal.vue'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
 
-const props = defineProps<{ tx: BankTransaction; currency: string }>()
-const emit = defineEmits<{ changed: []; posted: [{ result: PostResult; debit: string; credit: string }] }>()
+const props = defineProps<{ tx: BankTransaction; currency: string; canRequestDocument?: boolean }>()
+const emit = defineEmits<{ changed: []; posted: [{ result: PostResult; debit: string; credit: string }]; 'request-document': [] }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -200,8 +200,8 @@ function onPosted(payload: { result: PostResult; debit: string; credit: string }
       :confirm-label="t('bank.posting.action_unpost')" variant="danger"
       @confirm="confirmUnpost" @cancel="unpostConfirm = false" />
 
-    <PostTransactionModal v-if="showModal" :tx="tx" :currency="currency"
-      @posted="onPosted" @close="showModal = false" />
+    <PostTransactionModal v-if="showModal" :tx="tx" :currency="currency" :can-request-document="canRequestDocument"
+      @posted="onPosted" @close="showModal = false" @request-document="emit('request-document')" />
 
     <WorkspaceTeleport>
       <RepostModal v-if="repostOpen" :open="repostOpen" source="bank-transactions" :doc-id="tx.id"

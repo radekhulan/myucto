@@ -112,6 +112,10 @@ final class AutomationFeedService
             $aAnomaly = str_starts_with((string) ($a['note'] ?? ''), 'anomaly');
             $bAnomaly = str_starts_with((string) ($b['note'] ?? ''), 'anomaly');
             if ($query->tab !== 'auto' && $aAnomaly !== $bAnomaly) return $aAnomaly ? -1 : 1;
+            // AI návrhy s nižší jistotou (pásmo „ke kontrole") až za návrhy ke schválení.
+            $aReview = ($a['ai_confidence_band'] ?? null) === 'review';
+            $bReview = ($b['ai_confidence_band'] ?? null) === 'review';
+            if ($query->tab === 'pending' && $aReview !== $bReview) return $aReview ? 1 : -1;
             if ($query->sort !== 'default') {
                 $field = $query->sort;
                 $av = match ($field) {

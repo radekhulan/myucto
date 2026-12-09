@@ -69,6 +69,8 @@ final class BankAiSuggestionAction
             'credit_account_code' => (string) ($item['credit_account_code'] ?? ''),
             'reasoning' => (string) ($item['ai_reasoning'] ?? ''),
             'confidence' => (float) ($item['confidence'] ?? 0),
+            'raw_confidence' => isset($item['ai_raw_confidence']) ? (float) $item['ai_raw_confidence'] : null,
+            'confidence_band' => \MyInvoice\Service\Ai\AiConfidence::band(isset($item['ai_raw_confidence']) ? (float) $item['ai_raw_confidence'] : null),
         ]);
     }
 }

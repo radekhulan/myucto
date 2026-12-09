@@ -29796,7 +29796,18 @@
       "rule_dimensions": "Rule dimensions",
       "rule_dimensions_hint": "Written to the movement when the suggestion is approved or posted automatically. Manual movement dimensions and dimensions of paid documents take precedence.",
       "tab_unposted_short": "Unposted",
-      "tab_suggestions_history_short": "History"
+      "tab_suggestions_history_short": "History",
+      "tab_ai_review": "To review (AI)",
+      "ai_band_review": "to review",
+      "settlement_case_badge": "Match with a document",
+      "settlement_case_hint": {
+        "history": "Payments to this counter account have so far been posted to settlement accounts (customers, vendors, employees, taxes). Match the transaction with a document or create one for it, no AI suggestion is computed here.",
+        "institution": "Payment to the tax office, social security administration or a health insurer. Match it with the assessment or advance, no AI suggestion is computed here.",
+        "known_partner": "The counterparty account belongs to a known customer or vendor. Match the transaction with their document or create one, no AI suggestion is computed here."
+      },
+      "ai_uncertain_title": "AI is not sure about the posting",
+      "ai_uncertain_hint": "The AI suggestion has lower confidence. If the transaction has no document, request it from the client, the posting then follows from the document.",
+      "ai_request_document": "Document missing, request it from the client"
     },
     "idoklad_source_badge": "iDoklad",
     "idoklad_source_hint": "Monthly summary of bank movements imported from iDoklad (not an uploaded statement). A GPC/PDF bank statement takes precedence.",
@@ -35615,7 +35626,9 @@
       "manual_query_apply": "Apply suggestion",
       "manual_query_unavailable": "AI suggestions are not available for this company.",
       "manual_query_invalid_accounts": "AI suggested a posting that does not match the transaction direction or your chart of accounts. Try describing the context more precisely.",
-      "manual_query_error": "The AI suggestion could not be retrieved. Please try again."
+      "manual_query_error": "The AI suggestion could not be retrieved. Please try again.",
+      "reasoning_prefix": "AI reasoning:",
+      "looks_like": "resembles a previously posted transaction"
     },
     "digest": {
       "enable": "Send a morning e-mail digest"
@@ -35751,7 +35764,9 @@
     "ai_band": {
       "suggest": "AI suggestion (confidence {pct} %)",
       "review": "To review (AI confidence {pct} %)"
-    }
+    },
+    "ai_review_section": "To review: AI suggestions with lower confidence. Check the accounts before approving.",
+    "reject_without_reason": "Reject without a reason"
   },
   "documentCompleteness": {
     "title": "Document completeness vs. bank",

@@ -336,6 +336,70 @@ final class AiBankPipelineGatesTest extends BankPostingTestCase
         self::assertSame('superseded', $status->fetchColumn());
     }
 
+    public function testUncertainAiSuggestionsAreSeparatedIntoReviewBand(): void
+    {
+        $statement = $this->statement();
+        $sure = $this->transaction($statement, -250, ['description' => 'SYNTH JISTY']);
+        $unsure = $this->transaction($statement, -260, ['description' => 'SYNTH NEJISTY']);
+        $this->classifier->next = ['debit' => '518', 'credit' => '221', 'raw' => 0.97];
+        $sureId = (int) $this->ai->suggestBankNow($this->supplierId, $sure)['suggestion']['id'];
+        $this->classifier->next = ['debit' => '518', 'credit' => '221', 'raw' => 0.70];
+        $unsureId = (int) $this->ai->suggestBankNow($this->supplierId, $unsure)['suggestion']['id'];
+
+        $ids = function (?string $band): array {
+            $page = $this->suggestionRepo->paginate($this->supplierId, 'pending', null, 100, 0, $band);
+            return array_map(static fn (array $i): int => (int) $i['id'], $page['items']);
+        };
+        $review = $this->suggestionRepo->paginate($this->supplierId, 'pending', null, 100, 0, 'review')['items'];
+
+        self::assertContains($unsureId, $ids('review'));
+        self::assertNotContains($sureId, $ids('review'));
+        self::assertContains($sureId, $ids('confident'));
+        self::assertNotContains($unsureId, $ids('confident'));
+        $row = array_values(array_filter($review, static fn (array $i): bool => (int) $i['id'] === $unsureId))[0];
+        self::assertSame('review', $row['ai_confidence_band']);
+        self::assertSame('syntetické zdůvodnění', $row['ai_reasoning']);
+    }
+
+    public function testSettlementCaseHintIsShownOnUnpostedTransactionOnlyWithAiEnabled(): void
+    {
+        $tx = $this->transaction($this->statement(), -3200, ['description' => 'SYNTH ODVOD']);
+        $this->db->pdo()->prepare(
+            "INSERT INTO ai_jobs (supplier_id, job_type, entity_type, entity_id, status, attempts, last_error, finished_at)
+             VALUES (?, 'classify_bank_tx', 'bank_transaction', ?, 'skipped', 1, 'settlement_case:institution', NOW())"
+        )->execute([$this->supplierId, $tx]);
+
+        $info = $this->service->transactionPostingInfo($this->supplierId, [$tx]);
+        self::assertSame('settlement_case', $info[$tx]['ai_hint'] ?? null);
+        self::assertSame('institution', $info[$tx]['ai_hint_reason'] ?? null);
+
+        $this->db->pdo()->prepare('UPDATE supplier SET ai_assist_enabled=0 WHERE id=?')->execute([$this->supplierId]);
+        self::assertArrayNotHasKey('ai_hint', $this->service->transactionPostingInfo($this->supplierId, [$tx])[$tx] ?? []);
+    }
+
+    public function testManualPostingOfTransactionWithAiSuggestionRecordsDecision(): void
+    {
+        $metric = function (string $column): int {
+            $stmt = $this->db->pdo()->prepare("SELECT COALESCE(SUM($column),0) FROM ai_metrics WHERE supplier_id=? AND source='llm'");
+            $stmt->execute([$this->supplierId]);
+            return (int) $stmt->fetchColumn();
+        };
+        $statement = $this->statement();
+        $same = $this->transaction($statement, -250, ['description' => 'SYNTH SHODA']);
+        $other = $this->transaction($statement, -260, ['description' => 'SYNTH JINAK']);
+        $this->classifier->next = ['debit' => '518', 'credit' => '221', 'raw' => 0.97];
+        self::assertTrue($this->ai->suggestBankNow($this->supplierId, $same, 'poplatek')['ok'] ?? false);
+        self::assertTrue($this->ai->suggestBankNow($this->supplierId, $other)['ok'] ?? false);
+        $accepted = $metric('accepted_count');
+        $overridden = $metric('overridden_count');
+
+        $this->service->postManual($this->supplierId, $same, ['debit_account_code' => '518', 'credit_account_code' => '221'], $this->meta());
+        $this->service->postManual($this->supplierId, $other, ['debit_account_code' => '501', 'credit_account_code' => '221'], $this->meta());
+
+        self::assertSame($accepted + 1, $metric('accepted_count'), 'Shodný protiúčet = přijatý návrh (i z dotazu „Zeptat se AI").');
+        self::assertSame($overridden + 1, $metric('overridden_count'));
+    }
+
     private function purchaseDraftWithItem(string $number, int $vendorId): int
     {
         $purchaseId = $this->purchaseInvoice($number, $vendorId, 121.0);

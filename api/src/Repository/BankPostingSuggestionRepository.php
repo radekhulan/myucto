@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Repository;
 
+use MyInvoice\Service\Ai\AiConfidence;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\DbErrorLogger;
 use MyInvoice\Service\Bank\BankTransactionPostingScope;
@@ -564,9 +565,19 @@ final class BankPostingSuggestionRepository
      *
      * @return array{items:list<array<string,mixed>>, total:int}
      */
-    public function paginate(int $supplierId, string $status, ?string $account, int $limit, int $offset): array
+    public function paginate(int $supplierId, string $status, ?string $account, int $limit, int $offset, ?string $aiBand = null): array
     {
         $where = ['s.supplier_id = ?'];
+        // Pásmo AI návrhu: „review" = KNN/LLM návrh pod prahem návrhu (ke kontrole),
+        // „confident" = vše ostatní. Surová jistota chybí jen u starých řádků, ty se
+        // dopočítají ze škálované.
+        $reviewSql = 's.source IN ("knn","llm") AND COALESCE(s.ai_raw_confidence, s.confidence / '
+            . AiConfidence::STORED_CAP . ', 0) < ' . AiConfidence::SUGGEST_RAW;
+        if ($aiBand === 'review') {
+            $where[] = $reviewSql;
+        } elseif ($aiBand === 'confident') {
+            $where[] = 'NOT (' . $reviewSql . ')';
+        }
         $params = [$supplierId];
         if ($status === 'needs_input') {
             $where[] = 's.status IN ("needs_input","blocked")';
@@ -664,7 +675,9 @@ final class BankPostingSuggestionRepository
                 'ai_prompt_version'    => $r['ai_prompt_version'] === null ? null : (string) $r['ai_prompt_version'],
                 'ai_raw_confidence'    => $r['ai_raw_confidence'] === null ? null : (float) $r['ai_raw_confidence'],
                 'ai_confidence_band'   => in_array((string) $r['source'], self::AI_SOURCES, true)
-                    ? \MyInvoice\Service\Ai\AiConfidence::band($r['ai_raw_confidence'] === null ? null : (float) $r['ai_raw_confidence'])
+                    ? AiConfidence::band($r['ai_raw_confidence'] !== null
+                        ? (float) $r['ai_raw_confidence']
+                        : ($r['confidence'] === null ? null : (float) $r['confidence'] / AiConfidence::STORED_CAP))
                     : null,
                 'journal_entry_id'    => $r['journal_entry_id'] === null ? null : (int) $r['journal_entry_id'],
                 'document_no'         => $r['document_no'] === null ? null : (string) $r['document_no'],

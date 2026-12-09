@@ -74,3 +74,7 @@ UPDATE ai_jobs j
    SET j.status = 'skipped', j.finished_at = NOW(), j.last_error = 'not_draft'
  WHERE j.status = 'queued' AND j.job_type = 'classify_purchase' AND j.entity_type = 'purchase_invoice'
    AND pi.status <> 'draft';
+
+-- Nápověda u nezaúčtovaného pohybu („zúčtovací případ, spárujte s dokladem") čte
+-- výsledek AI úlohy podle pohybu; bez indexu by procházela všechny úlohy firmy.
+ALTER TABLE ai_jobs ADD INDEX IF NOT EXISTS idx_aij_entity (supplier_id, entity_type, entity_id);
