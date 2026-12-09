@@ -718,8 +718,10 @@ final class JournalDocumentPackageTest extends TestCase
 
     public function testCleanupRemovesFinishedPackagesAfterRetentionLikeMonthlyExports(): void
     {
-        // Jako cron: s konfigurací (základ měsíčních exportů podle data_dir).
-        $cleaner = new RetainedExportCleaner($this->db, \MyInvoice\Infrastructure\Config\Config::load(Bootstrap::rootDir()));
+        // Jako cron s konfigurací, ale měsíční exporty v dočasném data_dir: úklid jde přes celou
+        // testovací DB (klon vývojové), se skutečným data_dir by smazal i soubory vývojové instalace.
+        $tmpDataDir = sys_get_temp_dir() . '/myucto-retained-' . bin2hex(random_bytes(4));
+        $cleaner = new RetainedExportCleaner($this->db, new \MyInvoice\Infrastructure\Config\Config([], $tmpDataDir));
         $sources = $cleaner->sources();
         $made = [];
         foreach ([
