@@ -18,7 +18,7 @@ final class ResetStorageScopeTest extends TestCase
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir() . '/reset-scope-' . bin2hex(random_bytes(4));
-        foreach (['documents/sup-1/ab', 'documents/sup-10', 'documents/sup-7', 'invoices/sup-1/2026-09', 'purchase-invoices/supplier-1', 'purchase-invoices/sources', 'supplier-logos'] as $dir) {
+        foreach (['documents/sup-1/ab', 'documents/sup-10', 'documents/sup-7', 'invoices/sup-1/2026-09', 'purchase-invoices/supplier-1', 'purchase-invoices/sources', 'supplier-logos', 'document-packages/sup-1'] as $dir) {
             mkdir($this->root . '/' . $dir, 0777, true);
         }
         file_put_contents($this->root . '/documents/sup-1/ab/a.pdf', 'x');
@@ -26,6 +26,7 @@ final class ResetStorageScopeTest extends TestCase
         file_put_contents($this->root . '/invoices/sup-1/2026-09/f.pdf', 'x');
         file_put_contents($this->root . '/purchase-invoices/supplier-1/p.pdf', 'x');
         file_put_contents($this->root . '/supplier-logos/sup-1.png', 'x');
+        file_put_contents($this->root . '/document-packages/sup-1/1-balicek.zip', 'x');
         file_put_contents($this->root . '/supplier-logos/sup-10.png', 'x');
     }
 
@@ -43,6 +44,7 @@ final class ResetStorageScopeTest extends TestCase
             $this->root . '/documents/sup-10',
             $this->root . '/invoices/sup-1',
             $this->root . '/purchase-invoices/supplier-1',
+            $this->root . '/document-packages/sup-1',
         ], $plan['own']);
         self::assertSame([$this->root . '/documents/sup-7'], $plan['foreign']);
     }
@@ -96,6 +98,7 @@ final class ResetStorageScopeTest extends TestCase
         file_put_contents($this->root . '/supplier-logos/sup-12.png', 'x');
 
         self::assertSame([
+            $this->root . '/document-packages/sup-1',
             $this->root . '/documents/sup-1',
             $this->root . '/invoices/sup-1',
             $this->root . '/purchase-invoices/sources/supplier-1',

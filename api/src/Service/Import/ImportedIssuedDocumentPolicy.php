@@ -216,17 +216,19 @@ final class ImportedIssuedDocumentPolicy
         if (!is_array($row) || abs((float) $row['rounding']) >= self::CENT) {
             return 0.0;
         }
+        // Kartu zaokrouhlí jen `whole_czk_card`, ostatní úhrady dál `whole_czk`.
+        $mode = (string) $row['payment_method'] === 'card' ? 'whole_czk_card' : 'whole_czk';
         $wholeCzk = InvoiceRounding::adjustment(
             $linesTotal - (float) $row['advance_paid_amount'],
-            'whole_czk',
+            $mode,
             (string) $row['currency'],
             (string) $row['payment_method'],
             (string) $row['invoice_type'],
         );
+        $setMode = abs($wholeCzk - $rounding) < self::CENT;
         $pdo->prepare(
-            'UPDATE invoices SET rounding = ?, total_with_vat = ?' . (abs($wholeCzk - $rounding) < self::CENT ? ", rounding_mode = 'whole_czk'" : '')
-                . ' WHERE id = ?'
-        )->execute([$rounding, round($linesTotal + $rounding, 2), $invoiceId]);
+            'UPDATE invoices SET rounding = ?, total_with_vat = ?' . ($setMode ? ', rounding_mode = ?' : '') . ' WHERE id = ?'
+        )->execute([$rounding, round($linesTotal + $rounding, 2), ...($setMode ? [$mode] : []), $invoiceId]);
 
         return $rounding;
     }

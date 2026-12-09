@@ -9,6 +9,8 @@ use MyInvoice\Service\Invoice\InvoiceCalculator;
 use MyInvoice\Service\Export\IsdocExporter;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Action\Invoice\BulkReissueAction;
+use MyInvoice\Action\Invoice\CancelInvoiceAction;
+use MyInvoice\Service\Import\ImportedIssuedDocumentPolicy;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
@@ -166,21 +168,92 @@ final class InvoiceRoundingTest extends StockTestCase
         }
     }
 
-    public function testCodIsOptInAndProformaAndCardAreNeverRounded(): void
+    public function testCodIsOptInAndProformaIsNeverRoundedAndCardOnlyWithWholeCzkCard(): void
     {
         foreach ([
             ['cash_on_delivery', 'auto', 'invoice', 916.44],
             ['cash_on_delivery', 'whole_czk', 'invoice', 916.0],
             ['bank_transfer', 'auto', 'invoice', 916.44],
             ['bank_transfer', 'whole_czk', 'invoice', 916.0],
+            ['bank_transfer', 'whole_czk_card', 'invoice', 916.0],
+            ['card', 'auto', 'invoice', 916.44],
             ['card', 'whole_czk', 'invoice', 916.44],
+            ['card', 'whole_czk_card', 'invoice', 916.0],
+            ['card', 'whole_czk_card', 'credit_note', -916.0],
             ['cash', 'whole_czk', 'proforma', 916.44],
+            ['card', 'whole_czk_card', 'proforma', 916.44],
             ['cash', 'auto', 'credit_note', -916.0],
         ] as [$method, $mode, $type, $expected]) {
             $inv = $this->recompute($this->create($type === 'credit_note' ? -916.44 : 916.44, [
                 'payment_method' => $method, 'rounding_mode' => $mode, 'invoice_type' => $type,
             ]));
             self::assertEqualsWithDelta($expected, $inv['amount_to_pay'], 0.001, "$method/$mode/$type");
+        }
+    }
+
+    public function testCompanyDefaultWholeCzkCardRoundsNewCardInvoice(): void
+    {
+        $sid = $this->createSupplier(stockEnabled: false);
+        $this->db->pdo()->prepare("UPDATE supplier SET default_rounding_mode = 'whole_czk_card' WHERE id = ?")->execute([$sid]);
+        $res = $this->container->get(CreateInvoiceAction::class)($this->request('POST', $sid, [
+            'client_id' => $this->client($sid), 'currency_id' => $this->currencyIdFor($sid),
+            'issue_date' => '2099-06-10', 'tax_date' => '2099-06-10', 'due_date' => '2099-06-10',
+            'payment_method' => 'card', 'prices_include_vat' => true,
+            'items' => [[
+                'description' => 'Syntetická položka', 'quantity' => 1,
+                'unit_price_without_vat' => 916.44, 'vat_rate_id' => $this->vatRateId,
+            ]],
+        ]), new Psr7Response());
+        self::assertSame(201, $res->getStatusCode(), (string) $res->getBody());
+        $inv = $this->recompute((int) $this->json($res)['id']);
+        self::assertSame('whole_czk_card', $inv['rounding_mode']);
+        self::assertEqualsWithDelta(916.0, $inv['amount_to_pay'], 0.001);
+        self::assertEqualsWithDelta(-0.44, $inv['rounding'], 0.001);
+        self::assertEqualsWithDelta(916.44, $inv['total_without_vat'] + $inv['total_vat'], 0.001, 'Základ a DPH beze změny.');
+    }
+
+    /**
+     * Uložený režim `whole_czk` nemění význam: vystavená faktura kartou zůstane při úpravě
+     * (přepočet součtů) i u dobropisu ke stornu bez zaokrouhlení.
+     */
+    public function testIssuedCardInvoiceWithWholeCzkStaysUnroundedOnEditAndCreditNote(): void
+    {
+        $id = $this->create(916.44, ['payment_method' => 'card', 'rounding_mode' => 'whole_czk']);
+        $this->recompute($id);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$id]);
+
+        $inv = $this->recompute($id);
+        self::assertSame('whole_czk', $inv['rounding_mode']);
+        self::assertEqualsWithDelta(916.44, $inv['amount_to_pay'], 0.001);
+        self::assertEqualsWithDelta(0.0, $inv['rounding'], 0.001);
+
+        $res = $this->container->get(CancelInvoiceAction::class)(
+            $this->request('POST', (int) $inv['supplier_id'], ['mode' => 'credit_note', 'reason' => 'Syntetické storno']),
+            new Psr7Response(),
+            ['id' => (string) $id],
+        );
+        self::assertSame(201, $res->getStatusCode(), (string) $res->getBody());
+        $creditNote = $this->container->get(InvoiceRepository::class)->find((int) $this->json($res)['credit_note_id']);
+        self::assertSame('whole_czk', $creditNote['rounding_mode']);
+        self::assertEqualsWithDelta(-916.44, $creditNote['amount_to_pay'], 0.001, 'Dobropis musí sedět s fakturou.');
+    }
+
+    /**
+     * Převzatý doklad, jehož zaokrouhlení ze zdroje odpovídá celým korunám, dostane režim,
+     * který ho při pozdější úpravě zachová: karta `whole_czk_card`, jiná úhrada `whole_czk`.
+     */
+    public function testImportedRoundingKeepsModeMatchingPaymentMethod(): void
+    {
+        foreach (['card' => 'whole_czk_card', 'bank_transfer' => 'whole_czk'] as $method => $mode) {
+            $id = $this->create(916.44, ['payment_method' => $method, 'rounding_mode' => 'auto']);
+            $this->recompute($id);
+            $rounding = ImportedIssuedDocumentPolicy::applyPayableRounding(
+                $this->db->pdo(), $id, ['invoice_type' => 'invoice', 'monetary' => ['rounding' => '-0.44']], 916.44,
+            );
+            self::assertEqualsWithDelta(-0.44, $rounding, 0.001, $method);
+            $inv = $this->recompute($id);
+            self::assertSame($mode, $inv['rounding_mode'], $method);
+            self::assertEqualsWithDelta(916.0, $inv['amount_to_pay'], 0.001, "$method: pozdější přepočet zaokrouhlení zachová");
         }
     }
 
@@ -260,13 +333,17 @@ final class InvoiceRoundingTest extends StockTestCase
         self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
         self::assertSame('whole_czk', $this->json($res)['default_rounding_mode']);
 
+        $res = $settings->updateSupplier($this->request('PUT', $sid, ['default_rounding_mode' => 'whole_czk_card']), new Psr7Response());
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+        self::assertSame('whole_czk_card', $this->json($res)['default_rounding_mode']);
+
         foreach (['ceil', 'whole_czk_all', null, 1] as $invalid) {
             $res = $settings->updateSupplier($this->request('PUT', $sid, ['default_rounding_mode' => $invalid]), new Psr7Response());
             self::assertSame(400, $res->getStatusCode(), var_export($invalid, true));
         }
         $stored = $this->db->pdo()->prepare('SELECT default_rounding_mode FROM supplier WHERE id = ?');
         $stored->execute([$sid]);
-        self::assertSame('whole_czk', $stored->fetchColumn());
+        self::assertSame('whole_czk_card', $stored->fetchColumn());
     }
 
     private function request(string $method, int $supplierId, ?array $body = null): \Psr\Http\Message\ServerRequestInterface

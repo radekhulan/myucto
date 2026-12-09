@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+/**
+ * Zaokrouhlení nových faktur (`default_rounding_mode`) a volba u faktury nabízejí všechny
+ * režimy InvoiceRounding::MODES, včetně „Na celé Kč včetně karty“ (`whole_czk_card`).
+ * Výpočet hlídá PHPUnit a náhled InvoiceEditorRounding.spec.ts, tady jen formuláře a texty.
+ */
+const settings = readFileSync(resolve(process.cwd(), 'src/pages/admin/Settings.vue'), 'utf8')
+const editor = readFileSync(resolve(process.cwd(), 'src/pages/invoices/InvoiceEditor.vue'), 'utf8')
+const invoicesApi = readFileSync(resolve(process.cwd(), 'src/api/invoices.ts'), 'utf8')
+const cs = JSON.parse(readFileSync(resolve(process.cwd(), 'src/i18n/cs.json'), 'utf8'))
+const en = JSON.parse(readFileSync(resolve(process.cwd(), 'src/i18n/en.json'), 'utf8'))
+
+const MODES = ['auto', 'none', 'whole_czk', 'whole_czk_card']
+
+function options(source: string, model: string): string[] {
+  const start = source.indexOf(`v-model="${model}"`)
+  const select = source.slice(start, source.indexOf('</select>', start))
+  return [...select.matchAll(/<option value="([a-z_]+)">/g)].map(m => m[1])
+}
+
+describe('režimy zaokrouhlení faktury', () => {
+  it('nastavení firmy i editor nabízejí všechny režimy', () => {
+    expect(options(settings, 'supplier.default_rounding_mode')).toEqual(MODES)
+    expect(options(editor, 'form.rounding_mode')).toEqual(MODES)
+    expect(invoicesApi).toContain("export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk' | 'whole_czk_card'")
+  })
+
+  it('nový režim má český i anglický popisek, stávající popisky zůstávají', () => {
+    expect(cs.invoice.rounding.whole_czk_card).toBe('Na celé Kč včetně karty')
+    expect(en.invoice.rounding.whole_czk_card).toBe('Whole CZK incl. card')
+    expect(cs.invoice.rounding.whole_czk).toBe('Na celé Kč')
+    expect(en.invoice.rounding.whole_czk).toBe('To whole CZK')
+    for (const dict of [cs, en]) {
+      expect(dict.invoice.rounding.card_not_rounded).toContain(dict.invoice.rounding.whole_czk_card)
+    }
+  })
+})

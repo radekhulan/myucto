@@ -360,7 +360,7 @@ Rozdíl mezi stornem a dobropisem a zaúčtování dobropisu viz [§ 15.9.9](#15
 | „Odběratel … je veden jako drobný zákazník bez adresy. Lze mu vystavit jen zjednodušený daňový doklad…“ | Klient je drobný zákazník a doklad není zjednodušená faktura | Zaškrtněte **Zjednodušený daňový doklad**, nebo doplňte na kartě klienta adresu a volbu **Drobný zákazník** vypněte |
 | „…zjednodušený daňový doklad lze vystavit jen do 10 000 Kč včetně daně…“ u drobného zákazníka | Doklad přesahuje limit § 30 ZDPH | Doplňte na kartě klienta adresu a vystavte běžnou fakturu, nebo prodej snižte |
 | „…Dobropis mu lze vystavit jen jako zjednodušený opravný daňový doklad k vystavenému zjednodušenému daňovému dokladu téhož odběratele…“ | Dobropis drobnému zákazníkovi nemá vazbu na jeho vystavený zjednodušený doklad (§ 45 odst. 2 ZDPH) | Založte dobropis tlačítkem **Storno / dobropis** v detailu původního dokladu, nebo doplňte na kartě klienta adresu a volbu **Drobný zákazník** vypněte |
-| „Dobropis na … přesahuje částku, kterou lze ještě opravit u zjednodušeného dokladu…“ | Dobropisy k jednomu zjednodušenému dokladu by dohromady přesáhly jeho částku | Snižte částku dobropisu, nebo doplňte na kartě klienta adresu a opravu vystavte jako běžný dobropis |
+| „Dobropis na … by překročil částku faktury …“ | Dobropisy k jedné faktuře by dohromady přesáhly její částku. Zpráva vypíše dříve vystavené dobropisy a kolik jde ještě dobropisovat | Snižte částku dobropisu. Je-li dřívější dobropis vystavený omylem, stornujte ho a dobropis vystavte znovu |
 
 ## 15.9 Podrobnosti a pravidla
 
@@ -498,9 +498,11 @@ Zálohová faktura nemá DUZP, daňový doklad k záloze se vystaví po platbě.
 
 #### Zaokrouhlení úhrady
 
-U pole **Zaokrouhlení** lze zvolit **Automaticky pro hotovost v Kč**, **Nezaokrouhlovat** nebo
-**Na celé Kč**. Pro dobírku nebo převod lze celé koruny zapnout ručně. U dobírky tuto volbu
-používejte pouze při hotovostní úhradě. Platba kartou se nezaokrouhluje.
+U pole **Zaokrouhlení** lze zvolit **Automaticky pro hotovost v Kč**, **Nezaokrouhlovat**,
+**Na celé Kč** nebo **Na celé Kč včetně karty**. Pro dobírku nebo převod lze celé koruny zapnout ručně
+volbou **Na celé Kč**. U dobírky tuto volbu používejte pouze při hotovostní úhradě. Platbu kartou
+zaokrouhlí jen **Na celé Kč včetně karty**, například když prodejna zadává částku do platebního
+terminálu ručně. Do terminálu pak zadávejte zaokrouhlenou částku k úhradě.
 
 Nová faktura dostane režim podle nastavení firmy: `Nastavení`, záložka **Fakturace**, volba
 **Zaokrouhlení nových faktur** (výchozí **Automaticky pro hotovost v Kč**). Stejný režim dostanou
@@ -1297,7 +1299,10 @@ Pokud zjistíte, že vystavená faktura je špatně:
 - **Dobropis (opravný daňový doklad)** - vystavíte nový doklad se zápornými položkami, který
   klientovi pošlete jako oficiální opravu. Účetně správné, ale vyžaduje, abyste s klientem
   komunikovali o tom, co a proč. Dobropis vztahující se k jiné faktuře vystavte přes **Storno /
-  dobropis** v detailu té faktury, ne ručně.
+  dobropis** v detailu té faktury, ne ručně. Dobropisy k jedné faktuře nesmí dohromady
+  přesáhnout její částku. Počítají se vystavené dobropisy kromě stornovaných a porovnává se
+  v měně faktury bez zaokrouhlení na celé koruny. Převzatý dobropis z jiného systému se
+  nekontroluje, do součtu se ale počítá.
 - **Zjednodušený opravný daňový doklad** (§ 45 odst. 2 ZDPH) - dobropis k zjednodušenému
   dokladu odběratele, který vám není dostatečně znám (drobný zákazník bez adresy, viz
   [§ 18.3.1](18_Klienti.md#1831-drobny-zakaznik-bez-adresy)). Nemusí nést označení a DIČ

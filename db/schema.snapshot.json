@@ -1308,7 +1308,9 @@
         "2402_asset_solar_30b.sql",
         "2403_vat_clearing_external_filed.sql",
         "2404_bank_email_oversized_messages.sql",
-        "2405_purchase_advance_deductions_amount_foreign.sql"
+        "2405_purchase_advance_deductions_amount_foreign.sql",
+        "2406_invoice_rounding_whole_czk_card.sql",
+        "2407_import_jobs_journal_document_package.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -7254,7 +7256,7 @@
                 "result_path": "varchar(255) NULL DEFAULT NULL",
                 "result_size": "bigint(20) unsigned NULL DEFAULT NULL",
                 "skipped_count": "int(10) unsigned NOT NULL DEFAULT 0",
-                "source": "enum('idoklad','fakturoid','pdf_isdoc_inbox','pdf_ai','monthly_export','document_zip_import','document_zip_export','document_folder_import','closing_package','file_import','document_backfill','accounting_setup_analysis','accounting_history_reclassification','automation_recommendations','scan_attach','money_s3_import','pohoda_import','premier_import','stereo_nx_import','money_s3_batch','abra_flexi_import','myucto_import','journal_rebook','bank_bulk','bulk_action') NOT NULL",
+                "source": "enum('idoklad','fakturoid','pdf_isdoc_inbox','pdf_ai','monthly_export','document_zip_import','document_zip_export','document_folder_import','closing_package','file_import','document_backfill','accounting_setup_analysis','accounting_history_reclassification','automation_recommendations','scan_attach','money_s3_import','pohoda_import','premier_import','stereo_nx_import','money_s3_batch','abra_flexi_import','myucto_import','journal_rebook','bank_bulk','bulk_action','journal_document_package') NOT NULL",
                 "started_at": "timestamp NULL DEFAULT NULL",
                 "status": "enum('queued','running','completed','failed','cancelled','completed_with_warnings') NOT NULL DEFAULT 'queued'",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -7263,7 +7265,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
-                "fk_ij_user": "BTREE (created_by)",
+                "idx_import_jobs_creator_source": "BTREE (created_by, source, status)",
                 "idx_import_jobs_source": "BTREE (supplier_id, source, created_at)",
                 "idx_import_jobs_status": "BTREE (supplier_id, status, created_at)",
                 "idx_import_jobs_supplier": "BTREE (supplier_id, created_at)",
@@ -8208,7 +8210,7 @@
                 "revenue_rule_key": "varchar(64) NULL DEFAULT NULL",
                 "reverse_charge": "tinyint(1) NOT NULL DEFAULT 0",
                 "rounding": "decimal(6,2) NOT NULL DEFAULT 0.00",
-                "rounding_mode": "enum('auto','none','whole_czk') NOT NULL DEFAULT 'none'",
+                "rounding_mode": "enum('auto','none','whole_czk','whole_czk_card') NOT NULL DEFAULT 'none'",
                 "sent_at": "timestamp NULL DEFAULT NULL",
                 "status": "enum('draft','issued','sent','reminded','paid','cancelled') NOT NULL DEFAULT 'draft'",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -29125,7 +29127,7 @@
                 "default_payment_due_days": "int(10) unsigned NOT NULL DEFAULT 7",
                 "default_payment_due_unit": "enum('days','month') NOT NULL DEFAULT 'days'",
                 "default_prices_include_vat": "tinyint(1) NOT NULL DEFAULT 0",
-                "default_rounding_mode": "enum('auto','none','whole_czk') NOT NULL DEFAULT 'auto'",
+                "default_rounding_mode": "enum('auto','none','whole_czk','whole_czk_card') NOT NULL DEFAULT 'auto'",
                 "default_vat_rate_id": "int(10) unsigned NOT NULL",
                 "dic": "varchar(20) NULL DEFAULT NULL",
                 "dimensions_enabled": "tinyint(1) NOT NULL DEFAULT 0",

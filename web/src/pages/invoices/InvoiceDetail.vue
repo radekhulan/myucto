@@ -1984,6 +1984,10 @@ const isCalendarInstalment = computed(() =>
   !!invoice.value?.calendar_id && ['invoice', 'proforma'].includes(invoice.value.invoice_type))
 const calendarScheduleRows = computed(() =>
   hasPaymentSchedule(invoice.value?.invoice_type) ? invoice.value?.payment_schedule ?? [] : [])
+// Dobropisovaná částka: koncept ani stornovaný dobropis fakturu nesnižují; součet jen v měně faktury.
+const creditedTotal = computed(() => (invoice.value?.credit_notes ?? [])
+  .filter(cn => cn.status !== 'draft' && cn.status !== 'cancelled' && cn.currency === invoice.value?.currency)
+  .reduce((sum, cn) => sum + cn.total_with_vat, 0))
 // Vyúčtovat lze i částečně uhrazenou proformu (#89) — odpočet pokryje přijaté platby.
 const canIssueFinal = computed(() => isProforma.value
   && (invoice.value?.status === 'paid' || Number(invoice.value?.paid_total ?? 0) > 0)
@@ -3122,6 +3126,48 @@ useWindowRefresh(async () => {
       <CreditNoteOffsetNotice v-if="!isDraft && hasCreditNoteOffsetContext"
         doc-type="invoice" :doc-id="invoice.id" :is-credit-note="invoice.invoice_type === 'credit_note'"
         :currency="invoice.currency" :can-write="auth.canWrite('invoices.mark_paid')" @changed="load" />
+      <!-- Dobropisy k faktuře (parent_invoice_id): odkaz, datum, stav a částka; pod nimi dobropisovaný součet -->
+      <div v-if="invoice.credit_notes?.length" data-test="invoice-credit-notes"
+        class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
+        <header class="px-5 py-3 border-b border-neutral-200">
+          <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('invoice.credit_notes.title') }}</h3>
+        </header>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-xs uppercase tracking-wide text-neutral-500">
+                <th class="px-5 py-2 font-medium">{{ t('invoice.credit_notes.number') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('invoice.issue_date') }}</th>
+                <th class="px-3 py-2 font-medium">{{ t('invoice.credit_notes.status') }}</th>
+                <th class="px-5 py-2 font-medium text-right">{{ t('invoice.totals.total') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="cn in invoice.credit_notes" :key="cn.id" class="border-t border-neutral-200" data-test="invoice-credit-note">
+                <td class="px-5 py-2">
+                  <RouterLink :to="`/invoices/${cn.id}`" class="font-mono font-medium text-primary-700 hover:underline whitespace-nowrap">
+                    {{ cn.varsymbol || `#${cn.id}` }}
+                  </RouterLink>
+                </td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(cn.issue_date) }}</td>
+                <td class="px-3 py-2"><span :class="statusBadgeClass(cn.status)">{{ statusLabel(cn.status) }}</span></td>
+                <td class="px-5 py-2 text-right font-mono whitespace-nowrap">{{ formatMoney(cn.total_with_vat, cn.currency) }}</td>
+              </tr>
+            </tbody>
+            <tfoot class="bg-neutral-50">
+              <tr class="border-t border-neutral-200">
+                <td colspan="3" class="px-5 py-2">
+                  <span class="font-medium">{{ t('invoice.credit_notes.total') }}</span>
+                  <span class="text-xs text-neutral-500"> ({{ t('invoice.credit_notes.total_hint') }})</span>
+                </td>
+                <td class="px-5 py-2 text-right font-mono font-semibold whitespace-nowrap" data-test="invoice-credit-notes-total">
+                  {{ formatMoney(creditedTotal, invoice.currency) }}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
       <!-- Rodič storna/dobropisu (původní faktura) → prostý odkaz -->
       <RouterLink v-if="invoice.parent_invoice && !linkedProforma"
         :to="`/invoices/${invoice.parent_invoice.id}`"

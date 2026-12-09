@@ -20791,6 +20791,41 @@
       "document_list_range_required": "Enter an account range, for example 5 to 5 for expense accounts.",
       "document_list_download": "Download XLSX",
       "document_list_preparing": "Preparing…",
+      "document_package": {
+        "title": "Supporting documents package (ZIP)",
+        "hint": "The package contains the same document list with columns linking to the folder and showing the document status, the original documents and attachments you have access to for each row, and a Checklist sheet. It is prepared in the background and can be downloaded for 7 days.",
+        "include_accounting_document": "Add the accounting document (PDF) to each row",
+        "with_accounting_document": "with accounting document",
+        "start": "Prepare package",
+        "one_at_a_time": "Another package can be started once the current one finishes.",
+        "started": "Preparing the package ({count} documents).",
+        "done": "The supporting documents package is ready to download.",
+        "done_with_warnings": "The package is ready, but the accounting document is missing for some rows.",
+        "warnings_notice": "The accounting document PDF could not be created for {count} rows; see the document list for details.",
+        "download": "Download ZIP",
+        "cancel": "Cancel",
+        "delete_confirm": "Delete the supporting documents package? The ZIP file will be removed and has to be prepared again.",
+        "expires": "Available until {date}",
+        "empty": "You have not prepared any package yet.",
+        "whole_journal": "Whole journal",
+        "from": "from",
+        "to": "to",
+        "accounts": "accounts {from}–{to}",
+        "more_filters": "more filters",
+        "download_error": {
+          "access_changed": "Your access to the documents has changed since the package was prepared. Prepare the package again.",
+          "file_unavailable": "The package file is no longer available. Prepare the package again.",
+          "not_ready": "The package is not ready to download yet."
+        },
+        "status": {
+          "queued": "Queued",
+          "running": "Preparing",
+          "completed": "Done",
+          "completed_with_warnings": "Done with warnings",
+          "failed": "Error",
+          "cancelled": "Cancelled"
+        }
+      },
       "filter_period": "Period",
       "filter_document_no": "Document number",
       "filter_document_no_placeholder": "Search number…",
@@ -27682,6 +27717,13 @@
       "paid_out": "Paid out by cash document",
       "draft": "draft"
     },
+    "credit_notes": {
+      "title": "Credit notes",
+      "number": "Credit note",
+      "status": "Status",
+      "total": "Total credited",
+      "total_hint": "issued only, excluding drafts and cancelled"
+    },
     "cancel_or_credit": "Cancel / credit note",
     "cancel_credit_note": "Cancel credit note",
     "delete_cancelled": "Delete (cancellation + original)",
@@ -28074,8 +28116,10 @@
       "auto": "Automatically for cash in CZK",
       "none": "Do not round",
       "whole_czk": "To whole CZK",
+      "whole_czk_card": "Whole CZK incl. card",
       "hint": "The amount due after deducting advances is rounded to the nearest crown. The tax base and VAT stay unchanged. Round cash on delivery only when paid in cash.",
-      "unavailable": "Rounding is available for invoices and credit notes in CZK except card payments."
+      "unavailable": "Rounding is available for invoices and credit notes in CZK.",
+      "card_not_rounded": "Card payments are rounded only with Whole CZK incl. card."
     },
     "prices_include_vat": "Item prices include VAT",
     "prices_include_vat_hint": "Item prices are gross (incl. VAT); VAT is calculated top-down so the total matches to the cent.",

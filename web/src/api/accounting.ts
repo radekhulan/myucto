@@ -2807,6 +2807,33 @@ export interface PostedDeletion {
   message: string | null
 }
 
+/** Úloha „Balíček podkladů“ z Deníku (#356). */
+export interface JournalDocumentPackageJob {
+  id: number
+  status: 'queued' | 'running' | 'completed' | 'completed_with_warnings' | 'failed' | 'cancelled'
+  total_items: number | null
+  processed: number
+  created_count: number
+  failed_count: number
+  current_step: string | null
+  last_error: string | null
+  cancel_requested: boolean
+  result_name: string | null
+  result_size: number | null
+  created_at: string
+  finished_at: string | null
+  expires_at: string | null
+  date_from: string | null
+  date_to: string | null
+  include_accounting_document: boolean
+  line_account_from: string | null
+  line_account_to: string | null
+  /** Další použité filtry Deníku (klíče), kromě období a rozsahu účtů soupisky. */
+  other_filters: string[]
+  /** Proč hotový balíček teď nejde stáhnout (access_changed, file_unavailable), jinak null. */
+  download_error: string | null
+}
+
 export const accountingApi = {
   // Účtová osnova
   listAccounts: (opts?: { tree?: boolean; includeInactive?: boolean; supplierId?: number; asOf?: string }) => {
@@ -3231,6 +3258,28 @@ export const accountingApi = {
       '/accounting/saldo-settlements/other-item', payload, { params: force ? { force: 1 } : {} }).then(r => r.data),
   getEntityCategory: (periodId: number) =>
     api.get<EntityCategory>('/accounting/reports/entity-category', { params: { period_id: periodId } }).then(r => r.data),
+  // Balíček podkladů k vyúčtování (#356): ZIP se soupiskou a originály dokladů z filtru Deníku.
+  // Úloha na pozadí; vidí a stahuje ji jen ten, kdo ji spustil.
+  journalDocumentPackageStart: (params: Record<string, unknown>, includeAccountingDocument: boolean) =>
+    api.post<{ job_id: number; status: string; documents: number }>(
+      '/accounting/reports/journal/document-package/start',
+      { ...params, include_accounting_document: includeAccountingDocument },
+    ).then(r => r.data),
+  journalDocumentPackageJobs: (signal?: AbortSignal) =>
+    api.get<JournalDocumentPackageJob[]>('/accounting/reports/journal/document-package/jobs', { signal }).then(r => r.data),
+  /** Stav jedné úlohy; `download_error` řekne předem, proč balíček teď nejde stáhnout. */
+  journalDocumentPackageJob: (id: number) =>
+    api.get<JournalDocumentPackageJob>(`/accounting/reports/journal/document-package/jobs/${id}`).then(r => r.data),
+  journalDocumentPackageCancel: (id: number) =>
+    api.post<{ ok: boolean; cancel_requested: boolean }>(`/accounting/reports/journal/document-package/jobs/${id}/cancel`).then(r => r.data),
+  journalDocumentPackageDelete: (id: number) =>
+    api.delete<{ ok: boolean; deleted: boolean }>(`/accounting/reports/journal/document-package/jobs/${id}`).then(r => r.data),
+  /** Přímá navigace v prohlížeči — supplier_id v query param (X-Supplier-Id header se neposílá). */
+  journalDocumentPackageDownloadUrl: (id: number) => {
+    const s = requestSupplierId()
+    const qs = s && /^\d+$/.test(s) ? `?supplier_id=${s}` : ''
+    return `/api/accounting/reports/journal/document-package/jobs/${id}/download${qs}`
+  },
   // Pozn.: reporting-settings klient žije v closing.ts (closingSettingsApi) —
   // duplicitní varianta odsud byla odstraněna (audit UI mezer 2026-07).
   // Vrací celou odpověď (blob) — komponenta si sestaví název souboru dle konvence.

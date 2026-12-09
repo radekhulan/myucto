@@ -196,7 +196,11 @@ final class PurchaseInvoicePdfArchiver
         return $tenantDir;
     }
 
-    private function archiveRoot(): string
+    /**
+     * Kořen archivu originálů přijatých faktur: `purchase_invoice.archive_storage`,
+     * jinak sourozenec `storage.uploads_dir`, jinak runtime storage.
+     */
+    public function archiveRoot(): string
     {
         $dir = (string) $this->config->get('purchase_invoice.archive_storage', '');
         if ($dir !== '') {
@@ -207,5 +211,30 @@ final class PurchaseInvoicePdfArchiver
             return dirname($uploads) . '/purchase-invoices';
         }
         return RuntimePaths::storage('purchase-invoices');
+    }
+
+    /**
+     * Absolutní cesta k uloženému originálu (`purchase_invoices.pdf_path`), jen pokud
+     * soubor existuje a leží pod kořenem archivu. Porovnání bez ohledu na velikost
+     * písmen: realpath() na Windows vrací nekonzistentní casing.
+     *
+     * DownloadPurchaseInvoicePdfAction a mazání PDF mají ochranu vlastní, protože rozlišují
+     * důvod odmítnutí (chybí soubor 404, cesta mimo archiv 403, archiv nedostupný 500);
+     * tady stačí „soubor je, nebo není“.
+     */
+    public function resolveAbsolutePath(string $relativePath): ?string
+    {
+        if ($relativePath === '') {
+            return null;
+        }
+        $rootReal = realpath($this->archiveRoot());
+        if ($rootReal === false) {
+            return null;
+        }
+        $full = realpath($rootReal . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativePath));
+        if ($full === false || !is_file($full)) {
+            return null;
+        }
+        return str_starts_with(strtolower($full), strtolower($rootReal) . DIRECTORY_SEPARATOR) ? $full : null;
     }
 }

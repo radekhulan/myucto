@@ -190,6 +190,22 @@ final class StorageQuotaReadOnlyMiddlewareTest extends TestCase
         }
     }
 
+    /** Zrušení běžícího balíčku podkladů zastaví zápis ZIPu; start nového balíčku zůstává zamčený. */
+    public function testRunningDocumentPackageCanBeCancelled(): void
+    {
+        $middleware = $this->middleware(StorageQuotaState::EXHAUSTED, 100.0);
+        $base = '/api/accounting/reports/journal/document-package';
+
+        self::assertSame(204, $middleware->process($this->request('POST', $base . '/jobs/12/cancel'), $this->okHandler())->getStatusCode());
+        foreach ([$base . '/start', $base . '/jobs/12', $base . '/jobs/12/cancel/x', $base . '/jobs/x/cancel'] as $path) {
+            self::assertSame(
+                StorageQuotaPolicy::HTTP_STATUS,
+                $middleware->process($this->request('POST', $path), $this->okHandler())->getStatusCode(),
+                $path,
+            );
+        }
+    }
+
     /** Druhá cesta ven: objednat si větší prostor. */
     public function testOrderingMoreSpaceIsAllowed(): void
     {

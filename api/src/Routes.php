@@ -3279,6 +3279,13 @@ final class Routes
             // Export deníku (audit 2026-07) — filtry shodné s GET /journal, viz JournalAction::export.
             $g->get('/reports/journal/export',                    [JournalAction::class, 'export']);
             $g->get('/reports/journal/document-list',             [JournalAction::class, 'documentList']);
+            // Balíček podkladů k vyúčtování (#356): ZIP se soupiskou, originály a kontrolním seznamem.
+            $g->post  ('/reports/journal/document-package/start',                     [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'start']);
+            $g->get   ('/reports/journal/document-package/jobs',                      [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'list']);
+            $g->get   ('/reports/journal/document-package/jobs/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'status']);
+            $g->get   ('/reports/journal/document-package/jobs/{id:[0-9]+}/download', [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'download']);
+            $g->post  ('/reports/journal/document-package/jobs/{id:[0-9]+}/cancel',   [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'cancel']);
+            $g->delete('/reports/journal/document-package/jobs/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'delete']);
             // Mzdový list (§38j ZDP) — roční evidence za zaměstnance z payroll_monthly_records (1105).
             $g->get('/reports/payroll-sheet',                     [PayrollSheetAction::class, 'export']);
             $g->get('/reports/entity-category',                   [EntityCategoryAction::class, 'get']);

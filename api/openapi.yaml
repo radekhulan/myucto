@@ -5852,6 +5852,8 @@ paths:
             úpravy (`force=1`) faktury, ke které už existuje zaúčtovaná výdejka nebo vratka,
             `stock_items_locked`: `items` mění skladovou kartu, sklad, jednotku nebo množství
             skladového řádku, přidávají nebo odebírají skladový řádek. Opravuje se dobropisem.
+            `credit_note_exceeds_invoice`: úprava vystaveného dobropisu zvyšuje dobropisovanou částku
+            a dobropisy k opravované faktuře by dohromady přesáhly její částku.
             `period_filed`: role, která není správcem, mění částky, data nebo položky v období,
             za které už je podané přiznání k DPH, kontrolní hlášení nebo OSS přiznání.
             API token se schopností `allow_issued_invoice_edit`: `period_closed` (uzavřené, uzavírané
@@ -5984,8 +5986,11 @@ paths:
             Doklad není koncept (`not_draft`), nemá kladnou částku k úhradě
             (`invalid_amount`), k zálohové faktuře už existuje finální doklad
             (`final_exists`), varsymbol by kolidoval (`varsymbol_duplicate`),
-            nebo se doklad mezitím změnil (`race_condition`). Zamčené období
-            u účetní role hlásí `document_locked`. Při zapnutém skladu chybí zásoba
+            nebo se doklad mezitím změnil (`race_condition`). Dobropis by spolu s dříve
+            vystavenými nestornovanými dobropisy k téže faktuře přesáhl její částku
+            (`credit_note_exceeds_invoice`; porovnává se v měně faktury před zaokrouhlením
+            na celé koruny, zpráva uvádí dosavadní dobropisy a kolik jde ještě dobropisovat).
+            Zamčené období u účetní role hlásí `document_locked`. Při zapnutém skladu chybí zásoba
             (`stock.error.insufficient_stock`): `error.items` vypisuje každou chybějící
             kartu se `stock_item_id`, `sku`, `name`, `requested`, `available`
             (základní jednotka), `warehouse_id`, `warehouse_name` a `unit`.
@@ -6003,9 +6008,7 @@ paths:
             (`simplified_only_client_over_limit`; řešením je doplnit kartu odběratele, nebo
             snížit prodej); dobropis takovému odběrateli jde jen jako zjednodušený opravný
             daňový doklad (§ 45 odst. 2 ZDPH) k jeho vystavenému zjednodušenému dokladu
-            (`simplified_only_client_credit_note_requires_simplified_original`) a nejvýše do
-            částky, která z původního dokladu zbývá opravit
-            (`simplified_only_client_credit_note_over_original`), nebo
+            (`simplified_only_client_credit_note_requires_simplified_original`), nebo
             kalendář nesplňuje podmínky § 31 a § 31a ZDPH: nemá rozpis plateb
             (`payment_schedule_missing`), součet základu, DPH nebo celkové částky rozpisu
             nesedí na doklad (`payment_schedule_mismatch`), splátkovému kalendáři chybí nájemní
@@ -20907,6 +20910,136 @@ paths:
         '404': { description: "Hodnota dimenze ve filtru neexistuje nebo patří jiné firmě", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '500': { description: "Soupisku se nepodařilo sestavit (build_failed)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  # ── Balíček podkladů k vyúčtování (ZIP z filtru Deníku, #356) ─────────────────
+  /api/v1/accounting/reports/journal/document-package/start:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Accounting]
+      summary: Spustí balíček podkladů z filtru Deníku (background job)
+      description: |
+        ZIP se soupiskou dokladů (stejný výběr jako GET /accounting/reports/journal/document-list,
+        parametry filtru v těle), složkou originálů ke každému řádku soupisky a listem
+        Kontrolní seznam. Do balíčku jdou jen soubory, ke kterým má uživatel při spuštění
+        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, přílohy zápisů);
+        řádek bez přístupu zůstane se stavem bez souboru. `include_accounting_document`
+        přidá Účetní doklad PDF (jen s právem tisku účetního dokladu). Výběr se ověří hned:
+        prázdný výběr 422 `empty_selection`, nad 1000 dokladů 422 `too_many_rows`, originály nad
+        500 MB 422 `too_large`, pole místo jedné hodnoty v parametru filtru 422 `validation_failed`.
+        Úloha limit velikosti hlídá znovu i s vygenerovanými účetními doklady (pak skončí `failed`).
+        Jeden uživatel má nejvýš jednu rozpracovanou úlohu ve všech firmách (409 `already_running`,
+        v jiné firmě `already_running_other_company`).
+        Zápis, takže token dostane 403 `token_write_forbidden`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [line_account_from, line_account_to]
+              description: Parametry jako query GET /accounting/reports/journal/document-list (bez `format`).
+              additionalProperties: true
+              properties:
+                line_account_from: { type: string, maxLength: 10 }
+                line_account_to: { type: string, maxLength: 10 }
+                date_from: { type: string, format: date }
+                date_to: { type: string, format: date }
+                period_id: { type: integer }
+                dimension_value_id: { type: string, pattern: '^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$', example: '12,34', description: Jedno id hodnoty dimenze nebo nejvýše 10 id oddělených čárkou (stejně jako parametr `dimension_value_id` soupisky) }
+                dimension_descendants: { type: boolean }
+                include_accounting_document: { type: boolean, default: false }
+      responses:
+        '201':
+          description: Úloha založena
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { type: integer }
+                  status: { type: string, enum: [queued] }
+                  documents: { type: integer, description: Počet řádků soupisky }
+        '403': { description: "Chybí právo, firma mimo podvojné účetnictví (`wrong_accounting_mode`) nebo token (`token_write_forbidden`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: "Hodnota dimenze ve filtru neexistuje nebo patří jiné firmě", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: "Uživatel už má rozpracovaný balíček v této firmě (`already_running`; `existing_job_id` jen u nalezené úlohy, ne při souběžném startu) nebo v jiné firmě (`already_running_other_company`), nebo uchovává nejvýš 10 balíčků (`too_many_packages`, starší je potřeba smazat)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Neplatný filtr (`validation_failed`), prázdný výběr (`empty_selection`) nebo překročený limit (`too_large`, `too_many_rows`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/accounting/reports/journal/document-package/jobs:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Accounting]
+      summary: Balíčky podkladů přihlášeného uživatele (nejvýš 10, víc jich uchovávat nejde)
+      description: Nejvýš 10 posledních úloh, které uživatel spustil v aktuální firmě (úlohy kolegů se nepočítají). Hotové balíčky se uklízí po 7 dnech.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/JournalDocumentPackageJob' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/accounting/reports/journal/document-package/jobs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
+    get:
+      tags: [Accounting]
+      summary: Stav úlohy balíčku podkladů (polling)
+      description: Úlohu jiného uživatele nebo jiné firmy vrací jako 404.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/JournalDocumentPackageJob' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Accounting]
+      summary: Smaže dokončenou úlohu balíčku i jeho soubor
+      description: |
+        Zápis, token dostane 403 `token_write_forbidden`. Úloha se smaže jen spolu se souborem;
+        soubor, který teď nejde smazat (právě se stahuje), vrátí 409 `file_locked` a úloha zůstane.
+      responses:
+        '200':
+          description: Smazáno
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean }, deleted: { type: boolean } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "Úloha ještě běží (`still_running`), nebo soubor nejde teď smazat (`file_locked`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/accounting/reports/journal/document-package/jobs/{id}/download:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
+    get:
+      tags: [Accounting]
+      summary: Stáhne hotový ZIP balíčku podkladů
+      description: |
+        Stahuje jen ten, kdo balíček spustil. Před stažením se znovu ověří, že má uživatel
+        pořád přístupy, se kterými se balíček skládal; jinak 403 `access_changed`.
+      responses:
+        '200':
+          description: ZIP se soupiskou, originály a kontrolním seznamem
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '403': { description: "Chybí právo, od spuštění se změnily přístupy (`access_changed`) nebo balíček připravený s viditelností správce či mzdové evidence stahuje API token (`token_viewer_limited`, stáhnout v aplikaci)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "Balíček ještě není připravený (`not_ready`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '410': { description: "Soubor balíčku už není k dispozici (`file_unavailable`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/accounting/reports/journal/document-package/jobs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
+    post:
+      tags: [Accounting]
+      summary: Zruší čekající nebo běžící úlohu balíčku podkladů
+      description: Zápis, token dostane 403 `token_write_forbidden`. Čekající úloha skončí hned, běžící při nejbližší kontrole.
+      responses:
+        '200':
+          description: Zrušení vyžádáno
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean }, cancel_requested: { type: boolean } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/accounting/journal/{id}/history:
     get:
@@ -55849,6 +55982,37 @@ components:
             in_opening: { type: boolean, description: Doklad je převzatý z počátečních stavů. }
             entry_id: { type: [integer, "null"], format: int64, description: Otevírací zápis, na který je doklad navázaný. }
             entry_date: { type: [string, "null"], format: date, description: Datum otevíracího zápisu. }
+    JournalDocumentPackageJob:
+      type: object
+      description: Úloha balíčku podkladů k vyúčtování z filtru Deníku.
+      properties:
+        id: { type: integer }
+        status: { type: string, enum: [queued, running, completed, completed_with_warnings, failed, cancelled] }
+        total_items: { type: [integer, "null"], description: Počet řádků soupisky }
+        processed: { type: integer }
+        created_count: { type: integer, description: Počet souborů v balíčku }
+        failed_count: { type: integer, description: Řádky, u kterých se nepodařilo vytvořit Účetní doklad PDF }
+        current_step: { type: [string, "null"] }
+        last_error: { type: [string, "null"] }
+        cancel_requested: { type: boolean }
+        result_name: { type: [string, "null"] }
+        result_size: { type: [integer, "null"] }
+        created_at: { type: string }
+        finished_at: { type: [string, "null"] }
+        expires_at: { type: [string, "null"], description: Kdy úklid smaže hotový soubor (dokončení + 7 dní) }
+        date_from: { type: [string, "null"], format: date }
+        date_to: { type: [string, "null"], format: date }
+        include_accounting_document: { type: boolean }
+        line_account_from: { type: [string, "null"], description: Rozsah účtů soupisky od }
+        line_account_to: { type: [string, "null"], description: Rozsah účtů soupisky do }
+        other_filters:
+          type: array
+          items: { type: string }
+          description: Další použité parametry filtru Deníku (klíče), kromě období a rozsahu účtů soupisky
+        download_error:
+          type: [string, "null"]
+          enum: [access_changed, token_viewer_limited, file_unavailable, not_ready, null]
+          description: U hotového balíčku důvod, proč ho teď nejde stáhnout (stejný jako odpověď stažení), jinak null
     Error:
       type: object
       required: [error]
@@ -57367,8 +57531,8 @@ components:
         total_with_vat: { type: number, format: float }
         rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
-          description: "Režim zaokrouhlení; auto jen hotovost v CZK. Podporuje faktury a dobropisy, nikdy platby kartou."
+          enum: [auto, none, whole_czk, whole_czk_card]
+          description: "Režim zaokrouhlení; auto jen hotovost v CZK, whole_czk každý způsob úhrady kromě karty, whole_czk_card i kartu. Podporuje faktury a dobropisy."
         rounding: { type: number, format: float, description: "Zaokrouhlovací rozdíl, již zahrnutý v total_with_vat; nemění základ ani DPH." }
         advance_paid_amount: { type: number, format: float, description: "Záloha k odečtení (u faktury vystavované po proforme)" }
         amount_to_pay: { type: number, format: float, description: "total_with_vat − advance_paid_amount (total_with_vat již zahrnuje rounding)" }
@@ -57486,6 +57650,19 @@ components:
               issue_date: { type: string, format: date }
               total_amount: { type: number, format: float }
               status: { type: string, enum: [draft, posted] }
+        credit_notes:
+          type: array
+          description: "Dobropisy k tomuto dokladu (parent_invoice_id), včetně konceptů a stornovaných, seřazené podle data vystavení. Jen doklady téže firmy. Jen v detailu, u dokladu bez dobropisů prázdné pole."
+          items:
+            type: object
+            required: [id, varsymbol, status, issue_date, total_with_vat, currency]
+            properties:
+              id: { type: integer, format: int64 }
+              varsymbol: { type: [string, "null"], description: "Číslo dobropisu; null u konceptu bez čísla." }
+              status: { type: string, enum: [draft, issued, sent, reminded, paid, cancelled] }
+              issue_date: { type: string, format: date }
+              total_with_vat: { type: number, description: "Částka dobropisu s DPH v jeho měně (záporná)." }
+              currency: { type: string, description: "ISO kód měny dobropisu." }
         other_item_id:
           type: [integer, "null"]
           format: int64
@@ -57698,12 +57875,13 @@ components:
             `invoice_pdf_bank_always` může na PDF přidat informativní bankovní spojení.
         rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
+          enum: [auto, none, whole_czk, whole_czk_card]
           description: |
             Chybí-li při založení, platí výchozí volba firmy (supplier.default_rounding_mode,
             bez volby auto). auto zaokrouhlí hotovost v CZK na nejbližší celou korunu,
-            none zaokrouhlení vypne, whole_czk ho zapne i pro dobírku nebo převod.
-            Platí jen pro invoice/credit_note v CZK, nikdy pro card. Zaokrouhluje
+            none zaokrouhlení vypne, whole_czk ho zapne i pro dobírku nebo převod (card ne),
+            whole_czk_card pro každý způsob úhrady včetně card.
+            Platí jen pro invoice/credit_note v CZK. Zaokrouhluje
             částku po odečtení zálohy, rozdíl je součást total_with_vat, mimo základ a DPH.
             PUT bez klíče zachová uložený režim. Pole rounding je pouze vypočtený výstup.
         cash_register_id:
@@ -59409,7 +59587,7 @@ components:
         default_prices_include_vat: { type: boolean }
         default_rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
+          enum: [auto, none, whole_czk, whole_czk_card]
           description: "Režim zaokrouhlení, který dostane nová faktura bez pole rounding_mode (migrace 2031)."
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura s aspoň jedním kladným řádkem smí skončit zápornou částkou k úhradě (dlužíme zákazníkovi). Proforma nikdy." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
@@ -59624,7 +59802,7 @@ components:
         default_prices_include_vat: { type: boolean, description: "Default pro nové doklady (migrace 0083)" }
         default_rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
+          enum: [auto, none, whole_czk, whole_czk_card]
           default: auto
           description: "Režim zaokrouhlení nových faktur a dobropisů, když ho volající nepošle: API, MCP, pravidelná fakturace, faktura z objednávky; editor ho předvyplní (migrace 2031)."
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura smí skončit zápornou částkou k úhradě, pokud má aspoň jeden kladný řádek." }

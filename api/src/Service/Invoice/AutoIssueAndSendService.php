@@ -51,6 +51,7 @@ final class AutoIssueAndSendService
         private readonly InvoicePaymentService $payments,
         private readonly \MyInvoice\Service\WorkReport\WorkReportBillingService $billing,
         private readonly InvoiceIssueTaxGate $taxGate,
+        private readonly CreditNoteLimit $creditNoteLimit,
     ) {}
 
     /**
@@ -103,6 +104,11 @@ final class AutoIssueAndSendService
             try {
                 $billingLock = $pdo->prepare('SELECT id FROM invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
                 $billingLock->execute([$supplierId, $invoiceId]);
+                // Stejně jako ruční vystavení (IssueInvoiceAction): hned po zámku dobropisu.
+                if (($invoice['invoice_type'] ?? '') === 'credit_note'
+                    && ($rejected = $this->creditNoteLimit->rejection($supplierId, $invoiceId)) !== null) {
+                    throw new \DomainException($rejected['message']);
+                }
                 $this->billing->assertCurrent($invoiceId, $supplierId);
                 $issue = $pdo->prepare(
                     'UPDATE invoices SET status = "issued" WHERE id = ? AND status = "draft"'

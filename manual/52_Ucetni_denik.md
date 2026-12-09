@@ -14,7 +14,7 @@ Kapitolu otevřete, když:
 - do MyÚčta přišly doklady z jiného systému a nejsou v deníku,
 - máte mnoho nespárovaných bankovních pohybů stejného druhu (výplaty mezd, platby z terminálu),
 - potřebujete deník vytisknout nebo předat auditorovi (PDF, XLSX),
-- potřebujete soupisku dokladů k vyúčtování dotace nebo projektu (XLSX),
+- potřebujete soupisku dokladů k vyúčtování dotace nebo projektu (XLSX) nebo balíček s originály dokladů (ZIP),
 - potřebujete zamknout účtování po podání DPH,
 - evidujete nájemné, kauci, půjčku, pojistné nebo jinou pohledávku či závazek bez faktury.
 
@@ -59,7 +59,7 @@ Z bankovního výpisu použijte u pohybu **Otevřít v účetním deníku**. Ote
 6. V panelu **Souvisí** vidíte protějšek (faktura a její úhrada) a můžete přejít na **Náhled**, **Zápis #…** nebo **Otevřít doklad**.
 7. Kliknutím na kód nebo název účtu v rozbaleném zápisu otevřete opis pohybů účtu.
 8. Chcete-li deník předat, klikněte na **Export PDF** nebo **Export XLSX**. Export respektuje aktuální filtry a je omezený na 5 000 zápisů.
-9. Potřebujete-li seznam dokladů k vyúčtování (například dotace podle dimenze), nastavte filtr, v nabídce **…** vyberte **Soupiska dokladů**, zkontrolujte rozsah účtů soupisky (bez rozsahu ve filtru se nabídne 5 až 5, tedy nákladové účty) a klikněte na **Stáhnout XLSX** nebo stiskněte Enter. Co soupiska obsahuje, popisuje [§ 52.14.3.4](#521434-export-pdf-xlsx).
+9. Potřebujete-li seznam dokladů k vyúčtování (například dotace podle dimenze), nastavte filtr, v nabídce **…** vyberte **Soupiska dokladů**, zkontrolujte rozsah účtů soupisky (bez rozsahu ve filtru se nabídne 5 až 5, tedy nákladové účty) a klikněte na **Stáhnout XLSX** nebo stiskněte Enter. Co soupiska obsahuje, popisuje [§ 52.14.3.4](#521434-export-pdf-xlsx). Chcete-li k soupisce rovnou i originály dokladů, klikněte ve stejném dialogu na **Připravit balíček** a po dokončení na **Stáhnout ZIP**.
 
 **Jak poznáte, že je hotovo:** Vidíte hledaný zápis se stavem **Zaúčtováno** a jeho zdroj. Koncept se označí badge **Koncept**.
 
@@ -389,6 +389,11 @@ Podrobnosti jsou v [§ 52.14.14](#521414-ostatni-pohledavky-a-zavazky).
 | Příloha se nenahraje, **Tato příloha už je u zápisu evidována** | Stejný obsah nejde k témuž zápisu nahrát dvakrát | Příloha už u zápisu je. |
 | Export hlásí překročení limitu | Export je omezený na 5 000 zápisů | Zúžte filtr (typicky **Datum od / Datum do**) a export zopakujte po částech. |
 | Soupiska dokladů hlásí **Zadejte rozsah účtů** | Soupiska počítá částky jen z účtů v rozsahu | V dialogu vyplňte **Účet od** a **Účet do** (například 5 až 5 pro náklady). |
+| Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
+| Stažení balíčku hlásí změnu oprávnění | Od spuštění balíčku se změnila vaše práva k fakturám, dokumentům nebo účetním dokladům | Připravte balíček znovu, aby odpovídal vašim současným přístupům. |
+| Nový balíček nejde připravit, **Uchovávat můžete nejvýš 10 balíčků** | Máte uložených 10 balíčků (včetně neúspěšných a zrušených) | Smažte v seznamu balíček, který už nepotřebujete, a spusťte přípravu znovu. |
+| Balíček nejde smazat, **Soubor balíčku se teď nedá smazat** | Soubor se právě stahuje | Počkejte, až stahování skončí, a smazání zopakujte. |
+| V balíčku chybí originál, který v aplikaci vidí kolega | Balíček obsahuje jen soubory, ke kterým máte přístup vy. Bez práva k agendě nebo k Dokumentům má řádek stav **Originál nepřístupný** (u faktury vystavené v aplikaci zůstává stav **Vystavená v aplikaci** s poznámkou, že část podkladů je nepřístupná); soukromý dokument kolegy nebo dokument mzdové evidence, který v Dokumentech nevidíte, se v balíčku neprozradí a řádek má stav **Bez originálu v evidenci** | Požádejte správce o přístup, nebo nechte balíček připravit kolegu s přístupem. |
 | V soupisce chybí doklad, který v deníku vidíte | Doklad nemá řádek v rozsahu účtů soupisky s dimenzí filtru (typicky úhrada na 321 nebo 221 při rozsahu 5 až 5), je celý stornovaný, nebo jde o uzavření či otevření knih | Jde o záměr: soupiska dokládá částky na zvolených účtech a doklad s nulovou částkou vynechává. Potřebujete-li jiné účty, změňte rozsah v dialogu. |
 | Zaúčtování faktury se odmítne s rozpisem částek | Celková částka dokladu se liší od základu a DPH z položek o víc než 2 Kč | Opravte doklad (klasifikaci DPH, základ nebo DPH v rekapitulaci). Rozdíl do 2 Kč se doúčtuje na 648 nebo 548. |
 | Pro cizoměnový doklad vidíte kurzový rozdíl na 663 nebo 563 | Přecenění k rozvahovému dni | Nejde o chybu ([§ 52.14.6.1](#521461-kurzove-preceneni-a-kurzove-rozdily)). |
@@ -754,6 +759,42 @@ dimenzi, všechny další použité filtry Deníku, datum a čas vytvoření a a
 podklad ke dni vytvoření: pozdější přeúčtování nebo změna dimenzí ji změní. Když filtru nic
 neodpovídá, soubor to uvede. Soupiska je omezená na **5 000 dokladů** a stáhne ji každý, kdo
 smí číst účetnictví.
+
+**Balíček podkladů (ZIP).** Ve stejném dialogu připraví **Připravit balíček** archiv se stejným
+výběrem jako soupiska. Obsahuje `soupiska.xlsx` a ke každému řádku soupisky složku
+pojmenovanou pořadím a naším číslem dokladu (například `0001-PF-1`) s originály: PDF přijaté
+faktury, PDF převzaté vydané faktury, soubory ze sekce **Dokumenty** propojené s dokladem
+nebo se zápisem (včetně oddělených podpisů) a přílohy zápisu. Stejný soubor připojený víckrát
+je ve složce jen jednou. Volba **Přidat k řádkům účetní doklad (PDF)** je ve výchozím stavu
+vypnutá a přidá do složky `ucetni-doklad.pdf` u přijatých faktur, pokladních a interních
+dokladů a ostatních položek.
+
+Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na složku a sloupec
+**Stav podkladu**: originál přiložen, bez originálu v evidenci, originál nepřístupný (chybí
+oprávnění), vystavená v aplikaci (originál nepřiložen) nebo soubor chybí v úložišti. List
+**Kontrolní seznam** shrnuje, které řádky je potřeba doložit jinak: doklady bez originálu,
+nepřístupné podklady, bankovní pohyby (výpis z banky se nepřikládá, protože obsahuje i jiné
+pohyby), řádky ze sloupce **K ověření** a počet nezaúčtovaných konceptů.
+
+Do balíčku jdou jen soubory, ke kterým máte přístup v okamžiku spuštění: originály přijatých
+a vydaných faktur a přílohy vydaných faktur podle práv k fakturám a dokumenty podle jejich viditelnosti (soukromý
+dokument jiného uživatele, který v Dokumentech nevidíte, v balíčku není a soupiska jeho existenci
+neprozradí; správce s přístupem ke všem dokumentům firmy ho v balíčku má). Stejně se chovají
+dokumenty mzdové evidence (například protokoly ČSSZ nebo písemnosti k exekucím): v balíčku jsou
+jen tehdy, když je díky mzdovým oprávněním vidíte v Dokumentech. Řádek bez přístupu
+v soupisce zůstane, jen bez souborů. Ke každému dokumentu jdou do složky všechny jeho soubory
+(hlavní soubor, přílohy i odpojený podpis) beze změny. Balíček se skládá na pozadí; dialog můžete zavřít a po opětovném otevření ho najdete
+v seznamu s obdobím, rozsahem účtů a poznámkou, zda použil další filtry nebo účetní doklady.
+Doklady se vybírají podle filtru až při skládání, takže doklad zaúčtovaný nebo změněný mezi
+spuštěním a složením se do balíčku promítne a počet řádků se může od počtu při spuštění lišit.
+Najednou můžete mít rozpracovaný jeden balíček (ve všech firmách dohromady), který lze zrušit,
+a v každé firmě uchovávat nejvýš 10 balíčků; další připravíte po smazání staršího. Balíček vidí a stáhne jen ten,
+kdo ho spustil, a při stažení se přístupy ověří znovu: pokud se od přípravy změnila vaše oprávnění,
+aplikace stažení odmítne a balíček je potřeba připravit znovu. Hotový balíček zachycuje soubory
+v okamžiku přípravy: dokument smazaný nebo skrytý později v něm zůstává, dokud balíček nesmažete.
+Hotový balíček je ke stažení 7 dní,
+pak ho noční úklid smaže; smazat ho můžete i sami ikonou koše (po potvrzení). Balíček je omezený
+na **1 000 dokladů** a **500 MB** včetně vygenerovaných účetních dokladů.
 
 #### 52.14.3.5 Rozklik na detail zápisu
 

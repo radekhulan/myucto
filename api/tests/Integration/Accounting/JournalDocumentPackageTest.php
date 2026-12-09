@@ -1,0 +1,1666 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Integration\Accounting;
+
+use MyInvoice\Action\Accounting\JournalDocumentPackageAction;
+use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\DocumentRepository;
+use MyInvoice\Repository\ImportJobRepository;
+use MyInvoice\Repository\DocumentViewerContext;
+use MyInvoice\Service\Invoice\IssuedInvoiceOriginalPdfStore;
+use MyInvoice\Security\AccessLevel;
+use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Security\RoutePermissionMap;
+use MyInvoice\Service\License\CommercialFeatureAccess;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
+use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
+use MyInvoice\Service\Accounting\Reports\JournalListFilterParser;
+use MyInvoice\Service\Accounting\Reports\ReportException;
+use MyInvoice\Service\Accounting\Reports\ReportXlsxExporter;
+use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Document\DocumentStorage;
+use MyInvoice\Service\Document\JournalAttachmentStorage;
+use MyInvoice\Service\Export\Instance\InstanceExportSupplementalFiles;
+use MyInvoice\Service\Export\RetainedExportCleaner;
+use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
+use MyInvoice\Service\IpMatcher;
+use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response as Psr7Response;
+
+/**
+ * Balíček podkladů k vyúčtování z filtru Deníku (#356 krok 2): ZIP nese přesně řádky
+ * soupisky, originály dokladů beze změny podle přístupů uživatele, kontrolní seznam
+ * a volitelně účetní doklad PDF. Úlohu vidí jen tvůrce ve své firmě. Syntetická data
+ * v transakci (tearDown rollbackne), soubory v úložišti test sám uklidí.
+ */
+#[Group('integration')]
+final class JournalDocumentPackageTest extends TestCase
+{
+    use IsolatedSupplierTrait;
+
+    private const YEAR = 2099;
+    private const DATE = '2099-04-15';
+    private const QUERY = ['line_account_from' => '5', 'line_account_to' => '5'];
+    private const ALL = ['accounting' => 1, 'documents' => 1, 'purchase_invoices' => 1, 'invoices' => 1, 'cash' => 1, 'other_items' => 1];
+
+    private Connection $db;
+    private JournalDocumentPackageService $service;
+    private JournalDocumentListService $list;
+    private ReportXlsxExporter $xlsx;
+    private ImportJobRepository $jobs;
+    private DocumentRepository $documents;
+    private PostingService $posting;
+    private DimensionService $dimensions;
+    private ChartOfAccountsSeeder $seeder;
+    private AccountingPeriodRepository $periods;
+    private PurchaseInvoicePdfArchiver $archive;
+    private DocumentStorage $documentStorage;
+    private JournalAttachmentStorage $journalStorage;
+    private JournalDocumentPackageAction $action;
+
+    private int $supplierId = 0;
+    private int $sourceSupplierId = 0;
+    private int $userId = 0;
+    private int $otherUserId = 0;
+    private int $type = 0;
+    private int $valueA = 0;
+    private int $valueB = 0;
+    private bool $inTx = false;
+    /** @var list<int> */
+    private array $spawned = [];
+    /** @var list<string> */
+    private array $files = [];
+
+    protected function setUp(): void
+    {
+        if (!is_file(dirname(__DIR__, 4) . '/cfg.php')) {
+            $this->markTestSkipped('cfg.php neexistuje — test vyžaduje DB connection.');
+        }
+        if (!class_exists(\ZipArchive::class)) {
+            $this->markTestSkipped('ext-zip není dostupné.');
+        }
+        try {
+            $container = Bootstrap::buildContainer();
+            $this->db = $container->get(Connection::class);
+            $this->service = $container->get(JournalDocumentPackageService::class);
+            $this->list = $container->get(JournalDocumentListService::class);
+            $this->xlsx = $container->get(ReportXlsxExporter::class);
+            $this->jobs = $container->get(ImportJobRepository::class);
+            $this->documents = $container->get(DocumentRepository::class);
+            $this->posting = $container->get(PostingService::class);
+            $this->dimensions = $container->get(DimensionService::class);
+            $this->seeder = $container->get(ChartOfAccountsSeeder::class);
+            $this->periods = $container->get(AccountingPeriodRepository::class);
+            $this->archive = $container->get(PurchaseInvoicePdfArchiver::class);
+            $this->documentStorage = $container->get(DocumentStorage::class);
+            $this->journalStorage = $container->get(JournalAttachmentStorage::class);
+            $this->action = new JournalDocumentPackageAction(
+                $this->jobs, $this->service, $this->db,
+                $container->get(ActivityLogger::class), $container->get(IpMatcher::class),
+                function (int $jobId): void { $this->spawned[] = $jobId; },
+            );
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
+        }
+        $pdo = $this->db->pdo();
+        $this->sourceSupplierId = (int) ($pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn() ?: 0);
+        $users = $pdo->query('SELECT id FROM users ORDER BY id LIMIT 2')->fetchAll(\PDO::FETCH_COLUMN);
+        $this->userId = (int) ($users[0] ?? 0);
+        if ($this->sourceSupplierId === 0 || $this->userId === 0) {
+            $this->markTestSkipped('Chybí základní data (supplier/user) v DB.');
+        }
+        $pdo->beginTransaction();
+        $this->inTx = true;
+        $this->otherUserId = (int) ($users[1] ?? 0) ?: $this->user('druhy');
+
+        $this->supplierId = $this->company();
+        $this->type = $this->dimensions->ensureDefaultTypes($this->supplierId, ['stredisko'])['cost_center'];
+        $this->valueA = $this->value($this->supplierId, 'DOT-A');
+        $this->valueB = $this->value($this->supplierId, 'DOT-B');
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->files as $file) {
+            @unlink($file);
+        }
+        if (isset($this->db) && $this->inTx) {
+            $pdo = $this->db->pdo();
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $this->db->close();
+        }
+    }
+
+    public function testPackageHoldsTheDocumentListRowsWithTheirOriginals(): void
+    {
+        // Rozdělená faktura: jen díl dimenze A, originál PDF + tentýž soubor v Dokumentech + další příloha.
+        $split = $this->purchase('PF-1', 'DOD-1', 1000.00);
+        $this->postPurchase($split, [
+            ['518', 'debit', 600.00, ['dimensions' => [$this->type => $this->valueA]]],
+            ['518', 'debit', 400.00, ['dimensions' => [$this->type => $this->valueB]]],
+            ['321', 'credit', 1000.00, ['dimensions' => [$this->type => $this->valueA]]],
+        ]);
+        $pdf = $this->purchasePdf($split, '%PDF-1.4 faktura PF-1', 'Faktura PF-1.pdf');
+        $this->dmsDocument('Faktura PF-1.pdf', '%PDF-1.4 faktura PF-1', 'purchase_invoice', $split);
+        $this->dmsDocument('dodaci-list.pdf', '%PDF-1.4 dodaci list', 'purchase_invoice', $split);
+        // Úhrada se stejnou dimenzí je na 321, v nákladovém rozsahu se neobjeví.
+        $this->manual([['321', 'debit', 1000.00, ['dimensions' => [$this->type => $this->valueA]]], ['221', 'credit', 1000.00]]);
+        // Úplné storno: doklad s nulou soupiska vynechá, balíček taky.
+        $reversed = $this->purchase('PF-STORNO', 'DOD-S', 50.00);
+        $entry = $this->postPurchase($reversed, [['518', 'debit', 50.00, ['dimensions' => [$this->type => $this->valueA]]], ['321', 'credit', 50.00]]);
+        $this->purchasePdf($reversed, '%PDF-1.4 storno', 'storno.pdf');
+        $this->posting->reverse($this->supplierId, $entry, ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        // Doklad jen v jiné hodnotě dimenze do balíčku nepatří.
+        $other = $this->purchase('PF-B', 'DOD-B', 70.00);
+        $this->postPurchase($other, [['518', 'debit', 70.00, ['dimensions' => [$this->type => $this->valueB]]], ['321', 'credit', 70.00]]);
+        $this->purchasePdf($other, '%PDF-1.4 jina dimenze', 'jina.pdf');
+        // Interní doklad s přílohou v Dokumentech.
+        $internal = $this->internalDocument('ID-1', 200.00);
+        $this->dmsDocument('vypocet.xlsx', 'synteticky vypocet', 'internal_document', $internal['id']);
+        // Zápis bez dokladu s přílohou zápisu.
+        $bare = $this->manual([['518', 'debit', 30.00, ['dimensions' => [$this->type => $this->valueA]]], ['211', 'credit', 30.00]]);
+        $this->journalAttachment($bare, 'paragon.jpg', 'synteticky paragon');
+
+        $query = self::QUERY + ['dimension_value_id' => (string) $this->valueA, 'date_from' => self::YEAR . '-01-01', 'date_to' => self::YEAR . '-12-31'];
+        [$zip, $entries] = $this->runPackage($query, $this->access(self::ALL));
+
+        $standalone = $this->list->build($this->supplierId, ['date_from' => self::YEAR . '-01-01', 'date_to' => self::YEAR . '-12-31',
+            'dimension' => $this->dimensions->filters($this->supplierId, [$this->valueA], true)], '5', '5');
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $numbers = [];
+        for ($r = 9; $sheet->getCell('A' . $r)->getValue() !== null && is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            $numbers[] = (string) $sheet->getCell('C' . $r)->getValue();
+        }
+        self::assertSame(array_map(static fn (array $d): string => (string) $d['our_no'], $standalone['documents']), $numbers,
+            'Balíček nese přesně řádky soupisky se stejným filtrem.');
+        self::assertNotContains('PF-STORNO', $numbers);
+        self::assertNotContains('PF-B', $numbers, 'Filtr dimenze platí i pro balíček.');
+        self::assertCount(3, $numbers);
+        $splitRow = 9 + (int) array_search('PF-1', $numbers, true);
+        self::assertEqualsWithDelta(600.00, (float) $sheet->getCell('O' . $splitRow)->getValue(), 0.001,
+            'Rozdělený doklad nese jen díl vybrané dimenze (K doložení).');
+        self::assertEqualsWithDelta(1000.00, (float) $sheet->getCell('M' . $splitRow)->getValue(), 0.001);
+
+        $folders = $this->foldersByNumber($sheet);
+        self::assertSame(['0001-PF-1/', '0002-ID-1/', '0003/'], [$folders['PF-1'], $folders['ID-1'], $folders[$numbers[2]]],
+            'Složka = pořadí řádku soupisky a naše číslo, zápis bez čísla jen pořadí.');
+        self::assertContains('0001-PF-1/Faktura_PF-1.pdf', $entries);
+        self::assertSame('%PDF-1.4 faktura PF-1', $zip->getFromName('0001-PF-1/Faktura_PF-1.pdf'), 'Originál beze změny.');
+        self::assertContains('0001-PF-1/dodaci-list.pdf', $entries);
+        self::assertSame(2, count(array_filter($entries, static fn (string $e): bool => str_starts_with($e, '0001-'))),
+            'Tentýž soubor v Dokumentech a v PDF faktury je v balíčku jednou.');
+        self::assertContains('0002-ID-1/vypocet.xlsx', $entries);
+        self::assertTrue(in_array($folders[$numbers[2]] . 'paragon.jpg', $entries, true), 'Příloha zápisu bez dokladu.');
+        self::assertFalse(array_filter($entries, static fn (string $e): bool => str_contains($e, 'ucetni-doklad')) !== [],
+            'Účetní doklad PDF je ve výchozím stavu vypnutý.');
+        self::assertSame('0001-PF-1/', $sheet->getCell('P9')->getHyperlink()->getUrl());
+        self::assertStringStartsWith('Originál přiložen', (string) $sheet->getCell('Q9')->getValue());
+        self::assertFileExists($pdf, 'Originál v úložišti zůstává.');
+        $zip->close();
+    }
+
+    public function testFilesWithoutAccessStayOutButTheRowRemains(): void
+    {
+        $doc = $this->purchase('PF-2', 'DOD-2', 100.00);
+        $this->postPurchase($doc, [['518', 'debit', 100.00], ['321', 'credit', 100.00]]);
+        $this->purchasePdf($doc, '%PDF-1.4 tajne', 'tajna-faktura.pdf');
+        $internal = $this->internalDocument('ID-2', 80.00);
+        $this->dmsDocument('tajna-priloha.pdf', '%PDF-1.4 priloha', 'internal_document', $internal['id']);
+
+        $access = $this->access(['accounting' => 1]);
+        self::assertFalse($access['documents']);
+        [$zip, $entries] = $this->runPackage(self::QUERY, $access);
+
+        self::assertSame(['soupiska.xlsx'], $entries, 'Bez práva na faktury a dokumenty žádný originál.');
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        self::assertSame('PF-2', $sheet->getCell('C9')->getValue());
+        self::assertSame('Originál nepřístupný (chybí oprávnění)', $sheet->getCell('Q9')->getValue());
+        self::assertSame('Originál nepřístupný (chybí oprávnění)', $sheet->getCell('Q10')->getValue());
+        self::assertNull($sheet->getCell('P9')->getValue());
+        $raw = (string) $zip->getFromName('soupiska.xlsx');
+        $zip->close();
+        $checklist = $this->checklist($raw);
+        self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům nebo k fakturám)'][0]);
+        foreach ([$raw, json_encode($checklist)] as $text) {
+            self::assertStringNotContainsString('tajna', (string) $text, 'Název nepřístupného souboru se neprozradí.');
+        }
+    }
+
+    public function testAnotherUsersPrivateDocumentIsNotPartOfThePackage(): void
+    {
+        $internal = $this->internalDocument('ID-3', 50.00);
+        $this->dmsDocument('soukrome.pdf', '%PDF-1.4 soukrome', 'internal_document', $internal['id'], ['scope' => 'user', 'owner_user_id' => $this->otherUserId]);
+
+        [$zip, $entries] = $this->runPackage(self::QUERY, $this->access(self::ALL));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertSame(['soupiska.xlsx'], $entries);
+        self::assertSame('Bez originálu v evidenci', $sheet->getCell('Q9')->getValue());
+
+        // Správce vidí soukromé dokumenty kolegů i v Dokumentech, a proto je má i v balíčku.
+        $admin = $this->request('GET', '/', $this->userId, $this->supplierId, self::ALL)
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute('auth.effective_role', new EffectiveRole(9, 'Syntetický správce', 'superadmin', true, self::ALL, 'superadmin'));
+        [$zip, $entries] = $this->runPackage(self::QUERY, JournalDocumentPackageService::accessFromRequest($admin, false));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertCount(1, array_filter($entries, static fn (string $e): bool => str_ends_with($e, '/soukrome.pdf')));
+        self::assertSame('Originál přiložen — soukrome.pdf', $sheet->getCell('Q9')->getValue());
+    }
+
+    public function testAccountingDocumentIsAnOptionalPart(): void
+    {
+        $doc = $this->purchase('PF-4', 'DOD-4', 120.00);
+        $this->postPurchase($doc, [['518', 'debit', 120.00], ['321', 'credit', 120.00]]);
+        $this->manual([['518', 'debit', 10.00], ['211', 'credit', 10.00]]);
+
+        $tempDir = $this->service->storageBaseDir() . '/sup-' . $this->supplierId;
+        $tempBefore = glob($tempDir . '/jdp_*') ?: [];
+        [$zip, $entries] = $this->runPackage(self::QUERY, $this->access(self::ALL, true));
+        self::assertSame($tempBefore, glob($tempDir . '/jdp_*') ?: [], 'Dočasné soubory účetních dokladů se po uložení ZIPu smažou.');
+        self::assertContains('0001-PF-4/ucetni-doklad.pdf', $entries);
+        self::assertStringStartsWith('%PDF', (string) $zip->getFromName('0001-PF-4/ucetni-doklad.pdf'));
+        $checklist = $this->checklist((string) $zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertSame([1, '2'], $checklist['Druh dokladu bez účetního dokladu PDF (účetní doklad má jen přijatá faktura, pokladní a interní doklad a ostatní položka)'],
+            'Zápis bez dokladu účetní doklad PDF nemá.');
+
+        $withoutRight = $this->access(['accounting' => 1, 'documents' => 1], true);
+        self::assertSame(['internal_document'], $withoutRight['accounting_document']);
+        [$zip, $entries] = $this->runPackage(self::QUERY, $withoutRight);
+        $checklist = $this->checklist((string) $zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertNotContains('0001-PF-4/ucetni-doklad.pdf', $entries, 'Bez práva na přijaté faktury ani jejich účetní doklad.');
+        self::assertSame(1, $checklist['Účetní doklad PDF nepřiložen (chybí oprávnění k agendě dokladu)'][0]);
+    }
+
+    public function testBankPaymentAndNativeInvoiceAreListedInTheChecklist(): void
+    {
+        $bank = $this->bankTransaction(-25.00);
+        $this->posting->postDocument($this->supplierId, 'bank', $bank, self::lines([['568', 'debit', 25.00], ['221', 'credit', 25.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $invoice = $this->invoice('VF-1');
+        $this->posting->postDocument($this->supplierId, 'invoice', $invoice, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+
+        // Faktura převzatá z jiného systému bez PDF v aplikaci vystavená nebyla.
+        $imported = $this->invoice('VF-2');
+        $this->db->pdo()->prepare("UPDATE invoices SET import_batch_id = 'davka-test' WHERE id = ?")->execute([$imported]);
+        $this->posting->postDocument($this->supplierId, 'invoice', $imported, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        // Faktura z iDokladu a faktura převedená z POHODY (mapa převodu, bez import_batch_id).
+        $fromIdoklad = $this->invoice('VF-3');
+        $this->db->pdo()->prepare('UPDATE invoices SET idoklad_id = 987654 WHERE id = ?')->execute([$fromIdoklad]);
+        $fromPohoda = $this->invoice('VF-4');
+        $this->db->pdo()->prepare("INSERT INTO pohoda_import_map (supplier_id, kind, pohoda_key, target_id) VALUES (?, 'invoice', ?, ?)")
+            ->execute([$this->supplierId, 'syn-' . $fromPohoda, $fromPohoda]);
+        foreach ([$fromIdoklad, $fromPohoda] as $taken) {
+            $this->posting->postDocument($this->supplierId, 'invoice', $taken, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+                ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        }
+        // Faktura smazaná po zaúčtování (zápisy zůstaly její skupině) v evidenci není: aplikace ji nevystavuje.
+        $deleted = $this->invoice('VF-5');
+        $this->posting->postDocument($this->supplierId, 'invoice', $deleted, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $this->db->pdo()->prepare('DELETE FROM invoices WHERE supplier_id = ? AND id = ?')->execute([$this->supplierId, $deleted]);
+
+        [$zip] = $this->runPackage(['line_account_from' => '5', 'line_account_to' => '6'], $this->access(self::ALL));
+        $checklist = $this->checklist((string) $zip->getFromName('soupiska.xlsx'));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertSame(1, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0]);
+        self::assertSame(1, $checklist['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)'][0]);
+        $statuses = [];
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            $statuses[(string) $sheet->getCell('C' . $r)->getValue()] = (string) $sheet->getCell('Q' . $r)->getValue();
+        }
+        foreach (['VF-2', 'VF-3', 'VF-4', 'VF-5'] as $taken) {
+            self::assertStringStartsWith('Bez originálu v evidenci', $statuses[$taken] ?? '', $taken . ': převzatá faktura bez PDF nemá stav „vystavená v aplikaci“.');
+        }
+        self::assertStringContainsString('VF-2', $checklist['Doklady bez originálu v evidenci'][1] ?? '');
+    }
+
+    public function testLimitsAndEmptySelectionAreRejectedBeforeTheJobStarts(): void
+    {
+        foreach (['PF-5', 'PF-6'] as $number) {
+            $doc = $this->purchase($number, 'D-' . $number, 10.00);
+            $this->postPurchase($doc, [['518', 'debit', 10.00], ['321', 'credit', 10.00]]);
+            $this->purchasePdf($doc, str_repeat('x', 1000), $number . '.pdf');
+        }
+        $access = $this->access(self::ALL);
+        self::assertCount(2, $this->service->prepare($this->supplierId, $this->userId, self::QUERY, $access, null, 2, 2000)['items']);
+        foreach ([[1, 1_000_000, 'too_many_rows'], [2, 1999, 'too_large']] as [$maxDocs, $maxBytes, $code]) {
+            try {
+                $this->service->prepare($this->supplierId, $this->userId, self::QUERY, $access, null, $maxDocs, $maxBytes);
+                self::fail('Nad limit se balíček nesestaví: ' . $code);
+            } catch (ReportException $e) {
+                self::assertSame($code, $e->errorCode);
+                self::assertSame(422, $e->httpStatus);
+            }
+        }
+
+        $empty = $this->start(['line_account_from' => '7', 'line_account_to' => '7']);
+        self::assertSame(422, $empty->getStatusCode());
+        self::assertSame('empty_selection', $this->json($empty)['error']['code'] ?? null);
+        // Souběžný start téhož uživatele (druhé spojení drží zámek): neplatný výběr dostane svou chybu, ne 409.
+        $other = Connection::withoutSharedTestConnection(
+            fn () => new Connection(\MyInvoice\Infrastructure\Config\Config::load(Bootstrap::rootDir())));
+        try {
+            $lock = $other->pdo()->prepare('SELECT GET_LOCK(?, 0)');
+            $lock->execute([\MyInvoice\Infrastructure\Database\NamedLockName::for($this->db, 'journal_document_package', (string) $this->userId)]);
+            self::assertSame(1, (int) $lock->fetchColumn());
+            $concurrent = $this->start(['line_account_from' => '7', 'line_account_to' => '7']);
+            self::assertSame('empty_selection', $this->json($concurrent)['error']['code'] ?? null);
+            // Platný výběr na zámek čeká (jméno zámku nese databázi instance) a po čekání odmítne.
+            $doc = $this->purchase('PF-L1', 'DOD-L1', 10.00);
+            $this->postPurchase($doc, [['518', 'debit', 10.00], ['321', 'credit', 10.00]]);
+            $waiting = $this->start(self::QUERY);
+            self::assertSame(409, $waiting->getStatusCode());
+            self::assertSame('already_running', $this->json($waiting)['error']['code'] ?? null);
+            self::assertStringContainsString('jiné firmě', $this->json($waiting)['error']['message'] ?? '',
+                'Zámek může držet start v jiné firmě: hláška nesmí slibovat úlohu v seznamu této firmy.');
+        } finally {
+            $other->close();
+        }
+        $invalid = $this->start(['line_account_from' => '5']);
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertSame('validation_failed', $this->json($invalid)['error']['code'] ?? null);
+        self::assertSame([], $this->spawned, 'Neplatný výběr úlohu nezaloží.');
+    }
+
+    public function testStartStoresTheSelectionAndAccessAndAllowsOneRunningJobPerUser(): void
+    {
+        $doc = $this->purchase('PF-7', 'DOD-7', 70.00);
+        $this->postPurchase($doc, [['518', 'debit', 70.00], ['321', 'credit', 70.00]]);
+
+        $resp = $this->start(self::QUERY + ['date_from' => self::YEAR . '-01-01', 'unknown' => 'x', 'include_accounting_document' => true]);
+        self::assertSame(201, $resp->getStatusCode());
+        $jobId = (int) $this->json($resp)['job_id'];
+        self::assertSame([$jobId], $this->spawned);
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        self::assertSame(JournalDocumentPackageService::SOURCE, $job['source']);
+        $stored = $job['params']['query'];
+        ksort($stored);
+        self::assertSame(['date_from' => self::YEAR . '-01-01', 'line_account_from' => '5', 'line_account_to' => '5'], $stored,
+            'Uloží se jen parametry výběru.');
+        self::assertContains('purchase_invoice', $job['params']['access']['accounting_document']);
+        self::assertTrue($job['params']['access']['documents']);
+
+        $again = $this->start(self::QUERY);
+        self::assertSame(409, $again->getStatusCode());
+        self::assertSame('already_running', $this->json($again)['error']['code'] ?? null);
+        self::assertSame(201, $this->start(self::QUERY, $this->otherUserId)->getStatusCode(), 'Jiný uživatel smí spustit vlastní balíček.');
+    }
+
+    public function testOneRunningPackagePerUserAcrossCompanies(): void
+    {
+        $doc = $this->purchase('PF-F1', 'DOD-F1', 10.00);
+        $this->postPurchase($doc, [['518', 'debit', 10.00], ['321', 'credit', 10.00]]);
+        self::assertSame(201, $this->start(self::QUERY)->getStatusCode());
+        $firstJob = $this->spawned[0];
+        $firstSupplier = $this->supplierId;
+
+        // Druhá firma téhož uživatele: balíček se skládá na pozadí jen jeden, ať uživatel přepne kamkoli.
+        $this->supplierId = $this->company();
+        $doc = $this->purchase('PF-F2', 'DOD-F2', 20.00);
+        $this->postPurchase($doc, [['518', 'debit', 20.00], ['321', 'credit', 20.00]]);
+        $blocked = $this->start(self::QUERY);
+        self::assertSame(409, $blocked->getStatusCode());
+        $error = $this->json($blocked)['error'] ?? [];
+        self::assertSame('already_running_other_company', $error['code'] ?? null);
+        self::assertArrayNotHasKey('existing_job_id', $error, 'Úloha z jiné firmy se v této firmě neotevře.');
+        self::assertSame([$firstJob], $this->spawned);
+        self::assertStringContainsString('až doběhne', $error['message'] ?? '');
+        self::assertStringNotContainsString('zrušte', $error['message'] ?? '', 'Do jiné firmy už uživatel nemusí mít přístup.');
+        self::assertSame(201, $this->start(self::QUERY, $this->otherUserId)->getStatusCode(), 'Jiný uživatel smí spustit vlastní balíček.');
+
+        // Balíček v jiné firmě už uživatel zrušil a worker dokončuje: hláška neradí zrušit znovu.
+        $this->db->pdo()->prepare('UPDATE import_jobs SET cancel_requested = 1 WHERE id = ?')->execute([$firstJob]);
+        $cancelling = $this->json($this->start(self::QUERY))['error'] ?? [];
+        self::assertSame('already_running_other_company', $cancelling['code'] ?? null);
+        self::assertStringContainsString('ruší', $cancelling['message'] ?? '');
+
+        // Úlohy z doby limitu na firmu (běží v obou firmách): přednost má úloha aktuální firmy s odkazem
+        // na ni, i když je starší než úloha v jiné firmě.
+        $ownHere = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, ['query' => []], $this->userId);
+        $newerElsewhere = $this->jobs->create($firstSupplier, JournalDocumentPackageService::SOURCE, ['query' => []], $this->userId);
+        self::assertGreaterThan($ownHere, $newerElsewhere);
+        $here = $this->json($this->start(self::QUERY))['error'] ?? [];
+        self::assertSame('already_running', $here['code'] ?? null);
+        self::assertSame($ownHere, $here['existing_job_id'] ?? null);
+        $this->db->pdo()->prepare('DELETE FROM import_jobs WHERE id IN (?, ?)')->execute([$ownHere, $newerElsewhere]);
+
+        // Úloha bez známky života v jiné firmě (spadlý worker, reaper ji tam ještě neukončil) neblokuje.
+        $this->db->pdo()->prepare('UPDATE import_jobs SET updated_at = NOW() - INTERVAL ? MINUTE WHERE id = ?')
+            ->execute([ImportJobRepository::STALE_MINUTES + 1, $firstJob]);
+        self::assertSame(201, $this->start(self::QUERY)->getStatusCode());
+    }
+
+    public function testRunningPackageLookupAcrossCompaniesUsesTheCreatorIndex(): void
+    {
+        // Historie uživatele: stovky dokončených úloh balíčku i jiných zdrojů (v transakci testu, bez ANALYZE).
+        $pdo = $this->db->pdo();
+        $insert = $pdo->prepare("INSERT INTO import_jobs (supplier_id, source, status, created_by) VALUES (?, ?, 'completed', ?)");
+        for ($i = 0; $i < 600; $i++) {
+            $insert->execute([$this->supplierId, $i % 2 === 0 ? JournalDocumentPackageService::SOURCE : 'bulk_action', $this->userId]);
+        }
+        $plan = $pdo->prepare('EXPLAIN ' . ImportJobRepository::ACTIVE_FOR_CREATOR_ANY_COMPANY_SQL);
+        $plan->execute([$this->userId, JournalDocumentPackageService::SOURCE, ImportJobRepository::STALE_MINUTES, $this->supplierId]);
+        $row = (array) $plan->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame('idx_import_jobs_creator_source', $row['key'] ?? null, 'Hledání bez supplier_id jde po indexu autora a zdroje.');
+        self::assertLessThan(100, (int) ($row['rows'] ?? PHP_INT_MAX), 'Dokončené úlohy se neprocházejí.');
+    }
+
+    public function testOnlyTheCreatorInTheSameCompanySeesAndDownloadsTheJob(): void
+    {
+        $doc = $this->purchase('PF-8', 'DOD-8', 80.00);
+        $this->postPurchase($doc, [['518', 'debit', 80.00], ['321', 'credit', 80.00]]);
+        $jobId = (int) $this->json($this->start(self::QUERY))['job_id'];
+        $this->service->run($jobId);
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        self::assertSame('completed', $job['status']);
+        $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
+
+        // Název na disku nese náhodnou část (sdílené úložiště více databází), stažení původní název.
+        self::assertMatchesRegularExpression('~^sup-' . $this->supplierId . '/' . $jobId . '-[0-9a-f]{8}-podklady~', (string) $job['result_path']);
+        $own = $this->call('GET', $jobId, 'download');
+        self::assertSame(200, $own->getStatusCode());
+        self::assertSame('application/zip', $own->getHeaderLine('Content-Type'));
+        self::assertSame([$jobId], array_column($this->json($this->call('GET', null, 'list')), 'id'));
+        self::assertNotNull($this->json($this->call('GET', $jobId))['expires_at']);
+
+        foreach (['status' => ['GET', null], 'download' => ['GET', 'download'], 'cancel' => ['POST', 'cancel'], 'delete' => ['DELETE', null]] as $name => [$method, $suffix]) {
+            self::assertSame(404, $this->call($method, $jobId, $suffix, $this->otherUserId)->getStatusCode(), 'Jiný uživatel: ' . $name);
+            [$otherCompany] = [$this->company()];
+            self::assertSame(404, $this->call($method, $jobId, $suffix, null, $otherCompany)->getStatusCode(), 'Jiná firma: ' . $name);
+        }
+        self::assertSame([], $this->json($this->call('GET', null, 'list', $this->otherUserId)));
+
+        // Právo k dokumentům odebrané po vytvoření: soubory z balíčku se už nevydají.
+        $reduced = $this->call('GET', $jobId, 'download', null, null, ['accounting' => 1, 'purchase_invoices' => 1, 'invoices' => 1]);
+        self::assertSame(403, $reduced->getStatusCode());
+        self::assertSame('access_changed', $this->json($reduced)['error']['code'] ?? null);
+        // Stav úlohy ohlásí tentýž důvod předem, aby UI neotevíralo chybovou odpověď v nové kartě.
+        self::assertNull($this->json($this->call('GET', $jobId))['download_error']);
+        self::assertSame('access_changed', $this->json($this->call('GET', $jobId, null, null, null,
+            ['accounting' => 1, 'purchase_invoices' => 1, 'invoices' => 1]))['download_error']);
+        $file = (string) $this->service->resultFile((string) $job['result_path']);
+        rename($file, $file . '.bak');
+        self::assertSame('file_unavailable', $this->json($this->call('GET', $jobId))['download_error']);
+        self::assertSame(410, $this->call('GET', $jobId, 'download')->getStatusCode());
+        rename($file . '.bak', $file);
+
+        self::assertSame(200, $this->call('DELETE', $jobId)->getStatusCode());
+        self::assertNull($this->jobs->find($jobId, $this->supplierId));
+        self::assertNull($this->service->resultFile((string) $job['result_path']), 'Smazání úlohy smaže i ZIP.');
+    }
+
+    public function testGenericImportApiDoesNotExposePackages(): void
+    {
+        $doc = $this->purchase('PF-11', 'DOD-11', 110.00);
+        $this->postPurchase($doc, [['518', 'debit', 110.00], ['321', 'credit', 110.00]]);
+        $jobId = (int) $this->json($this->start(self::QUERY))['job_id'];
+        $this->service->run($jobId);
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        $file = (string) $this->service->resultFile((string) $job['result_path']);
+        $this->files[] = $file;
+
+        // Kolega s právem k importům nepřečte, nezruší ani nesmaže cizí balíček přes obecné API importů.
+        $container = Bootstrap::buildContainer();
+        $rights = self::ALL + ['utilities.import' => 2, 'reports.export' => 2];
+        $args = ['id' => (string) $jobId];
+        $actions = [
+            'status' => [$container->get(\MyInvoice\Action\Admin\Import\ImportJobStatusAction::class), 'GET'],
+            'cancel' => [$container->get(\MyInvoice\Action\Admin\Import\CancelImportJobAction::class), 'POST'],
+            'delete' => [$container->get(\MyInvoice\Action\Admin\Import\DeleteImportJobAction::class), 'DELETE'],
+        ];
+        foreach ($actions as $name => [$action, $method]) {
+            $resp = $action($this->request($method, '/', $this->otherUserId, $this->supplierId, $rights), new Psr7Response(), $args);
+            self::assertSame(404, $resp->getStatusCode(), 'Obecné API importů: ' . $name);
+        }
+        // Totéž přes úlohy měsíčního exportu a uzávěrkového balíčku (tabulka import_jobs je společná).
+        foreach ([\MyInvoice\Action\Report\MonthlyExportAction::class, \MyInvoice\Action\Report\ClosingPackageAction::class] as $class) {
+            $report = $container->get($class);
+            foreach (['jobStatus' => 'GET', 'download' => 'GET', 'cancel' => 'POST', 'delete' => 'DELETE'] as $name => $method) {
+                $resp = $report->{$name}($this->request($method, '/', $this->otherUserId, $this->supplierId, $rights), new Psr7Response(), $args);
+                self::assertSame(404, $resp->getStatusCode(), $class . '::' . $name);
+            }
+        }
+        // Routy exportů pracují jen se svým zdrojem: uzávěrkový balíček přes měsíční export nejde,
+        // vlastní měsíční export jde dál zrušit i smazat.
+        $monthly = $container->get(\MyInvoice\Action\Report\MonthlyExportAction::class);
+        $closing = $this->jobs->create($this->supplierId, 'closing_package', [], $this->userId);
+        foreach (['jobStatus' => 'GET', 'cancel' => 'POST', 'delete' => 'DELETE'] as $name => $method) {
+            $resp = $monthly->{$name}($this->request($method, '/', $this->userId, $this->supplierId, $rights), new Psr7Response(), ['id' => (string) $closing]);
+            self::assertSame(404, $resp->getStatusCode(), 'Uzávěrkový balíček přes měsíční export: ' . $name);
+        }
+        self::assertNotNull($this->jobs->find($closing, $this->supplierId));
+        $this->jobs->delete($closing, $this->supplierId);
+        $own = $this->jobs->create($this->supplierId, 'monthly_export', [], $this->userId);
+        self::assertSame(200, $monthly->cancel($this->request('POST', '/', $this->userId, $this->supplierId, $rights), new Psr7Response(), ['id' => (string) $own])->getStatusCode());
+        self::assertSame('cancelled', $this->jobs->find($own, $this->supplierId)['status'] ?? null);
+        self::assertSame(200, $monthly->delete($this->request('DELETE', '/', $this->userId, $this->supplierId, $rights), new Psr7Response(), ['id' => (string) $own])->getStatusCode());
+        self::assertNull($this->jobs->find($own, $this->supplierId));
+
+        $closingAction = $container->get(\MyInvoice\Action\Report\ClosingPackageAction::class);
+        $ownClosing = $this->jobs->create($this->supplierId, 'closing_package', [], $this->userId);
+        self::assertSame(200, $closingAction->cancel($this->request('POST', '/', $this->userId, $this->supplierId, $rights), new Psr7Response(), ['id' => (string) $ownClosing])->getStatusCode());
+        self::assertSame('cancelled', $this->jobs->find($ownClosing, $this->supplierId)['status'] ?? null);
+        self::assertSame(200, $closingAction->delete($this->request('DELETE', '/', $this->userId, $this->supplierId, $rights), new Psr7Response(), ['id' => (string) $ownClosing])->getStatusCode());
+        self::assertNull($this->jobs->find($ownClosing, $this->supplierId));
+
+        // Úlohy dokumentů (hromadné ZIP importy a exporty) balíček podkladů nevydají ani správci.
+        $documentJobs = $container->get(\MyInvoice\Action\Document\DocumentJobsAction::class);
+        $admin = $this->request('GET', '/', $this->otherUserId, $this->supplierId, $rights)
+            ->withAttribute('auth.effective_role', new EffectiveRole(9, 'Syntetický správce', 'superadmin', true, $rights, 'superadmin'));
+        // I kdyby výsledek balíčku ležel v úložišti dokumentů, routa úloh dokumentů ho nevydá.
+        $docsBase = \MyInvoice\Infrastructure\Config\RuntimePaths::storage('documents');
+        @mkdir($docsBase . '/sup-' . $this->supplierId, 0775, true);
+        $decoy = 'sup-' . $this->supplierId . '/balicek-' . bin2hex(random_bytes(4)) . '.zip';
+        file_put_contents($docsBase . '/' . $decoy, 'zip');
+        $this->files[] = $docsBase . '/' . $decoy;
+        $foreign = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, ['query' => self::QUERY], $this->userId);
+        $this->db->pdo()->prepare("UPDATE import_jobs SET status = 'completed', result_path = ? WHERE id = ?")->execute([$decoy, $foreign]);
+        foreach (['status', 'download'] as $name) {
+            self::assertSame(404, $documentJobs->{$name}($admin, new Psr7Response(), ['id' => (string) $foreign])->getStatusCode(), 'Úlohy dokumentů: ' . $name);
+        }
+
+        $kept = $this->jobs->find($jobId, $this->supplierId);
+        self::assertSame('completed', $kept['status'] ?? null);
+        self::assertFileExists($file);
+        self::assertTrue(ImportJobRepository::hasOwnRoute(['source' => JournalDocumentPackageService::SOURCE]));
+    }
+
+    public function testCancelledJobLeavesNoFile(): void
+    {
+        $doc = $this->purchase('PF-9', 'DOD-9', 90.00);
+        $this->postPurchase($doc, [['518', 'debit', 90.00], ['321', 'credit', 90.00]]);
+        $jobId = (int) $this->json($this->start(self::QUERY))['job_id'];
+        self::assertSame(200, $this->call('POST', $jobId, 'cancel')->getStatusCode());
+        self::assertSame('cancelled', $this->jobs->find($jobId, $this->supplierId)['status'], 'Čekající úloha se zruší hned.');
+
+        // Běžící úlohu nejde smazat (worker by soubor dopsal bez úlohy): nejdřív zrušit.
+        $busy = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+        $this->jobs->markRunning($busy);
+        $delete = $this->call('DELETE', $busy);
+        self::assertSame(409, $delete->getStatusCode());
+        self::assertSame('still_running', $this->json($delete)['error']['code'] ?? null);
+        self::assertSame('running', $this->jobs->find($busy, $this->supplierId)['status'] ?? null);
+        $this->jobs->markCancelled($busy);
+
+        // Běžící úloha: worker zrušení zachytí při skládání a soubor nezůstane.
+        $running = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+        $this->db->pdo()->prepare('UPDATE import_jobs SET cancel_requested = 1 WHERE id = ?')->execute([$running]);
+        $this->service->run($running);
+        $job = $this->jobs->find($running, $this->supplierId);
+        self::assertSame('cancelled', $job['status']);
+        self::assertSame(0, $job['processed'], 'Zrušení se zachytí hned na začátku skládání, ne až na konci.');
+        self::assertEmpty($job['result_path']);
+        self::assertSame([], glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/' . $running . '-*') ?: []);
+
+        // Úlohu během skládání ukončil reaper: protokol aktivit nezapíše zrušení, ale skutečný konec.
+        $reaped = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+        $this->service->run($reaped, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($reaped): void {
+            if ($at === 'packed') {
+                $this->jobs->markFailed($reaped, JournalDocumentPackageService::STALE_MESSAGE);
+            }
+        });
+        $logged = $this->db->pdo()->prepare("SELECT payload FROM activity_log WHERE action = 'report.document_package_finished' AND entity_type = 'import_job' AND entity_id = ? ORDER BY id DESC LIMIT 1");
+        $logged->execute([$reaped]);
+        self::assertSame('failed', json_decode((string) $logged->fetchColumn(), true)['status'] ?? null);
+        self::assertSame('failed', $this->jobs->find($reaped, $this->supplierId)['status'] ?? null);
+    }
+
+    public function testRoutesUseAccountingReadLikeTheDocumentList(): void
+    {
+        $map = new RoutePermissionMap();
+        $list = $map->match('GET', '/api/accounting/reports/journal/document-list');
+        foreach ([
+            ['POST', '/api/accounting/reports/journal/document-package/start'],
+            ['GET', '/api/accounting/reports/journal/document-package/jobs'],
+            ['GET', '/api/accounting/reports/journal/document-package/jobs/12/download'],
+            ['POST', '/api/accounting/reports/journal/document-package/jobs/12/cancel'],
+            ['DELETE', '/api/accounting/reports/journal/document-package/jobs/12'],
+        ] as [$method, $path]) {
+            $route = $map->match($method, $path);
+            self::assertNotNull($route, $path);
+            self::assertSame($list?->key, $route->key, $method . ' ' . $path);
+            self::assertSame(AccessLevel::READ, $route->minimum, $method . ' ' . $path);
+            // Licenční brána: stejně jako soupiska patří balíček do účetnictví (komerční funkce).
+            self::assertTrue(CommercialFeatureAccess::restrictsApiPath($path), $path);
+        }
+        self::assertTrue(CommercialFeatureAccess::restrictsApiPath('/api/accounting/reports/journal/document-list'));
+    }
+
+    public function testApiTokenMayOnlyReadPackages(): void
+    {
+        $passed = new class implements \Psr\Http\Server\RequestHandlerInterface {
+            public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
+            {
+                return new Psr7Response(200);
+            }
+        };
+        $base = '/api/accounting/reports/journal/document-package';
+        foreach ([
+            ['POST', $base . '/start', 'read_write', 403],
+            ['POST', $base . '/jobs/12/cancel', 'read_write', 403],
+            ['DELETE', $base . '/jobs/12', 'read_write', 403],
+            ['GET', $base . '/jobs', 'read', 200],
+            ['GET', $base . '/jobs/12/download', 'read', 200],
+        ] as [$method, $path, $scope, $status]) {
+            $request = (new ServerRequestFactory())->createServerRequest($method, $path)
+                ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])
+                ->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer')
+                ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => $scope]);
+            $response = (new \MyInvoice\Middleware\ApiScopeMiddleware(new \Slim\Psr7\Factory\ResponseFactory()))->process($request, $passed);
+            self::assertSame($status, $response->getStatusCode(), $method . ' ' . $path);
+            if ($status === 403) {
+                self::assertSame('token_write_forbidden', $this->json($response)['error']['code'] ?? null, $method . ' ' . $path);
+            }
+        }
+    }
+
+    public function testTokenCannotDownloadAPackageBuiltWithWiderDocumentVisibility(): void
+    {
+        $doc = $this->purchase('PF-70', 'DOD-70', 70.00);
+        $this->postPurchase($doc, [['518', 'debit', 70.00], ['321', 'credit', 70.00]]);
+        $jobId = (int) $this->json($this->start(self::QUERY))['job_id'];
+        $this->service->run($jobId);
+        $this->files[] = (string) $this->service->resultFile((string) $this->jobs->find($jobId, $this->supplierId)['result_path']);
+        // Balíček připravil správce (viditelnost správce v Dokumentech).
+        $params = $this->jobs->find($jobId, $this->supplierId)['params'];
+        $params['access']['viewer']['viewer_is_admin'] = true;
+        $this->db->pdo()->prepare('UPDATE import_jobs SET params = ? WHERE id = ?')->execute([json_encode($params), $jobId]);
+
+        $bearer = $this->request('GET', '/', $this->userId, $this->supplierId, self::ALL)
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer')
+            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read']);
+        $response = $this->action->download($bearer, new Psr7Response(), ['id' => (string) $jobId]);
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame('token_viewer_limited', $this->json($response)['error']['code'] ?? null, 'Token: oprávnění se nezměnila, jen je token nemá.');
+        // Přihlášený uživatel bez viditelnosti správce: oprávnění se opravdu liší.
+        $session = $this->request('GET', '/', $this->userId, $this->supplierId, self::ALL)->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
+        $response = $this->action->download($session, new Psr7Response(), ['id' => (string) $jobId]);
+        self::assertSame('access_changed', $this->json($response)['error']['code'] ?? null);
+    }
+
+    public function testFinishedPackageIsNotPartOfTheInstanceExport(): void
+    {
+        $doc = $this->purchase('PF-10', 'DOD-10', 10.00);
+        $this->postPurchase($doc, [['518', 'debit', 10.00], ['321', 'credit', 10.00]]);
+        $jobId = (int) $this->json($this->start(self::QUERY))['job_id'];
+        $this->service->run($jobId);
+        $path = (string) $this->service->resultFile((string) $this->jobs->find($jobId, $this->supplierId)['result_path']);
+        $this->files[] = $path;
+        self::assertFileExists($path);
+        $files = (new InstanceExportSupplementalFiles($this->db->pdo()))->forSupplier($this->supplierId);
+        self::assertSame([], array_filter($files, static fn (array $f): bool => $f['source'] === $path));
+    }
+
+    public function testCleanupRemovesFinishedPackagesAfterRetentionLikeMonthlyExports(): void
+    {
+        // Jako cron s konfigurací, ale měsíční exporty v dočasném data_dir: úklid jde přes celou
+        // testovací DB (klon vývojové), se skutečným data_dir by smazal i soubory vývojové instalace.
+        $tmpDataDir = sys_get_temp_dir() . '/myucto-retained-' . bin2hex(random_bytes(4));
+        $cleaner = new RetainedExportCleaner($this->db, new \MyInvoice\Infrastructure\Config\Config([], $tmpDataDir));
+        $sources = $cleaner->sources();
+        $made = [];
+        foreach ([
+            JournalDocumentPackageService::SOURCE => [8, 'completed'],
+            JournalDocumentPackageService::SOURCE . ':warnings' => [8, 'completed_with_warnings'],
+            'monthly_export' => [8, 'completed'],
+            'monthly_export:warnings' => [8, 'completed_with_warnings'],
+            'monthly_export:failed' => [8, 'failed'],
+            'monthly_export:cancelled' => [8, 'cancelled'],
+            'monthly_export:fresh' => [2, 'completed'],
+            JournalDocumentPackageService::SOURCE . ':fresh' => [2, 'completed'],
+            JournalDocumentPackageService::SOURCE . ':stuck' => [8, 'running'],
+        ] as $key => [$age, $status]) {
+            $source = explode(':', $key)[0];
+            $rel = 'sup-' . $this->supplierId . '/uklid-' . bin2hex(random_bytes(4)) . '.zip';
+            $abs = $sources[$source]['base'] . '/' . $rel;
+            @mkdir(dirname($abs), 0775, true);
+            file_put_contents($abs, 'zip');
+            $this->files[] = $abs;
+            $id = $this->jobs->create($this->supplierId, $source, [], $this->userId);
+            $this->db->pdo()->prepare($status === 'running'
+                ? 'UPDATE import_jobs SET status = ?, result_path = ?, created_at = NOW() - INTERVAL ? DAY, updated_at = created_at WHERE id = ?'
+                : 'UPDATE import_jobs SET status = ?, result_path = ?, finished_at = NOW() - INTERVAL ? DAY WHERE id = ?')
+                ->execute([$status, $rel, $age, $id]);
+            $made[$key] = [$id, $abs];
+        }
+        // Soubor živé úlohy se staré mtime (např. zkopírovaný) není sirotek: úklid se řídí úlohou.
+        touch($made[JournalDocumentPackageService::SOURCE . ':fresh'][1], time() - 8 * 86400);
+        // Soubory bez úlohy (pád workeru, smazaná úloha, dočasný soubor libzip): starý se uklidí, čerstvý zůstane.
+        $orphans = [];
+        foreach (['old' => 8, 'fresh' => 2] as $key => $age) {
+            $abs = $sources[JournalDocumentPackageService::SOURCE]['base'] . '/sup-' . $this->supplierId . '/999999-sirotek-' . $key . '.zip.AbC123';
+            file_put_contents($abs, 'zip');
+            touch($abs, time() - $age * 86400);
+            $this->files[] = $abs;
+            $orphans[$key] = $abs;
+        }
+
+        $dead = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, ['query' => self::QUERY], $this->userId);
+        $this->jobs->markRunning($dead);
+        $this->db->pdo()->prepare('UPDATE import_jobs SET updated_at = NOW() - INTERVAL 20 MINUTE WHERE id = ?')->execute([$dead]);
+
+        $report = $cleaner->purge();
+
+        self::assertGreaterThanOrEqual(1, $report['document_package_jobs']);
+        self::assertGreaterThanOrEqual(1, $report['monthly_export_jobs']);
+        // Úloha s mrtvým workerem, ke které se autor už nevrátil (reaper běží jen v dialogu), neuvízne navždy.
+        foreach ([JournalDocumentPackageService::SOURCE, JournalDocumentPackageService::SOURCE . ':warnings', 'monthly_export',
+            'monthly_export:failed', 'monthly_export:cancelled',
+            JournalDocumentPackageService::SOURCE . ':stuck'] as $key) {
+            self::assertNull($this->jobs->find($made[$key][0], $this->supplierId), $key);
+            self::assertFileDoesNotExist($made[$key][1], $key);
+        }
+        // Měsíční export „hotovo s upozorněními“ úklid nechává jako dřív (beze změny chování).
+        $kept = $made['monthly_export:warnings'];
+        self::assertNotNull($this->jobs->find($kept[0], $this->supplierId), 'Měsíční export s upozorněními zůstává jako dřív.');
+        self::assertFileExists($kept[1]);
+        self::assertNotNull($this->jobs->find($made['monthly_export:fresh'][0], $this->supplierId), 'Měsíční export mladší než 7 dní zůstává.');
+        self::assertFileExists($made['monthly_export:fresh'][1]);
+        $fresh = $made[JournalDocumentPackageService::SOURCE . ':fresh'];
+        self::assertNotNull($this->jobs->find($fresh[0], $this->supplierId), 'Balíček mladší než 7 dní zůstává.');
+        self::assertFileExists($fresh[1]);
+        self::assertFileDoesNotExist($orphans['old'], 'Starý soubor bez úlohy se uklidí.');
+        // Čerstvě uvízlou úlohu (worker přestal odpovídat) ukončí úklid hned, ne až za 7 dní.
+        self::assertGreaterThanOrEqual(1, $report['document_package_stale']);
+        $reaped = $this->jobs->find($dead, $this->supplierId);
+        self::assertSame('failed', $reaped['status'] ?? null);
+        self::assertSame(JournalDocumentPackageService::STALE_MESSAGE, $reaped['last_error'] ?? null);
+        self::assertFileExists($orphans['fresh'], 'Čerstvý soubor bez úlohy (právě se ukládá) zůstane.');
+        self::assertSame(JournalDocumentPackageService::RETENTION_DAYS, RetainedExportCleaner::RETENTION_DAYS);
+    }
+
+    public function testPackageReplaysEveryFilterTheJournalSends(): void
+    {
+        $root = dirname(__DIR__, 4);
+        preg_match_all('/\$q\[\'([a-z_]+)\'\]/',(string) file_get_contents($root . '/api/src/Service/Accounting/Reports/JournalListFilterParser.php'), $m);
+        $parsed = array_values(array_unique($m[1]));
+        sort($parsed);
+        $keys = JournalListFilterParser::QUERY_KEYS;
+        sort($keys);
+        self::assertSame($parsed, $keys, 'QUERY_KEYS parseru = parametry, které parser čte.');
+        self::assertSame(JournalListFilterParser::QUERY_KEYS, JournalDocumentPackageService::QUERY_KEYS);
+
+        $ts = (string) file_get_contents($root . '/web/src/api/listQueries.ts');
+        $start = strpos($ts, 'export function journalListFilterParams(');
+        self::assertNotFalse($start);
+        $body = substr($ts, $start, strpos($ts, "\n}\n", $start) - $start);
+        preg_match_all('/params\.([a-z_]+) =/', $body, $f);
+        self::assertNotEmpty($f[1]);
+        self::assertSame([], array_values(array_diff(array_unique($f[1]), JournalListFilterParser::QUERY_KEYS)),
+            'Každý filtr, který Deník posílá, balíček uloží a přehraje.');
+    }
+
+    public function testIssuedInvoiceAttachmentsAndLegacyOriginalsWithoutHash(): void
+    {
+        $invoice = $this->invoice('VF-50');
+        $this->posting->postDocument($this->supplierId, 'invoice', $invoice, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $bytes = 'synteticky vykaz prace';
+        $sha = hash('sha256', $bytes);
+        $filename = substr($sha, 0, 8) . '-vykaz.xlsx';
+        $dir = \MyInvoice\Repository\InvoiceAttachmentRepository::dirFor($this->supplierId, $invoice);
+        @mkdir($dir, 0775, true);
+        file_put_contents($dir . '/' . $filename, $bytes);
+        $this->files[] = $dir . '/' . $filename;
+        $this->db->pdo()->prepare('INSERT INTO invoice_attachments (invoice_id, filename, original_name, mime_type, sha256, size_bytes, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$invoice, $filename, 'vykaz.xlsx', 'application/octet-stream', $sha, strlen($bytes), $this->userId]);
+        // Starší přijatá faktura bez otisku PDF a tentýž soubor v Dokumentech.
+        $legacy = $this->purchase('PF-51', 'DOD-51', 51.00);
+        $this->postPurchase($legacy, [['518', 'debit', 51.00], ['321', 'credit', 51.00]]);
+        $this->purchasePdf($legacy, '%PDF-1.4 stara faktura 51', 'faktura-51.pdf');
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET pdf_hash = NULL WHERE id = ?')->execute([$legacy]);
+        $this->dmsDocument('sken-51.pdf', '%PDF-1.4 stara faktura 51', 'purchase_invoice', $legacy);
+
+        // Vydaná faktura s dokumentem, jehož soubor na disku chybí, a s přílohou: příloha originál nezastoupí.
+        $lost = $this->invoice('VF-52');
+        $this->posting->postDocument($this->supplierId, 'invoice', $lost, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $lostDoc = $this->dmsDocument('sken-52.pdf', '%PDF-1.4 sken 52', 'invoice', $lost);
+        $row = $this->db->pdo()->query('SELECT sha256, filename FROM documents WHERE id = ' . $lostDoc)->fetch(\PDO::FETCH_ASSOC);
+        unlink($this->documentStorage->pathFor($this->supplierId, (string) $row['sha256'], (string) $row['filename']));
+        $att = 'synteticka priloha 52';
+        $attDir = \MyInvoice\Repository\InvoiceAttachmentRepository::dirFor($this->supplierId, $lost);
+        @mkdir($attDir, 0775, true);
+        file_put_contents($attDir . '/priloha-52.pdf', $att);
+        $this->files[] = $attDir . '/priloha-52.pdf';
+        $this->db->pdo()->prepare('INSERT INTO invoice_attachments (invoice_id, filename, original_name, mime_type, sha256, size_bytes, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$lost, 'priloha-52.pdf', 'priloha-52.pdf', 'application/pdf', hash('sha256', $att), strlen($att), $this->userId]);
+        // Faktura vystavená v aplikaci, jejíž výkaz z disku zmizel: chybí podklad, ne originál.
+        $gone = $this->invoice('VF-53');
+        $this->posting->postDocument($this->supplierId, 'invoice', $gone, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $this->db->pdo()->prepare('INSERT INTO invoice_attachments (invoice_id, filename, original_name, mime_type, sha256, size_bytes, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$gone, 'zmizely-53.xlsx', 'zmizely-53.xlsx', 'application/octet-stream', hash('sha256', 'x'), 1, $this->userId]);
+
+        $query = ['line_account_from' => '5', 'line_account_to' => '6'];
+        [$zip, $entries] = $this->runPackage($query, $this->access(self::ALL));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $checklist = $this->checklist((string) $zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertStringContainsString('VF-50', $checklist['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)'][1] ?? '');
+        $in = static fn (array $entries, string $no): array => array_values(array_filter($entries, static fn (string $e): bool => str_contains($e, '-' . $no . '/')));
+        self::assertCount(1, $in($entries, 'VF-50'));
+        self::assertStringEndsWith('/vykaz.xlsx', $in($entries, 'VF-50')[0], 'Příloha vydané faktury je ve složce řádku.');
+        self::assertCount(1, $in($entries, 'PF-51'), 'Originál bez otisku a stejný soubor v Dokumentech jsou ve složce jen jednou.');
+        $statuses = [];
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            $statuses[(string) $sheet->getCell('C' . $r)->getValue()] = (string) $sheet->getCell('Q' . $r)->getValue();
+        }
+        self::assertSame('Vystavená v aplikaci, originál nepřiložen — vykaz.xlsx', $statuses['VF-50'] ?? '',
+            'Příloha faktury vystavené v aplikaci není její originál.');
+        self::assertStringStartsWith('Soubor originálu chybí v úložišti', $statuses['VF-52'] ?? '',
+            'Chybějící dokument faktury nezakryje její příloha.');
+        self::assertStringStartsWith('Vystavená v aplikaci', $statuses['VF-53'] ?? '');
+        $missingFiles = $checklist['Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)'][1] ?? '';
+        self::assertStringContainsString('VF-53', $missingFiles);
+        self::assertStringContainsString('VF-52', $missingFiles);
+
+        // Bez práva k vydaným fakturám příloha nejde a řádek je nepřístupný.
+        [$zip, $entries] = $this->runPackage($query, $this->access(['accounting' => 1, 'documents' => 1, 'purchase_invoices' => 1]));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertSame([], $in($entries, 'VF-50'));
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            if ($sheet->getCell('C' . $r)->getValue() === 'VF-50') {
+                self::assertSame('Vystavená v aplikaci, originál nepřiložen — část podkladů nepřístupná (chybí oprávnění)',
+                    (string) $sheet->getCell('Q' . $r)->getValue());
+            }
+        }
+    }
+
+    public function testPackagesAreCappedAndDeadWorkersAreClosedOnListing(): void
+    {
+        $doc = $this->purchase('PF-60', 'DOD-60', 60.00);
+        $this->postPurchase($doc, [['518', 'debit', 60.00], ['321', 'credit', 60.00]]);
+        $ids = [];
+        for ($i = 0; $i < JournalDocumentPackageService::MAX_KEPT; $i++) {
+            $ids[] = $id = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, [], $this->userId);
+            $this->db->pdo()->prepare("UPDATE import_jobs SET status = 'failed', finished_at = NOW() WHERE id = ?")->execute([$id]);
+        }
+        $refused = $this->start(self::QUERY);
+        self::assertSame(409, $refused->getStatusCode());
+        self::assertSame('too_many_packages', $this->json($refused)['error']['code'] ?? null);
+        self::assertCount(JournalDocumentPackageService::MAX_KEPT, $this->json($this->call('GET', null, 'list')), 'Seznam ukáže všechny uchovávané balíčky.');
+
+        // Spadlý worker: úloha visí jako running; načtení seznamu ji ukončí s hláškou balíčku.
+        $this->db->pdo()->prepare("UPDATE import_jobs SET status = 'running', finished_at = NULL, updated_at = NOW() - INTERVAL 20 MINUTE WHERE id = ?")->execute([$ids[0]]);
+        $list = $this->json($this->call('GET', null, 'list'));
+        $dead = array_values(array_filter($list, static fn (array $j): bool => $j['id'] === $ids[0]))[0] ?? [];
+        self::assertSame('failed', $dead['status'] ?? null);
+        self::assertSame(JournalDocumentPackageService::STALE_MESSAGE, $dead['last_error'] ?? null);
+
+        self::assertSame(200, $this->call('DELETE', $ids[1])->getStatusCode());
+        self::assertSame(201, $this->start(self::QUERY)->getStatusCode(), 'Po smazání staršího jde připravit další.');
+    }
+
+    public function testChecklistCellFitsTheExcelLimit(): void
+    {
+        $parts = array_map(static fn (int $i): string => sprintf('%04d %s', $i, str_repeat('X', 40)), range(1, 1000));
+        $cell = JournalDocumentPackageService::cellList($parts);
+        self::assertLessThanOrEqual(32767, mb_strlen($cell));
+        self::assertMatchesRegularExpression('/ … a další \d+$/u', $cell);
+        preg_match('/ … a další (\d+)$/u', $cell, $m);
+        self::assertSame(1000, substr_count($cell, 'XXXX, ') + 1 + (int) $m[1], 'Zkrácený výčet uvede přesný počet zbylých dokladů.');
+        self::assertSame('a, b', JournalDocumentPackageService::cellList(['a', 'b']));
+    }
+
+    public function testStandaloneDocumentListKeepsItsColumns(): void
+    {
+        $doc = $this->purchase('PF-11', 'DOD-11', 11.00);
+        $this->postPurchase($doc, [['518', 'debit', 11.00], ['321', 'credit', 11.00]]);
+        $out = $this->xlsx->journalDocumentList($this->list->build($this->supplierId, [], '5', '5'));
+        $tmp = tempnam(sys_get_temp_dir(), 'balicek_') . '.xlsx';
+        file_put_contents($tmp, $out['bytes']);
+        try {
+            $book = IOFactory::load($tmp);
+        } finally {
+            @unlink($tmp);
+        }
+        self::assertSame(['Soupiska dokladů'], $book->getSheetNames(), 'Samostatná soupiska nemá kontrolní seznam.');
+        self::assertSame('O', $book->getActiveSheet()->getHighestColumn(), 'Samostatná soupiska nemá sloupce balíčku.');
+    }
+
+    // ── pomocné ────────────────────────────────────────────────────────────
+
+    /**
+     * @param array<string,string> $query
+     * @param array<string,mixed> $access
+     * @return array{0:\ZipArchive, 1:list<string>}
+     */
+    public function testMissingArchiveFileDoesNotHideTheSameDocumentFromDocuments(): void
+    {
+        // Originál v archivu se ztratil, tentýž obsah je v Dokumentech: složka nesmí zůstat prázdná.
+        $doc = $this->purchase('PF-20', 'DOD-20', 20.00);
+        $this->postPurchase($doc, [['518', 'debit', 20.00], ['321', 'credit', 20.00]]);
+        $archived = $this->purchasePdf($doc, '%PDF-1.4 faktura PF-20', 'Faktura PF-20.pdf');
+        $this->dmsDocument('Faktura PF-20.pdf', '%PDF-1.4 faktura PF-20', 'purchase_invoice', $doc);
+        unlink($archived);
+
+        [$zip, $entries] = $this->runPackage(self::QUERY, $this->access(self::ALL));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertContains('0001-PF-20/Faktura_PF-20.pdf', $entries);
+        self::assertSame('Originál přiložen — Faktura_PF-20.pdf', $sheet->getCell('Q9')->getValue());
+    }
+
+    public function testMissingOriginalIsNotReportedAsAttachedBecauseOfTheAccountingDocument(): void
+    {
+        $doc = $this->purchase('PF-21', 'DOD-21', 21.00);
+        $this->postPurchase($doc, [['518', 'debit', 21.00], ['321', 'credit', 21.00]]);
+        unlink($this->purchasePdf($doc, '%PDF-1.4 ztracena', 'ztracena.pdf'));
+        $internal = $this->internalDocument('ID-21', 5.00);
+        $this->dmsDocument('tajna.pdf', '%PDF-1.4 tajna', 'internal_document', $internal['id']);
+        // Druhý doklad: chybí soubor originálu a zároveň oprávnění k Dokumentům.
+        $both = $this->purchase('PF-22', 'DOD-22', 22.00);
+        $this->postPurchase($both, [['518', 'debit', 22.00], ['321', 'credit', 22.00]]);
+        unlink($this->purchasePdf($both, '%PDF-1.4 ztracena 2', 'ztracena2.pdf'));
+        $this->dmsDocument('sken.pdf', '%PDF-1.4 sken', 'purchase_invoice', $both);
+
+        [$zip, $entries] = $this->runPackage(self::QUERY, $this->access(['accounting' => 1, 'purchase_invoices' => 1], true));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $checklist = $this->checklist((string) $zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        $rows = [];
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            $rows[(string) $sheet->getCell('C' . $r)->getValue()] = (string) $sheet->getCell('Q' . $r)->getValue();
+        }
+        self::assertContains('0001-PF-21/ucetni-doklad.pdf', $entries);
+        self::assertStringStartsWith('Soubor originálu chybí v úložišti', $rows['PF-21'], 'Účetní doklad není originál.');
+        self::assertStringStartsWith('Soubor originálu chybí v úložišti', $rows['PF-22']);
+        self::assertStringContainsString('PF-22', $checklist['Část podkladů nepřístupná (chybí oprávnění)'][1] ?? '',
+            'Chybějící oprávnění k Dokumentům se u chybějícího souboru neztratí.');
+
+        // Soubor z Dokumentů zmizí až po přípravě soupisky: složka nese jen účetní doklad.
+        $scan = $this->purchase('PF-27', 'DOD-27', 27.00);
+        $this->postPurchase($scan, [['518', 'debit', 27.00], ['321', 'credit', 27.00]]);
+        $scanId = $this->dmsDocument('sken-27.pdf', '%PDF-1.4 sken 27', 'purchase_invoice', $scan);
+        $row = $this->db->pdo()->query('SELECT sha256, filename FROM documents WHERE id = ' . $scanId)->fetch(\PDO::FETCH_ASSOC);
+        unlink($this->documentStorage->pathFor($this->supplierId, (string) $row['sha256'], (string) $row['filename']));
+        [$zip, $entries] = $this->runPackage(self::QUERY, $this->access(self::ALL, true));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        $rows = [];
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            $rows[(string) $sheet->getCell('C' . $r)->getValue()] = (string) $sheet->getCell('Q' . $r)->getValue();
+        }
+        $scanEntries = array_values(array_filter($entries, static fn (string $e): bool => str_contains($e, '-PF-27/')));
+        self::assertCount(1, $scanEntries, implode(', ', $scanEntries));
+        self::assertStringEndsWith('-PF-27/ucetni-doklad.pdf', $scanEntries[0]);
+        self::assertStringStartsWith('Soubor originálu chybí v úložišti', $rows['PF-27'] ?? '',
+            'Soubor z Dokumentů chybějící při skládání ZIPu není „Originál přiložen“.');
+    }
+
+    public function testDocumentBringsAllItsActiveFilesIntoTheRowFolder(): void
+    {
+        $doc = $this->purchase('PF-40', 'DOD-40', 40.00);
+        $this->postPurchase($doc, [['518', 'debit', 40.00], ['321', 'credit', 40.00]]);
+        $documentId = $this->dmsDocument('sken-40.pdf', '%PDF-1.4 sken 40', 'purchase_invoice', $doc);
+        // Hlavní soubor (stejný obsah jako dokument), příloha, odpojený podpis a smazaná příloha.
+        $this->documentFile($documentId, 'primary', 'sken-40.pdf', '%PDF-1.4 sken 40');
+        $this->documentFile($documentId, 'attachment', 'dodaci-list-40.pdf', '%PDF-1.4 dodaci list 40');
+        $this->documentFile($documentId, 'attachment', 'sken-40.pdf.p7s', 'podpis 40');
+        $this->documentFile($documentId, 'attachment', 'smazana-40.pdf', '%PDF-1.4 smazana 40', true);
+
+        [$zip, $entries] = $this->runPackage(self::QUERY, $this->access(self::ALL));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $folder = '';
+        foreach ($entries as $entry) {
+            if (str_contains($entry, '-PF-40/')) {
+                $folder = dirname($entry);
+            }
+        }
+        $inFolder = array_values(array_filter($entries, static fn (string $e): bool => dirname($e) === $folder));
+        sort($inFolder);
+        self::assertSame([$folder . '/dodaci-list-40.pdf', $folder . '/sken-40.pdf', $folder . '/sken-40.pdf.p7s'], $inFolder,
+            'Ve složce řádku jsou všechny aktivní soubory dokumentu, hlavní soubor jen jednou, smazaný ne.');
+        self::assertSame('podpis 40', $zip->getFromName($folder . '/sken-40.pdf.p7s'), 'Podpis jde beze změny.');
+        $zip->close();
+        $status = '';
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            if ($sheet->getCell('C' . $r)->getValue() === 'PF-40') {
+                $status = (string) $sheet->getCell('Q' . $r)->getValue();
+            }
+        }
+        self::assertStringStartsWith('Originál přiložen', $status);
+
+        // Bez práva k Dokumentům se nepřiloží ani soubory dokumentu.
+        [$zip, $entries] = $this->runPackage(self::QUERY, $this->access(['accounting' => 1, 'purchase_invoices' => 1]));
+        $zip->close();
+        self::assertSame([], array_values(array_filter($entries, static fn (string $e): bool => str_contains($e, '-PF-40/'))));
+    }
+
+    public function testFilesOfOtherKindsAndSignaturesLandInTheirRowFolder(): void
+    {
+        // Vydaná faktura s převzatým originálem (imported_pdf_path) a právem na vydané faktury.
+        $invoice = $this->invoice('VF-30');
+        $this->posting->postDocument($this->supplierId, 'invoice', $invoice, self::lines([['311', 'debit', 300.00], ['602', 'credit', 300.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $issuedRoot = Bootstrap::buildContainer()->get(IssuedInvoiceOriginalPdfStore::class)->archiveRoot();
+        $rel = 'supplier-' . $this->supplierId . '/balicek-' . bin2hex(random_bytes(4)) . '.pdf';
+        @mkdir(dirname($issuedRoot . '/' . $rel), 0775, true);
+        file_put_contents($issuedRoot . '/' . $rel, '%PDF-1.4 vydana');
+        $this->files[] = $issuedRoot . '/' . $rel;
+        $this->db->pdo()->prepare('UPDATE invoices SET imported_pdf_path = ?, imported_pdf_original_name = ?, imported_pdf_size_bytes = 15, imported_pdf_hash = ? WHERE id = ?')
+            ->execute([$rel, 'prevzata.pdf', hash('sha256', '%PDF-1.4 vydana'), $invoice]);
+        // Bankovní pohyb s potvrzením v Dokumentech (doc_kind bank → entity_type bank_transaction).
+        $bank = $this->bankTransaction(-25.00);
+        $this->posting->postDocument($this->supplierId, 'bank', $bank, self::lines([['568', 'debit', 25.00], ['221', 'credit', 25.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $this->dmsDocument('potvrzeni.pdf', '%PDF-1.4 potvrzeni', 'bank_transaction', $bank);
+        // Interní doklad: dva soubory stejného jména, dlouhý název, rezervovaný název Windows,
+        // dokument navázaný na zápis a odpojený podpis bez vlastní vazby.
+        $internal = $this->internalDocument('ID-30', 30.00);
+        $this->dmsDocument('priloha.pdf', '%PDF-1.4 prvni', 'internal_document', $internal['id']);
+        $second = $this->dmsDocument('priloha.pdf', '%PDF-1.4 druha', 'internal_document', $internal['id']);
+        $this->dmsDocument(str_repeat('a', 120) . '.pdf', '%PDF-1.4 dlouhy', 'internal_document', $internal['id']);
+        $this->dmsDocument('CON.pdf', '%PDF-1.4 con', 'internal_document', $internal['id']);
+        $this->dmsDocument('k-zapisu.pdf', '%PDF-1.4 k zapisu', 'journal_entry', $internal['entry']);
+        $signature = $this->dmsDocument('priloha.pdf.p7s', 'synteticky podpis', 'internal_document', $internal['id'], ['signature_for_id' => $second]);
+        $this->db->pdo()->prepare('DELETE FROM document_links WHERE document_id = ?')->execute([$signature]);
+        // Soukromý dokument kolegy ani jeho podpis se nepřibalí. (Vazbu dokumentu na entitu jiné
+        // firmy odmítne už trigger document_links, proto ji test nesimuluje.)
+        $private = $this->dmsDocument('cizi.pdf', '%PDF-1.4 cizi', 'internal_document', $internal['id'], ['scope' => 'user', 'owner_user_id' => $this->otherUserId]);
+        $foreignSig = $this->dmsDocument('cizi.pdf.p7s', 'cizi podpis', 'internal_document', $internal['id'], ['signature_for_id' => $private]);
+        $this->db->pdo()->prepare('DELETE FROM document_links WHERE document_id = ?')->execute([$foreignSig]);
+
+        [$zip, $entries] = $this->runPackage(['line_account_from' => '5', 'line_account_to' => '6'], $this->access(self::ALL));
+        $zip->close();
+        $byFolder = [];
+        foreach ($entries as $entry) {
+            if (str_contains($entry, '/')) {
+                [$folder, $name] = explode('/', $entry, 2);
+                $byFolder[preg_replace('/^\d{4}-?/', '', $folder)][] = $name;
+            }
+        }
+        self::assertContains('prevzata.pdf', $byFolder['VF-30'] ?? []);
+        $bankFolder = array_values(array_filter(array_keys($byFolder), static fn (string $f): bool => in_array('potvrzeni.pdf', $byFolder[$f], true)));
+        self::assertCount(1, $bankFolder, 'Potvrzení k bankovnímu pohybu je ve složce pohybu.');
+        $files = $byFolder['ID-30'] ?? [];
+        self::assertContains('priloha.pdf', $files);
+        self::assertContains('priloha-2.pdf', $files, 'Stejné jméno dostane pořadí.');
+        self::assertContains('priloha.pdf.p7s', $files, 'Odpojený podpis jde se svým dokumentem.');
+        self::assertContains('k-zapisu.pdf', $files, 'Dokument navázaný na zápis dokladu.');
+        self::assertContains('_CON.pdf', $files);
+        $long = array_values(array_filter($files, static fn (string $f): bool => str_starts_with($f, 'aaaa')));
+        self::assertSame([str_repeat('a', 76) . '.pdf'], $long, 'Název se zkrátí na 80 znaků s příponou.');
+        foreach (['cizi.pdf', 'cizi.pdf.p7s'] as $foreign) {
+            self::assertNotContains($foreign, $files, $foreign);
+        }
+    }
+
+    public function testPayrollEvidenceFollowsThePayrollRightOfTheAuthor(): void
+    {
+        $internal = $this->internalDocument('ID-40', 40.00);
+        $protocol = $this->dmsDocument('protokol-cssz.pdf', '%PDF-1.4 syntetický protokol', 'journal_entry', $internal['entry']);
+        $this->db->pdo()->prepare(
+            'INSERT INTO submission_inbox_messages (supplier_id, environment, channel, external_message_id, subject, classification, document_id, raw_sha256)
+             VALUES (?, "test", "isds", ?, "Syntetický protokol", "cssz_protocol", ?, ?)'
+        )->execute([$this->supplierId, 'synthetic-zp-' . bin2hex(random_bytes(6)), $protocol, hash('sha256', '%PDF-1.4 syntetický protokol')]);
+        $query = ['line_account_from' => '5', 'line_account_to' => '6'];
+        $folderFiles = static function (array $entries): array {
+            return array_values(array_filter($entries, static fn (string $e): bool => (bool) preg_match('~^\d{4}-?ID-40/~', $e)));
+        };
+
+        // Bez práva k mzdovým podáním (a bez přihlášení v aplikaci) protokol v balíčku není.
+        [$zip, $entries] = $this->runPackage($query, $this->access(self::ALL));
+        $zip->close();
+        self::assertSame([], array_filter($folderFiles($entries), static fn (string $e): bool => str_ends_with($e, 'protokol-cssz.pdf')));
+
+        // Účetní s právem k mzdovým podáním ho v aplikaci vidí, a proto ho dostane i do balíčku.
+        $payroll = self::ALL + ['payroll.submissions' => 1];
+        $session = $this->request('GET', '/', $this->userId, $this->supplierId, $payroll)->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
+        $access = JournalDocumentPackageService::accessFromRequest($session, false);
+        [$zip, $entries] = $this->runPackage($query, $access);
+        $zip->close();
+        self::assertNotSame([], array_filter($folderFiles($entries), static fn (string $e): bool => str_ends_with($e, 'protokol-cssz.pdf')));
+
+        // Po odebrání mzdového práva se už hotový balíček nevydá.
+        $jobId = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => $query, 'access' => $access], $this->userId);
+        $this->service->run($jobId);
+        $this->files[] = (string) $this->service->resultFile((string) $this->jobs->find($jobId, $this->supplierId)['result_path']);
+        $args = ['id' => (string) $jobId];
+        $withRight = $this->action->download($session, new Psr7Response(), $args);
+        self::assertSame(200, $withRight->getStatusCode());
+        $without = $this->request('GET', '/', $this->userId, $this->supplierId, self::ALL)->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
+        $denied = $this->action->download($without, new Psr7Response(), $args);
+        self::assertSame(403, $denied->getStatusCode());
+        self::assertSame('access_changed', $this->json($denied)['error']['code'] ?? null);
+    }
+
+    public function testViewerFlagsMatterOnlyWhenDocumentsWereIncluded(): void
+    {
+        $payroll = ['viewer_is_admin' => false, 'viewer_can_view_payroll_documents' => true];
+        $lost = ['viewer_is_admin' => false, 'viewer_can_view_payroll_documents' => false];
+        $base = ['purchase_invoices' => true, 'invoices' => true, 'accounting_document' => []];
+        // Bez práva k Dokumentům šly do balíčku jen originály faktur: ztráta mzdové viditelnosti stažení nebrání.
+        self::assertTrue(JournalDocumentPackageService::accessStillGranted(
+            $base + ['documents' => false, 'viewer' => $payroll], $base + ['documents' => false, 'viewer' => $lost]));
+        // S Dokumenty mohla být v balíčku i mzdová evidence: stažení se odmítne.
+        self::assertFalse(JournalDocumentPackageService::accessStillGranted(
+            $base + ['documents' => true, 'viewer' => $payroll], $base + ['documents' => true, 'viewer' => $lost]));
+    }
+
+    public function testCancelledRunDiscardsTheArchiveInsteadOfWritingIt(): void
+    {
+        // Velký nestlačitelný originál: uložení ZIPu trvá měřitelně, zahození ne.
+        $doc = $this->purchase('PF-90', 'DOD-90', 90.00);
+        $this->postPurchase($doc, [['518', 'debit', 90.00], ['321', 'credit', 90.00]]);
+        $this->purchasePdf($doc, '%PDF-1.4 ' . random_bytes(40 * 1024 * 1024), 'velka-90.pdf');
+        $timed = function (bool $cancel): float {
+            $id = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+                ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+            $start = 0.0;
+            $end = 0.0;
+            $this->service->run($id, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($id, $cancel, &$start, &$end): void {
+                if ($at === 'packed') {
+                    $start = microtime(true);
+                    if ($cancel) {
+                        $this->db->pdo()->prepare('UPDATE import_jobs SET cancel_requested = 1 WHERE id = ?')->execute([$id]);
+                    }
+                }
+                if ($at === 'saved') {
+                    $end = microtime(true);
+                }
+            });
+            $job = $this->jobs->find($id, $this->supplierId);
+            self::assertSame($cancel ? 'cancelled' : 'completed', $job['status']);
+            if (!$cancel) {
+                $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
+                return $end - $start;
+            }
+            return microtime(true) - $start;
+        };
+        $saved = $timed(false);
+        $discarded = $timed(true);
+        self::assertGreaterThan(0.05, $saved, 'Uložení 40 MB trvá měřitelně.');
+        self::assertLessThan($saved / 4, $discarded, 'Zrušený balíček se nekomprimuje ani nezapisuje.');
+    }
+
+    public function testDiscardedArchiveIsNeverWritten(): void
+    {
+        $dir = $this->service->storageBaseDir() . '/sup-' . $this->supplierId;
+        @mkdir($dir, 0775, true);
+        $path = $dir . '/zahozeny-' . bin2hex(random_bytes(4)) . '.zip';
+        $this->files[] = $path;
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
+        $zip->addFromString('a.txt', str_repeat('syntetická data ', 1000));
+        // Zrušení i chyba zahodí archiv bez komprimace a zápisu přidaných souborů.
+        JournalDocumentPackageService::discard($zip);
+        self::assertFileDoesNotExist($path);
+    }
+
+    public function testDocumentLookupReturnsOnlyFileColumns(): void
+    {
+        $internal = $this->internalDocument('ID-31', 31.00);
+        $id = $this->dmsDocument('ocr.pdf', '%PDF-1.4 ocr', 'internal_document', $internal['id']);
+        $this->db->pdo()->prepare("UPDATE documents SET content_text = 'dlouhý syntetický OCR text' WHERE id = ?")->execute([$id]);
+        $rows = $this->documents->listByEntities($this->supplierId, 'internal_document', [$internal['id']], DocumentViewerContext::companyOnly());
+        self::assertCount(1, $rows);
+        self::assertArrayNotHasKey('content_text', $rows[0]);
+        self::assertSame($internal['id'], $rows[0]['entity_id']);
+    }
+
+    public function testSelectionValuesMustBeSingleAndTheLimitSpeaksAboutThePackage(): void
+    {
+        // Dlouhý text hledání se do params úlohy neukládá celý.
+        self::assertSame(255, mb_strlen(JournalDocumentPackageService::queryFrom(['q' => str_repeat('ř', 5000)])['q']));
+        $response = $this->start(self::QUERY + ['dimension_value_id' => [$this->valueA]]);
+        self::assertSame(422, $response->getStatusCode(), 'Pole by tiše zrušilo filtr dimenze.');
+        self::assertSame('validation_failed', $this->json($response)['error']['code'] ?? null);
+        // JSON false se uloží jako '0' (jako query string), jinak by tiše rozšířil výběr.
+        self::assertSame(['posted' => '0', 'dimension_descendants' => '0', 'line_account_from' => '5'],
+            JournalDocumentPackageService::queryFrom(['posted' => false, 'dimension_descendants' => false, 'line_account_from' => '5', 'q' => '']));
+
+        foreach (['PF-23', 'PF-24'] as $number) {
+            $doc = $this->purchase($number, 'D-' . $number, 10.00);
+            $this->postPurchase($doc, [['518', 'debit', 10.00], ['321', 'credit', 10.00]]);
+        }
+        try {
+            $this->service->prepare($this->supplierId, $this->userId, self::QUERY, $this->access(self::ALL), null, 1);
+            self::fail('Nad limit dokladů.');
+        } catch (ReportException $e) {
+            self::assertSame('too_many_rows', $e->errorCode);
+            self::assertStringContainsString('Balíček podkladů', $e->getMessage());
+            self::assertStringNotContainsString('soupisku', $e->getMessage());
+        }
+    }
+
+    public function testOwnJobsAreListedAndGuardedRegardlessOfColleaguesJobs(): void
+    {
+        $doc = $this->purchase('PF-25', 'DOD-25', 25.00);
+        $this->postPurchase($doc, [['518', 'debit', 25.00], ['321', 'credit', 25.00]]);
+        $own = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, ['query' => self::QUERY], $this->userId);
+        for ($i = 0; $i < 31; $i++) {
+            $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, ['query' => self::QUERY], $this->otherUserId);
+        }
+        $ids = array_column($this->json($this->call('GET', null, 'list')), 'id');
+        self::assertContains($own, $ids, 'Úlohy kolegů nevytlačí vlastní úlohu ze seznamu.');
+        $second = $this->start(self::QUERY);
+        self::assertSame(409, $second->getStatusCode(), 'Vlastní rozpracovaná úloha blokuje další i za 30 úlohami kolegů.');
+        self::assertSame($own, $this->json($second)['error']['existing_job_id'] ?? null);
+    }
+
+    public function testHeartbeatKeepsALongSaveAliveEvenWithoutChangedData(): void
+    {
+        $id = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, [], $this->userId);
+        $this->jobs->markRunning($id);
+        $this->jobs->updateProgress($id, ['current_step' => 'Ukládám balíček…']);
+        $old = "UPDATE import_jobs SET updated_at = NOW() - INTERVAL 20 MINUTE WHERE id = ?";
+        $this->db->pdo()->prepare($old)->execute([$id]);
+        // Stejná hodnota řádek nezmění, takže ON UPDATE updated_at neposune.
+        $this->jobs->updateProgress($id, ['current_step' => 'Ukládám balíček…']);
+        $stale = (int) $this->db->pdo()->query("SELECT updated_at < NOW() - INTERVAL 15 MINUTE FROM import_jobs WHERE id = {$id}")->fetchColumn();
+        self::assertSame(1, $stale, 'Předpoklad testu: zápis stejné hodnoty tep nenese.');
+        $this->jobs->touch($id);
+        self::assertSame(0, $this->jobs->reapStale($this->supplierId, JournalDocumentPackageService::SOURCE));
+        self::assertSame('running', $this->jobs->find($id, $this->supplierId)['status']);
+    }
+
+    public function testWorkerBeatsWhileSavingAndExplainsAVanishedSourceFile(): void
+    {
+        $doc = $this->purchase('PF-80', 'DOD-80', 80.00);
+        $this->postPurchase($doc, [['518', 'debit', 80.00], ['321', 'credit', 80.00]]);
+        $pdf = $this->purchasePdf($doc, '%PDF-1.4 faktura 80', 'faktura-80.pdf');
+
+        // Tep během ukládání ZIPu posune updated_at, i když se data úlohy nemění.
+        $id = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL, true)], $this->userId);
+        $fresh = null;
+        $temp = 0;
+        $this->service->run($id, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($id, &$fresh, &$temp): void {
+            if ($at === 'packed') {
+                // Dočasný účetní doklad leží v úložišti balíčků (po pádu ho uklidí úklid sirotků).
+                $temp = count(glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/jdp_*') ?: []);
+                $this->db->pdo()->prepare('UPDATE import_jobs SET updated_at = NOW() - INTERVAL 20 MINUTE WHERE id = ?')->execute([$id]);
+            }
+            if ($at === 'saved') {
+                $fresh = (int) $this->db->pdo()->query("SELECT updated_at > NOW() - INTERVAL 1 MINUTE FROM import_jobs WHERE id = {$id}")->fetchColumn();
+            }
+        }, 0);
+        self::assertSame(1, $fresh, 'Worker během close() posílá tep.');
+        self::assertSame(1, $temp);
+        $this->files[] = (string) $this->service->resultFile((string) $this->jobs->find($id, $this->supplierId)['result_path']);
+
+        // Uložení selže, i když zdroje zůstaly (úložiště nedostupné): obecná chyba s technickou
+        // příčinou v protokolu, ne zavádějící „soubor se smazal“.
+        $dir = $this->service->storageBaseDir() . '/sup-' . $this->supplierId;
+        $id = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+        try {
+            $this->service->run($id, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($dir): void {
+                if ($at === 'packed') {
+                    rename($dir, $dir . '.pryc');
+                }
+            });
+        } finally {
+            if (is_dir($dir . '.pryc')) {
+                rename($dir . '.pryc', $dir);
+            }
+        }
+        $job = $this->jobs->find($id, $this->supplierId);
+        self::assertSame('failed', $job['status']);
+        self::assertStringStartsWith('Balíček se nepodařilo sestavit.', (string) $job['last_error']);
+        self::assertStringContainsString('ZIP se nepodařilo uložit:', (string) $job['log_text']);
+
+        // Zdrojový soubor zmizí mezi zabalením a uložením: srozumitelná chyba, žádný soubor.
+        $id = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+        $this->service->run($id, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($pdf): void {
+            if ($at === 'packed') {
+                unlink($pdf);
+            }
+        });
+        $job = $this->jobs->find($id, $this->supplierId);
+        self::assertSame('failed', $job['status']);
+        self::assertSame('Některý soubor podkladů se během přípravy smazal nebo změnil. Připravte balíček znovu.', $job['last_error']);
+        self::assertStringContainsString('ZIP se nepodařilo uložit:', (string) $job['log_text'], 'Technická příčina zůstane v protokolu.');
+        self::assertSame([], glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/' . $id . '-*') ?: []);
+    }
+
+    public function testWorkerKeepsNoFileWhenTheJobDisappearsAndHidesTechnicalErrors(): void
+    {
+        $doc = $this->purchase('PF-26', 'DOD-26', 26.00);
+        $this->postPurchase($doc, [['518', 'debit', 26.00], ['321', 'credit', 26.00]]);
+        $this->purchasePdf($doc, str_repeat('p', 5000), 'velka.pdf');
+
+        // Úlohu během skládání nebo ukládání někdo smazal, zrušil, nebo ji reaper ukončil jako
+        // neaktivní: worker soubor nenechá a zrušenou ani neúspěšnou úlohu nepřepíše na hotovou.
+        foreach ([
+            ['packed', 'DELETE FROM import_jobs WHERE id = ?', null],
+            ['saved', 'DELETE FROM import_jobs WHERE id = ?', null],
+            ['packed', 'UPDATE import_jobs SET cancel_requested = 1 WHERE id = ?', 'cancelled'],
+            ['saved', "UPDATE import_jobs SET status = 'failed' WHERE id = ?", 'failed'],
+        ] as [$step, $sql, $expected]) {
+            $id = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+                ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+            $steps = [];
+            $this->service->run($id, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($step, $sql, $id, &$steps): void {
+                $steps[] = $at;
+                if ($at === $step) {
+                    $this->db->pdo()->prepare($sql)->execute([$id]);
+                }
+            });
+            if ($step === 'packed') {
+                self::assertSame(['packed'], $steps, 'Po zrušení se ZIP už neukládá (komprese velkého balíčku). ' . $sql);
+            }
+            self::assertSame([], glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/' . $id . '-*') ?: [], $step . ' ' . $sql);
+            self::assertSame($expected, $this->jobs->find($id, $this->supplierId)['status'] ?? null, $step . ' ' . $sql);
+        }
+
+        // Limit velikosti platí i s vygenerovanými účetními doklady; hláška je srozumitelná.
+        $big = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL, true)], $this->userId);
+        $this->service->run($big, 5100);
+        $job = $this->jobs->find($big, $this->supplierId);
+        self::assertSame('failed', $job['status']);
+        self::assertStringContainsString('i s účetními doklady', (string) $job['last_error']);
+        self::assertSame([], glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/' . $big . '-*') ?: []);
+
+        // Technická chyba (DB, disk) se uživateli neukáže v syrové podobě, detail jde do protokolu.
+        $broken = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(self::ALL)], $this->userId);
+        $this->service->run($broken, JournalDocumentPackageService::MAX_BYTES, static function (string $at): void {
+            throw new \RuntimeException('SQLSTATE[HY000]: synteticka chyba /tajna/cesta');
+        });
+        $job = $this->jobs->find($broken, $this->supplierId);
+        self::assertSame('failed', $job['status']);
+        self::assertStringNotContainsString('SQLSTATE', (string) $job['last_error']);
+        self::assertStringNotContainsString('/tajna/cesta', (string) $job['last_error']);
+        self::assertStringContainsString('SQLSTATE', (string) $job['log_text'], 'Detail zůstane v protokolu úlohy.');
+        self::assertSame([], glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/' . $broken . '-*') ?: []);
+    }
+
+    private function runPackage(array $query, array $access): array
+    {
+        $jobId = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => $query, 'access' => $access, 'prepared_by' => 'Syntetická účetní'], $this->userId);
+        $this->service->run($jobId);
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        self::assertSame('completed', $job['status'], (string) ($job['last_error'] ?? ''));
+        $path = $this->service->resultFile((string) $job['result_path']);
+        self::assertNotNull($path);
+        $this->files[] = $path;
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($path) === true);
+        $entries = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entries[] = (string) $zip->getNameIndex($i);
+        }
+        return [$zip, $entries];
+    }
+
+    /**
+     * Přístupy jako z požadavku role s danými právy.
+     *
+     * @param array<string,int> $rights
+     * @return array<string,mixed>
+     */
+    private function access(array $rights, bool $accountingDocument = false): array
+    {
+        return JournalDocumentPackageService::accessFromRequest($this->request('GET', '/', $this->userId, $this->supplierId, $rights), $accountingDocument);
+    }
+
+    /** @param array<string,mixed> $body */
+    private function start(array $body, ?int $userId = null): \Psr\Http\Message\ResponseInterface
+    {
+        $req = $this->request('POST', '/api/accounting/reports/journal/document-package/start', $userId ?? $this->userId, $this->supplierId, self::ALL)
+            ->withParsedBody($body);
+        return $this->action->start($req, new Psr7Response());
+    }
+
+    /** @param array<string,int>|null $rights */
+    private function call(string $method, ?int $jobId, ?string $suffix = null, ?int $userId = null, ?int $supplierId = null, ?array $rights = null): \Psr\Http\Message\ResponseInterface
+    {
+        $req = $this->request($method, '/', $userId ?? $this->userId, $supplierId ?? $this->supplierId, $rights ?? self::ALL);
+        $args = $jobId !== null ? ['id' => (string) $jobId] : [];
+        $resp = match (true) {
+            $suffix === 'list'                       => $this->action->list($req, new Psr7Response()),
+            $suffix === 'download'                   => $this->action->download($req, new Psr7Response(), $args),
+            $suffix === 'cancel'                     => $this->action->cancel($req, new Psr7Response(), $args),
+            $method === 'DELETE'                     => $this->action->delete($req, new Psr7Response(), $args),
+            default                                  => $this->action->status($req, new Psr7Response(), $args),
+        };
+        $resp->getBody()->rewind();
+        return $resp;
+    }
+
+    /** @param array<string,int> $rights */
+    private function request(string $method, string $path, int $userId, int $supplierId, array $rights): \Psr\Http\Message\ServerRequestInterface
+    {
+        return (new ServerRequestFactory())->createServerRequest($method, $path)
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $userId, 'role' => 'accountant', 'name' => 'Syntetická účetní'])
+            ->withAttribute('auth.effective_role', new EffectiveRole(9, 'Syntetická role', 'staff', true, $rights));
+    }
+
+    /** @return array<string,mixed> */
+    private function json(\Psr\Http\Message\ResponseInterface $resp): array
+    {
+        $resp->getBody()->rewind();
+        return (array) json_decode((string) $resp->getBody(), true);
+    }
+
+    private function company(): int
+    {
+        $id = $this->createIsolatedSupplier($this->db->pdo(), $this->sourceSupplierId);
+        $this->seeder->seedForSupplier($id);
+        $this->periods->create($id, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry', supplier_group_id = NULL WHERE id = ?")->execute([$id]);
+        $this->dimensions->setEnabled($id, true);
+        return $id;
+    }
+
+    private function user(string $suffix): int
+    {
+        $this->db->pdo()->prepare("INSERT INTO users (email, password_hash, name, role) VALUES (?, 'x', 'Syntetický uživatel', 'accountant')")
+            ->execute(['balicek-' . $suffix . '-' . uniqid() . '@example.invalid']);
+        return (int) $this->db->pdo()->lastInsertId();
+    }
+
+    private function value(int $supplierId, string $code): int
+    {
+        return (int) $this->dimensions->createValue($supplierId, $this->type, ['code' => $code, 'name' => 'Hodnota ' . $code])['id'];
+    }
+
+    private function purchase(string $number, string $vendorNumber, float $total): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO clients (supplier_id, company_name, street, city, zip, country_id, main_email, currency_default_id)
+            SELECT ?, 'Syntetický dodavatel', 'Testovací 1', 'Praha', '10000', country_id, 'balicek@example.invalid', default_currency_id FROM supplier WHERE id = ?")
+            ->execute([$this->supplierId, $this->supplierId]);
+        $vendorId = (int) $pdo->lastInsertId();
+        $currencyId = (int) $pdo->query("SELECT id FROM currencies WHERE code = 'CZK' ORDER BY id LIMIT 1")->fetchColumn();
+        $pdo->prepare("INSERT INTO purchase_invoices (supplier_id, vendor_id, varsymbol, vendor_invoice_number, issue_date, tax_date, due_date, received_at,
+                currency_id, vendor_snapshot, status, created_by, total_without_vat, total_vat, total_with_vat)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 'received', ?, ?, 0, ?)")
+            ->execute([$this->supplierId, $vendorId, $number, $vendorNumber, self::DATE, self::DATE, self::DATE, self::DATE, $currencyId, $this->userId, $total, $total]);
+        return (int) $pdo->lastInsertId();
+    }
+
+    private function invoice(string $number): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO clients (supplier_id, company_name, street, city, zip, country_id, main_email, currency_default_id)
+            SELECT ?, 'Syntetický odběratel', 'Testovací 2', 'Praha', '10000', country_id, 'odberatel@example.invalid', default_currency_id FROM supplier WHERE id = ?")
+            ->execute([$this->supplierId, $this->supplierId]);
+        $clientId = (int) $pdo->lastInsertId();
+        $currencyId = (int) $pdo->query("SELECT id FROM currencies WHERE code = 'CZK' ORDER BY id LIMIT 1")->fetchColumn();
+        $pdo->prepare("INSERT INTO invoices (supplier_id, invoice_type, client_id, varsymbol, issue_date, tax_date, due_date, currency_id, status, total_with_vat, created_by)
+                       VALUES (?, 'invoice', ?, ?, ?, ?, ?, ?, 'issued', 300, ?)")
+            ->execute([$this->supplierId, $clientId, $number, self::DATE, self::DATE, self::DATE, $currencyId, $this->userId]);
+        return (int) $pdo->lastInsertId();
+    }
+
+    /** @param list<array{0:string,1:string,2:float,3?:array<string,mixed>}> $lines */
+    private function postPurchase(int $purchaseId, array $lines): int
+    {
+        return $this->posting->postDocument($this->supplierId, 'purchase_invoice', $purchaseId, self::lines($lines),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+    }
+
+    /** @param list<array{0:string,1:string,2:float,3?:array<string,mixed>}> $lines */
+    private function manual(array $lines): int
+    {
+        return $this->posting->postDocument($this->supplierId, 'manual', null, self::lines($lines),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+    }
+
+    /**
+     * @param list<array{0:string,1:string,2:float,3?:array<string,mixed>}> $lines
+     * @return list<array<string,mixed>>
+     */
+    private static function lines(array $lines): array
+    {
+        return array_map(static fn (array $l): array => ['account_code' => $l[0], 'side' => $l[1], 'amount' => $l[2]] + ($l[3] ?? []), $lines);
+    }
+
+    /** @return array{id:int, entry:int} */
+    private function internalDocument(string $number, float $amount): array
+    {
+        $entry = $this->manual([['518', 'debit', $amount, ['dimensions' => [$this->type => $this->valueA]]], ['211', 'credit', $amount]]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO internal_documents (supplier_id, title, document_date, entry_date, amount, status, origin, document_no, partner_name, journal_entry_id, posted_at)
+                       VALUES (?, 'Syntetický interní doklad', ?, ?, ?, 'posted', 'draft', ?, 'Syntetický partner', ?, NOW())")
+            ->execute([$this->supplierId, self::DATE, self::DATE, $amount, $number, $entry]);
+        return ['id' => (int) $pdo->lastInsertId(), 'entry' => $entry];
+    }
+
+    private function bankTransaction(float $amount): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO bank_statements (file_name, file_hash, account_number, statement_date, transaction_count, matched_count)
+                       VALUES (?, ?, '1000000005/0100', ?, 0, 0)")
+            ->execute(['balicek-' . uniqid() . '.gpc', sha1(uniqid('', true)), self::DATE]);
+        $pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, description) VALUES (?, ?, ?, 'CZK', 'Syntetická úhrada')")
+            ->execute([(int) $pdo->lastInsertId(), self::DATE, $amount]);
+        return (int) $pdo->lastInsertId();
+    }
+
+    /** Originál přijaté faktury v archivu (`pdf_path`). */
+    private function purchasePdf(int $purchaseId, string $bytes, string $name): string
+    {
+        $rel = 'supplier-' . $this->supplierId . '/balicek-' . $purchaseId . '-' . bin2hex(random_bytes(4)) . '.pdf';
+        $abs = $this->archive->archiveRoot() . '/' . $rel;
+        @mkdir(dirname($abs), 0775, true);
+        file_put_contents($abs, $bytes);
+        $this->files[] = $abs;
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET pdf_path = ?, pdf_original_name = ?, pdf_size_bytes = ?, pdf_hash = ? WHERE id = ?')
+            ->execute([$rel, $name, strlen($bytes), hash('sha256', $bytes), $purchaseId]);
+        return $abs;
+    }
+
+    /**
+     * Dokument v sekci Dokumenty připojený k entitě; soubor leží pod hashem obsahu jako po nahrání.
+     *
+     * @param array<string,mixed> $extra
+     */
+    private function dmsDocument(string $name, string $bytes, string $entityType, int $entityId, array $extra = []): int
+    {
+        $sha = hash('sha256', $bytes);
+        $filename = substr($sha, 0, 8) . '-' . $name;
+        $path = $this->documentStorage->pathFor($this->supplierId, $sha, $filename);
+        @mkdir(dirname($path), 0775, true);
+        file_put_contents($path, $bytes);
+        $this->files[] = $path;
+        $id = $this->documents->insert([
+            'supplier_id' => $this->supplierId, 'folder_id' => null, 'title' => $name, 'description' => null,
+            'original_name' => $name, 'filename' => $filename, 'sha256' => $sha, 'mime_type' => 'application/octet-stream',
+            'size_bytes' => strlen($bytes), 'doc_type' => 'other', 'uploaded_by' => $this->userId,
+        ] + $extra);
+        $this->db->pdo()->prepare('INSERT INTO document_links (document_id, entity_type, entity_id, supplier_id) VALUES (?, ?, ?, ?)')
+            ->execute([$id, $entityType, $entityId, $this->supplierId]);
+        return $id;
+    }
+
+    private function documentFile(int $documentId, string $role, string $name, string $bytes, bool $deleted = false): void
+    {
+        $sha = hash('sha256', $bytes);
+        $filename = substr($sha, 0, 8) . '-' . $name;
+        $path = $this->documentStorage->pathFor($this->supplierId, $sha, $filename);
+        @mkdir(dirname($path), 0775, true);
+        file_put_contents($path, $bytes);
+        $this->files[] = $path;
+        $this->db->pdo()->prepare('INSERT INTO document_files (document_id, supplier_id, role, sha256, filename, original_name, size_bytes, deleted_at)
+                                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$documentId, $this->supplierId, $role, $sha, $filename, $name, strlen($bytes), $deleted ? date('Y-m-d H:i:s') : null]);
+    }
+
+    private function journalAttachment(int $entryId, string $name, string $bytes): void
+    {
+        $sha = hash('sha256', $bytes);
+        $filename = substr($sha, 0, 8) . '-' . $name;
+        $path = $this->journalStorage->pathFor($this->supplierId, $sha, $filename);
+        @mkdir(dirname($path), 0775, true);
+        file_put_contents($path, $bytes);
+        $this->files[] = $path;
+        $this->db->pdo()->prepare('INSERT INTO journal_entry_attachments (entry_id, supplier_id, sha256, filename, original_name, size_bytes, uploaded_by)
+                                   VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$entryId, $this->supplierId, $sha, $filename, $name, strlen($bytes), $this->userId]);
+    }
+
+    private function sheet(string|false $bytes): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
+    {
+        self::assertIsString($bytes);
+        $tmp = tempnam(sys_get_temp_dir(), 'balicek_') . '.xlsx';
+        file_put_contents($tmp, $bytes);
+        try {
+            return IOFactory::load($tmp)->getSheetByName('Soupiska dokladů') ?? self::fail('Chybí list soupisky.');
+        } finally {
+            @unlink($tmp);
+        }
+    }
+
+    /** @return array<string, array{0:int, 1:string}> kontrola → [počet, doklady] */
+    private function checklist(string $bytes): array
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'balicek_') . '.xlsx';
+        file_put_contents($tmp, $bytes);
+        try {
+            $sheet = IOFactory::load($tmp)->getSheetByName('Kontrolní seznam') ?? self::fail('Chybí kontrolní seznam.');
+        } finally {
+            @unlink($tmp);
+        }
+        $out = [];
+        for ($r = 5; $sheet->getCell('A' . $r)->getValue() !== null; $r++) {
+            $out[(string) $sheet->getCell('A' . $r)->getValue()] = [(int) $sheet->getCell('B' . $r)->getValue(), (string) $sheet->getCell('C' . $r)->getValue()];
+        }
+        return $out;
+    }
+
+    /** @return array<string, ?string> naše číslo → složka */
+    private function foldersByNumber(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet): array
+    {
+        $out = [];
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            $out[(string) $sheet->getCell('C' . $r)->getValue()] = $sheet->getCell('P' . $r)->getValue();
+        }
+        return $out;
+    }
+}
