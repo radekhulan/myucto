@@ -1315,7 +1315,8 @@
         "2409_invoice_retention.sql",
         "2410_supplier_credit_note_auto_offset.sql",
         "2411_mobile_oidc_native.sql",
-        "2412_activity_log_supplier_action_index.sql"
+        "2412_activity_log_supplier_action_index.sql",
+        "2413_accounting_setup_decisions.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -2179,6 +2180,7 @@
                 "decision": "enum('pending','approved','rejected') NOT NULL DEFAULT 'pending'",
                 "evidence_json": "longtext NOT NULL COLLATE utf8mb4_bin",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "is_safe": "tinyint(1) NOT NULL DEFAULT 0",
                 "occurrence_count": "int(10) unsigned NOT NULL DEFAULT 0",
                 "proposal_json": "longtext NOT NULL COLLATE utf8mb4_bin",
                 "proposal_type": "enum('chart_account','expense_rule','posting_rule','bank_rule','asset_candidate','data_quality') NOT NULL",
@@ -2190,6 +2192,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_accounting_setup_proposal_decision": "BTREE (supplier_id, decision, proposal_type)",
                 "idx_accounting_setup_proposal_list": "BTREE (supplier_id, run_id, proposal_type, decision, confidence)",
                 "uq_accounting_setup_proposal": "UNIQUE BTREE (run_id, proposal_type, signature)"
             },
@@ -2222,8 +2225,8 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_accounting_setup_bundle_run_supplier": "BTREE (supplier_id, run_id)",
+                "idx_accounting_setup_bundle_run": "BTREE (run_id, id)",
                 "idx_accounting_setup_bundle_supplier": "BTREE (supplier_id, id)",
-                "uq_accounting_setup_bundle_run": "UNIQUE BTREE (run_id)",
                 "uq_accounting_setup_bundles_supplier_id": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
