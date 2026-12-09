@@ -432,9 +432,23 @@ final class MatchSuggestionService
             if ($dup->fetchColumn() !== false) continue;
             $remaining = round((float) $row['amount_to_pay'] - (float) $row['paid_total'], 2);
             if ($remaining <= 0.0) throw new MatchSuggestionException('already_reviewed', 'Faktura už nemá neuhrazený zůstatek.', 409);
-            $paymentAmount = $type === 'invoice'
-                ? $this->transactionAmountInInvoiceCurrency($tx, $row, $remaining)
-                : $remaining;
+            $singleFee = $type === 'invoice' && $manual && isset($candidate['fee_amount']) && $candidate['fee_amount'] !== null
+                ? round((float) $candidate['fee_amount'], 2) : null;
+            if ($singleFee !== null) {
+                // Platba od brány o stržený poplatek nižší: faktura se uhradí celá a rozdíl
+                // zaúčtuje návrh 568 (stejně jako u více faktur). Jen dokud zůstatek faktury
+                // pořád odpovídá platbě + poplatku a obojí je v korunách.
+                $expectedGross = round(abs((float) $tx['amount']) + $singleFee, 2);
+                if (strtoupper((string) $row['currency']) !== 'CZK' || strtoupper((string) $tx['currency']) !== 'CZK'
+                    || abs($remaining - $expectedGross) > 0.01) {
+                    throw new MatchSuggestionException('candidate_stale', 'Zůstatek faktury se změnil; načtěte nové návrhy.', 409);
+                }
+            }
+            $paymentAmount = match (true) {
+                $singleFee !== null => $remaining,
+                $type === 'invoice' => $this->transactionAmountInInvoiceCurrency($tx, $row, $remaining),
+                default => $remaining,
+            };
             $recorded = $this->payments->recordPayment($invoiceId, $paymentAmount, $postedAt, [
                 'source' => 'bank', 'bank_transaction_id' => (int) $tx['id'],
                 'variable_symbol' => $tx['variable_symbol'] ?? null, 'bank_reference' => $tx['bank_ref'] ?? null,

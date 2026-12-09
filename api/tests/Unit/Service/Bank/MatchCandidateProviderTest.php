@@ -138,6 +138,35 @@ final class MatchCandidateProviderTest extends TestCase
         self::assertNotContains('retention_now', $candidate['flags'] ?? []);
     }
 
+    /**
+     * Brána pošle fakturu nižší o stržený poplatek: návrh nese poplatek 568 a nikdy se
+     * nepoužije automaticky. Stejný rozdíl od odběratele je nedoplatek, ne poplatek.
+     */
+    public function testGatewayShortPaymentOffersFeeOnlyForGatewayCounterparty(): void
+    {
+        $row = [
+            'id' => 52, 'candidate_type' => 'invoice', 'invoice_type' => 'invoice', 'currency' => 'CZK',
+            'amount_to_pay' => 1000.0, 'paid_total' => 0.0, 'ref' => '20260052', 'payment_vs' => null,
+            'final_ref' => null, 'party' => 'Odběratel e-shopu', 'client_id' => 9,
+            'due_date' => '2026-12-01', 'issue_date' => '2026-11-17', 'exchange_rate' => null,
+            'retention_mode' => null, 'retention_amount' => 0.0, 'retention_due_date' => null,
+        ];
+        $tx = ['amount' => 980.0, 'variable_symbol' => '20260052', 'description' => 'Výplata platby', 'bank_ref' => '',
+            'counterparty_name' => 'Comgate Payments, a.s.', 'card_last4' => null];
+
+        $candidate = $this->invoke('singleCandidate', [$tx, $row, 980.0, 'CZK', '2026-12-02', null, true]);
+        self::assertContains('fee_gap', $candidate['flags']);
+        self::assertSame(20.0, $candidate['fee_amount']);
+        self::assertFalse($this->invoke('finalize', [$candidate])['deterministic_core'], 'Poplatek potvrzuje člověk.');
+
+        $customer = $this->invoke('singleCandidate', [['counterparty_name' => 'Jan Novák'] + $tx, $row, 980.0, 'CZK', '2026-12-02', null, true]);
+        self::assertNotContains('fee_gap', $customer['flags']);
+        self::assertNull($customer['fee_amount']);
+
+        $tooBig = $this->invoke('singleCandidate', [['amount' => 950.0] + $tx, $row, 950.0, 'CZK', '2026-12-02', null, true]);
+        self::assertNull($tooBig['fee_amount'], 'Rozdíl nad 3 % poplatek není.');
+    }
+
     private function invoke(string $method, array $args): mixed
     {
         $reflection = new \ReflectionMethod($this->provider, $method);
