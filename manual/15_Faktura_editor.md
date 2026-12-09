@@ -345,6 +345,8 @@ Rozdíl mezi stornem a dobropisem a zaúčtování dobropisu viz [§ 15.9.9](#15
 |---|---|---|
 | „Faktura musí mít aspoň jednu položku.“ | Vystavit nelze doklad bez položek; textové řádky se mezi položky nepočítají. Koncept bez položek uložit lze | Před vystavením přidejte položku tlačítkem **+ Přidat položku** |
 | „Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.“ | Faktura nesmí skončit zápornou částkou | Vystavte dobropis, nebo zapněte vyúčtování s částkou k vyplacení ([§ 15.9.4](#1594-sumar-vpravo)) |
+| „Pozastávka musí být menší než částka k úhradě dokladu.“ | Po změně položek nebo odečtu zálohy je pozastávka stejně velká nebo větší než K úhradě | Snižte pozastávku nebo ji odeberte ve volbách dokladu **…** ([§ 15.9.4](#1594-sumar-vpravo)) |
+| Upomínka: „Zbývá uhradit jen pozastávka, která ještě není splatná.“ | Část k úhradě nyní je uhrazená a pozastávka ještě není splatná nebo nemá datum | Po předání díla nastavte v detailu faktury splatnost pozastávky; upomínat jde až po ní |
 | Chyba „Číslo už existuje…“ | Ručně zadané číslo už je u jiné faktury téhož dodavatele | Číslo změňte, nebo pole nechte prázdné |
 | Tlačítko **Vystavit** je zablokované | Zakázka vyžaduje schválení výkazu zákazníkem | Pošlete výkaz ke schválení ([§ 15.6](#156-krok-za-krokem-nechat-vykaz-schvalit-zakaznikem)) |
 | „Nemáte založenou žádnou korunovou pokladnu - doklad zůstane neuhrazený.“ | Pod volbou **Hotově** není žádná korunová pokladna | Založte korunovou pokladnu, nebo úhradu vyřešte jinde |
@@ -1039,6 +1041,78 @@ hotovosti.“. Dobropisy si ponechávají své texty.
 Stejně se se zapnutou volbou vyplácí i **dobropis** placený hotově. Peníze vrácené mimo
 aplikaci označíte akcí **Označit jako vyplaceno**.
 
+#### Pozastávka
+
+Pozastávka je smluvně zadržená část ceny (typicky 5 až 10 % u stavebních a montážních
+zakázek), kterou odběratel zaplatí později: po dokončení a předání díla nebo po uplynutí
+záruky. Na faktuře se nemění **Celkem** ani DPH, mění se jen to, kolik je k úhradě hned.
+
+Pozastávka se používá výjimečně, proto v editoru normálně není vidět. Zapnete ji v nabídce
+dalších voleb dokladu **…** položkou **Pozastávka**. Doklad, který pozastávku už má, ukáže
+sekci rovnou a nabídne ji odebrat. Pozastávku má jen typ **Faktura**; zálohová faktura,
+dobropis, storno, penalizační faktura ani platební či splátkový kalendář ji mít nemohou.
+
+Sekce **Pozastávka** pod sumářem:
+
+- záložky **%** a **Kč**: procento se počítá z **Celkem** (s DPH, po zaokrouhlení) a přepočítá
+  se s každou změnou položek, pevná částka zůstává, jak je zadaná; výsledek je na 2 desetinná místa,
+- **Splatnost pozastávky**: nejdříve den splatnosti faktury; prázdné pole znamená **do dokončení
+  díla / dle smlouvy**,
+- **Poznámka k pozastávce** (nejvýš 255 znaků), tiskne se na PDF,
+- náhled **K úhradě nyní** = K úhradě minus pozastávka.
+
+Pozastávka musí být kladná a menší než částka k úhradě, jinak editor doklad neuloží a
+vystavení skončí chybou. Proto nejde kombinovat s vyúčtováním s částkou k vyplacení.
+
+**Co pozastávka nemění.** Základ, DPH, Celkem, Knihu DPH, kontrolní hlášení ani zaúčtování:
+pohledávka na 311 vzniká v plné výši a pozastávka je jen podmínka splatnosti její části.
+Přeúčtování pozastávky na samostatnou analytiku pohledávek aplikace nedělá.
+
+**Po vystavení.** Výši pozastávky už měnit nejde (jen stornem nebo dobropisem). Detail
+faktury má blok **Pozastávka** s výší, splatností a stavem (Neuhrazena, Splatná, Po
+splatnosti, Uhrazena). Akcí **Nastavit splatnost pozastávky** doplníte nebo změníte
+splatnost a poznámku, typicky po předání díla. Akce vyžaduje právo evidovat úhrady
+faktur, zápis ani DPH dokladu se nemění a PDF se přegeneruje.
+
+**Úhrady.** Platby kryjí nejdřív část k úhradě nyní, potom pozastávku. Faktura zůstává
+otevřenou pohledávkou (stav Vystaveno, Částečně uhrazeno), dokud není uhrazena i
+pozastávka. V detailu zaeviduje akce **Uhrazeno bez pozastávky** úhradu části k úhradě
+nyní, **Označit zaplaceno** uhradí celý zbytek včetně pozastávky. Bankovní párování nabídne
+fakturu i pro platbu ve výši části k úhradě nyní (signál **Platba části k úhradě nyní
+(bez pozastávky)**).
+
+**Splatnost, upomínky a přehledy.** Po splatnosti je jen ta část faktury, jejíž splatnost
+uplynula: část k úhradě nyní po splatnosti faktury, pozastávka až po své splatnosti.
+Pozastávka bez data splatnosti po splatnosti není nikdy. Stejně počítají filtr **Po
+splatnosti** v seznamu, upomínky (ruční i automatické), dlaždice a seznam po splatnosti na
+přehledu, souhrny klienta a zakázky, stáří pohledávek a výhled cash flow; pozastávka v nich
+vystupuje jako samostatná splátka se svou splatností (bez data mezi nesplatnými). Upomínka
+se nepošle, když zbývá jen pozastávka, která ještě není splatná, a dny prodlení s
+pozastávkou se počítají od její splatnosti. Penále z prodlení se počítá jen z části k
+úhradě nyní.
+
+**Seznam faktur.** Faktura s neuhrazenou pozastávkou má v seznamu štítek a filtr
+**Otevřené pozastávky** je vybere.
+
+**Kopie a navazující doklady.**
+
+<!-- cols: 34 66 -->
+| Cesta | Pozastávka |
+|---|---|
+| **Klonovat**, hromadné vystavení znovu | Převezme se (procento se přepočte z nových položek). Splatnost jen tehdy, když není dřív než splatnost kopie, jinak zůstane prázdná |
+| Dobropis, storno | Nepřebírá se, opravný doklad pozastávku nemá |
+| Pravidelná fakturace | Šablona pozastávku nemá, vygenerovaná faktura ji dostane jen ručně v editoru |
+| Konečná faktura ze zálohy | Zálohová faktura pozastávku mít nemůže; na konečnou fakturu ji doplníte v editoru |
+
+**ISDOC.** Částka k úhradě (`PayableAmount`) zůstává celá. Platby (`PaymentMeans`) jsou dvě:
+část k úhradě nyní se splatností faktury a pozastávka se svou splatností. Pozastávka bez
+data splatnosti platbou není a podmínku nese poznámka dokladu (`Note`).
+
+**API.** Pole `retention_mode` (`percent`, `amount`, `null` odebere), `retention_percent`,
+`retention_amount`, `retention_due_date`, `retention_note`; odvozený stav `retention_state`.
+Splatnost po vystavení mění `PUT /api/v1/invoices/{id}/retention`, seznam filtruje
+`filter[retention]=open|any`.
+
 ### 15.9.5 Tlačítka
 
 Editor má dole tlačítko **Vytvořit** u nové faktury, **Uložit** u úpravy konceptu.
@@ -1061,7 +1135,7 @@ Další akce najdete v **detailu faktury**:
 | **Odeslat klientovi** | Pošle vystavenou fakturu e-mailem klientovi (samostatný krok po vystavení) |
 | **Zobrazit PDF** / **Stáhnout PDF** | Otevře, resp. stáhne PDF (nabídka dalších akcí). U konceptu jsou dostupné, jakmile má faktura aspoň jednu položku |
 | **Smazat** | Jen pro koncept, vystavenou fakturu smazat nelze. Nezaúčtovaný koncept bez platebních a dalších finančních vazeb lze smazat i s datem v uzavřeném období |
-| **Klonovat** | Vytvoří nový koncept jako kopii faktury (po potvrzení lze posunout měsíce v popiscích o +1). Klonování zachová položky i výkaz víceprací |
+| **Klonovat** | Vytvoří nový koncept jako kopii faktury (po potvrzení lze posunout měsíce v popiscích o +1). Klonování zachová položky, výkaz víceprací i pozastávku |
 
 ### 15.9.6 Výkaz víceprací
 

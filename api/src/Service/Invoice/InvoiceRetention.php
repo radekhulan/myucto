@@ -88,9 +88,12 @@ final class InvoiceRetention
     {
         $mode = $body['retention_mode'] ?? null;
         $mode = is_string($mode) && in_array($mode, self::MODES, true) ? $mode : null;
-        if ($mode === null && is_numeric($body['retention_percent'] ?? null) && (float) $body['retention_percent'] > 0) {
+        // Režim se odvozuje z částky či procenta jen tehdy, když klíč chybí. Výslovné
+        // `retention_mode: null` pozastávku ruší i proti uloženým hodnotám z mergeStored().
+        $inferMode = $mode === null && !array_key_exists('retention_mode', $body);
+        if ($inferMode && is_numeric($body['retention_percent'] ?? null) && (float) $body['retention_percent'] > 0) {
             $mode = self::MODE_PERCENT;
-        } elseif ($mode === null && is_numeric($body['retention_amount'] ?? null) && (float) $body['retention_amount'] > 0) {
+        } elseif ($inferMode && is_numeric($body['retention_amount'] ?? null) && (float) $body['retention_amount'] > 0) {
             $mode = self::MODE_AMOUNT;
         }
         if ($mode === null) {

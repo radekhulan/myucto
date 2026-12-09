@@ -476,6 +476,12 @@ Vygenerované PDF obsahuje:
    a rekapitulace DPH zůstávají. U neplátce se nic nemění.
 7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**. Nenulová DPH se zobrazuje
    se znaménkem i u dobropisu, včetně přepočtu do CZK.
+   Faktura s pozastávkou ([§ 15.9.4](15_Faktura_editor.md#1594-sumar-vpravo)) má pod
+   **CELKEM** řádek **Pozastávka 10 % (splatná 30. 6. 2027)**, u pozastávky bez data
+   „do dokončení díla“, se zápornou částkou, pod ním **K úhradě nyní**. Po částečné úhradě
+   následují **Uhrazeno**, **Zbývá uhradit nyní** a **Pozastávka k úhradě později**, pod
+   nimi případná poznámka k pozastávce. CELKEM a rozpis DPH zůstávají beze změny. Anglická
+   faktura tiskne Retention, Amount due now a until completion of the work.
    Má-li faktura řádky recyklačního příspěvku ([§ 15.9.3](15_Faktura_editor.md#1593-polozky)),
    nad sumářem je tabulka **Recyklační příspěvky celkem** s množstvím a částkou bez DPH
    po typech příspěvku. U řádku příspěvku se pod popisem tiskne sazba (například
@@ -595,6 +601,12 @@ dohledatelná v **Historii PDF**.
 pole, takže koncepty bez VS nemají QR. SEPA EPC VS jako identifikátor nepoužívá
 (jen volitelný text v poznámce), takže EUR a SEPA koncepty mají QR i bez VS. To je
 užitečné pro náhled klientovi před vystavením.
+
+**Faktura s pozastávkou.** QR platba (PDF, e-mail, upomínka i web faktura) zní jen na
+částku splatnou teď: na neuhrazenou část **K úhradě nyní** se splatností faktury. Pozastávka
+se k ní přidá až ode dne své splatnosti. Když je část nyní uhrazená a pozastávka ještě není
+splatná nebo nemá datum (do dokončení díla), QR se netiskne. Po uhrazení části nyní a
+nastání splatnosti zní QR na pozastávku s jejím datem splatnosti.
 
 **Kdy QR chybí záměrně.** QR platba se tiskne jen u způsobu úhrady **Bankovní
 převod** a jen na nezaplacenou zbývající částku. Zaplacená faktura ani platební

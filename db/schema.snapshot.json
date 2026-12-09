@@ -1311,7 +1311,8 @@
         "2405_purchase_advance_deductions_amount_foreign.sql",
         "2406_invoice_rounding_whole_czk_card.sql",
         "2407_import_jobs_journal_document_package.sql",
-        "2408_recycling_fee_invoice_lines.sql"
+        "2408_recycling_fee_invoice_lines.sql",
+        "2409_invoice_retention.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8214,6 +8215,11 @@
                 "public_viewed_at": "datetime NULL DEFAULT NULL",
                 "recurring_template_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "reminder_count": "int(10) unsigned NOT NULL DEFAULT 0",
+                "retention_amount": "decimal(12,2) NOT NULL DEFAULT 0.00",
+                "retention_due_date": "date NULL DEFAULT NULL",
+                "retention_mode": "enum('percent','amount') NULL DEFAULT NULL",
+                "retention_note": "varchar(255) NULL DEFAULT NULL",
+                "retention_percent": "decimal(5,2) NULL DEFAULT NULL",
                 "revenue_category": "varchar(40) NULL DEFAULT NULL",
                 "revenue_category_id": "int(10) unsigned NULL DEFAULT NULL",
                 "revenue_rule_key": "varchar(64) NULL DEFAULT NULL",
@@ -8260,6 +8266,7 @@
                 "idx_inv_supplier_parent": "BTREE (supplier_id, parent_invoice_id)",
                 "idx_inv_supplier_payment_vs": "BTREE (supplier_id, payment_variable_symbol)",
                 "idx_inv_supplier_payment_vs_key": "BTREE (supplier_id, payment_variable_symbol_match_key)",
+                "idx_inv_supplier_retention": "BTREE (supplier_id, retention_amount)",
                 "idx_inv_supplier_status_due": "BTREE (supplier_id, status, due_date)",
                 "idx_inv_supplier_status_issue": "BTREE (supplier_id, status, issue_date)",
                 "idx_inv_supplier_status_type_efftax": "BTREE (supplier_id, status, invoice_type, effective_tax_date)",
