@@ -38,7 +38,7 @@ import { projectsApi, type Project } from '@/api/projects'
 import { codebooksApi, type VatRate, type Currency, type Unit } from '@/api/codebooks'
 import { vatClassificationsApi, type VatClassification } from '@/api/vatClassifications'
 import { revenueCategoriesApi, type RevenueCategory } from '@/api/revenueCategories'
-import { formatMoney, formatNumber, formatPercent, formatUnitPrice } from '@/composables/useFormat'
+import { formatDate, formatMoney, formatNumber, formatPercent, formatUnitPrice } from '@/composables/useFormat'
 import { hasSubCentPrice, roundUnitPrice, unitPriceDecimals, unitPriceText } from '@/utils/unitPrice'
 import { formatAdjustment } from '@/pages/eshop/priceAdjustment'
 import { evalMath } from '@/directives/vMath'
@@ -78,7 +78,7 @@ import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast
 import { useItemAccountingView } from '@/composables/useItemAccountingView'
 import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
 import { accountingApi, type DraftPostingPreview, type PostingRule } from '@/api/accounting'
-import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { documentVatInputs, itemVatInputs, loadedItemVatCode, type LoadedItemVat } from './itemVatClassification'
 import { useResultAccounts } from '@/composables/useResultAccounts'
 import DurationInput from '@/components/ui/DurationInput.vue'
@@ -847,7 +847,7 @@ function lineDiscountHint(item: InvoiceItem): string | null {
 // Sleva v % zadávaná u řádku. Jen s volbou firmy „rozepsat slevu na PDF", bez ní se editor nemění.
 const showLineDiscountInput = computed(() => supplierStore.currentSupplier?.invoice_pdf_show_line_discount === true)
 const lineDiscountCols = computed(() => (showLineDiscountInput.value ? 1 : 0))
-const itemExtraCols = computed(() => lineDiscountCols.value + (accountColumn.value ? 1 : 0))
+const itemExtraCols = computed(() => lineDiscountCols.value)
 
 function lineDiscountInput(item: InvoiceItem): string {
   const pct = lineDiscountInputValue(item.list_unit_price, item.unit_price_without_vat)
@@ -1065,9 +1065,6 @@ function hydrateAssetSelections() {
   if (form.value.items.some(it => it.small_asset_id || it.asset_id)) {
     assetSaleMode.value = true
   }
-  if (form.value.items.some(it => it.accrual_from || it.accrual_to)) {
-    showAccrual.value = true
-  }
   const document = documentVatInputs(form.value)
   for (const it of form.value.items) {
     if (it.revenue_account_code) itemDetailsOpen.add(it)
@@ -1093,8 +1090,11 @@ function itemVatEditable(item: InvoiceItem): boolean {
 function itemDetailsAvailable(item: InvoiceItem): boolean {
   return itemAccountEditable(item) || itemVatEditable(item)
 }
+/** V účetním pohledu je účet položky v podřádku pod položkou, ne v detailu. */
 const accountColumn = computed(() => accountingView.value && itemAccountsAvailable.value)
-const accountingViewAvailable = computed(() => form.value.items.some(it => !isTextItem(it) && itemDetailsAvailable(it)))
+/** Účetní pohled nese účet, členění DPH i časové rozlišení položky. */
+const accountingViewAvailable = computed(() => form.value.items.some(it => !isTextItem(it)
+  && (itemDetailsAvailable(it) || assetSaleAvailable.value || hasAccrual(it))))
 
 // ─── ZAÚČTOVÁNÍ UŽ PŘI ZADÁNÍ (předkontace a protiúčet řádku, náhled, Uložit a zaúčtovat) ───
 const editorPosting = useEditorPosting()
@@ -1121,6 +1121,9 @@ function applyItemRule(item: InvoiceItem, rule: PostingRule) {
 function itemAccountPlaceholder(item: InvoiceItem): string {
   const account = editorPosting.itemDefaultAccount(previewItems.value.indexOf(item))
   return account ? t('invoice.item_account.placeholder_resolved', { account }) : t('invoice.item_account.placeholder')
+}
+function itemDetailsRowShown(item: InvoiceItem): boolean {
+  return !isTextItem(item) && itemDetailsOpen.has(item) && (itemAccountEditable(item) || itemVatEditable(item))
 }
 function toggleItemDetails(item: InvoiceItem) {
   if (itemDetailsOpen.has(item)) itemDetailsOpen.delete(item)
@@ -1191,9 +1194,18 @@ async function prefillFromProduct(item: InvoiceItem, productId: number | null) {
 }
 
 // ─── ČASOVÉ ROZLIŠENÍ VÝNOSU (384) ──────────────────────────────────────
-// Stejně jako u přijatých faktur: odkaz zapne pole od–do u položek. Období čte až
-// uzávěrka, faktura se zaúčtuje celá do výnosu dne plnění.
-const showAccrual = ref(false)
+// Stejně jako u přijatých faktur: období od–do se zadává v účetním pohledu, mimo něj
+// má položka jen příznak. Období čte až uzávěrka, faktura se zaúčtuje celá do výnosu
+// dne plnění.
+function hasAccrual(item: InvoiceItem): boolean {
+  return !!item.accrual_from || !!item.accrual_to
+}
+function accrualFlagTitle(item: InvoiceItem): string {
+  return t('accrual_period.flag_title', {
+    from: item.accrual_from ? formatDate(item.accrual_from) : '…',
+    to: item.accrual_to ? formatDate(item.accrual_to) : '…',
+  })
+}
 
 // Vypnutí přepínače je zároveň zrušení vazeb — jinak by řádky dál mířily na 641/642,
 // aniž by to bylo v UI vidět, a automat by po vystavení kartu prodal „bez příčiny".
@@ -3789,16 +3801,12 @@ useWindowTitle(
         <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('invoice.items') }}</h3>
           <div class="flex flex-wrap items-center justify-end gap-2">
-            <button v-if="accountingViewAvailable" type="button" class="cursor-pointer text-xs hover:underline whitespace-nowrap mr-1"
-              :class="accountingView ? 'text-danger-600' : 'text-primary-700'"
+            <button v-if="accountingViewAvailable" type="button"
+              :class="[btnOutline(accountingView ? 'primary' : 'neutral'), 'h-8! max-md:h-11!', accountingView ? 'bg-primary-50' : '']"
               :title="t('accounting_view.hint')" :aria-pressed="accountingView" data-test="accounting-view-toggle"
               @click="toggleAccountingView">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.book" /></svg>
               {{ accountingView ? t('accounting_view.hide') : t('accounting_view.show') }}
-            </button>
-            <button type="button" class="cursor-pointer text-xs hover:underline whitespace-nowrap mr-1"
-              :class="showAccrual ? 'text-danger-600' : 'text-primary-700'"
-              :title="t('accrual_period.hint')" data-test="accrual-toggle" @click="showAccrual = !showAccrual">
-              {{ showAccrual ? t('accrual_period.hide') : t('accrual_period.show') }}
             </button>
             <label v-if="assetSaleAvailable" class="inline-flex items-center gap-1.5 text-sm text-neutral-700 mr-1"
               :title="t('invoice.asset_sale.hint')">
@@ -3848,7 +3856,6 @@ useWindowTitle(
               <th class="px-3 py-2 text-left font-medium w-20">{{ t('invoice.items_table.unit') }}</th>
               <th class="px-3 py-2 text-right font-medium w-32">{{ unitPriceHeaderLabel }}</th>
               <th v-if="showLineDiscountInput" class="px-3 py-2 text-right font-medium w-20">{{ t('invoice.line_discount.column') }}</th>
-              <th v-if="accountColumn" class="px-3 py-2 text-left font-medium w-44">{{ t('invoice.items_table.account') }}</th>
               <th v-if="supplierIsVatPayer" class="px-3 py-2 text-center font-medium w-24">{{ t('invoice.totals.vat') }}</th>
               <th class="px-3 py-2 text-right font-medium w-32">{{ supplierIsVatPayer ? t('invoice.items_table.total_incl_vat') : nonPayerTotalLabel }}</th>
               <th class="px-3 py-2" :class="ossAvailable ? 'w-24' : 'w-12'"></th>
@@ -3873,7 +3880,7 @@ useWindowTitle(
                 </div>
               </td>
             </tr>
-            <tr v-else :class="itemHasBothNegative(item) ? 'bg-danger-50' : ''">
+            <tr v-else :class="[itemHasBothNegative(item) ? 'bg-danger-50' : '', accountingView ? 'border-b-0!' : '']">
               <td class="px-2 py-2 text-center text-xs text-neutral-400">
                 <button type="button" @click="moveUp(i)" :disabled="i === 0" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▲</button>
                 <button type="button" @click="moveDown(i)" :disabled="i === form.items.length - 1" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▼</button>
@@ -3928,8 +3935,9 @@ useWindowTitle(
                   :required-on-issue="form.invoice_type === 'invoice' || form.invoice_type === 'credit_note'"
                   @retry="ensureRowTracking(item, true)"
                   @update:model-value="(v) => onTrackingChange(item, v)" />
-                <ItemAccrualFields v-if="showAccrual" :description="item.description"
-                  v-model:from="item.accrual_from" v-model:to="item.accrual_to" />
+                <button v-if="!accountingView && hasAccrual(item)" type="button" data-test="item-accrual-badge"
+                  :title="accrualFlagTitle(item)" @click="toggleAccountingView"
+                  class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('accrual_period.flag') }}</button>
                 <div v-if="stockRowBaseQtyText(item) || stockRowPriceBadge(item)" data-test="stock-row-meta"
                   class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                   <span v-if="stockRowBaseQtyText(item)" class="font-mono text-neutral-500 whitespace-nowrap">{{ stockRowBaseQtyText(item) }}</span>
@@ -3970,12 +3978,6 @@ useWindowTitle(
                   placeholder="0" data-test="line-discount-input" :aria-label="t('invoice.line_discount.column')" :title="t('invoice.line_discount.input_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm disabled:opacity-50" />
               </td>
-              <td v-if="accountColumn" class="px-3 py-2" data-test="item-account-column">
-                <ChartAccountSelect v-if="itemAccountEditable(item)" v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
-                  :aria-label="t('invoice.item_account.label')" :title="t('invoice.item_account.hint')"
-                  compact :placeholder="itemAccountPlaceholder(item)" />
-                <span v-else class="text-xs text-neutral-400">—</span>
-              </td>
               <td v-if="supplierIsVatPayer" class="px-3 py-2">
                 <select v-model.number="item.vat_rate_id" class="w-full h-9 px-1 border border-neutral-300 rounded text-sm bg-surface">
                   <option v-for="r in vatRatesForItem(item)" :key="r.id" :value="r.id">{{ vatRateLabel(r) }}</option>
@@ -4009,18 +4011,37 @@ useWindowTitle(
                 </div>
               </td>
             </tr>
-            <tr v-if="!isTextItem(item) && itemDetailsOpen.has(item) && (itemAccountEditable(item) || itemVatEditable(item))"
+            <!-- Účetní pohled: účet výnosu a časové rozlišení v jedné lince pod cenou položky. -->
+            <tr v-if="accountingView && !isTextItem(item)" data-test="invoice-item-accounting-row"
+              :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '', itemDetailsRowShown(item) ? 'border-b-0!' : '']">
+              <td></td>
+              <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
+                <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-1.5 text-xs text-neutral-500">
+                  <label v-if="accountColumn" class="flex min-w-0 items-center gap-1.5" :title="t('invoice.item_account.hint')"
+                    data-test="item-account-column">
+                    <span class="shrink-0">{{ t('invoice.items_table.account') }}</span>
+                    <ChartAccountSelect v-if="itemAccountEditable(item)" v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
+                      :aria-label="t('invoice.item_account.label')" class="w-72 max-w-full"
+                      compact :placeholder="itemAccountPlaceholder(item)" />
+                    <span v-else class="text-neutral-400">—</span>
+                  </label>
+                  <ItemAccrualFields inline :description="item.description"
+                    v-model:from="item.accrual_from" v-model:to="item.accrual_to" />
+                </div>
+              </td>
+            </tr>
+            <tr v-if="itemDetailsRowShown(item)"
               :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '']" data-test="invoice-item-details-row">
               <td></td>
               <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
-                <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-neutral-500">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-neutral-500" :class="accountingView ? 'justify-end' : ''">
                   <label v-if="itemAccountEditable(item) && !accountColumn" :title="t('invoice.item_account.hint')"
                     class="flex items-center gap-2" data-test="invoice-item-account">
                     <span class="whitespace-nowrap">{{ t('invoice.item_account.label') }}</span>
                     <ChartAccountSelect v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
                       class="w-56 max-w-full" compact :placeholder="itemAccountPlaceholder(item)" />
                   </label>
-                  <ItemPostingFields v-if="editorPostable && itemAccountEditable(item)" direction="sale"
+                  <ItemPostingFields v-if="editorPostable && itemAccountEditable(item)" direction="sale" dense
                     v-model:rule-key="item.posting_rule_key" v-model:counter-account="item.counter_account_code"
                     :rules="editorPosting.rules.value" :accounts="editorPosting.accounts.value"
                     :default-counter="defaultCounterAccount" :default-counter-source="defaultCounterSource"
@@ -4029,7 +4050,7 @@ useWindowTitle(
                     class="flex items-center gap-2">
                     <span class="whitespace-nowrap">{{ t('invoice.item_details.vat_classification') }}</span>
                     <select :value="itemVatCode(item) ?? ''" data-test="invoice-item-vat-classification"
-                      class="w-56 max-w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900"
+                      class="w-40 max-w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900"
                       @change="setItemVatCode(item, ($event.target as HTMLSelectElement).value)">
                       <option value="">{{ t('invoice.item_details.vat_classification_auto') }}</option>
                       <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">{{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}</option>
@@ -4225,8 +4246,11 @@ useWindowTitle(
                 :required-on-issue="form.invoice_type === 'invoice' || form.invoice_type === 'credit_note'"
                 @retry="ensureRowTracking(item, true)"
                 @update:model-value="(v) => onTrackingChange(item, v)" />
-              <ItemAccrualFields v-if="showAccrual" stacked :description="item.description"
+              <ItemAccrualFields v-if="accountingView" stacked :description="item.description"
                 v-model:from="item.accrual_from" v-model:to="item.accrual_to" />
+              <button v-else-if="hasAccrual(item)" type="button" data-test="item-accrual-badge-mobile"
+                :title="accrualFlagTitle(item)" @click="toggleAccountingView"
+                class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('accrual_period.flag') }}</button>
               <label v-if="itemAccountEditable(item) && itemDetailsOpen.has(item)" :title="t('invoice.item_account.hint')"
                 class="mt-1.5 block text-xs font-medium text-neutral-600">
                 <span class="mb-1 block">{{ t('invoice.item_account.label') }}</span>

@@ -160,20 +160,66 @@ describe('InvoiceEditor účetní pohled', () => {
     wrapper.unmount()
   })
 
-  it('účetní pohled nahradí účet v podrobnostech sloupcem Účet', async () => {
+  it('účetní pohled přesune účet z podrobností do podřádku pod položkou, sloupec Účet nepřidá', async () => {
     const { wrapper, vm } = await mountEditor()
     await arrive({})
     vm.form.items = [item(), item({ description: 'Servis' }), textItem()]
     await nextTick()
     expect(wrapper.findAll('[data-test="item-account-column"]')).toHaveLength(0)
-    expect(wrapper.findAll('th').map(th => th.text())).not.toContain('invoice.items_table.account')
+    expect(wrapper.findAll('[data-test="invoice-item-accounting-row"]')).toHaveLength(0)
+    const headers = () => wrapper.findAll('th').map(th => th.text())
+    const headerCount = headers().length
 
     await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
-    expect(wrapper.findAll('th').map(th => th.text())).toContain('invoice.items_table.account')
+    expect(headers()).not.toContain('invoice.items_table.account')
+    expect(headers()).toHaveLength(headerCount)
+    const rows = wrapper.findAll('[data-test="invoice-item-accounting-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].find('[data-test="item-account-column"]').exists()).toBe(true)
+    expect(rows[0].find('.justify-end').exists()).toBe(true)
     expect(wrapper.findAll('[data-test="item-account-column"]')).toHaveLength(2)
     expect(wrapper.findAll('[data-test="invoice-item-details-row"]')).toHaveLength(2)
     expect(wrapper.find('[data-test="invoice-item-account"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-test="invoice-item-vat-classification"]')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('přepínač účetního pohledu je tlačítko s ikonou a zvýrazněným zapnutým stavem', async () => {
+    const { wrapper, vm } = await mountEditor()
+    await arrive({})
+    vm.form.items = [item()]
+    await nextTick()
+    const toggle = wrapper.get('[data-test="accounting-view-toggle"]')
+    expect(toggle.find('svg').exists()).toBe(true)
+    expect(toggle.classes()).toContain('h-8!')
+    expect(toggle.classes()).toContain('border-neutral-300')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(toggle.classes()).toContain('bg-primary-50')
+    expect(wrapper.find('[data-test="accrual-toggle"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('časové rozlišení je jen v účetním pohledu, mimo něj má položka příznak, který pohled zapne', async () => {
+    const { wrapper, vm } = await mountEditor()
+    await arrive({})
+    vm.form.items = [item({ accrual_from: '2026-01-01', accrual_to: '2026-12-31' }), item({ description: 'Servis' })]
+    await nextTick()
+    expect(wrapper.findAllComponents({ name: 'ItemAccrualFields' })).toHaveLength(0)
+    const badges = wrapper.findAll('[data-test="item-accrual-badge"]')
+    expect(badges).toHaveLength(1)
+    expect(badges[0].text()).toBe('accrual_period.flag')
+    expect(badges[0].attributes('title')).toBe('accrual_period.flag_title')
+
+    await badges[0].trigger('click')
+    expect(wrapper.get('[data-test="accounting-view-toggle"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAll('[data-test="item-accrual-badge"]')).toHaveLength(0)
+    const rows = wrapper.findAll('[data-test="invoice-item-accounting-row"]')
+    expect(rows).toHaveLength(2)
+    const fields = rows[0].findComponent({ name: 'ItemAccrualFields' })
+    expect(fields.exists()).toBe(true)
+    expect(fields.props('inline')).toBe(true)
+    expect(fields.props('from')).toBe('2026-01-01')
     wrapper.unmount()
   })
 })

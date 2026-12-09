@@ -172,7 +172,6 @@
   },
   "accrual_period": {
     "show": "Časové rozlišení",
-    "hide": "Skrýt časové rozlišení",
     "hint": "Období, do kterého výnos patří (roční předplatné, nájem, servis). Faktura se zaúčtuje celá, část za koncem roku odloží uzávěrka na 384.",
     "add": "+ období rozlišení",
     "remove": "× zrušit rozlišení",
@@ -180,7 +179,12 @@
     "to": "Do",
     "save": "Uložit časové rozlišení",
     "saved": "Časové rozlišení bylo uloženo.",
-    "badge": "Časové rozlišení {from} – {to}"
+    "badge": "Časové rozlišení {from} – {to}",
+    "label": "Časové rozlišení",
+    "add_short": "Časově rozlišit",
+    "remove_short": "Zrušit rozlišení",
+    "flag": "Časově rozlišeno",
+    "flag_title": "Časové rozlišení {from} – {to}. Upravit v účetním pohledu."
   },
   "accrual_suggest": {
     "detected": "Rozpoznáno období {from} – {to}",
@@ -24902,6 +24906,7 @@
       "expense_account_default": "Účet podle druhu nákladu",
       "expense_account_default_resolved": "{account} (výchozí)",
       "account_column": "Účet",
+      "kind_short": "Druh",
       "details_open": "Zobrazit účet, členění DPH a kód zboží položky",
       "details_close": "Skrýt účet, členění DPH a kód zboží položky",
       "seller_item_code": "Kód zboží dodavatele",
