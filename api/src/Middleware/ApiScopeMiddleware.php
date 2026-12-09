@@ -343,6 +343,8 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/oauth(/|$)#',
         // Katalog i dávka jsou interním kontraktem přehledu podle efektivní role v relaci.
         '#^/api/dashboard-widgets/(catalog|query)$#',
+        // Osobní rozložení je nastavení uživatelské relace, včetně jeho obnovy.
+        '#^/api/user/dashboard-layouts/(home|portal)$#',
         '#^/api/document-messages(/|$)#',
         '#^/api/document-collections(/|$)#',
         '#^/api/purchase-approval-workflow(/|$)#',
