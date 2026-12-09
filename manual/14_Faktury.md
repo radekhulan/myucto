@@ -178,8 +178,8 @@ použijte `Prodej → Export` ([kapitola 20](20_Exporty.md)).
 ### 14.7.1 Kniha vystavených faktur
 
 1. V seznamu nastavte filtr (období, stav, odběratele, hledání a další).
-2. Vpravo nahoře klikněte na **Kniha vystavených faktur** a zvolte **PDF na šířku** nebo
-   **Tabulka XLSX**.
+2. Vpravo nahoře otevřete nabídku **…** a v části **Kniha vystavených faktur** zvolte
+   **PDF na šířku** nebo **Tabulka XLSX**.
 
 Kniha obsahuje všechny doklady odpovídající filtru, ne jen načtenou stránku, seřazené podle
 čísla. U každého dokladu uvádí číslo, datum vystavení, splatnost, DUZP, částku, zbývá
