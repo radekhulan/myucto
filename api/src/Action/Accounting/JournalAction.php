@@ -949,6 +949,11 @@ final class JournalAction
             return Json::error($response, 'not_found', 'Doklad nenalezen.', 404);
         }
 
+        $entryDate = $request->getQueryParams()['entry_date'] ?? $docDate;
+        if (!is_string($entryDate) || !IsoDate::isValid($entryDate) || $entryDate < '1900-01-01') {
+            return Json::error($response, 'validation_failed', 'entry_date musí být datum (YYYY-MM-DD) od 1900-01-01.', 422);
+        }
+
         // Override z AI klasifikace je součástí NÁVRHU, ne až zaúčtování — jinak by
         // uživatel potvrzoval jiné řádky, než jaké se nakonec zapíšou. Řádky skládá
         // sdílený návrh ({@see InvoicePostingProposal}), tentýž jako zaúčtování.
@@ -957,7 +962,7 @@ final class JournalAction
             : null;
 
         try {
-            $lines = $this->proposal->lines($supplierId, $sourceType, $docId, $docDate);
+            $lines = $this->proposal->lines($supplierId, $sourceType, $docId, $entryDate);
         } catch (\Throwable $e) {
             return $this->mapPostingError($response, $e);
         }
@@ -965,12 +970,13 @@ final class JournalAction
         return Json::ok($response, [
             'source_type'   => $sourceType,
             'doc_id'        => $docId,
-            'entry_date'    => $docDate,
+            'entry_date'    => $entryDate,
+            'document_date' => $docDate,
             'lines'         => $this->describeLines($supplierId, $lines),
             'balanced'      => self::linesBalanced($lines),
             'ai_override'   => $aiOverride,
             // Účtotvorná dimenze: kam zaúčtování přesune výsledkové syntetiky (návrh je nese dál).
-            'dimension_routing' => $this->dimensionRouting($supplierId, $sourceType, $docId, $lines, $docDate),
+            'dimension_routing' => $this->dimensionRouting($supplierId, $sourceType, $docId, $lines, $entryDate),
             'already_posted' => $this->existingEntryId($supplierId, $sourceType, $docId),
             'rule_basis'    => $sourceType === 'purchase_invoice'
                 ? $this->ruleBasis($supplierId, $docId)

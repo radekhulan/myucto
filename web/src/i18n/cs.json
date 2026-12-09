@@ -21338,6 +21338,8 @@
       "title": "Návrh zaúčtování",
       "document": "Doklad",
       "entry_date": "Datum zápisu",
+      "refresh_date": "Přepočítat náhled",
+      "different_year": "Datum zápisu spadá do jiného roku než výchozí datum dokladu. Ověřte správné účetní období.",
       "account": "Účet",
       "debit": "Má dáti",
       "credit": "Dal",

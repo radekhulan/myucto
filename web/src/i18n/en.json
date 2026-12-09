@@ -21338,6 +21338,8 @@
       "title": "Proposed posting",
       "document": "Document",
       "entry_date": "Entry date",
+      "refresh_date": "Recalculate preview",
+      "different_year": "The entry date is in a different year from the default document date. Verify the accounting period.",
       "account": "Account",
       "debit": "Debit",
       "credit": "Credit",
