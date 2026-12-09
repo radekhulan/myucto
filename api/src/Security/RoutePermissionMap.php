@@ -149,6 +149,8 @@ final class RoutePermissionMap
         ['POST', '#^/api/invoices$#', 'invoices.create', AccessLevel::WRITE],
         ['GET', '#^/api/invoices/[0-9]+/tax-document-advance-candidates$#', 'invoices', AccessLevel::READ],
         ['*', '#^/api/invoices/[0-9]+/tax-document-advance$#', 'invoices', AccessLevel::WRITE],
+        // Šablony řádků recyklačního příspěvku jen čtou kartu, zápis do dokladu nedělají.
+        ['POST', '#^/api/invoices/recycling-fee-templates$#', 'invoices', AccessLevel::READ],
         ['GET', '#^/api/invoices(/|$)#', 'invoices', AccessLevel::READ],
         ['*', '#^/api/invoices(/|$)#', 'invoices', AccessLevel::WRITE],
 

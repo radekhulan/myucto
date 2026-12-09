@@ -749,6 +749,9 @@ final class Routes
         $app->get    ('/api/invoices/number-series',         [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'invoices']);
         $app->put    ('/api/invoices/number-series/default', [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'setInvoicesDefault']);
         $app->post   ('/api/invoices',              CreateInvoiceAction::class);
+        // Recyklační příspěvek (§ 73 z. 542/2020 Sb.): šablony řádků pro editor a souhrn za období.
+        $app->post   ('/api/invoices/recycling-fee-templates', [\MyInvoice\Action\Invoice\RecyclingFeeAction::class, 'templates']);
+        $app->get    ('/api/invoices/recycling-fees',          [\MyInvoice\Action\Invoice\RecyclingFeeAction::class, 'summary']);
         // Převzetí faktury/dobropisu už vystaveného jinde (e-shop) bez přepočtu (issue #145).
         $app->post   ('/api/invoices/import',       \MyInvoice\Action\Invoice\ImportIssuedInvoiceAction::class);
         $app->get    ('/api/invoices/{id:[0-9]+}',  GetInvoiceAction::class);
