@@ -345,7 +345,7 @@ Rozdíl mezi stornem a dobropisem a zaúčtování dobropisu viz [§ 15.9.9](#15
 |---|---|---|
 | „Faktura musí mít aspoň jednu položku.“ | Vystavit nelze doklad bez položek; textové řádky se mezi položky nepočítají. Koncept bez položek uložit lze | Před vystavením přidejte položku tlačítkem **+ Přidat položku** |
 | „Výsledná částka k úhradě musí být větší než 0. Pro čistě záporný nebo nulový doklad použij dobropis.“ | Faktura nesmí skončit zápornou částkou | Vystavte dobropis, nebo zapněte vyúčtování s částkou k vyplacení ([§ 15.9.4](#1594-sumar-vpravo)) |
-| „Pozastávka musí být menší než částka k úhradě dokladu.“ | Po změně položek nebo odečtu zálohy je pozastávka stejně velká nebo větší než K úhradě | Snižte pozastávku nebo ji odeberte ve volbách dokladu **…** ([§ 15.9.4](#1594-sumar-vpravo)) |
+| „Pozastávka musí být menší než částka k úhradě dokladu.“ | Po změně položek nebo odečtu zálohy je pozastávka stejně velká nebo větší než K úhradě | Snižte pozastávku nebo ji odeberte v **Dalším nastavení dokladu** ([§ 15.9.4](#1594-sumar-vpravo)) |
 | Upomínka: „Zbývá uhradit jen pozastávka, která ještě není splatná.“ | Část k úhradě nyní je uhrazená a pozastávka ještě není splatná nebo nemá datum | Po předání díla nastavte v detailu faktury splatnost pozastávky; upomínat jde až po ní |
 | Chyba „Číslo už existuje…“ | Ručně zadané číslo už je u jiné faktury téhož dodavatele | Číslo změňte, nebo pole nechte prázdné |
 | Tlačítko **Vystavit** je zablokované | Zakázka vyžaduje schválení výkazu zákazníkem | Pošlete výkaz ke schválení ([§ 15.6](#156-krok-za-krokem-nechat-vykaz-schvalit-zakaznikem)) |
@@ -1047,9 +1047,10 @@ Pozastávka je smluvně zadržená část ceny (typicky 5 až 10 % u stavebních
 zakázek), kterou odběratel zaplatí později: po dokončení a předání díla nebo po uplynutí
 záruky. Na faktuře se nemění **Celkem** ani DPH, mění se jen to, kolik je k úhradě hned.
 
-Pozastávka se používá výjimečně, proto v editoru normálně není vidět. Zapnete ji v nabídce
-dalších voleb dokladu **…** položkou **Pozastávka**. Doklad, který pozastávku už má, ukáže
-sekci rovnou a nabídne ji odebrat. Pozastávku má jen typ **Faktura**; zálohová faktura,
+Pozastávka se používá výjimečně, proto sekce s jejími poli v editoru normálně není vidět.
+Zapnete ji zaškrtnutím volby **Pozastávka** v části **Další nastavení dokladu** (na telefonu
+sbalená pod stejnojmenným řádkem, který pak zapnutou pozastávku ukáže jako štítek). Doklad,
+který pozastávku už má, ukáže sekci rovnou; odškrtnutím volby ji odeberete. Pozastávku má jen typ **Faktura**; zálohová faktura,
 dobropis, storno, penalizační faktura ani platební či splátkový kalendář ji mít nemohou.
 
 Sekce **Pozastávka** pod sumářem:
@@ -1092,7 +1093,10 @@ pozastávkou se počítají od její splatnosti. Penále z prodlení se počít�
 úhradě nyní.
 
 **Seznam faktur.** Faktura s neuhrazenou pozastávkou má v seznamu štítek a filtr
-**Otevřené pozastávky** je vybere.
+**Otevřené pozastávky** je vybere ze všech let, stejně jako filtr Po splatnosti.
+
+**Web faktura.** Pod částkou k úhradě ukáže pozastávku, **K úhradě nyní** a po částečné
+úhradě **Zbývá uhradit nyní**; částka v platebních údajích zní stejně jako QR platba.
 
 **Kopie a navazující doklady.**
 

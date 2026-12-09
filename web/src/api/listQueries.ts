@@ -29,6 +29,7 @@ export function invoiceListFilterParams(filters: ListFilters): ListQuery {
   if (filters.unpaid_only) params['filter[unpaid_only]'] = 1
   if (filters.cashflow_draft_unscheduled) params['filter[cashflow_draft_unscheduled]'] = 1
   if (filters.overdue)     params['filter[overdue]']     = 1
+  if (filters.retention)   params['filter[retention]']   = filters.retention
   if (filters.unpaid_as_of) params['filter[unpaid_as_of]'] = filters.unpaid_as_of
   if (filters.booked)      params['filter[booked]']      = filters.booked
   if (filters.oss_review)  params['filter[oss_review]']  = filters.oss_review

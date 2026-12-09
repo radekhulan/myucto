@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { PaymentMethod } from './invoices'
+import type { PaymentMethod, PublicInvoiceRetention } from './invoices'
 
 // Samostatný axios klient — web faktura je veřejná (bez přihlášení), proto
 // neimplementujeme 401 redirect na /login (to dělá @/api/client). Vzor approval.ts,
@@ -57,6 +57,8 @@ export interface PublicInvoiceHeader {
   paid_total: number
   /** Zaplaceno pro klienta (InvoicePaidState) — status 'paid' s reálným doplatkem dává false. */
   is_paid?: boolean
+  /** Pozastávka (zádržné); null = doklad ji nemá. */
+  retention?: PublicInvoiceRetention | null
   totals: {
     without_vat: number
     vat: number

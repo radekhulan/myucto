@@ -6,7 +6,7 @@ const MATCH_SIGNAL_KEYS = new Set([
   'known_account', 'vs_typo', 'name_fuzzy', 'due_proximity',
 ])
 const MATCH_FLAG_KEYS = new Set([
-  'overpayment', 'fee_gap', 'vs_typo', 'currency_mismatch', 'proforma',
+  'overpayment', 'fee_gap', 'vs_typo', 'currency_mismatch', 'proforma', 'retention_now',
 ])
 
 export function candidateSignals(candidate: MatchSuggestionCandidate): string[] {

@@ -50,6 +50,21 @@ const remaining = computed(() => {
   if (!inv.value) return 0
   return Math.round((inv.value.amount_to_pay - inv.value.paid_total) * 100) / 100
 })
+const retentionLabel = computed(() => {
+  const r = inv.value?.retention
+  if (!r) return ''
+  const due = r.due_date
+    ? t('invoice.retention.due_on', { date: fmtDate(r.due_date) }, { locale: lang.value })
+    : t('invoice.retention.until_completion_short', {}, { locale: lang.value })
+  return r.percent
+    ? t('invoice.retention.public_label_percent', { percent: fmtRate(r.percent), due }, { locale: lang.value })
+    : t('invoice.retention.public_label', { due }, { locale: lang.value })
+})
+// S pozastávkou se teď platí jen část „nyní" (na ni zní i QR od serveru).
+const payableHeadline = computed(() => {
+  const r = inv.value?.retention
+  return r && r.payable_now > 0 ? r.payable_now : remaining.value
+})
 const isOverdue = computed(() => {
   if (!inv.value || isPaid.value || isCancelled.value || remaining.value <= 0) return false
   return inv.value.due_date < appIsoDate()
@@ -297,7 +312,7 @@ onMounted(async () => {
                       {{ tt('Platební údaje', 'Payment details') }}
                     </h2>
                     <div class="text-xl font-bold font-mono" :class="isOverdue ? 'text-danger-500' : 'text-neutral-900'">
-                      {{ fmtMoney(remaining) }}
+                      {{ fmtMoney(payableHeadline) }}
                     </div>
                   </div>
                   <div v-if="inv.payment_method === 'card'" class="text-sm text-neutral-600">
@@ -441,6 +456,22 @@ onMounted(async () => {
                   <span>{{ tt('Celkem k úhradě', 'Total due') }}</span>
                   <span class="font-mono text-lg">{{ fmtMoney(inv.totals.amount_to_pay) }}</span>
                 </div>
+                <!-- Pozastávka: stejné rozdělení jako v PDF. -->
+                <template v-if="inv.retention">
+                  <div class="flex justify-between text-neutral-600" data-test="public-retention">
+                    <span>{{ retentionLabel }}</span>
+                    <span class="font-mono">−{{ fmtMoney(inv.retention.amount) }}</span>
+                  </div>
+                  <div class="flex justify-between font-semibold text-neutral-900" data-test="public-retention-now">
+                    <span>{{ t('invoice.retention.amount_now', {}, { locale: lang }) }}</span>
+                    <span class="font-mono">{{ fmtMoney(inv.retention.amount_now) }}</span>
+                  </div>
+                  <div v-if="inv.paid_total > 0 && inv.retention.payable_now > 0" class="flex justify-between text-warning-600" data-test="public-retention-payable">
+                    <span>{{ t('invoice.retention.payable_now', {}, { locale: lang }) }}</span>
+                    <span class="font-mono">{{ fmtMoney(inv.retention.payable_now) }}</span>
+                  </div>
+                  <p v-if="inv.retention.note" class="text-xs text-neutral-500 pt-1">{{ inv.retention.note }}</p>
+                </template>
                 <div v-if="inv.czk_recap" class="flex justify-between text-xs text-neutral-500 pt-1">
                   <span>{{ tt('Přepočet', 'Converted') }} ({{ tt('kurz', 'rate') }} {{ inv.czk_recap.rate }} / {{ fmtDate(inv.czk_recap.rate_date) }})</span>
                   <span class="font-mono">{{ inv.czk_recap.total_with_vat_czk.toLocaleString(lang === 'en' ? 'en-US' : 'cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} CZK</span>

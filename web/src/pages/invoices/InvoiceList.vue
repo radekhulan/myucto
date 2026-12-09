@@ -112,6 +112,8 @@ const dateFrom = ref<string>('')
 const dateTo = ref<string>('')
 const cashflowDraftUnscheduled = ref(false)
 const overdueOnly = ref(false)
+// Otevřené pozastávky (zádržné) — neuhrazené části faktur zadržené do dokončení díla.
+const retentionOpenOnly = ref(false)
 const unpaidOnly = ref(false)
 // Neuhrazené K DATU X (task #4) — historický protějšek unpaidOnly (dnešní status).
 // Prázdný řetězec = filtr vypnutý.
@@ -206,6 +208,7 @@ const activeFilterCount = computed(() => {
   if (dateFrom.value || dateTo.value) n++
   if (cashflowDraftUnscheduled.value) n++
   if (overdueOnly.value) n++
+  if (retentionOpenOnly.value) n++
   if (unpaidOnly.value) n++
   if (unpaidAsOf.value) n++
   if (bookedFilter.value) n++
@@ -245,6 +248,7 @@ const filterChips = computed<FilterChip[]>(() => {
   }
   if (cashflowDraftUnscheduled.value) chips.push({ key: 'cashflow_draft_unscheduled', value: t('crm.cash_flow.unscheduled_drafts_filter') })
   if (overdueOnly.value) chips.push({ key: 'overdue', value: t('invoice.overdue_only') })
+  if (retentionOpenOnly.value) chips.push({ key: 'retention', value: t('invoice.retention.filter_open') })
   if (unpaidOnly.value) chips.push({ key: 'unpaid', value: t('invoice.unpaid_only') })
   if (unpaidAsOf.value) {
     chips.push({ key: 'unpaid_as_of', value: `${t('invoice.unpaid_as_of_label')}: ${formatDate(unpaidAsOf.value)}` })
@@ -278,6 +282,15 @@ const filterChips = computed<FilterChip[]>(() => {
   return chips
 })
 
+function retentionRowTitle(inv: InvoiceListItem): string {
+  const st = inv.retention_state
+  if (!st) return ''
+  return t('invoice.retention.row_title', {
+    amount: formatMoney(st.outstanding, inv.currency),
+    due: st.due_date ? formatDate(st.due_date) : t('invoice.retention.until_completion'),
+  })
+}
+
 function clearFilter(key: string) {
   switch (key) {
     case 'tags': tagIds.value = ''; break
@@ -289,6 +302,7 @@ function clearFilter(key: string) {
     case 'dates': dateFrom.value = ''; dateTo.value = ''; break
     case 'cashflow_draft_unscheduled': cashflowDraftUnscheduled.value = false; break
     case 'overdue': overdueOnly.value = false; break
+    case 'retention': retentionOpenOnly.value = false; break
     case 'unpaid': unpaidOnly.value = false; break
     case 'unpaid_as_of': unpaidAsOf.value = ''; break
     case 'booked': bookedFilter.value = ''; break
@@ -1041,6 +1055,7 @@ function listParams(): InvoiceListParams {
     currency:  currencyFilter.value || undefined,
     cashflow_draft_unscheduled: cashflowDraftUnscheduled.value || undefined,
     overdue: overdueOnly.value || undefined,
+    retention: retentionOpenOnly.value ? 'open' : undefined,
     unpaid_only: unpaidOnly.value || undefined,
     unpaid_as_of: unpaidAsOf.value || undefined,
     booked: bookedFilter.value || undefined,
@@ -1274,6 +1289,7 @@ function loadFiltersFromQuery(q: typeof route.query) {
   clientFilter.value = typeof q.client_id === 'string' && q.client_id !== '' ? Number(q.client_id) : ''
   cashflowDraftUnscheduled.value = q.cashflow_draft_unscheduled === '1' || q.cashflow_draft_unscheduled === 'true'
   overdueOnly.value  = q.overdue === '1' || q.overdue === 'true'
+  retentionOpenOnly.value = q.retention === 'open'
   unpaidOnly.value   = q.unpaid === '1' || q.unpaid === 'true'
   unpaidAsOf.value   = typeof q.unpaid_as_of === 'string' ? q.unpaid_as_of : ''
   bookedFilter.value = q.booked === '1' ? '1' : (q.booked === '0' ? '0' : '')
@@ -1287,7 +1303,7 @@ function loadFiltersFromQuery(q: typeof route.query) {
   // jako u „nezaúčtováno".
   yearFilter.value   = typeof q.year === 'string' && q.year !== ''
     ? (q.year === 'all' ? '' : Number(q.year))
-    : ((cashflowDraftUnscheduled.value || overdueOnly.value || unpaidOnly.value || unpaidAsOf.value || bookedFilter.value === '0' || ossReviewFilter.value) ? '' : DEFAULT_YEAR)
+    : ((cashflowDraftUnscheduled.value || overdueOnly.value || retentionOpenOnly.value || unpaidOnly.value || unpaidAsOf.value || bookedFilter.value === '0' || ossReviewFilter.value) ? '' : DEFAULT_YEAR)
   monthFilter.value  = typeof q.month === 'string' && q.month !== '' ? Number(q.month) : ''
   dateFrom.value     = typeof q.from === 'string' ? q.from : ''
   dateTo.value       = typeof q.to === 'string' ? q.to : ''
@@ -1319,6 +1335,7 @@ function buildQuery(): Record<string, string> {
   if (currencyFilter.value) q.currency = currencyFilter.value
   if (cashflowDraftUnscheduled.value) q.cashflow_draft_unscheduled = '1'
   if (overdueOnly.value) q.overdue = '1'
+  if (retentionOpenOnly.value) q.retention = 'open'
   if (unpaidOnly.value) q.unpaid = '1'
   if (unpaidAsOf.value) q.unpaid_as_of = unpaidAsOf.value
   if (bookedFilter.value) q.booked = bookedFilter.value
@@ -1361,7 +1378,7 @@ function applyQueryToPage(q: Record<string, string>) {
 }
 
 watch([statusFilter, typeFilter, clientFilter, yearFilter, monthFilter, dateFrom, dateTo,
-       cashflowDraftUnscheduled, overdueOnly, unpaidOnly, unpaidAsOf, bookedFilter, ossReviewFilter, currencyFilter,
+       cashflowDraftUnscheduled, overdueOnly, retentionOpenOnly, unpaidOnly, unpaidAsOf, bookedFilter, ossReviewFilter, currencyFilter,
        tagIds, revenueCategoryIds, revenueCategoryMode, dimensionValueIds, dimensionDescendants], () => {
   if (suppressUrlSync) return
   syncFiltersToUrl()
@@ -1661,6 +1678,10 @@ useWindowRefresh(refreshLoadedPages,
           <input v-model="overdueOnly" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
           {{ t('invoice.overdue_only') }}
         </label>
+        <label class="flex items-center gap-1.5 text-sm text-neutral-700 px-2" data-test="filter-retention-open">
+          <input v-model="retentionOpenOnly" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
+          {{ t('invoice.retention.filter_open') }}
+        </label>
         <label class="flex items-center gap-1.5 text-sm text-neutral-700 px-2">
           <input v-model="unpaidOnly" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
           {{ t('invoice.unpaid_only') }}
@@ -1819,6 +1840,9 @@ useWindowRefresh(refreshLoadedPages,
                     :title="t('invoice.oss_review_badge.oss_hint')">{{ t('invoice.oss_review_badge.oss') }}</span>
                   <span v-if="inv.oss_review_domestic" class="ml-1 px-1 py-0.5 rounded bg-warning-50 text-warning-700 text-[10px] font-sans font-semibold whitespace-nowrap"
                     :title="t('invoice.oss_review_badge.domestic_hint')">{{ t('invoice.oss_review_badge.domestic') }}</span>
+                  <span v-if="inv.retention_state && !inv.retention_state.paid" data-test="retention-row-badge"
+                    class="ml-1 px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-sans font-semibold whitespace-nowrap"
+                    :title="retentionRowTitle(inv)">{{ t('invoice.retention.title') }}</span>
                 </td>
                 <td v-else-if="c.key === 'client'" :data-custom-color="!!colors.color('client')" :style="colors.cellStyle('client')" class="px-3 py-2.5">
                   <div class="font-medium text-neutral-900 truncate max-w-[15rem]" :title="inv.client_company_name">{{ inv.client_company_name }}</div>
@@ -2025,6 +2049,9 @@ useWindowRefresh(refreshLoadedPages,
                       :title="t('invoice.oss_review_badge.oss_hint')">{{ t('invoice.oss_review_badge.oss') }}</span>
                     <span v-if="inv.oss_review_domestic" class="ml-1 px-1 py-0.5 rounded bg-warning-50 text-warning-700 text-[10px] font-semibold whitespace-nowrap"
                       :title="t('invoice.oss_review_badge.domestic_hint')">{{ t('invoice.oss_review_badge.domestic') }}</span>
+                    <span v-if="inv.retention_state && !inv.retention_state.paid"
+                      class="ml-1 px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold whitespace-nowrap"
+                      :title="retentionRowTitle(inv)">{{ t('invoice.retention.title') }}</span>
                   </div>
                 </div>
                 <div class="flex items-center justify-between gap-2 mt-2">

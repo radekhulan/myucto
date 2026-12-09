@@ -1,0 +1,195 @@
+import { flushPromises, shallowMount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createPinia } from 'pinia'
+import { describe, expect, it, vi } from 'vitest'
+import type { SupplierBrief } from '@/api/auth'
+import { invoicesApi, type Invoice, type InvoiceItem, type InvoicePayload } from '@/api/invoices'
+import { useSupplierStore } from '@/stores/supplier'
+
+vi.mock('@/api/codebooks', () => ({
+  codebooksApi: {
+    vatRates: vi.fn().mockResolvedValue([]),
+    currencies: vi.fn().mockResolvedValue([{ id: 1, code: 'CZK', is_default: true }]),
+    units: vi.fn().mockResolvedValue([]),
+  },
+}))
+vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: { list: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/revenueCategories', () => ({ revenueCategoriesApi: { list: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/priceList', () => ({ priceListApi: { list: vi.fn().mockResolvedValue({ data: [] }) } }))
+vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/invoices', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/api/invoices')>()
+  return {
+    ...actual,
+    invoicesApi: {
+      ...actual.invoicesApi,
+      get: vi.fn(),
+      getWorkReport: vi.fn().mockResolvedValue(null),
+      listAttachments: vi.fn().mockResolvedValue([]),
+      previewVarsymbol: vi.fn().mockResolvedValue({ varsymbol: '123', has_template: true }),
+    },
+  }
+})
+
+import InvoiceEditor from './InvoiceEditor.vue'
+
+interface EditorVm {
+  form: { invoice_type: string; due_date: string; items: Array<Record<string, unknown>> }
+  retention: { enabled: boolean; mode: 'percent' | 'amount'; percent: number | null; amount: number | null; due_date: string; note: string }
+  retentionPreview: number
+  retentionAmountNow: number
+  retentionClientErr: Record<string, string>
+  computed_totals: { with_vat: number; amount_to_pay: number }
+  buildPayload: (items: InvoiceItem[]) => InvoicePayload
+}
+
+const syntheticInvoice = (extra: Partial<Invoice> = {}): Invoice => ({
+  id: 41,
+  status: 'draft',
+  invoice_type: 'invoice',
+  issue_date: '2026-11-01',
+  tax_date: '2026-11-01',
+  due_date: '2026-11-15',
+  currency: 'CZK',
+  currency_id: 1,
+  client_id: null,
+  advance_paid_amount: 0,
+  reverse_charge: false,
+  is_simplified: false,
+  language: 'cs',
+  items: [{ id: 1, description: 'Stavební práce', quantity: 1, unit: 'ks', unit_price_without_vat: 10000, vat_rate_id: null, item_kind: 'standard' }],
+  ...extra,
+} as unknown as Invoice)
+
+async function mountEditor(invoice?: Invoice) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/invoices/new', component: InvoiceEditor },
+      { path: '/invoices/:id/edit', component: InvoiceEditor },
+    ],
+  })
+  if (invoice) vi.mocked(invoicesApi.get).mockResolvedValue(invoice)
+  await router.push(invoice ? `/invoices/${invoice.id}/edit` : '/invoices/new')
+  const pinia = createPinia()
+  useSupplierStore(pinia).setAvailable([{ id: 1, is_vat_payer: false } as SupplierBrief], 1)
+  const i18n = createI18n({ legacy: false, locale: 'cs', missingWarn: false, fallbackWarn: false, messages: { cs: {} } })
+  const wrapper = shallowMount(InvoiceEditor, {
+    global: { plugins: [router, pinia, i18n], directives: { math: {} } },
+  })
+  await flushPromises()
+  const vm = wrapper.vm as unknown as EditorVm
+  return { wrapper, vm }
+}
+
+function setTotal(vm: EditorVm, amount: number) {
+  vm.form.items = [{ description: 'Stavební práce', quantity: 1, unit: 'ks', unit_price_without_vat: amount, vat_rate_id: null }]
+}
+
+describe('Pozastávka v editoru faktury', () => {
+  it('bez pozastávky sekci nevykreslí, volba v dalších volbách dokladu existuje a payload ji neobsahuje', async () => {
+    const { wrapper, vm } = await mountEditor()
+    setTotal(vm, 1000)
+    await flushPromises()
+    expect(wrapper.find('[data-test="retention-option"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="retention-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="summary-retention"]').exists()).toBe(false)
+    const payload = vm.buildPayload(vm.form.items as unknown as InvoiceItem[])
+    expect(Object.keys(payload).filter(k => k.startsWith('retention_'))).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('zapnutí volbou zobrazí sekci, přepíná % a částku a počítá K úhradě nyní', async () => {
+    const { wrapper, vm } = await mountEditor()
+    setTotal(vm, 10000)
+    await wrapper.get('[data-test="retention-toggle"]').setValue(true)
+    expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(true)
+
+    await wrapper.get('[data-test="retention-percent"]').setValue('5')
+    expect(vm.retentionPreview).toBe(500)
+    expect(vm.retentionAmountNow).toBe(9500)
+    expect(wrapper.get('[data-test="retention-preview"]').text()).toMatch(/500/)
+    expect(wrapper.get('[data-test="retention-amount-now"]').text()).toMatch(/9\s500/)
+    expect(wrapper.find('[data-test="summary-retention"]').exists()).toBe(true)
+
+    await wrapper.get('[data-test="retention-mode-amount"]').trigger('click')
+    expect(vm.retention.mode).toBe('amount')
+    expect(wrapper.find('[data-test="retention-percent"]').exists()).toBe(false)
+    expect(vm.retention.amount).toBe(500)
+    await wrapper.get('[data-test="retention-amount"]').setValue('1200')
+    expect(vm.retentionAmountNow).toBe(8800)
+
+    await wrapper.get('[data-test="retention-mode-percent"]').trigger('click')
+    expect(vm.retention.percent).toBe(12)
+    wrapper.unmount()
+  })
+
+  it('validuje rozsah částky a datum pozastávky proti splatnosti', async () => {
+    const { wrapper, vm } = await mountEditor()
+    setTotal(vm, 1000)
+    vm.retention.enabled = true
+    vm.retention.percent = 100
+    expect(vm.retentionClientErr.retention_percent).toBe('invoice.retention.error_percent')
+    vm.retention.mode = 'amount'
+    vm.retention.amount = 1000
+    expect(vm.retentionClientErr.retention_amount).toBe('invoice.retention.error_amount')
+    vm.retention.amount = 100
+    vm.form.due_date = '2026-11-15'
+    vm.retention.due_date = '2026-11-14'
+    expect(vm.retentionClientErr.retention_due_date).toBe('invoice.retention.error_due_date')
+    vm.retention.due_date = '2027-05-15'
+    expect(vm.retentionClientErr).toEqual({})
+    wrapper.unmount()
+  })
+
+  it('payload uložení nese pole pozastávky', async () => {
+    const { wrapper, vm } = await mountEditor()
+    setTotal(vm, 20000)
+    Object.assign(vm.retention, { enabled: true, mode: 'percent', percent: 10, due_date: '2027-06-30', note: ' Do předání stavby ' })
+    const payload = vm.buildPayload(vm.form.items as unknown as InvoiceItem[])
+    expect(payload).toMatchObject({
+      retention_mode: 'percent',
+      retention_percent: 10,
+      retention_amount: 2000,
+      retention_due_date: '2027-06-30',
+      retention_note: 'Do předání stavby',
+    })
+    vm.form.invoice_type = 'proforma'
+    const proforma = vm.buildPayload(vm.form.items as unknown as InvoiceItem[])
+    expect(Object.keys(proforma).filter(k => k.startsWith('retention_'))).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('doklad s pozastávkou sekci zobrazí a odebrání pošle retention_mode null', async () => {
+    const { wrapper, vm } = await mountEditor(syntheticInvoice({
+      retention_mode: 'amount',
+      retention_percent: null,
+      retention_amount: 1500,
+      retention_due_date: null,
+      retention_note: 'Dle smlouvy',
+    }))
+    expect(vm.retention).toMatchObject({ enabled: true, mode: 'amount', amount: 1500, due_date: '', note: 'Dle smlouvy' })
+    expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(true)
+    expect(vm.buildPayload(vm.form.items as unknown as InvoiceItem[])).toMatchObject({ retention_mode: 'amount', retention_amount: 1500, retention_due_date: null })
+
+    await wrapper.get('[data-test="retention-toggle"]').setValue(false)
+    expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(false)
+    const payload = vm.buildPayload(vm.form.items as unknown as InvoiceItem[])
+    expect(payload.retention_mode).toBeNull()
+    expect(Object.keys(payload).filter(k => k.startsWith('retention_'))).toEqual(['retention_mode'])
+    wrapper.unmount()
+  })
+
+  it('změna typu na dobropis sekci schová a uloženou pozastávku zruší', async () => {
+    const { wrapper, vm } = await mountEditor(syntheticInvoice({
+      retention_mode: 'percent', retention_percent: 5, retention_amount: 500, retention_due_date: '2027-01-31', retention_note: null,
+    }))
+    vm.form.invoice_type = 'credit_note'
+    await flushPromises()
+    expect(wrapper.find('[data-test="retention-option"]').exists()).toBe(false)
+    expect(vm.buildPayload(vm.form.items as unknown as InvoiceItem[]).retention_mode).toBeNull()
+    wrapper.unmount()
+  })
+})

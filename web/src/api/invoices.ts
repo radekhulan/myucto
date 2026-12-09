@@ -366,6 +366,35 @@ export interface InvoiceTotals {
 
 export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk' | 'whole_czk_card'
 
+/** Pozastávka (zádržné): zadaná procentem z „Celkem" nebo pevnou částkou. */
+export type RetentionMode = 'percent' | 'amount'
+
+/** Stav pozastávky odvozený serverem (null = doklad pozastávku nemá). */
+export interface RetentionState {
+  amount: number
+  /** amount_to_pay − pozastávka */
+  amount_now: number
+  /** Neuhrazený zbytek části k úhradě nyní. */
+  outstanding_now: number
+  /** Neuhrazená pozastávka. */
+  outstanding: number
+  paid: boolean
+  due_date: string | null
+  is_due: boolean
+  is_overdue: boolean
+}
+
+/** Pozastávka na veřejné web faktuře. */
+export interface PublicInvoiceRetention {
+  amount: number
+  percent: number | null
+  due_date: string | null
+  note: string | null
+  amount_now: number
+  outstanding_retention: number
+  payable_now: number
+}
+
 /**
  * Forma úhrady (migrace 1128) — sdílená doména pro vydané i přijaté faktury,
  * zrcadlí PHP `MyInvoice\Support\PaymentMethods`. `direct_debit` (inkaso/SIPO) je
@@ -555,6 +584,15 @@ export interface Invoice {
   discount_percent: number
   payment_method: PaymentMethod
   rounding_mode?: InvoiceRoundingMode
+  /** Pozastávka: null = bez pozastávky. */
+  retention_mode?: RetentionMode | null
+  retention_percent?: number | null
+  /** Výsledná částka pozastávky v měně dokladu (0 = bez pozastávky). */
+  retention_amount?: number
+  /** null = do dokončení díla / dle smlouvy */
+  retention_due_date?: string | null
+  retention_note?: string | null
+  retention_state?: RetentionState | null
   /**
    * Hotovostní vyrovnání (migrace 1327): pokladna, do které se doklad inkasuje.
    * Platí jen s `payment_method = 'cash'`; při vystavení z ní vznikne zaúčtovaný
@@ -744,6 +782,9 @@ export interface InvoiceListItem {
   /** Zbývá uhradit v měně dokladu (0 u finálního dokladu k zaplacené proformě a u „Uhrazeno" bez platby). */
   remaining_amount?: number
   payment_status?: PaymentStatus | null
+  retention_amount?: number
+  retention_due_date?: string | null
+  retention_state?: RetentionState | null
   status: InvoiceStatus
   payment_method: PaymentMethod
   /** Kurz CZK / 1 jednotka měny dokladu; null u CZK dokladů. */
@@ -832,6 +873,12 @@ export interface InvoicePayload {
   discount_percent?: number
   payment_method?: PaymentMethod
   rounding_mode?: InvoiceRoundingMode
+  /** Pozastávka; null ji zruší, chybějící klíč ji nemění. */
+  retention_mode?: RetentionMode | null
+  retention_percent?: number | null
+  retention_amount?: number
+  retention_due_date?: string | null
+  retention_note?: string | null
   /**
    * Hotovostní vyrovnání (migrace 1327) — pokladna pro inkaso hotově.
    * Zapisuje se jen když je klíč přítomen; null volbu i dřív založený PPD zruší.
@@ -936,6 +983,8 @@ export interface ListFilters {
   unpaid_only?: boolean
   cashflow_draft_unscheduled?: boolean
   overdue?: boolean
+  /** Pozastávka: `open` = neuhrazené pozastávky, `any` = doklady s pozastávkou. */
+  retention?: 'open' | 'any'
   /**
    * Neuhrazené K DATU X (YYYY-MM-DD) — na rozdíl od `unpaid_only` (dnešní status) jde
    * o stav, jaký doklad měl k historickému dni: vystavený do X, u kterého k X nebyl
@@ -1192,6 +1241,9 @@ export const invoicesApi = {
     }).then(r => r.data),
   unmarkPaid: (id: number) =>
     api.post<Invoice>(`/invoices/${id}/unmark-paid`, {}).then(r => r.data),
+  /** Splatnost a poznámka pozastávky i u vystavené faktury (právo invoices.mark_paid). */
+  setRetention: (id: number, payload: { retention_due_date: string | null; retention_note?: string | null }) =>
+    api.put<Invoice>(`/invoices/${id}/retention`, payload).then(r => r.data),
   /**
    * Obnoví snapshoty stran (dodavatel/odběratel/banka) ze živých dat i u uzamčeného
    * dokladu — částky, stav ani číslo se nemění. Jen admin. Na výkazy DPH to vliv

@@ -66,6 +66,8 @@ import { useUnitLabels } from '@/composables/useUnitLabels'
 import { useSidePreview } from '@/composables/useSidePreview'
 import { appIsoDate, overdueDays } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
+import Modal from '@/components/ui/Modal.vue'
+import DialogActions from '@/components/ui/DialogActions.vue'
 import ItemAccrualFields from '@/components/invoice/ItemAccrualFields.vue'
 import CreditNoteOffsetNotice from '@/components/invoices/CreditNoteOffsetNotice.vue'
 import InvoiceOtherItemLink from '@/components/invoices/InvoiceOtherItemLink.vue'
@@ -607,14 +609,63 @@ const canPartialPayment = computed(() =>
   && auth.canWrite('invoices')
   && !lockedForMe.value)
 
-function openPartialPayment() {
-  partialAmount.value = ''
+function openPartialPayment(prefill?: number) {
+  partialAmount.value = prefill ? String(prefill) : ''
   partialDate.value = appIsoDate()
   partialVs.value = ''
   partialRef.value = ''
   partialNote.value = ''
   partialCreateTaxDoc.value = taxDocApplicable.value
   partialOpen.value = true
+}
+
+// Pozastávka (zádržné): stav počítá server, detail ho jen zobrazuje.
+const retentionState = computed(() => invoice.value?.retention_state ?? null)
+const retentionStatus = computed<{ label: string; cls: string } | null>(() => {
+  const st = retentionState.value
+  if (!st) return null
+  if (st.paid) return { label: t('invoice.retention.status_paid'), cls: 'bg-success-50 text-success-700' }
+  if (st.is_overdue) return { label: t('invoice.retention.status_overdue'), cls: 'bg-danger-50 text-danger-600' }
+  if (st.is_due) return { label: t('invoice.retention.status_due'), cls: 'bg-warning-50 text-warning-700' }
+  return { label: t('invoice.retention.status_unpaid'), cls: 'bg-neutral-100 text-neutral-600' }
+})
+const canPayWithoutRetention = computed(() => canPartialPayment.value
+  && (retentionState.value?.outstanding_now ?? 0) > 0.005)
+function openPayWithoutRetention() {
+  openPartialPayment(retentionState.value?.outstanding_now)
+}
+
+const retentionDialogOpen = ref(false)
+const retentionDueDraft = ref('')
+const retentionNoteDraft = ref('')
+const canSetRetention = computed(() => !!invoice.value && !!retentionState.value
+  && invoice.value.status !== 'draft' && invoice.value.status !== 'cancelled'
+  && auth.canWrite('invoices.mark_paid') && !lockedForMe.value)
+function openRetentionDialog() {
+  retentionDueDraft.value = (invoice.value?.retention_due_date ?? '').slice(0, 10)
+  retentionNoteDraft.value = invoice.value?.retention_note ?? ''
+  retentionDialogOpen.value = true
+}
+async function saveRetention() {
+  if (!invoice.value) return
+  if (retentionDueDraft.value && retentionDueDraft.value < invoice.value.due_date.slice(0, 10)) {
+    toast.error(t('invoice.retention.error_due_date'))
+    return
+  }
+  busy.value = 'retention'
+  try {
+    invoice.value = await invoicesApi.setRetention(invoice.value.id, {
+      retention_due_date: retentionDueDraft.value || null,
+      retention_note: retentionNoteDraft.value.trim() || null,
+    })
+    retentionDialogOpen.value = false
+    toast.success(t('invoice.retention.saved'))
+    invoicesApi.activity(invoice.value.id).then(a => { activity.value = a }).catch(() => {})
+  } catch (e: any) {
+    toast.error(apiErrorMessage(e, t('invoice.operation_failed')))
+  } finally {
+    busy.value = null
+  }
 }
 
 async function submitPartialPayment() {
@@ -2451,7 +2502,11 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'approval', label: t('invoice.approval.send_request'), icon: 'send', tier: 'secondary', group: groups.communication, variant: 'primary',
       show: canRequestApproval.value && canApprovalPermission, disabled: b, loading: busy.value === 'approval-request', run: requestApproval },
     { key: 'partial', label: t('invoice.partial_payment'), icon: 'coin', tier: 'secondary', group: groups.payments, variant: 'warning',
-      show: canPartialPayment.value && !eetPayAvailable.value, disabled: b, run: openPartialPayment },
+      show: canPartialPayment.value && !eetPayAvailable.value, disabled: b, run: () => openPartialPayment() },
+    { key: 'paid-without-retention', label: t('invoice.retention.pay_without'), icon: 'checkCircle', tier: 'secondary', group: groups.payments, variant: 'success',
+      show: canPayWithoutRetention.value && !eetPayAvailable.value, disabled: b, run: openPayWithoutRetention },
+    { key: 'retention-due', label: t('invoice.retention.set_due_action'), icon: 'calendar', tier: 'overflow', group: groups.payments, variant: 'neutral',
+      show: canSetRetention.value, disabled: b, run: openRetentionDialog },
     // Vzájemný zápočet s partnerem: stránka Zápočty předvyplněná odběratelem a touto fakturou.
     { key: 'mutual-offset', label: t('accounting.offsets.mutual_offset_action'), icon: 'swap', tier: 'secondary', group: groups.payments, variant: 'primary',
       show: isDoubleEntry.value && auth.canWrite('accounting.offsets') && isIssued.value && inv.invoice_type === 'invoice'
@@ -2572,7 +2627,7 @@ useWindowRefresh(async () => {
   if (stockIntegrationVisible.value) void loadStockDocuments(invoiceId, generation)
 }, () => !loading.value && !busy.value && !accrualEditing.value && !accrualSaving.value
   && !tagsEditing.value && !tagsSaving.value
-  && !sendOpen.value && !reminderOpen.value && !cancelOpen.value && !partialOpen.value
+  && !sendOpen.value && !reminderOpen.value && !cancelOpen.value && !partialOpen.value && !retentionDialogOpen.value
   && !markPaidOpen.value && !advanceModalOpen.value && !drawdownOpen.value && !penaltyOpen.value
   && !approvalStatusOpen.value && !wrModalOpen.value && !refundDialogOpen.value && !bankMatchTarget.value
   && !openingBalance.confirming.value && !openingBalance.busy.value)
@@ -2616,6 +2671,10 @@ useWindowRefresh(async () => {
             class="text-xs px-2 py-0.5 rounded font-normal bg-amber-100 text-amber-800 border border-amber-200"
             :title="invoice.income_tax_exempt_reason || ''">
             {{ t('invoice.income_tax_exempt_badge') }}
+          </span>
+          <span v-if="retentionState" data-test="retention-badge"
+            class="text-xs px-2 py-0.5 rounded font-normal bg-amber-100 text-amber-800 border border-amber-200">
+            {{ t('invoice.retention.title') }}
           </span>
           <RouterLink v-if="invoice.recurring_template_id"
             :to="{ name: 'recurring-edit', params: { id: invoice.recurring_template_id } }"
@@ -3649,6 +3708,53 @@ useWindowRefresh(async () => {
           </dl>
         </div>
       </div>
+
+      <!-- Pozastávka (zádržné): jen u faktury, která ji má -->
+      <div v-if="retentionState" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm" data-test="retention-block">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('invoice.retention.title') }}</h3>
+          <span v-if="retentionStatus" class="text-xs px-2 py-0.5 rounded" :class="retentionStatus.cls" data-test="retention-status">{{ retentionStatus.label }}</span>
+        </div>
+        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+          <div class="flex justify-between gap-3">
+            <dt class="text-neutral-500">{{ invoice.retention_mode === 'percent' && invoice.retention_percent
+              ? t('invoice.retention.summary_percent', { percent: formatPercent(invoice.retention_percent) })
+              : t('invoice.retention.amount') }}</dt>
+            <dd class="font-mono">{{ formatMoney(retentionState.amount, invoice.currency) }}</dd>
+          </div>
+          <div class="flex justify-between gap-3">
+            <dt class="text-neutral-500">{{ t('invoice.retention.due_date') }}</dt>
+            <dd>{{ retentionState.due_date ? formatDate(retentionState.due_date) : t('invoice.retention.until_completion') }}</dd>
+          </div>
+          <div class="flex justify-between gap-3 font-semibold">
+            <dt>{{ t('invoice.retention.amount_now') }}</dt>
+            <dd class="font-mono">{{ formatMoney(retentionState.amount_now, invoice.currency) }}</dd>
+          </div>
+          <div v-if="!retentionState.paid" class="flex justify-between gap-3">
+            <dt class="text-neutral-500">{{ t('invoice.retention.outstanding') }}</dt>
+            <dd class="font-mono">{{ formatMoney(retentionState.outstanding, invoice.currency) }}</dd>
+          </div>
+          <div v-if="invoice.retention_note" class="sm:col-span-2 text-neutral-600 pt-1">{{ invoice.retention_note }}</div>
+        </dl>
+      </div>
+
+      <Modal v-if="retentionDialogOpen" :title="t('invoice.retention.set_due_action')" width-class="max-w-sm" @close="retentionDialogOpen = false">
+        <div class="space-y-3" data-test="retention-dialog">
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.retention.due_date') }}</label>
+            <DateInput v-model="retentionDueDraft" class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
+            <p class="text-xs text-neutral-500 mt-1">{{ t('invoice.retention.due_date_hint') }}</p>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.retention.note') }}</label>
+            <input v-model="retentionNoteDraft" type="text" maxlength="255" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+          </div>
+          <DialogActions :actions="[
+            { key: 'cancel', label: t('common.cancel'), icon: 'x', variant: 'neutral', run: () => { retentionDialogOpen = false } },
+            { key: 'save', label: t('common.save'), icon: 'check', tier: 'primary', variant: 'primary', disabled: busy !== null, loading: busy === 'retention', run: saveRetention },
+          ]" />
+        </div>
+      </Modal>
 
       <!-- Platby (#89) — evidence úhrad faktury -->
       <div v-if="paymentsRelevant() && (payments.length > 0 || (invoice.paid_total ?? 0) > 0)"

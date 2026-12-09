@@ -312,6 +312,8 @@ export interface MatchSuggestionCandidate {
     currency: string
     due_date: string | null
     paid: boolean
+    /** Faktura s pozastávkou: část k úhradě nyní (k úhradě − pozastávka). */
+    amount_now?: number | null
   }
 }
 

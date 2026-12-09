@@ -52,6 +52,7 @@ import { rowKey } from '@/utils/rowKey'
 import { varsymbolSeriesType } from '@/utils/varsymbol'
 import { hasPaymentSchedule, isCalendarType } from '@/utils/invoiceCalendar'
 import { defaultNoteFor, noteAfterLanguageChange } from '@/pages/invoices/invoiceDefaultNote'
+import { emptyRetention, retentionAllowed, retentionAmount, retentionErrors, retentionFromInvoice, retentionPayload, retentionServerErrors, RETENTION_NOTE_MAX, type RetentionDraft, type RetentionField } from './invoiceRetention'
 import StockDescriptionField from '@/components/ui/StockDescriptionField.vue'
 import InvoiceTrackingPicker from './InvoiceTrackingPicker.vue'
 import { isReturnRow, preselectFromSearch, takenByOtherRows, trackingChoices, trackingKey, type TrackingChoice, type TrackingMode, type TrackingUnit } from './invoiceTracking'
@@ -1323,6 +1324,37 @@ const form = ref<{
   calendar_contract_ref: '',
 })
 
+// Pozastávka (zádržné): výjimečná volba v dalších volbách dokladu, jen u faktury.
+const retention = ref<RetentionDraft>(emptyRetention())
+const retentionServerErr = ref<Partial<Record<RetentionField, string>>>({})
+const retentionAvailable = computed(() => retentionAllowed(form.value.invoice_type))
+const retentionVisible = computed(() => retentionAvailable.value && retention.value.enabled)
+const retentionPreview = computed(() => retentionAmount(retention.value, computed_totals.value.with_vat))
+const retentionAmountNow = computed(() => Math.round((computed_totals.value.amount_to_pay - retentionPreview.value) * 100) / 100)
+const retentionClientErr = computed(() => retentionVisible.value
+  ? retentionErrors(retention.value, computed_totals.value, form.value.due_date)
+  : {})
+function retentionFieldError(field: RetentionField): string {
+  const key = retentionClientErr.value[field]
+  return key ? t(key, { max: RETENTION_NOTE_MAX }) : (retentionServerErr.value[field] ?? '')
+}
+function setRetentionMode(mode: RetentionDraft['mode']) {
+  if (retention.value.mode === mode) return
+  // Přepnutí zachová vypočtenou částku: z % na Kč ji předvyplní, z Kč na % dopočte procento.
+  const total = computed_totals.value.with_vat
+  if (mode === 'amount') {
+    retention.value.amount = retentionPreview.value > 0 ? retentionPreview.value : null
+  } else if (total > 0 && Number(retention.value.amount) > 0) {
+    retention.value.percent = Math.round(Number(retention.value.amount) / total * 10000) / 100
+  }
+  retention.value.mode = mode
+  retentionServerErr.value = {}
+}
+function toggleRetention(on: boolean) {
+  retention.value.enabled = on
+  retentionServerErr.value = {}
+}
+
 const { accountingView, accountingViewAllowed, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen, it => !isTextItem(it))
 
 // Recyklační příspěvek (§ 73 z. 542/2020 Sb.): řádek pod zbožím s recyklační kartou.
@@ -1811,6 +1843,7 @@ onMounted(async () => {
       payment_schedule: (inv.payment_schedule ?? []).map(r => ({ ...r })),
       calendar_contract_ref: inv.calendar_contract_ref ?? '',
     })
+    retention.value = retentionFromInvoice(inv)
     const status = inv.status === 'draft' ? null : invoiceVatStatusFromSnapshot(inv.supplier_snapshot)
     loadedVatStatus.value = status ? { date: form.value.tax_date || form.value.issue_date, status } : null
     numberSeriesId.value = inv.status === 'draft' ? (inv.number_series_id ?? undefined) : undefined
@@ -2550,10 +2583,12 @@ const activeDocFlags = computed(() => [
   nonVatWalkInOption.value && form.value.is_simplified && !form.value.client_id ? t('invoice.without_customer') : null,
   showPricesIncludeVatUI.value && form.value.prices_include_vat ? t('invoice.prices_include_vat') : null,
   showIncomeTaxExemptUI.value && form.value.income_tax_exempt ? t('invoice.income_tax_exempt') : null,
+  retentionVisible.value ? t('invoice.retention.title') : null,
 ].filter((flag): flag is string => flag !== null))
 const docOptionsNeedAttention = computed(() => !!simplifiedOnlyClientWarning.value
   || (form.value.is_simplified && !!simplifiedBlockedReason.value)
-  || (form.value.income_tax_exempt && showIncomeTaxExemptUI.value))
+  || (form.value.income_tax_exempt && showIncomeTaxExemptUI.value)
+  || Object.keys(retentionServerErr.value).length > 0)
 const showDocOptions = computed(() => !isPhone.value || docOptionsOpen.value || docOptionsNeedAttention.value)
 // Klasifikace, dimenze, poznámky, výkazy a přílohy: na telefonu za jedním řádkem
 // pod položkami. Rozepsaný výkaz nebo poznámka zůstávají vidět i sbalené.
@@ -3075,6 +3110,12 @@ async function submit() {
     error.value = t('invoice.amount_positive_required')
     return
   }
+  retentionServerErr.value = {}
+  const retentionErrorKey = Object.values(retentionClientErr.value)[0]
+  if (retentionErrorKey) {
+    error.value = t(retentionErrorKey, { max: RETENTION_NOTE_MAX })
+    return
+  }
   // Množství s víc desetinnými místy, než jednotka dovoluje (2036). Nezaokrouhluje se,
   // uživatel opraví vstup sám; server by stejný doklad odmítl 400.
   if (form.value.items.some(itemQtyTooPrecise)
@@ -3089,6 +3130,7 @@ async function submit() {
     await saveDocument(buildPayload(form.value.items))
   } catch (e: any) {
     error.value = apiErrorMessage(e, t('common.save_failed'))
+    retentionServerErr.value = retentionServerErrors(e)
     // Toast + scroll k bannéru — uživatel může být odscrollovaný dole u tlačítka Uložit.
     toast.error(error.value)
     await nextTick()
@@ -3134,6 +3176,7 @@ function buildPayload(items: InvoiceItem[]): InvoicePayload {
       discount_percent: form.value.discount_percent || 0,
       payment_method: form.value.payment_method,
       rounding_mode: form.value.rounding_mode,
+      ...retentionPayload(retention.value, form.value.invoice_type, computed_totals.value.with_vat),
       // Hotovostní vyrovnání (migrace 1327): pokladna se posílá JEN u formy úhrady
       // „Hotově" — jinak natvrdo null, ať přepnutí na převod zruší i dřív založený PPD.
       cash_register_id: form.value.payment_method === 'cash' ? form.value.cash_register_id : null,
@@ -3746,6 +3789,61 @@ useWindowTitle(
                   :placeholder="t('invoice.income_tax_exempt_reason_placeholder')"
                   class="w-full h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm"
                 />
+              </div>
+            </div>
+            <!-- Pozastávka (zádržné): výjimečná volba, bez zapnutí editor vypadá jako dřív. -->
+            <div v-if="retentionAvailable" data-test="retention-option">
+              <label class="flex items-center gap-2 text-sm text-neutral-700">
+                <input :checked="retention.enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600"
+                  data-test="retention-toggle" @change="toggleRetention(($event.target as HTMLInputElement).checked)" />
+                <span>{{ t('invoice.retention.title') }}</span>
+              </label>
+              <p v-if="!retention.enabled" class="max-md:hidden text-xs text-neutral-500 mt-1 ml-6">{{ t('invoice.retention.option_hint') }}</p>
+              <div v-if="retentionVisible" class="ml-6 mt-2 space-y-2" data-test="retention-section">
+                <div class="flex flex-wrap items-center gap-2">
+                  <div role="tablist" :aria-label="t('invoice.retention.mode_label')" class="inline-flex gap-1 rounded-lg bg-neutral-100 p-1">
+                    <button type="button" role="tab" :aria-selected="retention.mode === 'percent'" data-test="retention-mode-percent"
+                      class="cursor-pointer min-h-8 rounded-md px-3 text-sm transition whitespace-nowrap"
+                      :class="retention.mode === 'percent' ? 'bg-surface text-primary-700 font-medium shadow-sm' : 'text-neutral-600'"
+                      @click="setRetentionMode('percent')">%</button>
+                    <button type="button" role="tab" :aria-selected="retention.mode === 'amount'" data-test="retention-mode-amount"
+                      class="cursor-pointer min-h-8 rounded-md px-3 text-sm transition whitespace-nowrap"
+                      :class="retention.mode === 'amount' ? 'bg-surface text-primary-700 font-medium shadow-sm' : 'text-neutral-600'"
+                      @click="setRetentionMode('amount')">{{ form.currency }}</button>
+                  </div>
+                  <div class="relative w-32">
+                    <input v-if="retention.mode === 'percent'" v-model.number="retention.percent" type="number" min="0" max="100" step="0.01"
+                      :aria-label="t('invoice.retention.percent')" data-test="retention-percent"
+                      class="w-full h-9 pl-2 pr-7 border border-neutral-300 rounded text-right font-mono text-sm" />
+                    <input v-else v-model.number="retention.amount" type="number" min="0" step="0.01"
+                      :aria-label="t('invoice.retention.amount')" data-test="retention-amount"
+                      class="w-full h-9 pl-2 pr-10 border border-neutral-300 rounded text-right font-mono text-sm" />
+                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 text-sm pointer-events-none">{{ retention.mode === 'percent' ? '%' : form.currency }}</span>
+                  </div>
+                  <span v-if="retention.mode === 'percent'" class="text-sm font-mono text-neutral-700" data-test="retention-preview">
+                    {{ formatMoney(retentionPreview, form.currency) }}
+                  </span>
+                </div>
+                <p v-if="retentionFieldError('retention_percent') || retentionFieldError('retention_amount')" class="text-xs text-danger-600" data-test="retention-amount-error">
+                  {{ retentionFieldError('retention_percent') || retentionFieldError('retention_amount') }}
+                </p>
+                <div>
+                  <label :for="`${pageId}-retention-due`" class="block text-xs text-neutral-500 mb-1">{{ t('invoice.retention.due_date') }}</label>
+                  <DateInput :id="`${pageId}-retention-due`" v-model="retention.due_date" data-test="retention-due-date"
+                    class="w-full h-9 px-3 border border-neutral-300 rounded-md" />
+                  <p v-if="retentionFieldError('retention_due_date')" class="text-xs text-danger-600 mt-1">{{ retentionFieldError('retention_due_date') }}</p>
+                  <p v-else-if="!retention.due_date" class="text-xs text-neutral-500 mt-1">{{ t('invoice.retention.until_completion') }}</p>
+                </div>
+                <div>
+                  <input v-model="retention.note" type="text" :maxlength="RETENTION_NOTE_MAX" data-test="retention-note"
+                    :placeholder="t('invoice.retention.note_placeholder')" :aria-label="t('invoice.retention.note')"
+                    class="w-full h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm" />
+                  <p v-if="retentionFieldError('retention_note')" class="text-xs text-danger-600 mt-1">{{ retentionFieldError('retention_note') }}</p>
+                </div>
+                <div class="flex justify-between text-sm font-semibold" data-test="retention-amount-now">
+                  <span>{{ t('invoice.retention.amount_now') }}</span>
+                  <span class="font-mono">{{ formatMoney(retentionAmountNow, form.currency) }}</span>
+                </div>
               </div>
             </div>
             </div>
@@ -4594,6 +4692,16 @@ useWindowTitle(
               <dt>{{ t('invoice.totals.amount_due') }}</dt>
               <dd class="font-mono">{{ formatMoney(computed_totals.amount_to_pay, form.currency) }}</dd>
             </div>
+            <template v-if="retentionVisible && retentionPreview > 0">
+              <div class="flex justify-between text-sm text-neutral-600 pt-2" data-test="summary-retention">
+                <dt>{{ retention.mode === 'percent' && retention.percent ? t('invoice.retention.summary_percent', { percent: formatPercent(retention.percent) }) : t('invoice.retention.title') }}</dt>
+                <dd class="font-mono">−{{ formatMoney(retentionPreview, form.currency) }}</dd>
+              </div>
+              <div class="flex justify-between text-base font-semibold pt-1">
+                <dt>{{ t('invoice.retention.amount_now') }}</dt>
+                <dd class="font-mono">{{ formatMoney(retentionAmountNow, form.currency) }}</dd>
+              </div>
+            </template>
             <div v-if="isRefundInvoice" class="flex justify-between text-base font-semibold pt-1" data-test="refund-total">
               <dt>{{ t('refundInvoice.amount_to_refund') }}</dt>
               <dd class="font-mono">{{ formatMoney(-computed_totals.amount_to_pay, form.currency) }}</dd>

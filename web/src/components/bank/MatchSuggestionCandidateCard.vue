@@ -45,6 +45,9 @@ function flagLabel(flag: string): string {
         </div>
         <div v-if="candidate.display.party" class="text-xs text-neutral-500 truncate">{{ candidate.display.party }}</div>
         <div class="mt-1 font-mono text-sm">{{ formatMoney(candidate.display.amount, candidate.display.currency) }}</div>
+        <div v-if="candidate.display.amount_now != null" class="text-xs text-neutral-500" data-test="match-candidate-amount-now">
+          {{ t('invoice.retention.amount_now') }}: <span class="font-mono">{{ formatMoney(candidate.display.amount_now, candidate.display.currency) }}</span>
+        </div>
         <div v-if="candidate.display.due_date" class="text-xs text-neutral-500">{{ t('bank.match_v2.due_date', { date: formatDate(candidate.display.due_date) }) }}</div>
       </div>
       <div v-if="!dense" class="flex flex-col items-end gap-2">

@@ -27791,7 +27791,12 @@
       "price_level": "cenová hladina dokladu",
       "items": "položky",
       "exchange_rate": "kurz",
-      "exchange_rate_date": "datum kurzu"
+      "exchange_rate_date": "datum kurzu",
+      "retention_mode": "režim pozastávky",
+      "retention_percent": "procento pozastávky",
+      "retention_amount": "částka pozastávky",
+      "retention_due_date": "splatnost pozastávky",
+      "retention_note": "poznámka k pozastávce"
     },
     "more_actions": "Další akce",
     "items": "Položky",
@@ -28428,6 +28433,39 @@
       "add_missing": "Doplnit recyklační příspěvky",
       "weight_missing": "Recyklační příspěvek za kg nelze spočítat, karta nemá hmotnost: {items}. Doplňte hmotnost na skladové kartě.",
       "rate_missing": "Recyklační příspěvek nelze přepočíst do měny dokladu, chybí kurz: {items}."
+    },
+    "retention": {
+      "title": "Pozastávka",
+      "option_hint": "Zadržená část ceny splatná později, např. po dokončení díla.",
+      "mode_label": "Zadání pozastávky",
+      "percent": "Pozastávka v procentech",
+      "amount": "Částka pozastávky",
+      "due_date": "Splatnost pozastávky",
+      "due_date_hint": "Prázdné = do dokončení díla / dle smlouvy.",
+      "until_completion": "do dokončení díla / dle smlouvy",
+      "until_completion_short": "do dokončení díla",
+      "due_on": "splatná {date}",
+      "note": "Poznámka k pozastávce",
+      "note_placeholder": "Poznámka k pozastávce (nepovinné)",
+      "amount_now": "K úhradě nyní",
+      "payable_now": "Zbývá uhradit nyní",
+      "outstanding": "Neuhrazená pozastávka",
+      "summary_percent": "Pozastávka {percent}",
+      "public_label": "Pozastávka ({due})",
+      "public_label_percent": "Pozastávka {percent} ({due})",
+      "error_percent": "Procento pozastávky musí být větší než 0 a menší než 100.",
+      "error_amount": "Pozastávka musí být větší než 0 a menší než částka k úhradě.",
+      "error_due_date": "Splatnost pozastávky nesmí být dřív než splatnost faktury.",
+      "error_note": "Poznámka k pozastávce může mít nejvýš {max} znaků.",
+      "status_paid": "Uhrazena",
+      "status_unpaid": "Neuhrazena",
+      "status_due": "Splatná",
+      "status_overdue": "Po splatnosti",
+      "set_due_action": "Nastavit splatnost pozastávky",
+      "saved": "Splatnost pozastávky uložena",
+      "pay_without": "Uhrazeno bez pozastávky",
+      "filter_open": "Otevřené pozastávky",
+      "row_title": "Neuhrazená pozastávka {amount}, splatnost: {due}"
     }
   },
   "status": {
@@ -29321,7 +29359,8 @@
       "fee_gap": "Platba je nižší o {amount} - vypadá jako stržený poplatek (navrhneme zaúčtování 568)",
       "vs_typo": "Překlep ve VS se nikdy nepáruje automaticky",
       "currency_mismatch": "Měny nesedí - zkontrolujte přepočet",
-      "proforma": "Zálohová faktura - potvrďte ručně"
+      "proforma": "Zálohová faktura - potvrďte ručně",
+      "retention_now": "Platba části k úhradě nyní (bez pozastávky)"
     },
     "match_failed": "Párování selhalo",
     "advance_final_force_confirm": "Jde opravdu o doplatek této faktury, ne o platbu zálohy? Potvrzením platbu spárujete s fakturou.",

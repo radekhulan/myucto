@@ -27791,7 +27791,12 @@
       "price_level": "document price level",
       "items": "items",
       "exchange_rate": "exchange rate",
-      "exchange_rate_date": "exchange rate date"
+      "exchange_rate_date": "exchange rate date",
+      "retention_mode": "retention mode",
+      "retention_percent": "retention percentage",
+      "retention_amount": "retention amount",
+      "retention_due_date": "retention due date",
+      "retention_note": "retention note"
     },
     "more_actions": "More actions",
     "items": "Items",
@@ -28428,6 +28433,39 @@
       "add_missing": "Add recycling fees",
       "weight_missing": "The per-kg recycling fee cannot be calculated, the stock item has no weight: {items}. Add the weight on the stock item.",
       "rate_missing": "The recycling fee cannot be converted to the document currency, the exchange rate is missing: {items}."
+    },
+    "retention": {
+      "title": "Retention",
+      "option_hint": "Part of the price withheld and payable later, e.g. after the work is completed.",
+      "mode_label": "Retention entry",
+      "percent": "Retention percentage",
+      "amount": "Retention amount",
+      "due_date": "Retention due date",
+      "due_date_hint": "Empty = upon completion of the work / per contract.",
+      "until_completion": "upon completion of the work / per contract",
+      "until_completion_short": "upon completion",
+      "due_on": "due {date}",
+      "note": "Retention note",
+      "note_placeholder": "Retention note (optional)",
+      "amount_now": "Payable now",
+      "payable_now": "Remaining payable now",
+      "outstanding": "Unpaid retention",
+      "summary_percent": "Retention {percent}",
+      "public_label": "Retention ({due})",
+      "public_label_percent": "Retention {percent} ({due})",
+      "error_percent": "Retention percentage must be greater than 0 and less than 100.",
+      "error_amount": "Retention must be greater than 0 and less than the amount due.",
+      "error_due_date": "Retention due date cannot be earlier than the invoice due date.",
+      "error_note": "Retention note can have at most {max} characters.",
+      "status_paid": "Paid",
+      "status_unpaid": "Unpaid",
+      "status_due": "Due",
+      "status_overdue": "Overdue",
+      "set_due_action": "Set retention due date",
+      "saved": "Retention due date saved",
+      "pay_without": "Paid without retention",
+      "filter_open": "Open retentions",
+      "row_title": "Unpaid retention {amount}, due: {due}"
     }
   },
   "status": {
@@ -29321,7 +29359,8 @@
       "fee_gap": "Short by {amount} — looks like a deducted fee (568 posting will be suggested)",
       "vs_typo": "VS typos are never matched automatically",
       "currency_mismatch": "Currency mismatch — verify the conversion",
-      "proforma": "Proforma invoice — confirm manually"
+      "proforma": "Proforma invoice — confirm manually",
+      "retention_now": "Payment of the part payable now (excluding retention)"
     },
     "match_failed": "Match failed",
     "advance_final_force_confirm": "Is this really a top-up payment of this invoice, not the advance payment? Confirming matches the payment with the invoice.",
