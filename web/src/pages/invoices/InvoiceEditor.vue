@@ -3834,7 +3834,7 @@ useWindowTitle(
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
             <tr>
               <th class="px-3 py-2 text-left font-medium w-8"></th>
-              <th class="px-3 py-2 text-left font-medium">{{ t('invoice.items_table.description') }}</th>
+              <th class="px-3 py-2 text-left font-medium min-w-48" data-test="item-description-header">{{ t('invoice.items_table.description') }}</th>
               <th class="px-3 py-2 text-right font-medium w-20">{{ t('invoice.items_table.qty') }}</th>
               <!-- w-20: do 64 px se select s vlastní šipkou nevejde tak, aby byla
                    vidět vybraná jednotka. -->

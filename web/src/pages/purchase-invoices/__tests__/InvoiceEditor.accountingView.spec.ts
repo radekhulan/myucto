@@ -246,4 +246,13 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     expect(panel.exists()).toBe(true)
     expect(panel.element.previousElementSibling?.contains(wrapper.get('[data-test="accounting-view-toggle"]').element)).toBe(true)
   })
+
+  it('v úzkém formuláři má popis minimální šířku a účet je kompaktní', async () => {
+    const wrapper = await mounted({ posting_open: true })
+    expect(wrapper.get('[data-test="item-description-header"]').classes()).toContain('min-w-48')
+    const account = wrapper.findAll('[data-test="item-account-column"]')[0]
+    expect(account.classes()).toContain('text-xs')
+    expect(account.attributes('title')).toBe('purchase_invoice.items.expense_account_default')
+    expect(wrapper.findAll('[data-test="item-kind-compact"]')[0].classes()).toContain('text-xs')
+  })
 })

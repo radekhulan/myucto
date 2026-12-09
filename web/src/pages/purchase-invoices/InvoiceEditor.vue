@@ -1234,6 +1234,12 @@ function expenseAccountDefaultLabel(it: PurchaseInvoiceItem): string {
   const account = editorPosting.itemDefaultAccount(form.value.items.indexOf(it))
   return account ? t('purchase_invoice.items.expense_account_default_resolved', { account }) : t('purchase_invoice.items.expense_account_default')
 }
+function expenseAccountTitle(it: PurchaseInvoiceItem): string {
+  const code = it.expense_account_code
+  if (!code) return expenseAccountDefaultLabel(it)
+  const account = accountsForExpenseKind(it.expense_kind).find(a => a.account_code === code)
+  return account ? `${code} ${account.name}` : code
+}
 function toggleItemDetails(it: PurchaseInvoiceItem) {
   if (itemDetailsOpen.has(it)) itemDetailsOpen.delete(it)
   else itemDetailsOpen.add(it)
@@ -2600,12 +2606,12 @@ useWindowTitle(
         <table class="w-full text-sm border-collapse">
           <thead>
             <tr class="text-xs text-neutral-500 bg-neutral-50">
-              <th class="text-left py-2 pl-5 pr-2 font-normal">{{ t('purchase_invoice.items.description') }}</th>
+              <th class="text-left py-2 pl-5 pr-2 font-normal min-w-48" data-test="item-description-header">{{ t('purchase_invoice.items.description') }}</th>
               <th class="text-right py-2 px-1 font-normal w-20">{{ t('purchase_invoice.items.quantity') }}</th>
               <th class="text-left py-2 px-1 font-normal w-20">{{ t('purchase_invoice.items.unit') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ unitPriceHeaderLabel }}</th>
               <th class="text-left py-2 px-1 font-normal w-24">{{ t('purchase_invoice.items.vat_rate') }}</th>
-              <th class="text-left py-2 px-1 font-normal" :class="accountColumn ? 'w-64' : 'w-36'">{{ accountColumn ? t('purchase_invoice.items.account_column') : t('purchase_invoice.items.expense_kind') }}</th>
+              <th class="text-left py-2 px-1 font-normal" :class="accountColumn ? 'w-44' : 'w-36'">{{ accountColumn ? t('purchase_invoice.items.account_column') : t('purchase_invoice.items.expense_kind') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ t('purchase_invoice.items.total_with_vat') }}</th>
               <th class="w-10 pr-3"></th>
             </tr>
@@ -2663,9 +2669,9 @@ useWindowTitle(
               <td class="py-2 px-1 align-top">
                 <div class="flex items-center gap-1">
                   <select v-if="accountColumn" v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
-                    :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : undefined"
+                    :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : expenseAccountTitle(it)"
                     :disabled="hasVatAllocations" data-test="item-account-column"
-                    class="min-w-0 flex-1 h-9 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900 disabled:bg-neutral-100 disabled:text-neutral-500">
+                    class="min-w-0 w-full flex-1 h-9 px-1 border border-neutral-300 rounded bg-surface text-xs text-neutral-900 text-ellipsis disabled:bg-neutral-100 disabled:text-neutral-500">
                     <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
                     <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
                       :value="it.expense_account_code">{{ it.expense_account_code }}</option>
