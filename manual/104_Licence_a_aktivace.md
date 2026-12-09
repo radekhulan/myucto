@@ -348,7 +348,10 @@ Server účtuje při navýšení jen poměrný doplatek do konce aktuálního ob
 z uložené karty. U předplatného placeného fakturou (typicky roční) se kartou
 zaplatí jen jednorázově tato změna; předplatné se dál platí fakturou a konec
 zaplaceného období se nemění. Opakované potvrzení vede na tutéž platbu, takže
-se nic nezaplatí dvakrát. Snížení se naplánuje od dalšího období bez vratky.
+se nic nezaplatí dvakrát. Když GoPay při navýšení počtu uživatelů dosáhne
+denního limitu automatických plateb, objeví se odkaz k jednorázové úhradě
+kartou. Pro příští obnovu se použije dosud uložená karta. Snížení se naplánuje
+od dalšího období bez vratky.
 
 Z ročního předplatného zpátky na měsíční se z aplikace přejít nedá a už
 zaplacenou roční licenci nelze prodloužit dopředu o další rok. Další rok se

@@ -26239,6 +26239,7 @@
     "upgrade_failed": "The increase failed. Please try again.",
     "change_pending": "The payment is processing. We are actively checking its status; do not submit the change again.",
     "card_payment_cta": "Pay by card",
+    "recurrence_daily_limit": "GoPay has reached the daily limit on automatic payments. Pay the additional amount as a one-time card payment. We will use your saved card for the next renewal.",
     "card_payment_hint": "The card payment covers only this change. You keep paying the subscription by invoice and the end of the paid period does not change. The change applies automatically once paid.",
     "pay_other_card_cta": "Pay with another card",
     "change_scheduled": "The change is scheduled for the next period ({date}). The current paid period is not refunded.",

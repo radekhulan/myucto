@@ -599,6 +599,25 @@ final class LicenseUpgradeActionTest extends TestCase
         self::assertSame(UpgradeLicenseAction::CARD_PAYMENT_REQUIRED_MESSAGE, $error['message']);
     }
 
+    public function testRecurrenceDailyLimitForwardsCheckoutWithoutRenewing(): void
+    {
+        $payUrl = 'https://myucto.cz/platba-navrat?t=seat';
+        $this->seedActivated();
+        $this->client->expects($this->once())
+            ->method('upgrade')
+            ->willReturn(['ok' => false, 'error' => 'recurrence_daily_limit', 'order_id' => 42, 'pay_url' => $payUrl]);
+        $this->client->expects($this->never())->method('renew');
+
+        $resp = $this->upgrade->__invoke($this->adminRequest(['users' => 5, 'quote_token' => 'quote-1']), new Psr7Response());
+
+        self::assertSame(422, $resp->getStatusCode());
+        $error = $this->body($resp)['error'];
+        self::assertSame('recurrence_daily_limit', $error['code']);
+        self::assertSame('42', $error['order_id']);
+        self::assertSame($payUrl, $error['pay_url']);
+        self::assertStringContainsString('denního limitu', $error['message']);
+    }
+
     public function testTierCardPaymentRequiredForwardsPayUrlWithExplanation(): void
     {
         $this->seedActivated();

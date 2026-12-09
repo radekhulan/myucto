@@ -26239,6 +26239,7 @@
     "upgrade_failed": "Navýšení se nezdařilo. Zkuste to prosím znovu.",
     "change_pending": "Platba se zpracovává. Stav aktivně ověřujeme; změnu neobjednávejte znovu.",
     "card_payment_cta": "Zaplatit kartou",
+    "recurrence_daily_limit": "GoPay dosáhl denního limitu automatických plateb. Doplatek zaplaťte jednorázově kartou. Pro příští obnovu použijeme dosud uloženou kartu.",
     "card_payment_hint": "Kartou zaplatíte jen tuto změnu. Předplatné dál platíte fakturou a konec zaplaceného období se nemění. Po zaplacení se změna projeví sama.",
     "pay_other_card_cta": "Zaplatit jinou kartou",
     "change_scheduled": "Změna je naplánovaná od dalšího období ({date}). Za aktuální zaplacené období se peníze nevracejí.",
