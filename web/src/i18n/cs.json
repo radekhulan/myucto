@@ -24865,7 +24865,7 @@
       "expense_kind_unset": "Neurčeno",
       "expense_account": "Účet položky",
       "expense_account_default": "Účet podle druhu nákladu",
-      "expense_account_default_resolved": "Podle druhu nákladu: {account}",
+      "expense_account_default_resolved": "{account} (výchozí)",
       "account_column": "Účet",
       "details_open": "Zobrazit účet, členění DPH a kód zboží položky",
       "details_close": "Skrýt účet, členění DPH a kód zboží položky",
@@ -27232,7 +27232,7 @@
       "hint": "Účet jednotlivých položek: výnosový, u přefakturace i rozvahový (kromě saldokontních, daňových a peněžních účtů). Prázdné pole = účet produktu, jeho kategorie, pravidlo výnosů, jinak předkontace faktury.",
       "label": "Účet položky",
       "placeholder": "podle produktu / dokladu",
-      "placeholder_resolved": "podle produktu / dokladu: {account}"
+      "placeholder_resolved": "{account} (výchozí)"
     },
     "item_details": {
       "open": "Zobrazit podrobnosti položky",
