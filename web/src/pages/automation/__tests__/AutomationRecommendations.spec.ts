@@ -3,10 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 
 const mocks = vi.hoisted(() => ({
-  list: vi.fn(), queue: vi.fn(), getJob: vi.fn(), startJob: vi.fn(), push: vi.fn(), refresh: vi.fn(), clearPermissions: vi.fn(), canWrite: vi.fn(),
+  list: vi.fn(), queue: vi.fn(), getJob: vi.fn(), startJob: vi.fn(), apply: vi.fn(), dismiss: vi.fn(), restore: vi.fn(), push: vi.fn(), refresh: vi.fn(), clearPermissions: vi.fn(), canWrite: vi.fn(),
   supplier: { currentSupplierId: 1, setSupplier: vi.fn() },
 }))
-vi.mock('@/api/automationRecommendations', () => ({ automationRecommendationsApi: { list: mocks.list, refresh: mocks.queue, getJob: mocks.getJob, startJob: mocks.startJob } }))
+vi.mock('@/api/automationRecommendations', () => ({ automationRecommendationsApi: { list: mocks.list, refresh: mocks.queue, getJob: mocks.getJob, startJob: mocks.startJob, apply: mocks.apply, dismiss: mocks.dismiss, restore: mocks.restore } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, locale: ref('cs') }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => mocks.supplier }))
@@ -281,5 +281,75 @@ describe('automation recommendations', () => {
     await flushPromises()
     expect(mocks.startJob).toHaveBeenCalledTimes(2)
     expect(wrapper.findComponent({ name: 'ImportJobProgress' }).exists()).toBe(true)
+  })
+})
+
+describe('automation recommendation state and bulk rules', () => {
+  const evidence = { matched: 4, last_seen: '2099-01-01', impact_count_6m: 4, impact_amount_6m: 5000, posted: 4, agree: 4, match_rate: 1, unposted_open: 1 }
+  const good = {
+    ...row, id: 'bank_rule:good', type: 'bank_rule', action: 'create_bank_rule', document_id: null, item_id: null,
+    confidence: 1, reason: 'repeated_bank_pattern', is_good: true, impact_score: 5000, occurrence_count: 4, samples: [], evidence,
+    rule_payload: { name: 'Synthetic fee', direction: 'outgoing', debit_account_code: '568', credit_account_code: '221', message_contains: 'poplatek' },
+  }
+  const weak = { ...good, id: 'bank_rule:weak', is_good: false, confidence: 0.6 }
+  const group = {
+    ...good, id: 'bank_rule_group:payroll', action: 'create_bank_rule_group', reason: 'repeated_bank_pattern_group', rule_payload: null, evidence: null,
+    group: { kind: 'payroll', direction: 'outgoing', debit_account_code: '331', credit_account_code: '221', payroll_employees: 1,
+      members: [{ id: 'bank_rule:m1', name: 'Synthetic A', occurrence_count: 3, confidence: 1, is_good: true, impact_score: 1 }, { id: 'bank_rule:m2', name: 'Synthetic B', occurrence_count: 3, confidence: 1, is_good: true, impact_score: 1 }] },
+  }
+  const posting = { ...row, id: 'post_purchase:2:9', type: 'post_purchase', action: 'post_document', rule_payload: null, lines: [], preview_error: 'Synthetic unbalanced entry', confidence: 0 }
+  const state = (items: unknown[]) => ({ ...response, items, total: items.length, state_counts: { active: items.length, snoozed: 0, dismissed: 3 }, good_total: 1, account_names: { 2: { 568: 'Synthetic fees' } } })
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    mocks.supplier.currentSupplierId = 2
+    mocks.canWrite.mockReturnValue(true)
+    mocks.getJob.mockResolvedValue(null)
+    mocks.apply.mockResolvedValue({ created: 1, existing: 0, skipped: [], rule_ids: [5], applied: ['bank_rule:good'] })
+    mocks.dismiss.mockResolvedValue({ updated: 1 })
+  })
+
+  it('preselects only good recommendations and creates them in one step', async () => {
+    mocks.list.mockResolvedValue(state([good, weak]))
+    const wrapper = render([2])
+    await flushPromises()
+    const boxes = wrapper.findAll('[data-test="recommendation-select"]')
+    expect(boxes.map(box => (box.element as HTMLInputElement).checked)).toEqual([true, false])
+    expect(wrapper.text()).toContain('568 Synthetic fees')
+    await wrapper.find('[data-test="recommendation-bulk-apply"]').trigger('click')
+    await flushPromises()
+    expect(mocks.apply).toHaveBeenCalledWith(['bank_rule:good'], {})
+  })
+
+  it('creates per-counterparty rules of a merged group without a common text', async () => {
+    mocks.list.mockResolvedValue(state([group]))
+    const wrapper = render([2])
+    await flushPromises()
+    expect(wrapper.text()).toContain('automation.recommendations.group_payroll')
+    expect(wrapper.text()).toContain('automation.recommendations.group_payroll_employees')
+    await wrapper.find('[data-test="recommendation-bulk-apply"]').trigger('click')
+    await flushPromises()
+    expect(mocks.apply).toHaveBeenCalledWith(['bank_rule_group:payroll'], { 'bank_rule_group:payroll': { mode: 'members' } })
+  })
+
+  it('dismisses by stable id and lists dismissed recommendations in their own tab', async () => {
+    mocks.list.mockResolvedValue(state([good]))
+    const wrapper = render([2])
+    await flushPromises()
+    await wrapper.find('[data-test="recommendation-dismiss"]').trigger('click')
+    await flushPromises()
+    expect(mocks.dismiss).toHaveBeenCalledWith(['bank_rule:good'], 'dismissed')
+    const tabs = wrapper.find('[data-test="recommendation-state-tabs"]').findAll('[role="tab"]')
+    await tabs.find(tab => tab.text().includes('automation.recommendations.state_dismissed'))!.trigger('click')
+    await flushPromises()
+    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'dismissed' }))
+  })
+
+  it('keeps a document whose preview fails visible with the reason', async () => {
+    mocks.list.mockResolvedValue(state([posting]))
+    const wrapper = render([2])
+    await flushPromises()
+    expect(wrapper.find('[data-test="recommendation-preview-error"]').text()).toContain('automation.recommendations.preview_reason')
+    expect(wrapper.text()).not.toContain('automation.recommendations.action_post_document')
   })
 })

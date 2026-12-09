@@ -16,6 +16,8 @@ const props = defineProps<{
   rule?: BankPostingRule | null
   /** Prefill payload pro create (learned hint / z transakce). */
   prefill?: Partial<BankPostingRulePayload>
+  /** Původ nového pravidla pro auditní log (doporučení, průvodce, asistent). */
+  origin?: 'recommendation' | 'wizard' | 'assistant' | 'manual'
   /** Základ částky pro helper „± %" (z transakce). */
   baseAmount?: number
   /**
@@ -170,7 +172,7 @@ async function save() {
         emit('saved', res.rule, res)
         return
       }
-      const res = await bankPostingApi.createRule({ ...payload, backfill_suggestions: backfill.value })
+      const res = await bankPostingApi.createRule({ ...payload, backfill_suggestions: backfill.value, ...(props.origin ? { origin: props.origin } : {}) })
       const msg = res.backfilled && res.backfilled > 0
         ? t('bank.posting.rule_created_backfilled', { count: res.backfilled })
         : t('common.saved')

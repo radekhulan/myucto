@@ -24,6 +24,9 @@ import BulkImpactDialog from '@/components/automation/BulkImpactDialog.vue'
 import RejectReasonDialog from '@/components/automation/RejectReasonDialog.vue'
 import SourceDetailDrawer from '@/components/automation/SourceDetailDrawer.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import PracticeOverview from '@/components/automation/PracticeOverview.vue'
+import UnevaluatedPanel from '@/components/automation/UnevaluatedPanel.vue'
+import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 
 type CockpitTab = AutomationFeedTab | 'recommendations' | 'rules' | 'checklist' | 'history'
 const route = useRoute(); const router = useRouter(); const { t } = useI18n()
@@ -51,6 +54,17 @@ const sort = ref('default')
 const direction = ref('desc')
 const from = ref('')
 const to = ref('')
+const reason = ref('')
+const reasonCounts = ref<Record<string, number>>({})
+const filtersOpen = ref(false)
+/** Hromadná náprava skupiny „Vyžaduje zásah" podle důvodu (jedna akce místo stovek karet). */
+const reasonActions: Record<string, { path: string; query?: Record<string, string>; label: string }> = {
+  period_closed: { path: '/accounting/periods', label: 'automation.reason_group.open_periods' },
+  rule_disabled: { path: '/automation', query: { tab: 'rules' }, label: 'automation.reason_group.open_rules' },
+  missing_document: { path: '/document-requests', label: 'automation.reason_group.open_requests' },
+  document_not_posted: { path: '/automation', query: { tab: 'recommendations' }, label: 'automation.reason_group.open_recommendations' },
+}
+const reasonTabs = computed(() => Object.entries(reasonCounts.value).map(([code, count]) => ({ code, count })))
 const items = ref<AutomationFeedItem[]>([])
 const selectedIds = ref<string[]>([])
 const stats = ref<{ automation_rate: number; saved_seconds: number } | null>(null)
@@ -137,6 +151,7 @@ async function load() {
       max_amount: maxAmount.value || undefined,
       sort: sort.value,
       direction: direction.value,
+      reason: feedTab.value === 'needs_input' && reason.value ? reason.value : undefined,
       from: effectiveFrom,
       to: effectiveTo,
       page: page.value,
@@ -149,6 +164,7 @@ async function load() {
     }
     items.value = result.items
     total.value = result.total
+    reasonCounts.value = result.reason_counts ?? {}
     for (const item of result.items) {
       if (item.operation_type && !seenOperations.value.includes(item.operation_type)) {
         seenOperations.value.push(item.operation_type)
@@ -304,7 +320,8 @@ useHotkey('j', e=>{if(!editableTarget(e)){e.preventDefault();move(1)}}); useHotk
 useHotkey('enter', e=>{if(!editableTarget(e)){e.preventDefault();feedRef.value?.toggleAt(cursor.value)}}); useHotkey('a', e=>{if(!editableTarget(e)){e.preventDefault();feedRef.value?.approveAt(cursor.value)}})
 useHotkey('x', e=>{if(!editableTarget(e)){e.preventDefault();feedRef.value?.rejectAt(cursor.value)}}); useHotkey('shift+a', e=>{if(!editableTarget(e)){e.preventDefault();void bulkApprove()}})
 useHotkey('1', e=>{if(!editableTarget(e))changeTab('auto')}); useHotkey('2', e=>{if(!editableTarget(e))changeTab('pending')}); useHotkey('3', e=>{if(!editableTarget(e))changeTab('needs_input')})
-watch([tab, selectedSupplier, source, operationType, minConfidence, minAmount, maxAmount, sort, direction, from, to], () => {
+watch([tab, selectedSupplier], () => { reason.value = '' })
+watch([tab, selectedSupplier, source, operationType, minConfidence, minAmount, maxAmount, sort, direction, from, to, reason], () => {
   selectedIds.value = []
   if (page.value !== 1) page.value = 1
   else void load()
@@ -331,8 +348,11 @@ onMounted(async () => {
         <div v-if="stats && feedTab" class="rounded-lg bg-primary-50 px-4 py-3 text-primary-700"><strong>{{ t('automation.rate_label',{pct:rate}) }}</strong><div class="text-xs">{{ t('automation.stats.saved_time',{minutes:Math.round(stats.saved_seconds/60)}) }}</div></div>
       </div>
     </header>
-    <div class="flex flex-wrap gap-2 border-b border-neutral-200 pb-2"><button v-for="name in tabs" :key="name" @click="changeTab(name)" class="cursor-pointer rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap" :class="tab===name ? (name==='needs_input'?'bg-danger-50 text-danger-600':name==='pending'?'bg-warning-50 text-warning-600':'bg-primary-50 text-primary-700'):'text-neutral-600 hover:bg-neutral-100'">{{ t(`automation.tab_${name}`, ['auto','pending','needs_input'].includes(name) ? { n: countForFeedTab(name) } : {}) }}</button></div>
-    <div v-if="feedTab" class="flex flex-wrap items-end gap-3 rounded-lg border border-neutral-200 bg-surface p-4">
+    <PracticeOverview />
+    <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200"><button v-for="name in tabs" :key="name" type="button" role="tab" :aria-selected="tab===name" @click="changeTab(name)" class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tab===name ? (name==='needs_input'?'border-danger-500 font-medium text-danger-600':name==='pending'?'border-warning-500 font-medium text-warning-700':'border-primary-600 font-medium text-primary-700'):'border-transparent text-neutral-600 hover:text-neutral-900'">{{ t(`automation.tab_${name}`, ['auto','pending','needs_input'].includes(name) ? { n: countForFeedTab(name) } : {}) }}</button></div>
+    <UnevaluatedPanel v-if="currentSupplier && (feedTab || tab === 'recommendations')" :key="`unevaluated-${currentSupplier.id}`" :supplier-id="currentSupplier.id" :highlight="route.query.evaluate === '1'" @evaluated="refresh" />
+    <button v-if="feedTab" type="button" class="md:hidden" :class="btnOutline('neutral')" :aria-expanded="filtersOpen" data-test="cockpit-filters-toggle" @click="filtersOpen = !filtersOpen"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.funnel" /></svg>{{ t(filtersOpen ? 'automation.filters_hide' : 'automation.filters_show') }}</button>
+    <div v-if="feedTab" class="flex-wrap items-end gap-3 rounded-lg border border-neutral-200 bg-surface p-4" :class="filtersOpen ? 'flex' : 'hidden md:flex'" data-test="cockpit-filters">
       <template v-if="feedTab">
         <label class="text-xs text-neutral-500"><span>{{ t('automation.filter_source') }}</span><select v-model="source" class="mt-1 block rounded border border-neutral-300 px-3 py-2 text-sm"><option value="">{{ t('common.all') }}</option><option v-for="item in sourceOptions" :key="item.value" :value="item.value">{{ t(`automation.source.${item.label}`) }}</option></select></label>
         <label class="text-xs text-neutral-500"><span>{{ t('automation.filter_operation') }}</span><select v-model="operationType" class="mt-1 block max-w-48 rounded border border-neutral-300 px-3 py-2 text-sm"><option value="">{{ t('common.all') }}</option><option v-for="operation in operationOptions" :key="operation" :value="operation">{{ operationLabel(operation) }}</option></select></label>
@@ -350,6 +370,16 @@ onMounted(async () => {
       <button :disabled="busy" class="whitespace-nowrap rounded border border-danger-300 px-4 py-2 text-sm font-medium text-danger-600" @click="rejectTarget='bulk'">{{ t('automation.bulk_reject',{count:selectedIds.length}) }}</button>
       <button :disabled="busy" class="whitespace-nowrap rounded bg-primary-600 px-4 py-2 text-sm font-medium text-white" @click="bulkApprove">{{ t('automation.bulk_approve',{count:selectedIds.length}) }}</button>
     </BulkActionBar>
+    <template v-if="feedTab === 'needs_input' && reasonTabs.length > 1">
+      <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" data-test="needs-input-reasons">
+        <button type="button" role="tab" :aria-selected="reason === ''" class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="reason === '' ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="reason = ''">{{ t('common.all') }}</button>
+        <button v-for="group in reasonTabs" :key="group.code" type="button" role="tab" :aria-selected="reason === group.code" class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="reason === group.code ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="reason = group.code">{{ reasonLabel(group.code) }}<span class="rounded-full bg-neutral-100 px-1.5 text-xs">{{ group.count }}</span></button>
+      </div>
+    </template>
+    <section v-if="feedTab === 'needs_input' && reason && reasonActions[reason]" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 p-4" data-test="reason-group-action">
+      <p class="text-sm text-warning-800">{{ t('automation.reason_group.summary', { n: reasonCounts[reason] ?? 0, reason: reasonLabel(reason) }) }}</p>
+      <RouterLink :to="{ path: reasonActions[reason].path, query: reasonActions[reason].query }" :class="btnOutline('warning')"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.link" /></svg>{{ t(reasonActions[reason].label) }}</RouterLink>
+    </section>
     <section v-if="feedTab === 'needs_input' && topReasons.length" class="rounded-lg border border-warning-200 bg-warning-50 p-4"><h2 class="text-sm font-semibold text-warning-800">{{ t('automation.top_reasons_title') }}</h2><div class="mt-2 flex flex-wrap gap-2"><span v-for="reason in topReasons" :key="reason.code" class="rounded-full bg-surface px-3 py-1 text-xs text-warning-700">{{ reasonLabel(reason.code) }} · {{ reason.count }}×</span></div></section>
     <AutomationRecommendations v-if="tab === 'recommendations'" :key="suppliers.currentSupplierId" :suppliers="activeSupplierIds" />
     <p v-else-if="loading" class="py-12 text-center text-neutral-500">{{ t('common.loading') }}</p><p v-else-if="error" class="rounded bg-danger-50 p-4 text-danger-500">{{ error }}</p>
