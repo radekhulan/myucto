@@ -199,6 +199,15 @@ final class AccountingSetupAnalysisServiceTest extends TestCase
         self::assertFalse($this->invoke('contains', 'supermarket', 'super'));
     }
 
+    public function testAiGroupLabelIsOnlyAReadableName(): void
+    {
+        self::assertSame(
+            ['ai_group_label' => 'Cloudové služby', 'ai_group_reason' => 'Položky obsahují „hosting"'],
+            $this->invoke('aiGroupLabel', ['analytic_name' => ' Cloudové služby ', 'keyword' => 'hosting', 'nature' => 'service']),
+        );
+        self::assertSame([], $this->invoke('aiGroupLabel', ['analytic_name' => '', 'keyword' => 'hosting']));
+    }
+
     private function invoke(string $methodName, mixed ...$args): mixed
     {
         $service = (new ReflectionClass(AccountingSetupAnalysisService::class))->newInstanceWithoutConstructor();

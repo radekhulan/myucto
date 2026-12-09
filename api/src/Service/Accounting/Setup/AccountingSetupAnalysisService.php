@@ -949,7 +949,8 @@ final class AccountingSetupAnalysisService
                 count($rows),
                 self::rowsAmount($rows),
                 $proposal,
-                ['source' => 'ai', 'nature' => $nature, 'sample_count' => count($recommendation['sample_ids'])],
+                ['source' => 'ai', 'nature' => $nature, 'sample_count' => count($recommendation['sample_ids'])]
+                    + self::aiGroupLabel($recommendation),
             )) {
                 continue;
             }
@@ -1318,6 +1319,26 @@ final class AccountingSetupAnalysisService
             return $template[0];
         }
         return self::mostUsedAnalytic($accountUsage, $synthetic)['account_code'] ?? null;
+    }
+
+    /**
+     * Čitelný název skupiny od AI (obecný název analytiky a klíčové slovo). Jen popisek
+     * pro obrazovku, na účet ani na výběr nemá vliv.
+     *
+     * @param array<string,mixed> $recommendation
+     * @return array<string,string>
+     */
+    private static function aiGroupLabel(array $recommendation): array
+    {
+        $label = trim((string) ($recommendation['analytic_name'] ?? ''));
+        if ($label === '') {
+            return [];
+        }
+        $keyword = trim((string) ($recommendation['keyword'] ?? ''));
+        return [
+            'ai_group_label' => mb_substr($label, 0, 80),
+            'ai_group_reason' => $keyword !== '' ? mb_substr('Položky obsahují „' . $keyword . '"', 0, 160) : '',
+        ];
     }
 
     private static function syntheticOf(string $accountCode): string
