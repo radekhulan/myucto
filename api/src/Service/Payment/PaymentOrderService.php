@@ -415,7 +415,8 @@ final class PaymentOrderService
                 'constant_symbol'     => $batchKs ?? $this->digitsOrNull((string) ($inv['payment_constant_symbol'] ?? '')),
                 'specific_symbol'     => null,
                 'message'             => $message !== '' ? $message : null,
-                'account_verified'    => $this->verify((string) ($inv['vendor_dic'] ?? ''), $payee),
+                // Registr plátců se ptá na DIČ z karty dodavatele, jako před zavedením DIČ dokladu v detailu.
+                'account_verified'    => $this->verify((string) ($inv['vendor_card_dic'] ?? $inv['vendor_dic'] ?? ''), $payee),
             ];
             $validIds[] = $id;
         }
@@ -861,7 +862,7 @@ final class PaymentOrderService
         if ($inv === null) {
             return null;
         }
-        $dic = (string) ($inv['vendor_dic'] ?? '');
+        $dic = (string) ($inv['vendor_card_dic'] ?? $inv['vendor_dic'] ?? '');
         $payee = [
             'account_number' => $inv['payment_account_number'] ?? null,
             'bank_code'      => $inv['payment_bank_code'] ?? null,

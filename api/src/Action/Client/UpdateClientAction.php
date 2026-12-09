@@ -145,6 +145,14 @@ final class UpdateClientAction
             $client['_warnings'] = $warnings;
         }
 
+        // Změna DIČ na kartě se do hotových dokladů nepropíše (Kniha DPH a KH berou DIČ ze
+        // snapshotu dokladu). Formulář po uložení nabídne aktualizaci dokladů se starým DIČ
+        // ({@see ClientDocumentDicAction}); nic se nemění bez potvrzení.
+        $oldDic = trim((string) ($existing['dic'] ?? ''));
+        if ($oldDic !== '' && !\MyInvoice\Service\Vat\CounterpartyDic::same($oldDic, (string) ($client['dic'] ?? ''))) {
+            $client['_dic_change'] = ['old_dic' => $oldDic, 'new_dic' => $client['dic'] ?? null];
+        }
+
         // FR 2 (vendor bugreport 2026-08-06) — non-blocking upozornění na JINOU kartu
         // se stejným IČO/DIČ po normalizaci (sama editovaná karta je vyřazená).
         $duplicates = $this->repo->findDuplicateCandidates($supplierId, $merged['ic'] ?? null, $merged['dic'] ?? null, $id);

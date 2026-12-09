@@ -49,3 +49,52 @@ describe('PartnerIdentityLine', () => {
     expect(w.text()).toBe('client.partner_info.dic:CZ12345678 · client.partner_info.vat_payer · VIES ok')
   })
 })
+
+describe('PartnerIdentityLine: údaje na dokladu proti kartě', () => {
+  const card = { id: 7, ic: '12345678', dic: 'CZ12345678', is_vat_payer: true }
+  const check = (over: Record<string, unknown> = {}) => ({
+    invoice_id: 1, source: 'purchase', partner_id: 7, partner_name: 'Firma', document_ic: '12345678', document_dic: 'CZ12345678',
+    card_ic: '12345678', card_dic: 'CZ12345678', has_snapshot: true, country_iso2: 'CZ', issue: null,
+    differs_from_card: false, identity_differs: false, can_take_card: false, blocked: null, ...over,
+  })
+  const mountWith = (documentCheck: unknown, canTakeFromCard = true, client: unknown = card) =>
+    mount(PartnerIdentityLine, { props: { client: client as never, documentCheck: documentCheck as never, canTakeFromCard } })
+
+  it('shoda dokladu s kartou: žádné upozornění', () => {
+    const w = mountWith(check({ document_dic: '12345678', document_ic: '1234 5678' }))
+    expect(w.find('[data-test="partner-identity-mismatch"]').exists()).toBe(false)
+  })
+
+  it('rozdíl DIČ: upozornění s DIČ z dokladu i z karty a akce převzetí', async () => {
+    const w = mountWith(check({ document_dic: 'DE171884444' }))
+    expect(w.get('[data-test="partner-identity-mismatch-dic"]').text()).toBe('client.partner_identity.mismatch_dic')
+    expect(w.find('[data-test="partner-identity-mismatch-ic"]').exists()).toBe(false)
+    await w.get('[data-test="partner-identity-take"]').trigger('click')
+    expect(w.emitted('take-from-card')).toHaveLength(1)
+  })
+
+  it('rozdíl IČO: upozornění na IČO', () => {
+    const w = mountWith(check({ document_ic: '87654321' }))
+    expect(w.find('[data-test="partner-identity-mismatch-ic"]').exists()).toBe(true)
+    expect(w.find('[data-test="partner-identity-mismatch-dic"]').exists()).toBe(false)
+  })
+
+  it('bez uloženého snapshotu (nový doklad, koncept) neporovnává', () => {
+    expect(mountWith(null).find('[data-test="partner-identity-mismatch"]').exists()).toBe(false)
+    expect(mountWith(check({ has_snapshot: false, document_dic: 'DE171884444' })).find('[data-test="partner-identity-mismatch"]').exists()).toBe(false)
+  })
+
+  it('v editoru vybraná jiná karta než na dokladu: neporovnává', () => {
+    const w = mountWith(check({ document_dic: 'DE171884444' }), true, { ...card, id: 8 })
+    expect(w.find('[data-test="partner-identity-mismatch"]').exists()).toBe(false)
+  })
+
+  it('podané období: akce zašedlá s vysvětlením, bez práva úprav akce chybí', () => {
+    const blocked = mountWith(check({ document_dic: 'DE171884444', blocked: { reason: 'filed', filed: 'KH 2026-11' } }))
+    expect(blocked.get('[data-test="partner-identity-take"]').attributes('disabled')).toBeDefined()
+    expect(blocked.get('[data-test="partner-identity-blocked"]').text()).toBe('client.partner_identity.blocked_filed')
+    const readOnly = mountWith(check({ document_dic: 'DE171884444' }), false)
+    expect(readOnly.find('[data-test="partner-identity-mismatch"]').exists()).toBe(true)
+    expect(readOnly.find('[data-test="partner-identity-take"]').exists()).toBe(false)
+  })
+})

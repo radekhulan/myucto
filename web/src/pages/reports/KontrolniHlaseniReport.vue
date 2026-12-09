@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/auth'
 import { downloadApiFile } from '@/utils/downloadFile'
 import DateInput from '@/components/ui/DateInput.vue'
 import PendingApprovalVatNotice from '@/components/reports/PendingApprovalVatNotice.vue'
+import CounterpartyDicVatNotice from '@/components/reports/CounterpartyDicVatNotice.vue'
 import VatBookSectionActions from '@/components/reports/VatBookSectionActions.vue'
 import SubmissionDeadlineCard from '@/components/reports/SubmissionDeadlineCard.vue'
 
@@ -99,11 +100,13 @@ async function loadPreview() {
 
 const crossCheck = computed(() => preview.value?.cross_check ?? [])
 const hasBlockingCrossCheck = computed(() => crossCheck.value.some(f => f.blocking))
+// Mimo doklady ve schvalování brání podání i neplatné DIČ protistrany (counterparty_dic_invalid).
+const hasOtherBlockingCrossCheck = computed(() => crossCheck.value.some(f => f.blocking && !f.check.startsWith('pending_approval_')))
 
 async function downloadXml() {
   if (!ready.value || !preview.value || loading.value) return
   const acknowledge = hasBlockingCrossCheck.value
-    ? confirm(t('reports.pending_approval.confirm_download_anyway'))
+    ? confirm(t(hasOtherBlockingCrossCheck.value ? 'reports.counterparty_dic.confirm_download_anyway' : 'reports.pending_approval.confirm_download_anyway'))
     : false
   if (hasBlockingCrossCheck.value && !acknowledge) return
   try {
@@ -242,6 +245,7 @@ onMounted(() => { void initialize() })
       </div>
 
       <PendingApprovalVatNotice :findings="crossCheck" />
+      <CounterpartyDicVatNotice :findings="crossCheck" @changed="loadPreview" />
 
       <!-- Rozdíly dnešního hlášení proti podanému XML -->
       <div v-if="postFilingDocs.length > 0" data-testid="kh-post-filing"

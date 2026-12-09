@@ -188,13 +188,24 @@ final class ClientResolver
         // Porovnání normalizované na obou stranách (bez mezer/pomlček, velká
         // písmena) — jinak stejné DIČ zapsané jednou s mezerou a podruhé bez ní
         // založí duplicitní kartu (FR 2, vendor bugreport 2026-08-06).
+        // Doklad může nést víc DIČ (zahraniční firma registrovaná i v ČR: DE… i CZ…),
+        // karta se proto hledá přes kterékoli z nich, přednost má pořadí z vytěžení.
         $dicRaw = trim((string) ($parsed['dic'] ?? ''));
         $dicNormalized = \MyInvoice\Support\CompanyIdNormalizer::dic($dicRaw);
-        if (($ic === null || $icContradicted) && $dicNormalized !== null) {
+        $dicCandidates = $dicNormalized !== null ? [$dicNormalized] : [];
+        foreach ((array) ($parsed['vat_ids'] ?? []) as $vatId) {
+            $vatId = is_scalar($vatId) ? CompanyIdNormalizer::dic((string) $vatId) : null;
+            if ($vatId !== null && !in_array($vatId, $dicCandidates, true)) {
+                $dicCandidates[] = $vatId;
+            }
+        }
+        if (($ic === null || $icContradicted) && $dicCandidates !== []) {
+            $marks = implode(',', array_fill(0, count($dicCandidates), '?'));
             $stmt = $this->db->pdo()->prepare(
-                "SELECT id, company_name, dic, " . self::COUNTRY_SQL . " FROM clients WHERE supplier_id = ? AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) = ?" . $preferName
+                "SELECT id, company_name, dic, " . self::COUNTRY_SQL . " FROM clients WHERE supplier_id = ? AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) IN ($marks)"
+                    . " ORDER BY archived_at IS NULL DESC, FIELD(UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')), $marks), company_name = ? DESC, id LIMIT 1"
             );
-            $stmt->execute([$supplierId, $dicNormalized, $companyName]);
+            $stmt->execute([$supplierId, ...$dicCandidates, ...$dicCandidates, $companyName]);
             $existing = $stmt->fetch(\PDO::FETCH_ASSOC);
             if ($existing !== false && (!$strict || self::identityConflicts($parsed, $existing) === [])) {
                 return ['id' => (int) $existing['id'], 'created' => false] + ($strict ? ['warnings' => $warnings] : []);

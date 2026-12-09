@@ -8,6 +8,8 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Invoice\TakenOverPayment;
+use MyInvoice\Service\Vat\CounterpartyDic;
+use MyInvoice\Service\Vat\DocumentCounterpartyDicService;
 
 /**
  * Křížová kontrola DPHDP3 ↔ KH ↔ SH ↔ obrat účtu 343 (audit 2026-07, C8').
@@ -48,6 +50,7 @@ final class VatCrossCheckService
         private readonly SouhrnneHlaseniBuilder $shv,
         private readonly VatLedgerService $ledger,
         private readonly Connection $db,
+        private readonly DocumentCounterpartyDicService $documentDic,
     ) {}
 
     /**
@@ -81,6 +84,7 @@ final class VatCrossCheckService
         $findings = array_merge($findings, $this->pendingApprovalFindings($supplierId, $start, $end));
         $findings = array_merge($findings, $this->checkDraftAdvanceTaxDocuments($supplierId, $start, $end));
         $findings = array_merge($findings, $this->checkReverseChargeDomesticCodes($rows));
+        $findings = array_merge($findings, $this->checkCounterpartyDic($supplierId, $year, $month, $period));
         $findings = array_merge($findings, $this->checkDomesticVsKh($supplierId, $year, $month, $period, $rows));
         $findings = array_merge($findings, $this->checkReverseChargeVsKh($supplierId, $year, $month, $period, $rows));
         $findings = array_merge($findings, $this->checkEuSuppliesVsSh($supplierId, $year, $month, $period, $rows));
@@ -100,6 +104,113 @@ final class VatCrossCheckService
         $period = $this->resolvePeriod($supplierId, $period);
         [$start, $end] = self::periodBounds($year, $month, $period);
         return $this->pendingApprovalFindings($supplierId, $start, $end);
+    }
+
+    /**
+     * Kontroly, které potřebuje kontrolní hlášení: doklady ve schvalování a DIČ protistrany
+     * tuzemských oddílů. Tytéž nálezy vrací i {@see check()}.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function khCheck(int $supplierId, int $year, int $month, ?string $period = null): array
+    {
+        $period = $this->resolvePeriod($supplierId, $period);
+        [$start, $end] = self::periodBounds($year, $month, $period);
+
+        return array_merge(
+            $this->pendingApprovalFindings($supplierId, $start, $end),
+            $this->checkCounterpartyDic($supplierId, $year, $month, $period),
+        );
+    }
+
+    /**
+     * DIČ protistrany tuzemského plnění (KH A.4/A.5, B.2/B.3, DAP ř. 1/2 a 40/41), které
+     * není platné české DIČ ({@see CounterpartyDic::issue()}). KH z něj oříznutím prefixu
+     * vyrobilo neplatné české DIČ a nikdo to neviděl; builder ho dnes do věty nepustí
+     * ({@see CounterpartyDic::khDic()}) a doklad skončí v A.5/B.3, proto ho kontrola musí
+     * vyjmenovat.
+     *
+     * Přijatý doklad s českou daní od dodavatele s cizím DIČ je vždy vada (kdo účtuje
+     * českou DPH, má české DIČ): nález blokuje podání. U vydaného dokladu je cizí DIČ
+     * odběratele běžné (zahraniční firma bez registrace v ČR patří do A.5), proto je to jen
+     * informace; neplatný tvar českého DIČ blokuje na obou stranách. Pokladní doklady mají
+     * vlastní kontrolu DIČ při uložení.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function checkCounterpartyDic(int $supplierId, int $year, int $month, string $period): array
+    {
+        $sections = ['sale' => [], 'purchase' => []];
+        foreach ($this->khInvoiceSections($supplierId, $year, $month, $period) as $row) {
+            $source = (string) ($row['source'] ?? '');
+            if (!isset($sections[$source]) || ($row['document_kind'] ?? null) === 'cash'
+                || !in_array($row['section'] ?? null, ['A.4', 'A.5', 'B.2', 'B.3'], true)) {
+                continue;
+            }
+            $sections[$source][(int) $row['invoice_id']] = (string) $row['section'];
+        }
+        $states = [
+            'purchase' => $this->documentDic->purchaseStates($supplierId, array_keys($sections['purchase'])),
+            'sale'     => $this->documentDic->saleStates($supplierId, array_keys($sections['sale'])),
+        ];
+
+        $blocking = [];
+        $info = [];
+        foreach ($states as $source => $bySource) {
+            foreach ($bySource as $id => $state) {
+                if ($state['issue'] === null) {
+                    continue;
+                }
+                $doc = $state + [
+                    // Jen u dokladů s nabídkou převzetí z karty (jsou to jednotky, ne celé období).
+                    'blocked'    => $state['can_take_card'] ? $this->documentDic->blockedFor($supplierId, $source, $id) : null,
+                    'section'    => $sections[$source][$id] ?? null,
+                    'declared'   => 0.0,
+                    'counter'    => 0.0,
+                    'difference' => 0.0,
+                ];
+                if ($source === 'sale' && $state['issue'] !== CounterpartyDic::INVALID_FORMAT) {
+                    $info[] = $doc;
+                } else {
+                    $blocking[] = $doc;
+                }
+            }
+        }
+
+        $findings = [];
+        if ($blocking !== []) {
+            $findings[] = [
+                'check'      => 'counterparty_dic_invalid',
+                'label'      => 'Tuzemské plnění s DIČ protistrany, které není platné české DIČ',
+                'severity'   => 'mismatch',
+                'blocking'   => true,
+                'declared'   => null,
+                'counter'    => null,
+                'difference' => 0.0,
+                'documents'  => $blocking,
+                'note'       => 'Doklady s českou DPH nesou DIČ jiného státu nebo české DIČ v neplatném tvaru. '
+                    . 'V kontrolním hlášení by protistrana měla neplatné DIČ, proto jsou doklady uvedené bez DIČ '
+                    . 'v souhrnném řádku A.5/B.3. Dodavatel, který účtuje českou DPH, má české DIČ: opravte DIČ '
+                    . 'na kartě partnera a na dokladu ho převezměte z karty (detail dokladu, Převzít údaje z karty).',
+            ];
+        }
+        if ($info !== []) {
+            $findings[] = [
+                'check'      => 'counterparty_dic_foreign_customer',
+                'label'      => 'Tuzemské plnění pro odběratele s cizím DIČ',
+                'severity'   => 'info',
+                'blocking'   => false,
+                'declared'   => null,
+                'counter'    => null,
+                'difference' => 0.0,
+                'documents'  => $info,
+                'note'       => 'Odběratel má DIČ jiného státu, proto je plnění v kontrolním hlášení v A.5 bez DIČ. '
+                    . 'Pokud je odběratel registrovaný k DPH v ČR, doplňte jeho české DIČ na kartu a na dokladu '
+                    . 'ho převezměte z karty, plnění pak půjde do A.4.',
+            ];
+        }
+
+        return $findings;
     }
 
     /**

@@ -15,6 +15,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { downloadApiFile } from '@/utils/downloadFile'
 import DateInput from '@/components/ui/DateInput.vue'
 import PendingApprovalVatNotice from '@/components/reports/PendingApprovalVatNotice.vue'
+import CounterpartyDicVatNotice from '@/components/reports/CounterpartyDicVatNotice.vue'
 import VatBookSectionActions from '@/components/reports/VatBookSectionActions.vue'
 import DphCrossCheckDocumentLink from '@/components/reports/DphCrossCheckDocumentLink.vue'
 import SubmissionDeadlineCard from '@/components/reports/SubmissionDeadlineCard.vue'
@@ -156,9 +157,13 @@ const blockingCrossCheck = computed(() => (preview.value?.cross_check ?? []).fil
 // Doklady ve schvalování má vlastní výpis s odkazy na doklad (PendingApprovalVatNotice);
 // do brány stažení (blockingCrossCheck) ale patří dál.
 const isPendingApproval = (f: DphCrossCheckFinding) => f.check.startsWith('pending_approval_')
+// DIČ protistrany v KH má také vlastní výpis (odkaz na doklad, převzetí údajů z karty).
+const isCounterpartyDic = (f: DphCrossCheckFinding) => f.check.startsWith('counterparty_dic_')
+const hasOwnNotice = (f: DphCrossCheckFinding) => isPendingApproval(f) || isCounterpartyDic(f)
 const pendingApprovalCrossCheck = computed(() => (preview.value?.cross_check ?? []).filter(isPendingApproval))
-const blockingCrossCheckShown = computed(() => blockingCrossCheck.value.filter(f => !isPendingApproval(f)))
-const infoCrossCheck = computed(() => (preview.value?.cross_check ?? []).filter(f => !f.blocking && !isPendingApproval(f)))
+const counterpartyDicCrossCheck = computed(() => (preview.value?.cross_check ?? []).filter(isCounterpartyDic))
+const blockingCrossCheckShown = computed(() => blockingCrossCheck.value.filter(f => !hasOwnNotice(f)))
+const infoCrossCheck = computed(() => (preview.value?.cross_check ?? []).filter(f => !f.blocking && !hasOwnNotice(f)))
 
 // Kontrola 343 — lidská věta ke kódu reason (01-UX P2: vždy věta, nikdy jen kód).
 // Exhaustivní Record: nová hodnota enumu bez věty = chyba vue-tsc.
@@ -210,7 +215,9 @@ async function downloadXml() {
   const acknowledge = blockingCrossCheck.value.length > 0
     ? confirm(blockingCrossCheckShown.value.length > 0
       ? t('reports.dph.cross_check.confirm_download_anyway')
-      : t('reports.pending_approval.confirm_download_anyway'))
+      : counterpartyDicCrossCheck.value.some(f => f.blocking)
+        ? t('reports.counterparty_dic.confirm_download_anyway')
+        : t('reports.pending_approval.confirm_download_anyway'))
     : false
   if (blockingCrossCheck.value.length > 0 && !acknowledge) return
   try {
@@ -502,6 +509,7 @@ onMounted(() => { void initialize() })
 
       <!-- Křížová kontrola DPHDP3↔KH↔SH↔343 (C8') -->
       <PendingApprovalVatNotice :findings="pendingApprovalCrossCheck" />
+      <CounterpartyDicVatNotice :findings="counterpartyDicCrossCheck" @changed="loadAll" />
       <div v-if="blockingCrossCheckShown.length > 0" class="bg-danger-50 border border-danger-500/40 rounded-md p-3 text-sm text-danger-700 space-y-3">
         <strong>{{ t('reports.dph.cross_check.title') }}</strong>
         <div v-for="f in blockingCrossCheckShown" :key="f.check" class="border-t border-danger-500/20 pt-2 first:border-0 first:pt-0">

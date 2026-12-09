@@ -2,6 +2,9 @@
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import ClientQuickLinks from '@/components/clients/ClientQuickLinks.vue'
+import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
+import PartnerFromCardDialog from '@/components/clients/PartnerFromCardDialog.vue'
+import { partnerChangeBlockedText } from '@/components/clients/partnerIdentity'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
 import AccrualSourcePanel from '@/components/accounting/AccrualSourcePanel.vue'
 import AttachmentCheckBadge from '@/components/documents/AttachmentCheckBadge.vue'
@@ -719,6 +722,17 @@ const canChangeVatTreatment = computed(() => !!invoice.value && !auth.isClientRo
   && invoice.value.status !== 'cancelled'
   && (auth.isCompanyAdminRole || auth.canWrite('purchase_invoices.vat_treatment')))
 const vatTreatmentOpen = ref(false)
+// Údaje dodavatele na dokladu (snapshot, jde do Knihy DPH a KH) proti aktuální kartě.
+const partnerFromCardOpen = ref(false)
+const canTakeVendorFromCard = computed(() => !!invoice.value && invoice.value.vendor_id > 0 && !auth.isClientRole
+  && auth.canWrite('purchase_invoices') && !lockedForMe.value)
+const vendorFromCardBlocked = computed(() => partnerChangeBlockedText(t, invoice.value?.vendor_dic_check?.blocked))
+const vendorCard = computed(() => {
+  const inv = invoice.value
+  if (!inv) return null
+  const vat = inv.vendor_current_is_vat_payer
+  return { id: inv.vendor_id, ic: inv.vendor_ic ?? null, dic: inv.vendor_card_dic ?? null, is_vat_payer: vat == null ? null : Boolean(Number(vat)) }
+})
 function onVatTreatmentSaved() {
   vatTreatmentOpen.value = false
   void load()
@@ -1050,6 +1064,9 @@ const purchaseActions = computed<ActionItem[]>(() => {
   items.push({ key: 'vat-treatment', label: t('purchase_invoice.vat_treatment.change.action'), icon: 'tag', tier: 'secondary', group: groups.accounting, variant: 'warning',
     show: canChangeVatTreatment.value, title: t('purchase_invoice.vat_treatment.change.action_hint') as string,
     disabled: acting.value, run: () => { vatTreatmentOpen.value = true } })
+  items.push({ key: 'vendor-from-card', label: t('client.partner_identity.take_vendor_menu'), icon: 'user', tier: 'secondary', group: groups.accounting, variant: 'warning',
+    show: canTakeVendorFromCard.value, disabled: acting.value || !!vendorFromCardBlocked.value,
+    disabledReason: vendorFromCardBlocked.value ?? undefined, run: () => { partnerFromCardOpen.value = true } })
   items.push({ key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', group: groups.accounting, variant: 'neutral',
     show: isDoubleEntry.value && !!inv.locked?.journal_entry_id,
     to: { name: 'accounting-journal', query: { source_type: 'purchase_invoice', source_id: String(inv.id) } } })
@@ -1306,14 +1323,11 @@ useWindowRefresh(async () => {
             <template v-else>{{ invoice.vendor_company_name }}</template>
             <ClientQuickLinks v-if="invoice.vendor_id" :client-id="invoice.vendor_id" vendor />
           </div>
+          <PartnerIdentityLine v-if="invoice.vendor_id" :client="vendorCard" :document-has-vat="Number(invoice.total_vat) !== 0"
+            :document-check="invoice.vendor_dic_check" :can-take-from-card="canTakeVendorFromCard" @take-from-card="partnerFromCardOpen = true" />
           <div class="text-sm text-neutral-600 font-mono">
             {{ t('purchase_invoice.fields.vendor_invoice_number') }}: {{ invoice.vendor_invoice_number }}
           </div>
-        </div>
-        <div v-if="invoice.vendor_ic || invoice.vendor_dic" class="text-xs font-mono text-neutral-500 sm:text-right whitespace-nowrap">
-          <span v-if="invoice.vendor_ic">{{ t('common.ic') }} {{ invoice.vendor_ic }}</span>
-          <span v-if="invoice.vendor_ic && invoice.vendor_dic">, </span>
-          <span v-if="invoice.vendor_dic">{{ t('common.dic') }} {{ invoice.vendor_dic }}</span>
         </div>
       </div>
 
@@ -1539,6 +1553,8 @@ useWindowRefresh(async () => {
 
       <PaymentCalendarModal v-if="paymentCalendarOpen" :invoice-id="invoice.id" :due-date="invoice.due_date"
         :amount="Number(invoice.total_with_vat)" :currency="invoice.currency" @close="paymentCalendarOpen = false" />
+      <PartnerFromCardDialog v-if="partnerFromCardOpen" kind="purchase" :invoice-id="invoice.id"
+        @close="partnerFromCardOpen = false" @applied="load" />
       <PurchaseVatTreatmentModal v-if="vatTreatmentOpen" :invoice="invoice" :vat-classifications="vatClassifications"
         :is-admin="auth.isCompanyAdminRole" @close="vatTreatmentOpen = false" @saved="onVatTreatmentSaved" />
       <PurchaseForceModeDialog v-if="forceModeOpen" @close="forceModeOpen = false" @choose="onForceModeChosen" />

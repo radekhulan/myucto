@@ -61,6 +61,8 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'
 import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
+import PartnerFromCardDialog from '@/components/clients/PartnerFromCardDialog.vue'
+import type { PartnerDocumentCheck } from '@/api/partnerIdentity'
 import ProjectFormModal from '@/components/modals/ProjectFormModal.vue'
 import { stockApi, type StockItemPackagingUnit, type StockItemSearchResult, type Warehouse } from '@/api/stock'
 import { stockSearchMatchLabel } from '@/utils/stockSearchMatch'
@@ -528,6 +530,19 @@ function rowHasStockFeatures(item: InvoiceItem): boolean {
 
 // Cenová hladina dokladu, jinak hladina vybraného odběratele (klient bez hladiny = „Default", nic se nemění).
 const selectedClient = computed(() => clients.value.find(c => c.id === form.value.client_id))
+// Vystavený doklad: údaje odběratele ve snapshotu (jdou do Knihy DPH a KH) proti kartě.
+// Koncept snapshot nemá (bere kartu při vystavení), upozornění se u něj neukáže.
+const clientDicCheck = ref<PartnerDocumentCheck | null>(null)
+const partnerFromCardOpen = ref(false)
+const canTakeClientFromCard = computed(() => !!invoiceId.value && !auth.isClientRole && auth.canWrite('invoices'))
+async function onClientTakenFromCard(): Promise<void> {
+  if (!invoiceId.value) return
+  try {
+    clientDicCheck.value = (await invoicesApi.get(invoiceId.value)).client_dic_check ?? null
+  } catch {
+    clientDicCheck.value = null
+  }
+}
 const pricingHasLevel = computed(() =>
   stockEnabled.value && (form.value.price_level_id != null || clientHasPriceLevel(selectedClient.value)))
 
@@ -1794,6 +1809,7 @@ onMounted(async () => {
 
   if (invoiceRequest) {
     const inv = await invoiceRequest
+    clientDicCheck.value = inv.client_dic_check ?? null
     storedTagNames.value = (inv.tags ?? []).map(tag => tag.name)
     tagNames.value = [...storedTagNames.value]
     // Zamčený doklad (F6): klient editor vůbec neotevře — UX vrstva, BE by PUT stejně 403nul.
@@ -3605,7 +3621,8 @@ useWindowTitle(
                   <span class="hidden sm:inline">{{ t('client.partner_info.new_short') }}</span>
                 </button>
               </div>
-              <PartnerIdentityLine :client="selectedClient ?? null" :document-has-vat="computed_totals.vat !== 0">
+              <PartnerIdentityLine :client="selectedClient ?? null" :document-has-vat="computed_totals.vat !== 0"
+                :document-check="clientDicCheck" :can-take-from-card="canTakeClientFromCard" @take-from-card="partnerFromCardOpen = true">
                 <span v-if="viesResult && viesResult.status !== 'no_dic'" data-test="client-vies" class="inline-flex items-center gap-1 align-bottom" :title="viesResult.name || undefined">
                   <template v-if="viesResult.status === 'checking'">
                     <span class="text-neutral-400">{{ t('invoice.vies.checking_short') }}</span>
@@ -3621,6 +3638,8 @@ useWindowTitle(
                   <span v-else class="text-warning-600">⚠ {{ viesResult.message }}</span>
                 </span>
               </PartnerIdentityLine>
+              <PartnerFromCardDialog v-if="partnerFromCardOpen && invoiceId" kind="sale" :invoice-id="invoiceId"
+                @close="partnerFromCardOpen = false" @applied="onClientTakenFromCard" />
             </div>
             <!-- Cenová hladina dokladu: přepíše hladinu odběratele pro nacenění skladových řádků
                  (např. expresní vs. standardní objednávka). Ruční ceny řádků se nemění. -->

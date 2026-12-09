@@ -449,6 +449,10 @@ Jedna faktura odečítá vždy jen jednu zálohu.
   Zaškrtnuté rozdíly uloží **Aktualizovat údaje** do karty klienta a editor s nimi dál pracuje.
   Tlačítko vidí jen uživatel s právem upravovat klienty. Bez IČO i DIČ je neaktivní.
   Stejné tlačítko mají přijatá faktura u dodavatele a šablona opakované faktury.
+- Pod klientem je řádek **IČO · DIČ · plátce DPH** podle karty. U vystaveného dokladu, který nese jiné IČO nebo DIČ
+  než karta, je pod ním upozornění „Na dokladu je DIČ X, karta má Y" (do Knihy DPH a kontrolního hlášení jde údaj
+  z dokladu) a tlačítko **Převzít údaje z karty**. Koncept vlastní údaje odběratele nemá, upozornění se u něj
+  neukazuje. Viz [§ 41.13.24](41_Vykazy_DPH.md#411324-dic-protistrany-v-kh-doklad-proti-karte).
 - **Zakázka** (volitelná): má-li klient zakázky, nabídne se jen jeho vlastní. Po výběru
   zakázky se předvyplní hodinová sazba a splatnost.
 - **Cenová hladina dokladu** (jen se zapnutým skladem): nahradí pro tento doklad hladinu

@@ -163,6 +163,31 @@ final class ClientResolverVatDicTest extends TestCase
     }
 
     /**
+     * Zahraniční firma registrovaná v ČR: karta má české DIČ, doklad vrátil v `dic`
+     * DIČ domovského státu a české jen mezi `vat_ids`. Karta se musí najít přes
+     * kterékoli DIČ z dokladu, jinak vznikne duplicitní karta s cizím DIČ.
+     */
+    public function testCardIsMatchedByAnyReturnedVatId(): void
+    {
+        $existingId = $this->clients->create([
+            'company_name' => 'Musterfirma GmbH',
+            'dic'          => 'CZ68400001',
+            'country_iso2' => 'DE',
+            'city'         => 'Berlin',
+        ], $this->supplierId);
+
+        $result = $this->resolver->resolveVendor([
+            'company_name' => 'Musterfirma GmbH, organizační složka',
+            'dic'          => 'DE999999999',
+            'vat_ids'      => ['DE999999999', 'CZ 684 00 001'],
+            'country_iso2' => 'DE',
+        ], $this->supplierId);
+
+        self::assertFalse($result['created']);
+        self::assertSame($existingId, $result['id']);
+    }
+
+    /**
      * Kontrolní protiklad k témuž dokladu: BEZ `vat_dic` (tak, jak extrakce vracela
      * dosud) zůstává výsledek dnešní — ARES negativum u shodného DIČ je konečné.
      * Tím je doložené, že rozdíl dělá právě „DIČ k DPH", ne jiná změna v okolí.

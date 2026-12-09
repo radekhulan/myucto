@@ -5256,6 +5256,88 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /api/v1/clients/{id}/document-dic:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Clients]
+      summary: Doklady, které ještě nesou původní DIČ partnera
+      description: |
+        Po změně DIČ na kartě vyjmenuje přijaté a vystavené doklady s údaji partnera, které nesou
+        původní DIČ. `blocked_reason` je `filed:<podání>` nebo `period_closed` u dokladů, které se nezmění.
+      parameters:
+        - in: query
+          name: old_dic
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  old_dic: { type: string }
+                  new_dic: { type: [string, "null"] }
+                  updatable: { type: integer }
+                  documents:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        source: { type: string, enum: [purchase, sale] }
+                        invoice_id: { type: integer }
+                        doc_number: { type: string }
+                        status: { type: string }
+                        tax_date: { type: [string, "null"], format: date }
+                        document_dic: { type: [string, "null"] }
+                        blocked_reason: { type: [string, "null"] }
+        '400':
+          description: Chybí `old_dic`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      tags: [Clients]
+      summary: Přepíše DIČ z karty na doklady v nepodaných obdobích
+      description: |
+        Jedním krokem přepíše původní DIČ na dokladech, které jde měnit (ne v podaném ani uzavřeném
+        období) a které smí uživatel upravit. Každý doklad dostane záznam v historii.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [old_dic]
+              properties:
+                old_dic: { type: string }
+                ids:
+                  type: object
+                  description: Volitelně jen vybrané doklady.
+                  properties:
+                    purchase: { type: array, items: { type: integer } }
+                    sale: { type: array, items: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: integer }
+                  skipped: { type: integer }
+        '400':
+          description: Chybí `old_dic`, nebo karta DIČ nemá
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/clients/{id}/archive:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -6293,6 +6375,56 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/invoices/{id}/client-from-card:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Invoices]
+      summary: Srovnání údajů odběratele na dokladu s kartou
+      description: |
+        Název, IČO, DIČ a adresa odběratele uložené na vystaveném dokladu (`client_snapshot`, jde do Knihy DPH a KH) proti aktuální kartě. Koncept údaje odběratele nemá.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerCardComparison' }
+        '404':
+          description: Doklad nenalezen
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      tags: [Invoices]
+      summary: Převezme údaje odběratele z karty na doklad
+      description: |
+        Přepíše údaje odběratele na vystaveném dokladu údaji z aktuální karty, znovu vygeneruje PDF a zapíše změnu do historie.
+      responses:
+        '200':
+          description: OK (`changed=false` a `message`, když údaje kartě odpovídají)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed: { type: boolean }
+                  message: { type: string }
+        '404':
+          description: Doklad nenalezen
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: |
+            Údaje na dokladu nejde měnit: `period_filed` (za období je podané přiznání nebo KH),
+            `period_closed` (uzavřené účetní období) nebo `not_editable` (stornovaný doklad).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/invoices/{id}/issue:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -12841,6 +12973,56 @@ paths:
         '403': { description: 'Force-delete přes API token (`token_write_forbidden`) nebo uzamčený doklad' }
         '409': { description: Lze smazat jen draft }
 
+  /api/v1/purchase-invoices/{id}/vendor-from-card:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Purchase invoices]
+      summary: Srovnání údajů dodavatele na dokladu s kartou
+      description: |
+        Název, IČO, DIČ a adresa dodavatele uložené na dokladu (`vendor_snapshot`, jde do Knihy DPH a KH) proti aktuální kartě.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerCardComparison' }
+        '404':
+          description: Doklad nenalezen
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      tags: [Purchase invoices]
+      summary: Převezme údaje dodavatele z karty na doklad
+      description: |
+        Přepíše údaje dodavatele na dokladu údaji z aktuální karty a zapíše změnu do historie dokladu.
+      responses:
+        '200':
+          description: OK (`changed=false` a `message`, když údaje kartě odpovídají)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed: { type: boolean }
+                  message: { type: string }
+        '404':
+          description: Doklad nenalezen
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: |
+            Údaje na dokladu nejde měnit: `period_filed` (za období je podané přiznání nebo KH),
+            `period_closed` (uzavřené účetní období) nebo `not_editable` (stornovaný doklad).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/v1/purchase-invoices/{id}/preview:
     get:
       tags: [Purchase invoices]
@@ -57857,6 +58039,26 @@ components:
           description: "E-mailové kontakty dle účelu (#86) — replace-all: pošli kompletní pole; klíč vynech, pokud kontakty neměníš. Max 10 kontaktů."
           items: { $ref: '#/components/schemas/ClientEmailContact' }
 
+    PartnerCardComparison:
+      type: object
+      description: Údaje partnera uložené na dokladu proti aktuální kartě (název, IČO, DIČ, adresa).
+      properties:
+        fields:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string, enum: [company_name, first_name, last_name, ic, dic, street, city, zip, country_iso2] }
+              document: { type: [string, "null"] }
+              card: { type: [string, "null"] }
+              differs: { type: boolean }
+        same: { type: boolean }
+        blocked:
+          type: [object, "null"]
+          properties:
+            reason: { type: string, enum: [cancelled, filed, period_closed] }
+            filed: { type: [string, "null"] }
+        blocked_message: { type: [string, "null"] }
     VatBreakdownRow:
       type: object
       required: [rate, base, vat]

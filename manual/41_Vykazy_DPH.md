@@ -74,7 +74,7 @@ Lhůta: stejná jako u přiznání. Identifikovaná osoba kontrolní hlášení 
 1. Otevřete `Daně → Kontrolní hlášení`.
 2. Zvolte období. Právnická osoba má jen měsíc a rok. Fyzická osoba může přepínačem **Měsíčně / Kvartálně** zvolit čtvrtletí.
 3. V poli **Typ podání** nechte **Řádné**.
-4. Přečtěte upozornění. Doklady čekající na schválení nebo zamítnuté stránka vyjmenuje a u dokladů se samovyměřením (sekce A.2 a B.1) vyžaduje při stažení potvrzení.
+4. Přečtěte upozornění. Doklady čekající na schválení nebo zamítnuté stránka vyjmenuje a u dokladů se samovyměřením (sekce A.2 a B.1) vyžaduje při stažení potvrzení. Stejně vyjmenuje tuzemská plnění, jejichž DIČ protistrany není platné české DIČ (viz [§ 41.13.24](#411324-dic-protistrany-v-kh-doklad-proti-karte)); u každého nabídne odkaz na doklad a **Převzít údaje z karty** nebo **Opravit kartu**.
 5. Zkontrolujte kartu **Termín podání** a počty řádků v sekcích: **A.1**, **A.2**, **A.4**, **A.5** (vystavené) a **B.1**, **B.2**, **B.3** (přijaté). Nabídka **…** v posledním sloupci oddílu otevře soupis jeho dokladů za stejné období. Sekce A.5 a B.3 jsou sumace (**agregováno**); soupis zobrazí jejich jednotlivé doklady. Rychlé odpovědi na výzvu bez oddílů tyto akce nenabízejí.
 6. Klikněte na **Stáhnout XML**. Po stažení se otevře `Daně → EPO podání a archív`.
 7. Podání dokončete podle [§ 41.6](#416-krok-za-krokem-podani-na-portalu-epo-a-dolozeni).
@@ -240,6 +240,8 @@ Používáte ji jako věřitel: opravujete základ daně u pohledávky, kterou d
 | **Opravné dodatečné přiznání (druh E) zatím není podporováno** | Oprava už podaného dodatečného přiznání nahrazuje předchozí dodatečné a poslední známou daň nejde bezpečně dopočítat | Volba se v poli **Typ podání** záměrně nenabízí. Přiznání sestavte ručně s daňovým poradcem. |
 | Faktura nemá klasifikační kód | Sazba na řádku nemá výchozí kód v číselníku | V `Systém → Sazby a číselníky`, na záložce **Klasifikace DPH**, přidejte kód, nebo ho zvolte ručně v editoru. |
 | DIČ klienta není ve formátu CZxxxxxxxx | KH potřebuje DIČ bez předpony CZ, aplikace ho ořízne sama | Nemá-li klient DIČ, doklad jde do sumace A.5 (B.3) bez ohledu na částku. Má-li doklad patřit do A.4 (B.2), doplňte protistraně DIČ. |
+| **Tuzemská plnění s DIČ protistrany, které není platné české DIČ** | Doklad s českou DPH nese DIČ jiného státu (např. `DE…`) nebo české DIČ v neplatném tvaru. Do KH jde DIČ z dokladu, ne z karty | Opravte DIČ na kartě partnera a na dokladu klikněte **Převzít údaje z karty**. Viz [§ 41.13.24](#411324-dic-protistrany-v-kh-doklad-proti-karte). |
+| **Převzít údaje z karty** je zašedlé s textem o podaném období | Za období dokladu je už podané přiznání nebo kontrolní hlášení | Doklad se nemění. Opravte kartu a podejte následné kontrolní hlášení (před uplynutím lhůty řádného hlášení opravné). |
 | Doklad s **Krácený §76** nejde zaúčtovat ani zahrnout do přiznání | Pro rok není nastavený zálohový koeficient | Nastavte ho podle [§ 41.8](#418-krok-za-krokem-koeficient-kraceni-odpoctu-76). |
 | Doklad s reverse charge a **Krácený (§76)** zároveň se odmítne zaúčtovat | Kombinace není podporovaná (ř. 43 nemá krácený protějšek) | Doklad zaúčtujte a vykažte ručně. |
 | Tlačítko **Stáhnout XML** chybí | Chybí oprávnění exportovat výkazy | Požádejte správce firmy o oprávnění. |
@@ -836,6 +838,36 @@ Pokud XML zpracovává externí účetní:
 1. Vyplňte v nastavení blok **Sestavitel přiznání (účetní)** (jméno, funkce, telefon, e-mail).
 2. Doporučujeme u poradce ověřit XML před prvním podáním.
 3. Před odesláním použijte kontroly v otevřeném formuláři EPO. Serverový parametr `test=1` se týká podepsaného ZAREP podání a není součástí asistovaného předání.
+
+
+### 41.13.24 DIČ protistrany v KH: doklad proti kartě
+
+Každý doklad nese vlastní kopii údajů partnera z okamžiku uložení nebo vystavení (u přijatých faktur údaje dodavatele,
+u vydaných údaje odběratele). Kniha DPH i kontrolní hlášení berou DIČ z této kopie, ne z aktuální karty. Pozdější oprava
+DIČ na kartě se proto do hotového dokladu sama nepropíše.
+
+Kontrola kontrolního hlášení (a stejně i kontrola přiznání) projde tuzemská plnění v oddílech **A.4**, **A.5**, **B.2**
+a **B.3** a ohlásí doklady, jejichž DIČ protistrany není platné české DIČ:
+
+<!-- cols: 30 70 -->
+| Nález | Co znamená |
+|---|---|
+| **Tuzemská plnění s DIČ protistrany, které není platné české DIČ** (červený, blokuje stažení XML bez potvrzení) | Přijatý doklad s českou DPH nese DIČ jiného státu nebo české DIČ v neplatném tvaru, případně vydaný doklad nese české DIČ v neplatném tvaru. Dodavatel, který účtuje českou DPH, má české DIČ. |
+| **Tuzemská plnění pro odběratele s cizím DIČ** (šedá informace) | Odběratel má DIČ jiného státu, plnění je proto v A.5 bez DIČ. Je-li registrovaný k DPH v ČR, doplňte jeho české DIČ. |
+
+DIČ jiného státu se do KH nikdy nepřevádí jako české DIČ: doklad s takovým DIČ jde do souhrnného řádku A.5 nebo B.3 bez
+DIČ, dokud ho neopravíte. U každého nalezeného dokladu je odkaz na detail, DIČ na dokladu a na kartě a akce
+**Převzít údaje z karty** (když karta nese jiné, platné české DIČ) nebo **Opravit kartu**.
+
+**Převzít údaje z karty** přepíše na dokladu název, IČO, DIČ a adresu partnera údaji z aktuální karty. Před provedením
+okno ukáže srovnání údajů na dokladu a na kartě. Změna se zapíše do historie dokladu, u vydané faktury se znovu
+vygeneruje PDF. Akce není dostupná u stornovaného dokladu, v období, za které je už podané přiznání nebo kontrolní
+hlášení, a v uzavřeném účetním období. Podané období se opravuje následným kontrolním hlášením (před uplynutím lhůty
+řádného hlášení opravným), viz [§ 41.5.2](#4152-nasledne-kontrolni-hlaseni-a-odpoved-na-vyzvu).
+
+Když DIČ opravíte přímo na kartě partnera, formulář karty po uložení vyjmenuje doklady, které ještě nesou staré DIČ,
+a nabídne **Aktualizovat DIČ i na N dokladech v nepodaných obdobích**, viz
+[§ 18.5](18_Klienti.md#185-krok-za-krokem-uprava-a-archivace-klienta).
 
 ## 41.14 Související kapitoly
 

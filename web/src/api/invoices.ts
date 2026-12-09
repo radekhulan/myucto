@@ -1,3 +1,4 @@
+import type { PartnerDocumentCheck } from './partnerIdentity'
 import type { EntityTag } from './entityTags'
 import type { WorkReportBillingSnapshot, WorkReportBillingPreview } from './workReportBilling'
 import { requestSupplierId } from '@/workspace/supplierContext'
@@ -641,6 +642,10 @@ export interface Invoice {
   client_main_email?: string
   client_ic?: string | null
   client_dic?: string | null
+  /** Plátcovství podle aktuální karty odběratele (0/1). */
+  client_current_is_vat_payer?: boolean | number | null
+  /** Údaje odběratele na dokladu (snapshot vystavené faktury) proti kartě (detail dokladu). */
+  client_dic_check?: PartnerDocumentCheck | null
   client_language?: 'cs' | 'en'
   client_currency_default?: string
   client_currency_default_id?: number

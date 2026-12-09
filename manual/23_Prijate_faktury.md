@@ -1140,7 +1140,12 @@ a faktura se normálně uloží.
 
 Po uložení nebo přechodu na detail vidíte:
 
-- dodavatele (s IČO a DIČ), datumy, položky, rozpis DPH, součty, **K úhradě** a pod ní **Uhrazeno** a **Zbývá uhradit**
+- dodavatele a pod ním řádek **IČO · DIČ · plátce DPH** podle karty dodavatele. Nese-li doklad jiné IČO nebo DIČ než
+  karta, pod řádkem je upozornění „Na dokladu je DIČ X, karta má Y" s vysvětlením, že do Knihy DPH a kontrolního hlášení
+  jde údaj z dokladu, a s tlačítkem **Převzít údaje z karty** (viz
+  [§ 41.13.24](41_Vykazy_DPH.md#411324-dic-protistrany-v-kh-doklad-proti-karte)). Stejné upozornění ukazuje editor
+  pod výběrem dodavatele,
+- datumy, položky, rozpis DPH, součty, **K úhradě** a pod ní **Uhrazeno** a **Zbývá uhradit**
   (v měně faktury, ze všech úhrad dohromady),
 - u uhrazené faktury, kterou evidované úhrady nepokrývají (typicky platba nižší o pár korun nebo eur), upozornění a akci
   **Vyrovnat zbytek**. Ta zbytek zaúčtuje jako zápočet proti zvolenému účtu (321 MD / zvolený účet D), předvolený je účet
@@ -1169,7 +1174,10 @@ Po uložení nebo přechodu na detail vidíte:
 V liště akcí stojí hlavní krok podle stavu a hned za ním **Upravit** (u konceptu) nebo **Upravit (force)**
 (u přijaté, zaúčtované a uhrazené faktury, jen pro správce firmy). Ostatní akce jsou v nabídce **Další akce (…)**
 ve skupinách **Platby a párování**, **Komunikace**, **Účetnictví** a **Doklady a export** (originál PDF, naše PDF,
-účetní doklad, ISDOC a Pohoda XML). **Stornovat**, **Smazat** a **Smazat (force)** stojí vždy úplně dole červeně.
+účetní doklad, ISDOC a Pohoda XML). Ve skupině **Účetnictví** je vedle **Změnit DPH zařazení** akce **Převzít údaje
+dodavatele z karty**: po potvrzení srovnání (název, IČO, DIČ, adresa na dokladu a na kartě) přepíše údaje dodavatele na
+dokladu. Odpovídají-li údaje kartě, jen to oznámí. V podaném období DPH a v uzavřeném účetním období je zašedlá
+s vysvětlením. Koncept si údaje dodavatele z karty obnoví při každém uložení. **Stornovat**, **Smazat** a **Smazat (force)** stojí vždy úplně dole červeně.
 
 ### 23.11.15 Způsoby úhrady přijaté faktury
 

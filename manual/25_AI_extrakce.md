@@ -360,6 +360,12 @@ Doklad odštěpného závodu nebo člena **skupinové registrace k DPH** může 
 
 Při novém načtení údajů dodavatele podle IČO ARES u aktivní skupinové registrace předvyplní skupinové DIČ a příznak plátce. Pokud ARES skupinové DIČ nevrátí, neaktivní vlastní DIČ se místo něj nedoplní. IČO přitom zůstává identifikátorem konkrétního člena, zatímco skupinové DIČ může sdílet více členů. Při vytěžení zkontrolujte čísla proti dokladu; skupinové DIČ lze samostatně ověřit v registru plátců. Automatické předvyplnění vychází z aktuálního stavu ARES a nepotvrzuje platnost registrace k historickému datu dokladu.
 
+Zahraniční firma registrovaná k DPH v ČR uvádí na faktuře DIČ svého státu (například `DE…`) i české DIČ (`CZ…`).
+Extrakce vrací všechna DIČ z dokladu. Jde-li o tuzemské plnění (české sazby DPH, bez přenesení daňové povinnosti,
+odběratel bez DIČ jiného státu), použije se pro kartu dodavatele i pro údaje na dokladu české DIČ, protože pod ním se
+plnění vykazuje v kontrolním hlášení. Existující karta dodavatele se dohledá podle kteréhokoli DIČ z dokladu, takže
+nevznikne druhá karta s cizím DIČ.
+
 ### 25.9.10 Reverse charge ze zahraničí: automatika
 
 Když extraktor detekuje **reverse charge** (zahraniční dodavatel a všechny řádky bez DPH), doklad automaticky daňově připraví:

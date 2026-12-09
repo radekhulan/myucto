@@ -27,10 +27,11 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * a je potřeba, aby nově generované PDF a exporty nesly aktuální údaje. Force-edit
  * celého dokladu je na to zbytečně hrubý nástroj — otevře i částky.
  *
- * NA VÝKAZY DPH TO VLIV NEMÁ. VatLedgerService čte DIČ i název protistrany
- * z živé tabulky `clients`, ne ze snapshotů, takže kontrolní hlášení i přiznání
- * jsou správně i bez téhle akce. Projeví se jen v PDF a v exportech, které
- * snapshoty čtou (ISDOC, Pohoda).
+ * DIČ ODBĚRATELE JDE DO KH ZE SNAPSHOTU ({@see \MyInvoice\Service\Report\VatLedgerService::saleCounterpartyDicExpr()}),
+ * takže obnova, která DIČ odběratele změní, mění i kontrolní a souhrnné hlášení. Doklad
+ * v podaném období DPH proto DIČ odběratele touto akcí nezmění (409 `period_filed`),
+ * opravu podaného hlášení řeší následné nebo opravné hlášení. Ostatní údaje (adresy,
+ * banka) se projeví jen v PDF a v exportech, které snapshoty čtou (ISDOC, Pohoda).
  *
  * Zároveň se ZNEPLATNÍ vygenerované PDF (staré se archivuje). U dokladu
  * v už podaném období se tedy nově vygenerované PDF může lišit od toho, které
@@ -47,6 +48,7 @@ final class RebuildInvoiceSnapshotsAction
         private readonly InvoicePdfRenderer $pdf,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
+        private readonly \MyInvoice\Service\Vat\DocumentCounterpartyDicService $documentDic,
     ) {}
 
     /** @param array<string,string> $args */
@@ -68,6 +70,15 @@ final class RebuildInvoiceSnapshotsAction
         if ($status === 'draft') {
             return Json::error($response, 'not_applicable',
                 'Koncept snapshoty nepoužívá — údaje stran se doplní živé při vystavení.', 409);
+        }
+
+        // Změna DIČ odběratele v podaném období by tiše změnila podané KH/SH.
+        $comparison = $this->documentDic->saleCardComparison(SupplierGuard::currentId($request), $existing);
+        $dicChanges = array_filter($comparison['fields'], static fn (array $f): bool => $f['field'] === 'dic' && $f['differs']);
+        if ($dicChanges !== [] && ($comparison['blocked']['reason'] ?? null) === 'filed') {
+            return Json::error($response, 'period_filed',
+                \MyInvoice\Action\Document\PartnerFromCardAction::blockedMessage($comparison['blocked']), 409,
+                ['blocked' => $comparison['blocked']]);
         }
 
         $before = self::snapshotTriplet($existing);

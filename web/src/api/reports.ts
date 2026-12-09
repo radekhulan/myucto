@@ -1,3 +1,4 @@
+import type { PartnerChangeBlock } from './partnerIdentity'
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
 
@@ -29,6 +30,15 @@ export interface DphCrossCheckDocument {
   partner_name?: string | null
   approval_status?: 'pending' | 'rejected'
   self_assessment?: boolean
+  // Jen u kontroly DIČ protistrany (counterparty_dic_*).
+  section?: string | null
+  partner_id?: number
+  document_dic?: string | null
+  card_dic?: string | null
+  issue?: 'foreign_prefix' | 'foreign_country' | 'invalid_format' | null
+  differs_from_card?: boolean
+  can_take_card?: boolean
+  blocked?: PartnerChangeBlock | null
 }
 
 export interface DphCrossCheckFinding {

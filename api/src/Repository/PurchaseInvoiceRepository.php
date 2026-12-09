@@ -93,9 +93,13 @@ final class PurchaseInvoiceRepository
      */
     public function find(int $id, int $supplierId): ?array
     {
+        // DIČ dodavatele tak, jak doklad jde do Knihy DPH a KH (snapshot dokladu, jinak karta),
+        // a vedle něj DIČ z karty: detail ukáže rozdíl a nabídne převzetí z karty.
+        $vendorDicSql = \MyInvoice\Service\Report\VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
         $stmt = $this->db->pdo()->prepare(
             'SELECT pi.*,
-                    c.company_name AS vendor_company_name, c.ic AS vendor_ic, c.dic AS vendor_dic,
+                    c.company_name AS vendor_company_name, c.ic AS vendor_ic,
+                    (' . $vendorDicSql . ') AS vendor_dic, c.dic AS vendor_card_dic,
                     c.is_vat_payer AS vendor_current_is_vat_payer,
                     c.main_email AS vendor_main_email, c.language AS vendor_language,
                     cur.code AS currency, cur.symbol AS currency_symbol, cur.decimals AS currency_decimals,
@@ -1722,6 +1726,12 @@ final class PurchaseInvoiceRepository
         $vendorSnapshot = $data['vendor_snapshot'] ?? null;
         if (!is_array($vendorSnapshot)) {
             $vendorSnapshot = $this->buildVendorSnapshot($vendorId);
+            // České DIČ přečtené z dokladu (vytěžení tuzemského plnění) má přednost před
+            // kartou bez českého DIČ: KH vykazuje plnění pod českým DIČ dodavatele.
+            $documentDic = isset($data['vendor_document_dic']) ? (string) $data['vendor_document_dic'] : null;
+            if ($documentDic !== null) {
+                $vendorSnapshot = self::refreshedVendorSnapshot($vendorSnapshot, ['id' => $vendorId, 'dic' => $documentDic]);
+            }
         }
 
         // C6 (§ 73/1/a): 'manual' = účetní vědomě zadala datum přijetí ve formuláři,
@@ -2197,10 +2207,28 @@ final class PurchaseInvoiceRepository
         }
 
         $kindStmt = $this->db->pdo()->prepare(
-            'SELECT document_kind FROM purchase_invoices WHERE id = ? AND supplier_id = ?'
+            'SELECT document_kind, status, vendor_id, vendor_snapshot FROM purchase_invoices WHERE id = ? AND supplier_id = ?'
         );
         $kindStmt->execute([$id, $supplierId]);
-        $currentKind = (string) ($kindStmt->fetchColumn() ?: '');
+        $currentRow = $kindStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $currentKind = (string) ($currentRow['document_kind'] ?? '');
+
+        // Snapshot dodavatele: koncept nese údaje karty (editor nemá vlastní pole DIČ dokladu),
+        // takže se při uložení obnoví z karty. Změna dodavatele ho obnoví vždy, i u přijatého
+        // dokladu: snapshot cizího kontaktu by doklad nepopisoval.
+        $vendorSnapshotSet = '';
+        $vendorSnapshotParam = null;
+        $newVendorId = (int) ($data['vendor_id'] ?? 0);
+        if ($newVendorId > 0 && $currentRow !== []
+            && (($currentRow['status'] ?? '') === 'draft' || $newVendorId !== (int) $currentRow['vendor_id'])) {
+            $current = is_string($currentRow['vendor_snapshot'] ?? null)
+                ? json_decode((string) $currentRow['vendor_snapshot'], true) : null;
+            $vendorSnapshotParam = json_encode(
+                self::refreshedVendorSnapshot($this->buildVendorSnapshot($newVendorId), is_array($current) ? $current : null),
+                JSON_UNESCAPED_UNICODE,
+            );
+            $vendorSnapshotSet = ', vendor_snapshot = ?';
+        }
 
         // Druh dokladu píšeme JEN když ho volající poslal — stejně jako kurz, formu úhrady
         // nebo vazbu dobropisu níž. Bez téhle podmínky by částečný PUT (samotné DUZP,
@@ -2354,6 +2382,7 @@ final class PurchaseInvoiceRepository
               . $projectSet
               . $parentSet
               . ($hasVendorVatPayer ? ', vendor_is_vat_payer = ?' : '')
+              . $vendorSnapshotSet
               . $paymentSet
               . $paymentMethodSet
               . ($hasVarsymbol ? ', varsymbol = ?' : '')
@@ -2399,6 +2428,7 @@ final class PurchaseInvoiceRepository
         if ($hasProject) $params[] = $projectParam;
         if ($hasParent) $params[] = $parentParam;
         if ($hasVendorVatPayer) $params[] = $vendorIsVatPayer;
+        if ($vendorSnapshotSet !== '') $params[] = $vendorSnapshotParam;
         if ($hasPayment) {
             array_push($params, ...$paymentParams);
         }
@@ -4622,6 +4652,52 @@ final class PurchaseInvoiceRepository
         $out = [];
         foreach ($rows as $r) $out[(int) $r['id']] = (float) $r['rate_percent'];
         return $out;
+    }
+
+    /**
+     * Snapshot dodavatele z aktuální karty (stejný tvar, jaký doklad dostane při pořízení).
+     *
+     * @return array<string,mixed>
+     */
+    public function cardVendorSnapshot(int $vendorId): array
+    {
+        return $this->buildVendorSnapshot($vendorId);
+    }
+
+    /**
+     * Přepíše snapshot dodavatele dokladu (převzetí údajů z karty). Deník se nemění:
+     * popis zápisu i partner jdou z dokladu, ale DIČ do zápisu nevstupuje.
+     *
+     * @param array<string,mixed> $snapshot
+     */
+    public function replaceVendorSnapshot(int $id, int $supplierId, array $snapshot): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE purchase_invoices SET vendor_snapshot = ? WHERE id = ? AND supplier_id = ?'
+        )->execute([json_encode($snapshot, JSON_UNESCAPED_UNICODE), $id, $supplierId]);
+    }
+
+    /**
+     * Snapshot dodavatele obnovený z karty při uložení konceptu. Editor vlastní pole DIČ
+     * dokladu nemá, takže koncept nese údaje karty. Výjimka: doklad nese platné české DIČ
+     * a karta české DIČ nemá (karta s DIČ jiného státu nebo bez DIČ, typicky dohledaná podle
+     * IČO). Tuzemské plnění se v KH vykazuje pod českým DIČ, proto zůstává to z dokladu.
+     *
+     * @param array<string,mixed> $card
+     * @param array<string,mixed>|null $current
+     * @return array<string,mixed>
+     */
+    public static function refreshedVendorSnapshot(array $card, ?array $current): array
+    {
+        $currentDic = is_array($current)
+            && (!isset($current['id']) || (int) $current['id'] === (int) ($card['id'] ?? 0))
+            ? ($current['dic'] ?? null) : null;
+        if (\MyInvoice\Service\Vat\CounterpartyDic::isCzech(is_string($currentDic) ? $currentDic : null)
+            && !\MyInvoice\Service\Vat\CounterpartyDic::isCzech(isset($card['dic']) ? (string) $card['dic'] : null)) {
+            $card['dic'] = $currentDic;
+        }
+
+        return $card;
     }
 
     /**

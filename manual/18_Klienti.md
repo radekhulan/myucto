@@ -156,6 +156,13 @@ ISDOC.
 Změna se projeví na nových fakturách. Vystavené faktury mají vlastní kopii
 údajů klienta, ta se nemění.
 
+Změníte-li DIČ, formulář po uložení vyjmenuje doklady, které ještě nesou staré
+DIČ (přijaté i vydané, Kniha DPH a kontrolní hlášení berou DIČ z dokladu).
+Tlačítko **Aktualizovat DIČ i na N dokladech v nepodaných obdobích** přepíše DIČ
+na dokladech jedním krokem a zapíše změnu do jejich historie. Doklady v období
+s podaným přiznáním nebo kontrolním hlášením a v uzavřeném účetním období
+zůstávají beze změny. **Ponechat** nezmění nic.
+
 Archivace:
 
 1. V detailu klienta otevřete nabídku dalších akcí a zvolte **Archivovat**.
@@ -177,7 +184,7 @@ Smazat lze jen klienta bez faktur a zakázek, jinak použijte archivaci.
 | Smazání klienta se nepodaří | Klient má faktury nebo zakázky | Použijte **Archivovat** |
 | ARES klienta nenašel | ARES funguje jen pro česká IČO | Zadejte údaje ručně |
 | Ověření ve VIES chvíli trvá nebo selže | VIES je pomalý a občas nedostupný | Zkuste to za chvíli |
-| Změna klienta se neprojevila na vystavené faktuře | Vystavené doklady mají vlastní kopii údajů | Je to záměr, vystavené doklady jsou neměnné |
+| Změna klienta se neprojevila na vystavené faktuře | Vystavené doklady mají vlastní kopii údajů | Je to záměr. Opravené IČO nebo DIČ převezměte na dokladu akcí **Převzít údaje z karty** (jen v nepodaném a neuzavřeném období) |
 | Uložení drobného zákazníka hlásí chybějící e-mail | Kartě bez adresy chybí kontakt, kam poslat doklad | Vyplňte hlavní e-mail nebo telefon |
 | Po vypnutí volby **Drobný zákazník** nejde karta uložit | Běžná karta vyžaduje adresu | Doplňte ulici, město a PSČ |
 | Dobropis drobnému zákazníkovi nejde vystavit | Dobropis nemá vazbu na vystavený zjednodušený doklad téhož zákazníka, není zaškrtnutý jako zjednodušený, nebo přesahuje částku, která z původního dokladu zbývá | Založte dobropis z detailu původního dokladu a částku držte v jeho mezích, nebo doplňte adresu na kartě a volbu **Drobný zákazník** vypněte |

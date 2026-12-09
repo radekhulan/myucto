@@ -12,6 +12,7 @@ use MyInvoice\Service\Tax\BadDebt\Section46Service;
 use MyInvoice\Service\Tax\BadDebt\Section74bService;
 use MyInvoice\Service\Tax\Vat\Section43Service;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
+use MyInvoice\Service\Vat\CounterpartyDic;
 
 /**
  * Builder XML pro Kontrolní hlášení (DPHKH1) — EPO portál MFČR.
@@ -540,15 +541,15 @@ final class KontrolniHlaseniBuilder
     {
         $s74b = $this->section74b->periodCorrectionLines($supplierId, $year, $month, $period);
         foreach ($s74b['invoices'] as $row) {
-            if (self::cleanDic($row['vendor_dic'] ?? '') === '') {
+            if (CounterpartyDic::khDic($row['vendor_dic'] ?? '') === '') {
                 $warnings[] = 'Oprava §74b u dokladu ' . (($row['vendor_invoice_number'] ?? '') ?: 'bez čísla')
-                    . ' nelze uvést v KH B.2: chybí platné DIČ dodavatele.';
+                    . ' nelze uvést v KH B.2: chybí platné české DIČ dodavatele.';
                 continue;
             }
             $b2[] = [
                 'vendor_invoice_number'        => $row['vendor_invoice_number'],
                 'tax_date'                     => $row['tax_date'],
-                'counterparty_dic'             => $row['vendor_dic'],
+                'counterparty_dic'             => CounterpartyDic::khDic($row['vendor_dic']),
                 'base21' => $row['base21'], 'vat21' => $row['vat21'],
                 'base12' => $row['base12'], 'vat12' => $row['vat12'],
                 'is_pomer'                     => false,
@@ -574,15 +575,15 @@ final class KontrolniHlaseniBuilder
     {
         $s46 = $this->section46->periodCorrectionLines($supplierId, $year, $month, $period);
         foreach ($s46['invoices'] as $row) {
-            if (self::cleanDic($row['client_dic'] ?? '') === '') {
+            if (CounterpartyDic::khDic($row['client_dic'] ?? '') === '') {
                 $warnings[] = 'Oprava §46 u dokladu ' . (($row['varsymbol'] ?? '') ?: 'bez čísla')
-                    . ' nelze uvést v KH A.4: chybí platné DIČ odběratele.';
+                    . ' nelze uvést v KH A.4: chybí platné české DIČ odběratele.';
                 continue;
             }
             $a4[] = [
                 'varsymbol'             => $row['varsymbol'],
                 'tax_date'              => $row['tax_date'],
-                'counterparty_dic'      => $row['client_dic'],
+                'counterparty_dic'      => CounterpartyDic::khDic($row['client_dic']),
                 'base21' => $row['base21'], 'vat21' => $row['vat21'],
                 'base12' => $row['base12'], 'vat12' => $row['vat12'],
                 'kh_regime_code'        => '0',
@@ -666,7 +667,7 @@ final class KontrolniHlaseniBuilder
                 $warnings[] = 'Původní doklad ' . $label . ' opravy §43 v KH za toto období není, '
                     . 'oprava je uvedena samostatným řádkem s rozdílem.';
                 $row = [$numberKey => $docNumber, 'tax_date' => $c['source_tax_date'],
-                        'counterparty_dic' => self::cleanDic($c['counterparty_dic'])]
+                        'counterparty_dic' => CounterpartyDic::khDic($c['counterparty_dic'])]
                     + $amounts
                     + ($isSale
                         ? ['kh_regime_code' => '0', 'kh_bad_debt' => 'N', 'kh_attribute_conflict' => false]
@@ -1404,7 +1405,9 @@ final class KontrolniHlaseniBuilder
                         'counterparty_name'     => (string) ($r['counterparty_name'] ?? ''),
                         'internal_number'       => $r['doc_number'],
                         'all_base21' => 0.0, 'all_vat21' => 0.0, 'all_base12' => 0.0, 'all_vat12' => 0.0, 'all_base0' => 0.0,
-                        'dic'                   => self::cleanDic($r['counterparty_dic']),
+                        // Tuzemský oddíl nese jen české DIČ: cizí DIČ na dokladu s českou daní
+                        // by oříznutím prefixu dalo neplatné české DIČ ({@see CounterpartyDic}).
+                        'dic'                   => CounterpartyDic::khDic($r['counterparty_dic']),
                         'dic_raw'               => $r['counterparty_dic'], // syrové VAT ID pro A.2 (EU alfanum.)
                         'country_iso2'          => $r['country_iso2'],
                         'country_is_eu'         => $r['country_is_eu'],
@@ -1516,6 +1519,7 @@ final class KontrolniHlaseniBuilder
             $invoices[] = [
                 'invoice_id' => $g['invoice_id'],
                 'source'     => $g['source'],
+                'document_kind' => $g['document_kind'],
                 'doc_number' => $g['source'] === 'sale' ? $g['varsymbol'] : $g['vendor_invoice_number'],
                 'section'    => $section,
                 'base_total' => $base21 + $base12,
