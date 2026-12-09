@@ -4080,13 +4080,16 @@ useWindowTitle(
                 </div>
               </td>
             </tr>
-            <!-- Účetní pohled: účet výnosu a časové rozlišení v jedné lince pod cenou položky. -->
-            <tr v-if="accountingView && !isTextItem(item)" data-test="invoice-item-accounting-row"
-              :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '', itemDetailsRowShown(item) ? 'border-b-0!' : '']">
+            <!-- Podřádek položky: v účetním pohledu účet výnosu, předkontace, členění DPH a časové
+                 rozlišení v jedné lince zarovnané doprava (zalomí se jen při nedostatku místa),
+                 mimo něj rozbalené podrobnosti položky. -->
+            <tr v-if="(accountingView && !isTextItem(item)) || itemDetailsRowShown(item)"
+              :data-test="accountingView ? 'invoice-item-accounting-row' : undefined"
+              :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '']">
               <td></td>
               <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
-                <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-1.5 text-xs text-neutral-500">
-                  <label v-if="accountColumn" class="flex min-w-0 items-center gap-1.5" :title="t('invoice.item_account.hint')"
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-neutral-500" :class="accountingView ? 'justify-end' : ''">
+                  <label v-if="accountingView && accountColumn" class="flex min-w-0 items-center gap-1.5" :title="t('invoice.item_account.hint')"
                     data-test="item-account-column">
                     <span class="shrink-0">{{ t('invoice.items_table.account') }}</span>
                     <ChartAccountSelect v-if="itemAccountEditable(item)" v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
@@ -4094,38 +4097,32 @@ useWindowTitle(
                       compact :placeholder="itemAccountPlaceholder(item)" />
                     <span v-else class="text-neutral-400">—</span>
                   </label>
-                  <ItemAccrualFields inline :description="item.description"
+                  <div v-if="itemDetailsRowShown(item)" class="contents" data-test="invoice-item-details-row">
+                    <label v-if="itemAccountEditable(item) && !accountColumn" :title="t('invoice.item_account.hint')"
+                      class="flex items-center gap-2" data-test="invoice-item-account">
+                      <span class="whitespace-nowrap">{{ t('invoice.item_account.label') }}</span>
+                      <ChartAccountSelect v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
+                        class="w-56 max-w-full" compact :placeholder="itemAccountPlaceholder(item)" />
+                    </label>
+                    <ItemPostingFields v-if="editorPostable && itemAccountEditable(item)" direction="sale" dense
+                      v-model:rule-key="item.posting_rule_key" v-model:counter-account="item.counter_account_code"
+                      :rules="editorPosting.rules.value" :accounts="editorPosting.accounts.value"
+                      :default-counter="defaultCounterAccount" :default-counter-source="defaultCounterSource"
+                      @rule-applied="(r: PostingRule) => applyItemRule(item, r)" />
+                    <label v-if="itemVatEditable(item)" :title="t('invoice.item_details.vat_classification_hint')"
+                      class="flex items-center gap-2">
+                      <span class="whitespace-nowrap">{{ t('invoice.item_details.vat_classification') }}</span>
+                      <select :value="itemVatCode(item) ?? ''" data-test="invoice-item-vat-classification"
+                        class="w-40 max-w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900"
+                        @change="setItemVatCode(item, ($event.target as HTMLSelectElement).value)">
+                        <option value="">{{ t('invoice.item_details.vat_classification_auto') }}</option>
+                        <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">{{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}</option>
+                        <option v-if="itemVatCode(item) && !vatClassifications.some(vc => vc.code === itemVatCode(item))" :value="itemVatCode(item) ?? ''">{{ itemVatCode(item) }}</option>
+                      </select>
+                    </label>
+                  </div>
+                  <ItemAccrualFields v-if="accountingView" inline :description="item.description"
                     v-model:from="item.accrual_from" v-model:to="item.accrual_to" />
-                </div>
-              </td>
-            </tr>
-            <tr v-if="itemDetailsRowShown(item)"
-              :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '']" data-test="invoice-item-details-row">
-              <td></td>
-              <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-neutral-500" :class="accountingView ? 'justify-end' : ''">
-                  <label v-if="itemAccountEditable(item) && !accountColumn" :title="t('invoice.item_account.hint')"
-                    class="flex items-center gap-2" data-test="invoice-item-account">
-                    <span class="whitespace-nowrap">{{ t('invoice.item_account.label') }}</span>
-                    <ChartAccountSelect v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
-                      class="w-56 max-w-full" compact :placeholder="itemAccountPlaceholder(item)" />
-                  </label>
-                  <ItemPostingFields v-if="editorPostable && itemAccountEditable(item)" direction="sale" dense
-                    v-model:rule-key="item.posting_rule_key" v-model:counter-account="item.counter_account_code"
-                    :rules="editorPosting.rules.value" :accounts="editorPosting.accounts.value"
-                    :default-counter="defaultCounterAccount" :default-counter-source="defaultCounterSource"
-                    @rule-applied="(r: PostingRule) => applyItemRule(item, r)" />
-                  <label v-if="itemVatEditable(item)" :title="t('invoice.item_details.vat_classification_hint')"
-                    class="flex items-center gap-2">
-                    <span class="whitespace-nowrap">{{ t('invoice.item_details.vat_classification') }}</span>
-                    <select :value="itemVatCode(item) ?? ''" data-test="invoice-item-vat-classification"
-                      class="w-40 max-w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900"
-                      @change="setItemVatCode(item, ($event.target as HTMLSelectElement).value)">
-                      <option value="">{{ t('invoice.item_details.vat_classification_auto') }}</option>
-                      <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">{{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}</option>
-                      <option v-if="itemVatCode(item) && !vatClassifications.some(vc => vc.code === itemVatCode(item))" :value="itemVatCode(item) ?? ''">{{ itemVatCode(item) }}</option>
-                    </select>
-                  </label>
                 </div>
               </td>
             </tr>
