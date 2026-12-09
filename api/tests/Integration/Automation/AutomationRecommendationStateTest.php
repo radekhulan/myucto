@@ -9,6 +9,7 @@ use MyInvoice\Service\Automation\AutomationRecommendationApplier;
 use MyInvoice\Service\Automation\AutomationRecommendationCache;
 use MyInvoice\Service\Automation\AutomationRecommendationService;
 use MyInvoice\Service\Automation\BankRuleOrigin;
+use MyInvoice\Service\Automation\FeedQuery;
 use MyInvoice\Service\Automation\SafeAutoModeService;
 use MyInvoice\Service\Automation\UnevaluatedBankMovements;
 use MyInvoice\Tests\Integration\Accounting\Bank\BankPostingTestCase;
@@ -177,6 +178,26 @@ final class AutomationRecommendationStateTest extends BankPostingTestCase
         self::assertSame('auto', $rule['mode']);
         self::assertSame('bank.fee', $rule['operation_type']);
         self::assertNotContains($ruleId, array_column($safeAuto->candidates($this->supplierId), 'rule_id'));
+    }
+
+    public function testNeedsInputIsGroupedAndFilteredByReason(): void
+    {
+        $this->ruleRepo->insert($this->supplierId, [
+            'name' => '__TEST Vypnuté', 'direction' => 'outgoing', 'is_active' => false,
+            'counterparty_account' => null, 'counterparty_bank' => null, 'counterparty_prefix' => null,
+            'variable_symbol' => null, 'message_contains' => '__test vypnute', 'amount_min' => null, 'amount_max' => null,
+            'debit_account_code' => '518', 'credit_account_code' => '221', 'priority' => 100,
+            'applies_currency' => 'CZK', 'mode' => 'suggest',
+        ], $this->userId);
+        $feed = $this->container->get(AutomationFeedService::class);
+        $all = $feed->feed($this->userId, true, new FeedQuery('needs_input', [$this->supplierId], perPage: 200));
+        self::assertSame(array_sum($all['reason_counts']), $all['total']);
+        foreach ($all['reason_counts'] as $reason => $count) {
+            $filtered = $feed->feed($this->userId, true, new FeedQuery('needs_input', [$this->supplierId], perPage: 200, reason: $reason));
+            self::assertSame($count, $filtered['total'], "Filtr důvodu {$reason} vrátí právě jeho položky.");
+            self::assertSame($all['reason_counts'], $filtered['reason_counts'], 'Počty skupin nezávisí na vybraném důvodu.');
+        }
+        self::assertSame(0, $feed->feed($this->userId, true, new FeedQuery('needs_input', [$this->supplierId], reason: 'no_such_reason'))['total']);
     }
 
     private function repeatedService(string $account): int

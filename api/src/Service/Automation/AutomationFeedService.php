@@ -106,6 +106,20 @@ final class AutomationFeedService
             return true;
         }));
 
+        // Seskupení „Vyžaduje zásah" podle důvodu: stovky karet „Období je uzavřené"
+        // se v kokpitu ukážou jako jedna skupina s jednou akcí.
+        $reasonCounts = [];
+        if ($query->tab === 'needs_input') {
+            foreach ($items as $item) {
+                $reason = self::reasonOf($item);
+                $reasonCounts[$reason] = ($reasonCounts[$reason] ?? 0) + 1;
+            }
+            arsort($reasonCounts);
+            if ($query->reason !== null) {
+                $items = array_values(array_filter($items, static fn (array $item): bool => self::reasonOf($item) === $query->reason));
+            }
+        }
+
         usort($items, function (array $a, array $b) use ($query): int {
             $aSnoozed = isset($a['snoozed_until']) && $a['snoozed_until'] !== null && (string) $a['snoozed_until'] >= date('Y-m-d H:i:s');
             $bSnoozed = isset($b['snoozed_until']) && $b['snoozed_until'] !== null && (string) $b['snoozed_until'] >= date('Y-m-d H:i:s');
@@ -153,7 +167,17 @@ final class AutomationFeedService
             'total' => $total,
             'page' => $query->page,
             'per_page' => $query->perPage,
-        ];
+        ] + ($query->tab === 'needs_input' ? ['reason_counts' => $reasonCounts] : []);
+    }
+
+    /** Důvod položky „Vyžaduje zásah", stejně jako ho čte karta v kokpitu. */
+    private static function reasonOf(array $item): string
+    {
+        if (!empty($item['period_closed'])) {
+            return 'period_closed';
+        }
+        $note = (string) ($item['note'] ?? '');
+        return $note === '' ? 'document_not_posted' : explode(':', $note, 2)[0];
     }
 
     /** @param list<int> $supplierFilter */
