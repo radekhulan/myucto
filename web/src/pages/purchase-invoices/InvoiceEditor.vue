@@ -67,6 +67,7 @@ import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.v
 import VendorPicker from '@/components/purchase/VendorPicker.vue'
 import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'
+import InfoToggle from '@/components/ui/InfoToggle.vue'
 import PartnerIdentityLine, { type PartnerIdentityPart } from '@/components/clients/PartnerIdentityLine.vue'
 import { paymentOrdersApi, type PaymentAccountVerified } from '@/api/paymentOrders'
 import { clientsApi, type Client } from '@/api/clients'
@@ -1282,6 +1283,8 @@ function toggleItemDetails(it: PurchaseInvoiceItem) {
   else itemDetailsOpen.add(it)
 }
 const vatClassHintOpen = ref(false)
+const fieldHintId = useId()
+const fieldHintOpen = reactive({ varsymbol: false, delivery: false, rc: false, vatClaim: false })
 const itemsDifferFromHeader = computed(() => form.value.items.some(itemClassDiffers))
 function applyHeaderClassificationToItems() {
   const code = form.value.vat_classification_code
@@ -2496,11 +2499,14 @@ useWindowTitle(
             <p v-if="fieldErr('vendor_invoice_number')" class="text-xs text-danger-600 mt-1">{{ fieldErr('vendor_invoice_number') }}</p>
           </div>
           <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.varsymbol') }}</label>
-            <input v-model="form.varsymbol" type="text" maxlength="20"
+            <div class="flex items-center gap-1 mb-1">
+              <label :for="`${fieldHintId}-varsymbol-input`" class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.varsymbol') }}</label>
+              <InfoToggle v-model="fieldHintOpen.varsymbol" :controls="`${fieldHintId}-varsymbol`" />
+            </div>
+            <input :id="`${fieldHintId}-varsymbol-input`" v-model="form.varsymbol" type="text" maxlength="20"
                    class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono"
                    placeholder="PF2605001" />
-            <p class="text-xs text-neutral-500 mt-1 max-md:hidden">{{ t('purchase_invoice.fields.varsymbol_hint') }}</p>
+            <p v-show="fieldHintOpen.varsymbol" :id="`${fieldHintId}-varsymbol`" data-test="hint-varsymbol" class="text-xs text-neutral-500 mt-1">{{ t('purchase_invoice.fields.varsymbol_hint') }}</p>
           </div>
           <NumberSeriesSelect v-if="!form.varsymbol" class="sm:col-span-2"
             :scope="{ module: 'purchase-invoices' }" v-model="numberSeriesId" />
@@ -2527,27 +2533,36 @@ useWindowTitle(
           <!-- Datum dodání je EVIDENČNÍ vstup § 25 (DUZP zůstává v tax_date), proto až
                za povinnými daty a jen s vysvětlením, k čemu slouží. -->
           <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.delivery_date') }}</label>
+            <div class="flex items-center gap-1 mb-1">
+              <label class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.delivery_date') }}</label>
+              <InfoToggle v-model="fieldHintOpen.delivery" :controls="`${fieldHintId}-delivery`" />
+            </div>
             <DateInput v-model="form.delivery_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
         </div>
-        <p class="text-xs text-neutral-500 -mt-2 max-md:hidden">{{ t('purchase_invoice.fields.delivery_date_hint') }}</p>
+        <p v-show="fieldHintOpen.delivery" :id="`${fieldHintId}-delivery`" data-test="hint-delivery-date" class="text-xs text-neutral-500 -mt-2">{{ t('purchase_invoice.fields.delivery_date_hint') }}</p>
         <!-- RC: DPH období se řídí DUZP (§ 25 / § 24), ne datem vystavení — issue #117 -->
-        <p v-if="form.reverse_charge" class="text-xs text-neutral-500 -mt-2 max-md:hidden">
-          {{ t('purchase_invoice.fields.tax_date_rc_hint') }}
-        </p>
+        <div v-if="form.reverse_charge" data-test="hint-tax-date-rc" class="text-xs text-neutral-500 -mt-2">
+          <p>
+            {{ t('purchase_invoice.fields.tax_date_rc_hint') }}
+            <InfoToggle v-model="fieldHintOpen.rc" variant="link" :controls="`${fieldHintId}-rc`" />
+          </p>
+          <p v-show="fieldHintOpen.rc" :id="`${fieldHintId}-rc`" class="mt-1">{{ t('purchase_invoice.fields.tax_date_rc_hint_more') }}</p>
+        </div>
         <!-- Období odpočtu (§ 73/1/a) — issue #9: uživatel musí z formuláře poznat, do
              kterého období DPH doklad půjde a proč, ne to zjišťovat až z Knihy DPH. -->
         <div v-else-if="vatClaim" class="-mt-2 text-xs rounded-md px-3 py-2"
              :class="vatClaim.basis === 'received_at'
                ? 'bg-warning-50 text-warning-700 border border-warning-500/30'
                : 'bg-neutral-50 text-neutral-600 border border-neutral-200 max-md:hidden'">
-          <p>
+          <p data-test="hint-vat-claim">
             {{ t('purchase_invoice.fields.vat_claim_hint', {
               period: vatClaimPeriodLabel,
               basis: t('purchase_invoice.fields.vat_claim_basis.' + vatClaim.basis),
             }) }}
+            <InfoToggle v-model="fieldHintOpen.vatClaim" variant="link" :controls="`${fieldHintId}-vat-claim`" />
           </p>
+          <p v-show="fieldHintOpen.vatClaim" :id="`${fieldHintId}-vat-claim`" class="mt-1">{{ t('purchase_invoice.fields.vat_claim_hint_more') }}</p>
           <p v-if="vatClaim.basis === 'received_at'" class="mt-1">
             {{ t('purchase_invoice.fields.vat_claim_received_note') }}
           </p>

@@ -24785,13 +24785,13 @@
       "document_kind": "Document type",
       "issue_date": "Issue date",
       "tax_date": "Tax point date (DUZP)",
-      "tax_date_rc_hint": "Under reverse charge the document is assigned to the VAT period by the tax point date (the obligation to declare tax arises regardless of receiving the document). For EU goods acquisitions the tax point is, per § 25 of the Czech VAT Act, the 15th day of the month following delivery, unless the invoice was issued earlier.",
+      "tax_date_rc_hint": "Under reverse charge the document is assigned to the VAT period by the tax point date.",
       "due_date": "Due date",
       "received_at": "Received on",
       "received_at_source_import": "(from import)",
       "delivery_date": "Delivery date",
       "delivery_date_hint": "The delivery or hand-over date stated on the document (Leistungsdatum, date of supply) — a record-keeping field; the tax point stays in its own field. For intra-EU acquisitions of goods the statutory tax point under § 25 of the Czech VAT Act is derived from it; if you leave it empty the system does not guess it and only warns.",
-      "vat_claim_hint": "Input VAT from this document falls into the {period} period — {basis}. Under § 73(1)(a) of the Czech VAT Act the deduction can be claimed no earlier than the period in which you hold the document, so the tax point alone cannot pull the document into its own month if it was issued or received later.",
+      "vat_claim_hint": "Input VAT from this document falls into the {period} period - {basis}.",
       "vat_claim_basis": {
         "tax_date": "driven by the tax point",
         "issue_date": "driven by the issue date (you cannot hold the document earlier)",
@@ -24821,7 +24821,9 @@
       "note_above_items": "Note above items",
       "note_below_items": "Note below items",
       "advance_paid_amount": "Advance paid",
-      "vat_classification_code": "VAT classification (MFCR)"
+      "vat_classification_code": "VAT classification (MFCR)",
+      "tax_date_rc_hint_more": "The obligation to declare tax arises regardless of receiving the document. For EU goods acquisitions the tax point is, per § 25 of the Czech VAT Act, the 15th day of the month following delivery, unless the invoice was issued earlier.",
+      "vat_claim_hint_more": "Under § 73(1)(a) of the Czech VAT Act the deduction can be claimed no earlier than the period in which you hold the document, so the tax point alone cannot pull the document into its own month if it was issued or received later."
     },
     "expense_kind": {
       "service": "Service",
@@ -27131,7 +27133,10 @@
     "bulk_actions": "Actions",
     "saved_filters_short": "Saved",
     "item_colors_short": "Colours",
-    "book_short": "Book"
+    "book_short": "Book",
+    "field_hint_show": "Show help",
+    "field_hint_more": "More",
+    "field_hint_less": "Less"
   },
   "markdown_editor": {
     "bold": "Bold",

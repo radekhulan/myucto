@@ -24785,13 +24785,13 @@
       "document_kind": "Typ dokladu",
       "issue_date": "Datum vystavení",
       "tax_date": "DUZP",
-      "tax_date_rc_hint": "U reverse charge se doklad zařazuje do DPH období podle DUZP (povinnost přiznat daň vzniká bez ohledu na doručení dokladu). U pořízení zboží z EU je DUZP dle § 25 ZDPH 15. den měsíce následujícího po dodání, pokud doklad nebyl vystaven dříve.",
+      "tax_date_rc_hint": "U reverse charge se doklad zařazuje do DPH období podle DUZP.",
       "due_date": "Splatnost",
       "received_at": "Datum přijetí",
       "received_at_source_import": "(z importu)",
       "delivery_date": "Datum dodání",
       "delivery_date_hint": "Datum dodání či převzetí uvedené na dokladu (Leistungsdatum, date of supply) - evidenční údaj, DUZP zůstává ve svém poli. U pořízení zboží z jiného členského státu z něj vzniká zákonné DUZP dle § 25 ZDPH; když ho nevyplníte, systém ho nedomýšlí a jen upozorní.",
-      "vat_claim_hint": "Nárok na odpočet DPH z tohoto dokladu spadá do období {period} - {basis}. Podle § 73 odst. 1 písm. a) ZDPH lze odpočet uplatnit nejdříve za období, ve kterém máte doklad k dispozici; samotné DUZP proto doklad do svého měsíce nestáhne, pokud byl vystaven nebo přijat později.",
+      "vat_claim_hint": "Nárok na odpočet DPH z tohoto dokladu spadá do období {period} - {basis}.",
       "vat_claim_basis": {
         "tax_date": "rozhoduje DUZP",
         "issue_date": "rozhoduje datum vystavení (dřív doklad nemůžete mít)",
@@ -24821,7 +24821,9 @@
       "note_above_items": "Poznámka nad položkami",
       "note_below_items": "Poznámka pod položkami",
       "advance_paid_amount": "Záloha uhrazená předem",
-      "vat_classification_code": "Klasifikace DPH (MFČR)"
+      "vat_classification_code": "Klasifikace DPH (MFČR)",
+      "tax_date_rc_hint_more": "Povinnost přiznat daň vzniká bez ohledu na doručení dokladu. U pořízení zboží z EU je DUZP dle § 25 ZDPH 15. den měsíce následujícího po dodání, pokud doklad nebyl vystaven dříve.",
+      "vat_claim_hint_more": "Podle § 73 odst. 1 písm. a) ZDPH lze odpočet uplatnit nejdříve za období, ve kterém máte doklad k dispozici; samotné DUZP proto doklad do svého měsíce nestáhne, pokud byl vystaven nebo přijat později."
     },
     "expense_kind": {
       "service": "Služba",
@@ -27131,7 +27133,10 @@
     "bulk_actions": "Akce",
     "saved_filters_short": "Uložené",
     "item_colors_short": "Barvy",
-    "book_short": "Kniha"
+    "book_short": "Kniha",
+    "field_hint_show": "Zobrazit nápovědu",
+    "field_hint_more": "Více",
+    "field_hint_less": "Méně"
   },
   "markdown_editor": {
     "bold": "Tučně",
