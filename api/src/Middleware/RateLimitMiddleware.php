@@ -279,9 +279,16 @@ final class RateLimitMiddleware implements MiddlewareInterface
         }
 
         // Login — všichni. Výměna hesla za API token sdílí s webovým přihlášením
-        // kbelík na IP: jde o stejné hádání hesla jinými dveřmi.
-        if (in_array($path, ['/api/auth/login', '/api/auth/password-token'], true) && $method === 'POST') {
+        // kbelík na IP: jde o stejné hádání hesla jinými dveřmi. Výdej tokenu
+        // nativního přihlášení v mobilní aplikaci ověřuje heslo nebo TOTP stejně.
+        if (in_array($path, ['/api/auth/login', '/api/auth/password-token', '/api/public/mobile-auth/native/token'], true) && $method === 'POST') {
             return ['rl:login:ip:' . $this->ipBucket($ip), (int) ($rl['login_per_min_per_ip'] ?? 10), 60];
+        }
+        // Nonce a ověření id_tokenu nativního přihlášení: veřejné, bez session, zápis
+        // do DB a klíče poskytovatele. Každá cesta má vlastní kbelík na IP s rezervou
+        // na více zařízení za jednou adresou operátora.
+        if ($method === 'POST' && in_array($path, ['/api/public/mobile-auth/nonce', '/api/public/mobile-auth/native'], true)) {
+            return ['rl:mobile-auth:' . sha1($path) . ':ip:' . $this->ipBucket($ip), (int) ($rl['login_per_min_per_ip'] ?? 10) * 2, 60];
         }
         if ($path === '/api/auth/webauthn/login/verify' && $method === 'POST') {
             return ['rl:passkey-login:ip:' . $this->ipBucket($ip), (int) ($rl['login_per_min_per_ip'] ?? 10), 60];

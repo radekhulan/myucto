@@ -49,6 +49,8 @@ final class ConfigSnapshot
         'f8ee422853c7ec13743103c95c25a602fe8b9bdf9c81a73738f6e0f825aed15b',
         // accounting_office (členění licencí účetní kanceláře) a jeho ENV; DB, údaje ani runtime cesty beze změny.
         '4b95800a10fb7f1540cc1aec5ecdd6be3beef22f095aed8632cc227234274563',
+        // ENV pro auth.mobile_oidc.native (příjemci tokenů nativního přihlášení); DB, údaje ani runtime cesty beze změny.
+        '38625520303308ed43f21c5709cda44bd5859b43cac0ce331859678f4e3917a3',
     ];
 
     private static ?Config $config = null;

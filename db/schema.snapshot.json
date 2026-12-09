@@ -1313,7 +1313,8 @@
         "2407_import_jobs_journal_document_package.sql",
         "2408_recycling_fee_invoice_lines.sql",
         "2409_invoice_retention.sql",
-        "2410_supplier_credit_note_auto_offset.sql"
+        "2410_supplier_credit_note_auto_offset.sql",
+        "2411_mobile_oidc_native.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -9624,6 +9625,44 @@
                 "PRIMARY": "UNIQUE BTREE (code_hash)",
                 "ix_mobile_oidc_expires": "BTREE (expires_at)",
                 "uq_mobile_oidc_challenge": "UNIQUE BTREE (code_challenge)"
+            },
+            "foreign_keys": [],
+            "checks": []
+        },
+        "mobile_oidc_native_authorizations": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "expires_at": "datetime(6) NOT NULL",
+                "external_identity_id": "bigint(20) unsigned NOT NULL",
+                "failed_attempts": "tinyint(3) unsigned NOT NULL DEFAULT 0",
+                "id_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "provider": "varchar(16) NOT NULL COLLATE ascii_bin",
+                "step_up_method": "varchar(16) NULL DEFAULT NULL COLLATE ascii_bin",
+                "used_at": "datetime(6) NULL DEFAULT NULL",
+                "user_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id_hash)",
+                "ix_mobile_oidc_native_expires": "BTREE (expires_at)",
+                "ix_mobile_oidc_native_user": "BTREE (user_id)"
+            },
+            "foreign_keys": [],
+            "checks": []
+        },
+        "mobile_oidc_nonces": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "expires_at": "datetime(6) NOT NULL",
+                "nonce_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "provider": "varchar(16) NOT NULL COLLATE ascii_bin"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (nonce_hash)",
+                "ix_mobile_oidc_nonces_expires": "BTREE (expires_at)"
             },
             "foreign_keys": [],
             "checks": []

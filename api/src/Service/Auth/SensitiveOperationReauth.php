@@ -61,24 +61,7 @@ final class SensitiveOperationReauth
         if (!RequestAuthorization::isSessionAuth($request)) {
             throw new ReauthException('session_required', $sessionRequiredMessage, 403);
         }
-
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT email, password_hash, totp_secret, totp_enabled
-               FROM users WHERE id = ?'
-        );
-        $stmt->execute([$userId]);
-        $user = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
-        $email = (string) ($user['email'] ?? '');
-        $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
-        $userAgent = $request->getHeaderLine('User-Agent');
-        $state = $this->bruteForce->check($email, $ip);
-        if (in_array(
-            $state,
-            [BruteForceGuard::STATE_LOCKED_15M, BruteForceGuard::STATE_LOCKED_24H],
-            true,
-        )) {
-            throw new ReauthException('too_many_attempts', 'Příliš mnoho pokusů. Zkuste to později.', 429);
-        }
+        [$user, $email, $ip, $userAgent] = $this->throttled($request, $userId);
 
         $stepUpToken = trim((string) ($body['step_up_token'] ?? ''));
         if ($stepUpToken !== '') {
@@ -100,6 +83,70 @@ final class SensitiveOperationReauth
             return;
         }
 
+        $this->verifyPassword($user, $email, $ip, $userAgent, $userId, $body, $purpose, $auditEvent);
+    }
+
+    /**
+     * Heslo (+ TOTP, má-li ho účet zapnutý) bez přihlášeného sezení. Jen pro vydání
+     * tokenu z nativního přihlášení v mobilní aplikaci, kde první faktor ověřil
+     * poskytovatel identity a jednorázová autorizace nahrazuje sezení. Proof passkey
+     * tu nejde použít, je vázaný na sezení.
+     *
+     * @param array<string,mixed> $body  očekává `password` (+ `totp_code`)
+     * @throws ReauthException
+     */
+    public function verifyPasswordWithoutSession(
+        Request $request,
+        int $userId,
+        array $body,
+        string $purpose,
+        string $auditEvent,
+    ): void {
+        [$user, $email, $ip, $userAgent] = $this->throttled($request, $userId);
+        $this->verifyPassword($user, $email, $ip, $userAgent, $userId, $body, $purpose, $auditEvent);
+    }
+
+    /**
+     * @return array{0:array<string,mixed>,1:string,2:string,3:string}
+     * @throws ReauthException
+     */
+    private function throttled(Request $request, int $userId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT email, password_hash, totp_secret, totp_enabled
+               FROM users WHERE id = ?'
+        );
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $email = (string) ($user['email'] ?? '');
+        $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
+        $userAgent = $request->getHeaderLine('User-Agent');
+        $state = $this->bruteForce->check($email, $ip);
+        if (in_array(
+            $state,
+            [BruteForceGuard::STATE_LOCKED_15M, BruteForceGuard::STATE_LOCKED_24H],
+            true,
+        )) {
+            throw new ReauthException('too_many_attempts', 'Příliš mnoho pokusů. Zkuste to později.', 429);
+        }
+        return [$user, $email, $ip, $userAgent];
+    }
+
+    /**
+     * @param array<string,mixed> $user
+     * @param array<string,mixed> $body
+     * @throws ReauthException
+     */
+    private function verifyPassword(
+        array $user,
+        string $email,
+        string $ip,
+        string $userAgent,
+        int $userId,
+        array $body,
+        string $purpose,
+        string $auditEvent,
+    ): void {
         // Instalace s vynuceným poskytovatelem identity heslo nepoužívá vůbec.
         // Operaci potvrdí jen proof z ověření u poskytovatele (nebo místní druhý
         // faktor, když poskytovatel slouží jen jako první faktor).

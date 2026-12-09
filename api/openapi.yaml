@@ -4611,7 +4611,11 @@ paths:
     get:
       tags: [Auth]
       summary: Poskytovatelé přihlášení do mobilní aplikace
-      description: Vrací povolené poskytovatele pouze na eet.myucto.online se zapnutým auth.mobile_oidc.enabled.
+      description: |
+        Vrací povolené poskytovatele pouze na eet.myucto.online se zapnutým auth.mobile_oidc.enabled.
+        `native` říká, u kterých poskytovatelů je nastavené nativní přihlášení bez prohlížeče
+        (`auth.mobile_oidc.native.google_client_ids`, `auth.mobile_oidc.native.apple_bundle_ids`).
+        Starší klienti pole ignorují a používají webový tok.
       security: []
       responses:
         '200':
@@ -4620,16 +4624,39 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [providers]
+                required: [providers, native]
                 properties:
                   providers:
                     type: array
                     items: { type: string, enum: [google, apple] }
+                  native:
+                    type: object
+                    required: [google, apple]
+                    properties:
+                      google: { type: boolean }
+                      apple: { type: boolean }
   /api/public/mobile-auth/token:
     post:
       tags: [Auth]
       summary: Výměna mobilního autorizačního kódu za API token firmy
-      description: Po výběru firmy a případném dodatečném ověření v prohlížeči lze kód do tří minut jednou vyměnit s původním PKCE verifierem.
+      description: |
+        Po výběru firmy a případném dodatečném ověření v prohlížeči lze kód do tří minut jednou vyměnit s původním PKCE verifierem.
+
+        Webový tok končí v aplikaci na `redirect_uri` (`myucto://oauth/callback` nebo
+        `myucto-dev://oauth/callback`) s parametry `state` a `code`. Chyby, se kterými
+        uživatel v prohlížeči nic neudělá, se vrací na stejnou adresu jako
+        `?state=…&error=<kód>`, a to jen s povolenou `redirect_uri` a platným `state`:
+
+        | `error` | Kdy |
+        |---|---|
+        | `account_not_found` | identita poskytovatele nemá v MyÚčtu účet |
+        | `sign_in_failed` | jiná chyba přihlášení u poskytovatele |
+        | `myeet_license_expired` | licence MyEET všech firem skončila |
+        | `mobile_company_unavailable` | žádná firma, pro kterou lze token vydat |
+        | `step_up_required` | uživatel dodatečné ověření zrušil nebo nedokončil |
+        | `mobile_authorization_used` | autorizace už byla potvrzená |
+
+        JSON odpověď `GET`/`POST /api/auth/mobile/authorize` nese stejnou adresu v `error.redirect_url`.
       security: []
       requestBody:
         required: true
@@ -4655,6 +4682,214 @@ paths:
         '400': { description: Neplatný nebo použitý kód }
         '403': { description: Vydání tokenu nepovoluje licence }
         '404': { description: Mobilní OIDC přihlášení je vypnuté }
+  /api/public/mobile-auth/nonce:
+    post:
+      tags: [Auth]
+      operationId: createMobileNativeNonce
+      summary: Nonce pro nativní přihlášení v mobilní aplikaci
+      description: |
+        První krok nativního přihlášení (Google přes Credential Manager na Androidu,
+        Sign in with Apple na iOS). Nonce je jednorázové, vázané na poskytovatele
+        a platí 5 minut; server ukládá jen jeho hash. Google dostane nonce beze
+        změny, Applu aplikace předá SHA-256 nonce v hex (malá písmena).
+
+        Limit na IP s rezervou pro více zařízení za jednou adresou.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider: { type: string, enum: [google, apple] }
+      responses:
+        '201':
+          description: Nonce
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nonce, expires_in]
+                properties:
+                  nonce: { type: string, minLength: 43, maxLength: 43, description: base64url bez doplňku }
+                  expires_in: { type: integer, example: 300 }
+        '403':
+          description: Politika přihlášení poskytovatele nepovoluje (`sign_in_method_not_allowed`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Nativní přihlášení poskytovatele je vypnuté nebo jde o jinou instanci (`mobile_sign_in_unavailable`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Příliš mnoho požadavků z jedné IP.
+  /api/public/mobile-auth/native:
+    post:
+      tags: [Auth]
+      operationId: startMobileNativeSignIn
+      summary: Ověření id_tokenu z nativního přihlášení a výběr firmy
+      description: |
+        Ověří `id_token` poskytovatele (podpis RS256 proti JWKS, `iss`, `exp`, stáří
+        `iat` nejvýš 15 minut, příjemce ze seznamu povolených) a spotřebuje nonce.
+
+        - Google: `aud` je Android nebo webový client ID z
+          `auth.mobile_oidc.native.google_client_ids`, `azp` musí být ze stejného seznamu,
+          claim `nonce` je vydané nonce.
+        - Apple: `aud` je bundle ID z `auth.mobile_oidc.native.apple_bundle_ids`
+          (s `app_id` jen tento bundle), claim `nonce` je SHA-256 vydaného nonce v hex.
+
+        E-mail se bere jen ověřený, u Googlu platí omezení domény `hd`. Identita se páruje
+        jako ve webu: podle `sub`, případně podle ověřeného e-mailu při
+        `auth.oidc.autolink_verified_email`. Pozvánky (`oidc_link_invites`) nativní tok
+        neuplatňuje, ty se přijímají webovým tokem. Platí politika přihlášení,
+        vynucený poskytovatel, licence MyEET a výběr firem jako u webového toku.
+
+        Odpověď nese jednorázovou autorizaci na 5 minut pro `native/token`. `methods`
+        uvádí dodatečné ověření; účet chráněný jen passkey (`["passkey"]`) aplikace
+        dokončí webovým tokem.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, id_token, nonce]
+              properties:
+                provider: { type: string, enum: [google, apple] }
+                id_token: { type: string }
+                nonce: { type: string, description: Nonce z `/api/public/mobile-auth/nonce` (u Applu nehashované). }
+                authorization_code: { type: string, description: 'Jen Apple, volitelné. Server ho zatím nevyměňuje.' }
+                app_id: { type: string, example: cz.myucto.app }
+                device_name: { type: string, maxLength: 100 }
+                full_name: { type: string, description: 'Jen Apple při prvním přihlášení, pro přehled propojených účtů.' }
+      responses:
+        '200':
+          description: Autorizace a nabídka firem
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorization, expires_in, email, companies, methods]
+                properties:
+                  authorization: { type: string, description: Neprůhledný jednorázový řetězec. }
+                  expires_in: { type: integer, example: 300 }
+                  email: { type: string }
+                  companies:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                  methods:
+                    type: array
+                    items: { type: string, enum: [passkey, totp, password] }
+        '400':
+          description: |
+            `id_token_invalid` (podpis, vydavatel, příjemce, platnost) nebo `nonce_invalid`
+            (chybí, vypršelo, použité, nesedí).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '402':
+          description: Licence MyEET všech firem skončila (`myeet_license_expired`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: |
+            `sign_in_method_not_allowed` (politika přihlášení, vynucený poskytovatel, doména)
+            nebo `mobile_company_unavailable` (žádná firma pro token).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: |
+            `account_not_found` (identita bez účtu) nebo `mobile_sign_in_unavailable`
+            (vypnuto, jiná instance).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Příliš mnoho požadavků z jedné IP.
+  /api/public/mobile-auth/native/token:
+    post:
+      tags: [Auth]
+      operationId: issueMobileNativeToken
+      summary: Výběr firmy, dodatečné ověření a vydání API tokenu
+      description: |
+        Bez metod vydá token rovnou. S metodami a bez důkazu vrátí `403 step_up_required`
+        s `error.methods` a autorizace zůstane platná. Po pěti chybných ověřeních
+        autorizace propadne. Token má stejné vlastnosti jako z
+        `/api/public/mobile-auth/token` (firma, `device_name`, licence a kapacita).
+
+        Limit na IP sdílený s přihlášením webu a výměnou hesla za token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authorization, supplier_id, device_name]
+              properties:
+                authorization: { type: string }
+                supplier_id: { type: integer }
+                totp_code: { type: string, example: '123456' }
+                password: { type: string, format: password }
+                device_name: { type: string, maxLength: 100 }
+      responses:
+        '201':
+          description: API token zařízení
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string }
+        '400':
+          description: |
+            `invalid_request` (chybí `device_name`), `mobile_company_invalid` (firma není
+            ve výběru) nebo `step_up_proof_invalid` (s `error.methods`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '402':
+          description: Licence MyEET všech firem skončila (`myeet_license_expired`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: |
+            `step_up_required` (s `error.methods`), `sign_in_method_not_allowed`,
+            `mobile_company_unavailable` nebo kapacita licence.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Mobilní přihlášení je vypnuté nebo jde o jinou instanci (`mobile_sign_in_unavailable`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Autorizace už byla použita (`mobile_authorization_used`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '410':
+          description: Autorizace vypršela nebo neexistuje (`mobile_authorization_expired`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Příliš mnoho pokusů (limit na IP nebo zámek TOTP).
   /api/v1/auth/setup-status:
     get:
       tags: [Auth]

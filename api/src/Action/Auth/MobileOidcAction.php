@@ -6,19 +6,13 @@ namespace MyInvoice\Action\Auth;
 
 use MyInvoice\Action\Auth\Tokens\CreateTokenAction;
 use MyInvoice\Http\Json;
-use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
-use MyInvoice\Repository\UserSupplierRepository;
-use MyInvoice\Security\AccessLevel;
-use MyInvoice\Security\PermissionChecker;
-use MyInvoice\Security\PermissionResolver;
 use MyInvoice\Security\RequestAuthorization;
-use MyInvoice\Service\Auth\ApiTokenService;
 use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
-use MyInvoice\Service\Auth\MfaPolicyService;
+use MyInvoice\Service\Auth\MobileOidcAccess;
 use MyInvoice\Service\Auth\MobileOidcAuthorizationStore;
-use MyInvoice\Service\Auth\MyeetCustomerProvisioner;
+use MyInvoice\Service\Auth\MobileOidcReturn;
 use MyInvoice\Service\Auth\MfaStepUpService;
 use MyInvoice\Service\Auth\OneTimeTokenException;
 use MyInvoice\Service\Auth\ReauthException;
@@ -26,47 +20,34 @@ use MyInvoice\Service\Auth\SecurityClock;
 use MyInvoice\Service\Auth\SensitiveOperationReauth;
 use MyInvoice\Service\Auth\StepUpOperationException;
 use MyInvoice\Service\Auth\LoginPolicyService;
-use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Service\OAuth\Pkce;
-use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 final class MobileOidcAction
 {
-    private const INSTANCE = 'https://eet.myucto.online';
-    private const REDIRECTS = ['myucto://oauth/callback', 'myucto-dev://oauth/callback'];
+    public const UNAVAILABLE = 'Mobilní přihlášení přes Apple a Google není dostupné.';
+    public const LICENSE_EXPIRED = 'Platnost licence MyEET pro firmu skončila. Obnovte ji podle odkazu z e-mailu o platbě nebo napište na info@myucto.cz.';
+    public const COMPANY_UNAVAILABLE = 'Účet nemá přístup k firmě, kterou lze připojit do mobilní aplikace.';
 
     public function __construct(
-        private readonly Config $config,
         private readonly Connection $db,
-        private readonly OidcProviderRegistry $providers,
-        private readonly UserSupplierRepository $memberships,
-        private readonly SupplierAccessResolver $supplierAccess,
-        private readonly PermissionResolver $roles,
-        private readonly PermissionChecker $permissions,
-        private readonly ApiTokenService $tokens,
+        private readonly MobileOidcAccess $access,
         private readonly LoginPolicyService $loginPolicy,
         private readonly ApiTokenStepUpPolicy $verification,
         private readonly MobileOidcAuthorizationStore $authorizations,
         private readonly MfaStepUpService $stepUp,
         private readonly SecurityClock $clock,
-        private readonly MfaPolicyService $mfaPolicy,
         private readonly SensitiveOperationReauth $reauth,
-        private readonly MyeetCustomerProvisioner $myeet,
     ) {}
-
-    private function licenseEnded(int $userId, int $supplierId): bool
-    {
-        $license = $this->myeet->licenseAccess($userId, $supplierId);
-        $now = time();
-        return $license !== null && $license['valid_until'] <= $now && $license['readonly_until'] <= $now;
-    }
 
     public function providers(Request $request, Response $response): Response
     {
-        return Json::ok($response, ['providers' => $this->availableProviders($request)]);
+        return Json::ok($response, [
+            'providers' => $this->access->providers($request),
+            'native' => $this->access->nativeProviders($request),
+        ]);
     }
 
     public function authorize(Request $request, Response $response): Response
@@ -98,38 +79,30 @@ final class MobileOidcAction
         $state = $this->field($params, 'state');
         $challenge = $this->field($params, 'code_challenge');
         $redirect = $this->field($params, 'redirect_uri');
-        if (!in_array($provider, $this->availableProviders($request), true) || !in_array($redirect, self::REDIRECTS, true)
-            || preg_match('/^[a-f0-9]{64}$/D', $state) !== 1 || preg_match('/^[A-Za-z0-9_-]{43}$/D', $challenge) !== 1) {
+        if (!in_array($provider, $this->access->providers($request), true) || !MobileOidcReturn::isAllowedTarget($redirect, $state)
+            || preg_match('/^[A-Za-z0-9_-]{43}$/D', $challenge) !== 1) {
             return $this->authorizationError($response, $json, 'mobile_authorization_invalid', 'Připojení aplikace vypršelo. Začněte znovu v aplikaci.', 400);
         }
         if (($session['auth_method'] ?? null) !== 'oidc:' . $provider) {
             return $this->authorizationError($response, $json, 'mobile_session_required', 'Ověřte se znovu stejným poskytovatelem z mobilní aplikace.', 403);
         }
+        // Od tohoto místa je `redirect_uri` z povoleného seznamu a `state` platný:
+        // chyby, se kterými uživatel v prohlížeči nic neudělá, se vrací do aplikace.
+        $toApp = fn (string $code, string $message, int $status): Response
+            => $this->appError($response, $json, $redirect, $state, $code, $message, $status);
         if ($isPost && ($form['decision'] ?? 'approve') !== 'approve') {
+            if ($authorization !== null) {
+                return $toApp('step_up_required', 'Ověření bylo zrušeno. Začněte znovu v aplikaci.', 403);
+            }
             return $json ? Json::ok($response, ['cancelled' => true]) : $this->html($response, 'Připojení zařízení bylo zrušeno.');
         }
 
-        $choices = [];
-        $licenseEnded = false;
-        foreach ($this->memberships->listForUser($userId) as $company) {
-            $supplier = $company['supplier_id'];
-            $scoped = $request->withoutHeader('X-Supplier-Id')->withQueryParams(['supplier_id' => $supplier]);
-            $access = $this->supplierAccess->resolve($scoped);
-            $role = $this->roles->resolve($scoped);
-            if (!$access->denied && $access->supplierId === $supplier && !$role->isClientType()
-                && $this->permissions->allows($role, 'profile.tokens', AccessLevel::WRITE)) {
-                if ($this->licenseEnded($userId, $supplier)) {
-                    $licenseEnded = true;
-                    continue;
-                }
-                $choices[$supplier] = $company['name'];
-            }
-        }
+        ['choices' => $choices, 'license_ended' => $licenseEnded] = $this->access->companies($request, $userId);
         if ($choices === [] && $licenseEnded) {
-            return $this->authorizationError($response, $json, 'myeet_license_expired', 'Platnost licence MyEET pro firmu skončila. Obnovte ji podle odkazu z e-mailu o platbě nebo napište na info@myucto.cz.', 402);
+            return $toApp('myeet_license_expired', self::LICENSE_EXPIRED, 402);
         }
         if ($choices === []) {
-            return $this->authorizationError($response, $json, 'mobile_company_unavailable', 'Účet nemá přístup k firmě, kterou lze připojit do mobilní aplikace.', 403);
+            return $toApp('mobile_company_unavailable', self::COMPANY_UNAVAILABLE, 403);
         }
 
         if (!$isPost) {
@@ -188,7 +161,7 @@ final class MobileOidcAction
             if (!$stmt->fetchColumn()) {
                 return $this->authorizationError($response, $json, 'mobile_session_required', 'Přihlášení vypršelo. Začněte znovu v aplikaci.', 403);
             }
-            $methods = $this->authorizationMethods($userId, $account);
+            $methods = $this->access->authorizationMethods($userId, $account);
             $verifiedMethod = null;
             if ($authorization !== null) {
                 $cutoff = $this->clock->capture($pdo);
@@ -211,7 +184,7 @@ final class MobileOidcAction
                         'mobile_oidc.authorize', MfaStepUpService::mobileAuthorizationOperation($authorization), 'mobile_oidc.reauth_failed');
                     $verifiedMethod = 'password';
                 } else {
-                    return $this->authorizationError($response, $json, 'step_up_required', 'Ověření nebylo dokončeno. Začněte znovu v aplikaci.', 403);
+                    return $toApp('step_up_required', 'Ověření nebylo dokončeno. Začněte znovu v aplikaci.', 403);
                 }
             } elseif ($methods !== []) {
                 $id = $this->authorizations->start($sessionToken, $userId, $identity, $supplier, $provider, $state, $challenge, $redirect);
@@ -240,7 +213,7 @@ final class MobileOidcAction
             return $this->authorizationError($response, $json, 'step_up_proof_invalid', 'Ověření passkey již neplatí. Začněte znovu v aplikaci.', 403);
         } catch (\PDOException $e) {
             if (($e->errorInfo[1] ?? null) === 1062) {
-                return $this->authorizationError($response, $json, 'mobile_authorization_used', 'Tento požadavek už byl potvrzený. Začněte znovu v mobilní aplikaci.', 409);
+                return $toApp('mobile_authorization_used', 'Tento požadavek už byl potvrzený. Začněte znovu v mobilní aplikaci.', 409);
             }
             throw $e;
         } finally {
@@ -257,8 +230,8 @@ final class MobileOidcAction
 
     public function token(Request $request, Response $response): Response
     {
-        if ($this->availableProviders($request) === []) {
-            return Json::error($response, 'mobile_sign_in_unavailable', 'Mobilní přihlášení přes Apple a Google není dostupné.', 404);
+        if ($this->access->providers($request) === []) {
+            return Json::error($response, 'mobile_sign_in_unavailable', self::UNAVAILABLE, 404);
         }
         $body = (array) $request->getParsedBody();
         $code = $this->field($body, 'code');
@@ -287,26 +260,21 @@ final class MobileOidcAction
             $stmt->execute([$hash]);
             $grant = $stmt->fetch(\PDO::FETCH_ASSOC);
             if (!is_array($grant) || !hash_equals($grant['code_challenge'], Pkce::challenge($verifier))
-                || !in_array($grant['provider'], $this->availableProviders($request), true)
+                || !in_array($grant['provider'], $this->access->providers($request), true)
                 || !$this->loginPolicy->authMethodAllowed('oidc:' . $grant['provider'])) {
                 return $this->invalidGrant($response);
             }
-            $methods = $this->authorizationMethods((int) $grant['user_id'], $grant);
+            $methods = $this->access->authorizationMethods((int) $grant['user_id'], $grant);
             if ($methods !== [] && !in_array($grant['step_up_method'], $methods, true)) {
                 return $this->invalidGrant($response);
             }
-            $role = $this->roles->forRoleId((int) $grant['effective_role']);
-            if ($role->type !== $grant['default_role_type'] || $role->isClientType()
-                || !$this->permissions->allows($role, 'profile.tokens', AccessLevel::WRITE)) {
+            if (!$this->access->grantRoleAllowed((int) $grant['effective_role'], (string) $grant['default_role_type'])) {
                 return $this->invalidGrant($response);
             }
-            $expires = (new \DateTimeImmutable())->modify('+' . ApiTokenService::DEFAULT_EXPIRY_DAYS . ' days');
-            $token = $this->tokens->generateInTransaction($pdo, (int) $grant['user_id'], (int) $grant['supplier_id'], $device, 'read_write', $expires);
-            $pdo->prepare('UPDATE api_tokens SET issued_auth_method = ?, issued_external_identity_id = ? WHERE id = ?')
-                ->execute(['oidc:' . $grant['provider'], (int) $grant['external_identity_id'], $token['id']]);
+            $token = $this->access->issueToken($pdo, $grant, $device);
             $pdo->prepare('UPDATE mobile_oidc_codes SET used_at = UTC_TIMESTAMP(6) WHERE code_hash = ?')->execute([$hash]);
             $pdo->commit();
-            return Json::ok($response, ['token' => $token['plaintext']], 201);
+            return Json::ok($response, ['token' => $token], 201);
         } catch (LicenseSeatLimitExceeded) {
             return CreateTokenAction::seatLimitError($response);
         } finally {
@@ -316,15 +284,18 @@ final class MobileOidcAction
         }
     }
 
-    /** @return list<string> */
-    private function authorizationMethods(int $userId, array $account): array
+    /**
+     * Chyba, která patří aplikaci: prohlížeč se vrátí na její adresu s kódem chyby
+     * (303), XHR z McpOAuthContinue.vue dostane stejnou adresu v `redirect_url`.
+     */
+    private function appError(Response $response, bool $json, string $redirect, string $state, string $code, string $message, int $status): Response
     {
-        $methods = $this->verification->localMethods($userId, $account);
-        if ($methods === [] && $this->config->get('auth.mobile_oidc.require_password_without_mfa', false) === true
-            && !$this->mfaPolicy->isRequired() && !$this->loginPolicy->isEnforced()) {
-            return ['password'];
+        $location = MobileOidcReturn::errorLocation($redirect, $state, $code);
+        if ($json) {
+            return Json::error($response, $code, $message, $status, ['redirect_url' => $location]);
         }
-        return $methods;
+        return $response->withStatus(303)->withHeader('Location', $location)
+            ->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
     }
 
     private function authorizationError(Response $response, bool $json, string $code, string $message, int $status): Response
@@ -357,19 +328,6 @@ final class MobileOidcAction
             . '<button type="submit" name="decision" value="approve">Připojit zařízení</button> '
             . '<button type="submit" name="decision" value="deny" formnovalidate>Zrušit</button></form>'
             . '<script src="/assets/mcp-consent-v3.js?v=mobile1" defer></script>');
-    }
-
-    private function availableProviders(Request $request): array
-    {
-        if ($this->config->get('auth.mobile_oidc.enabled', false) !== true
-            || $this->config->get('app.url') !== self::INSTANCE
-            || strtolower($request->getUri()->getHost()) !== 'eet.myucto.online') {
-            return [];
-        }
-        return array_values(array_filter(
-            ['google', 'apple'],
-            fn (string $id): bool => $this->providers->get($id) !== null && $this->loginPolicy->authMethodAllowed('oidc:' . $id),
-        ));
     }
 
     private function field(array $data, string $key): string

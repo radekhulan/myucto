@@ -98,6 +98,8 @@ final class AnonymizationPolicy
         'mfa_step_up_proofs' => 'doklady o ověření relace',
         'mobile_oidc_authorizations' => 'rozpracovaná ověření mobilního přístupu',
         'mobile_oidc_codes' => 'jednorázové kódy pro vydání mobilního API tokenu',
+        'mobile_oidc_native_authorizations' => 'rozpracovaná nativní přihlášení mobilní aplikace',
+        'mobile_oidc_nonces' => 'jednorázová nonce nativního přihlášení mobilní aplikace',
         'myeet_checkouts' => 'reference skutečných plateb a licencí MyEET původní instance',
         'oauth_sessions' => 'rozpracovaná OAuth přihlášení k externím službám',
         'oidc_link_invites' => 'pozvánky k propojení s poskytovatelem identity',

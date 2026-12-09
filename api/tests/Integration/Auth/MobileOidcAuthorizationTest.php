@@ -191,7 +191,7 @@ final class MobileOidcAuthorizationTest extends TestCase
 
     public static function incomplete(): array
     {
-        return [['chybí', 403], ['chybný', 401], ['zrušený', 200], ['vypršel', 403]];
+        return [['chybí', 303], ['chybný', 401], ['zrušený', 303], ['vypršel', 403]];
     }
 
     #[DataProvider('incomplete')]
@@ -208,7 +208,9 @@ final class MobileOidcAuthorizationTest extends TestCase
         }
         $res = $this->request('POST', self::AUTHORIZE, $body);
         self::assertSame($status, $res->getStatusCode(), (string) $res->getBody());
-        self::assertSame('', $res->getHeaderLine('Location'));
+        self::assertSame($status === 303
+            ? 'myucto://oauth/callback?state=' . $this->params['state'] . '&error=step_up_required'
+            : '', $res->getHeaderLine('Location'));
         self::assertSame(403, $this->request('POST', self::AUTHORIZE, [
             'authorization' => $id, 'totp_code' => (new TotpService())->currentCode($secret),
         ])->getStatusCode());

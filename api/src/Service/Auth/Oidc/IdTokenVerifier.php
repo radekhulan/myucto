@@ -28,6 +28,48 @@ class IdTokenVerifier
         string $expectedNonce,
         ?int $now = null,
     ): ExternalIdentity {
+        $claims = $this->claims($provider, $idToken, [$provider->clientId], $now);
+        $nonce = $claims['nonce'] ?? null;
+        if (!is_string($nonce) || $expectedNonce === '' || !hash_equals($expectedNonce, $nonce)) {
+            throw self::invalid('Token nepatří k tomuto přihlášení.');
+        }
+        return $this->identity($provider, $claims);
+    }
+
+    /**
+     * Token z nativního přihlášení v mobilní aplikaci (Google Credential Manager,
+     * Sign in with Apple). Vydavatel, klíče i párovací klíč jsou stejné jako na webu,
+     * liší se příjemce: ID klienta aplikace nebo bundle ID z `auth.mobile_oidc.native`.
+     * Nesoulad `nonce` hlásí kódem FLOW_INVALID, aby šel odlišit od neplatného tokenu.
+     *
+     * @param list<string> $audiences
+     */
+    public function verifyNative(
+        OidcProvider $provider,
+        #[\SensitiveParameter] string $idToken,
+        array $audiences,
+        string $expectedNonce,
+        ?int $now = null,
+    ): ExternalIdentity {
+        $claims = $this->claims($provider, $idToken, $audiences, $now);
+        if (array_key_exists('azp', $claims) && !in_array($claims['azp'], $audiences, true)) {
+            throw self::invalid('Token je určený jiné aplikaci.');
+        }
+        $nonce = $claims['nonce'] ?? null;
+        if (!is_string($nonce) || $expectedNonce === '' || !hash_equals($expectedNonce, $nonce)) {
+            throw new OidcException(OidcException::FLOW_INVALID, 'Token nepatří k tomuto přihlášení.');
+        }
+        return $this->identity($provider, $claims);
+    }
+
+    /**
+     * Podpis, vydavatel, příjemce a platnost. `nonce` ověřuje volající.
+     *
+     * @param list<string> $audiences
+     * @return array<string,mixed>
+     */
+    private function claims(OidcProvider $provider, string $idToken, array $audiences, ?int $now): array
+    {
         $header = self::header($idToken);
         $alg = $header['alg'] ?? null;
         $kid = $header['kid'] ?? null;
@@ -64,11 +106,12 @@ class IdTokenVerifier
             throw self::invalid('Token vydal jiný vydavatel.');
         }
         $aud = $claims['aud'] ?? null;
-        $audiences = is_array($aud) ? $aud : [$aud];
-        if (!in_array($provider->clientId, $audiences, true)) {
+        $tokenAudiences = is_array($aud) ? $aud : [$aud];
+        $matched = array_filter($tokenAudiences, static fn (mixed $value): bool => in_array($value, $audiences, true));
+        if ($audiences === [] || $matched === []) {
             throw self::invalid('Token je určený jiné aplikaci.');
         }
-        if (count($audiences) > 1 && ($claims['azp'] ?? null) !== $provider->clientId) {
+        if (count($tokenAudiences) > 1 && !in_array($claims['azp'] ?? null, $audiences, true)) {
             throw self::invalid('Token je určený jiné aplikaci.');
         }
         if (!is_int($claims['exp'] ?? null) || !is_int($claims['iat'] ?? null)) {
@@ -77,10 +120,12 @@ class IdTokenVerifier
         if ($claims['iat'] < $now - self::MAX_AGE) {
             throw self::invalid('Token je příliš starý.');
         }
-        $nonce = $claims['nonce'] ?? null;
-        if (!is_string($nonce) || $expectedNonce === '' || !hash_equals($expectedNonce, $nonce)) {
-            throw self::invalid('Token nepatří k tomuto přihlášení.');
-        }
+        return $claims;
+    }
+
+    /** @param array<string,mixed> $claims */
+    private function identity(OidcProvider $provider, array $claims): ExternalIdentity
+    {
         $authTime = isset($claims['auth_time']) && is_int($claims['auth_time']) ? $claims['auth_time'] : null;
 
         return match ($provider->id) {

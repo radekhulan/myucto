@@ -642,18 +642,50 @@ final class OidcLoginFlowTest extends TestCase
         self::assertSame('/api/auth/oidc/entra/login', OidcAction::interactiveLoginPath('entra', '//evil.example'));
     }
 
+    public function testMobileReturnSendsSignInErrorsBackToApp(): void
+    {
+        $state = bin2hex(random_bytes(32));
+        $mobile = self::mobileReturnTo('myucto://oauth/callback', $state);
+        $email = (string) $this->db->pdo()->query('SELECT email FROM users WHERE id = ' . $this->userId)->fetchColumn();
+        $unlinked = function (string $returnTo, bool $mobileEnabled) use ($email): ResponseInterface {
+            $start = $this->actionLogin(['return_to' => $returnTo], null, $mobileEnabled);
+            $this->idp->nextClaims = $this->idp->claims(self::guid(), (string) $this->idp->lastNonce, ['preferred_username' => $email]);
+            return $this->actionCallback($start, ['code' => 'code-' . bin2hex(random_bytes(8))], $mobileEnabled);
+        };
+
+        self::assertSame('myucto://oauth/callback?state=' . $state . '&error=account_not_found',
+            $unlinked($mobile, true)->getHeaderLine('Location'));
+        self::assertSame('/login?sso_error=' . OidcException::NOT_LINKED, $unlinked($mobile, false)->getHeaderLine('Location'));
+        self::assertSame('/login?sso_error=' . OidcException::NOT_LINKED, $unlinked('/invoices', true)->getHeaderLine('Location'));
+        foreach ([self::mobileReturnTo('myucto://oauth/callback', 'abc'), self::mobileReturnTo('https://example.test/cb', $state),
+            '/oauth/continue?target=' . rawurlencode('/api/auth/mcp/authorize?redirect_uri=myucto%3A%2F%2Foauth%2Fcallback&state=' . $state)] as $foreign) {
+            self::assertSame('/login?sso_error=' . OidcException::NOT_LINKED, $unlinked($foreign, true)->getHeaderLine('Location'), $foreign);
+        }
+
+        $start = $this->actionLogin(['return_to' => self::mobileReturnTo('myucto-dev://oauth/callback', $state)], null, true);
+        self::assertSame('myucto-dev://oauth/callback?state=' . $state . '&error=sign_in_failed',
+            $this->actionCallback($start, ['error' => 'access_denied'], true)->getHeaderLine('Location'));
+    }
+
+    private static function mobileReturnTo(string $redirect, string $state): string
+    {
+        return '/oauth/continue?' . http_build_query(['target' => '/api/auth/mobile/authorize?' . http_build_query([
+            'provider' => 'google', 'state' => $state, 'code_challenge' => str_repeat('a', 43), 'redirect_uri' => $redirect,
+        ])]);
+    }
+
     /**
      * @param array<string,mixed> $query
      * @return array{location:string,binding:string}
      */
-    private function actionLogin(array $query, ?string $binding = null): array
+    private function actionLogin(array $query, ?string $binding = null, bool $mobile = false): array
     {
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/auth/oidc/entra/login')
             ->withQueryParams($query);
         if ($binding !== null) {
             $request = $request->withCookieParams([$this->bindingCookieName() => $binding]);
         }
-        $response = $this->oidcAction()->login($request, (new ResponseFactory())->createResponse(), ['provider' => 'entra']);
+        $response = $this->oidcAction($mobile)->login($request, (new ResponseFactory())->createResponse(), ['provider' => 'entra']);
         self::assertSame(302, $response->getStatusCode());
         $cookie = $response->getHeaderLine('Set-Cookie');
         self::assertMatchesRegularExpression('/^' . preg_quote($this->bindingCookieName(), '/') . '=([a-f0-9]{64});/', $cookie);
@@ -665,12 +697,12 @@ final class OidcLoginFlowTest extends TestCase
      * @param array{location:string,binding:string} $start
      * @param array<string,string> $query
      */
-    private function actionCallback(array $start, array $query): ResponseInterface
+    private function actionCallback(array $start, array $query, bool $mobile = false): ResponseInterface
     {
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/auth/oidc/entra/callback', ['REMOTE_ADDR' => self::IP])
             ->withQueryParams(['state' => self::queryParam($start['location'], 'state')] + $query)
             ->withCookieParams([$this->bindingCookieName() => $start['binding']]);
-        return $this->oidcAction()->callback($request, (new ResponseFactory())->createResponse(), ['provider' => 'entra']);
+        return $this->oidcAction($mobile)->callback($request, (new ResponseFactory())->createResponse(), ['provider' => 'entra']);
     }
 
     private function bindingCookieName(): string
@@ -679,8 +711,14 @@ final class OidcLoginFlowTest extends TestCase
     }
 
     /** Akce s reálnou službou; přihlášení a ověření citlivé operace se na chybové cestě nevolají. */
-    private function oidcAction(): OidcAction
+    private function oidcAction(bool $mobile = false): OidcAction
     {
+        $config = $this->config;
+        if ($mobile) {
+            $data = $config->all();
+            $data['auth']['mobile_oidc']['enabled'] = true;
+            $config = new Config($data, $config->dataDir());
+        }
         $clock = new class implements \Psr\Clock\ClockInterface {
             public function now(): \DateTimeImmutable
             {
@@ -696,7 +734,7 @@ final class OidcLoginFlowTest extends TestCase
             $this->policy,
             new ActivityLogger($this->db),
             new IpMatcher($this->config),
-            $this->config,
+            $config,
             $clock,
             new ResponseFactory(),
             new OidcFlowStore($this->db),

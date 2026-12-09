@@ -96,6 +96,50 @@ final class FirstFactorProvidersTest extends TestCase
         $this->verifier->verify(FakeOidcIdp::appleProvider(), $this->idp->sign(['iss' => 'https://evil.example'] + $claims), self::NONCE);
     }
 
+    public function testNativeTokenNeedsListedAudienceAuthorizedPartyAndNonce(): void
+    {
+        $android = '111-android.apps.googleusercontent.com';
+        $audiences = [$android, FakeOidcIdp::GOOGLE_CLIENT];
+        $google = FakeOidcIdp::googleProvider();
+        $token = $this->idp->sign($this->idp->googleClaims('42', self::NONCE, ['azp' => $android]));
+        self::assertSame('42', $this->verifier->verifyNative($google, $token, $audiences, self::NONCE)->subject);
+        self::assertSame('42', $this->verifier->verifyNative($google, $token, [FakeOidcIdp::GOOGLE_CLIENT, $android], self::NONCE)->subject);
+
+        $rejected = [
+            'cizí azp' => [$this->idp->googleClaims('42', self::NONCE, ['azp' => '222-other.apps.googleusercontent.com']), $audiences],
+            'cizí aud' => [$this->idp->googleClaims('42', self::NONCE, ['aud' => '222-other.apps.googleusercontent.com']), $audiences],
+            'více aud bez azp' => [$this->idp->googleClaims('42', self::NONCE, ['aud' => [$android, 'x']]), $audiences],
+            'starý token' => [$this->idp->googleClaims('42', self::NONCE, ['iat' => time() - 3600]), $audiences],
+            'bez povolených příjemců' => [$this->idp->googleClaims('42', self::NONCE), []],
+        ];
+        foreach ($rejected as $case => [$claims, $allowed]) {
+            try {
+                $this->verifier->verifyNative($google, $this->idp->sign($claims), $allowed, self::NONCE);
+                self::fail($case);
+            } catch (OidcException $e) {
+                self::assertSame(OidcException::TOKEN_INVALID, $e->errorCode, $case);
+            }
+        }
+        foreach (['jiné nonce' => 'nonce-other-0123456789', 'prázdné nonce' => ''] as $case => $expected) {
+            try {
+                $this->verifier->verifyNative($google, $token, $audiences, $expected);
+                self::fail($case);
+            } catch (OidcException $e) {
+                self::assertSame(OidcException::FLOW_INVALID, $e->errorCode, $case);
+            }
+        }
+
+        $now = time();
+        $apple = [
+            'iss' => 'https://appleid.apple.com', 'aud' => 'cz.example.app', 'exp' => $now + 600, 'iat' => $now,
+            'nonce' => hash('sha256', self::NONCE), 'sub' => '001234.abcdef0123456789.0123',
+        ];
+        $identity = $this->verifier->verifyNative(FakeOidcIdp::appleProvider(), $this->idp->sign($apple), ['cz.example.app'], hash('sha256', self::NONCE));
+        self::assertSame('001234.abcdef0123456789.0123', $identity->subject);
+        $this->expectException(OidcException::class);
+        $this->verifier->verifyNative(FakeOidcIdp::appleProvider(), $this->idp->sign($apple), ['cz.example.ucto.web'], hash('sha256', self::NONCE));
+    }
+
     public function testSeznamIdentityFromUserinfo(): void
     {
         $provider = new OidcProvider('seznam', 'Seznam', 'https://login.szn.cz', 'https://login.szn.cz/a', 'https://login.szn.cz/t',

@@ -448,6 +448,7 @@ final class GlobalSeedTables
         'mfa_step_up_proofs',
         'oauth_sessions',
         'oidc_link_invites', 'oidc_login_flows', 'mobile_oidc_codes', 'mobile_oidc_authorizations',
+        'mobile_oidc_nonces', 'mobile_oidc_native_authorizations',
         'migration_batch_items', 'migration_parallel_checks',
         'money_s3_import_map', 'money_s3_imports',
         'monthly_report_sends',

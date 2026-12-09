@@ -251,6 +251,17 @@ return [
         'mobile_oidc' => [
             'enabled' => false,
             'require_password_without_mfa' => false,
+            // Nativní přihlášení z aplikace (Google na Androidu, Apple na iOS). Prázdný
+            // seznam = nativní přihlášení poskytovatele vypnuté, webové běží dál.
+            'native' => [
+                // ID klientů Google, pro které smí být id_token vydaný: Android klienti
+                // aplikace a webový client ID jako server client ID
+                // (MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_GOOGLE_CLIENT_IDS, čárkami).
+                'google_client_ids' => [],
+                // Bundle ID aplikací pro Sign in with Apple
+                // (MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_APPLE_BUNDLE_IDS, čárkami).
+                'apple_bundle_ids' => [],
+            ],
         ],
 
         // Výměna e-mailu a hesla za API token (POST /api/v1/auth/password-token) pro

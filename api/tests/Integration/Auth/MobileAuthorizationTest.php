@@ -16,6 +16,7 @@ use MyInvoice\Repository\RoleRepository;
 use MyInvoice\Service\Auth\LoginPolicyService;
 use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\MfaStepUpService;
+use MyInvoice\Service\Auth\MobileOidcAccess;
 use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
 use MyInvoice\Service\Auth\PasswordHasher;
 use MyInvoice\Service\Auth\SessionAuthContext;
@@ -158,6 +159,43 @@ final class MobileAuthorizationTest extends TestCase
         self::assertSame('myeet_license_expired', $this->body($ended)['error']['code'] ?? null);
     }
 
+    public function testAuthorizeErrorsReturnToAppOnlyWithValidState(): void
+    {
+        $action = $this->action();
+        $this->pdo->prepare('DELETE FROM user_suppliers WHERE user_id = ?')->execute([$this->user]);
+        $params = $this->authorizationParams();
+        $location = 'myucto://oauth/callback?state=' . $params['state'] . '&error=mobile_company_unavailable';
+
+        $json = $this->authorize($action, 'GET', $params);
+        self::assertSame(403, $json->getStatusCode());
+        self::assertSame('mobile_company_unavailable', $this->body($json)['error']['code'] ?? null);
+        self::assertSame($location, $this->body($json)['error']['redirect_url'] ?? null);
+        $html = $this->authorize($action, 'GET', $params, 'text/html');
+        self::assertSame(303, $html->getStatusCode());
+        self::assertSame($location, $html->getHeaderLine('Location'));
+
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$this->user, $this->company]);
+        $this->pdo->prepare(
+            'INSERT INTO myeet_checkouts (order_id, payment_id, payload_hash, user_id, supplier_id, sale_managed, license_valid_until, license_readonly_until)
+             VALUES (?, ?, ?, ?, ?, 1, ?, ?)'
+        )->execute(['ME' . bin2hex(random_bytes(12)), (string) random_int(1000000000, 9999999999), str_repeat('c', 64),
+            $this->user, $this->company, time() - 120, time() - 60]);
+        $params['redirect_uri'] = 'myucto-dev://oauth/callback';
+        $expired = $this->authorize($action, 'GET', $params, 'text/html');
+        self::assertSame(303, $expired->getStatusCode());
+        self::assertSame('myucto-dev://oauth/callback?state=' . $params['state'] . '&error=myeet_license_expired', $expired->getHeaderLine('Location'));
+
+        foreach ([['state' => 'abc'], ['state' => strtoupper($params['state'])], ['redirect_uri' => 'https://example.test/callback'],
+            ['redirect_uri' => 'myucto://oauth/callback/../x']] as $invalid) {
+            foreach (['application/json', 'text/html'] as $accept) {
+                $res = $this->authorize($action, 'GET', $invalid + $params, $accept);
+                self::assertSame(400, $res->getStatusCode());
+                self::assertSame('', $res->getHeaderLine('Location'));
+                self::assertStringNotContainsString('redirect_url', (string) $res->getBody());
+            }
+        }
+    }
+
     public function testPasswordConfirmationIsOptInAndBoundToAuthorization(): void
     {
         $password = 'Synthetic local password';
@@ -253,13 +291,14 @@ final class MobileAuthorizationTest extends TestCase
                 'google' => ['enabled' => true, 'client_id' => '123-synthetic.apps.googleusercontent.com', 'client_secret' => 'synthetic'],
             ]],
         ]]);
-        return $this->container->make(MobileOidcAction::class, ['config' => $config, 'providers' => new OidcProviderRegistry($config)]);
+        $access = $this->container->make(MobileOidcAccess::class, ['config' => $config, 'providers' => new OidcProviderRegistry($config)]);
+        return $this->container->make(MobileOidcAction::class, ['access' => $access]);
     }
 
-    private function authorize(MobileOidcAction $action, string $method, array $params): Response
+    private function authorize(MobileOidcAction $action, string $method, array $params, string $accept = 'application/json'): Response
     {
         $request = (new ServerRequestFactory())->createServerRequest($method, self::ORIGIN . '/api/auth/mobile/authorize')
-            ->withHeader('Accept', 'application/json')->withQueryParams($params)->withParsedBody($params)
+            ->withHeader('Accept', $accept)->withQueryParams($params)->withParsedBody($params)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->user, 'email' => $this->email, 'role_id' => $this->role])
             ->withAttribute(AuthMiddleware::ATTR_SESSION, ['auth_method' => 'oidc:google', 'external_identity_id' => $this->identity, 'created_at' => time()])
             ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')->withAttribute(AuthMiddleware::ATTR_TOKEN, $this->session);

@@ -471,6 +471,9 @@ final class Routes
         $app->get('/api/public/mobile-auth/providers', [\MyInvoice\Action\Auth\MobileOidcAction::class, 'providers']);
         $app->map(['GET', 'POST'], '/api/auth/mobile/authorize', [\MyInvoice\Action\Auth\MobileOidcAction::class, 'authorize']);
         $app->post('/api/public/mobile-auth/token', [\MyInvoice\Action\Auth\MobileOidcAction::class, 'token']);
+        $app->post('/api/public/mobile-auth/nonce', [\MyInvoice\Action\Auth\MobileOidcNativeAction::class, 'nonce']);
+        $app->post('/api/public/mobile-auth/native', [\MyInvoice\Action\Auth\MobileOidcNativeAction::class, 'native']);
+        $app->post('/api/public/mobile-auth/native/token', [\MyInvoice\Action\Auth\MobileOidcNativeAction::class, 'token']);
 
         $app->group('/api/auth', function ($g) {
             $g->get ('/setup-status',    SetupStatusAction::class);

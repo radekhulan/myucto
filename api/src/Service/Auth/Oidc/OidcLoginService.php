@@ -230,9 +230,48 @@ class OidcLoginService
         string $ip,
         string $userAgent,
     ): OidcResult {
+        [$user, $identityId] = $this->resolveLogin($provider, $identity, $flow->inviteId, $ip, $userAgent);
+
+        return new OidcResult($flow->purpose, $flow->returnTo, $user, $identityId);
+    }
+
+    /**
+     * Přihlášení z nativní mobilní aplikace: identita z ověřeného id_tokenu se
+     * spáruje stejně jako po návratu od poskytovatele, jen bez pozvánky. Sezení
+     * nevzniká, výsledek je účet a ID propojené identity.
+     *
+     * @return array{0:array<string,mixed>,1:int}
+     */
+    public function resolveNativeLogin(
+        OidcProvider $provider,
+        ExternalIdentity $identity,
+        string $ip,
+        string $userAgent,
+    ): array {
+        try {
+            return $this->resolveLogin($provider, $identity, null, $ip, $userAgent);
+        } catch (OidcException $e) {
+            $this->activity->log('auth.login_failed', null, null, null, [
+                'login_method' => 'oidc:' . $provider->id,
+                'purpose' => 'mobile_native',
+                'reason' => $e->errorCode,
+                'email' => $identity->email,
+            ], $ip, $userAgent);
+            throw $e;
+        }
+    }
+
+    /** @return array{0:array<string,mixed>,1:int} */
+    private function resolveLogin(
+        OidcProvider $provider,
+        ExternalIdentity $identity,
+        ?int $inviteId,
+        string $ip,
+        string $userAgent,
+    ): array {
         $row = $this->identities->findBySubject($identity);
-        if ($row === null && $flow->inviteId !== null) {
-            $row = $this->acceptInvite($flow->inviteId, $identity, $ip, $userAgent);
+        if ($row === null && $inviteId !== null) {
+            $row = $this->acceptInvite($inviteId, $identity, $ip, $userAgent);
         }
         if ($row === null) {
             $row = $this->linkByVerifiedEmail($identity, $ip, $userAgent);
@@ -251,7 +290,7 @@ class OidcLoginService
         }
         $this->identities->touch((int) $row['id'], $identity);
 
-        return new OidcResult($flow->purpose, $flow->returnTo, $user, (int) $row['id']);
+        return [$user, (int) $row['id']];
     }
 
     /** @return array<string,mixed> */

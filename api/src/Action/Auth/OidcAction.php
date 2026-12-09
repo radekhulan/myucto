@@ -12,6 +12,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\LoginPolicyService;
 use MyInvoice\Service\Auth\LoginSessionIssuer;
 use MyInvoice\Service\Auth\MfaStepUpService;
+use MyInvoice\Service\Auth\MobileOidcReturn;
 use MyInvoice\Service\Auth\Oidc\ExternalIdentityRepository;
 use MyInvoice\Service\Auth\Oidc\OidcException;
 use MyInvoice\Service\Auth\Oidc\OidcFlowStore;
@@ -87,7 +88,8 @@ final class OidcAction
                 silent: $silent,
             );
         } catch (OidcException $e) {
-            return $this->redirect(self::ERROR_PATH . '?sso_error=' . $e->errorCode);
+            return $this->redirect($this->mobileErrorLocation($returnTo, $e)
+                ?? self::ERROR_PATH . '?sso_error=' . $e->errorCode);
         }
         return $this->redirect($url, [$this->bindingCookie($binding)]);
     }
@@ -122,7 +124,8 @@ final class OidcAction
             if ($e->purpose !== null && $e->purpose !== OidcFlowStore::PURPOSE_LOGIN) {
                 return $this->redirect(($e->returnTo ?? '/') . '#sso_error=' . $e->errorCode, [$clearBinding]);
             }
-            return $this->redirect(self::ERROR_PATH . '?sso_error=' . $e->errorCode, [$clearBinding]);
+            return $this->redirect($this->mobileErrorLocation($e->returnTo, $e)
+                ?? self::ERROR_PATH . '?sso_error=' . $e->errorCode, [$clearBinding]);
         } catch (StepUpOperationException) {
             return $this->redirect('/#sso_error=' . OidcException::IDENTITY_MISMATCH, [$clearBinding]);
         }
@@ -335,6 +338,27 @@ final class OidcAction
         return Json::ok($response, ['url' => $url])
             ->withAddedHeader('Set-Cookie', $this->bindingCookie($binding))
             ->withHeader('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Přihlášení zahájené z mobilní aplikace skončí chybou v aplikaci, ne na webové
+     * přihlašovací stránce v systémovém prohlížeči. Jen s návratovou cestou na mobilní
+     * autorizaci s povolenou adresou aplikace a platným `state`.
+     */
+    private function mobileErrorLocation(?string $returnTo, OidcException $e): ?string
+    {
+        if ($this->config->get('auth.mobile_oidc.enabled', false) !== true) {
+            return null;
+        }
+        $target = MobileOidcReturn::fromReturnTo($returnTo);
+        if ($target === null) {
+            return null;
+        }
+        return MobileOidcReturn::errorLocation(
+            $target['redirect_uri'],
+            $target['state'],
+            $e->errorCode === OidcException::NOT_LINKED ? 'account_not_found' : 'sign_in_failed',
+        );
     }
 
     private function userId(Request $request): ?int
