@@ -258,6 +258,9 @@ return [
                 // aplikace a webový client ID jako server client ID
                 // (MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_GOOGLE_CLIENT_IDS, čárkami).
                 'google_client_ids' => [],
+                // Android client ID aplikace (claim azp), bez webového client ID
+                // (MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_GOOGLE_ANDROID_CLIENT_IDS, čárkami).
+                'google_android_client_ids' => [],
                 // Bundle ID aplikací pro Sign in with Apple
                 // (MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_APPLE_BUNDLE_IDS, čárkami).
                 'apple_bundle_ids' => [],

@@ -4614,7 +4614,8 @@ paths:
       description: |
         Vrací povolené poskytovatele pouze na eet.myucto.online se zapnutým auth.mobile_oidc.enabled.
         `native` říká, u kterých poskytovatelů je nastavené nativní přihlášení bez prohlížeče
-        (`auth.mobile_oidc.native.google_client_ids`, `auth.mobile_oidc.native.apple_bundle_ids`).
+        (Google `auth.mobile_oidc.native.google_client_ids` a `google_android_client_ids`,
+        Apple `auth.mobile_oidc.native.apple_bundle_ids`).
         Starší klienti pole ignorují a používají webový tok.
       security: []
       responses:
@@ -4737,8 +4738,9 @@ paths:
         `iat` nejvýš 15 minut, příjemce ze seznamu povolených) a spotřebuje nonce.
 
         - Google: `aud` je Android nebo webový client ID z
-          `auth.mobile_oidc.native.google_client_ids`, `azp` musí být ze stejného seznamu,
-          claim `nonce` je vydané nonce.
+          `auth.mobile_oidc.native.google_client_ids`, `azp` je povinné a musí být Android
+          client ID z `auth.mobile_oidc.native.google_android_client_ids`, claim `nonce`
+          je vydané nonce.
         - Apple: `aud` je bundle ID z `auth.mobile_oidc.native.apple_bundle_ids`
           (s `app_id` jen tento bundle), claim `nonce` je SHA-256 vydaného nonce v hex.
 
@@ -4804,8 +4806,11 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
           description: |
-            `sign_in_method_not_allowed` (politika přihlášení, vynucený poskytovatel, doména)
-            nebo `mobile_company_unavailable` (žádná firma pro token).
+            `sign_in_method_not_allowed` (politika přihlášení, vynucený poskytovatel, doména),
+            `mobile_company_unavailable` (žádná firma pro token), `mfa_setup_required`
+            (vynucené MFA bez povoleného silného faktoru) nebo `second_factor_unsupported`
+            (instalace s kódem z e-mailu, `error.methods: ["email_otp"]`). Při posledních dvou
+            aplikace pokračuje webovým tokem.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -4869,7 +4874,8 @@ paths:
         '403':
           description: |
             `step_up_required` (s `error.methods`), `sign_in_method_not_allowed`,
-            `mobile_company_unavailable` nebo kapacita licence.
+            `mobile_company_unavailable`, `mfa_setup_required`, `second_factor_unsupported`
+            nebo kapacita licence.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -4889,7 +4895,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429':
-          description: Příliš mnoho pokusů (limit na IP nebo zámek TOTP).
+          description: |
+            Příliš mnoho pokusů: limit na IP, zámek TOTP, strop neúspěchů účtu sdílený
+            s výměnou hesla za token nebo limit nových tokenů účtu (`rl:pat:user`).
   /api/v1/auth/setup-status:
     get:
       tags: [Auth]

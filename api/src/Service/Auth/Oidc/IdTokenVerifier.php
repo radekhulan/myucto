@@ -42,17 +42,25 @@ class IdTokenVerifier
      * liší se příjemce: ID klienta aplikace nebo bundle ID z `auth.mobile_oidc.native`.
      * Nesoulad `nonce` hlásí kódem FLOW_INVALID, aby šel odlišit od neplatného tokenu.
      *
+     * `azp` z `$authorizedParties` je povinné, když je seznam zadaný (Google: Android
+     * client ID, ne webový).
+     *
      * @param list<string> $audiences
+     * @param list<string>|null $authorizedParties
      */
     public function verifyNative(
         OidcProvider $provider,
         #[\SensitiveParameter] string $idToken,
         array $audiences,
         string $expectedNonce,
+        ?array $authorizedParties = null,
         ?int $now = null,
     ): ExternalIdentity {
         $claims = $this->claims($provider, $idToken, $audiences, $now);
-        if (array_key_exists('azp', $claims) && !in_array($claims['azp'], $audiences, true)) {
+        $azp = $claims['azp'] ?? null;
+        if ($authorizedParties !== null
+            ? !is_string($azp) || !in_array($azp, $authorizedParties, true)
+            : array_key_exists('azp', $claims) && !in_array($azp, $audiences, true)) {
             throw self::invalid('Token je určený jiné aplikaci.');
         }
         $nonce = $claims['nonce'] ?? null;

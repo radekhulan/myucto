@@ -51,6 +51,8 @@ final class ConfigSnapshot
         '4b95800a10fb7f1540cc1aec5ecdd6be3beef22f095aed8632cc227234274563',
         // ENV pro auth.mobile_oidc.native (příjemci tokenů nativního přihlášení); DB, údaje ani runtime cesty beze změny.
         '38625520303308ed43f21c5709cda44bd5859b43cac0ce331859678f4e3917a3',
+        // ENV pro auth.mobile_oidc.native.google_android_client_ids (povolené azp Googlu); DB, údaje ani runtime cesty beze změny.
+        '7bfcbc8f7a06a62f09ef4f29eb57fe4a8ed101a7ec93b6c11eee5b0aba086956',
     ];
 
     private static ?Config $config = null;

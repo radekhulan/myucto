@@ -120,6 +120,18 @@ final class FirstFactorProvidersTest extends TestCase
                 self::assertSame(OidcException::TOKEN_INVALID, $e->errorCode, $case);
             }
         }
+        $web = $this->idp->sign($this->idp->googleClaims('42', self::NONCE, ['azp' => FakeOidcIdp::GOOGLE_CLIENT]));
+        $bare = $this->idp->sign($this->idp->googleClaims('42', self::NONCE));
+        self::assertSame('42', $this->verifier->verifyNative($google, $token, $audiences, self::NONCE, [$android])->subject);
+        foreach (['webový azp' => $web, 'bez azp' => $bare] as $case => $candidate) {
+            self::assertSame('42', $this->verifier->verifyNative($google, $candidate, $audiences, self::NONCE)->subject, $case);
+            try {
+                $this->verifier->verifyNative($google, $candidate, $audiences, self::NONCE, [$android]);
+                self::fail($case);
+            } catch (OidcException $e) {
+                self::assertSame(OidcException::TOKEN_INVALID, $e->errorCode, $case);
+            }
+        }
         foreach (['jiné nonce' => 'nonce-other-0123456789', 'prázdné nonce' => ''] as $case => $expected) {
             try {
                 $this->verifier->verifyNative($google, $token, $audiences, $expected);

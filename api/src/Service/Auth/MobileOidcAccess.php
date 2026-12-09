@@ -71,7 +71,7 @@ final class MobileOidcAccess
         $web = $this->providers($request);
         $native = [];
         foreach (self::PROVIDERS as $id) {
-            $native[$id] = in_array($id, $web, true) && $this->nativeAudiences($id) !== [];
+            $native[$id] = in_array($id, $web, true) && $this->nativeReady($id);
         }
         return $native;
     }
@@ -83,7 +83,30 @@ final class MobileOidcAccess
     public function nativeConfigured(Request $request, string $provider): bool
     {
         return in_array($provider, self::PROVIDERS, true) && $this->instanceEnabled($request)
-            && $this->providers->get($provider) !== null && $this->nativeAudiences($provider) !== [];
+            && $this->providers->get($provider) !== null && $this->nativeReady($provider);
+    }
+
+    /** Google potřebuje i ID klientů aplikací (`azp`), jinak by stačil token pro web. */
+    private function nativeReady(string $provider): bool
+    {
+        return $this->nativeAudiences($provider) !== []
+            && ($provider !== 'google' || $this->nativeAuthorizedParties('google') !== []);
+    }
+
+    /**
+     * Aplikace, které si u poskytovatele token vyžádaly (`azp`): u Googlu Android
+     * client ID z `auth.mobile_oidc.native.google_android_client_ids`. Webový client
+     * ID tu být nemá, token pro web by jinak prošel jako token z aplikace. Apple `azp`
+     * neověřuje (null).
+     *
+     * @return list<string>|null
+     */
+    public function nativeAuthorizedParties(string $provider): ?array
+    {
+        if ($provider !== 'google') {
+            return null;
+        }
+        return $this->configuredIds('auth.mobile_oidc.native.google_android_client_ids', self::GOOGLE_CLIENT_ID);
     }
 
     /**
@@ -102,6 +125,12 @@ final class MobileOidcAccess
         if ($key === null) {
             return [];
         }
+        return $this->configuredIds($key, $pattern);
+    }
+
+    /** @return list<string> */
+    private function configuredIds(string $key, string $pattern): array
+    {
         $values = $this->config->get($key, []);
         if (!is_array($values)) {
             return [];
@@ -159,6 +188,38 @@ final class MobileOidcAccess
             return ['password'];
         }
         return $methods;
+    }
+
+    /**
+     * Dodatečné ověření nativního toku. Bez sezení z webu tu nic nezaručilo druhý
+     * faktor, který by web vyžadoval, proto pravidla jako výměna hesla za token
+     * (PasswordTokenAction):
+     *  - vynucené MFA potřebuje povolený silný faktor, jinak `mfa_setup_required`,
+     *  - TOTP mimo povolené metody u účtu s passkey nestačí (web by chtěl passkey),
+     *  - kód z e-mailu aplikace neumí, účet bez faktoru dostane `second_factor_unsupported`.
+     * Odmítnutí posílá aplikaci na webový tok.
+     *
+     * @param array<string,mixed> $account  `totp_enabled`, `totp_secret`
+     * @return array{methods:list<string>,refusal:?string}
+     */
+    public function nativeMethods(int $userId, array $account): array
+    {
+        $methods = $this->verification->localMethods($userId, $account);
+        if (in_array('passkey', $methods, true) && !$this->mfaPolicy->isMethodAllowed('totp')) {
+            $methods = ['passkey'];
+        }
+        $strong = array_filter($methods, fn (string $method): bool => $this->mfaPolicy->isMethodAllowed($method));
+        if ($this->mfaPolicy->isRequired() && $strong === []) {
+            return ['methods' => [], 'refusal' => 'mfa_setup_required'];
+        }
+        if ($methods === [] && (bool) $this->config->get('auth.email_otp.enabled', false)) {
+            return ['methods' => ['email_otp'], 'refusal' => 'second_factor_unsupported'];
+        }
+        if ($methods === [] && $this->config->get('auth.mobile_oidc.require_password_without_mfa', false) === true
+            && !$this->loginPolicy->isEnforced()) {
+            $methods = ['password'];
+        }
+        return ['methods' => $methods, 'refusal' => null];
     }
 
     /**

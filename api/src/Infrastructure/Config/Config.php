@@ -570,6 +570,7 @@ final class Config
             'MYINVOICE_AUTH_REQUIRE_TOTP'    => ['auth.require_totp', 'bool'],
             'MYINVOICE_AUTH_MOBILE_OIDC_ENABLED' => ['auth.mobile_oidc.enabled', 'bool'],
             'MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_GOOGLE_CLIENT_IDS' => ['auth.mobile_oidc.native.google_client_ids', 'csv'],
+            'MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_GOOGLE_ANDROID_CLIENT_IDS' => ['auth.mobile_oidc.native.google_android_client_ids', 'csv'],
             'MYINVOICE_AUTH_MOBILE_OIDC_NATIVE_APPLE_BUNDLE_IDS' => ['auth.mobile_oidc.native.apple_bundle_ids', 'csv'],
             'MYINVOICE_AUTH_REQUIRE_MFA'     => ['auth.require_mfa', 'bool'],
             'MYINVOICE_AUTH_MFA_METHODS'     => ['auth.allowed_mfa_methods', 'csv'],

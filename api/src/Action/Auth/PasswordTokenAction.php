@@ -125,7 +125,7 @@ final class PasswordTokenAction
         // Stropy neúspěchů: brzdí hádání hesel rozložené přes mnoho IP adres, na které
         // per-IP limit ani zámek (e-mail, IP) nedosáhnou. Slot odebere až neúspěch.
         $retryAfter = null;
-        foreach ($this->failureBuckets($email) as [$key, $limit, $window]) {
+        foreach (self::failureBuckets($this->config, $email) as [$key, $limit, $window]) {
             $retryAfter ??= $this->rateLimit->blockedFor($key, $limit, $window);
         }
         if ($retryAfter !== null) {
@@ -275,21 +275,22 @@ final class PasswordTokenAction
     }
 
     /**
-     * Stropy neúspěšných pokusů: jeden účet ze všech IP a celý endpoint.
+     * Stropy neúspěšných pokusů: jeden účet ze všech IP a celý endpoint. Sdílí je
+     * i ověření při vydání tokenu nativního mobilního přihlášení.
      *
      * @return list<array{0:string,1:int,2:int}>
      */
-    private function failureBuckets(string $email): array
+    public static function failureBuckets(Config $config, string $email): array
     {
         return [
             [
                 'rl:password-token:fail:email:' . sha1(mb_strtolower($email)),
-                max(1, (int) $this->config->get('rate_limits.password_token_failures_per_hour_per_account', 20)),
+                max(1, (int) $config->get('rate_limits.password_token_failures_per_hour_per_account', 20)),
                 3600,
             ],
             [
                 'rl:password-token:fail:all',
-                max(1, (int) $this->config->get('rate_limits.password_token_failures_per_min', 60)),
+                max(1, (int) $config->get('rate_limits.password_token_failures_per_min', 60)),
                 60,
             ],
         ];
@@ -297,7 +298,7 @@ final class PasswordTokenAction
 
     private function recordFailure(string $email): void
     {
-        foreach ($this->failureBuckets($email) as [$key, $limit, $window]) {
+        foreach (self::failureBuckets($this->config, $email) as [$key, $limit, $window]) {
             $this->rateLimit->consume($key, $limit, $window);
         }
     }

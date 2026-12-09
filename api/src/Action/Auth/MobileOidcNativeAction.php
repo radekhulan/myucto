@@ -6,8 +6,10 @@ namespace MyInvoice\Action\Auth;
 
 use MyInvoice\Action\Auth\Tokens\CreateTokenAction;
 use MyInvoice\Http\Json;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\RateLimitMiddleware;
 use MyInvoice\Security\UserRoleProfile;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
@@ -55,6 +57,8 @@ final class MobileOidcNativeAction
         private readonly UserRoleProfile $roleProfile,
         private readonly ActivityLogger $activity,
         private readonly IpMatcher $ipMatcher,
+        private readonly Config $config,
+        private readonly RateLimitMiddleware $rateLimit,
     ) {}
 
     /** POST /api/public/mobile-auth/nonce */
@@ -103,7 +107,8 @@ final class MobileOidcNativeAction
         // Apple do tokenu zapisuje to, co mu aplikace předala: SHA-256 nonce v hex.
         $expected = $provider === 'apple' ? hash('sha256', $nonce) : $nonce;
         try {
-            $identity = $this->verifier->verifyNative($settings, self::field($body, 'id_token'), $audiences, $expected);
+            $identity = $this->verifier->verifyNative($settings, self::field($body, 'id_token'), $audiences, $expected,
+                $this->access->nativeAuthorizedParties($provider));
         } catch (OidcException $e) {
             $code = match ($e->errorCode) {
                 OidcException::FLOW_INVALID => 'nonce_invalid',
@@ -133,6 +138,10 @@ final class MobileOidcNativeAction
         if ($account === false) {
             return self::error($response, 'account_not_found');
         }
+        ['methods' => $methods, 'refusal' => $refusal] = $this->access->nativeMethods($userId, $account);
+        if ($refusal !== null) {
+            return $this->refused($response, $userId, $provider, $refusal, $methods, $ip, $userAgent);
+        }
 
         $companies = [];
         foreach ($choices as $id => $name) {
@@ -143,7 +152,7 @@ final class MobileOidcNativeAction
             'expires_in' => MobileOidcNativeStore::AUTHORIZATION_TTL,
             'email' => (string) $user['email'],
             'companies' => $companies,
-            'methods' => $this->access->authorizationMethods($userId, $account),
+            'methods' => $methods,
         ])->withHeader('Referrer-Policy', 'no-referrer');
     }
 
@@ -203,11 +212,26 @@ final class MobileOidcNativeAction
                 return self::error($response, 'mobile_company_invalid');
             }
 
-            $methods = $this->access->authorizationMethods($userId, $account);
+            ['methods' => $methods, 'refusal' => $refusal] = $this->access->nativeMethods($userId, $account);
+            if ($refusal !== null) {
+                return $this->refused($response, $userId, $provider, $refusal, $methods,
+                    $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            }
             $verified = null;
             if ($methods !== []) {
                 $totp = self::field($body, 'totp_code');
                 $password = self::field($body, 'password');
+                // Stropy neúspěchů účtu sdílené s výměnou hesla za token: brzdí hádání
+                // rozložené přes mnoho IP, na které limit na IP ani zámek nedosáhnou.
+                $failureBuckets = PasswordTokenAction::failureBuckets($this->config, (string) $account['email']);
+                $retryAfter = null;
+                foreach ($failureBuckets as [$key, $limit, $window]) {
+                    $retryAfter ??= $this->rateLimit->blockedFor($key, $limit, $window);
+                }
+                if ($retryAfter !== null) {
+                    return Json::error($response, 'rate_limited', 'Příliš mnoho neúspěšných pokusů. Zkuste to později.', 429)
+                        ->withHeader('Retry-After', (string) $retryAfter);
+                }
                 try {
                     if ($totp !== '' && in_array('totp', $methods, true)) {
                         $this->verification->verifyTotp($userId, (string) $account['totp_secret'], $totp);
@@ -222,6 +246,11 @@ final class MobileOidcNativeAction
                 } catch (ReauthException $e) {
                     // Počítadla pokusů (BruteForceGuard i autorizace) musí přežít odpověď.
                     $this->store->recordFailure($pdo, (string) $grant['id_hash']);
+                    if ($e->httpStatus !== 429 && $e->httpStatus < 500) {
+                        foreach ($failureBuckets as [$key, $limit, $window]) {
+                            $this->rateLimit->consume($key, $limit, $window);
+                        }
+                    }
                     $pdo->commit();
                     return $e->httpStatus === 429 || $e->httpStatus >= 500
                         ? Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus)
@@ -235,6 +264,12 @@ final class MobileOidcNativeAction
             $effectiveRole = $stmt->fetchColumn();
             if ($effectiveRole === false || !$this->access->grantRoleAllowed((int) $effectiveRole, (string) $account['role_type'])) {
                 return self::error($response, 'mobile_company_invalid');
+            }
+            $retryAfter = $this->rateLimit->consume('rl:pat:user:' . $userId,
+                max(1, (int) $this->config->get('rate_limits.token_create_per_hour', 10)), 3600);
+            if ($retryAfter !== null) {
+                return Json::error($response, 'rate_limited', 'Příliš mnoho nových tokenů. Zkuste to později.', 429)
+                    ->withHeader('Retry-After', (string) $retryAfter);
             }
             $token = $this->access->issueToken($pdo, [
                 'user_id' => $userId,
@@ -308,6 +343,21 @@ final class MobileOidcNativeAction
         return self::error($response, $code);
     }
 
+    /**
+     * Účet, jehož druhý faktor aplikace nativně neověří: přihlášení dokončí webový tok.
+     *
+     * @param list<string> $methods
+     */
+    private function refused(Response $response, int $userId, string $provider, string $code, array $methods, string $ip, string $userAgent): Response
+    {
+        $this->activity->log('auth.login_failed', $userId, 'user', $userId, [
+            'login_method' => 'oidc:' . $provider,
+            'purpose' => 'mobile_native',
+            'reason' => $code,
+        ], $ip, $userAgent);
+        return self::error($response, $code, $methods !== [] ? ['methods' => $methods] : []);
+    }
+
     private function unavailable(Response $response): Response
     {
         return self::error($response, 'mobile_sign_in_unavailable');
@@ -325,6 +375,8 @@ final class MobileOidcNativeAction
             'myeet_license_expired' => [402, MobileOidcAction::LICENSE_EXPIRED],
             'mobile_company_unavailable' => [403, MobileOidcAction::COMPANY_UNAVAILABLE],
             'mobile_company_invalid' => [400, 'Vyberte firmu ze seznamu.'],
+            'mfa_setup_required' => [403, 'Instalace vyžaduje dvoufázové ověření. Přihlaste se přes prohlížeč a nastavte si ho.'],
+            'second_factor_unsupported' => [403, 'Účet se ověřuje způsobem, který přihlášení v aplikaci nepodporuje. Přihlaste se přes prohlížeč.'],
             'step_up_required' => [403, 'Potvrďte přihlášení dalším ověřením.'],
             'step_up_proof_invalid' => [400, 'Ověření se nepodařilo. Zkontrolujte kód a zkuste to znovu.'],
             'mobile_authorization_used' => [409, 'Přihlášení už bylo použito. Začněte znovu.'],

@@ -7,10 +7,14 @@ namespace MyInvoice\Tests\Integration\Auth;
 use MyInvoice\Action\Auth\MobileOidcNativeAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\Config;
+use MyInvoice\Infrastructure\Cache\RedisFactory;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\RateLimitMiddleware;
 use MyInvoice\Repository\RoleRepository;
 use MyInvoice\Service\Auth\ApiTokenService;
+use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
 use MyInvoice\Service\Auth\LoginPolicyService;
+use MyInvoice\Service\Auth\MfaPolicyService;
 use MyInvoice\Service\Auth\MobileOidcAccess;
 use MyInvoice\Service\Auth\Oidc\IdTokenVerifier;
 use MyInvoice\Service\Auth\Oidc\JwksCache;
@@ -18,6 +22,7 @@ use MyInvoice\Service\Auth\Oidc\OidcLoginService;
 use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
 use MyInvoice\Service\Auth\PasswordHasher;
 use MyInvoice\Service\Auth\TotpService;
+use MyInvoice\Service\IpMatcher;
 use MyInvoice\Tests\Support\FakeOidcIdp;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use MyInvoice\Tests\Support\OpensslConfigTrait;
@@ -25,6 +30,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
+use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Factory\StreamFactory;
 
@@ -107,6 +113,9 @@ final class MobileOidcNativeTest extends TestCase
         foreach (['mobile_oidc_native_authorizations', 'api_request_log', 'api_tokens', 'myeet_checkouts'] as $table) {
             $this->pdo->prepare("DELETE FROM {$table} WHERE user_id = ?")->execute([$this->user]);
         }
+        $this->pdo->prepare('DELETE FROM rate_limit_counters WHERE bucket_key IN (?, ?, ?)')->execute([
+            'rl:password-token:fail:email:' . sha1(mb_strtolower($this->email)), 'rl:password-token:fail:all', 'rl:pat:user:' . $this->user,
+        ]);
         $this->pdo->prepare('DELETE FROM users WHERE id = ? OR email LIKE ?')->execute([$this->user, 'autolink-%@example.test']);
         $this->pdo->prepare('DELETE FROM roles WHERE id = ?')->execute([$this->role]);
         $this->pdo->prepare('DELETE FROM supplier WHERE id IN (?, ?)')->execute($this->suppliers);
@@ -181,6 +190,8 @@ final class MobileOidcNativeTest extends TestCase
     {
         yield 'cizí aplikace' => ['claims', ['aud' => '999-other.apps.googleusercontent.com']];
         yield 'cizí azp' => ['claims', ['azp' => '999-other.apps.googleusercontent.com']];
+        yield 'webový klient jako azp' => ['claims', ['azp' => self::WEB]];
+        yield 'bez azp' => ['claims', ['azp' => null]];
         yield 'webový klient Applu' => ['claims', ['aud' => 'cz.example.ucto.web']];
         yield 'prošlý' => ['claims', ['exp' => time() - 600, 'iat' => time() - 700]];
         yield 'cizí vydavatel' => ['claims', ['iss' => 'https://evil.example']];
@@ -343,6 +354,109 @@ final class MobileOidcNativeTest extends TestCase
         self::assertSame(201, $issued->getStatusCode(), (string) $issued->getBody());
     }
 
+    public function testMandatoryMfaWithoutAllowedStrongFactorSendsAppToWebFlow(): void
+    {
+        $nonce = $this->nonce('google');
+        $authorization = $this->json($this->native('google', $this->googleToken($nonce), $nonce))['authorization'];
+        $this->overrides = ['auth' => ['require_mfa' => true, 'allowed_mfa_methods' => ['passkey', 'totp']]];
+
+        $nonce = $this->nonce('google');
+        $refused = $this->native('google', $this->googleToken($nonce), $nonce);
+        self::assertSame(403, $refused->getStatusCode(), (string) $refused->getBody());
+        self::assertSame('mfa_setup_required', $this->code($refused));
+        $token = $this->token(['authorization' => $authorization, 'supplier_id' => $this->suppliers[0]]);
+        self::assertSame(403, $token->getStatusCode());
+        self::assertSame('mfa_setup_required', $this->code($token));
+        $this->assertNoToken();
+
+        $secret = TotpService::generateSecret();
+        $this->pdo->prepare('UPDATE users SET totp_enabled = 1, totp_secret = ? WHERE id = ?')->execute([$secret, $this->user]);
+        $this->overrides = ['auth' => ['require_mfa' => true, 'allowed_mfa_methods' => ['passkey']]];
+        $nonce = $this->nonce('google');
+        self::assertSame('mfa_setup_required', $this->code($this->native('google', $this->googleToken($nonce), $nonce)),
+            'TOTP mimo povolené metody vynucené MFA nesplní.');
+
+        $this->overrides = ['auth' => ['require_mfa' => true, 'allowed_mfa_methods' => ['passkey', 'totp']]];
+        $nonce = $this->nonce('google');
+        $started = $this->json($this->native('google', $this->googleToken($nonce), $nonce));
+        self::assertSame(['totp'], $started['methods']);
+        $issued = $this->token(['authorization' => $started['authorization'], 'supplier_id' => $this->suppliers[0],
+            'totp_code' => (new TotpService())->currentCode($secret)]);
+        self::assertSame(201, $issued->getStatusCode(), (string) $issued->getBody());
+    }
+
+    public function testEmailOtpInstallationSendsAccountWithoutFactorToWebFlow(): void
+    {
+        $nonce = $this->nonce('google');
+        $authorization = $this->json($this->native('google', $this->googleToken($nonce), $nonce))['authorization'];
+        $this->overrides = ['auth' => ['email_otp' => ['enabled' => true], 'mobile_oidc' => ['require_password_without_mfa' => true]]];
+
+        $nonce = $this->nonce('google');
+        $refused = $this->native('google', $this->googleToken($nonce), $nonce);
+        self::assertSame(403, $refused->getStatusCode(), (string) $refused->getBody());
+        self::assertSame('second_factor_unsupported', $this->code($refused));
+        self::assertSame(['email_otp'], $this->json($refused)['error']['methods']);
+        $token = $this->token(['authorization' => $authorization, 'supplier_id' => $this->suppliers[0]]);
+        self::assertSame('second_factor_unsupported', $this->code($token));
+        $this->assertNoToken();
+
+        $this->pdo->prepare('UPDATE users SET totp_enabled = 1, totp_secret = ? WHERE id = ?')
+            ->execute([TotpService::generateSecret(), $this->user]);
+        $nonce = $this->nonce('google');
+        self::assertSame(['totp'], $this->json($this->native('google', $this->googleToken($nonce), $nonce))['methods']);
+    }
+
+    public function testTotpDoesNotReplacePasskeyOutsideAllowedMethods(): void
+    {
+        $secret = TotpService::generateSecret();
+        $this->pdo->prepare('UPDATE users SET totp_enabled = 1, totp_secret = ? WHERE id = ?')->execute([$secret, $this->user]);
+        $credential = random_bytes(32);
+        $this->pdo->prepare('INSERT INTO webauthn_credentials (user_id, credential_id, credential_id_hash, public_key, label, created_at)
+            VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(6))')->execute([$this->user, $credential, hash('sha256', $credential, true), 'synthetic', 'Synthetic']);
+        $this->overrides = ['auth' => ['allowed_mfa_methods' => ['passkey']]];
+
+        $nonce = $this->nonce('google');
+        $started = $this->json($this->native('google', $this->googleToken($nonce), $nonce));
+        self::assertSame(['passkey'], $started['methods']);
+        $res = $this->token(['authorization' => $started['authorization'], 'supplier_id' => $this->suppliers[0],
+            'totp_code' => (new TotpService())->currentCode($secret)]);
+        self::assertSame(403, $res->getStatusCode());
+        self::assertSame('step_up_required', $this->code($res));
+        $this->assertNoToken();
+
+        $this->overrides = ['auth' => ['allowed_mfa_methods' => ['passkey', 'totp']]];
+        $nonce = $this->nonce('google');
+        self::assertSame(['passkey', 'totp'], $this->json($this->native('google', $this->googleToken($nonce), $nonce))['methods']);
+    }
+
+    public function testAccountFailureCapAndTokenIssuanceLimitAreShared(): void
+    {
+        $secret = TotpService::generateSecret();
+        $this->pdo->prepare('UPDATE users SET totp_enabled = 1, totp_secret = ? WHERE id = ?')->execute([$secret, $this->user]);
+        $this->overrides = ['rate_limits' => ['password_token_failures_per_hour_per_account' => 2, 'token_create_per_hour' => 1]];
+        $nonce = $this->nonce('google');
+        $request = ['authorization' => $this->json($this->native('google', $this->googleToken($nonce), $nonce))['authorization'],
+            'supplier_id' => $this->suppliers[0]];
+        $wrong = '000000' === (new TotpService())->currentCode($secret) ? '111111' : '000000';
+        self::assertSame('step_up_proof_invalid', $this->code($this->token($request + ['totp_code' => $wrong])));
+        self::assertSame('step_up_proof_invalid', $this->code($this->token($request + ['totp_code' => $wrong])));
+        $capped = $this->token($request + ['totp_code' => (new TotpService())->currentCode($secret)]);
+        self::assertSame(429, $capped->getStatusCode(), (string) $capped->getBody());
+        self::assertSame('rate_limited', $this->code($capped));
+        $this->assertNoToken();
+
+        $this->pdo->prepare('DELETE FROM rate_limit_counters WHERE bucket_key = ?')
+            ->execute(['rl:password-token:fail:email:' . sha1(mb_strtolower($this->email))]);
+        $this->pdo->prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?')->execute([$this->user]);
+        $issued = [];
+        for ($i = 0; $i < 2; $i++) {
+            $nonce = $this->nonce('google');
+            $issued[] = $this->token(['authorization' => $this->json($this->native('google', $this->googleToken($nonce), $nonce))['authorization'],
+                'supplier_id' => $this->suppliers[0]])->getStatusCode();
+        }
+        self::assertSame([201, 429], $issued, 'Limit nových tokenů účtu sdílí výměna hesla za token.');
+    }
+
     public function testExpiredAndUnknownAuthorizationIsGone(): void
     {
         $nonce = $this->nonce('google');
@@ -360,6 +474,9 @@ final class MobileOidcNativeTest extends TestCase
     public function testDisabledOrOtherInstanceIsUnavailableAndProvidersReportNative(): void
     {
         self::assertSame(['google' => true, 'apple' => true], $this->json($this->request('providers', []))['native']);
+        $this->overrides = ['auth' => ['mobile_oidc' => ['native' => ['google_android_client_ids' => []]]]];
+        self::assertSame(['google' => false, 'apple' => true], $this->json($this->request('providers', []))['native']);
+        self::assertSame('mobile_sign_in_unavailable', $this->code($this->request('nonce', ['provider' => 'google'])));
         $this->overrides = ['auth' => ['mobile_oidc' => ['native' => ['apple_bundle_ids' => []]]]];
         self::assertSame(['google' => true, 'apple' => false], $this->json($this->request('providers', []))['native']);
         self::assertSame('mobile_sign_in_unavailable', $this->code($this->request('nonce', ['provider' => 'apple'])));
@@ -441,6 +558,7 @@ final class MobileOidcNativeTest extends TestCase
                 'require_mfa' => false,
                 'mobile_oidc' => ['enabled' => true, 'require_password_without_mfa' => false, 'native' => [
                     'google_client_ids' => [self::ANDROID, self::WEB, 'not-a-client-id'],
+                    'google_android_client_ids' => [self::ANDROID],
                     'apple_bundle_ids' => [self::BUNDLE],
                 ]],
                 'oidc' => ['enabled' => true, 'autolink_verified_email' => false, 'required_provider' => '', 'providers' => [
@@ -450,11 +568,14 @@ final class MobileOidcNativeTest extends TestCase
                 ]],
             ],
         ], $this->overrides);
-        foreach (['google_client_ids', 'apple_bundle_ids'] as $list) {
+        foreach (['google_client_ids', 'google_android_client_ids', 'apple_bundle_ids'] as $list) {
             $override = $this->overrides['auth']['mobile_oidc']['native'][$list] ?? null;
             if (is_array($override)) {
                 $data['auth']['mobile_oidc']['native'][$list] = $override;
             }
+        }
+        if (is_array($this->overrides['auth']['allowed_mfa_methods'] ?? null)) {
+            $data['auth']['allowed_mfa_methods'] = $this->overrides['auth']['allowed_mfa_methods'];
         }
         return new Config($data, $base->dataDir());
     }
@@ -463,8 +584,10 @@ final class MobileOidcNativeTest extends TestCase
     {
         $config ??= $this->config();
         $registry = new OidcProviderRegistry($config);
+        $mfa = new MfaPolicyService($config);
         return $this->container->make(MobileOidcAccess::class, [
             'config' => $config, 'providers' => $registry, 'loginPolicy' => new LoginPolicyService($config, $registry),
+            'mfaPolicy' => $mfa, 'verification' => $this->container->make(ApiTokenStepUpPolicy::class, ['policy' => $mfa]),
         ]);
     }
 
@@ -477,8 +600,15 @@ final class MobileOidcNativeTest extends TestCase
         $oidc = $this->container->make(OidcLoginService::class, [
             'config' => $config, 'providers' => $registry, 'loginPolicy' => $policy, 'verifier' => $verifier, 'http' => $this->idp,
         ]);
+        $limits = $config->all();
+        $limits['redis']['enabled'] = false;
+        $limits['rate_limits']['enabled'] = true;
+        $limits = new Config($limits, $config->dataDir());
+        $rateLimit = new RateLimitMiddleware($limits, new RedisFactory($limits), new ResponseFactory(), new IpMatcher(),
+            $this->container->get(Connection::class));
         return $this->container->make(MobileOidcNativeAction::class, [
             'access' => $this->access($config), 'providers' => $registry, 'verifier' => $verifier, 'oidc' => $oidc, 'loginPolicy' => $policy,
+            'config' => $config, 'rateLimit' => $rateLimit,
         ]);
     }
 
