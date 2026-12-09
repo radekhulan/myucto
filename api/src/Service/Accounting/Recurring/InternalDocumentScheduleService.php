@@ -117,6 +117,7 @@ final class InternalDocumentScheduleService
                 'lines' => array_map(static fn (array $l): array => array_intersect_key($l,
                     ['account_code' => 1, 'side' => 1, 'amount' => 1, 'is_red_storno' => 1, 'cost_center' => 1, 'dimensions' => 1]),
                     $source['lines'] ?? []),
+                'title_sync_period' => ($input['title_sync_period'] ?? false) === true,
             ];
         }
         if ($rawTemplate === null) {

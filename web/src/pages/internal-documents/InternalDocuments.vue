@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  internalDocumentsApi, INTERNAL_DOCUMENT_KINDS,
+  internalDocumentsApi, internalDocumentSchedulesApi, INTERNAL_DOCUMENT_KINDS,
   type InternalDocument, type InternalDocumentFilters, type InternalDocumentKind, type InternalDocumentStatus,
 } from '@/api/internalDocuments'
 import type { Client } from '@/api/clients'
@@ -19,9 +20,28 @@ import type { SortPref } from '@/api/preferences'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useScrollLoadMore } from '@/composables/useScrollLoadMore'
 import { ICONS, btnOutlineSm } from '@/components/ui/buttonStyles'
+import InternalDocumentSchedules from '@/components/accounting/InternalDocumentSchedules.vue'
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
+
+// Záložky: doklady, plány opakování a návrhy opakování z deníku (odkaz z měsíční kontroly).
+type Tab = 'documents' | 'recurring' | 'offers'
+const TABS: Tab[] = ['documents', 'recurring', 'offers']
+const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'documents')
+const offerCount = ref<number | null>(null)
+function selectTab(next: Tab) {
+  void router.replace({ query: { ...route.query, tab: next === 'documents' ? undefined : next } })
+}
+async function loadOfferCount() {
+  try {
+    offerCount.value = (await internalDocumentSchedulesApi.candidates()).length
+  } catch {
+    offerCount.value = null
+  }
+}
 const toast = useToast()
 const loading = ref(false)
 const loadingMore = ref(false)
@@ -159,7 +179,7 @@ watch(search, () => {
   searchTimer = setTimeout(() => { searchPending.value = false; void load() }, 300)
 })
 onBeforeUnmount(() => { loadRequest++; if (searchTimer) clearTimeout(searchTimer) })
-onMounted(() => void load())
+onMounted(() => { void load(); void loadOfferCount() })
 // V KeepAlive se seznam po návratu z detailu (zaúčtování, storno) načte znovu.
 let mounted = false
 onActivated(() => { if (mounted) void load(); mounted = true })
@@ -175,6 +195,19 @@ onActivated(() => { if (mounted) void load(); mounted = true })
       <ActionBar :actions="actions" />
     </div>
 
+    <nav class="mb-4 flex flex-wrap gap-1 border-b border-neutral-200" role="tablist" :aria-label="t('internal_documents.schedules.tabs_label')">
+      <button v-for="key in TABS" :key="key" type="button" role="tab" :aria-selected="tab === key" :data-test="`tab-${key}`"
+        class="-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+        :class="tab === key ? 'border-primary-600 text-primary-600' : 'border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'"
+        @click="selectTab(key)">
+        {{ t(`internal_documents.schedules.tab_${key}`) }}
+        <span v-if="key === 'offers' && offerCount" class="rounded-full bg-primary-50 px-1.5 text-xs font-semibold text-primary-700">{{ offerCount }}</span>
+      </button>
+    </nav>
+
+    <InternalDocumentSchedules v-if="tab !== 'documents'" :view="tab" @offers="offerCount = $event" @generated="load()" />
+
+    <template v-else>
     <div class="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-neutral-200 bg-surface p-3">
       <label class="min-w-36 flex-1 text-xs font-medium text-neutral-500">
         {{ t('internal_documents.status_label') }}
@@ -309,6 +342,7 @@ onActivated(() => { if (mounted) void load(); mounted = true })
         </button>
         <span>{{ items.length }} / {{ total }}</span>
       </div>
+    </template>
     </template>
   </div>
 </template>

@@ -31,6 +31,7 @@ vi.mock('vue-i18n', () => ({
 
 import InternalDocumentDetail from '../InternalDocumentDetail.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import InternalDocumentScheduleModal from '@/components/accounting/InternalDocumentScheduleModal.vue'
 
 const ModalStub = { template: '<div><slot /><slot name="footer" /></div>' }
 
@@ -129,5 +130,28 @@ describe('InternalDocumentDetail', () => {
     await flushPromises()
     expect(m.removePosted).toHaveBeenCalledWith(7, false)
     expect(m.push).toHaveBeenCalledWith({ name: 'accounting-internal-documents' })
+  })
+  it('Opakovat nabídne jen doklad s kontací a otevře plán se šablonou z dokladu', async () => {
+    const empty = shallowMount(InternalDocumentDetail, { global: { stubs: { Modal: ModalStub } } })
+    await flushPromises()
+    expect(actions(empty).find(a => a.key === 'repeat')!.show).toBe(false)
+
+    m.get.mockResolvedValue(doc({ lines: [
+      { account_code: '518000', side: 'debit', amount: 1500 },
+      { account_code: '325000', side: 'credit', amount: 1500 },
+    ] }))
+    const wrapper = shallowMount(InternalDocumentDetail, { global: { stubs: { Modal: ModalStub } } })
+    await flushPromises()
+    const repeat = actions(wrapper).find(a => a.key === 'repeat')!
+    expect(repeat.show).toBe(true)
+    expect(wrapper.findComponent(InternalDocumentScheduleModal).exists()).toBe(false)
+    repeat.run!()
+    await flushPromises()
+    expect(wrapper.findComponent(InternalDocumentScheduleModal).props('source'))
+      .toEqual({ id: 7, title: 'Syntetický zápočet', document_date: '2099-03-30' })
+
+    wrapper.findComponent(InternalDocumentScheduleModal).vm.$emit('saved')
+    await flushPromises()
+    expect(m.push).toHaveBeenCalledWith({ name: 'accounting-internal-documents', query: { tab: 'recurring' } })
   })
 })

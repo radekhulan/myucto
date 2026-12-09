@@ -132,6 +132,33 @@ final class InternalDocumentScheduleTest extends TestCase
         self::assertNotNull($detail['last_error']);
     }
 
+    public function testScheduleFromSourceDocumentCopiesLinesAndShiftsMonthInTitle(): void
+    {
+        $source = $this->container->get(\MyInvoice\Service\Accounting\InternalDocumentService::class)->create($this->supplierId, [
+            'kind' => 'other',
+            'title' => 'Nájem kanceláře 01/' . self::YEAR,
+            'document_date' => self::YEAR . '-01-31',
+            'entry_date' => self::YEAR . '-01-31',
+        ] + $this->template('', 9000.0), $this->userId ?: null);
+
+        $schedule = $this->schedules->create($this->supplierId, [
+            'source_document_id' => (int) $source['id'],
+            'title_sync_period' => true,
+            'frequency' => 'monthly',
+            'day_of_month' => 31,
+            'starts_on' => self::YEAR . '-02-01',
+            'mode' => 'draft',
+        ], $this->userId ?: null);
+        self::assertSame((int) $source['id'], $schedule['source_document_id']);
+        self::assertSame(9000.0, (float) $schedule['amount']);
+        self::assertSame('Nájem kanceláře 02/' . self::YEAR, $schedule['next_title']);
+
+        $this->schedules->generate($this->supplierId, (int) $schedule['id'], self::YEAR . '-03-31', $this->userId ?: null);
+        $titles = $this->pdo->prepare('SELECT title FROM internal_documents WHERE supplier_id = ? AND id <> ? ORDER BY document_date');
+        $titles->execute([$this->supplierId, (int) $source['id']]);
+        self::assertSame(['Nájem kanceláře 02/' . self::YEAR, 'Nájem kanceláře 03/' . self::YEAR], $titles->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     public function testUnbalancedTemplateAndPausedScheduleAreRejected(): void
     {
         $template = $this->template('Nevyrovnaný', 100.0);

@@ -395,4 +395,5 @@ zamčeném období jsou ve stavu **Chráněné období**.
 - [Přechod z ABRA Flexi](110_Prechod_z_ABRA_Flexi.md)
 - [Faktura: konečná faktura k záloze](15_Faktura_editor.md#1543-konecna-faktura-k-zaloze-s-danovym-dokladem-jak-nezdvojit-dph)
 - [Souběh se starým systémem](111_Soubeh_se_starym_systemem.md)
+- [Měsíční kontrola: kontroly po převodu dat](62_Mesicni_kontrola.md#6269-kontroly-po-prevodu-dat) a [opakované interní doklady](52_Ucetni_denik.md#5214158-krok-za-krokem-opakovany-interni-doklad)
 - [Řešení problémů](999_Reseni_problemu.md)

@@ -186,7 +186,7 @@ final class ProactiveClosingChecksTest extends TestCase
         self::assertFalse($risk['ok']);
         self::assertSame([$old], array_column($risk['value']['items'], 'doc_id'));
         self::assertSame(1200.0, $risk['value']['items'][0]['amount']);
-        self::assertSame(6, $risk['value']['imported_entries']);
+        self::assertSame(6, $risk['value']['imported_entry_count']);
 
         $otherYear = $this->checks->depreciationDuplicateRisk($this->supplierId, (self::YEAR + 1) . '-01-01', (self::YEAR + 1) . '-12-31',
             static fn (): array => throw new \LogicException('Bez převzatých odpisů se plán nepočítá.'));

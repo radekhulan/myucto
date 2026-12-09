@@ -153,6 +153,10 @@ const DOC_CHECK_LIST: Record<string, RouteLocationRaw> = {
   card_clearing_open: { name: 'payment-cards', query: { tab: 'unmatched' } },
   asset_sale_without_derecognition: { name: 'accounting-internal-documents' },
   draft_assets_551: { name: 'accounting-assets', query: { status: 'taken_over_draft' } },
+  depreciation_import_ending: { name: 'accounting-assets' },
+  depreciation_duplicate_risk: { name: 'accounting-assets' },
+  deferrals_agenda_empty: { name: 'accounting-accruals-takeover' },
+  recurring_manual_entries: { name: 'accounting-internal-documents', query: { tab: 'offers' } },
 }
 
 const BALANCE_CHECK_CODES: Record<string, string[]> = {

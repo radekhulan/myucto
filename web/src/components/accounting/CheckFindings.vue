@@ -195,6 +195,12 @@ function normalizeLegacy(row: unknown): Finding {
  * Bez toho druhého je hláška k ničemu — „částka nesedí" bez rozdílu nedá účetní nic,
  * co by mohla ověřit, a nutí ji doklad dohledávat ručně.
  */
+/** Kódy, jejichž text si údaje z `detail` dosadí sám (pojmenované parametry překladu). */
+const PARAM_ISSUES = new Set([
+  'clearing_unmatched', 'clearing_difference', 'clearing_before_period', 'depreciation_partial_year',
+  'vendor_usual_account', 'duplicate_purchase_invoice', 'recurring_candidate',
+])
+
 function issueText(f: Finding): string {
   // Snímek kroku `precheck` je auditní záznam a zůstává v DB navždy. Období uzavřená
   // dřív nesou kódy nálezů už SLEPENÉ do `note` („amount_mismatch, currency_mismatch"),
@@ -216,6 +222,13 @@ function issueText(f: Finding): string {
         to: d.ends_on,
         count: d.entry_count,
       })
+    }
+    if (d && PARAM_ISSUES.has(code)) {
+      const params: Record<string, unknown> = { ...d }
+      for (const k of ['first_amount', 'second_amount']) {
+        if (typeof d[k] === 'number') params[k] = money.format(d[k] as number)
+      }
+      return t(key, params)
     }
     const label = t(key)
     const base = label === key ? code : label
@@ -434,6 +447,9 @@ function docLink(f: Finding): RouteLocationRaw | null {
       return { name: 'other-item-detail', params: { id: f.doc_id } }
     case 'asset':
       return { name: 'accounting-asset-detail', params: { id: f.doc_id } }
+    // Zůstatek účtu před rozpisem (kontrola průběžných účtů): karta účtu.
+    case 'account':
+      return { name: 'accounting-account-statement', params: { accountId: f.doc_id } }
     case 'accounting_period':
       return { name: 'accounting-periods', query: { fiscal_year: f.doc_no ?? undefined } }
     default:

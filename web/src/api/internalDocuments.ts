@@ -97,6 +97,96 @@ export interface JournalInternalDocumentRef {
   role: 'posting' | 'reversal'
 }
 
+export type ScheduleFrequency = 'monthly' | 'quarterly' | 'yearly'
+export type ScheduleMode = 'draft' | 'post'
+
+/** Šablona opakovaného dokladu: hlavička a řádky bez dat (data dává termín výskytu). */
+export interface InternalDocumentTemplate {
+  kind: InternalDocumentKind
+  title: string
+  partner_id?: number | null
+  partner_name?: string | null
+  note?: string | null
+  lines: InternalDocumentLine[]
+  /** Popis s proměnnými ({mesic}, {rok}…); bez něj se použije `title`. */
+  title_template?: string | null
+  /** Doplní do popisu období výskytu (např. „ 11/2026"). */
+  title_sync_period?: boolean
+}
+
+export interface InternalDocumentSchedule {
+  id: number
+  source_document_id: number | null
+  name: string
+  frequency: ScheduleFrequency
+  day_of_month: number
+  starts_on: string
+  ends_on: string | null
+  mode: ScheduleMode
+  status: 'active' | 'paused'
+  finished: boolean
+  next_on: string | null
+  next_title: string | null
+  amount: number
+  template: InternalDocumentTemplate
+  last_run_at: string | null
+  last_error: string | null
+  occurrence_count: number | null
+  last_occurs_on: string | null
+  created_by_name: string | null
+  created_at: string
+  occurrences?: { occurrence_index: number; occurs_on: string; internal_document_id: number; document_no: string | null; status: InternalDocumentStatus; amount: number }[]
+}
+
+export interface InternalDocumentSchedulePayload {
+  source_document_id?: number | null
+  /** Jen se `source_document_id`: měsíc a rok v popisu zdrojového dokladu se posouvá s datem výskytu. */
+  title_sync_period?: boolean
+  template?: InternalDocumentTemplate
+  name?: string
+  frequency: ScheduleFrequency
+  day_of_month: number
+  starts_on: string
+  ends_on?: string | null
+  mode: ScheduleMode
+}
+
+/** Návrh opakování z ručních zápisů deníku (stejné účty a podobný text ≥ 3 měsíce po sobě). */
+export interface RecurringCandidate {
+  signature: string
+  label: string
+  accounts: { side: JournalSide; account_code: string }[]
+  months: string[]
+  run: number
+  occurrences: number
+  last_entry_id: number
+  last_entry_date: string
+  last_description: string
+  last_amount: number
+  amount_varies: boolean
+  day_of_month: number
+  lines: InternalDocumentLine[]
+}
+
+export const internalDocumentSchedulesApi = {
+  list: () => api.get<{ items: InternalDocumentSchedule[] }>('/accounting/internal-documents/schedules').then(r => r.data.items),
+  get: (id: number) => api.get<InternalDocumentSchedule>(`/accounting/internal-documents/schedules/${id}`).then(r => r.data),
+  create: (payload: InternalDocumentSchedulePayload) =>
+    api.post<InternalDocumentSchedule>('/accounting/internal-documents/schedules', payload).then(r => r.data),
+  update: (id: number, payload: Partial<Omit<InternalDocumentSchedulePayload, 'frequency' | 'starts_on' | 'source_document_id'>> & { status?: 'active' | 'paused' }) =>
+    api.put<InternalDocumentSchedule>(`/accounting/internal-documents/schedules/${id}`, payload).then(r => r.data),
+  remove: (id: number) => api.delete(`/accounting/internal-documents/schedules/${id}`).then(r => r.data),
+  /** Vytvoří doklady všech výskytů do dneška (u režimu „zaúčtovat" je i zaúčtuje). */
+  generate: (id: number) =>
+    api.post<{ created_ids: number[]; posted_ids: number[]; errors: string[] }>(`/accounting/internal-documents/schedules/${id}/generate`).then(r => r.data),
+  preview: (payload: { frequency: ScheduleFrequency; day_of_month: number; starts_on: string; ends_on?: string | null; title?: string; title_template?: string | null; title_sync_period?: boolean }) =>
+    api.post<{ items: { date: string; title: string }[] }>('/accounting/internal-documents/schedules/preview', payload).then(r => r.data.items),
+  candidates: () =>
+    api.get<{ items: RecurringCandidate[]; as_of: string }>('/accounting/internal-documents/schedules/candidates').then(r => r.data.items),
+  dismissCandidate: (signature: string) =>
+    api.post(`/accounting/internal-documents/schedules/candidates/${signature}/dismiss`).then(r => r.data),
+}
+
 export const internalDocumentsApi = {
   list: (params: InternalDocumentFilters) =>
     api.get<InternalDocumentList>('/accounting/internal-documents', { params }).then(r => r.data),

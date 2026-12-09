@@ -2517,6 +2517,60 @@ popisu zápisu tužkou v deníku). Řádky kontace, částky a data zůstávají
 opravu řeší storno nebo smazání. Každá změna se zapíše do historie dokladu s hodnotou
 před a po.
 
+#### 52.14.15.8 Krok za krokem: opakovaný interní doklad
+
+Nájem, úroky z úvěru, měsíční daň z elektřiny, splátka leasingu nebo dohadná položka se
+účtují každý měsíc stejně. Místo ručního kopírování si takový doklad nechte vytvářet sám.
+
+1. Otevřete hotový interní doklad s kontací, který se má opakovat, a klikněte na
+   **Opakovat**.
+2. Zvolte četnost **měsíčně**, **čtvrtletně** nebo **ročně** a **den v měsíci**.
+   Den 31 znamená poslední den měsíce, v únoru tedy 28. nebo 29.
+3. Vyplňte **Od** a případně **Do**. Bez data konce se doklady vytvářejí, dokud
+   opakování nepozastavíte.
+4. Vyberte, co se má s vytvořeným dokladem stát: **Uložit jako koncept ke kontrole**,
+   nebo **Rovnou zaúčtovat** (jen s oprávněním účtovat do deníku).
+5. Nechte zaškrtnuté **Měsíc a rok v popisu měnit podle data dokladu**. Z popisu
+   „Nájem kanceláře 01/2026“ pak vznikne „Nájem kanceláře 02/2026“ a tak dál.
+6. Zkontrolujte náhled **Nejbližší doklady** a opakování uložte.
+
+**Jak poznáte, že je hotovo:** Opakování je v záložce **Opakované** seznamu interních
+dokladů s datem a popisem dalšího dokladu.
+
+Doklady vytváří denní úloha `cron-generate-internal-documents` (doporučeně v 6:40,
+viz [Po instalaci](05_Po_instalaci.md)). Vytvoří všechny doklady, jejichž den už nastal,
+každý výskyt právě jednou: druhý běh ani ruční **Vytvořit splatné doklady** nic
+nezdvojí. Když zaúčtování selže (například období je uzavřené nebo datum zamčené),
+doklad zůstane jako koncept a důvod se ukáže červeně u opakování. Po odstranění příčiny
+koncept zaúčtujte ručně.
+
+V záložce **Opakované** jde opakování **Upravit** (název, den, konec, režim),
+**Pozastavit**, **Obnovit** a **Smazat**. Četnost a začátek změnit nejde, pro jiný
+rytmus opakování smažte a založte znovu. Už vytvořené doklady smazáním opakování
+nezmizí. Opakované doklady jsou běžné interní doklady s číslem z řady, přílohami
+a historií, stornují se a mažou stejně jako ostatní.
+
+#### 52.14.15.9 Návrhy opakování z deníku
+
+Po převodu dat z jiného systému bývají opakované zápisy jen v deníku jako ruční zápisy.
+Záložka **Návrhy z deníku** v seznamu interních dokladů je najde sama: ruční zápis se
+stejnými účty MD a D a podobným popisem, který se objevil aspoň **3 měsíce po sobě**
+během posledních 13 měsíců. Mzdy, DPH, zápočty, časové rozlišení a odpisy mají vlastní
+agendy a mezi návrhy nejsou.
+
+Každý návrh ukazuje účty, počet měsíců, poslední částku (s upozorněním **částka se
+mění**, když se lišila) a odkaz na poslední zápis v deníku.
+
+1. Otevřete `Účetnictví → Interní doklady`, záložku **Návrhy z deníku**.
+2. U návrhu klikněte na **Udělat z toho opakovaný doklad**. Formulář má předvyplněný
+   den v měsíci podle posledních zápisů a začátek od dalšího měsíce.
+3. Zkontrolujte částku a režim a uložte. Návrh zmizí a opakování je v záložce
+   **Opakované**.
+
+Návrh, který opakovat nechcete (jednorázová série, končící smlouva), skryjte tlačítkem
+**Nenabízet**. Stejné návrhy ukazuje i [měsíční kontrola](62_Mesicni_kontrola.md#6269-kontroly-po-prevodu-dat)
+jako informaci **Opakované ruční zápisy**.
+
 ### 52.14.16 Jednoduchý zápis po dvojicích
 
 Firma si může zvolit **jednoduchý (párový) zápis**. Deník pak neukládá jeden zápis se všemi účty, ale zápis složený

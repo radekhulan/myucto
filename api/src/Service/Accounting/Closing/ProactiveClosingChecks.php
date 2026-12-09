@@ -291,7 +291,7 @@ final class ProactiveClosingChecks
             'severity' => 'warning',
             'ok' => $items === [],
             'value' => [
-                'imported_entries' => (int) $importedCount,
+                'imported_entry_count' => (int) $importedCount,
                 'imported_amount' => round((float) $importedAmount, 2),
                 'import_last_date' => (string) $importedUntil,
                 'count' => count($items),
@@ -587,7 +587,7 @@ final class ProactiveClosingChecks
         if ($before !== 0) {
             array_unshift($items, [
                 'doc_type' => 'account',
-                'doc_id' => null,
+                'doc_id' => min($accountIds),
                 'doc_no' => $prefix,
                 'doc_date' => $periodStart,
                 'amount' => $before / 100.0,
