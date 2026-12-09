@@ -143,6 +143,15 @@ final class IssueInvoiceAction
         ) {
             return Json::error($response, 'invalid_amount', InvoiceAmountPolicy::NON_POSITIVE_DRAFT_MESSAGE, 409);
         }
+        // Pozastávka (migrace 2409) musí nechat kladnou část k úhradě „nyní". Koncept ji smí
+        // mít dočasně vyšší (položky se doplňují postupně), vystavit se tak ale nedá.
+        if (\MyInvoice\Service\Invoice\InvoiceRetention::has($invoice)
+            && ($violation = \MyInvoice\Service\Invoice\InvoiceRetention::amountViolation(
+                \MyInvoice\Service\Invoice\InvoiceRetention::amount($invoice),
+                (float) $invoice['amount_to_pay'],
+            )) !== null) {
+            return Json::error($response, 'retention_invalid', $violation, 422);
+        }
         if ($invoice['invoice_type'] === 'cancellation') {
             return Json::error($response, 'invalid_type', 'Storno nedostává varsymbol.', 422);
         }

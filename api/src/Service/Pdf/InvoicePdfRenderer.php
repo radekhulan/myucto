@@ -17,6 +17,7 @@ use MyInvoice\Repository\WorkReportRepository;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Branding\AccentColor;
 use MyInvoice\Service\Export\IsdocExporter;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\InvoiceCalendar;
 use MyInvoice\Service\Invoice\SimplifiedDocumentPolicy;
 use MyInvoice\Service\Invoice\CzkRecap;
@@ -342,6 +343,12 @@ final class InvoicePdfRenderer
         // (amount_to_pay − paid_total) — znovu stažené/poslané PDF po částečné
         // úhradě nesmí chtít celou částku. Cache se při změně plateb invaliduje.
         $remaining = round((float) $invoice['amount_to_pay'] - (float) ($invoice['paid_total'] ?? 0), 2);
+        // Pozastávka (migrace 2409): QR zní jen na to, co je splatné teď. Po úhradě části
+        // „nyní" až na pozastávku, a to teprve od její splatnosti ({@see InvoiceRetention::payableNow()}).
+        $hasRetention = InvoiceRetention::has($invoice);
+        if ($hasRetention) {
+            $remaining = InvoiceRetention::payableNow($invoice);
+        }
         $hasAmount = $remaining > 0;
         $isCzk = ((string) $invoice['currency']) === 'CZK';
         $hasVs = VariableSymbolNormalizer::forInvoicePayment($invoice) !== '';
@@ -362,7 +369,7 @@ final class InvoicePdfRenderer
                 VariableSymbolNormalizer::forInvoicePayment($invoice),
                 $bankData,
                 (string) ($supplierData['display_name'] ?? $supplierData['company_name'] ?? 'MyÚčto.cz'),
-                PaymentQrDueDate::parse($invoice['due_date'] ?? null),
+                PaymentQrDueDate::parse($hasRetention ? InvoiceRetention::payableDueDate($invoice) : ($invoice['due_date'] ?? null)),
                 message: QrPaymentGenerator::invoiceMessage(
                     VariableSymbolNormalizer::forInvoicePayment($invoice),
                     $invoice['language'] ?? null,
@@ -462,6 +469,8 @@ final class InvoicePdfRenderer
             // Vyúčtování s výsledkem k vyplacení: místo výzvy k úhradě „K vrácení"
             // s kladnou částkou. Dobropis má vlastní texty a sem nepatří.
             'refund_amount'     => self::refundInvoiceAmount($invoice),
+            // Pozastávka pod součty: Celkem beze změny, pozastávka a „K úhradě nyní".
+            'retention'         => $hasRetention ? self::retentionView($invoice, $remaining) : null,
             'locale'            => $locale,
             'doc_type_label'    => $this->docTypeLabel($invoice, $locale, $supplierData),
             'doc_title'         => $this->docTitle($invoice, $supplierData),
@@ -588,6 +597,27 @@ final class InvoicePdfRenderer
      * @param array<string,mixed> $invoice
      * @return array{all_items:bool, countries:list<array{iso2:string,name_cs:string,name_en:string}>}|null
      */
+    /**
+     * Údaje pozastávky pro šablonu PDF (a web fakturu, ať obě ukazují totéž rozdělení).
+     *
+     * @param array<string,mixed> $invoice
+     * @return array{amount:float, percent:?float, due_date:?string, note:?string, amount_now:float,
+     *     outstanding_retention:float, payable_now:float}
+     */
+    public static function retentionView(array $invoice, ?float $payableNow = null): array
+    {
+        return [
+            'amount'                => InvoiceRetention::amount($invoice),
+            'percent'               => ($invoice['retention_mode'] ?? null) === InvoiceRetention::MODE_PERCENT
+                ? (float) $invoice['retention_percent'] : null,
+            'due_date'              => ($invoice['retention_due_date'] ?? null) ? substr((string) $invoice['retention_due_date'], 0, 10) : null,
+            'note'                  => ($invoice['retention_note'] ?? null) !== null && $invoice['retention_note'] !== '' ? (string) $invoice['retention_note'] : null,
+            'amount_now'            => InvoiceRetention::amountNow($invoice),
+            'outstanding_retention' => InvoiceRetention::outstandingRetention($invoice),
+            'payable_now'           => $payableNow ?? InvoiceRetention::payableNow($invoice),
+        ];
+    }
+
     /**
      * Částka k vrácení u faktury se zápornou částkou k úhradě ({@see RefundDocument}),
      * null u všech ostatních dokladů. Finální faktura ze zálohy (parent) sem nepatří.

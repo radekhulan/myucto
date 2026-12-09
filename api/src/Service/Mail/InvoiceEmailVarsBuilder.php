@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Mail;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\SupplierPaymentQrSettingsRepository;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\InvoicePaidState;
 use MyInvoice\Service\Invoice\InvoicePublicLinkService;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
@@ -175,6 +176,11 @@ final class InvoiceEmailVarsBuilder
     {
         // QR na zbývající částku — po částečné úhradě (#89) se platí jen zbytek.
         $remaining = round((float) ($invoice['amount_to_pay'] ?? 0) - (float) ($invoice['paid_total'] ?? 0), 2);
+        // Pozastávka (migrace 2409): jen splatná část, stejně jako QR v PDF.
+        $hasRetention = InvoiceRetention::has($invoice);
+        if ($hasRetention) {
+            $remaining = InvoiceRetention::payableNow($invoice);
+        }
         if (VariableSymbolNormalizer::forInvoicePayment($invoice) === '') return null;
         if ($remaining <= 0) return null;
         if (InvoicePaidState::isEffectivelyPaid($invoice)) return null;
@@ -205,7 +211,7 @@ final class InvoiceEmailVarsBuilder
             VariableSymbolNormalizer::forInvoicePayment($invoice),
             $bank,
             (string) ($supplierName ?: 'MyÚčto.cz'),
-            PaymentQrDueDate::parse($invoice['due_date'] ?? null),
+            PaymentQrDueDate::parse($hasRetention ? InvoiceRetention::payableDueDate($invoice) : ($invoice['due_date'] ?? null)),
             message: QrPaymentGenerator::invoiceMessage(
                 VariableSymbolNormalizer::forInvoicePayment($invoice),
                 $invoice['language'] ?? null,

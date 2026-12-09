@@ -32,6 +32,7 @@ require __DIR__ . '/../vendor/autoload.php';
 use MyInvoice\Bootstrap;
 use MyInvoice\Service\Cron\CronRun;
 use MyInvoice\Service\Invoice\ReminderService;
+use MyInvoice\Support\Sql\RetentionSql;
 
 // Parse args
 $daysOverride = null;  // null = per-dodavatel práh (supplier.reminder_days_after_due); --days ho přebije
@@ -58,7 +59,7 @@ $startedAt = microtime(true);
 
 $sql = "SELECT i.id, i.varsymbol, i.invoice_type, i.due_date, i.amount_to_pay, cur.code AS currency,
                c.company_name AS client_name, c.main_email,
-               DATEDIFF(CURDATE(), i.due_date) AS days_overdue,
+               DATEDIFF(CURDATE(), " . RetentionSql::overdueSince('i') . ") AS days_overdue,
                i.last_reminder_at, i.reminder_count
           FROM invoices i
           JOIN clients c ON c.id = i.client_id
@@ -72,10 +73,13 @@ $sql = "SELECT i.id, i.varsymbol, i.invoice_type, i.due_date, i.amount_to_pay, c
            AND c.auto_send_reminders = 1
            AND i.auto_send_reminders = 1
            AND i.due_date < (CURDATE() - INTERVAL COALESCE(?, s.reminder_days_after_due) DAY)
+           -- Pozastávka: po úhradě části k úhradě nyní se prodlení počítá od splatnosti pozastávky,
+           -- pozastávka bez data splatnosti se automaticky neupomíná.
+           AND " . RetentionSql::overdueSince('i') . " < (CURDATE() - INTERVAL COALESCE(?, s.reminder_days_after_due) DAY)
            AND (i.last_reminder_at IS NULL OR i.last_reminder_at < (NOW() - INTERVAL ? DAY))
          ORDER BY i.due_date ASC, i.id ASC";
 $stmt = $pdo->prepare($sql);
-$stmt->execute([$daysOverride, $cooldown]);
+$stmt->execute([$daysOverride, $daysOverride, $cooldown]);
 $candidates = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
 $daysLabel = $daysOverride === null ? 'per-supplier' : (string) $daysOverride;

@@ -82,9 +82,9 @@ final class SupplierDirectory
         $receivables = $this->countBy(
             "SELECT i.supplier_id, COUNT(*) AS v FROM invoices i
               WHERE i.supplier_id IN ({in})
-                AND " . ReceivablePredicate::overdueOpen('i', $overdueOp, '?') . "
+                AND " . ReceivablePredicate::overdueOpen('i', $overdueOp, "'" . $today . "'") . "
               GROUP BY i.supplier_id",
-            $ids, [$today]);
+            $ids);
         $payables = $this->countBy(
             "SELECT pi.supplier_id, COUNT(*) AS v FROM purchase_invoices pi
               WHERE pi.supplier_id IN ({in})

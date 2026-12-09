@@ -196,9 +196,13 @@ final class PenaltyInvoiceService
         }
     }
 
+    /**
+     * Jistina od splatnosti faktury. Pozastávka má vlastní splatnost, do jistiny se proto
+     * nepočítá (úroky z pozastávky po její splatnosti jdou spočítat s ručně zadanou jistinou).
+     */
     private function penalizablePrincipal(array $inv): float
     {
-        return max(0.0, round((float) ($inv['amount_to_pay'] ?? 0), 2));
+        return max(0.0, \MyInvoice\Service\Invoice\InvoiceRetention::amountNow($inv));
     }
 
     /** @param list<array{paid_on:string, amount:float}> $payments */

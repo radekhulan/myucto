@@ -85,11 +85,16 @@ final class ReminderService
         }
 
         $today = new \DateTimeImmutable('today');
-        $due   = new \DateTimeImmutable((string) $invoice['due_date']);
-        if ($due >= $today) {
-            throw new \DomainException('Faktura ještě není po splatnosti.');
+        // Prodlení se počítá od splatnosti faktury, a jakmile je uhrazená část „nyní",
+        // od splatnosti pozastávky ({@see InvoiceRetention::overdueSince()}). Zbývá-li jen
+        // pozastávka ještě nesplatná, upomínat není co.
+        $since = InvoiceRetention::overdueSince($invoice, $today->format('Y-m-d'));
+        if ($since === null) {
+            throw new \DomainException(InvoiceRetention::has($invoice) && new \DateTimeImmutable((string) $invoice['due_date']) < $today
+                ? 'Zbývá uhradit jen pozastávka, která ještě není splatná.'
+                : 'Faktura ještě není po splatnosti.');
         }
-        $daysOverdue = (int) $today->diff($due)->days;
+        $daysOverdue = (int) $today->diff(new \DateTimeImmutable($since))->days;
 
         // Jednotný resolver (#86): účel `reminders`, fallback na `documents`,
         // bez kontaktů legacy chování (main_email + e-maily zakázky), včetně

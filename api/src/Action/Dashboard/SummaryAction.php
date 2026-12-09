@@ -20,6 +20,7 @@ use MyInvoice\Support\Sql\PurchaseCostSql;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
+use MyInvoice\Support\Sql\RetentionSql;
 
 /**
  * Agregace pro Dashboard:
@@ -648,7 +649,8 @@ final class SummaryAction
 
         // Po splatnosti — počet a celkem k úhradě
         $stmt = $pdo->prepare(
-            "SELECT cur.code AS currency, COUNT(*) AS cnt, SUM(i.amount_to_pay - i.paid_total) AS total
+            "SELECT cur.code AS currency, COUNT(*) AS cnt,
+                    SUM(" . RetentionSql::overdueAmount('i', $this->overduePolicy->comparisonOperator()) . ") AS total
                FROM invoices i
                JOIN currencies cur ON cur.id = i.currency_id
               WHERE i.supplier_id = ? {$currencyCondition}
@@ -796,9 +798,12 @@ final class SummaryAction
 
     private function overdueInvoiceSql(): string
     {
+        $operator = $this->overduePolicy->comparisonOperator();
+
         return "i.status IN ('issued','sent','reminded') AND i.due_date "
-            . $this->overduePolicy->comparisonOperator() . ' CURDATE() AND '
-            . $this->receivableDocTypeSql() . ' AND ' . $this->outstandingReceivableSql();
+            . $operator . ' CURDATE() AND '
+            . $this->receivableDocTypeSql() . ' AND ' . $this->outstandingReceivableSql()
+            . ' AND ' . RetentionSql::overdueGuard('i', $operator);
     }
 
     private function upcomingInvoiceSql(): string
@@ -853,9 +858,9 @@ final class SummaryAction
     private function overdue(\PDO $pdo, int $sid): array
     {
         $sql = "SELECT i.id, i.varsymbol, i.invoice_type, i.client_id, cur.code AS currency,
-                       i.issue_date, i.due_date, (i.amount_to_pay - i.paid_total) AS amount_to_pay, i.status,
+                       i.issue_date, i.due_date, " . RetentionSql::overdueAmount('i', $this->overduePolicy->comparisonOperator()) . " AS amount_to_pay, i.status,
                        c.company_name AS client_company_name,
-                       DATEDIFF(CURDATE(), i.due_date) AS days_overdue
+                       DATEDIFF(CURDATE(), " . RetentionSql::overdueSince('i') . ") AS days_overdue
                   FROM invoices i
                   JOIN clients c ON c.id = i.client_id
                   JOIN currencies cur ON cur.id = i.currency_id
@@ -1250,20 +1255,24 @@ final class SummaryAction
      */
     private function cashflowForecast(\PDO $pdo, int $sid): array
     {
+        // Pozastávka je samostatná splátka se svou splatností ({@see RetentionSql::trancheJoin()}).
+        $due = RetentionSql::trancheDueDate('i');
+        $amt = RetentionSql::trancheOutstanding('i');
         $sql = "SELECT cur.code AS currency,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS in_30,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 60 DAY) THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS in_60,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 90 DAY) THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS in_90,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) AS count_30,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 60 DAY) THEN 1 ELSE 0 END) AS count_60,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 90 DAY) THEN 1 ELSE 0 END) AS count_90
-                  FROM invoices i
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) THEN {$amt} ELSE 0 END) AS in_30,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 60 DAY) THEN {$amt} ELSE 0 END) AS in_60,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 90 DAY) THEN {$amt} ELSE 0 END) AS in_90,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) AS count_30,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 60 DAY) THEN 1 ELSE 0 END) AS count_60,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 90 DAY) THEN 1 ELSE 0 END) AS count_90
+                  FROM invoices i" . RetentionSql::trancheJoin('i') . "
                   JOIN currencies cur ON cur.id = i.currency_id
                  WHERE i.supplier_id = ?
                    AND i.status IN ('issued','sent','reminded')
                    AND i.invoice_type IN ('invoice','credit_note','tax_document')
-                   AND i.due_date >= CURDATE()
+                   AND {$due} >= CURDATE()
                    AND " . $this->outstandingReceivableSql() . "
+                   AND " . RetentionSql::trancheOpen('i') . "
                  GROUP BY cur.code";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([$sid]);
@@ -1288,20 +1297,24 @@ final class SummaryAction
      */
     private function dueBuckets(\PDO $pdo, int $sid): array
     {
+        // Pozastávka je samostatná splátka se svou splatností ({@see RetentionSql::trancheJoin()}).
+        $due = RetentionSql::trancheDueDate('i');
+        $amt = RetentionSql::trancheOutstanding('i');
         $sql = "SELECT cur.code AS currency,
-                       SUM(CASE WHEN i.due_date = CURDATE() THEN 1 ELSE 0 END) AS today_count,
-                       SUM(CASE WHEN i.due_date = CURDATE() THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS today_total,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY) THEN 1 ELSE 0 END) AS week_count,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY) THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS week_total,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND LAST_DAY(CURDATE()) THEN 1 ELSE 0 END) AS month_count,
-                       SUM(CASE WHEN i.due_date BETWEEN CURDATE() AND LAST_DAY(CURDATE()) THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS month_total
-                  FROM invoices i
+                       SUM(CASE WHEN {$due} = CURDATE() THEN 1 ELSE 0 END) AS today_count,
+                       SUM(CASE WHEN {$due} = CURDATE() THEN {$amt} ELSE 0 END) AS today_total,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY) THEN 1 ELSE 0 END) AS week_count,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY) THEN {$amt} ELSE 0 END) AS week_total,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND LAST_DAY(CURDATE()) THEN 1 ELSE 0 END) AS month_count,
+                       SUM(CASE WHEN {$due} BETWEEN CURDATE() AND LAST_DAY(CURDATE()) THEN {$amt} ELSE 0 END) AS month_total
+                  FROM invoices i" . RetentionSql::trancheJoin('i') . "
                   JOIN currencies cur ON cur.id = i.currency_id
                  WHERE i.supplier_id = ?
                    AND i.status IN ('issued','sent','reminded')
                    AND i.invoice_type IN ('invoice','credit_note','tax_document')
-                   AND i.due_date >= CURDATE()
+                   AND {$due} >= CURDATE()
                    AND " . $this->outstandingReceivableSql() . "
+                   AND " . RetentionSql::trancheOpen('i') . "
                  GROUP BY cur.code";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([$sid]);
@@ -1324,23 +1337,27 @@ final class SummaryAction
      */
     private function agingReport(\PDO $pdo, int $sid): array
     {
+        // Pozastávka je samostatná splátka se svou splatností ({@see RetentionSql::trancheJoin()}).
+        $due = RetentionSql::trancheDueDate('i');
+        $amt = RetentionSql::trancheOutstanding('i');
         $sql = "SELECT cur.code AS currency,
-                       SUM(CASE WHEN i.due_date >= CURDATE() THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS current_amt,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) BETWEEN 1 AND 30 THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS b1_30,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) BETWEEN 31 AND 60 THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS b31_60,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) BETWEEN 61 AND 90 THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS b61_90,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) > 90 THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS b90_plus,
-                       SUM(CASE WHEN i.due_date >= CURDATE() THEN 1 ELSE 0 END) AS current_n,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) BETWEEN 1 AND 30 THEN 1 ELSE 0 END) AS b1_30_n,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) BETWEEN 31 AND 60 THEN 1 ELSE 0 END) AS b31_60_n,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) BETWEEN 61 AND 90 THEN 1 ELSE 0 END) AS b61_90_n,
-                       SUM(CASE WHEN i.due_date < CURDATE() AND DATEDIFF(CURDATE(), i.due_date) > 90 THEN 1 ELSE 0 END) AS b90_plus_n
-                  FROM invoices i
+                       SUM(CASE WHEN ({$due} IS NULL OR {$due} >= CURDATE()) THEN {$amt} ELSE 0 END) AS current_amt,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) BETWEEN 1 AND 30 THEN {$amt} ELSE 0 END) AS b1_30,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) BETWEEN 31 AND 60 THEN {$amt} ELSE 0 END) AS b31_60,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) BETWEEN 61 AND 90 THEN {$amt} ELSE 0 END) AS b61_90,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) > 90 THEN {$amt} ELSE 0 END) AS b90_plus,
+                       SUM(CASE WHEN ({$due} IS NULL OR {$due} >= CURDATE()) THEN 1 ELSE 0 END) AS current_n,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) BETWEEN 1 AND 30 THEN 1 ELSE 0 END) AS b1_30_n,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) BETWEEN 31 AND 60 THEN 1 ELSE 0 END) AS b31_60_n,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) BETWEEN 61 AND 90 THEN 1 ELSE 0 END) AS b61_90_n,
+                       SUM(CASE WHEN {$due} < CURDATE() AND DATEDIFF(CURDATE(), {$due}) > 90 THEN 1 ELSE 0 END) AS b90_plus_n
+                  FROM invoices i" . RetentionSql::trancheJoin('i') . "
                   JOIN currencies cur ON cur.id = i.currency_id
                  WHERE i.supplier_id = ?
                    AND i.status IN ('issued','sent','reminded')
                    AND " . $this->receivableDocTypeSql() . "
                    AND " . $this->outstandingReceivableSql() . "
+                   AND " . RetentionSql::trancheOpen('i') . "
                  GROUP BY cur.code";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([$sid]);

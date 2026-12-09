@@ -113,7 +113,13 @@ final class MatchSuggestionRevalidator
         $signals = (array) ($candidate['signals'] ?? []);
         // Cizoměnový kandidát se porovnával přepočtem kurzem; ten se tu neopakuje a signál zůstává.
         $sameCurrency = $txCurrency === '' || strtoupper((string) ($candidate['display']['currency'] ?? '')) === $txCurrency;
-        if ($sameCurrency && isset($signals['amount_remaining'])
+        // Platba části k úhradě nyní u faktury s pozastávkou: shoda platí, dokud pozastávka
+        // na dokladu zbývá (zůstatek je pořád vyšší než zaplacená část).
+        $amountNow = $candidate['display']['amount_now'] ?? null;
+        $retentionNow = in_array('retention_now', (array) ($candidate['flags'] ?? []), true) && is_numeric($amountNow)
+            && abs($txAmount - (float) $amountNow) <= FxPaymentSettlement::AMOUNT_TOLERANCE
+            && $remaining > (float) $amountNow + FxPaymentSettlement::AMOUNT_TOLERANCE;
+        if ($sameCurrency && isset($signals['amount_remaining']) && !$retentionNow
             && abs($txAmount - $remaining) > FxPaymentSettlement::AMOUNT_TOLERANCE) {
             unset($signals['amount_remaining']);
             $candidate['signals'] = $signals;

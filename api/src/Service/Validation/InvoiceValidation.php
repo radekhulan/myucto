@@ -11,6 +11,7 @@ use MyInvoice\Service\Oss\OssPeriod;
 use MyInvoice\Support\PaymentMethods;
 use MyInvoice\Service\Invoice\InvoiceCalendar;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\InvoiceRounding;
 
 final class InvoiceValidation
@@ -78,6 +79,7 @@ final class InvoiceValidation
         }
 
         $err += self::headerDates($data);
+        $err += self::retention($data);
         if (isset($data['payment_schedule']) && is_array($data['payment_schedule'])) {
             foreach (array_values($data['payment_schedule']) as $i => $row) {
                 if (!is_array($row)) {
@@ -297,6 +299,58 @@ final class InvoiceValidation
     {
         $value = strtoupper(trim((string) ($value ?? '')));
         return preg_match('/^[A-Z]{2}$/', $value) === 1 ? $value : null;
+    }
+
+    /**
+     * Pozastávka (migrace 2409): tvar vstupu. Kontrolu proti částce k úhradě dělá až
+     * volající nad spočtenými součty ({@see InvoiceRetention::amountViolation()}).
+     * Tělo bez klíčů pozastávky se nekontroluje, uložená pozastávka zůstává.
+     *
+     * @param array<string,mixed> $data
+     * @return array<string, string[]>
+     */
+    public static function retention(array $data): array
+    {
+        if (!InvoiceRetention::inputPresent($data)) {
+            return [];
+        }
+        $err = [];
+        $mode = $data['retention_mode'] ?? null;
+        if ($mode !== null && $mode !== '' && !in_array($mode, InvoiceRetention::MODES, true)) {
+            return ['retention_mode' => ['Neplatný způsob pozastávky (percent nebo amount)']];
+        }
+        $input = InvoiceRetention::input($data);
+        if ($input['mode'] === null) {
+            return [];
+        }
+        if (!InvoiceRetention::supportsType((string) ($data['invoice_type'] ?? 'invoice'))) {
+            $err['retention_mode'][] = 'Pozastávku lze nastavit jen u faktury';
+        }
+        if ($input['mode'] === InvoiceRetention::MODE_PERCENT) {
+            $pct = $data['retention_percent'] ?? null;
+            if (!is_numeric($pct) || (float) $pct <= 0 || (float) $pct >= 100) {
+                $err['retention_percent'][] = 'Procento pozastávky musí být větší než 0 a menší než 100';
+            }
+        } else {
+            $amount = $data['retention_amount'] ?? null;
+            if (!is_numeric($amount) || (float) $amount <= 0) {
+                $err['retention_amount'][] = 'Částka pozastávky musí být kladná';
+            }
+        }
+        $due = $data['retention_due_date'] ?? null;
+        if ($due !== null && $due !== '') {
+            if (!IsoDate::isValid((string) $due)) {
+                $err['retention_due_date'][] = 'Neplatné datum splatnosti pozastávky';
+            } elseif (IsoDate::isValid((string) ($data['due_date'] ?? '')) && (string) $due < (string) $data['due_date']) {
+                $err['retention_due_date'][] = 'Splatnost pozastávky nesmí předcházet splatnosti faktury';
+            }
+        }
+        $note = $data['retention_note'] ?? null;
+        if ($note !== null && (!is_string($note) || mb_strlen(trim($note)) > InvoiceRetention::NOTE_MAX_LENGTH)) {
+            $err['retention_note'][] = 'Poznámka k pozastávce má nejvýše ' . InvoiceRetention::NOTE_MAX_LENGTH . ' znaků';
+        }
+
+        return $err;
     }
 
     /** @return array<string, string[]> */

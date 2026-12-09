@@ -24,6 +24,7 @@ use MyInvoice\Service\Tax\Return\TaxRepresentationService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Service\Tax\VatPaymentInstruction;
 use MyInvoice\Service\Vat\VatStatusService;
+use MyInvoice\Support\Sql\RetentionSql;
 use MyInvoice\Support\Sql\PayablePredicate;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
 use MyInvoice\Support\Sql\CzkAmountExpr;
@@ -802,24 +803,29 @@ final class CrmAggregationService
     public function agingReceivables(int $supplierId, bool $excludeRelated = false): array
     {
         $today = (new \DateTimeImmutable())->format('Y-m-d');
+        // Pozastávka je samostatná splátka se svou splatností ({@see RetentionSql::trancheJoin()});
+        // bez data splatnosti patří mezi nesplatné.
+        $due = RetentionSql::trancheDueDate('i');
+        $amt = 'COALESCE(' . RetentionSql::trancheOutstanding('i') . ', 0)';
         $sql = "
             SELECT
                 CASE
-                    WHEN i.due_date > ? THEN 'not_due'
-                    WHEN DATEDIFF(?, i.due_date) <= 30  THEN 'overdue_30'
-                    WHEN DATEDIFF(?, i.due_date) <= 60  THEN 'overdue_60'
-                    WHEN DATEDIFF(?, i.due_date) <= 90  THEN 'overdue_90'
+                    WHEN {$due} IS NULL OR {$due} > ? THEN 'not_due'
+                    WHEN DATEDIFF(?, {$due}) <= 30  THEN 'overdue_30'
+                    WHEN DATEDIFF(?, {$due}) <= 60  THEN 'overdue_60'
+                    WHEN DATEDIFF(?, {$due}) <= 90  THEN 'overdue_90'
                     ELSE 'overdue_90_plus'
                 END AS bucket,
                 COALESCE(c.code, 'CZK') AS currency,
                 COUNT(*) AS cnt,
-                SUM(COALESCE(i.amount_to_pay, 0) - COALESCE(i.paid_total, 0)) AS total
-              FROM invoices i
+                SUM({$amt}) AS total
+              FROM invoices i" . RetentionSql::trancheJoin('i') . "
          LEFT JOIN currencies c ON c.id = i.currency_id
              WHERE i.supplier_id = ?
                AND i.status IN ('issued', 'sent', 'reminded')
                AND " . $this->receivableDocTypeSql() . "
-               AND (i.invoice_type NOT IN ('rent_calendar','advance_calendar') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))" . self::relatedPartyExclude('i', 'client_id', $excludeRelated) . "
+               AND (i.invoice_type NOT IN ('rent_calendar','advance_calendar') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))
+               AND " . RetentionSql::trancheOpen('i') . self::relatedPartyExclude('i', 'client_id', $excludeRelated) . "
           GROUP BY bucket, currency
           ORDER BY currency, FIELD(bucket, 'not_due', 'overdue_30', 'overdue_60', 'overdue_90', 'overdue_90_plus')
         ";
@@ -882,7 +888,8 @@ final class CrmAggregationService
             "SELECT i.id, COALESCE(i.varsymbol, '') AS doc_no, COALESCE(cl.company_name, '') AS partner_name,
                     i.issue_date, i.due_date, COALESCE(c.code, 'CZK') AS currency,
                     COALESCE(i.amount_to_pay, 0) - COALESCE(i.paid_total, 0) AS remaining,
-                    " . CzkAmountExpr::issuedRemaining('i', 'c') . " AS remaining_czk
+                    " . CzkAmountExpr::issuedRemaining('i', 'c') . " AS remaining_czk,
+                    i.retention_amount
                FROM invoices i
           LEFT JOIN currencies c ON c.id = i.currency_id
           LEFT JOIN clients cl ON cl.id = i.client_id
@@ -891,9 +898,10 @@ final class CrmAggregationService
                 AND " . $this->receivableDocTypeSql() . "
                 AND (i.invoice_type NOT IN ('rent_calendar','advance_calendar') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))
                 AND i.due_date < ?
+                AND " . RetentionSql::overdueGuard('i', '<', '?') . "
            ORDER BY i.due_date, i.id"
         );
-        $stmt->execute([$supplierId, $today]);
+        $stmt->execute([$supplierId, $today, $today]);
 
         return array_map(static fn (array $r): array => [
             'doc_id' => (int) $r['id'],
@@ -978,8 +986,8 @@ final class CrmAggregationService
         $start = self::monthsBack(new \DateTimeImmutable('today'), $monthsBack)->format('Y-m-d');
         $stmt = $this->db->pdo()->prepare(
             "SELECT
-                SUM(CASE WHEN paid_at <= due_date THEN 1 ELSE 0 END) AS on_time,
-                SUM(CASE WHEN paid_at >  due_date THEN 1 ELSE 0 END) AS late,
+                SUM(CASE WHEN paid_at <= " . RetentionSql::finalDueDate('invoices') . " THEN 1 ELSE 0 END) AS on_time,
+                SUM(CASE WHEN paid_at >  " . RetentionSql::finalDueDate('invoices') . " THEN 1 ELSE 0 END) AS late,
                 COUNT(*) AS total
              FROM invoices
             WHERE supplier_id = ?
@@ -3281,7 +3289,8 @@ final class CrmAggregationService
                         AND i.due_date {$overdueOperator} CURDATE()
                         AND (i.invoice_type != 'proforma'
                              OR NOT " . AdvanceSettledSql::proforma('i') . ")
-                        AND (i.invoice_type NOT IN ('rent_calendar','advance_calendar') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))"
+                        AND (i.invoice_type NOT IN ('rent_calendar','advance_calendar') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))
+                        AND " . RetentionSql::overdueGuard('i', $overdueOperator)
                 );
                 $stmt->execute([$supplierId]);
                 break;
@@ -3442,16 +3451,19 @@ final class CrmAggregationService
         // In: nezaplacené vystavené faktury s due_date v okně — očekávané inkaso =
         // zbývající částka (amount_to_pay - paid_total): částečné úhrady i odpočty
         // záloh už dorazily, podruhé nepřitečou (#89).
+        // Pozastávka přiteče až k vlastní splatnosti ({@see RetentionSql::trancheJoin()}).
+        $trancheDue = RetentionSql::trancheDueDate('i');
         $inStmt = $pdo->prepare(
-            "SELECT CASE{$buildCase('i')} END AS bucket,
-                    SUM(i.amount_to_pay - i.paid_total) AS amt
-               FROM invoices i
+            "SELECT CASE" . str_replace('i.due_date', $trancheDue, $buildCase('i')) . " END AS bucket,
+                    SUM(" . RetentionSql::trancheOutstanding('i') . ") AS amt
+               FROM invoices i" . RetentionSql::trancheJoin('i') . "
           LEFT JOIN currencies c ON c.id = i.currency_id
               WHERE i.supplier_id = ?
                 AND i.status IN ('issued', 'sent', 'reminded')
                 AND i.invoice_type NOT IN ('proforma','rent_calendar','advance_calendar')
                 AND (i.invoice_type NOT IN ('invoice','tax_document') OR i.amount_to_pay - i.paid_total > 0)
-                AND i.due_date BETWEEN ? AND ?
+                AND " . RetentionSql::trancheOpen('i') . "
+                AND {$trancheDue} BETWEEN ? AND ?
                 AND COALESCE(c.code, 'CZK') = ?
            GROUP BY bucket"
         );
@@ -3581,12 +3593,12 @@ final class CrmAggregationService
                 SELECT i.client_id,
                        i.due_date,
                        i.paid_at,
-                       DATEDIFF(i.paid_at, i.due_date) AS days_late
+                       DATEDIFF(i.paid_at, " . RetentionSql::finalDueDate('i') . ") AS days_late
                   FROM invoices i
                  WHERE i.supplier_id = ?
                    AND i.status = 'paid'
                    AND i.paid_at IS NOT NULL
-                   AND i.due_date IS NOT NULL
+                   AND " . RetentionSql::finalDueDate('i') . " IS NOT NULL
                    AND i.invoice_type NOT IN ('proforma','rent_calendar','advance_calendar')
               )
               SELECT pi.client_id,

@@ -24,6 +24,7 @@ use MyInvoice\Service\Codebook\UnitPrecision;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Currency\CnbRateDeviationChecker;
 use MyInvoice\Service\Currency\ExchangeRateApplier;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Invoice\InvoiceCalculator;
 use MyInvoice\Service\Invoice\InvoiceDefaults;
@@ -257,7 +258,17 @@ final class CreateInvoiceAction
         // Řada z číselníku (volba v hlavičce, jinak výchozí řada uživatele).
         $this->numberSeries->apply('invoices', SupplierGuard::currentId($request), $id, $body, $seriesKind, 0, $userId, isNew: true);
         $this->paymentSchedule->saveFromPayload(SupplierGuard::currentId($request), $id, $body);
+        $hasRetention = InvoiceRetention::inputPresent($body);
+        if ($hasRetention) {
+            $this->repo->saveRetention($id, InvoiceRetention::input($body));
+        }
         $this->calc->recompute($id);
+        // Pozastávka proti spočtené částce k úhradě. Koncept bez částky (položky přijdou
+        // později) projde, vystavení ji zkontroluje znovu.
+        if ($hasRetention && ($violation = $this->retentionViolation($id)) !== null) {
+            $this->repo->delete($id);
+            return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => ['retention_amount' => [$violation]]]);
+        }
         // Ruční kurz z těla má přednost před ČNB stejně jako u PUT ({@see UpdateInvoiceAction}),
         // rozhodný den je DUZP s fallbackem na vystavení. Koruna kurz nemá, tu srovná applier.
         $userRate = $body['exchange_rate'] ?? null;
@@ -326,6 +337,16 @@ final class CreateInvoiceAction
             $invoice['tags'] = $this->repo->tagsForInvoices(SupplierGuard::currentId($request), [$id])[$id] ?? [];
         }
         return Json::ok($response, $invoice, 201);
+    }
+
+    private function retentionViolation(int $id): ?string
+    {
+        $stored = $this->repo->find($id) ?? [];
+        if (!InvoiceRetention::has($stored) || (float) ($stored['amount_to_pay'] ?? 0) <= 0) {
+            return null;
+        }
+
+        return InvoiceRetention::amountViolation(InvoiceRetention::amount($stored), (float) $stored['amount_to_pay']);
     }
 
     /**

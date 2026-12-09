@@ -50,6 +50,12 @@ final class InvoiceListFilters
             return 'filter[unpaid_as_of] musí být datum (YYYY-MM-DD).';
         }
 
+        // Pozastávky (migrace 2409): 'open' = neuhrazené pozastávky, 'any' = doklady s pozastávkou.
+        $retention = $filter['retention'] ?? null;
+        if ($retention !== null && $retention !== '' && !in_array($retention, ['open', 'any'], true)) {
+            return 'filter[retention] musí být open nebo any.';
+        }
+
         $filters = [
             'tag_ids'       => $tagIds,
             'q'             => isset($q['q']) ? trim((string) $q['q']) : '',
@@ -64,6 +70,7 @@ final class InvoiceListFilters
             'currency'      => $filter['currency']    ?? null,
             'unpaid_only'   => !empty($filter['unpaid_only']),
             'overdue'       => !empty($filter['overdue']),
+            'retention'     => $retention === '' ? null : $retention,
             'cashflow_draft_unscheduled' => !empty($filter['cashflow_draft_unscheduled']),
             'unpaid_as_of'  => $unpaidAsOf,
             'booked'        => $filter['booked']      ?? null,

@@ -12,6 +12,7 @@ use MyInvoice\Repository\ClientBankAccountRepository;
 use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Security\ProjectAssignmentAccess;
 use MyInvoice\Service\Invoice\OverduePolicy;
+use MyInvoice\Support\Sql\RetentionSql;
 use MyInvoice\Support\Sql\CzkAmountExpr;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -149,16 +150,20 @@ final class GetClientAction
         // Nezaplaceno (issued/sent + invoice/credit_note) + Po splatnosti per měna.
         // _czk fieldy: stejný přepočet jako revenue_by_*, pro UI agregaci v multi-ccy scénáři.
         $remainingCzk = CzkAmountExpr::issuedRemaining();
+        // Po splatnosti bez pozastávky, která ještě splatná není ({@see RetentionSql}).
+        $isOverdue = "i.due_date {$overdueOperator} CURDATE() AND " . RetentionSql::overdueGuard('i', $overdueOperator);
+        $overdueAmount = RetentionSql::overdueAmount('i', $overdueOperator);
         $stmtU = $pdo->prepare(
             "SELECT cur.code AS currency,
                     SUM(i.amount_to_pay - i.paid_total) AS unpaid_total,
                     SUM($remainingCzk) AS unpaid_total_czk,
                     COUNT(*) AS unpaid_count,
-                    SUM(CASE WHEN i.due_date {$overdueOperator} CURDATE() THEN i.amount_to_pay - i.paid_total ELSE 0 END) AS overdue_total,
-                    SUM(CASE WHEN i.due_date {$overdueOperator} CURDATE()
-                             THEN $remainingCzk
+                    SUM(CASE WHEN {$isOverdue} THEN {$overdueAmount} ELSE 0 END) AS overdue_total,
+                    SUM(CASE WHEN {$isOverdue}
+                             THEN (CASE WHEN i.retention_amount = 0 THEN $remainingCzk
+                                        ELSE $remainingCzk * {$overdueAmount} / NULLIF(i.amount_to_pay - i.paid_total, 0) END)
                              ELSE 0 END) AS overdue_total_czk,
-                    SUM(CASE WHEN i.due_date {$overdueOperator} CURDATE() THEN 1 ELSE 0 END) AS overdue_count
+                    SUM(CASE WHEN {$isOverdue} THEN 1 ELSE 0 END) AS overdue_count
                FROM invoices i
                JOIN currencies cur ON cur.id = i.currency_id
               WHERE i.client_id = ?

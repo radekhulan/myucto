@@ -9,6 +9,7 @@ use MyInvoice\Service\Accounting\Bank\BankMessageNormalizer;
 use MyInvoice\Service\Bank\FxPaymentSettlement;
 use MyInvoice\Service\Bank\PurchasePaymentKinds;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\InvoiceOtherItemPayments;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
@@ -153,7 +154,7 @@ final class MatchCandidateProvider
         $base = "SELECT 'invoice' AS candidate_type, i.id, i.client_id, i.varsymbol AS ref, i.payment_variable_symbol AS payment_vs,
                         i.amount_to_pay, i.paid_total, i.invoice_type, i.status,
                         i.exchange_rate, i.import_amount_to_pay_czk, i.issue_date, i.due_date, cur.code AS currency,
-                        c.company_name AS party, i.parent_invoice_id
+                        c.company_name AS party, i.parent_invoice_id, i.retention_amount, i.retention_due_date
                    FROM invoices i
                    JOIN currencies cur ON cur.id = i.currency_id
                    JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
@@ -211,7 +212,7 @@ final class MatchCandidateProvider
             "SELECT 'invoice' AS candidate_type, i.id, i.client_id, i.varsymbol AS ref, i.payment_variable_symbol AS payment_vs,
                     i.amount_to_pay, i.paid_total, i.invoice_type, i.status,
                     i.exchange_rate, i.import_amount_to_pay_czk, i.issue_date, i.due_date, cur.code AS currency,
-                    c.company_name AS party, i.parent_invoice_id
+                    c.company_name AS party, i.parent_invoice_id, i.retention_amount, i.retention_due_date
                FROM invoices i
                JOIN currencies cur ON cur.id = i.currency_id
                JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
@@ -307,6 +308,20 @@ final class MatchCandidateProvider
         }
         if ($vsExact) $signals['vs_exact'] = MatchScorer::W_VS_EXACT;
         $amountExact = abs($amount - $converted) <= $tol;
+        // Faktura s pozastávkou (migrace 2409): očekávaná platba je částka k úhradě nyní
+        // ({@see InvoiceRetention::payableNow()}), ne celý zůstatek včetně pozastávky.
+        $amountNow = null;
+        if (!$amountExact && (string) $row['candidate_type'] === 'invoice' && InvoiceRetention::has($row)) {
+            $payable = InvoiceRetention::payableNow($row, substr($posted, 0, 10));
+            if ($payable > 0.0 && $payable < $remaining - 0.005) {
+                $convertedNow = $this->toTransactionCurrency($payable, $invoiceCurrency, IssuedCzkAmounts::settlementRate($row), $txCurrency);
+                if ($convertedNow !== null && abs($amount - round($convertedNow, 2)) <= $tol) {
+                    $amountExact = true;
+                    $amountNow = $payable;
+                    $flags[] = 'retention_now';
+                }
+            }
+        }
         if ($amountExact) $signals['amount_remaining'] = MatchScorer::W_AMOUNT_REMAINING;
         $message = $this->transactionMessage((string) ($tx['description'] ?? '') . ' ' . (string) ($tx['bank_ref'] ?? ''));
         $rawRefDigits = VariableSymbolNormalizer::digits((string) ($row['ref'] ?? ''));
@@ -320,7 +335,7 @@ final class MatchCandidateProvider
         }
         $dateDistance = $this->dayDistance($posted, (string) ($row['due_date'] ?? $row['issue_date'] ?? $posted));
         if ($dateDistance <= 5) $signals['due_proximity'] = MatchScorer::W_DUE_PROXIMITY;
-        $overpayment = $amount - $converted;
+        $overpayment = $amountNow !== null ? 0.0 : $amount - $converted;
         if ($overpayment > $tol && ($vsExact || $promoted)) $flags[] = 'overpayment';
         $proforma = $incoming
             ? (string) $row['invoice_type'] === 'proforma'
@@ -341,6 +356,7 @@ final class MatchCandidateProvider
                 'ref' => ($row['ref'] ?? '') !== '' ? (string) $row['ref'] : null,
                 'party' => ($row['party'] ?? '') !== '' ? (string) $row['party'] : null,
                 'amount' => $remaining,
+                'amount_now' => $amountNow,
                 'currency' => $invoiceCurrency,
                 'due_date' => $row['due_date'] !== null ? (string) $row['due_date'] : null,
                 'paid' => false,

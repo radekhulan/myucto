@@ -24,6 +24,7 @@ use MyInvoice\Service\Accounting\Bulk\BulkTransaction;
 use PDO;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
+use MyInvoice\Support\Sql\RetentionSql;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
 
 
@@ -1205,6 +1206,14 @@ final class InvoiceRepository
             $where[] = "(i.invoice_type != 'proforma'"
                 . ' OR NOT ' . AdvanceSettledSql::proforma('i') . ')';
             $where[] = "(i.invoice_type NOT IN ('rent_calendar','advance_calendar','cancellation') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))";
+            // Zbývá-li jen pozastávka ještě nesplatná, doklad po splatnosti není.
+            $where[] = RetentionSql::overdueGuard('i', $operator);
+        }
+        // Pozastávky (migrace 2409): 'open' = neuhrazená pozastávka, 'any' = doklad s pozastávkou.
+        if (($filters['retention'] ?? '') === 'open') {
+            $where[] = RetentionSql::openRetention('i');
+        } elseif (($filters['retention'] ?? '') === 'any') {
+            $where[] = "i.retention_amount > 0 AND i.invoice_type = 'invoice'";
         }
         // Neuhrazené K DATU X (task #4, účetní sestava „saldo bez saldokonta") — na rozdíl
         // od `unpaid_only`/`overdue` výše NEJDE o dnešní status/amount_to_pay, ale o stav,
@@ -1384,6 +1393,7 @@ final class InvoiceRepository
                        i.total_without_vat, i.total_vat, i.total_with_vat,
                        i.note_above_items, i.note_below_items, co.iso2 AS country,
                        i.advance_paid_amount, i.amount_to_pay, i.paid_total,
+                       i.retention_amount, i.retention_due_date,
                        " . self::remainingSql('i') . " AS remaining_amount,
                        i.status, i.payment_method, i.revenue_category_id, i.exchange_rate,
                        i.sent_at, i.last_reminder_at, i.reminder_count,
@@ -1983,6 +1993,28 @@ final class InvoiceRepository
             (new EntityTagRepository($this->db))->replace(TagTarget::Invoice, (int) $current['supplier_id'], $id, $data['tags']);
             return true;
         });
+    }
+
+    /**
+     * Uloží pozastávku (migrace 2409) ze vstupu {@see \MyInvoice\Service\Invoice\InvoiceRetention::input()}.
+     * Částku pozastávky v procentech dopočítá {@see \MyInvoice\Service\Invoice\InvoiceCalculator::recompute()}
+     * z celkové částky dokladu, proto se po zápisu musí doklad přepočítat.
+     *
+     * @param array{mode:?string, percent:?float, amount:float, due_date:?string, note:?string} $input
+     */
+    public function saveRetention(int $invoiceId, array $input): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE invoices SET retention_mode = ?, retention_percent = ?, retention_amount = ?,
+                    retention_due_date = ?, retention_note = ? WHERE id = ?'
+        )->execute([
+            $input['mode'],
+            $input['percent'],
+            $input['mode'] === null ? 0 : $input['amount'],
+            $input['mode'] === null ? null : $input['due_date'],
+            $input['mode'] === null ? null : $input['note'],
+            $invoiceId,
+        ]);
     }
 
     public function tagsForInvoices(int $supplierId, array $invoiceIds): array
@@ -3297,8 +3329,12 @@ final class InvoiceRepository
         if (array_key_exists('auto_send_reminders', $row)) {
             $row['auto_send_reminders'] = (bool) $row['auto_send_reminders'];
         }
-        foreach (['total_without_vat', 'total_vat', 'total_with_vat', 'rounding', 'advance_paid_amount', 'amount_to_pay', 'paid_total', 'discount_percent'] as $f) {
+        foreach (['total_without_vat', 'total_vat', 'total_with_vat', 'rounding', 'advance_paid_amount', 'amount_to_pay', 'paid_total', 'discount_percent', 'retention_percent', 'retention_amount'] as $f) {
             if (array_key_exists($f, $row) && $row[$f] !== null) $row[$f] = (float) $row[$f];
+        }
+        // Pozastávka (migrace 2409): odvozený stav pro API a UI, null u dokladu bez ní.
+        if (array_key_exists('retention_amount', $row) && array_key_exists('amount_to_pay', $row) && array_key_exists('status', $row)) {
+            $row['retention_state'] = \MyInvoice\Service\Invoice\InvoiceRetention::state($row);
         }
         if (array_key_exists('remaining_amount', $row) && $row['remaining_amount'] !== null) {
             $row['remaining_amount'] = round((float) $row['remaining_amount'], 2);

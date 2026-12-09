@@ -42,7 +42,12 @@ final class InvoicePaidState
      */
     public static function amountDue(array $invoice): float
     {
-        return self::isEffectivelyPaid($invoice) ? 0.0 : self::remaining($invoice);
+        if (self::isEffectivelyPaid($invoice)) {
+            return 0.0;
+        }
+
+        // Pozastávka (migrace 2409): výzva zní jen na to, co je už splatné.
+        return InvoiceRetention::has($invoice) ? InvoiceRetention::payableNow($invoice) : self::remaining($invoice);
     }
 
     /**

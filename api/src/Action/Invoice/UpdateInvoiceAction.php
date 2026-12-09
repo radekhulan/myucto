@@ -37,6 +37,7 @@ use MyInvoice\Service\Invoice\InvoiceCalculator;
 use MyInvoice\Service\Codebook\UnitPrecision;
 use MyInvoice\Service\Invoice\InvoiceDefaults;
 use MyInvoice\Service\Invoice\InvoiceNoteAlias;
+use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\Invoice\VarsymbolGenerator;
 use MyInvoice\Service\IpMatcher;
@@ -182,6 +183,9 @@ final class UpdateInvoiceAction
         // Částečný PUT (#113): vynechaný klíč = uložená hodnota, ne default nového dokladu.
         // Musí předcházet guardům (zámek, notes_only, BOLA) i resolveru defaultů.
         $body = self::mergeStoredHeader($body, $existing);
+        // Pozastávka (migrace 2409): částečný PUT (např. jen splatnost pozastávky po dokončení
+        // díla) doplní zbylé údaje z uloženého dokladu.
+        $body = InvoiceRetention::mergeStored($body, $existing);
         $importedCzk = ($existing['import_total_with_vat_czk'] ?? null) !== null;
         if ($importedCzk) {
             if (self::financialFieldsChanged($body, $existing) !== []
@@ -594,6 +598,10 @@ final class UpdateInvoiceAction
         // Auto-default VAT klasifikace pokud user nezadal (s multi-tenant scope)
         $this->applyVatClassificationDefaults($body, \MyInvoice\Http\SupplierGuard::currentId($request), (array) ($existing['items'] ?? []));
 
+        if (($violation = $this->retentionViolation($body, $existing)) !== null) {
+            return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => ['retention_amount' => [$violation]]]);
+        }
+
         // § 30 ZDPH: vystavený zjednodušený doklad musí po úpravě splňovat totéž co při
         // vystavení (limit 10 000 Kč s daní, ne v přenesené povinnosti, ne ř. 20/25).
         // Jinak by úprava správcem obešla kontrolu, kterou IssueInvoiceAction hlídá.
@@ -778,6 +786,9 @@ final class UpdateInvoiceAction
             );
         }
         $this->paymentSchedule->saveFromPayload(\MyInvoice\Http\SupplierGuard::currentId($request), $id, $body);
+        if (InvoiceRetention::inputPresent($body)) {
+            $this->repo->saveRetention($id, InvoiceRetention::input($body));
+        }
         if (!$importedCzk) {
             $this->calc->recompute($id);
         }
@@ -1137,6 +1148,7 @@ final class UpdateInvoiceAction
             'prices_include_vat', 'vat_classification_code', 'income_tax_exempt', 'language',
             'is_simplified', 'hide_customer_on_pdf', 'price_level_id',
             'exchange_rate', 'exchange_rate_date',
+            'retention_mode', 'retention_percent', 'retention_amount', 'retention_due_date', 'retention_note',
         ];
 
         $changed = [];
@@ -1401,6 +1413,33 @@ final class UpdateInvoiceAction
         $items = array_merge($items, $this->repo->previewHeaderDiscountItems($items, $discountPercent));
 
         return \MyInvoice\Service\Invoice\InvoiceMath::compute($items, !empty($body['reverse_charge']), !empty($body['prices_include_vat']))['totals'];
+    }
+
+    /**
+     * Pozastávka po úpravě proti částce k úhradě spočtené z položek, které se uloží
+     * ({@see previewTotals()}), ještě před zápisem. Koncept bez kladné částky projde,
+     * vystavení ji zkontroluje znovu.
+     *
+     * @param array<string,mixed> $body     tělo po sloučení s uloženou hlavičkou
+     * @param array<string,mixed> $existing
+     */
+    private function retentionViolation(array $body, array $existing): ?string
+    {
+        $input = InvoiceRetention::input(InvoiceRetention::inputPresent($body) ? $body : $existing);
+        $type = (string) ($body['invoice_type'] ?? $existing['invoice_type'] ?? 'invoice');
+        if ($input['mode'] === null || !InvoiceRetention::supportsType($type)) {
+            return null;
+        }
+        $withVat = (float) $this->previewTotals($body, $existing)['with_vat'];
+        $toPay = $withVat - (float) ($body['advance_paid_amount'] ?? $existing['advance_paid_amount'] ?? 0);
+        if ($toPay <= 0) {
+            return null;
+        }
+
+        return InvoiceRetention::amountViolation(
+            InvoiceRetention::computeAmount($input['mode'], $input['percent'], $input['amount'], $withVat),
+            $toPay,
+        );
     }
 
     /**

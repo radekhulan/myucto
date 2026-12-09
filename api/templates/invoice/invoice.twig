@@ -666,9 +666,46 @@
           <td class="tot-num nowrap">{{ refund_amount|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
         </tr>
         {% endif %}
+        {# Pozastávka (migrace 2409): Celkem i DPH beze změny, pozastávka jen dělí úhradu.
+           „K úhradě nyní" a QR znějí na část bez pozastávky; po její úhradě na pozastávku,
+           až bude splatná. #}
+        {% if retention|default(null) %}
+        <tr class="advance retention">
+          <td class="tot-label">
+            {{ t('Pozastávka', 'Retention') }}{% if retention.percent is not null %} {{ retention.percent|number_format(retention.percent == retention.percent|round(0) ? 0 : 2, decimal_sep, thousand_sep) }}&nbsp;%{% endif %}
+            <span class="retention-due">({% if retention.due_date %}{{ t('splatná', 'due') }} {{ retention.due_date|date(date_format) }}{% else %}{{ t('do dokončení díla', 'until completion of the work') }}{% endif %})</span>
+          </td>
+          <td class="tot-num nowrap">−{{ retention.amount|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+        </tr>
+        <tr class="to-pay">
+          <td class="tot-label">{{ t('K úhradě nyní', 'Amount due now') }}</td>
+          <td class="tot-num nowrap">{{ retention.amount_now|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+        </tr>
+        {% if (invoice.paid_total ?? 0) > 0 and not is_paid %}
+        <tr class="advance">
+          <td class="tot-label">{{ t('Uhrazeno', 'Paid to date') }}</td>
+          <td class="tot-num nowrap">−{{ invoice.paid_total|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+        </tr>
+        <tr class="to-pay">
+          <td class="tot-label">{{ t('Zbývá uhradit nyní', 'Remaining amount due now') }}</td>
+          <td class="tot-num nowrap">{{ retention.payable_now|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+        </tr>
+        {% if retention.outstanding_retention > 0 and retention.payable_now < invoice.amount_to_pay - invoice.paid_total %}
+        <tr class="advance">
+          <td class="tot-label">{{ t('Pozastávka k úhradě později', 'Retention payable later') }}</td>
+          <td class="tot-num nowrap">{{ retention.outstanding_retention|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+        </tr>
+        {% endif %}
+        {% endif %}
+        {% if retention.note %}
+        <tr class="rate-note">
+          <td colspan="2" class="rate-note-cell">{{ retention.note }}</td>
+        </tr>
+        {% endif %}
+        {% endif %}
         {# Částečné úhrady (#89): evidované platby snižují výzvu k platbě — znovu
            stažené PDF nesmí chtít celou částku (QR výše zní na tentýž zbytek). #}
-        {% if (invoice.paid_total ?? 0) > 0 and not is_paid %}
+        {% if (invoice.paid_total ?? 0) > 0 and not is_paid and not retention|default(null) %}
         <tr class="advance">
           <td class="tot-label">{{ t('Uhrazeno', 'Paid to date') }}</td>
           <td class="tot-num nowrap">−{{ invoice.paid_total|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>

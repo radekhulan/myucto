@@ -13,6 +13,10 @@ namespace MyInvoice\Support\Sql;
  * ({@see \MyInvoice\Service\Crm\CrmAggregationService::actionItems()}) a seznam firem
  * ({@see \MyInvoice\Service\Supplier\SupplierDirectory}), aby obě místa ukazovala
  * stejné číslo.
+ *
+ * Doklad, kterému zbývá uhradit jen pozastávka ještě nesplatná, po splatnosti není
+ * ({@see RetentionSql::overdueGuard()}). `$todaySql` se proto v dotazu objeví víckrát:
+ * předávej literál nebo výraz, ne placeholder `?`.
  */
 final class ReceivablePredicate
 {
@@ -23,7 +27,8 @@ final class ReceivablePredicate
      */
     public static function overdueOpen(string $alias, string $operator, string $todaySql = 'CURDATE()'): string
     {
-        if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $alias) !== 1 || !in_array($operator, ['<', '<='], true)) {
+        if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $alias) !== 1 || !in_array($operator, ['<', '<='], true)
+            || str_contains($todaySql, '?')) {
             throw new \InvalidArgumentException('Neplatný alias nebo operátor splatnosti.');
         }
 
@@ -34,6 +39,7 @@ final class ReceivablePredicate
                                       WHERE ch.parent_invoice_id = $alias.id AND ch.invoice_type = 'invoice')
                          AND NOT " . AdvanceDrawSql::advanceHasDrawLines($alias) . "))
                 AND $alias.invoice_type NOT IN ('rent_calendar','advance_calendar')
-                AND ($alias.invoice_type NOT IN ('invoice','proforma','tax_document') OR $alias.amount_to_pay - $alias.paid_total > 0)";
+                AND ($alias.invoice_type NOT IN ('invoice','proforma','tax_document') OR $alias.amount_to_pay - $alias.paid_total > 0)
+                AND " . RetentionSql::overdueGuard($alias, $operator, $todaySql);
     }
 }

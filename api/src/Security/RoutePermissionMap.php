@@ -133,6 +133,8 @@ final class RoutePermissionMap
         ['POST', '#^/api/invoices(/[0-9]+)?/(reminder|reminder-test)$#', 'invoices.reminder', AccessLevel::WRITE],
         ['POST', '#^/api/invoices/[0-9]+/(mark-paid|unmark-paid|payments|credit-note-offset)(/|$)#', 'invoices.mark_paid', AccessLevel::WRITE],
         ['DELETE', '#^/api/invoices/[0-9]+/(payments|credit-note-offset)(/|$)#', 'invoices.mark_paid', AccessLevel::WRITE],
+        // Splatnost pozastávky je platební podmínka pohledávky, spravuje ji, kdo eviduje úhrady.
+        ['PUT', '#^/api/invoices/[0-9]+/retention$#', 'invoices.mark_paid', AccessLevel::WRITE],
         ['POST', '#^/api/invoices/[0-9]+/(cancel|uncancel)$#', 'invoices.cancel', AccessLevel::WRITE],
         // Obnova snapshotů stran u vystaveného dokladu — sdílí oprávnění s editací
         // faktury; navíc je v akci tvrdý admin-only check (superadmin).
