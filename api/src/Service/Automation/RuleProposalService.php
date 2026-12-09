@@ -12,6 +12,7 @@ use MyInvoice\Repository\SupplierBankAccountRepository;
 use MyInvoice\Service\Accounting\Bank\BankMessageNormalizer;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
 use MyInvoice\Service\Accounting\OperationType;
+use MyInvoice\Service\Accounting\SaldoAccounts;
 use MyInvoice\Service\Accounting\Setup\AccountingRuleEquivalence;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
@@ -19,7 +20,17 @@ use PDO;
 
 final class RuleProposalService
 {
-    private const SALDO_ACCOUNTS = ['311', '321', '314', '324', '325'];
+    /** Pravidlo musí ušetřit práci: aspoň tolik pohybů shluku. */
+    public const MIN_WORTHWHILE_TX = 3;
+    /** Poslední pohyb shluku nesmí být starší (měsíce). */
+    public const RECENT_MONTHS = 12;
+    /** Okno, ve kterém musí být aspoň jeden otevřený pohyb (měsíce). */
+    public const OPEN_MONTHS = 6;
+    /** Shluk podle VS (číslo faktury) dává smysl jen přes tolik různých měsíců. */
+    public const MIN_VS_MONTHS = 3;
+    /** Převažující zaúčtování musí nést aspoň tento podíl zaúčtovaných pohybů. */
+    public const MIN_POSTING_SHARE = 0.9;
+    private const PAIRED_STATUSES = ['auto_exact', 'auto_partial', 'manual'];
 
     public function __construct(
         private readonly Connection $db,
@@ -29,8 +40,18 @@ final class RuleProposalService
         private readonly BankPostingService $posting,
     ) {}
 
-    /** @return array<string,mixed> */
-    public function analyze(int $supplierId, int $monthsBack = 27, bool $includePostedHistory = false): array
+    /**
+     * Shluky opakovaných pohybů a návrh bankovního pravidla pro každý z nich.
+     *
+     * Úhrady dokladů (zaúčtování na saldokonto) se nenavrhují nikdy, patří do párování.
+     * `$onlyWorthwhile` (asistent nastavení) navíc pustí jen pravidla, která ušetří
+     * práci: aspoň {@see MIN_WORTHWHILE_TX} pohybů, poslední do {@see RECENT_MONTHS}
+     * měsíců, aspoň jeden nespárovaný a nezaúčtovaný pohyb za {@see OPEN_MONTHS} měsíců
+     * a u shluku podle VS pohyby aspoň ve {@see MIN_VS_MONTHS} různých měsících.
+     *
+     * @return array<string,mixed>
+     */
+    public function analyze(int $supplierId, int $monthsBack = 27, bool $includePostedHistory = false, bool $onlyWorthwhile = false): array
     {
         $monthsBack = max(1, min(60, $monthsBack));
         $historyFilter = $includePostedHistory ? '' : "
@@ -84,14 +105,34 @@ final class RuleProposalService
 
         $result = [];
         $covered = 0;
+        $skipped = ['saldo' => 0, 'rare' => 0, 'stale' => 0, 'no_open' => 0, 'vs_months' => 0];
+        $today = new \DateTimeImmutable('today');
+        $recentFrom = $today->modify('-' . self::RECENT_MONTHS . ' months')->format('Y-m-d');
+        $openFrom = $today->modify('-' . self::OPEN_MONTHS . ' months')->format('Y-m-d');
         foreach ($clusters as $key => $rows) {
             if (count($rows) < 2) continue;
-            $covered += count($rows);
             usort($rows, static fn (array $a, array $b): int => strcmp((string) $a['posted_at'], (string) $b['posted_at']) ?: ((int) $a['id'] <=> (int) $b['id']));
             $first = $rows[0];
+            $last = $rows[array_key_last($rows)];
             $posting = $includePostedHistory
                 ? self::consistentHistoricalPosting($rows)
                 : $this->historicalPostingByCounterparty($supplierId, $first);
+            if ($posting !== null && (SaldoAccounts::isSaldo($posting['debit']) || SaldoAccounts::isSaldo($posting['credit']))) {
+                $skipped['saldo']++;
+                continue;
+            }
+            $openRecent = count(array_filter($rows, static fn (array $r): bool =>
+                !(bool) $r['posting_history_exists']
+                && !in_array((string) ($r['match_status'] ?? ''), [...self::PAIRED_STATUSES, 'ignored'], true)
+                && substr((string) $r['posted_at'], 0, 10) >= $openFrom));
+            if ($onlyWorthwhile) {
+                $reason = self::notWorthwhileReason($key, $rows, $openRecent, $recentFrom);
+                if ($reason !== null) {
+                    $skipped[$reason]++;
+                    continue;
+                }
+            }
+            $covered += count($rows);
             $recipient = $this->accountEndpoint($supplierId, (string) ($first['recipient_account'] ?? ''), isset($first['recipient_bank']) ? (string) $first['recipient_bank'] : null);
             $counterpartyEndpoint = $this->accountEndpoint(
                 $supplierId,
@@ -144,9 +185,25 @@ final class RuleProposalService
             $result[] = [
                 'key' => $key, 'direction' => $proposal['direction'],
                 'counterparty_account' => $counterparty, 'counterparty_bank' => $proposal['counterparty_bank'],
+                'counterparty_name' => trim((string) ($first['counterparty_name'] ?? '')) ?: null,
                 'variable_symbol' => $proposal['variable_symbol'], 'message_prefix' => $proposal['message_contains'],
-                'tx_count' => count($rows), 'first_seen' => (string) $first['posted_at'], 'last_seen' => (string) $rows[array_key_last($rows)]['posted_at'],
+                'tx_count' => count($rows), 'first_seen' => (string) $first['posted_at'], 'last_seen' => (string) $last['posted_at'],
                 'amount_min' => min($amounts), 'amount_max' => max($amounts),
+                'amount_total' => round(array_sum($amounts), 2),
+                'posted_count' => $posting['posted'] ?? null,
+                'agreeing_count' => $posting['agreeing'] ?? null,
+                'confidence' => isset($posting['posted']) && $posting['posted'] > 0
+                    ? round($posting['agreeing'] / $posting['posted'], 4) : null,
+                'paired_count' => count(array_filter($rows, static fn (array $r): bool =>
+                    in_array((string) ($r['match_status'] ?? ''), self::PAIRED_STATUSES, true))),
+                'open_recent_count' => $openRecent,
+                'recent_samples' => array_map(static fn (array $r): array => [
+                    'id' => (int) $r['id'],
+                    'posted_at' => substr((string) $r['posted_at'], 0, 10),
+                    'amount' => (float) $r['amount'],
+                    'variable_symbol' => trim((string) ($r['variable_symbol'] ?? '')) ?: null,
+                    'description' => $r['description'] !== null ? mb_substr((string) $r['description'], 0, 140) : null,
+                ], array_reverse(array_slice($rows, -3))),
                 'template_key' => ($proposal['counterparty_bank'] === '0710' ? 'remit.social.own' : null),
                 'flow' => $flow,
                 'proposal' => $proposal,
@@ -158,6 +215,7 @@ final class RuleProposalService
             'analyzed_tx' => count($transactions),
             'coverage_pct' => $transactions === [] ? 0.0 : round($covered / count($transactions) * 100, 1),
             'clusters' => $result,
+            'skipped' => $skipped,
             'locked' => ['tx_count' => count(array_filter($transactions, static fn (array $r): bool =>
                 $r['historical_debit_code'] === null && !(bool) $r['suggestion_exists'] && (bool) $r['period_locked'])), 'periods' => array_keys($lockedPeriods)],
         ];
@@ -233,7 +291,14 @@ final class RuleProposalService
         return mb_strlen($message) >= 4 ? $direction . ':message:' . $message : null;
     }
 
-    /** @param list<array<string,mixed>> $rows @return array{debit:string,credit:string}|null */
+    /**
+     * Převažující zaúčtování shluku. Shoda se počítá ze všech zaúčtovaných pohybů,
+     * takže pravidlo z jednoho zaúčtovaného pohybu má jistotu 1/1, ale u shluku, kde
+     * se účtovalo pokaždé jinak, nevznikne.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return array{debit:string,credit:string,agreeing:int,posted:int}|null
+     */
     private static function consistentHistoricalPosting(array $rows): ?array
     {
         $pairs = [];
@@ -241,12 +306,34 @@ final class RuleProposalService
             $debit = trim((string) ($row['historical_debit_code'] ?? ''));
             $credit = trim((string) ($row['historical_credit_code'] ?? ''));
             if ($debit !== '' && $credit !== '') {
-                $pairs[$debit . '/' . $credit] = true;
+                $pairs[$debit . '/' . $credit] = ($pairs[$debit . '/' . $credit] ?? 0) + 1;
             }
         }
-        if (count($pairs) !== 1) return null;
-        [$debit, $credit] = explode('/', array_key_first($pairs), 2);
-        return ['debit' => $debit, 'credit' => $credit];
+        if ($pairs === []) return null;
+        uksort($pairs, static fn (string $a, string $b): int => [$pairs[$b], $a] <=> [$pairs[$a], $b]);
+        $posted = array_sum($pairs);
+        $pair = (string) array_key_first($pairs);
+        if ($pairs[$pair] / $posted < self::MIN_POSTING_SHARE) return null;
+        [$debit, $credit] = explode('/', $pair, 2);
+        return ['debit' => $debit, 'credit' => $credit, 'agreeing' => $pairs[$pair], 'posted' => $posted];
+    }
+
+    /**
+     * Proč by pravidlo práci neušetřilo (null = ušetří). Shluk podle VS je typicky
+     * jedna faktura placená po částech: pravidlo by se už nikdy nepoužilo.
+     *
+     * @param list<array<string,mixed>> $rows seřazené podle data
+     */
+    private static function notWorthwhileReason(string $key, array $rows, int $openRecent, string $recentFrom): ?string
+    {
+        if (count($rows) < self::MIN_WORTHWHILE_TX) return 'rare';
+        if (substr((string) $rows[array_key_last($rows)]['posted_at'], 0, 10) < $recentFrom) return 'stale';
+        if ($openRecent === 0) return 'no_open';
+        if (str_contains($key, ':vs:')) {
+            $months = array_unique(array_map(static fn (array $r): string => substr((string) $r['posted_at'], 0, 7), $rows));
+            if (count($months) < self::MIN_VS_MONTHS) return 'vs_months';
+        }
+        return null;
     }
 
     /** @param array<string,mixed> $tx @return array{debit:string,credit:string}|null */
@@ -315,15 +402,22 @@ final class RuleProposalService
         ];
     }
 
-    /** @param array<string,mixed> $payload @return array<string,mixed> */
-    private function validate(int $supplierId, array $payload): array
+    /**
+     * Ověří a normalizuje návrh pravidla; chyba je kód výjimky (`saldo_forbidden`,
+     * `rule_criteria_missing`, `account_not_found`).
+     *
+     * @param array<string,mixed> $payload
+     * @return array<string,mixed>
+     */
+    public function validate(int $supplierId, array $payload): array
     {
         $name = trim((string) ($payload['name'] ?? ''));
         $direction = (string) ($payload['direction'] ?? '');
         $debit = trim((string) ($payload['debit_account_code'] ?? ''));
         $credit = trim((string) ($payload['credit_account_code'] ?? ''));
         if ($name === '' || !in_array($direction, ['incoming', 'outgoing'], true)) throw new \InvalidArgumentException('rule_criteria_missing');
-        if ($debit === '' || $credit === '' || in_array($debit, self::SALDO_ACCOUNTS, true) || in_array($credit, self::SALDO_ACCOUNTS, true)) throw new \InvalidArgumentException('saldo_forbidden');
+        if ($debit === '' || $credit === '') throw new \InvalidArgumentException('account_not_found');
+        if (SaldoAccounts::isSaldo($debit) || SaldoAccounts::isSaldo($credit)) throw new \InvalidArgumentException('saldo_forbidden');
         $criteria = ['counterparty_account', 'counterparty_bank', 'variable_symbol', 'message_contains'];
         if (!array_filter($criteria, static fn (string $key): bool => trim((string) ($payload[$key] ?? '')) !== '')) throw new \InvalidArgumentException('rule_criteria_missing');
         $check = $this->db->pdo()->prepare('SELECT COUNT(*) FROM chart_of_accounts WHERE supplier_id=? AND account_code IN (?,?) AND is_active=1');

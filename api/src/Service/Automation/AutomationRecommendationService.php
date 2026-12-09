@@ -20,7 +20,7 @@ use PDO;
 final class AutomationRecommendationService
 {
     private const TYPES = ['post_invoice', 'post_purchase', 'classify_purchase', 'bank_rule'];
-    private const SALDO_ACCOUNTS = ['311', '321', '314', '324', '325'];
+    private const SALDO_ACCOUNTS = \MyInvoice\Service\Accounting\SaldoAccounts::PREFIXES;
 
     /** @var array<int,array<string,array<string,mixed>>> */
     private array $postingRules = [];
