@@ -59,6 +59,7 @@ import ItemPostingFields from '@/components/accounting/ItemPostingFields.vue'
 import DraftPostingPreviewPanel from '@/components/accounting/DraftPostingPreviewPanel.vue'
 import { partnerCounterAccount, useEditorPosting } from '@/composables/useEditorPosting'
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
+import { useItemAccountingView } from '@/composables/useItemAccountingView'
 import type { PostingRule } from '@/api/accounting'
 import { detectAccrualPeriod, type AccrualPeriod } from '@/utils/accrualPeriod'
 import { reverseChargeCodeForKind } from '@/utils/reverseChargeSupplyCode'
@@ -1165,6 +1166,7 @@ function accrualVisible(it: PurchaseInvoiceItem, i: number): boolean {
 // Podrobnosti položky (účet, členění DPH) jsou zabalené za šipkou u druhu nákladu,
 // aby se řádek vešel na jeden řádek; rozbalené zůstávají, dokud je uživatel nezavře.
 const itemDetailsOpen = reactive(new Set<PurchaseInvoiceItem>())
+const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
 const showItemAccount = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.accounting_mode === 'double_entry')
 const ExpenseRuleTemplateModal = defineAsyncComponent(() => import('@/components/accounting/ExpenseRuleTemplateModal.vue'))
 const expenseRuleTemplateOpen = ref(false)
@@ -2572,10 +2574,19 @@ useWindowTitle(
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm">
         <header class="flex items-center justify-between px-5 py-3 border-b border-neutral-100">
           <h2 class="text-sm font-medium text-neutral-700">{{ t('purchase_invoice.items.title') }}</h2>
-          <button type="button" @click="addItem()" class="cursor-pointer px-3 h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-md font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
-            {{ t('purchase_invoice.items.add') }}
-          </button>
+          <div class="flex flex-wrap items-center justify-end gap-3">
+            <button v-if="form.items.length > 0" type="button" data-test="accounting-view-toggle"
+              :aria-pressed="accountingView" :title="t('accounting_view.hint')"
+              class="cursor-pointer text-xs hover:underline whitespace-nowrap"
+              :class="accountingView ? 'text-danger-600' : 'text-primary-700'"
+              @click="toggleAccountingView">
+              {{ accountingView ? t('accounting_view.hide') : t('accounting_view.show') }}
+            </button>
+            <button type="button" @click="addItem()" class="cursor-pointer px-3 h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-md font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+              {{ t('purchase_invoice.items.add') }}
+            </button>
+          </div>
         </header>
         <EmptyState v-if="form.items.length === 0" dense icon="doc"
           :title="t('purchase_invoice.items.empty')" :cta="t('purchase_invoice.items.add')" @action="addItem()" />

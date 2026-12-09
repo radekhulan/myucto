@@ -74,6 +74,7 @@ import ItemPostingFields from '@/components/accounting/ItemPostingFields.vue'
 import DraftPostingPreviewPanel from '@/components/accounting/DraftPostingPreviewPanel.vue'
 import { partnerCounterAccount, useEditorPosting } from '@/composables/useEditorPosting'
 import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast'
+import { useItemAccountingView } from '@/composables/useItemAccountingView'
 import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
 import { accountingApi, type PostingRule } from '@/api/accounting'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
@@ -1090,6 +1091,7 @@ function itemVatEditable(item: InvoiceItem): boolean {
 function itemDetailsAvailable(item: InvoiceItem): boolean {
   return itemAccountEditable(item) || itemVatEditable(item)
 }
+const accountingViewAvailable = computed(() => form.value.items.some(it => !isTextItem(it) && itemDetailsAvailable(it)))
 
 // ─── ZAÚČTOVÁNÍ UŽ PŘI ZADÁNÍ (předkontace a protiúčet řádku, náhled, Uložit a zaúčtovat) ───
 const editorPosting = useEditorPosting()
@@ -1298,6 +1300,8 @@ const form = ref<{
   payment_schedule: [],
   calendar_contract_ref: '',
 })
+
+const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen, it => !isTextItem(it))
 
 watch(() => form.value.currency, currency => {
   const stored = loadedRate.value
@@ -3770,6 +3774,12 @@ useWindowTitle(
         <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('invoice.items') }}</h3>
           <div class="flex flex-wrap items-center justify-end gap-2">
+            <button v-if="accountingViewAvailable" type="button" class="cursor-pointer text-xs hover:underline whitespace-nowrap mr-1"
+              :class="accountingView ? 'text-danger-600' : 'text-primary-700'"
+              :title="t('accounting_view.hint')" :aria-pressed="accountingView" data-test="accounting-view-toggle"
+              @click="toggleAccountingView">
+              {{ accountingView ? t('accounting_view.hide') : t('accounting_view.show') }}
+            </button>
             <button type="button" class="cursor-pointer text-xs hover:underline whitespace-nowrap mr-1"
               :class="showAccrual ? 'text-danger-600' : 'text-primary-700'"
               :title="t('accrual_period.hint')" data-test="accrual-toggle" @click="showAccrual = !showAccrual">

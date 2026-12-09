@@ -165,6 +165,11 @@
     "category_hide": "Hide accounting",
     "category_hint": "Applies to products with this category as primary that have no account or dimension of their own. Inherited by subcategories."
   },
+  "accounting_view": {
+    "show": "Accounting view",
+    "hide": "Hide accounting view",
+    "hint": "Expands the account, VAT classification and other details of all items. The default follows the display preference \"Expand the Posting section in document detail\"."
+  },
   "accrual_period": {
     "show": "Accrual period",
     "hide": "Hide accrual period",

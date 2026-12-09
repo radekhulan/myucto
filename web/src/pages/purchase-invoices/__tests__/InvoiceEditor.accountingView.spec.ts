@@ -1,0 +1,199 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { ref } from 'vue'
+import type { PurchaseInvoice } from '@/api/purchaseInvoices'
+
+const m = vi.hoisted(() => ({
+  get: vi.fn(),
+  overview: vi.fn(),
+  release: null as null | (() => void),
+}))
+const phoneRef = ref(false)
+
+vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => phoneRef, installPhoneViewport: () => {} }))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params: { id: '301' }, query: {} }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
+}))
+vi.mock('@/composables/useUserPrefs', () => ({
+  ensurePrefsLoaded: () => new Promise<void>(resolve => { m.release = resolve }),
+  getPagePrefs: () => ({ value: {} }),
+  patchPagePrefs: vi.fn(),
+}))
+vi.mock('vue-i18n', () => ({
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'cs' } }),
+}))
+vi.mock('@/api/purchaseInvoices', () => ({
+  purchaseInvoicesApi: {
+    get: m.get,
+    create: vi.fn(),
+    update: vi.fn(),
+    uploadPdf: vi.fn(),
+    deletePdf: vi.fn(),
+    pdfUrl: () => '',
+    expenseSuggestions: vi.fn().mockResolvedValue({ items: {} }),
+    dismissExtractionWarning: vi.fn(),
+    acceptAiPostingSuggestion: vi.fn(),
+    rejectAiPostingSuggestion: vi.fn(),
+    listGrouped: vi.fn().mockResolvedValue({ data: [] }),
+  },
+}))
+vi.mock('@/api/dimensions', () => ({
+  dimensionsApi: { overview: m.overview, getDocument: vi.fn(), saveDocument: vi.fn() },
+  compactDimensions: () => ({}),
+}))
+vi.mock('@/api/invoices', () => ({ PAYMENT_METHODS: ['bank_transfer', 'cash', 'card', 'direct_debit'] }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/codebooks', () => ({
+  codebooksApi: {
+    vatRates: vi.fn().mockResolvedValue([{ id: 1, rate_percent: 21, is_default: true }]),
+    currencies: vi.fn().mockResolvedValue([{ id: 1, code: 'CZK', label: 'Kč' }]),
+    units: vi.fn().mockResolvedValue([]),
+  },
+}))
+vi.mock('@/api/stock', () => ({ stockApi: { searchItems: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/expenseCategories', () => ({ expenseCategoriesApi: { list: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/projects', () => ({ projectsApi: { list: vi.fn().mockResolvedValue({ data: [] }) } }))
+vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: { list: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/settings', () => ({ settingsApi: { createCurrency: vi.fn() } }))
+vi.mock('@/api/clients', () => ({ clientsApi: { getVatStatus: vi.fn() } }))
+vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e) }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: (v: number, c?: string) => `${v} ${c ?? ''}`.trim() }))
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
+}))
+vi.mock('@/composables/useDemoMode', () => ({ useDemoMode: () => ({ blockDemoMutation: () => false }) }))
+vi.mock('@/composables/useRowFocus', () => ({ focusLastRow: vi.fn() }))
+vi.mock('@/directives/vMath', () => ({ evalMath: { mounted: vi.fn(), updated: vi.fn() } }))
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    canRead: () => true,
+    canWrite: () => true,
+    saveAndPostEnabled: false,
+    isClientRole: false,
+    isSuperadmin: false,
+    hasCommercialFeatures: true,
+    user: { id: 1 },
+  }),
+}))
+vi.mock('@/stores/supplier', () => ({
+  useSupplierStore: () => ({
+    currentSupplierId: 1,
+    currentSupplier: { accounting_mode: 'double_entry', stock_enabled: false, dimensions_enabled: false },
+  }),
+}))
+
+import InvoiceEditor from '@/pages/purchase-invoices/InvoiceEditor.vue'
+import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
+
+function makeInvoice(): PurchaseInvoice {
+  const item = (id: number) => ({
+    id, description: `Položka ${id}`, quantity: 1, duration_minutes: null, unit: 'ks',
+    unit_price_without_vat: 100, vat_rate_id: 1, order_index: id, expense_kind: null,
+    accrual_from: null, accrual_to: null, stock_item_id: null,
+  })
+  return {
+    id: 301, vendor_id: 5, vendor_invoice_number: 'FP-301', varsymbol: '301', document_kind: 'invoice',
+    issue_date: '2026-06-01', tax_date: '2026-06-01', due_date: '2026-06-15', received_at: '2026-06-02',
+    currency_id: 1, currency: 'CZK', exchange_rate: null, exchange_rate_source: 'manual',
+    reverse_charge: false, vat_deduction: 'full', vat_deduction_percent: 100, tax_deductible: true,
+    language: 'cs', status: 'draft', advance_paid_amount: 0, rounding: 0,
+    items: [item(1), item(2)], vat_overrides: [], vat_allocations: [], locked: { is_locked: false },
+  } as unknown as PurchaseInvoice
+}
+
+const stubs = {
+  AutomationBadge: true,
+  ConfidenceLabel: true,
+  StockDescriptionField: true,
+  ExpenseKindSuggestionHint: true,
+  VendorPicker: true,
+  ClientFormModal: true,
+  PaymentCurrencyBlock: true,
+  ExchangeRateInput: true,
+  EmptyState: true,
+  DocumentSidePreview: true,
+  CapturePhotoButton: { template: '<button type="button" data-testid="capture-photo">foto</button>' },
+}
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+async function arrive(prefs: Record<string, unknown>) {
+  await tick()
+  setLoadedDisplayPrefs(prefs)
+  m.release?.()
+  await flushPromises()
+  await tick()
+  await flushPromises()
+}
+
+const openRows = (wrapper: VueWrapper) => wrapper.findAll('[data-test="item-details-row"]').length
+const openMobile = (wrapper: VueWrapper) => wrapper.findAll('[data-test="item-details-toggle-mobile"]')
+  .filter(b => b.attributes('aria-expanded') === 'true').length
+
+describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
+  beforeEach(() => {
+    m.get.mockReset().mockResolvedValue(makeInvoice())
+    m.overview.mockReset().mockResolvedValue({ enabled: false, group: null, types: [], values: [] })
+    m.release = null
+    setLoadedDisplayPrefs({})
+    phoneRef.value = false
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  async function mounted(prefs: Record<string, unknown>) {
+    const wrapper = mount(InvoiceEditor, { global: { stubs } })
+    await flushPromises()
+    await arrive(prefs)
+    return wrapper
+  }
+
+  it('bez předvolby jsou podrobnosti položek zabalené', async () => {
+    const wrapper = await mounted({})
+    expect(openRows(wrapper)).toBe(0)
+    expect(openMobile(wrapper)).toBe(0)
+    const toggle = wrapper.get('[data-test="accounting-view-toggle"]')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    expect(toggle.text()).toBe('accounting_view.show')
+  })
+
+  it('s předvolbou Rozbalovat Zaúčtování se editor otevře v účetním pohledu, i když předvolba přijde pozdě', async () => {
+    const wrapper = await mounted({ posting_open: true })
+    expect(openRows(wrapper)).toBe(2)
+    expect(openMobile(wrapper)).toBe(2)
+    const toggle = wrapper.get('[data-test="accounting-view-toggle"]')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(toggle.text()).toBe('accounting_view.hide')
+  })
+
+  it('přepínač rozbalí a zabalí všechny položky a šipka dál funguje', async () => {
+    const wrapper = await mounted({})
+    const toggle = wrapper.get('[data-test="accounting-view-toggle"]')
+    await toggle.trigger('click')
+    expect(openRows(wrapper)).toBe(2)
+    expect(openMobile(wrapper)).toBe(2)
+
+    await wrapper.findAll('[data-test="item-details-toggle"]')[1].trigger('click')
+    expect(openRows(wrapper)).toBe(1)
+
+    await toggle.trigger('click')
+    expect(openRows(wrapper)).toBe(0)
+    expect(openMobile(wrapper)).toBe(0)
+  })
+
+  it('v účetním pohledu se rozbalí i nově přidaná položka', async () => {
+    const wrapper = await mounted({ posting_open: true })
+    const add = wrapper.findAll('button').find(b => b.text() === 'purchase_invoice.items.add')!
+    await add.trigger('click')
+    expect(openRows(wrapper)).toBe(3)
+  })
+
+  it('přepnutí v editoru předvolbu neukládá', async () => {
+    const wrapper = await mounted({})
+    await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
+    const { storedDisplayPrefs } = await import('@/composables/useDisplayPrefs')
+    expect(storedDisplayPrefs.value).toEqual({})
+  })
+})

@@ -1,0 +1,140 @@
+import { flushPromises, shallowMount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, nextTick, ref } from 'vue'
+
+const m = vi.hoisted(() => ({ release: null as null | (() => void) }))
+
+vi.mock('@/composables/useUserPrefs', () => ({
+  ensurePrefsLoaded: () => new Promise<void>(resolve => { m.release = resolve }),
+  patchDisplayPrefs: vi.fn(),
+}))
+vi.mock('@/api/codebooks', () => ({
+  codebooksApi: {
+    vatRates: () => new Promise(() => {}),
+    currencies: vi.fn(),
+    units: vi.fn(),
+  },
+}))
+vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: { list: vi.fn() } }))
+vi.mock('@/api/revenueCategories', () => ({ revenueCategoriesApi: { list: vi.fn() } }))
+vi.mock('@/composables/useResultAccounts', () => ({
+  useResultAccounts: () => ({
+    available: computed(() => true),
+    issuedItemAccounts: ref([]),
+    load: () => Promise.resolve(),
+  }),
+}))
+
+import { useSupplierStore } from '@/stores/supplier'
+import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
+import InvoiceEditor from './InvoiceEditor.vue'
+
+async function mountEditor() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const store = useSupplierStore()
+  store.availableSuppliers = [{ id: 1, accounting_mode: 'double_entry' } as never]
+  store.currentSupplierId = 1
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/invoices/new', component: InvoiceEditor }],
+  })
+  await router.push('/invoices/new')
+  await router.isReady()
+  const wrapper = shallowMount(InvoiceEditor, {
+    global: {
+      plugins: [router, pinia, createI18n({ legacy: false, locale: 'cs', messages: { cs: {} }, missingWarn: false, fallbackWarn: false })],
+      directives: { math: {} },
+    },
+  })
+  const vm = wrapper.vm as unknown as {
+    loaded: boolean
+    form: { items: Array<Record<string, unknown>> }
+    addItem: () => void
+  }
+  vm.loaded = true
+  return { wrapper, vm }
+}
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+async function arrive(prefs: Record<string, unknown>) {
+  await tick()
+  setLoadedDisplayPrefs(prefs)
+  m.release?.()
+  await flushPromises()
+  await tick()
+  await flushPromises()
+}
+
+const item = (extra: Record<string, unknown> = {}) => ({ description: 'Licence', quantity: 1, unit: 'ks', unit_price_without_vat: 100, vat_rate_id: 0, ...extra })
+const textItem = () => ({ description: 'Poznámka', quantity: 0, unit: '', unit_price_without_vat: 0, vat_rate_id: null, item_kind: 'text' })
+const opened = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findAll('[data-test="invoice-item-account"]').length
+
+describe('InvoiceEditor účetní pohled', () => {
+  beforeEach(() => {
+    setLoadedDisplayPrefs({})
+    m.release = null
+  })
+
+  it('bez předvolby jsou položky zabalené, s předvolbou rozbalené', async () => {
+    const closed = await mountEditor()
+    await arrive({})
+    closed.vm.form.items = [item(), item({ description: 'Servis' })]
+    await nextTick()
+    expect(opened(closed.wrapper)).toBe(0)
+    expect(closed.wrapper.get('[data-test="accounting-view-toggle"]').attributes('aria-pressed')).toBe('false')
+    closed.wrapper.unmount()
+
+    const open = await mountEditor()
+    await arrive({ posting_open: true })
+    open.vm.form.items = [item(), item({ description: 'Servis' })]
+    await nextTick()
+    expect(opened(open.wrapper)).toBe(2)
+    expect(open.wrapper.get('[data-test="accounting-view-toggle"]').attributes('aria-pressed')).toBe('true')
+    open.wrapper.unmount()
+  })
+
+  it('pozdě načtená předvolba rozbalí už zobrazené položky', async () => {
+    const { wrapper, vm } = await mountEditor()
+    vm.form.items = [item(), item({ description: 'Servis' })]
+    await nextTick()
+    expect(opened(wrapper)).toBe(0)
+    await arrive({ posting_open: true })
+    expect(opened(wrapper)).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('přepínač rozbalí a zabalí všechny položky, šipka dál funguje', async () => {
+    const { wrapper, vm } = await mountEditor()
+    await arrive({})
+    vm.form.items = [item(), item({ description: 'Servis' })]
+    await nextTick()
+    const toggle = wrapper.get('[data-test="accounting-view-toggle"]')
+    await toggle.trigger('click')
+    expect(opened(wrapper)).toBe(2)
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+
+    await wrapper.findAll('[data-test="item-details-toggle"]')[0].trigger('click')
+    expect(opened(wrapper)).toBe(1)
+
+    await toggle.trigger('click')
+    expect(opened(wrapper)).toBe(0)
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('v účetním pohledu se rozbalí i nově přidaná položka, textová ne', async () => {
+    const { wrapper, vm } = await mountEditor()
+    await arrive({ posting_open: true })
+    vm.form.items = [item()]
+    await nextTick()
+    expect(opened(wrapper)).toBe(1)
+    vm.form.items.push(item({ description: 'Další' }), textItem())
+    await nextTick()
+    expect(opened(wrapper)).toBe(2)
+    wrapper.unmount()
+  })
+})
