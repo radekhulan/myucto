@@ -23,7 +23,8 @@ use PDO;
  */
 final class AbraLegacyRepair
 {
-    public const VERSION = 1;
+    /** 2: interní doklady s DPH (účtenky, oprava § 46), které převod dřív vynechával. */
+    public const VERSION = 2;
 
     public function __construct(
         private readonly Connection $db,

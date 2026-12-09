@@ -246,6 +246,8 @@ final class AbraSnapshotBuilder
         }
         $state['repair_version'] = max(AbraLegacyRepair::VERSION, self::nonNegativeInt($syncState['repair_version'] ?? null) ?? 0);
 
+        $snapshot['interni-doklad'] = $this->internalVatDocuments($credentials, $snapshot, $years,
+            $mode === 'sync' ? ($query ?? null) : null, $cancelled);
         foreach ($snapshot['vazba'] as $link) {
             if (!is_array($link)) continue;
             $id = self::nonNegativeInt($link['id'] ?? null);
@@ -255,6 +257,7 @@ final class AbraSnapshotBuilder
         $this->scopeToYears($snapshot, $years, $meta);
         $this->fetchLinkedInvoices($credentials, $snapshot, $meta, $cancelled);
         $this->fetchOpenPriorDocuments($credentials, $snapshot, $meta, $years, $cancelled);
+        if ($mode === 'initial') $this->fetchPriorVatDocuments($credentials, $snapshot, $meta, $years, $cancelled);
         $this->captureVatProjection($credentials, $snapshot, $years, $meta, $progress, $cancelled);
         $meta['periods'] = array_values($snapshot['ucetni-obdobi']);
         $meta['sync_state'] = $state;
@@ -593,12 +596,65 @@ final class AbraSnapshotBuilder
         }
     }
 
+    /**
+     * Doklady zaúčtované před prvním převáděným rokem, jejichž DPH zdroj uplatnil ve vybraných
+     * letech (DUZP nebo nárok na odpočet v novém roce). Převezmou se jako doklady počátečního
+     * stavu, aby přiznání DPH vybraných let odpovídalo zdroji.
+     *
+     * @param array<string,mixed> $snapshot
+     * @param array<string,mixed> $meta
+     * @param list<int> $years
+     */
+    private function fetchPriorVatDocuments(array $credentials, array &$snapshot, array &$meta, array $years, callable $cancelled): void
+    {
+        $filter = self::fiscalDateFilter($snapshot['ucetni-obdobi'] ?? [], $years);
+        if ($filter === null || preg_match("/datUcto >= '([0-9-]{10})' and datUcto <= '([0-9-]{10})'/", $filter, $range) !== 1) return;
+        try {
+            $rows = $this->client->list($credentials, 'podklady-dph', [
+                'detail' => 'custom:id,idDokl,duzpUcto,datUcto,sumDphTuz',
+                'filter' => "duzpUcto >= '{$range[1]}' and duzpUcto <= '{$range[2]}' and datUcto < '{$range[1]}'",
+            ], null, $cancelled);
+        } catch (AbraException $error) {
+            if (!$this->unavailable($error)) throw $error;
+            return;
+        }
+        $wanted = [];
+        foreach ($rows as $row) {
+            $evidence = (string) ($row['idDokl@evidencePath'] ?? '');
+            $id = self::positiveId(AbraSource::reference($row['idDokl'] ?? null));
+            if ($id !== null && in_array($evidence, ['faktura-vydana', 'faktura-prijata', 'zavazek', 'pohledavka'], true)) {
+                $wanted[$evidence][$id] = true;
+            }
+        }
+        foreach ($wanted as $evidence => $ids) {
+            $existing = [];
+            foreach ($snapshot[$evidence] ?? [] as $row) {
+                if (is_array($row)) $existing[AbraSource::sourceKey($row)] = true;
+            }
+            $missing = array_values(array_filter(array_keys($ids), static fn (int $id): bool => !isset($existing[(string) $id])));
+            sort($missing, SORT_NUMERIC);
+            foreach (array_chunk($missing, self::MAX_LINKED_IDS_PER_QUERY) as $batch) {
+                $this->assertNotCancelled($cancelled);
+                foreach ($this->client->list($credentials, $evidence, [
+                    'filter' => 'id in (' . implode(',', $batch) . ')',
+                    'relations' => 'polozkyDokladu,vazby,vazebni-doklady',
+                ], null, $cancelled) as $row) {
+                    $key = is_array($row) ? AbraSource::sourceKey($row) : '';
+                    if ($key === '' || isset($existing[$key])) continue;
+                    $snapshot[$evidence][] = $row;
+                    $meta['open_prior_documents'][$evidence][$key] = true;
+                    $existing[$key] = true;
+                }
+            }
+        }
+    }
+
     private function captureVatProjection(array $credentials, array $snapshot, array $years, array &$meta,
         callable $progress, callable $cancelled): void
     {
         $selected = [];
         $documentDates = [];
-        foreach (AbraSource::DOCUMENT_EVIDENCES as $evidence) {
+        foreach ([...AbraSource::DOCUMENT_EVIDENCES, 'interni-doklad'] as $evidence) {
             foreach (AbraSource::rows($snapshot, $evidence) as $row) {
                 $key = AbraSource::sourceKey($row);
                 if ($key === '') continue;
@@ -1230,10 +1286,42 @@ final class AbraSnapshotBuilder
                 }
             }
         }
+        $out['interni-doklad'] = $this->internalVatDocuments($credentials, $snapshot, $years, null, $cancelled);
+        $prior = ['ucetni-obdobi' => $snapshot['ucetni-obdobi'] ?? []];
+        $priorMeta = [];
+        $this->fetchPriorVatDocuments($credentials, $prior, $priorMeta, $years, $cancelled);
+        foreach (['faktura-vydana', 'faktura-prijata', 'zavazek', 'pohledavka'] as $evidence) {
+            foreach ($prior[$evidence] ?? [] as $row) $out['documents'][$evidence][] = $row;
+        }
         $out['vazba'] = array_values(array_filter($this->client->list($credentials, 'vazba', ['detail' => 'full'], null, $cancelled),
             static fn (array $row): bool => in_array(AbraSource::reference($row['typVazbyK'] ?? null),
                 ['typVazbyDokl.uhradaKR', 'typVazbyDokl.preceneni'], true)));
         return $out;
+    }
+
+    /**
+     * Interní doklady s DPH (oprava daně § 46, účtenky placené kartou). Ostatní interní
+     * doklady nesou jen zápisy deníku a převádějí se deníkem.
+     *
+     * @param array<string,mixed> $snapshot
+     * @param list<int> $years
+     * @param array{filter?:string}|null $delta dotaz synchronizace (`lastUpdate`), null = celé roky
+     * @return list<array<string,mixed>>
+     */
+    private function internalVatDocuments(array $credentials, array $snapshot, array $years, ?array $delta, callable $cancelled): array
+    {
+        $filter = self::fiscalDateFilter($snapshot['ucetni-obdobi'] ?? [], $years);
+        if ($filter === null) return [];
+        $filter = '(' . $filter . ') and sumDphCelkem != 0';
+        if (isset($delta['filter']) && $delta['filter'] !== '') $filter = '(' . $delta['filter'] . ') and ' . $filter;
+        try {
+            return $this->client->list($credentials, 'interni-doklad', [
+                'filter' => $filter, 'relations' => 'polozkyDokladu,vazby',
+            ], null, $cancelled);
+        } catch (AbraException $error) {
+            if (!$this->unavailable($error)) throw $error;
+            return [];
+        }
     }
 
     private static function movementSide(mixed $account, mixed $date, mixed $amount): string

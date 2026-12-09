@@ -128,8 +128,13 @@ Co synchronizace se změnami v ABRA Flexi udělá:
 - Zápis bez data změny (například odpis vygenerovaný modulem majetku) se dohledá
   podle seznamu zápisů zdroje.
 
+- Nezaúčtovaná přijatá záloha, kterou ve zdroji opravili (například na skutečně
+  zaplacenou částku), převezme novou částku, dokud nemá zápis deníku, čerpání ani
+  daňový doklad.
+
 Přeúčtování a storno se neprovedou v uzavřeném ani v uzamčeném období; takový
-zápis zůstane v protokolu jako konflikt.
+zápis zůstane v protokolu jako konflikt. Když ze zdroje zmizí najednou víc než 50
+zápisů, převod je nestornuje a zastaví se ke kontrole.
 
 ## 110.7 Krok za krokem: produkty a stav skladu
 
@@ -245,6 +250,18 @@ doklad navážou jako kurzová vazba: saldokonto je přičte k předpisu dokladu
 a uhrazený doklad uzavře. Interní doklad k více dokladům se rozdělí podle částky
 vazby. Když částka nejde jednoznačně přiřadit, vazba zůstane ke kontrole.
 
+Interní doklady s DPH se převádějí podle členění DPH. Doklad s odpočtem (například
+účtenka placená kartou) se převezme jako přijatá účtenka uhrazená ke dni dokladu
+a naváže se na své převzaté zápisy deníku, nové účtování nevzniká. Oprava daně
+věřitele (řádek 33, § 46) se zaeviduje v Opravách § 46 k faktuře podle
+variabilního symbolu, ve výši a období podle zdroje. Obnova daně po úhradě (§ 46e)
+pak vychází jen z úhrad přijatých po opravě. Interní doklad s daní na výstupu jiného
+druhu zůstane jen v deníku a protokol ho uvede ke kontrole.
+
+Doklady zaúčtované před prvním převáděným rokem, jejichž DPH zdroj uplatnil ve
+vybraném roce (DUZP nebo nárok na odpočet v novém roce), se převezmou jako doklady
+počátečního stavu, aby přiznání DPH odpovídalo zdroji.
+
 Přijatý doklad převezme platební údaje dodavatele (číslo účtu, kód banky, IBAN,
 variabilní a konstantní symbol), takže neuhrazený doklad jde zaplatit příkazem
 z MyÚčta. Daňový doklad k přijaté platbě (ZDD), který ABRA vede jako uhrazený
@@ -275,8 +292,9 @@ zatím nelze bezpečně zachovat. Bankovní nebo pokladní pohyb s nulovou čás
 protistrany, případně z IBAN. Maskované číslo platební karty se jako účet
 nepřebírá. Při první synchronizaci po aktualizaci MyÚčta se jednorázově doplní
 účty protistran a platební údaje přijatých dokladů i u záznamů převzatých
-dřívější verzí převodu a kurzové rozdíly se navážou na doklady jako kurzová
-vazba. Ručně zadané údaje se nepřepisují. Pokud zdrojové pohyby patří do více pokladen,
+dřívější verzí převodu, kurzové rozdíly se navážou na doklady jako kurzová
+vazba a doplní se interní doklady s DPH a doklady minulého roku s DPH ve vybraném
+roce. Ručně zadané údaje se nepřepisují. Pokud zdrojové pohyby patří do více pokladen,
 převod se zastaví před jejich sloučením do jedné cílové pokladny.
 
 U cizoměnových kontací banky a pokladny se vedle korunové částky uchovává také

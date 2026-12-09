@@ -38222,7 +38222,10 @@
       "payment_zero_movements_skipped": "Zero bank or cash movements (duplicates zeroed in the source) were skipped.",
       "journal_entries_reposted_from_source": "Entries reposted in the source after the transfer were reposted in MyÚčto too. The change is kept in the entry history.",
       "journal_deleted_in_source_reversed": "Entries no longer present in the source (deleted or unposted document) were reversed at their original date.",
-      "source_record_deleted": "A previously transferred record no longer exists in the source. It requires manual review."
+      "source_record_deleted": "A previously transferred record no longer exists in the source. It requires manual review.",
+      "internal_document_vat_requires_review": "An internal document with output VAT (other than a § 46 correction) stayed in the journal only. Review it in the VAT records.",
+      "section46_correction_requires_review": "A § 46 VAT correction from an internal document could not be matched to an invoice or legal ground. Record it manually in § 46 corrections.",
+      "journal_deletions_bulk_requires_review": "Many journal entries disappeared from the source at once. The transfer did not reverse them and stopped for review."
     },
     "status": {
       "completed": "Transfer completed.",
@@ -38256,7 +38259,8 @@
       "banka-vypis": "Bank statement",
       "ucetni-osnova": "Chart account",
       "ucet": "Account",
-      "stav-uctu": "Opening balance"
+      "stav-uctu": "Opening balance",
+      "interni-doklad": "Internal document"
     },
     "conflict_reasons": {
       "source_changed": "the accounting content changed in the source (amounts, dates or counterparty)",
@@ -38269,7 +38273,8 @@
       "target_period_closed": "the entry belongs to a closed accounting period",
       "target_date_locked": "the entry belongs to a locked period",
       "journal_deleted_target_in_use": "the entry removed in the source belongs to an other item or closing, reverse it manually",
-      "journal_deleted_other": "the entry removed in the source cannot be reversed automatically (closed or locked period)"
+      "journal_deleted_other": "the entry removed in the source cannot be reversed automatically (closed or locked period)",
+      "journal_deletions_bulk": "the entry is missing in the source together with many others, it is not reversed automatically"
     },
     "conflict_open_target": "open"
   },

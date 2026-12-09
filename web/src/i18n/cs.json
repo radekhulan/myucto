@@ -38222,7 +38222,10 @@
       "payment_zero_movements_skipped": "Nulové bankovní nebo pokladní pohyby (ve zdroji vynulované duplicity) převod vynechal.",
       "journal_entries_reposted_from_source": "Zápisy přeúčtované ve zdroji po převodu byly přeúčtovány i v MyÚčtu. Změna je v historii zápisu.",
       "journal_deleted_in_source_reversed": "Zápisy, které ve zdroji už nejsou (smazaný nebo odúčtovaný doklad), byly stornovány k původnímu datu.",
-      "source_record_deleted": "Záznam převzatý dříve ve zdroji už není. Vyžaduje ruční kontrolu."
+      "source_record_deleted": "Záznam převzatý dříve ve zdroji už není. Vyžaduje ruční kontrolu.",
+      "internal_document_vat_requires_review": "Interní doklad s DPH na výstupu (jiný než oprava § 46) zůstal jen v deníku. Zkontrolujte ho v evidenci DPH.",
+      "section46_correction_requires_review": "Opravu daně § 46 z interního dokladu nešlo přiřadit k faktuře nebo právnímu důvodu. Zaevidujte ji ručně v Opravách § 46.",
+      "journal_deletions_bulk_requires_review": "Ze zdroje zmizelo najednou mnoho zápisů deníku. Převod je nestornoval a zastavil se ke kontrole."
     },
     "status": {
       "completed": "Převod dokončen.",
@@ -38256,7 +38259,8 @@
       "banka-vypis": "Bankovní výpis",
       "ucetni-osnova": "Účet osnovy",
       "ucet": "Účet",
-      "stav-uctu": "Počáteční stav účtu"
+      "stav-uctu": "Počáteční stav účtu",
+      "interni-doklad": "Interní doklad"
     },
     "conflict_reasons": {
       "source_changed": "ve zdroji se změnil účetní obsah (částky, data nebo protistrana)",
@@ -38269,7 +38273,8 @@
       "target_period_closed": "zápis leží v uzavřeném účetním období",
       "target_date_locked": "zápis leží v uzamčeném období",
       "journal_deleted_target_in_use": "zápis smazaný ve zdroji patří ostatní položce nebo uzávěrce, stornujte ho ručně",
-      "journal_deleted_other": "zápis smazaný ve zdroji nejde automaticky stornovat (uzavřené nebo zamčené období)"
+      "journal_deleted_other": "zápis smazaný ve zdroji nejde automaticky stornovat (uzavřené nebo zamčené období)",
+      "journal_deletions_bulk": "zápis ve zdroji chybí spolu s mnoha dalšími, nestornuje se automaticky"
     },
     "conflict_open_target": "otevřít"
   },

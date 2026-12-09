@@ -52,7 +52,8 @@ final class AbraAccountingImporter
     private const CANCELLED = '__ABRA_IMPORT_CANCELLED__';
     private const PLAN_CHUNK = 500;
     /** Cíle, které nemají vazbu zápisu na doklad: ostatní položka si zápis převezme sama. */
-    private const NOT_LINKED_TARGETS = ['other_item', 'other_item_pending', 'not_transferred'];
+    private const MAX_AUTOMATIC_JOURNAL_REVERSALS = 50;
+    private const NOT_LINKED_TARGETS = ['other_item', 'other_item_pending', 'not_transferred', 'vat_s46_correction'];
     /** Zdrojový doklad zůstal jen v deníku, jeho úhrada se nepáruje. */
     private const NOT_TRANSFERRED_TARGETS = ['not_transferred', 'other_item_pending'];
     private array $vatRateCache = [];
@@ -400,6 +401,27 @@ final class AbraAccountingImporter
             }
             $progress('documents', $documentTotal, $documentTotal);
 
+            // Interní doklady s DPH: účtenky jako přijaté doklady (deník už je převzatý),
+            // oprava daně § 46 do evidence oprav.
+            $internalRows = [];
+            foreach ([...AbraSource::rows($snapshot, 'interni-doklad'),
+                ...(array) ($snapshot['_meta']['repair']['interni-doklad'] ?? [])] as $row) {
+                if (is_array($row) && AbraSource::sourceKey($row) !== '') $internalRows[AbraSource::sourceKey($row)] ??= $row;
+            }
+            [$receiptPlans, $section46] = $this->internalDocumentPlans(array_values($internalRows),
+                $years, $preflight['periods'], $report);
+            $receiptTargets = $this->writeDocuments($supplierId, $userId, $receiptPlans, $report,
+                static fn (string $step, int $done, int $all) => null, $cancelled, $vatProjection);
+            foreach ($receiptPlans as $plan) {
+                $target = $receiptTargets[$plan['evidence'] . '|' . $plan['source_key']] ?? null;
+                if ($target !== null && $target['type'] === 'purchase_invoice' && !$plan['source_cancelled']) {
+                    $settlementFloors['purchase_invoice|' . $target['id']] = ['amount' => abs((float) $plan['total_with_vat']),
+                        'date' => $plan['date']];
+                }
+            }
+            $documentTargets += $receiptTargets;
+            $this->writeSection46Corrections($supplierId, $userId, $section46, $documentTargets, $report);
+
             $movementTotal = count(AbraSource::rows($snapshot, 'banka'))
                 + count(AbraSource::rows($snapshot, 'pokladni-pohyb'));
             $movementDone = 0;
@@ -442,6 +464,7 @@ final class AbraAccountingImporter
                 (string) ($snapshot['_meta']['mode'] ?? 'initial') === 'sync');
             $this->writeJournalDocumentLinks($supplierId, $userId, $journalPlans, $journalTargets,
                 $documentTargets, $movementTargets, $report);
+            $this->linkReceiptJournal($supplierId, $userId, $receiptPlans, $receiptTargets, $report);
             $this->writeOtherItems($supplierId, $userId, $journalPlans, $journalTargets, $documentTargets, $report);
 
             $linkRows = AbraSource::rows($snapshot, 'vazba');
@@ -1223,8 +1246,11 @@ final class AbraAccountingImporter
     {
         foreach ([$plan['evidence'], AbraSource::otherItemMapKind($plan['evidence'])] as $kind) {
             $previous = $this->imports->lookup($supplierId, $kind, $plan['source_key']);
-            if ($previous === null || hash_equals((string) $previous['source_hash'], (string) $plan['source_hash'])
-                || !$this->equivalentDocumentTarget($supplierId, $plan, $previous)) {
+            if ($previous === null || hash_equals((string) $previous['source_hash'], (string) $plan['source_hash'])) {
+                continue;
+            }
+            if (!$this->equivalentDocumentTarget($supplierId, $plan, $previous)
+                && !$this->updateUnbookedAdvance($supplierId, $plan, $previous, $report)) {
                 continue;
             }
             if ($this->imports->refreshHash($supplierId, $kind, $plan['source_key'],
@@ -1232,6 +1258,59 @@ final class AbraAccountingImporter
                 $report['counts']['document_hash_refreshed'] = ($report['counts']['document_hash_refreshed'] ?? 0) + 1;
             }
         }
+    }
+
+    /**
+     * Přijatá záloha ze zdroje se neúčtuje. Když ji ve zdroji po převodu opraví (typicky
+     * na skutečně zaplacenou částku), převezme MyÚčto novou částku a data, dokud je záloha
+     * nezaúčtovaná, nemá zápis deníku, čerpání ani daňový doklad a úhrady novou částku
+     * nepřevyšují. Jinak zůstává konfliktem.
+     */
+    private function updateUnbookedAdvance(int $supplierId, array $plan, array $mapped, array &$report): bool
+    {
+        if (($mapped['target_type'] ?? '') !== 'purchase_invoice' || $plan['kind'] !== 'purchase'
+            || $plan['document_kind'] !== 'advance' || $plan['source_cancelled']) return false;
+        $id = (int) $mapped['target_id'];
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare("SELECT d.document_kind, d.booked_at, d.status, c.code AS currency,
+                COALESCE(d.paid_amount_invoice_ccy, 0) AS paid,
+                (SELECT COUNT(*) FROM purchase_invoice_items i WHERE i.purchase_invoice_id = d.id) AS items,
+                (SELECT COUNT(*) FROM journal_entry_document_links l WHERE l.supplier_id = d.supplier_id
+                    AND l.doc_type = 'purchase_invoice' AND l.doc_id = d.id) AS links,
+                (SELECT COUNT(*) FROM purchase_invoices ch WHERE ch.supplier_id = d.supplier_id
+                    AND (ch.parent_purchase_invoice_id = d.id OR ch.advance_purchase_invoice_id = d.id)) AS children
+            FROM purchase_invoices d JOIN currencies c ON c.id = d.currency_id
+            WHERE d.supplier_id = ? AND d.id = ? FOR UPDATE");
+        $stmt->execute([$supplierId, $id]);
+        $target = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($target === false || $target['document_kind'] !== 'advance' || $target['booked_at'] !== null
+            || in_array($target['status'], ['draft', 'cancelled'], true) || $target['currency'] !== $plan['currency']
+            || (int) $target['links'] > 0 || (int) $target['children'] > 0 || (int) $target['items'] !== count($plan['items'])
+            || (float) $target['paid'] > abs((float) $plan['stored_total_with_vat']) + 0.005) {
+            return false;
+        }
+        $deductions = $pdo->prepare('SELECT (SELECT COUNT(*) FROM purchase_advance_deductions
+                WHERE supplier_id = ? AND advance_invoice_id = ?)
+            + (SELECT COUNT(*) FROM purchase_invoice_items WHERE advance_purchase_invoice_id = ?)');
+        $deductions->execute([$supplierId, $id, $id]);
+        if ((int) $deductions->fetchColumn() > 0) return false;
+        $pdo->prepare('UPDATE purchase_invoices SET issue_date = ?, tax_date = ?, due_date = ?, total_without_vat = ?,
+                total_vat = ?, total_with_vat = ?, rounding = ?
+            WHERE supplier_id = ? AND id = ? AND booked_at IS NULL')
+            ->execute([$plan['date'], $plan['tax_date'] ?? $plan['date'], $plan['due_date'], $plan['total_without_vat'],
+                $plan['total_vat'], $plan['stored_total_with_vat'], $plan['rounding'], $supplierId, $id]);
+        $items = $pdo->prepare('SELECT id FROM purchase_invoice_items WHERE purchase_invoice_id = ? ORDER BY order_index, id');
+        $items->execute([$id]);
+        $update = $pdo->prepare('UPDATE purchase_invoice_items SET total_without_vat = ?, total_vat = ?, total_with_vat = ?,
+                unit_price_without_vat = ? WHERE id = ? AND purchase_invoice_id = ?');
+        foreach ($items->fetchAll(PDO::FETCH_COLUMN) as $index => $itemId) {
+            $item = $plan['items'][$index];
+            $update->execute([$item['base'], $item['vat'], $item['total'], $item['unit_price'], (int) $itemId, $id]);
+        }
+        $this->logger->log('migration.abra.advance_updated', null, 'purchase_invoice', $id,
+            ['total_with_vat' => $plan['stored_total_with_vat']], supplierId: $supplierId);
+        $report['counts']['advances_updated_from_source'] = ($report['counts']['advances_updated_from_source'] ?? 0) + 1;
+        return true;
     }
 
     private function equivalentDocumentTarget(int $supplierId, array $plan, array $mapped): bool
@@ -1698,6 +1777,18 @@ final class AbraAccountingImporter
      */
     private function reverseDeletedJournal(int $supplierId, int $userId, array $keys, array &$report): void
     {
+        // Pojistka proti neúplnému seznamu zdroje: hromadné zmizení zápisů se nestornuje
+        // samo, převod se zastaví a zápisy zůstanou ke kontrole.
+        if (count($keys) > self::MAX_AUTOMATIC_JOURNAL_REVERSALS) {
+            $report['changed']++;
+            $report['blocked'] = true;
+            $report['warnings'][] = 'journal_deletions_bulk_requires_review';
+            foreach (array_slice($keys, 0, 20) as $key) {
+                $report['conflicts'][] = ['evidence' => 'ucetni-denik', 'source_key' => mb_substr((string) $key, 0, 190),
+                    'label' => '', 'reason' => 'journal_deletions_bulk', 'target_type' => '', 'target_id' => 0];
+            }
+            return;
+        }
         $find = $this->db->pdo()->prepare('SELECT id, entry_date, document_no, source_type, reversed_by
             FROM journal_entries WHERE supplier_id = ? AND id = ?');
         foreach ($keys as $key) {
@@ -1736,6 +1827,151 @@ final class AbraAccountingImporter
             }
             $report['counts']['journal_entries_reversed_deleted'] = ($report['counts']['journal_entries_reversed_deleted'] ?? 0) + 1;
             $report['warnings'][] = 'journal_deleted_in_source_reversed';
+        }
+    }
+
+    /**
+     * Interní doklady ABRA s DPH. Oprava daně věřitele (řádek 33, § 46) se zaeviduje
+     * k opravované faktuře. Doklad s odpočtem (účtenky placené kartou) se převezme jako
+     * přijatá účtenka uhrazená ke dni dokladu; jeho zápisy deníku přišly s deníkem a navážou
+     * se na ni ({@see self::writeJournalDocumentLinks()}). Interní doklad s daní na výstupu
+     * jiného druhu zůstane jen v deníku ke kontrole.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return array{0:list<array<string,mixed>>,1:list<array<string,mixed>>}
+     */
+    private function internalDocumentPlans(array $rows, array $years, array $periods, array &$report): array
+    {
+        $mapper = new AbraDocumentMapper();
+        $receipts = [];
+        $section46 = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || AbraSource::bool($row['storno'] ?? null) === true) continue;
+            $codes = [AbraSource::reference($row['clenDph'] ?? null)];
+            foreach (is_array($row['polozkyDokladu'] ?? null) ? $row['polozkyDokladu'] : [] as $item) {
+                if (is_array($item)) $codes[] = AbraSource::reference($item['clenDph'] ?? null);
+            }
+            $lines = [];
+            foreach ($codes as $code) {
+                foreach (preg_split('/[^0-9]+/', $code) ?: [] as $line) if ($line !== '') $lines[(int) $line] = true;
+            }
+            $accountingDate = AbraSource::date($row['datUcto'] ?? null) ?? AbraSource::date($row['datVyst'] ?? null);
+            $year = $this->yearForDate($accountingDate, $periods) ?? (int) substr((string) $accountingDate, 0, 4);
+            if (!in_array($year, $years, true)) continue;
+            if (isset($lines[33])) {
+                $section46[] = $row + ['_year' => $year];
+                continue;
+            }
+            if (array_diff(array_keys($lines), [40, 41, 42, 43, 44, 45, 47]) !== [] || $lines === []) {
+                $report['warnings'][] = 'internal_document_vat_requires_review';
+                $report['counts']['internal_documents_vat_review'] = ($report['counts']['internal_documents_vat_review'] ?? 0) + 1;
+                continue;
+            }
+            $plan = $mapper->map($row, 'faktura-prijata');
+            $plan['evidence'] = 'interni-doklad';
+            $plan['year'] = $year;
+            if (!$plan['source_cancelled']) $plan['document_kind'] = 'receipt';
+            $plan['paid_total'] = abs((float) $plan['total_with_vat']);
+            $plan['paid_at'] = $plan['date'];
+            array_push($report['warnings'], ...array_values(array_diff($plan['warnings'],
+                ['document_tax_classification_requires_review', 'document_snapshot_requires_review'])));
+            $receipts[] = $plan;
+        }
+        return [$receipts, $section46];
+    }
+
+    /**
+     * Účtenka z interního dokladu, jejíž zápisy převzal deník dřív než účtenku (dřívější
+     * převod nebo synchronizace bez změny deníku), dostane vazbu na své zápisy podle čísla
+     * dokladu. Nové účtování nevzniká.
+     *
+     * @param list<array<string,mixed>> $plans
+     * @param array<string,array{type:string,id:int}> $targets
+     */
+    private function linkReceiptJournal(int $supplierId, int $userId, array $plans, array $targets, array &$report): void
+    {
+        if ($plans === []) return;
+        $entries = $this->db->pdo()->prepare("SELECT e.id FROM journal_entries e
+            JOIN abra_flexi_import_map m ON m.supplier_id = e.supplier_id AND m.target_id = e.id
+                AND m.kind = 'ucetni-denik' AND m.target_type = 'journal_entry'
+            WHERE e.supplier_id = ? AND e.document_no = ? AND e.source_type = 'manual' AND e.source_id IS NULL
+              AND e.reversed_by IS NULL
+              AND NOT EXISTS (SELECT 1 FROM journal_entry_document_links l
+                  WHERE l.supplier_id = e.supplier_id AND l.entry_id = e.id)
+            ORDER BY e.entry_date, e.id");
+        $linker = new JournalEntryLinker($this->db, 'ABRA Flexi', true);
+        foreach ($plans as $plan) {
+            $target = $targets[$plan['evidence'] . '|' . $plan['source_key']] ?? null;
+            if ($target === null || $target['type'] !== 'purchase_invoice' || (string) $plan['document_no'] === '') continue;
+            $entries->execute([$supplierId, mb_substr((string) $plan['document_no'], 0, 50)]);
+            $ids = array_map('intval', $entries->fetchAll(PDO::FETCH_COLUMN));
+            if ($ids !== [] && $linker->attach($supplierId, $userId > 0 ? $userId : null, 'purchase_invoice', 'manual',
+                'purchase_invoice', $target['id'], $ids)) {
+                $report['counts']['receipt_journal_links_created'] = ($report['counts']['receipt_journal_links_created'] ?? 0) + 1;
+            }
+        }
+    }
+
+    /**
+     * Oprava daně § 46 z interního dokladu ABRA. Výše a období jsou podle zdroje (opravu
+     * zdroj už uplatnil v podaném přiznání), právní důvod podle textu dokladu (insolvence,
+     * jinak k ruční kontrole). Opravovaná faktura je podle variabilního symbolu dokladu.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param array<string,array{type:string,id:int}> $documentTargets
+     */
+    private function writeSection46Corrections(int $supplierId, int $userId, array $rows, array &$documentTargets, array &$report): void
+    {
+        $ledger = new \MyInvoice\Repository\Section46CorrectionRepository($this->db);
+        $invoice = $this->db->pdo()->prepare("SELECT id, total_vat, total_with_vat, amount_to_pay, paid_total FROM invoices
+            WHERE supplier_id = ? AND invoice_type = 'invoice' AND status NOT IN ('draft', 'cancelled')
+              AND (varsymbol = ? OR payment_variable_symbol = ?)");
+        foreach ($rows as $row) {
+            $key = AbraSource::sourceKey($row);
+            $hash = AbraSource::documentHash($row);
+            $label = trim((string) ($row['varSym'] ?? '') . '-' . (string) ($row['kod'] ?? $key), '-');
+            $mapped = $this->mapped($supplierId, 'interni-doklad', $key, $hash, $report, $label);
+            if ($mapped['state'] !== 'new') {
+                if ($mapped['state'] === 'same') {
+                    $documentTargets['interni-doklad|' . $key] = ['type' => 'vat_s46_correction', 'id' => (int) $mapped['target_id']];
+                    $this->skipped($report, 'section46_corrections');
+                }
+                continue;
+            }
+            $vat = round(abs(AbraSource::number($row['sumDphCelkem'] ?? null) ?? 0.0), 2);
+            $date = AbraSource::date($row['duzpUcto'] ?? null) ?? AbraSource::date($row['datUcto'] ?? null)
+                ?? AbraSource::date($row['duzpPuv'] ?? null);
+            $symbol = (string) preg_replace('/\D+/', '', (string) ($row['varSym'] ?? ''));
+            $text = mb_strtolower((string) ($row['popis'] ?? '') . ' ' . (string) ($row['poznam'] ?? ''));
+            $restoration = (AbraSource::number($row['sumDphCelkem'] ?? null) ?? 0.0) > 0;
+            $invoice->execute([$supplierId, $symbol, $symbol]);
+            $matches = $symbol === '' ? [] : $invoice->fetchAll(PDO::FETCH_ASSOC);
+            if (count($matches) !== 1 || $vat < 0.005 || $date === null || !str_contains($text, 'insolven')) {
+                $report['warnings'][] = 'section46_correction_requires_review';
+                $report['counts']['section46_corrections_review'] = ($report['counts']['section46_corrections_review'] ?? 0) + 1;
+                continue;
+            }
+            $target = $matches[0];
+            $existing = $this->db->pdo()->prepare('SELECT id FROM vat_s46_corrections WHERE supplier_id = ? AND invoice_id = ?
+                AND corrective_doc_number = ? LIMIT 1');
+            $existing->execute([$supplierId, (int) $target['id'], mb_substr($label, 0, 60)]);
+            $id = $existing->fetchColumn();
+            if ($id === false) {
+                $ratio = abs((float) $target['total_with_vat']) < 0.005 ? 0.0
+                    : max(0.0, min(1.0, ((float) $target['amount_to_pay'] - (float) $target['paid_total']) / (float) $target['total_with_vat']));
+                $id = $ledger->recordMovement($supplierId, (int) $target['id'], (int) substr($date, 0, 4), (int) substr($date, 5, 2),
+                    $restoration ? 'restoration' : 'correction', $vat, (float) $target['total_vat'], $ratio, 'insolvency',
+                    mb_substr($label, 0, 60), $date, mb_substr('Převzato z ABRA Flexi, interní doklad ' . $label, 0, 255),
+                    $userId > 0 ? $userId : null);
+                $this->logger->log('tax.s46_correction_registered', $userId > 0 ? $userId : null, 'invoice', (int) $target['id'],
+                    ['period' => substr($date, 0, 7), 'legal_ground' => 'insolvency', 'vat_amount' => $vat, 'source' => 'abra_flexi'],
+                    supplierId: $supplierId);
+                $this->created($report, 'section46_corrections');
+            } else {
+                $report['counts']['section46_corrections_adopted'] = ($report['counts']['section46_corrections_adopted'] ?? 0) + 1;
+            }
+            $this->imports->remember($supplierId, 'interni-doklad', $key, $hash, 'vat_s46_correction', (int) $id, (int) $row['_year']);
+            $documentTargets['interni-doklad|' . $key] = ['type' => 'vat_s46_correction', 'id' => (int) $id];
         }
     }
 
@@ -2804,7 +3040,7 @@ final class AbraAccountingImporter
     {
         foreach ([
             [['faktura-vydana', 'prodejka'], 'invoices', 'invoice'],
-            [['faktura-prijata', 'zavazek'], 'purchase_invoices', 'purchase_invoice'],
+            [['faktura-prijata', 'zavazek', 'interni-doklad'], 'purchase_invoices', 'purchase_invoice'],
         ] as [$evidences, $table, $targetType]) {
             $mappedIds = [];
             foreach ($evidences as $evidence) {

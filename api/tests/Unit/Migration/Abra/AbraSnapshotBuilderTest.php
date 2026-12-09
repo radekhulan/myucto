@@ -142,7 +142,8 @@ final class AbraSnapshotBuilderTest extends TestCase
             ['ico' => '88888888', 'base_currency' => 'CZK'],
             static function (): void {}, static fn (): bool => false);
 
-        self::assertSame(1, $client->listCalls['podklady-dph']);
+        self::assertCount(1, array_filter($client->queryCalls['podklady-dph'],
+            static fn (array $query): bool => !str_contains((string) ($query['filter'] ?? ''), 'duzpUcto')));
         self::assertCount(1, $snapshot['_meta']['vat_projection']);
         self::assertSame([['year' => 2026, 'month' => 5, 'class' => '07-08, 43-44',
             'base' => 100.0, 'vat' => 0.0, 'rows' => 2]],
@@ -523,6 +524,25 @@ final class AbraSnapshotBuilderTest extends TestCase
 
         self::assertSame([30, 31], array_column($snapshot['faktura-vydana'], 'id'));
         self::assertSame([31 => true], $snapshot['_meta']['open_prior_documents']['faktura-vydana']);
+    }
+
+    public function testPreviousYearDocumentWithVatClaimedInSelectedYearIsKept(): void
+    {
+        $client = new FakeAbraReadOnlyClient();
+        $client->changesEnabled = false;
+        $client->rows['ucetni-obdobi'] = [['id' => 1, 'kod' => '2026', 'platiOdData' => '2026-01-01', 'platiDoData' => '2026-12-31']];
+        $client->rows['faktura-prijata'] = [
+            ['id' => 41, 'kod' => 'PF-2025-CLAIM-2026', 'datUcto' => '2025-12-30', 'stavUhrK' => 'stavUhr.uhrazeno'],
+            ['id' => 42, 'kod' => 'PF-2025-OTHER', 'datUcto' => '2025-11-30', 'stavUhrK' => 'stavUhr.uhrazeno'],
+        ];
+        $client->rows['podklady-dph'] = [['idDokl@evidencePath' => 'faktura-prijata', 'idDokl' => '41',
+            'duzpUcto' => '2026-01-04', 'datUcto' => '2025-12-30', 'sumDphTuz' => '21.0']];
+
+        $snapshot = (new AbraSnapshotBuilder($client))->build(self::credentials(), [2026], 'initial', [],
+            ['ico' => '12345678'], static function (): void {}, static fn (): bool => false);
+
+        self::assertSame([41], array_column($snapshot['faktura-prijata'], 'id'));
+        self::assertSame([41 => true], $snapshot['_meta']['open_prior_documents']['faktura-prijata']);
     }
 }
 
