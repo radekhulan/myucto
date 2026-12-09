@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   captureSsoFragment,
+  isMobileAuthorizeReturn,
+  mobileAppCallback,
+  mobileAppTarget,
+  mobileLoginTarget,
   parseSsoFragment,
   relaySsoStepUpPopup,
   rememberPendingStepUp,
@@ -134,5 +138,55 @@ describe('adresy přihlášení', () => {
     expect(ssoErrorCode('sso_cancelled')).toBe('sso_cancelled')
     expect(ssoErrorCode('<script>')).toBe('generic')
     expect(ssoErrorCode(undefined)).toBe('generic')
+  })
+})
+
+describe('návrat do mobilní aplikace', () => {
+  const state = 'a'.repeat(64)
+  const authorize = (params: Record<string, string>) => `/api/auth/mobile/authorize?${new URLSearchParams({
+    provider: 'google', state, code_challenge: 'c'.repeat(43), redirect_uri: 'myucto://oauth/callback', ...params,
+  })}`
+  const continuePath = (target: string) => `/oauth/continue?${new URLSearchParams({ target })}`
+  const mobile = continuePath(authorize({}))
+
+  it('pozná návrat jen s povolenou adresou aplikace a platným state', () => {
+    expect(mobileAppTarget(mobile)).toEqual({ redirect_uri: 'myucto://oauth/callback', state })
+    expect(mobileAppTarget(continuePath(authorize({ redirect_uri: 'myucto-dev://oauth/callback' }))))
+      .toEqual({ redirect_uri: 'myucto-dev://oauth/callback', state })
+    for (const path of [
+      null, '', '/', '/invoices', '/oauth/continue', continuePath('/oauth/authorize?state=x'),
+      continuePath(authorize({ state: 'abc' })), continuePath(authorize({ state: state.toUpperCase() })),
+      continuePath(authorize({ redirect_uri: 'https://example.test/callback' })),
+      continuePath(`https://example.test${authorize({})}`), `/oauth/continue/x?target=${encodeURIComponent(authorize({}))}`,
+      `//example.test${mobile}`, `${mobile}#x`, `${mobile}&x=${'a'.repeat(600)}`,
+    ]) {
+      expect(isMobileAuthorizeReturn(path), String(path)).toBe(false)
+    }
+  })
+
+  it('po přihlášení přeskočí nabídku MFA a vynucené nastavení vrátí do aplikace', () => {
+    expect(mobileLoginTarget(mobile, false)).toBe(mobile)
+    const setup = mobileLoginTarget(mobile, true)
+    expect(setup?.startsWith('/setup-mfa?')).toBe(true)
+    expect(new URLSearchParams(setup?.split('?')[1]).get('return_to')).toBe(mobile)
+    expect(mobileLoginTarget('/invoices', false)).toBeNull()
+    expect(mobileLoginTarget('/invoices', true)).toBeNull()
+  })
+
+  it('do aplikace pustí jen odpověď pro stejnou adresu a state s kódem nebo chybou', () => {
+    const target = { redirect_uri: 'myucto://oauth/callback', state }
+    const code = 'b'.repeat(64)
+    expect(mobileAppCallback(`myucto://oauth/callback?state=${state}&code=${code}`, target)).not.toBeNull()
+    expect(mobileAppCallback(`myucto://oauth/callback?state=${state}&error=account_not_found`, target)).not.toBeNull()
+    for (const location of [
+      undefined, 'nesmysl', `myucto-dev://oauth/callback?state=${state}&code=${code}`,
+      `https://oauth/callback?state=${state}&code=${code}`, `myucto://oauth/callback?state=${'b'.repeat(64)}&code=${code}`,
+      `myucto://oauth/callback?state=${state}`, `myucto://oauth/callback?state=${state}&code=${code}&error=x`,
+      `myucto://oauth/callback?state=${state}&code=short`, `myucto://oauth/callback?state=${state}&error=<x>`,
+      `myucto://user:pw@oauth/callback?state=${state}&code=${code}`, `myucto://oauth/callback?state=${state}&code=${code}#x`,
+    ]) {
+      expect(mobileAppCallback(location, target), String(location)).toBeNull()
+    }
+    expect(mobileAppCallback(`https://example.test/?state=${state}&code=${code}`, { redirect_uri: 'https://example.test/', state })).toBeNull()
   })
 })

@@ -26,6 +26,7 @@ const m = vi.hoisted(() => ({
   refresh: vi.fn(),
   logout: vi.fn(),
   replace: vi.fn(),
+  query: {} as Record<string, unknown>,
   store: {
     user: { totp_enabled: false } as Record<string, unknown>,
     allowedMfaMethods: ['totp'] as Array<'passkey' | 'totp'>,
@@ -80,7 +81,7 @@ vi.mock('@/security/domainLogin', () => ({
   pendingCanonicalDomainLoginQuery: () => ({ domain_login_request: 'r'.repeat(43), state: 's'.repeat(43) }),
 }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
+  useRoute: () => ({ query: m.query }),
   useRouter: () => ({ replace: m.replace }),
 }))
 vi.mock('vue-i18n', () => ({
@@ -103,6 +104,7 @@ beforeEach(() => {
   m.store.mustSetupMfa = false
   m.store.mustSetupTotp = false
   m.store.shouldOfferMfa = false
+  m.query = {}
   m.totpSetup.mockResolvedValue({ secret: 'S', uri: 'otpauth://x', qr_data_uri: 'data:,' })
 })
 
@@ -181,6 +183,25 @@ describe('ForcedMfaSetup — dobrovolná nabídka vs. vynucené MFA', () => {
     // Bez serverového zápisu by se nabídka vrátila při dalším přihlášení.
     expect(m.dismissMfaOffer).toHaveBeenCalledTimes(1)
     expect(m.replace).toHaveBeenCalledWith('/')
+  })
+
+  it('po nastavení pokračuje jen na ověřený návrat do mobilní aplikace', async () => {
+    const mobile = `/oauth/continue?${new URLSearchParams({ target: `/api/auth/mobile/authorize?${new URLSearchParams({
+      provider: 'google', state: 'a'.repeat(64), code_challenge: 'c'.repeat(43), redirect_uri: 'myucto://oauth/callback',
+    })}` })}`
+    m.store.shouldOfferMfa = true
+    m.dismissMfaOffer.mockResolvedValue({ dismissed: true })
+    for (const [returnTo, expected] of [[mobile, mobile], ['/invoices', '/'], ['https://example.test/x', '/'],
+      [mobile.replace('myucto%253A', 'https%253A'), '/']]) {
+      m.replace.mockClear()
+      m.query = { return_to: returnTo }
+      const wrapper = mountPage()
+      await flushPromises()
+      await wrapper.get('[data-test="mfa-skip"]').trigger('click')
+      await flushPromises()
+      expect(m.replace).toHaveBeenCalledWith(expected)
+      wrapper.unmount()
+    }
   })
 
   it('selhání zápisu uživatele do aplikace nepustí a chybu ukáže', async () => {

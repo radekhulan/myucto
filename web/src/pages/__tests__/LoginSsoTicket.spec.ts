@@ -44,6 +44,8 @@ beforeEach(() => {
   resetSsoState()
   m.query = {}
   m.auth.isAuthenticated = false
+  m.auth.shouldOfferMfa = false
+  m.auth.mustSetupMfa = false
   m.auth.refresh.mockResolvedValue(false)
   window.history.replaceState(null, '', '/login')
 })
@@ -60,6 +62,28 @@ it('lístek z fragmentu přečte, z adresy hned odstraní a přihlášení dokon
   expect(m.auth.login).toHaveBeenCalledWith('', '', undefined, undefined, expect.objectContaining({ ssoTicket: TICKET }))
   expect(m.push).toHaveBeenCalledWith('/invoices?x=1')
   wrapper.unmount()
+})
+
+it('přihlášení z mobilní aplikace přeskočí nabídku MFA a vynucené nastavení vrátí do aplikace', async () => {
+  const mobile = `/oauth/continue?${new URLSearchParams({ target: `/api/auth/mobile/authorize?${new URLSearchParams({
+    provider: 'google', state: 'a'.repeat(64), code_challenge: 'c'.repeat(43), redirect_uri: 'myucto://oauth/callback',
+  })}` })}`
+  for (const [returnTo, offer, forced, expected] of [
+    [mobile, true, false, mobile],
+    [mobile, false, true, `/setup-mfa?${new URLSearchParams({ return_to: mobile })}`],
+    ['/invoices', true, false, '/setup-mfa'],
+    ['/invoices', false, true, '/setup-mfa'],
+  ] as const) {
+    m.push.mockClear()
+    m.auth.shouldOfferMfa = offer
+    m.auth.mustSetupMfa = forced
+    arriveWithTicket(`&return_to=${encodeURIComponent(returnTo)}`)
+    m.auth.login.mockResolvedValueOnce({ id: 1 })
+    const wrapper = mount(Login)
+    await flushPromises()
+    expect(m.push).toHaveBeenCalledWith(expected)
+    wrapper.unmount()
+  }
 })
 
 it('krok TOTP odešle znovu sso_ticket místo e-mailu a hesla', async () => {

@@ -79,6 +79,17 @@ describe('router guard vynuceného nastavení MFA', () => {
     sessionStorage.clear()
   })
 
+  it('návrat do mobilní aplikace přenese přes vynucené nastavení MFA, jiný cíl ne', async () => {
+    signIn({ must_setup_mfa: true })
+    const target = `/api/auth/mobile/authorize?${new URLSearchParams({
+      provider: 'google', state: 'a'.repeat(64), code_challenge: 'c'.repeat(43), redirect_uri: 'myucto://oauth/callback',
+    })}`
+    const mobile = resolveTarget({ path: '/oauth/continue', query: { target } })
+    expect(await authorizationGuard(mobile)).toEqual({ name: 'setup-mfa', query: { return_to: mobile.fullPath } })
+    const foreign = resolveTarget({ path: '/oauth/continue', query: { target: target.replace('myucto', 'https') } })
+    expect(await authorizationGuard(foreign)).toEqual({ name: 'setup-mfa' })
+  })
+
   it('pustí účet s must_setup_mfa na setup-mfa a nevrátí ho domů', async () => {
     signIn({ must_setup_mfa: true })
 

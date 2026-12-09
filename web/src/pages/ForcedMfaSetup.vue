@@ -21,6 +21,7 @@ import {
 import { takeTotpEnrollment } from '@/security/totpEnrollment'
 import { testRegisteredPasskey } from '@/security/passkeyTest'
 import { useSsoEnforcement } from '@/composables/useSsoEnforcement'
+import { isMobileAuthorizeReturn } from '@/security/oidc'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -55,7 +56,8 @@ async function continueAfterSetup(): Promise<void> {
     }
     return
   }
-  await router.replace(auth.isInstanceAdmin ? '/instance-admin' : '/')
+  const returnTo = route.query.return_to
+  await router.replace(isMobileAuthorizeReturn(returnTo) ? returnTo : auth.isInstanceAdmin ? '/instance-admin' : '/')
 }
 
 // Vynucená varianta odsud nepustí jinam než odhlášením; nabídka ano. Rozhoduje

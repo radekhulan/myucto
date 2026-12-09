@@ -21,6 +21,7 @@ import { workspaceShellRoutes } from './workspaceShellRoutes'
 import { switchSupplierForDeepLink } from './supplierDeepLink'
 import { isInstanceAdminRouteName } from '@/security/instanceAdminRoutePolicy'
 import { beginSsoRenewal, ssoRenewalDue, ssoRenewalPending } from '@/security/ssoRenewal'
+import { isMobileAuthorizeReturn } from '@/security/oidc'
 import { getWindowSupplierScope } from '@/workspace/supplierContext'
 import { payrollStartPeriodGuard } from './payrollStartPeriodGuard'
 import {
@@ -593,7 +594,7 @@ export async function authorizationGuard(
   const mfaSetupRoute = to.matched.some((r) => r.meta.mfaSetupOnly)
   const mustSetupMfa = auth.mustSetupMfa || auth.mustSetupTotp
   if (auth.isAuthenticated && mustSetupMfa && !mfaSetupRoute && requiresAuth) {
-    return { name: 'setup-mfa' }
+    return isMobileAuthorizeReturn(to.fullPath) ? { name: 'setup-mfa', query: { return_to: to.fullPath } } : { name: 'setup-mfa' }
   }
   // Dobrovolná nabídka (`should_offer_mfa`) stránku POUZE otevírá — sem uživatele
   // posílá jen Login/ResetPassword po přihlášení, guard nikdy. Kdyby nabídka

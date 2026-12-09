@@ -41,6 +41,7 @@ import {
 } from '@/security/clientRoutePolicy'
 import {
   captureSsoLoginTicket,
+  mobileLoginTarget,
   ssoErrorCode,
   ssoLoginUrl,
   takeSsoLoginTicket,
@@ -291,8 +292,11 @@ onMounted(async () => {
  * vlastní klientské doméně vede /setup-mfa přes handoff zpět na canonical login
  * (WebAuthn ceremony nesmí běžet na cizím originu), a to je na pouhou nabídku
  * nepřiměřené. Nabídka nezmizí — server ji drží, dokud ji uživatel neodmítne.
+ * Přihlášení z mobilní aplikace nabídku přeskočí a vrátí se do aplikace.
  */
 function postLoginTarget(fallback: string): string {
+  const mobile = mobileLoginTarget(fallback, auth.mustSetupMfa || auth.mustSetupTotp)
+  if (mobile !== null) return mobile
   if (auth.isInstanceAdmin && !auth.mustSetupMfa && !auth.mustSetupTotp && !auth.shouldOfferMfa) return '/instance-admin'
   if (auth.mustSetupMfa || auth.mustSetupTotp) return '/setup-mfa'
   if (auth.domainContext?.locked) return fallback

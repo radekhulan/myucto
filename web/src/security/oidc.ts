@@ -73,6 +73,76 @@ export function ssoReturnPath(path: string | null | undefined, fallback = '/'): 
   return clean
 }
 
+// ── Návrat do mobilní aplikace ────────────────────────────────────────────
+
+/**
+ * Mobilní aplikace zahajuje webové přihlášení s návratem
+ * `/oauth/continue?target=/api/auth/mobile/authorize?…` a výsledek přijímá jen
+ * na pevných adresách (MobileOidcReturn::REDIRECTS na backendu).
+ */
+export const MOBILE_APP_REDIRECTS = ['myucto://oauth/callback', 'myucto-dev://oauth/callback'] as const
+const MOBILE_CONTINUE_PATH = '/oauth/continue'
+const MOBILE_AUTHORIZE_PREFIX = '/api/auth/mobile/authorize?'
+const MOBILE_STATE = /^[a-f0-9]{64}$/
+
+export interface MobileAppTarget {
+  redirect_uri: string
+  state: string
+}
+
+/** Adresa aplikace a `state` z návratové cesty webového přihlášení, jinak null. */
+export function mobileAppTarget(path: unknown): MobileAppTarget | null {
+  if (typeof path !== 'string' || ssoReturnPath(path, '') !== path) return null
+  const query = path.indexOf('?')
+  if (query < 0 || path.slice(0, query) !== MOBILE_CONTINUE_PATH) return null
+  const target = new URLSearchParams(path.slice(query + 1)).get('target')
+  if (target === null || !target.startsWith(MOBILE_AUTHORIZE_PREFIX)) return null
+  const params = new URLSearchParams(target.slice(MOBILE_AUTHORIZE_PREFIX.length))
+  const redirect = params.get('redirect_uri') ?? ''
+  const state = params.get('state') ?? ''
+  if (!(MOBILE_APP_REDIRECTS as readonly string[]).includes(redirect) || !MOBILE_STATE.test(state)) return null
+  return { redirect_uri: redirect, state }
+}
+
+export function isMobileAuthorizeReturn(path: unknown): path is string {
+  return mobileAppTarget(path) !== null
+}
+
+/**
+ * Kam po přihlášení s návratem do mobilní aplikace: nabídka MFA se přeskočí
+ * (ukáže se při příštím přihlášení do webu), vynucené nastavení MFA proběhne
+ * a pak se pokračuje na stejný návrat. Pro jiné cesty null.
+ */
+export function mobileLoginTarget(returnPath: string, mustSetupMfa: boolean): string | null {
+  if (!isMobileAuthorizeReturn(returnPath)) return null
+  return mustSetupMfa ? `/setup-mfa?${new URLSearchParams({ return_to: returnPath })}` : returnPath
+}
+
+/**
+ * Adresa pro návrat do aplikace z mobilní autorizace: povolená adresa, stejný
+ * `state` a buď kód, nebo kód chyby. Jinak null.
+ */
+export function mobileAppCallback(location: unknown, expected: MobileAppTarget): string | null {
+  if (typeof location !== 'string') return null
+  let url: URL
+  try {
+    url = new URL(location)
+  } catch {
+    return null
+  }
+  const code = url.searchParams.get('code')
+  const error = url.searchParams.get('error')
+  if (!(MOBILE_APP_REDIRECTS as readonly string[]).includes(expected.redirect_uri)
+    || `${url.protocol}//${url.host}${url.pathname}` !== expected.redirect_uri
+    || url.username || url.password || url.hash || url.searchParams.get('state') !== expected.state
+    || (code === null) === (error === null)
+    || (code !== null && !/^[a-f0-9]{64}$/.test(code))
+    || (error !== null && !/^[a-z_]{1,64}$/.test(error))) {
+    return null
+  }
+  return location
+}
+
 export function ssoLoginUrl(provider: string, returnTo?: string | null): string {
   const params = new URLSearchParams({ return_to: ssoReturnPath(returnTo) })
   return `/api/auth/oidc/${encodeURIComponent(provider)}/login?${params}`

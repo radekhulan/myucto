@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { authApi } from '@/api/auth'
 import { api } from '@/api/client'
 import { getCredential, isWebAuthnAvailable, webAuthnErrorKey } from '@/security/webauthn'
+import { mobileAppCallback, type MobileAppTarget } from '@/security/oidc'
 
 type Method = 'passkey' | 'totp' | 'password'
 
@@ -34,10 +35,31 @@ const companyId = ref<number>()
 const password = ref('')
 const code = ref('')
 const deepLink = ref('')
+const appError = ref(false)
 const passkeyAvailable = isWebAuthnAvailable()
 let params: Record<string, string> = {}
 
+function appTarget(): MobileAppTarget {
+  return { redirect_uri: params.redirect_uri ?? '', state: params.state ?? '' }
+}
+
+function returnToApp(location: string, failed: boolean) {
+  appError.value = failed
+  deepLink.value = location
+  window.location.assign(location)
+}
+
+// Chyby, se kterými uživatel v prohlížeči nic neudělá, vrací server i s adresou
+// návratu do aplikace. Kdyby prohlížeč navigaci zablokoval, zůstane tlačítko.
 function showError(reason: unknown) {
+  const failure = (reason as { response?: { data?: { error?: { message?: unknown; redirect_url?: unknown } } } } | null)
+    ?.response?.data?.error
+  const callback = mobileAppCallback(failure?.redirect_url, appTarget())
+  if (callback !== null) {
+    error.value = typeof failure?.message === 'string' && failure.message !== '' ? failure.message : t('mobile_authorize.failed')
+    returnToApp(callback, true)
+    return
+  }
   const key = webAuthnErrorKey(reason)
   error.value = key ? t(key) : t('mobile_authorize.failed')
 }
@@ -78,14 +100,11 @@ onMounted(async () => {
 })
 
 function openApp(location: string) {
-  const target = new URL(location)
-  if (!['myucto:', 'myucto-dev:'].includes(target.protocol) || `${target.protocol}//${target.host}${target.pathname}` !== params.redirect_uri
-    || target.username || target.password || target.hash || target.searchParams.get('state') !== params.state
-    || !/^[a-f0-9]{64}$/.test(target.searchParams.get('code') ?? '')) {
+  const callback = mobileAppCallback(location, appTarget())
+  if (callback === null || !new URL(callback).searchParams.has('code')) {
     throw new Error('Invalid mobile callback')
   }
-  deepLink.value = location
-  window.location.assign(location)
+  returnToApp(callback, false)
 }
 
 async function selectCompany() {
@@ -144,7 +163,7 @@ async function confirm(method: Method) {
     <p v-if="error" role="alert" class="text-danger-700">{{ error }}</p>
     <p v-if="busy && !companies" role="status">{{ t('mobile_authorize.loading') }}</p>
     <a v-if="deepLink" :href="deepLink" class="inline-block rounded bg-primary-600 px-4 py-2 text-white">
-      {{ t('mobile_authorize.open_app') }}
+      {{ t(appError ? 'mobile_authorize.back_to_app' : 'mobile_authorize.open_app') }}
     </a>
     <template v-else-if="companies">
       <p>{{ companies.email }}</p>
