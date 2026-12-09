@@ -59,11 +59,11 @@ const forecastLoading = ref(false)
 const forecastError = ref(false)
 let dashboardRequest: AbortController | undefined
 
-async function loadForecast(signal: AbortSignal) {
+async function loadForecast(signal: AbortSignal, request?: Promise<CashflowForecast[]>) {
   forecastLoading.value = true
   forecastError.value = false
   try {
-    const result = await dashboardApi.cashflow(signal)
+    const result = await (request ?? dashboardApi.cashflow(signal))
     if (!signal.aborted) forecast.value = result
   } catch {
     if (!signal.aborted) forecastError.value = true
@@ -89,6 +89,10 @@ async function loadSummary() {
   const { signal } = request
   forecastLoading.value = false
   forecastError.value = false
+  // Výhled nezávisí na přehledu, proto se načítá souběžně; použije se, až přehled
+  // ukáže, že firma má data, a do té doby se ukazuje stejně jako dřív.
+  const forecastRequest = dashboardApi.cashflow(signal)
+  forecastRequest.catch(() => {})
   try {
     const data = await dashboardApi.overview(signal)
     if (signal.aborted) return
@@ -96,7 +100,7 @@ async function loadSummary() {
     loading.value = false
     if (!hasAnyData.value) return
     if (data.cashflow_forecast !== undefined) forecast.value = data.cashflow_forecast
-    else await loadForecast(signal)
+    else await loadForecast(signal, forecastRequest)
   } catch (e: any) {
     if (!signal.aborted) error.value = e?.response?.data?.error?.message || t('errors.generic')
   } finally {

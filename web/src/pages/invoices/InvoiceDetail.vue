@@ -411,53 +411,53 @@ async function load() {
   stockDocumentsError.value = ''
   stockDocumentsLoading.value = stockIntegrationVisible.value
   openingBalance.reset()
+  const current = () => generation === loadGeneration
+  // Dotazy, které potřebují jen id z URL, startují spolu s načtením dokladu; výsledek
+  // se ale použije až po úspěšném načtení dokladu, stejně jako dřív.
+  const invoiceRequest = invoicesApi.get(invoiceId)
+  const invoiceReady = invoiceRequest.then(() => current(), () => false)
+  const afterInvoice = <T>(request: Promise<T>, apply: (value: T) => void, fail?: () => void) => {
+    Promise.all([invoiceReady, request]).then(
+      ([ok, value]) => { if (ok && current()) apply(value) },
+      async () => { if (await invoiceReady && current()) fail?.() },
+    )
+  }
+  const signatureProfilesRequest = auth.canWrite('invoices') ? loadSignatureProfiles() : null
+  afterInvoice(invoicesApi.activity(invoiceId), a => { activity.value = a })
+  afterInvoice(invoicesApi.getWorkReport(invoiceId), async wr => {
+    workReport.value = wr
+    await signatureProfilesRequest
+    if (current() && wr && canManageSignatureSelection.value) loadSignatureSelection('work_report')
+  })
+  afterInvoice(invoicesApi.listPdfs(invoiceId), items => { pdfHistory.value = items })
+  // SMTP analýza — jen pro admina; levný probe, zda je log analýza zapnutá.
+  if (auth.isSuperadmin) {
+    afterInvoice(adminApi.smtpLogStatus(), st => { smtpEnabled.value = st.enabled }, () => { smtpEnabled.value = false })
+  }
+  afterInvoice(invoicesApi.listAttachments(invoiceId), items => {
+    attachments.value = items
+    if (items.length > 0) attachmentsOpen.value = true
+  })
+  if (stockIntegrationVisible.value) void loadStockDocuments(invoiceId, generation, invoiceReady)
   try {
-    const loadedInvoice = await invoicesApi.get(invoiceId)
-    if (generation !== loadGeneration) return
+    const loadedInvoice = await invoiceRequest
+    if (!current()) return
     invoice.value = loadedInvoice
     void openingBalance.load(invoiceId)
   } catch (e) {
-    if (generation !== loadGeneration) return
+    if (!current()) return
     error.value = apiErrorMessage(e)
     stockDocumentsLoading.value = false
     return
   } finally {
-    if (generation === loadGeneration) loading.value = false
+    if (current()) loading.value = false
   }
-  if (auth.canWrite('invoices')) {
-    await loadSignatureProfiles()
-    if (generation !== loadGeneration) return
+  loadPayments(invoiceId, generation)
+  if (signatureProfilesRequest) {
+    await signatureProfilesRequest
+    if (!current()) return
     if (hasPdfSigningProfiles.value) loadSignatureSelection('invoice')
   }
-  // Activity log + work report + PDF historie (parallel, ne blokuje UI)
-  invoicesApi.activity(invoiceId)
-    .then(a => { if (generation === loadGeneration) activity.value = a })
-    .catch(() => {})
-  invoicesApi.getWorkReport(invoiceId)
-    .then(wr => {
-      if (generation !== loadGeneration) return
-      workReport.value = wr
-      if (wr && canManageSignatureSelection.value) loadSignatureSelection('work_report')
-    })
-    .catch(() => {})
-  invoicesApi.listPdfs(invoiceId)
-    .then(items => { if (generation === loadGeneration) pdfHistory.value = items })
-    .catch(() => {})
-  // SMTP analýza — jen pro admina; levný probe, zda je log analýza zapnutá.
-  if (auth.isSuperadmin) {
-    adminApi.smtpLogStatus()
-      .then(s => { if (generation === loadGeneration) smtpEnabled.value = s.enabled })
-      .catch(() => { if (generation === loadGeneration) smtpEnabled.value = false })
-  }
-  invoicesApi.listAttachments(invoiceId)
-    .then(items => {
-      if (generation !== loadGeneration) return
-      attachments.value = items
-      if (items.length > 0) attachmentsOpen.value = true
-    })
-    .catch(() => {})
-  loadPayments(invoiceId, generation)
-  if (stockIntegrationVisible.value) void loadStockDocuments(invoiceId, generation)
 }
 
 // ───── Sklad (Epic SKLAD) — karta „Sklad" ──────────────────────────────
@@ -469,11 +469,13 @@ const sourceReceipts = ref<StockDocument[]>([])
 const stockCardDocuments = computed(() => [...stockDocuments.value, ...sourceReceipts.value])
 const stockIntegrationVisible = computed(() => stockEnabled.value && auth.canRead('stock'))
 
-async function loadStockDocuments(invoiceId = Number(route.params.id), generation = loadGeneration) {
+async function loadStockDocuments(invoiceId = Number(route.params.id), generation = loadGeneration, invoiceReady: Promise<boolean> = Promise.resolve(true)) {
   stockDocumentsLoading.value = true
   stockDocumentsError.value = ''
   try {
-    const [docs, receipts] = await Promise.allSettled([stockApi.documentsForInvoice(invoiceId), stockApi.sourceReceipts(invoiceId)])
+    const request = Promise.allSettled([stockApi.documentsForInvoice(invoiceId), stockApi.sourceReceipts(invoiceId)])
+    if (!await invoiceReady || generation !== loadGeneration) return
+    const [docs, receipts] = await request
     if (generation !== loadGeneration) return
     // Výpadek jednoho seznamu nesmí schovat ten druhý.
     stockDocuments.value = docs.status === 'fulfilled' ? docs.value : []

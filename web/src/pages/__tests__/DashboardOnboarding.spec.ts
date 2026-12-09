@@ -25,13 +25,12 @@ describe('dashboard onboarding', () => {
     const data = { ...exampleOverview(hasPurchases), cashflow_forecast: [] }
     summary.mockResolvedValue(data)
     overview.mockResolvedValue(data)
-    cashflow.mockClear()
+    cashflow.mockReset().mockResolvedValue([])
     const wrapper = shallowMount(Dashboard)
     await flushPromises()
     expect(wrapper.findComponent({ name: 'OnboardingGuide' }).exists()).toBe(!hasPurchases)
     expect(wrapper.find('h1').exists()).toBe(hasPurchases)
     if (hasPurchases) expect(wrapper.find('h1').text()).toBe('Testovací firma')
-    expect(cashflow).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -55,6 +54,34 @@ describe('dashboard onboarding', () => {
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('Testovací firma')
     expect(wrapper.text()).toContain('23756')
+    wrapper.unmount()
+  })
+
+  it('requests overview and cashflow together without waiting for the overview', async () => {
+    let resolveOverview: (value: unknown) => void = () => {}
+    overview.mockReset().mockImplementation(() => new Promise(resolve => { resolveOverview = resolve }))
+    cashflow.mockReset().mockResolvedValue([{ currency: 'CZK', in_30: 4321 }])
+
+    const wrapper = shallowMount(Dashboard)
+    expect(overview).toHaveBeenCalledTimes(1)
+    expect(cashflow).toHaveBeenCalledTimes(1)
+
+    resolveOverview(exampleOverview(true))
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Testovací firma')
+    expect(wrapper.text()).toContain('4321')
+    expect(cashflow).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('an empty company ignores the forecast and a failed forecast does not break the overview', async () => {
+    overview.mockReset().mockResolvedValue(exampleOverview(false))
+    cashflow.mockReset().mockRejectedValue(new Error('Unavailable'))
+
+    const wrapper = shallowMount(Dashboard)
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'OnboardingGuide' }).exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('common.retry')
     wrapper.unmount()
   })
 })

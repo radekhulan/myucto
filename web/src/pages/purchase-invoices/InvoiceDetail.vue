@@ -408,23 +408,26 @@ async function load() {
   stockError.value = ''
   stockLoading.value = stockIntegrationVisible.value
   openingBalance.reset()
+  const current = () => generation === loadGeneration
+  // Historie a sklad potřebují jen id z URL: startují spolu s dokladem, výsledek se
+  // použije až po jeho úspěšném načtení.
+  const invoiceRequest = purchaseInvoicesApi.get(purchaseInvoiceId)
+  const invoiceReady = invoiceRequest.then(() => current(), () => false)
+  Promise.all([invoiceReady, purchaseInvoicesApi.activity(purchaseInvoiceId)])
+    .then(([ok, a]) => { if (ok && current()) activity.value = a })
+    .catch(() => {})
+  if (stockIntegrationVisible.value) void loadStockIntegration(purchaseInvoiceId, generation, invoiceReady)
   try {
-    const loadedInvoice = await purchaseInvoicesApi.get(purchaseInvoiceId)
-    if (generation !== loadGeneration) return
+    const loadedInvoice = await invoiceRequest
+    if (!current()) return
     invoice.value = loadedInvoice
     void openingBalance.load(purchaseInvoiceId)
   } catch (e) {
-    if (generation !== loadGeneration) return
+    if (!current()) return
     error.value = apiErrorMessage(e)
   } finally {
-    if (generation === loadGeneration) loading.value = false
+    if (current()) loading.value = false
   }
-  if (generation !== loadGeneration || !invoice.value) return
-  // Activity log paralel — ne-blokuje main load
-  purchaseInvoicesApi.activity(purchaseInvoiceId)
-    .then(a => { if (generation === loadGeneration) activity.value = a })
-    .catch(() => {})
-  if (stockIntegrationVisible.value) void loadStockIntegration(purchaseInvoiceId, generation)
 }
 
 // ───── Sklad (Epic SKLAD) — příjem na sklad z PF ───────────────────────
@@ -438,14 +441,17 @@ const stockReceivedTotal = computed(() => (stockProposal.value?.lines ?? []).red
 const stockRequestedTotal = computed(() => (stockProposal.value?.lines ?? []).reduce((s, l) => s + Number(l.quantity), 0))
 const stockFullyReceived = computed(() => !!stockProposal.value && stockRequestedTotal.value > 0 && stockReceivedTotal.value >= stockRequestedTotal.value)
 const hasStockReceiptLines = computed(() => stockProposal.value?.has_lines_to_receive === true)
-async function loadStockIntegration(purchaseInvoiceId = id.value, generation = loadGeneration) {
+async function loadStockIntegration(purchaseInvoiceId = id.value, generation = loadGeneration, invoiceReady: Promise<boolean> = Promise.resolve(true)) {
   stockLoading.value = true
   stockError.value = ''
   try {
-    const [proposal, receipts] = await Promise.all([
+    const request = Promise.all([
       stockApi.receiptPropose(purchaseInvoiceId),
       stockApi.receiptList(purchaseInvoiceId),
     ])
+    request.catch(() => {})
+    if (!await invoiceReady || generation !== loadGeneration) return
+    const [proposal, receipts] = await request
     if (generation !== loadGeneration) return
     stockProposal.value = proposal
     stockReceipts.value = receipts

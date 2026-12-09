@@ -6,7 +6,7 @@ vi.mock('@/api/client', () => ({ api: { get: (...args: unknown[]) => get(...args
 const switchTo = vi.fn().mockResolvedValue(undefined)
 vi.mock('@/composables/useSupplierSwitch', () => ({ useSupplierSwitch: () => ({ switchTo }) }))
 
-import { switchSupplierForDeepLink } from '../supplierDeepLink'
+import { resetLocateCache, switchSupplierForDeepLink } from '../supplierDeepLink'
 import { useSupplierStore } from '@/stores/supplier'
 
 function route(name: string, params: Record<string, string> = {}, query: Record<string, string> = {}) {
@@ -20,6 +20,7 @@ describe('odkaz na doklad jiné firmy', () => {
     localStorage.clear()
     setActivePinia(createPinia())
     get.mockReset()
+    resetLocateCache()
     switchTo.mockClear()
     useSupplierStore().setAvailable([{ id: 1 }, { id: 2 }] as never, 1)
   })
@@ -88,5 +89,28 @@ describe('odkaz na doklad jiné firmy', () => {
   it('routy bez dokladu ignoruje', async () => {
     await expect(switchSupplierForDeepLink(route('invoices'))).resolves.toBe(false)
     expect(get).not.toHaveBeenCalled()
+  })
+
+  it('dva průchody guardu na tentýž doklad se ptají na vlastníka jen jednou', async () => {
+    let resolve!: (value: unknown) => void
+    get.mockReturnValue(new Promise(r => { resolve = r }))
+
+    const first = switchSupplierForDeepLink(route('invoice-detail', { id: '77' }))
+    const second = switchSupplierForDeepLink(route('invoice-detail', { id: '77' }))
+    resolve({ data: { supplier_id: 1 } })
+
+    await expect(first).resolves.toBe(false)
+    await expect(second).resolves.toBe(false)
+    await expect(switchSupplierForDeepLink(route('invoice-edit', { id: '77' }))).resolves.toBe(false)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('jiný doklad se ptá znovu', async () => {
+    get.mockResolvedValue({ data: { supplier_id: 1 } })
+
+    await switchSupplierForDeepLink(route('invoice-detail', { id: '77' }))
+    await switchSupplierForDeepLink(route('invoice-detail', { id: '78' }))
+
+    expect(get).toHaveBeenCalledTimes(2)
   })
 })
