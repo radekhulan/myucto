@@ -477,8 +477,8 @@ Vygenerované PDF obsahuje:
 7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**. Nenulová DPH se zobrazuje
    se znaménkem i u dobropisu, včetně přepočtu do CZK.
    Faktura s pozastávkou ([§ 15.9.4](15_Faktura_editor.md#1594-sumar-vpravo)) má pod
-   **CELKEM** řádek **Pozastávka 10 % (splatná 30. 6. 2027)**, u pozastávky bez data
-   „do dokončení díla“, se zápornou částkou, pod ním **K úhradě nyní**. Po částečné úhradě
+   **CELKEM** řádek **Pozastávka 10 %** se zápornou částkou a pod popiskem menším písmem
+   „splatná 30. 6. 2027“, u pozastávky bez data „do dokončení díla“; pod ním **K úhradě nyní**. Po částečné úhradě
    následují **Uhrazeno**, **Zbývá uhradit nyní** a **Pozastávka k úhradě později**, pod
    nimi případná poznámka k pozastávce. CELKEM a rozpis DPH zůstávají beze změny. Anglická
    faktura tiskne Retention, Amount due now a until completion of the work.

@@ -673,7 +673,7 @@
         <tr class="advance retention">
           <td class="tot-label">
             {{ t('Pozastávka', 'Retention') }}{% if retention.percent is not null %} {{ retention.percent|number_format(retention.percent == retention.percent|round(0) ? 0 : 2, decimal_sep, thousand_sep) }}&nbsp;%{% endif %}
-            <span class="retention-due">({% if retention.due_date %}{{ t('splatná', 'due') }} {{ retention.due_date|date(date_format) }}{% else %}{{ t('do dokončení díla', 'until completion of the work') }}{% endif %})</span>
+            <br><span class="retention-due">{% if retention.due_date %}{{ t('splatná', 'due') }}&nbsp;{{ retention.due_date|date(date_format)|replace({' ': '&nbsp;'})|raw }}{% else %}{{ t('do dokončení díla', 'until completion of the work') }}{% endif %}</span>
           </td>
           <td class="tot-num nowrap">−{{ retention.amount|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
         </tr>
