@@ -9,6 +9,7 @@ use MyInvoice\Service\Automation\AutomationRecommendationApplier;
 use MyInvoice\Service\Automation\AutomationRecommendationCache;
 use MyInvoice\Service\Automation\AutomationRecommendationService;
 use MyInvoice\Service\Automation\BankRuleOrigin;
+use MyInvoice\Service\Automation\SafeAutoModeService;
 use MyInvoice\Service\Automation\UnevaluatedBankMovements;
 use MyInvoice\Tests\Integration\Accounting\Bank\BankPostingTestCase;
 use PHPUnit\Framework\Attributes\Group;
@@ -143,6 +144,39 @@ final class AutomationRecommendationStateTest extends BankPostingTestCase
             [$wizard => 'wizard', $learned => 'learning', $fromTx => 'transaction'],
             $origins->forRules($this->supplierId, [$wizard, $learned, $fromTx, $unknown]),
         );
+    }
+
+    public function testSafeFeeRuleSwitchesToAutoOnlyWhenPolicyAllows(): void
+    {
+        $ruleId = $this->ruleRepo->insert($this->supplierId, [
+            'name' => '__TEST Poplatek', 'direction' => 'outgoing', 'is_active' => true,
+            'counterparty_account' => null, 'counterparty_bank' => null, 'counterparty_prefix' => null,
+            'variable_symbol' => null, 'message_contains' => '__test poplatek', 'amount_min' => null, 'amount_max' => null,
+            'debit_account_code' => '568', 'credit_account_code' => '221', 'priority' => 100,
+            'applies_currency' => 'CZK', 'mode' => 'suggest',
+        ], $this->userId);
+        $this->db->pdo()->prepare('UPDATE bank_posting_rules SET hit_count=5 WHERE id=?')->execute([$ruleId]);
+        $policy = $this->db->pdo()->prepare('INSERT INTO auto_posting_policy (supplier_id,operation_type,level) VALUES (?,?,?)
+            ON DUPLICATE KEY UPDATE level=VALUES(level)');
+        $policy->execute([$this->supplierId, 'bank.fee', 'suggest']);
+        $safeAuto = $this->container->get(SafeAutoModeService::class);
+
+        $candidate = array_column($safeAuto->candidates($this->supplierId), null, 'rule_id')[$ruleId];
+        self::assertSame('bank.fee', $candidate['category']);
+        self::assertFalse($candidate['can_enable'], 'Politika firmy má přednost, automatiku nepovolí.');
+        try {
+            $safeAuto->enable($this->supplierId, $ruleId, $this->userId);
+            self::fail('Bez povolené automatiky v politice se pravidlo nepřepne.');
+        } catch (\DomainException $e) {
+            self::assertSame('policy_not_auto', $e->getMessage());
+        }
+
+        $policy->execute([$this->supplierId, 'bank.fee', 'auto']);
+        self::assertSame(['rule_id' => $ruleId, 'category' => 'bank.fee'], $safeAuto->enable($this->supplierId, $ruleId, $this->userId));
+        $rule = $this->ruleRepo->find($this->supplierId, $ruleId);
+        self::assertSame('auto', $rule['mode']);
+        self::assertSame('bank.fee', $rule['operation_type']);
+        self::assertNotContains($ruleId, array_column($safeAuto->candidates($this->supplierId), 'rule_id'));
     }
 
     private function repeatedService(string $account): int
