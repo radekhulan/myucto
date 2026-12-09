@@ -343,6 +343,19 @@ final class MatchCandidateProvider
         if ($proforma) $flags[] = 'proforma';
         if ($signals === [] || (!isset($signals['amount_remaining']) && !$vsExact && !$promoted)) return null;
         $isIssued = (string) $row['candidate_type'] === 'invoice';
+        // Platební brána nebo banka pošle fakturu (s VS nebo číslem ve zprávě) nižší
+        // o stržený poplatek: nabídne se rozdíl zaúčtovat na 568 jako u více faktur.
+        // Nedoplatek od samotného odběratele poplatek není, proto jen u brány/banky.
+        $fee = null;
+        if ($isIssued && $incoming && !$fx && !$amountExact && $txCurrency === self::LOCAL_CURRENCY
+            && ($vsExact || isset($signals['invoice_no_in_message']))
+            && PaymentGatewayCounterparty::matches((string) ($tx['counterparty_name'] ?? ''), $message)) {
+            $gap = round($converted - $amount, 2);
+            if ($gap > self::AMOUNT_TOLERANCE && $gap <= round($converted * 0.03, 2)) {
+                $fee = $gap;
+                $flags[] = 'fee_gap';
+            }
+        }
         return [
             'type' => $isIssued ? 'invoice' : 'purchase_invoice',
             'invoice_id' => $isIssued ? (int) $row['id'] : null,
@@ -350,7 +363,7 @@ final class MatchCandidateProvider
             'purchase_invoice_id' => $isIssued ? null : (int) $row['id'],
             'signals' => $signals,
             'flags' => array_values(array_unique($flags)),
-            'fee_amount' => null,
+            'fee_amount' => $fee,
             'overpayment_amount' => $overpayment > $tol ? round($overpayment, 2) : null,
             'display' => [
                 'ref' => ($row['ref'] ?? '') !== '' ? (string) $row['ref'] : null,

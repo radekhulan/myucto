@@ -215,6 +215,7 @@ viz [§ 95.11](95_Multi_supplier.md#9511-krok-za-krokem-smazat-firmu)); auditní
 | `cron-jmhz-source-monitor` | 1× denně 07:00; volitelný monitoring zdrojových specifikací, výchozí vypnutý (`payroll.jmhz_source_monitor`) |
 | `cron-generate-recurring-invoices` | 1× denně 06:30 |
 | `cron-generate-other-items` | 1× denně 06:35; opakované ostatní pohledávky a závazky |
+| `cron-generate-internal-documents` | 1× denně 06:40; opakované interní doklady |
 | `cron-payroll-document-worker` | každou minutu; fronta výplatních pásek a dalších mzdových dokumentů |
 | `cron-payroll-period-export-worker` | každou minutu; dokončení mzdových exportů na pozadí |
 | `cron-catalog-worker` | každou minutu; importy, přepočty a další úlohy katalogu na pozadí |

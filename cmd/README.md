@@ -74,6 +74,7 @@ má vždy přednost před oběma.
 | `cron-jmhz-source-monitor.{cmd,ps1,sh}` | Denní read-only sledování veřejných indexů dokumentace JMHZ MPSV/ČSSZ, aktualit, struktur EPO a stránek ČSSZ „Definice e-Podání" (NEMPRI, HZUPN, ELDP, REGZEC). Do **Systém → Plánované úlohy** ukládá konkrétní nový/změněný dokument, starou a novou verzi, URL a hash; nikdy samo neaktualizuje číselník (`--dry-run`) |
 | `cron-generate-recurring-invoices.{cmd,sh}` | Generování faktur ze šablon pravidelné fakturace; volitelné rovnou vystavení a odeslání klientovi (`--dry-run`) |
 | `cron-generate-other-items.{cmd,sh}` | Denní idempotentní generování konceptů ostatních pohledávek a závazků z aktivních rozvrhů (`--dry-run`); při výslovně zapnutém `auto_post` účtuje již vzniklé položky, budoucí ponechá jako koncepty |
+| `cron-generate-internal-documents.{cmd,sh}` | Denní idempotentní zakládání opakovaných interních dokladů s termínem do dneška (`--dry-run`); podle rozvrhu koncept, nebo rovnou zaúčtovaný doklad (při chybě zaúčtování zůstane koncept a důvod je u rozvrhu) |
 | `cron-automation-digest.{cmd,sh}` | Ranní souhrn kokpitu Automat podle nastavené hodiny (`--dry-run`, `--hour=N`) |
 | `cron-ai-worker.{cmd,sh}` | Zpracování fronty AI návrhů účtování (`--supplier=N`, `--limit=N`, `--dry-run`) |
 | `cron-catalog-worker.{cmd,sh}` | Dávkový přepočet cen, historické ocenění a příprava inventur; pokračuje od posledního dokončeného checkpointu |
@@ -174,6 +175,7 @@ při přidání nové citlivé cesty rozšiř seznam v něm i tady.
 | `cron-jmhz-source-monitor` | 1× denně; jen kontroluje veřejné podklady a vypíše diff, nic neaktualizuje | 07:00 |
 | `cron-generate-recurring-invoices` | 1× denně | 06:30 |
 | `cron-generate-other-items` | 1× denně | 06:35 |
+| `cron-generate-internal-documents` | 1× denně | 06:40 |
 | `cron-automation-digest` | každou hodinu v ranním okně | 06:00–08:00 |
 | `cron-ai-worker` | každých 10 minut | `*/10 * * * *` |
 | `cron-catalog-worker` | každou minutu | `* * * * *` |
@@ -278,6 +280,7 @@ schtasks /create /tn "MyUcto JmhzPoll"  /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cr
 schtasks /create /tn "MyUcto JmhzSourceMonitor" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-jmhz-source-monitor.cmd" /sc daily /st 07:00 /ru SYSTEM
 schtasks /create /tn "MyUcto Recurring"         /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-generate-recurring-invoices.cmd" /sc daily /st 06:30 /ru SYSTEM
 schtasks /create /tn "MyUcto Other Items"       /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-generate-other-items.cmd" /sc daily /st 06:35 /ru SYSTEM
+schtasks /create /tn "MyUcto Internal Documents" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-generate-internal-documents.cmd" /sc daily /st 06:40 /ru SYSTEM
 schtasks /create /tn "MyUcto AutomationDigest"  /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-automation-digest.cmd" /sc hourly /mo 1 /st 06:00 /et 08:59 /ru SYSTEM
 schtasks /create /tn "MyUcto AI Worker"         /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-ai-worker.cmd" /sc minute /mo 10 /ru SYSTEM
 schtasks /create /tn "MyUcto Catalog Worker" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-catalog-worker.cmd" /sc minute /mo 1 /ru SYSTEM
@@ -358,6 +361,7 @@ Edituj `crontab -e` (nebo `/etc/cron.d/myucto`):
   0  7  *   *   *    /var/www/myucto.cz/cmd/cron-jmhz-source-monitor.sh
  30  6  *   *   *    /var/www/myucto.cz/cmd/cron-generate-recurring-invoices.sh
  35  6  *   *   *    /var/www/myucto.cz/cmd/cron-generate-other-items.sh
+ 40  6  *   *   *    /var/www/myucto.cz/cmd/cron-generate-internal-documents.sh
   0  6-8 *   *   *    /var/www/myucto.cz/cmd/cron-automation-digest.sh
 */10 *  *   *   *    /var/www/myucto.cz/cmd/cron-ai-worker.sh
   *  *  *   *   *    /var/www/myucto.cz/cmd/cron-catalog-worker.sh

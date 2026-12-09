@@ -3651,6 +3651,16 @@ final class Routes
             $g->get   ('/internal-documents/number-series',         [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'internal']);
             $g->put   ('/internal-documents/number-series/default', [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'setInternalDefault']);
             $g->post  ('/internal-documents/from-entry/{id:[0-9]+}', [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'fromEntry']);
+            // Opakované interní doklady (migrace 2413).
+            $g->get   ('/internal-documents/schedules',                    [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'list']);
+            $g->post  ('/internal-documents/schedules',                    [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'create']);
+            $g->post  ('/internal-documents/schedules/preview',            [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'preview']);
+            $g->get   ('/internal-documents/schedules/candidates',         [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'candidates']);
+            $g->post  ('/internal-documents/schedules/candidates/{signature:[0-9a-f]{40}}/dismiss', [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'dismissCandidate']);
+            $g->get   ('/internal-documents/schedules/{id:[0-9]+}',        [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'get']);
+            $g->put   ('/internal-documents/schedules/{id:[0-9]+}',        [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'update']);
+            $g->delete('/internal-documents/schedules/{id:[0-9]+}',        [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'delete']);
+            $g->post  ('/internal-documents/schedules/{id:[0-9]+}/generate', [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'generate']);
             $g->get   ('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'get']);
             $g->put   ('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'update']);
             $g->delete('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'delete']);

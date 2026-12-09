@@ -17,6 +17,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
 import AccrualSourcePanel from '@/components/accounting/AccrualSourcePanel.vue'
 import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.vue'
+import InternalDocumentScheduleModal from '@/components/accounting/InternalDocumentScheduleModal.vue'
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 
@@ -43,6 +44,7 @@ const lockedAck = useLockedPeriodAck()
 
 const canWrite = computed(() => auth.canWrite('accounting.journal.write'))
 const canPost = computed(() => auth.canWrite('accounting.journal.post'))
+const repeatOpen = ref(false)
 // Smazání zaúčtovaného dokladu i se zápisem: stejná práva jako smazání zápisu v deníku.
 const canDeletePosted = computed(() => canWrite.value && canPost.value && auth.canWrite('accounting'))
 const postedDeletion = computed(() => doc.value?.posted_deletion ?? null)
@@ -202,6 +204,8 @@ const actions = computed<ActionItem[]>(() => {
       show: current.status === 'draft' && canWrite.value, to: { name: 'accounting-internal-document-edit', params: { id: id.value } } },
     { key: 'journal', label: t('internal_documents.open_journal'), icon: 'doc', tier: 'secondary', variant: 'primary',
       show: !!current.journal_entry_id, to: { name: 'accounting-journal', query: { entry_id: String(current.journal_entry_id) } } },
+    { key: 'repeat', label: t('internal_documents.schedules.repeat'), icon: 'cycle', tier: 'secondary', variant: 'neutral',
+      show: canWrite.value && (current.lines?.length ?? 0) > 0, disabled: busy.value, run: () => { repeatOpen.value = true } },
     { key: 'accounting_document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', variant: 'neutral',
       // Stejné podmínky jako server; v otevřené záložce se firma mezitím mohla přepnout na daňovou evidenci.
       show: current.status !== 'draft' && auth.hasCommercialFeatures && auth.canRead('accounting')
@@ -402,5 +406,12 @@ onMounted(load)
         </div>
       </template>
     </Modal>
+
+    <InternalDocumentScheduleModal
+      v-if="repeatOpen && doc"
+      :source="{ id: doc.id, title: doc.title, document_date: doc.document_date }"
+      @close="repeatOpen = false"
+      @saved="repeatOpen = false; void router.push({ name: 'accounting-internal-documents', query: { tab: 'recurring' } })"
+    />
   </div>
 </template>

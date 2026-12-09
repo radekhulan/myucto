@@ -272,6 +272,26 @@ Měsíční kontrola je široká technická brána, ale neprokáže existenci p�
 který v systému nemá žádná data. Nenahrazuje inventurní soupis, potvrzení
 banky, partnerské odsouhlasení ani odborný úsudek účetní.
 
+### 62.6.9 Kontroly po převodu dat
+
+Několik kontrol hlídá stavy, které typicky zůstanou po převodu účetnictví z jiného
+systému (POHODA, Money, ABRA). Každý nález má proklik na doklad, zápis, opis účtu nebo
+agendu, kde se řeší.
+
+| Kontrola | Co hlásí | Co udělat |
+|---|---|---|
+| Zůstatky na 261, 395 a 349 po zápisech | Zůstatek zúčtovacích účtů rozložený na pohyby: dvojice se stejnou opačnou částkou se vzájemně vyruší, zbytek je **nespárovaný pohyb**. Dvojice s rozdílem do 5 % a do 31 dnů se ukáže jako **rozdíl v páru** (typicky kurzový rozdíl u převodu v cizí měně). Zůstatek z doby před obdobím je samostatný řádek s odkazem na opis účtu. | Doúčtovat chybějící druhou stranu převodu nebo kurzový rozdíl, případně doložit převod přes hranici období. |
+| Přijaté faktury v přenesené daňové povinnosti bez samovyměření | Zaúčtovaná přijatá faktura v režimu přenesení daňové povinnosti (jen plátce DPH), u které není účet 343 na straně D: ani v jejím zápisu, ani v navázaném zápisu, ani v ručním zápisu do dvou měsíců, který ji uvádí variabilním symbolem nebo číslem dokladu. | Otevřít fakturu a doplnit samovyměření (u převzatých dat obvykle ruční zápis 343/343). |
+| Převzaté odpisy končí | Odpisy převzaté z deníku starého systému (zápisy na 551) končí v roce převodu. Dva měsíce před koncem převzatých dat ukáže karty v konceptu a karty v užívání, které musí odpisování převzít. Když převzatý deník končí uprostřed roku, ukáže karty, u kterých by zbytek roku nikdo neodepsal. | Karty v konceptu zařadit, u karet v užívání zkontrolovat odpisový plán. |
+| Odpisy hrozí zaúčtovat dvakrát | V roce, kdy je v deníku převzatý odpis na 551, by modul majetku zaúčtoval odpis karty zařazené ještě v době převzatých dat, nebo už ho zaúčtoval. | Odpis karty v tom roce neúčtovat (nebo stornovat), převzatý deník už ho obsahuje. |
+| Zůstatky na 381, 383, 384 a 385 bez evidence časového rozlišení | Agenda časového rozlišení je prázdná, ale na účtech je zůstatek (typicky převzatý počáteční stav). | Převzít zůstatky do agendy tlačítkem v [Časovém rozlišení](125_Casove_rozliseni.md), aby se rozpouštěly samy. |
+| Možné duplicitní přijaté faktury | Stejný dodavatel, číslo faktury, částka a druh dokladu s datem vystavení do 15 dnů od sebe. Měsíční faktury s opakovaným číslem smlouvy (leasing) se tak nehlásí. | Ověřit, že jde o dva různé doklady, jinak duplicitu smazat nebo stornovat. |
+| Faktury na 518 od dodavatele, který se obvykle účtuje jinam | Informace: faktura zaúčtovaná na výchozí 518, přestože dodavatel měl aspoň 3 faktury a z 80 % jde na jiný účet. | Přeúčtovat fakturu na obvyklý účet, nebo nechat, je-li 518 správně. |
+| Opakované ruční zápisy | Informace: ruční zápisy se stejnými účty a podobným popisem aspoň 3 měsíce po sobě. | Udělat z nich [opakovaný interní doklad](52_Ucetni_denik.md#5214159-navrhy-opakovani-z-deniku). |
+
+Kontroly převzatých odpisů běží jen u firem, které mají v deníku převzaté odpisy
+a karty majetku. Kontrola přenesené daňové povinnosti se u neplátce nespouští.
+
 ## 62.7 Související kapitoly
 
 - [Měsíční přehled](63_Mesicni_report.md) - klientský report po vyřešení měsíce

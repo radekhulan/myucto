@@ -53,6 +53,7 @@ use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\OtherItemForeignBalance;
 use MyInvoice\Service\Tax\Return\LegalProvisionLedgerService;
 use MyInvoice\Service\Accounting\Reports\BalanceInventoryService;
+use MyInvoice\Service\Accounting\Recurring\RecurringEntryDetector;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\SmallAssetReportService;
 use MyInvoice\Service\Accounting\Reports\StatementSupplementPolicy;
@@ -7372,6 +7373,69 @@ final class ClosingService
                 'ok' => true,
                 'value' => 'Splatnou daň z příjmů (MD 591 / D 341) zaúčtuj krokem uzávěrky „Daň z příjmů" — '
                     . 'podklad z DPPO přiznání / reportu úprav základu daně (R19).',
+            ];
+        }
+
+        // Proaktivní kontroly (rozpis průběžných účtů, samovyměření, konec převzatých odpisů,
+        // prázdná agenda časového rozlišení, duplicitní faktury, odchylka od obvyklého účtu
+        // a nabídka opakovaných dokladů). Jen varování a nabídky, uzávěrku neblokují.
+        $proactive = new ProactiveClosingChecks($this->db);
+        if ($wants('clearing_accounts_breakdown')) {
+            $checks[] = $proactive->clearingAccountsBreakdown(
+                $supplierId,
+                $startsOn,
+                $rangeTo,
+                array_keys($this->cardClearing->clearingAccounts($supplierId)),
+            );
+        }
+        if ($wants('reverse_charge_without_self_assessment')) {
+            $checks[] = $proactive->reverseChargeWithoutSelfAssessment($supplierId, $rangeFrom, $rangeTo);
+        }
+        if ($wants('depreciation_import_ending')) {
+            $importEnding = $proactive->depreciationImportEnding($supplierId, $fiscalYear, $startsOn, $endsOn, $rangeTo);
+            if ($importEnding !== null) {
+                $checks[] = $importEnding;
+            }
+        }
+        if ($wants('depreciation_duplicate_risk')) {
+            $duplicateRisk = $proactive->depreciationDuplicateRisk(
+                $supplierId,
+                $startsOn,
+                $endsOn,
+                fn (): array => $this->depreciation->previewYear($supplierId, $fiscalYear)['pending_accounting_by_asset'],
+            );
+            if ($duplicateRisk !== null) {
+                $checks[] = $duplicateRisk;
+            }
+        }
+        if ($wants('deferrals_agenda_empty')) {
+            $agendaEmpty = $proactive->accrualAgendaEmpty($supplierId, $rangeTo);
+            if ($agendaEmpty !== null) {
+                $checks[] = $agendaEmpty;
+            }
+        }
+        if ($wants('purchase_invoice_duplicates')) {
+            $checks[] = $proactive->purchaseInvoiceDuplicates($supplierId, $rangeFrom, $rangeTo);
+        }
+        if ($wants('purchase_default_518_deviation')) {
+            $checks[] = $proactive->vendorUsualAccountDeviation($supplierId, $rangeFrom, $rangeTo);
+        }
+        if ($wants('recurring_manual_entries')) {
+            $candidates = (new RecurringEntryDetector($this->db))->detect($supplierId, $rangeTo);
+            $checks[] = [
+                'key' => 'recurring_manual_entries',
+                'severity' => 'info',
+                'ok' => $candidates === [],
+                'value' => ['count' => count($candidates), 'items' => array_map(static fn (array $c): array => [
+                    'doc_type' => 'journal_entry',
+                    'doc_id' => $c['last_entry_id'],
+                    'doc_date' => $c['last_entry_date'],
+                    'partner_name' => $c['last_description'],
+                    'amount' => $c['last_amount'],
+                    'note' => $c['label'],
+                    'issues' => ['recurring_candidate'],
+                    'detail' => ['recurring_candidate' => ['months' => $c['run'], 'signature' => $c['signature']]],
+                ], $candidates)],
             ];
         }
 

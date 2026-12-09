@@ -159,3 +159,33 @@ describe('CheckFindings: vyrovnání DPH', () => {
     expect(wrapper.find('[data-testid="vat-clearing-review-open"]').exists()).toBe(false)
   })
 })
+
+describe('CheckFindings: proaktivní kontroly po převodu', () => {
+  it('zůstatek zúčtovacího účtu z dřívějška vede na výpis účtu a nálezy nesou parametry', async () => {
+    const tSpy = vi.fn((key: string, params?: Record<string, unknown>) => params ? `T:${key}:${JSON.stringify(params)}` : `T:${key}`)
+    const i18n = await import('vue-i18n')
+    vi.spyOn(i18n, 'useI18n').mockReturnValue({ locale: ref('cs-CZ'), t: tSpy } as never)
+    const wrapper = mount(CheckFindings, {
+      props: { checkKey: 'clearing_accounts_breakdown', label: 'K', value: { kind: 'document', count: 2, findings: [
+        { doc_type: 'account', doc_id: 17, doc_no: '261', amount: 500, issues: ['clearing_before_period'],
+          detail: { clearing_before_period: { account: '261' } } },
+        { doc_type: 'journal_entry', doc_id: 8, amount: 2.5, issues: ['clearing_difference'],
+          detail: { clearing_difference: { account: '261', first_entry_id: 8, first_amount: 100, second_amount: -97.5 } } },
+      ] } },
+      global: { stubs: {
+        RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
+        Modal: { template: '<div><slot /></div>' },
+      } },
+    })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    const links = wrapper.findAll('a[data-to]').map(a => JSON.parse(a.attributes('data-to')!))
+    expect(links[0]).toMatchObject({ name: 'accounting-account-statement' })
+    expect(JSON.stringify(links[0])).toContain('17')
+    expect(tSpy).toHaveBeenCalledWith('checks.issue.clearing_before_period', expect.objectContaining({ account: '261' }))
+    const diff = tSpy.mock.calls.find(c => c[0] === 'checks.issue.clearing_difference')!
+    expect(diff[1]).toMatchObject({ account: '261' })
+    expect(String(diff[1]!.first_amount)).toContain('100')
+    expect(typeof diff[1]!.first_amount).toBe('string')
+  })
+})

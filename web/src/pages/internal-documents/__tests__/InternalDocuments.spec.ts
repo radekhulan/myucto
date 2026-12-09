@@ -8,6 +8,9 @@ const m = vi.hoisted(() => ({
   download: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  candidates: vi.fn(),
+  route: { query: {} as Record<string, string | undefined> },
+  replace: vi.fn(),
 }))
 
 vi.mock('@/api/internalDocuments', async () => {
@@ -15,6 +18,7 @@ vi.mock('@/api/internalDocuments', async () => {
   return {
     ...actual,
     internalDocumentsApi: { ...actual.internalDocumentsApi, list: m.list, remove: m.remove },
+    internalDocumentSchedulesApi: { ...actual.internalDocumentSchedulesApi, candidates: m.candidates },
   }
 })
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.download }))
@@ -28,10 +32,17 @@ vi.mock('@/composables/useFormat', () => ({
   formatDate: (value: string) => value,
   formatMoney: (value: number) => String(value),
 }))
-vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
-  RouterLink: { template: '<a><slot /></a>' },
-}))
+vi.mock('vue-router', async () => {
+  const { reactive } = await vi.importActual<typeof import('vue')>('vue')
+  const route = reactive(m.route)
+  m.route = route
+  m.replace.mockImplementation((to: { query: Record<string, string | undefined> }) => { route.query = to.query })
+  return {
+    useRoute: () => route,
+    useRouter: () => ({ replace: m.replace, push: vi.fn() }),
+    RouterLink: { template: '<a><slot /></a>' },
+  }
+})
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
@@ -39,6 +50,7 @@ vi.mock('vue-i18n', () => ({
 import InternalDocuments from '../InternalDocuments.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import ActionBar from '@/components/ui/ActionBar.vue'
+import InternalDocumentSchedules from '@/components/accounting/InternalDocumentSchedules.vue'
 
 function doc(id: number, status: 'draft' | 'posted' | 'reversed', title = 'Syntetický zápočet') {
   return {
@@ -58,6 +70,8 @@ describe('InternalDocuments', () => {
     m.canWrite.mockReturnValue(true)
     m.remove.mockResolvedValue({})
     m.download.mockResolvedValue({})
+    m.candidates.mockResolvedValue([])
+    m.route.query = {}
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
   afterEach(() => { vi.useRealTimers() })
@@ -132,5 +146,27 @@ describe('InternalDocuments', () => {
     expect(wrapper.text()).toContain('Syntetický zápočet')
     expect(wrapper.text()).toContain('Druhý doklad')
     wrapper.unmount()
+  })
+  it('záložky přepínají mezi doklady, opakováním a návrhy z deníku a ukážou počet návrhů', async () => {
+    m.list.mockResolvedValue({ items: [doc(1, 'posted')], total: 1, page: 1, per_page: 50, totals: { posted_amount: 1500 } })
+    m.candidates.mockResolvedValue([{ signature: 'a' }, { signature: 'b' }])
+    const wrapper = shallowMount(InternalDocuments, stubs)
+    await flushPromises()
+
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map(tab => tab.attributes('data-test'))).toEqual(['tab-documents', 'tab-recurring', 'tab-offers'])
+    expect(wrapper.find('[data-test="tab-offers"]').text()).toContain('2')
+    expect(wrapper.findComponent(InternalDocumentSchedules).exists()).toBe(false)
+
+    await wrapper.find('[data-test="tab-offers"]').trigger('click')
+    await flushPromises()
+    expect(m.replace).toHaveBeenCalledWith({ query: { tab: 'offers' } })
+    expect(wrapper.findComponent(InternalDocumentSchedules).props('view')).toBe('offers')
+    expect(wrapper.text()).not.toContain('ID-2099-0001')
+
+    await wrapper.find('[data-test="tab-documents"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(InternalDocumentSchedules).exists()).toBe(false)
+    expect(wrapper.text()).toContain('ID-2099-0001')
   })
 })
