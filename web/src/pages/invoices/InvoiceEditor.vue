@@ -3898,7 +3898,8 @@ useWindowTitle(
         <div v-if="recyclingFeeMissing.length > 0" data-test="recycling-fee-missing"
           class="px-5 py-2.5 border-b border-neutral-100 flex flex-wrap items-center gap-2 text-xs text-neutral-600">
           <span>{{ t('invoice.recycling_fee.missing', { count: recyclingFeeMissing.length }) }}</span>
-          <button type="button" @click="recyclingFees.addMissing()" :class="btnOutlineSm('primary')">
+          <button type="button" @click="recyclingFees.addMissing()" :class="[btnOutlineSm('primary'), 'whitespace-nowrap']">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" /></svg>
             {{ t('invoice.recycling_fee.add_missing') }}
           </button>
         </div>
