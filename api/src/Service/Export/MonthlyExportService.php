@@ -69,9 +69,14 @@ final class MonthlyExportService
     /** Absolutní základ úložiště ZIPů (pod data_dir, jinak repo root). */
     public function storageBaseDir(): string
     {
-        $base = ($this->config->dataDir() ?? \MyInvoice\Bootstrap::rootDir())
+        return self::storageBaseFor($this->config->dataDir());
+    }
+
+    /** Základ úložiště pro daný data_dir; volá ho i úklid cronem (RetainedExportCleaner). */
+    public static function storageBaseFor(?string $dataDir): string
+    {
+        return ($dataDir ?? \MyInvoice\Bootstrap::rootDir())
             . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'monthly-exports';
-        return $base;
     }
 
     /** Absolutní cesta k souboru z relativního result_path (sup-N/file.zip). */

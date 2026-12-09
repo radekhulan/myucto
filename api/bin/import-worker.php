@@ -131,6 +131,8 @@ try {
         $container->get(MonthlyExportService::class)->run($jobId);
     } elseif ($source === 'closing_package') {
         $container->get(ClosingPackageService::class)->run($jobId);
+    } elseif ($source === \MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService::SOURCE) {
+        $container->get(\MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService::class)->run($jobId);
     } elseif ($source === 'document_backfill') {
         $container->get(PostingBackfillJobService::class)->run($jobId);
     } elseif ($source === 'journal_rebook') {

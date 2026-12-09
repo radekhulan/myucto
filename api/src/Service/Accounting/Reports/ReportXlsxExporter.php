@@ -1399,6 +1399,12 @@ final class ReportXlsxExporter
         $sheet->setTitle('Soupiska dokladů');
         $headers = ['Pořadí', 'Druh dokladu', 'Naše číslo', 'Číslo protistrany', 'Datum', 'Protistrana', 'IČO', 'Popis',
             'Účty', 'Zápisy deníku', 'K ověření', 'Měna', 'Celkem dokladu', 'DPH reverse charge (Kč)', 'K doložení (Kč)'];
+        // Soupiska v balíčku podkladů (JournalDocumentPackageService) má navíc odkaz na složku
+        // s originály a stav podkladu; samostatná soupiska XLSX zůstává beze změny.
+        $package = isset($data['package']) && is_array($data['package']) ? $data['package'] : null;
+        if ($package !== null) {
+            array_push($headers, 'Podklady v balíčku', 'Stav podkladu');
+        }
         $cols = count($headers);
         $lastCol = Coordinate::stringFromColumnIndex($cols);
 
@@ -1466,6 +1472,16 @@ final class ReportXlsxExporter
                 $sheet->setCellValue([14, $r], (float) $doc['self_assessed_vat']);
             }
             $sheet->setCellValue([15, $r], (float) $doc['amount']);
+            if ($package !== null) {
+                $row = $package['rows'][$i] ?? [];
+                $folder = $row['folder'] ?? null;
+                if (is_string($folder) && $folder !== '') {
+                    // Relativní odkaz: funguje po rozbalení ZIPu, soupiska leží v jeho kořeni.
+                    $sheet->setCellValueExplicit([16, $r], $folder, DataType::TYPE_STRING);
+                    $sheet->getCell([16, $r])->getHyperlink()->setUrl($folder);
+                }
+                $sheet->setCellValueExplicit([17, $r], (string) ($row['status'] ?? ''), DataType::TYPE_STRING);
+            }
             $r++;
         }
         if (($data['documents'] ?? []) === []) {
@@ -1474,6 +1490,9 @@ final class ReportXlsxExporter
             $r++;
         }
         $this->finishTable($sheet, $head, max($head, $r - 1), $cols, 13);
+        if ($package !== null) {
+            $sheet->getStyle('P' . $head . ':Q' . max($head, $r - 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+        }
 
         $t = $data['totals'] ?? [];
         $tr = $r + 1;
@@ -1482,6 +1501,28 @@ final class ReportXlsxExporter
         $sheet->getStyle("A{$tr}")->getFont()->setBold(true);
         $sheet->setCellValue("O{$tr}", (float) ($t['amount'] ?? 0));
         $sheet->getStyle("O{$tr}")->getFont()->setBold(true);
+
+        if ($package !== null) {
+            $check = $ss->createSheet();
+            $check->setTitle('Kontrolní seznam');
+            $check->setCellValue('A1', 'Kontrolní seznam balíčku podkladů');
+            $check->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+            $check->setCellValueExplicit('A2', 'Doklady jsou uvedené pořadím a naším číslem ze soupisky. Stav k '
+                . (string) ($entity['prepared_at'] ?? '') . '.', DataType::TYPE_STRING);
+            $this->headerRow($check, 4, ['Kontrola', 'Počet', 'Doklady']);
+            $cr = 5;
+            foreach ((array) ($package['checklist'] ?? []) as [$text, $count, $docs]) {
+                $check->setCellValueExplicit([1, $cr], (string) $text, DataType::TYPE_STRING);
+                $check->setCellValue([2, $cr], (int) $count);
+                $check->setCellValueExplicit([3, $cr], (string) $docs, DataType::TYPE_STRING);
+                $check->getStyle([1, $cr, 3, $cr])->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
+                $cr++;
+            }
+            $check->getColumnDimension('A')->setWidth(70);
+            $check->getColumnDimension('B')->setWidth(10);
+            $check->getColumnDimension('C')->setWidth(80);
+            $ss->setActiveSheetIndex(0);
+        }
 
         // Data filtru ověřila akce (IsoDate), meze období jdou z databáze.
         return $this->out($ss, 'soupiska-dokladu-' . ((string) ($filters['date_from'] ?? '') ?: 'vse') . '_' . ((string) ($filters['date_to'] ?? '') ?: 'vse') . '.xlsx');

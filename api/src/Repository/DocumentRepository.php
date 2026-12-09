@@ -729,6 +729,60 @@ final class DocumentRepository
         return array_map([$this, 'hydrate'], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
+    /**
+     * Dokumenty připojené k víc entitám jednoho typu jedním dotazem (balíček podkladů
+     * k vyúčtování): stejná viditelnost jako {@see listByEntity()}, k řádku `entity_id`.
+     * Odpojený podpis k dokumentu se vrací i bez vlastní vazby na entitu, aby podepsaný
+     * soubor nepřišel o svůj podpis. Vrací jen údaje o souboru, bez OCR textu a souhrnů
+     * (MEDIUMTEXT), a duplicity (podpis připojený i přímo) odstraní v PHP místo UNION DISTINCT.
+     *
+     * @param list<int> $entityIds
+     * @return list<array{id:int, entity_id:int, original_name:string, filename:string, sha256:string, size_bytes:int, signature_for_id:?int}>
+     */
+    public function listByEntities(int $supplierId, string $entityType, array $entityIds, DocumentViewerContext $viewer): array
+    {
+        $entityIds = array_values(array_unique(array_filter(array_map('intval', $entityIds), static fn (int $id): bool => $id > 0)));
+        if ($entityIds === []) {
+            return [];
+        }
+        [$scopeSql, $scopeParams] = $this->scopeClause($viewer, 'd');
+        [$sigScopeSql, $sigScopeParams] = $this->scopeClause($viewer, 's');
+        $in = implode(',', array_fill(0, count($entityIds), '?'));
+        $columns = static fn (string $a): string =>
+            "{$a}.id, {$a}.original_name, {$a}.filename, {$a}.sha256, {$a}.size_bytes, {$a}.signature_for_id, {$a}.created_at";
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . $columns('d') . ', l.entity_id AS linked_entity_id FROM documents d
+                JOIN document_links l ON l.document_id = d.id AND l.supplier_id = d.supplier_id
+              WHERE l.supplier_id = ? AND l.entity_type = ? AND l.entity_id IN (' . $in . ')
+                AND d.deleted_at IS NULL' . $scopeSql . '
+             UNION ALL
+             SELECT ' . $columns('s') . ', l.entity_id AS linked_entity_id FROM documents s
+                JOIN documents d ON d.id = s.signature_for_id AND d.supplier_id = s.supplier_id AND d.deleted_at IS NULL
+                JOIN document_links l ON l.document_id = d.id AND l.supplier_id = d.supplier_id
+              WHERE l.supplier_id = ? AND l.entity_type = ? AND l.entity_id IN (' . $in . ')
+                AND s.deleted_at IS NULL' . $scopeSql . $sigScopeSql . '
+             ORDER BY linked_entity_id, created_at, id'
+        );
+        $stmt->execute(array_merge(
+            [$supplierId, $entityType], $entityIds, $scopeParams,
+            [$supplierId, $entityType], $entityIds, $scopeParams, $sigScopeParams,
+        ));
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+            $key = $r['id'] . ':' . $r['linked_entity_id'];
+            $out[$key] ??= [
+                'id'               => (int) $r['id'],
+                'entity_id'        => (int) $r['linked_entity_id'],
+                'original_name'    => (string) $r['original_name'],
+                'filename'         => (string) $r['filename'],
+                'sha256'           => (string) $r['sha256'],
+                'size_bytes'       => (int) $r['size_bytes'],
+                'signature_for_id' => $r['signature_for_id'] !== null ? (int) $r['signature_for_id'] : null,
+            ];
+        }
+        return array_values($out);
+    }
+
     /** @param array<string,mixed> $r */
     private function hydrate(array $r): array
     {

@@ -215,7 +215,7 @@ final class ClosingPackageAction
         if (($err = $this->guard($request, $response, AccessLevel::WRITE)) !== null) return $err;
         $id = (int) ($args['id'] ?? 0);
         $sid = SupplierGuard::currentId($request);
-        if ($this->jobs->find($id, $sid) === null) {
+        if ($this->findOwnedJob($request, $args) === null) {
             return Json::error($response, 'not_found', 'Job nenalezen.', 404);
         }
         $ok = $this->jobs->requestCancel($id, $sid);
@@ -228,7 +228,7 @@ final class ClosingPackageAction
         if (($err = $this->guard($request, $response, AccessLevel::WRITE)) !== null) return $err;
         $id = (int) ($args['id'] ?? 0);
         $sid = SupplierGuard::currentId($request);
-        $job = $this->jobs->find($id, $sid);
+        $job = $this->findOwnedJob($request, $args);
         if ($job === null) {
             return Json::error($response, 'not_found', 'Job nenalezen.', 404);
         }
@@ -281,7 +281,10 @@ final class ClosingPackageAction
     {
         $id = (int) ($args['id'] ?? 0);
         if ($id <= 0) return null;
-        return $this->jobs->find($id, SupplierGuard::currentId($request));
+        $job = $this->jobs->find($id, SupplierGuard::currentId($request));
+        // Jen vlastní úlohy: tabulka import_jobs je společná (importy, balíček podkladů Deníku s filtrem
+        // a viditelností autora, další exporty) a cizí zdroj se touto routou nesmí číst ani mazat.
+        return ($job['source'] ?? null) === 'closing_package' ? $job : null;
     }
 
     private function spawnWorker(int $jobId): void

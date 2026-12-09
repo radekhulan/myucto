@@ -1,0 +1,1031 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Accounting\Reports;
+
+use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\DocumentFileRepository;
+use MyInvoice\Repository\DocumentRepository;
+use MyInvoice\Repository\DocumentViewerContext;
+use MyInvoice\Repository\ImportJobRepository;
+use MyInvoice\Service\Accounting\TakenOverRecord;
+use MyInvoice\Repository\InvoiceAttachmentRepository;
+use MyInvoice\Security\AccessLevel;
+use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\AccountingDocument\AccountingDocumentService;
+use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Document\DocumentStorage;
+use MyInvoice\Service\Document\DocumentViewerResolver;
+use MyInvoice\Service\Document\JournalAttachmentStorage;
+use MyInvoice\Service\Export\ExportFilename;
+use MyInvoice\Service\Export\RetainedExportCleaner;
+use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
+use MyInvoice\Service\Invoice\IssuedInvoiceOriginalPdfStore;
+use MyInvoice\Service\Pdf\AccountingDocumentPdfRenderer;
+use MyInvoice\Support\Slugifier;
+use PDO;
+use Psr\Http\Message\ServerRequestInterface as Request;
+use ZipArchive;
+
+/**
+ * Balíček podkladů k vyúčtování z filtru Deníku (#356): ZIP se soupiskou dokladů,
+ * originály dokladů beze změny a kontrolním seznamem. Doklady vybírá
+ * {@see JournalDocumentListService} se stejnými parametry jako soupiska XLSX, takže
+ * balíček obsahuje přesně řádky soupisky. Skládá se na pozadí (`import_jobs.source`
+ * = {@see self::SOURCE}).
+ *
+ * Soubory se berou jen tam, kam má uživatel přístup v okamžiku spuštění: originál přijaté
+ * faktury s právem na přijaté faktury, originál vydané faktury s právem na vydané faktury,
+ * dokumenty ze sekce Dokumenty s právem na dokumenty a v jeho viditelnosti, přílohy zápisů
+ * deníku s právem na účetnictví (bez něj se úloha nespustí). Doklad, k jehož originálu
+ * přístup nemá, v soupisce zůstane se stavem „nepřístupný“, bez názvu souboru. Přístupy
+ * se ukládají do parametrů úlohy a stažení je ověřuje znovu.
+ *
+ * Nic se neslučuje ani nepřevádí: podepsané nebo šifrované PDF jde do balíčku jako
+ * původní soubor (sloučené PDF je samostatný další krok).
+ */
+final class JournalDocumentPackageService
+{
+    public const SOURCE = 'journal_document_package';
+
+    /** Podsložka úložiště (RuntimePaths::storage), sdílená s úklidem cronem. */
+    public const STORAGE_DIR = 'document-packages';
+
+    /** Strop dokladů v jednom balíčku (soupiska XLSX snese víc, ZIP nese i soubory). */
+    public const MAX_DOCUMENTS = 1000;
+
+    /** Strop součtu velikostí souborů v balíčku (podle evidence, před komprimací). */
+    public const MAX_BYTES = 500 * 1024 * 1024;
+
+    /** Hotový balíček zůstává ke stažení tolik dní, pak ho uklidí cron. */
+    public const RETENTION_DAYS = RetainedExportCleaner::RETENTION_DAYS;
+
+    /** Query parametry seznamu Deníku a soupisky, které úloha převezme. */
+    public const QUERY_KEYS = JournalListFilterParser::QUERY_KEYS;
+
+    public const STATUS_ATTACHED = 'attached';
+    public const STATUS_MISSING = 'missing';
+    public const STATUS_DENIED = 'denied';
+    public const STATUS_ISSUED_IN_APP = 'issued_in_app';
+    public const STATUS_FILE_MISSING = 'file_missing';
+
+    public const STATUS_LABELS = [
+        self::STATUS_ATTACHED      => 'Originál přiložen',
+        self::STATUS_MISSING       => 'Bez originálu v evidenci',
+        self::STATUS_DENIED        => 'Originál nepřístupný (chybí oprávnění)',
+        self::STATUS_ISSUED_IN_APP => 'Vystavená v aplikaci, originál nepřiložen',
+        self::STATUS_FILE_MISSING  => 'Soubor originálu chybí v úložišti',
+    ];
+
+    /** Druh dokladu soupisky → `document_links.entity_type` jeho originálů v sekci Dokumenty. */
+    private const ENTITY_TYPES = [
+        'purchase_invoice'  => 'purchase_invoice',
+        'invoice'           => 'invoice',
+        'cash'              => 'cash_document',
+        'other_item'        => 'other_item',
+        'internal_document' => 'internal_document',
+        'bank'              => 'bank_transaction',
+    ];
+
+    /** Druh dokladu soupisky → typ účetního dokladu PDF ({@see AccountingDocumentService::TYPES}). */
+    private const ACCOUNTING_DOCUMENT_TYPES = [
+        'purchase_invoice'  => 'purchase_invoice',
+        'internal_document' => 'internal_document',
+        'cash'              => 'cash_document',
+        'other_item'        => 'other_item',
+    ];
+
+    private const CANCEL_CHECK_EVERY = 20;
+    /** Jak často úloha při ukládání ZIPu hlásí, že žije (reaper ji jinak po 15 min ukončí). */
+    private const HEARTBEAT_SECONDS = 30;
+
+    /** Nejvyšší počet uchovávaných balíčků uživatele ve firmě; seznam je ukazuje všechny. */
+    public const MAX_KEPT = 10;
+
+    /** Nejdelší uložená hodnota filtru v params úlohy. */
+    private const QUERY_VALUE_MAX = 255;
+
+    public const STALE_MESSAGE = 'Příprava balíčku se přerušila (proces neodpovídá). Spusťte ji znovu.';
+
+    /** Délka částí cesty v ZIPu: celá cesta se vejde do limitu cest Windows i po rozbalení do hlubší složky. */
+    private const FOLDER_NAME_MAX = 40;
+    private const FILE_NAME_MAX = 80;
+
+    public function __construct(
+        private readonly Connection $db,
+        private readonly ImportJobRepository $jobs,
+        private readonly JournalListFilterParser $filterParser,
+        private readonly JournalDocumentListService $documentList,
+        private readonly DocumentRepository $documents,
+        private readonly DocumentFileRepository $documentFiles,
+        private readonly DocumentStorage $documentStorage,
+        private readonly JournalAttachmentStorage $journalStorage,
+        private readonly PurchaseInvoicePdfArchiver $purchaseArchive,
+        private readonly IssuedInvoiceOriginalPdfStore $issuedArchive,
+        private readonly AccountingDocumentService $accountingDocuments,
+        private readonly AccountingDocumentPdfRenderer $accountingDocumentPdf,
+        private readonly ReportXlsxExporter $xlsx,
+        private readonly ActivityLogger $logger,
+    ) {}
+
+    /**
+     * Parametry výběru z query (jen známé klíče a jednoduché hodnoty), jak je úloha uloží.
+     *
+     * Pole nebo objekt v poli filtru je chyba vstupu, ne tichý vynechaný filtr: jinak by
+     * balíček vzal širší výběr, než jaký je na obrazovce.
+     *
+     * @param array<string,mixed> $q
+     * @return array<string,string>
+     * @throws ReportException validation_failed
+     */
+    public static function queryFrom(array $q): array
+    {
+        $out = [];
+        foreach (self::QUERY_KEYS as $key) {
+            if (!isset($q[$key])) {
+                continue;
+            }
+            if (!is_scalar($q[$key])) {
+                throw new ReportException('validation_failed', "Parametr {$key} musí být jedna hodnota.", 422);
+            }
+            // JSON true/false převede na '1'/'0' jako query string; (string) false je prázdný řetězec.
+            $value = is_bool($q[$key]) ? ($q[$key] ? '1' : '0') : (string) $q[$key];
+            if ($value !== '') {
+                // Do params úlohy jde nejvýš šířka textového sloupce; filtr si hodnoty zúží sám (q 100 znaků).
+                $out[$key] = mb_substr($value, 0, self::QUERY_VALUE_MAX);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Přístupy uživatele k souborům podkladů v okamžiku spuštění.
+     *
+     * @return array{documents:bool, purchase_invoices:bool, invoices:bool, accounting_document:list<string>, viewer:array<string,bool>}
+     */
+    public static function accessFromRequest(Request $request, bool $withAccountingDocument): array
+    {
+        $types = [];
+        if ($withAccountingDocument) {
+            foreach (AccountingDocumentService::TYPES as $type) {
+                if (RequestAuthorization::canPrintAccountingDocument($request, $type)) {
+                    $types[] = $type;
+                }
+            }
+        }
+        return [
+            'documents'           => RequestAuthorization::allows($request, 'documents', AccessLevel::READ),
+            'purchase_invoices'   => RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ),
+            'invoices'            => RequestAuthorization::allows($request, 'invoices', AccessLevel::READ),
+            'accounting_document' => $types,
+            'viewer'              => DocumentViewerResolver::fromRequest($request)->toJobParams(),
+        ];
+    }
+
+    /**
+     * Platí přístupy uložené v úloze i teď? Balíček nesmí po odebrání práva vydat soubory,
+     * ke kterým by uživatel už přístup neměl.
+     *
+     * @param array<string,mixed> $stored
+     * @param array<string,mixed> $current
+     */
+    public static function accessStillGranted(array $stored, array $current): bool
+    {
+        foreach (['documents', 'purchase_invoices', 'invoices'] as $key) {
+            if (($stored[$key] ?? false) && !($current[$key] ?? false)) {
+                return false;
+            }
+        }
+        if (array_diff((array) ($stored['accounting_document'] ?? []), (array) ($current['accounting_document'] ?? [])) !== []) {
+            return false;
+        }
+        // Viditelnost dokumentů (správce, mzdová evidence) se uplatnila jen s právem k Dokumentům.
+        $viewer = ($stored['documents'] ?? false) ? (array) ($stored['viewer'] ?? []) : [];
+        foreach ($viewer as $key => $granted) {
+            if ($granted && !(($current['viewer'] ?? [])[$key] ?? false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Soupiska a plán souborů balíčku (jen z evidence). Volá ho spuštění, aby limity ohlásilo
+     * hned, a úloha, která skládá ZIP z aktuálních dat; jen úloha ($forWorker) čte soubory
+     * (otisk starších originálů kvůli duplicitám), požadavek na spuštění je nečte.
+     *
+     * @param array<string,mixed> $query parametry výběru ({@see queryFrom()})
+     * @param array<string,mixed> $access přístupy ({@see accessFromRequest()})
+     * @param ?int $userId uživatel, pro kterého se balíček skládá (viditelnost jeho soukromých dokumentů)
+     * @return array{list:array<string,mixed>, items:list<array<string,mixed>>, bytes:int}
+     * @throws ReportException neplatný výběr, prázdný výběr, nad limit dokladů nebo velikosti
+     */
+    public function prepare(
+        int $supplierId,
+        ?int $userId,
+        array $query,
+        array $access,
+        ?string $preparedBy,
+        int $maxDocuments = self::MAX_DOCUMENTS,
+        int $maxBytes = self::MAX_BYTES,
+        bool $forWorker = false,
+    ): array
+    {
+        $selection = $this->filterParser->documentList($query, $supplierId);
+        try {
+            $list = $this->documentList->build(
+                $supplierId,
+                $selection['filters'],
+                $selection['line_account_from'],
+                $selection['line_account_to'],
+                $selection['dimension_descendants'],
+                $preparedBy,
+                $maxDocuments,
+            );
+        } catch (ReportException $e) {
+            // Limit soupisky hlásí počet „pro jednu soupisku“ (5 000); balíček má vlastní, nižší strop.
+            if ($e->errorCode !== 'too_many_rows') {
+                throw $e;
+            }
+            throw new ReportException('too_many_rows', sprintf(
+                'Balíček podkladů smí obsahovat nejvýš %d dokladů. Zúžte filtr (období, dimenzi), nebo balíček rozdělte.',
+                $maxDocuments), 422);
+        }
+        if ($list['documents'] === []) {
+            throw new ReportException('empty_selection', 'Filtru neodpovídá žádný doklad s částkou k doložení.', 422);
+        }
+        $items = $this->collect($supplierId, $userId, $list['documents'], $access, $forWorker);
+        $bytes = 0;
+        foreach ($items as $item) {
+            foreach ($item['files'] as $file) {
+                $bytes += (int) $file['size'];
+            }
+        }
+        if ($bytes > $maxBytes) {
+            throw new ReportException(
+                'too_large',
+                'Soubory vybraných dokladů mají ' . self::megabytes($bytes) . ' MB, balíček smí mít nejvýš '
+                    . self::megabytes($maxBytes) . ' MB. Zúžte filtr (období, dimenzi), nebo balíček rozdělte.',
+                422,
+            );
+        }
+        return ['list' => $list, 'items' => $items, 'bytes' => $bytes];
+    }
+
+    /**
+     * Soubory a stav podkladu ke každému řádku soupisky. Všechna data jedním dotazem
+     * na druh zdroje (žádný dotaz na doklad).
+     *
+     * @param list<array<string,mixed>> $documents řádky soupisky
+     * @param array<string,mixed> $access
+     * @return list<array<string,mixed>>
+     */
+    private function collect(int $supplierId, ?int $userId, array $documents, array $access, bool $readFiles = false): array
+    {
+        $idsByKind = [];
+        $entryIds = [];
+        foreach ($documents as $doc) {
+            $idsByKind[(string) $doc['doc_kind']][] = (int) $doc['doc_id'];
+            array_push($entryIds, ...$doc['entry_ids']);
+        }
+        $entryIds = array_values(array_unique($entryIds));
+
+        $purchase = $this->purchaseOriginals($supplierId, $idsByKind['purchase_invoice'] ?? []);
+        $issued = $this->issuedOriginals($supplierId, $idsByKind['invoice'] ?? []);
+        $viewer = ($access['documents'] ?? false)
+            ? DocumentViewerContext::fromJobParams((array) ($access['viewer'] ?? []), $userId)
+            : DocumentViewerContext::companyOnly();
+        $dms = [];
+        // Po dávkách jako ostatní dotazy balíčku (zápisů s řetězci oprav může být několik tisíc).
+        foreach ([...self::ENTITY_TYPES, 'entry' => 'journal_entry'] as $kind => $entityType) {
+            foreach (array_chunk($kind === 'entry' ? $entryIds : ($idsByKind[$kind] ?? []), 500) as $chunk) {
+                foreach ($this->documents->listByEntities($supplierId, $entityType, $chunk, $viewer) as $row) {
+                    $dms[$kind][$row['entity_id']][] = $row;
+                }
+            }
+        }
+        $documentIds = [];
+        foreach ($dms as $byEntity) {
+            foreach ($byEntity as $rows) {
+                foreach ($rows as $row) {
+                    $documentIds[] = (int) $row['id'];
+                }
+            }
+        }
+        $documentFiles = ($access['documents'] ?? false) ? $this->documentFiles->listActiveByDocuments($supplierId, $documentIds) : [];
+        $attachments = $this->journalAttachments($supplierId, $entryIds);
+        $invoiceAttachments = $this->invoiceAttachments($supplierId, $idsByKind['invoice'] ?? []);
+
+        $items = [];
+        foreach ($documents as $i => $doc) {
+            $kind = (string) $doc['doc_kind'];
+            $id = (int) $doc['doc_id'];
+            $files = [];
+            $denied = false;
+            $fileMissing = false;
+            $seen = [];
+
+            $original = match ($kind) {
+                'purchase_invoice' => $purchase[$id] ?? null,
+                'invoice'          => ($issued[$id] ?? null) ?: null,
+                default            => null,
+            };
+            $linked = $dms[$kind][$id] ?? [];
+            foreach ($doc['entry_ids'] as $entryId) {
+                array_push($linked, ...($dms['entry'][$entryId] ?? []));
+            }
+            if ($original !== null) {
+                $allowed = (bool) ($access[$kind === 'invoice' ? 'invoices' : 'purchase_invoices'] ?? false);
+                if (!$allowed) {
+                    $denied = true;
+                } else {
+                    // Starší originál bez uloženého otisku: otisk se dopočítá jen tehdy, když je
+                    // v Dokumentech soubor stejné velikosti (možná duplicita), ne u každého dokladu.
+                    if ($readFiles && $original['sha256'] === '' && $original['path'] !== null && $original['size'] > 0) {
+                        foreach ($linked as $row) {
+                            if ((int) $row['size_bytes'] === $original['size']) {
+                                $original['sha256'] = (string) (hash_file('sha256', $original['path']) ?: '');
+                                break;
+                            }
+                        }
+                    }
+                    $files[] = ['kind' => 'original', 'path' => $original['path'], 'name' => $original['name'],
+                        'size' => $original['size'], 'sha256' => $original['sha256'], 'entity_id' => $id];
+                    // Originál, jehož soubor v archivu chybí, nesmí jako „duplicita“ vyřadit
+                    // stejný obsah uložený v Dokumentech.
+                    if ($original['sha256'] !== '' && $original['path'] !== null) {
+                        $seen[$original['sha256']] = true;
+                    }
+                }
+            }
+
+            if ($linked !== [] && !($access['documents'] ?? false)) {
+                $denied = true;
+            } else {
+                foreach ($linked as $row) {
+                    // Hlavní soubor dokumentu a jeho další soubory (přílohy, odpojený podpis).
+                    $candidates = [['sha256' => $row['sha256'], 'filename' => $row['filename'],
+                        'original_name' => $row['original_name'], 'size_bytes' => $row['size_bytes']]];
+                    array_push($candidates, ...($documentFiles[(int) $row['id']] ?? []));
+                    foreach ($candidates as $file) {
+                        if ($file['sha256'] === '' || isset($seen[$file['sha256']])) {
+                            continue;
+                        }
+                        $seen[$file['sha256']] = true;
+                        $files[] = ['kind' => 'document', 'document_id' => $row['id'],
+                            'name' => $file['original_name'] ?? $row['original_name'],
+                            'size' => $file['size_bytes'], 'sha256' => $file['sha256'], 'filename' => $file['filename']];
+                    }
+                }
+            }
+            // Přílohy vydané faktury (např. výkaz práce) patří k faktuře: stejné právo jako originál.
+            if ($kind === 'invoice' && ($invoiceAttachments[$id] ?? []) !== []) {
+                if (!($access['invoices'] ?? false)) {
+                    $denied = true;
+                } else {
+                    foreach ($invoiceAttachments[$id] as $row) {
+                        if (isset($seen[$row['sha256']])) {
+                            continue;
+                        }
+                        $seen[$row['sha256']] = true;
+                        $files[] = ['kind' => 'invoice_attachment', 'entity_id' => $id, 'name' => $row['original_name'],
+                            'size' => $row['size_bytes'], 'sha256' => $row['sha256'], 'filename' => $row['filename']];
+                    }
+                }
+            }
+            foreach ($doc['entry_ids'] as $entryId) {
+                foreach ($attachments[$entryId] ?? [] as $row) {
+                    if (isset($seen[$row['sha256']])) {
+                        continue;
+                    }
+                    $seen[$row['sha256']] = true;
+                    $files[] = ['kind' => 'journal_attachment', 'name' => $row['original_name'], 'size' => $row['size_bytes'],
+                        'sha256' => $row['sha256'], 'filename' => $row['filename']];
+                }
+            }
+            $present = array_values(array_filter($files, static fn (array $f): bool => !($f['kind'] === 'original' && $f['path'] === null)));
+            $presentSha = array_fill_keys(array_column($present, 'sha256'), true);
+            foreach ($files as $file) {
+                // Chybějící soubor originálu nevadí, když stejný obsah přišel z Dokumentů.
+                if ($file['kind'] === 'original' && $file['path'] === null
+                    && ($file['sha256'] === '' || !isset($presentSha[$file['sha256']]))) {
+                    $fileMissing = true;
+                }
+            }
+
+            $accountingType = self::ACCOUNTING_DOCUMENT_TYPES[$kind] ?? null;
+            $status = match (true) {
+                // Příloha vydané faktury (výkaz práce) originálem faktury není.
+                array_filter($present, static fn (array $f): bool => $f['kind'] !== 'invoice_attachment') !== []
+                                                                 => self::STATUS_ATTACHED,
+                $fileMissing                                     => self::STATUS_FILE_MISSING,
+                // Originálem faktury vystavené v aplikaci je aplikace; nepřístupné přílohy uvede poznámka.
+                // Smazaná faktura (zápisy zůstaly její skupině) v evidenci není, nevystavuje ji aplikace.
+                $kind === 'invoice' && ($issued[$id] ?? null) === false => self::STATUS_ISSUED_IN_APP,
+                $denied                                          => self::STATUS_DENIED,
+                default                                          => self::STATUS_MISSING,
+            };
+            $items[] = [
+                'index'      => $i + 1,
+                'folder'     => self::folderName($i + 1, $doc),
+                'doc_kind'   => $kind,
+                'doc_id'     => $id,
+                'our_no'     => (string) ($doc['our_no'] ?? ''),
+                'files'      => $present,
+                'status'     => $status,
+                'partly_denied' => $denied && $status !== self::STATUS_DENIED,
+                'file_missing'  => $fileMissing,
+                'accounting_document' => $accountingType !== null && in_array($accountingType, (array) ($access['accounting_document'] ?? []), true)
+                    ? $accountingType : null,
+                'accounting_document_unavailable' => $accountingType === null,
+            ];
+        }
+        return $items;
+    }
+
+    /**
+     * Uložené originály přijatých faktur (`pdf_path`).
+     *
+     * @param list<int> $ids
+     * @return array<int, array{path:?string, name:string, size:int, sha256:string}>
+     */
+    private function purchaseOriginals(int $supplierId, array $ids): array
+    {
+        $out = [];
+        foreach ($this->rowsByIds($supplierId, 'purchase_invoices', 'pdf_path, pdf_original_name, pdf_size_bytes, pdf_hash, vendor_invoice_number', $ids) as $row) {
+            if ((string) ($row['pdf_path'] ?? '') === '') {
+                continue;
+            }
+            $path = $this->purchaseArchive->resolveAbsolutePath((string) $row['pdf_path']);
+            $out[(int) $row['id']] = [
+                'path'   => $path,
+                'name'   => (string) ($row['pdf_original_name'] ?: ('faktura-' . ($row['vendor_invoice_number'] ?: $row['id']) . '.pdf')),
+                'size'   => (int) ($row['pdf_size_bytes'] ?: ($path !== null ? (int) @filesize($path) : 0)),
+                'sha256' => (string) ($row['pdf_hash'] ?? ''),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Uložené originály vydaných faktur (převzaté z jiného systému, `imported_pdf_path`);
+     * převzatá faktura bez PDF má hodnotu null (originál chybí, nebyla vystavena v aplikaci),
+     * faktura vystavená v aplikaci false. Smazaná faktura v mapě není.
+     *
+     * @param list<int> $ids
+     * @return array<int, array{path:?string, name:string, size:int, sha256:string}|null|false>
+     */
+    private function issuedOriginals(int $supplierId, array $ids): array
+    {
+        $out = [];
+        // Převzatá = import dávkou, iDoklad/Fakturoid nebo převod z účetního programu (TakenOverRecord).
+        $takenOver = '(t.import_batch_id IS NOT NULL OR t.idoklad_id IS NOT NULL OR t.fakturoid_id IS NOT NULL OR '
+            . TakenOverRecord::documentSql(TakenOverRecord::INVOICE, 't') . ') AS taken_over';
+        foreach ($this->rowsByIds($supplierId, 'invoices', 't.imported_pdf_path, t.imported_pdf_original_name, t.imported_pdf_size_bytes, t.imported_pdf_hash, ' . $takenOver, $ids) as $row) {
+            if ((string) ($row['imported_pdf_path'] ?? '') === '') {
+                // Převzatá faktura bez PDF nebyla vystavena v aplikaci: originál chybí.
+                $out[(int) $row['id']] = (int) $row['taken_over'] === 1 ? null : false;
+                continue;
+            }
+            $path = $this->issuedArchive->resolveAbsolutePath((string) $row['imported_pdf_path']);
+            $out[(int) $row['id']] = [
+                'path'   => $path,
+                'name'   => (string) ($row['imported_pdf_original_name'] ?: ('faktura-' . $row['id'] . '.pdf')),
+                'size'   => (int) ($row['imported_pdf_size_bytes'] ?: ($path !== null ? (int) @filesize($path) : 0)),
+                'sha256' => (string) ($row['imported_pdf_hash'] ?? ''),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Přílohy vydaných faktur; tabulka nemá supplier_id, firma se ověří přes fakturu.
+     *
+     * @param list<int> $invoiceIds
+     * @return array<int, list<array<string,mixed>>>
+     */
+    private function invoiceAttachments(int $supplierId, array $invoiceIds): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($invoiceIds)), 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT a.invoice_id, a.sha256, a.filename, a.original_name, a.size_bytes
+                   FROM invoice_attachments a
+                   JOIN invoices i ON i.id = a.invoice_id AND i.supplier_id = ?
+                  WHERE a.invoice_id IN ({$in}) ORDER BY a.invoice_id, a.uploaded_at, a.id"
+            );
+            $stmt->execute([$supplierId, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $out[(int) $row['invoice_id']][] = $row;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * @param list<int> $entryIds
+     * @return array<int, list<array<string,mixed>>>
+     */
+    private function journalAttachments(int $supplierId, array $entryIds): array
+    {
+        $rows = [];
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($entryIds)), 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT entry_id, sha256, filename, original_name, size_bytes FROM journal_entry_attachments
+                  WHERE supplier_id = ? AND entry_id IN ({$in}) ORDER BY entry_id, uploaded_at, id"
+            );
+            $stmt->execute([$supplierId, ...$chunk]);
+            array_push($rows, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
+        }
+        foreach ($rows as $row) {
+            $out[(int) $row['entry_id']][] = [
+                'sha256'        => (string) $row['sha256'],
+                'filename'      => (string) $row['filename'],
+                'original_name' => (string) ($row['original_name'] ?: $row['filename']),
+                'size_bytes'    => (int) ($row['size_bytes'] ?? 0),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return list<array<string,mixed>>
+     */
+    private function rowsByIds(int $supplierId, string $table, string $columns, array $ids): array
+    {
+        $rows = [];
+        foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $this->db->pdo()->prepare("SELECT t.id, {$columns} FROM {$table} t WHERE t.supplier_id = ? AND t.id IN ({$in})");
+            $stmt->execute([$supplierId, ...$chunk]);
+            array_push($rows, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
+        }
+        return $rows;
+    }
+
+    /**
+     * Worker: sestaví ZIP z aktuálních dat a uloží ho jako výsledek úlohy.
+     *
+     * @param ?\Closure(string):void $onStep volá se po zabalení dokladů ('packed') a po uložení
+     *        ZIPu ('saved'); jen pro testy souběhu se zrušením nebo smazáním úlohy
+     * @param int $heartbeatSeconds interval tepu během ukládání ZIPu (test ho zkracuje na 0)
+     */
+    public function run(int $jobId, int $maxBytes = self::MAX_BYTES, ?\Closure $onStep = null, int $heartbeatSeconds = self::HEARTBEAT_SECONDS): void
+    {
+        $job = $this->jobs->findById($jobId);
+        if ($job === null || $job['source'] !== self::SOURCE) return;
+        if (!$this->jobs->markRunning($jobId)) return;
+
+        $supplierId = (int) $job['supplier_id'];
+        $userId = (int) $job['created_by'] ?: null;
+        $params = (array) ($job['params'] ?? []);
+        $absPath = null;
+        $zip = null;
+        // Účetní doklady PDF jdou do ZIPu přes dočasné soubory: ZipArchive čte obsah až při
+        // close(), takže addFromString by držel všechny vygenerované PDF v paměti workeru.
+        // Leží v úložišti balíčků, aby je po pádu procesu uklidil RetainedExportCleaner.
+        $tempFiles = [];
+        try {
+            $this->jobs->updateProgress($jobId, ['current_step' => 'Výběr dokladů…']);
+            try {
+                $plan = $this->prepare($supplierId, $userId, (array) ($params['query'] ?? []), (array) ($params['access'] ?? []),
+                    isset($params['prepared_by']) ? (string) $params['prepared_by'] : null, self::MAX_DOCUMENTS, $maxBytes, true);
+            } catch (ReportException $e) {
+                $this->jobs->markFailed($jobId, $e->getMessage());
+                $this->logFinished($jobId, $userId, $supplierId, 'failed', ['error' => $e->errorCode]);
+                return;
+            }
+            $items = $plan['items'];
+            $list = $plan['list'];
+
+            $relDir = 'sup-' . $supplierId;
+            $absDir = $this->storageBaseDir() . DIRECTORY_SEPARATOR . $relDir;
+            if (!is_dir($absDir) && !@mkdir($absDir, 0775, true) && !is_dir($absDir)) {
+                throw new \RuntimeException('Nelze vytvořit úložiště balíčků.');
+            }
+            $fileName = self::zipName($list['filters']);
+            // Náhodná část: id úlohy je jedinečné jen v jedné databázi, úložiště může být sdílené.
+            $stored = $jobId . '-' . bin2hex(random_bytes(4)) . '-' . $fileName;
+            $relPath = $relDir . '/' . $stored;
+            $absPath = $absDir . DIRECTORY_SEPARATOR . $stored;
+            $zip = new ZipArchive();
+            if ($zip->open($absPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                throw new \RuntimeException('Nelze vytvořit ZIP.');
+            }
+            $this->jobs->updateProgress($jobId, ['total_items' => count($items), 'current_step' => 'Balím podklady…']);
+
+            // Životnost úlohy i během závěrečného zápisu ZIPu (komprese běží až v close()):
+            // bez ní by úlohu delší než STALE_MINUTES ukončil reaper jako neaktivní.
+            $lastBeat = time();
+            $zip->registerProgressCallback(0.05, function () use ($jobId, &$lastBeat, $heartbeatSeconds): void {
+                if (time() - $lastBeat >= $heartbeatSeconds) {
+                    $lastBeat = time();
+                    $this->jobs->touch($jobId);
+                }
+            });
+
+            $added = 0;
+            $sources = [];
+            $bytes = 0;
+            $failedDocuments = [];
+            foreach ($items as $n => $item) {
+                if ($n % self::CANCEL_CHECK_EVERY === 0 && !$this->stillWanted($jobId)) {
+                    $this->abandon($zip, $absPath, $jobId, $userId, $supplierId);
+                    return;
+                }
+                $used = [];
+                $names = [];
+                foreach ($item['files'] as $file) {
+                    $source = $this->sourcePath($supplierId, $file);
+                    if ($source === null) {
+                        $items[$n]['file_missing'] = true;
+                        continue;
+                    }
+                    $entry = $item['folder'] . '/' . self::uniqueName(self::fileName((string) $file['name']), $used);
+                    if ($zip->addFile($source, $entry)) {
+                        $sources[] = $source;
+                        $added++;
+                        $bytes += (int) (@filesize($source) ?: 0);
+                        $names[] = basename($entry);
+                        if ($file['kind'] !== 'invoice_attachment') {
+                            $items[$n]['original_added'] = true;
+                        }
+                    }
+                }
+                if ($item['accounting_document'] !== null) {
+                    try {
+                        $pdf = $this->accountingDocumentPdf->render(
+                            $this->accountingDocuments->build($supplierId, $item['accounting_document'], (int) $item['doc_id']),
+                        );
+                        $entry = $item['folder'] . '/' . self::uniqueName('ucetni-doklad.pdf', $used);
+                        $tmp = tempnam($absDir, 'jdp_');
+                        if ($tmp !== false) {
+                            $tempFiles[] = $tmp;
+                        }
+                        if ($tmp === false || file_put_contents($tmp, $pdf) === false) {
+                            throw new \RuntimeException('Dočasný soubor účetního dokladu nelze uložit.');
+                        }
+                        $zip->addFile($tmp, $entry);
+                        $added++;
+                        $bytes += strlen($pdf);
+                        $names[] = basename($entry);
+                    } catch (\Throwable $e) {
+                        $failedDocuments[] = $item['index'];
+                        $items[$n]['accounting_document_failed'] = true;
+                    }
+                }
+                // „Originál přiložen“ jen tehdy, když ve složce opravdu je některý z originálů,
+                // ne jen vygenerovaný účetní doklad.
+                if ($item['status'] === self::STATUS_ATTACHED && !($items[$n]['original_added'] ?? false)) {
+                    $items[$n]['status'] = self::STATUS_FILE_MISSING;
+                }
+                $items[$n]['names'] = $names;
+                if ($bytes > $maxBytes) {
+                    throw new ReportException('too_large', sprintf(
+                        'Balíček přesáhl %d MB i s účetními doklady. Zúžte filtr a připravte víc menších balíčků.',
+                        self::megabytes($maxBytes)), 422);
+                }
+                $this->jobs->updateProgress($jobId, ['processed' => $n + 1, 'created_count' => $added]);
+            }
+
+            if ($onStep !== null) {
+                $onStep('packed');
+            }
+            if (!$this->stillWanted($jobId)) {
+                $this->abandon($zip, $absPath, $jobId, $userId, $supplierId);
+                return;
+            }
+
+            $list['package'] = [
+                'rows'      => array_map(fn (array $item): array => [
+                    'folder' => $item['names'] !== [] ? $item['folder'] . '/' : null,
+                    'status' => $this->statusText($item),
+                ], $items),
+                'checklist' => self::checklist($list, $items, (array) ($params['access'] ?? [])),
+            ];
+            $sheet = $this->xlsx->journalDocumentList($list);
+            $zip->addFromString('soupiska.xlsx', $sheet['bytes']);
+            if (!@$zip->close()) {
+                // ZipArchive čte zdrojové soubory až teď: zmizel-li mezitím některý (kolega smazal
+                // dokument), uživatel dostane srozumitelný důvod, ne obecnou chybu. Jinak jde o chybu
+                // ukládání (místo na disku, práva), kterou s technickým detailem zapíše obecná větev.
+                // Po neúspěšném close() je objekt neplatný a znovu se zavírat nesmí.
+                $status = $zip->getStatusString();
+                $zip = null;
+                $vanished = array_filter([...$sources, ...$tempFiles], static fn (string $f): bool => !is_file($f));
+                if ($vanished === []) {
+                    throw new \RuntimeException('ZIP se nepodařilo uložit: ' . $status);
+                }
+                $this->jobs->appendLog($jobId, 'ZIP se nepodařilo uložit: ' . $status);
+                throw new ReportException('source_changed',
+                    'Některý soubor podkladů se během přípravy smazal nebo změnil. Připravte balíček znovu.', 409);
+            }
+            $zip = null;
+            if ($onStep !== null) {
+                $onStep('saved');
+            }
+            // Úlohu mohl během ukládání někdo zrušit nebo smazat: soubor pak nesmí zůstat.
+            if (!$this->stillWanted($jobId)) {
+                $this->abandon(null, $absPath, $jobId, $userId, $supplierId);
+                return;
+            }
+
+            $size = (int) (@filesize($absPath) ?: 0);
+            $this->jobs->setResult($jobId, $relPath, $fileName, $size, 'application/zip');
+            $this->jobs->updateProgress($jobId, ['processed' => count($items), 'created_count' => $added,
+                'failed_count' => count($failedDocuments), 'current_step' => 'Hotovo']);
+            $this->jobs->appendLog($jobId, 'Balíček dokončen: ' . count($items) . ' dokladů, ' . $added . ' souborů.');
+            if ($failedDocuments !== []) {
+                $this->jobs->appendLog($jobId, 'Účetní doklad PDF se nepodařilo vytvořit u řádků soupisky: ' . implode(', ', $failedDocuments) . '.');
+                $this->jobs->markCompletedWithWarnings($jobId);
+            } else {
+                $this->jobs->markCompleted($jobId);
+            }
+            $this->logFinished($jobId, $userId, $supplierId, 'completed', ['documents' => count($items), 'files' => $added, 'size_bytes' => $size]);
+        } catch (\Throwable $e) {
+            if ($zip instanceof ZipArchive) {
+                self::discard($zip);
+            }
+            if ($absPath !== null && is_file($absPath)) {
+                @unlink($absPath);
+            }
+            // Uživatel vidí jen srozumitelnou hlášku; technický detail (SQL, cesty) patří do protokolu úlohy.
+            $message = $e instanceof ReportException
+                ? $e->getMessage()
+                : 'Balíček se nepodařilo sestavit. Zkuste to znovu, případně kontaktujte správce.';
+            if (!$e instanceof ReportException) {
+                $this->jobs->appendLog($jobId, 'Chyba: ' . get_class($e) . ': ' . $e->getMessage());
+                error_log('[journal_document_package] job ' . $jobId . ': ' . $e->getMessage());
+            }
+            $this->jobs->markFailed($jobId, $message);
+            $this->logFinished($jobId, $userId, $supplierId, 'failed',
+                ['error' => $e instanceof ReportException ? $e->errorCode : get_class($e)]);
+        } finally {
+            foreach ($tempFiles as $tmp) {
+                @unlink($tmp);
+            }
+        }
+    }
+
+    /** Úloha pořád běží a nikdo ji nezrušil ani nesmazal (ani reaper jako neaktivní). */
+    private function stillWanted(int $jobId): bool
+    {
+        $job = $this->jobs->findById($jobId);
+        return $job !== null && $job['status'] === 'running' && !$job['cancel_requested'];
+    }
+
+    /**
+     * Zavře rozpracovaný ZIP bez zápisu: libzip by při close() teprve teď zkomprimoval a zapsal
+     * všechny přidané soubory (až stovky MB), které se hned potom mažou.
+     */
+    public static function discard(ZipArchive $zip): void
+    {
+        $zip->registerProgressCallback(1.0, static fn () => null);
+        $zip->unchangeAll();
+        @$zip->close();
+    }
+
+    /** Zahodí rozpracovaný ZIP; existující úlohu označí jako zrušenou. */
+    private function abandon(?ZipArchive $zip, string $absPath, int $jobId, ?int $userId, int $supplierId): void
+    {
+        if ($zip !== null) {
+            self::discard($zip);
+        }
+        if (is_file($absPath)) {
+            @unlink($absPath);
+        }
+        $job = $this->jobs->findById($jobId);
+        if ($job !== null && $job['status'] === 'running') {
+            $this->jobs->markCancelled($jobId);
+        }
+        // Úlohu mohl ukončit i reaper (failed) nebo ji autor smazal: protokol zapíše skutečný konec.
+        $status = $job === null ? 'deleted' : ($job['status'] === 'running' ? 'cancelled' : (string) $job['status']);
+        $this->logFinished($jobId, $userId, $supplierId, $status, []);
+    }
+
+    /** Absolutní kořen úložiště balíčků. */
+    public function storageBaseDir(): string
+    {
+        return self::storageBase();
+    }
+
+    /** Kořen úložiště balíčků; volá ho i úklid cronem (RetainedExportCleaner). */
+    public static function storageBase(): string
+    {
+        return RuntimePaths::storage(self::STORAGE_DIR);
+    }
+
+    /**
+     * Hotový ZIP úlohy, jen pokud leží pod kořenem úložiště (porovnání bez ohledu na
+     * velikost písmen kvůli Windows).
+     */
+    public function resultFile(string $relative): ?string
+    {
+        if ($relative === '') {
+            return null;
+        }
+        $base = realpath($this->storageBaseDir());
+        $abs = realpath($this->storageBaseDir() . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $relative));
+        if ($base === false || $abs === false || !is_file($abs)
+            || !str_starts_with(strtolower($abs), strtolower($base) . DIRECTORY_SEPARATOR)) {
+            return null;
+        }
+        return $abs;
+    }
+
+    /**
+     * Zdrojový soubor na disku, jen pokud leží pod svým kořenem úložiště.
+     *
+     * @param array<string,mixed> $file
+     */
+    private function sourcePath(int $supplierId, array $file): ?string
+    {
+        return match ($file['kind']) {
+            'original'           => is_string($file['path']) && is_file($file['path']) ? $file['path'] : null,
+            'document'           => self::inside(
+                $this->documentStorage->pathFor($supplierId, (string) $file['sha256'], (string) $file['filename']),
+                DocumentStorage::baseDir($supplierId),
+            ),
+            'invoice_attachment' => self::inside(
+                InvoiceAttachmentRepository::dirFor($supplierId, (int) $file['entity_id']) . '/' . (string) $file['filename'],
+                InvoiceAttachmentRepository::dirFor($supplierId, (int) $file['entity_id']),
+            ),
+            'journal_attachment' => self::inside(
+                $this->journalStorage->pathFor($supplierId, (string) $file['sha256'], (string) $file['filename']),
+                JournalAttachmentStorage::baseDir($supplierId),
+            ),
+            default              => null,
+        };
+    }
+
+    private static function inside(string $path, string $base): ?string
+    {
+        $real = realpath($path);
+        $baseReal = realpath($base);
+        if ($real === false || $baseReal === false || !is_file($real)) {
+            return null;
+        }
+        $r = strtolower(str_replace('\\', '/', $real));
+        $b = rtrim(strtolower(str_replace('\\', '/', $baseReal)), '/');
+        return str_starts_with($r, $b . '/') ? $real : null;
+    }
+
+    /** @param array<string,mixed> $item */
+    private function statusText(array $item): string
+    {
+        $text = self::STATUS_LABELS[$item['status']];
+        $extra = [];
+        if (($item['names'] ?? []) !== []) {
+            $extra[] = self::cellList($item['names']);
+        }
+        if ($item['partly_denied']) {
+            $extra[] = 'část podkladů nepřístupná (chybí oprávnění)';
+        }
+        if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) {
+            $extra[] = 'část souborů chybí v úložišti';
+        }
+        if ($item['accounting_document_failed'] ?? false) {
+            $extra[] = 'účetní doklad PDF se nepodařilo vytvořit';
+        }
+        return $text . ($extra !== [] ? ' — ' . implode('; ', $extra) : '');
+    }
+
+    /**
+     * Kontrolní seznam balíčku: co v něm chybí nebo co ověřit ručně.
+     *
+     * @param array<string,mixed> $list
+     * @param list<array<string,mixed>> $items
+     * @param array<string,mixed> $access
+     * @return list<array{0:string, 1:int, 2:string}> [kontrola, počet, doklady]
+     */
+    public static function checklist(array $list, array $items, array $access): array
+    {
+        $groups = [
+            'missing'       => ['Doklady bez originálu v evidenci', []],
+            'denied'        => ['Originál nepřístupný (chybí oprávnění k dokumentům nebo k fakturám)', []],
+            'partly_denied' => ['Část podkladů nepřístupná (chybí oprávnění)', []],
+            // Originál i jiný podklad (příloha faktury nebo zápisu); který, uvádí stav řádku v soupisce.
+            'file_missing'  => ['Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)', []],
+            'issued'        => ['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)', []],
+            'bank'          => ['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě', []],
+            'no_ad'         => ['Druh dokladu bez účetního dokladu PDF (účetní doklad má jen přijatá faktura, pokladní a interní doklad a ostatní položka)', []],
+            'ad_denied'     => ['Účetní doklad PDF nepřiložen (chybí oprávnění k agendě dokladu)', []],
+            'ad_failed'     => ['Účetní doklad PDF se nepodařilo vytvořit', []],
+            'to_check'      => ['Doklady k ověření ve sloupci „K ověření“ soupisky', []],
+        ];
+        $withAccountingDocument = (array) ($access['accounting_document'] ?? []) !== [];
+        foreach ($items as $i => $item) {
+            $label = sprintf('%d %s', $item['index'], $item['our_no']);
+            $add = static function (string $key) use (&$groups, $label): void {
+                $groups[$key][1][] = trim($label);
+            };
+            match ($item['status']) {
+                self::STATUS_MISSING       => $add('missing'),
+                self::STATUS_DENIED        => $add('denied'),
+                self::STATUS_FILE_MISSING  => $add('file_missing'),
+                self::STATUS_ISSUED_IN_APP => $add('issued'),
+                default                    => null,
+            };
+            if ($item['partly_denied']) $add('partly_denied');
+            if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) $add('file_missing');
+            if ($item['doc_kind'] === 'bank') $add('bank');
+            if ($withAccountingDocument) {
+                if ($item['accounting_document_unavailable']) {
+                    $add('no_ad');
+                } elseif ($item['accounting_document'] === null) {
+                    $add('ad_denied');
+                }
+                if ($item['accounting_document_failed'] ?? false) $add('ad_failed');
+            }
+            if (($list['documents'][$i]['checks'] ?? []) !== []) $add('to_check');
+        }
+        $out = [];
+        foreach ($groups as [$text, $docs]) {
+            $out[] = [$text, count($docs), self::cellList($docs)];
+        }
+        $drafts = (int) ($list['filters']['drafts_excluded'] ?? 0);
+        $out[] = ['Nezaúčtované koncepty s dimenzí filtru (v balíčku nejsou, zaúčtujte je nebo ověřte)', $drafts, ''];
+        return $out;
+    }
+
+    /** Buňka Excelu pojme nejvýš 32 767 znaků; delší výčet se zkrátí s počtem zbylých položek. */
+    public const CELL_MAX = 32767;
+
+    /** @param list<string> $parts */
+    public static function cellList(array $parts): string
+    {
+        $text = '';
+        $count = count($parts);
+        foreach (array_values($parts) as $i => $part) {
+            $next = $text === '' ? $part : $text . ', ' . $part;
+            $rest = $count - $i - 1;
+            // Místo na „… a další N“ musí zůstat, dokud nějaké položky zbývají.
+            if (mb_strlen($next) + ($rest > 0 ? mb_strlen(' … a další ' . $rest) : 0) > self::CELL_MAX) {
+                return $text . ' … a další ' . ($count - $i);
+            }
+            $text = $next;
+        }
+        return $text;
+    }
+
+    /** @param array<string,mixed> $doc řádek soupisky */
+    private static function folderName(int $index, array $doc): string
+    {
+        $number = Slugifier::slug((string) ($doc['our_no'] ?? ''), '-', 'keep', self::FOLDER_NAME_MAX);
+        return sprintf('%04d', $index) . ($number !== '' ? '-' . $number : '');
+    }
+
+    /** Bezpečný název souboru v ZIPu s příponou, zkrácený pro cesty Windows. */
+    private static function fileName(string $name): string
+    {
+        $name = ExportFilename::sanitize(basename(str_replace('\\', '/', $name)), 'soubor');
+        $name = trim($name, '.') ?: 'soubor';
+        // Rezervované názvy Windows (CON, NUL, COM1… i s příponou) by se v Průzkumníku nerozbalily.
+        if (preg_match('/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i', $name) === 1) {
+            $name = '_' . $name;
+        }
+        if (strlen($name) <= self::FILE_NAME_MAX) {
+            return $name;
+        }
+        $ext = pathinfo($name, PATHINFO_EXTENSION);
+        $ext = $ext !== '' && strlen($ext) <= 10 ? '.' . $ext : '';
+        return substr($name, 0, self::FILE_NAME_MAX - strlen($ext)) . $ext;
+    }
+
+    /** @param array<string,bool> $used */
+    private static function uniqueName(string $name, array &$used): string
+    {
+        $candidate = $name;
+        $n = 1;
+        while (isset($used[strtolower($candidate)])) {
+            $ext = pathinfo($name, PATHINFO_EXTENSION);
+            $candidate = pathinfo($name, PATHINFO_FILENAME) . '-' . (++$n) . ($ext !== '' ? '.' . $ext : '');
+        }
+        $used[strtolower($candidate)] = true;
+        return $candidate;
+    }
+
+    /** @param array<string,mixed> $filters hlavička soupisky */
+    private static function zipName(array $filters): string
+    {
+        return 'podklady-' . ((string) ($filters['date_from'] ?? '') ?: 'vse') . '_' . ((string) ($filters['date_to'] ?? '') ?: 'vse') . '.zip';
+    }
+
+    private static function megabytes(int $bytes): string
+    {
+        return number_format($bytes / 1024 / 1024, 0, ',', ' ');
+    }
+
+    /** @param array<string,mixed> $extra */
+    private function logFinished(int $jobId, ?int $userId, int $supplierId, string $status, array $extra): void
+    {
+        $this->logger->log('report.document_package_finished', $userId, 'import_job', $jobId,
+            ['status' => $status] + $extra, null, null, $supplierId);
+    }
+}

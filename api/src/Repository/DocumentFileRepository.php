@@ -77,6 +77,37 @@ final class DocumentFileRepository
         return $row !== false ? $this->hydrate($row) : null;
     }
 
+    /**
+     * Aktivní soubory více dokumentů po dávkách, jen sloupce potřebné k přiložení souboru
+     * (balíček podkladů). Klíč = id dokumentu, pořadí primary první.
+     *
+     * @param list<int> $documentIds
+     * @return array<int, list<array{sha256:string,filename:string,original_name:?string,size_bytes:?int}>>
+     */
+    public function listActiveByDocuments(int $supplierId, array $documentIds): array
+    {
+        $documentIds = array_values(array_unique(array_map('intval', $documentIds)));
+        $result = [];
+        foreach (array_chunk($documentIds, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT document_id, sha256, filename, original_name, size_bytes FROM document_files
+                  WHERE supplier_id = ? AND document_id IN (' . $placeholders . ') AND deleted_at IS NULL
+                  ORDER BY document_id, (role = \'primary\') DESC, sort_order, id'
+            );
+            $stmt->execute(array_merge([$supplierId], $chunk));
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+                $result[(int) $row['document_id']][] = [
+                    'sha256'        => (string) $row['sha256'],
+                    'filename'      => (string) $row['filename'],
+                    'original_name' => $row['original_name'] !== null ? (string) $row['original_name'] : null,
+                    'size_bytes'    => $row['size_bytes'] !== null ? (int) $row['size_bytes'] : null,
+                ];
+            }
+        }
+        return $result;
+    }
+
     /** @param list<int> $documentIds @return list<array<string,mixed>> */
     public function listForPrivacyPurge(int $supplierId, array $documentIds): array
     {

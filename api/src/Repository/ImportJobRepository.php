@@ -17,7 +17,19 @@ use PDO;
 final class ImportJobRepository
 {
     /** Po této době nečinnosti (updated_at) považujeme queued/running job za mrtvý. */
-    private const STALE_MINUTES = 15;
+    public const STALE_MINUTES = 15;
+
+    /**
+     * Úlohy, které spravují jen vlastní routy s kontrolou autora (balíček podkladů Deníku
+     * nese filtr a viditelnost dokladů svého autora). Obecné admin API importů je nevidí.
+     */
+    public const OWN_ROUTE_SOURCES = ['journal_document_package'];
+
+    /** @param array<string,mixed>|null $job */
+    public static function hasOwnRoute(?array $job): bool
+    {
+        return in_array((string) ($job['source'] ?? ''), self::OWN_ROUTE_SOURCES, true);
+    }
 
     public function __construct(private readonly Connection $db) {}
 
@@ -30,15 +42,15 @@ final class ImportJobRepository
      *
      * @return int počet uklizených jobů
      */
-    public function reapStale(int $supplierId, ?string $source = null, int $staleMinutes = self::STALE_MINUTES): int
+    public function reapStale(int $supplierId, ?string $source = null, int $staleMinutes = self::STALE_MINUTES, ?string $message = null): int
     {
         $sql = 'UPDATE import_jobs
                    SET status = "failed", finished_at = NOW(),
-                       last_error = "Job ukončen jako neaktivní — worker neodpovídá (timeout). Spusť import znovu."
+                       last_error = ?
                  WHERE supplier_id = ?
                    AND status IN ("queued", "running")
                    AND updated_at < (NOW() - INTERVAL ? MINUTE)';
-        $params = [$supplierId, $staleMinutes];
+        $params = [$message ?? 'Job ukončen jako neaktivní — worker neodpovídá (timeout). Spusť import znovu.', $supplierId, $staleMinutes];
         if ($source !== null) {
             $sql .= ' AND source = ?';
             $params[] = $source;
@@ -113,6 +125,60 @@ final class ImportJobRepository
         $stmt->execute();
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         return array_map(fn ($r) => $this->cast($r), $rows);
+    }
+
+    /**
+     * Úlohy jednoho uživatele v rámci firmy a zdroje (nejnovější první). Filtr autora je
+     * v dotazu, aby úlohy kolegů nevytlačily vlastní úlohy z limitu.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function listForCreator(int $supplierId, string $source, int $userId, int $limit = 10): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT * FROM import_jobs WHERE supplier_id = ? AND source = ? AND created_by = ?
+              ORDER BY id DESC LIMIT ?'
+        );
+        $stmt->bindValue(1, $supplierId, PDO::PARAM_INT);
+        $stmt->bindValue(2, $source);
+        $stmt->bindValue(3, $userId, PDO::PARAM_INT);
+        $stmt->bindValue(4, $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        return array_map(fn ($r) => $this->cast($r), $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /** Počet úloh uživatele v rámci firmy a zdroje (všechny stavy). */
+    public function countForCreator(int $supplierId, string $source, int $userId): int
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT COUNT(*) FROM import_jobs WHERE supplier_id = ? AND source = ? AND created_by = ?');
+        $stmt->execute([$supplierId, $source, $userId]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    /**
+     * Dotaz pro activeForCreatorAnyCompany() (veřejný kvůli testu plánu): jde po indexu
+     * idx_import_jobs_creator_source (test plánu nad stovkami dokončených úloh uživatele).
+     * Přednost má úloha aktuální firmy (úlohy z doby, kdy platil limit na firmu, mohou běžet
+     * ve více firmách), pak nejnovější.
+     */
+    public const ACTIVE_FOR_CREATOR_ANY_COMPANY_SQL =
+        "SELECT * FROM import_jobs WHERE created_by = ? AND source = ?
+            AND status IN ('queued', 'running') AND updated_at >= (NOW() - INTERVAL ? MINUTE)
+          ORDER BY supplier_id = ? DESC, id DESC LIMIT 1";
+
+    /**
+     * Rozpracovaná (čekající nebo běžící) úloha uživatele daného zdroje v KTERÉKOLI firmě
+     * instance, jinak null. Výsledek může patřit jiné firmě než aktuální: volající s ním
+     * nesmí zacházet jako s úlohou aktuální firmy (odkaz, zrušení). Úlohu bez známky života
+     * déle než $staleMinutes nepočítá: v jiné firmě ji reaper ukončí až při její návštěvě
+     * nebo v cronu a uživatele blokovat nemá. Úloha z $preferSupplierId má přednost.
+     */
+    public function activeForCreatorAnyCompany(string $source, int $userId, int $preferSupplierId, int $staleMinutes = self::STALE_MINUTES): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(self::ACTIVE_FOR_CREATOR_ANY_COMPANY_SQL);
+        $stmt->execute([$userId, $source, $staleMinutes, $preferSupplierId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ? $this->cast($row) : null;
     }
 
     public function hasAccountingRollbackFor(int $supplierId, int $appliedJobId): bool
@@ -194,6 +260,16 @@ final class ImportJobRepository
         $params[] = $id;
         $sql = 'UPDATE import_jobs SET ' . implode(', ', $sets) . ' WHERE id = ?';
         $this->db->pdo()->prepare($sql)->execute($params);
+    }
+
+    /**
+     * Tep běžícího workeru bez změny dat (např. při dlouhém ukládání souboru): posune
+     * updated_at explicitně, protože ON UPDATE se při nezměněných hodnotách nespustí
+     * a reapStale by živou úlohu ukončil.
+     */
+    public function touch(int $id): void
+    {
+        $this->db->pdo()->prepare('UPDATE import_jobs SET updated_at = NOW() WHERE id = ?')->execute([$id]);
     }
 
     /**
