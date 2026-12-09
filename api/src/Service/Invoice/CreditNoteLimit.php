@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Invoice;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Support\Sql\AdvanceDrawSql;
 use PDO;
 
 /**
@@ -19,6 +20,12 @@ use PDO;
  * která dobropisovanou částku zvyšuje. Převzatý doklad (import z e-shopu, převod z jiného
  * programu) se nekontroluje: dobropis už vystavil jiný systém a evidence ho musí převzít
  * takový, jaký je. Do součtu se ale počítá.
+ *
+ * Limitem je plnění opravovaného dokladu: k jeho částce se přičtou zpět odpočtové řádky
+ * záloh ({@see AdvanceDrawSql::deductionLine()}). Konečná faktura po zúčtování daňového
+ * dokladu k přijaté platbě má částku jen doplatek (i nulovou), dobropis na vrácené plnění
+ * ale smí jít do výše celého plnění. Záporný řádek zadaný jako sleva se tím také přičte,
+ * limit je pak mírnější, nikdy přísnější.
  *
  * Porovnávají se částky před zaokrouhlením na celé koruny (`total_with_vat - rounding`).
  * Zaokrouhlení hotovostní platby není součástí plnění: dva dobropisy po řádcích faktury
@@ -66,8 +73,10 @@ final class CreditNoteLimit
         }
 
         $stmt = $pdo->prepare(
-            'SELECT invoice_type, varsymbol, currency_id, total_with_vat - rounding AS amount, rounding
-               FROM invoices WHERE id = ? AND supplier_id = ? FOR UPDATE'
+            'SELECT p.invoice_type, p.varsymbol, p.currency_id, p.total_with_vat - p.rounding AS amount, p.rounding,
+                    (SELECT COALESCE(-SUM(ii.total_with_vat), 0) FROM invoice_items ii
+                      WHERE ii.invoice_id = p.id AND ' . AdvanceDrawSql::deductionLine('ii') . ') AS deducted
+               FROM invoices p WHERE p.id = ? AND p.supplier_id = ? FOR UPDATE'
         );
         $parentId = (int) $creditNote['parent_invoice_id'];
         $stmt->execute([$parentId, $supplierId]);
@@ -88,7 +97,7 @@ final class CreditNoteLimit
         $stmt->execute([$supplierId, $parentId, $creditNoteId, (int) $parent['currency_id']]);
         $earlier = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        $limit = (float) $parent['amount'];
+        $limit = round((float) $parent['amount'] + max(0.0, (float) $parent['deducted']), 2);
         $credited = -array_sum(array_map(static fn (array $r): float => (float) $r['amount'], $earlier));
         if ($credited + $credit <= $limit + self::TOLERANCE) {
             return null;
@@ -107,6 +116,9 @@ final class CreditNoteLimit
             (string) ($parent['varsymbol'] ?: '#' . $parentId),
             $money($limit),
         );
+        if ((float) $parent['deducted'] > 0.005) {
+            $message .= ' Částka je včetně odečtených záloh.';
+        }
         if ($earlier !== []) {
             $message .= sprintf(
                 ' Dříve vystavené dobropisy %s už dobropisují %s.',

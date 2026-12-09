@@ -107,6 +107,32 @@ final class CreditNoteLimitTest extends TestCase
         self::assertSame('paid', $this->docStatus($rest));
     }
 
+    /**
+     * Konečná faktura po zúčtování zálohy (odpočtový řádek DDKP) má částku jen doplatek, tady
+     * nulu. Dobropis na vrácené plnění smí jít do výše celého plnění, víc ne.
+     */
+    public function testFinalInvoiceAfterAdvanceDeductionLimitsBySupply(): void
+    {
+        $invoice = $this->issuedInvoice(1000.00);
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO invoice_items
+                (invoice_id, description, quantity, unit_price_without_vat, vat_rate_id,
+                 vat_rate_snapshot, total_without_vat, total_vat, total_with_vat, order_index)
+             VALUES (?, "Odpočet zálohy: daňový doklad DD1", 1, -826.45, ?, 21.00, -826.45, -173.55, -1000.00, 2)'
+        )->execute([$invoice, $this->vatRateId]);
+        $pdo->prepare('UPDATE invoices SET total_without_vat = 0, total_vat = 0, total_with_vat = 0 WHERE id = ?')
+            ->execute([$invoice]);
+
+        $full = $this->draft(-1000.00, $invoice);
+        self::assertSame(200, $this->issue($full)['status']);
+
+        $over = $this->issue($this->draft(-10.00, $invoice));
+        self::assertSame(409, $over['status']);
+        self::assertSame('credit_note_exceeds_invoice', $over['code']);
+        self::assertStringContainsString('včetně odečtených záloh', (string) $over['message']);
+    }
+
     public function testCreditNoteOverRemainderIsRefusedWithEarlierNumbers(): void
     {
         $invoice = $this->issuedInvoice(954.00);
