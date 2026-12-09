@@ -39,6 +39,8 @@ import {
   type EshopLocale,
   type EshopCurrency,
   type PackagingUnit,
+  type FeeType,
+  type ProductFeeRow,
 } from '@/api/eshop'
 import { clientsApi, type Client } from '@/api/clients'
 import { codebooksApi, type Country, type VatRate, type Unit } from '@/api/codebooks'
@@ -139,6 +141,25 @@ function onTabKey(event: KeyboardEvent, current: Tab) {
 // ── Číselníky ───────────────────────────────────────────────────────────
 const vatRates = ref<VatRate[]>([])
 const currencies = ref<EshopCurrency[]>([])
+// Poplatky karty (stock_item_fees): typ z číselníku, sazba a měna. Recyklační příspěvek
+// se z nich propisuje na vydanou fakturu (§ 73 z. 542/2020 Sb.).
+const feeTypes = ref<FeeType[]>([])
+const feeRows = ref<ProductFeeRow[]>([])
+const feesLoaded = ref(false)
+const activeFeeTypes = computed(() => feeTypes.value.filter(f => !f.archived || feeRows.value.some(r => r.fee_type_id === f.id)))
+function feeTypeOf(row: ProductFeeRow): FeeType | undefined {
+  return feeTypes.value.find(f => f.id === row.fee_type_id)
+}
+function addFeeRow() {
+  const used = new Set(feeRows.value.map(r => r.fee_type_id))
+  const next = activeFeeTypes.value.find(f => !f.archived && !used.has(f.id))
+  feeRows.value.push({ fee_type_id: next?.id ?? 0, amount: '', currency_code: 'CZK', vat_included: false })
+}
+function removeFeeRow(index: number) {
+  feeRows.value.splice(index, 1)
+}
+const feeKgWithoutWeight = computed(() => feeRows.value.some(r => feeTypeOf(r)?.rate_basis === 'kg')
+  && !(Number(eshop.value.weight_g) > 0))
 const units = ref<Unit[]>([])
 const countries = ref<Country[]>([])
 const locales = ref<EshopLocale[]>([])
@@ -1109,6 +1130,7 @@ async function loadCodebooks() {
   ])
   vatRates.value = vr
   currencies.value = cur
+  feeTypes.value = await eshopApi.listFeeTypes().catch(() => [] as FeeType[])
   units.value = un
   countries.value = countriesList
   locales.value = loc
@@ -1193,6 +1215,9 @@ async function loadProduct(id: number) {
     if (row.value_num != null) st.value_num = row.value_num
     if (row.value_bool != null) st.value_bool = row.value_bool
   }
+  // poplatky
+  feeRows.value = (p.fees ?? []).map(f => ({ ...f, amount: String(f.amount ?? '') }))
+  feesLoaded.value = true
   // média
   media.value = [...(p.media ?? [])].sort((a, b) => a.display_order - b.display_order)
   // ceny + akční ceny + dodavatelé (samostatné endpointy)
@@ -1275,6 +1300,12 @@ function buildProductPayload(): Omit<ProductUpdatePayload, 'row_version'> {
     })),
     tag_ids: selectedTagIds.value,
     attributes: attrRows,
+    // Poplatky jen po načtení karty: prázdné pole by na serveru poplatky smazalo.
+    ...(feesLoaded.value ? {
+      fees: feeRows.value
+        .filter(r => r.fee_type_id > 0 && String(r.amount).trim() !== '')
+        .map(r => ({ fee_type_id: r.fee_type_id, amount: String(r.amount).trim().replace(',', '.'), currency_code: (r.currency_code || 'CZK').toUpperCase(), vat_included: !!r.vat_included })),
+    } : {}),
   }
 }
 
@@ -1785,6 +1816,50 @@ function onImgError(e: Event) {
                 <input v-model="eshop.export_eshop" type="checkbox" :disabled="!canWriteEshop" class="rounded border-neutral-300 text-primary-600 disabled:opacity-50" />
                 {{ t('eshop.item.field_export') }}
               </label>
+            </div>
+            <!-- Poplatky karty (recyklační příspěvek aj.) -->
+            <div v-if="isEdit && feesLoaded && (activeFeeTypes.length > 0 || feeRows.length > 0)" data-test="item-fees"
+              class="mt-4 pt-4 border-t border-neutral-200 space-y-2">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <h3 class="text-sm font-semibold text-neutral-700">{{ t('eshop.item.section_fees') }}</h3>
+                  <p class="text-xs text-neutral-500 mt-0.5">{{ t('eshop.item.fees_hint') }}</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <RouterLink to="/eshop?tab=fees" :class="btnOutline('neutral')" class="whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                    {{ t('eshop.item.fees_manage') }}
+                  </RouterLink>
+                  <button type="button" @click="addFeeRow" :disabled="!canWriteEshop" :class="btnOutline('primary')" class="whitespace-nowrap" data-test="item-fee-add">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+                    {{ t('eshop.item.fee_add') }}
+                  </button>
+                </div>
+              </div>
+              <div v-for="(row, idx) in feeRows" :key="`fee-${idx}`" data-test="item-fee-row"
+                class="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(10rem,1fr)_8rem_5rem_auto_auto] items-center gap-2">
+                <select v-model.number="row.fee_type_id" :disabled="!canWriteEshop" :aria-label="t('eshop.item.fee_type')"
+                  class="col-span-2 sm:col-span-1 h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface disabled:opacity-50">
+                  <option :value="0">{{ t('eshop.item.fee_select_type') }}</option>
+                  <option v-for="ft in activeFeeTypes" :key="ft.id" :value="ft.id">{{ ft.code }} · {{ ft.name }}</option>
+                </select>
+                <div class="flex items-center gap-1.5">
+                  <input v-model="row.amount" :disabled="!canWriteEshop" type="text" inputmode="decimal" :aria-label="t('eshop.item.fee_amount')"
+                    class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm font-mono text-right disabled:opacity-50" />
+                  <span class="text-xs text-neutral-500 whitespace-nowrap">/{{ feeTypeOf(row)?.rate_basis === 'kg' ? 'kg' : t('eshop.item.fee_per_piece') }}</span>
+                </div>
+                <input v-model="row.currency_code" :disabled="!canWriteEshop" maxlength="3" :aria-label="t('eshop.item.fee_currency')"
+                  class="h-9 px-2 border border-neutral-300 rounded-md text-sm font-mono uppercase disabled:opacity-50" />
+                <label class="inline-flex items-center gap-1.5 text-xs text-neutral-600 whitespace-nowrap">
+                  <input v-model="row.vat_included" :disabled="!canWriteEshop" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
+                  {{ t('eshop.item.fee_vat_included') }}
+                </label>
+                <button type="button" @click="removeFeeRow(idx)" :disabled="!canWriteEshop" :title="t('common.delete')"
+                  class="cursor-pointer text-neutral-400 hover:text-danger-500 px-1 disabled:cursor-not-allowed disabled:opacity-40">
+                  <svg class="w-4 h-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
+                </button>
+              </div>
+              <p v-if="feeKgWithoutWeight" data-test="item-fee-weight-missing" class="text-xs text-warning-600">{{ t('eshop.item.fee_weight_missing') }}</p>
             </div>
             <div v-if="isEdit && itemId && !eshop.is_stocked" class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary-500/20 bg-primary-50/50 px-3 py-2 text-sm dark:bg-primary-950/20">
               <p class="text-neutral-700">{{ t('eshop.sets.editor_hint') }}</p>

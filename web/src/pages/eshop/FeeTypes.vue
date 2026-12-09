@@ -50,12 +50,13 @@ const modalOpen = ref(false)
 const editing = ref<FeeType | null>(null)
 const saving = ref(false)
 const error = ref('')
-const form = ref<FeeTypePayload>({ code: '', name: '', vat_rate_id: null, archived: false })
+const emptyForm = (): FeeTypePayload => ({ code: '', name: '', vat_rate_id: null, is_recycling_fee: false, rate_basis: 'piece', collective_category: null, archived: false })
+const form = ref<FeeTypePayload>(emptyForm())
 const formActive = ref(true)
 
 function openCreate() {
   editing.value = null
-  form.value = { code: '', name: '', vat_rate_id: vatRates.value.find(v => v.is_default)?.id || null, archived: false }
+  form.value = { ...emptyForm(), vat_rate_id: vatRates.value.find(v => v.is_default)?.id || null }
   formActive.value = true
   error.value = ''
   modalOpen.value = true
@@ -63,7 +64,15 @@ function openCreate() {
 
 function openEdit(ft: FeeType) {
   editing.value = ft
-  form.value = { code: ft.code, name: ft.name, vat_rate_id: ft.vat_rate_id, archived: ft.archived }
+  form.value = {
+    code: ft.code,
+    name: ft.name,
+    vat_rate_id: ft.vat_rate_id,
+    is_recycling_fee: ft.is_recycling_fee,
+    rate_basis: ft.rate_basis ?? 'piece',
+    collective_category: ft.collective_category,
+    archived: ft.archived,
+  }
   formActive.value = !ft.archived
   error.value = ''
   modalOpen.value = true
@@ -77,6 +86,7 @@ async function save() {
   }
   saving.value = true
   form.value.archived = !formActive.value
+  form.value.collective_category = form.value.collective_category?.trim() || null
   try {
     if (editing.value) {
       await eshopApi.updateFeeType(editing.value.id, form.value)
@@ -145,6 +155,7 @@ function getVatLabel(vatRateId: number | null): string {
               <th class="px-3 py-2 text-left font-medium">{{ t('eshop.fee_types.col_code') }}</th>
               <th class="px-3 py-2 text-left font-medium">{{ t('eshop.fee_types.col_name') }}</th>
               <th class="px-3 py-2 text-center font-medium">{{ t('eshop.fee_types.col_vat_rate') }}</th>
+              <th class="px-3 py-2 text-left font-medium">{{ t('eshop.fee_types.col_recycling') }}</th>
               <th class="px-3 py-2 text-center font-medium">{{ t('eshop.fee_types.col_active') }}</th>
               <th class="px-3 py-2 w-24"></th>
             </tr>
@@ -154,6 +165,13 @@ function getVatLabel(vatRateId: number | null): string {
               <td class="px-3 py-2 font-mono">{{ ft.code }}</td>
               <td class="px-3 py-2 font-medium">{{ ft.name }}</td>
               <td class="px-3 py-2 text-center font-mono">{{ getVatLabel(ft.vat_rate_id) }}</td>
+              <td class="px-3 py-2" data-test="fee-type-recycling">
+                <template v-if="ft.is_recycling_fee">
+                  <span class="text-xs px-2 py-0.5 rounded font-medium bg-success-50 text-success-600 whitespace-nowrap">{{ t(`eshop.fee_types.rate_basis_${ft.rate_basis}`) }}</span>
+                  <span v-if="ft.collective_category" class="ml-1.5 text-xs text-neutral-500">{{ ft.collective_category }}</span>
+                </template>
+                <span v-else class="text-neutral-400">-</span>
+              </td>
               <td class="px-3 py-2 text-center">
                 <span class="text-xs px-2 py-0.5 rounded font-medium" :class="!ft.archived ? 'bg-success-50 text-success-600' : 'bg-neutral-100 text-neutral-500'">
                   {{ !ft.archived ? t('common.yes') : t('common.no') }}
@@ -190,6 +208,30 @@ function getVatLabel(vatRateId: number | null): string {
             <option :value="null">-- {{ t('eshop.fee_types.no_vat') }} --</option>
             <option v-for="rate in vatRates" :key="rate.id" :value="rate.id">{{ rate.rate_percent }} %</option>
           </select>
+        </div>
+        <div class="rounded-md border border-neutral-200 p-3 space-y-3">
+          <label class="flex items-start gap-2 text-sm cursor-pointer">
+            <input v-model="form.is_recycling_fee" type="checkbox" data-test="fee-type-recycling-toggle" class="mt-0.5 rounded border-neutral-300 text-primary-600" />
+            <span>
+              <span class="font-medium">{{ t('eshop.fee_types.field_recycling') }}</span>
+              <span class="block text-xs text-neutral-500 mt-0.5">{{ t('eshop.fee_types.field_recycling_hint') }}</span>
+            </span>
+          </label>
+          <template v-if="form.is_recycling_fee">
+            <div>
+              <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('eshop.fee_types.field_rate_basis') }}</label>
+              <select v-model="form.rate_basis" data-test="fee-type-rate-basis" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+                <option value="piece">{{ t('eshop.fee_types.rate_basis_piece') }}</option>
+                <option value="kg">{{ t('eshop.fee_types.rate_basis_kg') }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('eshop.fee_types.field_collective_category') }}</label>
+              <input v-model="form.collective_category" type="text" maxlength="60" data-test="fee-type-category"
+                class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
+              <p class="mt-1 text-xs text-neutral-500">{{ t('eshop.fee_types.field_collective_category_hint') }}</p>
+            </div>
+          </template>
         </div>
         <div class="flex items-center gap-4 pt-1">
           <label class="inline-flex items-center gap-2 text-sm cursor-pointer">

@@ -78,7 +78,8 @@ import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast
 import { useItemAccountingView } from '@/composables/useItemAccountingView'
 import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
 import { accountingApi, type DraftPostingPreview, type PostingRule } from '@/api/accounting'
-import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { isFeeRow, useRecyclingFeeRows } from './invoiceRecyclingFees'
 import { documentVatInputs, itemVatInputs, loadedItemVatCode, type LoadedItemVat } from './itemVatClassification'
 import { useResultAccounts } from '@/composables/useResultAccounts'
 import DurationInput from '@/components/ui/DurationInput.vue'
@@ -603,6 +604,7 @@ function onStockSelect(rowIndex: number, itemId: number | null) {
   if (itemId === null) {
     stockQuoteStates.delete(item)
     void prefillFromProduct(item, null)
+    void recyclingFees.onGoodsSelected(item)
     return
   }
   const si = stockItemsCache.get(itemId)
@@ -669,6 +671,7 @@ function onStockSelect(rowIndex: number, itemId: number | null) {
   }
   if (item.warehouse_id == null) item.warehouse_id = defaultWarehouseId.value
   void prefillFromProduct(item, itemId)
+  void recyclingFees.onGoodsSelected(item)
   refreshAvailability()
   // Rychlé zadávání: po výběru karty rovnou množství (hodnota označená, číslo ji přepíše).
   void focusRowField('[data-row-qty="inv-item"]', amountRowPosition(rowIndex), paneDom.root())
@@ -1322,6 +1325,53 @@ const form = ref<{
 
 const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen, it => !isTextItem(it))
 
+// Recyklační příspěvek (§ 73 z. 542/2020 Sb.): řádek pod zbožím s recyklační kartou.
+const recyclingFees = useRecyclingFeeRows({
+  items: () => form.value.items,
+  context: () => ({
+    currency_id: form.value.currency_id,
+    exchange_rate: form.value.currency !== 'CZK' ? form.value.exchange_rate : null,
+    issue_date: form.value.issue_date || null,
+    tax_date: form.value.tax_date || null,
+    language: form.value.language,
+    prices_include_vat: form.value.prices_include_vat,
+    reverse_charge: form.value.reverse_charge,
+    vat_payer: supplierIsVatPayer.value,
+  }),
+  vatPercent: id => vatRates.value.find(v => v.id === id)?.rate_percent ?? 0,
+  baseQuantity: item => rowBaseQuantity(item),
+  editable: () => !isEdit.value || editedStatus.value === 'draft',
+  onWarnings: (warnings) => {
+    const names = [...new Set(warnings.map(w => stockItemsCache.get(w.stock_item_id)?.name ?? `#${w.stock_item_id}`))].join(', ')
+    if (warnings.some(w => w.code === 'recycling_fee_weight_missing')) toast.warning(t('invoice.recycling_fee.weight_missing', { items: names }))
+    if (warnings.some(w => w.code === 'recycling_fee_rate_missing')) toast.warning(t('invoice.recycling_fee.rate_missing', { items: names }))
+  },
+})
+const recyclingFeeMissing = recyclingFees.missing
+
+watch(
+  () => [form.value.currency_id, form.value.exchange_rate, form.value.language, form.value.prices_include_vat,
+    form.value.reverse_charge, form.value.issue_date, form.value.tax_date] as const,
+  () => { if (loaded.value) void recyclingFees.refresh() },
+)
+
+/** Sazba řádku příspěvku pro popisek pod popisem („2,5 kg × 8,00 CZK/kg"). */
+function recyclingFeeRateText(item: InvoiceItem): string {
+  if (item.fee_rate == null) return ''
+  const currency = item.fee_rate_currency || 'CZK'
+  const rate = formatNumber(Number(item.fee_rate), { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+  let text = item.fee_rate_basis === 'kg' && item.fee_weight_kg != null
+    ? `${formatNumber(Number(item.fee_weight_kg), { maximumFractionDigits: 4 })} kg × ${rate} ${currency}/kg`
+    : t('invoice.recycling_fee.rate_piece', { rate, currency })
+  if (item.fee_exchange_rate != null && currency !== form.value.currency) {
+    text += ' · ' + t('invoice.recycling_fee.exchange_rate', {
+      rate: formatNumber(Number(item.fee_exchange_rate), { minimumFractionDigits: 3, maximumFractionDigits: 6 }),
+      pair: currency === 'CZK' ? `CZK/${form.value.currency}` : `CZK/${currency}`,
+    })
+  }
+  return text
+}
+
 watch(() => form.value.currency, currency => {
   const stored = loadedRate.value
   form.value.exchange_rate = stored?.currency === currency ? stored.rate : null
@@ -1784,6 +1834,7 @@ onMounted(async () => {
     await loadWorkReport()
     await loadAttachments()
     await hydrateStockSelections()
+    await recyclingFees.hydrate()
     hydrateAssetSelections()
     if (editedStatus.value === 'draft') await loadVarsymbolPreview()
   } else {
@@ -2090,7 +2141,8 @@ async function addPriceListItem() {
 }
 
 function removeItem(index: number) {
-  form.value.items.splice(index, 1)
+  // Zboží bere s sebou své řádky recyklačního příspěvku.
+  recyclingFees.removeItemAt(index)
   form.value.items.forEach((it, i) => (it.order_index = i))
 }
 
@@ -3156,7 +3208,11 @@ function buildPayload(items: InvoiceItem[]): InvoicePayload {
         // nepošle, to v databázi není — a kategorie „k ručnímu posouzení" z importu
         // 1 670 dokladů by zanikla, aniž by se na ni kdokoli podíval.
         oss_needs_manual_review: it.oss_applicable ? (it.oss_needs_manual_review ?? false) : false,
+        // Řádek recyklačního příspěvku: typ, vazba indexem na zboží a snímek sazby.
+        ...recyclingFees.payloadFields(it, items),
       })),
+      // Řádky příspěvků spravuje editor sám, server je jen uloží.
+      recycling_fees_auto: false,
     }
 }
 
@@ -3839,6 +3895,13 @@ useWindowTitle(
           {{ t(refundInvoiceAllowed ? 'refundInvoice.negative_item_hint' : 'invoice.negative_item_hint') }}
           <template v-if="showLineDiscountInput">{{ t('invoice.line_discount.table_hint') }}</template>
         </div>
+        <div v-if="recyclingFeeMissing.length > 0" data-test="recycling-fee-missing"
+          class="px-5 py-2.5 border-b border-neutral-100 flex flex-wrap items-center gap-2 text-xs text-neutral-600">
+          <span>{{ t('invoice.recycling_fee.missing', { count: recyclingFeeMissing.length }) }}</span>
+          <button type="button" @click="recyclingFees.addMissing()" :class="btnOutlineSm('primary')">
+            {{ t('invoice.recycling_fee.add_missing') }}
+          </button>
+        </div>
         <div v-if="wrBillingPending && wrBillingPendingPreview" class="m-4 rounded-md border border-success-500/40 bg-success-50/30 p-3 space-y-3" data-test="pending-billing-items">
           <p role="status" class="text-sm font-medium text-success-700">{{ t('work_report_billing.pending', { count: wrBillingPendingPreview.items.length }) }}</p>
           <BillingRecap :preview="wrBillingPendingPreview" :currency="form.currency" :prices-include-vat="form.prices_include_vat" />
@@ -3938,6 +4001,11 @@ useWindowTitle(
                 <button v-if="!accountingView && hasAccrual(item)" type="button" data-test="item-accrual-badge"
                   :title="accrualFlagTitle(item)" @click="toggleAccountingView"
                   class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">{{ t('accrual_period.flag') }}</button>
+                <div v-if="isFeeRow(item)" data-test="recycling-fee-row" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                  <span class="px-1.5 py-0.5 rounded-full border border-success-500/40 bg-success-50 text-success-700 whitespace-nowrap"
+                    :title="t('invoice.recycling_fee.badge_hint')">{{ t('invoice.recycling_fee.badge') }}</span>
+                  <span v-if="recyclingFeeRateText(item)" class="font-mono text-neutral-500">{{ recyclingFeeRateText(item) }}</span>
+                </div>
                 <div v-if="stockRowBaseQtyText(item) || stockRowPriceBadge(item)" data-test="stock-row-meta"
                   class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                   <span v-if="stockRowBaseQtyText(item)" class="font-mono text-neutral-500 whitespace-nowrap">{{ stockRowBaseQtyText(item) }}</span>
@@ -4222,6 +4290,10 @@ useWindowTitle(
                 @search="(q: string) => onStockSearch(i, q)"
                 @select="(v: number | null) => onStockSelect(i, v)"
               />
+              <div v-if="isFeeRow(item)" data-test="recycling-fee-row" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                <span class="px-1.5 py-0.5 rounded-full border border-success-500/40 bg-success-50 text-success-700 whitespace-nowrap">{{ t('invoice.recycling_fee.badge') }}</span>
+                <span v-if="recyclingFeeRateText(item)" class="font-mono text-neutral-500">{{ recyclingFeeRateText(item) }}</span>
+              </div>
               <label v-if="stockEnabled && item.stock_item_id && !rowIsService(item) && stockWarehouses.length > 0"
                 class="mt-1.5 block text-xs font-medium text-neutral-600">
                 <span class="mb-1 block">{{ t('stock.receipt.field_warehouse') }}</span>

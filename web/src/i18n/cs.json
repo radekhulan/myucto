@@ -18892,7 +18892,15 @@
       "col_code": "Kód",
       "col_name": "Název",
       "col_vat_rate": "Sazba DPH",
-      "col_active": "Aktivní"
+      "col_active": "Aktivní",
+      "field_recycling": "Recyklační příspěvek na faktuře",
+      "field_recycling_hint": "Prodej skladové karty s tímto poplatkem doplní na vydanou fakturu samostatný řádek příspěvku (zákon č. 542/2020 Sb., § 73).",
+      "field_rate_basis": "Sazba na skladové kartě",
+      "rate_basis_piece": "za kus",
+      "rate_basis_kg": "za kg hmotnosti karty",
+      "field_collective_category": "Skupina kolektivního systému",
+      "field_collective_category_hint": "Například skupina elektrozařízení podle smlouvy s kolektivním systémem. Podle ní se sčítá prodané množství za období.",
+      "col_recycling": "Recyklace"
     },
     "packaging": {
       "tab": "Balení",
@@ -19063,7 +19071,18 @@
       "none": "—",
       "eshop_hint": "E-shopové sekce (jazyky, kategorie, parametry, přílohy) jsou dostupné po uložení karty.",
       "tab_master": "Master",
-      "tab_relations": "Vztahy"
+      "tab_relations": "Vztahy",
+      "section_fees": "Poplatky",
+      "fees_hint": "Sazby poplatků na kartě. Poplatek označený jako recyklační příspěvek se při prodeji propíše na vydanou fakturu samostatným řádkem.",
+      "fees_manage": "Typy poplatků",
+      "fee_add": "Přidat poplatek",
+      "fee_type": "Typ poplatku",
+      "fee_select_type": "Vyberte typ poplatku",
+      "fee_amount": "Sazba",
+      "fee_per_piece": "ks",
+      "fee_currency": "Měna",
+      "fee_vat_included": "vč. DPH",
+      "fee_weight_missing": "Sazba za kg potřebuje hmotnost karty (pole Hmotnost). Bez ní se příspěvek na fakturu nedoplní."
     },
     "languages": {
       "add_locale": "Přidat popis",
@@ -28180,7 +28199,9 @@
       "exchange_rate_cnb_deviation": "Kurz na dokladu ({used}) se liší od denního kurzu ČNB ({cnb}) k DUZP o {diff} %. Zkontrolujte prosím kurz.",
       "credit_note_positive_total": "Dobropis má kladný součet - ve výkazech DPH a v kontrolním hlášení se plnění PŘIČTE místo odečtení, zatímco v deníku se obrátí. Otoč znaménko: záporné množství, nebo záporná cena (stačí jedno z toho).",
       "oss_document_contradiction": "Doklad si protiřečí: část řádků je v režimu OSS a část zůstala zdaněná tuzemsky, takže jedna faktura leží ve dvou různých přiznáních. Uložili jsme ho - na jedné faktuře to stát může —, ale dotčené řádky jsme označili k ručnímu posouzení. Zkontrolujte sazby: patří-li tuzemské řádky taky do OSS, mají nést sazbu státu spotřeby.",
-      "oss_derived_notes": "Doklad přišel z API bez údajů o OSS, takže jsme režim odvodili sami. Detaily k jednotlivým řádkům jsou v odpovědi API (`_warning_meta.oss_derived_notes`); řádky, u kterých místo plnění určit nešlo, jsou označené k ručnímu posouzení."
+      "oss_derived_notes": "Doklad přišel z API bez údajů o OSS, takže jsme režim odvodili sami. Detaily k jednotlivým řádkům jsou v odpovědi API (`_warning_meta.oss_derived_notes`); řádky, u kterých místo plnění určit nešlo, jsou označené k ručnímu posouzení.",
+      "recycling_fee_weight_missing": "Recyklační příspěvek za kg se na fakturu nedoplnil, skladová karta nemá hmotnost.",
+      "recycling_fee_rate_missing": "Recyklační příspěvek se na fakturu nedoplnil, chybí kurz pro přepočet do měny dokladu."
     },
     "vat_rate_label": {
       "exempt": "0 % (osvob.)",
@@ -28388,7 +28409,17 @@
       "mark_paid_done": "Doklad {number} je označený jako zaplacený.",
       "mark_paid_failed": "Doklad se nepodařilo označit jako zaplacený."
     },
-    "view_continuous_short": "Souvislý"
+    "view_continuous_short": "Souvislý",
+    "recycling_fee": {
+      "badge": "Recyklační příspěvek",
+      "badge_hint": "Řádek podle skladové karty zboží nad ním. Množství se mění se zbožím, dokud řádek sami neupravíte.",
+      "rate_piece": "{rate} {currency}/ks",
+      "exchange_rate": "kurz {rate} {pair}",
+      "missing": "Zboží s recyklačním příspěvkem bez řádku příspěvku: {count}",
+      "add_missing": "Doplnit recyklační příspěvky",
+      "weight_missing": "Recyklační příspěvek za kg nelze spočítat, karta nemá hmotnost: {items}. Doplňte hmotnost na skladové kartě.",
+      "rate_missing": "Recyklační příspěvek nelze přepočíst do měny dokladu, chybí kurz: {items}."
+    }
   },
   "status": {
     "draft": "Koncept",

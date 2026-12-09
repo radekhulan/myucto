@@ -82,6 +82,12 @@ export interface FeeType {
   code: string
   name: string
   vat_rate_id: number | null
+  /** Recyklační příspěvek (§ 73 z. 542/2020 Sb.): propisuje se na fakturu samostatným řádkem. */
+  is_recycling_fee: boolean
+  /** Sazba na kartě je za kus, nebo za kg hmotnosti karty. */
+  rate_basis: 'piece' | 'kg'
+  /** Skupina podle kolektivního systému (podklad k hlášení). */
+  collective_category: string | null
   archived: boolean
 }
 
@@ -89,6 +95,9 @@ export interface FeeTypePayload {
   code: string
   name: string
   vat_rate_id?: number | null
+  is_recycling_fee?: boolean
+  rate_basis?: 'piece' | 'kg'
+  collective_category?: string | null
   archived: boolean
 }
 

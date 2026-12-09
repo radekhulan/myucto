@@ -37,6 +37,7 @@ vi.mock('@/api/eshop', () => ({
     listAttributes: vi.fn(async () => []),
     listAttributeOptions: vi.fn(async () => []),
     listPackagingUnits: m.listPackagingUnits,
+    listFeeTypes: vi.fn(async () => []),
   },
 }))
 
