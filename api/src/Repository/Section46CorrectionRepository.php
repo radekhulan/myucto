@@ -125,6 +125,31 @@ final class Section46CorrectionRepository
         return $out;
     }
 
+    /**
+     * Podíl neuhrazené části dokladu při posledním pohybu (oprava či obnova), podle
+     * kterého se poměrně obnovuje daň z úhrad přijatých po něm (§ 46e).
+     *
+     * @param list<int> $invoiceIds
+     * @return array<int,float>
+     */
+    public function lastUnpaidRatios(int $supplierId, array $invoiceIds): array
+    {
+        $invoiceIds = array_values(array_unique(array_map('intval', $invoiceIds)));
+        if ($invoiceIds === []) return [];
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT x.invoice_id, x.unpaid_ratio FROM vat_s46_corrections x
+              WHERE x.supplier_id = ? AND x.invoice_id IN (' . implode(',', array_fill(0, count($invoiceIds), '?')) . ')
+                AND x.id = (SELECT MAX(y.id) FROM vat_s46_corrections y
+                             WHERE y.supplier_id = x.supplier_id AND y.invoice_id = x.invoice_id)'
+        );
+        $stmt->execute([$supplierId, ...$invoiceIds]);
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $out[(int) $r['invoice_id']] = (float) $r['unpaid_ratio'];
+        }
+        return $out;
+    }
+
     /** Právní důvod první evidované opravy dokladu — obnova ho dědí (§ 46e navazuje na § 46). */
     public function legalGroundFor(int $supplierId, int $invoiceId): ?string
     {

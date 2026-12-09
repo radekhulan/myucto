@@ -210,6 +210,7 @@ final class Section46Service
     {
         $periodEnd = self::monthEnd($year, $month);
         $corrected = $this->ledger->correctedInvoices($supplierId);
+        $ratios = $this->ledger->lastUnpaidRatios($supplierId, array_keys($corrected));
 
         $rows = [];
         $total = 0.0;
@@ -220,7 +221,14 @@ final class Section46Service
             }
             $outputVat = round((float) $c['total_vat'], 2);
             $unpaidRatio = self::unpaidRatio($c);
-            $target = round($outputVat * $unpaidRatio, 2);
+            // Obnova je poměrná úhradám přijatým po posledním pohybu: opravená daň se snižuje
+            // v poměru, v jakém klesla neuhrazená část. Pro opravu spočtenou tímto modulem
+            // (daň × neuhrazený podíl) to dává totéž co daň × dnešní podíl; u opravy převzaté
+            // z jiného systému v jiné výši nevznikne „obnova" jen z rozdílu výpočtu.
+            $ratioAtMovement = $ratios[$invoiceId] ?? 0.0;
+            $target = $ratioAtMovement > 0.000001
+                ? round($netCorrected * min(1.0, $unpaidRatio / $ratioAtMovement), 2)
+                : round($outputVat * $unpaidRatio, 2);
             $delta = round($target - $netCorrected, 2);
 
             // Jen obnovy: navýšení opravy je vědomý úkon přes registerCorrection()

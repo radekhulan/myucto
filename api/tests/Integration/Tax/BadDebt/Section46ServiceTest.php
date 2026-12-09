@@ -265,6 +265,28 @@ final class Section46ServiceTest extends TestCase
         self::assertSame('restoration', $preview['rows'][0]['movement']);
     }
 
+    /**
+     * Oprava převzatá z jiného systému v jiné výši, než by ji spočetl tento modul (zdroj
+     * opravil celou daň, přestože dlužník část uhradil). Bez další úhrady se nenavrhuje
+     * žádná obnova; úhrada po opravě vrátí daň v poměru, v jakém klesla neuhrazená část.
+     */
+    public function testTakenOverCorrectionRestoresOnlyFromLaterPayments(): void
+    {
+        $id = $this->seed('2025016', '2025-01-15', vat: 2100.0, withVat: 12100.0);
+        $this->pay($id, 2100.0);
+        (new \MyInvoice\Repository\Section46CorrectionRepository($this->db))->recordMovement(
+            $this->supplierId, $id, 2025, 9, 'correction', 2100.0, 2100.0, round(10000 / 12100, 6), 'insolvency',
+            'SYN-ID-1', '2025-09-20', 'Převzato z jiného systému', $this->userId);
+
+        self::assertSame([], $this->service->previewRestorations($this->supplierId, 2025, 10)['rows']);
+
+        $this->pay($id, 5000.0);
+        $preview = $this->service->previewRestorations($this->supplierId, 2025, 10);
+
+        self::assertCount(1, $preview['rows']);
+        self::assertEqualsWithDelta(1050.0, $preview['total'], 0.01);
+    }
+
     /** Úplná úhrada vrátí celou opravu; zaevidování vynuluje čistý stav. */
     public function testFullPaymentRestoresEntireCorrection(): void
     {
