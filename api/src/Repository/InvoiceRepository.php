@@ -845,7 +845,8 @@ final class InvoiceRepository
             $ossSelect .= ', ii.fee_type_id, ii.parent_item_id, ii.fee_rate_basis, ii.fee_weight_kg, ii.fee_rate,
                     ii.fee_rate_currency, ii.fee_exchange_rate, ft.name AS fee_type_name, ft.code AS fee_type_code,
                     ft.collective_category AS fee_collective_category';
-            $feeJoin = ' LEFT JOIN stock_fee_types ft ON ft.id = ii.fee_type_id';
+            $feeJoin = ' LEFT JOIN invoices fi ON fi.id = ii.invoice_id
+          LEFT JOIN stock_fee_types ft ON ft.id = ii.fee_type_id AND ft.supplier_id = fi.supplier_id';
         }
         $stmt = $this->db->pdo()->prepare(
              'SELECT ii.id, ii.invoice_id, ii.description, ii.quantity, ii.duration_minutes, ii.unit,

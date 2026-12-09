@@ -464,6 +464,43 @@
 </div>
 {% endif %}
 
+{# ─── RECYKLAČNÍ PŘÍSPĚVKY (§ 73 z. 542/2020 Sb.) ───
+   Příspěvek je na dokladu samostatnými řádky; tady jejich součet po typech, aby byl
+   z faktury čitelný bez sčítání řádků. U cizí měny i původní částka v Kč
+   (RecyclingFeePdfPresenter). Doklad bez řádku příspěvku blok nemá. #}
+{% if recycling_fees|default(null) %}
+<table class="recycling-fees">
+  <tr>
+    <td colspan="{{ recycling_fees.total_czk is not null ? 4 : 3 }}" class="recycling-fees-title">{{ t('Recyklační příspěvky celkem', 'Recycling fees total') }}</td>
+  </tr>
+  {% for r in recycling_fees.rows %}
+  <tr>
+    <td class="rf-label">{{ r.name }}{% if r.category %} <span class="rf-category">({{ r.category }})</span>{% endif %}</td>
+    <td class="rf-qty nowrap">{{ r.quantity|number_format(r.quantity == r.quantity|round(0) ? 0 : 3, decimal_sep, thousand_sep) }}</td>
+    <td class="rf-num nowrap">{{ r.amount|number_format(2, decimal_sep, thousand_sep) }}&nbsp;{{ recycling_fees.currency }}</td>
+    {% if recycling_fees.total_czk is not null %}
+    <td class="rf-num nowrap">{{ r.amount_czk|number_format(2, decimal_sep, thousand_sep) }}&nbsp;CZK</td>
+    {% endif %}
+  </tr>
+  {% endfor %}
+  {% if recycling_fees.rows|length > 1 %}
+  <tr class="rf-total">
+    <td class="rf-label">{{ t('Celkem', 'Total') }}</td>
+    <td></td>
+    <td class="rf-num nowrap">{{ recycling_fees.total|number_format(2, decimal_sep, thousand_sep) }}&nbsp;{{ recycling_fees.currency }}</td>
+    {% if recycling_fees.total_czk is not null %}
+    <td class="rf-num nowrap">{{ recycling_fees.total_czk|number_format(2, decimal_sep, thousand_sep) }}&nbsp;CZK</td>
+    {% endif %}
+  </tr>
+  {% endif %}
+  {% if supplier.is_vat_payer %}
+  <tr>
+    <td colspan="{{ recycling_fees.total_czk is not null ? 4 : 3 }}" class="rf-note">{{ t('Částky bez DPH, příspěvek je součástí základu daně zboží.', 'Amounts excl. VAT; the fee is part of the taxable amount of the goods.') }}</td>
+  </tr>
+  {% endif %}
+</table>
+{% endif %}
+
 {# ─── SUMACE + QR/BANK ─── #}
 <table class="totals">
   <tr>

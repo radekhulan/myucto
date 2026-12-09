@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Invoice;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
+use MyInvoice\Http\TenantReferenceGuard;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Invoice\RecyclingFeeLines;
 use MyInvoice\Service\Invoice\RecyclingFeeReport;
@@ -25,6 +26,7 @@ final class RecyclingFeeAction
         private readonly RecyclingFeeLines $lines,
         private readonly RecyclingFeeReport $report,
         private readonly InvoiceRepository $invoices,
+        private readonly TenantReferenceGuard $tenantRefs,
     ) {}
 
     public function templates(Request $request, Response $response): Response
@@ -34,6 +36,10 @@ final class RecyclingFeeAction
         $ids = $body['stock_item_ids'] ?? [];
         if (!is_array($ids) || count($ids) > 500) {
             return Json::error($response, 'validation_failed', 'stock_item_ids musí být pole (nejvýš 500 karet).', 400);
+        }
+        $bad = $this->tenantRefs->violations($supplierId, $body, ['currency_id']);
+        if ($bad !== []) {
+            return Json::error($response, 'invalid_reference', TenantReferenceGuard::message($bad), 400);
         }
         $ids = array_values(array_filter(array_map(static fn (mixed $v): int => is_numeric($v) ? (int) $v : 0, $ids), static fn (int $id): bool => $id > 0));
         if (!$this->lines->supplierHasRecyclingFees($supplierId)) {
