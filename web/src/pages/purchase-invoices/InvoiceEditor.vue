@@ -2571,20 +2571,31 @@ useWindowTitle(
         <!-- Currency + exchange rate -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.currency') }} <span class="text-danger-500">*</span></label>
-            <div class="flex items-center gap-2">
-              <select v-model="form.currency_id" required class="flex-1 h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
-                <option :value="null">—</option>
-                <option v-for="c in currencyOptions" :key="c.id" :value="c.id">
-                  {{ c.code }}{{ !c.is_active ? ' · ' + t('purchase_invoice.fields.currency_purchase_only') : '' }}
-                </option>
-              </select>
-              <button
-                type="button"
-                @click="showAddCurrency = true"
-                class="cursor-pointer h-10 px-3 text-sm border border-neutral-300 rounded-md hover:bg-neutral-50 whitespace-nowrap"
-                :title="t('purchase_invoice.fields.currency_add_hint')"
-              >+ měna</button>
+            <div data-test="currency-language-row" class="flex flex-wrap items-end gap-x-2 gap-y-3">
+              <div class="flex-1 min-w-[12rem]">
+                <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.currency') }} <span class="text-danger-500">*</span></label>
+                <div class="flex items-center gap-2">
+                  <select v-model="form.currency_id" required class="flex-1 min-w-0 h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
+                    <option :value="null">—</option>
+                    <option v-for="c in currencyOptions" :key="c.id" :value="c.id">
+                      {{ c.code }}{{ !c.is_active ? ' · ' + t('purchase_invoice.fields.currency_purchase_only') : '' }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    @click="showAddCurrency = true"
+                    class="cursor-pointer h-10 px-3 text-sm border border-neutral-300 rounded-md hover:bg-neutral-50 whitespace-nowrap"
+                    :title="t('purchase_invoice.fields.currency_add_hint')"
+                  >+ měna</button>
+                </div>
+              </div>
+              <div data-test="document-language" class="w-28 shrink-0">
+                <label :for="`${fieldHintId}-language`" class="block text-sm text-neutral-700 mb-1 whitespace-nowrap">{{ t('purchase_invoice.fields.language') }}</label>
+                <select :id="`${fieldHintId}-language`" v-model="form.language" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
+                  <option value="cs">CS</option>
+                  <option value="en">EN</option>
+                </select>
+              </div>
             </div>
             <p v-if="form.currency_id && !currencyOptions.find(c => c.id === form.currency_id)?.is_active"
                class="text-xs text-neutral-500 mt-1">
@@ -2601,7 +2612,7 @@ useWindowTitle(
           />
         </div>
 
-        <!-- Reverse charge + fixed asset + language -->
+        <!-- Reverse charge + fixed asset -->
         <div class="flex flex-wrap items-center gap-6 pt-2 border-t border-neutral-100">
           <label class="inline-flex items-center gap-2 text-sm">
             <input type="checkbox" v-model="form.reverse_charge" class="rounded" />
@@ -2624,13 +2635,6 @@ useWindowTitle(
             <input type="checkbox" v-model="form.prices_include_vat" class="rounded" />
             {{ t('purchase_invoice.fields.prices_include_vat') }}
           </label>
-          <div class="inline-flex items-center gap-2">
-            <label class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.language') }}:</label>
-            <select v-model="form.language" class="h-8 px-2 border border-neutral-300 rounded-md bg-surface text-sm">
-              <option value="cs">CS</option>
-              <option value="en">EN</option>
-            </select>
-          </div>
         </div>
       </div>
 

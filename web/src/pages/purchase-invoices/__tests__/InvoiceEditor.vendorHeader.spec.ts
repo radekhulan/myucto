@@ -245,3 +245,37 @@ describe('InvoiceEditor.vue (přijaté) - hlavička dodavatele', () => {
     expect(accountPart(wrapper).exists()).toBe(true)
   })
 })
+
+describe('InvoiceEditor.vue (přijaté) - jazyk dokladu', () => {
+  beforeEach(() => {
+    m.get.mockReset().mockResolvedValue(makeInvoice())
+    m.overview.mockReset().mockResolvedValue({ enabled: false, group: null, types: [], values: [] })
+    m.release = null
+    m.listAccounts.mockReset().mockResolvedValue([])
+    m.vendor = null
+    m.verifyAccount.mockReset()
+    setLoadedDisplayPrefs({})
+    phoneRef.value = false
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('výběr jazyka je v řádku s měnou s popiskem nad polem, ne mezi zaškrtávacími poli', async () => {
+    const wrapper = mount(InvoiceEditor, { global: { stubs } })
+    await flushPromises()
+    await arrive({})
+    const row = wrapper.get('[data-test="currency-language-row"]')
+    const language = row.get('[data-test="document-language"]')
+    const select = language.get('select')
+    expect((select.element as HTMLSelectElement).value).toBe('cs')
+    expect(select.classes()).toContain('h-10')
+    expect(language.get('label').attributes('for')).toBe(select.attributes('id'))
+    expect(language.get('label').text()).toBe('purchase_invoice.fields.language')
+    expect(row.findAll('select')).toHaveLength(2)
+    const rcLabel = wrapper.findAll('label').find(l => l.text() === 'purchase_invoice.fields.reverse_charge')
+    const checkboxRow = rcLabel?.element.parentElement
+    expect(checkboxRow?.querySelectorAll('input[type="checkbox"]').length).toBeGreaterThan(1)
+    expect(checkboxRow?.querySelector('select')).toBeNull()
+    await select.setValue('en')
+    expect((wrapper.vm as unknown as { form: { language: string } }).form.language).toBe('en')
+  })
+})
