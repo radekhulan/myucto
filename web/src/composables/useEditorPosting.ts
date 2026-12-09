@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef } from 'vue'
 import { accountingApi, type ChartAccount, type DraftPostingPreview, type PostingRule } from '@/api/accounting'
+import { listAccountsShared } from '@/api/accountsShared'
 import type { Client } from '@/api/clients'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
@@ -31,7 +32,7 @@ export function useEditorPosting() {
     loading ??= Promise.all([
       Promise.resolve().then(() => accountingApi.listPostingRules())
         .then(map => { rules.value = Object.values(map ?? {}) }).catch(() => { rules.value = [] }),
-      Promise.resolve().then(() => accountingApi.listAccounts())
+      Promise.resolve().then(() => listAccountsShared())
         .then(list => { accounts.value = list ?? [] }).catch(() => { accounts.value = [] }),
     ]).then(() => undefined)
     return loading

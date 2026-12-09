@@ -32,6 +32,7 @@ import {
 } from '@/api/purchaseInvoiceSubmissions'
 import { PAYMENT_METHODS, type PaymentMethod } from '@/api/invoices'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
+import { listAccountsShared } from '@/api/accountsShared'
 import { cashApi, type CashRegister } from '@/api/cash'
 import type { CashSettlementResult } from '@/api/invoices'
 import { codebooksApi, type VatRate, type Currency, type Unit } from '@/api/codebooks'
@@ -835,11 +836,19 @@ async function loadSubmissionOrigin(): Promise<void> {
 }
 
 onMounted(async () => {
-  await loadCodebooks()
+  // Doklad i číselníky se načítají souběžně; doklad mimo koncept přesměruje na detail,
+  // jakmile dorazí, bez čekání na číselníky. Naplnění formuláře počká na číselníky.
+  const editId = isEdit.value ? invoiceId.value : null
+  const invoiceRequest = editId ? fetchInvoiceForEdit(editId) : null
+  const codebooksRequest = loadCodebooks()
   void loadCashRegisters()
-  if (isEdit.value && invoiceId.value) {
-    await loadInvoice(invoiceId.value)
+  if (editId && invoiceRequest) {
+    const inv = await invoiceRequest
+    if (inv === 'redirected') return
+    await codebooksRequest
+    if (inv) applyLoadedInvoice(editId, inv)
   } else {
+    await codebooksRequest
     if (currencies.value.length > 0 && form.value.currency_id === null) {
       // Default na CZK měnu pokud existuje
       const czk = currencies.value.find(c => c.code === 'CZK')
@@ -874,6 +883,14 @@ watch(submissionId, (next, previous) => {
 })
 
 async function loadCodebooks() {
+  // Zakázky a účtová osnova jsou nepovinné (klientská role je nevidí, chyba editor neshodí)
+  // a nezávisí na ostatních číselnících, proto běží souběžně s nimi.
+  const optional = auth.isClientRole ? Promise.resolve() : Promise.all([
+    projectsApi.list({ status: 'active', per_page: 200 })
+      .then(r => { projects.value = r.data }, () => { projects.value = [] }),
+    listAccountsShared()
+      .then(list => { accountingAccounts.value = list }, () => { accountingAccounts.value = [] }),
+  ]).then(() => undefined)
   try {
     const [v, c, u, ec, vc] = await Promise.all([
       codebooksApi.vatRates(),
@@ -890,42 +907,46 @@ async function loadCodebooks() {
     units.value = u
     expenseCategories.value = ec
     vatClassifications.value = vc
-    // Zakázky picker — klientská role je nevidí (stejně jako účtovou osnovu níž).
-    if (!auth.isClientRole) {
-      try {
-        projects.value = (await projectsApi.list({ status: 'active', per_page: 200 })).data
-      } catch {
-        projects.value = []
-      }
-    }
-    if (!auth.isClientRole) {
-      try {
-        accountingAccounts.value = await accountingApi.listAccounts()
-      } catch {
-        accountingAccounts.value = []
-      }
-    }
   } catch (e) {
     error.value = apiErrorMessage(e)
   }
+  await optional
 }
 
-async function loadInvoice(id: number) {
+/**
+ * Načte doklad k úpravě. Zamčený (klient) nebo nekoncept rovnou přesměruje na detail
+ * a vrátí 'redirected'; při chybě ji ukáže a vrátí null.
+ */
+async function fetchInvoiceForEdit(id: number): Promise<PurchaseInvoice | null | 'redirected'> {
   try {
     const inv = await purchaseInvoicesApi.get(id)
     // Zamčený doklad (F6): klient editor vůbec neotevře — UX vrstva, BE by PUT stejně 403nul.
     if (auth.isClientRole && inv.locked?.is_locked) {
       toast.info(t('lock.client_hint'))
       router.replace(`/purchase-invoices/${inv.id}`)
-      return
+      return 'redirected'
     }
     // Mimo koncept ukládá editor jen admin přes ?force=1, jinak by PUT skončil 409.
     // Typicky sem vede vytěžení dokladu „Uhrazeno, k úhradě 0", který vznikne rovnou jako paid.
     if (inv.status !== 'draft' && String(route.query.force ?? '') !== '1') {
       toast.info(t('purchase_invoice.opened_detail_not_draft', { status: t('purchase_invoice.status.' + inv.status) }))
       router.replace(`/purchase-invoices/${inv.id}`)
-      return
+      return 'redirected'
     }
+    return inv
+  } catch (e) {
+    error.value = apiErrorMessage(e)
+    return null
+  }
+}
+
+async function loadInvoice(id: number) {
+  const inv = await fetchInvoiceForEdit(id)
+  if (inv && inv !== 'redirected') applyLoadedInvoice(id, inv)
+}
+
+function applyLoadedInvoice(id: number, inv: PurchaseInvoice) {
+  try {
     aiPostingSuggestion.value = inv.ai_posting_suggestion ?? null
     populate(inv)
     void verifyPaymentAccount()
@@ -1229,6 +1250,13 @@ onMounted(() => { void editorPosting.load() })
 /** Karta vybraného dodavatele (z VendorPickeru, bez dotazu navíc). */
 const vendorCard = ref<Client | null>(null)
 const vendorCardForForm = computed(() => (vendorCard.value?.id === form.value.vendor_id ? vendorCard.value : null))
+/**
+ * Kontrolu v registru pustíme k dodavateli až po tom, co ho VendorPicker dotáhne: kartu jí
+ * předá jako `client`, takže si ji nenačítá podruhé. Když picker kartu nezíská, dostane jen
+ * id a dotáhne si ji sama jako dřív.
+ */
+const vendorResolvedFor = ref<number | null | undefined>(undefined)
+const registryCheckClientId = computed(() => (vendorResolvedFor.value === form.value.vendor_id ? form.value.vendor_id : null))
 const accountVerification = ref<{ key: string; status: PaymentAccountVerified } | null>(null)
 let accountVerifyVersion = 0
 function paymentAccountKey(): string {
@@ -2375,10 +2403,10 @@ useWindowTitle(
                   ref="vendorPickerRef"
                   v-model="form.vendor_id"
                   @selected="onVendorSelected"
-                  @resolved="(v: Client | null) => { vendorCard = v }"
+                  @resolved="(v: Client | null) => { vendorCard = v; vendorResolvedFor = form.vendor_id }"
                 />
               </div>
-              <ClientRegistryCheck :client-id="form.vendor_id" :client="vendorCardForForm" icon-only button-class="mt-[26px]" @updated="onVendorRegistryUpdated" />
+              <ClientRegistryCheck :client-id="registryCheckClientId" :client="vendorCardForForm" icon-only button-class="mt-[26px]" @updated="onVendorRegistryUpdated" />
               <button type="button" data-test="new-vendor" @click="vendorModalOpen = true"
                 class="cursor-pointer shrink-0 h-9 px-3 mt-[26px] inline-flex items-center gap-1.5 border border-primary-500/40 text-primary-700 hover:bg-primary-50 rounded-md text-sm font-medium"
                 :title="t('purchase_invoice.new_vendor')" :aria-label="t('purchase_invoice.new_vendor')">

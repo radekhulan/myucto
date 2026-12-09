@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
-import { accountingApi, type ChartAccount } from '@/api/accounting'
+import type { ChartAccount } from '@/api/accounting'
+import { listAccountsShared } from '@/api/accountsShared'
 import { useSupplierStore } from '@/stores/supplier'
 import { isDocumentItemAccount } from '@/utils/settlementAccounts'
 
@@ -29,7 +30,7 @@ export function useResultAccounts() {
   async function load(): Promise<void> {
     if (!doubleEntry.value || loaded.value) return
     try {
-      accounts.value = await accountingApi.listAccounts()
+      accounts.value = await listAccountsShared()
     } catch {
       accounts.value = []
     } finally {

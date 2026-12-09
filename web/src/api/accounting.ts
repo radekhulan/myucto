@@ -1,4 +1,5 @@
 import { requestSupplierId } from '@/workspace/supplierContext'
+import { invalidateSharedAccounts } from './accountsShared'
 import { api } from './client'
 import { POSTING_PERIOD_ERROR_KEYS } from './errors'
 import { journalListFilterParams } from './listQueries'
@@ -2847,12 +2848,12 @@ export const accountingApi = {
   getAccountDetail: (id: number, params?: { from?: string; to?: string; after_closing?: 0 | 1 }) =>
     api.get<AccountDetailReport>(`/accounting/accounts/${id}`, { params }).then(r => r.data),
   createAccount: (payload: CreateAccountPayload) =>
-    api.post<ChartAccount>('/accounting/accounts', payload).then(r => r.data),
+    api.post<ChartAccount>('/accounting/accounts', payload).then(r => { invalidateSharedAccounts(); return r.data }),
   updateAccount: (id: number, payload: UpdateAccountPayload) =>
-    api.patch<ChartAccount>(`/accounting/accounts/${id}`, payload).then(r => r.data),
+    api.patch<ChartAccount>(`/accounting/accounts/${id}`, payload).then(r => { invalidateSharedAccounts(); return r.data }),
   /** Smaže analytiku bez pohybů — kód účtu nejde přejmenovat, tohle je jediná oprava překlepu. */
   deleteAccount: (id: number) =>
-    api.delete<{ deleted: boolean }>(`/accounting/accounts/${id}`).then(r => r.data),
+    api.delete<{ deleted: boolean }>(`/accounting/accounts/${id}`).then(r => { invalidateSharedAccounts(); return r.data }),
 
   // Účetní období
   listPeriods: () => api.get<AccountingPeriod[]>('/accounting/periods').then(r => r.data),
