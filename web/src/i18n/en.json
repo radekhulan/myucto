@@ -24864,6 +24864,7 @@
       "expense_account": "Line account",
       "expense_account_default": "Account by expense kind",
       "expense_account_default_resolved": "By expense kind: {account}",
+      "account_column": "Account",
       "details_open": "Show item account, VAT classification and product code",
       "details_close": "Hide item account, VAT classification and product code",
       "seller_item_code": "Supplier product code",
@@ -28076,6 +28077,7 @@
     "stock_item_placeholder": "Stock item (optional)",
     "issued_stock_document": "Goods issue {number} created",
     "items_table": {
+      "account": "Account",
       "description": "Description",
       "qty": "Qty",
       "unit": "Unit",

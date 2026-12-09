@@ -24864,6 +24864,7 @@
       "expense_account": "Účet položky",
       "expense_account_default": "Účet podle druhu nákladu",
       "expense_account_default_resolved": "Podle druhu nákladu: {account}",
+      "account_column": "Účet",
       "details_open": "Zobrazit účet, členění DPH a kód zboží položky",
       "details_close": "Skrýt účet, členění DPH a kód zboží položky",
       "seller_item_code": "Kód zboží dodavatele",
@@ -28076,6 +28077,7 @@
     "stock_item_placeholder": "Skladová karta (volitelné)",
     "issued_stock_document": "Výdejka {number} vytvořena",
     "items_table": {
+      "account": "Účet",
       "description": "Popis",
       "qty": "Množ.",
       "unit": "Jed.",

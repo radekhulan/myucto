@@ -1168,6 +1168,7 @@ function accrualVisible(it: PurchaseInvoiceItem, i: number): boolean {
 const itemDetailsOpen = reactive(new Set<PurchaseInvoiceItem>())
 const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
 const showItemAccount = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.accounting_mode === 'double_entry')
+const accountColumn = computed(() => accountingView.value && showItemAccount.value)
 const ExpenseRuleTemplateModal = defineAsyncComponent(() => import('@/components/accounting/ExpenseRuleTemplateModal.vue'))
 const expenseRuleTemplateOpen = ref(false)
 // Stejné podmínky jako akce „Vytvořit nákladovou šablonu“ v detailu dokladu.
@@ -2604,7 +2605,7 @@ useWindowTitle(
               <th class="text-left py-2 px-1 font-normal w-20">{{ t('purchase_invoice.items.unit') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ unitPriceHeaderLabel }}</th>
               <th class="text-left py-2 px-1 font-normal w-24">{{ t('purchase_invoice.items.vat_rate') }}</th>
-              <th class="text-left py-2 px-1 font-normal w-36">{{ t('purchase_invoice.items.expense_kind') }}</th>
+              <th class="text-left py-2 px-1 font-normal" :class="accountColumn ? 'w-64' : 'w-36'">{{ accountColumn ? t('purchase_invoice.items.account_column') : t('purchase_invoice.items.expense_kind') }}</th>
               <th class="text-right py-2 px-1 font-normal w-28">{{ t('purchase_invoice.items.total_with_vat') }}</th>
               <th class="w-10 pr-3"></th>
             </tr>
@@ -2661,7 +2662,17 @@ useWindowTitle(
               </td>
               <td class="py-2 px-1 align-top">
                 <div class="flex items-center gap-1">
+                  <select v-if="accountColumn" v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
+                    :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : undefined"
+                    :disabled="hasVatAllocations" data-test="item-account-column"
+                    class="min-w-0 flex-1 h-9 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900 disabled:bg-neutral-100 disabled:text-neutral-500">
+                    <option :value="null">{{ expenseAccountDefaultLabel(it) }}</option>
+                    <option v-if="it.expense_account_code && !accountsForExpenseKind(it.expense_kind).some(a => a.account_code === it.expense_account_code)"
+                      :value="it.expense_account_code">{{ it.expense_account_code }}</option>
+                    <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
+                  </select>
                   <select
+                    v-else
                     v-model="it.expense_kind"
                     :title="t('purchase_invoice.items.expense_kind_hint')"
                     class="min-w-0 flex-1 h-9 px-1 border rounded bg-surface text-sm"
@@ -2681,6 +2692,13 @@ useWindowTitle(
                     <svg class="w-4 h-4 transition-transform" :class="itemDetailsOpen.has(it) ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
                   </button>
                 </div>
+                <select v-if="accountColumn" v-model="it.expense_kind" data-test="item-kind-compact"
+                  :title="t('purchase_invoice.items.expense_kind_hint')" :aria-label="t('purchase_invoice.items.expense_kind')"
+                  class="mt-1 w-full h-7 px-1 border rounded bg-surface text-xs text-neutral-500"
+                  :class="needsKindAttention(it) ? 'border-danger-500' : 'border-transparent hover:border-neutral-300'">
+                  <option :value="null">{{ t('purchase_invoice.items.expense_kind_unset') }}</option>
+                  <option v-for="k in EXPENSE_KINDS" :key="k" :value="k">{{ t(`purchase_invoice.expense_kind.${k}`) }}</option>
+                </select>
                 <div v-if="aiProposalFor(it) && it.expense_kind !== aiProposalFor(it)!.kind" class="mt-1 flex flex-wrap items-center gap-1 text-xs text-neutral-600">
                   <span :title="aiProposalFor(it)!.reason">{{ t('purchase_invoice.extraction_review.proposal', { kind: t(`purchase_invoice.expense_kind.${aiProposalFor(it)!.kind}`), pct: Math.round(aiProposalFor(it)!.confidence * 100) }) }}</span>
                   <button type="button" class="text-primary-600 hover:underline" @click="it.expense_kind = aiProposalFor(it)!.kind">{{ t('purchase_invoice.extraction_review.apply') }}</button>
@@ -2720,7 +2738,7 @@ useWindowTitle(
             <tr v-if="itemDetailsOpen.has(it)" data-test="item-details-row">
               <td colspan="8" class="pb-2 pl-5 pr-3">
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <label v-if="showItemAccount" class="flex items-center gap-2 text-xs text-neutral-500"
+                  <label v-if="showItemAccount && !accountColumn" class="flex items-center gap-2 text-xs text-neutral-500"
                     :title="hasVatAllocations ? t('purchase_invoice.items.expense_account_allocations') : undefined">
                     <span class="shrink-0">{{ t('purchase_invoice.items.expense_account') }}</span>
                     <select v-model="it.expense_account_code" :aria-label="t('purchase_invoice.items.expense_account')"
@@ -2732,7 +2750,7 @@ useWindowTitle(
                       <option v-for="a in accountsForExpenseKind(it.expense_kind)" :key="a.id" :value="a.account_code">{{ a.account_code }} {{ a.name }}</option>
                     </select>
                   </label>
-                  <span v-if="showItemAccount && hasVatAllocations" class="text-xs text-neutral-500" data-test="item-account-allocations">
+                  <span v-if="showItemAccount && !accountColumn && hasVatAllocations" class="text-xs text-neutral-500" data-test="item-account-allocations">
                     {{ t('purchase_invoice.items.expense_account_allocations') }}
                   </span>
                   <ItemPostingFields v-if="editorPosting.enabled.value" direction="purchase"

@@ -140,7 +140,7 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     m.get.mockReset().mockResolvedValue(makeInvoice())
     m.overview.mockReset().mockResolvedValue({ enabled: false, group: null, types: [], values: [] })
     m.release = null
-    m.listAccounts.mockReset().mockResolvedValue([{ id: 1, account_code: '501', name: 'Spotřeba materiálu' }])
+    m.listAccounts.mockReset().mockResolvedValue([{ id: 1, account_code: '501', name: 'Spotřeba materiálu', account_type: 'expense', is_active: true, parent_id: null, is_synthetic: true }])
     setLoadedDisplayPrefs({})
     phoneRef.value = false
   })
@@ -202,7 +202,7 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
 
   it('výchozí volba účtu ukáže účet, na který se položka zaúčtuje', async () => {
     const wrapper = await mounted({ posting_open: true })
-    const defaultOption = () => wrapper.findAll('[data-test="item-expense-account"]')[0].find('option').text()
+    const defaultOption = () => wrapper.findAll('[data-test="item-account-column"]')[0].find('option').text()
     expect(defaultOption()).toBe('purchase_invoice.items.expense_account_default')
 
     wrapper.findComponent({ name: 'DraftPostingPreviewPanel' }).vm.$emit('loaded', {
@@ -210,10 +210,33 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     })
     await flushPromises()
     expect(defaultOption()).toBe('purchase_invoice.items.expense_account_default_resolved 501 Spotřeba materiálu')
-    expect(wrapper.findAll('[data-test="item-expense-account"]')[1].find('option').text()).toBe('purchase_invoice.items.expense_account_default')
+    expect(wrapper.findAll('[data-test="item-account-column"]')[1].find('option').text()).toBe('purchase_invoice.items.expense_account_default')
 
     wrapper.findComponent({ name: 'DraftPostingPreviewPanel' }).vm.$emit('loaded', null)
     await flushPromises()
     expect(defaultOption()).toBe('purchase_invoice.items.expense_account_default')
+  })
+
+  it('v účetním pohledu je místo druhu nákladu sloupec Účet, druh jde změnit pod ním', async () => {
+    const wrapper = await mounted({})
+    const headers = () => wrapper.findAll('th').map(th => th.text())
+    expect(headers()).toContain('purchase_invoice.items.expense_kind')
+    expect(wrapper.find('[data-test="item-account-column"]').exists()).toBe(false)
+
+    await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
+    expect(headers()).toContain('purchase_invoice.items.account_column')
+    expect(headers()).not.toContain('purchase_invoice.items.expense_kind')
+    expect(wrapper.findAll('[data-test="item-account-column"]')).toHaveLength(2)
+    expect(wrapper.find('[data-test="item-expense-account"]').exists()).toBe(false)
+
+    await wrapper.findAll('[data-test="item-account-column"]')[0].setValue('501')
+    await wrapper.findAll('[data-test="item-kind-compact"]')[0].setValue('material')
+    const vm = wrapper.vm as unknown as { form: { items: Array<{ expense_account_code: string | null, expense_kind: string | null }> } }
+    expect(vm.form.items[0].expense_account_code).toBe('501')
+    expect(vm.form.items[0].expense_kind).toBe('material')
+
+    await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
+    expect(headers()).toContain('purchase_invoice.items.expense_kind')
+    expect(wrapper.find('[data-test="item-kind-compact"]').exists()).toBe(false)
   })
 })

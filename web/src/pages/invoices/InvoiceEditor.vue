@@ -846,6 +846,7 @@ function lineDiscountHint(item: InvoiceItem): string | null {
 // Sleva v % zadávaná u řádku. Jen s volbou firmy „rozepsat slevu na PDF", bez ní se editor nemění.
 const showLineDiscountInput = computed(() => supplierStore.currentSupplier?.invoice_pdf_show_line_discount === true)
 const lineDiscountCols = computed(() => (showLineDiscountInput.value ? 1 : 0))
+const itemExtraCols = computed(() => lineDiscountCols.value + (accountColumn.value ? 1 : 0))
 
 function lineDiscountInput(item: InvoiceItem): string {
   const pct = lineDiscountInputValue(item.list_unit_price, item.unit_price_without_vat)
@@ -1091,6 +1092,7 @@ function itemVatEditable(item: InvoiceItem): boolean {
 function itemDetailsAvailable(item: InvoiceItem): boolean {
   return itemAccountEditable(item) || itemVatEditable(item)
 }
+const accountColumn = computed(() => accountingView.value && itemAccountsAvailable.value)
 const accountingViewAvailable = computed(() => form.value.items.some(it => !isTextItem(it) && itemDetailsAvailable(it)))
 
 // ─── ZAÚČTOVÁNÍ UŽ PŘI ZADÁNÍ (předkontace a protiúčet řádku, náhled, Uložit a zaúčtovat) ───
@@ -3838,6 +3840,7 @@ useWindowTitle(
               <th class="px-3 py-2 text-left font-medium w-20">{{ t('invoice.items_table.unit') }}</th>
               <th class="px-3 py-2 text-right font-medium w-32">{{ unitPriceHeaderLabel }}</th>
               <th v-if="showLineDiscountInput" class="px-3 py-2 text-right font-medium w-20">{{ t('invoice.line_discount.column') }}</th>
+              <th v-if="accountColumn" class="px-3 py-2 text-left font-medium w-56">{{ t('invoice.items_table.account') }}</th>
               <th v-if="supplierIsVatPayer" class="px-3 py-2 text-center font-medium w-24">{{ t('invoice.totals.vat') }}</th>
               <th class="px-3 py-2 text-right font-medium w-32">{{ supplierIsVatPayer ? t('invoice.items_table.total_incl_vat') : nonPayerTotalLabel }}</th>
               <th class="px-3 py-2" :class="ossAvailable ? 'w-24' : 'w-12'"></th>
@@ -3851,7 +3854,7 @@ useWindowTitle(
                 <button type="button" @click="moveUp(i)" :disabled="i === 0" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▲</button>
                 <button type="button" @click="moveDown(i)" :disabled="i === form.items.length - 1" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▼</button>
               </td>
-              <td :colspan="(supplierIsVatPayer ? 6 : 5) + lineDiscountCols" class="px-3 py-2">
+              <td :colspan="(supplierIsVatPayer ? 6 : 5) + itemExtraCols" class="px-3 py-2">
                 <textarea v-model="item.description" rows="1" data-row-input="inv-text"
                   :placeholder="t('invoice.text_row_placeholder')" :title="t('invoice.text_row_hint')" :aria-label="t('invoice.text_row')"
                   class="w-full min-h-9 px-2 py-1.5 border border-neutral-300 rounded text-sm font-medium bg-surface resize-y" />
@@ -3959,6 +3962,12 @@ useWindowTitle(
                   placeholder="0" data-test="line-discount-input" :aria-label="t('invoice.line_discount.column')" :title="t('invoice.line_discount.input_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm disabled:opacity-50" />
               </td>
+              <td v-if="accountColumn" class="px-3 py-2" data-test="item-account-column">
+                <ChartAccountSelect v-if="itemAccountEditable(item)" v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
+                  :aria-label="t('invoice.item_account.label')" :title="t('invoice.item_account.hint')"
+                  compact :placeholder="itemAccountPlaceholder(item)" />
+                <span v-else class="text-xs text-neutral-400">—</span>
+              </td>
               <td v-if="supplierIsVatPayer" class="px-3 py-2">
                 <select v-model.number="item.vat_rate_id" class="w-full h-9 px-1 border border-neutral-300 rounded text-sm bg-surface">
                   <option v-for="r in vatRatesForItem(item)" :key="r.id" :value="r.id">{{ vatRateLabel(r) }}</option>
@@ -3995,9 +4004,9 @@ useWindowTitle(
             <tr v-if="!isTextItem(item) && itemDetailsOpen.has(item) && (itemAccountEditable(item) || itemVatEditable(item))"
               :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '']" data-test="invoice-item-details-row">
               <td></td>
-              <td :colspan="(supplierIsVatPayer ? 7 : 6) + lineDiscountCols" class="px-3 pb-2">
+              <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
                 <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-neutral-500">
-                  <label v-if="itemAccountEditable(item)" :title="t('invoice.item_account.hint')"
+                  <label v-if="itemAccountEditable(item) && !accountColumn" :title="t('invoice.item_account.hint')"
                     class="flex items-center gap-2" data-test="invoice-item-account">
                     <span class="whitespace-nowrap">{{ t('invoice.item_account.label') }}</span>
                     <ChartAccountSelect v-model="item.revenue_account_code" :accounts="resultAccounts.issuedItemAccounts.value"
@@ -4024,7 +4033,7 @@ useWindowTitle(
             </tr>
             <tr v-if="assetSaleMode && assetSaleAvailable && !isTextItem(item)" :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '']">
               <td></td>
-              <td :colspan="(supplierIsVatPayer ? 7 : 6) + lineDiscountCols" class="px-3 pb-2">
+              <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
                 <div class="flex items-center gap-2">
                   <span class="shrink-0 text-xs text-neutral-500">{{ t('invoice.asset_sale.card') }}</span>
                   <div class="w-96 max-w-full">
@@ -4049,7 +4058,7 @@ useWindowTitle(
             </tr>
             <tr v-if="docDims.enabled.value && !isTextItem(item) && docDims.isItemOpen(item)" :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '']">
               <td></td>
-              <td :colspan="(supplierIsVatPayer ? 7 : 6) + lineDiscountCols" class="px-3 pb-2">
+              <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
                 <div class="flex items-center gap-2">
                   <span class="shrink-0 text-xs text-neutral-500">{{ t('dimensions.items_title') }}</span>
                   <DimensionFields class="flex-1 flex-nowrap!" compact teleport
@@ -4061,7 +4070,7 @@ useWindowTitle(
             </tr>
             <tr v-if="item.oss_applicable && !isTextItem(item)" :class="['border-t-0!', itemHasBothNegative(item) ? 'bg-danger-50' : '']">
               <td></td>
-              <td :colspan="(supplierIsVatPayer ? 7 : 6) + lineDiscountCols" class="px-3 pb-2">
+              <td :colspan="(supplierIsVatPayer ? 7 : 6) + itemExtraCols" class="px-3 pb-2">
                 <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto text-xs">
                   <!-- teleport: nabídka by se v `overflow-x-auto` řádku ořízla (stejný důvod jako u prodeje majetku výše) -->
                   <div class="w-44 shrink-0" :title="t('invoice.oss.country')">
@@ -4114,7 +4123,7 @@ useWindowTitle(
               </td>
             </tr>
             </template>
-            <EmptyState v-if="form.items.length === 0" :colspan="(supplierIsVatPayer ? 8 : 7) + lineDiscountCols" dense icon="doc"
+            <EmptyState v-if="form.items.length === 0" :colspan="(supplierIsVatPayer ? 8 : 7) + itemExtraCols" dense icon="doc"
               :title="t('invoice.no_items')" :cta="t('invoice.add_first')" @action="addItem" />
           </tbody>
         </table>

@@ -71,7 +71,7 @@ async function arrive(prefs: Record<string, unknown>) {
 
 const item = (extra: Record<string, unknown> = {}) => ({ description: 'Licence', quantity: 1, unit: 'ks', unit_price_without_vat: 100, vat_rate_id: 0, ...extra })
 const textItem = () => ({ description: 'Poznámka', quantity: 0, unit: '', unit_price_without_vat: 0, vat_rate_id: null, item_kind: 'text' })
-const opened = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findAll('[data-test="invoice-item-account"]').length
+const opened = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findAll('[data-test="invoice-item-details-row"]').length
 
 describe('InvoiceEditor účetní pohled', () => {
   beforeEach(() => {
@@ -149,7 +149,7 @@ describe('InvoiceEditor účetní pohled', () => {
         setItemDefaults: (p: unknown, at: (i: number) => object | undefined) => void
       }
     }
-    const placeholders = () => wrapper.findAll('[data-test="invoice-item-account"]')
+    const placeholders = () => wrapper.findAll('[data-test="item-account-column"]')
       .map(l => l.findComponent({ name: 'ChartAccountSelect' }).props('placeholder'))
     expect(placeholders()).toEqual(['invoice.item_account.placeholder', 'invoice.item_account.placeholder'])
 
@@ -157,6 +157,23 @@ describe('InvoiceEditor účetní pohled', () => {
     editor.editorPosting.setItemDefaults({ item_defaults: [{ order_index: 1, account_code: '602' }] }, i => vm.form.items[i] as object)
     await nextTick()
     expect(placeholders()).toEqual(['invoice.item_account.placeholder', 'invoice.item_account.placeholder_resolved'])
+    wrapper.unmount()
+  })
+
+  it('účetní pohled nahradí účet v podrobnostech sloupcem Účet', async () => {
+    const { wrapper, vm } = await mountEditor()
+    await arrive({})
+    vm.form.items = [item(), item({ description: 'Servis' }), textItem()]
+    await nextTick()
+    expect(wrapper.findAll('[data-test="item-account-column"]')).toHaveLength(0)
+    expect(wrapper.findAll('th').map(th => th.text())).not.toContain('invoice.items_table.account')
+
+    await wrapper.get('[data-test="accounting-view-toggle"]').trigger('click')
+    expect(wrapper.findAll('th').map(th => th.text())).toContain('invoice.items_table.account')
+    expect(wrapper.findAll('[data-test="item-account-column"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-test="invoice-item-details-row"]')).toHaveLength(2)
+    expect(wrapper.find('[data-test="invoice-item-account"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="invoice-item-vat-classification"]')).toHaveLength(2)
     wrapper.unmount()
   })
 })
