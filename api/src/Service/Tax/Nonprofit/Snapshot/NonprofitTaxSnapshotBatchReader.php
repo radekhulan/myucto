@@ -514,34 +514,8 @@ final class NonprofitTaxSnapshotBatchReader
     {
         if ($entryIds === []) return [];
         $fund = self::fundAccount();
-        $marks = implode(',', array_fill(0, count($entryIds), '?'));
-        $stmt = $this->db->pdo()->prepare("WITH originals AS (
-                SELECT o.id, o.reversed_by, o.entry_date
-                FROM journal_entries o WHERE o.supplier_id=? AND o.reversed_by IN ({$marks})
-            ), original_lines AS (
-                SELECT o.reversed_by AS entry_id, CASE WHEN l.side='credit' AND NOT EXISTS (SELECT 1 FROM journal_entry_lines d
-                        JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
-                        WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.side='debit'
-                          AND (l.pair_no IS NULL OR d.pair_no=l.pair_no)
-                          AND (da.account_code LIKE '9%' OR da.account_code LIKE ?)) THEN l.id END AS receipt,
-                    ROW_NUMBER() OVER (PARTITION BY o.id ORDER BY l.line_no, l.id) AS position
-                FROM originals o
-                JOIN journal_entry_lines l ON l.supplier_id=? AND l.entry_id=o.id
-                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
-                WHERE NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr
-                    WHERE pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no)
-            ), reversal_lines AS (
-                SELECT l.entry_id, l.id, ROW_NUMBER() OVER (PARTITION BY l.entry_id ORDER BY l.line_no, l.id) AS position
-                FROM journal_entry_lines l
-                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
-                WHERE l.supplier_id=? AND l.entry_id IN (SELECT reversed_by FROM originals)
-            )
-            SELECT o.reversed_by AS entry_id, o.entry_date, r.id AS line_id, ol.receipt
-            FROM originals o
-            LEFT JOIN reversal_lines r ON r.entry_id=o.reversed_by
-            LEFT JOIN original_lines ol ON ol.entry_id=r.entry_id AND ol.position=r.position
-            ORDER BY o.reversed_by, r.id" . $this->lock($currentRead));
-        $stmt->execute([$supplierId, ...$entryIds, self::FUND_RELEASE_ACCOUNT . '%', $supplierId, $fund . '%', $fund . '%', $supplierId]);
+        $stmt = $this->db->pdo()->prepare(self::reversalsSql(count($entryIds)) . $this->lock($currentRead));
+        $stmt->execute([...$entryIds, $supplierId, self::FUND_RELEASE_ACCOUNT . '%', $supplierId, $fund . '%', $supplierId, $fund . '%']);
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $entryId = (int) $row['entry_id'];
@@ -551,28 +525,77 @@ final class NonprofitTaxSnapshotBatchReader
         }
         if ($out === []) return $out;
         // Řádky 648 storna => řádky 648 stornovaného zápisu podle pořadí (storno zrcadlí řádky originálu, bez dvojic
-        // stornovaných dříve): zúčtování storna převezme zařazení stornovaného zúčtování.
-        $marks = implode(',', array_fill(0, count($out), '?'));
-        $stmt = $this->db->pdo()->prepare("WITH original_lines AS (
+        // stornovaných dříve): zúčtování storna převezme zařazení stornovaného zúčtování. Seznam storen stránky je malá
+        // tabulka a zápisy i řádky se k ní připojují po celém klíči indexu, viz reversalsSql.
+        $entries = array_keys($out);
+        $stmt = $this->db->pdo()->prepare('WITH ' . self::pageIdsSql(count($entries)) . ", original_lines AS (
                 SELECT o.reversed_by AS entry_id, l.id,
                     ROW_NUMBER() OVER (PARTITION BY o.id ORDER BY l.line_no, l.id) AS position
-                FROM journal_entries o
-                JOIN journal_entry_lines l ON l.supplier_id=o.supplier_id AND l.entry_id=o.id
-                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
-                WHERE o.supplier_id=? AND o.reversed_by IN ({$marks}) AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr
-                    WHERE pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no)
+                FROM page p
+                STRAIGHT_JOIN journal_entries o FORCE INDEX (idx_je_supplier_reversed_by) ON o.supplier_id=? AND o.reversed_by=p.id
+                STRAIGHT_JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id=o.supplier_id AND l.entry_id=o.id
+                STRAIGHT_JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
+                LEFT JOIN journal_pair_reversals pr FORCE INDEX (PRIMARY) ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
+                WHERE pr.entry_id IS NULL
             ), reversal_lines AS (
                 SELECT l.entry_id, l.id, ROW_NUMBER() OVER (PARTITION BY l.entry_id ORDER BY l.line_no, l.id) AS position
-                FROM journal_entry_lines l
-                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
-                WHERE l.supplier_id=? AND l.entry_id IN ({$marks})
+                FROM page p
+                STRAIGHT_JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id=? AND l.entry_id=p.id
+                STRAIGHT_JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
             )
             SELECT r.entry_id, r.id, ol.id AS original FROM reversal_lines r
             JOIN original_lines ol ON ol.entry_id=r.entry_id AND ol.position=r.position" . $this->lock($currentRead));
-        $entries = array_keys($out);
-        $stmt->execute([self::FUND_RELEASE_ACCOUNT . '%', $supplierId, ...$entries, self::FUND_RELEASE_ACCOUNT . '%', $supplierId, ...$entries]);
+        $stmt->execute([...$entries, $supplierId, self::FUND_RELEASE_ACCOUNT . '%', $supplierId, self::FUND_RELEASE_ACCOUNT . '%']);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['entry_id']]['originals'][(int) $row['id']] = (int) $row['original'];
         return $out;
+    }
+
+    /**
+     * Storna zápisů fondu stránky (viz reversals). Seznam zápisů stránky je malá tabulka `page` a stornované originály
+     * i řádky se k ní připojují po celém klíči indexu (`supplier_id`, `reversed_by` / `entry_id`). Seznam v `IN` delší
+     * než `eq_range_index_dive_limit` četl optimalizátor ve výrazech WITH jen podle `supplier_id`, tedy všechny zápisy
+     * firmy (stejný důvod jako v journalOriginsSql), a výraz odkazovaný víckrát materializoval pro každý odkaz zvlášť.
+     * Dvojice stornované dříve se vylučují dohledáním po primárním klíči: s NOT EXISTS materializoval optimalizátor
+     * storna dvojic všech firem. Protistrana přijetí (`d`) se hledá po indexu zápisu: podle statistik volil optimalizátor
+     * index (supplier_id, id) a pro každý řádek originálu četl všechny řádky firmy.
+     */
+    private static function reversalsSql(int $count): string
+    {
+        return 'WITH ' . self::pageIdsSql($count) . ", originals AS (
+                SELECT o.id, o.reversed_by, o.entry_date
+                FROM page p STRAIGHT_JOIN journal_entries o FORCE INDEX (idx_je_supplier_reversed_by) ON o.supplier_id=? AND o.reversed_by=p.id
+            ), original_lines AS (
+                SELECT o.reversed_by AS entry_id, CASE WHEN l.side='credit' AND NOT EXISTS (SELECT 1 FROM journal_entry_lines d FORCE INDEX (idx_jel_supplier_entry)
+                        JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
+                        WHERE d.supplier_id=l.supplier_id AND d.entry_id=l.entry_id AND d.side='debit'
+                          AND (l.pair_no IS NULL OR d.pair_no=l.pair_no)
+                          AND (da.account_code LIKE '9%' OR da.account_code LIKE ?)) THEN l.id END AS receipt,
+                    ROW_NUMBER() OVER (PARTITION BY o.id ORDER BY l.line_no, l.id) AS position
+                FROM originals o
+                STRAIGHT_JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id=? AND l.entry_id=o.id
+                STRAIGHT_JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
+                LEFT JOIN journal_pair_reversals pr FORCE INDEX (PRIMARY) ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
+                WHERE pr.entry_id IS NULL
+            ), reversal_lines AS (
+                SELECT l.entry_id, l.id, ROW_NUMBER() OVER (PARTITION BY l.entry_id ORDER BY l.line_no, l.id) AS position
+                FROM page p
+                STRAIGHT_JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id=? AND l.entry_id=p.id
+                STRAIGHT_JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
+            )
+            SELECT o.reversed_by AS entry_id, o.entry_date, r.id AS line_id, ol.receipt
+            FROM originals o
+            LEFT JOIN reversal_lines r ON r.entry_id=o.reversed_by
+            LEFT JOIN original_lines ol ON ol.entry_id=r.entry_id AND ol.position=r.position
+            ORDER BY o.reversed_by, r.id";
+    }
+
+    /**
+     * Seznam id stránky jako výraz WITH `page(id)` (parametry v pořadí id). Typ sloupce se musí určit přetypováním:
+     * s holým `(?)` připravený dotaz v MariaDB žádný zápis nespáruje.
+     */
+    private static function pageIdsSql(int $count): string
+    {
+        return 'page(id) AS (VALUES ' . implode(',', array_fill(0, $count, '(CAST(? AS UNSIGNED))')) . ')';
     }
 
     /**
@@ -588,18 +611,21 @@ final class NonprofitTaxSnapshotBatchReader
     private function pairReversedReceipts(int $supplierId, string $fund, array $entryIds, bool $currentRead): array
     {
         $marks = implode(',', array_fill(0, count($entryIds), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, MIN(ol.id) AS receipt, MIN(fl.id) AS original, MIN(oe.entry_date) AS entry_date FROM journal_pair_reversals r
+        // Čte se od storen dvojic po indexu opravného zápisu a řádky po celém klíči dvojice: podle statistik volil
+        // optimalizátor pro řádky index (supplier_id, id) a na každou stránku četl všechny řádky firmy.
+        $stmt = $this->db->pdo()->prepare("SELECT STRAIGHT_JOIN l.id, MIN(ol.id) AS receipt, MIN(fl.id) AS original, MIN(oe.entry_date) AS entry_date
+            FROM journal_pair_reversals r FORCE INDEX (idx_jpr_reversal)
             JOIN journal_entries oe ON oe.supplier_id=r.supplier_id AND oe.id=r.entry_id
-            JOIN journal_entry_lines l ON l.supplier_id=r.supplier_id AND l.entry_id=r.reversal_entry_id AND l.pair_no=r.reversal_pair_no
+            JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry_pair) ON l.supplier_id=r.supplier_id AND l.entry_id=r.reversal_entry_id AND l.pair_no=r.reversal_pair_no
             JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id AND a.account_code LIKE ?
-            LEFT JOIN (journal_entry_lines ol
+            LEFT JOIN (journal_entry_lines ol FORCE INDEX (idx_jel_supplier_entry_pair)
                 JOIN chart_of_accounts oa ON oa.supplier_id=ol.supplier_id AND oa.id=ol.account_id AND oa.account_code LIKE ?)
               ON ol.supplier_id=r.supplier_id AND ol.entry_id=r.entry_id AND ol.pair_no=r.pair_no AND ol.side='credit'
-                AND NOT EXISTS (SELECT 1 FROM journal_entry_lines d
+                AND NOT EXISTS (SELECT 1 FROM journal_entry_lines d FORCE INDEX (idx_jel_supplier_entry_pair)
                     JOIN chart_of_accounts da ON da.supplier_id=d.supplier_id AND da.id=d.account_id
                     WHERE d.supplier_id=r.supplier_id AND d.entry_id=r.entry_id AND d.pair_no=r.pair_no AND d.side='debit'
                       AND (da.account_code LIKE '9%' OR da.account_code LIKE ?))
-            LEFT JOIN (journal_entry_lines fl
+            LEFT JOIN (journal_entry_lines fl FORCE INDEX (idx_jel_supplier_entry_pair)
                 JOIN chart_of_accounts fa ON fa.supplier_id=fl.supplier_id AND fa.id=fl.account_id AND fa.account_code LIKE ?)
               ON fl.supplier_id=r.supplier_id AND fl.entry_id=r.entry_id AND fl.pair_no=r.pair_no
             WHERE r.supplier_id=? AND r.reversal_entry_id IN ({$marks}) GROUP BY l.id ORDER BY l.id" . $this->lock($currentRead));
@@ -671,9 +697,7 @@ final class NonprofitTaxSnapshotBatchReader
         $frontier = array_keys($headers);
         for ($depth = 0; $frontier !== []; ++$depth) {
             if ($depth >= 64) throw new NonprofitTaxAssessmentException('nonprofit_tax_origin_cycle', 'Původ účetního zápisu obsahuje příliš hluboký nebo cyklický řetězec.', 409);
-            $marks = implode(',', array_fill(0, count($frontier), '?'));
-            $stmt = $this->db->pdo()->prepare("SELECT id,source_type,source_id,reversed_by FROM journal_entries
-                WHERE supplier_id=? AND reversed_by IN ({$marks}) ORDER BY id" . $this->lock($currentRead));
+            $stmt = $this->db->pdo()->prepare(self::journalOriginsSql(count($frontier)) . $this->lock($currentRead));
             $stmt->execute([$supplierId, ...$frontier]);
             $next = [];
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $parent) {
@@ -703,6 +727,17 @@ final class NonprofitTaxSnapshotBatchReader
         return $out;
     }
 
+    /**
+     * Rodiče zápisů stránky podle storna. Index se vynucuje: pro seznam nad `eq_range_index_dive_limit` odhaduje
+     * optimalizátor podle statistik a s `reversed_by IS NULL` u téměř všech zápisů (nulls_equal) volí čtení všech
+     * zápisů firmy na každou stránku, takže zachycení podkladů rostlo kvadraticky.
+     */
+    private static function journalOriginsSql(int $count): string
+    {
+        return 'SELECT id,source_type,source_id,reversed_by FROM journal_entries FORCE INDEX (idx_je_supplier_reversed_by)
+                WHERE supplier_id=? AND reversed_by IN (' . implode(',', array_fill(0, $count, '?')) . ') ORDER BY id';
+    }
+
     /** @param array<int,array<string,mixed>> $rows */
     private function applyAccountDefinitions(int $supplierId, array &$rows, bool $currentRead): void
     {
@@ -729,14 +764,9 @@ final class NonprofitTaxSnapshotBatchReader
     private function dimensions(int $supplierId, array $lineIds, bool $currentRead): array
     {
         if ($lineIds === []) return [];
-        $marks = implode(',', array_fill(0, count($lineIds), '?'));
         $out = [];
         foreach (['journal_entry_line_dimensions' => false, 'journal_entry_line_dimension_splits' => true] as $table => $split) {
-            $stmt = $this->db->pdo()->prepare("SELECT d.*,t.system_key,v.semantic_key,v.code,v.name FROM {$table} d
-                JOIN dimension_types t ON t.supplier_id=d.supplier_id AND t.id=d.dimension_type_id
-                JOIN dimension_values v ON v.supplier_id=d.supplier_id AND v.type_id=t.id AND v.id=d.dimension_value_id
-                WHERE d.supplier_id=? AND d.line_id IN ({$marks}) AND t.system_key IN ('activity','activity_kind','tax_regime')
-                ORDER BY d.line_id,d.dimension_type_id,d.dimension_value_id" . $this->lock($currentRead));
+            $stmt = $this->db->pdo()->prepare(self::dimensionsSql($table, count($lineIds)) . $this->lock($currentRead));
             $stmt->execute([$supplierId, ...$lineIds]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $axis = ['type_id' => (int) $row['dimension_type_id'], 'value_id' => (int) $row['dimension_value_id'],
@@ -747,6 +777,20 @@ final class NonprofitTaxSnapshotBatchReader
             }
         }
         return $out;
+    }
+
+    /**
+     * Členění řádků stránky. Čte se od řádků po primárním klíči (`line_id`, …): bez pevného pořadí optimalizátor podle
+     * statistik tabulek (typicky hned po hromadném zápisu, např. importu) začínal od tří typů dimenzí a pro každý četl
+     * všechna členění typu ve firmě (`idx_*_type_value`) na každou stránku.
+     */
+    private static function dimensionsSql(string $table, int $count): string
+    {
+        return "SELECT STRAIGHT_JOIN d.*,t.system_key,v.semantic_key,v.code,v.name FROM {$table} d FORCE INDEX (PRIMARY)
+                JOIN dimension_types t ON t.supplier_id=d.supplier_id AND t.id=d.dimension_type_id
+                JOIN dimension_values v ON v.supplier_id=d.supplier_id AND v.type_id=t.id AND v.id=d.dimension_value_id
+                WHERE d.supplier_id=? AND d.line_id IN (" . implode(',', array_fill(0, $count, '?')) . ") AND t.system_key IN ('activity','activity_kind','tax_regime')
+                ORDER BY d.line_id,d.dimension_type_id,d.dimension_value_id";
     }
 
     /** @param array<int,array<string,mixed>> $rows @return list<int> */
@@ -847,12 +891,7 @@ final class NonprofitTaxSnapshotBatchReader
         $out = [];
         foreach (array_chunk($lineIds, 500) as $chunk) {
             if ($chunk === []) continue;
-            $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $this->db->pdo()->prepare("SELECT l.id,l.entry_id,l.line_no,l.account_id,l.side,l.signed_amount,l.amount_foreign,l.currency_code,l.fx_rate,
-                    e.period_id,e.entry_date,e.source_type,e.source_id,e.reversed_by,a.account_code,a.account_type,a.tax_deductibility AS base_tax_deductibility
-                FROM journal_entry_lines l JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
-                WHERE l.supplier_id=? AND l.id IN ({$marks}) ORDER BY l.id" . $this->lock($currentRead));
+            $stmt = $this->db->pdo()->prepare(self::ledgerLinesSql(count($chunk)) . $this->lock($currentRead));
             $stmt->execute([$supplierId, ...$chunk]);
             $raw = $stmt->fetchAll(PDO::FETCH_ASSOC);
             $origins = $this->journalOrigins($supplierId, $raw, $currentRead);
@@ -865,6 +904,19 @@ final class NonprofitTaxSnapshotBatchReader
         if (count($out) !== count(array_unique($lineIds))) throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Původní řádek společné alokace není dohledatelný.', 409);
         $this->applyAccountDefinitions($supplierId, $out, $currentRead);
         return $out;
+    }
+
+    /**
+     * Řádky deníku podle id. Čte se od řádků po primárním klíči: bez pevného pořadí optimalizátor podle statistik tabulek
+     * mohl začít od účtů a pro každý účet číst všechny řádky firmy na tom účtu (`idx_jel_supplier_account`) na každou stránku.
+     */
+    private static function ledgerLinesSql(int $count): string
+    {
+        return 'SELECT STRAIGHT_JOIN l.id,l.entry_id,l.line_no,l.account_id,l.side,l.signed_amount,l.amount_foreign,l.currency_code,l.fx_rate,
+                    e.period_id,e.entry_date,e.source_type,e.source_id,e.reversed_by,a.account_code,a.account_type,a.tax_deductibility AS base_tax_deductibility
+                FROM journal_entry_lines l FORCE INDEX (PRIMARY) JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+                WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, $count, '?')) . ') ORDER BY l.id';
     }
 
     /** @param array<int,array<string,mixed>> $rows @return array<int,bool> */

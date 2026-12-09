@@ -632,6 +632,20 @@ final class J6FundGiftReceiptTest extends TestCase
             'locked-current'), 'převzít zařazení');
     }
 
+    /**
+     * Dva originály se stejným odkazem `reversed_by` (aplikace jednoznačnost storna nevynucuje, např. poškozený import):
+     * zachycení stránky skončí výslovnou chybou nejednoznačného původu dřív, než storno spáruje s některým originálem.
+     */
+    public function testReversalReferencedByTwoOriginalsIsRejectedAsAmbiguousOrigin(): void
+    {
+        $this->receive('2025-03-01', '1000.00');
+        $first = $this->entryOf($this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]));
+        $second = $this->entryOf($this->post('2025-05-02', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]));
+        $back = $this->entryOf($this->post('2026-02-01', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']]));
+        $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE supplier_id=? AND id IN (?,?)')->execute([$back, $this->supplier, $first, $second]);
+        $this->expectFailure('nonprofit_tax_origin_ambiguous', fn () => $this->readerRows(2026));
+    }
+
     /** Párování storna celého zápisu se dvěma dvojicemi 911/648: každý řádek 648 storna odkazuje na svůj řádek originálu. */
     public function testWholeEntryReversalPairsEachReleaseLineByPosition(): void
     {
