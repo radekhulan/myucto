@@ -1310,7 +1310,8 @@
         "2404_bank_email_oversized_messages.sql",
         "2405_purchase_advance_deductions_amount_foreign.sql",
         "2406_invoice_rounding_whole_czk_card.sql",
-        "2407_import_jobs_journal_document_package.sql"
+        "2407_import_jobs_journal_document_package.sql",
+        "2408_recycling_fee_invoice_lines.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -7896,6 +7897,12 @@
                 "counter_account_code": "varchar(10) NULL DEFAULT NULL",
                 "description": "text NOT NULL",
                 "duration_minutes": "int(11) NULL DEFAULT NULL",
+                "fee_exchange_rate": "decimal(18,8) NULL DEFAULT NULL",
+                "fee_rate": "decimal(14,4) NULL DEFAULT NULL",
+                "fee_rate_basis": "enum('piece','kg') NULL DEFAULT NULL",
+                "fee_rate_currency": "char(3) NULL DEFAULT NULL",
+                "fee_type_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "fee_weight_kg": "decimal(12,4) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "import_tax_base_czk": "decimal(12,2) NULL DEFAULT NULL",
                 "import_tax_vat_czk": "decimal(12,2) NULL DEFAULT NULL",
@@ -7916,6 +7923,7 @@
                 "oss_supply_type": "enum('goods','services') NULL DEFAULT NULL",
                 "oss_taxable_amount_return": "decimal(14,2) NULL DEFAULT NULL",
                 "oss_vat_amount_return": "decimal(14,2) NULL DEFAULT NULL",
+                "parent_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "posting_rule_key": "varchar(64) NULL DEFAULT NULL",
                 "quantity": "decimal(10,3) NOT NULL DEFAULT 1.000",
                 "revenue_account_code": "varchar(10) NULL DEFAULT NULL",
@@ -7945,6 +7953,7 @@
                 "ft_ii_description": "FULLTEXT (description)",
                 "idx_ii_accrual_to": "BTREE (accrual_to)",
                 "idx_ii_asset": "BTREE (asset_id)",
+                "idx_ii_fee_type": "BTREE (fee_type_id, invoice_id)",
                 "idx_ii_invoice": "BTREE (invoice_id, order_index)",
                 "idx_ii_small_asset": "BTREE (small_asset_id)",
                 "idx_invoice_items_oss": "BTREE (oss_applicable, oss_consumer_country)",
@@ -27484,8 +27493,11 @@
             "columns": {
                 "archived": "tinyint(1) NOT NULL DEFAULT 0",
                 "code": "varchar(30) NOT NULL",
+                "collective_category": "varchar(60) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "is_recycling_fee": "tinyint(1) NOT NULL DEFAULT 0",
                 "name": "varchar(120) NOT NULL",
+                "rate_basis": "enum('piece','kg') NOT NULL DEFAULT 'piece'",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "vat_rate_id": "int(10) unsigned NULL DEFAULT NULL"
             },

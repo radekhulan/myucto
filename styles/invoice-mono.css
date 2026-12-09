@@ -78,6 +78,18 @@ table.totals-table tr.vat-czk-required td {
 }
 table.totals-table tr.rate-note td.rate-note-cell { color: #000000; }
 
+/* Recyklační příspěvky: rámeček místo šedé plochy */
+table.recycling-fees { border: 0.3pt solid #000000; }
+table.recycling-fees td { background: #FFFFFF; }
+table.recycling-fees td.recycling-fees-title {
+    color: #000000;
+    border-bottom: 0.3pt solid #000000;
+}
+table.recycling-fees td.rf-label,
+.rf-category,
+table.recycling-fees td.rf-note { color: #000000; }
+table.recycling-fees tr.rf-total td { border-top: 0.3pt solid #000000; }
+
 /* Přepočet do CZK: rámeček místo šedé plochy */
 table.czk-recap {
     background: #FFFFFF;

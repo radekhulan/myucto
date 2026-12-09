@@ -469,6 +469,11 @@ Vygenerované PDF obsahuje:
    a rekapitulace DPH zůstávají. U neplátce se nic nemění.
 7. **Sumář** - mezisoučet, sleva, rozpis DPH, **CELKEM**. Nenulová DPH se zobrazuje
    se znaménkem i u dobropisu, včetně přepočtu do CZK.
+   Má-li faktura řádky recyklačního příspěvku ([§ 15.9.3](15_Faktura_editor.md#1593-polozky)),
+   nad sumářem je tabulka **Recyklační příspěvky celkem** s množstvím a částkou bez DPH
+   po typech příspěvku. U řádku příspěvku se pod popisem tiskne sazba (například
+   „Sazba: 2,5 kg × 8,00 CZK/kg“). Na faktuře v cizí měně je u sazby i kurz a tabulka
+   má navíc sloupec s původní částkou v CZK. Faktura bez příspěvku tabulku nemá.
 8. **Přepočet do CZK** (EUR a cizí měna) - u českého odběratele kurz ČNB a tabulka
    základů a DPH v CZK; u zahraničního odběratele pouze česká DPH v CZK, pokud na
    dokladu vzniká.

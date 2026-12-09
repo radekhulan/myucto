@@ -18892,7 +18892,15 @@
       "col_code": "Code",
       "col_name": "Name",
       "col_vat_rate": "VAT Rate",
-      "col_active": "Active"
+      "col_active": "Active",
+      "field_recycling": "Recycling fee on invoices",
+      "field_recycling_hint": "Selling a stock item with this fee adds a separate fee line to the issued invoice (Czech Act No. 542/2020 Coll., Section 73).",
+      "field_rate_basis": "Rate on the stock item",
+      "rate_basis_piece": "per piece",
+      "rate_basis_kg": "per kg of item weight",
+      "field_collective_category": "Collective scheme category",
+      "field_collective_category_hint": "For example the equipment category under your contract with a collective scheme. Sold quantities for a period are totalled by it.",
+      "col_recycling": "Recycling"
     },
     "packaging": {
       "tab": "Packaging",
@@ -19063,7 +19071,18 @@
       "none": "—",
       "eshop_hint": "E-shop sections (languages, categories, parameters, attachments) become available after saving the card.",
       "tab_master": "Master",
-      "tab_relations": "Relations"
+      "tab_relations": "Relations",
+      "section_fees": "Fees",
+      "fees_hint": "Fee rates of the item. A fee marked as a recycling fee is added to the issued invoice as a separate line when the item is sold.",
+      "fees_manage": "Fee types",
+      "fee_add": "Add fee",
+      "fee_type": "Fee type",
+      "fee_select_type": "Select a fee type",
+      "fee_amount": "Rate",
+      "fee_per_piece": "pc",
+      "fee_currency": "Currency",
+      "fee_vat_included": "incl. VAT",
+      "fee_weight_missing": "A per-kg rate needs the item weight (Weight field). Without it the fee is not added to the invoice."
     },
     "languages": {
       "add_locale": "Add description",
@@ -28180,7 +28199,9 @@
       "exchange_rate_cnb_deviation": "The rate on the document ({used}) differs from the daily CNB rate ({cnb}) for the tax date by {diff} %. Please check the rate.",
       "credit_note_positive_total": "The credit note has a positive total — in the VAT return and control statement the supply will be ADDED instead of deducted, while the journal reverses it. Flip the sign: negative quantity or negative price (one is enough).",
       "oss_document_contradiction": "The document contradicts itself: some lines are in the OSS scheme and some stayed taxed domestically, so one invoice sits in two different returns. We saved it — a single invoice may legitimately do both — but the affected lines are flagged for manual review. Check the rates: if the domestic lines belong to OSS too, they must carry the rate of the country of consumption.",
-      "oss_derived_notes": "The document arrived through the API without OSS data, so we derived the scheme ourselves. Per-line details are in the API response (`_warning_meta.oss_derived_notes`); lines whose place of supply could not be determined are flagged for manual review."
+      "oss_derived_notes": "The document arrived through the API without OSS data, so we derived the scheme ourselves. Per-line details are in the API response (`_warning_meta.oss_derived_notes`); lines whose place of supply could not be determined are flagged for manual review.",
+      "recycling_fee_weight_missing": "The per-kg recycling fee was not added to the invoice, the stock item has no weight.",
+      "recycling_fee_rate_missing": "The recycling fee was not added to the invoice, the exchange rate to the document currency is missing."
     },
     "vat_rate_label": {
       "exempt": "0 % (exempt)",
@@ -28388,7 +28409,17 @@
       "mark_paid_done": "Document {number} is marked as paid.",
       "mark_paid_failed": "Could not mark the document as paid."
     },
-    "view_continuous_short": "Continuous"
+    "view_continuous_short": "Continuous",
+    "recycling_fee": {
+      "badge": "Recycling fee",
+      "badge_hint": "Line based on the stock item above. Its quantity follows the goods until you edit the line yourself.",
+      "rate_piece": "{rate} {currency}/pc",
+      "exchange_rate": "exchange rate {rate} {pair}",
+      "missing": "Goods with a recycling fee but no fee line: {count}",
+      "add_missing": "Add recycling fees",
+      "weight_missing": "The per-kg recycling fee cannot be calculated, the stock item has no weight: {items}. Add the weight on the stock item.",
+      "rate_missing": "The recycling fee cannot be converted to the document currency, the exchange rate is missing: {items}."
+    }
   },
   "status": {
     "draft": "Draft",

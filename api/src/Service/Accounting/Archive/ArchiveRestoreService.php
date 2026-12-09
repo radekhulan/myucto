@@ -203,6 +203,8 @@ final class ArchiveRestoreService
         'clients' => ['price_level_id' => 'stock_price_levels'],
         // Cenová hladina zvolená na dokladu (1880) — totéž, bez remapu by faktura mířila na hladinu jiné firmy.
         'invoices' => ['price_level_id' => 'stock_price_levels'],
+        // Řádek recyklačního příspěvku (2408): typ poplatku a řádek zboží téhož dokladu, bez FK.
+        'invoice_items' => ['fee_type_id' => 'stock_fee_types', 'parent_item_id' => 'invoice_items'],
     ];
 
     /** Tabulky bez sloupce `id` (PK = supplier_id / kompozit) — bez id-mapy. */

@@ -440,6 +440,39 @@ table.czk-recap tr.grand td {
     line-height: 1.6;
 }
 
+/* ─── Recyklační příspěvky celkem (§ 73 z. 542/2020 Sb.) ─── */
+table.recycling-fees {
+    width: 60%;
+    margin-left: auto;
+    margin-top: 3mm;
+    margin-bottom: 3mm;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+}
+table.recycling-fees td {
+    padding: 1mm 3mm;
+    background: #F7F6FA;
+}
+table.recycling-fees td.recycling-fees-title {
+    font-size: 9pt;
+    font-weight: bold;
+    color: #3B2D83;
+    border-bottom: 0.5pt solid #C9C0E9;
+}
+table.recycling-fees td.rf-label { color: #403B52; }
+.rf-category { color: #5A5470; }
+table.recycling-fees td.rf-qty { text-align: right; width: 18mm; }
+table.recycling-fees td.rf-num {
+    text-align: right;
+    font-family: 'geistmono', monospace;
+    width: 28mm;
+}
+table.recycling-fees tr.rf-total td {
+    border-top: 0.5pt solid #D2CCDF;
+    font-weight: bold;
+}
+table.recycling-fees td.rf-note { color: #5A5470; font-size: 7.5pt; }
+
 /* Notes a poznámky */
 .note {
     margin: 4mm 0;

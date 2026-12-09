@@ -5116,6 +5116,75 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Client' }
 
+  /api/v1/invoices/recycling-fee-templates:
+    post:
+      tags: [Invoices]
+      summary: Šablony řádků recyklačního příspěvku pro skladové karty
+      description: |
+        Pro editor dokladu: řádky příspěvku, které by server doplnil pod zboží (viz `recycling_fees_auto`).
+        Částka `unit_amount` je za 1 základní jednotku karty v měně dokladu, u sazby za kg už vynásobená
+        hmotností karty. `enabled: false` = firma nemá typ poplatku označený jako recyklační příspěvek.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stock_item_ids]
+              properties:
+                stock_item_ids: { type: array, maxItems: 500, items: { type: integer } }
+                currency_id: { type: [integer, "null"], description: "Měna dokladu (firmy); bez ní CZK." }
+                exchange_rate: { type: [number, "null"], description: "Kurz dokladu (CZK za 1 jednotku měny); bez něj kurz ČNB k datu." }
+                issue_date: { type: [string, "null"], format: date }
+                tax_date: { type: [string, "null"], format: date, description: "Datum kurzu: DUZP, jinak datum vystavení." }
+                language: { type: [string, "null"], enum: [cs, en, null], description: "Jazyk popisu řádku." }
+      responses:
+        '200':
+          description: Šablony podle karty
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  templates:
+                    type: object
+                    description: "Klíč = id skladové karty."
+                    additionalProperties:
+                      type: array
+                      items: { $ref: '#/components/schemas/RecyclingFeeTemplate' }
+                  exchange_rate: { type: [number, "null"] }
+                  warnings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string, enum: [recycling_fee_weight_missing, recycling_fee_rate_missing] }
+                        stock_item_id: { type: integer }
+                        fee_type_id: { type: integer }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+  /api/v1/invoices/recycling-fees:
+    get:
+      tags: [Invoices]
+      summary: Prodané recyklační příspěvky za období
+      description: |
+        Podklad k hlášení kolektivnímu systému: řádky recyklačního příspěvku vystavených faktur
+        a dobropisů (bez konceptů a stornovaných) podle DUZP, sečtené po typu poplatku a po skupině
+        kolektivního systému. Dobropisy se vykazují jako vrácené množství a částku odečítají.
+        Částka je bez DPH v Kč (cizí měna přes kurz dokladu).
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: query, name: date_from, schema: { type: string, format: date }, description: "Výchozí 1. 1. aktuálního roku." }
+        - { in: query, name: date_to, schema: { type: string, format: date }, description: "Výchozí dnešek." }
+      responses:
+        '200':
+          description: Souhrn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecyclingFeeSummary' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
   /api/v1/invoices/tags:
     get:
       tags: [Invoices]
@@ -25726,6 +25795,9 @@ paths:
                 code: { type: string, maxLength: 30 }
                 name: { type: string, maxLength: 120 }
                 vat_rate_id: { type: [integer, "null"] }
+                is_recycling_fee: { type: boolean, default: false, description: "Recyklační příspěvek (§ 73 z. 542/2020 Sb.): prodej karty s tímto poplatkem doplní na vydanou fakturu samostatný řádek příspěvku." }
+                rate_basis: { type: string, enum: [piece, kg], default: piece, description: "Sazba na kartě je za kus, nebo za kg hmotnosti karty (`weight_g`)." }
+                collective_category: { type: [string, "null"], maxLength: 60, description: "Skupina podle kolektivního systému, podle ní se sčítá přehled `GET /api/v1/invoices/recycling-fees`." }
                 archived: { type: boolean, default: false }
       responses:
         '201': { description: Vytvořeno }
@@ -25757,6 +25829,9 @@ paths:
                 code: { type: string, maxLength: 30 }
                 name: { type: string, maxLength: 120 }
                 vat_rate_id: { type: [integer, "null"] }
+                is_recycling_fee: { type: boolean }
+                rate_basis: { type: string, enum: [piece, kg] }
+                collective_category: { type: [string, "null"], maxLength: 60 }
                 archived: { type: boolean }
       responses:
         '200': { description: OK }
@@ -57911,6 +57986,18 @@ components:
           type: array
           description: "Kompletní seznam položek. Koncept může být prázdný; při PUT vynechaný klíč nebo null zachová položky, [] je v konceptu odstraní."
           items: { $ref: '#/components/schemas/InvoiceItemInput' }
+        recycling_fees_auto:
+          type: boolean
+          default: true
+          description: |
+            Řádky recyklačního příspěvku (zákon č. 542/2020 Sb., § 73). Výchozí `true`: server pod každý
+            řádek se skladovou kartou, která nese poplatek typu recyklační příspěvek, doplní chybějící
+            řádek příspěvku (množství = množství zboží v základní jednotce karty, cena = sazba karty
+            přepočtená kurzem dokladu, sazba DPH řádku zboží), množství navázaných řádků srovná
+            a řádek příspěvku zboží, které z dokladu zmizelo, odebere. `false` = klient řádky spravuje
+            sám (editor) a server je uloží, jak přišly. Firma bez recyklačního typu poplatku nepozná
+            žádnou změnu. Upozornění v `_warnings`: `recycling_fee_weight_missing` (sazba za kg,
+            karta bez hmotnosti), `recycling_fee_rate_missing` (chybí kurz měny sazby).
 
     InvoiceImportInput:
       type: object
@@ -60051,6 +60138,74 @@ components:
         oss_needs_manual_review:
           type: boolean
           description: "Odvození při importu nedokázalo určit místo plnění (sazba platí v zemi dodavatele i ve státě spotřeby, nebo se číselník sazeb členských států nedal zeptat). Řádek JE v OSS, ale čeká na potvrzení člověkem. Chybí-li na instanci migrace 1293, pole se nevrací."
+        fee_type_id: { type: [integer, "null"], description: "Řádek recyklačního příspěvku (zákon č. 542/2020 Sb., § 73): typ poplatku z `/eshop/fee-types` s `is_recycling_fee`. NULL = běžný řádek. Řádek příspěvku se účtuje a do DPH vstupuje jako ostatní řádky." }
+        parent_item_id: { type: [integer, "null"], description: "Řádek zboží, ke kterému příspěvek patří (id řádku téhož dokladu)." }
+        fee_rate_basis: { type: [string, "null"], enum: [piece, kg, null], description: "Sazba karty je za kus, nebo za kg hmotnosti karty." }
+        fee_weight_kg: { type: [number, "null"], description: "Hmotnost kusu v kg ze skladové karty (jen u sazby za kg)." }
+        fee_rate: { type: [number, "null"], description: "Sazba z karty v původní měně `fee_rate_currency`, před přepočtem do měny dokladu." }
+        fee_rate_currency: { type: [string, "null"], minLength: 3, maxLength: 3 }
+        fee_exchange_rate: { type: [number, "null"], description: "Kurz přepočtu sazby do měny dokladu, jak ho tiskne PDF (CZK za 1 jednotku cizí měny). NULL = sazba je v měně dokladu." }
+        fee_type_name: { type: [string, "null"], readOnly: true }
+        fee_type_code: { type: [string, "null"], readOnly: true }
+        fee_collective_category: { type: [string, "null"], readOnly: true, description: "Skupina kolektivního systému z typu poplatku." }
+
+    RecyclingFeeTemplate:
+      type: object
+      properties:
+        fee_type_id: { type: integer }
+        fee_type_code: { type: string }
+        fee_type_name: { type: string }
+        collective_category: { type: [string, "null"] }
+        fee_vat_rate_id: { type: [integer, "null"], description: "Sazba DPH typu poplatku; řádek příspěvku bere sazbu řádku zboží, tahle platí jen bez ní." }
+        fee_rate_basis: { type: string, enum: [piece, kg] }
+        fee_weight_kg: { type: [number, "null"] }
+        fee_rate: { type: number, description: "Sazba z karty v měně `fee_rate_currency`." }
+        fee_rate_currency: { type: string }
+        fee_exchange_rate: { type: [number, "null"] }
+        amount_includes_vat: { type: boolean }
+        unit_amount: { type: number, description: "Částka za 1 základní jednotku karty v měně dokladu." }
+        unit: { type: string, description: "Základní jednotka karty." }
+        description: { type: string }
+    RecyclingFeeSummaryRow:
+      type: object
+      properties:
+        fee_type_id: { type: integer }
+        code: { type: string }
+        name: { type: string }
+        collective_category: { type: [string, "null"] }
+        rate_basis: { type: string, enum: [piece, kg] }
+        sold_quantity: { type: number }
+        returned_quantity: { type: number }
+        quantity: { type: number, description: "Prodáno minus vráceno." }
+        weight_kg: { type: number, description: "Hmotnost (jen řádky se sazbou za kg), vratky odečtené." }
+        amount_czk: { type: number }
+        documents: { type: integer }
+    RecyclingFeeSummary:
+      type: object
+      properties:
+        date_from: { type: string, format: date }
+        date_to: { type: string, format: date }
+        types: { type: array, items: { $ref: '#/components/schemas/RecyclingFeeSummaryRow' } }
+        categories:
+          type: array
+          items:
+            type: object
+            properties:
+              collective_category: { type: [string, "null"] }
+              sold_quantity: { type: number }
+              returned_quantity: { type: number }
+              quantity: { type: number }
+              weight_kg: { type: number }
+              amount_czk: { type: number }
+        totals:
+          type: object
+          properties:
+            sold_quantity: { type: number }
+            returned_quantity: { type: number }
+            quantity: { type: number }
+            weight_kg: { type: number }
+            amount_czk: { type: number }
+            documents: { type: integer }
 
     InvoiceItemTrackingAllocation:
       type: object
@@ -60129,6 +60284,14 @@ components:
           type: boolean
           default: false
           description: "Round-trip příznaku „místo plnění systém neurčil\". Klient ho má poslat zpět v té podobě, v jaké ho dostal z detailu dokladu — uložení položek je DELETE + INSERT, takže co se nepošle, to se ztratí. Se sazbou nesouvisí a needituje se: server ho ignoruje (zapíše 0) u řádku s `oss_applicable: false`, protože vypnutí OSS je rozhodnutí člověka a nejistota tím končí."
+        fee_type_id: { type: [integer, "null"], description: "Řádek recyklačního příspěvku: typ poplatku firmy s `is_recycling_fee` (jinak 400 `invalid_reference`). Round-trip jako `revenue_account_code`." }
+        parent_index: { type: [integer, "null"], description: "Vazba řádku příspěvku na řádek zboží indexem v poli `items` (od 0). Má přednost před `parent_item_id`." }
+        parent_item_id: { type: [integer, "null"], description: "Vazba na řádek zboží jeho `id` z detailu dokladu (round-trip z GET). Ukazovat smí jen na jiný řádek téhož požadavku, který sám příspěvkem není." }
+        fee_rate_basis: { type: [string, "null"], enum: [piece, kg, null] }
+        fee_weight_kg: { type: [number, "null"] }
+        fee_rate: { type: [number, "null"] }
+        fee_rate_currency: { type: [string, "null"], minLength: 3, maxLength: 3 }
+        fee_exchange_rate: { type: [number, "null"] }
 
     EntityTag:
       type: object

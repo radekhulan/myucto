@@ -416,6 +416,17 @@ final class InvoicePdfRenderer
         if (!empty($supplierData['invoice_pdf_show_item_code'])) {
             $invoice['items'] = $this->withCardCodeFallback($invoice['items'], (int) ($invoice['supplier_id'] ?? 0));
         }
+        // Recyklační příspěvek (§ 73 z. 542/2020 Sb.): rozpis sazby pod řádkem a souhrn
+        // po typech. Doklad bez řádku příspěvku zůstává beze změny.
+        $docCurrency = (string) ($invoice['currency'] ?? 'CZK') ?: 'CZK';
+        $recyclingFees = RecyclingFeePdfPresenter::summary(
+            (array) $invoice['items'],
+            $docCurrency,
+            is_numeric($invoice['exchange_rate'] ?? null) ? (float) $invoice['exchange_rate'] : null,
+        );
+        if ($recyclingFees !== null) {
+            $invoice['items'] = RecyclingFeePdfPresenter::withRateLines($invoice['items'], (string) $locale, $docCurrency);
+        }
         $lineDiscountColumns = false;
         if (self::hasLineDiscount($invoice['items']) && $this->showsLineDiscount((int) ($invoice['supplier_id'] ?? 0))) {
             $invoice['items'] = self::withLineDiscount(
@@ -484,6 +495,7 @@ final class InvoicePdfRenderer
                 : [],
             // Sloupce „Cena/j před slevou | Sleva | Cena/j po slevě" (migrace 2035).
             'line_discount_columns' => $lineDiscountColumns,
+            'recycling_fees'    => $recyclingFees,
             // Tržby EET přijatých plateb, stejné údaje jako účtenka pro zákazníka.
             'eet_records'       => $showEet ? $eetRecords->forInvoice($eetSupplierId, (int) ($invoice['id'] ?? 0)) : [],
         ];

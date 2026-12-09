@@ -465,6 +465,35 @@ archivovat.
 > na e-shopu **viditelně uveden odděleně od ceny zboží**. Proto je veden jako samostatný
 > typ poplatku s vlastním režimem DPH, ne jako součást prodejní ceny.
 
+#### 38.11.6.1 Recyklační příspěvek na faktuře
+
+Prodejce elektrozařízení, baterií nebo pneumatik uvádí na faktuře recyklační příspěvek
+samostatně (zákon č. 542/2020 Sb., o výrobcích s ukončenou životností, § 73). MyÚčto ho
+doplní na vydanou fakturu podle skladové karty.
+
+1. V `E-shop → Poplatky` založte nebo upravte typ poplatku a zapněte
+   **Recyklační příspěvek na faktuře**.
+2. V poli **Sazba na skladové kartě** zvolte **za kus**, nebo **za kg hmotnosti karty**.
+3. Volitelně vyplňte **Skupinu kolektivního systému** (například skupinu elektrozařízení
+   podle smlouvy s kolektivním systémem). Podle ní se sčítá prodané množství za období.
+4. Na skladové kartě v bloku **Poplatky** klikněte na **Přidat poplatek**, vyberte typ
+   a zadejte **Sazbu** v Kč za kus nebo za kg. Sazba za kg potřebuje vyplněnou
+   **Hmotnost** karty, jinak se příspěvek na fakturu nedoplní a karta i faktura na to
+   upozorní.
+
+**Jak poznáte, že je hotovo:** v seznamu typů poplatků má typ ve sloupci **Recyklace**
+štítek. Po výběru karty v položce faktury přibude pod zbožím řádek příspěvku
+(viz [§ 15.9.3](15_Faktura_editor.md#1593-polozky)).
+
+- Firma bez typu poplatku se zapnutým recyklačním příspěvkem fakturuje beze změny.
+- Sazba DPH řádku příspěvku se řídí sazbou zboží, ke kterému patří. Příspěvek je součástí
+  základu daně dodávaného zboží (§ 36 odst. 3 zákona o DPH), sazba DPH na typu poplatku
+  se pro fakturu nepoužije.
+- Přehled prodaného množství a částek příspěvků podle typu a skupiny kolektivního systému
+  za období vrací REST API `GET /api/v1/invoices/recycling-fees?date_from=…&date_to=…`
+  (a nástroj MCP `recycling_fee_summary`). Počítá vystavené faktury podle DUZP včetně
+  dobropisů, které množství odečtou. Koncepty, proformy a stornované doklady se nepočítají.
+
 ### 38.11.7 Import zboží
 
 Záložka **Import zboží** zakládá a aktualizuje skladové karty z CSV nebo XLSX do 50 MB.

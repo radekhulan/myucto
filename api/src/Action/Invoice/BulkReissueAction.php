@@ -293,6 +293,7 @@ final class BulkReissueAction
                 (int) $source['supplier_id'],
                 array_map(static fn (array $it): int => (int) ($it['stock_item_id'] ?? 0), $source['items']),
             );
+            $newItemIds = [];
             foreach ($source['items'] as $item) {
                 $kind = (string) ($item['item_kind'] ?? 'standard');
                 // Slevovou položku needitujeme přes MonthIncrementer (popis "Sleva X %").
@@ -363,7 +364,10 @@ final class BulkReissueAction
                         $newWorkReportId === null ? null : ($item['work_report_billing_key'] ?? null));
                 }
                 $itemStmt->execute($params);
+                $newItemIds[(int) ($item['id'] ?? 0)] = (int) $pdo->lastInsertId();
             }
+            // Řádky recyklačního příspěvku jdou s kopií včetně vazby na řádek zboží.
+            \MyInvoice\Service\Invoice\RecyclingFeeLines::carry($this->db, $source['items'], $newItemIds);
             // Dimenze dokladu i položek jdou s kopií — položky leží ve stejném pořadí.
             (new \MyInvoice\Repository\DimensionAssignmentRepository($this->db))
                 ->copyDocument((int) $source['supplier_id'], 'invoice', $sourceId, $newId);

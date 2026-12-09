@@ -275,6 +275,76 @@ export interface InvoiceItem {
    * smaže; není to editovatelné pole, uživatel ho zhasíná vypnutím OSS na položce.
    */
   oss_needs_manual_review?: boolean
+  /**
+   * Řádek recyklačního příspěvku (§ 73 z. 542/2020 Sb., migrace 2408): typ poplatku z číselníku.
+   * Round-trip jako karta, jinak replaceItems (DELETE+INSERT) z řádku udělá běžnou položku.
+   */
+  fee_type_id?: number | null
+  /** Řádek zboží, ke kterému příspěvek patří (id uloženého řádku). */
+  parent_item_id?: number | null
+  /** Snímek sazby pro tisk: za kus, nebo za kg hmotnosti karty. */
+  fee_rate_basis?: RecyclingFeeRateBasis | null
+  fee_weight_kg?: number | null
+  /** Sazba z karty v původní měně (`fee_rate_currency`), před přepočtem kurzem dokladu. */
+  fee_rate?: number | null
+  fee_rate_currency?: string | null
+  /** Kurz přepočtu sazby, jak ho tiskne PDF (CZK za 1 jednotku cizí měny). */
+  fee_exchange_rate?: number | null
+  readonly fee_type_name?: string | null
+  readonly fee_type_code?: string | null
+  readonly fee_collective_category?: string | null
+}
+
+export type RecyclingFeeRateBasis = 'piece' | 'kg'
+
+/** Šablona řádku recyklačního příspěvku pro skladovou kartu (POST /invoices/recycling-fee-templates). */
+export interface RecyclingFeeTemplate {
+  fee_type_id: number
+  fee_type_code: string
+  fee_type_name: string
+  collective_category: string | null
+  fee_vat_rate_id: number | null
+  fee_rate_basis: RecyclingFeeRateBasis
+  fee_weight_kg: number | null
+  fee_rate: number
+  fee_rate_currency: string
+  fee_exchange_rate: number | null
+  /** Sazba na kartě je včetně DPH. */
+  amount_includes_vat: boolean
+  /** Částka za 1 základní jednotku karty v měně dokladu (bez DPH, pokud amount_includes_vat=false). */
+  unit_amount: number
+  unit: string
+  description: string
+}
+
+export interface RecyclingFeeTemplatesResponse {
+  /** false = firma nemá žádný typ poplatku označený jako recyklační příspěvek. */
+  enabled: boolean
+  templates: Record<string, RecyclingFeeTemplate[]>
+  exchange_rate: number | null
+  warnings: Array<{ code: string; stock_item_id: number; fee_type_id: number }>
+}
+
+export interface RecyclingFeeSummaryRow {
+  fee_type_id: number
+  code: string
+  name: string
+  collective_category: string | null
+  rate_basis: RecyclingFeeRateBasis
+  sold_quantity: number
+  returned_quantity: number
+  quantity: number
+  weight_kg: number
+  amount_czk: number
+  documents: number
+}
+
+export interface RecyclingFeeSummary {
+  date_from: string
+  date_to: string
+  types: RecyclingFeeSummaryRow[]
+  categories: Array<Omit<RecyclingFeeSummaryRow, 'fee_type_id' | 'code' | 'name' | 'rate_basis' | 'documents'>>
+  totals: { sold_quantity: number; returned_quantity: number; quantity: number; weight_kg: number; amount_czk: number; documents: number }
 }
 
 export interface VatBreakdownRow {
@@ -812,7 +882,20 @@ export interface InvoicePayload {
     oss_original_period?: string | null
     /** Round-trip příznaku „místo plnění systém neurčil" — viz InvoiceItem. */
     oss_needs_manual_review?: boolean
+    fee_type_id?: number | null
+    /** Index řádku zboží v tomto poli `items` (vazba řádku recyklačního příspěvku). */
+    parent_index?: number | null
+    fee_rate_basis?: RecyclingFeeRateBasis | null
+    fee_weight_kg?: number | null
+    fee_rate?: number | null
+    fee_rate_currency?: string | null
+    fee_exchange_rate?: number | null
   } | InvoicePayloadTextItem>
+  /**
+   * false = řádky recyklačních příspěvků spravuje klient (editor) a server je jen uloží.
+   * Bez klíče je server doplní a srovná podle skladových karet.
+   */
+  recycling_fees_auto?: boolean
 }
 
 /** Textový řádek v payloadu dokladu: jen druh, text a pořadí (server ho vynuluje). */
@@ -1072,6 +1155,16 @@ export const invoicesApi = {
       },
     ).then(r => r.data),
   create: (payload: InvoicePayload) => api.post<Invoice>('/invoices', payload).then(r => r.data),
+  recyclingFeeTemplates: (body: {
+    stock_item_ids: number[]
+    currency_id?: number | null
+    exchange_rate?: number | null
+    issue_date?: string | null
+    tax_date?: string | null
+    language?: string | null
+  }) => api.post<RecyclingFeeTemplatesResponse>('/invoices/recycling-fee-templates', body).then(r => r.data),
+  recyclingFeeSummary: (params: { date_from?: string; date_to?: string } = {}) =>
+    api.get<RecyclingFeeSummary>('/invoices/recycling-fees', { params }).then(r => r.data),
   update: (id: number, payload: InvoicePayload, force = false) =>
     api.put<Invoice>(`/invoices/${id}${force ? '?force=1' : ''}`, payload).then(r => r.data),
   /**

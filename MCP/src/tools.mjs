@@ -434,6 +434,8 @@ export const INVOICE_ITEM_FIELDS = [
   'stock_item_id', 'warehouse_id', 'small_asset_id', 'asset_id', 'accrual_from', 'accrual_to',
   'tracking_allocations', 'revenue_account_code', 'counter_account_code', 'posting_rule_key',
   'seller_item_code', 'linked_work_report_id', 'work_report_billing_key', 'advance_invoice_id', ...INVOICE_ITEM_OSS_FIELDS,
+  // Řádek recyklačního příspěvku: typ, vazba na řádek zboží a snímek sazby (migrace 2408).
+  'fee_type_id', 'parent_item_id', 'fee_rate_basis', 'fee_weight_kg', 'fee_rate', 'fee_rate_currency', 'fee_exchange_rate',
 ];
 
 /**
@@ -1946,7 +1948,10 @@ export const TOOLS = [
       + 'Doklad určíš `invoice_id`, nebo názvem odběratele (`client`) či zakázky (`project`); '
       + 'při víc konceptech nástroj nehádá a vypíše je.\n\n'
       + 'Sazbu DPH NEHÁDEJ: `vat_rate_id` je povinné (seznam vrátí `list_vat_rates`). '
-      + 'Cena je bez DPH, pokud doklad nemá `prices_include_vat`; pak je s DPH.',
+      + 'Cena je bez DPH, pokud doklad nemá `prices_include_vat`; pak je s DPH.\n\n'
+      + 'Zboží se skladovou kartou, která nese recyklační příspěvek (typ poplatku s `is_recycling_fee`), '
+      + 'dostane pod sebe řádek příspěvku sám (server ho doplní, množství drží se zbožím). Řádek příspěvku '
+      + 'nese `fee_type_id` a `parent_item_id`; odebrání zboží odebere i jeho příspěvek.',
     inputSchema: schema({
       invoice_id: int('ID konceptu faktury. Když chybí, dohledá se podle `client` / `project`.'),
       client: str('Název odběratele, alternativa k `invoice_id`.'),
@@ -4788,7 +4793,9 @@ export const TOOLS = [
     },
     descriptions: {
       list: 'Číselník poplatků ke zboží — autorský, recyklační, WEEE. Konkrétní částky se '
-        + 'nastavují u zboží v sekci `fees` nástroje `update_product_card`.',
+        + 'nastavují u zboží v sekci `fees` nástroje `update_product_card`. Typ s `is_recycling_fee` '
+        + 'je recyklační příspěvek (zákon č. 542/2020 Sb., § 73): na vydanou fakturu se propíše '
+        + 'samostatným řádkem pod zboží; `rate_basis` říká, zda je sazba karty za kus, nebo za kg hmotnosti.',
       get: 'Jeden typ poplatku i s navázanou sazbou DPH.',
       create: 'Založí typ poplatku. Kód musí být v rámci firmy unikátní (jinak 409).',
       update: 'Změní název, kód, sazbu DPH nebo archivaci poplatku. Uveď jen to, co se má změnit.',
@@ -4800,6 +4807,9 @@ export const TOOLS = [
       code: str('Unikátní kód.', { maxLength: 30 }),
       name: str('Název poplatku.', { maxLength: 120 }),
       vat_rate_id: int('ID sazby DPH poplatku — číselník vrací `list_vat_rates`.'),
+      is_recycling_fee: bool('Recyklační příspěvek: prodej zboží s tímto poplatkem doplní na fakturu samostatný řádek příspěvku.'),
+      rate_basis: str('Sazba na kartě je za kus (`piece`), nebo za kg hmotnosti karty (`kg`).', { enum: ['piece', 'kg'] }),
+      collective_category: str('Skupina kolektivního systému (podklad k přehledu prodaného množství).', { maxLength: 60 }),
       archived: bool('Archivovaný poplatek.'),
     },
     required: ['code', 'name'],

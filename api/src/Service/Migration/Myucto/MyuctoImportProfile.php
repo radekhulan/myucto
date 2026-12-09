@@ -312,6 +312,8 @@ final class MyuctoImportProfile
         // Typ hodnoty je součástí složeného FK (type_id, id) na dimension_values.
         'dimension_account_map' => ['dimension_type_id' => 'dimension_types'],
         'dimension_defaults' => ['dimension_type_id' => 'dimension_types'],
+        // Řádek recyklačního příspěvku odkazuje na řádek zboží téže faktury.
+        'invoice_items' => ['parent_item_id' => 'invoice_items'],
     ];
     /**
      * Řádky, jejichž vlastník leží mimo převáděný graf (výchozí dimenze produktu a skladové
@@ -418,6 +420,9 @@ final class MyuctoImportProfile
         'dimension_values' => ['supplier_group_id', 'car_id'],
         'income_tax_returns' => ['final_snapshot_id'],
         'accounting_corrections' => ['suggestion_id'],
+        // Typy poplatků patří ke skladu, který obnova nepřenáší. Řádek příspěvku si ponechá
+        // popis, cenu i sazbu.
+        'invoice_items' => ['fee_type_id'],
     ];
     /**
      * Výchozí nastavení, které nová firma dostane při založení (bankovní účet a měny z ARES
