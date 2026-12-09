@@ -239,4 +239,11 @@ describe('InvoiceEditor.vue (přijaté) - účetní pohled', () => {
     expect(headers()).toContain('purchase_invoice.items.expense_kind')
     expect(wrapper.find('[data-test="item-kind-compact"]').exists()).toBe(false)
   })
+
+  it('náhled zápisu stojí hned pod položkami', async () => {
+    const wrapper = await mounted({ posting_open: true })
+    const panel = wrapper.findComponent({ name: 'DraftPostingPreviewPanel' })
+    expect(panel.exists()).toBe(true)
+    expect(panel.element.previousElementSibling?.contains(wrapper.get('[data-test="accounting-view-toggle"]').element)).toBe(true)
+  })
 })

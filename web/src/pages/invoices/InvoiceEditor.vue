@@ -4376,6 +4376,11 @@ useWindowTitle(
         </div>
       </div>
 
+      <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
+      <DraftPostingPreviewPanel v-if="editorPostable" source="invoices"
+        :doc-id="invoiceId ?? null" :payload="previewPayload" :missing="previewMissing"
+        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p, i => previewItems[i])" />
+
       <button v-if="isPhone" type="button"
         class="flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 bg-surface px-4 py-2.5 text-left shadow-sm"
         :aria-expanded="showSecondary" data-test="secondary-toggle"
@@ -4388,11 +4393,6 @@ useWindowTitle(
           <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
         </svg>
       </button>
-
-      <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
-      <DraftPostingPreviewPanel v-if="editorPostable" source="invoices"
-        :doc-id="invoiceId ?? null" :payload="previewPayload" :missing="previewMissing"
-        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p, i => previewItems[i])" />
 
       <!-- Klasifikace (VAT pro DPH přiznání + volitelný revenue tag) -->
       <div v-show="showSecondary" class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
