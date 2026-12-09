@@ -267,7 +267,7 @@ final class InvoiceRepository
         $stmt = $pdo->prepare(
             'SELECT i.*,
                     c.company_name AS client_company_name, c.main_email AS client_main_email,
-                    c.ic AS client_ic, c.dic AS client_dic,
+                    c.ic AS client_ic, c.dic AS client_dic, c.is_vat_payer AS client_current_is_vat_payer,
                     c.language AS client_language,
                     c.reverse_charge AS client_reverse_charge, c.is_walk_in AS client_is_walk_in,
                     c.simplified_only AS client_simplified_only,

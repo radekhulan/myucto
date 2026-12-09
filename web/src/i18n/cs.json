@@ -28926,11 +28926,53 @@
     "partner_info": {
       "ic": "IČO {value}",
       "dic": "DIČ {value}",
+      "ic_dph": "IČ DPH {value}",
       "vat_payer": "plátce DPH",
       "non_vat_payer": "neplátce DPH",
       "vat_unverified": "plátcovství neověřeno",
       "non_vat_payer_with_vat": "Kontakt je na kartě veden jako neplátce DPH, doklad ale obsahuje DPH.",
       "new_short": "Nový"
+    },
+    "partner_identity": {
+      "mismatch_ic": "Na dokladu je IČO {document}, karta má {card}.",
+      "mismatch_dic": "Na dokladu je DIČ {document}, karta má {card}.",
+      "mismatch_effect": "Do Knihy DPH a kontrolního hlášení jde údaj z dokladu.",
+      "none": "bez údaje",
+      "take_from_card": "Převzít údaje z karty",
+      "take_vendor_menu": "Převzít údaje dodavatele z karty",
+      "take_client_menu": "Převzít údaje odběratele z karty",
+      "take_vendor_title": "Převzít údaje dodavatele z karty",
+      "take_client_title": "Převzít údaje odběratele z karty",
+      "same_vendor": "Údaje na dokladu odpovídají kartě dodavatele.",
+      "same_client": "Údaje na dokladu odpovídají kartě odběratele.",
+      "confirm_intro": "Údaje partnera uložené na dokladu se přepíšou údaji z aktuální karty.",
+      "confirm_effect": "Změna se projeví v Knize DPH, kontrolním hlášení i na PDF dokladu a zapíše se do historie dokladu.",
+      "on_document": "Na dokladu",
+      "on_card": "Na kartě",
+      "field_name": "Název",
+      "field_ic": "IČO",
+      "field_dic": "DIČ",
+      "field_address": "Adresa",
+      "taken": "Údaje partnera na dokladu převzaty z karty.",
+      "blocked_filed": "Období DPH dokladu je už podané ({filed}), údaje na dokladu se nemění. Opravte kartu a podejte následné kontrolní hlášení (před uplynutím lhůty řádného hlášení opravné).",
+      "blocked_cancelled": "Stornovaný doklad nelze měnit.",
+      "blocked_period_closed": "Doklad je v uzavřeném účetním období, údaje na něm se nemění."
+    },
+    "document_dic": {
+      "title": "Aktualizovat DIČ i na dokladech",
+      "intro": "DIČ na kartě se změnilo z {old} na {new}. Staré DIČ ještě nese {count} dokladů. Do Knihy DPH a kontrolního hlášení jde DIČ z dokladu.",
+      "document": "Doklad",
+      "tax_date": "DUZP",
+      "state": "Stav",
+      "purchase": "přijatý",
+      "sale": "vydaný",
+      "will_update": "DIČ se aktualizuje",
+      "blocked_filed": "Zůstává, období je podané ({filed}). Opravu řeší následné kontrolní hlášení.",
+      "blocked_period_closed": "Zůstává, uzavřené účetní období.",
+      "effect": "Změna se zapíše do historie každého dokladu. Doklady v podaném nebo uzavřeném období se nemění.",
+      "keep": "Ponechat",
+      "apply": "Aktualizovat DIČ i na {count} dokladech v nepodaných obdobích",
+      "updated": "DIČ aktualizováno na {count} dokladech."
     }
   },
   "project": {
@@ -33755,6 +33797,22 @@
       "row_vat_allocation": "Rozpis DPH bez vazby na položky",
       "row_corrections": "Opravy přiznání (§ 43, § 46, § 74b)",
       "preliminary": "Předběžné: u dokladu v cizí měně chybí kurz, jeho částky jsou přepočtené kurzem 1,0. Doplňte kurz na dokladu."
+    },
+    "counterparty_dic": {
+      "invalid_title": "Tuzemská plnění s DIČ protistrany, které není platné české DIČ",
+      "invalid_note": "Doklady s českou DPH nesou DIČ jiného státu nebo české DIČ v neplatném tvaru. Do kontrolního hlášení by šlo neplatné DIČ, proto jsou tyto doklady v souhrnném řádku A.5/B.3 bez DIČ. Dodavatel, který účtuje českou DPH, má české DIČ: opravte ho na kartě partnera a na dokladu převezměte údaje z karty.",
+      "foreign_customer_title": "Tuzemská plnění pro odběratele s cizím DIČ",
+      "foreign_customer_note": "Odběratel má DIČ jiného státu, plnění je proto v kontrolním hlášení v A.5 bez DIČ. Je-li odběratel registrovaný k DPH v ČR, doplňte jeho české DIČ na kartu a na dokladu převezměte údaje z karty, plnění pak půjde do A.4.",
+      "on_document": "na dokladu {dic}",
+      "on_card": "na kartě {dic}",
+      "fix_card": "Opravit kartu",
+      "issue": {
+        "foreign_prefix": "DIČ jiného státu",
+        "foreign_country": "DIČ bez prefixu u zahraniční karty",
+        "invalid_format": "neplatný tvar českého DIČ"
+      },
+      "download_gate_hint": "Dokud doklady nemají platné české DIČ, XML jde stáhnout jen s potvrzením.",
+      "confirm_download_anyway": "Kontrola našla tuzemská plnění bez platného českého DIČ protistrany (viz výpis). Opravdu chcete XML přesto stáhnout?"
     }
   },
   "tax_evidence": {

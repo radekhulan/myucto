@@ -278,6 +278,7 @@ přejdou k hodnotě).
 | Tlačítko **Stáhnout PDF** chybí nebo je neaktivní | Nemáte oprávnění k exportu sestav, nebo se kniha ještě načítá | Požádejte správce o oprávnění; počkejte na načtení tabulky. |
 | Doklad s DUZP na konci měsíce je až v dalším měsíci | Odpočet lze uplatnit nejdříve v období, kdy máte doklad k dispozici (§ 73 odst. 1 písm. a) ZDPH) | Zkontrolujte **datum přijetí** a datum vystavení, viz [§ 42.4](#424-krok-za-krokem-proc-je-doklad-v-jinem-obdobi). |
 | Řádek s nulovým základem i daní a poznámkou „nevykazuje se" | Typicky vyúčtování plně uhrazené zálohy; plnění je vykázané na daňovém dokladu k přijaté platbě | Nic neopravujte, do kontrolního hlášení se doklad neuvádí. |
+| DIČ protistrany v knize se liší od karty partnera | Kniha bere DIČ z dokladu; kartu jste opravili až po uložení dokladu | Na detailu dokladu použijte **Převzít údaje z karty**, viz [§ 41.13.24](41_Vykazy_DPH.md#411324-dic-protistrany-v-kh-doklad-proti-karte). |
 | Za částkou DPH je písmeno D | DPH je oceněno jiným kurzem než základní účetní kurz | Zkontrolujte kurz na dokladu. |
 | Součet knihy se liší od přiznání o několik korun | XML přiznání zaokrouhluje údaje na celé Kč, evidence drží haléře | Jde o zákonné zaokrouhlení; větší rozdíl hledejte v konceptech a v klasifikaci. |
 | Doklad v knize chybí | Je stornovaný, jde o zálohovou výzvu, nebo je mimo zvolené období | Stornované doklady a zálohové výzvy se do knihy nezahrnují. |
@@ -323,6 +324,11 @@ pracovní skupinu a řádek přiznání, například:
 Každý řádek uvádí datum plnění, datum zaúčtování, období odpočtu, typ a číslo
 dokladu, popis, základ, DPH a celkem v Kč, protistranu a DIČ, původní číslo
 dokladu a účinnou sekci KH. Doklady se řadí přirozeně podle čísla.
+
+DIČ protistrany je to, které nese doklad (údaje partnera uložené na dokladu), ne
+aktuální karta partnera. Liší-li se od karty, detail i editor dokladu to ukážou
+pod partnerem a nabídnou **Převzít údaje z karty**, viz
+[§ 41.13.24](41_Vykazy_DPH.md#411324-dic-protistrany-v-kh-doklad-proti-karte).
 
 ### 42.9.3 Období odpočtu u přijatých dokladů
 

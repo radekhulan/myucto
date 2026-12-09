@@ -18,6 +18,8 @@ import { settingsApi, type BrandingProfile } from '@/api/settings'
 import { eshopApi, type PriceLevel } from '@/api/eshop'
 import InvoiceCounterField from '@/components/settings/InvoiceCounterField.vue'
 import EntityDimensionDefaults from '@/components/dimensions/EntityDimensionDefaults.vue'
+import ClientDocumentDicDialog from '@/components/clients/ClientDocumentDicDialog.vue'
+import { clientDocumentDicApi, type ClientDocumentDicPreview } from '@/api/partnerIdentity'
 import { formatDate } from '@/composables/useFormat'
 import { addDaysIso, appIsoDate } from '@/utils/date'
 import NumberTemplateInput from '@/components/ui/NumberTemplateInput.vue'
@@ -571,6 +573,26 @@ const numberingInvalid = computed(() =>
   [form.value.invoice_number_format, form.value.proforma_number_format, form.value.credit_note_number_format]
     .some((v) => numberTemplateState(t, v).invalid))
 
+// Změna DIČ na kartě: doklady se starým DIČ se nabídnou k aktualizaci (nic se nemění samo).
+const documentDic = ref<ClientDocumentDicPreview | null>(null)
+let documentDicDone: (() => void) | null = null
+async function offerDocumentDicSync(id: number, change: Client['_dic_change']): Promise<void> {
+  if (!change?.old_dic || !change.new_dic) return
+  try {
+    const preview = await clientDocumentDicApi.preview(id, change.old_dic)
+    if (preview.documents.length === 0) return
+    documentDic.value = preview
+    await new Promise<void>(resolve => { documentDicDone = resolve })
+  } catch {
+    // Nabídka je doplněk uložení karty, její chyba uložení nevrací.
+  }
+}
+function closeDocumentDic(): void {
+  documentDic.value = null
+  documentDicDone?.()
+  documentDicDone = null
+}
+
 async function submit() {
   if (blockDemoMutation()) return
   submitting.value = true
@@ -618,6 +640,7 @@ async function submit() {
         toast.warning(t(`client.warning.${code}`))
       }
       warnDuplicateCandidates(updated._duplicate_candidates)
+      await offerDocumentDicSync(clientId.value, updated._dic_change)
       if (props.embedded) { emit('created', updated); return }
       router.push(`/clients/${clientId.value}`)
     } else {
@@ -1326,5 +1349,6 @@ if (!props.embedded) {
         </button>
       </div>
     </form>
+    <ClientDocumentDicDialog v-if="documentDic && clientId" :client-id="clientId" :preview="documentDic" @close="closeDocumentDic" />
   </div>
 </template>

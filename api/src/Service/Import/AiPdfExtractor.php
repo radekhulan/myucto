@@ -18,7 +18,9 @@ use MyInvoice\Service\Invoice\UnitPricePrecision;
 use MyInvoice\Service\PurchaseInvoice\VendorNumberDuplicates;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Tax\Vat\EuAcquisitionTaxDate;
+use MyInvoice\Service\Vat\CounterpartyDic;
 use MyInvoice\Support\AdvanceTaxDocumentText;
+use MyInvoice\Support\CompanyIdNormalizer;
 use MyInvoice\Support\PaymentMethods;
 use MyInvoice\Support\PdfBytes;
 use MyInvoice\Support\PublicAuthorityFeeText;
@@ -347,11 +349,16 @@ final class AiPdfExtractor
         }
 
         // Resolve vendor (s ARES enrich + create pokud nový)
-        $vendorData = (array) ($data['vendor'] ?? []);
+        // Víc DIČ dodavatele na dokladu (DE… i CZ…): u tuzemského plnění rozhoduje české DIČ
+        // pro kartu i snapshot dokladu, ať se plnění v KH vykáže pod správným DIČ.
+        $vendorData = VendorVatIdSelection::vendor($data);
         if (empty($vendorData['ic']) && empty($vendorData['company_name'])) {
             return ['ok' => false, 'error' => 'AI nevrátila vendor data', 'ai_data' => $data, 'source' => 'no_vendor'];
         }
         $resolved = $this->clientResolver->resolveVendor($vendorData, $supplierId);
+        $vendorDocumentDic = CounterpartyDic::isCzech($vendorData['dic'] ?? null) && str_starts_with((string) CompanyIdNormalizer::dic((string) ($vendorData['dic'] ?? '')), 'CZ')
+            ? CompanyIdNormalizer::dic((string) $vendorData['dic'])
+            : null;
 
         // Vytěžení tak, jak ho model z PDF přečetl (po opravě prohozených stran a sazeb
         // uvedených kódem), ještě před doplněním náhradního čísla dokladu — ukládá se ke
@@ -366,6 +373,7 @@ final class AiPdfExtractor
         if (empty($data['vendor_invoice_number'])) {
             $data['vendor_invoice_number'] = 'BEZ-CISLA-' . substr($sha256, 0, 8);
         }
+        $data['vendor_document_dic'] = $vendorDocumentDic;
 
         // Create purchase invoice draft
         try {
@@ -1100,6 +1108,7 @@ final class AiPdfExtractor
         $payload = [
             'vendor_id'             => $vendorId,
             'vendor_is_vat_payer'   => $invoiceVendorIsVatPayer,
+            'vendor_document_dic'   => $data['vendor_document_dic'] ?? null,
             'vendor_invoice_number' => $this->sanitizeVendorNumber((string) $data['vendor_invoice_number']),
             'payment'               => [
                 'account_number'  => $fromAccount['account_number'] ?? null,

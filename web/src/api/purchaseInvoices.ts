@@ -2,6 +2,7 @@ import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
 import { purchaseListFilterParams } from './listQueries'
 import type { DocumentLock } from './locks'
+import type { PartnerDocumentCheck } from './partnerIdentity'
 import type { JournalSourceSummary } from './accounting'
 import type { DocItem } from './documents'
 import type { CashSettlementResult, CnbRateDeviationMeta, OpeningBalanceState, PaymentMethod, PaymentMethodSource } from './invoices'
@@ -615,7 +616,14 @@ export interface PurchaseInvoice {
   // Joined fields
   vendor_company_name?: string
   vendor_ic?: string | null
+  /** DIČ dodavatele, se kterým doklad jde do Knihy DPH a KH (snapshot dokladu, jinak karta). */
   vendor_dic?: string | null
+  /** DIČ na aktuální kartě dodavatele. */
+  vendor_card_dic?: string | null
+  /** Plátcovství podle aktuální karty dodavatele (0/1). */
+  vendor_current_is_vat_payer?: boolean | number | null
+  /** Údaje dodavatele na dokladu proti kartě (detail dokladu). */
+  vendor_dic_check?: PartnerDocumentCheck | null
   vendor_main_email?: string
   vendor_language?: 'cs' | 'en'
   /** Ruční rekapitulace DPH dle dokladu (§ 73). NULL = počítá se standardně. */

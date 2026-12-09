@@ -145,6 +145,8 @@ export interface Client {
   _warnings?: string[]
   /** Jen v odpovědi POST/PUT, jen když existuje — jiná karta se stejným IČO/DIČ po normalizaci (FR 2, 2026-08-06). */
   _duplicate_candidates?: ClientDuplicateMatch[]
+  /** Jen v odpovědi PUT, když se změnilo DIČ: nabídka aktualizace DIČ na dokladech. */
+  _dic_change?: { old_dic: string; new_dic: string | null }
 }
 
 /** Jiná karta tenanta se stejným normalizovaným IČO nebo DIČ (FR 2, vendor bugreport 2026-08-06). */

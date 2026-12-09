@@ -70,6 +70,8 @@ import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import ClientRegistryCheck from '@/components/clients/ClientRegistryCheck.vue'
 import InfoToggle from '@/components/ui/InfoToggle.vue'
 import PartnerIdentityLine, { type PartnerIdentityPart } from '@/components/clients/PartnerIdentityLine.vue'
+import PartnerFromCardDialog from '@/components/clients/PartnerFromCardDialog.vue'
+import type { PartnerDocumentCheck } from '@/api/partnerIdentity'
 import { paymentOrdersApi, type PaymentAccountVerified } from '@/api/paymentOrders'
 import { clientsApi, type Client } from '@/api/clients'
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
@@ -948,6 +950,7 @@ async function loadInvoice(id: number) {
 function applyLoadedInvoice(id: number, inv: PurchaseInvoice) {
   try {
     aiPostingSuggestion.value = inv.ai_posting_suggestion ?? null
+    vendorDicCheck.value = inv.vendor_dic_check ?? null
     populate(inv)
     void verifyPaymentAccount()
     void docDims.load(id, form.value.items)
@@ -1250,6 +1253,19 @@ onMounted(() => { void editorPosting.load() })
 /** Karta vybraného dodavatele (z VendorPickeru, bez dotazu navíc). */
 const vendorCard = ref<Client | null>(null)
 const vendorCardForForm = computed(() => (vendorCard.value?.id === form.value.vendor_id ? vendorCard.value : null))
+// Uložený doklad: údaje dodavatele ve snapshotu (jdou do Knihy DPH a KH) proti kartě.
+// Koncept snapshot při uložení obnoví z karty, převzetí jde i hned bez uložení.
+const vendorDicCheck = ref<PartnerDocumentCheck | null>(null)
+const partnerFromCardOpen = ref(false)
+const canTakeVendorFromCard = computed(() => !!invoiceId.value && !auth.isClientRole && auth.canWrite('purchase_invoices'))
+async function onVendorTakenFromCard(): Promise<void> {
+  if (!invoiceId.value) return
+  try {
+    vendorDicCheck.value = (await purchaseInvoicesApi.get(invoiceId.value)).vendor_dic_check ?? null
+  } catch {
+    vendorDicCheck.value = null
+  }
+}
 /**
  * Kontrolu v registru pustíme k dodavateli až po tom, co ho VendorPicker dotáhne: kartu jí
  * předá jako `client`, takže si ji nenačítá podruhé. Když picker kartu nezíská, dostane jen
@@ -2416,7 +2432,10 @@ useWindowTitle(
                 <span class="hidden sm:inline">{{ t('client.partner_info.new_short') }}</span>
               </button>
             </div>
-            <PartnerIdentityLine :client="vendorCardForForm" :document-has-vat="totals.vat !== 0" :extra-parts="vendorAccountParts" />
+            <PartnerIdentityLine :client="vendorCardForForm" :document-has-vat="totals.vat !== 0" :extra-parts="vendorAccountParts"
+              :document-check="vendorDicCheck" :can-take-from-card="canTakeVendorFromCard" @take-from-card="partnerFromCardOpen = true" />
+            <PartnerFromCardDialog v-if="partnerFromCardOpen && invoiceId" kind="purchase" :invoice-id="invoiceId"
+              @close="partnerFromCardOpen = false" @applied="onVendorTakenFromCard" />
           </div>
           <div>
             <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.document_kind') }}</label>

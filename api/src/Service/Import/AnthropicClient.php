@@ -295,6 +295,7 @@ JSON schema:
     "ic": string|null,
     "dic": string|null,
     "vat_dic": string|null,
+    "vat_ids": string[],
     "street": string|null,
     "city": string|null,
     "zip": string|null,
@@ -522,6 +523,10 @@ DŮLEŽITÉ k polím `vendor.dic` a `vendor.vat_dic` (doklad může nést DVĚ R
   registrací mateřské firmy) → `dic` = DIČ subjektu, `vat_dic` = DIČ k DPH.
   NEVYBÍREJ jen jedno z nich a NEZAMĚŇUJ je; skupinové DIČ do `dic` NIKDY nepatří.
 - Když jsou obě uvedená a jsou STEJNÁ, vrať tutéž hodnotu v obou polích.
+- `vat_ids` = VŠECHNA DIČ / VAT ID dodavatele, která doklad uvádí, každé zvlášť a tak,
+  jak jsou vytištěná (včetně `dic` a `vat_dic`). Zahraniční firma registrovaná k DPH
+  v ČR uvádí DIČ svého státu (DE…, AT…) i české DIČ (CZ…): vrať OBĚ, nevybírej jen jedno.
+  Žádné DIČ → prázdné pole `[]`.
 
 DŮLEŽITÉ k poli `vendor_invoice_number` (číslo dokladu):
 - Vrať číslo dokladu/faktury/účtenky tak, jak je vytištěné (např. "3266011131",

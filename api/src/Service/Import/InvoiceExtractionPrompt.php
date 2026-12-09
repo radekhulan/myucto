@@ -42,6 +42,7 @@ JSON schema:
     "ic": string|null,
     "dic": string|null,
     "vat_dic": string|null,
+    "vat_ids": string[],
     "street": string|null,
     "city": string|null,
     "zip": string|null,
@@ -233,6 +234,10 @@ DŮLEŽITÉ k `vendor.dic` a `vendor.vat_dic` (doklad může nést DVĚ RŮZNÁ 
   registrací) → `dic` = DIČ subjektu, `vat_dic` = DIČ k DPH. NEVYBÍREJ jen jedno
   z nich a NEZAMĚŇUJ je; skupinové DIČ do `dic` NIKDY nepatří.
 - Když jsou obě uvedená a jsou STEJNÁ, vrať tutéž hodnotu v obou polích.
+- `vat_ids` = VŠECHNA DIČ / VAT ID dodavatele, která doklad uvádí, každé zvlášť a tak,
+  jak jsou vytištěná (včetně `dic` a `vat_dic`). Zahraniční firma registrovaná k DPH
+  v ČR uvádí DIČ svého státu (DE…, AT…) i české DIČ (CZ…): vrať OBĚ, nevybírej jen jedno.
+  Žádné DIČ → prázdné pole `[]`.
 
 DŮLEŽITÉ k poli `vendor_invoice_number`:
 - Číslo dokladu tak jak je vytištěné. Účtenka nemusí mít číslo → null. NEVYMÝŠLEJ.
@@ -491,6 +496,9 @@ EOT;
                 // nese DVĚ DIČ. `dic` zůstává DIČ subjektu (na něm stojí párování karty
                 // dodavatele), tohle je to druhé, podle kterého se ověřuje plátcovství.
                 'vat_dic'      => ['type' => ['string', 'null']],
+                // Všechna DIČ/VAT ID strany z dokladu (DE… i CZ… u zahraniční firmy registrované
+                // v ČR); výběr DIČ pro kartu a KH dělá až VendorVatIdSelection.
+                'vat_ids'      => ['type' => ['array', 'null'], 'items' => ['type' => 'string']],
                 'street'       => ['type' => ['string', 'null']],
                 'city'         => ['type' => ['string', 'null']],
                 'zip'          => ['type' => ['string', 'null']],

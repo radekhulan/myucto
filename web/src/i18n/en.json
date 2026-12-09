@@ -28926,11 +28926,53 @@
     "partner_info": {
       "ic": "Reg. No. {value}",
       "dic": "VAT ID {value}",
+      "ic_dph": "VAT ID {value}",
       "vat_payer": "VAT payer",
       "non_vat_payer": "not a VAT payer",
       "vat_unverified": "VAT status not verified",
       "non_vat_payer_with_vat": "The contact card says this is not a VAT payer, but the document includes VAT.",
       "new_short": "New"
+    },
+    "partner_identity": {
+      "mismatch_ic": "The document has Reg. No. {document}, the contact card has {card}.",
+      "mismatch_dic": "The document has VAT ID {document}, the contact card has {card}.",
+      "mismatch_effect": "The VAT ledger and the VAT control statement use the value on the document.",
+      "none": "none",
+      "take_from_card": "Take details from contact card",
+      "take_vendor_menu": "Take vendor details from contact card",
+      "take_client_menu": "Take customer details from contact card",
+      "take_vendor_title": "Take vendor details from contact card",
+      "take_client_title": "Take customer details from contact card",
+      "same_vendor": "The details on the document match the vendor's contact card.",
+      "same_client": "The details on the document match the customer's contact card.",
+      "confirm_intro": "The partner details stored on the document will be replaced with the current contact card.",
+      "confirm_effect": "The change shows in the VAT ledger, the VAT control statement and the document PDF, and is recorded in the document history.",
+      "on_document": "On document",
+      "on_card": "On contact card",
+      "field_name": "Name",
+      "field_ic": "Reg. No.",
+      "field_dic": "VAT ID",
+      "field_address": "Address",
+      "taken": "Partner details on the document were taken from the contact card.",
+      "blocked_filed": "The document's VAT period has already been filed ({filed}), the document details are not changed. Fix the contact card and file a follow-up VAT control statement (a corrective one before the regular deadline).",
+      "blocked_cancelled": "A cancelled document cannot be changed.",
+      "blocked_period_closed": "The document is in a closed accounting period, its details are not changed."
+    },
+    "document_dic": {
+      "title": "Update the VAT ID on documents too",
+      "intro": "The VAT ID on the contact card changed from {old} to {new}. {count} documents still carry the old VAT ID. The VAT ledger and the VAT control statement use the VAT ID on the document.",
+      "document": "Document",
+      "tax_date": "Tax point",
+      "state": "State",
+      "purchase": "received",
+      "sale": "issued",
+      "will_update": "VAT ID will be updated",
+      "blocked_filed": "Kept, the period has been filed ({filed}). Use a follow-up VAT control statement.",
+      "blocked_period_closed": "Kept, closed accounting period.",
+      "effect": "The change is recorded in the history of each document. Documents in a filed or closed period are not changed.",
+      "keep": "Keep",
+      "apply": "Update the VAT ID on {count} documents in unfiled periods too",
+      "updated": "VAT ID updated on {count} documents."
     }
   },
   "project": {
@@ -33755,6 +33797,22 @@
       "row_vat_allocation": "VAT breakdown not linked to items",
       "row_corrections": "Return corrections (§ 43, § 46, § 74b)",
       "preliminary": "Preliminary: a foreign-currency document has no exchange rate, its amounts are converted at 1.0. Add the rate on the document."
+    },
+    "counterparty_dic": {
+      "invalid_title": "Domestic supplies with a counterparty VAT ID that is not a valid Czech VAT ID",
+      "invalid_note": "Documents with Czech VAT carry a VAT ID of another country or a Czech VAT ID in an invalid format. The VAT control statement would get an invalid VAT ID, so these documents are in the summary row A.5/B.3 without a VAT ID. A vendor charging Czech VAT has a Czech VAT ID: fix it on the partner's contact card and take the details from the card on the document.",
+      "foreign_customer_title": "Domestic supplies for customers with a foreign VAT ID",
+      "foreign_customer_note": "The customer has a VAT ID of another country, so the supply is in A.5 of the VAT control statement without a VAT ID. If the customer is VAT-registered in the Czech Republic, add the Czech VAT ID to the contact card and take the details from the card on the document; the supply then goes to A.4.",
+      "on_document": "on document {dic}",
+      "on_card": "on contact card {dic}",
+      "fix_card": "Fix contact card",
+      "issue": {
+        "foreign_prefix": "VAT ID of another country",
+        "foreign_country": "VAT ID without prefix on a foreign contact",
+        "invalid_format": "invalid Czech VAT ID format"
+      },
+      "download_gate_hint": "Until the documents have a valid Czech VAT ID, the XML can only be downloaded after confirmation.",
+      "confirm_download_anyway": "The check found domestic supplies without a valid Czech counterparty VAT ID (see the list). Do you really want to download the XML anyway?"
     }
   },
   "tax_evidence": {

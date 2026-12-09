@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Vat;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Invoice\SnapshotBuilder;
 use MyInvoice\Service\Accounting\DocumentLockService;
@@ -34,7 +35,27 @@ final class DocumentCounterpartyDicService
         private readonly DocumentLockService $locks,
         private readonly PurchaseInvoiceRepository $purchases,
         private readonly SnapshotBuilder $snapshots,
+        private readonly InvoiceRepository $invoices,
     ) {}
+
+    /**
+     * Proč na dokladu nejde převzít údaje z karty (`null` = jde), pro výpis v kontrole KH.
+     *
+     * @return array{reason:string, filed:?string}|null
+     */
+    public function blockedFor(int $supplierId, string $source, int $id): ?array
+    {
+        if ($source === 'purchase') {
+            $invoice = $this->purchases->find($id, $supplierId);
+            return $invoice === null ? null : ($this->purchaseCheck($supplierId, $invoice)['blocked'] ?? null);
+        }
+        $invoice = $this->invoices->find($id);
+        if ($invoice === null || (int) ($invoice['supplier_id'] ?? 0) !== $supplierId) {
+            return null;
+        }
+
+        return $this->saleCheck($supplierId, $invoice)['blocked'] ?? null;
+    }
 
     /**
      * Stav DIČ přijatých dokladů: `document_dic` (jde do evidence DPH), `card_dic`,
@@ -59,7 +80,17 @@ final class DocumentCounterpartyDicService
                              THEN JSON_VALUE(pi.vendor_snapshot, '$.country_iso2') END AS snapshot_country,
                         CASE WHEN JSON_VALUE(pi.vendor_snapshot, '$.id') IS NULL
                                   OR JSON_VALUE(pi.vendor_snapshot, '$.id') = pi.vendor_id
-                             THEN NULLIF(TRIM(JSON_VALUE(pi.vendor_snapshot, '$.dic')), '') END AS snapshot_dic
+                             THEN NULLIF(TRIM(JSON_VALUE(pi.vendor_snapshot, '$.dic')), '') END AS snapshot_dic,
+                        CASE WHEN pi.vendor_snapshot IS NOT NULL
+                                  AND (JSON_VALUE(pi.vendor_snapshot, '$.id') IS NULL
+                                       OR JSON_VALUE(pi.vendor_snapshot, '$.id') = pi.vendor_id)
+                             THEN 1 ELSE 0 END AS has_snapshot,
+                        CASE WHEN pi.vendor_snapshot IS NOT NULL
+                                  AND (JSON_VALUE(pi.vendor_snapshot, '$.id') IS NULL
+                                       OR JSON_VALUE(pi.vendor_snapshot, '$.id') = pi.vendor_id)
+                             THEN NULLIF(TRIM(JSON_VALUE(pi.vendor_snapshot, '$.ic')), '')
+                             ELSE c.ic END AS document_ic,
+                        c.ic AS card_ic
                    FROM purchase_invoices pi
                    JOIN clients c ON c.id = pi.vendor_id
               LEFT JOIN countries co ON co.id = c.country_id
@@ -92,7 +123,14 @@ final class DocumentCounterpartyDicService
                         COALESCE(NULLIF(c.company_name, ''), TRIM(CONCAT_WS(' ', c.first_name, c.last_name))) AS partner_name,
                         ({$dicExpr}) AS document_dic, c.dic AS card_dic, co.iso2 AS card_country,
                         JSON_VALUE(i.client_snapshot, '$.country_iso2') AS snapshot_country,
-                        NULLIF(TRIM(JSON_VALUE(i.client_snapshot, '$.dic')), '') AS snapshot_dic
+                        NULLIF(TRIM(JSON_VALUE(i.client_snapshot, '$.dic')), '') AS snapshot_dic,
+                        CASE WHEN i.status <> 'draft' AND i.client_snapshot IS NOT NULL
+                                  AND JSON_LENGTH(i.client_snapshot) > 0 THEN 1 ELSE 0 END AS has_snapshot,
+                        CASE WHEN i.client_snapshot IS NULL THEN c.ic
+                             WHEN JSON_CONTAINS_PATH(i.client_snapshot, 'one', '$.ic')
+                                  THEN NULLIF(TRIM(JSON_VALUE(i.client_snapshot, '$.ic')), '')
+                             ELSE c.ic END AS document_ic,
+                        c.ic AS card_ic
                    FROM invoices i
                    JOIN clients c ON c.id = i.client_id
               LEFT JOIN countries co ON co.id = c.country_id
@@ -121,6 +159,10 @@ final class DocumentCounterpartyDicService
             ? (string) $r['snapshot_country']
             : self::nullable($r['card_country'] ?? null);
         $differs = $cardDic !== null && !CounterpartyDic::same($documentDic, $cardDic);
+        $documentIc = self::nullable($r['document_ic'] ?? null);
+        $cardIc = self::nullable($r['card_ic'] ?? null);
+        $hasSnapshot = (int) ($r['has_snapshot'] ?? 0) === 1;
+        $icDiffers = $hasSnapshot && CompanyIdNormalizer::ic($documentIc) !== CompanyIdNormalizer::ic($cardIc);
 
         return [
             'invoice_id'        => (int) $r['id'],
@@ -135,7 +177,12 @@ final class DocumentCounterpartyDicService
             'card_dic'          => $cardDic,
             'country_iso2'      => $country,
             'issue'             => CounterpartyDic::issue($documentDic, $country),
+            'document_ic'       => $documentIc,
+            'card_ic'           => $cardIc,
+            'has_snapshot'      => $hasSnapshot,
             'differs_from_card' => $differs,
+            // Doklad (snapshot) nese jiné IČ nebo DIČ než karta: upozornění pod partnerem.
+            'identity_differs'  => $hasSnapshot && ($icDiffers || !CounterpartyDic::same($documentDic, $cardDic)),
             // Převzetí z karty má smysl, jen když karta nese jiné a platné české DIČ.
             'can_take_card'     => $differs && CounterpartyDic::isCzech($cardDic),
         ];

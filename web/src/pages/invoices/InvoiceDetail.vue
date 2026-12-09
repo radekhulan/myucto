@@ -3,6 +3,9 @@ import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import { eshopApi } from '@/api/eshop'
 import ClientQuickLinks from '@/components/clients/ClientQuickLinks.vue'
+import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
+import PartnerFromCardDialog from '@/components/clients/PartnerFromCardDialog.vue'
+import { partnerChangeBlockedText } from '@/components/clients/partnerIdentity'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
 import AccrualSourcePanel from '@/components/accounting/AccrualSourcePanel.vue'
 import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vue'
@@ -154,6 +157,17 @@ const postingPanelRef = ref<InstanceType<typeof DocumentPostingPanel> | null>(nu
 // Zámek dokladu (F6) — čte se VÝHRADNĚ z BE pole `locked`, FE ze status/booked_at
 // nic neodvozuje. Blokuje mutace jen roli client; staff UI zůstává (autorita je BE).
 const lockedForMe = computed(() => !!invoice.value?.locked?.is_locked && auth.isClientRole)
+// Údaje odběratele na vystaveném dokladu (snapshot, jde do Knihy DPH a KH) proti aktuální kartě.
+const partnerFromCardOpen = ref(false)
+const canTakeClientFromCard = computed(() => !!invoice.value && !!invoice.value.client_id && !auth.isClientRole
+  && auth.canWrite('invoices') && !lockedForMe.value && invoice.value.status !== 'draft')
+const clientFromCardBlocked = computed(() => partnerChangeBlockedText(t, invoice.value?.client_dic_check?.blocked))
+const clientCard = computed(() => {
+  const inv = invoice.value
+  if (!inv) return null
+  const vat = inv.client_current_is_vat_payer
+  return { id: Number(inv.client_id), ic: inv.client_ic ?? null, dic: inv.client_dic ?? null, is_vat_payer: vat == null ? null : Boolean(Number(vat)) }
+})
 const bankMatchTarget = ref<{ id: number; ref: string | null; batchAvailable: boolean } | null>(null)
 const canMatchBankPayment = computed(() => !!invoice.value && !lockedForMe.value
   && !auth.isClientRole && auth.canRead('bank') && auth.canWrite('bank.match')
@@ -2530,6 +2544,9 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', group: groups.accounting, variant: 'neutral',
       show: isDoubleEntry.value && !!inv.locked?.journal_entry_id,
       to: { name: 'accounting-journal', query: { source_type: 'invoice', source_id: String(inv.id) } } },
+    { key: 'client-from-card', label: t('client.partner_identity.take_client_menu'), icon: 'user', tier: 'secondary', group: groups.accounting, variant: 'warning',
+      show: canTakeClientFromCard.value, disabled: b || !!clientFromCardBlocked.value,
+      disabledReason: clientFromCardBlocked.value ?? undefined, run: () => { partnerFromCardOpen.value = true } },
     // ── nabídka „…“ po skupinách: Platby a párování ──
     { key: 'advance-drawdown-remove', label: t('invoice.advance_drawdown.remove'), icon: 'uturn', tier: 'overflow', group: groups.payments, variant: 'neutral',
       show: isDraft.value && inv.invoice_type === 'invoice' && (inv.parent_invoice?.invoice_type === 'proforma' || drawdownList.value.length > 0)
@@ -2716,6 +2733,8 @@ useWindowRefresh(async () => {
             </RouterLink>
             <ClientQuickLinks v-if="invoice.client_id" :client-id="invoice.client_id" />
           </div>
+          <PartnerIdentityLine v-if="invoice.client_id && !invoice.client_is_walk_in" :client="clientCard" :document-has-vat="Number(invoice.total_vat) !== 0"
+            :document-check="invoice.client_dic_check" :can-take-from-card="canTakeClientFromCard" @take-from-card="partnerFromCardOpen = true" />
           <div v-if="invoice.project_name" class="text-sm text-neutral-600">
             {{ invoice.project_name }}
           </div>
@@ -2750,12 +2769,6 @@ useWindowRefresh(async () => {
               </div>
             </div>
           </div>
-        </div>
-        <div v-if="invoice.client_ic || invoice.client_dic" class="text-xs font-mono text-neutral-500 text-right whitespace-nowrap">
-          <span v-if="invoice.client_ic">{{ t('common.ic') }} {{ invoice.client_ic }}</span>
-          <span v-if="invoice.client_ic && invoice.client_dic">, </span>
-          <!-- SK DIČ s prefixem = IČ DPH (#120) -->
-          <span v-if="invoice.client_dic">{{ (invoice.client_dic || '').toUpperCase().startsWith('SK') ? t('common.ic_dph') : t('common.dic') }} {{ invoice.client_dic }}</span>
         </div>
       </div>
 
@@ -4652,6 +4665,8 @@ useWindowRefresh(async () => {
         :documents="stockCardDocuments" :loading="stockDocumentsLoading" :error="stockDocumentsError"
         @retry="loadStockDocuments()" />
 
+      <PartnerFromCardDialog v-if="invoice && partnerFromCardOpen" kind="sale" :invoice-id="invoice.id"
+        @close="partnerFromCardOpen = false" @applied="load" />
       <!-- Work report modal (jen pro draft + workflow projekty) -->
       <WorkReportModal v-if="invoice"
         v-model="wrModalOpen"

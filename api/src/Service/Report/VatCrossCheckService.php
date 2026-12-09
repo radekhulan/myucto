@@ -162,6 +162,8 @@ final class VatCrossCheckService
                     continue;
                 }
                 $doc = $state + [
+                    // Jen u dokladů s nabídkou převzetí z karty (jsou to jednotky, ne celé období).
+                    'blocked'    => $state['can_take_card'] ? $this->documentDic->blockedFor($supplierId, $source, $id) : null,
                     'section'    => $sections[$source][$id] ?? null,
                     'declared'   => 0.0,
                     'counter'    => 0.0,
