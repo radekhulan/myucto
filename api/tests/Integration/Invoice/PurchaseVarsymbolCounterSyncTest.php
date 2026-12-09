@@ -194,4 +194,32 @@ final class PurchaseVarsymbolCounterSyncTest extends TestCase
         $vs = (string) $this->db->pdo()->query("SELECT varsymbol FROM purchase_invoices WHERE id = $id")->fetchColumn();
         self::assertSame('PF-209906-0007', $vs, 'Šablona bez {PP} → prefix se nepřepisuje.');
     }
+
+    public function testReprefixKeepsNumberWhenTargetIsTaken(): void
+    {
+        // Číslo mimo řadu (převod): cílové číslo s novým prefixem už má jiný doklad.
+        $this->insertPurchase('NU9906001');
+        $this->insertPurchase('PF9906001');
+        $id = (int) end($this->created);
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoices SET vat_deduction='none', tax_deductible=1 WHERE id = ?"
+        )->execute([$id]);
+        $this->repo->reprefixVarsymbol($id, $this->supplierId);
+        $vs = (string) $this->db->pdo()->query("SELECT varsymbol FROM purchase_invoices WHERE id = $id")->fetchColumn();
+        self::assertSame('PF9906001', $vs, 'Obsazené cílové číslo se nepřebírá, doklad si nechá své.');
+    }
+
+    public function testReprefixIgnoresNumberWithInvalidMonth(): void
+    {
+        // NU08001 pod šablonou {PP}{YY}{MM}{CCC} by se rozpadlo na rok 08 a měsíc 00:
+        // není to číslo z řady, prefix se nepřepisuje.
+        $this->insertPurchase('PF08001');
+        $id = (int) end($this->created);
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoices SET vat_deduction='none', tax_deductible=1 WHERE id = ?"
+        )->execute([$id]);
+        $this->repo->reprefixVarsymbol($id, $this->supplierId);
+        $vs = (string) $this->db->pdo()->query("SELECT varsymbol FROM purchase_invoices WHERE id = $id")->fetchColumn();
+        self::assertSame('PF08001', $vs);
+    }
 }

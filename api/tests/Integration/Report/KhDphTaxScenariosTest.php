@@ -1202,11 +1202,12 @@ final class KhDphTaxScenariosTest extends TestCase
         $id = (int) end($this->purchaseIds);
         $pdo = $this->db->pdo();
         // none + neuznatelný (tax_deductible=0) → očekávaný prefix NN.
-        $pdo->prepare('UPDATE purchase_invoices SET varsymbol = ?, tax_deductible = 0 WHERE id = ?')->execute(['PF2099001', $id]);
+        $period = sprintf('%02d%02d', self::YEAR % 100, self::MONTH);
+        $pdo->prepare('UPDATE purchase_invoices SET varsymbol = ?, tax_deductible = 0 WHERE id = ?')->execute(["PF{$period}001", $id]);
 
         $this->piRepo->reprefixVarsymbol($id, $this->supplierId);
         $vs = (string) $pdo->query("SELECT varsymbol FROM purchase_invoices WHERE id = $id")->fetchColumn();
-        self::assertSame('NN2099001', $vs, 'none + neuznatelný → prefix NN, řada zachována');
+        self::assertSame("NN{$period}001", $vs, 'none + neuznatelný → prefix NN, řada zachována');
 
         // Ruční (cizí) číslo se NEpřepisuje.
         $pdo->prepare('UPDATE purchase_invoices SET varsymbol = ? WHERE id = ?')->execute(['FAK-2099/7', $id]);

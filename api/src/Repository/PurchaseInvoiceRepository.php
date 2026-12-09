@@ -4057,6 +4057,12 @@ final class PurchaseInvoiceRepository
         $newVs = $this->swapTemplatePrefix($template, $vs, $expected);
         if ($newVs === null || $newVs === $vs) return; // ruční / cizí číslo, nebo prefix už sedí
 
+        // Čísla z řady sdílí čítač napříč prefixy, takže obsazené cílové číslo znamená
+        // číslo mimo řadu (převod, ruční zadání). To se nepřepisuje, uložení nesmí spadnout.
+        $taken = $this->db->pdo()->prepare('SELECT 1 FROM purchase_invoices WHERE supplier_id = ? AND varsymbol = ? AND id <> ? LIMIT 1');
+        $taken->execute([$supplierId, $newVs, $id]);
+        if ($taken->fetchColumn() !== false) return;
+
         $this->db->pdo()->prepare('UPDATE purchase_invoices SET varsymbol = ? WHERE id = ? AND supplier_id = ?')
             ->execute([$newVs, $id, $supplierId]);
     }
@@ -4074,7 +4080,8 @@ final class PurchaseInvoiceRepository
             $regex .= match (true) {
                 $tok === '{PP}'                       => '(?<pp>[A-Z]{2})',
                 $tok === '{YYYY}'                     => '\d{4}',
-                $tok === '{YY}', $tok === '{MM}'      => '\d{2}',
+                $tok === '{YY}'                       => '\d{2}',
+                $tok === '{MM}'                       => '(?:0[1-9]|1[0-2])',
                 (bool) preg_match('/^\{C+\}$/', $tok) => '\d+',
                 $tok === ''                           => '',
                 default                               => preg_quote($tok, '/'),
