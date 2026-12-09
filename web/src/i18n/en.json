@@ -24931,6 +24931,8 @@
       "seller_item_code": "Supplier product code",
       "item_ean": "EAN",
       "item_ean_invalid": "The EAN has an invalid format or check digit and will not be saved.",
+      "goods_codes_add": "Item code, EAN",
+      "goods_codes_hint": "Supplier item code and EAN are only needed for goods (stock, Pohoda). They are always shown for material and stock items.",
       "vat_classification": "VAT classification",
       "vat_classification_auto": "Automatic (by rate, vendor and expense kind)",
       "vat_classification_same": "Same as the document header",

@@ -1167,6 +1167,13 @@ function accrualVisible(it: PurchaseInvoiceItem, i: number): boolean {
 // Podrobnosti položky (účet, členění DPH) jsou zabalené za šipkou u druhu nákladu,
 // aby se řádek vešel na jeden řádek; rozbalené zůstávají, dokud je uživatel nezavře.
 const itemDetailsOpen = reactive(new Set<PurchaseInvoiceItem>())
+/** Kód zboží dodavatele a EAN potřebuje jen zboží: skladová položka, materiál, nebo už vyplněné.
+ *  U ostatních položek se pole ukážou až na vyžádání. */
+const goodsCodesRevealed = reactive(new Set<PurchaseInvoiceItem>())
+function itemGoodsCodesShown(it: PurchaseInvoiceItem): boolean {
+  return !!it.stock_item_id || it.expense_kind === 'material'
+    || !!it.seller_item_code?.trim() || !!it.item_ean?.trim() || goodsCodesRevealed.has(it)
+}
 const { accountingView, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
 /** Časové rozlišení se zadává v účetním pohledu, mimo něj má položka jen příznak. */
 const showAccrual = computed(() => accountingView.value)
@@ -2908,17 +2915,23 @@ useWindowTitle(
                   <span v-else-if="it.vat_classification_code && it.vat_classification_code === form.vat_classification_code">
                     {{ t('purchase_invoice.items.vat_classification_same') }}
                   </span>
-                  <label class="flex items-center gap-2">
-                    <span class="shrink-0">{{ t('purchase_invoice.items.seller_item_code') }}</span>
-                    <input v-model="it.seller_item_code" type="text" maxlength="80" data-test="item-seller-code"
-                      :class="[formControl, 'w-36 h-8! text-neutral-900 font-mono']" />
-                  </label>
-                  <label class="flex items-center gap-2">
-                    <span class="shrink-0">{{ t('purchase_invoice.items.item_ean') }}</span>
-                    <input v-model="it.item_ean" type="text" inputmode="numeric" maxlength="14" data-test="item-ean"
-                      :class="[formControl, 'w-36 h-8! text-neutral-900 font-mono', { 'border-warning-500!': itemEanInvalid(it) }]" />
-                  </label>
-                  <span v-if="itemEanInvalid(it)" class="text-warning-700" data-test="item-ean-invalid">{{ t('purchase_invoice.items.item_ean_invalid') }}</span>
+                  <template v-if="itemGoodsCodesShown(it)">
+                    <label class="flex items-center gap-2">
+                      <span class="shrink-0">{{ t('purchase_invoice.items.seller_item_code') }}</span>
+                      <input v-model="it.seller_item_code" type="text" maxlength="80" data-test="item-seller-code"
+                        :class="[formControl, 'w-36 h-8! text-neutral-900 font-mono']" />
+                    </label>
+                    <label class="flex items-center gap-2">
+                      <span class="shrink-0">{{ t('purchase_invoice.items.item_ean') }}</span>
+                      <input v-model="it.item_ean" type="text" inputmode="numeric" maxlength="14" data-test="item-ean"
+                        :class="[formControl, 'w-36 h-8! text-neutral-900 font-mono', { 'border-warning-500!': itemEanInvalid(it) }]" />
+                    </label>
+                    <span v-if="itemEanInvalid(it)" class="text-warning-700" data-test="item-ean-invalid">{{ t('purchase_invoice.items.item_ean_invalid') }}</span>
+                  </template>
+                  <button v-else type="button" data-test="item-goods-codes-add" class="text-primary-600 hover:underline whitespace-nowrap"
+                    :title="t('purchase_invoice.items.goods_codes_hint')" @click="goodsCodesRevealed.add(it)">
+                    + {{ t('purchase_invoice.items.goods_codes_add') }}
+                  </button>
                 </div>
               </td>
             </tr>
@@ -3077,17 +3090,23 @@ useWindowTitle(
                 <p v-else-if="it.vat_classification_code && it.vat_classification_code === form.vat_classification_code" class="mt-1 text-xs text-neutral-500">
                   {{ t('purchase_invoice.items.vat_classification_same') }}
                 </p>
-                <label class="mt-2 block text-xs text-neutral-600">
-                  {{ t('purchase_invoice.items.seller_item_code') }}
-                  <input v-model="it.seller_item_code" type="text" maxlength="80"
-                    :class="[formInput, 'mt-1 h-10! font-mono']" />
-                </label>
-                <label class="mt-2 block text-xs text-neutral-600">
-                  {{ t('purchase_invoice.items.item_ean') }}
-                  <input v-model="it.item_ean" type="text" inputmode="numeric" maxlength="14"
-                    :class="[formInput, 'mt-1 h-10! font-mono', { 'border-warning-500!': itemEanInvalid(it) }]" />
-                </label>
-                <p v-if="itemEanInvalid(it)" class="mt-1 text-xs text-warning-700">{{ t('purchase_invoice.items.item_ean_invalid') }}</p>
+                <template v-if="itemGoodsCodesShown(it)">
+                  <label class="mt-2 block text-xs text-neutral-600">
+                    {{ t('purchase_invoice.items.seller_item_code') }}
+                    <input v-model="it.seller_item_code" type="text" maxlength="80"
+                      :class="[formInput, 'mt-1 h-10! font-mono']" />
+                  </label>
+                  <label class="mt-2 block text-xs text-neutral-600">
+                    {{ t('purchase_invoice.items.item_ean') }}
+                    <input v-model="it.item_ean" type="text" inputmode="numeric" maxlength="14"
+                      :class="[formInput, 'mt-1 h-10! font-mono', { 'border-warning-500!': itemEanInvalid(it) }]" />
+                  </label>
+                  <p v-if="itemEanInvalid(it)" class="mt-1 text-xs text-warning-700">{{ t('purchase_invoice.items.item_ean_invalid') }}</p>
+                </template>
+                <button v-else type="button" class="mt-2 min-h-11 text-xs text-primary-600 hover:underline"
+                  :title="t('purchase_invoice.items.goods_codes_hint')" @click="goodsCodesRevealed.add(it)">
+                  + {{ t('purchase_invoice.items.goods_codes_add') }}
+                </button>
               </template>
               <button v-if="!showAccrual && hasAccrual(it)" type="button" data-test="item-accrual-badge"
                 :title="accrualBadgeTitle(it)" @click="toggleAccountingView"
@@ -3133,10 +3152,10 @@ useWindowTitle(
             <tr><td class="pr-4 py-0.5 text-neutral-600">{{ t('purchase_invoice.totals.vat') }}:</td><td class="text-right font-mono py-0.5">{{ formatMoney(totals.vat, currencyCode) }}</td></tr>
             <tr class="font-semibold border-t border-neutral-200"><td class="pr-4 pt-1.5">{{ t('purchase_invoice.totals.with_vat') }}:</td><td class="text-right font-mono pt-1.5">{{ formatMoney(totals.with_vat, currencyCode) }}</td></tr>
             <tr>
-              <td class="pr-4 py-1 text-neutral-600">{{ t('purchase_invoice.totals.rounding') }}:</td>
-              <td class="text-right">
+              <td class="pr-4 pt-2 pb-1 text-neutral-600">{{ t('purchase_invoice.totals.rounding') }}:</td>
+              <td class="text-right pt-2 pb-1">
                 <input v-model.number="form.rounding" type="number" step="0.01"
-                  class="w-24 h-7 px-2 text-right border border-neutral-300 rounded text-sm font-mono"
+                  class="w-28 h-8 px-2 text-right border border-neutral-300 rounded text-sm font-mono"
                   :title="t('purchase_invoice.totals.rounding_hint')" />
               </td>
             </tr>
@@ -3147,10 +3166,10 @@ useWindowTitle(
             <!-- Uhrazená záloha — ručně editovatelná (propojení zálohy v detailu ji nastaví automaticky).
                  amount_to_pay je v DB generated column (total_with_vat − advance_paid_amount), přepočítá se po uložení. -->
             <tr class="border-t border-neutral-200">
-              <td class="pr-4 py-1 text-neutral-600">{{ t('purchase_invoice.totals.advance_paid') }}:</td>
-              <td class="text-right">
+              <td class="pr-4 pt-2 pb-1 text-neutral-600">{{ t('purchase_invoice.totals.advance_paid') }}:</td>
+              <td class="text-right pt-2 pb-1">
                 <input v-model.number="form.advance_paid_amount" type="number" step="0.01" min="0"
-                  class="w-28 h-7 px-2 text-right border border-neutral-300 rounded text-sm font-mono" />
+                  class="w-28 h-8 px-2 text-right border border-neutral-300 rounded text-sm font-mono" />
               </td>
             </tr>
             <tr v-if="form.advance_paid_amount > 0" class="font-semibold border-t border-neutral-100">

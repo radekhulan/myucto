@@ -24931,6 +24931,8 @@
       "seller_item_code": "Kód zboží dodavatele",
       "item_ean": "EAN",
       "item_ean_invalid": "EAN nemá správný tvar nebo kontrolní číslici, neuloží se.",
+      "goods_codes_add": "Kód zboží, EAN",
+      "goods_codes_hint": "Kód zboží dodavatele a EAN jsou potřeba jen u zboží (sklad, Pohoda). U materiálu a skladových položek se ukazují vždy.",
       "vat_classification": "Členění DPH",
       "vat_classification_auto": "Automaticky (dle sazby, dodavatele a druhu nákladu)",
       "vat_classification_same": "Shodné s hlavičkou dokladu",

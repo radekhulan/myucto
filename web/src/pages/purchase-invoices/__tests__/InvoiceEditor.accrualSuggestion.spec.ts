@@ -293,6 +293,20 @@ describe('InvoiceEditor.vue — návrh časového rozlišení z textu položky',
     expect([saved.seller_item_code, saved.item_ean]).toEqual(['SPRAVNE', '8590000000022'])
   })
 
+  it('kód zboží a EAN se u služby ukážou až na vyžádání, u materiálu hned', async () => {
+    const wrapper = await mountEditor([
+      { ...item(1, 'Hosting'), expense_kind: 'service' },
+      { ...item(2, 'Šrouby'), expense_kind: 'material' },
+    ] as ReturnType<typeof item>[])
+    await openItemDetails(wrapper)
+    expect(wrapper.findAll('[data-test="item-seller-code"]')).toHaveLength(1)
+    const add = wrapper.findAll('[data-test="item-goods-codes-add"]')
+    expect(add).toHaveLength(1)
+    await add[0].trigger('click')
+    expect(wrapper.findAll('[data-test="item-seller-code"]')).toHaveLength(2)
+    expect(wrapper.find('[data-test="item-goods-codes-add"]').exists()).toBe(false)
+  })
+
   it('kód hlavičky přepíše položky jen na výslovnou volbu', async () => {
     const wrapper = await mountEditor([
       { ...item(1, 'Správa kampaně'), vat_classification_code: '23' },
