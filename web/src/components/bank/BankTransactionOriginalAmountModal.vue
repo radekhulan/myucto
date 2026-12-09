@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Modal from '@/components/ui/Modal.vue'
 import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { bankApi, type BankTransaction } from '@/api/bank'
+import { codebooksApi } from '@/api/codebooks'
 import { apiErrorMessage } from '@/api/errors'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
@@ -19,11 +20,37 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 const { t } = useI18n()
 const toast = useToast()
 
-const COMMON = ['USD', 'EUR', 'GBP', 'CHF', 'PLN', 'HUF', 'CZK']
-const currencies = computed(() => COMMON.filter(c => c !== props.accountCurrency.toUpperCase()))
+/**
+ * Nabídka měn: dřív text s našeptávačem předvyplněný na USD, který prohlížeč filtroval
+ * podle zadané hodnoty, takže účetní viděla jen USD. Teď výběr ze všech měn s kurzem
+ * ČNB a z měn firmy; první jsou měna uložená u pohybu a měny spárovaných dokladů.
+ * Měna účtu se nenabízí (server ji odmítne).
+ */
+const COMMON = ['EUR', 'USD', 'GBP', 'CHF', 'PLN', 'HUF']
+const CNB = ['AUD', 'BGN', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EUR', 'GBP', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK',
+  'JPY', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'USD', 'ZAR']
+const companyCurrencies = ref<string[]>([])
+const preferred = computed(() => [
+  props.tx.original_currency ?? '',
+  ...(props.tx.matched_purchase_invoices ?? []).map(doc => doc.currency ?? ''),
+])
+const currencies = computed(() => {
+  const account = props.accountCurrency.toUpperCase()
+  const rest = [...new Set([...companyCurrencies.value, ...CNB])].sort()
+  return [...new Set([...preferred.value, ...COMMON, ...rest].map(c => c.trim().toUpperCase()))]
+    .filter(c => /^[A-Z]{3}$/.test(c) && c !== account)
+})
 const initialAmount = props.tx.original_amount != null ? Math.abs(Number(props.tx.original_amount)) : null
 const amount = ref(initialAmount != null ? initialAmount.toFixed(2) : '')
-const currency = ref((props.tx.original_currency ?? currencies.value[0] ?? 'USD').toUpperCase())
+const currency = ref(currencies.value[0] ?? 'EUR')
+
+onMounted(async () => {
+  try {
+    companyCurrencies.value = (await codebooksApi.currencies()).map(c => c.code)
+  } catch {
+    // Bez práva na číselník měn zůstane nabídka měn ČNB.
+  }
+})
 const saving = ref(false)
 const error = ref('')
 const hasValue = computed(() => props.tx.original_amount != null && props.tx.original_currency != null)
@@ -73,11 +100,10 @@ async function save(clear = false) {
       </label>
       <label class="w-28">
         <span class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.original_amount.currency') }}</span>
-        <input v-model="currency" type="text" maxlength="3" list="original-amount-currencies" data-test="original-amount-currency"
-          class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono uppercase" @keydown.enter="save()" />
-        <datalist id="original-amount-currencies">
-          <option v-for="c in currencies" :key="c" :value="c" />
-        </datalist>
+        <select v-model="currency" data-test="original-amount-currency"
+          class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm font-mono bg-white">
+          <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option>
+        </select>
       </label>
     </div>
     <p v-if="impliedRate" class="mt-2 text-xs text-neutral-500" data-test="original-amount-rate">
