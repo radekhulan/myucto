@@ -276,8 +276,8 @@ Přiložení ISDOC je nezávislé na vložení ISDOC přílohy přímo do PDF.
 **Zaokrouhlení nových faktur** (výchozí **Automaticky pro hotovost v Kč**):
 
 1. Na záložce **Fakturace** vyberte v poli **Zaokrouhlení nových faktur** režim, který mají
-   dostávat nové faktury a dobropisy v Kč. Pro celé koruny na všech dokladech zvolte
-   **Na celé Kč** (platba kartou se nezaokrouhluje).
+   dostávat nové faktury a dobropisy v Kč. Pro celé koruny na všech dokladech kromě plateb
+   kartou zvolte **Na celé Kč**, včetně plateb kartou **Na celé Kč včetně karty**.
 2. Uložte.
 
 Režim jde u každé faktury v editoru změnit. Co který režim dělá, popisuje

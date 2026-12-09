@@ -294,7 +294,7 @@ export interface InvoiceTotals {
   discount_amount?: number
 }
 
-export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk'
+export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk' | 'whole_czk_card'
 
 /**
  * Forma úhrady (migrace 1128) — sdílená doména pro vydané i přijaté faktury,

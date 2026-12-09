@@ -57367,8 +57367,8 @@ components:
         total_with_vat: { type: number, format: float }
         rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
-          description: "Režim zaokrouhlení; auto jen hotovost v CZK. Podporuje faktury a dobropisy, nikdy platby kartou."
+          enum: [auto, none, whole_czk, whole_czk_card]
+          description: "Režim zaokrouhlení; auto jen hotovost v CZK, whole_czk každý způsob úhrady kromě karty, whole_czk_card i kartu. Podporuje faktury a dobropisy."
         rounding: { type: number, format: float, description: "Zaokrouhlovací rozdíl, již zahrnutý v total_with_vat; nemění základ ani DPH." }
         advance_paid_amount: { type: number, format: float, description: "Záloha k odečtení (u faktury vystavované po proforme)" }
         amount_to_pay: { type: number, format: float, description: "total_with_vat − advance_paid_amount (total_with_vat již zahrnuje rounding)" }
@@ -57711,12 +57711,13 @@ components:
             `invoice_pdf_bank_always` může na PDF přidat informativní bankovní spojení.
         rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
+          enum: [auto, none, whole_czk, whole_czk_card]
           description: |
             Chybí-li při založení, platí výchozí volba firmy (supplier.default_rounding_mode,
             bez volby auto). auto zaokrouhlí hotovost v CZK na nejbližší celou korunu,
-            none zaokrouhlení vypne, whole_czk ho zapne i pro dobírku nebo převod.
-            Platí jen pro invoice/credit_note v CZK, nikdy pro card. Zaokrouhluje
+            none zaokrouhlení vypne, whole_czk ho zapne i pro dobírku nebo převod (card ne),
+            whole_czk_card pro každý způsob úhrady včetně card.
+            Platí jen pro invoice/credit_note v CZK. Zaokrouhluje
             částku po odečtení zálohy, rozdíl je součást total_with_vat, mimo základ a DPH.
             PUT bez klíče zachová uložený režim. Pole rounding je pouze vypočtený výstup.
         cash_register_id:
@@ -59422,7 +59423,7 @@ components:
         default_prices_include_vat: { type: boolean }
         default_rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
+          enum: [auto, none, whole_czk, whole_czk_card]
           description: "Režim zaokrouhlení, který dostane nová faktura bez pole rounding_mode (migrace 2031)."
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura s aspoň jedním kladným řádkem smí skončit zápornou částkou k úhradě (dlužíme zákazníkovi). Proforma nikdy." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
@@ -59637,7 +59638,7 @@ components:
         default_prices_include_vat: { type: boolean, description: "Default pro nové doklady (migrace 0083)" }
         default_rounding_mode:
           type: string
-          enum: [auto, none, whole_czk]
+          enum: [auto, none, whole_czk, whole_czk_card]
           default: auto
           description: "Režim zaokrouhlení nových faktur a dobropisů, když ho volající nepošle: API, MCP, pravidelná fakturace, faktura z objednávky; editor ho předvyplní (migrace 2031)."
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura smí skončit zápornou částkou k úhradě, pokud má aspoň jeden kladný řádek." }
