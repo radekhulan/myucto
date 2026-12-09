@@ -635,16 +635,23 @@ final class UpdateInvoiceAction
             }
         }
         // Vystavený dobropis nesmí úpravou přerůst opravovaný doklad ({@see CreditNoteLimit}).
-        // Jen když úprava dobropisovanou částku zvyšuje: poznámka u dobropisu k dokladu, který
-        // dobropisy přesáhly už dřív, se uložit dá.
+        // Částka se kontroluje jen když ji úprava zvyšuje a množství karet jen když ho zvyšuje:
+        // poznámka u dobropisu k dokladu, který dobropisy přesáhly už dřív, se uložit dá.
         if ($isIssued && !empty($existing['parent_invoice_id'])
             && (string) ($body['invoice_type'] ?? $existingType) === 'credit_note') {
             $amount = (float) $this->previewTotals($body, $existing)['with_vat'];
             $before = $existingType === 'credit_note'
                 ? (float) $existing['total_with_vat'] - (float) ($existing['rounding'] ?? 0)
                 : 0.0;
-            if ($amount < $before - \MyInvoice\Service\Invoice\CreditNoteLimit::TOLERANCE
-                && ($rejected = $this->creditNoteLimit->rejection((int) $existing['supplier_id'], $id, $amount)) !== null) {
+            $raises = $amount < $before - \MyInvoice\Service\Invoice\CreditNoteLimit::TOLERANCE;
+            $replaces = DocumentItemsPayload::replaces($body);
+            if (($raises || $replaces) && ($rejected = $this->creditNoteLimit->rejection(
+                (int) $existing['supplier_id'],
+                $id,
+                $amount,
+                $replaces ? (array) $body['items'] : [], // bez položek v těle se množství nemění
+                $raises,
+            )) !== null) {
                 return Json::error($response, $rejected['code'], $rejected['message'], $rejected['status']);
             }
         }

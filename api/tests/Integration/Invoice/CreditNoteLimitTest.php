@@ -13,6 +13,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Service\Invoice\AutoIssueAndSendService;
+use MyInvoice\Service\Invoice\CreditNoteLimit;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -24,6 +25,8 @@ use Slim\Psr7\Response as Psr7Response;
  * Dobropisy k jedné faktuře nesmí dohromady přesáhnout její částku ({@see \MyInvoice\Service\Invoice\CreditNoteLimit}).
  *
  * Případ z praxe: k faktuře na 954 Kč prošly během pár minut tři dobropisy po 820 Kč.
+ * Řádky se skladovou kartou hlídají i množství: karta musí být na faktuře a dobropisy ji nesmí vrátit
+ * víc, než faktura prodala (vratka z dobropisu by naskladnila neprodané zboží).
  * Souběh dvou vystavení hlídá {@see CreditNoteLimitConcurrencyTest}.
  */
 #[Group('integration')]
@@ -223,7 +226,195 @@ final class CreditNoteLimitTest extends TestCase
         self::assertSame(200, $within['status'], (string) $within['message']);
     }
 
+    // ── karty a množství ────────────────────────────────────────────────────
+
+    public function testCardNotOnInvoiceIsRefused(): void
+    {
+        $mug = $this->card('HRN', 'Hrnek');
+        $keyring = $this->card('KLI', 'Klíčenka');
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $mug, 1);
+        $creditNote = $this->draft(-121.00, $invoice);
+        $this->setCard($creditNote, $keyring, -1);
+
+        $result = $this->issue($creditNote);
+
+        self::assertSame(409, $result['status']);
+        self::assertSame('credit_note_item_not_on_invoice', $result['code']);
+        self::assertStringContainsString('položku „Klíčenka“ (KLI), která není na faktuře FV' . $invoice, (string) $result['message']);
+        self::assertSame('draft', $this->docStatus($creditNote));
+        self::assertNull($this->varsymbol($creditNote));
+    }
+
+    public function testMoreThanSoldIsRefusedWithNumbers(): void
+    {
+        $mug = $this->card('HRN', 'Hrnek');
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $mug, 1);
+        $creditNote = $this->draft(-363.00, $invoice);
+        $this->setCard($creditNote, $mug, -3);
+
+        $result = $this->issue($creditNote);
+
+        self::assertSame(409, $result['status']);
+        self::assertSame('credit_note_quantity_exceeds_invoice', $result['code']);
+        $message = (string) $result['message'];
+        self::assertStringContainsString('Dobropis vrací 3 ks položky „Hrnek“ (HRN), ale na faktuře FV' . $invoice . ' je 1 ks.', $message);
+        self::assertStringContainsString('Vrátit lze ještě nejvýš 1 ks.', $message);
+    }
+
+    public function testPartialReturnsUpToSoldQuantityPassAndThirdIsRefused(): void
+    {
+        $mug = $this->card('HRN', 'Hrnek');
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $mug, 3);
+        $first = $this->draft(-121.00, $invoice);
+        $this->setCard($first, $mug, -2);
+        $second = $this->draft(-121.00, $invoice);
+        $this->setCard($second, $mug, -1);
+        $third = $this->draft(-121.00, $invoice);
+        $this->setCard($third, $mug, -1);
+
+        self::assertSame(200, $this->issue($first)['status']);
+        self::assertSame(200, $this->issue($second)['status']);
+        $result = $this->issue($third);
+
+        self::assertSame('credit_note_quantity_exceeds_invoice', $result['code']);
+        $message = (string) $result['message'];
+        self::assertStringContainsString('je 3 ks a dřívější dobropisy ' . $this->varsymbol($first) . ', ' . $this->varsymbol($second) . ' už vrátily 3 ks.', $message);
+        self::assertStringContainsString('Vrátit lze ještě nejvýš 0 ks.', $message);
+    }
+
+    public function testCancelledCreditNoteReturnsQuantityBack(): void
+    {
+        $mug = $this->card('HRN', 'Hrnek');
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $mug, 1);
+        $first = $this->draft(-121.00, $invoice);
+        $this->setCard($first, $mug, -1);
+        self::assertSame(200, $this->issue($first)['status']);
+        $second = $this->draft(-121.00, $invoice);
+        $this->setCard($second, $mug, -1);
+        self::assertSame('credit_note_quantity_exceeds_invoice', $this->issue($second)['code']);
+
+        $cancel = $this->request($this->container->get(CancelInvoiceAction::class), 'POST', $first, ['mode' => 'internal']);
+        self::assertSame(200, $cancel['status'], (string) $cancel['message']);
+
+        self::assertSame(200, $this->issue($second)['status']);
+    }
+
+    /** Sleva a další řádky bez karty se řídí jen částkou, i vedle řádku s kartou. */
+    public function testLineWithoutCardPassesBesideCardLine(): void
+    {
+        $mug = $this->card('HRN', 'Hrnek');
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $mug, 1);
+        $creditNote = $this->draft(-121.00, $invoice);
+        $this->setCard($creditNote, $mug, -1);
+        $this->db->pdo()->prepare(
+            'INSERT INTO invoice_items
+                (invoice_id, description, quantity, unit_price_without_vat, vat_rate_id,
+                 vat_rate_snapshot, total_without_vat, total_vat, total_with_vat, order_index)
+             VALUES (?, "Sleva", -5, 1, ?, 21.00, 0, 0, 0, 2)'
+        )->execute([$creditNote, $this->vatRateId]);
+
+        self::assertSame(200, $this->issue($creditNote)['status']);
+    }
+
+    public function testCreditNoteWithoutCardOnInvoiceWithCardPasses(): void
+    {
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $this->card('HRN', 'Hrnek'), 1);
+
+        self::assertSame(200, $this->issue($this->draft(-500.00, $invoice))['status']);
+    }
+
+    public function testForceEditCannotRaiseReturnedQuantity(): void
+    {
+        $mug = $this->card('HRN', 'Hrnek');
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $mug, 2);
+        $creditNote = $this->draft(-121.00, $invoice);
+        $this->setCard($creditNote, $mug, -1);
+        self::assertSame(200, $this->issue($creditNote)['status']);
+        $item = static fn (float $qty): array => [
+            'description' => 'Hrnek', 'quantity' => $qty, 'unit' => 'ks', 'unit_price_without_vat' => 10.00,
+        ];
+        $line = fn (float $qty): array => [$item($qty) + ['stock_item_id' => $mug, 'vat_rate_id' => $this->vatRateId]];
+
+        $over = $this->forceEdit($creditNote, $line(-3));
+        self::assertSame(409, $over['status']);
+        self::assertSame('credit_note_quantity_exceeds_invoice', $over['code']);
+
+        self::assertSame(200, $this->forceEdit($creditNote, $line(-2))['status']);
+        // Stejné množství se uloží i po tom, co dobropisy dopředu přesáhly: zvýšení se hlídá, ne stav.
+        self::assertSame(200, $this->forceEdit($creditNote, $line(-1))['status']);
+    }
+
+    /** Převzatý dobropis (import) se nekontroluje, do součtu množství se ale počítá. */
+    public function testImportedCreditNoteCountsTowardQuantity(): void
+    {
+        $mug = $this->card('HRN', 'Hrnek');
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $mug, 3);
+        $imported = $this->draft(-121.00, $invoice);
+        $this->setCard($imported, $mug, -3);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued', varsymbol = 'IMP1' WHERE id = ?")->execute([$imported]);
+        $next = $this->draft(-121.00, $invoice);
+        $this->setCard($next, $mug, -1);
+
+        $result = $this->issue($next);
+
+        self::assertSame('credit_note_quantity_exceeds_invoice', $result['code']);
+        self::assertStringContainsString('dobropisy IMP1 už vrátily 3 ks', (string) $result['message']);
+    }
+
+    /** Dobropis v balení se porovnává v základní jednotce karty: 1 KT = 8 ks. */
+    public function testPackagingIsConvertedToBaseUnit(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $box = $this->card('KRT', 'Krabice hrnků');
+        $this->db->pdo()->prepare(
+            "INSERT INTO stock_item_units (supplier_id, stock_item_id, unit_code, numerator, denominator, is_sales_unit) VALUES (?, ?, 'KT', 8, 1, 1)"
+        )->execute([$this->supplierId, $box]);
+        $invoice = $this->issuedInvoice(954.00);
+        $this->setCard($invoice, $box, 2, 'KT'); // 16 ks
+        $limit = $this->container->get(CreditNoteLimit::class);
+
+        $fits = $this->draft(-121.00, $invoice);
+        $this->setCard($fits, $box, -16, 'ks');
+        self::assertNull($limit->rejection($this->supplierId, $fits));
+
+        $over = $this->draft(-121.00, $invoice);
+        $this->setCard($over, $box, -17, 'ks');
+        $rejected = $limit->rejection($this->supplierId, $over);
+        self::assertSame('credit_note_quantity_exceeds_invoice', $rejected['code'] ?? null);
+        self::assertStringContainsString('je 16 ks.', (string) $rejected['message']);
+
+        $packs = $this->draft(-121.00, $invoice);
+        $this->setCard($packs, $box, -2, 'KT');
+        self::assertNull($limit->rejection($this->supplierId, $packs));
+        $this->setCard($packs, $box, -3, 'KT');
+        self::assertSame('credit_note_quantity_exceeds_invoice', $limit->rejection($this->supplierId, $packs)['code'] ?? null);
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    private function card(string $sku, string $name): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO stock_items (supplier_id, sku, name, unit) VALUES (?, ?, ?, "ks")')
+            ->execute([$this->supplierId, $sku, $name]);
+
+        return (int) $pdo->lastInsertId();
+    }
+
+    /** Přiřadí kartu a množství prvnímu řádku dokladu (částky řádku se nemění). */
+    private function setCard(int $invoiceId, int $cardId, float $quantity, string $unit = 'ks'): void
+    {
+        $this->db->pdo()->prepare('UPDATE invoice_items SET stock_item_id = ?, quantity = ?, unit = ? WHERE invoice_id = ? AND order_index = 1')
+            ->execute([$cardId, $quantity, $unit, $invoiceId]);
+    }
 
     private function issuedInvoice(float $total, float $rounding = 0.0): int
     {

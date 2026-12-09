@@ -363,6 +363,8 @@ Rozdíl mezi stornem a dobropisem a zaúčtování dobropisu viz [§ 15.9.9](#15
 | „…zjednodušený daňový doklad lze vystavit jen do 10 000 Kč včetně daně…“ u drobného zákazníka | Doklad přesahuje limit § 30 ZDPH | Doplňte na kartě klienta adresu a vystavte běžnou fakturu, nebo prodej snižte |
 | „…Dobropis mu lze vystavit jen jako zjednodušený opravný daňový doklad k vystavenému zjednodušenému daňovému dokladu téhož odběratele…“ | Dobropis drobnému zákazníkovi nemá vazbu na jeho vystavený zjednodušený doklad (§ 45 odst. 2 ZDPH) | Založte dobropis tlačítkem **Storno / dobropis** v detailu původního dokladu, nebo doplňte na kartě klienta adresu a volbu **Drobný zákazník** vypněte |
 | „Dobropis na … by překročil částku faktury …“ | Dobropisy k jedné faktuře by dohromady přesáhly její částku. Zpráva vypíše dříve vystavené dobropisy a kolik jde ještě dobropisovat | Snižte částku dobropisu. Je-li dřívější dobropis vystavený omylem, stornujte ho a dobropis vystavte znovu |
+| „Dobropis vrací položku … , která není na faktuře …“ | Řádek dobropisu má skladovou kartu, kterou původní faktura neobsahovala | Odeberte řádek, nebo kartu na řádku nahraďte položkou z původní faktury. Sleva a jiné řádky bez karty jsou v pořádku |
+| „Dobropis vrací … položky …, ale na faktuře je …“ | Dobropisy by dohromady vrátily víc kusů karty, než faktura obsahuje. Zpráva uvádí množství na faktuře, už vrácené a kolik jde ještě vrátit | Snižte množství na řádku. Je-li dřívější dobropis vystavený omylem, stornujte ho a dobropis vystavte znovu |
 
 ## 15.9 Podrobnosti a pravidla
 
@@ -1409,6 +1411,10 @@ Pokud zjistíte, že vystavená faktura je špatně:
   přesáhnout její částku. Počítají se vystavené dobropisy kromě stornovaných a porovnává se
   v měně faktury bez zaokrouhlení na celé koruny. Převzatý dobropis z jiného systému se
   nekontroluje, do součtu se ale počítá.
+  Řádky se skladovou kartou se hlídají i podle množství: karta musí být na původní faktuře
+  a dobropisy ji dohromady nesmí vrátit víc kusů, než faktura prodala (vratka z dobropisu
+  by jinak naskladnila zboží, které se neprodalo). Balení se převádí na základní jednotku
+  karty stejně jako na skladě. Řádky bez karty, například sleva, se řídí jen částkou.
 - **Zjednodušený opravný daňový doklad** (§ 45 odst. 2 ZDPH) - dobropis k zjednodušenému
   dokladu odběratele, který vám není dostatečně znám (drobný zákazník bez adresy, viz
   [§ 18.3.1](18_Klienti.md#1831-drobny-zakaznik-bez-adresy)). Nemusí nést označení a DIČ

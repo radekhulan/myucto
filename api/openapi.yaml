@@ -5957,6 +5957,9 @@ paths:
             skladového řádku, přidávají nebo odebírají skladový řádek. Opravuje se dobropisem.
             `credit_note_exceeds_invoice`: úprava vystaveného dobropisu zvyšuje dobropisovanou částku
             a dobropisy k opravované faktuře by dohromady přesáhly její částku.
+            `credit_note_item_not_on_invoice` / `credit_note_quantity_exceeds_invoice`: úprava zvyšuje
+            množství řádku se skladovou kartou, která na opravované faktuře není, nebo by dobropisy
+            vrátily víc kusů, než faktura prodala.
             `period_filed`: role, která není správcem, mění částky, data nebo položky v období,
             za které už je podané přiznání k DPH, kontrolní hlášení nebo OSS přiznání.
             API token se schopností `allow_issued_invoice_edit`: `period_closed` (uzavřené, uzavírané
@@ -6093,6 +6096,9 @@ paths:
             vystavenými nestornovanými dobropisy k téže faktuře přesáhl její částku
             (`credit_note_exceeds_invoice`; porovnává se v měně faktury před zaokrouhlením
             na celé koruny, zpráva uvádí dosavadní dobropisy a kolik jde ještě dobropisovat).
+            Řádek dobropisu se skladovou kartou, která na faktuře není (`credit_note_item_not_on_invoice`),
+            nebo množství karty přesahující prodané po odečtení dřívějších dobropisů
+            (`credit_note_quantity_exceeds_invoice`; množství v základní jednotce karty).
             Zamčené období u účetní role hlásí `document_locked`. Při zapnutém skladu chybí zásoba
             (`stock.error.insufficient_stock`): `error.items` vypisuje každou chybějící
             kartu se `stock_item_id`, `sku`, `name`, `requested`, `available`
