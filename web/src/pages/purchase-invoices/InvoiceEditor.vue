@@ -2513,7 +2513,7 @@ useWindowTitle(
         </div>
 
         <!-- Dates -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div>
             <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.issue_date') }} <span class="text-danger-500">*</span></label>
             <DateInput v-model="form.issue_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
