@@ -335,6 +335,96 @@ final class SaldoMigratedDocumentsTest extends TestCase
         self::assertNull($this->partner($after, $vendor));
     }
 
+    /**
+     * Záloha placená přes závazek (ABRA Flexi): úhrada zálohy 321 MD / 221 D, daňový doklad
+     * k platbě ji přeúčtuje na zálohový účet (314 MD základ, 343 MD daň / 321 D celá částka).
+     * Na 314 je tak základ až do čerpání konečnou fakturou a saldokonto ho musí ukázat jako
+     * otevřenou zálohu, přestože úhrada na 314 nedopadla.
+     */
+    public function testTaxDocumentDebitFundsAdvancePaidThroughPayable(): void
+    {
+        $vendor = $this->client('Správce budovy s.r.o.');
+        $advance = $this->purchaseInvoice($vendor, 1210.00, self::YEAR . '-01-01', self::YEAR . '-01-25');
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET document_kind = 'advance', status = 'paid', paid_at = ? WHERE id = ?")
+            ->execute([self::YEAR . '-01-20', $advance]);
+        $tax = $this->purchaseInvoice($vendor, 1210.00, self::YEAR . '-01-01', self::YEAR . '-01-25', 210.00);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET document_kind = 'tax_document', parent_purchase_invoice_id = ?, status = 'paid', paid_at = ? WHERE id = ?")
+            ->execute([$advance, self::YEAR . '-01-01', $tax]);
+        $this->postInGroup('purchase_invoice', $tax, [
+            [self::l('314', 'debit', 1000.00), self::l('321', 'credit', 1000.00)],
+            [self::l('343', 'debit', 210.00), self::l('321', 'credit', 210.00)],
+        ], self::YEAR . '-01-01');
+        $tx = $this->bankPurchasePayment($advance, 1210.00, self::YEAR . '-01-20');
+        $this->posting->postDocument($this->supplierId, 'bank', $tx, [
+            self::l('321', 'debit', 1210.00),
+            self::l('221', 'credit', 1210.00),
+        ], $this->opts(self::YEAR . '-01-20'));
+
+        foreach ([self::YEAR . '-01-10', self::YEAR . '-01-31'] as $asOf) {
+            $acc = $this->account('314', $asOf);
+            self::assertSame(self::cents(1000.00), self::cents($acc['gl_balance']), "HK 314 k {$asOf}");
+            self::assertSame(self::cents(1000.00), self::cents($acc['open_items_total']), "Základ zálohy přeúčtovaný daňovým dokladem je otevřený k {$asOf}");
+            self::assertSame(0, self::cents($acc['difference']), "Rozdíl 314 k {$asOf}");
+            $items = $this->itemsByDoc($acc, $vendor);
+            self::assertArrayHasKey($advance, $items, "Položkou je záloha k {$asOf}");
+            self::assertArrayNotHasKey($tax, $items, "Daňový doklad k platbě není samostatná položka k {$asOf}");
+        }
+        $payable = $this->account('321', self::YEAR . '-01-31');
+        self::assertSame(0, self::cents($payable['gl_balance']));
+        self::assertSame(0, self::cents($payable['difference']), 'Na 321 se daňový doklad s úhradou zálohy vyrovnají.');
+
+        $final = $this->purchaseInvoice($vendor, 0.00, self::YEAR . '-03-31', self::YEAR . '-04-15');
+        $this->postInGroup('purchase_invoice', $final, [
+            [self::l('518', 'debit', 1000.00), self::l('321', 'credit', 1000.00)],
+            [self::l('321', 'debit', 1000.00), self::l('314', 'credit', 1000.00)],
+        ], self::YEAR . '-03-31');
+        $this->deduction($final, $advance, 1000.00);
+
+        $after = $this->account('314', self::YEAR . '-03-31');
+        self::assertSame(0, self::cents($after['gl_balance']));
+        self::assertSame(0, self::cents($after['open_items_total']), 'Konečná faktura zálohu vyčerpá.');
+        self::assertNull($this->partner($after, $vendor));
+    }
+
+    /**
+     * Odpočet zálohy červeným stornem (ABRA Flexi): konečná faktura nese 314 MD −500 / 321 D −500,
+     * tedy čerpání zálohy. Vedle toho účtuje kauci 314 MD 700 / 321 D 700. Čerpání vede
+     * `purchase_advance_deductions`; záporný debet proto nesmí snížit kauci jako zálohu
+     * placenou fakturou, jinak by se čerpání odečetlo podruhé.
+     */
+    public function testRedStornoAdvanceDrawIsNotNettedAgainstInvoicePrepayment(): void
+    {
+        $this->analytic('314', '314.100');
+        $this->analytic('314', '314.300');
+        $vendor = $this->client('Pronajímatel s kaucí');
+        $advance = $this->purchaseInvoice($vendor, 500.00, self::YEAR . '-01-10', self::YEAR . '-01-10');
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET document_kind = 'advance', status = 'paid', paid_at = ? WHERE id = ?")
+            ->execute([self::YEAR . '-01-10', $advance]);
+        $tx = $this->bankPurchasePayment($advance, 500.00, self::YEAR . '-01-10');
+        $this->posting->postDocument($this->supplierId, 'bank', $tx, [
+            self::l('314.100', 'debit', 500.00),
+            self::l('221', 'credit', 500.00),
+        ], $this->opts(self::YEAR . '-01-10'));
+
+        $final = $this->purchaseInvoice($vendor, 200.00, self::YEAR . '-02-01', self::YEAR . '-02-15');
+        $this->postInGroup('purchase_invoice', $final, [
+            [self::l('314.300', 'debit', 700.00), self::l('321', 'credit', 700.00)],
+            [
+                ['account_code' => '314.100', 'side' => 'debit', 'amount' => 500.00, 'is_red_storno' => true],
+                ['account_code' => '321', 'side' => 'credit', 'amount' => 500.00, 'is_red_storno' => true],
+            ],
+        ], self::YEAR . '-02-01');
+        $this->deduction($final, $advance, 500.00);
+
+        $acc = $this->account('314', self::YEAR . '-02-28');
+        self::assertSame(self::cents(700.00), self::cents($acc['gl_balance']), 'HK 314: kauce 700, záloha vyčerpaná.');
+        self::assertSame(self::cents(700.00), self::cents($acc['open_items_total']));
+        self::assertSame(0, self::cents($acc['difference']));
+        $items = $this->itemsByDoc($acc, $vendor);
+        self::assertArrayNotHasKey($advance, $items, 'Vyčerpaná záloha není položkou.');
+        self::assertSame(self::cents(700.00), self::cents($items[$final]['remaining_czk'] ?? 0), 'Kauce z konečné faktury je celá otevřená.');
+    }
+
     // ── A3: záloha placená fakturou vs. přeúčtování mezi analytikami 314 ────
 
     /**

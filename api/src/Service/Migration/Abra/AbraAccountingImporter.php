@@ -840,7 +840,11 @@ final class AbraAccountingImporter
             foreach (AbraSource::rows($snapshot, $evidence) as $row) {
                 $plan = $mapper->map($row, $evidence);
                 $accountingDate = AbraSource::date($row['datUcto'] ?? null) ?? $plan['date'];
-                $plan['year'] = $this->yearForDate($accountingDate, $periods) ?? $plan['year'];
+                // Doklad zaúčtovaný před prvním přebíraným obdobím (vystavený v lednu, DUZP
+                // a zaúčtování v prosinci) patří do minulého roku, i když rok vystavení je už
+                // vybraný: jeho předpis nese počáteční stav, ne deník vybraného roku.
+                $plan['year'] = $this->yearForDate($accountingDate, $periods)
+                    ?? self::yearBeforePeriods($accountingDate, $periods) ?? $plan['year'];
                 if (in_array($plan['year'], $years, true) || isset($linked[$evidence][$plan['source_key']])) {
                     array_push($report['warnings'], ...array_values(array_diff($plan['warnings'],
                         ['document_tax_classification_requires_review'])));
@@ -2642,6 +2646,17 @@ final class AbraAccountingImporter
         return null;
     }
 
+    /** Rok dokladu zaúčtovaného před prvním známým obdobím (nejvýš rok před ním), jinak null. */
+    private static function yearBeforePeriods(?string $date, array $periods): ?int
+    {
+        if ($date === null || $periods === []) return null;
+        $first = null;
+        foreach ($periods as $period) {
+            if ($first === null || $period['starts_on'] < $first['starts_on']) $first = $period;
+        }
+        return $date < $first['starts_on'] ? min((int) substr($date, 0, 4), (int) $first['year'] - 1) : null;
+    }
+
     private function periodStart(int $year, array $periods): string
     {
         foreach ($periods as $period) {
@@ -2877,7 +2892,7 @@ final class AbraAccountingImporter
         int $movementId, float $amount, string $linkCurrency): int
     {
         $pdo = $this->db->pdo();
-        $movement = $pdo->prepare('SELECT bt.currency, bt.posted_at FROM bank_transactions bt
+        $movement = $pdo->prepare('SELECT bt.currency, bt.posted_at, bt.amount FROM bank_transactions bt
             JOIN bank_statements bs ON bs.id = bt.statement_id
             WHERE bt.id = ? AND bs.supplier_id = ?');
         $movement->execute([$movementId, $supplierId]);
@@ -2892,6 +2907,17 @@ final class AbraAccountingImporter
             || (string) $movementRow['currency'] !== (string) $documentRow['code']
             || $linkCurrency !== (string) $movementRow['currency']) {
             throw new \RuntimeException('payment_currency_conversion_unsupported');
+        }
+        // Táž úhrada pod jinou vazbou ABRA (vazbu zdroj po vystavení ZDD založí znovu, opakovaný
+        // převod ji pak vidí jako novou): pohyb je už celý rozdělený a na tentýž doklad
+        // spárovaný, druhé párování by úhradu započetlo dvakrát.
+        $existing = $pdo->prepare('SELECT MAX(CASE WHEN ' . ($documentKind === 'issued' ? 'invoice_id' : 'purchase_invoice_id') . ' = ? THEN id END),
+                COALESCE(SUM(amount), 0)
+            FROM payment_matches WHERE supplier_id = ? AND bank_transaction_id = ?');
+        $existing->execute([$documentId, $supplierId, $movementId]);
+        [$sameDocumentMatch, $allocated] = $existing->fetch(PDO::FETCH_NUM);
+        if ($sameDocumentMatch !== null && (float) $allocated + $amount > abs((float) $movementRow['amount']) + 0.01) {
+            return (int) $sameDocumentMatch;
         }
         $pdo->prepare('INSERT INTO payment_matches
             (supplier_id, bank_transaction_id, invoice_id, purchase_invoice_id, amount, match_type, matched_by_user_id)
