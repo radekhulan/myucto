@@ -26,6 +26,7 @@ final class GetPurchaseInvoiceAction
         private readonly DocumentLockService $locks,
         private readonly AiSuggestionRepository $aiSuggestions,
         private readonly PurchaseInvoiceReviewNeeds $reviewNeeds,
+        private readonly \MyInvoice\Service\Vat\DocumentCounterpartyDicService $documentDic,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -42,6 +43,11 @@ final class GetPurchaseInvoiceAction
 
         // Jednotný kontrakt zámku pro FE (Epic F6, §4.5) — FE nikdy neodvozuje ze status.
         $invoice['locked'] = $this->locks->forPurchaseInvoice($invoice)->toArray();
+        // DIČ dodavatele, se kterým doklad jde do Knihy DPH a KH, proti kartě dodavatele
+        // (upozornění na rozdíl a převzetí údajů z karty v detailu).
+        if (!\MyInvoice\Security\RequestAuthorization::isClientType($request)) {
+            $invoice['vendor_dic_check'] = $this->documentDic->purchaseCheck(SupplierGuard::currentId($request), $invoice);
+        }
         $aiSuggestion = $invoice['status'] === 'draft'
             ? $this->aiSuggestions->pendingForEntity(SupplierGuard::currentId($request), 'purchase_invoice', $id)
             : null;

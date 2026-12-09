@@ -24,6 +24,7 @@ final class GetInvoiceAction
         private readonly \MyInvoice\Repository\PaymentScheduleRepository $paymentSchedule,
         private readonly \MyInvoice\Service\Invoice\InvoiceOtherItemLinkService $otherItemLinks,
         private readonly TaxDocumentAdvanceLink $taxDocumentLinks,
+        private readonly \MyInvoice\Service\Vat\DocumentCounterpartyDicService $documentDic,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -57,6 +58,11 @@ final class GetInvoiceAction
 
         if (!RequestAuthorization::isClientType($request)) {
             $invoice['tags'] = $this->repo->tagsForInvoices($sid, [$id])[$id] ?? [];
+        }
+        // DIČ odběratele, se kterým doklad jde do Knihy DPH a KH, proti kartě (upozornění
+        // a převzetí údajů z karty v detailu). Klientská role ho nepotřebuje.
+        if (!RequestAuthorization::isClientType($request)) {
+            $invoice['client_dic_check'] = $this->documentDic->saleCheck($sid, $invoice);
         }
         $invoice['cash_documents'] = $this->repo->cashDocumentsForInvoice($sid, $id);
         $invoice['credit_notes'] = $this->repo->creditNotesForInvoice($sid, $id);

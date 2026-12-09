@@ -39,6 +39,17 @@ final class SnapshotBuilder
         ];
     }
 
+    /**
+     * Snapshot odběratele z aktuální karty, stejný jako při vystavení. Používá ho i převzetí
+     * údajů odběratele z karty na vystaveném dokladu.
+     *
+     * @return array<string,mixed>
+     */
+    public function clientSnapshotFor(int $clientId): array
+    {
+        return $this->clientSnapshot($clientId);
+    }
+
     private function clientSnapshot(int $clientId): array
     {
         $stmt = $this->db->pdo()->prepare(

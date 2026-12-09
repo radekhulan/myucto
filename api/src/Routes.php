@@ -684,6 +684,8 @@ final class Routes
         $app->post  ('/api/clients',                 CreateClientAction::class);
         $app->get   ('/api/clients/{id:[0-9]+}',     GetClientAction::class);
         $app->get   ('/api/clients/{id:[0-9]+}/vat-status', ClientVatStatusAction::class);  // online ARES/VIES plátcovství
+        $app->get   ('/api/clients/{id:[0-9]+}/document-dic', [\MyInvoice\Action\Client\ClientDocumentDicAction::class, 'preview']);
+        $app->post  ('/api/clients/{id:[0-9]+}/document-dic', [\MyInvoice\Action\Client\ClientDocumentDicAction::class, 'apply']);
         $app->put   ('/api/clients/{id:[0-9]+}',     UpdateClientAction::class);
         $app->post  ('/api/clients/{id:[0-9]+}/archive',   ArchiveClientAction::class);
         $app->post  ('/api/clients/{id:[0-9]+}/unarchive', ArchiveClientAction::class);
@@ -785,6 +787,8 @@ final class Routes
         // Splatnost pozastávky (migrace 2409) — platební podmínka, smí i u vystaveného a zaúčtovaného dokladu.
         $app->put    ('/api/invoices/{id:[0-9]+}/retention', \MyInvoice\Action\Invoice\SetInvoiceRetentionAction::class);
         $app->post   ('/api/invoices/{id:[0-9]+}/rebuild-snapshots', \MyInvoice\Action\Invoice\RebuildInvoiceSnapshotsAction::class);
+        $app->get    ('/api/invoices/{id:[0-9]+}/client-from-card', [\MyInvoice\Action\Document\PartnerFromCardAction::class, 'salePreview']);
+        $app->post   ('/api/invoices/{id:[0-9]+}/client-from-card', [\MyInvoice\Action\Document\PartnerFromCardAction::class, 'saleApply']);
         // Evidence plateb / částečné úhrady (#89) + daňový doklad k přijaté platbě (zálohy)
         $app->get    ('/api/invoices/{id:[0-9]+}/payments', ListPaymentsAction::class);
         $app->post   ('/api/invoices/{id:[0-9]+}/payments', CreatePaymentAction::class);
@@ -915,6 +919,8 @@ final class Routes
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/document-kind',   SetPurchaseInvoiceDocumentKindAction::class);
         // Zakázka (issue #29) — smí i u zaúčtovaného dokladu, je to analytická dimenze.
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/project',         SetPurchaseInvoiceProjectAction::class);
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/vendor-from-card', [\MyInvoice\Action\Document\PartnerFromCardAction::class, 'purchasePreview']);
+        $app->post   ('/api/purchase-invoices/{id:[0-9]+}/vendor-from-card', [\MyInvoice\Action\Document\PartnerFromCardAction::class, 'purchaseApply']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/dismiss-extraction-warning', DismissExtractionWarningAction::class);
         $app->put    ('/api/purchase-invoices/{id:[0-9]+}/expense-kinds',   SetPurchaseInvoiceExpenseKindsAction::class);
         // Oprava DPH zařazení (nárok, klasifikace, rozpis) i u zaúčtovaného dokladu, bez storna.
