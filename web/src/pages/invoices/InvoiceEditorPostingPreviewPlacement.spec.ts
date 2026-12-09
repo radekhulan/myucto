@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
+import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
 
 const phone = ref(false)
 vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => phone, installPhoneViewport: () => {} }))
@@ -57,8 +58,19 @@ async function mountEditor() {
 const item = (description: string) => ({ description, quantity: 1, unit: 'ks', unit_price_without_vat: 100, vat_rate_id: 0 })
 
 describe('InvoiceEditor náhled zápisu', () => {
+  it('bez účetního pohledu se náhled zápisu nezobrazí', async () => {
+    phone.value = false
+    setLoadedDisplayPrefs({})
+    const { wrapper, vm } = await mountEditor()
+    vm.form.items = [item('Licence')]
+    await nextTick()
+    expect(wrapper.findComponent({ name: 'DraftPostingPreviewPanel' }).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('stojí hned pod položkami, i na telefonu před sbalenou druhou částí formuláře', async () => {
     phone.value = true
+    setLoadedDisplayPrefs({ posting_open: true })
     const { wrapper, vm } = await mountEditor()
     vm.form.items = [item('Licence')]
     await nextTick()
@@ -73,6 +85,7 @@ describe('InvoiceEditor náhled zápisu', () => {
 
   it('výchozí účet z náhledu patří položce podle pořadí v náhledu, i za textovým řádkem', async () => {
     phone.value = false
+    setLoadedDisplayPrefs({})
     const { wrapper, vm } = await mountEditor()
     Object.assign(vm.form, { currency_id: 1, client_id: 7 })
     vm.form.items = [
