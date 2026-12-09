@@ -22,7 +22,9 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\Expense\ExpenseRuleText;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Accounting\Setup\AccountingSetupApprovalException;
 use MyInvoice\Service\Accounting\Setup\AccountingSetupApprovalService;
+use MyInvoice\Service\Accounting\Setup\AccountingSetupProposalGrouper;
 use MyInvoice\Service\Accounting\Setup\AccountingSetupAiEnricherInterface;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
@@ -134,8 +136,14 @@ final class AccountingSetupAssistantAction
         }
         $type = (string) ($request->getQueryParams()['type'] ?? '');
         $valid = ['chart_account', 'expense_rule', 'posting_rule', 'bank_rule', 'asset_candidate', 'data_quality'];
+        $items = $this->setup->proposals($supplierId, $runId, in_array($type, $valid, true) ? $type : null);
+        $names = [];
+        foreach ($this->chart->listForTenant($supplierId, true) as $account) {
+            $names[(string) $account['account_code']] = (string) $account['name'];
+        }
         return Json::ok($response, [
-            'items' => $this->setup->proposals($supplierId, $runId, in_array($type, $valid, true) ? $type : null),
+            'items' => $items,
+            'groups' => AccountingSetupProposalGrouper::group($items, $names),
         ]);
     }
 
@@ -203,14 +211,57 @@ final class AccountingSetupAssistantAction
             return Json::error($response, 'forbidden', 'Pro schválení bankovních pravidel chybí oprávnění.', 403);
         }
         try {
-            return Json::ok($response, [
-                'bundle' => $this->approval->approve($supplierId, $runId, $ids, self::userId($request)),
-            ], 201);
+            $bundle = $this->approval->approve($supplierId, $runId, $ids, self::userId($request));
+            return Json::ok($response, ['bundle' => $bundle, 'errors' => $bundle['errors'] ?? []], 201);
+        } catch (AccountingSetupApprovalException $e) {
+            $first = $e->errors[0] ?? [];
+            return Json::error($response, (string) ($first['code'] ?? 'proposal_selection_invalid'), 'Vybrané návrhy nelze schválit.', 422,
+                array_intersect_key($first, array_flip(['proposal_id', 'field', 'max_length', 'length'])) + ['errors' => $e->errors]);
         } catch (PostingException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         } catch (\Throwable $e) {
             return Json::error($response, $e->getMessage(), 'Návrhy nelze schválit.', 409);
         }
+    }
+
+    public function approvalPreview(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->allowed($request, 'accounting.templates', AccessLevel::WRITE, $response, $error)) {
+            return $error;
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        $runId = (int) ($args['id'] ?? 0);
+        if ($this->setup->findRun($supplierId, $runId) === null) {
+            return Json::error($response, 'not_found', 'Analýza nenalezena.', 404);
+        }
+        $ids = (array) (((array) ($request->getParsedBody() ?? []))['proposal_ids'] ?? []);
+        return Json::ok($response, ['preview' => $this->approval->preview($supplierId, $runId, $ids)]);
+    }
+
+    public function reject(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->allowed($request, 'accounting.templates', AccessLevel::WRITE, $response, $error)) {
+            return $error;
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        $runId = (int) ($args['id'] ?? 0);
+        if ($this->setup->findRun($supplierId, $runId) === null) {
+            return Json::error($response, 'not_found', 'Analýza nenalezena.', 404);
+        }
+        $ids = array_values(array_filter(array_map('intval', (array) (((array) ($request->getParsedBody() ?? []))['proposal_ids'] ?? [])), static fn (int $id): bool => $id > 0));
+        if ($ids === []) {
+            return Json::error($response, 'proposal_selection_empty', 'Vyberte alespoň jeden návrh.', 422);
+        }
+        $rejected = $this->setup->reject($supplierId, $runId, $ids, self::userId($request));
+        $this->activity->log(
+            'accounting.setup_assistant.proposals_rejected',
+            self::userId($request),
+            null,
+            null,
+            ['run_id' => $runId, 'rejected' => $rejected],
+            supplierId: $supplierId,
+        );
+        return Json::ok($response, ['rejected' => $rejected]);
     }
 
     public function startReclassification(Request $request, Response $response, array $args): Response

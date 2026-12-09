@@ -929,7 +929,7 @@ final class RoutePermissionMap
         ['*', '#^/api/accounting/pair-conversion(/|$)#', 'accounting.journal.post', AccessLevel::WRITE],
         ['GET', '#^/api/accounting/setup-assistant(/|$)#', 'accounting', AccessLevel::READ],
         ['PUT', '#^/api/accounting/setup-assistant/runs/[0-9]+/proposals/[0-9]+$#', 'accounting.templates', AccessLevel::WRITE],
-        ['POST', '#^/api/accounting/setup-assistant/(analysis|runs/[0-9]+/approve)$#', 'accounting.templates', AccessLevel::WRITE],
+        ['POST', '#^/api/accounting/setup-assistant/(analysis|runs/[0-9]+/(approve|approval-preview|reject))$#', 'accounting.templates', AccessLevel::WRITE],
         ['POST', '#^/api/accounting/setup-assistant/jobs/[0-9]+/cancel$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/setup-assistant/(bundles/[0-9]+/reclassification|jobs/[0-9]+/rollback)$#', 'accounting.journal.post', AccessLevel::WRITE],
         ['DELETE', '#^/api/accounting/setup-assistant/jobs/[0-9]+/snapshot$#', 'accounting.journal.post', AccessLevel::WRITE],
