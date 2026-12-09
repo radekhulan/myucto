@@ -146,7 +146,7 @@ describe('InvoiceEditor účetní pohled', () => {
     const editor = vm as unknown as {
       editorPosting: {
         accounts: { value: unknown[] }
-        setItemDefaults: (p: unknown, at: (i: number) => object | undefined) => void
+        setItemDefaults: (p: unknown) => void
       }
     }
     const placeholders = () => wrapper.findAll('[data-test="item-account-column"]')
@@ -154,7 +154,7 @@ describe('InvoiceEditor účetní pohled', () => {
     expect(placeholders()).toEqual(['invoice.item_account.placeholder', 'invoice.item_account.placeholder'])
 
     editor.editorPosting.accounts.value = [{ id: 1, account_code: '602', name: 'Tržby z prodeje služeb' }]
-    editor.editorPosting.setItemDefaults({ item_defaults: [{ order_index: 1, account_code: '602' }] }, i => vm.form.items[i] as object)
+    editor.editorPosting.setItemDefaults({ item_defaults: [{ order_index: 1, account_code: '602' }] })
     await nextTick()
     expect(placeholders()).toEqual(['invoice.item_account.placeholder', 'invoice.item_account.placeholder_resolved'])
     wrapper.unmount()

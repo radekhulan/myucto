@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toRaw } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { accountingApi, type ChartAccount, type DraftPostingPreview, type PostingRule } from '@/api/accounting'
 import type { Client } from '@/api/clients'
 import { useAuthStore } from '@/stores/auth'
@@ -43,19 +43,14 @@ export function useEditorPosting() {
     return (side === 'debit' ? rule?.debit_account_code : rule?.credit_account_code) ?? null
   }
 
-  const itemDefaults = shallowRef(new WeakMap<object, string>())
+  const itemDefaults = shallowRef(new Map<number, string>())
 
-  function setItemDefaults(preview: DraftPostingPreview | null, itemAt: (orderIndex: number) => object | undefined) {
-    const map = new WeakMap<object, string>()
-    for (const d of preview?.item_defaults ?? []) {
-      const item = itemAt(d.order_index)
-      if (item) map.set(toRaw(item), d.account_code)
-    }
-    itemDefaults.value = map
+  function setItemDefaults(preview: DraftPostingPreview | null) {
+    itemDefaults.value = new Map((preview?.item_defaults ?? []).map(d => [d.order_index, d.account_code]))
   }
 
-  function itemDefaultAccount(item: object): string | null {
-    const code = itemDefaults.value.get(toRaw(item))
+  function itemDefaultAccount(orderIndex: number): string | null {
+    const code = orderIndex < 0 ? undefined : itemDefaults.value.get(orderIndex)
     if (!code) return null
     const account = accounts.value.find(a => a.account_code === code)
     return account ? `${code} ${account.name}` : code

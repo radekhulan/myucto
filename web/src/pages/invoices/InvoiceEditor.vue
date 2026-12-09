@@ -1118,7 +1118,7 @@ function applyItemRule(item: InvoiceItem, rule: PostingRule) {
   if (!item.revenue_account_code && rule.credit_account_code) item.revenue_account_code = rule.credit_account_code
 }
 function itemAccountPlaceholder(item: InvoiceItem): string {
-  const account = editorPosting.itemDefaultAccount(item)
+  const account = editorPosting.itemDefaultAccount(previewItems.value.indexOf(item))
   return account ? t('invoice.item_account.placeholder_resolved', { account }) : t('invoice.item_account.placeholder')
 }
 function toggleItemDetails(item: InvoiceItem) {
@@ -3292,8 +3292,8 @@ const previewMissing = computed<string[]>(() => {
   const missing: string[] = []
   if (!form.value.client_id && !form.value.is_simplified) missing.push('partner')
   if (!form.value.currency_id) missing.push('currency')
-  const filled = form.value.items.filter(it =>
-    (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0)
+  const filled = form.value.items.filter(it => !isTextItem(it)
+    && ((it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0))
   if (filled.length === 0) missing.push('items')
   else if (!filled.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)) missing.push('item_detail')
   return missing
@@ -3303,8 +3303,9 @@ const previewItems = computed(() => form.value.items.filter(it =>
 const previewPayload = computed<InvoicePayload | null>(() => {
   if (!editorPostable.value || !form.value.currency_id || (!form.value.client_id && !form.value.is_simplified)) return null
   const items = previewItems.value
-  const complete = items.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)
-  return items.length > 0 && complete ? buildPayload(items) : null
+  const amounts = items.filter(it => !isTextItem(it))
+  const complete = amounts.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)
+  return amounts.length > 0 && complete ? buildPayload(items) : null
 })
 
 let postAfterSave = false
@@ -4379,7 +4380,7 @@ useWindowTitle(
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
       <DraftPostingPreviewPanel v-if="editorPostable" source="invoices"
         :doc-id="invoiceId ?? null" :payload="previewPayload" :missing="previewMissing"
-        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p, i => previewItems[i])" />
+        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p)" />
 
       <button v-if="isPhone" type="button"
         class="flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 bg-surface px-4 py-2.5 text-left shadow-sm"

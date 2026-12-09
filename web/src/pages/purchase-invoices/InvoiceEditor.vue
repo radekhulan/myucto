@@ -1231,7 +1231,7 @@ function itemEanInvalid(it: PurchaseInvoiceItem): boolean {
   return (10 - (sum % 10)) % 10 !== Number(ean[ean.length - 1])
 }
 function expenseAccountDefaultLabel(it: PurchaseInvoiceItem): string {
-  const account = editorPosting.itemDefaultAccount(it)
+  const account = editorPosting.itemDefaultAccount(form.value.items.indexOf(it))
   return account ? t('purchase_invoice.items.expense_account_default_resolved', { account }) : t('purchase_invoice.items.expense_account_default')
 }
 function toggleItemDetails(it: PurchaseInvoiceItem) {
@@ -3038,7 +3038,7 @@ useWindowTitle(
       <!-- Náhled zápisu (zaúčtování už při zadání): tentýž výpočet jako Zaúčtovat. -->
       <DraftPostingPreviewPanel v-if="editorPosting.enabled.value" source="purchase-invoices"
         :doc-id="invoiceId" :payload="previewPayload" :missing="previewMissing"
-        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p, i => form.items[i])" />
+        @loaded="(p: DraftPostingPreview | null) => editorPosting.setItemDefaults(p)" />
 
       <!-- Box 2b: Rekapitulace DPH — editovatelná dle dokladu dodavatele (§ 73 ZDPH).
            Pod reverse-charge se skrývá (na dokladu zahr. dodavatele není česká DPH). -->
