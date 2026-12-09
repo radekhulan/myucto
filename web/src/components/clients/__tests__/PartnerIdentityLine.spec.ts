@@ -40,4 +40,12 @@ describe('PartnerIdentityLine', () => {
     expect(w.text()).toBe('client.partner_info.dic:DE123456789 · client.partner_info.vat_payer · ucet')
     expect(w.get('[data-test="partner-identity-account"]').classes()).toContain('text-warning-700')
   })
+
+  it('obsah slotu (stav VIES) připojí na stejný řádek za oddělovač', () => {
+    const w = mount(PartnerIdentityLine, {
+      props: { client: { dic: 'CZ12345678', is_vat_payer: true } as never },
+      slots: { default: '<span data-test="vies">VIES ok</span>' },
+    })
+    expect(w.text()).toBe('client.partner_info.dic:CZ12345678 · client.partner_info.vat_payer · VIES ok')
+  })
 })

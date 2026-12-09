@@ -592,7 +592,10 @@ async function loadProjectsForClient(clientId: number) {
 // VIES ověření DIČ vybraného klienta (jen pokud má DIČ) — zrcadlí InvoiceEditor.
 const viesResult = ref<{ status: 'checking' | 'valid' | 'invalid' | 'no_dic' | 'error'; dic?: string; name?: string; message?: string } | null>(null)
 
+let viesRequest = 0
+
 async function verifyClientVies(clientId: number) {
+  const request = ++viesRequest
   const c = clients.value.find(cc => cc.id === clientId)
   if (!c) { viesResult.value = null; return }
   const dic = (c.dic || '').trim()
@@ -600,12 +603,14 @@ async function verifyClientVies(clientId: number) {
   viesResult.value = { status: 'checking', dic }
   try {
     const r: ViesLookupResult = await clientsApi.lookupVies(dic)
+    if (request !== viesRequest) return
     if (r.valid) {
       viesResult.value = { status: 'valid', dic, name: r.name }
     } else {
       viesResult.value = { status: 'invalid', dic, message: r.source === 'error' ? t('invoice.vies.service_unavailable') : t('invoice.vies.not_valid') }
     }
   } catch (e: any) {
+    if (request !== viesRequest) return
     viesResult.value = { status: 'error', dic, message: e?.response?.data?.error?.message || t('invoice.vies.verify_error') }
   }
 }
@@ -642,10 +647,11 @@ watch(() => form.value.client_id, async (newId) => {
         }
       }
     }
-    await verifyClientVies(newId)
+    void verifyClientVies(newId)
   } else {
     selectedClientOption.value = null
     projects.value = []
+    viesRequest++
     viesResult.value = null
   }
 })

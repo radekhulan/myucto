@@ -28247,7 +28247,9 @@
       "no_dic": "Client has no VAT ID",
       "not_valid": "not valid in VIES",
       "service_unavailable": "VIES service unavailable",
-      "verify_error": "Verification error"
+      "verify_error": "Verification error",
+      "checking_short": "checking in VIES…",
+      "valid_short": "verified in VIES"
     },
     "wr_title_with_date": "Work report — {date}",
     "wr_delete_failed": "Work report delete failed",

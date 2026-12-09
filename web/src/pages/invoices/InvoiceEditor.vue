@@ -1864,7 +1864,7 @@ onMounted(async () => {
     if (inv.client_id && !inv.client_is_walk_in) {
       await ensureClientLoaded(inv.client_id, (inv as any).client_company_name, (inv as any).client_ic)
       await loadProjects(inv.client_id)
-      await verifyClientVies(inv.client_id)
+      void verifyClientVies(inv.client_id)
     }
     // Načti existující work_report (pokud existuje)
     await loadWorkReport()
@@ -1959,7 +1959,7 @@ async function onClientRegistryUpdated(client: Client) {
   clientOptions.value = clientOptions.value.map(o => o.value === client.id ? clientToOption(client) : o)
   if (form.value.client_id !== client.id) return
   selectedClientOption.value = clientToOption(client)
-  await verifyClientVies(client.id)
+  void verifyClientVies(client.id)
 }
 
 async function onProjectCreatedInModal(project: Project) {
@@ -1974,15 +1974,16 @@ async function onClientChange() {
   if (form.value.client_id) {
     const c = clients.value.find(cc => cc.id === form.value.client_id)
     if (c) selectedClientOption.value = clientToOption(c)
+    void verifyClientVies(form.value.client_id)
     await loadProjects(form.value.client_id)
     await applyClientDefaults(form.value.client_id)
-    await verifyClientVies(form.value.client_id)
     if (projects.value.length === 1) {
       form.value.project_id = projects.value[0].id
       await applyProjectDefaults(form.value.project_id)
     }
   } else {
     selectedClientOption.value = null
+    viesRequest++
     viesResult.value = null
     clientSimplifiedOnly.value = false
   }
@@ -2041,7 +2042,10 @@ async function applyClientDefaults(clientId: number) {
 // VIES ověření DIČ vybraného klienta (jen pokud má DIČ)
 const viesResult = ref<{ status: 'checking' | 'valid' | 'invalid' | 'no_dic' | 'error'; dic?: string; name?: string; message?: string } | null>(null)
 
+let viesRequest = 0
+
 async function verifyClientVies(clientId: number) {
+  const request = ++viesRequest
   const c = clients.value.find(cc => cc.id === clientId)
   if (!c) { viesResult.value = null; return }
   const dic = (c.dic || '').trim()
@@ -2049,12 +2053,14 @@ async function verifyClientVies(clientId: number) {
   viesResult.value = { status: 'checking', dic }
   try {
     const r: ViesLookupResult = await clientsApi.lookupVies(dic)
+    if (request !== viesRequest) return
     if (r.valid) {
       viesResult.value = { status: 'valid', dic, name: r.name }
     } else {
       viesResult.value = { status: 'invalid', dic, message: r.source === 'error' ? t('invoice.vies.service_unavailable') : t('invoice.vies.not_valid') }
     }
   } catch (e: any) {
+    if (request !== viesRequest) return
     viesResult.value = { status: 'error', dic, message: e?.response?.data?.error?.message || t('invoice.vies.verify_error') }
   }
 }
@@ -3593,27 +3599,22 @@ useWindowTitle(
                   <span class="hidden sm:inline">{{ t('client.partner_info.new_short') }}</span>
                 </button>
               </div>
-              <PartnerIdentityLine :client="selectedClient ?? null" :document-has-vat="computed_totals.vat !== 0" />
-              <!-- VIES výsledek -->
-              <div v-if="viesResult" class="mt-1 text-xs flex items-start gap-1.5">
-                <template v-if="viesResult.status === 'checking'">
-                  <span class="text-neutral-500">{{ t('invoice.vies.checking', { dic: viesResult.dic }) }}</span>
-                </template>
-                <template v-else-if="viesResult.status === 'valid'">
-                  <svg class="w-4 h-4 text-success-600 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                  <span class="text-success-600">{{ t('invoice.vies.valid', { dic: viesResult.dic }) }}<span v-if="viesResult.name" class="text-neutral-500"> - {{ viesResult.name }}</span></span>
-                </template>
-                <template v-else-if="viesResult.status === 'invalid'">
-                  <svg class="w-4 h-4 text-danger-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                  <span class="text-danger-500">{{ t('common.dic') }} <span class="font-mono">{{ viesResult.dic }}</span>: {{ viesResult.message }}</span>
-                </template>
-                <template v-else-if="viesResult.status === 'error'">
-                  <span class="text-warning-600">⚠ {{ viesResult.message }}</span>
-                </template>
-                <template v-else-if="viesResult.status === 'no_dic'">
-                  <span class="text-neutral-400">{{ t('invoice.vies.no_dic') }}</span>
-                </template>
-              </div>
+              <PartnerIdentityLine :client="selectedClient ?? null" :document-has-vat="computed_totals.vat !== 0">
+                <span v-if="viesResult && viesResult.status !== 'no_dic'" data-test="client-vies" class="inline-flex items-center gap-1 align-bottom" :title="viesResult.name || undefined">
+                  <template v-if="viesResult.status === 'checking'">
+                    <span class="text-neutral-400">{{ t('invoice.vies.checking_short') }}</span>
+                  </template>
+                  <template v-else-if="viesResult.status === 'valid'">
+                    <svg class="w-3.5 h-3.5 text-success-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    <span class="text-success-600">{{ t('invoice.vies.valid_short') }}</span>
+                  </template>
+                  <template v-else-if="viesResult.status === 'invalid'">
+                    <svg class="w-3.5 h-3.5 text-danger-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <span class="text-danger-500">{{ viesResult.message }}</span>
+                  </template>
+                  <span v-else class="text-warning-600">⚠ {{ viesResult.message }}</span>
+                </span>
+              </PartnerIdentityLine>
             </div>
             <!-- Cenová hladina dokladu: přepíše hladinu odběratele pro nacenění skladových řádků
                  (např. expresní vs. standardní objednávka). Ruční ceny řádků se nemění. -->

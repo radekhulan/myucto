@@ -28247,7 +28247,9 @@
       "no_dic": "Klient nemá vyplněné DIČ",
       "not_valid": "není platné v systému VIES",
       "service_unavailable": "VIES služba nedostupná",
-      "verify_error": "Chyba při ověření"
+      "verify_error": "Chyba při ověření",
+      "checking_short": "ověřuji ve VIES…",
+      "valid_short": "ověřeno ve VIES"
     },
     "wr_title_with_date": "Výkaz víceprací - {date}",
     "wr_delete_failed": "Smazání výkazu selhalo",

@@ -39,5 +39,9 @@ const parts = computed<PartnerIdentityPart[]>(() => {
       <span v-if="i > 0" aria-hidden="true"> · </span>
       <span :data-test="`partner-identity-${p.key}`" :class="p.warn ? 'text-warning-700 font-medium' : ''" :title="p.title">{{ p.text }}</span>
     </template>
+    <template v-if="$slots.default">
+      <span aria-hidden="true"> · </span>
+      <slot />
+    </template>
   </p>
 </template>
