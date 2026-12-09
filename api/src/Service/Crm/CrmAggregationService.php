@@ -1744,6 +1744,24 @@ final class CrmAggregationService
             }
         }
 
+        // 4b2. EET OFF: přihlášení k přirážce místo evidence tržeb se podává do 10. dne
+        // roku a pozdní oznámení je neúčinné. Vedení EET je volba firmy, proto jde
+        // upozornění trvale skrýt (Netýká se mě).
+        if (!$this->isFullyDismissed($dismissals, 'eet_off_deadline')) {
+            $eetOff = $this->eetOffDeadlineItem($supplierId, $nowDt);
+            if ($eetOff !== null) {
+                $items[] = $eetOff;
+            }
+        }
+
+        // 4b3. Pokladní certifikát EET: bez platného certifikátu se evidence tržeb zastaví.
+        if (!$this->isFullyDismissed($dismissals, 'eet_certificate_expiry', historicalAsForever: false)) {
+            $eetCertificate = $this->eetCertificateExpiryItem($supplierId, $nowDt);
+            if ($eetCertificate !== null) {
+                $items[] = $eetCertificate;
+            }
+        }
+
         // 4c. Doplatek DPPO se tady ZÁMĚRNĚ NEPOČÍTÁ — má vlastní endpoint,
         //     viz taxBalanceDueItem(). Je to živá projekce závěrkových operací přes
         //     celý rok a naměřeno dělala 444 z 473 ms celého feedu, tedy 94 %.
@@ -3176,12 +3194,126 @@ final class CrmAggregationService
      * Dynamické typy s ID (`bank_sync_error_<id>`, `bank_statement_processing_<id>`)
      * se skrývat nedají a jsou proto označené `dismissible => false`.
      */
+    /** Kolik dní před koncem platnosti pokladního certifikátu EET upozorňovat. */
+    private const EET_CERTIFICATE_NOTICE_DAYS = 30;
+
+    /**
+     * Upozornění na konec platnosti pokladního certifikátu EET. Jen u firmy se zapnutou
+     * evidencí a jen pro certifikát jejího prostředí; rozhoduje nejdéle platný aktivní
+     * certifikát, takže po nahrání nového upozornění samo zmizí. CA EET doporučuje
+     * požádat o nový certifikát 2 až 3 týdny předem.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function eetCertificateExpiryItem(int $supplierId, \DateTimeImmutable $now): ?array
+    {
+        if (!$this->db->hasTable('eet_settings') || !$this->db->hasTable('eet_certificates')) {
+            return null;
+        }
+        $pdo = $this->db->pdo();
+        $settings = $pdo->prepare('SELECT enabled, environment FROM eet_settings WHERE supplier_id = ?');
+        $settings->execute([$supplierId]);
+        $row = $settings->fetch(\PDO::FETCH_ASSOC) ?: [];
+        if (empty($row['enabled'])) {
+            return null;
+        }
+        $environment = (string) $row['environment'];
+
+        $cert = $pdo->prepare(
+            "SELECT MAX(not_after) FROM eet_certificates
+              WHERE supplier_id = ? AND environment = ? AND status = 'active'"
+        );
+        $cert->execute([$supplierId, $environment]);
+        $notAfter = $cert->fetchColumn();
+        if ($notAfter === false || $notAfter === null) {
+            return null;
+        }
+        $expiresAt = new \DateTimeImmutable((string) $notAfter);
+        $seconds = $expiresAt->getTimestamp() - $now->getTimestamp();
+        $days = (int) floor($seconds / 86400);
+        if ($days >= self::EET_CERTIFICATE_NOTICE_DAYS) {
+            return null;
+        }
+        $label = $environment === 'playground' ? ' (playground)' : '';
+
+        return [
+            'type'     => 'eet_certificate_expiry',
+            'severity' => $days < 7 ? 'high' : 'medium',
+            'title'    => $seconds <= 0
+                ? sprintf('Pokladní certifikát EET%s vypršel %s', $label, $expiresAt->format('j. n. Y'))
+                : sprintf('Pokladní certifikát EET%s platí do %s', $label, $expiresAt->format('j. n. Y')),
+            'hint'     => $seconds <= 0
+                ? 'Bez platného certifikátu se tržby neodešlou. V MOJE eet požádejte o nový certifikát a nahrajte ho v Nastavení EET.'
+                : 'V MOJE eet požádejte o nový certifikát (doporučeno 2 až 3 týdny předem) a nahrajte ho v Nastavení EET.',
+            'link'     => '/eet/settings',
+            'days'     => max($days, 0),
+        ];
+    }
+
+    /** Okno upozornění na přihlášení k EET OFF (dní před lhůtou). */
+    private const EET_OFF_NOTICE_DAYS = 45;
+
+    /**
+     * Upozornění na lhůtu pro přihlášení k režimu EET OFF (přirážka k paušální záloze
+     * místo evidence tržeb). Režim je jen pro fyzické osoby v 1. pásmu paušálního
+     * režimu; oznámení se podává do 10. dne zdaňovacího období (posun na pracovní den)
+     * a po lhůtě je neúčinné, proto se po termínu už neukazuje. Firma, která tržby
+     * eviduje (zapnutá evidence ve standardním režimu) nebo je z evidence vyňatá,
+     * upozornění nedostane.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function eetOffDeadlineItem(int $supplierId, \DateTimeImmutable $now): ?array
+    {
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare('SELECT taxpayer_type, flat_tax_band FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        if (($row['taxpayer_type'] ?? '') !== 'fo' || ($row['flat_tax_band'] ?? 'none') !== 'band1') {
+            return null;
+        }
+
+        if ($this->db->hasTable('eet_settings')) {
+            $eet = $pdo->prepare('SELECT enabled, regime FROM eet_settings WHERE supplier_id = ?');
+            $eet->execute([$supplierId]);
+            $settings = $eet->fetch(\PDO::FETCH_ASSOC) ?: [];
+            $regime = (string) ($settings['regime'] ?? 'standard');
+            if ($regime === 'exempt' || ($regime === 'standard' && !empty($settings['enabled']))) {
+                return null;
+            }
+        }
+
+        $today = new \DateTimeImmutable($now->format('Y-m-d'));
+        $year = (int) $today->format('Y');
+        $deadline = CzechWorkingDays::shiftToWorkingDay(new \DateTimeImmutable(sprintf('%04d-01-10', $year)));
+        if ($today > $deadline) {
+            $year++;
+            $deadline = CzechWorkingDays::shiftToWorkingDay(new \DateTimeImmutable(sprintf('%04d-01-10', $year)));
+        }
+        $days = (int) $today->diff($deadline)->format('%r%a');
+        if ($days < 0 || $days > self::EET_OFF_NOTICE_DAYS) {
+            return null;
+        }
+
+        return [
+            'type'     => 'eet_off_deadline',
+            'severity' => $days <= 7 ? 'high' : 'medium',
+            'title'    => sprintf('EET OFF na rok %d: oznámení do %s', $year, $deadline->format('j. n. Y')),
+            'hint'     => 'Místo evidence tržeb se lze přihlásit k přirážce 1 400 Kč měsíčně k paušální záloze '
+                . '(1. pásmo paušálu, loňské příjmy do 1 mil. Kč). Oznámení se podává finančnímu úřadu, '
+                . 'pozdější podání je neúčinné. Pokud EET OFF nechcete nebo tržby evidovat nemusíte, upozornění skryjte.',
+            'link'     => '/eet/settings',
+            'days'     => $days,
+        ];
+    }
+
     public const DISMISSIBLE_ITEM_TYPES = [
         'overdue_invoices', 'bank_unmatched', 'recurring_due', 'overdue_payables',
         'purchase_drafts', 'unbooked_documents', 'journal_integrity', 'tax_deadline', 'kh_deadline',
         'shv_deadline', 'churn_risk', 'dppo_balance_due', 'tax_advance_due',
         'purchase_approvals_pending', 'purchase_approvals_rejected', 'bank_notice_unprocessed', 'pwa_install',
         'license', 'proforma_awaiting_document', 'accounting_period_missing', 'jmhz_unsent', 'vat_payment',
+        'eet_off_deadline', 'eet_certificate_expiry',
     ];
 
     /**

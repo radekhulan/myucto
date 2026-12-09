@@ -18,7 +18,7 @@ final class EetSigningCredential
     /**
      * Politika pokladního certifikátu (OID) podle provozních informací:
      * 1.2.203.19122063.10.1.* = produkce, ostatní větve .10.* = neprodukční
-     * (dokumenty uvádějí .10.4, skutečné playground certifikáty nesou .10.2).
+     * (playground .10.2.102.0.1 podle provozních informací 1.2 z 11. 11. 2026).
      */
     private const POLICY_PRODUCTION = '1.2.203.19122063.10.1.';
     private const POLICY_ROOT = '1.2.203.19122063.10.';

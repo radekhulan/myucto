@@ -70,7 +70,7 @@ final class EetDiagnosticsService
             'ok' => $sent->outcome === EetOutcome::VerificationOk,
             'outcome' => $sent->outcome->value,
             'error_code' => $sent->errorCode,
-            'message' => $sent->errorMessage,
+            'message' => self::withLaunchNote($sent->errorMessage, $environment, $sent->outcome),
             'duration_ms' => $sent->durationMs,
             'environment' => $environment->value,
             'device_id' => (int) $device['id'],
@@ -116,5 +116,25 @@ final class EetDiagnosticsService
             }
         }
         throw new EetException(EetException::NOT_CONFIGURED, 'Firma nemá žádné aktivní zařízení EET.', 422);
+    }
+
+    /**
+     * Produkce EET 2.0 se pro veřejnost spouští do 1. 1. 2027 (Přístupové a provozní
+     * informace 1.2, 11. 11. 2026). Do té doby server shodí každé TLS spojení, takže holá
+     * chyba cURL by vypadala jako chyba nastavení.
+     */
+    private const PRODUCTION_PUBLIC_LAUNCH = '2027-01-01';
+
+    private static function withLaunchNote(?string $message, EetEnvironment $environment, EetOutcome $outcome): ?string
+    {
+        if ($environment !== EetEnvironment::Production || $outcome !== EetOutcome::TransportError
+            || (new \DateTimeImmutable('today')) >= new \DateTimeImmutable(self::PRODUCTION_PUBLIC_LAUNCH)
+        ) {
+            return $message;
+        }
+        $note = 'Produkční prostředí EET se pro veřejnost spouští do 1. 1. 2027 a do té doby spojení odmítá. '
+            . 'Nastavení zatím ověřte na playgroundu.';
+
+        return $message === null || $message === '' ? $note : $message . ' ' . $note;
     }
 }

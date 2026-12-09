@@ -29,14 +29,17 @@ final class EetTestPki
     }
 
     /** Certifikát se stejnými znaky jako podpisový certifikát správce daně na playgroundu. */
-    public static function taxAuthority(string $commonName = 'NEOSTRE - playground prostredi EET', string $organizationId = 'NTRCZ-72080043'): array
-    {
-        return self::$cache['fs-' . $commonName . $organizationId] ??= self::issue([
+    public static function taxAuthority(
+        string $commonName = 'NEOSTRE - playground prostredi EET',
+        string $organizationId = 'NTRCZ-72080043',
+        string $section = 'v3_tax_authority',
+    ): array {
+        return self::$cache['fs-' . $commonName . $organizationId . $section] ??= self::issue([
             'commonName' => $commonName,
             'countryName' => 'CZ',
             'organizationName' => 'Synthetic Tax Authority',
             'organizationIdentifier' => $organizationId,
-        ], self::ca(), 'v3_leaf', 2);
+        ], self::ca(), $section, 2);
     }
 
     /** Pokladní certifikát; `$section` určuje politiku (playground / produkce / žádná). */
@@ -121,6 +124,10 @@ final class EetTestPki
                 '[v3_leaf]',
                 'basicConstraints = CA:FALSE',
                 'keyUsage = critical,digitalSignature,nonRepudiation',
+                '[v3_tax_authority]',
+                'basicConstraints = CA:FALSE',
+                'keyUsage = critical,digitalSignature,nonRepudiation',
+                'certificatePolicies = 1.3.6.1.4.1.23624.10.1.71.1.1',
                 '[v3_cashier_pg]',
                 'basicConstraints = CA:FALSE',
                 'certificatePolicies = 1.2.203.19122063.10.2.102.0.1',

@@ -181,6 +181,16 @@ final class SoapEetTransportTest extends TestCase
         self::assertSame('certificate_not_tax_authority', $result->signatureFailure);
     }
 
+    public function testTaxAuthorityCertificateWithoutSigningPolicyIsRejected(): void
+    {
+        $uuid = EetMessageHeader::uuidV4();
+        $xml = EetTestPki::signedResponse(self::confirmation($uuid), EetTestPki::taxAuthority(section: 'v3_leaf'));
+        $result = self::send(self::transport(new EetHttpResponse(200, $xml), new EetResponseVerifier([EetTestPki::caFile()]), null), self::header($uuid));
+
+        self::assertSame(EetOutcome::InvalidResponse, $result->outcome);
+        self::assertSame('certificate_policy_mismatch', $result->signatureFailure);
+    }
+
     public function testUnsignedConfirmationIsInvalid(): void
     {
         $uuid = EetMessageHeader::uuidV4();

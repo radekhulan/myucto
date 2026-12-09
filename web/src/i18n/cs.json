@@ -27207,7 +27207,13 @@
     "book_short": "Kniha",
     "field_hint_show": "Zobrazit nápovědu",
     "field_hint_more": "Více",
-    "field_hint_less": "Méně"
+    "field_hint_less": "Méně",
+    "ruian": {
+      "placeholder": "Napište adresu nebo kód adresního místa",
+      "empty": "Adresa nenalezena, zkuste ulici, číslo a obec",
+      "error": "Registr adres ČÚZK teď neodpovídá, zadejte kód ručně",
+      "clear": "Zrušit adresní místo"
+    }
   },
   "markdown_editor": {
     "bold": "Tučně",
@@ -34004,7 +34010,8 @@
       "breakdown_cancelled_with_entry": "Storno s aktivním zápisem",
       "breakdown_accounting_activation": "Průvodce aktivací účetnictví",
       "breakdown_bank_posting_wizard": "Průvodce zaúčtováním banky",
-      "breakdown_accounting_periods": "Účetní období ručně"
+      "breakdown_accounting_periods": "Účetní období ručně",
+      "not_relevant": "Netýká se mě"
     },
     "tax_calendar": {
       "title": "Daňový kalendář",
@@ -47157,6 +47164,7 @@
       "no_number": "Čeká na DIS+",
       "dis_section": "Údaje pro oznámení v DIS+",
       "dis_hint": "Potřebné pro hromadný import do DIS+. Adresu zadejte kódem adresního místa RÚIAN, nebo ulicí, číslem, obcí a PSČ.",
+      "change_deadline_hint": "Změnu údajů oznámené jednotky je třeba oznámit v DIS+ do 15 dnů (§ 15 odst. 3 zákona o evidenci tržeb).",
       "nace_code": "Převažující činnost (CZ-NACE)",
       "nace_hint": "Číselný kód činnosti, např. 47190.",
       "activity_note": "Upřesnění činnosti",

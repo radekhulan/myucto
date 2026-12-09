@@ -27207,7 +27207,13 @@
     "book_short": "Book",
     "field_hint_show": "Show help",
     "field_hint_more": "More",
-    "field_hint_less": "Less"
+    "field_hint_less": "Less",
+    "ruian": {
+      "placeholder": "Type an address or the address point code",
+      "empty": "Address not found, try street, number and municipality",
+      "error": "The ČÚZK address registry is not responding, enter the code manually",
+      "clear": "Clear address point"
+    }
   },
   "markdown_editor": {
     "bold": "Bold",
@@ -34004,7 +34010,8 @@
       "breakdown_cancelled_with_entry": "Cancelled with active entry",
       "breakdown_accounting_activation": "Accounting activation wizard",
       "breakdown_bank_posting_wizard": "Bank posting wizard",
-      "breakdown_accounting_periods": "Fiscal periods manually"
+      "breakdown_accounting_periods": "Fiscal periods manually",
+      "not_relevant": "Not relevant to me"
     },
     "tax_calendar": {
       "title": "Tax calendar",
@@ -47157,6 +47164,7 @@
       "no_number": "Awaiting DIS+",
       "dis_section": "Details for notification in DIS+",
       "dis_hint": "Required for bulk import into DIS+. Enter the address as a RÚIAN address point code, or as street, number, municipality and postcode.",
+      "change_deadline_hint": "A change to the details of a notified unit must be reported in DIS+ within 15 days (Section 15(3) of the Sales Registration Act).",
       "nace_code": "Main activity (CZ-NACE)",
       "nace_hint": "Numeric activity code, e.g. 47190.",
       "activity_note": "Activity details",

@@ -8,7 +8,7 @@ namespace MyInvoice\Service\Eet;
  * Údaje evidenční jednotky pro oznámení v DIS+ a jejich hromadný import.
  *
  * Zdroj: GFŘ, „Import evidenčních jednotek EET – popis struktury CSV souboru"
- * (verze 3. 11. 2026) a § 15 odst. 2 zákona č. 180/2026 Sb. CSV má 16 sloupců
+ * (verze 26. 11. 2026, proti 3. 11. 2026 jen textové úpravy) a § 15 odst. 2 zákona č. 180/2026 Sb. CSV má 16 sloupců
  * v předepsaném pořadí, oddělovač „;", bez záhlaví, nejvýš 500 řádků; texty
  * nesmí obsahovat „;" ani „|" a musí jít uložit v ISO-8859-2.
  */

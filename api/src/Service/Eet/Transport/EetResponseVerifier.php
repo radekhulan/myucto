@@ -14,7 +14,10 @@ namespace MyInvoice\Service\Eet\Transport;
  * 3. Certifikát platí v okamžiku ověření.
  * 4. Certifikát patří správci daně: I.CA vydává certifikáty komukoli, takže sám
  *    řetěz nestačí — `organizationIdentifier` musí být GFŘ (NTRCZ-72080043).
- * 5. Certifikát odpovídá prostředí: playground podepisuje certifikátem s CN
+ * 5. Certifikát nese politiku I.CA pro podpis potvrzení správcem daně
+ *    (`1.3.6.1.4.1.23624.10.1.71.1.1`, Přístupové a provozní informace 1.2 z 11. 11. 2026,
+ *    kap. 3.3, shodně pro playground i produkci). GFŘ má od I.CA i jiné certifikáty.
+ * 6. Certifikát odpovídá prostředí: playground podepisuje certifikátem s CN
  *    „NEOSTRE - playground prostredi EET“; potvrzení s ním nesmí projít jako
  *    produkční a naopak.
  *
@@ -24,6 +27,7 @@ namespace MyInvoice\Service\Eet\Transport;
 final class EetResponseVerifier
 {
     public const TAX_AUTHORITY_ORGANIZATION_ID = 'NTRCZ-72080043';
+    public const TAX_AUTHORITY_SIGNING_POLICY = '1.3.6.1.4.1.23624.10.1.71.1.1';
 
     /**
      * @param list<string> $trustFiles PEM soubory kotev (kořen + zprostředkující CA)
@@ -71,6 +75,9 @@ final class EetResponseVerifier
         $organization = self::subjectValue($parsed, 'organizationIdentifier');
         if ($organization !== $this->organizationIdentifier) {
             throw new EetSignatureException('certificate_not_tax_authority', 'Potvrzení nepodepsal certifikát správce daně.');
+        }
+        if (!self::hasPolicy($parsed, self::TAX_AUTHORITY_SIGNING_POLICY)) {
+            throw new EetSignatureException('certificate_policy_mismatch', 'Certifikát podepisujícího nemá politiku správce daně pro podpis potvrzení.');
         }
         $commonName = self::subjectValue($parsed, 'CN') ?? '';
         $isTestCertificate = stripos($commonName, 'playground') !== false || stripos($commonName, 'NEOSTRE') !== false;
@@ -141,6 +148,14 @@ final class EetResponseVerifier
     private static function validAt(array $parsed, int $at): bool
     {
         return $at >= (int) ($parsed['validFrom_time_t'] ?? PHP_INT_MAX) && $at <= (int) ($parsed['validTo_time_t'] ?? 0);
+    }
+
+    /** @param array<string,mixed> $parsed */
+    private static function hasPolicy(array $parsed, string $oid): bool
+    {
+        $policies = (string) ($parsed['extensions']['certificatePolicies'] ?? '');
+
+        return preg_match('/(?:^|\s)Policy:\s*' . preg_quote($oid, '/') . '(?:\s|$)/', $policies) === 1;
     }
 
     /** @param array<string,mixed> $parsed */

@@ -300,6 +300,11 @@ watch(() => props.messagesOnly, async (messagesOnly) => {
           <RouterLink v-if="item.type !== PWA_INSTALL_ITEM_TYPE" :to="item.link" class="text-neutral-400 hover:text-primary-700 p-1 transition-transform hover:translate-x-0.5" :title="t('crm.action_items.go_to')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
           </RouterLink>
+          <button v-if="item.type === 'eet_off_deadline' && auth.canWrite('dashboard')" type="button" data-test="action-item-not-relevant"
+            @click.stop="dismissItem(item.type, 'forever')"
+            class="text-xs text-neutral-500 hover:text-neutral-800 px-2 py-1 rounded hover:bg-neutral-100 whitespace-nowrap">
+            {{ t('crm.action_items.not_relevant') }}
+          </button>
           <button v-if="item.type === PWA_INSTALL_ITEM_TYPE" type="button" @click.stop="dismissItem(item.type, 'forever')"
             class="text-neutral-400 hover:text-neutral-700 p-1 rounded hover:bg-neutral-100"
             :title="t('crm.action_items.pwa_install_hide')" :aria-label="t('crm.action_items.pwa_install_hide')">

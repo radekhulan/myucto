@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RuianAddressSelect from '@/components/ui/RuianAddressSelect.vue'
 import { computed, onActivated, onMounted, reactive, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -1107,6 +1108,7 @@ const th = 'px-3 py-2 text-left font-medium'
       <div class="mt-4 border-t border-neutral-200 pt-3" data-test="eet-unit-dis">
         <h3 class="text-sm font-semibold">{{ t('eet.units.dis_section') }}</h3>
         <p class="mb-3 text-xs text-neutral-500">{{ t('eet.units.dis_hint') }}</p>
+        <p v-if="unitForm.id !== null && unitForm.notified_to_fs" class="mb-3 text-xs text-warning-700" data-test="eet-unit-change-deadline">{{ t('eet.units.change_deadline_hint') }}</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div :class="formLabel">
             <label :for="naceCodeId">{{ t('eet.units.nace_code') }}</label>
@@ -1125,7 +1127,7 @@ const th = 'px-3 py-2 text-left font-medium'
           <template v-if="unitHasAddress">
             <label :class="[formLabel, 'sm:col-span-2']">
               <span>{{ t('eet.units.ruian_code') }}</span>
-              <input v-model="unitForm.ruian_code" type="text" inputmode="numeric" maxlength="9" :class="formInput" />
+              <RuianAddressSelect v-model="unitForm.ruian_code" :input-class="formInput" />
             </label>
             <template v-if="unitForm.ruian_code.trim() === ''">
               <label :class="formLabel">
