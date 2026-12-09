@@ -646,6 +646,12 @@ final class ErrorCatalog
         'Měnu nelze smazat — je použita v jiných záznamech.' => 'The currency cannot be deleted because other records use it.',
         'Šifrované osobní údaje nejde přečíst, protože tato instalace nemá šifrovací klíč, kterým byly uložené. Nejde o chybu v datech, ale o nastavení instalace: správce instalace musí do její konfigurace vrátit původní šifrovací klíč. Do té doby nejde připravit podání ani zobrazit údaje, které šifrované osobní údaje potřebují.' => 'Encrypted personal data cannot be read because this installation does not have the encryption key it was stored with. This is not a data error but an installation setting: the installation administrator must restore the original encryption key in its configuration. Until then, filings and data that need the encrypted personal data cannot be prepared or shown.',
         'Databáze odmítla zápis, protože databázový účet, pod kterým běží její triggery, k ní nemá potřebná práva nebo na serveru neexistuje. Typicky se to stane po obnově databáze z jiného serveru. Nejde o chybu v datech, ale o nastavení instalace: správce instalace spustí php api/bin/migrate.php --repair-definers (náhled) a potom totéž s --apply, nebo účtu přidělí práva k této databázi.' => 'The database refused the write because the database account its triggers run under has no privileges on it or does not exist on the server. This typically happens after restoring the database from another server. This is not a data error but an installation setting: the installation administrator runs php api/bin/migrate.php --repair-definers (preview) and then the same with --apply, or grants the account privileges on this database.',
+        'AI návrh teď není dostupný.' => 'An AI suggestion is not available right now.',
+        'AI navrhlo kontaci, která neodpovídá směru transakce nebo účetní osnově.' => 'AI suggested a posting that does not match the transaction direction or the chart of accounts.',
+        'AI navrhlo účet, který v účtové osnově nelze použít.' => 'AI suggested an account that cannot be used in the chart of accounts.',
+        'AI si návrhem není dost jisté.' => 'AI is not confident enough about the suggestion.',
+        'Pohyb je před začátkem vedení účetnictví.' => 'The transaction is before the start of bookkeeping.',
+        'Účetnictví firmy ještě není aktivní.' => 'Bookkeeping for this company is not active yet.',
     ];
 
     /**

@@ -15,7 +15,7 @@ import { ref, computed, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   accountingApi, postingErrorMessage,
-  type PostingPreview, type ChartAccount, type JournalTemplateSummary,
+  type PostingPreview, type ChartAccount, type JournalTemplateSummary, type PurchaseAiSuggestion,
 } from '@/api/accounting'
 import Modal from '../ui/Modal.vue'
 import DateInput from '../ui/DateInput.vue'
@@ -24,6 +24,9 @@ import { btnOutline, btnFilled } from '../ui/buttonStyles'
 import { formatMoney } from '@/composables/useFormat'
 import { expenseRulesApi, type ExpenseKind } from '@/api/expenseRules'
 import { useToast } from '@/composables/useToast'
+import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
+import { apiErrorCode } from '@/api/errors'
+import ConfidenceLabel from '../automation/ConfidenceLabel.vue'
 
 const props = defineProps<{
   open: boolean
@@ -160,7 +163,7 @@ const aiOpen = ref(false)
 const aiQuery = ref('')
 const aiLoading = ref(false)
 const aiError = ref('')
-const aiSuggestion = ref<{ debit_account_code: string; reasoning: string } | null>(null)
+const aiSuggestion = ref<PurchaseAiSuggestion | null>(null)
 
 async function askAi(): Promise<void> {
   const q = aiQuery.value.trim()
@@ -170,8 +173,13 @@ async function askAi(): Promise<void> {
   aiSuggestion.value = null
   try {
     aiSuggestion.value = await accountingApi.purchaseAiSuggest(props.docId, q)
-  } catch (e: any) {
-    aiError.value = t('accounting.posting_preview.ai_unavailable')
+  } catch (e: unknown) {
+    const code = apiErrorCode(e)
+    aiError.value = code === 'invalid_accounts'
+      ? t('accounting.posting_preview.ai_invalid_accounts')
+      : code === 'low_confidence'
+        ? t('accounting.posting_preview.ai_low_confidence')
+        : t('accounting.posting_preview.ai_unavailable')
   } finally {
     aiLoading.value = false
   }
@@ -182,10 +190,16 @@ async function askAi(): Promise<void> {
  * řádky (DPH, závazek) plynou z dokladu a model do nich co mluvit nemá.
  */
 function applyAiSuggestion(): void {
-  const code = aiSuggestion.value?.debit_account_code
-  if (!code) return
+  const suggestion = aiSuggestion.value
+  const code = suggestion?.debit_account_code
+  if (!suggestion || !code) return
   const target = lines.value.find(l => l.side === 'debit')
   if (target) target.account_code = code
+  // Použitý návrh se potvrdí: započte se do úspěšnosti AI a zaúčtování ho najde i tehdy,
+  // když účetní řádky ještě upraví. Selhání potvrzení nesmí zrušit už provedenou změnu řádku.
+  if (suggestion.suggestion_id) {
+    void purchaseInvoicesApi.acceptAiPostingSuggestion(suggestion.suggestion_id).catch(() => undefined)
+  }
 }
 
 async function load(date?: string): Promise<void> {
@@ -379,7 +393,8 @@ async function confirmPost(): Promise<void> {
             <p v-if="aiError" class="text-sm text-danger-600">{{ aiError }}</p>
             <div v-if="aiSuggestion" class="text-sm flex items-center gap-2">
               <span class="font-mono">{{ aiSuggestion.debit_account_code }}</span>
-              <span v-if="aiSuggestion.reasoning" class="text-neutral-500 truncate">{{ aiSuggestion.reasoning }}</span>
+              <ConfidenceLabel :confidence="aiSuggestion.confidence" :raw="aiSuggestion.raw_confidence" :band="aiSuggestion.confidence_band ?? 'review'" />
+              <span v-if="aiSuggestion.reasoning" class="text-neutral-500 truncate" :title="aiSuggestion.reasoning">{{ aiSuggestion.reasoning }}</span>
               <button type="button" class="text-primary-600 hover:underline text-xs ml-auto shrink-0"
                 @click="applyAiSuggestion">
                 {{ t('accounting.posting_preview.ai_apply') }}

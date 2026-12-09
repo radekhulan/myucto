@@ -31,6 +31,12 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 final class PurchaseAiSuggestionAction
 {
+    /** Důvody, proč automatický návrh (bez dotazu) nevznikl a editor nemá co hlásit. */
+    private const AUTO_QUIET = [
+        'ai_disabled', 'dpa_not_confirmed', 'residency_conflict', 'source_muted', 'daily_limit',
+        'previously_rejected', 'low_confidence', 'not_draft', 'items_decided', 'vendor_history',
+    ];
+
     public function __construct(
         private readonly AiSuggestionService $service,
         private readonly AiProviderHttpClient $provider,
@@ -55,18 +61,35 @@ final class PurchaseAiSuggestionAction
             return Json::error($response, 'forbidden', 'Nemáte oprávnění účtovat.', 403);
         }
         $query = trim((string) (((array) ($request->getParsedBody() ?? []))['query'] ?? ''));
-        if (mb_strlen($query) < 3 || mb_strlen($query) > 500) {
+        if ($query !== '' && (mb_strlen($query) < 3 || mb_strlen($query) > 500)) {
             return Json::error($response, 'validation_failed', 'Dotaz musí mít 3 až 500 znaků.', 422);
         }
 
         $supplierId = (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);
-        $result = $this->service->suggestPurchaseNow($supplierId, (int) $args['id'], $query);
+        // Bez dotazu jde o návrh pro editor konceptu: čekající návrh, jinak deterministika,
+        // KNN a teprve potom model. Když návrh není potřeba nebo není k dispozici, není to
+        // chyba editoru, odpověď nese jen důvod.
+        $result = $this->service->suggestPurchaseNow($supplierId, (int) $args['id'], $query === '' ? null : $query);
         if (($result['ok'] ?? false) !== true) {
-            $code = (string) ($result['error'] ?? 'ai_unavailable');
-            $status = $code === 'not_found' ? 404
-                : (in_array($code, ['ai_disabled', 'dpa_not_confirmed', 'source_muted', 'residency_conflict', 'daily_limit', 'stale_document'], true) ? 409 : 502);
+            $error = (string) ($result['error'] ?? 'ai_unavailable');
+            [$code, $detail] = array_pad(explode(':', $error, 2), 2, '');
+            if ($query === '' && in_array($code, self::AUTO_QUIET, true)) {
+                return Json::ok($response, ['suggestion_id' => null, 'reason' => $code]);
+            }
+            $status = match (true) {
+                $code === 'not_found' => 404,
+                in_array($code, ['invalid_accounts', 'low_confidence'], true) => 422,
+                in_array($code, ['ai_disabled', 'dpa_not_confirmed', 'source_muted', 'residency_conflict', 'daily_limit',
+                    'stale_document', 'not_draft', 'previously_rejected'], true) => 409,
+                default => 502,
+            };
+            $message = match ($code) {
+                'invalid_accounts' => 'AI navrhlo účet, který v účtové osnově nelze použít.',
+                'low_confidence' => 'AI si návrhem není dost jisté.',
+                default => 'AI návrh teď není dostupný.',
+            };
 
-            return Json::error($response, $code, 'AI návrh teď není dostupný.', $status);
+            return Json::error($response, $code, $message, $status, $detail !== '' ? ['detail' => $detail] : []);
         }
 
         $item = (array) ($result['suggestion'] ?? []);
@@ -77,6 +100,9 @@ final class PurchaseAiSuggestionAction
             'debit_account_code' => (string) ($payload['debit_account_code'] ?? ''),
             'reasoning'          => (string) ($item['reasoning'] ?? ''),
             'confidence'         => (float) ($item['confidence'] ?? 0),
+            'raw_confidence'     => isset($item['raw_confidence']) ? (float) $item['raw_confidence'] : null,
+            'confidence_band'    => $item['confidence_band'] ?? null,
+            'source'             => (string) ($item['source'] ?? ''),
         ]);
     }
 }

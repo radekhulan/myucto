@@ -21431,7 +21431,9 @@
       "ai_hint": "Doplňte souvislost, kterou z faktury není vidět - právě ta rozhoduje o nákladovém účtu.",
       "ai_placeholder": "např. nájem serverovny, ne kancelář",
       "ai_apply": "Použít účet",
-      "ai_unavailable": "AI návrh teď není dostupný."
+      "ai_unavailable": "AI návrh teď není dostupný.",
+      "ai_invalid_accounts": "AI navrhla účet, který v účtové osnově nelze použít. Zkuste souvislost popsat přesněji.",
+      "ai_low_confidence": "AI si návrhem není dost jistá. Zkuste souvislost popsat přesněji."
     },
     "posting_warnings": {
       "entry_date_outside_document_year": "Doklad byl zaúčtován, ale datum zápisu leží v jiném roce než DUZP. Ověřte, že účtování patří do správného období."
@@ -25630,6 +25632,14 @@
       "not_listed_title": "Účet na faktuře není mezi účty, které dodavatel zveřejnil v registru plátců DPH. Úhrada na nezveřejněný účet může založit ručení za DPH (§ 109 ZDPH).",
       "unreliable": "nespolehlivý plátce",
       "unreliable_title": "Dodavatel je v registru plátců DPH veden jako nespolehlivý plátce. Úhrada mu může založit ručení za DPH (§ 109 ZDPH)."
+    },
+    "vendor_history": {
+      "chip": "Jako minule: {account} · {hits}× z {total}",
+      "hint": "Účet z dříve zaúčtovaných dokladů tohoto dodavatele. Použije se jen na položky bez vlastního účtu a bez pravidla.",
+      "warning": "Položky by se zaúčtovaly na {fallback}, doklady tohoto dodavatele se ale dosud účtovaly na {account} ({hits}× z {total}).",
+      "fix": "Opravit na {account}",
+      "apply": "Použít",
+      "dismiss": "Skrýt"
     }
   },
   "payment_order": {
@@ -35737,6 +35747,10 @@
       "overpaid_verify": "Evidované platby faktury přesahují částku k úhradě, proto se úhrada nezaúčtovala automaticky - ověřte, zda nejde o dvojí úhradu.",
       "dimension_required": "Zápisu chybí povinná dimenze. Doplňte ji u pohybu (akce Dimenze) nebo v pravidle a návrh schvalte.",
       "unknown": "Položka vyžaduje ruční kontrolu."
+    },
+    "ai_band": {
+      "suggest": "Návrh AI (jistota {pct} %)",
+      "review": "Ke kontrole (jistota AI {pct} %)"
     }
   },
   "documentCompleteness": {

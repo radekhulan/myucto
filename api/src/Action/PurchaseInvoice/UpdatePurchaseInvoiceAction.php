@@ -531,7 +531,6 @@ final class UpdatePurchaseInvoiceAction
         if ($existing['status'] === 'draft' && !$preview) {
             AfterCommit::run($pdo, 'ai_suggestions.purchase.' . $id, function () use ($supplierId, $id): void {
                 $this->aiSuggestions->invalidatePurchase($supplierId, $id);
-                $this->aiSuggestions->enqueuePurchase($supplierId, $id);
             });
         }
 

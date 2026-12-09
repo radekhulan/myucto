@@ -28,6 +28,7 @@ final class AiSuggestionService
         private readonly AiAccountingScope $accountingScope,
         private readonly BankSettlementCaseDetector $settlementCases,
         private readonly BankPostingPreview $bankPreview,
+        private readonly \MyInvoice\Service\Accounting\Expense\SupplierPostingHistory $vendorHistory,
     ) {}
 
     /**
@@ -228,6 +229,9 @@ final class AiSuggestionService
         if ($pending !== null && $userQuery === null) {
             return ['ok' => true, 'suggestion' => $pending];
         }
+        if ($userQuery === null && ($decided = $this->purchaseDecidedWithoutAi($supplierId, $invoice)) !== null) {
+            return ['ok' => false, 'error' => $decided];
+        }
         $sanitized = $this->sanitizer->sanitizePurchaseInvoice($supplierId, $invoice, $userQuery);
         if (($sanitized['ok'] ?? false) !== true) {
             return ['ok' => false, 'error' => $sanitized['error'] ?? 'sanitize_failed'];
@@ -290,7 +294,9 @@ final class AiSuggestionService
             'source' => $source, 'payload' => [
                 'debit_account_code' => $result['debit'], 'expense_category_id' => $result['expense_category_id'] ?? null,
             ],
-            'input_hash' => hash('sha256', $currentSanitized['text']),
+            // Otisk dokladu BEZ dotazu: podle něj potvrzení a zaúčtování poznají, že se doklad
+            // od návrhu nezměnil ({@see purchaseInputHash()}), a dotaz do dokladu nepatří.
+            'input_hash' => $userQuery === null ? hash('sha256', $currentSanitized['text']) : $this->purchaseInputHash($supplierId, $purchaseId),
             'confidence' => min(AiConfidence::STORED_CAP, (float) $result['confidence']), 'raw_confidence' => $raw,
             'model' => $result['model'] ?? null,
             'provider' => $result['provider'] ?? null, 'prompt_version' => $source === 'llm' ? 'clf-pf-v1' : null,
@@ -306,6 +312,34 @@ final class AiSuggestionService
         return ['ok' => true, 'suggestion' => $this->suggestions->find($supplierId, $created['id'])];
     }
 
+    /**
+     * Deterministika má přednost před AI: když každá položka už nese účet, nebo historie
+     * dodavatele jednoznačně říká, kam jeho doklady patří ({@see SupplierPostingHistory}),
+     * model by jen draze zopakoval známou odpověď. Vrací kód důvodu, nebo null.
+     *
+     * @param array<string,mixed> $invoice
+     */
+    private function purchaseDecidedWithoutAi(int $supplierId, array $invoice): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT COUNT(*) total, SUM(expense_account_code IS NOT NULL AND expense_account_code<>"") with_account
+               FROM purchase_invoice_items WHERE purchase_invoice_id=?'
+        );
+        $stmt->execute([(int) $invoice['id']]);
+        $items = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['total' => 0, 'with_account' => 0];
+        if ((int) $items['total'] > 0 && (int) $items['total'] === (int) $items['with_account']) {
+            return 'items_decided';
+        }
+        $vendorId = (int) ($invoice['vendor_id'] ?? 0);
+        if ($vendorId > 0 && (string) ($invoice['document_kind'] ?? 'invoice') === 'invoice') {
+            $date = $invoice['tax_date'] ?? $invoice['issue_date'] ?? null;
+            if ($this->vendorHistory->forVendor($supplierId, $vendorId, $date !== null ? (string) $date : null, (int) $invoice['id']) !== null) {
+                return 'vendor_history';
+            }
+        }
+        return null;
+    }
+
     public function purchaseInputHash(int $supplierId, int $purchaseId): ?string
     {
         $invoice = $this->purchaseInvoice($supplierId, $purchaseId, false);
@@ -319,15 +353,6 @@ final class AiSuggestionService
     public function invalidatePurchase(int $supplierId, int $purchaseId): void
     {
         $this->suggestions->expireForEntity($supplierId, 'purchase_invoice', $purchaseId);
-    }
-
-    /**
-     * Doklad se přijal: čekající návrh už nikdo neuvidí (editor konceptu je zavřený), takže
-     * se uzavře jako nahrazený. Přijatý návrh zůstává — podle něj se doklad zaúčtuje.
-     */
-    public function closePendingOnReceive(int $supplierId, int $purchaseId): void
-    {
-        $this->suggestions->supersedePending($supplierId, 'purchase_invoice', $purchaseId);
     }
 
     public function scopeEnabled(int $supplierId, string $scope): bool

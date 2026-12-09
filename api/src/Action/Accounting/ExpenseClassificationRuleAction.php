@@ -8,10 +8,12 @@ use MyInvoice\Http\GuardsAccountingMode;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ExpenseClassificationRuleRepository;
+use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Service\Accounting\Expense\ExpenseClassificationService;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\Expense\ExpenseRuleText;
 use MyInvoice\Service\Accounting\Expense\RecurringPrepaidSuggestionService;
+use MyInvoice\Service\Accounting\Expense\SupplierPostingHistory;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\Product\ProductPostingDefaults;
 use MyInvoice\Service\ActivityLogger;
@@ -40,6 +42,8 @@ final class ExpenseClassificationRuleAction
         private readonly Connection $db,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
+        private readonly SupplierPostingHistory $history,
+        private readonly PostingRuleRepository $postingRules,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -139,6 +143,9 @@ final class ExpenseClassificationRuleAction
             'purchase_invoice_id' => $id,
             'items' => (object) $suggestions,
             'recurring_prepaid' => (object) $recurring,
+            'vendor_history' => $this->vendorHistory($supplierId, $id),
+            'default_account_code' => (string) ($this->postingRules->effectiveMap($supplierId)[ExpenseKind::Service->ruleKey()]['debit_account_code']
+                ?? ExpenseKind::Service->fallbackAccount()),
         ]);
     }
 
@@ -338,6 +345,22 @@ final class ExpenseClassificationRuleAction
             return null;
         }
         return (bool) filter_var($value, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /** @return array<string,mixed>|null */
+    private function vendorHistory(int $supplierId, int $id): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT vendor_id, COALESCE(tax_date, issue_date) dt FROM purchase_invoices
+              WHERE id = ? AND supplier_id = ? AND document_kind = "invoice" AND COALESCE(is_fixed_asset, 0) = 0'
+        );
+        $stmt->execute([$id, $supplierId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!is_array($row) || (int) ($row['vendor_id'] ?? 0) <= 0) {
+            return null;
+        }
+        $date = $row['dt'] !== null ? (string) $row['dt'] : null;
+        return $this->history->forVendor($supplierId, (int) $row['vendor_id'], $date, $id);
     }
 
     private function ownsPurchaseInvoice(int $supplierId, int $id): bool

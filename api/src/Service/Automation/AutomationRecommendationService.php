@@ -12,6 +12,7 @@ use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Service\Accounting\Bank\BankMessageNormalizer;
 use MyInvoice\Service\Accounting\Expense\ExpenseClassificationService;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
+use MyInvoice\Service\Accounting\Expense\SupplierPostingHistory;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
@@ -35,6 +36,7 @@ final class AutomationRecommendationService
         private readonly RuleProposalService $ruleProposals,
         private readonly BankPostingRuleRepository $bankRules,
         private readonly ExpenseClassificationRuleRepository $expenseRules,
+        private readonly SupplierPostingHistory $vendorHistory,
     ) {}
 
     /**
@@ -246,12 +248,11 @@ final class AutomationRecommendationService
                 abs((float) $row['unit_price_without_vat']) * ($rate > 0 ? $rate : 1.0),
                 (int) $row['acq_year'],
             );
-            if ($suggestion === null || $suggestion->nonDeductible || $suggestion->kind === ExpenseKind::FixedAsset) {
-                continue;
-            }
-
             $existingRule = null;
-            if ($suggestion->source === 'rule') {
+            if ($suggestion !== null && $suggestion->source === 'rule') {
+                if ($suggestion->nonDeductible || $suggestion->kind === ExpenseKind::FixedAsset) {
+                    continue;
+                }
                 $activeRules[$supplierId] ??= $this->expenseRules->activeFor($supplierId);
                 foreach ($activeRules[$supplierId] as $rule) {
                     $match = $this->classification->suggestFromRules(
@@ -265,37 +266,82 @@ final class AutomationRecommendationService
                     }
                 }
                 if ($existingRule === null || $existingRule['application_mode'] !== 'suggest') continue;
-            } elseif (!$suggestion->isAutoApplicable()) {
+                $key = $supplierId . '|review|' . $existingRule['id'];
+                $group = [
+                    'vendor_id' => $existingRule['vendor_client_id'],
+                    'criterion' => $existingRule['description_contains'] ?? $description,
+                    'expense_kind' => $suggestion->kind->value,
+                    'account' => $suggestion->accountCode ?? $this->accountForKind($supplierId, $suggestion->kind),
+                    'confidence' => $suggestion->confidence,
+                    'source' => $suggestion->source,
+                ];
+            } else {
+                // Primárním zdrojem je historie dodavatele (jak firma jeho doklady skutečně
+                // účtovala). Katalog klíčových slov jen u dodavatele bez historie: u dodavatele,
+                // kterého firma účtuje pokaždé jinak, by návrh z katalogu byl hádání.
+                $history = $vendorId !== null
+                    ? $this->vendorHistory->lookup($supplierId, $vendorId)
+                    : ['decision' => null, 'documents' => 0];
+                if ($history['decision'] !== null) {
+                    $activeRules[$supplierId] ??= $this->expenseRules->activeFor($supplierId);
+                    foreach ($activeRules[$supplierId] as $rule) {
+                        if ((int) ($rule['vendor_client_id'] ?? 0) === $vendorId) {
+                            continue 2;
+                        }
+                    }
+                    $account = (string) $history['decision']['account_code'];
+                    $key = implode('|', [$supplierId, 'history', $vendorId, $account]);
+                    $group = [
+                        'vendor_id' => $vendorId,
+                        'criterion' => null,
+                        'expense_kind' => (str_starts_with($account, '501') ? ExpenseKind::Material : ExpenseKind::Service)->value,
+                        'account' => $account,
+                        'confidence' => round($history['decision']['hits'] / max(1, $history['decision']['total']), 2),
+                        'source' => 'vendor_history',
+                        'history_hits' => (int) $history['decision']['hits'],
+                        'history_total' => (int) $history['decision']['total'],
+                    ];
+                } else {
+                    if ($history['documents'] >= SupplierPostingHistory::MIN_DOCS || $suggestion === null
+                        || !in_array($suggestion->source, ['catalog', 'keyword'], true) || !$suggestion->isAutoApplicable()
+                        || $suggestion->nonDeductible || $suggestion->kind === ExpenseKind::FixedAsset) {
+                        continue;
+                    }
+                    $account = $suggestion->accountCode ?? $this->accountForKind($supplierId, $suggestion->kind);
+                    $criterion = ($suggestion->source === 'catalog'
+                        ? $this->catalogCriterion($normalized, $suggestion->kind, $account, $catalog)
+                        : null) ?? $description;
+                    if (self::hasPeriodExpression($criterion)) {
+                        continue;
+                    }
+                    $normalizedCriterion = BankMessageNormalizer::normalizeKeepDigits($criterion);
+                    if (mb_strlen($normalizedCriterion) < 4 || !str_contains($normalized, $normalizedCriterion)) {
+                        continue;
+                    }
+                    $key = implode('|', [$supplierId, $vendorId ?? 0, $normalizedCriterion, $suggestion->kind->value, $account]);
+                    $group = [
+                        'vendor_id' => $vendorId,
+                        'criterion' => $criterion,
+                        'expense_kind' => $suggestion->kind->value,
+                        'account' => $account,
+                        'confidence' => $suggestion->confidence,
+                        'source' => $suggestion->source,
+                    ];
+                }
+            }
+            if (!$this->activeAccountsExist($supplierId, $group['account'], $group['account'])) {
                 continue;
             }
 
-            $account = $suggestion->accountCode ?? $this->accountForKind($supplierId, $suggestion->kind);
-            if (!$this->activeAccountsExist($supplierId, $account, $account)) {
-                continue;
-            }
-            $criterion = $existingRule['description_contains'] ?? ($suggestion->source === 'catalog'
-                ? $this->catalogCriterion($normalized, $suggestion->kind, $account, $catalog)
-                : null);
-            $criterion ??= $description;
-            $normalizedCriterion = BankMessageNormalizer::normalizeKeepDigits($criterion);
-            if ($existingRule === null && (mb_strlen($normalizedCriterion) < 4 || !str_contains($normalized, $normalizedCriterion))) {
-                continue;
-            }
-
-            $key = $existingRule !== null ? $supplierId . '|review|' . $existingRule['id']
-                : implode('|', [$supplierId, $vendorId ?? 0, $normalizedCriterion, $suggestion->kind->value, $account]);
-            $groups[$key] ??= [
+            $groups[$key] ??= $group + [
                 'supplier_id' => $supplierId,
-                'vendor_id' => $existingRule !== null ? $existingRule['vendor_client_id'] : $vendorId,
                 'existing_rule' => $existingRule,
                 'counterparty' => $row['counterparty'] === null ? null : (string) $row['counterparty'],
-                'criterion' => $criterion,
-                'expense_kind' => $suggestion->kind->value,
-                'account' => $account,
-                'confidence' => $suggestion->confidence,
-                'source' => $suggestion->source,
                 'documents' => [],
             ];
+            if ($group['source'] !== 'vendor_history') {
+                $groups[$key]['confidence'] = min((float) $groups[$key]['confidence'], (float) $group['confidence']);
+            }
             $documentId = (int) $row['purchase_invoice_id'];
             $groups[$key]['confidence'] = min((float) $groups[$key]['confidence'], $suggestion->confidence);
             $groups[$key]['documents'][$documentId] ??= [
@@ -317,7 +363,7 @@ final class AutomationRecommendationService
             }
             usort($documents, static fn (array $a, array $b): int => strcmp($b['date'], $a['date']) ?: ($b['document_id'] <=> $a['document_id']));
             $latest = $documents[0];
-            $name = trim((string) ($group['counterparty'] ?? '') . ': ' . $group['criterion'], ': ');
+            $name = trim((string) ($group['counterparty'] ?? '') . ': ' . ($group['criterion'] ?? $group['account']), ': ');
             $items[] = [
                 'id' => 'expense_rule:' . substr(hash('sha256', $key), 0, 20),
                 'type' => 'classify_purchase',
@@ -331,7 +377,7 @@ final class AutomationRecommendationService
                 'transaction_id' => null,
                 'date' => $latest['date'],
                 'document_no' => $latest['document_no'],
-                'description' => $existingRule['name'] ?? $group['criterion'],
+                'description' => $existingRule['name'] ?? $group['criterion'] ?? $latest['description'],
                 'counterparty' => $group['counterparty'],
                 'amount' => $latest['amount'],
                 'currency' => $latest['currency'],
@@ -342,8 +388,11 @@ final class AutomationRecommendationService
                 'expense_kind' => $group['expense_kind'],
                 'current_expense_kind' => null,
                 'confidence' => round((float) $group['confidence'], 2),
-                'reason' => $existingRule !== null ? 'review_expense_rule' : 'repeated_expense_pattern',
+                'reason' => $existingRule !== null ? 'review_expense_rule'
+                    : ($group['source'] === 'vendor_history' ? 'vendor_posting_history' : 'repeated_expense_pattern'),
                 'source' => $group['source'],
+                'history_hits' => $group['history_hits'] ?? null,
+                'history_total' => $group['history_total'] ?? null,
                 'action' => $existingRule !== null ? 'edit_expense_rule' : 'create_expense_rule',
                 'occurrence_count' => count($documents),
                 'samples' => array_map(static fn (array $sample): array => [
@@ -371,6 +420,20 @@ final class AutomationRecommendationService
             ];
         }
         return $items;
+    }
+
+    /**
+     * Výraz s datem nebo obdobím („za 6/2020", „(1.10. - 15.10.2025)", „říjen 2025")
+     * popisuje jeden konkrétní doklad. Pravidlo z něj by na další doklady nezabralo.
+     */
+    private static function hasPeriodExpression(string $text): bool
+    {
+        return preg_match(
+            '~\b(19|20)\d{2}\b|\b\d{1,2}\s*/\s*\d{2,4}\b|\b\d{1,2}\.\s*\d{1,2}\.|\b(Q|q)[1-4]\b'
+            . '|\b(leden|ledna|únor|února|březen|března|duben|dubna|květen|května|červen|června|červenec|července'
+            . '|srpen|srpna|září|říjen|října|listopad|listopadu|prosinec|prosince)\b~u',
+            $text,
+        ) === 1;
     }
 
     /** @param list<array<string,mixed>> $catalog */

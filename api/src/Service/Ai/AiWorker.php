@@ -73,8 +73,9 @@ final class AiWorker
         // bez AI. Není to chyba a nemá smysl ho vracet zpět (na rozdíl od `stale_document`).
         // `before_accounting_start` / `accounting_not_active` = pohyb se v MyÚčtu účtovat
         // nebude, `settlement_case` = vyřeší ho párování s dokladem, `not_draft` = doklad už
-        // je přijatý a návrh by přišel po rozhodnutí.
-        if (in_array($code, ['ai_disabled', 'dpa_not_confirmed', 'residency_conflict', 'source_muted', 'previously_rejected', 'not_found', 'already_posted', 'rule_matched', 'document_match', AiAccountingScope::BEFORE_START, AiAccountingScope::NOT_ACTIVE, 'settlement_case', 'not_draft'], true)) {
+        // je přijatý a návrh by přišel po rozhodnutí, `items_decided` a `vendor_history` = doklad
+        // rozhodne deterministika bez AI.
+        if (in_array($code, ['ai_disabled', 'dpa_not_confirmed', 'residency_conflict', 'source_muted', 'previously_rejected', 'not_found', 'already_posted', 'rule_matched', 'document_match', AiAccountingScope::BEFORE_START, AiAccountingScope::NOT_ACTIVE, 'settlement_case', 'not_draft', 'items_decided', 'vendor_history'], true)) {
             $this->jobs->skipped((int) $job['id'], $error);
             return 'skipped';
         }

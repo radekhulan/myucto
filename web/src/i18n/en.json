@@ -21431,7 +21431,9 @@
       "ai_hint": "Add the context the invoice does not show — that is what decides the expense account.",
       "ai_placeholder": "e.g. server room rent, not office",
       "ai_apply": "Use this account",
-      "ai_unavailable": "The AI suggestion is not available right now."
+      "ai_unavailable": "The AI suggestion is not available right now.",
+      "ai_invalid_accounts": "AI suggested an account that cannot be used in the chart of accounts. Try describing the context more precisely.",
+      "ai_low_confidence": "AI is not confident enough about the suggestion. Try describing the context more precisely."
     },
     "posting_warnings": {
       "entry_date_outside_document_year": "The document was posted, but the entry date is in a different year from the tax point. Verify that it belongs to the intended accounting period."
@@ -25630,6 +25632,14 @@
       "not_listed_title": "The account on the invoice is not among the accounts the vendor published in the VAT payer registry. Paying to an unpublished account may make you liable for the VAT (§ 109 of the Czech VAT Act).",
       "unreliable": "unreliable VAT payer",
       "unreliable_title": "The vendor is listed as an unreliable VAT payer in the registry. Paying them may make you liable for the VAT (§ 109 of the Czech VAT Act)."
+    },
+    "vendor_history": {
+      "chip": "Same as before: {account} · {hits}× of {total}",
+      "hint": "Account taken from previously posted documents of this vendor. It is used only for items without their own account and without a rule.",
+      "warning": "The items would be posted to {fallback}, but documents of this vendor have so far been posted to {account} ({hits}× of {total}).",
+      "fix": "Change to {account}",
+      "apply": "Apply",
+      "dismiss": "Hide"
     }
   },
   "payment_order": {
@@ -35737,6 +35747,10 @@
       "overpaid_verify": "The recorded invoice payments exceed the amount due, so the payment was not posted automatically — check whether it is a double payment.",
       "dimension_required": "The entry lacks a required dimension. Add it on the movement (Dimensions action) or in the rule and approve the suggestion.",
       "unknown": "This item requires manual review."
+    },
+    "ai_band": {
+      "suggest": "AI suggestion (confidence {pct} %)",
+      "review": "To review (AI confidence {pct} %)"
     }
   },
   "documentCompleteness": {

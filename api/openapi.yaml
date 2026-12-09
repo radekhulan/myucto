@@ -19760,7 +19760,31 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: path, name: id, required: true, schema: { type: integer } }
       responses:
-        '200': { description: "OK {purchase_invoice_id, items (item_id→kind), recurring_prepaid}", content: { application/json: { schema: { type: object } } } }
+        '200':
+          description: |
+            OK {purchase_invoice_id, items (item_id→kind), recurring_prepaid, vendor_history, default_account_code}.
+            `vendor_history` je deterministický návrh „účet jako minule" z dříve zaúčtovaných dokladů
+            téhož dodavatele (posledních 10 dokladů za 2 roky, jeden účet aspoň v 80 % a 3 dokladech),
+            jinak null. `default_account_code` je účet, na který by položka bez účtu, pravidla
+            a druhu výdaje spadla (předkontace služeb).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  purchase_invoice_id: { type: integer }
+                  items: { type: object }
+                  recurring_prepaid: { type: object }
+                  vendor_history:
+                    type: [object, "null"]
+                    properties:
+                      account_code: { type: string, example: "518.003" }
+                      account_name: { type: [string, "null"] }
+                      hits: { type: integer, example: 7 }
+                      total: { type: integer, example: 8 }
+                      last_date: { type: string, format: date }
+                      recent: { type: boolean }
+                  default_account_code: { type: string, example: "518" }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -39239,7 +39263,7 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
       description: Vyžaduje scope read_write.
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -71569,29 +71593,40 @@ components:
           - type: 'null'
     PurchaseAiSuggestionWrite:
       type: object
-      required:
-      - query
+      description: Bez dotazu (nebo s prázdným) vrátí automatický návrh pro doklad, který ještě není přijatý.
       properties:
         query:
           type: string
-          minLength: 3
           maxLength: 500
+          description: Souvislost od účetní (3 až 500 znaků). Prázdná hodnota znamená automatický návrh.
     PurchaseAiSuggestionResult:
       type: object
       required:
       - suggestion_id
-      - debit_account_code
-      - reasoning
-      - confidence
       properties:
         suggestion_id:
-          type: integer
+          type: [integer, "null"]
+          description: null, když automatický návrh nevznikl (důvod v `reason`).
+        reason:
+          type: string
+          description: "Jen u automatického návrhu bez výsledku: vendor_history, items_decided, not_draft, low_confidence, ai_disabled, source_muted, daily_limit, dpa_not_confirmed, residency_conflict, previously_rejected."
         debit_account_code:
           type: string
         reasoning:
           type: string
         confidence:
           type: number
+          description: Uložená (škálovaná) jistota, nejvýše 0,40.
+        raw_confidence:
+          type: [number, "null"]
+          description: Jistota modelu nebo KNN v rozsahu 0 až 1.
+        confidence_band:
+          type: [string, "null"]
+          enum: [suggest, review, null]
+          description: "suggest = surová jistota aspoň 0,95 (návrh), review = ke kontrole."
+        source:
+          type: string
+          enum: [knn, llm]
     FuelingOdometerEstimateWrite:
       type: object
       properties:

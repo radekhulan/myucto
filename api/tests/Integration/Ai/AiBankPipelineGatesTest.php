@@ -74,6 +74,7 @@ final class AiBankPipelineGatesTest extends BankPostingTestCase
             $c->get(AiAccountingScope::class),
             $c->get(BankSettlementCaseDetector::class),
             $c->get(BankPostingPreview::class),
+            $c->get(\MyInvoice\Service\Accounting\Expense\SupplierPostingHistory::class),
         );
     }
 
@@ -292,6 +293,63 @@ final class AiBankPipelineGatesTest extends BankPostingTestCase
 
         self::assertSame('skipped', $worker->settle($this->supplierId, $job(999999913), ['ok' => false, 'error' => 'settlement_case:institution']));
         self::assertSame(['status' => 'skipped', 'last_error' => 'settlement_case:institution'], $row(999999913));
+    }
+
+    public function testDraftWithClearVendorHistoryIsDecidedWithoutAi(): void
+    {
+        $vendor = $this->client('__TEST AI historie');
+        for ($i = 0; $i < 3; $i++) {
+            $this->postPredpis('purchase_invoice', $this->purchaseInvoice('__TEST-AIH-' . $i, $vendor, 121.0), '518', '321', 121.0);
+        }
+        $draft = $this->purchaseDraftWithItem('__TEST-AIH-DRAFT', $vendor);
+
+        self::assertSame(['ok' => false, 'error' => 'vendor_history'], $this->ai->suggestPurchaseNow($this->supplierId, $draft));
+        self::assertSame(0, $this->classifier->calls);
+    }
+
+    public function testQuestionOnReceivedUnpostedInvoiceCanBeAcceptedAndReceiveClosesPending(): void
+    {
+        $vendor = $this->client('__TEST AI dotaz');
+        $received = $this->purchaseDraftWithItem('__TEST-AIQ-RECEIVED', $vendor);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET status="received" WHERE id=?')->execute([$received]);
+
+        self::assertSame(['ok' => false, 'error' => 'not_draft'], $this->ai->suggestPurchaseNow($this->supplierId, $received));
+        $answer = $this->ai->suggestPurchaseNow($this->supplierId, $received, 'nájem serverovny');
+        self::assertTrue($answer['ok'] ?? false, json_encode($answer));
+        $suggestionId = (int) $answer['suggestion']['id'];
+        self::assertSame(0.97, (float) $answer['suggestion']['raw_confidence']);
+        self::assertSame('suggest', $answer['suggestion']['confidence_band']);
+
+        // Potvrzení i zaúčtování porovnávají otisk dokladu BEZ dotazu; návrh z dotazu
+        // proto musí nést tentýž otisk, jinak by „Použít" vždy skončilo document_changed.
+        $hash = $this->db->pdo()->prepare('SELECT input_hash FROM ai_suggestions WHERE supplier_id=? AND id=?');
+        $hash->execute([$this->supplierId, $suggestionId]);
+        self::assertSame($this->ai->purchaseInputHash($this->supplierId, $received), $hash->fetchColumn());
+
+        $draft = $this->purchaseDraftWithItem('__TEST-AIQ-DRAFT', $vendor);
+        $pending = $this->ai->suggestPurchaseNow($this->supplierId, $draft);
+        self::assertTrue($pending['ok'] ?? false, json_encode($pending));
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET status="received" WHERE id=?')->execute([$draft]);
+        $this->container->get(\MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceReceiver::class)->afterReceived($this->supplierId, $draft, $this->userId);
+        $status = $this->db->pdo()->prepare('SELECT status FROM ai_suggestions WHERE supplier_id=? AND id=?');
+        $status->execute([$this->supplierId, (int) $pending['suggestion']['id']]);
+        self::assertSame('superseded', $status->fetchColumn());
+    }
+
+    private function purchaseDraftWithItem(string $number, int $vendorId): int
+    {
+        $purchaseId = $this->purchaseInvoice($number, $vendorId, 121.0);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE purchase_invoices SET status="draft", total_without_vat=100, total_vat=21, total_with_vat=121 WHERE id=?')
+            ->execute([$purchaseId]);
+        $vatRateId = (int) $pdo->query('SELECT id FROM vat_rates WHERE rate_percent=21 ORDER BY id LIMIT 1')->fetchColumn();
+        $pdo->prepare(
+            'INSERT INTO purchase_invoice_items
+                (purchase_invoice_id,description,quantity,unit,unit_price_without_vat,vat_rate_id,vat_rate_snapshot,
+                 total_without_vat,total_vat,total_with_vat,order_index,vat_classification_code)
+             VALUES (?, "Pronájem serverové skříně", 1, "ks", 100, ?, 21, 100, 21, 121, 0, "40")'
+        )->execute([$purchaseId, $vatRateId]);
+        return $purchaseId;
     }
 }
 
