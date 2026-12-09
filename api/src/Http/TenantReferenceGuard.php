@@ -141,6 +141,8 @@ final class TenantReferenceGuard
             'price_list_item_id' => ['price_list_items', self::VIA_SUPPLIER],
             'stock_item_id' => ['stock_items', self::VIA_SUPPLIER],
             'warehouse_id' => ['warehouses', self::VIA_SUPPLIER],
+            // Typ poplatku řádku recyklačního příspěvku (2408).
+            'fee_type_id' => ['stock_fee_types', self::VIA_SUPPLIER],
         ];
         $body = [];
         $itemScopes = [];

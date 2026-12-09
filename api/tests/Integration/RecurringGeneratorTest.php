@@ -1711,6 +1711,7 @@ final class RecurringGeneratorTest extends TestCase
             $container->get(\MyInvoice\Repository\ClientRepository::class),
             $container->get(\MyInvoice\Service\Invoice\InvoicePaymentService::class),
             $container->get(\MyInvoice\Service\Invoice\InvoiceIssueTaxGate::class),
+            $container->get(\MyInvoice\Service\Invoice\RecyclingFeeLines::class),
         );
 
         $tplId = $this->createPeriodTemplate(
@@ -1757,6 +1758,7 @@ final class RecurringGeneratorTest extends TestCase
             $container->get(\MyInvoice\Repository\ClientRepository::class),
             $container->get(\MyInvoice\Service\Invoice\InvoicePaymentService::class),
             $container->get(\MyInvoice\Service\Invoice\InvoiceIssueTaxGate::class),
+            $container->get(\MyInvoice\Service\Invoice\RecyclingFeeLines::class),
         );
 
         // auto_issue=true, auto_send_email=false → větev issueOnlyWithoutSend()

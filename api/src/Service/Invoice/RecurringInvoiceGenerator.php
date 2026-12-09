@@ -73,6 +73,7 @@ final class RecurringInvoiceGenerator
         private readonly ClientRepository $clients,
         private readonly InvoicePaymentService $payments,
         private readonly InvoiceIssueTaxGate $taxGate,
+        private readonly RecyclingFeeLines $recyclingFees,
     ) {}
 
     /**
@@ -610,6 +611,17 @@ final class RecurringInvoiceGenerator
                     'revenue_account_code'   => $this->recurringRevenueAccount((int) $template['supplier_id'], $item),
                 ] + $ossColumns;
             }
+            // Recyklační příspěvek se počítá při každém vystavení z aktuální sazby karty
+            // a kurzu (šablona řádky příspěvků nenese). Nové řádky jdou na konec, ať
+            // dimenze položek šablony (vázané na pořadí) zůstanou na svých řádcích.
+            $items = $this->recyclingFees->complete((int) $template['supplier_id'], $items, [
+                'currency'           => $this->invoices->currencyCode($template['currency_id'] ?? null),
+                'rate_date'          => $taxDate ?? $issueDate,
+                'language'           => $lang,
+                'prices_include_vat' => !empty($template['prices_include_vat']),
+                'reverse_charge'     => !empty($template['reverse_charge']),
+                'append'             => true,
+            ])['items'];
             $this->invoices->replaceItems($newId, $items);
             // Snímek při vzniku konceptu. Pozdější vystavení převezme štítky samotného konceptu.
             $pdo->prepare(

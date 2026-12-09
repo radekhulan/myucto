@@ -16,6 +16,8 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
  * Typy poplatků (autorský/recyklační/WEEE) — číselník (Epic ESHOP).
+ * Příznak `is_recycling_fee` propisuje poplatek karty na vydanou fakturu jako
+ * samostatný řádek recyklačního příspěvku ({@see \MyInvoice\Service\Invoice\RecyclingFeeLines}).
  *
  *   GET/POST /api/eshop/fee-types ; GET/PUT/DELETE /api/eshop/fee-types/{id}
  */
@@ -143,10 +145,25 @@ final class FeeTypeAction
         $vatRateId = array_key_exists('vat_rate_id', $body)
             ? ($body['vat_rate_id'] !== null && $body['vat_rate_id'] !== '' ? (int) $body['vat_rate_id'] : null)
             : ($existing['vat_rate_id'] ?? null);
+        $rateBasis = (string) ($body['rate_basis'] ?? $existing['rate_basis'] ?? 'piece');
+        if (!in_array($rateBasis, ['piece', 'kg'], true)) {
+            return [[], Json::error($response, 'validation_failed', 'Základ sazby musí být „piece" (za kus), nebo „kg" (za kg).', 400)];
+        }
+        $category = array_key_exists('collective_category', $body)
+            ? trim((string) ($body['collective_category'] ?? ''))
+            : (string) ($existing['collective_category'] ?? '');
+        if (mb_strlen($category) > 60) {
+            return [[], Json::error($response, 'validation_failed', 'Skupina kolektivního systému má nejvýš 60 znaků.', 400)];
+        }
         $data = [
             'code'        => $code,
             'name'        => $name,
             'vat_rate_id' => $vatRateId,
+            'is_recycling_fee' => array_key_exists('is_recycling_fee', $body)
+                ? filter_var($body['is_recycling_fee'], FILTER_VALIDATE_BOOLEAN)
+                : (bool) ($existing['is_recycling_fee'] ?? false),
+            'rate_basis'  => $rateBasis,
+            'collective_category' => $category === '' ? null : $category,
             'archived'    => array_key_exists('archived', $body) ? (bool) $body['archived'] : (bool) ($existing['archived'] ?? false),
         ];
         return [$data, null];

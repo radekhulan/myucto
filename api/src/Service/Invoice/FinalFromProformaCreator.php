@@ -296,6 +296,7 @@ final class FinalFromProformaCreator
                 . ')'
             );
             $maxOrder = 0;
+            $newItemIds = [];
             foreach ($proforma['items'] as $item) {
                 $itemStmt->execute([
                     $finalId,
@@ -340,7 +341,10 @@ final class FinalFromProformaCreator
                     $lineDiscountStmt->execute([$listPrice, $discountPct, $lineId, $finalId]);
                 }
                 $maxOrder = max($maxOrder, (int) $item['order_index']);
+                $newItemIds[(int) ($item['id'] ?? 0)] = $lineId;
             }
+            // Recyklační příspěvek se vyúčtuje se zbožím: typ, sazba i vazba přejdou z proformy.
+            RecyclingFeeLines::carry($this->db, (array) $proforma['items'], $newItemIds);
             QuoteInvoiceOrigin::writeKeys($pdo, $finalId, $quoteOrigins);
 
             // Doplatek zakázky: proforma bývá jen DÍLČÍ akontace (70 000 Kč ze zakázky

@@ -502,6 +502,7 @@ final class CancelInvoiceAction
                 (int) $invoice['supplier_id'],
                 array_map(static fn (array $it): int => (int) ($it['stock_item_id'] ?? 0), $invoice['items']),
             );
+            $newItemIds = [];
             foreach ($invoice['items'] as $item) {
                 // Textový řádek jde na dobropis jako textový, bez částky a bez klasifikace.
                 // Ostatní řádky (i slevový) jdou jako běžné, jako dřív. Vrácený víceúčelový
@@ -583,7 +584,11 @@ final class CancelInvoiceAction
                     array_push($params, ...LineDiscount::columns($item));
                 }
                 $itemStmt->execute($params);
+                $newItemIds[(int) ($item['id'] ?? 0)] = (int) $pdo->lastInsertId();
             }
+            // Dobropis vrací i recyklační příspěvek: řádky příspěvků nesou typ, snímek sazby
+            // a vazbu na řádek zboží dobropisu (§ 73 z. 542/2020 Sb.).
+            \MyInvoice\Service\Invoice\RecyclingFeeLines::carry($this->db, $invoice['items'], $newItemIds);
             if ($this->db->hasColumn('invoice_items', 'sales_quote_item_key')) {
                 $quoteOrigins = QuoteInvoiceOrigin::rows($pdo, (int) $invoice['id']);
                 QuoteInvoiceOrigin::writeKeys($pdo, $creditNoteId, array_column($quoteOrigins, 'sales_quote_item_key', 'order_index'));

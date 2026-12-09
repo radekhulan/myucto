@@ -156,6 +156,8 @@ final class InvoiceRepository
 
     private ?bool $hasItemTracking = null;
 
+    private ?bool $hasRecyclingFees = null;
+
     private ?bool $hasLineDiscount = null;
 
     /** Stabilní vazby pásmového účtování; běžné položky fungují i před příslušnou migrací. */
@@ -191,6 +193,15 @@ final class InvoiceRepository
     }
 
     /** Sloupec výběru sériových čísel a šarží na řádku (migrace 2016); starší instance ho nemají. */
+    /** Řádky recyklačního příspěvku (2408): typ poplatku, vazba na řádek zboží, snímek sazby. */
+    private function supportsRecyclingFees(): bool
+    {
+        if ($this->hasRecyclingFees === null) {
+            $this->hasRecyclingFees = $this->db->hasColumn('invoice_items', 'fee_type_id');
+        }
+        return $this->hasRecyclingFees;
+    }
+
     private function supportsItemTracking(): bool
     {
         if ($this->hasItemTracking === null) {
@@ -827,6 +838,15 @@ final class InvoiceRepository
         if ($includeImportedCzk && $this->db->hasColumn('invoice_items', 'import_tax_base_czk')) {
             $ossSelect .= ', ii.import_tax_base_czk, ii.import_tax_vat_czk';
         }
+        // Řádek recyklačního příspěvku (2408): typ, vazba na řádek zboží a snímek sazby se
+        // musí ČÍST, jinak by je replaceItems() (DELETE + INSERT) při uložení zahodil.
+        $feeJoin = '';
+        if ($this->supportsRecyclingFees()) {
+            $ossSelect .= ', ii.fee_type_id, ii.parent_item_id, ii.fee_rate_basis, ii.fee_weight_kg, ii.fee_rate,
+                    ii.fee_rate_currency, ii.fee_exchange_rate, ft.name AS fee_type_name, ft.code AS fee_type_code,
+                    ft.collective_category AS fee_collective_category';
+            $feeJoin = ' LEFT JOIN stock_fee_types ft ON ft.id = ii.fee_type_id';
+        }
         $stmt = $this->db->pdo()->prepare(
              'SELECT ii.id, ii.invoice_id, ii.description, ii.quantity, ii.duration_minutes, ii.unit,
                     ii.unit_price_without_vat, ii.vat_rate_id, ii.vat_rate_snapshot,
@@ -841,7 +861,7 @@ final class InvoiceRepository
                FROM invoice_items ii
                JOIN vat_rates vr ON vr.id = ii.vat_rate_id
           LEFT JOIN small_assets sa ON sa.id = ii.small_asset_id
-          LEFT JOIN assets a        ON a.id  = ii.asset_id
+          LEFT JOIN assets a        ON a.id  = ii.asset_id' . $feeJoin . '
               WHERE ii.invoice_id = ?
               ORDER BY ii.order_index, ii.id'
         );
@@ -2339,8 +2359,9 @@ final class InvoiceRepository
         $owner = $pdo->prepare('SELECT supplier_id FROM invoices WHERE id = ?');
         $owner->execute([$invoiceId]);
         $ownerId = (int) $owner->fetchColumn();
+        $supportsFees = $this->supportsRecyclingFees();
         $bad = (new \MyInvoice\Http\TenantReferenceGuard($this->db))->itemViolations(
-            $ownerId, $items, ['stock_item_id', 'warehouse_id'],
+            $ownerId, $items, $supportsFees ? ['stock_item_id', 'warehouse_id', 'fee_type_id'] : ['stock_item_id', 'warehouse_id'],
         );
         if ($bad !== []) {
             throw new \InvalidArgumentException(\MyInvoice\Http\TenantReferenceGuard::message($bad));
@@ -2487,6 +2508,7 @@ final class InvoiceRepository
 
         // Skupiny slevy připravuje společná čistá kalkulace, kterou používá i preflight limitů.
         $discountSourceItems = [];
+        $newItemIds = [];
         $maxOrder = -1;
         $accrualPeriods = [];
 
@@ -2522,6 +2544,7 @@ final class InvoiceRepository
                     $params[] = null;
                 }
                 $stmt->execute($params);
+                $newItemIds[$i] = (int) $pdo->lastInsertId();
                 $maxOrder = max($maxOrder, $orderIndex);
                 continue;
             }
@@ -2610,6 +2633,7 @@ final class InvoiceRepository
                 $params[] = self::positiveIdOrNull($item['advance_invoice_id'] ?? null);
             }
             $stmt->execute($params);
+            $newItemIds[$i] = (int) $pdo->lastInsertId();
 
             $maxOrder = max($maxOrder, $orderIndex);
             if ($discountPercent > 0) {
@@ -2636,6 +2660,40 @@ final class InvoiceRepository
             );
         }
         $this->relinkStockLines($invoiceId, $stockLinks);
+        if ($supportsFees) {
+            $this->writeRecyclingFeeLinks(array_values($items), $newItemIds);
+        }
+    }
+
+    /**
+     * Řádky recyklačního příspěvku (2408): typ, snímek sazby a vazba na řádek zboží se
+     * zapíšou po vložení všech řádků, protože id řádku zboží vzniká až tím INSERTem.
+     * Vazba přichází indexem v payloadu, nebo id uloženého řádku
+     * ({@see \MyInvoice\Service\Invoice\RecyclingFeeLines::parentIndexes()}).
+     *
+     * @param list<mixed> $items
+     * @param array<int,int> $newItemIds index v payloadu => nové id řádku
+     */
+    private function writeRecyclingFeeLinks(array $items, array $newItemIds): void
+    {
+        $links = \MyInvoice\Service\Invoice\RecyclingFeeLines::parentIndexes($items);
+        $stmt = null;
+        foreach ($items as $i => $item) {
+            if (!is_array($item) || !isset($newItemIds[$i]) || InvoiceItemKind::of($item) !== InvoiceItemKind::STANDARD) {
+                continue;
+            }
+            $cols = \MyInvoice\Service\Invoice\RecyclingFeeLines::feeColumns($item);
+            if ($cols === null) {
+                continue;
+            }
+            $stmt ??= $this->db->pdo()->prepare(
+                'UPDATE invoice_items SET fee_type_id = ?, fee_rate_basis = ?, fee_weight_kg = ?, fee_rate = ?,
+                        fee_rate_currency = ?, fee_exchange_rate = ?, parent_item_id = ?
+                  WHERE id = ?'
+            );
+            $parent = isset($links[$i]) ? ($newItemIds[$links[$i]] ?? null) : null;
+            $stmt->execute([...array_values($cols), $parent, $newItemIds[$i]]);
+        }
     }
 
     /**
@@ -3786,6 +3844,14 @@ final class InvoiceRepository
         // takže se testuje samostatně, ne pod oss_applicable.
         if (array_key_exists('oss_needs_manual_review', $row)) {
             $row['oss_needs_manual_review'] = (bool) $row['oss_needs_manual_review'];
+        }
+        if (array_key_exists('fee_type_id', $row)) {
+            foreach (['fee_type_id', 'parent_item_id'] as $field) {
+                $row[$field] = $row[$field] !== null ? (int) $row[$field] : null;
+            }
+            foreach (['fee_weight_kg', 'fee_rate', 'fee_exchange_rate'] as $field) {
+                $row[$field] = $row[$field] !== null ? (float) $row[$field] : null;
+            }
         }
         return $row;
     }

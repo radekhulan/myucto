@@ -92,6 +92,7 @@ final class UpdateInvoiceAction
         private readonly \MyInvoice\Service\Invoice\InvoiceIssueTaxGate $taxGate,
         private readonly \MyInvoice\Service\Accounting\DocumentPaymentLinks $paymentLinks,
         private readonly \MyInvoice\Service\Invoice\CreditNoteLimit $creditNoteLimit,
+        private readonly \MyInvoice\Service\Invoice\RecyclingFeeLines $recyclingFees,
     ) {}
 
     /**
@@ -443,6 +444,23 @@ final class UpdateInvoiceAction
             $code = $e instanceof \MyInvoice\Service\Invoice\UnknownCurrencyException ? $e::ERROR_CODE : 'integrity_violation';
             return Json::error($response, $code, $e->getMessage(), 400);
         }
+
+        // Řádky recyklačního příspěvku — TOTÉŽ místo jako u POST ({@see CreateInvoiceAction}).
+        // Kurz uloženého dokladu platí, dokud se nemění měna ani ho tělo nepřepisuje.
+        $feeWarnings = [];
+        if (DocumentItemsPayload::replaces($body)) {
+            $rateBody = $body;
+            if (!isset($rateBody['exchange_rate']) && (int) ($body['currency_id'] ?? 0) === (int) $existing['currency_id']) {
+                $rateBody['exchange_rate'] = $existing['exchange_rate'] ?? null;
+            }
+            [$rateBody, $feeWarnings] = $this->recyclingFees->completeBody(
+                SupplierGuard::currentId($request),
+                $rateBody,
+                $this->repo->currencyCode($body['currency_id'] ?? null),
+            );
+            $body['items'] = $rateBody['items'];
+        }
+        unset($body['recycling_fees_auto']);
 
         // Derivace OSS pro API klienty — TOTÉŽ místo v pořadí jako u POST (viz
         // {@see DerivesMissingOssColumns}): před validací, protože kontrola „zahraniční
@@ -984,6 +1002,7 @@ final class UpdateInvoiceAction
                 $warnings[] = 'oss_derived_notes';
                 $invoice['_warning_meta']['oss_derived_notes'] = ['items' => $ossNotes];
             }
+            array_push($warnings, ...$feeWarnings);
             if ($warnings !== []) {
                 $invoice['_warnings'] = $warnings;
             }
