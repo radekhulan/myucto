@@ -1857,7 +1857,8 @@ Běžný EUR doklad zaúčtujete v podvojném účetnictví s vyplněným kurzem
 461, 471–474, 478 nebo 479. Úroky z eurové zápůjčky od společníka nebo ovládající
 osoby tak zaúčtujete například MD 562 / D 471. Zálohové účty (314, 324, 475)
 a účty 378/379 pro EUR položky nepoužijete. Úhradu přiřadíte z detailu položky nebo
-z nezaúčtovaného pohybu výpisu vlastního EUR účtu. U úvěru bez doloženého
+z nezaúčtovaného pohybu výpisu vlastního EUR účtu, nebo ji vyrovnáte zápočtem
+(viz **Zápočet eurové položky** níže). U úvěru bez doloženého
 kalendáře při potvrzení zadejte jistinu, úrok a poplatek podle podkladu.
 Párování vyrovná jistinu v účetní hodnotě a zaznamená vzniklý kurzový rozdíl.
 Storno zaúčtuje celý protizápis, ponechá doklad úhrady v historii a obnoví zůstatek.
@@ -1951,7 +1952,7 @@ nejde, nejdřív ho odpojte.
 
 **Vyrovnání zápočtem.** V podvojném účetnictví vyrovná položku i zápočet, tedy zápis
 v deníku místo banky a pokladny. Akce **Vyrovnat zápočtem** v detailu potvrzené nebo
-zaúčtované položky v Kč otevře dialog se dvěma záložkami:
+zaúčtované položky v Kč nebo v EUR otevře dialog se dvěma záložkami:
 
 - **Zaúčtovat zápočet**: vyberte protiúčet (dialog nabídne obvyklé 395, 379, 321 a 311;
   jen rozvahový účet, ne DPH 343, náklady, výnosy, podrozvahu ani účet položky), datum
@@ -1974,6 +1975,34 @@ ani přeúčtovat opravným zápisem; storno celého zápisu v deníku úhradu p
 Úhradu zápočtem vidí jen uživatel s právem číst účetnictví. Zápis v uzavřeném období přiřadit ani odebrat nejde, zaúčtování a storno
 hlídají otevřené období a uzamčené datum jako každý jiný zápis. Zápočet snižuje jen
 jistinu: úrok a poplatek rozdělené splátky se účtují s úhradou.
+
+**Zápočet eurové položky.** U položky v EUR zadáte v dialogu částku v EUR. Před potvrzením
+dialog ukáže kurz dne zápočtu (pevný kurz firmy, jinak kurz ČNB), uvolněnou účetní hodnotu,
+hodnotu zápočtu kurzem dne, kurzový rozdíl s účtem 563 nebo 663 a řádky dokladu. Uvolněná
+účetní hodnota je poměrná část zůstatku v Kč podle částky v EUR, poslední zápočet uvolní
+celý zbytek. Řádky účtu položky nesou částku v EUR, a proto je po zápočtu správně i přecenění
+při uzávěrce. Příklad: závazek 100 EUR zaúčtovaný kurzem 25 (2 500 Kč), zápočet 40 EUR proti
+395 kurzem 24:
+
+| Řádek | MD | D | Kč | EUR |
+|---|---|---|---:|---:|
+| Zápočet kurzem dne | 325 | 395 | 960,00 | 40,00 na 325 |
+| Kurzový rozdíl | 325 | 663 | 40,00 | 0,00 na 325 |
+
+Z účtu 325 se odúčtuje 1 000 Kč (40 % účetní hodnoty), na položce zůstane 60 EUR v hodnotě
+1 500 Kč. U pohledávky jsou strany obrácené a ztráta jde na MD 563. Protiúčet dostane částku
+v EUR, jen když EUR umí (peněžní účty pohledávek a závazků, 378, 379). Eurovou položku penězi
+nezapočtete: protiúčet 21x, 22x ani 26x dialog odmítne, platbu spárujte s pohybem banky nebo
+pokladním dokladem.
+
+Na záložce **Přiřadit zápis z deníku** se u eurové položky nabízejí jen celé volné řádky
+s částkou v EUR. Zápis musí z účtu položky odúčtovat přesně uvolněnou účetní hodnotu (včetně
+řádku kurzového rozdílu). Řádek bez částky v EUR nebo s jinou hodnotou dialog odmítne
+a nabídne **Zaúčtovat zápočet z položky**, kde se kurzový rozdíl dopočítá sám. Zápočet nejde
+datovat před vznik položky ani před pozdější úhradu nebo zaúčtované přecenění; storno
+zápočtu obnoví zůstatek v EUR i v Kč. Chybí-li kurz k datu, dialog odkáže na kurzy.
+Dvě eurové položky (pohledávku a závazek téhož partnera) započtete tak, že každou vyrovnáte
+zvlášť proti společnému účtu 395 ve stejný den.
 
 Přiřazené úhrady vidíte i v deníku v panelu **Souvisí**
 ([52.14.3.2](#521432-souvisi-doklad-a-jeho-uhrada)): u zápisu položky jako bankovní
