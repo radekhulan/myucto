@@ -111,6 +111,31 @@ final class OtherItemFxRevaluationTest extends TestCase
         self::assertSame(['amount' => 80.0, 'amount_czk' => 2200.0], $balance->beforePayment($this->supplier, $item, '2099-12-31'));
     }
 
+    public function testEuroInterestOnGroupLoanAccountIsPostedAndRevalued(): void
+    {
+        $items = $this->container->get(OtherItemService::class);
+        $draft = $items->create($this->supplier, [
+            'side' => 'payable', 'kind' => 'other', 'title' => 'Syntetické úroky ze zápůjčky',
+            'issued_on' => '2098-11-30', 'due_on' => '2098-11-30', 'currency' => 'EUR', 'amount' => 100,
+            'exchange_rate' => 25, 'account_code' => '471', 'counter_account_code' => '562',
+        ], null);
+        $id = (int) $draft['id'];
+        $items->post($this->supplier, $id, null);
+
+        $line = $this->pdo->prepare("SELECT a.account_code, l.side, l.amount, l.currency_code, l.amount_foreign
+            FROM other_items o JOIN journal_entry_lines l ON l.entry_id = o.journal_entry_id AND l.supplier_id = o.supplier_id
+            JOIN chart_of_accounts a ON a.id = l.account_id WHERE o.supplier_id = ? AND o.id = ? ORDER BY l.side");
+        $line->execute([$this->supplier, $id]);
+        self::assertSame([
+            ['account_code' => '562', 'side' => 'debit', 'amount' => '2500.00', 'currency_code' => null, 'amount_foreign' => null],
+            ['account_code' => '471', 'side' => 'credit', 'amount' => '2500.00', 'currency_code' => 'EUR', 'amount_foreign' => '100.00'],
+        ], $line->fetchAll(PDO::FETCH_ASSOC));
+
+        $this->markClosing();
+        $this->container->get(ClosingService::class)->runFxRevaluation($this->supplier, $this->period, [], 1);
+        self::assertSame([['100.00', '200.00']], $this->proof($id));
+    }
+
     public function test504RetainsProvenAdoptedLoanAfterOpeningAndOnRerun(): void
     {
         $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework)

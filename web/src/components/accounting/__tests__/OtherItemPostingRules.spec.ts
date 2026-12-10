@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({ setPostingOverrides: vi.fn(), toastError: vi.fn() }))
 
 vi.mock('@/api/otherItems', () => ({ otherItemsApi: { setPostingOverrides: m.setPostingOverrides } }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number) => String(value) }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number, currency?: string) => `${value} ${currency ?? ''}`.trim() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError, success: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ RouterLink: { props: ['to'], template: '<a class="router-link"><slot /></a>' } }))
@@ -56,6 +56,12 @@ describe('OtherItemPostingRules', () => {
     const draft = factory({ item: item('draft') })
     expect(draft.find('[data-test="posting-rule-origin"]').text()).toContain('378')
     expect(draft.find('[data-test="posting-rule-origin"]').text()).toContain('261')
+  })
+
+  it('shows journal amounts of a EUR item in CZK', () => {
+    const wrapper = factory({ item: { ...item('draft'), currency: 'EUR' } })
+    expect(wrapper.find('[data-test="posting-rule-origin"]').text()).toContain('1200 CZK')
+    expect(wrapper.find('[data-test="posting-rule-origin"]').text()).not.toContain('EUR')
   })
 
   it('saves a custom bank posting on the money side and offers only 221 accounts', async () => {

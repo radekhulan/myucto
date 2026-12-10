@@ -417,7 +417,7 @@
     "foreign_draft_only": "Položky v EUR lze zaúčtovat v podvojném účetnictví.",
     "posting_currency_unsupported": "Zaúčtovat lze položky v CZK nebo EUR.",
     "exchange_rate_required": "Pro zaúčtování doplňte kurz a částku v Kč.",
-    "euro_account_required": "Pro EUR vyberte účet 315, 325 nebo 461 včetně analytických účtů.",
+    "euro_account_required": "Pro EUR vyberte peněžní účet pohledávky nebo závazku: 315, 325, 351, 355, 361, 364–366, 461, 471–474, 478 nebo 479 včetně analytických účtů.",
     "loan_plan": {
       "import": "Importovat EUR splátkový plán",
       "import_hint": "Vyberte CSV z Dokumentů této firmy. Po kontrole náhledu vzniknou pouze nezaúčtované plány. Odhady a nevyčíslené částky zůstanou označené.",

@@ -20953,8 +20953,9 @@ paths:
       tags: [Accounting]
       summary: Převezme doložený zůstatek řádku deníku do ostatních položek
       description: >-
-        Zápis do deníku už existuje. EUR lze převzít z celého volného řádku na účtu
-        315, 325 nebo 461 včetně analytik. Částka požadavku je v Kč, původní částku
+        Zápis do deníku už existuje. EUR lze převzít z celého volného řádku na peněžním
+        účtu pohledávky nebo závazku (315, 325, 351, 355, 361, 364–366, 461, 471–474,
+        478, 479) včetně analytik. Částka požadavku je v Kč, původní částku
         a kurz v EUR načte server z řádku. Dostupné v relaci nebo tokenem s plným
         zápisem (`system_write`) s právem na zápis deníku i ostatních položek.
       parameters:

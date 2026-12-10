@@ -266,7 +266,7 @@ final class OtherItemBankMatchService
             throw new OtherItemException('payment_not_posted', 'Eurová položka potřebuje doložený účetní předpis.', 409);
         }
         if (!in_array(substr($account, 0, 3), OtherItemService::EUR_SETTLEMENT_ACCOUNTS, true)) {
-            throw new OtherItemException('foreign_item_account', 'Pro EUR vyberte účet 315, 325 nebo 461 včetně analytik.', 409);
+            throw new OtherItemException('foreign_item_account', OtherItemService::EUR_ACCOUNT_MESSAGE, 409);
         }
         $this->assertEuroPaymentChronology($supplierId, $itemId, $txId, (string) $tx['posted_at']);
         $this->foreignBalance->assertNotBackdated($supplierId, $itemId, (string) $tx['posted_at']);

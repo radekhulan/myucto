@@ -15,8 +15,11 @@ export function kindSettingLabel(t: (key: string) => string, kind: Pick<OtherIte
   return kind.name || t(`other_items.kind_by_side.${kind.side}.${kind.builtin_code}`)
 }
 
+/** Zrcadlo backendového `OtherItemService::EUR_SETTLEMENT_ACCOUNTS`. */
+const EURO_OTHER_ITEM_ACCOUNTS = ['315', '325', '351', '355', '361', '364', '365', '366', '461', '471', '472', '473', '474', '478', '479']
+
 export function isEuroOtherItemBalanceAccount(code?: string | null): boolean {
-  return ['315', '325', '461'].includes((code ?? '').slice(0, 3))
+  return EURO_OTHER_ITEM_ACCOUNTS.includes((code ?? '').slice(0, 3))
 }
 
 /**

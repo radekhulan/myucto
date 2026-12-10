@@ -417,7 +417,7 @@
     "foreign_draft_only": "EUR items can be posted in double-entry accounting.",
     "posting_currency_unsupported": "Only CZK and EUR items can be posted.",
     "exchange_rate_required": "Enter the exchange rate and the amount in CZK before posting.",
-    "euro_account_required": "For EUR, select account 315, 325 or 461, including analytical accounts.",
+    "euro_account_required": "For EUR, select a monetary receivable or payable account: 315, 325, 351, 355, 361, 364–366, 461, 471–474, 478 or 479, including analytical accounts.",
     "loan_plan": {
       "import": "Import EUR repayment plan",
       "import_hint": "Select a CSV from this company's Documents. Review the preview to save unposted plans. Estimates and unknown amounts retain their labels.",

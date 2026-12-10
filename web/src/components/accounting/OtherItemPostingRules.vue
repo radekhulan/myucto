@@ -116,7 +116,7 @@ async function save(event: OtherItemOverrideEvent, reset = false) {
             <li v-for="(line, index) in [postedOrigin.item, ...postedOrigin.counters]" :key="index" class="flex flex-wrap gap-2">
               <span class="w-8 text-neutral-500">{{ t(line.side === 'debit' ? 'other_items.posting.debit' : 'other_items.posting.credit') }}</span>
               <span class="font-mono">{{ line.account_code }}</span>
-              <span class="text-neutral-500">{{ formatMoney(line.amount, item.currency) }}</span>
+              <span class="text-neutral-500">{{ formatMoney(line.amount, 'CZK') }}</span>
             </li>
             <li v-if="postedOrigin.counters.length === 0" class="text-warning-700">{{ t('other_items.posting.missing_counter') }}</li>
           </ul>
@@ -141,7 +141,7 @@ async function save(event: OtherItemOverrideEvent, reset = false) {
               <li v-for="(line, index) in rule(event)!.lines || []" :key="index" class="flex flex-wrap gap-2">
                 <span class="w-8 text-neutral-500">{{ t(line.side === 'debit' ? 'other_items.posting.debit' : 'other_items.posting.credit') }}</span>
                 <span class="font-mono">{{ line.account_code }}</span>
-                <span class="text-neutral-500">{{ formatMoney(line.amount, item.currency) }}</span>
+                <span class="text-neutral-500">{{ formatMoney(line.amount, 'CZK') }}</span>
               </li>
               <li v-if="(rule(event)!.posting_lines || []).length === 0" class="text-warning-700">{{ t('other_items.posting.missing_counter') }}</li>
             </ul>

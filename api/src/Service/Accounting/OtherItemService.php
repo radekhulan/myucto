@@ -23,7 +23,8 @@ use PDO;
 final class OtherItemService
 {
     private const KINDS = ['other', 'rent', 'loan', 'deposit', 'insurance', 'fee', 'claim'];
-    public const EUR_SETTLEMENT_ACCOUNTS = ['315', '325', '461'];
+    public const EUR_SETTLEMENT_ACCOUNTS = ['315', '325', '351', '355', '361', '364', '365', '366', '461', '471', '472', '473', '474', '478', '479'];
+    public const EUR_ACCOUNT_MESSAGE = 'Pro EUR vyberte peněžní účet pohledávky nebo závazku: 315, 325, 351, 355, 361, 364–366, 461, 471–474, 478 nebo 479 včetně analytik.';
 
     /**
      * Peněžní částka úhrady (jistina, úrok a poplatek, migrace 2241). Čerpání platby
@@ -1816,7 +1817,7 @@ final class OtherItemService
         $main = ['account_code' => $account, 'side' => $receivable ? 'debit' : 'credit', 'amount' => (float) $item['amount_czk']];
         if ($item['currency'] === 'EUR') {
             if (!in_array(substr($account, 0, 3), self::EUR_SETTLEMENT_ACCOUNTS, true)) {
-                throw new OtherItemException('foreign_item_account', 'Pro EUR vyberte účet 315, 325 nebo 461 včetně analytik.');
+                throw new OtherItemException('foreign_item_account', self::EUR_ACCOUNT_MESSAGE);
             }
             $main += ['currency_code' => 'EUR', 'fx_rate' => (float) $item['exchange_rate'], 'amount_foreign' => (float) $item['amount']];
         }

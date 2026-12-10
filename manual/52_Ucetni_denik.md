@@ -1852,8 +1852,11 @@ a u doloženého řádku na účtu 461 zvolte převzetí zůstatku do ostatních
 Převezme se celý doložený řádek v EUR s jeho účetní hodnotou v Kč. Převzetí
 nezapisuje další čerpání úvěru.
 
-Běžný EUR doklad zaúčtujete v podvojném účetnictví s vyplněným kurzem a účtem
-315, 325 nebo 461 včetně analytik. Úhradu přiřadíte z detailu položky nebo
+Běžný EUR doklad zaúčtujete v podvojném účetnictví s vyplněným kurzem a peněžním
+účtem pohledávky nebo závazku včetně analytik: 315, 325, 351, 355, 361, 364–366,
+461, 471–474, 478 nebo 479. Úroky z eurové zápůjčky od společníka nebo ovládající
+osoby tak zaúčtujete například MD 562 / D 471. Zálohové účty (314, 324, 475)
+a účty 378/379 pro EUR položky nepoužijete. Úhradu přiřadíte z detailu položky nebo
 z nezaúčtovaného pohybu výpisu vlastního EUR účtu. U úvěru bez doloženého
 kalendáře při potvrzení zadejte jistinu, úrok a poplatek podle podkladu.
 Párování vyrovná jistinu v účetní hodnotě a zaznamená vzniklý kurzový rozdíl.
