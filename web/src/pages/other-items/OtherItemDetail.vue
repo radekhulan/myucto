@@ -505,8 +505,8 @@ async function offsetDone(updated: OtherItem) {
 }
 
 /**
- * Zápočet odmítl účet položky (EUR mimo peněžní účet, chybí předpis): CZK položku lze přeúčtovat,
- * eurovou jen stornovat a založit znovu na správném účtu.
+ * Zápočet odmítl účet položky (EUR mimo peněžní účet, chybí předpis): zaúčtovanou položku bez úhrad
+ * lze přeúčtovat, jinak stornovat a založit znovu na správném účtu.
  */
 function repairFromOffset() {
   offsetOpen.value = false
