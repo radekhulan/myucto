@@ -45,7 +45,10 @@ final class OtherItemPaymentMatchReader
 
     /**
      * @param list<int> $transactionIds
-     * @return array<int,list<array{other_item_id:int,document_no:?string,side:string,partner_name:?string,amount:float}>>
+     * `amount` je v měně položky; `whole_movement` = eurová úhrada, která spotřebovala celý pohyb.
+     *
+     * @return array<int,list<array{other_item_id:int,document_no:?string,side:string,partner_name:?string,amount:float,
+     *   currency:string,whole_movement:bool}>>
      */
     public static function byTransactions(PDO $pdo, int $supplierId, array $transactionIds): array
     {
@@ -55,7 +58,8 @@ final class OtherItemPaymentMatchReader
         $placeholders = implode(',', array_fill(0, count($transactionIds), '?'));
         $stmt = $pdo->prepare(
             "SELECT a.bank_transaction_id AS tx_id, a.other_item_id, a.amount + a.interest_amount + a.fee_amount AS amount,
-                    oi.document_no, oi.side, COALESCE(NULLIF(oi.partner_name, ''), oi.title) AS partner_name
+                    oi.document_no, oi.side, COALESCE(NULLIF(oi.partner_name, ''), oi.title) AS partner_name,
+                    oi.currency, a.fx_entry_id IS NOT NULL AS whole_movement
                FROM other_item_allocations a
                JOIN other_items oi ON oi.id = a.other_item_id AND oi.supplier_id = a.supplier_id
               WHERE a.supplier_id = ? AND a.reversed_on IS NULL
@@ -71,6 +75,8 @@ final class OtherItemPaymentMatchReader
                 'side' => (string) $row['side'],
                 'partner_name' => ($row['partner_name'] ?? '') !== '' ? (string) $row['partner_name'] : null,
                 'amount' => (float) $row['amount'],
+                'currency' => (string) $row['currency'],
+                'whole_movement' => (bool) $row['whole_movement'],
             ];
         }
         return $matches;

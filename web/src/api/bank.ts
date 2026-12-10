@@ -233,6 +233,10 @@ export interface MatchedOtherItem {
   side: 'receivable' | 'payable'
   partner_name: string | null
   amount: number
+  /** Měna úhrady položky (EUR položka může být hrazená korunovým pohybem). */
+  currency?: string
+  /** EUR úhrada zaúčtovala celý pohyb, žádná jeho část nezbývá pro další přiřazení. */
+  whole_movement?: boolean
 }
 
 export interface MatchedPurchaseInvoice {
@@ -252,6 +256,10 @@ export interface MatchCandidate {
   side?: 'receivable' | 'payable'
   /** Jen u `other_item`: síla shody 0 až 100, důvody a splátka, jejíž zbytek odpovídá platbě. */
   requires_payment_components?: boolean
+  /** Jen u EUR `other_item`: úhradu jde rozdělit na jistinu, úrok a poplatek (bez kalendáře splátek). */
+  allows_payment_components?: boolean
+  /** Jen u EUR `other_item` a korunového pohybu: banka měnu převedla, zadává se částka v EUR. */
+  requires_foreign_amount?: boolean
   match_score?: number
   match_reasons?: Array<'variable_symbol' | 'counterparty_account' | 'installment_amount' | 'installment_due' | 'remaining_amount'>
   installment?: { id: number; position: number; due_on: string; remaining_amount: number } | null

@@ -367,7 +367,8 @@ export const OTHER_ITEM_TOOLS = [
     + 'interní doklad zápočtu `internal_document_id`) vrací jen s právem číst účetnictví. Párování se dělá ve webovém rozhraní.',
     { id: id('ID dokladu.') }, (a) => `${BASE}/${seg(a.id)}/allocations`, () => null, ['id']),
   read('other_item_payment_candidates', 'Kandidáti úhrady ostatní položky',
-    'Volné bankovní a pokladní platby v Kč nebo bankovní platby v EUR podle měny dokladu. Jen k přehledu, nic nepáruje. '
+    'Volné bankovní a pokladní platby v Kč, u dokladu v EUR nezaúčtované pohyby eurového výpisu a korunové pohyby, '
+    + 'kterými eura zaplatila banka. Jen k přehledu, nic nepáruje. '
     + 'Vyžaduje právo číst banku nebo pokladnu.', {
       id: id('ID dokladu.'),
       query: str('Hledaný text v popisu platby.'),
@@ -404,17 +405,34 @@ export const OTHER_ITEM_TOOLS = [
     api: false,
     apiReason: NOT_IN_CLIENT_CATALOG,
     title: 'Spárovat a zaúčtovat eurovou úhradu jiné pohledávky nebo závazku',
-    description: 'Zaúčtuje jeden skutečný pohyb eurového výpisu a realizovaný kurzový rozdíl. Vyžaduje token '
+    description: 'Zaúčtuje jeden skutečný nezaúčtovaný pohyb a realizovaný kurzový rozdíl. Pohyb je z eurového výpisu '
+      + 'vlastního EUR účtu, nebo korunový pohyb, kterým eura zaplatila banka: pak zadejte foreign_amount, '
+      + 'kolik EUR pohyb uhradil (podle výpisu nebo potvrzení banky). Jeden pohyb může uhradit víc položek v EUR '
+      + '(items); u eurového pohybu musí úhrady dát dohromady celý pohyb. Vyžaduje token '
       + 'system_write a oprávnění účtovat banku. Nejdřív ukažte uživateli doklad, pohyb a doložené složky a vyžádejte '
       + 'si výslovný souhlas. Je-li doklad úvěr bez kalendáře, předejte všechny tři doložené složky. '
       + 'U úvěru s kalendářem je načte server. Odhady a nevyčíslené částky se do účtování nepoužívají.',
     inputSchema: schema({
       confirm: CONFIRM,
       id: id('ID potvrzené nebo zaúčtované položky v EUR.'),
-      bank_transaction_id: id('ID nezaúčtovaného pohybu eurového výpisu.'),
+      bank_transaction_id: id('ID nezaúčtovaného pohybu eurového výpisu nebo korunového pohybu vlastního účtu.'),
+      foreign_amount: num('Doložená částka v EUR, kterou pohyb hradí u této položky. Povinná u korunového pohybu '
+        + 'a při rozdělení pohybu mezi víc položek.', { exclusiveMinimum: 0 }),
       principal_amount: num('Doložená jistina v EUR.', { minimum: 0 }),
       interest_amount: num('Doložený úrok v EUR.', { minimum: 0 }),
       fee_amount: num('Doložený poplatek v EUR.', { minimum: 0 }),
+      items: {
+        type: 'array',
+        maxItems: 49,
+        description: 'Další položky v EUR hrazené stejným pohybem.',
+        items: schema({
+          other_item_id: id('ID další položky v EUR.'),
+          foreign_amount: num('Doložená částka v EUR pro tuto položku.', { exclusiveMinimum: 0 }),
+          principal_amount: num('Doložená jistina v EUR.', { minimum: 0 }),
+          interest_amount: num('Doložený úrok v EUR.', { minimum: 0 }),
+          fee_amount: num('Doložený poplatek v EUR.', { minimum: 0 }),
+        }, ['other_item_id']),
+      },
     }, ['id', 'bank_transaction_id']),
     write: true,
     run: async (c, a, tool) => {
@@ -422,7 +440,7 @@ export const OTHER_ITEM_TOOLS = [
       const item = await c.get(`${BASE}/${seg(a.id)}`, null, tool);
       if (item?.currency !== 'EUR') throw new Error('NEPROVEDENO: nástroj je určen pro položku v EUR.');
       return c.post(`${BASE}/${seg(a.id)}/match-bank-transaction`,
-        changed(a, ['bank_transaction_id', 'principal_amount', 'interest_amount', 'fee_amount']), tool);
+        changed(a, ['bank_transaction_id', 'foreign_amount', 'principal_amount', 'interest_amount', 'fee_amount', 'items']), tool);
     },
   },
   {

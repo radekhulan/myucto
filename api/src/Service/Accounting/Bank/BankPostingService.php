@@ -26,6 +26,7 @@ use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\AutoPostingPolicyService;
 use MyInvoice\Service\Accounting\ForeignCurrencyAccountPolicy;
 use MyInvoice\Service\Accounting\FxSettlementPosting;
+use MyInvoice\Service\Accounting\OtherItemForeignBalance;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\OperationType;
 use MyInvoice\Service\Accounting\Pair\JournalPairer;
@@ -3714,18 +3715,42 @@ final class BankPostingService
     }
 
     /**
-     * @param list<array{account:string,amount:float}> $components
+     * Korunový pohyb z vlastního korunového účtu, kterým banka uhradila eurovou ostatní
+     * položku (směnu provedla banka). Platební karty a pohyby k revizi po převodu se nepoužijí.
+     *
+     * @param array<string,mixed> $tx
+     */
+    public function supportsCzkOtherItemForeignPayment(array $tx): bool
+    {
+        return $this->effectiveCurrency($tx) === 'CZK' && in_array($tx['statement_currency'] ?? null, [null, 'CZK'], true)
+            && empty($tx['card_last4']) && !BankTransactionPostingScope::requiresMigrationReview($tx);
+    }
+
+    /**
+     * Zaúčtuje bankovní pohyb, který hradí jednu nebo víc eurových ostatních položek.
+     *
+     * Eurový pohyb vlastního eurového účtu: banka v Kč kurzem dne úhrady s eurovou stopou,
+     * součet úhrad položek se musí rovnat celému pohybu. Korunový pohyb: banka ve skutečné
+     * částce v Kč; úrok a poplatek se přepočtou kurzem, kterým banka směnila (Kč pohybu
+     * za součet úhrad v EUR). Jistina každé položky odchází v její korunové účetní hodnotě
+     * s eurovou stopou a vlastním textem řádku ({@see OtherItemForeignBalance::paymentLineText}),
+     * kterým zápis dokládá úhradu právě této položky. Rozdíl vyrovná 563/663.
+     *
+     * @param list<array{item_id:int,account:string,principal:float,carrying:float,
+     *   components:list<array{account:string,amount:float}>}> $settlements
      * @param array<string,mixed> $meta
      */
-    public function postOtherItemEuro(int $supplierId, int $txId, string $moneyAccount, string $settlementAccount,
-        float $principal, float $carryingCzk, array $components, ?string $description, array $meta): int
+    public function postOtherItemEuro(int $supplierId, int $txId, string $moneyAccount, array $settlements,
+        ?string $description, array $meta): int
     {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException('The EUR bank posting and its allocation require a shared transaction.');
         }
         $tx = $this->lockTransaction($supplierId, $txId);
-        if ($tx === null || !$this->supportsEuroOtherItemStatement($supplierId, $tx, true)) {
-            throw new PostingException('foreign_payment_currency', 'Pohyb musí pocházet z vlastního eurového účtu.', 409);
+        $euro = $tx !== null && $this->supportsEuroOtherItemStatement($supplierId, $tx, true);
+        if ($tx === null || (!$euro && !$this->supportsCzkOtherItemForeignPayment($tx))) {
+            throw new PostingException('foreign_payment_currency',
+                'Pohyb musí pocházet z vlastního eurového účtu, nebo být korunovým pohybem z vlastního účtu.', 409);
         }
         if ($this->supplierMode($supplierId) !== 'double_entry') {
             throw new PostingException('not_double_entry', 'Firma nevede podvojné účetnictví.');
@@ -3737,48 +3762,72 @@ final class BankPostingService
 
         $amount = JournalLineAmount::cents($tx['amount']);
         $gross = abs($amount);
-        $principalCents = JournalLineAmount::cents($principal);
-        $carrying = JournalLineAmount::cents($carryingCzk);
-        $componentCents = array_map(static fn (array $part): int => JournalLineAmount::cents($part['amount']), $components);
-        if ($gross <= 0 || $principalCents < 0 || $carrying < 0 || ($principalCents > 0) !== ($carrying > 0)
-            || in_array(true, array_map(static fn (int $cents): bool => $cents <= 0, $componentCents), true)
-            || $principalCents + array_sum($componentCents) !== $gross) {
+        $foreignTotal = 0;
+        $items = [];
+        foreach ($settlements as $settlement) {
+            $principal = JournalLineAmount::cents($settlement['principal']);
+            $carrying = JournalLineAmount::cents($settlement['carrying']);
+            $parts = array_map(static fn (array $part): int => JournalLineAmount::cents($part['amount']), $settlement['components']);
+            $itemId = (int) $settlement['item_id'];
+            if ($principal < 0 || $carrying < 0 || ($principal > 0) !== ($carrying > 0) || isset($items[$itemId])
+                || in_array(true, array_map(static fn (int $cents): bool => $cents <= 0, $parts), true)
+                || $principal + array_sum($parts) <= 0) {
+                throw new PostingException('allocation_mismatch', 'Složky eurové úhrady neodpovídají bankovnímu pohybu.', 409);
+            }
+            $items[$itemId] = true;
+            $foreignTotal += $principal + array_sum($parts);
+        }
+        if ($gross <= 0 || $items === [] || ($euro && $foreignTotal !== $gross)) {
             throw new PostingException('allocation_mismatch', 'Složky eurové úhrady neodpovídají bankovnímu pohybu.', 409);
         }
         $bankAccount = $this->bankAnalytics?->analyticCodeFor($supplierId, $tx);
-        if ($bankAccount === null || !str_starts_with($bankAccount, '221') || $bankAccount === '221'
+        if (!$euro) $bankAccount ??= $moneyAccount;
+        if ($bankAccount === null || !str_starts_with($bankAccount, '221') || ($euro && $bankAccount === '221')
             || !in_array($moneyAccount, ['221', $bankAccount], true)) {
-            throw new PostingException('foreign_payment_account', 'Pro úhradu použijte účetní analytiku eurového bankovního účtu.', 409);
+            throw new PostingException('foreign_payment_account', 'Pro úhradu použijte účetní analytiku bankovního účtu pohybu.', 409);
         }
-        foreach ([$settlementAccount, ...array_column($components, 'account')] as $counter) {
-            if (str_starts_with($counter, '221')) {
-                throw new PostingException('foreign_payment_account', 'Protiúčet eurové úhrady nesmí být bankovní účet.', 409);
+        foreach ($settlements as $settlement) {
+            foreach ([$settlement['account'], ...array_column($settlement['components'], 'account')] as $counter) {
+                if (str_starts_with($counter, '221')) {
+                    throw new PostingException('foreign_payment_account', 'Protiúčet eurové úhrady nesmí být bankovní účet.', 409);
+                }
             }
         }
 
         $date = (string) $tx['posted_at'];
-        $rate = $this->paymentRateForDay($supplierId, 'EUR', $date);
-        $bankCzk = PaymentExchangeRate::toCzkCents($gross, $rate);
+        $rate = $euro ? $this->paymentRateForDay($supplierId, 'EUR', $date) : null;
+        $bankCzk = $euro ? PaymentExchangeRate::toCzkCents($gross, $rate) : $gross;
+        // Korunová částka eur od začátku pohybu: kurz dne, u korunového pohybu poměr skutečně zaplacených Kč.
+        $czkOf = static fn (int $foreign): int => $rate !== null
+            ? PaymentExchangeRate::toCzkCents($foreign, $rate)
+            : (int) bcdiv(bcadd(bcmul(bcmul((string) $gross, (string) $foreign), '2'), (string) $foreignTotal), bcmul((string) $foreignTotal, '2'), 0);
         $bankSide = $amount > 0 ? 'debit' : 'credit';
         $counterSide = $amount > 0 ? 'credit' : 'debit';
-        $lines = [$this->withFxTrace($this->line($bankAccount, $bankSide, $bankCzk / 100), 'EUR', $rate, $gross / 100)];
+        $bankLine = $this->line($bankAccount, $bankSide, $bankCzk / 100);
+        $lines = [$euro ? $this->withFxTrace($bankLine, 'EUR', $rate, $gross / 100) : $bankLine];
         $foreignSoFar = 0;
         $czkSoFar = 0;
-        foreach ($components as $i => $part) {
-            $foreignSoFar += $componentCents[$i];
-            $nextCzk = PaymentExchangeRate::toCzkCents($foreignSoFar, $rate);
-            if ($nextCzk <= $czkSoFar) {
-                throw new PostingException('foreign_payment_component_rounding', 'Přepočet složky úhrady vychází na nulu Kč.', 409);
+        foreach ($settlements as $settlement) {
+            foreach ($settlement['components'] as $part) {
+                $foreignSoFar += JournalLineAmount::cents($part['amount']);
+                $nextCzk = $czkOf($foreignSoFar);
+                if ($nextCzk <= $czkSoFar) {
+                    throw new PostingException('foreign_payment_component_rounding', 'Přepočet složky úhrady vychází na nulu Kč.', 409);
+                }
+                $lines[] = $this->line($part['account'], $counterSide, ($nextCzk - $czkSoFar) / 100);
+                $czkSoFar = $nextCzk;
             }
-            $lines[] = $this->line($part['account'], $counterSide, ($nextCzk - $czkSoFar) / 100);
-            $czkSoFar = $nextCzk;
         }
-        if ($principalCents > 0) {
+        foreach ($settlements as $settlement) {
+            $principalCents = JournalLineAmount::cents($settlement['principal']);
+            if ($principalCents <= 0) continue;
             if ($bankCzk <= $czkSoFar) {
                 throw new PostingException('foreign_payment_component_rounding', 'Přepočet jistiny úhrady vychází na nulu Kč.', 409);
             }
-            $lines[] = $this->withFxTrace($this->line($settlementAccount, $counterSide, $carrying / 100),
-                'EUR', $carrying / $principalCents, $principalCents / 100);
+            $carrying = JournalLineAmount::cents($settlement['carrying']);
+            $lines[] = ['line_text' => OtherItemForeignBalance::paymentLineText((int) $settlement['item_id'])]
+                + $this->withFxTrace($this->line($settlement['account'], $counterSide, $carrying / 100),
+                    'EUR', $carrying / $principalCents, $principalCents / 100);
         }
         $this->appendFxDifference($lines, $supplierId, $date);
         (new BankRuleDimensions($this->db))->clearFromTransaction($supplierId, $txId);

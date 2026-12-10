@@ -1857,12 +1857,50 @@ Běžný EUR doklad zaúčtujete v podvojném účetnictví s vyplněným kurzem
 461, 471–474, 478 nebo 479. Úroky z eurové zápůjčky od společníka nebo ovládající
 osoby tak zaúčtujete například MD 562 / D 471. Zálohové účty (314, 324, 475)
 a účty 378/379 pro EUR položky nepoužijete. Úhradu přiřadíte z detailu položky nebo
-z nezaúčtovaného pohybu výpisu vlastního EUR účtu, nebo ji vyrovnáte zápočtem
+z nezaúčtovaného pohybu výpisu vlastního EUR účtu nebo korunového účtu, nebo ji vyrovnáte zápočtem
 (viz **Zápočet eurové položky** níže). U úvěru bez doloženého
 kalendáře při potvrzení zadejte jistinu, úrok a poplatek podle podkladu.
 Párování vyrovná jistinu v účetní hodnotě a zaznamená vzniklý kurzový rozdíl.
 Storno zaúčtuje celý protizápis, ponechá doklad úhrady v historii a obnoví zůstatek.
 Otevřený EUR zůstatek vstupuje do kurzového přecenění při uzávěrce.
+
+**Úhrada EUR položky z korunového účtu.** Když eurovou položku zaplatíte z účtu v Kč a měnu
+převede banka, nabídne se korunový pohyb mezi kandidáty úhrady EUR položky (v detailu
+položky i v dialogu **Spárovat** u pohybu). Zadáte, kolik EUR pohyb uhradil; předvyplní se
+zbývající částka položky v EUR. Formulář ukáže kurz banky (Kč za 1 EUR). Na bankovní účet se
+zaúčtuje skutečná částka v Kč, z účtu položky se odúčtuje poměrná část účetní hodnoty
+s částkou v EUR a rozdíl jde na kurzovou ztrátu (563) nebo zisk (663). Úrok a poplatek
+úvěru bez kalendáře se přepočtou kurzem banky. Kurz vzdálený od kurzu ČNB o víc než 20 %
+se odmítne jako pravděpodobný překlep. Příklad: závazek 100 EUR zaúčtovaný kurzem 25
+(2 500 Kč), z korunového účtu odejde 1 310 Kč za 50 EUR (kurz banky 26,20):
+
+| Řádek | MD | D | Kč | EUR |
+|---|---|---|---|---|
+| Bankovní účet |  | 221 | 1 310,00 |  |
+| Úhrada závazku | 325 |  | 1 250,00 | 50,00 |
+| Kurzová ztráta | 563 |  | 60,00 |  |
+
+Na položce zůstane 50 EUR v hodnotě 1 250 Kč. Poslední úhrada uvolní celý zbytek účetní
+hodnoty, takže s nulovým zůstatkem v EUR je nulový i zůstatek v Kč.
+
+**Jeden pohyb pro více EUR položek.** Ve formuláři úhrady zvolte **Přidat další položku**
+a vyhledejte další otevřenou EUR položku. U každé zadáte částku v EUR (nebo jistinu, úrok
+a poplatek). U eurového pohybu musí součet odpovídat celému pohybu, formulář ukazuje, kolik
+zbývá rozdělit. Část pohybu nelze nechat volnou. Pohyb se zaúčtuje jedním zápisem, ve kterém
+má každá položka vlastní řádek s textem „Úhrada ostatní položky #číslo". Podle těchto řádků
+se dokládá zůstatek každé položky i její přecenění při uzávěrce. Příklad: eurový pohyb
+130 EUR kurzem ČNB 26 hradí závazek 100 EUR (kurz 25) a závazek 30 EUR (kurz 27):
+
+| Řádek | MD | D | Kč | EUR |
+|---|---|---|---|---|
+| Bankovní účet |  | 221 | 3 380,00 | 130,00 |
+| Úhrada první položky | 325 |  | 2 500,00 | 100,00 |
+| Úhrada druhé položky | 325 |  | 810,00 | 30,00 |
+| Kurzová ztráta | 563 |  | 70,00 |  |
+
+Storno úhrady kterékoli z těchto položek stornuje celý zápis pohybu a obnoví zůstatky všech
+položek, které pohyb hradil; detail položky na to před stornem upozorní.
+
 Špatný účet nebo protiúčet zaúčtovaného EUR předpisu opravíte tlačítkem **Přeúčtovat**,
 pokud předpis ještě nemá úhradu ani kurzové přecenění. Datum přeúčtování musí ležet ve stejném
 účetním období jako původní zápis; mezi obdobími předpis opravte stornem a novým dokladem.

@@ -1320,7 +1320,8 @@
         "2414_internal_document_schedules.sql",
         "2415_ai_raw_confidence_and_queue_cleanup.sql",
         "2416_automation_recommendation_state.sql",
-        "2417_other_item_euro_offset.sql"
+        "2417_other_item_euro_offset.sql",
+        "2418_other_item_fx_shared_entry.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -11979,10 +11980,10 @@
                 "idx_other_allocation_internal_doc": "BTREE (internal_document_id)",
                 "idx_other_allocation_supplier": "BTREE (supplier_id, payment_on)",
                 "idx_other_item_allocations_history": "BTREE (supplier_id, other_item_id, payment_on)",
+                "idx_other_item_fx_entry": "BTREE (fx_entry_id)",
                 "uq_other_allocation_journal": "UNIQUE BTREE (journal_allocation_id)",
                 "uq_other_item_cash": "UNIQUE BTREE (other_item_id, cash_document_id)",
-                "uq_other_item_current_bank": "UNIQUE BTREE (other_item_id, unique_bank_transaction_id)",
-                "uq_other_item_fx_entry": "UNIQUE BTREE (fx_entry_id)"
+                "uq_other_item_current_bank": "UNIQUE BTREE (other_item_id, unique_bank_transaction_id)"
             },
             "foreign_keys": {
                 "fk_other_allocation_bank": "(bank_transaction_id) -> bank_transactions (id) ON UPDATE RESTRICT ON DELETE CASCADE",

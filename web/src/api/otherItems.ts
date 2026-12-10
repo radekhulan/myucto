@@ -215,6 +215,8 @@ export interface OtherItemAllocation {
   internal_document_id?: number | null
   /** Číslo zápisu zápočtu. */
   offset_document_no?: string | null
+  /** EUR úhrada: kolik položek hradí stejný zápis pohybu (storno jedné stornuje všechny); u Kč null. */
+  fx_entry_items?: number | null
 }
 
 /** Podklady dialogu „Vyrovnat zápočtem". */
@@ -282,6 +284,22 @@ export interface OtherItemBankPaymentSplit {
   principal_amount: number
   interest_amount: number
   fee_amount: number
+}
+
+/** Další EUR položka hrazená stejným bankovním pohybem: částka v EUR, nebo doložené složky. */
+export interface OtherItemEuroSettlementPart extends Partial<OtherItemBankPaymentSplit> {
+  other_item_id: number
+  foreign_amount?: number
+}
+
+/**
+ * Úhrada EUR položky bankovním pohybem. Korunový pohyb chce u každé položky částku v EUR
+ * (nebo složky); eurový pohyb jedné položce ji nepotřebuje, víc položkám ano a součet musí
+ * odpovídat celému pohybu.
+ */
+export interface OtherItemBankMatchPayload extends Partial<OtherItemBankPaymentSplit> {
+  foreign_amount?: number
+  items?: OtherItemEuroSettlementPart[]
 }
 
 export interface OtherItemAllocationPayload {
@@ -448,7 +466,7 @@ export const otherItemsApi = {
       params: { bank_transaction_id: bankTransactionId, q: q || undefined },
     }).then(r => r.data.candidates),
   /** Přiřadí pohyb položce; nezaúčtovaný pohyb server zároveň zaúčtuje proti účtu položky. */
-  matchBankTransaction: (id: number, bankTransactionId: number, split?: OtherItemBankPaymentSplit) =>
-    api.post<OtherItem>(`/accounting/other-items/${id}/match-bank-transaction`, { bank_transaction_id: bankTransactionId, ...split })
+  matchBankTransaction: (id: number, bankTransactionId: number, payload?: OtherItemBankMatchPayload) =>
+    api.post<OtherItem>(`/accounting/other-items/${id}/match-bank-transaction`, { bank_transaction_id: bankTransactionId, ...payload })
       .then(r => r.data),
 }

@@ -379,16 +379,19 @@ final class OtherItemAction
         if ($txId <= 0) {
             return Json::error($response, 'validation_failed', 'Chybí bankovní pohyb.', 422);
         }
-        return $this->run($response, function () use ($request, $args, $txId, $components) {
+        return $this->run($response, function () use ($request, $args, $txId, $components, $body) {
             $id = (int) $args['id'];
             $item = $this->bankMatch->match($this->currentSupplierId($request), $txId, $id,
                 $this->userId($request), $this->auditMeta($request),
                 // Stejná práva jako ruční zaúčtování pohybu (POST /bank-transactions/{id}/post).
                 RequestAuthorization::allows($request, 'bank.post', AccessLevel::WRITE)
                     && RequestAuthorization::allows($request, 'accounting', AccessLevel::WRITE),
-                $components !== [] ? $components : null);
+                $components !== [] ? $components : null, $body['foreign_amount'] ?? null, $body['items'] ?? null);
+            $additional = is_array($body['items'] ?? null)
+                ? array_values(array_filter(array_map(static fn (mixed $row): int => is_array($row) ? (int) ($row['other_item_id'] ?? 0) : 0, $body['items'])))
+                : [];
             $this->logger->log('other_item.payment_allocated', $this->userId($request), 'other_item', $id,
-                ['bank_transaction_id' => $txId],
+                ['bank_transaction_id' => $txId] + ($additional !== [] ? ['other_item_ids' => $additional] : []),
                 $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
                 $request->getHeaderLine('User-Agent'), $this->currentSupplierId($request));
             return $item;

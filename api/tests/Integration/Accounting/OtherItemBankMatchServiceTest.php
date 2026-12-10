@@ -15,6 +15,7 @@ use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\JournalSettlementService;
 use MyInvoice\Service\Accounting\OtherItemBankMatchService;
 use MyInvoice\Service\Accounting\OtherItemException;
+use MyInvoice\Service\Accounting\OtherItemForeignBalance;
 use MyInvoice\Service\Accounting\OtherItemScheduleService;
 use MyInvoice\Service\Accounting\OtherItemService;
 use MyInvoice\Service\Accounting\PostingException;
@@ -394,6 +395,138 @@ final class OtherItemBankMatchServiceTest extends TestCase
         self::assertSame([$first, $second], $offered);
     }
 
+    public function testEuroItemPaidFromCzkAccountReleasesCarryingAndRealisesFxDifference(): void
+    {
+        $this->euroRates();
+        $item = $this->postedItem(['title' => 'Syntetický EUR úrok', 'amount' => 100, 'currency' => 'EUR', 'exchange_rate' => 25]);
+        $txId = $this->transaction(-1310);
+        $candidates = $this->service->candidates($this->supplierId, $txId, 'EUR úrok');
+        self::assertSame([$item], array_column($candidates, 'id'));
+        self::assertTrue($candidates[0]['requires_foreign_amount']);
+        self::assertSame([], array_column($candidates[0]['match_reasons'], null), 'Kč a EUR se podle částky neshodují.');
+        $offered = array_column(array_filter($this->items->paymentCandidates($this->supplierId, $item, '', 20),
+            static fn (array $row): bool => $row['currency'] === 'CZK'), 'id');
+        self::assertSame([$txId], $offered, 'Detail eurové položky nabízí i nezaúčtovaný korunový pohyb.');
+
+        foreach ([
+            'foreign_amount_required' => null,
+            'foreign_payment_rate_implausible' => 5,
+        ] as $code => $amount) {
+            try {
+                $this->service->match($this->supplierId, $txId, $item, null, [], true, null, $amount);
+                self::fail('Korunová úhrada potřebuje věrohodnou částku v EUR.');
+            } catch (OtherItemException $e) {
+                self::assertSame($code, $e->errorCode);
+            }
+        }
+        self::assertSame([], $this->bankCurrencyLines($txId));
+
+        $part = $this->service->match($this->supplierId, $txId, $item, null, [], true, null, 50);
+        self::assertEqualsWithDelta(50.0, (float) $part['remaining_amount'], 0.001);
+        self::assertEqualsCanonicalizing([
+            '221:credit:1310.00::',
+            '325:debit:1250.00:EUR:50.00',
+            '563:debit:60.00::',
+        ], $this->bankCurrencyLines($txId));
+        $allocation = $this->items->allocations($this->supplierId, $item)[0];
+        self::assertEquals(50, $allocation['amount']);
+        self::assertSame(1250.0, $allocation['principal_czk']);
+        $balance = new OtherItemForeignBalance($this->db);
+        self::assertSame(['amount' => 50.0, 'amount_czk' => 1250.0], $balance->beforePayment($this->supplierId, $part, '2099-01-21'));
+
+        $czkItem = $this->postedItem(['amount' => 5000]);
+        self::assertNotContains($txId, array_column($this->items->paymentCandidates($this->supplierId, $czkItem, '', 20), 'id'),
+            'Korunový pohyb eurové úhrady je spotřebovaný celý.');
+        try {
+            $this->items->allocate($this->supplierId, $czkItem, ['bank_transaction_id' => $txId, 'amount' => 100], null);
+            self::fail('Zbytek korunového pohybu v Kč neexistuje.');
+        } catch (OtherItemException $e) {
+            self::assertSame('payment_used', $e->errorCode);
+        }
+
+        $lastTx = $this->transaction(-1200, 'CZK', '2099-02-20');
+        $last = $this->service->match($this->supplierId, $lastTx, $item, null, [], true, null, 50);
+        self::assertEqualsWithDelta(0.0, (float) $last['remaining_amount'], 0.001);
+        self::assertEqualsCanonicalizing([
+            '221:credit:1200.00::',
+            '325:debit:1250.00:EUR:50.00',
+            '663:credit:50.00::',
+        ], $this->bankCurrencyLines($lastTx));
+        self::assertSame(['amount' => 0.0, 'amount_czk' => 0.0], $balance->beforePayment($this->supplierId, $last, '2099-02-21'));
+    }
+
+    public function testCzkPaymentOfEuroInstallmentConvertsComponentsAtTheBankRate(): void
+    {
+        $this->euroRates();
+        $item = $this->postedItem(['kind' => 'loan', 'title' => 'Syntetický EUR úvěr', 'amount' => 100,
+            'currency' => 'EUR', 'exchange_rate' => 25]);
+        $txId = $this->transaction(-1300);
+        $result = $this->service->match($this->supplierId, $txId, $item, null, [], true,
+            ['principal_amount' => 40, 'interest_amount' => 9, 'fee_amount' => 1]);
+        self::assertEqualsWithDelta(60.0, (float) $result['remaining_amount'], 0.001);
+        // Kurz banky 1 300 Kč / 50 EUR = 26 Kč/EUR: úrok 234 Kč, poplatek 26 Kč, jistina 1 040 Kč proti účetní hodnotě 1 000 Kč.
+        self::assertEqualsCanonicalizing([
+            '221:credit:1300.00::',
+            '325:debit:1000.00:EUR:40.00',
+            '562:debit:234.00::',
+            '568:debit:26.00::',
+            '563:debit:40.00::',
+        ], $this->bankCurrencyLines($txId));
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testOneEuroMovementSettlesSeveralItemsWithPerItemProofAndJointReversal(bool $single): void
+    {
+        $this->enableEuroStatement();
+        if ($single) {
+            Bootstrap::buildContainer()->get(EntryFormService::class)->seedInstallationDefault($this->supplierId, EntryForm::Single);
+        }
+        $first = $this->postedItem(['title' => 'Syntetický úrok leden', 'amount' => 100, 'currency' => 'EUR', 'exchange_rate' => 25]);
+        $second = $this->postedItem(['title' => 'Syntetický úrok únor', 'amount' => 30, 'currency' => 'EUR', 'exchange_rate' => 27]);
+        $txId = $this->transaction(-130, 'EUR');
+        $candidates = $this->service->candidates($this->supplierId, $txId, 'Syntetický úrok');
+        self::assertEqualsCanonicalizing([$first, $second], array_column($candidates, 'id'));
+        self::assertFalse($candidates[0]['requires_foreign_amount']);
+
+        try {
+            $this->service->match($this->supplierId, $txId, $first, null, [], true, null, 100,
+                [['other_item_id' => $second, 'foreign_amount' => 20]]);
+            self::fail('Úhrady položek musí dát dohromady celý eurový pohyb.');
+        } catch (OtherItemException $e) {
+            self::assertSame('foreign_payment_amount', $e->errorCode);
+        }
+        self::assertSame([], $this->bankCurrencyLines($txId));
+
+        $result = $this->service->match($this->supplierId, $txId, $first, null, [], true, null, 100,
+            [['other_item_id' => $second, 'foreign_amount' => 30]]);
+        self::assertEqualsWithDelta(0.0, (float) $result['remaining_amount'], 0.001);
+        // Banka 130 EUR x 26 = 3 380 Kč, odúčtováno 2 500 + 810 Kč, kurzová ztráta 70 Kč.
+        self::assertEqualsCanonicalizing([
+            '221:credit:3380.00:EUR:130.00',
+            '325:debit:3310.00:EUR:130.00',
+            '563:debit:70.00::',
+        ], $this->bankCurrencyLines($txId));
+        $balance = new OtherItemForeignBalance($this->db);
+        foreach ([$first, $second] as $id) {
+            $item = $this->items->get($this->supplierId, $id);
+            self::assertEqualsWithDelta(0.0, (float) $item['remaining_amount'], 0.001);
+            self::assertSame(['amount' => 0.0, 'amount_czk' => 0.0], $balance->beforePayment($this->supplierId, $item, '2099-01-21'));
+        }
+        $allocation = $this->items->allocations($this->supplierId, $second)[0];
+        self::assertSame(810.0, $allocation['principal_czk']);
+        self::assertSame(2, $allocation['fx_entry_items']);
+        self::assertTrue(OtherItemPaymentMatchReader::byTransactions($this->pdo, $this->supplierId, [$txId])[$txId][0]['whole_movement']);
+
+        $this->items->unallocate($this->supplierId, $second, (int) $allocation['id']);
+        self::assertSame([], $this->bankCurrencyLines($txId), 'Storno zruší celý zápis pohybu.');
+        foreach ([[$first, 100.0, 2500.0], [$second, 30.0, 810.0]] as [$id, $eur, $czk]) {
+            $item = $this->items->get($this->supplierId, $id);
+            self::assertEqualsWithDelta($eur, (float) $item['remaining_amount'], 0.001);
+            self::assertSame(['amount' => $eur, 'amount_czk' => $czk], $balance->beforePayment($this->supplierId, $item, '2099-01-21'));
+        }
+    }
+
     /** Předpis na řádku ručního zápisu, jako položka založená ze zůstatku při převodu. */
     private function balanceItem(float $amount, string $currency = 'CZK'): int
     {
@@ -450,6 +583,14 @@ final class OtherItemBankMatchServiceTest extends TestCase
             "INSERT INTO supplier_bank_accounts (supplier_id, account_canonical, account_number, bank_code, bank_code_norm, currency)
              VALUES (?, '3000000004', '3000000004', '0100', '0100', 'EUR')"
         )->execute([$this->supplierId]);
+        $this->pdo->exec(
+            "INSERT INTO exchange_rates (rate_date, currency_code, rate)
+             VALUES ('2099-01-20', 'EUR', 26), ('2099-02-20', 'EUR', 28) ON DUPLICATE KEY UPDATE rate = VALUES(rate)"
+        );
+    }
+
+    private function euroRates(): void
+    {
         $this->pdo->exec(
             "INSERT INTO exchange_rates (rate_date, currency_code, rate)
              VALUES ('2099-01-20', 'EUR', 26), ('2099-02-20', 'EUR', 28) ON DUPLICATE KEY UPDATE rate = VALUES(rate)"

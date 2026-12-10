@@ -89,7 +89,7 @@ import { installWindowSupplierScope } from '@/workspace/supplierContext'
 
 const RouterLinkStub = { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' }
 const ModalStub = { template: '<div><slot /><slot name="footer" /></div>' }
-const stubs = { RouterLink: RouterLinkStub, Modal: ModalStub }
+const stubs = { RouterLink: RouterLinkStub, Modal: ModalStub, OtherItemEuroSettlementForm: false }
 
 // Režim telefonu nesmí přetéct do dalších bloků, ani když telefonní test spadne.
 beforeEach(() => { m.phone = false })
@@ -167,7 +167,8 @@ describe('OtherItemDetail', () => {
     await flushPromises()
     await wrapper.get('input[type="search"]').trigger('focus')
     await flushPromises()
-    expect(wrapper.findAll('[data-test="payment-candidate"]')).toHaveLength(1)
+    // Hotovost se EUR položce nenabízí, korunový pohyb ano (měnu převedla banka).
+    expect(wrapper.findAll('[data-test="payment-candidate"]')).toHaveLength(2)
     await wrapper.get('[data-test="payment-candidate"]').trigger('click')
     const form = wrapper.get('[data-test="payment-allocation-form"]')
     const submit = form.get('button[type="submit"]')
@@ -181,6 +182,48 @@ describe('OtherItemDetail', () => {
     await flushPromises()
     expect(m.matchBankTransaction).toHaveBeenCalledWith(9, 41, { principal_amount: principal, interest_amount: 50, fee_amount: 0 })
     expect(m.allocate).not.toHaveBeenCalled()
+  })
+
+  it('EUR položku uhradí korunovým pohybem s částkou v EUR a ukáže kurz banky', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ ...(await m.get()), status: 'posted', currency: 'EUR', kind: 'other', has_installments: false,
+      remaining_amount: 100, paid_amount: 0 })
+    m.paymentCandidates.mockResolvedValue([{ source: 'bank', id: 43, payment_on: '2099-03-09', amount: -1310, currency: 'CZK', description: 'Syntetická platba' }])
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('input[type="search"]').trigger('focus')
+    await flushPromises()
+    await wrapper.get('[data-test="payment-candidate"]').trigger('click')
+    const form = wrapper.get('[data-test="payment-allocation-form"]')
+    const amount = form.get<HTMLInputElement>('[data-test="foreign_amount"]')
+    expect(amount.element.value).toBe('100')
+    await amount.setValue(50)
+    expect(form.get('[data-test="eur-settlement-rate"]').text()).toContain('26.2')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    m.matchBankTransaction.mockRejectedValueOnce({ response: { data: { error: { message: 'Kurz banky je nepravděpodobný.' } } } })
+    await form.trigger('submit')
+    await flushPromises()
+    expect(m.matchBankTransaction).toHaveBeenCalledWith(9, 43, { foreign_amount: 50 })
+    expect(wrapper.get('[data-test="payment-error"]').text()).toBe('Kurz banky je nepravděpodobný.')
+    expect(m.toastError).not.toHaveBeenCalled()
+  })
+
+  it('storno EUR úhrady sdílené s dalšími položkami upozorní, že stornuje všechny', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({ ...(await m.get()), status: 'posted', currency: 'EUR', has_installments: false })
+    m.allocations.mockResolvedValue([{ id: 1, bank_transaction_id: 41, amount: 100, payment_on: '2099-02-10', reversed_on: null, fx_entry_items: 2 }])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    try {
+      await flushPromises()
+      expect(wrapper.find('[data-test="allocation-shared"]').exists()).toBe(true)
+      await wrapper.get('[data-test="allocation-unlink"]').trigger('click')
+      expect(confirm).toHaveBeenCalledWith('other_items.confirm_reverse_eur_payment_shared:{"count":2}')
+      expect(m.unallocate).not.toHaveBeenCalled()
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+    }
   })
 
   it('u EUR úhrady vyžaduje účetní práva, nabízí potvrzené storno a schová akci po stornu', async () => {

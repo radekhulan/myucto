@@ -9,7 +9,8 @@ import PaymentMethodModal from '@/components/invoices/PaymentMethodModal.vue'
 import type { BankTransactionActions } from '@/composables/useBankTransactionActions'
 import type { MatchCandidate } from '@/api/bank'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
-import { emptyPaymentComponents, parsePaymentComponents, paymentComponents } from '@/utils/otherItemPaymentSplit'
+import OtherItemEuroSettlementForm from '@/components/accounting/OtherItemEuroSettlementForm.vue'
+import { seedFromCandidate, type EuroSettlementEvaluation } from '@/utils/otherItemEuroSettlement'
 
 const props = defineProps<{
   actions: BankTransactionActions
@@ -37,16 +38,26 @@ const {
   purchaseShortfall, closePurchaseShortfall, onPurchaseShortfallSettled,
 } = props.actions
 
+/** EUR ostatní položka, ke které se zadává částka v EUR, složky nebo další položky pohybu. */
 const splitCandidate = ref<MatchCandidate | null>(null)
-const enteredComponents = ref(emptyPaymentComponents())
-const paymentSplit = computed(() => splitCandidate.value && matchCtx.value
-  ? parsePaymentComponents(enteredComponents.value, Math.abs(Number(matchCtx.value.amount)), Number(splitCandidate.value.amount))
-  : null)
-watch(matchingTx, () => { splitCandidate.value = null })
+const settlement = ref<EuroSettlementEvaluation | null>(null)
+const splitSeed = computed(() => splitCandidate.value ? seedFromCandidate(splitCandidate.value) : null)
+const txCurrency = computed(() => (matchCtx.value?.currency || props.fallbackCurrency || 'CZK').toUpperCase())
+watch(matchingTx, () => { splitCandidate.value = null; settlement.value = null })
+
+/**
+ * EUR položka jde rovnou jen tehdy, když eurový pohyb přesně odpovídá jejímu zbytku. Jinak
+ * (korunový pohyb, složky úvěru, rozdílná částka) se otevře rozdělení pohybu.
+ */
+function needsSettlement(candidate: MatchCandidate): boolean {
+  if (candidate.type !== 'other_item' || candidate.currency !== 'EUR') return !!candidate.requires_payment_components
+  if (candidate.requires_payment_components || candidate.requires_foreign_amount || txCurrency.value !== 'EUR') return true
+  return Math.round(Math.abs(Number(matchCtx.value?.amount ?? 0)) * 100) !== Math.round(Number(candidate.amount) * 100)
+}
 
 function pickCandidate(candidate: MatchCandidate) {
-  if (candidate.requires_payment_components) {
-    enteredComponents.value = emptyPaymentComponents()
+  if (needsSettlement(candidate)) {
+    settlement.value = null
     splitCandidate.value = candidate
   } else {
     void confirmCandidate(candidate)
@@ -54,8 +65,8 @@ function pickCandidate(candidate: MatchCandidate) {
 }
 
 async function submitPaymentSplit() {
-  if (!splitCandidate.value || !paymentSplit.value) return
-  if (await confirmCandidate(splitCandidate.value, paymentSplit.value)) splitCandidate.value = null
+  if (!splitCandidate.value || !settlement.value?.valid) return
+  if (await confirmCandidate(splitCandidate.value, settlement.value.payload ?? {})) splitCandidate.value = null
 }
 
 function candidateLabel(c: MatchCandidate): string {
@@ -187,22 +198,16 @@ function candidateBadgeClass(c: MatchCandidate): string {
         </ul>
       </div>
 
-      <form v-if="splitCandidate" class="mb-4 space-y-3 rounded-md border border-neutral-200 p-3" data-test="bank-eur-payment-split" @submit.prevent="submitPaymentSplit">
-        <h4 class="text-sm font-medium">{{ t('other_items.eur_manual_split') }} {{ splitCandidate.ref || `#${splitCandidate.id}` }}</h4>
-        <p class="text-xs text-neutral-500">{{ t('other_items.eur_split_hint') }}</p>
-        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <label v-for="field in paymentComponents" :key="field.key" class="text-xs font-medium">
-            {{ t(`other_items.loan_plan.${field.label}`) }}
-            <input v-model.number="enteredComponents[field.key]" type="number" step="0.01" min="0" required
-              :data-test="field.key" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2 text-right" />
-          </label>
-        </div>
+      <form v-if="splitCandidate && splitSeed && matchCtx" class="mb-4 space-y-3 rounded-md border border-neutral-200 p-3" data-test="bank-eur-payment-split" @submit.prevent="submitPaymentSplit">
+        <h4 class="text-sm font-medium">{{ t('other_items.eur_settlement.title', { ref: splitCandidate.ref || `#${splitCandidate.id}` }) }}</h4>
+        <OtherItemEuroSettlementForm :tx-id="matchCtx.id" :tx-amount="matchCtx.amount" :tx-currency="txCurrency" :primary="splitSeed"
+          @change="settlement = $event" />
         <div class="flex flex-wrap justify-end gap-2">
           <button type="button" :class="[btnOutline('neutral'), 'whitespace-nowrap']" @click="splitCandidate = null">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button type="submit" :class="[btnFilled('success'), 'whitespace-nowrap']" :disabled="!paymentSplit || matchBusy || !actions.canMatchDocument('other_item')">
+          <button type="submit" :class="[btnFilled('success'), 'whitespace-nowrap']" :disabled="!settlement?.valid || matchBusy || !actions.canMatchDocument('other_item')">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
             {{ t('other_items.link_payment') }}
           </button>

@@ -19,7 +19,7 @@ import {
   type PayoutAllocation,
 } from '@/api/bank'
 import { invoicesApi } from '@/api/invoices'
-import { otherItemsApi, type OtherItemBankPaymentSplit } from '@/api/otherItems'
+import { otherItemsApi, type OtherItemBankMatchPayload } from '@/api/otherItems'
 import { membershipBankApi, type MembershipBankCandidate } from '@/api/membershipBank'
 import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
 import { documentRequestsApi } from '@/api/documentRequests'
@@ -131,6 +131,8 @@ export function useBankTransactionActions(opts: {
   function canRunDetailAction(tx: BankTransaction, action: BankDetailAction): boolean {
     if (tx.resolution === 'payroll' || tx.posting?.payroll_matched) return false
     if (tx.resolution === 'membership' || tx.matched_membership_claims?.length) return false
+    // EUR úhrada zaúčtovala celý pohyb; další položky se přidávají jen stornem a novým rozdělením.
+    if (tx.matched_other_items?.some(item => item.whole_movement)) return false
     // Pohyb přiřazený ostatní položce jde jen doplnit do další položky z jeho volné části.
     const allocated = tx.matched_other_items?.reduce((sum, item) => sum + item.amount, 0) ?? 0
     if (allocated > 0 && (action !== 'match' || allocated >= Math.abs(tx.amount) - 0.005)) return false
@@ -683,12 +685,12 @@ export function useBankTransactionActions(opts: {
     await opts.reload()
   }
 
-  async function matchOtherItem(txId: number, c: Pick<MatchCandidate, 'id' | 'ref'>, split?: OtherItemBankPaymentSplit): Promise<boolean> {
+  async function matchOtherItem(txId: number, c: Pick<MatchCandidate, 'id' | 'ref'>, split?: OtherItemBankMatchPayload): Promise<boolean> {
     matchingCandidate.value = true
     const supplierId = matchSupplier.currentSupplierId
     matchError.value = ''
     try {
-      if (split) await otherItemsApi.matchBankTransaction(c.id, txId, split)
+      if (split && Object.keys(split).length) await otherItemsApi.matchBankTransaction(c.id, txId, split)
       else await otherItemsApi.matchBankTransaction(c.id, txId)
       if (supplierId !== matchSupplier.currentSupplierId) return true
       if (matchingTx.value === txId) { detailReturnTarget.value = null; dismissMatch() }
@@ -703,7 +705,7 @@ export function useBankTransactionActions(opts: {
     }
   }
 
-  async function matchCandidate(txId: number, c: Pick<MatchCandidate, 'id' | 'type' | 'ref'>, fromDocument = false, split?: OtherItemBankPaymentSplit): Promise<boolean> {
+  async function matchCandidate(txId: number, c: Pick<MatchCandidate, 'id' | 'type' | 'ref'>, fromDocument = false, split?: OtherItemBankMatchPayload): Promise<boolean> {
     if (matchBusy.value || !canMatchDocument(c.type)) return false
     if (c.type === 'other_item') return !fromDocument && matchOtherItem(txId, c, split)
     if (useAuthStore().isClientRole && fromDocument) return false
@@ -740,8 +742,8 @@ export function useBankTransactionActions(opts: {
     }
   }
 
-  async function confirmCandidate(c: MatchCandidate, split?: OtherItemBankPaymentSplit): Promise<boolean> {
-    if (c.requires_payment_components && !split) return false
+  async function confirmCandidate(c: MatchCandidate, split?: OtherItemBankMatchPayload): Promise<boolean> {
+    if ((c.requires_payment_components || c.requires_foreign_amount) && !split) return false
     return matchingTx.value !== null && matchCandidate(matchingTx.value, c, false, split)
   }
 

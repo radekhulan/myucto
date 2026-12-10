@@ -25160,7 +25160,11 @@ paths:
   /api/v1/accounting/other-items/{id}/payment-candidates:
     get:
       tags: [Accounting]
-      summary: Volné bankovní a pokladní platby ve stejné měně a směru
+      summary: Volné bankovní a pokladní platby ve stejném směru
+      description: >-
+        U položky v CZK platby v CZK. U položky v EUR celé nezaúčtované pohyby eurového výpisu
+        vlastního EUR účtu a nezaúčtované korunové pohyby, kterými eura zaplatila banka
+        (spárování přes `match-bank-transaction` s `foreign_amount`).
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -25175,10 +25179,17 @@ paths:
       summary: Přiřadí a podle potřeby zaúčtuje bankovní úhradu
       description: >-
         Zaúčtování vyžaduje právo účtovat banku a zápis účetnictví. Dostupné v relaci
-        nebo tokenem s plným zápisem (`system_write`). Pro EUR se použije celý
-        nezaúčtovaný pohyb z vlastního EUR účtu. U EUR úvěru bez kalendáře musí být
-        všechny tři doložené složky v EUR. U existujícího splátkového kalendáře
-        složky určí server. Realizovaný kurzový rozdíl se zaúčtuje v témže zápisu.
+        nebo tokenem s plným zápisem (`system_write`). Položku v EUR hradí celý
+        nezaúčtovaný pohyb: pohyb vlastního EUR účtu, nebo korunový pohyb, kterým eura
+        zaplatila banka (pak je `foreign_amount` povinná a kurz banky = Kč pohybu / EUR;
+        od kurzu dne se smí lišit nejvýš o 20 %, jinak 422 `foreign_payment_rate_implausible`).
+        Jeden pohyb smí uhradit víc položek v EUR (`items`); u EUR pohybu musí úhrady dát
+        dohromady celý pohyb (422 `foreign_payment_amount`). Vznikne jeden zápis pohybu,
+        jistina každé položky odchází v její korunové účetní hodnotě na vlastním řádku
+        a kurzový rozdíl se zaúčtuje na 563/663 v témže zápisu. Storno kterékoli z těchto
+        úhrad stornuje celý zápis, tedy úhrady všech jeho položek. U EUR úvěru bez
+        kalendáře musí být všechny tři doložené složky v EUR. U existujícího splátkového
+        kalendáře složky určí server.
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: path, name: id, required: true, schema: { type: integer, format: int64 } }
@@ -25191,13 +25202,27 @@ paths:
               required: [bank_transaction_id]
               properties:
                 bank_transaction_id: { type: integer, format: int64 }
+                foreign_amount: { type: number, exclusiveMinimum: 0, description: 'Kolik EUR pohyb hradí u této položky (na centy). Povinné u korunového pohybu a při rozdělení pohybu; jinak celý EUR pohyb. Se složkami se musí rovnat jejich součtu.' }
                 principal_amount: { type: number, minimum: 0, description: Doložená jistina v EUR. }
                 interest_amount: { type: number, minimum: 0, description: Doložený úrok v EUR. }
                 fee_amount: { type: number, minimum: 0, description: Doložený poplatek v EUR. }
+                items:
+                  type: array
+                  maxItems: 49
+                  description: Další položky v EUR hrazené stejným pohybem (každá jiná, stejný směr).
+                  items:
+                    type: object
+                    required: [other_item_id]
+                    properties:
+                      other_item_id: { type: integer, format: int64 }
+                      foreign_amount: { type: number, exclusiveMinimum: 0, description: Kolik EUR pohyb hradí u této položky. }
+                      principal_amount: { type: number, minimum: 0 }
+                      interest_amount: { type: number, minimum: 0 }
+                      fee_amount: { type: number, minimum: 0 }
       responses:
-        '200': { description: Aktualizovaná položka, content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
+        '200': { description: 'Aktualizovaná položka z cesty', content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: Pohyb nebo účetní období nelze použít. }
+        '409': { description: 'Pohyb nebo účetní období nelze použít (`foreign_payment_currency`, `foreign_payment_already_posted`, `foreign_payment_unproven`, `foreign_payment_account`, `foreign_item_future_history`).' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/accounting/other-items/bank-candidates:
@@ -25207,7 +25232,9 @@ paths:
       description: >-
         Protějšek `payment-candidates` z pohledu bankovního pohybu. Příchozí pohyb nabídne
         pohledávky, odchozí závazky. Nabídne potvrzené či zaúčtované položky v měně pohybu
-        (CZK nebo EUR). EUR vyžaduje pohyb výpisu vlastního EUR účtu. Bez `q` vrací shodu
+        (CZK nebo EUR). EUR vyžaduje pohyb výpisu vlastního EUR účtu. Nezaúčtovaný a dosud
+        nepřiřazený korunový pohyb nabídne i položky v EUR (`requires_foreign_amount`),
+        u nich se částka neporovnává, shodu nese VS, účet protistrany nebo hledání. Bez `q` vrací shodu
         zbývající částky (±0,01) nebo variabilního symbolu, shoda
         částky je první. S `q` hledá podle čísla dokladu, VS, partnera nebo názvu bez ohledu
         na částku. Pohyb už přiřazený faktuře, mzdám, dani nebo vyčerpaný vrací prázdný seznam.
@@ -50667,6 +50694,7 @@ components:
         bank_statement_id: { type: [integer, 'null'], format: int64, description: Bankovní výpis pohybu úhrady. Null u pokladní platby. }
         cash_doc_number: { type: [string, 'null'], description: Číslo pokladního dokladu úhrady. Null u bankovní platby. }
         journal_entry_id: { type: [integer, 'null'], format: int64, description: Zápis platby v deníku. U EUR zůstává odkaz na originál i po stornu. Null bez zaúčtování nebo bez práva číst účetnictví. }
+        fx_entry_items: { type: [integer, 'null'], description: 'U EUR úhrady počet položek hrazených stejným zápisem pohybu (storno zruší úhrady všech). Null u CZK.' }
     OtherItemBankCandidate:
       type: object
       description: Ostatní položka nabídnutá k bankovnímu pohybu; tvar odpovídá kandidátům faktur v párování pohybu.
@@ -50678,6 +50706,8 @@ components:
         amount: { type: number, description: Zbývající částka k úhradě v měně položky. }
         currency: { type: string, enum: [CZK, EUR] }
         requires_payment_components: { type: boolean, description: U EUR úvěru bez kalendáře musí účetní rozdělit úhradu na doloženou jistinu, úrok a poplatek. }
+        allows_payment_components: { type: boolean, description: 'Jen EUR: položka bez splátkového kalendáře, úhradu lze ručně rozdělit na jistinu, úrok a poplatek.' }
+        requires_foreign_amount: { type: boolean, description: 'Jen EUR: pohyb je v Kč, při párování je nutné zadat částku v EUR (`foreign_amount`).' }
         converted_amount: { type: "null" }
         converted_currency: { type: "null" }
         issue_date: { type: string, format: date }
@@ -60245,7 +60275,9 @@ components:
               document_no: { type: [string, "null"] }
               side: { type: string, enum: [receivable, payable] }
               partner_name: { type: [string, "null"], description: Partner, případně název položky. }
-              amount: { type: number, format: float, description: Přiřazená částka v CZK. }
+              amount: { type: number, format: float, description: 'Přiřazená částka v měně položky (`currency`).' }
+              currency: { type: string, enum: [CZK, EUR] }
+              whole_movement: { type: boolean, description: 'Eurová úhrada, která spotřebovala celý pohyb (i korunový pohyb, kterým banka zaplatila eura).' }
         matched_membership_claims:
           type: array
           description: Členské pohledávky v nativním okruhu bankovního řádku; částka je hodnota pohledávky,

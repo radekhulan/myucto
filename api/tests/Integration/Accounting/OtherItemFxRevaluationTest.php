@@ -11,6 +11,7 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Accounting\Closing\Fx504Service;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\JournalSettlementService;
 use MyInvoice\Service\Accounting\OtherItemBankMatchService;
@@ -109,6 +110,96 @@ final class OtherItemFxRevaluationTest extends TestCase
         $closing->runFxRevaluation($this->supplier, $next, [], 1);
         self::assertSame([['60.00', '120.00'], ['80.00', '120.00']], $this->proof($id));
         self::assertSame(['amount' => 80.0, 'amount_czk' => 2200.0], $balance->beforePayment($this->supplier, $item, '2099-12-31'));
+    }
+
+    public function test500CzkAccountPartialPaymentIsRevaluedAtClosingAndSettledToZero(): void
+    {
+        $items = $this->container->get(OtherItemService::class);
+        $id = $this->postedEuroItem($items, 'Syntetický EUR předpis placený z Kč', 100);
+        $item = $items->get($this->supplier, $id);
+        $balance = new OtherItemForeignBalance($this->db);
+        $bank = $this->container->get(OtherItemBankMatchService::class);
+        $bank->match($this->supplier, $this->czkTransaction('2098-08-03', -1100), $id, null, [], true, null, 40);
+        self::assertSame(['amount' => 60.0, 'amount_czk' => 1500.0], $balance->beforePayment($this->supplier, $item, '2098-12-31'));
+
+        $this->markClosing();
+        $this->container->get(ClosingService::class)->runFxRevaluation($this->supplier, $this->period, [], 1);
+        self::assertSame([['60.00', '120.00']], $this->proof($id));
+        self::assertSame(['amount' => 60.0, 'amount_czk' => 1620.0], $balance->beforePayment($this->supplier, $item, '2099-01-01'));
+
+        $last = $this->czkTransaction('2099-02-20', -1680);
+        $bank->match($this->supplier, $last, $id, null, [], true, null, 60);
+        $alloc = $this->pdo->prepare('SELECT principal_czk FROM other_item_allocations WHERE supplier_id = ? AND bank_transaction_id = ?');
+        $alloc->execute([$this->supplier, $last]);
+        self::assertSame('1620.00', $alloc->fetchColumn(), 'Poslední úhrada odúčtuje celou přeceněnou hodnotu.');
+        self::assertSame(['amount' => 0.0, 'amount_czk' => 0.0], $balance->beforePayment($this->supplier, $item, '2099-12-31'));
+        $next = (int) $this->container->get(AccountingPeriodRepository::class)->findByYear($this->supplier, 2099)['id'];
+        $this->markClosing($next);
+        $this->container->get(ClosingService::class)->runFxRevaluation($this->supplier, $next, [], 1);
+        self::assertSame([['60.00', '120.00']], $this->proof($id), 'Uhrazená položka se už nepřeceňuje.');
+    }
+
+    public function test500OneEuroMovementSplitAcrossTwoItemsIsRevaluedPerItemAndReversed(): void
+    {
+        $items = $this->container->get(OtherItemService::class);
+        $first = $this->postedEuroItem($items, 'Syntetická jistina', 100);
+        $second = $this->postedEuroItem($items, 'Syntetický úrok', 50);
+        $balance = new OtherItemForeignBalance($this->db);
+        $tx = $this->bankTransaction('2098-08-03', -60);
+        $this->container->get(OtherItemBankMatchService::class)->match($this->supplier, $tx, $first, null, [], true, null, 40,
+            [['other_item_id' => $second, 'foreign_amount' => 20]]);
+        foreach ([[$first, 60.0, 1500.0], [$second, 30.0, 750.0]] as [$id, $eur, $czk]) {
+            self::assertSame(['amount' => $eur, 'amount_czk' => $czk],
+                $balance->beforePayment($this->supplier, $items->get($this->supplier, $id), '2098-12-31'));
+        }
+
+        $this->markClosing();
+        $closing = $this->container->get(ClosingService::class);
+        $closing->runFxRevaluation($this->supplier, $this->period, [], 1);
+        self::assertSame([['60.00', '120.00']], $this->proof($first));
+        self::assertSame([['30.00', '60.00']], $this->proof($second));
+
+        $entry = $this->pdo->prepare('SELECT DISTINCT fx_entry_id FROM other_item_allocations WHERE supplier_id = ? AND bank_transaction_id = ?');
+        $entry->execute([$this->supplier, $tx]);
+        $this->container->get(PostingService::class)->reverse($this->supplier, (int) $entry->fetchColumn(), ['entry_date' => '2099-02-25']);
+        foreach ([[$first, 100.0, 2620.0], [$second, 50.0, 1310.0]] as [$id, $eur, $czk]) {
+            self::assertSame(['amount' => $eur, 'amount_czk' => $czk],
+                $balance->beforePayment($this->supplier, $items->get($this->supplier, $id), '2099-02-25'));
+        }
+        $next = (int) $this->container->get(AccountingPeriodRepository::class)->findByYear($this->supplier, 2099)['id'];
+        $this->markClosing($next);
+        $closing->runFxRevaluation($this->supplier, $next, [], 1);
+        self::assertSame([['60.00', '120.00'], ['100.00', '130.00']], $this->proof($first));
+        self::assertSame([['30.00', '60.00'], ['50.00', '65.00']], $this->proof($second));
+    }
+
+    public function test504SplitEuroMovementAssignsEachPaymentLineToItsOwnItem(): void
+    {
+        $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework)
+            VALUES (?, '2098-01-01', 'cz_504')")->execute([$this->supplier]);
+        $catalog = (new SystemDimensionCatalog($this->db))->ensureForFramework($this->supplier, '2098-01-01');
+        $this->pdo->prepare('INSERT INTO dimension_values (type_id, supplier_id, code, name) VALUES (?, ?, ?, ?)')
+            ->execute([$catalog['activity_kind']['id'], $this->supplier, 'synthetic_split_fx', 'Syntetická činnost']);
+        $dims = [$catalog['activity']['id'] => $catalog['activity']['values']['main'],
+            $catalog['activity_kind']['id'] => (int) $this->pdo->lastInsertId(),
+            $catalog['tax_regime']['id'] => $catalog['tax_regime']['values']['subject']];
+        $items = $this->container->get(OtherItemService::class);
+        $first = $this->postedEuroItem($items, 'Syntetická jistina 504', 100, $dims);
+        $second = $this->postedEuroItem($items, 'Syntetický úrok 504', 50, $dims);
+        $tx = $this->bankTransaction('2098-08-03', -60);
+        $this->container->get(OtherItemBankMatchService::class)->match($this->supplier, $tx, $first, null, [], true, null, 40,
+            [['other_item_id' => $second, 'foreign_amount' => 20]]);
+
+        $this->markClosing();
+        $fx = $this->container->get(Fx504Service::class);
+        $preview = $fx->preview($this->supplier, $this->period);
+        self::assertTrue($preview['complete']);
+        $positions = array_values(array_filter($preview['positions'],
+            static fn (array $row): bool => ($row['case_origin']['doc_type'] ?? null) === 'other_item'));
+        self::assertEqualsCanonicalizing([$first, $second], array_column(array_column($positions, 'case_origin'), 'doc_id'));
+        $fx->run($this->supplier, $this->period, ['snapshot_hash' => $preview['snapshot_hash']], 1);
+        self::assertSame([['60.00', '120.00']], $this->proof($first));
+        self::assertSame([['30.00', '60.00']], $this->proof($second));
     }
 
     public function testEuroInterestOnGroupLoanAccountIsPostedAndRevalued(): void
@@ -238,6 +329,32 @@ final class OtherItemFxRevaluationTest extends TestCase
         $statement = (int) $this->pdo->lastInsertId();
         $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, match_status)
             VALUES (?, ?, ?, 'EUR', 'unmatched')")->execute([$statement, $date, $amount]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /** @param array<int,int> $dimensions hlavička dimenzí dokladu (rámec 504) */
+    private function postedEuroItem(OtherItemService $items, string $title, float $amount, array $dimensions = []): int
+    {
+        $draft = $items->create($this->supplier, [
+            'side' => 'payable', 'kind' => 'rent', 'title' => $title,
+            'issued_on' => '2098-08-01', 'due_on' => '2098-08-03', 'currency' => 'EUR', 'amount' => $amount,
+            'exchange_rate' => 25, 'counter_account_code' => '518',
+        ], null);
+        if ($dimensions !== []) {
+            $this->container->get(DimensionService::class)->saveDocument($this->supplier, 'other_item', (int) $draft['id'], $dimensions, null);
+        }
+        $items->post($this->supplier, (int) $draft['id'], null);
+        return (int) $draft['id'];
+    }
+
+    private function czkTransaction(string $date, float $amount): int
+    {
+        $this->pdo->prepare("INSERT INTO bank_statements
+            (supplier_id, file_name, file_hash, account_number, bank_code, statement_date, currency) VALUES (?, ?, ?, '1000000005', '0100', ?, 'CZK')")
+            ->execute([$this->supplier, 'synthetic-czk-' . $date, hash('sha256', 'czk' . $date . $amount), $date]);
+        $statement = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, match_status)
+            VALUES (?, ?, ?, 'CZK', 'unmatched')")->execute([$statement, $date, $amount]);
         return (int) $this->pdo->lastInsertId();
     }
 

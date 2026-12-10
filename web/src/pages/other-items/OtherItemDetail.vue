@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { otherItemsApi, type OtherItem, type OtherItemAllocation, type OtherItemPaymentCandidate, type OtherItemPostingLine } from '@/api/otherItems'
 import { fitsOtherItemSide, isEuroOtherItemBalanceAccount, otherItemKindLabel } from '@/utils/otherItemKind'
-import { emptyPaymentComponents, parsePaymentComponents, paymentComponents } from '@/utils/otherItemPaymentSplit'
+import type { EuroSettlementEvaluation, EuroSettlementSeed } from '@/utils/otherItemEuroSettlement'
 import { isOtherItemOverdue, otherItemDisplayStatus, otherItemRemainingPayment, otherItemStatusClass } from '@/utils/otherItemStatus'
 import { OTHER_ITEM_DEFAULT_FOLDER, otherItemSettingsApi, resolveOtherItemFolder } from '@/api/otherItemSettings'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
@@ -31,6 +31,7 @@ import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import OtherItemPostingLines from '@/components/accounting/OtherItemPostingLines.vue'
 import OtherItemPostingRules from '@/components/accounting/OtherItemPostingRules.vue'
 import OtherItemOffsetModal from '@/components/accounting/OtherItemOffsetModal.vue'
+import OtherItemEuroSettlementForm from '@/components/accounting/OtherItemEuroSettlementForm.vue'
 import DocumentDimensionsPanel from '@/components/dimensions/DocumentDimensionsPanel.vue'
 import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.vue'
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
@@ -145,14 +146,19 @@ const selectedPayment = ref<OtherItemPaymentCandidate | null>(null)
 /** Kolik zbývá zaplatit: u rozdělených splátek úvěru i úrok a poplatek, jinak saldo. */
 const payableAmount = computed(() => item.value ? otherItemRemainingPayment(item.value) : 0)
 const allocationAmount = ref<number | null>(null)
-const manualEuroSplit = ref(false)
-const euroSplit = ref(emptyPaymentComponents())
 const selectedAmount = computed(() => Math.abs(Number(selectedPayment.value?.amount ?? 0)))
-const euroPaymentSplit = computed(() => manualEuroSplit.value && canSplitEuroPayment.value
-  ? parsePaymentComponents(euroSplit.value, selectedAmount.value, Number(item.value?.remaining_amount))
-  : null)
-const euroSplitRequired = computed(() => euroLoanWithoutSchedule.value
-  || (canSplitEuroPayment.value && selectedAmount.value > payableAmount.value))
+/** EUR úhrada: tato položka první, další přidá formulář; pohyb může být v EUR i v Kč. */
+const euroSeed = computed<EuroSettlementSeed | null>(() => item.value && euroItem.value ? {
+  itemId: Number(item.value.id),
+  label: item.value.document_no || `#${item.value.id}`,
+  payable: payableAmount.value,
+  principalRemaining: Number(item.value.remaining_amount),
+  requiresComponents: euroLoanWithoutSchedule.value,
+  allowsComponents: canSplitEuroPayment.value,
+} : null)
+const euroSettlement = ref<EuroSettlementEvaluation | null>(null)
+/** Odmítnutí EUR úhrady serverem zůstává u formuláře (kurz, chronologie, složky). */
+const paymentError = ref('')
 let paymentTimer: ReturnType<typeof setTimeout> | null = null
 let paymentRequest = 0
 
@@ -269,8 +275,9 @@ async function searchPayments(query: string) {
   try {
     const rows = await otherItemsApi.paymentCandidates(id.value, query.trim())
     if (request === paymentRequest) {
+      // EUR položku hradí eurový pohyb, nebo korunový pohyb, u kterého měnu převedla banka.
       paymentCandidates.value = euroItem.value
-        ? rows.filter(row => row.source === 'bank' && row.currency === 'EUR')
+        ? rows.filter(row => row.source === 'bank' && (row.currency === 'EUR' || row.currency === 'CZK'))
         : rows
       searchedQuery.value = query.trim()
     }
@@ -299,8 +306,8 @@ onBeforeUnmount(() => { loadSeq++; if (paymentTimer) clearTimeout(paymentTimer) 
 function selectPayment(candidate: OtherItemPaymentCandidate) {
   selectedPayment.value = candidate
   allocationAmount.value = Math.min(selectedAmount.value, payableAmount.value)
-  manualEuroSplit.value = euroSplitRequired.value
-  euroSplit.value = emptyPaymentComponents()
+  euroSettlement.value = null
+  paymentError.value = ''
   paymentCandidates.value = []
   searchedQuery.value = null
 }
@@ -310,13 +317,13 @@ async function allocate() {
   if (!candidate || !canAllocate.value || busy.value) return
   const amount = euroItem.value ? selectedAmount.value : Number(allocationAmount.value)
   if (!(amount > 0)) return
-  const split = euroPaymentSplit.value
-  if (euroItem.value && (candidate.source !== 'bank' || candidate.currency !== 'EUR'
-    || ((manualEuroSplit.value || euroSplitRequired.value) && !split))) return
+  const settlement = euroSettlement.value
+  if (euroItem.value && (candidate.source !== 'bank' || !settlement?.valid)) return
   busy.value = true
+  paymentError.value = ''
   try {
     if (euroItem.value) {
-      if (split) await otherItemsApi.matchBankTransaction(id.value, candidate.id, split)
+      if (settlement?.payload) await otherItemsApi.matchBankTransaction(id.value, candidate.id, settlement.payload)
       else await otherItemsApi.matchBankTransaction(id.value, candidate.id)
     } else {
       await otherItemsApi.allocate(id.value, {
@@ -331,7 +338,9 @@ async function allocate() {
     searchedQuery.value = null
     await load()
   } catch (error: any) {
-    toast.error(error?.response?.data?.error?.message || t('common.error'))
+    const message = error?.response?.data?.error?.message || t('common.error')
+    if (euroItem.value) paymentError.value = message
+    else toast.error(message)
   } finally {
     busy.value = false
   }
@@ -484,8 +493,10 @@ function canUnallocate(allocation: OtherItemAllocation) {
 
 async function unallocate(allocation: OtherItemAllocation) {
   const euro = euroItem.value
-  if (busy.value || !canUnallocate(allocation)
-    || !window.confirm(t(euro ? 'other_items.confirm_reverse_eur_payment' : 'other_items.confirm_unlink_payment'))) return
+  const shared = euro && Number(allocation.fx_entry_items ?? 0) > 1
+  const question = shared ? t('other_items.confirm_reverse_eur_payment_shared', { count: allocation.fx_entry_items })
+    : t(euro ? 'other_items.confirm_reverse_eur_payment' : 'other_items.confirm_unlink_payment')
+  if (busy.value || !canUnallocate(allocation) || !window.confirm(question)) return
   busy.value = true
   try {
     await otherItemsApi.unallocate(id.value, allocation.id)
@@ -728,7 +739,8 @@ watch(id, () => {
   allocations.value = []
   paymentQuery.value = ''
   selectedPayment.value = null
-  manualEuroSplit.value = false
+  euroSettlement.value = null
+  paymentError.value = ''
   paymentCandidates.value = []
   searchedQuery.value = null
   candidatesLoading.value = false
@@ -974,6 +986,7 @@ onMounted(load)
               <span class="ml-2 text-neutral-500">{{ formatDate(allocation.payment_on) }}</span>
               <RouterLink v-if="allocation.journal_entry_id" :to="journalEntryLink(allocation.journal_entry_id)" class="ml-2 text-xs text-primary-700 hover:underline" data-test="allocation-journal">{{ t('other_items.open_journal') }}</RouterLink>
               <span v-if="allocation.auto_match_reason" class="ml-2 inline-flex rounded bg-primary-50 px-1.5 py-0.5 text-xs text-primary-700" data-test="allocation-auto" :title="t(`other_items.auto_match_reason.${allocation.auto_match_reason}`)">{{ t('other_items.auto_matched') }}</span>
+              <span v-if="Number(allocation.fx_entry_items ?? 0) > 1" class="ml-2 inline-flex rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-700" data-test="allocation-shared">{{ t('other_items.eur_settlement.shared_badge', { count: allocation.fx_entry_items }) }}</span>
               <span v-if="allocation.reversed_on" class="ml-2 text-warning-700">{{ t('other_items.payment_reversed_on', { date: formatDate(allocation.reversed_on) }) }}</span>
             </div>
             <div class="flex flex-wrap items-center gap-3">
@@ -1024,34 +1037,20 @@ onMounted(load)
           </div>
           <div v-else class="flex flex-wrap items-end gap-3">
             <div class="text-sm"><span class="font-medium">{{ t(selectedPayment.source === 'bank' ? 'other_items.bank_payment' : 'other_items.cash_payment') }} #{{ selectedPayment.id }}</span><div class="text-neutral-500">{{ formatDate(selectedPayment.payment_on) }} · {{ selectedPayment.description }}</div></div>
-            <div v-if="euroItem" class="text-sm">
-              <div class="font-medium">{{ t('other_items.bank_amount_eur') }}</div>
-              <strong class="tabular-nums">{{ formatMoney(selectedAmount, 'EUR') }}</strong>
-            </div>
+            <OtherItemEuroSettlementForm v-if="euroItem && euroSeed" :tx-id="selectedPayment.id" :tx-amount="selectedPayment.amount"
+              :tx-currency="selectedPayment.currency" :primary="euroSeed" @change="euroSettlement = $event" />
             <label v-else class="text-sm font-medium">{{ t('other_items.allocation_amount') }}
               <input v-model.number="allocationAmount" required type="number" min="0.01" step="0.01" :max="Math.min(Math.abs(selectedPayment.amount), payableAmount)" class="mt-1 block h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
             </label>
-            <button type="submit" :disabled="busy || ((manualEuroSplit || euroSplitRequired) && euroItem && !euroPaymentSplit)" :class="btnFilled('success')">
+            <button type="submit" :disabled="busy || (euroItem && !euroSettlement?.valid)" :class="btnFilled('success')">
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
               {{ t('other_items.link_payment') }}
             </button>
-            <button type="button" :class="btnOutline('neutral')" @click="selectedPayment = null">
+            <button type="button" :class="btnOutline('neutral')" @click="selectedPayment = null; paymentError = ''">
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
               {{ t('common.cancel') }}
             </button>
-            <p v-if="euroItem" class="w-full text-xs text-neutral-500">{{ t('other_items.eur_payment_hint') }}</p>
-            <label v-if="canSplitEuroPayment" class="flex w-full items-center gap-2 text-sm">
-              <input v-model="manualEuroSplit" type="checkbox" :disabled="euroSplitRequired" data-test="manual-eur-split" />
-              {{ t('other_items.eur_manual_split') }}
-            </label>
-            <div v-if="canSplitEuroPayment && manualEuroSplit" class="flex w-full flex-wrap gap-3">
-              <label v-for="field in paymentComponents" :key="field.key" class="text-sm font-medium">
-                {{ t(`other_items.loan_plan.${field.label}`) }}
-                <input v-model.number="euroSplit[field.key]" type="number" step="0.01" min="0" required
-                  :data-test="field.key" class="mt-1 block h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
-              </label>
-              <p class="w-full text-xs text-neutral-500">{{ t('other_items.eur_split_hint') }}</p>
-            </div>
+            <p v-if="paymentError" role="alert" class="w-full text-sm text-danger-600" data-test="payment-error">{{ paymentError }}</p>
             <p v-if="item.has_split_installments" class="w-full text-xs text-neutral-500">{{ t('other_items.allocation_split_hint') }}</p>
           </div>
         </form>

@@ -25,7 +25,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isClientRole: mocks.cli
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1, currentSupplier: { accounting_mode: 'double_entry' } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toast, error: mocks.toast, info: mocks.toast }) }))
 vi.mock('@/composables/useHotkey', () => ({ useHotkey: () => {} }))
-vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number, currency = 'CZK') => `${v} ${currency}` }))
+vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatNumber: (v: number) => String(v), formatMoney: (v: number, currency = 'CZK') => `${v} ${currency}` }))
 
 const tx = { id: 41, amount: 1200, currency: 'CZK', posted_at: '2099-01-20', match_status: 'unmatched' } as BankTransaction
 const invoice = { type: 'invoice', id: 3, ref: 'FV-2099-3', amount: 1200, currency: 'CZK', issue_date: '2099-01-01', party: 'Syntetický odběratel' } as unknown as MatchCandidate
@@ -143,6 +143,40 @@ describe('ostatní pohledávky a závazky v dialogu Spárovat', () => {
 
     const full = { ...partial, matched_other_items: [{ ...partial.matched_other_items![0], amount: 1200 }] } as BankTransaction
     expect(actions.canRunDetailAction(full, 'match')).toBe(false)
+  })
+
+  it('EUR úhrada zaúčtovala celý pohyb, ani malá částka v EUR ho nenechá k dalšímu párování', () => {
+    const settled = { ...tx, matched_other_items: [{ other_item_id: 9, document_no: 'OP-2099-1', side: 'payable', partner_name: null,
+      amount: 50, currency: 'EUR', whole_movement: true }] } as BankTransaction
+    const actions = useBankTransactionActions({ reload: mocks.reload })
+    expect(actions.canRunDetailAction(settled, 'match')).toBe(false)
+    expect(actions.canRunDetailAction(settled, 'ignore')).toBe(false)
+  })
+
+  it('korunový pohyb EUR položce zaplatí zadanou částkou v EUR a jde rozdělit mezi další položky', async () => {
+    const euroItem = { ...other, currency: 'EUR', amount: 100, side: 'payable', requires_foreign_amount: true, allows_payment_components: true }
+    const czkTx = { ...tx, amount: -2620 } as BankTransaction
+    mocks.otherItems.bankCandidates.mockResolvedValue([euroItem])
+    const actions = useBankTransactionActions({ reload: mocks.reload })
+    expect(await actions.confirmCandidate(euroItem as MatchCandidate)).toBe(false)
+    actions.startMatch(czkTx)
+    await flushPromises()
+    const wrapper = mount(BankMatchModal, { props: { actions }, global: { stubs } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text().includes('OP-2099-1'))!.trigger('click')
+    expect(mocks.otherItems.matchBankTransaction).not.toHaveBeenCalled()
+    const form = wrapper.get('[data-test="bank-eur-payment-split"]')
+    expect(form.get('[data-test="eur-settlement-rate"]').text()).toContain('26.2')
+
+    mocks.otherItems.bankCandidates.mockResolvedValue([euroItem, { ...euroItem, id: 10, ref: 'OP-2099-2', amount: 30 }])
+    await form.get('[data-test="eur-settlement-add"]').trigger('click')
+    await flushPromises()
+    await form.get('[data-test="eur-settlement-candidate"]').trigger('click')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.otherItems.matchBankTransaction).toHaveBeenCalledWith(9, 41,
+      { foreign_amount: 100, items: [{ other_item_id: 10, foreign_amount: 30 }] })
+    wrapper.unmount()
   })
 
   it('klientské roli je nenabízí', async () => {

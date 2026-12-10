@@ -1394,8 +1394,8 @@ final class PostingService
             $fx = $pdo->prepare('SELECT other_item_id, payment_on FROM other_item_allocations
                 WHERE supplier_id = ? AND fx_entry_id = ? AND reversed_on IS NULL');
             $fx->execute([$supplierId, $entryId]);
-            $allocation = $fx->fetch(\PDO::FETCH_ASSOC);
-            if ($allocation !== false) {
+            // Jeden zápis může hradit víc eurových položek; storno musí sedět na každou z nich.
+            foreach ($fx->fetchAll(\PDO::FETCH_ASSOC) as $allocation) {
                 if ($pairNos !== null || $reversalDate < $allocation['payment_on']) {
                     throw new PostingException('foreign_item_payment_reversal',
                         'Eurovou úhradu lze stornovat jen celým protizápisem v den platby nebo později.', 409);

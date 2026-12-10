@@ -13,6 +13,8 @@ use PDO;
 
 final class OtherItemForeignBalance
 {
+    private const PAYMENT_LINE_PREFIX = 'Úhrada ostatní položky #';
+
     public function __construct(private readonly Connection $db) {}
 
     /** @return array{amount:float,amount_czk:float} */
@@ -95,7 +97,7 @@ final class OtherItemForeignBalance
                 throw new ClosingException($e->errorCode, $e->getMessage(), $e->httpStatus);
             }
             if ($position['amount_cents'] === 0 && $position['carrying_cents'] === 0) continue;
-            unset($position['payment_entry_ids'], $position['valuation_line_ids']);
+            unset($position['payment_entry_ids'], $position['payment_line_ids'], $position['valuation_line_ids']);
             $positions[] = $position + [
                 'doc_id' => (int) $item['id'], 'document_no' => $item['document_no'],
                 'account_id' => (int) $origin['account_id'], 'account_code' => $origin['account_code'],
@@ -134,9 +136,7 @@ final class OtherItemForeignBalance
         foreach ($rows as $line) {
             $id = (int) $line['id'];
             $present[$id] = true;
-            if ($line['currency_code'] === 'EUR' && $line['amount_foreign'] !== null) {
-                $payments[$line['entry_id']][$line['account_id']][$line['side']][] = $id;
-            }
+            if ($line['currency_code'] === 'EUR' && $line['amount_foreign'] !== null) $payments[$id] = true;
         }
         foreach ($this->yearEndItems($supplierId, $date, $currentRead) as $item) {
             try {
@@ -144,12 +144,10 @@ final class OtherItemForeignBalance
                 if ($origin === null || self::usesAccountValuation($origin['account_code'])) continue;
                 $position = $this->balance($supplierId, $item, $origin, $date, $exclude, $currentRead);
                 $lineIds = [...$origin['line_ids'], ...$position['valuation_line_ids']];
-                // Zápis úhrady patří položce na obou stranách jejího účtu (zápočet nese kurzový
-                // rozdíl položky i na opačné straně), stejně jako ho sčítá balance().
-                foreach ($position['payment_entry_ids'] as $entryId) {
-                    foreach ($payments[$entryId][$origin['account_id']] ?? [] as $sideLines) {
-                        array_push($lineIds, ...$sideLines);
-                    }
+                // Řádky zápisu úhrady patří položce na obou stranách jejího účtu (zápočet nese kurzový
+                // rozdíl i na opačné straně); zápis, který hradí víc položek, jen řádky této položky.
+                foreach ($position['payment_line_ids'] as $lineId) {
+                    if (isset($payments[$lineId])) $lineIds[] = $lineId;
                 }
                 $id = (int) $item['id'];
                 $case = [['kind' => 'document', 'doc_type' => 'other_item', 'doc_id' => $id]];
@@ -242,14 +240,14 @@ final class OtherItemForeignBalance
             'line_ids' => array_map('intval', array_column($rows, 'id')), 'lines' => $rows];
     }
 
-    /** @return array{amount_cents:int,carrying_cents:int,payment_entry_ids:list<int>,valuation_line_ids:list<int>} */
+    /** @return array{amount_cents:int,carrying_cents:int,payment_entry_ids:list<int>,payment_line_ids:list<int>,valuation_line_ids:list<int>} */
     private function balance(int $supplierId, array $item, array $origin, string $date, ?int $excludedSourceId, bool $lock): array
     {
         $id = (int) $item['id'];
         if (JournalLineAmount::cents($item['settled_outside_amount'] ?? 0) !== 0) throw self::unproven($id);
         $amount = $origin['foreign_cents'];
         $carrying = $origin['book_cents'];
-        $paymentEntries = $valuationLines = [];
+        $paymentEntries = $paymentLines = $valuationLines = [];
         $paymentSide = $item['side'] === 'receivable' ? 'credit' : 'debit';
         foreach ($this->effectivePayments($supplierId, $id, (int) $origin['account_id'], $paymentSide, $date, $lock) as $payment) {
             $nominal = JournalLineAmount::cents($payment['amount']);
@@ -265,6 +263,7 @@ final class OtherItemForeignBalance
             $amount -= $nominal;
             $carrying -= $booked;
             if ($nominal > 0) $paymentEntries[] = (int) $payment['journal_entry_id'];
+            if ($nominal > 0) array_push($paymentLines, ...array_map('intval', explode(',', (string) $payment['ledger_line_ids'])));
         }
         foreach ($this->effectiveValuations($supplierId, $id, $date, $excludedSourceId, $lock) as $valuation) {
             $delta = JournalLineAmount::cents($valuation['delta_czk']);
@@ -280,31 +279,33 @@ final class OtherItemForeignBalance
         }
         if ($amount < 0 || $carrying < 0 || ($amount === 0 && $carrying !== 0)) throw self::unproven($id);
         return ['amount_cents' => $amount, 'carrying_cents' => $carrying,
-            'payment_entry_ids' => $paymentEntries, 'valuation_line_ids' => $valuationLines];
+            'payment_entry_ids' => $paymentEntries, 'payment_line_ids' => $paymentLines, 'valuation_line_ids' => $valuationLines];
     }
 
     /**
      * Úhrady položky účinné k datu. Účetní hodnota úhrady se dokládá saldem řádků s eurovou
      * stopou na účtu položky v zápisu úhrady: strana úhrady mínus opačná strana. Zápis banky
      * nese jen stranu úhrady, zápočet ({@see OtherItemOffsetService}) může nést i kurzový
-     * rozdíl na opačné straně (eurová stopa s nulovou cizí částkou).
+     * rozdíl na opačné straně (eurová stopa s nulovou cizí částkou). U bankovního zápisu,
+     * který hradí víc položek, se počítají jen řádky označené touto položkou ({@see ownPaymentLineSql}).
      */
     private function effectivePayments(int $supplierId, int $id, int $accountId, string $side, string $date, bool $lock): array
     {
+        $lines = "FROM journal_entry_lines l WHERE l.supplier_id = e.supplier_id AND l.entry_id = e.id
+                AND l.account_id = ? AND l.currency_code = 'EUR' AND " . self::ownPaymentLineSql('l', 'a.other_item_id');
         $stmt = $this->db->pdo()->prepare("SELECT a.amount, a.principal_czk, a.bank_transaction_id, a.cash_document_id,
             a.journal_allocation_id, ja.entry_id AS settlement_entry_id, a.payment_on,
             e.id AS journal_entry_id, e.entry_date, e.source_type, e.source_id, e.posted_at, e.reversed_by, r.entry_date AS reversed_entry_date,
-            COALESCE((SELECT SUM(CASE WHEN l.side = ? THEN l.signed_amount ELSE -l.signed_amount END) FROM journal_entry_lines l
-                WHERE l.supplier_id = e.supplier_id AND l.entry_id = e.id AND l.account_id = ? AND l.currency_code = 'EUR'), 0) AS ledger_czk,
-            COALESCE((SELECT SUM(CASE WHEN l.side = ? THEN l.signed_amount_foreign ELSE -l.signed_amount_foreign END) FROM journal_entry_lines l
-                WHERE l.supplier_id = e.supplier_id AND l.entry_id = e.id AND l.account_id = ? AND l.currency_code = 'EUR'), 0) AS ledger_foreign
+            COALESCE((SELECT SUM(CASE WHEN l.side = ? THEN l.signed_amount ELSE -l.signed_amount END) {$lines}), 0) AS ledger_czk,
+            COALESCE((SELECT SUM(CASE WHEN l.side = ? THEN l.signed_amount_foreign ELSE -l.signed_amount_foreign END) {$lines}), 0) AS ledger_foreign,
+            (SELECT GROUP_CONCAT(l.id ORDER BY l.id) {$lines}) AS ledger_line_ids
             FROM other_item_allocations a
             LEFT JOIN journal_entries e ON e.supplier_id = a.supplier_id AND e.id = a.fx_entry_id
             LEFT JOIN journal_entries r ON r.supplier_id = e.supplier_id AND r.id = e.reversed_by
             LEFT JOIN journal_settlement_allocations ja ON ja.supplier_id = a.supplier_id AND ja.id = a.journal_allocation_id
             WHERE a.supplier_id = ? AND a.other_item_id = ? AND a.payment_on <= ?
               AND (a.reversed_on IS NULL OR a.reversed_on > ?) ORDER BY a.id" . ($lock ? ' FOR UPDATE' : ''));
-        $stmt->execute([$side, $accountId, $side, $accountId, $supplierId, $id, $date, $date]);
+        $stmt->execute([$side, $accountId, $side, $accountId, $accountId, $supplierId, $id, $date, $date]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -324,6 +325,22 @@ final class OtherItemForeignBalance
         return $payment['journal_allocation_id'] !== null && $payment['cash_document_id'] === null
             && $payment['source_type'] === 'manual'
             && (int) $payment['settlement_entry_id'] === (int) $payment['journal_entry_id'];
+    }
+
+    /** Text řádku eurové úhrady, kterým bankovní zápis dokládá úhradu právě této položky. */
+    public static function paymentLineText(int $id): string
+    {
+        return self::PAYMENT_LINE_PREFIX . $id;
+    }
+
+    /**
+     * Řádek bankovního zápisu patří úhradě položky `$itemIdSql`: nese její text, nebo nenese
+     * text úhrady jiné položky (zápis z doby, kdy pohyb hradil vždy jen jednu položku).
+     */
+    public static function ownPaymentLineSql(string $alias, string $itemIdSql): string
+    {
+        return "({$alias}.line_text IS NULL OR {$alias}.line_text NOT LIKE '" . self::PAYMENT_LINE_PREFIX . "%'"
+            . " OR {$alias}.line_text = CONCAT('" . self::PAYMENT_LINE_PREFIX . "', {$itemIdSql}))";
     }
 
     private function effectiveValuations(int $supplierId, int $id, string $date, ?int $excludedSourceId, bool $lock): array
