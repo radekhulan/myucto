@@ -633,6 +633,39 @@ final class OtherItemScheduleServiceTest extends TestCase
         self::assertSame([], $again['posted_ids']);
     }
 
+    public function testEuroAutomaticPostingTakesRateOfOccurrenceDate(): void
+    {
+        $this->pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")
+            ->execute([$this->supplierId]);
+        (new ChartOfAccountsSeeder($this->db))->seedForSupplier($this->supplierId);
+        $anchor = new \DateTimeImmutable('first day of -2 months');
+        $occurrence = $anchor->modify('+1 month')->format('Y-m-d');
+        $periods = new AccountingPeriodRepository($this->db);
+        foreach (array_unique([(int) $anchor->format('Y'), (int) date('Y')]) as $year) {
+            $periods->create($this->supplierId, $year, "$year-01-01", "$year-12-31");
+        }
+        $this->pdo->prepare("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES (?, 'EUR', 31.5)
+            ON DUPLICATE KEY UPDATE rate = VALUES(rate)")->execute([$occurrence]);
+        $source = $this->items->create($this->supplierId, $this->input([
+            'issued_on' => $anchor->format('Y-m-d'), 'due_on' => $anchor->format('Y-m-d'),
+            'currency' => 'EUR', 'amount' => 100, 'exchange_rate' => 25, 'account_code' => '471', 'counter_account_code' => '562',
+        ]), null);
+        $this->items->post($this->supplierId, (int) $source['id'], null);
+        $schedule = $this->schedules->create($this->supplierId, (int) $source['id'], ['frequency' => 'monthly', 'auto_post' => true], null);
+        $result = $this->schedules->generate($this->supplierId, (int) $schedule['id'], $occurrence, null);
+
+        self::assertCount(1, $result['created_ids']);
+        self::assertSame($result['created_ids'], $result['posted_ids']);
+        $item = $this->items->get($this->supplierId, $result['created_ids'][0]);
+        self::assertSame('posted', $item['status']);
+        self::assertSame(31.5, (float) $item['exchange_rate']);
+        self::assertSame(3150.0, (float) $item['amount_czk']);
+        $line = $this->pdo->prepare("SELECT l.amount, l.amount_foreign FROM journal_entry_lines l
+            JOIN chart_of_accounts a ON a.id = l.account_id WHERE l.supplier_id = ? AND l.entry_id = ? AND a.account_code = '471'");
+        $line->execute([$this->supplierId, $item['journal_entry_id']]);
+        self::assertSame(['amount' => '3150.00', 'amount_foreign' => '100.00'], $line->fetch(\PDO::FETCH_ASSOC));
+    }
+
     public function testEnablingAutomaticPostingPicksUpExistingDueDrafts(): void
     {
         $this->pdo->prepare("UPDATE supplier SET accounting_mode = 'tax_evidence' WHERE id = ?")

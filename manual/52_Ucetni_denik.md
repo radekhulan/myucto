@@ -1862,6 +1862,9 @@ kalendáře při potvrzení zadejte jistinu, úrok a poplatek podle podkladu.
 Párování vyrovná jistinu v účetní hodnotě a zaznamená vzniklý kurzový rozdíl.
 Storno zaúčtuje celý protizápis, ponechá doklad úhrady v historii a obnoví zůstatek.
 Otevřený EUR zůstatek vstupuje do kurzového přecenění při uzávěrce.
+Špatný účet nebo protiúčet zaúčtovaného EUR předpisu opravíte tlačítkem **Přeúčtovat**,
+pokud předpis ještě nemá úhradu ani kurzové přecenění. Datum přeúčtování musí ležet ve stejném
+účetním období jako původní zápis; mezi obdobími předpis opravte stornem a novým dokladem.
 Pro kontrolu úvěru vyberte v **Saldokontu** účet **461 - Dlouhodobé úvěry**.
 
 #### 52.14.14.3 Účtování v podvojném účetnictví
@@ -2050,6 +2053,11 @@ nemá rozvrh a sama nevznikla opakováním. Každá kopie dostane datum vzniku p
 o dané období (u kratšího měsíce na jeho poslední den) a stejný odstup splatnosti
 jako zdrojová položka. Přebírá směr, druh, název, protistranu, částku,
 variabilní symbol, účty včetně rozdělené kontace, poznámku i připojené dokumenty.
+
+Kopie položky v EUR dostane kurz ČNB dne svého vzniku, a pokud firma používá pevný kurz,
+pevný kurz období. Při automatickém účtování se zaúčtuje nejdříve den po vzniku, kdy je
+kurz vyhlášený; dokud kurz chybí, zůstane konceptem. Rozdělená kontace se u EUR kopií
+nepřebírá, protože částky v Kč závisí na kurzu; protiúčet zůstává.
 
 Název kopií může obsahovat měsíc, čtvrtletí nebo rok podle výskytu. Do pole **Šablona názvu
 položek** napište název se zástupnými znaky, například `Nájem {MM}/{YYYY}` nebo

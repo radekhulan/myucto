@@ -824,9 +824,6 @@ final class OtherItemService
             if ($item['status'] !== 'posted' || $item['journal_entry_id'] === null) {
                 throw new OtherItemException('not_posted', 'Přeúčtovat lze jen zaúčtovaný doklad.', 409);
             }
-            if ($item['currency'] === 'EUR') {
-                throw new OtherItemException('foreign_item_repost', 'Opravu předpisu v EUR proveďte stornem a novým dokladem.', 409);
-            }
             if ((float) $item['paid_amount'] > 0 || $this->hasActivePayments($supplierId, $id)) {
                 throw new OtherItemException('has_payments', 'Doklad má spárované úhrady. Nejprve je odpojte.', 409);
             }
@@ -845,6 +842,7 @@ final class OtherItemService
                 && $postingLines === $item['posting_lines']) {
                 throw new OtherItemException('unchanged_accounts', 'Změňte alespoň jeden účet.');
             }
+            if ($item['currency'] === 'EUR') $this->assertEuroRepostPeriod($supplierId, (int) $item['journal_entry_id'], $date);
             $reversalId = $this->posting->reverse($supplierId, (int) $item['journal_entry_id'], [
                 'entry_date' => $date, 'description' => 'Přeúčtování ' . $item['document_no'] . ': ' . $reason,
                 'user_id' => $userId, 'posted_by' => $userId,
@@ -1827,6 +1825,20 @@ final class OtherItemService
                 'side' => $receivable ? 'credit' : 'debit', 'amount' => $line['amount']];
         }
         return $lines;
+    }
+
+    private function assertEuroRepostPeriod(int $supplierId, int $originalEntryId, string $date): void
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT e.entry_date, p.starts_on, p.ends_on FROM journal_entries e
+            JOIN accounting_periods p ON p.id = e.period_id AND p.supplier_id = e.supplier_id
+            WHERE e.supplier_id = ? AND e.id = ?');
+        $stmt->execute([$supplierId, $originalEntryId]);
+        $original = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($original === false || $date < $original['starts_on'] || $date > $original['ends_on']) {
+            throw new OtherItemException('foreign_item_repost_period',
+                'Přeúčtování předpisu v EUR zadejte s datem ve stejném účetním období jako původní zápis ('
+                . ($original['starts_on'] ?? '') . ' až ' . ($original['ends_on'] ?? '') . '). Mezi obdobími ho opravte stornem a novým dokladem.', 422, 'entry_date');
+        }
     }
 
     private function assertNoEuroAccountingHistory(int $supplierId, array $item, bool $allowReversedPayments = false): void

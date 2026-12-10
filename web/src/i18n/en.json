@@ -558,6 +558,7 @@
       "auto_post": "Automatically post items when they arise",
       "auto_post_hint": "A confirmed template is posted no earlier than the item's issue date, into an open period. Future items remain drafts. Without this option, all items require manual confirmation.",
       "auto_post_source": "Confirm or post the source item before enabling automatic posting.",
+      "auto_post_hint_eur": "A EUR item gets the CNB rate of its date, or the period fixed rate if the company uses fixed rates. It is posted at the earliest on the day after it arises, once the rate is published. Without a rate it stays a draft.",
       "posted": "Automatically posted or confirmed: {count}.",
       "frequency": "Frequency",
       "monthly": "Monthly",

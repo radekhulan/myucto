@@ -558,6 +558,7 @@
       "auto_post": "Automaticky účtovat vzniklé položky",
       "auto_post_hint": "Potvrzená šablona se účtuje nejdříve v den vzniku položky, do otevřeného období. Budoucí termíny zůstávají koncepty. Bez této volby všechny položky čekají na ruční potvrzení.",
       "auto_post_source": "Automatické účtování lze zapnout až po potvrzení nebo zaúčtování zdrojové položky.",
+      "auto_post_hint_eur": "Položka v EUR dostane kurz ČNB dne vzniku, při pevném kurzu firmy pevný kurz období. Zaúčtuje se nejdříve den po vzniku, kdy je kurz vyhlášený. Bez kurzu zůstane konceptem.",
       "posted": "Automaticky zaúčtováno nebo potvrzeno: {count}.",
       "frequency": "Četnost",
       "monthly": "Měsíčně",

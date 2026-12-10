@@ -136,6 +136,35 @@ final class OtherItemFxRevaluationTest extends TestCase
         self::assertSame([['100.00', '200.00']], $this->proof($id));
     }
 
+    public function testEuroItemRepostsWithinItsPeriodOnly(): void
+    {
+        $items = $this->container->get(OtherItemService::class);
+        $draft = $items->create($this->supplier, [
+            'side' => 'payable', 'kind' => 'other', 'title' => 'Syntetické úroky na špatném účtu',
+            'issued_on' => '2098-11-30', 'due_on' => '2098-11-30', 'currency' => 'EUR', 'amount' => 100,
+            'exchange_rate' => 25, 'account_code' => '479', 'counter_account_code' => '562',
+        ], null);
+        $id = (int) $draft['id'];
+        $items->post($this->supplier, $id, null);
+        try {
+            $items->repost($this->supplier, $id, ['reason' => 'Jiný rok', 'entry_date' => '2099-01-15', 'account_code' => '471'], null);
+            self::fail('Přeúčtování EUR předpisu do jiného období musí selhat.');
+        } catch (\MyInvoice\Service\Accounting\OtherItemException $e) {
+            self::assertSame('foreign_item_repost_period', $e->errorCode);
+        }
+        $item = $items->repost($this->supplier, $id, ['reason' => 'Účet úroků', 'entry_date' => '2098-12-01', 'account_code' => '471'], null);
+        self::assertSame('471', $item['account_code']);
+
+        $this->markClosing();
+        $this->container->get(ClosingService::class)->runFxRevaluation($this->supplier, $this->period, [], 1);
+        self::assertSame([['100.00', '200.00']], $this->proof($id));
+        $line = $this->pdo->prepare("SELECT a.account_code FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id
+            JOIN other_item_fx_revaluations f ON f.journal_line_id = l.id AND f.supplier_id = l.supplier_id
+            WHERE f.supplier_id = ? AND f.other_item_id = ?");
+        $line->execute([$this->supplier, $id]);
+        self::assertSame('471', $line->fetchColumn());
+    }
+
     public function test504RetainsProvenAdoptedLoanAfterOpeningAndOnRerun(): void
     {
         $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework)

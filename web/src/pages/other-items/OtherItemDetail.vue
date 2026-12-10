@@ -120,7 +120,7 @@ const canAllocate = computed(() => auth.canWrite('other_items') && item.value
   && (payableAmount.value > 0 || euroLoanWithoutSchedule.value))
 /** Sekce Zaúčtování čte deník (právo accounting); bez něj ukazuje vznik a přeúčtování část Účtování. */
 const canReadJournal = computed(() => auth.canRead('accounting'))
-const canRepost = computed(() => !euroItem.value && isDoubleEntry.value && item.value?.status === 'posted' && !!item.value?.journal_entry_id
+const canRepost = computed(() => isDoubleEntry.value && item.value?.status === 'posted' && !!item.value?.journal_entry_id
   && postingAmountCzk.value != null && auth.canWrite('other_items') && auth.canWrite('accounting.journal.post'))
 /** Přeúčtování nabízí sekce Zaúčtování u živého zápisu; uhrazenou položku nejdřív odpárovat. */
 const externalRepost = computed(() => {
@@ -133,7 +133,7 @@ const documentFolderPath = computed(() => resolveOtherItemFolder(folderTemplate.
 if (auth.canRead('documents')) otherItemSettingsApi.get().then(s => { folderTemplate.value = s.document_folder }, () => {})
 const repostAccountChoices = computed(() => repostAccounts.value.filter(account => account.is_active).sort((a, b) => a.account_code.localeCompare(b.account_code)))
 const repostBalanceAccounts = computed(() => repostAccountChoices.value.filter(account =>
-  !!item.value && fitsOtherItemSide(account, item.value.side),
+  !!item.value && fitsOtherItemSide(account, item.value.side) && (!euroItem.value || isEuroOtherItemBalanceAccount(account.account_code)),
 ))
 const paymentQuery = ref('')
 const paymentInput = ref<HTMLInputElement | null>(null)
@@ -583,7 +583,7 @@ function openRepost() {
   repostSplit.value = lines.length > 1
   repostLines.value = repostSplit.value ? lines.map(line => ({ account_code: line.account_code, amount: Number(line.amount) })) : []
   if (!repostSplit.value && lines.length === 1) repostCounterAccountCode.value = lines[0].account_code
-  repostDate.value = appIsoDate()
+  repostDate.value = euroItem.value ? (item.value.accounting_on || item.value.issued_on || appIsoDate()) : appIsoDate()
   repostReason.value = ''
   repostOpen.value = true
 }

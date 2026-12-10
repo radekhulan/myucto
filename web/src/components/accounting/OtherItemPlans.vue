@@ -513,7 +513,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
         <input type="checkbox" :checked="schedule.auto_post" :disabled="busy || loading || ((!canAutoPost || !canPost) && !schedule.auto_post)" data-test="schedule-auto-post-toggle" @change="toggleAutoPost" />
         {{ t('other_items.plans.auto_post') }}
       </label>
-      <p v-if="canWrite && sourceActive" class="mt-1 text-xs text-neutral-500">{{ t(canAutoPost ? 'other_items.plans.auto_post_hint' : 'other_items.plans.auto_post_source') }}</p>
+      <p v-if="canWrite && sourceActive" class="mt-1 text-xs text-neutral-500">{{ t(canAutoPost ? (eurInstallments ? 'other_items.plans.auto_post_hint_eur' : 'other_items.plans.auto_post_hint') : 'other_items.plans.auto_post_source') }}</p>
       <div v-if="canWrite && sourceActive" class="mt-3 flex flex-wrap items-end gap-2">
         <label class="text-sm font-medium">{{ t('other_items.plans.generate_through') }}
           <DateInput v-model="through" class="mt-1 block h-9 rounded-md border border-neutral-300 px-2" />
@@ -603,7 +603,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
             <input v-model="autoPost" type="checkbox" :disabled="!canAutoPost || !canPost || busy" />
             {{ t('other_items.plans.auto_post') }}
           </label>
-          <p class="mt-1 text-xs text-neutral-500">{{ t(canAutoPost ? 'other_items.plans.auto_post_hint' : 'other_items.plans.auto_post_source') }}</p>
+          <p class="mt-1 text-xs text-neutral-500">{{ t(canAutoPost ? (eurInstallments ? 'other_items.plans.auto_post_hint_eur' : 'other_items.plans.auto_post_hint') : 'other_items.plans.auto_post_source') }}</p>
         </div>
         <OtherItemScheduleTitleFields v-model="titleSettings" :item-id="Number(item.id)" :frequency="frequency" :ends-on="endsOn || null" :submit-error="titleError" />
       </form>

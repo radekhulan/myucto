@@ -8,6 +8,8 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Repository\OtherItemRepository;
+use MyInvoice\Service\Currency\CnbRateHistory;
+use MyInvoice\Service\Currency\FixedExchangeRateService;
 use MyInvoice\Service\Invoice\DescriptionPlaceholders;
 use MyInvoice\Service\Invoice\MonthSynchronizer;
 use PDO;
@@ -29,6 +31,8 @@ final class OtherItemScheduleService
         private readonly OtherItemRepository $items,
         private readonly OtherItemService $service,
         private readonly OtherItemPostingProfileService $postingProfiles,
+        private readonly FixedExchangeRateService $fixedRates,
+        private readonly CnbRateHistory $cnbRates,
     ) {}
 
     public function create(int $supplierId, int $itemId, array $input, ?int $userId): array
@@ -322,10 +326,14 @@ final class OtherItemScheduleService
                 $issued = self::occurrenceDate($anchor, $index * self::MONTHS[$schedule['frequency']]);
                 if ($issued > $through || $schedule['ends_on'] !== null && $issued > $schedule['ends_on']) break;
                 $due = (new \DateTimeImmutable($issued))->modify('+' . (int) $schedule['due_days'] . ' days')->format('Y-m-d');
+                $occurrence = $template;
+                if (($template['currency'] ?? 'CZK') === 'EUR') {
+                    $occurrence['exchange_rate'] = $this->euroRate($supplierId, $issued);
+                }
                 $item = $this->service->create($supplierId, [
                     'title' => self::occurrenceTitle($template, $issued),
                     'issued_on' => $issued, 'accounting_on' => $issued, 'due_on' => $due,
-                ] + $template, $userId, [
+                ] + $occurrence, $userId, [
                     'kind' => (string) ($template['kind'] ?? 'other'), 'side' => (string) ($template['side'] ?? ''),
                     'kind_id' => isset($template['kind_id']) ? (int) $template['kind_id'] : null,
                 ]);
@@ -346,16 +354,23 @@ final class OtherItemScheduleService
             if ((bool) $schedule['auto_post']) {
                 self::assertConfirmedSource($source);
                 $postingThrough = min($through, (new \DateTimeImmutable('today'))->format('Y-m-d'));
-                $dueItems = $pdo->prepare("SELECT oi.id FROM other_item_schedule_occurrences o
+                $dueItems = $pdo->prepare("SELECT oi.id, oi.currency, oi.exchange_rate,
+                        COALESCE(oi.accounting_on, oi.issued_on) AS accounting_on FROM other_item_schedule_occurrences o
                     JOIN other_items oi ON oi.id = o.item_id AND oi.supplier_id = o.supplier_id
                     WHERE o.supplier_id = ? AND o.schedule_id = ? AND o.occurrence_index > 0
                       AND oi.status = 'draft' AND oi.deleted_at IS NULL AND oi.issued_on <= ?
                       AND COALESCE(oi.accounting_on, oi.issued_on) <= ?
                     ORDER BY o.occurrence_index FOR UPDATE");
                 $dueItems->execute([$supplierId, $id, $postingThrough, $postingThrough]);
-                foreach ($dueItems->fetchAll(PDO::FETCH_COLUMN) as $itemId) {
-                    $this->service->post($supplierId, (int) $itemId, $userId);
-                    $posted[] = (int) $itemId;
+                foreach ($dueItems->fetchAll(PDO::FETCH_ASSOC) as $due) {
+                    $itemId = (int) $due['id'];
+                    if ($due['currency'] === 'EUR' && $due['exchange_rate'] === null) {
+                        $rate = $this->euroRate($supplierId, (string) $due['accounting_on']);
+                        if ($rate === null) continue;
+                        $this->service->update($supplierId, $itemId, ['exchange_rate' => $rate], $userId);
+                    }
+                    $this->service->post($supplierId, $itemId, $userId);
+                    $posted[] = $itemId;
                 }
             }
             if ($ownTx) $pdo->commit();
@@ -583,11 +598,18 @@ final class OtherItemScheduleService
         }
     }
 
+    private function euroRate(int $supplierId, string $date): ?float
+    {
+        $today = (new \DateTimeImmutable('today'))->format('Y-m-d');
+        if ($date > $today) return null;
+        $fixed = $this->fixedRates->resolve($supplierId, 'EUR', new \DateTimeImmutable($date));
+        if ($fixed !== null) return round((float) $fixed['rate'], 8);
+        if ($date === $today) return null;
+        return $this->cnbRates->rateOn('EUR', $date);
+    }
+
     private static function assertConfirmedSource(array $source): void
     {
-        if ($source['currency'] !== 'CZK') {
-            throw new OtherItemException('foreign_item_posting_unsupported', 'Opakování v EUR může vytvářet pouze koncepty.', 409);
-        }
         if (!in_array($source['status'], ['confirmed', 'posted'], true)) {
             throw new OtherItemException('schedule_source_unconfirmed', 'Před automatickým účtováním potvrďte zdrojový doklad.', 409);
         }
