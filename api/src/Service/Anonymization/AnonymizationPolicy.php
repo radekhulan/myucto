@@ -210,6 +210,7 @@ final class AnonymizationPolicy
         'nonprofit_tax_drafts' => ['source_input_hash'=>'keep','header_json'=>'keep'],
         'nonprofit_tax_draft_activities' => ['activity_kind_id'=>'keep','payload_json'=>'keep','record_hash'=>'keep'],
         'nonprofit_tax_draft_decisions' => ['source_id'=>'keep','payload_json'=>'keep','record_hash'=>'keep'],
+        'nonprofit_tax_draft_carry_proposals' => ['record_kind'=>'keep','record_key'=>'keep','candidate_key'=>'keep','reason'=>'keep','payload_json'=>'keep','detail_json'=>'keep'],
         'nonprofit_tax_draft_funding_links' => ['source_id'=>'keep','cost_id'=>'keep','payload_json'=>'keep','record_hash'=>'keep'],
         'nonprofit_tax_draft_funding_members' => ['pool_kind'=>'keep','anchor'=>'keep','member_id'=>'keep'],
         'nonprofit_tax_draft_funding_pools' => ['pool_kind'=>'keep','anchor'=>'keep','payload_json'=>'keep','record_hash'=>'keep'],

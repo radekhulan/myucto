@@ -13,8 +13,12 @@ use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\DraftJ6DecisionProvider;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6RestorePreviewCache;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
@@ -50,8 +54,12 @@ final class J6AssessmentDraftServiceTest extends TestCase
         $this->repository = new NonprofitTaxDraftRepository($this->db);
         $this->service = new J6AssessmentDraftService($this->repository, new DimensionPeriodGuard($this->db),
             $container->get(NonprofitTaxSnapshotMaterializer::class), new NonprofitTaxSnapshotManifestRepository($this->db, new NonprofitTaxSnapshotHasher()),
-            $container->get(\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::class),
-            $container->get(J6LegalProfileMatch::class));
+            $container->get(J6LegalProfileMatch::class),
+            new J6DraftGate($this->db, new DimensionPeriodGuard($this->db), $this->repository, $container->get(J6LegalProfileMatch::class),
+                new NonprofitTaxSnapshotManifestRepository($this->db, new NonprofitTaxSnapshotHasher()),
+                $container->get(\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::class)),
+            $container->get(J6DraftRestorePlanner::class), $container->get(J6RestorePreviewCache::class),
+            $container->get(J6CurrentProviderFactory::class));
     }
 
     protected function tearDown(): void

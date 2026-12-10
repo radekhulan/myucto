@@ -6,7 +6,8 @@ import type {
   J6ConvertRequest, J6CurrentDraft, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6PeriodSummary, J6WithdrawRequest, J6DraftCollectionPage, J6DraftEnvelope, J6DraftOpenRequest,
   J6DraftResetRequest, J6DraftSourcePage, J6PinLegalProfileRequest, J6FrozenCalculationPage, J6FrozenKind, J6FrozenSourcePage,
   J6LinkRow, J6MemberRow, J6PatchRequest, J6PoolKind, J6PoolRow, J6PreviewKind, J6PreviewPage,
-  J6PreviewReceipt, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary, J6TaxActivity, J6TaxDecision, J6TaxFundingLink, J6TaxPool,
+  J6PreviewReceipt, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary,
+  J6TaxActivity, J6TaxDecision, J6TaxFundingLink, J6TaxPool, J6Proposal, J6ResolveProposalsRequest, J6RestoreKind, J6RestorePage, J6RestorePreview, J6RestorePreviewRequest, J6RestoreRequest,
 } from './nonprofitTaxJ6Types'
 
 const PAGE_LIMIT = 100
@@ -48,8 +49,15 @@ export const nonprofitTaxJ6Api = {
   openDraft: (supplier: number, period: number, body: J6DraftOpenRequest) => api.post<J6DraftEnvelope>(`${base(period)}/draft`, body, options(supplier)).then(r => r.data),
   getDraft: (supplier: number, period: number, id: number) => api.get<J6DraftEnvelope>(draft(period, id), options(supplier)).then(r => r.data),
   resetDraft: (supplier: number, period: number, id: number, body: J6DraftResetRequest) => api.post<J6DraftEnvelope>(`${draft(period, id)}/reset`, body, options(supplier)).then(r => r.data),
-  refreshDraft: (supplier: number, period: number, id: number, body: { expected_revision: number }) => api.post<J6DraftEnvelope>(`${draft(period, id)}/refresh`, body, options(supplier)).then(r => r.data),
   pinLegalProfile: (supplier: number, period: number, id: number, body: J6PinLegalProfileRequest) => api.post<J6DraftEnvelope>(`${draft(period, id)}/legal-profile`, body, options(supplier)).then(r => r.data),
+  restorePreview: (supplier: number, period: number, id: number, body: J6RestorePreviewRequest) => api.post<J6RestorePreview>(`${draft(period, id)}/restore-preview`, body, options(supplier)).then(r => r.data),
+  restorePreviewPage: (supplier: number, period: number, id: number, token: string, kind: J6RestoreKind, page = 0) => api.get<J6RestorePage>(`${draft(period, id)}/restore-previews/${segment(token)}/${kind}`, { ...options(supplier), params: { page } }).then(r => r.data),
+  restore: (supplier: number, period: number, id: number, body: J6RestoreRequest) => api.post<J6DraftEnvelope>(`${draft(period, id)}/restore`, body, options(supplier)).then(r => r.data),
+  proposals: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => api.get<J6DraftCollectionPage<J6Proposal>>(`${draft(period, id)}/proposals`, { ...options(supplier), params: params(after, limit) }).then(r => r.data),
+  resolveProposals: (supplier: number, period: number, id: number, body: J6ResolveProposalsRequest) => {
+    if (!Number.isSafeInteger(body.expected_revision) || body.expected_revision <= 0 || body.apply.length + body.dismiss.length > MAX_BATCH) throw new Error('nonprofitTaxJ6.batchLimit')
+    return api.post<J6DraftEnvelope>(`${draft(period, id)}/proposals/resolve`, body, options(supplier)).then(r => r.data)
+  },
   draftSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => api.get<J6DraftSourcePage>(`${draft(period, id)}/source`, { ...options(supplier), params: params(after, limit) }).then(r => r.data),
   decisions: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6DecisionRow>(supplier, period, id, 'decisions', after, limit),
   activities: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6ActivityRow>(supplier, period, id, 'activities', after, limit),
@@ -76,7 +84,9 @@ export const nonprofitTaxJ6Api = {
   classificationPreview: (supplier: number, period: number, body: J6ClassificationRequest) => api.post<J6ClassificationPreview>(`${base(period)}/source-classification/preview`, body, options(supplier)).then(r => r.data),
   classificationApply: (supplier: number, period: number, body: J6ClassificationRequest & { plan_hash: string; reason: string; confirm: true }) => api.post<J6ClassificationResult>(`${base(period)}/source-classification`, body, options(supplier)).then(r => r.data),
   classificationHistory: (supplier: number, period: number) => api.get<{ items: J6ClassificationBatch[] }>(`${base(period)}/source-classification`, options(supplier)).then(r => r.data),
-  currentDraft: (supplier: number, period: number) => api.get<J6CurrentDraft>(`${base(period)}/draft`, options(supplier)).then(r => r.data),
+  /** currentInputHash = otisk aktuálních podkladů z přehledu období; server z něj odvodí příznak zastaralých podkladů. */
+  currentDraft: (supplier: number, period: number, currentInputHash?: string | null) => api.get<J6CurrentDraft>(`${base(period)}/draft`,
+    { ...options(supplier), ...(currentInputHash ? { params: { current_input_hash: currentInputHash } } : {}) }).then(r => r.data),
   withdraw: (supplier: number, period: number, id: number, body: J6WithdrawRequest) => api.post<J6AssessmentCompletion>(`${base(period)}/assessments/${id}/withdraw`, body, options(supplier)).then(r => r.data),
   convert: (supplier: number, period: number, id: number, body: J6ConvertRequest) => api.post<J6AssessmentCompletion>(`${base(period)}/assessments/${id}/convert`, body, options(supplier)).then(r => r.data),
 }

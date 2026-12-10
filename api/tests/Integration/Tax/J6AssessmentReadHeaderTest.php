@@ -63,6 +63,9 @@ final class J6AssessmentReadHeaderTest extends TestCase
         $summary = $container->get(J6AssessmentReadService::class)->periodSummary($supplier, $period);
         self::assertSame($inputHash, $summary['latest']['source_input_hash']);
         self::assertTrue($summary['latest']['conversion_required']);
+        // OpenAPI NonprofitTaxPagedAssessment vyžaduje legal_profile i u staršího formátu (null).
+        self::assertArrayHasKey('legal_profile', $summary['latest']);
+        self::assertNull($summary['latest']['legal_profile']);
         self::assertNull($summary['latest']['summary']);
         self::assertSame($period, $summary['source']['header']['period']['id']);
     }

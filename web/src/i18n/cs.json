@@ -27121,6 +27121,25 @@
         "assessment_incomplete": "chybí aktuální potvrzené posouzení příjmů",
         "income_unclassified": "některý příjem nemá doloženou daňovou kategorii"
       }
+    },
+    "nonprofit_tax_findings": {
+      "assessment_missing": "chybí potvrzené posouzení",
+      "assessment_withdrawn": "posouzení bylo odvoláno",
+      "assessment_stale": "potvrzení neodpovídá současným podkladům",
+      "sources_incomplete": "podklady nemají úplné členění",
+      "mixed_framework": "smíšené účetní rámce",
+      "svj_income_unclassified": "nezařazený příjem SVJ",
+      "assessment_legal_profile_conflict": "postavení potvrzeného posouzení nesouhlasí s právním profilem nebo modulem SVJ – obnovte koncept a potvrďte posouzení znovu",
+      "legal_profile_unavailable": "právní profil období nejde doložit – opravte ho novým potvrzením",
+      "posture": "posouzení: {asserted}, profil: {expected}",
+      "postureManual": "ruční bez doloženého druhu organizace",
+      "postures": {
+        "narrow_vpp": "úzký základ daně",
+        "broad_vpp": "široký základ daně",
+        "non_vpp": "mimo režim veřejně prospěšného poplatníka",
+        "svj": "společenství vlastníků jednotek",
+        "documented": "jiné doložené postavení"
+      }
     }
   },
   "common": {
@@ -46810,14 +46829,13 @@
       "outdated": "Koncept má připnutou revizi {pinned} právního profilu, aktuální je revize {current} se stejným postavením. Rozhodnutí v konceptu zůstávají platná; připnutím převezmete aktuální revizi.",
       "unpinned": "Koncept vznikl před potvrzením právního profilu (aktuální revize {current}). Postavení souhlasí; připnutím doložíte, ze které revize vychází.",
       "conflictTitle": "Postavení konceptu nesouhlasí s právním profilem DPPO",
-      "conflict": "Koncept posuzuje postavení „{draft}“, potvrzený profil období uvádí „{profile}“. Náhled ani potvrzení nejsou možné. „Zachytit podklady znovu“ převezme aktuální profil a smaže dosavadní rozhodnutí.",
+      "conflict": "Koncept posuzuje postavení „{draft}“, potvrzený profil období uvádí „{profile}“. Náhled ani potvrzení nejsou možné. „Obnovit koncept“ převezme aktuální profil, zachová rozhodnutí, která pro nové postavení platí, a ostatní ukáže jako návrhy k potvrzení.",
       "none": "Období nemá potvrzený právní profil DPPO. Postavení zadejte ručně, nebo nejdřív potvrďte právní profil.",
       "open": "Otevřít právní profil DPPO",
       "confirm": "Potvrdit právní profil",
       "pin": "Připnout aktuální revizi",
       "evidenceFromProfile": "Převezme se z právního profilu DPPO",
-      "unverified": "Ruční koncept bez doloženého druhu organizace vznikl před potvrzením právního profilu (aktuální revize {current}) a s profilem se neporovnává. „Zachytit podklady znovu“ převezme postavení z profilu.",
-      "svjModule": "Koncept posuzuje postavení „{draft}“, ale v období je zapnutý modul SVJ, který vyžaduje postavení SVJ. Zvolte postavení SVJ a použijte „Zachytit podklady znovu“; dosavadní rozhodnutí se smažou.",
+      "svjModule": "Koncept posuzuje postavení „{draft}“, ale v období je zapnutý modul SVJ, který vyžaduje postavení SVJ. Zvolte postavení SVJ (u ručního posouzení doložený druh organizace SVJ, ten se předvyplní) a použijte „Obnovit koncept“.",
       "unavailable": "Právní profil DPPO období teď nejde ověřit: {message} Založení a reset konceptu, náhled i potvrzení počkají, až profil opravíte novým potvrzením.",
       "latest": "postavení z právního profilu DPPO, revize {revision}",
       "refreshFailed": "Zadané postavení nesouhlasí s potvrzeným právním profilem DPPO a stav profilu se nepodařilo načíst. Obnovte přehled a akci zopakujte.",
@@ -46838,8 +46856,8 @@
     "methodBasis": "Právní základ metody",
     "methodEvidence": "Důkaz použité metody",
     "openDraft": "Otevřít koncept",
-    "resetDraft": "Zachytit podklady znovu",
-    "resetWarning": "Nové zachycení zvýší revizi konceptu a zneplatní jeho dosavadní kurzory a náhled. Pokračovat?",
+    "resetDraft": "Začít znovu",
+    "resetWarning": "Začít znovu zahodí všechna rozhodnutí, činnosti, financování i návrhy přenosu konceptu a zachytí aktuální podklady. Použitelná data zachová „Obnovit koncept“. Pokračovat?",
     "reload": "Obnovit přehled",
     "stale": "Koncept nebo stránka se mezitím změnily. Obnovte přehled a pokračujte z aktuální revize.",
     "draft": "Koncept #{id}",
@@ -46976,11 +46994,19 @@
       "nonprofit_tax_facts_incomplete": "Chybí rozhodné skutečnosti nebo jejich důkaz.",
       "nonprofit_tax_framework_unsupported": "Účetní rámec nebo období není pro tento výpočet podporované.",
       "nonprofit_tax_preview_not_found": "Náhled vypršel nebo už nepatří aktuální revizi. Připravte nový náhled.",
-      "nonprofit_tax_draft_rules_changed": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond. Obnovte podklady konceptu.",
-      "nonprofit_tax_draft_rules_unchanged": "Podklady konceptu odpovídají platným pravidlům. Nové podklady načte Zachytit podklady znovu.",
-      "nonprofit_tax_legal_profile_conflict": "Postavení konceptu nesouhlasí s potvrzeným právním profilem DPPO. Použijte „Zachytit podklady znovu“, převezme aktuální profil.",
+      "nonprofit_tax_draft_rules_changed": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond. Obnovte koncept.",
+      "nonprofit_tax_draft_rules_unchecked": "Po úpravě konceptu se neověřovalo, zda podklady odpovídají platným pravidlům. Načtěte koncept znovu.",
+      "nonprofit_tax_legal_profile_conflict": "Postavení konceptu nesouhlasí s potvrzeným právním profilem DPPO nebo modulem SVJ. Použijte „Obnovit koncept“, převezme aktuální postavení.",
       "nonprofit_tax_legal_profile_mismatch": "Zadané postavení nesouhlasí s potvrzeným právním profilem DPPO. Formulář jsme obnovili podle profilu, akci zopakujte.",
-      "nonprofit_tax_legal_profile_missing": "Období nemá potvrzený právní profil DPPO, který by šlo připnout."
+      "nonprofit_tax_legal_profile_missing": "Období nemá potvrzený právní profil DPPO, který by šlo připnout.",
+      "nonprofit_tax_draft_proposals_pending": "Koncept má nevyřízené návrhy přenosu z obnovy. Použijte je, nebo zahoďte, pak bude náhled i potvrzení možné.",
+      "nonprofit_tax_draft_source_stale": "Účetní podklady se od založení konceptu změnily. Obnovte koncept.",
+      "nonprofit_tax_restore_plan_changed": "Podklady, postavení nebo koncept se od náhledu obnovy změnily. Vytvořte nový náhled obnovy.",
+      "nonprofit_tax_restore_preview_not_found": "Náhled obnovy vypršel. Vytvořte ho znovu.",
+      "nonprofit_tax_draft_proposal_not_applicable": "Řádek návrhu už v podkladech není, návrh lze jen zahodit.",
+      "nonprofit_tax_draft_proposal_not_found": "Návrh přenosu už neexistuje. Obnovte přehled.",
+      "nonprofit_tax_draft_proposal_conflict": "Záznam jste po obnově konceptu upravili; návrh by úpravu přepsal. Návrh zahoďte, nebo úpravu vraťte.",
+      "nonprofit_tax_draft_proposals_none": "Koncept nemá nevyřízené návrhy přenosu."
     },
     "sourceFindings": {
       "title": "Zjištění podkladů",
@@ -47052,16 +47078,127 @@
       "done": "Hotovo: členění doplněno {changed} řádkům, doložen původ {documented} přiřazením (rozhodnutí č. {batch}).",
       "skipped": "Přeskočeno {lines} řádků ve {entries} zápisech. Otevřete zápis, odstraňte důvod a rozhodnutí zopakujte:"
     },
-    "refreshSources": "Obnovit podklady",
-    "refreshWarning": "Obnovení načte podklady podle platných pravidel. Rozhodnutí u řádků, které se nezměnily, zůstanou, ostatní se zahodí. Pokračovat?",
-    "rulesChanged": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond (účet 911). Potvrdit ho nejde. Obnovte podklady: rozhodnutí u nezměněných řádků zůstanou a nové řádky fondu budou čekat na posouzení.",
-    "refreshDone": "Podklady obnoveny. Ponecháno rozhodnutí {decisions}, vazeb financování {links}, fondů financování {pools}, činností {activities}.",
-    "refreshDiscarded": "Zahozeno rozhodnutí {decisions}, vazeb {links}, fondů {pools} (řádek se změnil nebo zmizel):",
-    "refreshTruncated": "Seznam ukazuje prvních 500 položek.",
-    "refreshKind": {
-      "decision": "Rozhodnutí",
-      "link": "Vazba",
-      "pool": "Fond financování"
+    "rulesChanged": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond (účet 911). Potvrdit ho nejde. Obnovte koncept: rozhodnutí u nezměněných řádků zůstanou, nové řádky fondu doplníte a co převzít nejde, uvidíte v náhledu obnovy.",
+    "restore": {
+      "open": "Obnovit koncept",
+      "title": "Obnova konceptu",
+      "help": "Obnova zachytí aktuální podklady a postavení a převezme z konceptu rozhodnutí, činnosti a financování, která pro ně dál platí. Nic se neztratí: co převzít nejde, uvidíte jako návrh, který můžete použít, nebo zahodit.",
+      "preview": "Zobrazit náhled obnovy",
+      "apply": "Obnovit koncept",
+      "refresh": "Přepočítat náhled",
+      "close": "Zavřít",
+      "show": "Zobrazit",
+      "hide": "Skrýt",
+      "confirm": "Obnovit koncept podle náhledu? Nepřevzatých záznamů: {count}, zůstanou jako návrhy přenosu.",
+      "confirmAll": "Obnovit koncept podle náhledu? Z konceptu se převezme vše, návrhy přenosu nevzniknou.",
+      "target": "Cílové postavení: {posture}",
+      "postureChanged": "postavení se mění",
+      "sourceChanged": "podklady se změnily",
+      "staleSources": "Účetní podklady se od založení konceptu změnily. Potvrdit posouzení nejde; obnova převezme rozhodnutí řádků, které se nezměnily.",
+      "proposalsNote": "Návrhů přenosu po obnově: {count}. Dokud je nevyřídíte, náhled ani potvrzení posouzení nebudou možné.",
+      "proposalsNone": "Obnova převezme z konceptu vše, návrhy přenosu nevzniknou.",
+      "blockingHelp": "Řádků s blokující překážkou: {count}. Koncept obnovit jde, ale potvrdit posouzení s novým postavením zatím nepůjde.",
+      "reviewFields": "K potvrzení: {fields}",
+      "resultChange": "Výsledek: {before} → {after}",
+      "activityLabel": "Druh činnosti {id}",
+      "poolLabel": "Fond {kind} {anchor}",
+      "linkLabel": "Vazba {source} → {cost}",
+      "poolKinds": {
+        "revenue": "zdrojů",
+        "expense": "nákladů"
+      },
+      "regimes": {
+        "subject": "předmět daně",
+        "exempt": "osvobozeno",
+        "out_of_scope": "mimo předmět daně",
+        "pending": "podle testu činnosti"
+      },
+      "blocking": {
+        "gift_election_locked": "Dar má potvrzenou volbu osvobození, kterou postavení „{posture}“ nepřipouští a změnit ji nelze."
+      },
+      "classes": {
+        "blocking": "Blokující překážky",
+        "carried": "Převzatá rozhodnutí",
+        "carried_result_changed": "Převzatá, mění se výsledek",
+        "review": "Fakta převzatá, volby k potvrzení",
+        "invalid": "Neplatí pro nové postavení",
+        "changed": "Změněné řádky",
+        "vanished": "Zaniklé řádky",
+        "unverified": "Nelze ověřit",
+        "new": "Nové řádky bez rozhodnutí",
+        "activity_carried": "Převzaté činnosti",
+        "activity_vanished": "Zaniklé činnosti",
+        "pool_carried": "Převzaté fondy",
+        "pool_review": "Fondy k revizi",
+        "link_carried": "Převzaté vazby financování",
+        "link_review": "Vazby k revizi"
+      },
+      "classHelp": {
+        "blocking": "Překážka, kterou obnova neodstraní; náhled ji ukazuje předem.",
+        "carried": "Řádek se věcně nezměnil a rozhodnutí platí beze změny.",
+        "carried_result_changed": "Rozhodnutí obsahuje jen fakta a platí, pravidla nového postavení ale dají jiný režim.",
+        "review": "Převezmou se fakta (titul, doklad); volby a závěry závislé na postavení čekají jako návrh.",
+        "invalid": "Titul nebo fakta nové postavení nepřipouští; rozhodnutí čeká jako návrh.",
+        "changed": "Řádek se věcně změnil (částka, účet, datum, členění nebo původ); původní rozhodnutí čeká jako návrh.",
+        "vanished": "Řádek už v podkladech není; původní rozhodnutí lze jen zahodit.",
+        "unverified": "Koncept nemá neměnný snímek podkladů k porovnání; všechna rozhodnutí čekají jako návrhy.",
+        "new": "Řádek v podkladech přibyl, rozhodnutí doplníte v konceptu.",
+        "activity_carried": "Druh činnosti se v podkladech vyskytuje.",
+        "activity_vanished": "Druh činnosti už v podkladech není; doložení čeká jako návrh.",
+        "pool_carried": "Všichni členové fondu z období jsou převzatí beze změny.",
+        "pool_review": "Některý člen se změnil nebo se mění postavení; fond čeká celý jako návrh.",
+        "link_carried": "Příjem, náklad i nákladový fond jsou převzaté.",
+        "link_review": "Některá strana vazby se změnila nebo se mění postavení; vazba čeká jako návrh."
+      },
+      "fields": {
+        "legal_basis": "právní podklad nákladu",
+        "deductible_cents": "uznatelná část nákladu",
+        "final_regime": "konečný režim",
+        "final_method": "konečný způsob zdanění",
+        "facts_claim_exemption": "volba osvobození daru",
+        "facts_election_evidence": "doklad volby osvobození",
+        "facts_qualifying_purpose": "zákonný účel daru",
+        "facts_qualifying_membership": "osvobození členského příspěvku",
+        "facts_income_treatment": "příslušnost příjmu k činnosti",
+        "facts_income_attribution_evidence": "doklad příslušnosti příjmu"
+      },
+      "methods": {
+        "return": "v přiznání",
+        "final_withholding": "srážková daň",
+        "none": "bez zdanění",
+        "cost": "náklad",
+        "annual_activity_test": "roční test činnosti",
+        "already_taxed": "už zdaněno dříve",
+        "deferred": "zdanění odloženo do zúčtování",
+        "unbooked_addition": "zvýšení základu mimo účetnictví"
+      },
+      "needsSvj": "Zapnutý modul SVJ vyžaduje postavení SVJ: zvolte ho ve formuláři (u ruční metody jako druh organizace)."
+    },
+    "proposals": {
+      "title": "Návrhy přenosu z obnovy ({count})",
+      "help": "Tyto záznamy obnova nepřevzala. Použít zapíše původní obsah do konceptu (platnost ověří náhled), Zahodit ho odebere. Dokud návrhy nevyřídíte, náhled ani potvrzení posouzení nebudou možné.",
+      "apply": "Použít",
+      "dismiss": "Zahodit",
+      "dismissShown": "Zahodit zobrazené ({count})",
+      "applyConfirm": "Použít původní obsah návrhů v konceptu? | Použít původní obsah návrhu v konceptu? | Použít původní obsah {count} návrhů v konceptu? | Použít původní obsah {count} návrhů v konceptu?",
+      "dismissConfirm": "Zahodit návrhy přenosu? Původní obsah se tím ztratí. | Zahodit návrh přenosu? Původní obsah se tím ztratí. | Zahodit {count} návrhy přenosu? Původní obsah se tím ztratí. | Zahodit {count} návrhů přenosu? Původní obsah se tím ztratí.",
+      "kinds": {
+        "decision": "Rozhodnutí",
+        "activity": "Činnost",
+        "pool": "Fond",
+        "link": "Vazba financování"
+      },
+      "reasons": {
+        "changed": "Řádek se věcně změnil.",
+        "vanished": "Řádek už v podkladech není.",
+        "invalid": "Neplatí pro nové postavení.",
+        "unverified": "Koncept neměl snímek podkladů k porovnání.",
+        "posture_review": "Postavení se změnilo, volby je třeba potvrdit znovu.",
+        "activity_vanished": "Druh činnosti už v podkladech není.",
+        "pool_member_changed": "Některý člen fondu se změnil.",
+        "link_endpoint_changed": "Některá strana vazby se změnila."
+      },
+      "applyShown": "Použít zobrazené ({count})"
     }
   },
   "propertyServiceLifecycle": {

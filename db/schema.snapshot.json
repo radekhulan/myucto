@@ -1319,7 +1319,8 @@
         "2413_accounting_setup_decisions.sql",
         "2414_internal_document_schedules.sql",
         "2415_ai_raw_confidence_and_queue_cleanup.sql",
-        "2416_automation_recommendation_state.sql"
+        "2416_automation_recommendation_state.sql",
+        "2417_nonprofit_tax_draft_carry_proposals.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -11069,6 +11070,33 @@
                 "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
+                "payload_json": "json_valid(`payload_json`)"
+            }
+        },
+        "nonprofit_tax_draft_carry_proposals": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "candidate_key": "varchar(330) NULL DEFAULT NULL COLLATE ascii_bin",
+                "created_revision": "int(10) unsigned NOT NULL",
+                "detail_json": "longtext NOT NULL",
+                "draft_id": "bigint(20) unsigned NOT NULL",
+                "payload_json": "longtext NOT NULL",
+                "reason": "varchar(48) NOT NULL COLLATE ascii_bin",
+                "record_key": "varchar(330) NOT NULL COLLATE ascii_bin",
+                "record_kind": "varchar(16) NOT NULL COLLATE ascii_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, draft_id, record_kind, record_key)"
+            },
+            "foreign_keys": {
+                "fk_ntdcp_draft": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_ntdcp_kind": "`record_kind` in ('decision','activity','pool','link')",
+                "detail_json": "json_valid(`detail_json`)",
                 "payload_json": "json_valid(`payload_json`)"
             }
         },

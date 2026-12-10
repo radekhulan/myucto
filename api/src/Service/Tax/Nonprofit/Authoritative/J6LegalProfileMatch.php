@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
 /**
  * Jediné místo shody postavení konceptu J6 s potvrzeným právním profilem DPPO období (#402 krok 2).
@@ -32,11 +33,7 @@ final readonly class J6LegalProfileMatch
 
     /**
      * Postavení, které koncept tvrdí: kind profilu, u ručního posouzení doložená identita
-     * `entity_kind`. Ruční posouzení bez ní se s profilem ani s modulem SVJ neporovnává (null).
-     * Záměrná odchylka od legacy kalkulátoru (bere ji jako 'documented' a odmítne ji): stránkovaná
-     * cesta tyto koncepty dosud pouštěla a kontrola by zablokovala každý starší ruční koncept
-     * bez identity (rozhodnutí k návrhu, R5). Nový ruční koncept s potvrzeným profilem identitu
-     * dostane převzetím (adopt), takže výjimka se týká jen konceptů vzniklých bez profilu.
+     * `entity_kind`; ruční posouzení bez ní vrací null. Jak se null porovná, rozhoduje conflictWith.
      */
     public static function asserted(array $header): ?string
     {
@@ -51,12 +48,17 @@ final readonly class J6LegalProfileMatch
     /**
      * Profil hlavičky otevíraného nebo resetovaného konceptu. S potvrzeným profilem převezme
      * postavení a podklad z něj a připne revizi; postavení v těle musí souhlasit (jinak 422).
-     * Bez profilu zůstává ruční zadání.
+     * Bez profilu zůstává ruční zadání; při aktivním modulu SVJ jen s postavením svj (jinak 422,
+     * nekompatibilní koncept nevznikne). Ruční metoda musí SVJ uvést jako doloženou identitu.
      */
     public static function adopt(array $context, ?array $requested, ?array $method): array
     {
         $proof = $context['legal_profile'] ?? null;
         if ($proof === null) {
+            if (($context['svj_module_proof'] ?? []) !== []) {
+                $requestedKind = $method === null ? ($requested['kind'] ?? null) : ($requested['entity_kind'] ?? null);
+                if ($requestedKind !== 'svj') self::svjMismatch($requestedKind, $method !== null);
+            }
             $header = ['profile' => $requested ?? []];
             if ($method !== null) $header['method'] = $method;
             return $header;
@@ -77,7 +79,7 @@ final readonly class J6LegalProfileMatch
 
     /**
      * Hlavička s připnutou aktuální revizí profilu stejného postavení; rozhodnutí konceptu
-     * zůstávají. Jiné postavení nebo chybějící profil = 409 (cesta je reset konceptu).
+     * zůstávají. Jiné postavení nebo chybějící profil = 409 (cesta je obnova konceptu).
      */
     public static function repin(array $header, array $context): array
     {
@@ -87,7 +89,7 @@ final readonly class J6LegalProfileMatch
                 'Období nemá potvrzený právní profil DPPO, který by šlo připnout.', 409);
         }
         $asserted = self::asserted($header);
-        if ($asserted !== $proof['profile']['kind']) self::conflict($asserted, (string) $proof['profile']['kind']);
+        if ($asserted !== $proof['profile']['kind']) throw self::conflictError($header, (string) $proof['profile']['kind']);
         $header['profile']['evidence'] = $proof['profile']['evidence'];
         $header['legal_profile'] = self::pin($proof);
         return $header;
@@ -99,11 +101,50 @@ final readonly class J6LegalProfileMatch
      */
     public static function assertMatches(array $header, array $context): void
     {
+        $expected = self::conflictWith($header, $context);
+        if ($expected !== null) throw self::conflictError($header, $expected);
+    }
+
+    /** Chyba konfliktu postavení (409) pro náhled, potvrzení i příznak dostupnosti (J6DraftAvailability). */
+    public static function conflictError(array $header, string $expected): NonprofitTaxAssessmentException
+    {
+        return new NonprofitTaxAssessmentException('nonprofit_tax_legal_profile_conflict',
+            sprintf('Postavení konceptu („%s“) nesouhlasí s potvrzeným právním profilem nebo modulem SVJ období („%s“). Obnovte koncept, převezme aktuální postavení.',
+                self::asserted($header) ?? 'documented', $expected), 409);
+    }
+
+    /**
+     * Postavení, které hlavička podle profilu nebo modulu SVJ mít má, když s ním nesouhlasí; null = shoda.
+     * Jediné pravidlo shody pro náhled, potvrzení, stav v UI, uzávěrku i DPPO.
+     *
+     * Aktivní modul SVJ vyžaduje postavení svj. Ruční posouzení bez doložené identity postavení modulu
+     * ani potvrzeného profilu nedokládá, proto je konfliktem (fail closed, #451). Koncept i potvrzená
+     * revize se posuzují stejně: příznak a odmítnutí náhledu a potvrzení odpovídají tomu, co pak
+     * pustí uzávěrka. Starší ruční koncept bez identity převezme postavení obnovou (adopt).
+     */
+    public static function conflictWith(array $header, array $context): ?string
+    {
         $asserted = self::asserted($header);
-        if ($asserted === null) return;
-        if (($context['svj_module_proof'] ?? []) !== [] && $asserted !== 'svj') self::conflict($asserted, 'svj');
+        if (($context['svj_module_proof'] ?? []) !== [] && $asserted !== 'svj') return 'svj';
         $proof = $context['legal_profile'] ?? null;
-        if ($proof !== null && $asserted !== $proof['profile']['kind']) self::conflict($asserted, (string) $proof['profile']['kind']);
+        if ($proof === null) return null;
+        $kind = (string) $proof['profile']['kind'];
+        return $asserted === $kind ? null : $kind;
+    }
+
+    /**
+     * Konflikt poslední potvrzené revize J6 (hlavička rozhodnutí) s aktuálním profilem a modulem SVJ pro
+     * kontrolu před uzávěrkou (NonprofitTaxAssessmentGuard); null = bez konfliktu nebo revize bez hlavičky
+     * (legacy: profil je v jejím snímku a změna profilu ji zastará otiskem). Výpočet DPPO a z něj připravenost
+     * porovnávají postavení výsledku J6, což je přísně silnější (NonprofitDppoDataProvider::gather).
+     *
+     * @return array{asserted: ?string, expected: string}|null
+     */
+    public static function confirmedConflict(?array $decisionHeader, array $context): ?array
+    {
+        if ($decisionHeader === null) return null;
+        $expected = self::conflictWith($decisionHeader, $context);
+        return $expected === null ? null : ['asserted' => self::asserted($decisionHeader), 'expected' => $expected];
     }
 
     /** Stav pro UI a připravenost; bez konceptu (null) jen aktuální profil. */
@@ -112,7 +153,9 @@ final readonly class J6LegalProfileMatch
         $proof = $context['legal_profile'] ?? null;
         $current = $proof === null ? null : ['id' => $proof['id'], 'revision_no' => $proof['revision_no'],
             'kind' => $proof['profile']['kind'], 'entity_type' => $proof['profile']['entity_type'] ?? null];
-        if ($header === null) return ['state' => null, 'current' => $current, 'pinned' => null, 'pinnable' => false];
+        // Bez konceptu formulář založení potřebuje vědět o modulu SVJ: bez profilu založení pustí jen postavení svj (adopt).
+        if ($header === null) return ['state' => null, 'current' => $current, 'pinned' => null, 'pinnable' => false,
+            'svj_module' => ($context['svj_module_proof'] ?? []) !== []];
         $pin = is_array($header['legal_profile'] ?? null) ? $header['legal_profile'] : null;
         $pinned = $pin === null ? null : ['id' => $pin['id'], 'revision_no' => $pin['revision_no']];
         try {
@@ -144,10 +187,15 @@ final readonly class J6LegalProfileMatch
         return ($pin['id'] ?? null) === $proof['id'] && hash_equals($proof['record_hash'], (string) ($pin['record_hash'] ?? ''));
     }
 
-    /** Otisk hlavy profilu pro identitu cache náhledu (bez profilu prázdný řetězec). */
+    /**
+     * Otisk hlavy profilu pro identitu cache náhledu (bez profilu a modulu SVJ prázdný řetězec). Zahrnuje
+     * i doklad modulu SVJ: jeho zapnutí mění shodu postavení stejně jako nová revize profilu.
+     */
     public static function headHash(array $context): string
     {
-        return (string) ($context['legal_profile']['record_hash'] ?? '');
+        $head = (string) ($context['legal_profile']['record_hash'] ?? '');
+        $module = $context['svj_module_proof'] ?? [];
+        return $module === [] ? $head : NonprofitTaxRules::hash(['legal_profile' => $head, 'svj_module' => $module]);
     }
 
     /** Připnutí = podmnožina NonprofitLegalProfileProof: identita a otisk revize, ne celý obsah profilu. */
@@ -163,10 +211,11 @@ final readonly class J6LegalProfileMatch
                 is_string($requested) ? $requested : '?', $kind), 422);
     }
 
-    private static function conflict(?string $asserted, string $kind): never
+    private static function svjMismatch(mixed $requested, bool $manual): never
     {
-        throw new NonprofitTaxAssessmentException('nonprofit_tax_legal_profile_conflict',
-            sprintf('Postavení konceptu („%s“) nesouhlasí s potvrzeným právním profilem období („%s“). Koncept resetujte, převezme aktuální profil.',
-                $asserted ?? 'documented', $kind), 409);
+        $given = is_string($requested) && $requested !== '' ? $requested : 'nezadáno';
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_legal_profile_mismatch', $manual
+            ? sprintf('Účetní jednotka má aktivní modul SVJ, ruční posouzení proto musí uvést doložený druh organizace „svj“ (zadáno „%s“).', $given)
+            : sprintf('Účetní jednotka má aktivní modul SVJ, postavení konceptu proto musí být „svj“ (zadáno „%s“).', $given), 422);
     }
 }

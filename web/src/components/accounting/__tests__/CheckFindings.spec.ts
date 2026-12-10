@@ -4,7 +4,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({ locale: ref('cs-CZ'), t: (key: string) => `T:${key}` }),
+  // Parametry se vypíšou jen u textu postavení, ostatní testy porovnávají samotné klíče.
+  useI18n: () => ({ locale: ref('cs-CZ'), t: (key: string, params?: Record<string, unknown>) =>
+    key === 'checks.nonprofit_tax_findings.posture' ? `T:${key} ${JSON.stringify(params)}` : `T:${key}`,
+    te: (key: string) => ['checks.nonprofit_tax_findings.assessment_legal_profile_conflict', 'checks.nonprofit_tax_findings.legal_profile_unavailable',
+      'checks.nonprofit_tax_findings.postures.narrow_vpp', 'checks.nonprofit_tax_findings.postures.broad_vpp'].includes(key) }),
 }))
 vi.mock('../../../api/closing', () => ({ closingApi: { checkFindings: vi.fn() } }))
 
@@ -158,6 +162,25 @@ describe('CheckFindings: vyrovnání DPH', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="vat-clearing-review-open"]').exists()).toBe(false)
   })
+})
+
+it('ukáže důvody nedokončeného daňového posouzení J6 včetně změny postavení', () => {
+  const value = { applicable: true, complete: false, findings: [{ code: 'assessment_legal_profile_conflict', asserted: 'narrow_vpp', expected: 'broad_vpp' }, { code: 'future_code' }] }
+  const wrapper = mount(CheckFindings, { props: { checkKey: 'nonprofit_tax_assessment', label: 'Tax', value } })
+  // uzávěrka řekne, které postavení posouzení s kterým postavením profilu nesouhlasí.
+  expect(wrapper.get('[data-test="nonprofit-tax-findings"]').text()).toBe('· T:checks.nonprofit_tax_findings.assessment_legal_profile_conflict'
+    + ' (T:checks.nonprofit_tax_findings.posture {"asserted":"T:checks.nonprofit_tax_findings.postures.narrow_vpp","expected":"T:checks.nonprofit_tax_findings.postures.broad_vpp"}), future_code')
+})
+
+it('u ručního posouzení bez druhu organizace a nedoložitelného profilu ukáže, proč', () => {
+  const value = { applicable: true, complete: false, findings: [{ code: 'assessment_legal_profile_conflict', asserted: null, expected: 'svj' },
+    { code: 'legal_profile_unavailable', message: 'Revize profilu nejde ověřit.' }] }
+  const wrapper = mount(CheckFindings, { props: { checkKey: 'nonprofit_tax_assessment', label: 'Tax', value } })
+  const text = wrapper.get('[data-test="nonprofit-tax-findings"]').text()
+  expect(text).toContain('"asserted":"T:checks.nonprofit_tax_findings.postureManual","expected":"svj"')
+  // Přeložený kód má přednost; česká hláška serveru by se v anglickém UI míchala s překladem.
+  expect(text).toContain('T:checks.nonprofit_tax_findings.legal_profile_unavailable')
+  expect(text).not.toContain('Revize profilu nejde ověřit.')
 })
 
 describe('CheckFindings: proaktivní kontroly po převodu', () => {

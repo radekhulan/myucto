@@ -43,7 +43,7 @@ final readonly class J6AssessmentConfirmationService
         private NonprofitGiftElectionGuard $giftElections,
         private NonprofitFundDecreases $fundDecreases,
         private J6RevisionRules $revisionRules,
-        private J6LegalProfileMatch $legalProfiles,
+        private J6DraftGate $gate,
     ) {}
 
     public function confirm(J6DraftContext $context, string $idempotencyKey, string $reason, ?int $expectedAssessmentId): J6AssessmentCompletion
@@ -71,16 +71,10 @@ final readonly class J6AssessmentConfirmationService
                 }
                 return $this->completion($existing);
             }
-            $draft = $this->drafts->find($context->supplierId, $context->draftId, true);
-            if ($draft['period_id'] !== $context->periodId || $draft['created_by'] !== $context->actor) {
-                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_not_found', 'Koncept daňového posouzení nebyl nalezen.', 404);
-            }
-            if ($draft['revision_no'] !== $context->revision
-                || !hash_equals($draft['source_input_hash'], $context->sourceInputHash)) {
-                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Koncept posouzení nebo jeho účetní podklad se změnil.', 409);
-            }
-            // Potvrzení profilu zamyká stejná období, proto jeho souběžná změna počká nebo se tu projeví.
-            J6LegalProfileMatch::assertMatches($draft['header'], $this->legalProfiles->context($context->supplierId, $context->periodId, true));
+            // Dostupnost potvrzení ze stejného místa jako příznak v API (J6DraftAvailability). Potvrzení profilu
+            // zamyká stejná období, proto jeho souběžná změna počká nebo se tu projeví.
+            ['draft' => $draft] = $this->gate->enter('confirm', $context->supplierId, $context->periodId, $context->draftId, $context->actor,
+                $context->revision, $context->sourceInputHash);
             $previous = $this->assessments->latest($context->supplierId, $context->periodId, true);
             $currentConfirmedId = ($previous['status'] ?? null) === 'confirmed' ? $previous['id'] : null;
             if ($currentConfirmedId !== $expectedAssessmentId) {
@@ -91,11 +85,11 @@ final readonly class J6AssessmentConfirmationService
             $rules = $this->revisionRules->forDraft($draft, true);
             $fresh = $this->currentSources->fingerprint($context->supplierId, $context->periodId, true, rules: $rules);
             if (!hash_equals($fresh->inputHash, $context->sourceInputHash)) {
-                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Účetní podklad konceptu se změnil.', 409);
+                throw J6DraftAvailability::staleSources();
             }
             $snapshot = $this->materializer->materializeCurrent($context->supplierId, $context->periodId, $rules);
             if (!hash_equals($snapshot->inputHash, $context->sourceInputHash)) {
-                throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_changed', 'Účetní podklad se změnil během potvrzení.', 409);
+                throw J6DraftAvailability::staleSources();
             }
             $source = new HistoricJ6SourceProvider($this->snapshots, $this->snapshotHasher,
                 new J6ReadContext($context->supplierId, $context->periodId, J6ReadMode::FROZEN_CURRENT,

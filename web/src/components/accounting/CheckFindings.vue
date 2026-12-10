@@ -67,7 +67,7 @@ const props = defineProps<{
   dateTo?: string
 }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { formatBalance } = useAccountBalance()
 const open = ref(false)
 
@@ -269,6 +269,32 @@ const svjPrecheck = computed<SvjPrecheck | null>(() => {
   const p = (v as { svj_precheck?: SvjPrecheck }).svj_precheck
   return p && typeof p.status === 'string' ? p : null
 })
+/** Důvody nedokončeného daňového posouzení J6 (NonprofitTaxAssessmentGuard); neznámý kód se ukáže tak, jak je. */
+const nonprofitTaxFindings = computed<string[]>(() => {
+  const v = props.value
+  if (props.checkKey !== 'nonprofit_tax_assessment' || v === null || typeof v !== 'object' || Array.isArray(v)) return []
+  const findings = (v as { findings?: unknown }).findings
+  if (!Array.isArray(findings)) return []
+  const texts = findings.map(f => (f && typeof f === 'object' ? nonprofitTaxFinding(f as NonprofitTaxFinding) : null)).filter((c): c is string => c !== null)
+  return [...new Set(texts)]
+})
+interface NonprofitTaxFinding { code?: unknown; asserted?: unknown; expected?: unknown; message?: unknown }
+/** Text zjištění; u konfliktu postavení řekne, které postavení s kterým nesouhlasí, u nedoložitelného profilu proč. */
+function nonprofitTaxFinding(f: NonprofitTaxFinding): string | null {
+  if (typeof f.code !== 'string') return null
+  const base = te('checks.nonprofit_tax_findings.' + f.code) ? t('checks.nonprofit_tax_findings.' + f.code) : f.code
+  if (f.code === 'assessment_legal_profile_conflict' && typeof f.expected === 'string') {
+    return base + ' (' + t('checks.nonprofit_tax_findings.posture', { asserted: postureLabel(f.asserted), expected: postureLabel(f.expected) }) + ')'
+  }
+  // Hláška serveru (česky) jen tam, kde kód nemá překlad (stejně jako u ostatních zjištění).
+  if (f.code === 'legal_profile_unavailable' && !te('checks.nonprofit_tax_findings.' + f.code) && typeof f.message === 'string' && f.message !== '') return f.message
+  return base
+}
+// Popisky postavení jsou v `checks` (stránka uzávěrky jmenný prostor nonprofitTaxJ6 nenačítá).
+function postureLabel(kind: unknown): string {
+  if (typeof kind !== 'string') return t('checks.nonprofit_tax_findings.postureManual')
+  return te('checks.nonprofit_tax_findings.postures.' + kind) ? t('checks.nonprofit_tax_findings.postures.' + kind) : kind
+}
 
 /** Upozornění kontroly posouzení J6 bez blokace (uzamčené období potvrzené podle pravidel bez fondu). */
 const assessmentWarnings = computed<string[]>(() => {
@@ -466,6 +492,7 @@ function docLink(f: Finding): RouteLocationRaw | null {
   </span>
   <span v-else-if="checkKey === 'nonprofit_tax_assessment'" class="text-sm text-neutral-600">
     {{ t((value as { complete?: boolean })?.complete ? 'checks.value.completed' : 'checks.value.pending') }}
+    <span v-if="nonprofitTaxFindings.length" data-test="nonprofit-tax-findings" class="text-warning-700"><span class="text-neutral-300"> · </span>{{ nonprofitTaxFindings.join(', ') }}</span>
     <span v-if="svjPrecheck" data-test="svj-precheck"
       :class="svjPrecheck.status === 'filing_required' ? 'text-warning-700' : svjPrecheck.status === 'unassessed' ? 'text-danger-600' : ''">
       <span class="text-neutral-300"> · </span>{{ t('checks.svj_precheck.label') }}:

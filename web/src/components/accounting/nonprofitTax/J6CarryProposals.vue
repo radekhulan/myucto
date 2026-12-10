@@ -1,0 +1,128 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
+import type { J6Draft, J6DraftEnvelope, J6Proposal, J6ProposalIdentity } from '@/api/nonprofitTaxJ6Types'
+import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import { j6FieldLabel } from '@/utils/nonprofitTaxRestore'
+
+/**
+ * Návrhy přenosu po obnově konceptu (#451): rozhodnutí, činnosti a financování, která obnova
+ * nepřevzala. Dokud nejsou vyřízené, server odmítne náhled i potvrzení posouzení. „Použít“ zapíše
+ * původní obsah do konceptu (platnost ověří náhled), „Zahodit“ ho nepoužije (fakta převzatá obnovou zůstanou). Hromadná akce bere
+ * zobrazené návrhy po dávkách nejvýše MAX_BATCH (limit serveru). Chyby hlásí pracovní plocha.
+ */
+const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; count: number; disabled: boolean; disabledReason?: string }>()
+const emit = defineEmits<{ resolved: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [busy: boolean] }>()
+const { t, te, locale } = useI18n()
+const MAX_BATCH = 500
+
+const rows = ref<J6Proposal[]>([])
+const after = ref<string | null>(null)
+const loading = ref(false)
+let ticket = 0
+
+const applicableRows = computed(() => rows.value.filter(applicable).slice(0, MAX_BATCH))
+const shownBatch = computed(() => rows.value.slice(0, MAX_BATCH))
+
+watch(() => props.draft.id + ':' + props.draft.revision_no, () => { void load() })
+watch(loading, value => emit('busy', value))
+onMounted(() => { void load() })
+// Pracovní plocha seznam odpojí i uprostřed požadavku (nové načtení přehledu); bez ohlášení by zůstala zablokovaná.
+onBeforeUnmount(() => {
+  ++ticket
+  if (loading.value) emit('busy', false)
+})
+
+function money(cents: number | null | undefined): string {
+  return cents === null || cents === undefined ? '—' : new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(cents / 100)
+}
+function label(row: J6Proposal): string {
+  const summary = row.detail.row
+  if (row.record_kind === 'decision') return summary ? [summary.date, summary.account_code, money(summary.amount_cents)].filter(Boolean).join(' · ') : row.record_key
+  if (row.record_kind === 'activity') return t('nonprofitTaxJ6.restore.activityLabel', { id: row.record_key })
+  const [first, second] = row.record_key.split('|')
+  return row.record_kind === 'pool'
+    ? t('nonprofitTaxJ6.restore.poolLabel', { kind: t('nonprofitTaxJ6.restore.poolKinds.' + first), anchor: second ?? '' })
+    : t('nonprofitTaxJ6.restore.linkLabel', { source: first, cost: second ?? '' })
+}
+function applicable(row: J6Proposal): boolean {
+  return row.record_kind === 'activity' || row.candidate_key !== null
+}
+function identity(row: J6Proposal): J6ProposalIdentity {
+  return { record_kind: row.record_kind, record_key: row.record_key }
+}
+
+async function load(cursor: string | null = null) {
+  const current = ++ticket
+  loading.value = true
+  try {
+    const page = await nonprofitTaxJ6Api.proposals(props.supplierId, props.periodId, props.draft.id, cursor)
+    if (current !== ticket) return
+    rows.value = cursor === null ? page.rows : [...rows.value, ...page.rows]
+    after.value = page.after
+  } catch (value) {
+    if (current === ticket) emit('failed', value)
+  } finally {
+    if (current === ticket) loading.value = false
+  }
+}
+async function resolve(apply: J6Proposal[], dismiss: J6Proposal[]) {
+  if (props.disabled || loading.value || apply.length + dismiss.length === 0) return
+  if (apply.length && !window.confirm(t('nonprofitTaxJ6.proposals.applyConfirm', { count: apply.length }, apply.length))) return
+  if (!apply.length && !window.confirm(t('nonprofitTaxJ6.proposals.dismissConfirm', { count: dismiss.length }, dismiss.length))) return
+  const current = ++ticket
+  loading.value = true
+  try {
+    const envelope = await nonprofitTaxJ6Api.resolveProposals(props.supplierId, props.periodId, props.draft.id,
+      { expected_revision: props.draft.revision_no, apply: apply.map(identity), dismiss: dismiss.map(identity) })
+    if (current === ticket) emit('resolved', envelope)
+  } catch (value) {
+    if (current === ticket) emit('failed', value)
+  } finally {
+    if (current === ticket) loading.value = false
+  }
+}
+</script>
+
+<template>
+  <section data-test="carry-proposals" class="space-y-3 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900">
+    <div>
+      <h3 class="text-base font-semibold">{{ t('nonprofitTaxJ6.proposals.title', { count: props.count }) }}</h3>
+      <p class="mt-1 max-w-3xl">{{ t('nonprofitTaxJ6.proposals.help') }}</p>
+    </div>
+    <ul class="space-y-2">
+      <li v-for="row in rows" :key="row.record_kind + '|' + row.record_key" data-test="carry-proposal" class="rounded-lg border border-warning-200 bg-surface p-3 text-neutral-800">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p class="font-medium">{{ t('nonprofitTaxJ6.proposals.kinds.' + row.record_kind) }} · <span class="font-mono" data-test="carry-proposal-label">{{ label(row) }}</span></p>
+            <p class="text-xs text-neutral-600">{{ t('nonprofitTaxJ6.proposals.reasons.' + row.reason) }}</p>
+            <p v-if="row.detail.title" class="text-xs">{{ t('nonprofitTaxJ6.titleField') }}: {{ row.detail.title }}</p>
+            <p v-if="row.detail.review_fields?.length" class="text-xs text-warning-700">{{ t('nonprofitTaxJ6.restore.reviewFields', { fields: row.detail.review_fields.map(path => j6FieldLabel(t, te, path)).join(', ') }) }}</p>
+            <p v-if="row.detail.message" class="text-xs text-warning-700">{{ row.detail.message }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button v-if="applicable(row)" type="button" data-test="carry-proposal-apply" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="props.disabled || loading" @click="resolve([row], [])">
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.proposals.apply') }}
+            </button>
+            <button type="button" data-test="carry-proposal-dismiss" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="props.disabled || loading" @click="resolve([], [row])">
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.proposals.dismiss') }}
+            </button>
+          </div>
+        </div>
+      </li>
+    </ul>
+    <div class="flex flex-wrap gap-2">
+      <button v-if="after" type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="load(after)">
+        <svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}
+      </button>
+      <button v-if="applicableRows.length > 1" type="button" data-test="carry-proposal-apply-page" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="props.disabled || loading" @click="resolve(applicableRows, [])">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.proposals.applyShown', { count: applicableRows.length }) }}
+      </button>
+      <button v-if="rows.length > 1" type="button" data-test="carry-proposal-dismiss-page" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="props.disabled || loading" @click="resolve([], shownBatch)">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.proposals.dismissShown', { count: shownBatch.length }) }}
+      </button>
+    </div>
+    <p v-if="props.disabledReason" data-test="carry-proposals-reason" class="text-xs text-warning-700">{{ props.disabledReason }}</p>
+  </section>
+</template>

@@ -11,6 +11,7 @@ import type { AccountingPeriod } from '@/api/accounting'
 import type { RouteLocationRaw } from 'vue-router'
 import type { AcceptanceState, LegalConfirm, LegalKind, LegalOverview, NonprofitDppoState, NonprofitOperationKey, ReadinessStepKey, SavingConfirm, SavingEvent, SavingOverview, SavingPlan, SavingReverseConfirm, SavingSource, SavingUseInput } from '@/api/nonprofitDppoTypes'
 const props = defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; initialPeriod?: number }>()
+const emit = defineEmits<{ period: [id: number] }>()
 const { t, locale } = useI18n()
 const periods = ref<AccountingPeriod[]>([]), period = ref(0), legal = ref<LegalOverview | null>(null), savings = ref<SavingOverview | null>(null), native = ref<NonprofitDppoState | null>(null)
 const acceptance = ref<AcceptanceState | null>(null)
@@ -23,15 +24,24 @@ const pending = ref<Pending | null>(null)
 
 let alive = true, generation = 0, revision = 0
 const selectedPeriod = computed(() => periods.value.find(p => p.id === period.value))
-// Opakovaný proklik z daňového posouzení jiného období u už otevřené obrazovky přepne období.
-// Proklik z posouzení J6 nepřepne období během rozpracované nebo nejisté operace (výběr je pak vypnutý).
-watch(() => props.initialPeriod, next => { if (next && !locked.value && periods.value.some(p => p.id === next)) period.value = next })
+// Opakovaný proklik z daňového posouzení jiného období u už otevřené obrazovky přepne období. Proklik během rozpracované
+// nebo nejisté operace (výběr je pak vypnutý) počká a přepne až po ní; vybrané období se zrcadlí do adresy (emit period),
+// takže proklik na období, ze kterého uživatel ručně odešel, změnu adresy vyvolá.
+let pendingLink = 0
+function followLink(next: number | undefined) {
+  if (!next || !periods.value.some(p => p.id === next)) return
+  if (locked.value) { pendingLink = next; return }
+  pendingLink = 0
+  if (next !== period.value) period.value = next
+}
+watch(() => props.initialPeriod, followLink)
 const source = computed(() => savings.value?.sources.find(s => s.source.id === sourceId.value))
 const cost = computed(() => source.value?.eligible_costs.find(c => c.cost_line_id === costId.value))
 const reversible = computed(() => source.value?.events.filter(e => e.operation === 'use' && !source.value?.events.some(r => r.operation === 'reverse_use' && r.original_id === e.id)) || [])
 const profileWritable = computed(() => props.canManage && legal.value?.capabilities.can_confirm === true)
 const savingsWritable = computed(() => props.canManage && savings.value?.capabilities.can_confirm === true)
 const locked = computed(() => busy.value || uncertain.value)
+watch(locked, value => { if (!value && pendingLink) followLink(pendingLink) })
 type Capabilities = LegalOverview['capabilities']
 const operationKeys: NonprofitOperationKey[] = ['compute', 'finalize', 'export_xml', 'submit']
 function canLoadNative(c: Capabilities) { return c.native_dppo === true && (c.calculation_ready ?? c.filing_ready) === true && c.operations?.compute?.allowed !== false }
@@ -76,7 +86,7 @@ async function reload() {
  try { const [available, overview, accepted] = await Promise.all([api.periods(supplier), api.savings(supplier), api.acceptance(supplier)]); if (!current(ticket, supplier)) return; periods.value = available; savings.value = overview; acceptance.value = accepted ?? null; const next = available.some(p => p.id === period.value) ? period.value : available.find(p => p.id === props.initialPeriod)?.id || available[0]?.id || 0; if (period.value === next) await loadProfile(); else period.value = next }
  catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
-watch(period, loadProfile)
+watch(period, value => { if (value) emit('period', value); void loadProfile() })
 watch(() => props.supplier, () => { generation++; uncertain.value = false; pending.value = null; period.value = 0; periods.value = []; sourceId.value = 0; legal.value = null; savings.value = null; native.value = null; acceptance.value = null; void reload() }, { immediate: true })
 function profileReview() {
  if (!profileWritable.value || locked.value || !kind.value || !legal.value?.kinds.includes(kind.value) || !legal.value.entity_types.includes(entity.value) || !legalBasis.value.trim() || !evidence.value.trim() || !reason.value.trim()) return

@@ -661,9 +661,34 @@ final class J6AuthoritativeCalculator
     public function classifySource(array $source, array $decision, array $activities, string $profile, bool $manual, string $assertedProfile): array
     {
         NonprofitTaxRules::evidence($decision['evidence'] ?? null);
+        if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
+        $row = $source + ['decision' => $decision, 'group' => self::activityGroup($source, $decision, $activities)];
+        $classified = self::classifyDecision($source, $decision, $profile, $manual, $assertedProfile);
+        $row['classification'] = $classified['classification'];
+        $row['deductible_cents'] = $classified['deductible_cents'];
+        return $row;
+    }
+
+    /**
+     * Režim, způsob zdanění a uznatelná část řádku podle rozhodnutí a postavení, bez doložení činnosti
+     * a kohorty. Jediné místo pravidel pro výpočet i pro obnovu konceptu po změně postavení
+     * (J6DraftRestorePlanner porovná výsledek pro staré a cílové postavení). Přijetí na fond a úbytek fondu
+     * výpočet třídí ve vlastní větvi (mimo výsledek hospodaření); tady se klasifikují stejnými pravidly.
+     *
+     * @return array{classification: array, deductible_cents: int}
+     */
+    public static function classifyDecision(array $source, array $decision, string $profile, bool $manual, string $assertedProfile): array
+    {
         $amount = $source['amount_cents'] ?? null;
         if (!is_int($amount)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
-        $row = $source + ['decision' => $decision, 'group' => self::activityGroup($source, $decision, $activities)];
+        if (($source['kind'] ?? null) === 'receipt') {
+            return ['classification' => self::classifyReceipt($source, $decision, $profile, $manual)['classification'], 'deductible_cents' => 0];
+        }
+        if (($source['kind'] ?? null) === 'fund_decrease') {
+            if ($amount <= 0) NonprofitTaxRules::invalid('Úbytek fondu se zápornou částkou je opravou zápisu: zaúčtujte ji stornem původního zápisu.');
+            return ['classification' => NonprofitTaxRules::fundDecrease($decision), 'deductible_cents' => 0];
+        }
+        $row = [];
         if (($source['kind'] ?? null) === 'revenue') {
             // Zúčtování daru z fondu přebírá rozhodnutí přijetí i při ruční metodě. Ruční zúčtování odkazuje
             // na řádek fondu u každého titulu (příděl ze zisku čerpá jiný zdroj než dar).

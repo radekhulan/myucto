@@ -44,7 +44,9 @@ final class NonprofitTaxDocumentRenderer extends ReportPdfRendererBase
             ['Otisk podkladů revize', $revision['input_hash']],
             ['Otisk aktuálních podkladů', $payload['current_check']['input_hash'] ?? 'Nedostupný'],
             ['Kontrola aktuálních podkladů', $payload['current_check']['complete'] ? 'Bez zjištěných nedostatků' : implode('; ', array_map(static fn (array $finding): string => $finding['message'] ?? match ($finding['code']) {
-                'assessment_stale' => 'Potvrzení neodpovídá současným podkladům', 'assessment_withdrawn' => 'Posouzení bylo odvoláno', 'assessment_missing' => 'Chybí potvrzené posouzení', 'mixed_framework' => 'Smíšené účetní rámce', default => $finding['code'],
+                'assessment_stale' => 'Potvrzení neodpovídá současným podkladům', 'assessment_withdrawn' => 'Posouzení bylo odvoláno', 'assessment_missing' => 'Chybí potvrzené posouzení', 'mixed_framework' => 'Smíšené účetní rámce',
+                'assessment_legal_profile_conflict' => 'Postavení potvrzeného posouzení nesouhlasí s právním profilem nebo modulem SVJ',
+                'legal_profile_unavailable' => 'Právní profil období nejde doložit', default => $finding['code'],
             }, $payload['current_check']['findings']))],
         ];
         // Upozornění uzamčeného období (J6RevisionRules::outdated): revize platí, dokument ho nesmí zamlčet.

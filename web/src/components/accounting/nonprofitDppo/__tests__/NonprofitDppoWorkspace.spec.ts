@@ -71,7 +71,7 @@ describe('Nonprofit DPPO workspace', () => {
   expect(w.find('[data-test=readiness-profile-revisions]').exists()).toBe(false)
   w.unmount()
  })
- it('does not switch the period from the J6 link while an operation is running', async () => {
+ it('switches the period from the J6 link only after the running operation finished', async () => {
   api.periods.mockResolvedValue([period, { ...period, id: 8, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' }])
   let release!: (value: unknown) => void
   api.readiness.mockImplementationOnce(() => new Promise(r => { release = r }))
@@ -81,6 +81,17 @@ describe('Nonprofit DPPO workspace', () => {
   expect(api.profile).toHaveBeenLastCalledWith(1, 7)
   expect((w.get('[data-field=period]').element as HTMLSelectElement).value).toBe('7')
   release({ period, capabilities: { ...legal().capabilities, readiness_checked: true, readiness_steps: [], preparation_findings: [] } }); await flushPromises()
+  // proklik se nezahodí, přepne až po skončení operace.
+  expect(api.profile).toHaveBeenLastCalledWith(1, 8)
+  w.unmount()
+ })
+ it('reports the selected period so a repeated link to a period left by hand switches back', async () => {
+  api.periods.mockResolvedValue([period, { ...period, id: 8, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' }])
+  const w = mount(Workspace, { props: { supplier: 1, canManage: true, initialPeriod: 7 }, global: { stubs: { ActionBar, DateInput: true, RouterLink } } }); await flushPromises()
+  await w.get('[data-field=period]').setValue('8'); await flushPromises()
+  expect(w.emitted('period')?.at(-1)).toEqual([8])
+  await w.setProps({ initialPeriod: 8 }); await w.setProps({ initialPeriod: 7 }); await flushPromises()
+  expect(api.profile).toHaveBeenLastCalledWith(1, 7)
   w.unmount()
  })
  it('preselects the period from the J6 legal profile link', async () => {

@@ -45,7 +45,7 @@ final readonly class J6AssessmentReadService
                     'created_at' => $head['created_at'], 'summary' => null,
                     'source_input_hash' => $head['source_input_hash'],
                     'snapshot_input_hash' => $head['source_input_hash'], 'receipt_hash' => null,
-                    'conversion_required' => true];
+                    'conversion_required' => true, 'legal_profile' => null];
             }
         }
         return ['source' => $this->currentSourceHeader($supplierId, $periodId), 'latest' => $latest];

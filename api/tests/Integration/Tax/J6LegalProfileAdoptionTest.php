@@ -185,16 +185,21 @@ final class J6LegalProfileAdoptionTest extends TestCase
         $this->expectFailure('nonprofit_tax_legal_profile_conflict', 409, fn () => $this->confirm($draft, 'a8'));
     }
 
-    public function testA9ManualPeriodAdoptsDocumentedIdentityAndOldManualDraftIsNotCompared(): void
+    /**
+     * Ruční koncept bez doložené identity vzniklý před profilem je s profilem v konfliktu (#451):
+     * náhled i potvrzení odmítne stejně, jako by pak jeho potvrzenou revizi odmítla uzávěrka. Obnova nebo
+     * reset převezme identitu z profilu.
+     */
+    public function testA9ManualPeriodAdoptsDocumentedIdentityAndOldManualDraftConflicts(): void
     {
         $period = $this->period(2023);
         $method = ['mode' => 'documented_manual', 'valid_from' => '2023-01-01', 'valid_to' => '2023-12-31',
             'legal_basis' => 'Syntetický právní rozbor', 'evidence' => 'Syntetický podklad metody'];
-        // Ruční koncept bez doložené identity vzniklý před profilem se s profilem neporovnává (jako dosud).
         $old = $this->drafts()->openCurrent($this->supplier, $period, ['kind' => 'documented', 'evidence' => 'Syntetické'], $method, $this->actor);
         $this->legal('broad_vpp', 'public_benefit_company', 0, 'Synthetic statutes', $period);
-        self::assertSame('manual', J6LegalProfileMatch::state($old['header'], $this->match()->context($this->supplier, $period))['state']);
-        $this->preview($old, $period);
+        self::assertSame('conflict', J6LegalProfileMatch::state($old['header'], $this->match()->context($this->supplier, $period))['state']);
+        $this->expectFailure('nonprofit_tax_legal_profile_conflict', 409, fn () => $this->preview($old, $period));
+        $this->expectFailure('nonprofit_tax_legal_profile_conflict', 409, fn () => $this->confirm($old, 'a9-old'));
 
         $reset = $this->drafts()->resetCurrent($this->supplier, $period, $old['id'], $old['revision_no'], null, $method, $this->actor);
         self::assertEquals(['kind' => 'documented', 'evidence' => 'Synthetic statutes', 'entity_kind' => 'broad_vpp'], $reset['header']['profile']);
@@ -206,13 +211,51 @@ final class J6LegalProfileAdoptionTest extends TestCase
 
     public function testA10SvjModuleRejectsNonSvjPostureOnPagedPath(): void
     {
-        (new PropertyProfileRepository($this->db))->save($this->supplier, ['expected_revision' => 0, 'effective_from' => '2026-01-01T00:00:00Z',
-            'effective_to' => null, 'enabled' => true, 'reason' => 'Synthetic SVJ module', 'title_ref' => 'Synthetic legal title',
-            'idempotency_key' => 'svj-module-' . $this->supplier], $this->actor);
+        // Koncept vzniklý před zapnutím modulu SVJ.
         $draft = $this->open(['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']);
+        $this->svjModule('2026-01-01');
         self::assertSame('conflict', $this->state($draft)['state']);
         $this->expectFailure('nonprofit_tax_legal_profile_conflict', 409, fn () => $this->preview($draft));
         $this->expectFailure('nonprofit_tax_legal_profile_conflict', 409, fn () => $this->confirm($draft, 'a10'));
+    }
+
+    /** #451 bod 2: modul SVJ bez potvrzeného profilu, nekompatibilní postavení koncept nezaloží ani nepřepíše. */
+    public function testSvjModuleWithoutProfileRejectsIncompatiblePostureOnOpenAndReset(): void
+    {
+        $draft = $this->open(['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']);
+        $other = $this->period(2025);
+        self::assertFalse(J6LegalProfileMatch::state(null, $this->match()->context($this->supplier, $this->period))['svj_module']);
+        $this->svjModule('2025-01-01');
+        // stav bez konceptu řekne formuláři založení, že modul SVJ pustí jen postavení svj.
+        self::assertTrue(J6LegalProfileMatch::state(null, $this->match()->context($this->supplier, $this->period))['svj_module']);
+        $this->expectFailure('nonprofit_tax_legal_profile_mismatch', 422, fn () => $this->drafts()->resetCurrent($this->supplier, $this->period,
+            $draft['id'], $draft['revision_no'], ['kind' => 'broad_vpp', 'evidence' => 'Syntetické'], null, $this->actor));
+        $this->expectFailure('nonprofit_tax_legal_profile_mismatch', 422, fn () => $this->drafts()->resetCurrent($this->supplier, $this->period,
+            $draft['id'], $draft['revision_no'], null, null, $this->actor));
+        self::assertSame($draft['revision_no'], (new NonprofitTaxDraftRepository($this->db))->ownedByActor($this->supplier, $this->period, $this->actor)['revision_no']);
+        $reset = $this->drafts()->resetCurrent($this->supplier, $this->period, $draft['id'], $draft['revision_no'],
+            ['kind' => 'svj', 'evidence' => 'Syntetické prohlášení'], null, $this->actor);
+        self::assertSame(['svj', 'none'], [$reset['header']['profile']['kind'], $this->state($reset)['state']]);
+
+        $this->expectFailure('nonprofit_tax_legal_profile_mismatch', 422, fn () => $this->drafts()->openCurrent($this->supplier, $other,
+            ['kind' => 'non_vpp', 'evidence' => 'Syntetické'], null, $this->actor));
+        self::assertSame(1, $this->draftCount());
+    }
+
+    /** Zpřísnění A9b: ruční metoda bez doložené identity se při modulu SVJ nezaloží, s identitou svj ano. */
+    public function testSvjModuleRequiresSvjIdentityForManualMethod(): void
+    {
+        $period = $this->period(2023);
+        $this->svjModule('2023-01-01');
+        $method = ['mode' => 'documented_manual', 'valid_from' => '2023-01-01', 'valid_to' => '2023-12-31',
+            'legal_basis' => 'Syntetický právní rozbor', 'evidence' => 'Syntetický podklad metody'];
+        $this->expectFailure('nonprofit_tax_legal_profile_mismatch', 422, fn () => $this->drafts()->openCurrent($this->supplier, $period,
+            ['kind' => 'documented', 'evidence' => 'Syntetické'], $method, $this->actor));
+        $this->expectFailure('nonprofit_tax_legal_profile_mismatch', 422, fn () => $this->drafts()->openCurrent($this->supplier, $period,
+            ['kind' => 'documented', 'evidence' => 'Syntetické', 'entity_kind' => 'non_vpp'], $method, $this->actor));
+        self::assertSame(0, $this->draftCount());
+        $draft = $this->drafts()->openCurrent($this->supplier, $period, ['kind' => 'documented', 'evidence' => 'Syntetické', 'entity_kind' => 'svj'], $method, $this->actor);
+        self::assertSame('none', J6LegalProfileMatch::state($draft['header'], $this->match()->context($this->supplier, $period))['state']);
     }
 
     public function testReadinessKeepsStepsWhenProfileCannotBeProven(): void
@@ -275,19 +318,72 @@ final class J6LegalProfileAdoptionTest extends TestCase
             self::fail('DPPO 504 must not accept a documented manual assessment.');
         } catch (TaxReturnException $error) {
             self::assertSame('nonprofit_dppo_profile_conflict', $error->errorCode);
+            self::assertStringContainsString('ruční', $error->getMessage());
         }
     }
 
-    /** Limit (beze změny): pojistka uzávěrky stránkované cesty shodu postavení s profilem nekontroluje, blokuje až DPPO. */
-    public function testClosingGuardDoesNotCheckPostureAgainstChangedProfile(): void
+    /** #451 bod 4: změna postavení po potvrzení J6 blokuje uzávěrku; nová revize stejného postavení ne. */
+    public function testClosingGuardBlocksPostureChangedAfterConfirmation(): void
     {
         $this->legal('narrow_vpp', 'association', 0);
         $draft = $this->drafts()->openCurrent($this->supplier, $this->period, null, null, $this->actor);
         $completion = $this->confirm($draft, 'closing-guard');
-        $this->legal('broad_vpp', 'public_benefit_company', 1);
-        self::assertSame('conflict', $this->state($draft)['state']);
-        $check = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->period);
-        self::assertSame([true, [], $completion->assessmentId], [$check['complete'], $check['findings'], $check['assessment_id']]);
+        $this->legal('narrow_vpp', 'association', 1, 'Synthetic amended statutes');
+        self::assertSame([true, []], array_values(array_intersect_key($this->closingCheck(), array_flip(['complete', 'findings']))));
+
+        $this->legal('broad_vpp', 'public_benefit_company', 2);
+        $check = $this->closingCheck();
+        self::assertSame([false, $completion->assessmentId], [$check['complete'], $check['assessment_id']]);
+        self::assertSame([['code' => 'assessment_legal_profile_conflict', 'asserted' => 'narrow_vpp', 'expected' => 'broad_vpp']], $check['findings']);
+    }
+
+    /** Potvrzená ruční revize bez doložené identity nedokládá postavení pozdějšího profilu ani modulu SVJ. */
+    public function testClosingGuardBlocksConfirmedManualRevisionWithoutIdentity(): void
+    {
+        $period = $this->period(2023);
+        $method = ['mode' => 'documented_manual', 'valid_from' => '2023-01-01', 'valid_to' => '2023-12-31',
+            'legal_basis' => 'Syntetický právní rozbor', 'evidence' => 'Syntetický podklad metody'];
+        $draft = $this->drafts()->openCurrent($this->supplier, $period, ['kind' => 'documented', 'evidence' => 'Syntetické'], $method, $this->actor);
+        $this->confirm($draft, 'manual-closing');
+        self::assertSame([], $this->closingCheck($period)['findings']);
+        $this->legal('non_vpp', 'association', 0, 'Synthetic statutes', $period);
+        self::assertSame([['code' => 'assessment_legal_profile_conflict', 'asserted' => null, 'expected' => 'non_vpp']], $this->closingCheck($period)['findings']);
+    }
+
+    /** Profil, který po zapnutí modulu SVJ nejde doložit, je nález uzávěrky, ne výjimka celého přehledu. */
+    public function testClosingGuardReportsUnprovableProfileAfterSvjModuleInsteadOfFailing(): void
+    {
+        $this->legal('non_vpp', 'association', 0);
+        $this->confirm($this->drafts()->openCurrent($this->supplier, $this->period, null, null, $this->actor), 'svj-unprovable');
+        $this->svjModule('2026-01-01');
+        $check = $this->closingCheck();
+        self::assertFalse($check['complete']);
+        self::assertSame(['legal_profile_unavailable'], array_column($check['findings'], 'code'));
+    }
+
+    /** Review 2/6: nedoložitelný profil se hlásí i u zastaralé potvrzené revize (stránkovaná cesta). */
+    public function testClosingGuardReportsUnprovableProfileAlsoForStaleAssessment(): void
+    {
+        $this->legal('non_vpp', 'association', 0);
+        $this->confirm($this->drafts()->openCurrent($this->supplier, $this->period, null, null, $this->actor), 'svj-unprovable-stale');
+        $account = $this->pdo->prepare("SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='602'");
+        $account->execute([$this->supplier]);
+        $this->pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,source_type,description,posted_at) VALUES(?,?,'2026-05-01','manual','Syntetický zápis',NOW())")
+            ->execute([$this->supplier, $this->period]);
+        $this->pdo->prepare("INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES(?,?,1,?,'credit','10.00')")
+            ->execute([$this->supplier, (int) $this->pdo->lastInsertId(), (int) $account->fetchColumn()]);
+        $this->svjModule('2026-01-01');
+        $codes = array_column($this->closingCheck()['findings'], 'code');
+        self::assertContains('legal_profile_unavailable', $codes);
+        self::assertContains('assessment_stale', $codes);
+    }
+
+    public function testClosingGuardBlocksConfirmedPostureAfterSvjModuleWasEnabled(): void
+    {
+        $draft = $this->open(['kind' => 'non_vpp', 'evidence' => 'Syntetické stanovy']);
+        $this->confirm($draft, 'svj-closing');
+        $this->svjModule('2026-01-01');
+        self::assertSame([['code' => 'assessment_legal_profile_conflict', 'asserted' => 'non_vpp', 'expected' => 'svj']], $this->closingCheck()['findings']);
     }
 
     public function testA12NewProfileRevisionInvalidatesCachedPreview(): void
@@ -298,6 +394,18 @@ final class J6LegalProfileAdoptionTest extends TestCase
         $context = $this->context($draft);
         self::assertSame([], $this->container->get(J6AssessmentPreviewService::class)->page($token, $context, 'result', 0)['rows']);
         $this->legal('narrow_vpp', 'association', 1);
+        $this->expectException(\UnexpectedValueException::class);
+        $this->container->get(J6AssessmentPreviewService::class)->page($token, $context, 'result', 0);
+    }
+
+    /** Zapnutí modulu SVJ zneplatní spočítaný náhled stejně jako nová revize profilu. */
+    public function testA12EnabledSvjModuleInvalidatesCachedPreview(): void
+    {
+        $draft = $this->drafts()->openCurrent($this->supplier, $this->period, ['kind' => 'non_vpp', 'evidence' => 'Syntetické stanovy'], null, $this->actor);
+        $token = $this->preview($draft)->previewToken;
+        $context = $this->context($draft);
+        self::assertSame([], $this->container->get(J6AssessmentPreviewService::class)->page($token, $context, 'result', 0)['rows']);
+        $this->svjModule('2026-01-01');
         $this->expectException(\UnexpectedValueException::class);
         $this->container->get(J6AssessmentPreviewService::class)->page($token, $context, 'result', 0);
     }
@@ -358,21 +466,19 @@ final class J6LegalProfileAdoptionTest extends TestCase
             fn () => $this->drafts()->pinLegalProfile($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor));
     }
 
-    public function testA9bManualDraftWithoutIdentityIsNotComparedWithSvjModuleAndCannotBePinned(): void
+    /** Zpřísnění A9b (#451): ruční koncept bez doložené identity je při modulu SVJ konfliktem a nejde připnout. */
+    public function testA9bManualDraftWithoutIdentityConflictsWithSvjModuleAndCannotBePinned(): void
     {
         $period = $this->period(2023);
         $method = ['mode' => 'documented_manual', 'valid_from' => '2023-01-01', 'valid_to' => '2023-12-31',
             'legal_basis' => 'Syntetický právní rozbor', 'evidence' => 'Syntetický podklad metody'];
         $old = $this->drafts()->openCurrent($this->supplier, $period, ['kind' => 'documented', 'evidence' => 'Syntetické'], $method, $this->actor);
-        (new PropertyProfileRepository($this->db))->save($this->supplier, ['expected_revision' => 0, 'effective_from' => '2023-01-01T00:00:00Z',
-            'effective_to' => null, 'enabled' => true, 'reason' => 'Synthetic SVJ module', 'title_ref' => 'Synthetic legal title',
-            'idempotency_key' => 'svj-module-a9b-' . $this->supplier], $this->actor);
-        // Vědomá odchylka od legacy (R5): ruční koncept bez doložené identity se nekontroluje ani proti modulu SVJ.
-        self::assertSame('none', J6LegalProfileMatch::state($old['header'], $this->match()->context($this->supplier, $period))['state']);
-        $this->preview($old, $period);
+        $this->svjModule('2023-01-01');
+        self::assertSame('conflict', J6LegalProfileMatch::state($old['header'], $this->match()->context($this->supplier, $period))['state']);
+        $this->expectFailure('nonprofit_tax_legal_profile_conflict', 409, fn () => $this->preview($old, $period));
         $this->legal('svj', 'svj', 0, 'Synthetic declaration', $period);
         $state = J6LegalProfileMatch::state($old['header'], $this->match()->context($this->supplier, $period));
-        self::assertSame(['manual', false], [$state['state'], $state['pinnable']]);
+        self::assertSame(['conflict', false], [$state['state'], $state['pinnable']]);
         $this->expectFailure('nonprofit_tax_legal_profile_conflict', 409,
             fn () => $this->drafts()->pinLegalProfile($this->supplier, $period, $old['id'], $old['revision_no'], $this->actor));
     }
@@ -399,6 +505,18 @@ final class J6LegalProfileAdoptionTest extends TestCase
             ['expected_revision' => $expected, 'idempotency_key' => 'legal-' . $expected . '-' . ($period ?? $this->period),
                 'reason' => 'Synthetic review', 'profile' => ['kind' => $kind, 'entity_type' => $entity,
                     'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => $evidence]], $this->actor);
+    }
+
+    private function svjModule(string $from): void
+    {
+        (new PropertyProfileRepository($this->db))->save($this->supplier, ['expected_revision' => 0, 'effective_from' => $from . 'T00:00:00Z',
+            'effective_to' => null, 'enabled' => true, 'reason' => 'Synthetic SVJ module', 'title_ref' => 'Synthetic legal title',
+            'idempotency_key' => 'svj-module-' . $from . '-' . $this->supplier], $this->actor);
+    }
+
+    private function closingCheck(?int $period = null): array
+    {
+        return $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $period ?? $this->period);
     }
 
     private function open(array $profile): array

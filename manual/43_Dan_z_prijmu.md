@@ -957,7 +957,7 @@ Právní profil obsahuje výslovně zvolené postavení poplatníka, druh organi
 rozhodné skutečnosti. Oprávněný uživatel jej může potvrdit; předchozí potvrzení zůstávají
 v historii. Změna podkladů vyžaduje nové potvrzení profilu. Daňové posouzení přebírá postavení
 z profilu a připíná jeho revizi; nová revize se stejným postavením potvrzené posouzení nezneplatní,
-jiné postavení vyžaduje reset konceptu a nové posouzení ([§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504)).
+jiné postavení vyžaduje obnovu konceptu a nové potvrzení posouzení; do té doby změnu hlásí kontrola před uzávěrkou ([§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504)).
 
 Výpočet vyžaduje podvojné účetnictví a rámec 504 v celém skutečném období,
 potvrzený právní profil a aktuální potvrzené daňové posouzení. Podporovaný
@@ -1023,7 +1023,7 @@ Potvrzené posouzení se ověřuje podle pravidel čtení podkladů, se kterými
 - **Otevřené období:** posouzení zastará a je potřeba ho potvrdit znovu. Nové posouzení může změnit řádky přiznání (např. řádek 30 nebo 140); finalizované přiznání pak finalizujte znovu. Rok bez řádků fondu (např. jen s přídělem ze zisku do fondu) nezastará. Přiznání z takového posouzení nejde sestavit, dokud se posouzení znovu nepotvrdí.
 - **Uzamčené období:** posouzení znovu potvrdit nejde, proto platí dál a přiznání z něj vychází beze změny. Kontrola uzávěrky i přiznání ale zobrazí upozornění, že podklady obsahují řádky fondu; přiznání prověřte a případnou opravu řešte dodatečným přiznáním. Upozornění se zobrazí i tehdy, když podklady podle nových pravidel nejde sestavit (např. zápis modulu fondů bez dohledatelné události).
 
-Stejně se ověřuje i rozpracovaný koncept posouzení. Koncept rozepsaný podle pravidel, která dary přes fond nečtou, v roce bez řádků fondu potvrdíte beze změny. Pokud rok řádky fondu obsahuje (i když přibyly až po náhledu), náhled ani potvrzení nejdou a koncept nabídne **Obnovit podklady**. Obnovení načte podklady podle platných pravidel a ponechá rozhodnutí, vazby financování a fondy financování u řádků, které se nezměnily; činnosti zůstávají vždy. Rozhodnutí u změněných nebo zmizelých řádků se zahodí a aplikace je vypíše (nejvýše 500 položek, počty jsou úplné). Nové řádky fondu pak čekají na posouzení. Koncept podle platných pravidel se neobnovuje; nové podklady načte **Zachytit podklady znovu**, které rozhodnutí smaže.
+Stejně se ověřuje i rozpracovaný koncept posouzení. Koncept rozepsaný podle pravidel, která dary přes fond nečtou, v roce bez řádků fondu potvrdíte beze změny. Pokud rok řádky fondu obsahuje (i když přibyly až po náhledu), náhled ani potvrzení nejdou a koncept nabídne **Obnovit koncept** (postup v kapitole Uzávěrka, Obnova konceptu). Obnova načte podklady podle platných pravidel a převezme rozhodnutí řádků, které se věcně nezměnily; řádek, který podle pravidel fondu nově nese čerpání fondu, je změněný a jeho rozhodnutí čeká jako návrh přenosu. Nové řádky fondu pak čekají na posouzení.
 
 Daňové posouzení sleduje dary přijaté na fond (účet 911). Dar zaúčtovaný přes výnosy příštích období (účet 384) nebo jiný rozvahový účet posouzení jako přijetí daru nerozpozná; jeho zacházení posuďte a zadejte samostatně.
 

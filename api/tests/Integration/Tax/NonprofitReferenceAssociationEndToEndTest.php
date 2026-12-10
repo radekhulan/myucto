@@ -301,9 +301,9 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         $vpp = $this->confirmPaged($this->period, $this->referenceAssessment(), 'tj-stale-1-' . $this->supplier);
         $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-non-vpp', 1, 'non_vpp'), $this->actor);
         $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-stale-vpp-again', 2), $this->actor);
+        // Postavení non_vpp proti platnému profilu VPP koncept nepřevezme (#451), k zámku daru se nedostane.
         [$status, $body] = $this->confirmPagedRaw($this->period, $this->giftAssessment('non_vpp', false), 'tj-stale-2-' . $this->supplier, (int) $vpp['assessment_id'], true);
-        self::assertSame(409, $status, json_encode($body));
-        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+        self::assertSame([422, 'nonprofit_tax_legal_profile_mismatch'], [$status, $body['error']['code'] ?? null], json_encode($body));
     }
 
     public function testStoredPagedNonPublicBenefitRevisionKeepsItsElectionWithoutPinnedProfile(): void
@@ -332,10 +332,10 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         $legal = new NonprofitLegalProfileService($this->db);
         $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-old-non-vpp', 0, 'non_vpp'), $this->actor);
         $legal->confirm($this->supplier, $this->period, $this->legalRequest('tj-old-vpp', 1), $this->actor);
-        $declared = $this->confirmPaged($this->period, $this->giftAssessment('non_vpp', false), 'tj-old-1-' . $this->supplier, null, true);
-        [$status, $body] = $this->confirmPagedRaw($this->period, $this->referenceAssessment(), 'tj-old-2-' . $this->supplier, (int) $declared['assessment_id'], true);
-        self::assertSame(409, $status, json_encode($body));
-        self::assertSame('nonprofit_tax_gift_election_locked', $body['error']['code'] ?? null, json_encode($body));
+        // Revizi non_vpp proti platnému profilu VPP koncept od #451 vůbec nepřevezme (rozpor postavení s profilem),
+        // takže nedoložená volba non_vpp nemůže vzniknout.
+        [$status, $body] = $this->confirmPagedRaw($this->period, $this->giftAssessment('non_vpp', false), 'tj-old-1-' . $this->supplier, null, true);
+        self::assertSame([422, 'nonprofit_tax_legal_profile_mismatch'], [$status, $body['error']['code'] ?? null], json_encode($body));
     }
 
     /** Etalon s daným postavením a volbou daru O-05 (neosvobozený dar = samostatný zdanitelný příjem). */
@@ -1053,7 +1053,8 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
     {
         $base = '/periods/' . $period . '/nonprofit-tax';
         [$status, $opened] = $this->http('POST', $base . '/draft', ['profile' => $assessment['profile']]);
-        self::assertSame(200, $status, json_encode($opened));
+        // Postavení v rozporu s potvrzeným právním profilem koncept nepřevezme (#451): vrátí se odmítnutí založení.
+        if ($status !== 200) return [$status, $opened];
         $draft = $opened['draft'];
         self::assertTrue($opened['capabilities']['source_complete']);
         $path = $base . '/drafts/' . $draft['id'];
@@ -1061,7 +1062,7 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         if ($resetProfile) {
             // Otevřený koncept drží postavení, se kterým vznikl; změnu postavení nese reset konceptu.
             [$status, $reset] = $this->http('POST', $path . '/reset', ['expected_revision' => $revision, 'profile' => $assessment['profile']]);
-            self::assertSame(200, $status, json_encode($reset));
+            if ($status !== 200) return [$status, $reset];
             $revision = $reset['draft']['revision_no'];
         }
         $patches = [
