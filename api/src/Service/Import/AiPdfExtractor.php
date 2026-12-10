@@ -1212,7 +1212,7 @@ final class AiPdfExtractor
         // bez explicitního total_with_vat_rounded).
         $this->applyRoundingFromPdfTotal($id, $supplierId, $data, $isCredit);
         // Pro non-CZK currency: auto-apply ČNB kurz k tax_date (nebo issue_date).
-        $this->applyCnbRate($id, $supplierId, $data);
+        $this->applyCnbRate($id, $supplierId, $data, $reverseCharge);
         // „NEPLAŤTE, JIŽ UHRAZENO" / „PAID": vytěžený doklad zůstává KONCEPT, aby šel po
         // importu volně upravit (uhrazená faktura editor zamyká). Údaj se uloží do podkladů
         // ke kontrole a úhradu nabídne kontrolní okno. Výjimka je účtenka zaplacená kartou
@@ -2290,13 +2290,15 @@ final class AiPdfExtractor
     }
 
     /**
-     * Auto-apply ČNB kurz pro non-CZK přijatou fakturu.
+     * Kurz pro non-CZK přijatou fakturu: kurz uvedený na tuzemském dokladu s DPH, jinak ČNB.
      *
-     * Použije tax_date (DUZP) jako primary; fallback issue_date. CnbExchangeRateClient
-     * má built-in fallback na předchozí pracovní den (víkend/svátek), takže vždy
-     * najde platný kurz.
+     * Tuzemský plátce uvádí na dokladu v cizí měně daň v Kč a kurz, kterým ji přepočetl
+     * (§ 4/8 a § 29/1/l ZDPH), a odpočet se uplatní ve výši daně z dokladu (§ 73/5).
+     * Převzetím jeho kurzu sedí daň v Kč na haléř. U přenesení daňové povinnosti si daň
+     * přepočítává odběratel sám, proto tam zůstává ČNB. ČNB bere DUZP, fallback vystavení;
+     * CnbExchangeRateClient sám ustoupí na předchozí pracovní den.
      */
-    private function applyCnbRate(int $id, int $supplierId, array $data): void
+    private function applyCnbRate(int $id, int $supplierId, array $data, bool $reverseCharge = false): void
     {
         $currency = strtoupper((string) ($data['currency'] ?? 'CZK'));
         if ($currency === 'CZK' || $currency === '') return;
@@ -2310,20 +2312,49 @@ final class AiPdfExtractor
         try {
             $result = $this->cnb->getRate($currency, $issueDate);
         } catch (\Throwable) {
-            return; // ČNB timeout / network — silent
+            $result = null; // ČNB timeout / network — kurz z dokladu i tak platí
         }
-        if ($result === null || !isset($result['rate'])) return;
+        $cnbRate = is_array($result) && isset($result['rate']) ? (float) $result['rate'] : null;
+        $documentRate = self::documentExchangeRate($data, $reverseCharge, $cnbRate);
+        if ($documentRate === null && $cnbRate === null) return;
         try {
             $this->repo->setExchangeRate(
                 $id,
-                (float) $result['rate'],
-                (string) ($result['rate_date'] ?? $dateStr),
-                'cnb',
+                $documentRate ?? $cnbRate,
+                $documentRate !== null ? $issueDate->format('Y-m-d') : (string) ($result['rate_date'] ?? $dateStr),
+                $documentRate !== null ? 'import' : 'cnb',
                 $supplierId,
             );
         } catch (\Throwable) {
             // Pokud setExchangeRate selže (race condition / schema mismatch), silent.
         }
+    }
+
+    /** Odchylka kurzu z dokladu od ČNB, nad kterou ho považujeme za chybně vyčtený. */
+    public const DOCUMENT_RATE_MAX_DEVIATION = 0.10;
+
+    /**
+     * Kurz uvedený na dokladu, pokud se smí převzít: cizí měna, doklad s DPH bez přenesení
+     * daňové povinnosti a kladný kurz nejvýš 10 % od ČNB (bez ČNB jen kladný). Jinak null.
+     */
+    public static function documentExchangeRate(array $data, bool $reverseCharge, ?float $cnbRate): ?float
+    {
+        $currency = strtoupper((string) ($data['currency'] ?? 'CZK'));
+        if ($currency === 'CZK' || $currency === '' || $reverseCharge) {
+            return null;
+        }
+        $raw = $data['exchange_rate'] ?? null;
+        if (!is_int($raw) && !is_float($raw) && !(is_string($raw) && is_numeric($raw))) {
+            return null;
+        }
+        $rate = round((float) $raw, 8);
+        if ($rate <= 0.0 || !self::hasExplicitDocumentVat($data)) {
+            return null;
+        }
+        if ($cnbRate !== null && $cnbRate > 0.0 && abs($rate - $cnbRate) / $cnbRate > self::DOCUMENT_RATE_MAX_DEVIATION) {
+            return null;
+        }
+        return $rate;
     }
 
     /**

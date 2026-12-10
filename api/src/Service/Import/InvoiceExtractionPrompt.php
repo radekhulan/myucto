@@ -73,6 +73,7 @@ JSON schema:
   "delivery_date": "YYYY-MM-DD"|null,
   "due_date": "YYYY-MM-DD"|null,
   "currency": "CZK"|"EUR"|"USD"|...,
+  "exchange_rate": number|null,
   "items": [
     {
       "description": string,
@@ -344,7 +345,25 @@ DŮLEŽITÉ k poli `total_with_vat`:
 - NIKDY ze subtotalu sekce/skupiny. Pokud si nejsi jistý → NULL.
 - Když doklad finální "K úhradě" NEUVÁDÍ VŮBEC (typicky souhrnný doklad hrazený
   inkasem nebo kartou), ale MÁ daňovou rekapitulaci → vezmi celkem s DPH z rekapitulace.
-EOT . "\n\n" . self::accrualFieldRules() . "\n\n" . self::itemCodeFieldRules() . "\n\n" . self::scanFieldRules();
+EOT . "\n\n" . self::exchangeRateFieldRules() . "\n\n" . self::accrualFieldRules() . "\n\n" . self::itemCodeFieldRules() . "\n\n" . self::scanFieldRules();
+    }
+
+    /**
+     * Kurz uvedený na dokladu v cizí měně (§ 29/1/l ZDPH: tuzemský plátce uvádí daň v Kč
+     * a kurz, kterým ji přepočetl). Sdílí ho všichni provideři včetně inline promptu
+     * {@see AnthropicClient}; použije se jen u tuzemského dokladu s DPH, jinak ČNB.
+     */
+    public static function exchangeRateFieldRules(): string
+    {
+        return <<<'EOT'
+DŮLEŽITÉ k poli `exchange_rate` (KURZ UVEDENÝ NA DOKLADU):
+- Vyplň JEN u dokladu v cizí měně (`currency` není CZK), který VÝSLOVNĚ uvádí kurz pro přepočet
+  na Kč: „Kurz", „Kurz ČNB", „Přepočítací kurz", „Exchange rate", „1 EUR = 24,461 CZK".
+- Hodnota = počet Kč za 1 jednotku měny dokladu (1 EUR = 24,461 CZK → 24.461). Když doklad uvádí
+  kurz za 100 jednotek (např. 100 HUF = 6,52 CZK), přepočti ho na 1 jednotku (0.0652).
+- Kurz NIKDY nedopočítávej z částek v Kč ani ho nedoplňuj z vlastní znalosti. Když ho doklad
+  neuvádí nebo je doklad v CZK, vrať null.
+EOT;
     }
 
     /**
@@ -544,6 +563,8 @@ EOT;
                 'delivery_date'          => ['type' => ['string', 'null']],
                 'due_date'               => ['type' => ['string', 'null']],
                 'currency'               => ['type' => 'string'],
+                // Kurz Kč za 1 jednotku měny, jen když ho doklad výslovně uvádí (viz exchangeRateFieldRules).
+                'exchange_rate'          => ['type' => ['number', 'null']],
                 'items'                  => [
                     'type'     => 'array',
                     'minItems' => 1,

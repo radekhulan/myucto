@@ -389,6 +389,13 @@ Když extraktor detekuje **reverse charge** (zahraniční dodavatel a všechny �
 
 Detail daňové logiky viz [§ 23.11.10](23_Prijate_faktury.md#231110-reverse-charge-z-eu-porizeni-zbozi-vs-sluzba).
 
+**Kurz u tuzemské faktury v cizí měně.** Tuzemský plátce, který fakturuje v EUR nebo jiné měně, uvádí na dokladu daň v Kč
+a kurz, kterým ji přepočetl (§ 29 odst. 1 písm. l ZDPH), a odpočet se uplatní ve výši daně z dokladu (§ 73 odst. 5). AI proto
+převezme **kurz uvedený na dokladu** (například „1 EUR = 24,461 CZK"), takže daň v Kč sedí s dokladem na haléř. Kurz se
+nastaví jako kurz z dokladu a změna DUZP ho nepřepíše. Kurz ČNB k DUZP se použije, když doklad kurz neuvádí, když jde
+o přenesení daňové povinnosti (daň si přepočítáváte sami) nebo když se kurz z dokladu od ČNB liší o více než 10 % (nejspíš
+je špatně vyčtený). Kurz můžete v editoru vždy přepsat nebo znovu načíst z ČNB.
+
 ### 25.9.11 Hromadný import, typ dokladu a poslední import
 
 Na stránce `Nákup → AI import` lze vybrat nebo přetáhnout víc souborů naráz. Vznikne z nich dávka, která se zpracuje postupně

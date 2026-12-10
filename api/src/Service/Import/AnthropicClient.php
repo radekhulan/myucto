@@ -326,6 +326,7 @@ JSON schema:
   "delivery_date": "YYYY-MM-DD"|null,
   "due_date": "YYYY-MM-DD"|null,
   "currency": "CZK"|"EUR"|"USD"|...,
+  "exchange_rate": number|null,
   "items": [
     {
       "description": string,
@@ -736,7 +737,7 @@ Příklad — faktura NC Auto s.r.o. (BMW Service), struktura:
   DPH 21 %                     483.00 Kč
   K úhradě                   2 783.00 Kč      →  total_with_vat = 2783.00
 Výsledek: items = 4 řádky (NE 6 a NE 7); total_with_vat = 2783.00.
-EOT . "\n\n" . InvoiceExtractionPrompt::accrualFieldRules() . "\n\n" . InvoiceExtractionPrompt::itemCodeFieldRules() . "\n\n" . InvoiceExtractionPrompt::scanFieldRules();
+EOT . "\n\n" . InvoiceExtractionPrompt::exchangeRateFieldRules() . "\n\n" . InvoiceExtractionPrompt::accrualFieldRules() . "\n\n" . InvoiceExtractionPrompt::itemCodeFieldRules() . "\n\n" . InvoiceExtractionPrompt::scanFieldRules();
 
         try {
             ['code' => $code, 'body' => $body] = $this->postWithRetry([
