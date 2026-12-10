@@ -504,6 +504,18 @@ async function offsetDone(updated: OtherItem) {
   await load()
 }
 
+/**
+ * Zápočet odmítl účet položky (EUR mimo peněžní účet, chybí předpis): CZK položku lze přeúčtovat,
+ * eurovou jen stornovat a založit znovu na správném účtu.
+ */
+function repairFromOffset() {
+  offsetOpen.value = false
+  if (canRepost.value) { openRepost(); return }
+  reverseReason.value = ''
+  reverseDate.value = appIsoDate()
+  reverseOpen.value = true
+}
+
 /** Přiřazený zápis zaúčtovaný jinde se jen odebere, zápis v deníku zůstává. */
 async function detachOffset(allocation: OtherItemAllocation) {
   if (busy.value || !window.confirm(t('other_items.offset.confirm_detach'))) return
@@ -685,7 +697,8 @@ const actions = computed<ActionItem[]>(() => {
       show: !loanPlan.value && plansState.value.canSplit, disabled: busy.value, run: () => plans.value?.openInstallments() },
     { key: 'offset', label: t('other_items.offset.action'), icon: 'swap', tier: 'secondary', variant: 'success',
       // Zápočet snižuje jen jistinu: řídí se zbývající jistinou, ne platbou s úrokem a poplatkem.
-      show: (current.status === 'posted' || current.status === 'confirmed') && current.currency === 'CZK' && Number(current.remaining_amount) > 0
+      // Eurová položka: částka v EUR, kurzový rozdíl na 563/663 (OtherItemOffsetService).
+      show: (current.status === 'posted' || current.status === 'confirmed') && ['CZK', 'EUR'].includes(current.currency) && Number(current.remaining_amount) > 0
         && (canOffsetPost.value || canOffsetAttach.value),
       disabled: busy.value, run: () => { offsetOpen.value = true } },
     { key: 'accounting_document', label: t('accounting.accounting_document.print'), icon: 'doc', tier: 'overflow', variant: 'neutral',
@@ -1131,7 +1144,8 @@ onMounted(load)
     </Modal>
     <LockedPeriodAckModal :ref="(el: any) => { lockedAck.modal.value = el }" />
     <OtherItemOffsetModal v-if="offsetOpen && item" :item="item" :can-post="canOffsetPost" :can-attach="canOffsetAttach"
-                          @close="offsetOpen = false" @done="offsetDone" />
+                          :can-repost="(canRepost || canPost) && Number(item.paid_amount) <= 0"
+                          @close="offsetOpen = false" @done="offsetDone" @repost="repairFromOffset" />
     <Modal v-if="offsetCancel" :title="t('other_items.offset.cancel_title')" width-class="max-w-lg" @close="offsetCancel = null">
       <form id="other-item-offset-cancel" class="space-y-4" data-test="offset-cancel-form" @submit.prevent="cancelOffset">
         <p class="text-sm text-neutral-600">{{ t('other_items.offset.cancel_intro', { number: offsetCancel.offset_document_no || '' }) }}</p>

@@ -232,7 +232,18 @@
       "invalid_date": "Enter a valid date.",
       "invalid_note": "The note can have at most 500 characters.",
       "not_posted": "The document is neither confirmed nor posted.",
-      "payment_not_found": "The payment was not found."
+      "payment_not_found": "The payment was not found.",
+      "offset_account_money": "Match a cash payment of a EUR item with a bank transaction or a cash document. An offset may only go against a receivable, payable or clearing account (e.g. 395).",
+      "offset_line_foreign_missing": "Entry line {document_no} has no EUR amount, so it cannot prove the carrying value of the EUR item. Post the offset from the item; the exchange difference is calculated.",
+      "offset_line_partial": "A EUR entry line {document_no} can only be assigned as a whole ({amount_foreign}).",
+      "offset_entry_used": "Entry {document_no} already settles another EUR item. One entry can prove only one EUR offset.",
+      "offset_line_carrying": "Entry {document_no} does not release the item's carrying value {carrying} from the item account. Post the offset from the item; the exchange difference is calculated.",
+      "foreign_item_account": "A EUR item must be on a monetary receivable or payable account: 315, 325, 351, 355, 361, 364 to 366, 461, 471 to 474, 478 or 479 including analytics. Reverse it and create it again on such an account.",
+      "foreign_item_future_history": "A later payment or posted revaluation of the item already exists for this date. Pick a later date or remove the later payment first.",
+      "foreign_item_balance_unproven": "The CZK carrying value and the EUR balance of the item cannot be proven from its posting and payments. Check the item's journal entries.",
+      "foreign_payment_unproven": "The carrying value of this offset cannot be proven or split to the cent. Adjust the amount or settle the whole balance.",
+      "fx_rate_unavailable": "The EUR rate for the offset date is not available. Load ČNB rates or set the company's fixed rate.",
+      "offset_preview_euro_only": "The exchange difference preview is only for EUR items."
     },
     "documents_settings": {
       "title": "Documents folder",
@@ -790,7 +801,7 @@
       "submit_attach": "Assign entry",
       "posted": "The offset has been posted.",
       "attached": "The entry has been assigned as a payment.",
-      "unsupported": "This item cannot be settled by offset: it must be posted in double-entry accounting and in CZK.",
+      "unsupported": "This item cannot be settled by offset: it must be posted in double-entry accounting and in CZK or EUR.",
       "amount_required": "Enter a positive amount.",
       "account_required": "Select the offset account.",
       "line_required": "Select an entry line.",
@@ -801,7 +812,36 @@
       "cancelled": "The offset has been reversed.",
       "detach": "Remove",
       "confirm_detach": "Remove the assigned entry? The journal entry stays; the item reopens.",
-      "detached": "The entry assignment has been removed."
+      "detached": "The entry assignment has been removed.",
+      "amount_currency": "Amount in {currency}",
+      "euro_hint": "The item is in EUR: enter the amount in EUR. The offset releases a proportional part of the carrying value, values the counter account at the day's rate and posts the difference as an exchange gain or loss.",
+      "attach_hint_euro": "The offset is already posted in the journal: pick a whole line with a EUR amount on account {account}, side {side}. The entry must release the item's carrying value; otherwise post the offset from the item.",
+      "no_lines_euro": "There is no free line with a EUR amount on the item account. Post the offset from the item; the rate and exchange difference are calculated.",
+      "attach_whole_line": "A EUR line is assigned as a whole.",
+      "go_post": "Post offset from the item",
+      "go_fx_rates": "Open exchange rates",
+      "go_repost": "Fix item posting",
+      "unsupported_reason": {
+        "offset_double_entry_only": "Settlement by offset is only available in double-entry accounting.",
+        "not_posted": "Only a confirmed or posted item can be settled by offset.",
+        "offset_not_posted": "The item has no posting in the journal. Fix its posting, then it can be settled by offset.",
+        "currency_unsupported": "Only items in CZK or EUR can be settled by offset.",
+        "foreign_item_account": "A EUR item must be on a monetary receivable or payable account (315, 325, 351, 355, 361, 364 to 366, 461, 471 to 474, 478, 479). Reverse it and create it again on such an account."
+      },
+      "preview": {
+        "title": "Exchange difference preview",
+        "rate": "Day rate",
+        "rate_cnb": "ČNB as of {date}",
+        "rate_fixed": "company fixed rate as of {date}",
+        "carrying": "Releases carrying value",
+        "carrying_of": "of balance {amount} = {czk}",
+        "counter_value": "Value at day rate",
+        "fx": "Exchange difference",
+        "fx_gain": "gain {amount} (account {account})",
+        "fx_loss": "loss {amount} (account {account})",
+        "fx_none": "no exchange difference",
+        "counter_czk": "The counter account does not hold EUR; its line stays in CZK only."
+      }
     }
   },
   "internal_documents": {

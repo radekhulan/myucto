@@ -218,8 +218,14 @@ export interface OtherItemAllocation {
 }
 
 /** Podklady dialogu „Vyrovnat zápočtem". */
+export type OtherItemOffsetUnsupportedReason = 'offset_double_entry_only' | 'not_posted' | 'offset_not_posted'
+  | 'currency_unsupported' | 'foreign_item_account'
+
 export interface OtherItemOffsetContext {
   supported: boolean
+  /** Proč zápočet nejde (null = jde); dialog podle něj nabídne cestu k nápravě. */
+  unsupported_reason?: OtherItemOffsetUnsupportedReason | null
+  currency?: string
   account: { id: number; code: string } | null
   side: 'debit' | 'credit'
   remaining: number
@@ -238,6 +244,28 @@ export interface OtherItemOffsetLine {
   description: string | null
   line_amount: number
   free_amount: number
+  /** Eurová položka nabízí jen celé řádky s eurovou stopou (částka v EUR = amount_foreign). */
+  currency_code?: string | null
+  amount_foreign?: number | null
+}
+
+/** Náhled eurového zápočtu: kurz dne, uvolněná účetní hodnota a kurzový rozdíl (563/663). */
+export interface OtherItemOffsetPreview {
+  currency: 'EUR'
+  amount: number
+  date: string
+  rate: number
+  rate_date: string
+  rate_source: string
+  open_amount: number
+  open_carrying: number
+  carrying_released: number
+  counter_value: number
+  fx_difference: number
+  fx_kind: 'gain' | 'loss' | null
+  fx_account: string | null
+  counter_foreign: boolean
+  lines: Array<{ account_code: string; side: 'debit' | 'credit'; amount: number; pair_no: number }>
 }
 
 export interface OtherItemOffsetPayload {
@@ -402,6 +430,10 @@ export const otherItemsApi = {
     api.get<OtherItemOffsetContext>(`/accounting/other-items/${id}/offset`).then(r => r.data),
   offsetLines: (id: number, q = '') =>
     api.get<{ items: OtherItemOffsetLine[] }>(`/accounting/other-items/${id}/offset/lines`, { params: q ? { q } : {} }).then(r => r.data.items),
+  offsetPreview: (id: number, params: { date: string; amount: number; account_id?: number | null }) =>
+    api.get<OtherItemOffsetPreview>(`/accounting/other-items/${id}/offset/preview`, {
+      params: { date: params.date, amount: params.amount, account_id: params.account_id || undefined },
+    }).then(r => r.data),
   offset: (id: number, payload: OtherItemOffsetPayload) =>
     api.post<OtherItem>(`/accounting/other-items/${id}/offset`, payload).then(r => r.data),
   attachOffset: (id: number, payload: { line_id: number; amount: number }) =>

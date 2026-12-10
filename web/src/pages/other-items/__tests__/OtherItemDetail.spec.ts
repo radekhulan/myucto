@@ -303,6 +303,27 @@ describe('OtherItemDetail', () => {
     expect(rows[1].find('[data-test="offset-cancel"]').exists()).toBe(false)
   })
 
+  it('eurovou položku nabídne k zápočtu a vlastní eurový zápočet jde jen stornovat', async () => {
+    m.mode = 'double_entry'
+    m.get.mockResolvedValue({
+      id: 9, side: 'payable', kind: 'loan', title: 'Syntetická půjčka v EUR', partner_name: null, issued_on: '2099-01-01',
+      due_on: '2099-03-10', currency: 'EUR', amount: 100, paid_amount: 40, remaining_amount: 60, status: 'posted',
+      document_no: 'OZ2099002', journal_entry_id: 77,
+    })
+    m.allocations.mockResolvedValue([
+      { id: 3, bank_transaction_id: null, cash_document_id: null, journal_allocation_id: 13, internal_document_id: 6,
+        offset_document_no: 'ID2099003', journal_entry_id: 82, amount: 40, total_amount: 40, payment_on: '2099-02-10', reversed_on: null },
+    ])
+    const wrapper = shallowMount(OtherItemDetail, { global: { stubs } })
+    await flushPromises()
+
+    const offset = (wrapper.findComponent(ActionBar).props('actions') as ActionItem[]).find(a => a.key === 'offset')!
+    expect(offset.show).toBe(true)
+    const row = wrapper.get('[data-test="allocation"]')
+    expect(row.find('[data-test="offset-cancel"]').exists()).toBe(true)
+    expect(row.find('[data-test="allocation-unlink"]').exists()).toBe(false)
+  })
+
   it('zápočet se řídí zbývající jistinou a stornovaný řádek už nejde odebrat', async () => {
     m.mode = 'double_entry'
     m.get.mockResolvedValue({

@@ -232,7 +232,18 @@
       "invalid_date": "Zadejte platné datum.",
       "invalid_note": "Poznámka může mít nejvýš 500 znaků.",
       "not_posted": "Doklad není potvrzený ani zaúčtovaný.",
-      "payment_not_found": "Úhrada nebyla nalezena."
+      "payment_not_found": "Úhrada nebyla nalezena.",
+      "offset_account_money": "Úhradu eurové položky penězi spárujte s bankovním pohybem nebo pokladním dokladem. Zápočet je jen proti pohledávce, závazku nebo zúčtovacímu účtu (např. 395).",
+      "offset_line_foreign_missing": "Řádek zápisu {document_no} nenese částku v EUR, proto z něj nejde doložit účetní hodnotu eurové položky. Zaúčtujte zápočet z položky, kurzový rozdíl se dopočítá.",
+      "offset_line_partial": "Eurový řádek zápisu {document_no} lze přiřadit jen celý ({amount_foreign}).",
+      "offset_entry_used": "Zápis {document_no} už vyrovnává jinou eurovou položku. Jeden zápis doloží jen jeden eurový zápočet.",
+      "offset_line_carrying": "Zápis {document_no} neodúčtuje z účtu položky její účetní hodnotu {carrying}. Zaúčtujte zápočet z položky, kurzový rozdíl se dopočítá.",
+      "foreign_item_account": "Eurová položka musí být na peněžním účtu pohledávky nebo závazku: 315, 325, 351, 355, 361, 364 až 366, 461, 471 až 474, 478 nebo 479 včetně analytik. Stornujte ji a založte znovu na takovém účtu.",
+      "foreign_item_future_history": "K tomuto datu už existuje pozdější úhrada nebo zaúčtované přecenění položky. Zvolte pozdější datum, nebo nejdřív zrušte pozdější úhradu.",
+      "foreign_item_balance_unproven": "Korunovou účetní hodnotu a zůstatek eurové položky nelze doložit z předpisu a úhrad. Zkontrolujte zápisy položky v deníku.",
+      "foreign_payment_unproven": "Účetní hodnotu tohoto zápočtu nelze doložit nebo rozdělit na haléře. Upravte částku, případně vyrovnejte celý zůstatek.",
+      "fx_rate_unavailable": "Kurz EUR k datu zápočtu není k dispozici. Načtěte kurzy ČNB, nebo nastavte pevný kurz firmy.",
+      "offset_preview_euro_only": "Náhled kurzového rozdílu je jen pro položku v EUR."
     },
     "documents_settings": {
       "title": "Složka dokumentů",
@@ -790,7 +801,7 @@
       "submit_attach": "Přiřadit zápis",
       "posted": "Zápočet byl zaúčtován.",
       "attached": "Zápis byl přiřazen jako úhrada.",
-      "unsupported": "Položku nelze vyrovnat zápočtem: musí být zaúčtovaná v podvojném účetnictví a v CZK.",
+      "unsupported": "Položku nelze vyrovnat zápočtem: musí být zaúčtovaná v podvojném účetnictví a v CZK nebo EUR.",
       "amount_required": "Zadejte kladnou částku.",
       "account_required": "Vyberte protiúčet zápočtu.",
       "line_required": "Vyberte řádek zápisu.",
@@ -801,7 +812,36 @@
       "cancelled": "Zápočet byl stornován.",
       "detach": "Odebrat",
       "confirm_detach": "Odebrat přiřazený zápis? Zápis v deníku zůstane, položka se znovu otevře.",
-      "detached": "Přiřazení zápisu bylo odebráno."
+      "detached": "Přiřazení zápisu bylo odebráno.",
+      "amount_currency": "Částka v {currency}",
+      "euro_hint": "Položka je v EUR: částku zadejte v EUR. Zápočet uvolní poměrnou část účetní hodnoty, protiúčet ocení kurzem dne a rozdíl zaúčtuje jako kurzový zisk nebo ztrátu.",
+      "attach_hint_euro": "Zápočet je už zaúčtovaný v deníku: vyberte celý řádek s částkou v EUR na účtu {account} na straně {side}. Zápis musí odúčtovat účetní hodnotu položky, jinak zaúčtujte zápočet z položky.",
+      "no_lines_euro": "Na účtu položky není žádný volný řádek s částkou v EUR. Zápočet zaúčtujte z položky, kurz i kurzový rozdíl se dopočítají.",
+      "attach_whole_line": "Eurový řádek se přiřazuje celý.",
+      "go_post": "Zaúčtovat zápočet z položky",
+      "go_fx_rates": "Otevřít kurzy",
+      "go_repost": "Opravit zaúčtování položky",
+      "unsupported_reason": {
+        "offset_double_entry_only": "Vyrovnání zápočtem je dostupné jen v podvojném účetnictví.",
+        "not_posted": "Zápočtem lze vyrovnat jen potvrzenou nebo zaúčtovanou položku.",
+        "offset_not_posted": "Položka nemá v deníku zaúčtovaný předpis. Opravte její zaúčtování, potom ji lze vyrovnat zápočtem.",
+        "currency_unsupported": "Zápočtem lze vyrovnat jen položku v CZK nebo EUR.",
+        "foreign_item_account": "Eurová položka musí být na peněžním účtu pohledávky nebo závazku (315, 325, 351, 355, 361, 364 až 366, 461, 471 až 474, 478, 479). Stornujte ji a založte znovu na takovém účtu."
+      },
+      "preview": {
+        "title": "Náhled kurzového rozdílu",
+        "rate": "Kurz dne",
+        "rate_cnb": "ČNB k {date}",
+        "rate_fixed": "pevný kurz firmy k {date}",
+        "carrying": "Uvolní účetní hodnotu",
+        "carrying_of": "ze zůstatku {amount} = {czk}",
+        "counter_value": "Hodnota kurzem dne",
+        "fx": "Kurzový rozdíl",
+        "fx_gain": "zisk {amount} (účet {account})",
+        "fx_loss": "ztráta {amount} (účet {account})",
+        "fx_none": "bez kurzového rozdílu",
+        "counter_czk": "Protiúčet neumí EUR, jeho řádek zůstane jen v Kč."
+      }
     }
   },
   "internal_documents": {

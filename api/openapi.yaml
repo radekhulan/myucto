@@ -24955,8 +24955,9 @@ paths:
       description: >-
         Účet, na kterém v deníku leží předpis položky, strana řádku, která saldo snižuje,
         zbývá k vyrovnání a předvolby protiúčtu zápočtu (395, 379, 321, 311), které firma
-        v osnově má. `supported` = položka je potvrzená, v CZK, má předpis v deníku a firma
-        vede podvojné účetnictví.
+        v osnově má. `supported` = položka je potvrzená, v CZK nebo v EUR na peněžním účtu
+        pohledávky či závazku, má předpis v deníku a firma vede podvojné účetnictví.
+        `unsupported_reason` říká, proč zápočet nejde.
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -24967,9 +24968,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [supported, account, side, remaining, suggested_accounts]
+                required: [supported, unsupported_reason, currency, account, side, remaining, suggested_accounts]
                 properties:
                   supported: { type: boolean }
+                  unsupported_reason: { type: [string, 'null'], enum: [offset_double_entry_only, not_posted, offset_not_posted, currency_unsupported, foreign_item_account, null] }
+                  currency: { type: string, description: Měna položky (CZK nebo EUR). }
                   account: { type: [object, 'null'], properties: { id: { type: integer, format: int64 }, code: { type: string } } }
                   side: { type: string, enum: [debit, credit], description: 'Strana řádku, která saldo položky snižuje (pohledávka: Dal, závazek: MD).' }
                   remaining: { type: number }
@@ -24988,6 +24991,10 @@ paths:
         `accounting.journal.post`. Chyby zápočtu nesou podrobnost v `error.details`
         (`remaining`, `item_date`, `document_no`, `account`, `free`). Přes API token
         nedostupné (403 token_write_forbidden).
+        Eurová položka: `amount` je v EUR. Řádek účtu položky nese eurovou stopu v hodnotě kurzu
+        dne zápočtu (pevný kurz firmy nebo ČNB), rozdíl proti uvolněné účetní hodnotě (poměrná
+        část zůstatku v Kč, poslední zápočet zbytek) jde druhou dvojicí řádků na 563/663.
+        Protiúčet nesmí být peněžní účet (21x, 22x, 26x); eurovou stopu dostane, umí-li EUR.
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -25006,8 +25013,52 @@ paths:
       responses:
         '201': { description: Aktualizovaný doklad, content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Položku nelze vyrovnat (`other_items.error.overpayment|not_posted|offset_not_posted|currency_unsupported|offset_posting_mismatch`) nebo zaúčtování odmítlo období (`period_not_open`, `date_locked`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: 'Neplatný vstup (`other_items.error.invalid_amount|invalid_date|offset_account_required|offset_account_same|offset_account_inactive|offset_account_not_balance|offset_account_vat|offset_date_before_item`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Položku nelze vyrovnat (`other_items.error.overpayment|not_posted|offset_not_posted|currency_unsupported|foreign_item_account|foreign_item_future_history|foreign_item_balance_unproven|foreign_payment_unproven|fx_rate_unavailable|offset_posting_mismatch`) nebo zaúčtování odmítlo období (`period_not_open`, `date_locked`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatný vstup (`other_items.error.invalid_amount|invalid_date|offset_account_required|offset_account_same|offset_account_inactive|offset_account_not_balance|offset_account_vat|offset_account_money|offset_date_before_item`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /api/v1/accounting/other-items/{id}/offset/preview:
+    get:
+      tags: [Accounting]
+      summary: Náhled eurového zápočtu (kurz dne a kurzový rozdíl)
+      description: >-
+        Jen pro položku v EUR. Spočítá stejný plán jako zaúčtování zápočtu: kurz dne, uvolněnou
+        účetní hodnotu, hodnotu protiúčtu, kurzový rozdíl a účet 563/663. S `account_id`
+        vrátí i řádky interního dokladu. Nic nezapisuje.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { in: query, name: date, required: true, schema: { type: string, format: date } }
+        - { in: query, name: amount, required: true, schema: { type: number, exclusiveMinimum: 0 }, description: Částka zápočtu v EUR. }
+        - { in: query, name: account_id, schema: { type: integer, format: int64 }, description: Protiúčet zápočtu (volitelný). }
+      responses:
+        '200':
+          description: Náhled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currency: { type: string, enum: [EUR] }
+                  amount: { type: number }
+                  date: { type: string, format: date }
+                  rate: { type: number }
+                  rate_date: { type: string, format: date }
+                  rate_source: { type: string, description: '`cnb` nebo režim pevného kurzu firmy.' }
+                  open_amount: { type: number, description: Zůstatek položky v EUR k datu zápočtu. }
+                  open_carrying: { type: number, description: Účetní hodnota zůstatku v Kč k datu zápočtu. }
+                  carrying_released: { type: number, description: Účetní hodnota uvolněná zápočtem (Kč). }
+                  counter_value: { type: number, description: Hodnota zápočtu kurzem dne (Kč). }
+                  fx_difference: { type: number, description: 'Hodnota kurzem dne mínus uvolněná účetní hodnota (Kč).' }
+                  fx_kind: { type: [string, 'null'], enum: [gain, loss, null] }
+                  fx_account: { type: [string, 'null'] }
+                  counter_foreign: { type: boolean, description: Protiúčet dostane eurovou stopu. }
+                  lines:
+                    type: array
+                    items: { type: object, properties: { account_code: { type: string }, side: { type: string, enum: [debit, credit] }, amount: { type: number }, pair_no: { type: integer } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Náhled nelze spočítat (`other_items.error.offset_preview_euro_only|overpayment|fx_rate_unavailable|foreign_item_account|foreign_payment_unproven|offset_account_money`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatný vstup (`other_items.error.invalid_amount|invalid_date`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/accounting/other-items/{id}/offset/lines:
     get:
@@ -25016,7 +25067,8 @@ paths:
       description: >-
         Volné řádky ručních zápisů (interní doklady, ruční zápisy) na účtu položky a na straně,
         která saldo snižuje. Volnou částku řádku počítá stejně jako saldokonto (bez rozpadů
-        na faktury a jiné položky). Vyžaduje právo `accounting` ke čtení.
+        na faktury a jiné položky). Vyžaduje právo `accounting` ke čtení. Eurová položka nabízí
+        jen celé volné řádky s eurovou stopou (`currency_code` EUR, `amount_foreign`).
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -25044,6 +25096,8 @@ paths:
                         description: { type: [string, 'null'] }
                         line_amount: { type: number }
                         free_amount: { type: number }
+                        currency_code: { type: string, enum: [CZK, EUR] }
+                        amount_foreign: { type: [number, 'null'] }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/accounting/other-items/{id}/offset/attach:
@@ -25053,6 +25107,8 @@ paths:
       description: >-
         Řádek deníku se jen přiřadí, nový zápis nevzniká. Vyžaduje `accounting.journal.write`.
         Zápis v uzavřeném období přiřadit nelze. Přes API token nedostupné (403 token_write_forbidden).
+        Eurová položka: jen celý řádek s eurovou stopou (`amount` = jeho částka v EUR) a zápis
+        musí z účtu položky odúčtovat přesně uvolněnou účetní hodnotu.
       parameters:
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -25062,7 +25118,7 @@ paths:
       responses:
         '201': { description: Aktualizovaný doklad, content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Řádek nelze přiřadit (`other_items.error.offset_line_account|offset_line_overallocated|offset_line_used|offset_line_source|offset_entry_linked|offset_period_closed|offset_date_before_item|overpayment`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Řádek nelze přiřadit (`other_items.error.offset_line_account|offset_line_overallocated|offset_line_used|offset_line_source|offset_entry_linked|offset_period_closed|offset_date_before_item|overpayment|offset_line_foreign_missing|offset_line_partial|offset_entry_used|offset_line_carrying|foreign_item_future_history`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/accounting/other-items/{id}/offset/{allocation_id}:
     delete:
