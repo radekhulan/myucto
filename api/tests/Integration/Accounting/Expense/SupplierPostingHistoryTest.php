@@ -88,6 +88,7 @@ final class SupplierPostingHistoryTest extends BankPostingTestCase
         self::assertSame('vendor_posting_history', $items[0]['reason']);
         self::assertSame(3, $items[0]['occurrence_count']);
         self::assertSame(3, $items[0]['history_hits']);
+        self::assertSame(1.0, $items[0]['confidence']);
         self::assertNull($items[0]['rule_payload']['description_contains']);
         self::assertStringStartsWith('518', (string) $items[0]['rule_payload']['target_account_code']);
         self::assertSame('service', $items[0]['rule_payload']['expense_kind']);

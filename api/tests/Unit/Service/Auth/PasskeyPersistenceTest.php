@@ -472,6 +472,16 @@ final class PasskeyPersistenceTest extends TestCase
         $store->consume($token, $this->userId, 'session-token', 'api-token.create');
     }
 
+    public function testRecoveryCodeStepUpProofCanBeIssuedAndConsumed(): void
+    {
+        $store = new MfaStepUpProofStore($this->db, new PsrSecurityClock($this->clock));
+        $token = $store->issue($this->userId, 'session-token', 'totp.enable', 'recovery');
+
+        $proof = $store->consume($token, $this->userId, 'session-token', 'totp.enable');
+        self::assertSame('recovery', $proof->authMethod);
+        self::assertNull($proof->authCredentialId);
+    }
+
     public function testStepUpSessionMismatchConsumesProof(): void
     {
         $store = new MfaStepUpProofStore($this->db, new PsrSecurityClock($this->clock));

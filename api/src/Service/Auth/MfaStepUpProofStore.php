@@ -9,7 +9,7 @@ use PDO;
 
 final class MfaStepUpProofStore
 {
-    private const AUTH_METHODS = ['passkey', 'totp', 'oidc'];
+    private const AUTH_METHODS = ['passkey', 'totp', 'recovery', 'oidc'];
 
     public function __construct(
         private readonly Connection $db,

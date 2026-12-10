@@ -441,7 +441,6 @@ final class AutomationRecommendationService
                 $groups[$key]['confidence'] = min((float) $groups[$key]['confidence'], (float) $group['confidence']);
             }
             $documentId = (int) $row['purchase_invoice_id'];
-            $groups[$key]['confidence'] = min((float) $groups[$key]['confidence'], $suggestion->confidence);
             $groups[$key]['documents'][$documentId] ??= [
                 'description' => $description,
                 'document_id' => $documentId,
