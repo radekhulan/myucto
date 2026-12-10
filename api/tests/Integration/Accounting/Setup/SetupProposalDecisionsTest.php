@@ -115,9 +115,10 @@ final class SetupProposalDecisionsTest extends BankPostingTestCase
         $supplierId = $this->cloneSupplier('double_entry');
         $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplierId);
         $this->periods->create($supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
+        $this->analyticAccount($supplierId, '501.200', 'Kancelářské potřeby');
         $vendorId = $this->vendorFor($supplierId, 'Syntetický dodavatel papíru');
         foreach (range(1, 5) as $index) {
-            $this->postedPurchase($supplierId, $vendorId, "SYN-PAPER-{$index}", 'Kancelářský papír A4', '501.900');
+            $this->postedPurchase($supplierId, $vendorId, "SYN-PAPER-{$index}", 'Kancelářský papír A4', '501.200');
         }
 
         $first = $this->analyse($supplierId);
@@ -131,6 +132,25 @@ final class SetupProposalDecisionsTest extends BankPostingTestCase
         $second = $this->analyse($supplierId);
         self::assertNull($this->historyRule($supplierId, $second));
         self::assertSame(1, $this->setup->findRun($supplierId, $second)['summary_json']['rejected_skipped']);
+    }
+
+    public function testVendorPostedOnKindDefaultAccountGetsNoRule(): void
+    {
+        $supplierId = $this->cloneSupplier('double_entry');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplierId);
+        $this->periods->create($supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
+        // 501.900 je výchozí účet předkontace materiálu: doklady dodavatele se tam zaúčtují
+        // automaticky i bez pravidla, takže návrh by nic nezměnil.
+        $vendorId = $this->vendorFor($supplierId, 'Syntetický dodavatel materiálu');
+        foreach (range(1, 5) as $index) {
+            $this->postedPurchase($supplierId, $vendorId, "SYN-DEFAULT-{$index}", 'Spotřební materiál', '501.900');
+        }
+
+        $runId = $this->analyse($supplierId);
+        self::assertNull($this->historyRule($supplierId, $runId), 'Pravidlo na výchozí účet druhu se nenabízí.');
+        $history = $this->setup->findRun($supplierId, $runId)['summary_json']['history'];
+        self::assertSame(1, $history['default_posting']);
+        self::assertSame(1, $history['already_covered']);
     }
 
     public function testDashboardOffersSafeUndecidedProposalsUntilDecided(): void

@@ -329,6 +329,23 @@ abstract class BankPostingTestCase extends TestCase
      *
      * @return array<string,array{debit:float,credit:float}>
      */
+    /** Analytika pod existující syntetikou osnovy (pro fixtury, které nesmí trefit výchozí účet předkontace). */
+    protected function analyticAccount(int $supplierId, string $code, string $name): void
+    {
+        if ($this->accounts->codeExists($supplierId, $code, true)) {
+            return;
+        }
+        $parent = $this->accounts->findByCode($supplierId, substr($code, 0, 3));
+        self::assertNotNull($parent, 'Syntetický účet ' . substr($code, 0, 3) . ' v osnově chybí.');
+        $this->accounts->insert($supplierId, [
+            'account_code' => $code,
+            'name' => $name,
+            'account_type' => $parent['account_type'],
+            'normal_side' => $parent['normal_side'],
+            'parent_id' => (int) $parent['id'],
+        ]);
+    }
+
     protected function linesByAccountCode(int $entryId): array
     {
         $entry = $this->journal->find($entryId, $this->supplierId);

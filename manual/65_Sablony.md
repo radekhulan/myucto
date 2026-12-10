@@ -360,8 +360,11 @@ v kvalitě dat mezi nejednoznačnými. Z historie se neučí pořízení majetku
 
 Pravidla ze zaúčtované historie mají přednost před slovníkem i AI. Pokud stávající pravidlo posílá doklady
 dodavatele jinam, než kam se roky účtovaly, dostane návrh prioritu těsně nad ním a u návrhu je vidět, které
-pravidlo přebije. Když stávající pravidla už vedou na stejný účet, návrh nevznikne. Pravidlo s aspoň pěti
-doklady a shodou aspoň 95 % se po schválení uloží v automatickém režimu; ostatní jen navrhují. Ruční změna
+pravidlo přebije. Když stávající pravidla už vedou na stejný účet, návrh nevznikne. Nevznikne ani tehdy,
+když by pravidlo jen zopakovalo výchozí zaúčtování: položky dodavatele už mají stejný druh nákladu (nebo
+žádný a doklad jde na výchozí účet služeb) a předkontace druhu vede právě na navrhovaný účet, takže se tam
+doklady zaúčtují i bez pravidla. Pravidlo s aspoň pěti doklady a shodou aspoň 95 % se po schválení uloží
+v automatickém režimu (u návrhu štítek „pravidlo bude účtovat automaticky“); ostatní jen navrhují. Ruční změna
 účtu nebo druhu nákladu v editoru návrhu vrátí pravidlo do režimu navrhování. Položky pokryté historií se
 už nenabízejí slovníku ani AI.
 

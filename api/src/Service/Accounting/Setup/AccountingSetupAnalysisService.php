@@ -472,7 +472,7 @@ final class AccountingSetupAnalysisService
         }
         $stmt = $this->db->pdo()->prepare(
             "SELECT pii.id, pii.purchase_invoice_id, pii.description, pii.unit_price_without_vat,
-                    pii.total_without_vat, pii.expense_kind, pi.updated_at,
+                    pii.total_without_vat, pii.expense_kind, pii.expense_account_code, pi.updated_at,
                     pi.vendor_id, pi.exchange_rate, c.company_name vendor_name,
                     YEAR(COALESCE(pi.tax_date, pi.issue_date)) acq_year,
                     (SELECT CASE WHEN COUNT(DISTINCT coa.account_code) = 1 THEN MIN(coa.account_code) END
@@ -536,6 +536,7 @@ final class AccountingSetupAnalysisService
         }
 
         $kindsByAccount = $this->postingRuleKindsByAccount($supplierId);
+        $kindDefaults = [];
         $rulesById = [];
         foreach ($activeExpenseRules as $rule) {
             $rulesById[(int) $rule['id']] = $rule;
@@ -547,6 +548,7 @@ final class AccountingSetupAnalysisService
             'documents_learned' => $learned['documents'],
             'rules' => 0,
             'already_covered' => 0,
+            'default_posting' => 0,
             'overrides' => 0,
             'not_postable' => 0,
             'ambiguous_vendors' => count($learned['ambiguous']),
@@ -577,6 +579,15 @@ final class AccountingSetupAnalysisService
             }
             if ($current['covered']) {
                 $summary['already_covered']++;
+                continue;
+            }
+            $kindDefaults[$kind->value] ??= $this->kindDefaultAccount($supplierId, $kind);
+            $kindDefaults[ExpenseKind::Service->value] ??= $this->kindDefaultAccount($supplierId, ExpenseKind::Service);
+            if ($current['overrides'] === [] && self::repeatsDefaultPosting(
+                $items, $account, $kind, $kindDefaults[$kind->value], $kindDefaults[ExpenseKind::Service->value],
+            )) {
+                $summary['already_covered']++;
+                $summary['default_posting']++;
                 continue;
             }
 
@@ -741,6 +752,40 @@ final class AccountingSetupAnalysisService
         return str_starts_with($account, '50') || str_starts_with($account, '1')
             ? ExpenseKind::Material
             : ExpenseKind::Service;
+    }
+
+    /**
+     * Pravidlo, které jen zopakuje výchozí zaúčtování, účetní práci neušetří: položky
+     * dodavatele už nesou navrhovaný druh (nebo žádný, a pak doklad jde na výchozí účet
+     * služeb), nemají vlastní účet a předkontace druhu vede na tentýž účet. Takový doklad
+     * se na navržený účet zaúčtuje automaticky i bez pravidla.
+     *
+     * @param array<int,array<string,mixed>> $items
+     */
+    private static function repeatsDefaultPosting(array $items, string $account, ExpenseKind $kind, ?string $kindDefault, ?string $servicesDefault): bool
+    {
+        if ($items === [] || $kindDefault !== $account) {
+            return false;
+        }
+        foreach ($items as $row) {
+            $itemAccount = trim((string) ($row['expense_account_code'] ?? ''));
+            if ($itemAccount !== '' && $itemAccount !== $account) {
+                return false;
+            }
+            $stored = trim((string) ($row['expense_kind'] ?? ''));
+            if ($stored === $kind->value || ($stored === '' && $servicesDefault === $account)) {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /** Účet, na který předkontace druhu účtuje položku bez vlastního účtu. */
+    private function kindDefaultAccount(int $supplierId, ExpenseKind $kind): ?string
+    {
+        $debit = trim((string) ($this->postingRules->resolve($supplierId, $kind->ruleKey())['debit_account_code'] ?? ''));
+        return $debit !== '' ? $debit : null;
     }
 
     /**

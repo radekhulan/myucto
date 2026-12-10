@@ -29,10 +29,12 @@ final class SetupAssistantReplayRegressionTest extends BankPostingTestCase
         $periodId = $this->periods->create($supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
         $statement = $this->statement(self::OWN_ACCOUNT, '0100', $supplierId);
 
+        // 501.900 je výchozí účet materiálu: pravidlo na něj by nic nezměnilo a nevznikne.
+        $this->analyticAccount($supplierId, '501.200', 'Kancelářské potřeby');
         $paper = $this->vendor($supplierId, 'Syntetický papírník');
         $cleaning = $this->vendor($supplierId, 'Syntetický úklid');
         foreach (range(1, 6) as $i) {
-            $this->postedPurchase($supplierId, $paper, "SYN-P-{$i}", 'Kancelářský papír', '501.900', 'material', sprintf('%d-%02d-10', self::YEAR, $i));
+            $this->postedPurchase($supplierId, $paper, "SYN-P-{$i}", 'Kancelářský papír', '501.200', 'material', sprintf('%d-%02d-10', self::YEAR, $i));
             $this->postedPurchase($supplierId, $cleaning, "SYN-C-{$i}", 'Úklid kanceláře', '518.990', 'service', sprintf('%d-%02d-12', self::YEAR, $i));
         }
 
