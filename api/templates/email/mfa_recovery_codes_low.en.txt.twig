@@ -1,0 +1,21 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+You are running out of recovery codes
+-------------------------------------
+
+Hello{% if name %} {{ name }}{% endif %},
+
+on {{ loginAt }} someone signed in to your MyÚčto.cz account with a recovery code{% if ip %} from {{ ip }}{% endif %}.
+{% if remaining == 0 %}No unused codes are left.{% else %}Only {{ remaining }} unused {% if remaining == 1 %}code is{% else %}codes are{% endif %} left.{% endif %}
+
+
+A recovery code is only an emergency way in. If you keep signing in with them, your passkey or
+authenticator app is probably not working. After signing in, open your profile (Security) and add a
+new passkey on the device you are using right now, or turn on an authenticator app (TOTP), which
+works on every computer. Then generate a new set of recovery codes:
+
+{{ securityUrl }}
+
+If you did not sign in with a recovery code, contact the administrator immediately.
+{% endblock %}

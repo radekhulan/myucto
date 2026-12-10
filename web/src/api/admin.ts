@@ -133,7 +133,16 @@ export interface AdminUser {
   is_active: boolean
   created_at: string
   last_login_at: string | null
-  mfa?: { totp: boolean; passkeys: number }
+  mfa?: {
+    totp: boolean
+    passkeys: number
+    /** Nepoužité záložní kódy; `null` u účtu bez MFA. */
+    recovery_codes_remaining?: number | null
+    recovery_codes_low?: boolean
+    /** Přihlášení záložním kódem za posledních 30 dní. */
+    recovery_logins_recent?: number
+    last_recovery_login_at?: string | null
+  }
   /** Napojený účet organizace; jen při vynuceném přihlášení přes poskytovatele, jinak null. */
   sso_identity?: { provider: string | null; email: string | null; display_name: string | null; last_used_at: string | null } | null
 }

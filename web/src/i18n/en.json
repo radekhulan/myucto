@@ -26890,7 +26890,12 @@
     "revoke_needs_totp": "Enter the 6-digit TOTP code above — removal cannot be confirmed without it.",
     "revoke_totp_fallback": "If your key is not at hand, enter the TOTP code above and try again.",
     "revoke_last_factor": "This is your last strong factor and two-factor sign-in is enforced — it cannot be removed. Register a second key or enable TOTP first.",
-    "revoke_no_method": "There is no way to confirm removal — this browser does not support passkeys and TOTP is unavailable."
+    "revoke_no_method": "There is no way to confirm removal — this browser does not support passkeys and TOTP is unavailable.",
+    "device_bound_hint": "A passkey is stored only on the device or in the password manager where you created it (for example Windows Hello, iCloud Keychain, Google Password Manager or 1Password). It may not work in another browser or on another computer.",
+    "shared_account_hint": "Do you use this account on several computers? Add a passkey on each of them, or turn on an authenticator app (TOTP), which works everywhere.",
+    "never_used": "not used yet",
+    "stale_hint": "This passkey has not been used since {date} while you sign in with recovery codes. It is probably not working, you can remove it.",
+    "recovery_login_code_used": "The code you signed in with has been used up. Enter another code from your set (codes left: {remaining})."
   },
   "recovery_codes": {
     "title": "Backup codes",
@@ -26917,7 +26922,23 @@
     "file_footer": "Keep them away from the computer you sign in from (print, safe, password manager).",
     "once_title": "Save your backup codes — this is the only time we show them",
     "once_desc": "One-time codes in case you lose your authenticator. The server does not store them, so you will not find them anywhere later — without them the only way back is a server-side intervention.",
-    "saved": "I have saved them, continue"
+    "saved": "I have saved them, continue",
+    "low_warning": "You are running out of recovery codes. Generate a new set while you have a working passkey or TOTP.",
+    "after_new_factor": "You signed in with a recovery code. You can generate a new set once you add a working passkey or turn on TOTP. A recovery code cannot do it."
+  },
+  "mfa_recovery": {
+    "banner_title": "You signed in with a recovery code.",
+    "banner_remaining": "You have no recovery codes left. | You have 1 recovery code left. | You have {n} recovery codes left.",
+    "banner_text": "Your passkey or authenticator app is probably not working. Add a new one right now, before you run out of recovery codes.",
+    "banner_step_up_hint": "You confirm adding a new passkey or turning on TOTP with another recovery code, because the code you signed in with has been used up. Generate a new set of recovery codes once the new factor works.",
+    "banner_no_codes": "You have no recovery code left, so you cannot confirm a new factor. Ask your company administrator to reset two-factor authentication (System → Users → edit user). Then set up a passkey or TOTP again.",
+    "add_passkey": "Add a passkey",
+    "enable_totp": "Turn on an authenticator app (TOTP)",
+    "regenerate": "Generate new recovery codes",
+    "regenerate_after_factor": "A new set can only be generated with a working passkey or TOTP.",
+    "low_text": "You have no unused recovery codes. If your passkey or authenticator app stops working, you will not be able to get into your account yourself. Generate a new set. | You have your last recovery code left. Generate a new set. | You have only {n} recovery codes left. Generate a new set.",
+    "low_dismiss": "Hide",
+    "totp_recovery_hint": "Confirm turning on TOTP with a recovery code. Each code works only once and is used up even if you do not finish the setup. Codes left: {remaining}."
   },
   "auth": {
     "login": "Sign in",
@@ -32518,7 +32539,8 @@
       "user_sso_invite": "Invitation to sign in with your organisation account",
       "mfa_reset": "Two-factor authentication was reset",
       "payroll_document_secure_link": "Secure link to payroll document",
-      "payroll_document_access_code": "Verification code for payroll document"
+      "payroll_document_access_code": "Verification code for payroll document",
+      "mfa_recovery_codes_low": "Running out of recovery codes"
     },
     "self_delete_warning": "Cannot delete your own account.",
     "licence": {
@@ -32541,7 +32563,11 @@
       "office_hint": "Other users with a licence seat: assigned to several companies or to none.",
       "companies": "Companies: {n}",
       "empty": "No users."
-    }
+    },
+    "mfa_recovery_logins": "No recovery code sign-ins | Recovery code sign-ins: 1× | Recovery code sign-ins: {n}×",
+    "mfa_recovery_logins_hint": "In the last 30 days, last on {last}. The user's passkey or authenticator app is probably not working. Help them add a new one, or reset two-factor authentication when editing the user.",
+    "mfa_recovery_low": "No recovery codes | Recovery codes: 1 | Recovery codes: {n}",
+    "mfa_recovery_low_hint": "The user is running out of recovery codes. They can generate a new set in their profile (Passkeys) if they have a working passkey or TOTP."
   },
   "template_tools": {
     "journal": "Entry templates",

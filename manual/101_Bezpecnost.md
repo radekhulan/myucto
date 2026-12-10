@@ -99,6 +99,11 @@ klíče i autentikátoru zadáte kód na přihlašovací stránce místo druhéh
 > Nová sada okamžitě zruší tu předchozí. Kód neumožní vytvořit API token ani
 > vydat další sadu kódů; nejdřív je potřeba obnovit skutečný faktor.
 
+Když zbývají nejvýš tři kódy (i žádný), aplikace to ukáže po přihlášení v pruhu
+nahoře a trvale v profilu. Po přihlášení záložním kódem, které nechá nejvýš tři
+kódy, přijde uživateli e-mail (šablona `mfa_recovery_codes_low` v nastavení
+e-mailových šablon).
+
 ## 101.6 Krok za krokem: vynucení silného MFA (správce)
 
 1. V `cfg.php` (nebo `cfg.local.php`) nastavte:
@@ -674,12 +679,42 @@ Co kód schválně **ne**umí, aby zůstal záchranou a nestal se trvalým fakto
 - nepočítá se do `allowed_mfa_methods`; naopak jím projdete i v konfiguraci, která
   by vás jinak zamkla ven (`allowed_mfa_methods = ['passkey']` + ztracený klíč).
 
+Po přihlášení záložním kódem aplikace ukáže červený pruh, který nejde zavřít,
+dokud si uživatel nezřídí nový přístupový klíč nebo TOTP. Pruh nabízí **Přidat
+přístupový klíč**, **Zapnout autentikátor (TOTP)** a **Vygenerovat nové záložní
+kódy**. Nový faktor se potvrzuje **dalším** záložním kódem; kód použitý
+k přihlášení je spotřebovaný a aplikace pro tuto operaci žádnou výjimku nemá.
+Na stránce **Přístupové klíče** se u každého klíče ukazuje poslední použití
+a klíč nepoužitý déle než 14 dní se při přihlašování záložními kódy označí jako
+zřejmě nefunkční.
+
 Použití kódu se zapisuje do activity logu (`auth.recovery_code_login`,
-`auth.recovery_code_used`) i s IP a počtem zbývajících kódů. Neúspěšné ověření
+`auth.recovery_code_used`) i s IP a počtem zbývajících kódů. Odeslání
+upozornění na docházející kódy se zapisuje jako `auth.recovery_codes_low_notice`. Neúspěšné ověření
 přístupovým klíčem zapisuje `auth.passkey_step_up_failed` (při přihlášení
 `auth.login_failed`) s kategorií důvodu, např. `assertion_invalid` s hláškou
 validátoru nebo `unknown_credential`, podle které se dá dohledat, proč klíč
 neprošel.
+
+##### Postup podpory při ztrátě faktoru
+
+Když uživatel hlásí, že mu nefunguje přístupový klíč, postupujte v tomto pořadí:
+
+1. **Samoobsluha záložním kódem.** Uživatel se přihlásí záložním kódem a podle
+   červeného pruhu si dalším kódem zřídí nový klíč nebo TOTP, potom vygeneruje
+   novou sadu kódů (návod v [§ 8.5.5](08_Prihlaseni.md#855-kdyz-prestane-fungovat-pristupovy-klic)).
+2. **Reset superadminem firmy.** Nemá-li uživatel žádný kód, superadmin firmy
+   provede reset v aplikaci (níže). Superadmin uživatele zná, ověří ho osobně
+   nebo telefonem.
+3. **Reset dodavatelem na serveru.** Jen když se nedostane ani superadmin.
+   Totožnost ověřte **zpětným voláním** na telefonní číslo, které už máte
+   v evidenci, ne na číslo z požadavku. Teprve potom spusťte skript (Rescue
+   na serveru níže) a do tiketu zapište, kdo a jak totožnost ověřil.
+
+Uživatele, kteří se záložními kódy přihlašují opakovaně, najdete v **Systém →
+Uživatelé**: odznak ukazuje přihlášení záložním kódem za posledních 30 dní
+a druhý odznak docházející kódy (nejvýš tři). Takového uživatele je vhodné
+kontaktovat dřív, než mu kódy dojdou.
 
 ##### Reset superadminem v aplikaci
 
@@ -702,7 +737,8 @@ nenabízí, dvoufázové ověření tam spravuje poskytovatel.
 
 ##### Rescue na serveru
 
-Když se do aplikace nedostane ani superadmin, správce může na serveru spustit:
+Když se do aplikace nedostane ani superadmin, správce může po ověření totožnosti
+zpětným voláním (viz Postup podpory výše) spustit na serveru:
 
 ```bash
 php api/bin/reset-mfa.php vas@email.cz

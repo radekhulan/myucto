@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { advanceCanonicalDomainLoginSession, canonicalDomainLoginSessionCsrf } from '@/security/domainLogin'
-import { authApi, type PasskeyCredential } from '@/api/auth'
+import { authApi, type PasskeyCredential, type RecoveryCodeStatus } from '@/api/auth'
 import { createCredential, getCredential, isWebAuthnAvailable, webAuthnErrorKey } from '@/security/webauthn'
 import { isPasskeyTestable, testRegisteredPasskey, type PasskeyTestOutcome } from '@/security/passkeyTest'
 import { useAuthStore } from '@/stores/auth'
@@ -15,6 +16,7 @@ import { useSsoEnforcement } from '@/composables/useSsoEnforcement'
 import { hasStrongProvider, takeSsoStepUpProof } from '@/security/oidc'
 
 const { t } = useI18n()
+const route = useRoute()
 const emit = defineEmits<{ registered: [] }>()
 const auth = useAuthStore()
 // Volba ověření přes Microsoft jen tam, kde je silný poskytovatel zapnutý.
@@ -27,8 +29,11 @@ const label = ref('')
 const currentPassword = ref('')
 const totpCode = ref('')
 const recoveryCode = ref('')
-const useRecovery = ref(false)
+// Session ze záložního kódu: nefunkční klíč by systémový dialog jen zamítl,
+// takže se rovnou nabídne potvrzení dalším záložním kódem.
+const useRecovery = ref(auth.recoveryLoginPending === true)
 const recoveryRemaining = ref(0)
+const recoveryStatus = ref<RecoveryCodeStatus | null>(null)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -81,9 +86,29 @@ const recoveryCodeFilled = computed(() => useRecovery.value && recoveryCode.valu
 
 async function load() {
   list.value = await authApi.passkeys()
-  recoveryRemaining.value = list.value.length > 0 || auth.user?.totp_enabled
-    ? await authApi.recoveryCodeStatus().then(s => s.remaining).catch(() => 0)
-    : 0
+  recoveryStatus.value = list.value.length > 0 || auth.user?.totp_enabled
+    ? await authApi.recoveryCodeStatus().catch(() => null)
+    : null
+  recoveryRemaining.value = recoveryStatus.value?.remaining ?? 0
+  if (recoveryRemaining.value === 0) useRecovery.value = false
+}
+
+// Klíč, který se dlouho nepoužil, zatímco se uživatel přihlašuje záložními
+// kódy, zřejmě nefunguje (typicky zůstal v jiném prohlížeči nebo počítači).
+const loggingInWithRecovery = computed(() =>
+  auth.user?.auth_method === 'recovery'
+  || (recoveryStatus.value?.recent_recovery_logins?.count ?? 0) > 0
+)
+const staleDays = computed(() => recoveryStatus.value?.stale_passkey_days ?? 14)
+
+function staleSince(item: PasskeyCredential): string | null {
+  if (!loggingInWithRecovery.value) return null
+  const reference = item.last_used_at ?? item.created_at
+  if (!reference) return null
+  const at = new Date(`${reference.replace(' ', 'T').replace(/Z$/, '')}Z`).getTime()
+  if (Number.isNaN(at) || Date.now() - at < staleDays.value * 86_400_000) return null
+  // Stejný tvar jako datum vytvoření a použití v řádku klíče.
+  return reference.replace('T', ' ').slice(0, 10)
 }
 
 /** Výsledek zkušebního ověření převede na hlášku; `false` = klíč byl odvolán. */
@@ -271,7 +296,13 @@ async function revokeWithSsoProof(proof: string) {
 }
 
 onMounted(() => {
-  void load().then(resumeSsoStepUp)
+  void load().then(resumeSsoStepUp).then(async () => {
+    // Odkaz „Vygenerovat nové záložní kódy" z banneru míří na sadu dole.
+    if (route?.hash === '#recovery-codes') {
+      await nextTick()
+      document.getElementById('recovery-codes')?.scrollIntoView({ block: 'start' })
+    }
+  })
   // Politika chodí z /me — po tvrdém reloadu stránky nemusí být ve storu ještě
   // načtená a stránka by se rozhodovala podle prázdného seznamu metod.
   if (auth.allowedMfaMethods.length === 0) void auth.refresh()
@@ -280,7 +311,13 @@ onMounted(() => {
 
 <template>
   <div>
-    <p class="text-sm text-neutral-500 mb-5">{{ t('passkeys.subtitle') }}</p>
+    <p class="text-sm text-neutral-500 mb-3">{{ t('passkeys.subtitle') }}</p>
+    <!-- Klíč žije jen tam, kde vznikl. Sdílený účet z více počítačů je přesně
+         situace, kdy „můj klíč nefunguje" a uživatel se přihlašuje záložními kódy. -->
+    <div class="mb-5 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-800" data-test="passkey-device-hint">
+      <p>{{ t('passkeys.device_bound_hint') }}</p>
+      <p class="mt-1">{{ t('passkeys.shared_account_hint') }}</p>
+    </div>
     <p v-if="!passkeySupported"
        class="mb-5 rounded-md bg-warning-50 border border-warning-300 px-3 py-2 text-sm text-warning-700">
       {{ t('passkeys.unsupported') }}
@@ -347,8 +384,11 @@ onMounted(() => {
           <div class="font-medium">{{ item.label }}</div>
           <div class="text-xs text-neutral-500 mt-1">
             {{ t('passkeys.created') }} {{ item.created_at?.replace('T', ' ').slice(0, 16) || '—' }}
-            · {{ t('passkeys.last_used') }} {{ item.last_used_at?.replace('T', ' ').slice(0, 16) || '—' }}
+            · {{ t('passkeys.last_used') }} {{ item.last_used_at?.replace('T', ' ').slice(0, 16) || t('passkeys.never_used') }}
           </div>
+          <p v-if="staleSince(item)" class="text-xs text-warning-700 mt-1" data-test="passkey-stale">
+            {{ t('passkeys.stale_hint', { date: staleSince(item) }) }}
+          </p>
         </div>
         <div class="flex gap-3 text-sm shrink-0">
           <button v-if="isPasskeyTestable(item)" @click="runTest(item)" :disabled="busy"
@@ -395,6 +435,9 @@ onMounted(() => {
                autocomplete="one-time-code" data-test="passkey-recovery-code"
                class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono" />
         <p class="text-xs text-neutral-500 mt-1">{{ t('passkeys.recovery_step_up_hint') }}</p>
+        <p v-if="auth.user?.auth_method === 'recovery'" class="text-xs text-neutral-500 mt-1" data-test="passkey-recovery-login-code-used">
+          {{ t('passkeys.recovery_login_code_used', { remaining: recoveryRemaining }) }}
+        </p>
       </div>
 
       <EmptyState v-if="list.length === 0" icon="lock" :title="t('passkeys.empty')"/>
@@ -402,6 +445,6 @@ onMounted(() => {
 
     <!-- Poslední cesta zpátky, když faktor zmizí i s telefonem. Patří sem, ne do
          zvláštní záložky: kdo řeší klíče, řeší i to, co dělat po jejich ztrátě. -->
-    <RecoveryCodes class="mt-5" />
+    <RecoveryCodes id="recovery-codes" class="mt-5 scroll-mt-4" />
   </div>
 </template>

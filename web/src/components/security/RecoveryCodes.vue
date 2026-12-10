@@ -167,6 +167,17 @@ onMounted(async () => {
       </p>
       <p v-else class="text-sm text-warning-700">{{ t('recovery_codes.none_yet') }}</p>
 
+      <!-- Docházející sada: kdo se přihlašuje kódy, protože klíč nefunguje, je
+           o jeden špatný den od zásahu správce. -->
+      <p v-if="status && status.total > 0 && (status.low || status.remaining === 0)"
+         class="rounded-md border border-warning-300 bg-warning-50 px-3 py-2 text-sm text-warning-800"
+         data-test="recovery-codes-low-warning">
+        {{ t('recovery_codes.low_warning') }}
+      </p>
+      <p v-if="auth.recoveryLoginPending" class="text-sm text-warning-700" data-test="recovery-codes-after-factor">
+        {{ t('recovery_codes.after_new_factor') }}
+      </p>
+
       <div v-if="totpUsable && !passkeyUsable">
         <label :for="totpInputId" class="block text-sm font-medium text-neutral-700 mb-1">
           {{ t('recovery_codes.totp_label') }}

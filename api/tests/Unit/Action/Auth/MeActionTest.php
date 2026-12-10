@@ -240,6 +240,12 @@ final class MeActionTest extends TestCase
         self::assertSame('past_due', $body['license']['subscription_state']);
         // Podle tohohle frontend po vypršení sezení z Entra tiše obnoví přihlášení.
         self::assertSame(['provider' => 'entra', 'expires_at' => '2026-07-24T20:00:00.000000Z'], $body['sso_session']);
+        // Banner obnovy faktoru stojí na metodě přihlášení; bez služby přehledu
+        // zůstanou údaje o záložních kódech prázdné, ne vymyšlené.
+        self::assertSame('oidc:entra', $body['user']['auth_method']);
+        self::assertNull($body['user']['recovery_codes_remaining']);
+        self::assertFalse($body['user']['recovery_codes_low']);
+        self::assertNull($body['user']['recovery_login']);
     }
 
     /**

@@ -12,6 +12,7 @@ import UserMfaResetAdmin from '@/components/settings/UserMfaResetAdmin.vue'
 import ActiveSessions from '@/components/security/ActiveSessions.vue'
 import LicenseUsageOverview from '@/components/settings/LicenseUsageOverview.vue'
 import { useSsoEnforcement } from '@/composables/useSsoEnforcement'
+import { formatDateTime } from '@/composables/useFormat'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -319,6 +320,17 @@ onMounted(load)
           <span v-if="user.mfa.totp" class="text-xs px-2 py-1 rounded bg-success-50 text-success-700" :title="t('users.mfa_totp_hint')">{{ t('users.mfa_totp') }}</span>
           <span v-if="user.mfa.passkeys > 0" class="text-xs px-2 py-1 rounded bg-success-50 text-success-700" :title="t('users.mfa_passkeys_hint', { count: user.mfa.passkeys })">{{ t('users.mfa_passkeys', { count: user.mfa.passkeys }) }}</span>
           <span v-if="!user.mfa.totp && user.mfa.passkeys === 0" class="text-xs px-2 py-1 rounded bg-warning-50 text-warning-700" :title="t('users.mfa_none_hint')">{{ t('users.mfa_none') }}</span>
+          <!-- Komu docházejí záložní kódy nebo kdo se jimi přihlašuje: správce
+               může pomoct s obnovou faktoru dřív, než se uživatel zamkne. -->
+          <span v-if="(user.mfa.recovery_logins_recent ?? 0) > 0" data-field="user-recovery-logins"
+                class="text-xs px-2 py-1 rounded bg-danger-50 text-danger-700"
+                :title="t('users.mfa_recovery_logins_hint', { last: formatDateTime(user.mfa.last_recovery_login_at) })">
+            {{ t('users.mfa_recovery_logins', user.mfa.recovery_logins_recent ?? 0) }}
+          </span>
+          <span v-if="user.mfa.recovery_codes_low" data-field="user-recovery-low"
+                class="text-xs px-2 py-1 rounded bg-warning-50 text-warning-700" :title="t('users.mfa_recovery_low_hint')">
+            {{ t('users.mfa_recovery_low', user.mfa.recovery_codes_remaining ?? 0) }}
+          </span>
         </span>
         <span class="text-xs px-2 py-1 rounded" :class="roleBadge(user.role)">{{ user.role.name }}</span>
         <span v-if="user.is_superadmin || user.role.system_key === 'superadmin'">🔒</span>

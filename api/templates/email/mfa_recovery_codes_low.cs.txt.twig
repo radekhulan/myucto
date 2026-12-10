@@ -1,0 +1,21 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+Docházejí Vám záložní kódy
+--------------------------
+
+Dobrý den{% if name %} {{ name }}{% endif %},
+
+dne {{ loginAt }} se někdo přihlásil k Vašemu účtu v MyÚčto.cz záložním kódem{% if ip %} z adresy {{ ip }}{% endif %}.
+{% if remaining == 0 %}Nezbývá žádný nepoužitý kód.{% elseif remaining == 1 %}Zbývá už jen 1 nepoužitý kód.{% else %}Zbývají už jen {{ remaining }} nepoužité kódy.{% endif %}
+
+
+Záložní kód je jen nouzová cesta dovnitř. Pokud se jimi přihlašujete opakovaně, Váš přístupový klíč
+nebo ověřovací aplikace zřejmě nefunguje. Po přihlášení si v profilu (Zabezpečení) přidejte nový
+přístupový klíč na zařízení, které právě používáte, nebo zapněte ověřovací aplikaci (TOTP), která
+funguje na všech počítačích. Potom si vygenerujte novou sadu záložních kódů:
+
+{{ securityUrl }}
+
+Pokud jste se záložním kódem nepřihlašovali Vy, ihned kontaktujte správce aplikace.
+{% endblock %}

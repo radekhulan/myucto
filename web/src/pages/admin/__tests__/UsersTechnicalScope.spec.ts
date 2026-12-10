@@ -7,6 +7,7 @@ vi.mock('@/api/roles', () => ({ rolesApi: { list: m.listRoles } }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ newUserBlocked: 'seat_limit' }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
+vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string | null | undefined) => String(value ?? '') }))
 import Users from '../Users.vue'
 
 const technicalRole = { id: 7, name: 'Operator', system_key: 'instance_admin', role_type: 'instance_admin', is_active: true }

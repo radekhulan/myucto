@@ -26890,7 +26890,12 @@
     "revoke_needs_totp": "Zadejte nahoře 6místný TOTP kód - bez něj odebrání nelze potvrdit.",
     "revoke_totp_fallback": "Nemáte-li klíč po ruce, zadejte nahoře TOTP kód a zkuste to znovu.",
     "revoke_last_factor": "Tohle je váš poslední silný faktor a přihlašování dvěma faktory je vynucené - odebrat ho nelze. Zaregistrujte nejdřív druhý klíč nebo si zapněte TOTP.",
-    "revoke_no_method": "Odebrání není čím potvrdit - tenhle prohlížeč neumí přístupové klíče a TOTP není k dispozici."
+    "revoke_no_method": "Odebrání není čím potvrdit - tenhle prohlížeč neumí přístupové klíče a TOTP není k dispozici.",
+    "device_bound_hint": "Přístupový klíč je uložený jen v zařízení nebo správci hesel, kde jste ho vytvořili (například Windows Hello, iCloud Klíčenka, Google Password Manager nebo 1Password). V jiném prohlížeči nebo na jiném počítači fungovat nemusí.",
+    "shared_account_hint": "Používáte účet na více počítačích? Přidejte přístupový klíč na každém z nich, nebo zapněte autentikátor (TOTP), který funguje všude.",
+    "never_used": "zatím nepoužit",
+    "stale_hint": "Tento klíč se nepoužil od {date}, zatímco se přihlašujete záložními kódy. Zřejmě nefunguje, můžete ho odebrat.",
+    "recovery_login_code_used": "Kód, kterým jste se přihlásili, už je spotřebovaný. Zadejte další kód ze sady (zbývající kódy: {remaining})."
   },
   "recovery_codes": {
     "title": "Záložní kódy",
@@ -26917,7 +26922,23 @@
     "file_footer": "Uložte je mimo počítač, ze kterého se přihlašujete (tisk, trezor, správce hesel).",
     "once_title": "Uložte si záložní kódy - zobrazíme je jen teď",
     "once_desc": "Jednorázové kódy pro případ, že přijdete o autentikátor. Server je neukládá, takže podruhé je nikde nenajdete - bez nich zbývá jen zásah na serveru.",
-    "saved": "Mám je uložené, pokračovat"
+    "saved": "Mám je uložené, pokračovat",
+    "low_warning": "Záložní kódy vám docházejí. Vygenerujte si novou sadu, dokud máte funkční přístupový klíč nebo TOTP.",
+    "after_new_factor": "Přihlásili jste se záložním kódem. Novou sadu vygenerujete, až přidáte funkční přístupový klíč nebo zapnete TOTP. Záložním kódem to nejde."
+  },
+  "mfa_recovery": {
+    "banner_title": "Přihlásili jste se záložním kódem.",
+    "banner_remaining": "Další záložní kód už nemáte. | Zbývá vám 1 záložní kód. | Zbývají vám {n} záložní kódy. | Zbývá vám {n} záložních kódů.",
+    "banner_text": "Váš přístupový klíč nebo autentikátor zřejmě nefunguje. Přidejte nový hned teď, než vám záložní kódy dojdou.",
+    "banner_step_up_hint": "Přidání nového klíče nebo zapnutí TOTP potvrdíte dalším záložním kódem, protože kód z přihlášení už je spotřebovaný. Novou sadu záložních kódů vygenerujete, až bude nový faktor fungovat.",
+    "banner_no_codes": "Další záložní kód nemáte, a nový faktor proto nemáte čím potvrdit. Požádejte správce firmy o reset dvoufázového ověření (Systém → Uživatelé → úprava uživatele). Potom si přístupový klíč nebo TOTP zřídíte znovu.",
+    "add_passkey": "Přidat přístupový klíč",
+    "enable_totp": "Zapnout autentikátor (TOTP)",
+    "regenerate": "Vygenerovat nové záložní kódy",
+    "regenerate_after_factor": "Novou sadu půjde vygenerovat až s funkčním přístupovým klíčem nebo TOTP.",
+    "low_text": "Nemáte žádné nepoužité záložní kódy. Když přestane fungovat přístupový klíč nebo autentikátor, do účtu se sami nedostanete. Vygenerujte si novou sadu. | Zbývá vám poslední záložní kód. Vygenerujte si novou sadu. | Zbývají vám jen {n} záložní kódy. Vygenerujte si novou sadu. | Zbývá vám jen {n} záložních kódů. Vygenerujte si novou sadu.",
+    "low_dismiss": "Skrýt",
+    "totp_recovery_hint": "Zapnutí TOTP potvrdíte záložním kódem. Každý kód platí jen jednou a spotřebuje se, i když nastavení nedokončíte. Zbývající kódy: {remaining}."
   },
   "auth": {
     "login": "Přihlásit",
@@ -32518,7 +32539,8 @@
       "user_sso_invite": "Pozvánka k přihlášení účtem organizace",
       "mfa_reset": "Dvoufázové ověření bylo resetováno",
       "payroll_document_secure_link": "Zabezpečený odkaz na mzdový dokument",
-      "payroll_document_access_code": "Ověřovací kód pro mzdový dokument"
+      "payroll_document_access_code": "Ověřovací kód pro mzdový dokument",
+      "mfa_recovery_codes_low": "Docházejí záložní kódy"
     },
     "self_delete_warning": "Nelze smazat vlastní účet.",
     "licence": {
@@ -32541,7 +32563,11 @@
       "office_hint": "Ostatní uživatelé s licenčním místem: přiřazení k více firmám nebo bez přiřazené firmy.",
       "companies": "Firem: {n}",
       "empty": "Žádní uživatelé."
-    }
+    },
+    "mfa_recovery_logins": "Bez přihlášení záložním kódem | Přihlášení záložním kódem: 1× | Přihlášení záložním kódem: {n}× | Přihlášení záložním kódem: {n}×",
+    "mfa_recovery_logins_hint": "Za posledních 30 dní, naposledy {last}. Uživateli zřejmě nefunguje přístupový klíč nebo autentikátor. Pomozte mu přidat nový, případně mu v úpravě uživatele resetujte dvoufázové ověření.",
+    "mfa_recovery_low": "Žádný záložní kód | Záložní kódy: 1 | Záložní kódy: {n} | Záložní kódy: {n}",
+    "mfa_recovery_low_hint": "Uživateli docházejí záložní kódy. Novou sadu si vygeneruje v profilu (Přístupové klíče), pokud má funkční přístupový klíč nebo TOTP."
   },
   "template_tools": {
     "journal": "Šablony zápisů",

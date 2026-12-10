@@ -13,6 +13,7 @@ use MyInvoice\Service\Auth\BruteForceGuard;
 use MyInvoice\Service\Auth\EmailOtpService;
 use MyInvoice\Service\Auth\LoginSessionIssuer;
 use MyInvoice\Service\Auth\MfaPolicyService;
+use MyInvoice\Service\Auth\MfaRecoveryCodeNotifier;
 use MyInvoice\Service\Auth\Oidc\OidcFlowStore;
 use MyInvoice\Service\Auth\PasskeyService;
 use MyInvoice\Service\Auth\LoginFailure;
@@ -56,6 +57,7 @@ final class LoginAction
         private readonly \MyInvoice\Service\Auth\LoginPolicyService $loginPolicy,
         private readonly OidcFlowStore $oidcFlows,
         ?PasswordLoginVerifier $passwordLogin = null,
+        private readonly ?MfaRecoveryCodeNotifier $recoveryNotifier = null,
     ) {
         // Ověření hesla, TOTP a záložního kódu sdílí s výměnou hesla za API token
         // (PasswordTokenAction). Bez předané instance vznikne ze stejných služeb.
@@ -240,7 +242,7 @@ final class LoginAction
             if ($ssoTicket !== null && !$this->oidcFlows->consumeTicket($ssoTicketRaw)) {
                 return Json::error($response, 'sso_flow_invalid', 'Přihlášení vypršelo, zkuste to znovu.', 401);
             }
-            return $this->loginIssuer->issue(
+            $issued = $this->loginIssuer->issue(
                 $response,
                 $user,
                 $ip,
@@ -251,6 +253,12 @@ final class LoginAction
                     )
                     : SessionAuthContext::strong('recovery', $this->clock->now()),
             );
+            // Až po vydání session: upozornění na docházející sadu je vedlejší
+            // a jeho chyba přihlášení nezmění (notifier nikdy nevyhodí výjimku).
+            if ($issued->getStatusCode() < 300) {
+                $this->recoveryNotifier?->afterRecoveryLogin($user, $ip, $userAgent);
+            }
+            return $issued;
         }
         $passkeysUsable = $this->mfaPolicy->isMethodAllowed('passkey')
             && $this->passkeys->isAvailable();

@@ -1,0 +1,26 @@
+{% extends '_layout.html.twig' %}
+
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#18181b;">You are running out of recovery codes</h1>
+
+<p style="margin:0 0 16px;">Hello{% if name %} {{ name }}{% endif %},</p>
+
+<p style="margin:0 0 16px;">on {{ loginAt }} someone signed in to your <strong>MyÚčto.cz</strong> account with a recovery
+code{% if ip %} from {{ ip }}{% endif %}. {% if remaining == 0 %}<strong>No unused codes</strong> are left{% else %}Only
+<strong>{{ remaining }}</strong> unused {% if remaining == 1 %}code is{% else %}codes are{% endif %} left{% endif %}.</p>
+
+<p style="margin:0 0 16px;">A recovery code is only an emergency way in. If you keep signing in with them, your passkey
+or authenticator app is probably not working. After signing in, open your profile (Security) and add a new passkey on
+the device you are using right now, or turn on an authenticator app (TOTP), which works on every computer. Then
+generate a new set of recovery codes.</p>
+
+<p style="margin:24px 0;text-align:center;">
+  <a href="{{ securityUrl }}" style="display:inline-block;background:{{ accent }};color:#ffffff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:6px;font-size:15px;">
+    Restore account security
+  </a>
+</p>
+
+<p style="margin:0;font-size:13px;color:#71717a;">
+  If you did not sign in with a recovery code, contact the administrator immediately.
+</p>
+{% endblock %}

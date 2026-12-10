@@ -8,7 +8,7 @@
  *   - Zámek aplikace (osobní interval nečinnosti)
  *   - Klávesové zkratky (osobní ovládání aplikace)
  */
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { authApi, type SessionLockPreference, type TotpSetup } from '@/api/auth'
@@ -148,6 +148,14 @@ const totpRequiresPasskeyStepUp = computed(() =>
   auth.user?.mfa_methods?.includes('passkey') === true
   || (auth.user?.passkey_count ?? 0) > 0,
 )
+// Nefunkční klíč nejde ceremonií potvrdit. Server pro `totp.enable` přijme
+// i záložní kód (každý platí jen jednou), takže se nabídne tomu, komu nějaký
+// zbývá; v session ze záložního kódu rovnou.
+const totpRecoveryAvailable = computed(() =>
+  totpRequiresPasskeyStepUp.value && (auth.user?.recovery_codes_remaining ?? 0) > 0,
+)
+const totpUseRecovery = ref(auth.recoveryLoginPending === true)
+const totpRecoveryCode = ref('')
 
 async function loadTotpStatus() {
   try {
@@ -177,6 +185,25 @@ function applyTotpSetupError(e: any) {
 
 async function startTotpSetup() {
   totpError.value = ''
+  if (totpRequiresPasskeyStepUp.value && totpUseRecovery.value && totpRecoveryAvailable.value) {
+    if (!totpRecoveryCode.value.trim()) {
+      totpError.value = t('auth.recovery_hint')
+      return
+    }
+    totpBusy.value = true
+    try {
+      const proof = await authApi.recoveryStepUp('totp.enable', totpRecoveryCode.value.trim())
+      totpRecoveryCode.value = ''
+      totpSetup.value = await authApi.totpSetup({ step_up_token: proof.step_up_token })
+    } catch (e: any) {
+      applyTotpSetupError(e)
+    } finally {
+      totpBusy.value = false
+      // Počet zbývajících kódů se změnil i při neúspěchu (kód se spotřebuje).
+      void auth.refresh()
+    }
+    return
+  }
   if (totpRequiresPasskeyStepUp.value) {
     totpBusy.value = true
     try {
@@ -261,7 +288,17 @@ function cancelTotpSetup() {
   totpSetup.value = null
   totpCode.value = ''
   totpCurrentPassword.value = ''
+  totpRecoveryCode.value = ''
   totpError.value = ''
+}
+
+// Trvalé varování v profilu na docházející záložní kódy (banner v layoutu jde
+// skrýt, tohle ne). V session ze záložního kódu mluví banner, tady se neopakuje.
+const showRecoveryLowWarning = computed(() => auth.recoveryCodesLow && !auth.recoveryLoginPending && localFactorsAllowed.value)
+async function openRecoveryCodes() {
+  await router.replace({ query: { ...route.query, tab: 'passkeys' }, hash: '#recovery-codes' })
+  await nextTick()
+  document.getElementById('recovery-codes')?.scrollIntoView({ block: 'start' })
 }
 
 // ── Automatický zámek aplikace ──────────────────────────────────────
@@ -382,6 +419,20 @@ onMounted(() => {
        class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 px-3 py-2 text-sm text-danger-500">
       {{ domainReturnError }}
     </p>
+
+    <div v-if="showRecoveryLowWarning" data-test="profile-recovery-low"
+         class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-300 bg-warning-50 px-4 py-3">
+      <p class="min-w-0 flex-1 text-sm text-warning-800">
+        {{ t('mfa_recovery.low_text', auth.user?.recovery_codes_remaining ?? 0) }}
+      </p>
+      <button type="button" @click="openRecoveryCodes"
+              class="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md border border-warning-500/50 px-3 text-sm font-medium text-warning-600 hover:bg-warning-50 hover:border-warning-500/80">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M4 9a8 8 0 0 1 14.13-4.06M20 20v-5h-5M20 15a8 8 0 0 1-14.13 4.06" />
+        </svg>
+        {{ t('mfa_recovery.regenerate') }}
+      </button>
+    </div>
 
     <!-- Tabs: na mobilu a tabletu select, aby se pět názvů nemačkalo ani nescrollovalo -->
     <select :value="tab" @change="setTabFromSelect"
@@ -561,6 +612,24 @@ onMounted(() => {
           />
         </div>
 
+        <template v-if="totpRecoveryAvailable">
+          <button type="button" data-test="totp-toggle-recovery"
+                  class="block text-sm text-primary-600 hover:underline"
+                  @click="totpUseRecovery = !totpUseRecovery; totpRecoveryCode = ''; totpError = ''">
+            {{ totpUseRecovery ? t('passkeys.use_passkey_instead') : t('passkeys.use_recovery_instead') }}
+          </button>
+          <div v-if="totpUseRecovery">
+            <label for="totp-recovery-code" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('auth.recovery_code') }}</label>
+            <input id="totp-recovery-code" v-model="totpRecoveryCode" type="text" autocomplete="one-time-code"
+                   data-test="totp-recovery-code"
+                   class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono"
+                   @keydown.enter="startTotpSetup" />
+            <p class="text-xs text-neutral-500 mt-1">
+              {{ t('mfa_recovery.totp_recovery_hint', { remaining: auth.user?.recovery_codes_remaining ?? 0 }) }}
+            </p>
+          </div>
+        </template>
+
         <div v-if="totpError" class="rounded-md bg-danger-50 border border-danger-500/40 px-3 py-2 text-sm text-danger-500">
           {{ totpError }}
         </div>
@@ -568,7 +637,7 @@ onMounted(() => {
         <button data-test="totp-start"
                 @click="startTotpSetup" :disabled="totpBusy || (!passwordAllowed && !totpRequiresPasskeyStepUp)"
                 class="cursor-pointer h-10 px-4 bg-primary-600 hover:bg-primary-700 disabled:bg-neutral-300 text-white font-medium rounded-md">
-          {{ totpBusy ? '…' : (totpRequiresPasskeyStepUp ? t('auth.totp_setup_verify_passkey_btn') : t('auth.totp_setup_btn')) }}
+          {{ totpBusy ? '…' : (totpRequiresPasskeyStepUp && !(totpUseRecovery && totpRecoveryAvailable) ? t('auth.totp_setup_verify_passkey_btn') : t('auth.totp_setup_btn')) }}
         </button>
         <SsoStepUpOption v-if="ssoStrongEnabled" operation="totp.enable" :disabled="totpBusy"
           @verified="(proof: string) => totpSetupWithSsoProof(proof)" />

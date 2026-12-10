@@ -13,6 +13,8 @@ const m = vi.hoisted(() => ({
   totpStatus: vi.fn(),
   totpSetup: vi.fn(),
   totpEnable: vi.fn(),
+  recoveryStepUp: vi.fn(),
+  passkeyStepUpOptions: vi.fn(),
   ownedCsrf: vi.fn<() => string | null>(() => null),
   advanceSession: vi.fn(),
   setSessionCsrfToken: vi.fn(),
@@ -22,7 +24,7 @@ const m = vi.hoisted(() => ({
   getPreference: vi.fn(),
   putPreference: vi.fn(),
   routeQuery: { tab: 'totp' as string | undefined },
-  store: { user: { totp_enabled: false, mfa_methods: [], passkey_count: 0 } as any, setupStatus: undefined as any, isClientRole: false },
+  store: { user: { totp_enabled: false, mfa_methods: [], passkey_count: 0 } as any, setupStatus: undefined as any, isClientRole: false, recoveryLoginPending: false, recoveryCodesLow: false },
 }))
 
 vi.mock('@/api/auth', () => ({
@@ -31,8 +33,9 @@ vi.mock('@/api/auth', () => ({
     totpSetup: m.totpSetup,
     totpEnable: m.totpEnable,
     changePassword: m.changePassword,
-    passkeyStepUpOptions: vi.fn(),
+    passkeyStepUpOptions: m.passkeyStepUpOptions,
     passkeyStepUpVerify: vi.fn(),
+    recoveryStepUp: m.recoveryStepUp,
     sessionLockPreference: vi.fn(),
   },
 }))
@@ -111,6 +114,8 @@ beforeEach(() => {
   m.store.user = { totp_enabled: false, mfa_methods: [], passkey_count: 0 }
   m.store.setupStatus = undefined
   m.store.isClientRole = false
+  m.store.recoveryLoginPending = false
+  m.store.recoveryCodesLow = false
   m.totpStatus.mockResolvedValue({ enabled: false })
   m.totpSetup.mockResolvedValue({ secret: 'S', uri: 'otpauth://x', qr_data_uri: 'data:,' })
   m.changePassword.mockResolvedValue(undefined)
@@ -340,6 +345,48 @@ describe('PasswordChange — návrat po registraci klíče z portálu', () => {
     await wrapper.get('[data-test="register-passkey"]').trigger('click')
     await flushPromises()
     expect(m.authorizeDomain).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+describe('PasswordChange — TOTP místo nefunkčního klíče', () => {
+  it('v session ze záložního kódu potvrdí zapnutí TOTP dalším kódem bez ceremonie klíče', async () => {
+    m.store.user = { id: 7, totp_enabled: false, mfa_methods: ['passkey'], passkey_count: 1, recovery_codes_remaining: 4, auth_method: 'recovery' }
+    m.store.recoveryLoginPending = true
+    m.recoveryStepUp.mockResolvedValue({ step_up_token: 'recovery-proof', remaining: 3 })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-test="totp-recovery-code"]').setValue('ABCDE-FGHJK')
+    await wrapper.get('[data-test="totp-start"]').trigger('click')
+    await flushPromises()
+
+    expect(m.passkeyStepUpOptions).not.toHaveBeenCalled()
+    expect(m.recoveryStepUp).toHaveBeenCalledWith('totp.enable', 'ABCDE-FGHJK')
+    expect(m.totpSetup).toHaveBeenCalledWith({ step_up_token: 'recovery-proof' })
+    expect(wrapper.find('[data-test="totp-code"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('bez zbývajícího kódu volbu záložního kódu nenabídne', async () => {
+    m.store.user = { id: 7, totp_enabled: false, mfa_methods: ['passkey'], passkey_count: 1, recovery_codes_remaining: 0, auth_method: 'recovery' }
+    m.store.recoveryLoginPending = true
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="totp-toggle-recovery"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="totp-recovery-code"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('docházející záložní kódy ukáže v profilu trvale s cestou k nové sadě', async () => {
+    m.store.user = { id: 7, totp_enabled: true, mfa_methods: ['totp'], passkey_count: 0, recovery_codes_remaining: 1 }
+    m.store.recoveryCodesLow = true
+    m.totpStatus.mockResolvedValue({ enabled: true })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="profile-recovery-low"]').text()).toContain('mfa_recovery.low_text')
     wrapper.unmount()
   })
 })

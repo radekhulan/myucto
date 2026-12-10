@@ -129,6 +129,13 @@ Nedorazil-li e-mail, zkontrolujte spam a požádejte správce, ať ověří SMTP
 Klíč můžete **Přejmenovat** nebo **Odebrat**. Odebrání je citlivá operace a
 potvrzuje se jiným klíčem, nebo TOTP kódem.
 
+Přístupový klíč je uložený jen v zařízení nebo ve správci hesel, kde jste ho
+vytvořili (Windows Hello, iCloud Klíčenka, Google Password Manager, 1Password
+a podobně). V jiném prohlížeči nebo na jiném počítači fungovat nemusí. Pokud
+účet používáte na více počítačích, přidejte klíč na každém z nich, nebo
+zapněte TOTP, které funguje všude. U každého klíče vidíte, kdy byl naposledy
+použit.
+
 ### 8.5.2 Zapnutí TOTP
 
 1. Klikněte vpravo nahoře na své jméno a zvolte **2FA / TOTP**.
@@ -154,6 +161,12 @@ přihlášení se zeptá na kód.
 **Jak poznáte, že je hotovo:** vidíte „Zbývá N z N kódů.“ Kódy se zobrazí jen
 při vygenerování, server je podruhé neukáže.
 
+Novou sadu vygeneruje jen skutečný faktor (přístupový klíč nebo TOTP), záložním
+kódem to nejde. Když vám zbývají nejvýš tři kódy, aplikace to po přihlášení
+ukáže v pruhu nahoře a trvale v profilu s tlačítkem **Vygenerovat nové záložní
+kódy**. Pokud po přihlášení záložním kódem zbývají nejvýš tři kódy, přijde vám
+navíc e-mail s časem a adresou přihlášení.
+
 ### 8.5.4 Přihlášení s druhým faktorem
 
 - Zadáte-li správné heslo, nabídne se jen metoda, kterou účet skutečně má.
@@ -161,6 +174,32 @@ při vygenerování, server je podruhé neukáže.
   a zadat aktuální šestimístný kód.
 - Nemáte-li klíč ani autentikátor, zvolte **Nemám klíč ani autentikátor - použít
   záložní kód** a zadejte jeden ze záložních kódů (každý funguje jen jednou).
+
+### 8.5.5 Když přestane fungovat přístupový klíč
+
+Záložní kód je nouzová cesta dovnitř, ne náhrada klíče. Po přihlášení záložním
+kódem aplikace ukáže nahoře červený pruh **Přihlásili jste se záložním kódem.**
+s počtem zbývajících kódů. Pruh nejde zavřít, dokud si nezřídíte nový faktor.
+
+1. V pruhu klikněte na **Přidat přístupový klíč** (klíč pro zařízení, které
+   právě používáte), nebo na **Zapnout autentikátor (TOTP)**, který funguje na
+   všech počítačích.
+2. Operaci potvrďte **dalším** záložním kódem. Kód, kterým jste se přihlásili,
+   už je spotřebovaný. Formulář pro záložní kód je po přihlášení kódem
+   předvybraný.
+3. Nový klíč hned ověřte tlačítkem **Vyzkoušet**, TOTP zadáním kódu
+   z aplikace.
+4. Až nový faktor funguje, klikněte v sekci **Záložní kódy** na **Vygenerovat
+   novou sadu** a uložte si ji.
+5. Starý nefunkční klíč odeberte. Klíč, který se při přihlašování záložními kódy
+   nepoužil déle než 14 dní, aplikace v seznamu označí jako zřejmě nefunkční.
+
+**Jak poznáte, že je hotovo:** červený pruh zmizí a při dalším přihlášení použijete
+nový klíč nebo kód z autentikátoru.
+
+Pokud vám nezbývá žádný další záložní kód, nový faktor nemáte čím potvrdit.
+Požádejte správce firmy o reset dvoufázového ověření (viz
+[101. Bezpečnost](101_Bezpecnost.md)), potom si klíč nebo TOTP zřídíte znovu.
 
 ## 8.6 Krok za krokem: změna profilu a hesla
 
@@ -273,6 +312,9 @@ Zavřete-li jen okno bez odhlášení, session má absolutní platnost nejvýše
 | „Tento prohlížeč přístupové klíče nepodporuje.“ | Prohlížeč nebo zařízení passkey neumí | Použijte e-mail a heslo, kód z autentikátoru, nebo požádejte správce o obnovu MFA |
 | „Ověření přístupovým klíčem bylo zrušeno.“ | Zrušili jste systémový dialog | Zkuste to znovu, nebo použijte **Použít kód z autentikátoru** |
 | Přišli jste o passkey i autentikátor | Není čím se ověřit | Použijte záložní kód, jinou passkey nebo TOTP, případně správce provede CLI rescue ([101. Bezpečnost](101_Bezpecnost.md)) |
+| „Přihlásili jste se záložním kódem.“ | Přístupový klíč nebo autentikátor zřejmě nefunguje | Přidejte nový klíč nebo zapněte TOTP a potvrďte to dalším záložním kódem, viz [§ 8.5.5](#855-kdyz-prestane-fungovat-pristupovy-klic) |
+| Klíč na jiném počítači nefunguje | Klíč je uložený jen v zařízení nebo správci hesel, kde vznikl | Přidejte klíč i na tomto počítači, nebo zapněte TOTP |
+| „Další záložní kód už nemáte.“ | Všechny kódy jsou spotřebované | Požádejte správce firmy o reset dvoufázového ověření |
 | Aplikace se opakovaně přepíná mezi úvodní stránkou a přihlášením | Service worker z jiné aplikace na stejné adrese | V nástrojích prohlížeče pro vývojáře zvolte Application → Storage → Clear site data a přihlaste se znovu |
 | „Tuto session nelze odemknout přístupovým klíčem.“ | Účet nemá passkey | Klikněte na **Odhlásit** a přihlaste se znovu |
 | Po zamknutí zmizel rozepsaný formulář | Android ukončil stránku v paměti | Neuložené změny se ztratily. Před zamčením ukládejte rozpracovanou práci |
@@ -324,6 +366,7 @@ faktorem, a to podle toho, co účet zrovna má:
 | Žádný silný faktor | Aktuální heslo |
 | Aktivní TOTP, zatím žádná passkey | **Povinně kód z autentikátoru**, jiný silný faktor k ověření neexistuje |
 | Alespoň jedna passkey | Potvrzení existující passkey; kód z autentikátoru je volitelná alternativa |
+| Klíč nefunguje | Další záložní kód (**Klíč nefunguje? Použít záložní kód**); platí pro přidání klíče, jeho odebrání i zapnutí TOTP |
 
 ### 8.10.4 E-maily o hesle ve spravované instalaci
 

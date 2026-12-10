@@ -1030,6 +1030,11 @@ final class Bootstrap
                 $c->get(Connection::class),
                 $c->get(\MyInvoice\Infrastructure\Cache\EntityCache::class),
             ),
+            // Volitelný notifier na konci konstruktoru (unit testy akci staví pozičně);
+            // PHP-DI volitelný parametr autowiringem nevyplní, proto explicitně.
+            \MyInvoice\Action\Auth\LoginAction::class => \DI\autowire()->constructorParameter(
+                'recoveryNotifier', \DI\get(\MyInvoice\Service\Auth\MfaRecoveryCodeNotifier::class),
+            ),
             \MyInvoice\Action\Auth\MeAction::class => fn (ContainerInterface $c) => new \MyInvoice\Action\Auth\MeAction(
                 $c->get(Connection::class),
                 $c->get(Config::class),
@@ -1044,6 +1049,7 @@ final class Bootstrap
                 $c->get(\MyInvoice\Service\Tenant\SupplierAccessResolver::class),
                 $c->get(\MyInvoice\Infrastructure\Cache\EntityCache::class),
                 $c->get(\MyInvoice\Service\Import\ClientAiExtractionPolicy::class),
+                $c->get(\MyInvoice\Service\Auth\MfaRecoveryInsight::class),
             ),
 
             // ⚠️ `?InstanceHealthProbe $probe = null` v HealthAction je test seam

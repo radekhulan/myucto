@@ -1,0 +1,26 @@
+{% extends '_layout.html.twig' %}
+
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#18181b;">Docházejí Vám záložní kódy</h1>
+
+<p style="margin:0 0 16px;">Dobrý den{% if name %} {{ name }}{% endif %},</p>
+
+<p style="margin:0 0 16px;">dne {{ loginAt }} se někdo přihlásil k Vašemu účtu v <strong>MyÚčto.cz</strong> záložním
+kódem{% if ip %} z adresy {{ ip }}{% endif %}. {% if remaining == 0 %}Nezbývá <strong>žádný nepoužitý kód</strong>{% elseif remaining == 1 %}Zbývá už jen
+<strong>1</strong> nepoužitý kód{% else %}Zbývají už jen <strong>{{ remaining }}</strong> nepoužité kódy{% endif %}.</p>
+
+<p style="margin:0 0 16px;">Záložní kód je jen nouzová cesta dovnitř. Pokud se jimi přihlašujete opakovaně, Váš přístupový
+klíč nebo ověřovací aplikace zřejmě nefunguje. Po přihlášení si v profilu (Zabezpečení) přidejte nový přístupový klíč
+na zařízení, které právě používáte, nebo zapněte ověřovací aplikaci (TOTP), která funguje na všech počítačích.
+Potom si vygenerujte novou sadu záložních kódů.</p>
+
+<p style="margin:24px 0;text-align:center;">
+  <a href="{{ securityUrl }}" style="display:inline-block;background:{{ accent }};color:#ffffff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:6px;font-size:15px;">
+    Obnovit zabezpečení účtu
+  </a>
+</p>
+
+<p style="margin:0;font-size:13px;color:#71717a;">
+  Pokud jste se záložním kódem nepřihlašovali Vy, ihned kontaktujte správce aplikace.
+</p>
+{% endblock %}

@@ -69,6 +69,13 @@ export const useAuthStore = defineStore('auth', () => {
   // podle ní jen otevře /setup-mfa tomu, kdo tam přijde po přihlášení. Fail-closed
   // na `false`: dokud server nabídku nepotvrdí, nikoho nikam neposíláme.
   const shouldOfferMfa = computed(() => localMfaApplies.value && user.value?.should_offer_mfa === true)
+  // Session ze záložního kódu, ve které si uživatel ještě nezřídil nový faktor.
+  // Banner po přihlášení podle ní vede k obnově a nedá se pro tuto session zavřít.
+  const recoveryLoginPending = computed(() => localMfaApplies.value
+    && user.value?.recovery_login != null
+    && user.value.recovery_login.factor_restored !== true)
+  // Účet s MFA má nejvýš tři nepoužité záložní kódy (včetně žádného).
+  const recoveryCodesLow = computed(() => localMfaApplies.value && user.value?.recovery_codes_low === true)
   const hasCommercialFeatures = computed(() => license.value?.commercial_features !== false)
   const hasPayrollFeatures = computed(() => license.value?.payroll_features === true)
   // ⚠️ Odemyká placené moduly TARIF? Bez toho obrazovka nerozliší „licence
@@ -352,6 +359,8 @@ export const useAuthStore = defineStore('auth', () => {
     mustSetupTotp,
     mustSetupMfa,
     shouldOfferMfa,
+    recoveryLoginPending,
+    recoveryCodesLow,
     hasCommercialFeatures,
     hasPayrollFeatures,
     tierUnlocksCommercial,

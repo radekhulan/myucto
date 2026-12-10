@@ -52,6 +52,7 @@ final class MeAction
         private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
         ?EntityCache $cache = null,
         private readonly ?\MyInvoice\Service\Import\ClientAiExtractionPolicy $clientAi = null,
+        private readonly ?\MyInvoice\Service\Auth\MfaRecoveryInsight $recoveryInsight = null,
     ) {
         // Volitelná a na konci, ať se nerozbijí volající, kteří akci staví
         // pozičně (unit testy). Produkci ji předává explicitní bind v Bootstrapu —
@@ -306,6 +307,15 @@ final class MeAction
             ];
         }
 
+        // Obnova faktoru po přihlášení záložním kódem a docházející sada kódů.
+        // Banner po přihlášení i varování v profilu stojí jen na těchhle polích.
+        $recovery = $this->recoveryInsight?->sessionSummary($userId, $session, $mfaMethods !== [], $totpEnabled) ?? [
+            'auth_method' => $authMethod !== '' ? $authMethod : null,
+            'recovery_codes_remaining' => null,
+            'recovery_codes_low' => false,
+            'recovery_login' => null,
+        ];
+
         $licenseSummary = $isInstanceAdmin ? null
             : (LicenseMiddleware::state($request) ?? $this->license->current())->toMeSummary();
         if ($effectiveRole->isClientType()) {
@@ -329,6 +339,10 @@ final class MeAction
                 'passkey_count'   => $passkeyCount,
                 'must_setup_mfa'  => $mustSetupMfa,
                 'should_offer_mfa' => $shouldOfferMfa,
+                'auth_method'     => $recovery['auth_method'],
+                'recovery_codes_remaining' => $recovery['recovery_codes_remaining'],
+                'recovery_codes_low' => $recovery['recovery_codes_low'],
+                'recovery_login'  => $recovery['recovery_login'],
             ],
             'csrf_token'          => $session['csrf_token'] ?? '',
             'current_supplier_id' => $currentSupplierId,

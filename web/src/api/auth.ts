@@ -23,6 +23,17 @@ export interface User {
    * lze přeskočit — na rozdíl od `must_setup_mfa` nic neblokuje.
    */
   should_offer_mfa?: boolean
+  /** Čím vznikla aktuální session (`password`, `passkey`, `totp`, `recovery`, `oidc:…`). */
+  auth_method?: string | null
+  /** Nepoužité záložní kódy; `null` u účtu bez MFA. */
+  recovery_codes_remaining?: number | null
+  /** Účet s MFA má nejvýš tři nepoužité záložní kódy (včetně žádného). */
+  recovery_codes_low?: boolean
+  /**
+   * Session vznikla přihlášením záložním kódem. `factor_restored` = uživatel si
+   * od té doby zřídil nový přístupový klíč nebo TOTP.
+   */
+  recovery_login?: { at: string | null; factor_restored: boolean } | null
 }
 
 export interface RoleSummary {
@@ -183,6 +194,11 @@ export interface RecoveryCodeStatus {
   generated_at: string | null
   low: boolean
   batch_size: number
+  /** Přihlášení záložním kódem za posledních `recent_window_days` dní. */
+  recent_recovery_logins?: { count: number; last_at: string | null }
+  recent_window_days?: number
+  /** Klíč nepoužitý déle než tolik dní při přihlašování kódy UI označí jako zřejmě nefunkční. */
+  stale_passkey_days?: number
 }
 
 export interface WebAuthnFlow {

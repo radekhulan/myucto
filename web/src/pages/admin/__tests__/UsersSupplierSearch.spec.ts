@@ -27,6 +27,7 @@ vi.mock('@/components/ui/buttonStyles', () => ({
   btnFilled: () => 'btn-filled',
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
+vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string | null | undefined) => String(value ?? '') }))
 
 import Users from '../Users.vue'
 

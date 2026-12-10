@@ -38,6 +38,9 @@ final class EmailTemplatePreviewData
             'amount' => 1210, 'deadline' => '2026-01-29', 'requested_days_ago' => 7,
             'portal_link' => 'https://preview.example.test/portal', 'template_name' => 'Ukázková pravidelná faktura',
             'work_item_count' => 3, 'edit_link' => 'https://preview.example.test/invoices/1',
+            'remaining' => 2, 'loginAt' => '15. 1. 2026 9:30', 'ip' => '192.0.2.10',
+            'securityUrl' => 'https://preview.example.test/profile/password?tab=passkeys',
+            'totpUrl' => 'https://preview.example.test/profile/password?tab=totp',
         ];
     }
 }

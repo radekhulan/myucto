@@ -96,6 +96,7 @@ final class UserAdminAction
         private readonly \MyInvoice\Service\Auth\LoginPolicyService $loginPolicy,
         private readonly \MyInvoice\Service\Auth\Oidc\OidcProviderRegistry $oidcProviders,
         private readonly \MyInvoice\Service\Auth\Oidc\OidcInviteMailer $ssoInvites,
+        private readonly \MyInvoice\Service\Auth\MfaRecoveryInsight $recoveryInsight,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -105,7 +106,12 @@ final class UserAdminAction
         if ($statement === false) {
             throw new \RuntimeException('Seznam uživatelů se nepodařilo načíst.');
         }
-        return Json::ok($response, array_map($this->normalize(...), $statement->fetchAll(\PDO::FETCH_ASSOC)));
+        // Přihlášení záložním kódem jedním dotazem pro celý seznam, ne po uživatelích.
+        $recoveryLogins = $this->recoveryInsight->recentLoginsByUser();
+        return Json::ok($response, array_map(
+            fn (array $row): array => $this->normalize($row, $recoveryLogins),
+            $statement->fetchAll(\PDO::FETCH_ASSOC),
+        ));
     }
 
     public function create(Request $request, Response $response): Response
@@ -614,7 +620,7 @@ final class UserAdminAction
         $stmt = $this->db->pdo()->prepare($this->selectSql() . ' WHERE u.id = ?');
         $stmt->execute([$id]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $row ? $this->normalize($row) : null;
+        return $row ? $this->normalize($row, $this->recoveryInsight->recentLoginsByUser($id)) : null;
     }
 
     private function selectSql(): string
@@ -636,12 +642,18 @@ final class UserAdminAction
         return 'SELECT u.id, u.email, u.name, u.role_id, u.locale, u.is_active, u.created_at, u.last_login_at,
                        u.totp_enabled,
                        (SELECT COUNT(*) FROM webauthn_credentials c WHERE c.user_id = u.id AND c.revoked_at IS NULL) AS passkey_count,
+                       (SELECT COUNT(*) FROM mfa_recovery_codes rc WHERE rc.user_id = u.id AND rc.used_at IS NULL) AS recovery_remaining,
                        r.name AS role_name, r.role_type, r.is_active AS role_active, r.system_key, ' . $sso . '
                   FROM users u JOIN roles r ON r.id = u.role_id' . $join;
     }
 
-    private function normalize(array $row): array
+    /**
+     * @param array<int, array{count:int, last_at:?string}> $recoveryLogins
+     */
+    private function normalize(array $row, array $recoveryLogins = []): array
     {
+        $hasMfa = (int) $row['totp_enabled'] === 1 || (int) $row['passkey_count'] > 0;
+        $recentRecovery = $recoveryLogins[(int) $row['id']] ?? ['count' => 0, 'last_at' => null];
         return [
             'id' => (int) $row['id'], 'email' => (string) $row['email'], 'name' => (string) $row['name'],
             'role_id' => (int) $row['role_id'],
@@ -649,7 +661,16 @@ final class UserAdminAction
                 'is_active' => (bool) $row['role_active'], 'system_key' => $row['system_key']],
             'is_superadmin' => $row['system_key'] === 'superadmin', 'locale' => (string) $row['locale'],
             'is_active' => (bool) $row['is_active'], 'created_at' => $row['created_at'], 'last_login_at' => $row['last_login_at'],
-            'mfa' => ['totp' => (int) $row['totp_enabled'] === 1, 'passkeys' => (int) $row['passkey_count']],
+            'mfa' => [
+                'totp' => (int) $row['totp_enabled'] === 1,
+                'passkeys' => (int) $row['passkey_count'],
+                // Správce tak vidí, komu dochází sada nebo kdo se přihlašuje
+                // záložními kódy, a může mu pomoct dřív, než se zamkne.
+                'recovery_codes_remaining' => $hasMfa ? (int) $row['recovery_remaining'] : null,
+                'recovery_codes_low' => $hasMfa && \MyInvoice\Service\Auth\MfaRecoveryInsight::isLow((int) $row['recovery_remaining']),
+                'recovery_logins_recent' => $recentRecovery['count'],
+                'last_recovery_login_at' => $recentRecovery['last_at'],
+            ],
             'sso_identity' => $row['sso_identity_id'] === null ? null : [
                 'provider' => $this->loginPolicy->requiredProvider(),
                 'email' => $row['sso_email'] !== null ? (string) $row['sso_email'] : null,

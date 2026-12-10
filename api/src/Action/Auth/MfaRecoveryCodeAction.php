@@ -9,6 +9,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\MfaRecoveryCodeService;
+use MyInvoice\Service\Auth\MfaRecoveryInsight;
 use MyInvoice\Service\Auth\MfaStepUpService;
 use MyInvoice\Service\Auth\StepUpOperationException;
 use MyInvoice\Service\IpMatcher;
@@ -18,7 +19,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 /**
  * Správa záložních jednorázových kódů (migrace 1176).
  *
- *   GET  /api/auth/mfa/recovery-codes   stav sady (nikdy kódy samotné)
+ *   GET  /api/auth/mfa/recovery-codes   stav sady (nikdy kódy samotné) a nedávná přihlášení kódem
  *   POST /api/auth/mfa/recovery-codes   vygeneruje novou sadu, starou zahodí
  *
  * Generování vyžaduje čerstvý step-up proof s účelem `mfa.recovery_codes`: kdo se
@@ -35,6 +36,7 @@ final class MfaRecoveryCodeAction
         private readonly MfaStepUpService $stepUp,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
+        private readonly MfaRecoveryInsight $insight,
     ) {}
 
     public function status(Request $request, Response $response): Response
@@ -44,7 +46,14 @@ final class MfaRecoveryCodeAction
             return Json::sessionRequired($response, 'Tento endpoint je dostupný pouze z přihlášené webové session.');
         }
 
-        return Json::ok($response, $this->codes->status($userId) + ['batch_size' => MfaRecoveryCodeService::BATCH_SIZE]);
+        // Nedávná přihlášení záložním kódem: stránka klíčů podle nich označí
+        // klíče, které se mezitím nepoužily a zřejmě nefungují.
+        return Json::ok($response, $this->codes->status($userId) + [
+            'batch_size' => MfaRecoveryCodeService::BATCH_SIZE,
+            'recent_recovery_logins' => $this->insight->recentLogins($userId),
+            'recent_window_days' => MfaRecoveryInsight::RECENT_DAYS,
+            'stale_passkey_days' => MfaRecoveryInsight::STALE_PASSKEY_DAYS,
+        ]);
     }
 
     public function generate(Request $request, Response $response): Response

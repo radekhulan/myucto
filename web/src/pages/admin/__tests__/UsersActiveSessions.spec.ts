@@ -9,6 +9,7 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => ({}) }))
 vi.mock('@/components/security/ActiveSessions.vue', () => ({ default: { template: '<div data-active-sessions />' } }))
 vi.mock('@/components/settings/LicenseUsageOverview.vue', () => ({ default: { template: '<div data-licence-overview />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string | null | undefined) => String(value ?? '') }))
 import Users from '../Users.vue'
 
 describe('Záložky Uživatelů', () => {

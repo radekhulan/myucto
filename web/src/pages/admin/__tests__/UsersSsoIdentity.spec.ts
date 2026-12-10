@@ -12,6 +12,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ newUserBlocked: null, s
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key }),
 }))
+vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string | null | undefined) => String(value ?? '') }))
 import Users from '../Users.vue'
 
 const base = { role_id: 3, role: { id: 3, name: 'Účetní', system_key: 'accountant', type: 'system' }, locale: 'cs', is_active: true,

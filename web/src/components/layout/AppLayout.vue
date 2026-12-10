@@ -37,6 +37,7 @@ const MobileMoneySummary = defineAsyncComponent(() => import('./MobileMoneySumma
 import StorageQuotaBanner from './StorageQuotaBanner.vue'
 import InstanceCriticalBar from './InstanceCriticalBar.vue'
 import MaintenanceNoticeBanner from './MaintenanceNoticeBanner.vue'
+import MfaRecoveryBanner from '@/components/security/MfaRecoveryBanner.vue'
 import InstancePreviewBar from './InstancePreviewBar.vue'
 import { instanceStatus } from '@/api/instanceStatus'
 import { hostingNavAttention, resolveHostingActions } from '@/api/hostingActions'
@@ -2410,6 +2411,9 @@ onBeforeUnmount(() => {
                zatím NEZMĚŘENÁ spotřeba). -->
           <StorageQuotaBanner />
           <MaintenanceNoticeBanner poll />
+          <!-- Přihlášení záložním kódem a docházející záložní kódy: navede
+               k obnově přístupového klíče nebo TOTP. Data jen z auth store. -->
+          <MfaRecoveryBanner />
           <div
             v-if="licenseBanner"
             class="mb-3 sm:mb-5 rounded-lg border px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
