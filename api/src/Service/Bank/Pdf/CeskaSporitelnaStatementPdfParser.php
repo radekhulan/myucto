@@ -25,6 +25,11 @@ use MyInvoice\Service\Bank\Card\CardNumberMask;
  * číslo je KS, nebo SS. Pohyby se proto čtou z pozic textu na stránce: sloupce určí
  * záhlaví tabulky, řádek symbolu jeho vzdálenost od řádku s datem zaúčtování.
  *
+ * Poplatky „Ceny za služby" mají datum jen jednou za den: pod řádkem s datem následuje
+ * několik položek „Cena za …", každá s vlastní částkou a vlastním referenčním číslem,
+ * a skupina může pokračovat na další straně. Každá taková částka je samostatná položka
+ * výpisu a přebírá datum skupiny.
+ *
  * Self-check: počet položek, kreditní i debetní obrat a změna zůstatku musí sedět na
  * souhrn výpisu, jinak se parsování zamítne.
  */
@@ -183,27 +188,49 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
             }
         }
 
-        return array_map(fn (array $block): array => $this->row($block), $blocks);
+        $rows = [];
+        $group = null;
+        foreach ($blocks as $block) {
+            if (!empty($block['inherits'])) {
+                if ($group === null) {
+                    throw new \RuntimeException('Česká spořitelna PDF: poplatek bez data zaúčtování. Parsování zamítnuto.');
+                }
+                $rows[] = $this->row($block, $group);
+                continue;
+            }
+            $row = $this->row($block);
+            $group = ['posted_at' => $row['posted_at'], 'label' => $row['group_label']];
+            $rows[] = $row;
+        }
+
+        return array_map(static function (array $row): array {
+            unset($row['group_label']);
+            return $row;
+        }, $rows);
     }
 
     /**
      * Začátky pohybů: datum zaúčtování a řádek s částkou. Částka stojí obvykle na řádku
      * data; u poplatkových položek („Ceny za služby") až o řádek níž, pod názvem služby
-     * (s větší mezerou, než je výška řádku v záhlaví).
+     * (s větší mezerou, než je výška řádku v záhlaví). Další poplatky téže skupiny datum
+     * nemají: začínají na řádku své částky a datum převezmou ze skupiny (`inherits`).
      *
      * @param list<array{x:float,y:float,text:string}> $cells Seřazené shora dolů.
      * @param array<string,float> $columns
-     * @return list<array{y:float,amount_y:float}>
+     * @return list<array{y:float,amount_y:float,inherits?:bool}>
      */
     private function starts(array $cells, array $columns): array
     {
         $dates = [];
         $amounts = [];
+        $items = [];
         foreach ($cells as $cell) {
             if ($cell['x'] < $columns['item'] - self::COLUMN_SLACK && preg_match(self::DATE, $cell['text'])) {
                 $dates[] = $cell['y'];
             } elseif ($cell['x'] >= $columns['symbol'] - self::COLUMN_SLACK && preg_match('/^' . self::MONEY . '$/', $cell['text'])) {
                 $amounts[] = $cell['y'];
+            } elseif ($cell['x'] < $columns['counterparty'] - self::COLUMN_SLACK && preg_match('/\p{L}/u', $cell['text'])) {
+                $items[] = $cell['y'];
             }
         }
 
@@ -221,11 +248,19 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
             }
         }
         foreach ($unclaimed as $amountY) {
+            $claimed = false;
             foreach ($dates as $y) {
                 if ($y > $amountY && $y - $amountY <= 2 * $columns['row_step'] && !isset($starts[(string) $y])) {
                     $starts[(string) $y] = ['y' => $y, 'amount_y' => $amountY];
+                    $claimed = true;
                     break;
                 }
+            }
+            // Další poplatek skupiny má na řádku částky svůj název („Cena za …"); samotné
+            // číslo bez názvu (např. zůstatek na zalomené straně) pohybem není.
+            $named = array_filter($items, static fn (float $y): bool => abs($y - $amountY) <= self::SAME_ROW) !== [];
+            if (!$claimed && $named) {
+                $starts['a' . $amountY] = ['y' => $amountY, 'amount_y' => $amountY, 'inherits' => true];
             }
         }
         usort($starts, static fn (array $a, array $b): int => $b['y'] <=> $a['y']);
@@ -233,12 +268,16 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
         return $starts;
     }
 
-    /** @param array{y:float,amount_y:float,columns:array<string,float>,cells:list<array<string,mixed>>} $block */
-    private function row(array $block): array
+    /**
+     * @param array{y:float,amount_y:float,inherits?:bool,columns:array<string,float>,cells:list<array<string,mixed>>} $block
+     * @param array{posted_at:string,label:?string}|null $group Skupina poplatků, ze které položka bez data převezme datum.
+     */
+    private function row(array $block, ?array $group = null): array
     {
         $columns = $block['columns'];
         $startY = $block['y'];
-        $postedAt = null;
+        $postedAt = $group['posted_at'] ?? null;
+        $groupLabel = null;
         $amount = null;
         $account = null;
         $bank = null;
@@ -258,7 +297,10 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
                 continue;
             }
             if ($x < $columns['counterparty'] - self::COLUMN_SLACK) {
-                if (!preg_match(self::DATE, $text) && preg_match('/[\p{L}\p{N}]/u', $text)) $parts[] = $text;
+                if (!preg_match(self::DATE, $text) && preg_match('/[\p{L}\p{N}]/u', $text)) {
+                    if ($sameRow && $groupLabel === null) $groupLabel = $text;
+                    $parts[] = $text;
+                }
                 continue;
             }
             if ($x < $columns['symbol'] - self::COLUMN_SLACK) {
@@ -267,7 +309,9 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
                     $bank = $a[2];
                 } elseif ($account === null && preg_match('/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/', str_replace(' ', '', $text))) {
                     $account = str_replace(' ', '', $text);
-                } elseif ($name === null && abs($x - $columns['counterparty']) <= self::COLUMN_SLACK) {
+                } elseif ($name === null && abs($x - $columns['counterparty']) <= self::COLUMN_SLACK
+                    && !preg_match('/^\d{10,}$/', $text)) {
+                    // Samotné dlouhé číslo bez kódu banky je referenční číslo poplatku, ne název.
                     $name = $text;
                 } elseif (preg_match('/[\p{L}\p{N}]/u', $text)) {
                     $extra[] = $text;
@@ -288,7 +332,8 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
             throw new \RuntimeException('Česká spořitelna PDF: pohyb bez data zaúčtování nebo částky. Parsování zamítnuto.');
         }
 
-        $description = implode(' | ', [...$parts, ...$extra]);
+        $label = $group['label'] ?? null;
+        $description = implode(' | ', [...($label !== null ? [$label] : []), ...$parts, ...$extra]);
         return [
             'posted_at'            => $postedAt,
             'amount'               => $amount,
@@ -301,6 +346,7 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
             'card_last4'           => CardNumberMask::last4FromText($description),
             'description'          => $description !== '' ? mb_substr($description, 0, 255) : null,
             'bank_ref'             => null,
+            'group_label'          => $groupLabel,
         ];
     }
 

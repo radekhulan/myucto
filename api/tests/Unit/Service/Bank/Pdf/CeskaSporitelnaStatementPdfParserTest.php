@@ -201,6 +201,58 @@ final class CeskaSporitelnaStatementPdfParserTest extends TestCase
         self::assertSame('Inkaso | Číslo instrukce: 12', $txs[0]['description']);
     }
 
+    /**
+     * Skupina „Ceny za služby" má datum jednou a pod ním několik poplatků, každý s vlastní
+     * částkou a referenčním číslem; skupina pokračuje i na další straně bez data.
+     */
+    public function testFeeGroupYieldsOneMovementPerFeeAcrossPages(): void
+    {
+        $firstPage = self::chunks([
+            [self::X_DATE, 450.6, '02.09.2099'],
+            [self::X_ITEM, 450.6, 'Příchozí úhrada'],
+            [self::X_ACCOUNT, 450.6, '123456789/0300'],
+            [499.1, 450.6, '+1 000.00'],
+            [self::X_ACCOUNT, 441.2, 'TESTOVACI ODBERATEL'],
+
+            [self::X_DATE, 404.4, '02.09.2099'],
+            [self::X_ITEM, 404.4, 'Ceny za služby'],
+            [self::X_ACCOUNT, 404.4, '24.360/24.360'],
+            [self::X_ITEM, 392.1, 'Cena za příchozí úhradu'],
+            [self::X_ACCOUNT, 392.1, '8209900000001'],
+            [528.4, 392.1, '-0.29'],
+            [self::X_ITEM, 382.6, 'v EUR v rámci EHP'],
+            [self::X_ITEM, 370.4, 'Cena za odchozí úhradu'],
+            [self::X_ACCOUNT, 370.4, '1209900000002'],
+            [528.4, 370.4, '-0.29'],
+            [self::X_ITEM, 360.8, 'v EUR v rámci EHP'],
+        ], '997.97');
+        $firstPage = array_values(array_filter($firstPage, static fn (array $c): bool => $c['text'] !== 'Konečný zůstatek:' || $c['y'] > 400));
+        $secondPage = array_map(static fn (array $c): array => ['page' => 1] + $c, self::chunks([
+            [self::X_ITEM, 450.6, 'Cena za vedení účtu'],
+            [self::X_ACCOUNT, 450.6, '(01.09.2099 - 30.09.2099)'],
+            [528.4, 450.6, '-1.45'],
+
+            [self::X_DATE, 428.4, '03.09.2099'],
+            [self::X_ITEM, 428.4, 'Ceny za služby'],
+            [self::X_ITEM, 416.1, 'Cena za příchozí úhradu'],
+            [self::X_ACCOUNT, 416.1, '8209900000003'],
+            [528.4, 416.1, '-0.29'],
+        ], '997.68'));
+        $text = str_replace("Počet položek na výpise\t0\t0\n", "Počet položek na výpise\t4\t1\n",
+            self::text('0.00', '997.68', '1 000.00', '-2.32', 0, 0));
+
+        $txs = (new CeskaSporitelnaStatementPdfParser())->parseChunks([...$firstPage, ...$secondPage], $text)['transactions'];
+
+        self::assertSame(
+            [['2099-09-02', 1000.0], ['2099-09-02', -0.29], ['2099-09-02', -0.29], ['2099-09-02', -1.45], ['2099-09-03', -0.29]],
+            array_map(static fn (array $t): array => [$t['posted_at'], $t['amount']], $txs),
+        );
+        self::assertSame('Ceny za služby | Cena za odchozí úhradu | v EUR v rámci EHP | 1209900000002', $txs[2]['description']);
+        self::assertNull($txs[2]['counterparty_name'], 'Referenční číslo poplatku není název protiúčtu.');
+        self::assertSame('Ceny za služby | Cena za vedení účtu', $txs[3]['description']);
+        self::assertSame('Ceny za služby | Cena za příchozí úhradu | 8209900000003', $txs[4]['description']);
+    }
+
     public function testRejectsWhenItemCountDiffers(): void
     {
         $text = self::text('1 000.00', '8 000.00', '10 000.00', '-3 000.00', 2, 3);
