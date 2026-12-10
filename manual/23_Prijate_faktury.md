@@ -437,9 +437,27 @@ Položka **Vytvořit pravidlo účtování** otevře původní formulář bankov
 a variabilním symbolem. Obsahuje rozsah částky od/do, prioritu, strop automatiky, účty MD/Dal a test na historii.
 Neobsahuje pevnou výchozí částku. Pravidlo samo nemění fakturu. Úhrady faktur se nadále párují, nikoli účtují tímto pravidlem.
 
-Otevřete-li detail ze seznamu přijatých faktur, vlevo od odkazu **Zpět na seznam** jsou šipky předchozí a další
-faktury (zkratky `[` a `]`), které listují v pořadí a s filtry seznamu, ze kterého jste přišli; detail otevřený
-přímým odkazem šipky nemá.
+Otevřete-li detail ze seznamu přijatých faktur (kliknutím na řádek, na číslo dokladu, klávesou Enter i do nového
+panelu pracovní plochy), vlevo od odkazu **Zpět na seznam** jsou šipky předchozí a další faktury (zkratky `[` a `]`).
+Listují v pořadí a s filtry seznamu, ze kterého jste přišli. Nic se nezapíná, šipky se ukážou samy. Detail otevřený
+přímým odkazem odjinud šipky nemá.
+
+Kontext seznamu vydrží i úpravu dokladu. Z detailu otevřete **Upravit**, po **Uložit** se vrátíte na detail téhož
+dokladu a šipky i klávesy `[` a `]` dál fungují. V editoru samotném šipky ani klávesy nejsou, aby odchod nezahodil
+neuložené změny.
+
+**Po uložení otevřít další doklad.** Když jste editor otevřeli z detailu, na který jste přišli ze seznamu, a seznam
+pokračuje dalším dokladem, je vedle tlačítek pro uložení zaškrtávací pole **Po uložení otevřít další doklad**.
+Se zaškrtnutím **Uložit** i **Uložit a zaúčtovat** po uložení rovnou otevřou další doklad podle filtru a řazení
+seznamu: koncept v editoru, ostatní doklady v detailu. U posledního dokladu seznamu zůstanete na detailu uloženého
+dokladu a aplikace oznámí, že byl poslední. Když se zaúčtování nepodaří, zůstanete na uloženém dokladu, abyste chybu
+mohli vyřešit. Volba se pamatuje pro vašeho uživatele v tomto prohlížeči. Při likvidaci konceptů tak stačí vyfiltrovat
+seznam (např. stav Koncept), otevřít první doklad, jednou zaškrtnout volbu a dál už jen ukládat.
+
+**Zpět na seznam** v detailu i v editoru (i po uložení a po listování šipkami) vrátí seznam se stejnými filtry,
+hledaným textem a řazením, dočte tolik stránek, kolik jste měli načteno, a doklad, na kterém jste skončili, v seznamu
+označí a posune do zorného pole. Pokud doklad mezitím z filtru vypadl (například koncept po přijetí), označí se
+doklad na stejném místě seznamu.
 
 **Kniha přijatých faktur.** Nabídka **…** vpravo nahoře v seznamu (část **Kniha přijatých faktur**) stáhne sestavu všech dokladů odpovídajících
 aktuálnímu filtru jako PDF na šířku nebo tabulku XLSX, seřazenou podle čísla dokladu. Sloupce, pravidla pro

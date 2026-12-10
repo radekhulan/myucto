@@ -25215,6 +25215,9 @@
     "actions": {
       "new": "+ Nová přijatá faktura",
       "save": "Uložit",
+      "open_next": "Po uložení otevřít další doklad",
+      "open_next_hint": "Po uložení (i Uložit a zaúčtovat) otevře další doklad podle filtru a řazení seznamu, ze kterého jste přišli. Koncept se otevře v editoru, ostatní doklady v detailu.",
+      "open_next_last": "Byl to poslední doklad seznamu.",
       "save_and_receive": "Uložit a označit jako přijaté",
       "mark_received": "Označit jako přijaté",
       "mark_booked": "Označit jako zaúčtované",

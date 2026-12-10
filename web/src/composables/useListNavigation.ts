@@ -1,6 +1,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import { useRouter, type RouteLocationRaw } from 'vue-router'
+import { useRouter, type RouteLocationRaw, type Router } from 'vue-router'
 import { usePaneActivity } from '@/workspace/paneActivity'
+import { internalRouteFromElement } from '@/workspace/panelLinks'
 
 /**
  * Listování doklady z detailu (předchozí / další) v pořadí seznamu, ze kterého
@@ -16,6 +17,15 @@ import { usePaneActivity } from '@/workspace/paneActivity'
  *
  * Na hranici načtených dat se další dávka načte stejným API se stejnými
  * parametry (`fetchPage`), celý seznam se nikdy nestahuje.
+ *
+ * Okno pracovní plochy zachytává kliknutí na odkazy a řádky s `data-workspace-route`
+ * už ve fázi capture na dokumentu a naviguje samo, takže vlastní @click řádku se
+ * nespustí. Seznam s `detailRoutes` proto otevření detailu pozná ještě před ním
+ * (posluchač na window ve fázi capture) a navíc z navigace routeru.
+ *
+ * Odchod z detailu na adresu seznamu (odkaz Zpět na seznam, zpět v historii) označí
+ * kontext `returning`; seznam si pak přes `takeReturnTarget()` dohledá a ukáže
+ * doklad, na kterém uživatel skončil.
  */
 
 export interface ListNavSnapshot {
@@ -36,6 +46,8 @@ export interface ListNavContext {
   scope: string
   openedId: number | null
   currentId: number | null
+  /** Detail odchází zpět na `listPath`; seznam má ukázat řádek `currentId`. */
+  returning?: boolean
 }
 
 export interface ListNavPage {
@@ -72,6 +84,23 @@ function normalizeScope(scope: unknown): string {
   return scope === null || scope === undefined ? '' : String(scope)
 }
 
+export interface ListNavReturnTarget {
+  id: number
+  /** Pozice dokladu v pořadí seznamu. */
+  index: number
+  /** Poslední načtená stránka seznamu (včetně dočtených šipkami). */
+  pages: number
+}
+
+export interface ListNavSourceOptions {
+  /**
+   * Jména rout detailu (a editoru) dokladu s parametrem `id`. Navigaci na ně ze
+   * seznamu (klik na řádek nebo odkaz, i když ho zachytí okno pracovní plochy)
+   * seznam označí sám, bez spoléhání na vlastní @click řádku.
+   */
+  detailRoutes?: readonly string[]
+}
+
 /**
  * Strana seznamu: `markOpen(id)` zavolej při otevření detailu z řádku.
  */
@@ -80,7 +109,10 @@ export function useListNavigationSource(
   snapshot: () => ListNavSnapshot,
   listPath: () => string,
   scope: () => unknown = () => '',
+  options: ListNavSourceOptions = {},
 ) {
+  const router: Router | undefined = options.detailRoutes?.length ? useRouter() : undefined
+
   function markOpen(id: number): void {
     const current = snapshot()
     if (!current.ids.includes(id)) return
@@ -96,7 +128,74 @@ export function useListNavigationSource(
       currentId: null,
     })
   }
-  return { markOpen }
+
+  function detailIdOf(to: RouteLocationRaw): number | null {
+    const names = options.detailRoutes
+    if (!router || !names?.length) return null
+    try {
+      const resolved = router.resolve(to)
+      if (typeof resolved.name !== 'string' || !names.includes(resolved.name)) return null
+      const id = Number(resolved.params.id)
+      return Number.isInteger(id) && id > 0 ? id : null
+    } catch {
+      return null
+    }
+  }
+
+  function markRoute(to: RouteLocationRaw): void {
+    const id = detailIdOf(to)
+    if (id !== null) markOpen(id)
+  }
+
+  /**
+   * Kam se má seznam po návratu z detailu posunout: doklad, na kterém uživatel skončil,
+   * jeho pozice v pořadí seznamu (pro případ, že doklad mezitím z filtru vypadl, např.
+   * koncept po přijetí) a kolik stránek měl uživatel načteno. Vrací jen jednou a jen
+   * pro stejnou firmu; jinak null.
+   */
+  function takeReturnTarget(): ListNavReturnTarget | null {
+    const stored = readListNavContext(kind)
+    if (!stored?.returning) return null
+    stored.returning = false
+    writeListNavContext(kind, stored)
+    if (stored.scope !== normalizeScope(scope())) return null
+    const id = stored.currentId ?? stored.openedId
+    if (id === null) return null
+    // Kontext mohl začít až na pozdější stránce (listování zpět); index je od jeho začátku.
+    return { id, index: Math.max(0, stored.ids.indexOf(id)), pages: Math.max(1, stored.lastPage) }
+  }
+
+  if (options.detailRoutes?.length) {
+    const onClick = (event: MouseEvent) => {
+      if (event.button !== 0 && event.button !== 1) return
+      if (!(event.target instanceof Element)) return
+      const to = internalRouteFromElement(event.target)
+      if (to) markRoute(to)
+    }
+    let listening = false
+    let removeGuard: (() => void) | null = null
+    const listen = () => {
+      if (listening) return
+      window.addEventListener('click', onClick, true)
+      window.addEventListener('auxclick', onClick, true)
+      removeGuard = typeof router?.beforeEach === 'function' ? router.beforeEach(to => { markRoute(to) }) : null
+      listening = true
+    }
+    const unlisten = () => {
+      if (!listening) return
+      window.removeEventListener('click', onClick, true)
+      window.removeEventListener('auxclick', onClick, true)
+      removeGuard?.()
+      removeGuard = null
+      listening = false
+    }
+    onMounted(listen)
+    onActivated(listen)
+    onDeactivated(unlisten)
+    onBeforeUnmount(unlisten)
+  }
+
+  return { markOpen, takeReturnTarget }
 }
 
 export interface ListNavigationOptions {
@@ -139,6 +238,8 @@ export function useListNavigation(options: ListNavigationOptions) {
 
   function sync(): void {
     const id = options.currentId()
+    const latest = readListNavContext(options.kind)
+    storedListPath.value = latest && latest.scope === scope() ? latest.listPath : null
     if (!id) { context.value = null; return }
     const local = context.value
     if (local && local.scope === scope() && local.ids.includes(id) && (local.currentId === id || pendingTarget === id)) {
@@ -175,7 +276,9 @@ export function useListNavigation(options: ListNavigationOptions) {
     const ctx = context.value
     return !!ctx && index.value >= 0 && (index.value < ctx.ids.length - 1 || ctx.lastPage < ctx.pages)
   })
-  const listPath = computed(() => context.value?.listPath ?? null)
+  // Doklad otevřený odjinud (bez šipek) vede zpět aspoň na poslední seznam téže firmy.
+  const storedListPath = ref<string | null>(null)
+  const listPath = computed(() => context.value?.listPath ?? storedListPath.value)
 
   async function loadAdjacentPage(direction: -1 | 1): Promise<number | null> {
     const ctx = context.value
@@ -200,11 +303,18 @@ export function useListNavigation(options: ListNavigationOptions) {
     return direction > 0 ? fresh[0] : fresh[fresh.length - 1]
   }
 
-  async function go(direction: -1 | 1): Promise<void> {
+  /**
+   * Přejde na sousední doklad; vrací, zda navigace proběhla. `routeFor` určí cíl jinak
+   * než `detailRoute` (např. editor pro koncept).
+   */
+  async function go(
+    direction: -1 | 1,
+    routeFor: (id: number) => RouteLocationRaw | Promise<RouteLocationRaw> = options.detailRoute,
+  ): Promise<boolean> {
     const ctx = context.value
-    if (!ctx || busy.value) return
+    if (!ctx || busy.value) return false
     const i = index.value
-    if (i < 0) return
+    if (i < 0) return false
     let target: number | null = ctx.ids[i + direction] ?? null
     if (target === null) {
       busy.value = true
@@ -216,15 +326,23 @@ export function useListNavigation(options: ListNavigationOptions) {
         busy.value = false
       }
     }
-    if (target === null || context.value !== ctx) return
+    if (target === null || context.value !== ctx) return false
+    let to: RouteLocationRaw
+    try {
+      to = await routeFor(target)
+    } catch {
+      to = options.detailRoute(target)
+    }
+    if (context.value !== ctx) return false
     pendingTarget = target
     ctx.openedId = target
     writeListNavContext(options.kind, ctx)
-    await router.replace(options.detailRoute(target))
+    const failure = await router.replace(to)
+    return !failure
   }
 
-  const previous = () => go(-1)
-  const next = () => go(1)
+  const previous = (routeFor?: (id: number) => RouteLocationRaw | Promise<RouteLocationRaw>) => go(-1, routeFor)
+  const next = (routeFor?: (id: number) => RouteLocationRaw | Promise<RouteLocationRaw>) => go(1, routeFor)
 
   function onKey(event: KeyboardEvent): void {
     if (!paneActive.value || !active.value) return
@@ -249,11 +367,30 @@ export function useListNavigation(options: ListNavigationOptions) {
     listening = false
   }
 
+  /** Odchod na adresu seznamu = návrat; seznam pak ukáže doklad, na kterém uživatel skončil. */
+  function markReturn(to: { fullPath: string }): void {
+    const ctx = context.value
+    if (!ctx || index.value < 0) return
+    let target: string
+    try { target = router.resolve(ctx.listPath).fullPath } catch { return }
+    if (to.fullPath !== target) return
+    ctx.returning = true
+    writeListNavContext(options.kind, ctx)
+  }
+  let removeGuard: (() => void) | null = null
+  function guard(): void {
+    if (typeof router?.beforeEach === 'function') removeGuard ??= router.beforeEach(to => { markReturn(to) })
+  }
+  function unguard(): void {
+    removeGuard?.()
+    removeGuard = null
+  }
+
   watch(() => [options.currentId(), scope()], sync, { immediate: true })
-  onMounted(listen)
-  onActivated(() => { sync(); listen() })
-  onDeactivated(unlisten)
-  onBeforeUnmount(unlisten)
+  onMounted(() => { listen(); guard() })
+  onActivated(() => { sync(); listen(); guard() })
+  onDeactivated(() => { unlisten(); unguard() })
+  onBeforeUnmount(() => { unlisten(); unguard() })
 
   return { active, hasPrevious, hasNext, busy, listPath, previous, next, context }
 }

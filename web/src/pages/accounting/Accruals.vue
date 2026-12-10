@@ -236,7 +236,8 @@ let loadedParams: Record<string, unknown> = {}
 let loadedPath = route.fullPath
 const listNav = useListNavigationSource('accruals', () => ({
   ids: items.value.map(item => item.id), page: page.value, pages: pages.value, params: loadedParams,
-}), () => loadedPath, () => supplierStore.currentSupplierId)
+}), () => loadedPath, () => supplierStore.currentSupplierId,
+  { detailRoutes: ['accounting-accrual-detail'] })
 
 function detailRoute(item: AccrualItem) {
   return { name: 'accounting-accrual-detail', params: { id: item.id } }

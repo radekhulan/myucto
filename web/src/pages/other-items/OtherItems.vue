@@ -317,7 +317,8 @@ function listPath(): string {
 let loadedPath = route.fullPath
 const listNav = useListNavigationSource('other-items', () => ({
   ids: visibleItems.value.map(item => Number(item.source_id)), page: page.value, pages: pages.value, params: loadedParams,
-}), () => loadedPath, () => supplierStore.currentSupplierId)
+}), () => loadedPath, () => supplierStore.currentSupplierId,
+  { detailRoutes: ['other-item-detail'] })
 
 function openDetail(item: OtherItem, event?: MouseEvent) {
   listNav.markOpen(Number(item.source_id))

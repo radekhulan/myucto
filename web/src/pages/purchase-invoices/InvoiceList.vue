@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useAdaptiveTableRows } from '@/composables/useAdaptiveTableRows'
@@ -36,6 +36,7 @@ import { purchaseListFilterParams } from '@/api/listQueries'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
 import { markRowsTouched, consumeFlashedRows } from '@/composables/useRowFlash'
 import { useListKeyboard } from '@/composables/useListKeyboard'
+import { usePaneDom } from '@/composables/usePaneDom'
 import { clientsApi, type Client } from '@/api/clients'
 import { projectsApi, type Project } from '@/api/projects'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
@@ -705,6 +706,7 @@ async function fetchPage(reset: boolean) {
       loading.value = false
       loadingMore.value = false
       flashedIds.value = consumeFlashedRows('purchase_invoice')
+      if (!error.value) revealReturnRow()
     }
   }
 }
@@ -790,7 +792,33 @@ const listNav = useListNavigationSource('purchase-invoices', () => ({
   page: page.value,
   pages: pages.value,
   params: loadedParams as Record<string, unknown>,
-}), () => route.fullPath, () => supplierStore.currentSupplierId)
+}), () => route.fullPath, () => supplierStore.currentSupplierId,
+  { detailRoutes: ['purchase-invoice-detail', 'purchase-invoice-edit'] })
+
+// Návrat z detailu (Zpět na seznam): dočte stránky, které měl uživatel načtené, až
+// k dokladu, na kterém skončil, označí ho a posune do zorného pole. Doklad, který mezitím
+// z filtru vypadl (koncept po přijetí), nahradí řádek na stejné pozici.
+const RETURN_PAGE_LIMIT = 10
+const paneDom = usePaneDom()
+let returnTarget = listNav.takeReturnTarget()
+function revealReturnRow() {
+  const target = returnTarget
+  if (target === null) return
+  let index = rowIndexById.value.get(target.id)
+  if (index === undefined) {
+    const wanted = Math.min(Math.max(target.pages, Math.ceil((target.index + 1) / 50)), RETURN_PAGE_LIMIT)
+    if (page.value < pages.value && page.value < wanted) { void load(false); return }
+    if (!flatRows.value.length) { returnTarget = null; return }
+    index = Math.min(target.index, flatRows.value.length - 1)
+  } else if (page.value < pages.value && page.value < Math.min(target.pages, RETURN_PAGE_LIMIT)) {
+    // Doklad je načtený, ale uživatel měl dočtených víc stránek: vrátit je také.
+    void load(false)
+    return
+  }
+  returnTarget = null
+  activeIndex.value = index
+  void nextTick(() => paneDom.querySelector('[data-row-active="true"]')?.scrollIntoView({ block: 'center' }))
+}
 
 const navigateRow = useRowLink()
 function openInvoice(inv: PurchaseInvoiceListItem, e?: MouseEvent) {

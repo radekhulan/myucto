@@ -25215,6 +25215,9 @@
     "actions": {
       "new": "+ New received invoice",
       "save": "Save",
+      "open_next": "Open next document after saving",
+      "open_next_hint": "After saving (including Save and post) opens the next document by the filter and order of the list you came from. A draft opens in the editor, other documents in the detail.",
+      "open_next_last": "That was the last document in the list.",
       "save_and_receive": "Save and mark received",
       "mark_received": "Mark as received",
       "mark_booked": "Mark as booked",

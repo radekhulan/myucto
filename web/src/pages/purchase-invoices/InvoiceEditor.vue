@@ -97,6 +97,7 @@ import NumberSeriesSelect from '@/components/numberSeries/NumberSeriesSelect.vue
 import { useDocumentDimensions } from '@/composables/useDocumentDimensions'
 import { useDimensions } from '@/composables/useDimensions'
 import DurationInput from '@/components/ui/DurationInput.vue'
+import { useListNavigation } from '@/composables/useListNavigation'
 import { isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity, timeItemTotals, unitPriceForAmount, validateDurationInputs } from '@/utils/timeBilling'
 
 const route = useRoute()
@@ -227,6 +228,48 @@ function hydrateStockSelections() {
 
 const isEdit = computed(() => route.params.id !== undefined && route.params.id !== 'new')
 const invoiceId = computed(() => (isEdit.value ? Number(route.params.id) : null))
+// Editor otevřený z detailu, na který se přišlo ze seznamu, drží jeho kontext: odkaz zpět
+// vede na seznam se stejnými filtry a volba „Po uložení otevřít další doklad" pokračuje
+// dalším dokladem seznamu. Šipky ani klávesy [ ] tu nejsou, odchod by zahodil neuložené změny.
+const listNav = useListNavigation({
+  kind: 'purchase-invoices',
+  currentId: () => invoiceId.value ?? 0,
+  detailRoute: id => ({ name: 'purchase-invoice-detail', params: { id } }),
+  fetchPage: async (params, page) => {
+    const result = await purchaseInvoicesApi.listGrouped({ ...(params as Parameters<typeof purchaseInvoicesApi.listGrouped>[0]), page })
+    return { ids: result.data.flatMap(g => g.invoices.map(inv => inv.id)), pages: result.meta.pages ?? 1 }
+  },
+  scope: () => supplierStore.currentSupplierId,
+  hotkeysEnabled: () => false,
+})
+const listPath = computed(() => listNav.listPath.value ?? '/purchase-invoices')
+const openNextAvailable = computed(() => isEdit.value && listNav.active.value && listNav.hasNext.value)
+const OPEN_NEXT_STORAGE_KEY = `myinvoice.purchase-invoice-editor.open-next.${auth.user?.id ?? 0}`
+function readOpenNextPref(): boolean {
+  try { return localStorage.getItem(OPEN_NEXT_STORAGE_KEY) === '1' } catch { return false }
+}
+const openNextAfterSave = ref(readOpenNextPref())
+watch(openNextAfterSave, value => {
+  try {
+    if (value) localStorage.setItem(OPEN_NEXT_STORAGE_KEY, '1')
+    else localStorage.removeItem(OPEN_NEXT_STORAGE_KEY)
+  } catch { /* soukromý režim: volba platí jen do zavření */ }
+})
+/** Koncept, který smí uživatel upravit, pokračuje v editoru, ostatní doklady v detailu. */
+async function nextDocumentRoute(id: number) {
+  const next = await purchaseInvoicesApi.get(id)
+  const editable = next.status === 'draft' && auth.canWrite('purchase_invoices')
+    && !(auth.isClientRole && next.locked?.is_locked)
+  return { name: editable ? 'purchase-invoice-edit' : 'purchase-invoice-detail', params: { id } }
+}
+/** Po uložení: další doklad seznamu, nebo false (pak zůstane detail uloženého dokladu). */
+async function openNextAfterSaveIfWanted(): Promise<boolean> {
+  if (!openNextAfterSave.value || !isEdit.value || !listNav.active.value) return false
+  const hadNext = listNav.hasNext.value
+  if (hadNext && await listNav.next(nextDocumentRoute)) return true
+  if (!hadNext) toast.info(t('purchase_invoice.actions.open_next_last'))
+  return false
+}
 const submissionId = computed(() => {
   if (isEdit.value) return null
   const value = Number(route.query.submission_id)
@@ -1981,6 +2024,8 @@ async function submit() {
     const posted = postAfterSave ? await postSavedInvoice(inv) : false
     if (!posted) toast.success(isEdit.value ? t('common.saved') : t('common.created'))
     afterSaveWarnings(inv)
+    // Nezdařené zaúčtování nechá uživatele u uloženého dokladu, ať chybu vyřeší.
+    if (!(postAfterSave && !posted) && await openNextAfterSaveIfWanted()) return
     router.push(`/purchase-invoices/${inv.id}`)
   } catch (e: any) {
     await handleSubmitError(e)
@@ -2242,7 +2287,7 @@ useWindowTitle(
       <h1 class="text-xl font-semibold">
         {{ isEdit ? t('purchase_invoice.title_edit') : t('purchase_invoice.title_new') }}
       </h1>
-      <RouterLink to="/purchase-invoices" class="text-sm text-neutral-600 hover:text-primary-700">
+      <RouterLink :to="listPath" data-test="purchase-editor-back-to-list" class="text-sm text-neutral-600 hover:text-primary-700">
         {{ t('purchase_invoice.back_to_list') }}
       </RouterLink>
     </header>
@@ -3710,9 +3755,15 @@ useWindowTitle(
 
       <!-- Submit bar — sticky bottom -->
       <div data-test="purchase-editor-submit-bar" class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm flex flex-wrap items-center justify-between gap-2 max-md:sticky max-md:bottom-[calc(var(--app-footer-height,0px)+0.5rem)] max-md:z-10 max-md:p-2 max-md:shadow-lg">
-        <RouterLink to="/purchase-invoices" data-test="purchase-editor-back" class="px-4 h-10 inline-flex items-center text-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors max-md:hidden">
+        <RouterLink :to="listPath" data-test="purchase-editor-back" class="px-4 h-10 inline-flex items-center text-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors max-md:hidden">
           ← {{ t('purchase_invoice.actions.back') }}
         </RouterLink>
+        <label v-if="openNextAvailable" data-test="purchase-editor-open-next"
+          :title="t('purchase_invoice.actions.open_next_hint')"
+          class="ml-auto inline-flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-700 cursor-pointer select-none whitespace-nowrap max-md:order-last max-md:ml-0 max-md:w-full max-md:justify-center">
+          <input v-model="openNextAfterSave" type="checkbox" class="h-3.5 w-3.5 rounded border-neutral-300 text-primary-600 cursor-pointer" />
+          {{ t('purchase_invoice.actions.open_next') }}
+        </label>
         <div class="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
           <button v-if="editorPosting.canPost.value" type="button" :disabled="submitting" data-test="save-and-post"
             :title="t('accounting.editor_posting.save_and_post_hint_purchase')"

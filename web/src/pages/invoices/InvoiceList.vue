@@ -1116,7 +1116,8 @@ const listNav = useListNavigationSource('invoices', () => ({
   page: page.value,
   pages: pages.value,
   params: loadedParams as Record<string, unknown>,
-}), () => route.fullPath, () => supplierStore.currentSupplierId)
+}), () => route.fullPath, () => supplierStore.currentSupplierId,
+  { detailRoutes: ['invoice-detail', 'invoice-edit'] })
 
 // Sync filtrů s URL query (stejný pattern jako PurchaseInvoiceList) — detekuje menu
 // link click přes route.query change z !empty na empty → reset.
