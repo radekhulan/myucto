@@ -1460,6 +1460,12 @@ final class OtherItemService
                 WHERE id = ? AND supplier_id = ? AND other_item_id = ? FOR UPDATE');
             $payment->execute([$allocationId, $supplierId, $id]);
             $paymentRow = $payment->fetch(PDO::FETCH_ASSOC);
+            // Vyrovnání zápisem nese rozpad řádku deníku (i eurový zápočet s fx_entry_id);
+            // ruší ho OtherItemOffsetService, aby interní doklad zápočtu zůstal ve shodě s deníkem.
+            if ($paymentRow !== false && $paymentRow['journal_allocation_id'] !== null) {
+                throw new OtherItemException('offset_use_detach',
+                    'Vyrovnání zápisem zrušte v detailu položky (odebráním přiřazení nebo stornem interního dokladu zápočtu).', 409);
+            }
             if ($paymentRow !== false && $paymentRow['fx_entry_id'] !== null) {
                 if ($paymentRow['reversed_on'] !== null) {
                     throw new OtherItemException('payment_already_reversed', 'Úhrada už byla stornována.', 409);
@@ -1474,11 +1480,6 @@ final class OtherItemService
                     VALUES (?, ?, ?)')->execute([$supplierId, (int) $paymentRow['bank_transaction_id'], $id]);
                 if ($ownTx) $pdo->commit();
                 return $this->get($supplierId, $id);
-            }
-            // Vyrovnání zápisem nese rozpad řádku deníku; ruší ho OtherItemOffsetService.
-            if ($paymentRow !== false && $paymentRow['journal_allocation_id'] !== null) {
-                throw new OtherItemException('offset_use_detach',
-                    'Vyrovnání zápisem zrušte v detailu položky (odebráním přiřazení nebo stornem interního dokladu zápočtu).', 409);
             }
             // Dimenze, které úhrada od položky převzala; po odpojení se z jejích řádků odeberou.
             $itemDims = (new DimensionDefaults($this->db))->effectiveDimensions($supplierId, 'other_item', $id);

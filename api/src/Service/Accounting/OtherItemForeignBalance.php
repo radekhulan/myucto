@@ -144,9 +144,12 @@ final class OtherItemForeignBalance
                 if ($origin === null || self::usesAccountValuation($origin['account_code'])) continue;
                 $position = $this->balance($supplierId, $item, $origin, $date, $exclude, $currentRead);
                 $lineIds = [...$origin['line_ids'], ...$position['valuation_line_ids']];
-                $paymentSide = $item['side'] === 'receivable' ? 'credit' : 'debit';
+                // Zápis úhrady patří položce na obou stranách jejího účtu (zápočet nese kurzový
+                // rozdíl položky i na opačné straně), stejně jako ho sčítá balance().
                 foreach ($position['payment_entry_ids'] as $entryId) {
-                    array_push($lineIds, ...($payments[$entryId][$origin['account_id']][$paymentSide] ?? []));
+                    foreach ($payments[$entryId][$origin['account_id']] ?? [] as $sideLines) {
+                        array_push($lineIds, ...$sideLines);
+                    }
                 }
                 $id = (int) $item['id'];
                 $case = [['kind' => 'document', 'doc_type' => 'other_item', 'doc_id' => $id]];
@@ -251,8 +254,7 @@ final class OtherItemForeignBalance
         foreach ($this->effectivePayments($supplierId, $id, (int) $origin['account_id'], $paymentSide, $date, $lock) as $payment) {
             $nominal = JournalLineAmount::cents($payment['amount']);
             if ($payment['principal_czk'] === null || $payment['journal_entry_id'] === null || $payment['posted_at'] === null
-                || $payment['source_type'] !== 'bank' || (int) $payment['source_id'] !== (int) $payment['bank_transaction_id']
-                || $payment['bank_transaction_id'] === null || $payment['entry_date'] !== $payment['payment_on']
+                || !self::provenSource($payment) || $payment['entry_date'] !== $payment['payment_on']
                 || ($payment['reversed_by'] !== null && ($payment['reversed_entry_date'] === null || $payment['reversed_entry_date'] <= $date))) {
                 throw self::unproven($id);
             }
@@ -281,21 +283,47 @@ final class OtherItemForeignBalance
             'payment_entry_ids' => $paymentEntries, 'valuation_line_ids' => $valuationLines];
     }
 
+    /**
+     * Úhrady položky účinné k datu. Účetní hodnota úhrady se dokládá saldem řádků s eurovou
+     * stopou na účtu položky v zápisu úhrady: strana úhrady mínus opačná strana. Zápis banky
+     * nese jen stranu úhrady, zápočet ({@see OtherItemOffsetService}) může nést i kurzový
+     * rozdíl na opačné straně (eurová stopa s nulovou cizí částkou).
+     */
     private function effectivePayments(int $supplierId, int $id, int $accountId, string $side, string $date, bool $lock): array
     {
-        $stmt = $this->db->pdo()->prepare("SELECT a.amount, a.principal_czk, a.bank_transaction_id, a.payment_on,
+        $stmt = $this->db->pdo()->prepare("SELECT a.amount, a.principal_czk, a.bank_transaction_id, a.cash_document_id,
+            a.journal_allocation_id, ja.entry_id AS settlement_entry_id, a.payment_on,
             e.id AS journal_entry_id, e.entry_date, e.source_type, e.source_id, e.posted_at, e.reversed_by, r.entry_date AS reversed_entry_date,
-            COALESCE((SELECT SUM(l.signed_amount) FROM journal_entry_lines l WHERE l.supplier_id = e.supplier_id
-                AND l.entry_id = e.id AND l.account_id = ? AND l.side = ? AND l.currency_code = 'EUR'), 0) AS ledger_czk,
-            COALESCE((SELECT SUM(l.signed_amount_foreign) FROM journal_entry_lines l WHERE l.supplier_id = e.supplier_id
-                AND l.entry_id = e.id AND l.account_id = ? AND l.side = ? AND l.currency_code = 'EUR'), 0) AS ledger_foreign
+            COALESCE((SELECT SUM(CASE WHEN l.side = ? THEN l.signed_amount ELSE -l.signed_amount END) FROM journal_entry_lines l
+                WHERE l.supplier_id = e.supplier_id AND l.entry_id = e.id AND l.account_id = ? AND l.currency_code = 'EUR'), 0) AS ledger_czk,
+            COALESCE((SELECT SUM(CASE WHEN l.side = ? THEN l.signed_amount_foreign ELSE -l.signed_amount_foreign END) FROM journal_entry_lines l
+                WHERE l.supplier_id = e.supplier_id AND l.entry_id = e.id AND l.account_id = ? AND l.currency_code = 'EUR'), 0) AS ledger_foreign
             FROM other_item_allocations a
             LEFT JOIN journal_entries e ON e.supplier_id = a.supplier_id AND e.id = a.fx_entry_id
             LEFT JOIN journal_entries r ON r.supplier_id = e.supplier_id AND r.id = e.reversed_by
+            LEFT JOIN journal_settlement_allocations ja ON ja.supplier_id = a.supplier_id AND ja.id = a.journal_allocation_id
             WHERE a.supplier_id = ? AND a.other_item_id = ? AND a.payment_on <= ?
               AND (a.reversed_on IS NULL OR a.reversed_on > ?) ORDER BY a.id" . ($lock ? ' FOR UPDATE' : ''));
-        $stmt->execute([$accountId, $side, $accountId, $side, $supplierId, $id, $date, $date]);
+        $stmt->execute([$side, $accountId, $side, $accountId, $supplierId, $id, $date, $date]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Doložený zdroj eurové úhrady: bankovní pohyb zaúčtovaný vlastním zápisem, nebo zápočet,
+     * jehož rozpad řádku na položku leží v tomtéž ručním zápisu (interní doklad zápočtu
+     * nebo přiřazený zápis s eurovou stopou).
+     *
+     * @param array<string,mixed> $payment
+     */
+    private static function provenSource(array $payment): bool
+    {
+        if ($payment['bank_transaction_id'] !== null) {
+            return $payment['source_type'] === 'bank' && $payment['journal_allocation_id'] === null
+                && (int) $payment['source_id'] === (int) $payment['bank_transaction_id'];
+        }
+        return $payment['journal_allocation_id'] !== null && $payment['cash_document_id'] === null
+            && $payment['source_type'] === 'manual'
+            && (int) $payment['settlement_entry_id'] === (int) $payment['journal_entry_id'];
     }
 
     private function effectiveValuations(int $supplierId, int $id, string $date, ?int $excludedSourceId, bool $lock): array

@@ -298,12 +298,17 @@ final class InternalDocumentService
      * Zaúčtuje koncept ručním zápisem deníku. Číslo dokladu, zápis i stav hlavičky
      * vznikají v jedné transakci; odvolanou transakci zopakuje celou.
      *
+     * Cizoměnovou stopu řádku (`currency_code`, `fx_rate`, `amount_foreign`) koncept neukládá;
+     * dodá ji jen systémový volající, který doklad zakládá a hned zaúčtovává (zápočet eurové
+     * ostatní položky, {@see OtherItemOffsetService}), podle pořadí řádku konceptu.
+     *
      * @param array<string,mixed> $audit user_id, posted_by, ip, user_agent
+     * @param array<int,array{currency_code:string, fx_rate:float, amount_foreign:float}> $foreignTrace pořadí řádku => stopa
      */
-    public function post(int $supplierId, int $id, array $audit): array
+    public function post(int $supplierId, int $id, array $audit, array $foreignTrace = []): array
     {
         $pdo = $this->db->pdo();
-        TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $id, $audit): void {
+        TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $id, $audit, $foreignTrace): void {
             $ownTx = !$pdo->inTransaction();
             if ($ownTx) $pdo->beginTransaction();
             try {
@@ -327,6 +332,13 @@ final class InternalDocumentService
                     $links = $this->manualEntries->normalizeLinks($supplierId, $doc['document_links']);
                 } catch (ManualJournalEntryException $e) {
                     throw new InternalDocumentException($e->errorCode, $e->getMessage(), $e->httpStatus);
+                }
+                foreach ($foreignTrace as $position => $trace) {
+                    if (!isset($lines[$position])) {
+                        throw new \LogicException('Cizoměnová stopa míří na neexistující řádek dokladu.');
+                    }
+                    $lines[$position] = FxSettlementPosting::withFxTrace($lines[$position],
+                        $trace['currency_code'], $trace['fx_rate'], $trace['amount_foreign']);
                 }
                 $entryDate = (string) $doc['entry_date'];
                 // Číslo z dřívějšího zaúčtování (zápis smazaný v deníku) se použije znovu.

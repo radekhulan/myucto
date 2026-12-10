@@ -3641,6 +3641,7 @@ final class Routes
             $g->delete('/other-items/{id:[0-9]+}/allocations/{allocation_id:[0-9]+}', [\MyInvoice\Action\Accounting\OtherItemAction::class, 'unallocate']);
             $g->get   ('/other-items/{id:[0-9]+}/offset',       [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'context']);
             $g->get   ('/other-items/{id:[0-9]+}/offset/lines', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'lines']);
+            $g->get   ('/other-items/{id:[0-9]+}/offset/preview', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'preview']);
             $g->post  ('/other-items/{id:[0-9]+}/offset',       [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'create']);
             $g->post  ('/other-items/{id:[0-9]+}/offset/attach', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'attach']);
             $g->delete('/other-items/{id:[0-9]+}/offset/{allocation_id:[0-9]+}', [\MyInvoice\Action\Accounting\OtherItemOffsetAction::class, 'detach']);

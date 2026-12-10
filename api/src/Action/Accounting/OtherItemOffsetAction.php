@@ -21,6 +21,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *
  *   GET    /api/accounting/other-items/{id}/offset                         — účet položky, zbývá, předvolby protiúčtu
  *   GET    /api/accounting/other-items/{id}/offset/lines?q=                 — volné řádky deníku na účtu položky
+ *   GET    /api/accounting/other-items/{id}/offset/preview?date=&amount=&account_id= — kurz a kurzový rozdíl eurového zápočtu
  *   POST   /api/accounting/other-items/{id}/offset                         — zápočet novým interním dokladem
  *   POST   /api/accounting/other-items/{id}/offset/attach                  — přiřazení existujícího řádku deníku
  *   DELETE /api/accounting/other-items/{id}/offset/{allocation_id}         — odebrání přiřazení (zápis zůstává)
@@ -48,6 +49,17 @@ final class OtherItemOffsetAction
     {
         if (!$this->requirePermission($request, $response, 'other_items', AccessLevel::READ, $err)) return $err;
         return $this->run($response, fn () => $this->offsets->context($this->currentSupplierId($request), (int) $args['id']));
+    }
+
+    public function preview(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requirePermission($request, $response, 'other_items', AccessLevel::READ, $err)) return $err;
+        $q = $request->getQueryParams();
+        return $this->run($response, fn () => $this->offsets->preview($this->currentSupplierId($request), (int) $args['id'], [
+            'date'       => $q['date'] ?? null,
+            'amount'     => $q['amount'] ?? null,
+            'account_id' => $q['account_id'] ?? null,
+        ]));
     }
 
     public function lines(Request $request, Response $response, array $args): Response

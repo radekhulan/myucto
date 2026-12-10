@@ -1388,7 +1388,9 @@ final class PostingService
             throw new PostingException('period_not_open', 'Období storna je "' . $period['status'] . '" — storno nelze zaúčtovat.');
         }
 
-        if ($original['source_type'] === 'bank' && $original['source_id'] !== null) {
+        // Eurová úhrada ostatní položky (banka i zápočet interním dokladem nebo přiřazeným
+        // zápisem) se ruší jen celým zápisem a ne zpětně pod pozdější úhradou či přeceněním.
+        if (in_array($original['source_type'], ['bank', 'manual'], true)) {
             $fx = $pdo->prepare('SELECT other_item_id, payment_on FROM other_item_allocations
                 WHERE supplier_id = ? AND fx_entry_id = ? AND reversed_on IS NULL');
             $fx->execute([$supplierId, $entryId]);

@@ -1319,7 +1319,8 @@
         "2413_accounting_setup_decisions.sql",
         "2414_internal_document_schedules.sql",
         "2415_ai_raw_confidence_and_queue_cleanup.sql",
-        "2416_automation_recommendation_state.sql"
+        "2416_automation_recommendation_state.sql",
+        "2417_other_item_euro_offset.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -11997,7 +11998,7 @@
             "checks": {
                 "chk_other_allocation_amounts": "`amount` >= 0 and `interest_amount` >= 0 and `fee_amount` >= 0 and `amount` + `interest_amount` + `fee_amount` > 0",
                 "chk_other_allocation_target": "(`bank_transaction_id` is not null) + (`cash_document_id` is not null) + (`journal_allocation_id` is not null) = 1",
-                "chk_other_item_fx_allocation": "`fx_entry_id` is null and `principal_czk` is null or `fx_entry_id` is not null and `bank_transaction_id` is not null and `principal_czk` is not null and `principal_czk` >= 0"
+                "chk_other_item_fx_allocation": "`fx_entry_id` is null and `principal_czk` is null or `fx_entry_id` is not null and (`bank_transaction_id` is not null or `journal_allocation_id` is not null) and `principal_czk` is not null and `principal_czk` >= 0"
             }
         },
         "other_item_auto_match_blocks": {
