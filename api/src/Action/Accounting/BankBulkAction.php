@@ -6,10 +6,8 @@ namespace MyInvoice\Action\Accounting;
 
 use MyInvoice\Action\Bank\BankPaymentCandidatesAction;
 use MyInvoice\Action\Bank\BankStatementAction;
-use MyInvoice\Bootstrap;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
-use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\AccountingBulkItemRepository;
@@ -24,6 +22,7 @@ use MyInvoice\Service\Accounting\Bank\BankBulkService;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\IpMatcher;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -176,7 +175,9 @@ final class BankBulkAction
             return Json::ok($response, ['job_id' => $jobId, 'status' => 'completed'], 201);
         }
         $jobId = $this->createJob($request, $supplierId, $params);
-        $this->spawn($jobId);
+        if (($failure = $this->spawn($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         return Json::ok($response, ['job_id' => $jobId, 'status' => 'queued'], 201);
     }
 
@@ -210,7 +211,9 @@ final class BankBulkAction
             return Json::ok($response, ['job_id' => $jobId, 'status' => 'completed'], 201);
         }
         $jobId = $this->createJob($request, $supplierId, $params);
-        $this->spawn($jobId);
+        if (($failure = $this->spawn($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         return Json::ok($response, ['job_id' => $jobId, 'status' => 'queued'], 201);
     }
 
@@ -394,14 +397,9 @@ final class BankBulkAction
         return $jobId;
     }
 
-    private function spawn(int $jobId): void
+    private function spawn(int $jobId): ?BackgroundSpawnFailure
     {
-        BackgroundProcess::spawnPhp(
-            Bootstrap::rootDir() . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            Bootstrap::rootDir(),
-        );
+        return BackgroundProcess::startImportWorker($this->jobs, $jobId);
     }
 
     /** @param array{changed:int, skipped:int, failed:int} $counts */

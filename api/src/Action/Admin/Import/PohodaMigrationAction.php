@@ -280,8 +280,8 @@ final class PohodaMigrationAction extends AbstractMigrationAction
             return ['job' => $this->jobs->find($jobId, $supplierId), 'spawn' => true];
         });
         $job = $result['job'];
-        if ($result['spawn'] && $job !== null) {
-            $this->spawnWorker((int) $job['id']);
+        if ($result['spawn'] && $job !== null && $this->spawnWorker((int) $job['id']) !== null) {
+            $job = $this->jobs->find((int) $job['id'], $supplierId);
         }
         $meta = PohodaUploads::meta($supplierId, $token);
         $running = $job !== null && in_array($job['status'], ['queued', 'running'], true);
@@ -413,7 +413,9 @@ final class PohodaMigrationAction extends AbstractMigrationAction
         if ($jobId instanceof Response) {
             return $jobId;
         }
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         $this->logger->log('import.pohoda_started', $userId, 'import_job', $jobId, ['mode' => $mode, 'years' => $years, 'kind' => $kind] + ($acceptDifferences ? ['accept_differences' => true] : []) + ($relinkOnly ? ['relink_only' => true] : []),
             $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
 

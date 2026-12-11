@@ -14,6 +14,7 @@ use MyInvoice\Service\Cron\CronDispatcher;
 use MyInvoice\Service\Cron\CronHealth;
 use MyInvoice\Service\Cron\CronJobGate;
 use MyInvoice\Service\Cron\CronScheduleMode;
+use MyInvoice\Service\ProcessSpawnSupport;
 use MyInvoice\Service\System\Schema\SchemaIntegrityService;
 use MyInvoice\Service\Update\VersionService;
 use PDO;
@@ -69,7 +70,7 @@ final class EnvironmentCheckService
      * @var list<string>
      */
     public const PREFLIGHT_CHECKS = [
-        'php_version', 'php_extensions', 'php_extensions_optional',
+        'php_version', 'php_extensions', 'php_extensions_optional', 'process_spawn',
         'memory_limit', 'upload_limits', 'date_timezone', 'timezone_alignment', 'opcache', 'app_url',
         'db_version', 'db_charset', 'db_max_allowed_packet', 'db_sql_mode',
         'redis', 'disk_space', 'writable_paths', 'migrations_pending',
@@ -277,6 +278,7 @@ final class EnvironmentCheckService
             'missing_required' => $missing,
             'missing_optional' => $missingOptional,
             'sodium_fallback'  => !extension_loaded('sodium') && class_exists(\ParagonIE_Sodium_Compat::class),
+            'process_spawn_disabled' => ProcessSpawnSupport::disabledFunctions(),
             'ini'              => [
                 'memory_limit'        => (string) ini_get('memory_limit'),
                 'max_execution_time'  => (string) ini_get('max_execution_time'),
@@ -711,6 +713,19 @@ final class EnvironmentCheckService
                 'missing'          => array_values($missingOpt),
                 'sodium_fallback'  => (bool) ($php['sodium_fallback'] ?? false),
             ]
+        );
+
+        // Webové PHP musí smět spouštět procesy, jinak se nerozběhne žádná úloha
+        // na pozadí (importy, exporty, ruční spuštění cronu, aktualizace). CLI
+        // php.ini to často povoluje, takže crony z crontabu problém zakryjí.
+        $spawnDisabled = $php['process_spawn_disabled'] ?? null;
+        $checks[] = $this->check(
+            'process_spawn',
+            !is_array($spawnDisabled) ? self::STATUS_SKIP : ($spawnDisabled === [] ? self::STATUS_OK : self::STATUS_FAIL),
+            is_array($spawnDisabled) ? implode(', ', $spawnDisabled) : '?',
+            implode(', ', ProcessSpawnSupport::requiredFunctions((string) ($system['os'] ?? PHP_OS_FAMILY))),
+            '04_Instalace_Nativni',
+            ['disabled' => is_array($spawnDisabled) ? array_values($spawnDisabled) : []]
         );
 
         $memory = self::iniBytes((string) ($ini['memory_limit'] ?? ''));

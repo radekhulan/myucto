@@ -980,9 +980,13 @@ async function startBatchWorker(): Promise<void> {
   if (!batchId || batchWorkerBusy()) return
   startingBatchWorker.value = true
   try {
-    await payrollApi.runDocumentBatch(batchId)
-    batchWorkerStartedAt.value = Date.now()
-    toast.success(t('payroll.documents.batch_worker_started'))
+    const batch = await payrollApi.runDocumentBatch(batchId)
+    if (batch.worker_start_error) {
+      toast.error(batch.worker_start_error.message)
+    } else {
+      batchWorkerStartedAt.value = Date.now()
+      toast.success(t('payroll.documents.batch_worker_started'))
+    }
     await loadDocumentBatch(true)
   } catch (error) {
     toast.error(apiErrorMessage(error, t('payroll.documents.batch_worker_start_failed')))

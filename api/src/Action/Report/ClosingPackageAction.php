@@ -122,7 +122,9 @@ final class ClosingPackageAction
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $userId = (int) ($user['id'] ?? 0);
         $jobId = $this->jobs->create($sid, 'closing_package', $params, $userId);
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
 
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log('reports.closing_package_started', $userId, 'import_job', $jobId, $params,
@@ -287,14 +289,8 @@ final class ClosingPackageAction
         return ($job['source'] ?? null) === 'closing_package' ? $job : null;
     }
 
-    private function spawnWorker(int $jobId): void
+    private function spawnWorker(int $jobId): ?\MyInvoice\Service\BackgroundSpawnFailure
     {
-        $rootDir = \MyInvoice\Bootstrap::rootDir();
-        \MyInvoice\Service\BackgroundProcess::spawnPhp(
-            $rootDir . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            \MyInvoice\Infrastructure\Config\RuntimePaths::log('import-worker.log'),
-            $rootDir,
-        );
+        return \MyInvoice\Service\BackgroundProcess::startImportWorker($this->jobs, $jobId);
     }
 }

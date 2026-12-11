@@ -7716,6 +7716,8 @@ export interface PayrollDocumentBatch {
   /** Položka čeká déle než tick workeru — fronta stojí (chybí cron). */
   worker_stalled?: boolean
   waiting_since?: string | null
+  /** Worker se nepodařilo spustit (např. zakázaný exec); dávku pak doběhne cron. */
+  worker_start_error?: { code: string, message: string }
 }
 
 export interface PayrollDocumentBatchItem {

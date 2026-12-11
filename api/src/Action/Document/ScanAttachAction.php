@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Document;
 
-use MyInvoice\Bootstrap;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
-use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Repository\ScanBatchRepository;
@@ -15,6 +13,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\Document\DocumentViewerResolver;
 use MyInvoice\Service\Document\ScanAttach\ScanAttachJobService;
 use MyInvoice\Service\Document\ScanAttach\ScanBatchService;
@@ -295,7 +294,9 @@ final class ScanAttachAction
         if (!is_file($dir . '/blob') && !is_file($dir . '/manifest.jsonl')) {
             return Json::error($response, 'no_files', 'Dávka neobsahuje žádné soubory.', 409);
         }
-        $this->spawn((int) $job['id']);
+        if (($failure = $this->spawn((int) $job['id'])) !== null) {
+            return $failure->respond($response);
+        }
         $this->logger->log('documents.scan_attach_started', $this->userId($request), 'import_job', (int) $job['id'],
             $job['params'] ?? [], $this->clientIp($request), $request->getHeaderLine('User-Agent'), $sid);
         return Json::ok($response, ['job_id' => (int) $job['id'], 'status' => 'queued']);
@@ -333,7 +334,9 @@ final class ScanAttachAction
         if (!$this->batches->requeue($sid, (int) $job['id'])) {
             return Json::error($response, 'not_resumable', 'Dávku teď nelze znovu spustit (ještě běží).', 409);
         }
-        $this->spawn((int) $job['id']);
+        if (($failure = $this->spawn((int) $job['id'])) !== null) {
+            return $failure->respond($response);
+        }
         return Json::ok($response, ['job_id' => (int) $job['id'], 'status' => 'queued']);
     }
 
@@ -463,14 +466,9 @@ final class ScanAttachAction
         return is_string($ip) && $ip !== '' ? $ip : null;
     }
 
-    private function spawn(int $jobId): void
+    private function spawn(int $jobId): ?BackgroundSpawnFailure
     {
-        BackgroundProcess::spawnPhp(
-            Bootstrap::rootDir() . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            Bootstrap::rootDir(),
-        );
+        return BackgroundProcess::startImportWorker($this->jobs, $jobId);
     }
 
     /**

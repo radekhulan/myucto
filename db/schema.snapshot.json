@@ -1324,6 +1324,7 @@
         "2418_other_item_fx_shared_entry.sql",
         "2419_vat_s74b_external.sql",
         "2420_invoice_import_pairing_symbol.sql",
+        "2421_property_group_kind_marital_foreign.sql",
         "2422_nonprofit_tax_draft_carry_proposals.sql"
     ],
     "tables": {
@@ -24378,7 +24379,7 @@
                 "fk_property_group_revision": "(supplier_id, revision_id) -> property_revisions (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
-                "chk_property_group_kind": "`kind` in ('single','coownership_share','marital_community')"
+                "chk_property_group_kind": "`kind` in ('single','coownership_share','marital_community','marital_foreign')"
             }
         },
         "property_revision_identifiers": {

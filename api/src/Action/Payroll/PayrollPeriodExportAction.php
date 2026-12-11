@@ -196,11 +196,9 @@ final class PayrollPeriodExportAction
         if ($job === null) {
             return Json::error($response, 'not_found', 'Job exportu mezd nebyl nalezen.', 404);
         }
-        if ((string) $job['status'] !== 'completed') {
-            $this->spawnWorker($supplierId, $jobId);
-        }
+        $failure = (string) $job['status'] !== 'completed' ? $this->spawnWorker($supplierId, $jobId) : null;
 
-        return Json::ok($response, $this->jobPayload($supplierId, $job))
+        return Json::ok($response, $this->jobPayload($supplierId, $job) + self::workerStartError($failure))
             ->withHeader('Cache-Control', 'private, no-store')
             ->withHeader('Pragma', 'no-cache');
     }
@@ -386,7 +384,7 @@ final class PayrollPeriodExportAction
         // nepovede (chybí PHP CLI, zamčený worker), job doběhne cronem. Není to
         // tedy duplicitní spuštění omylem, ale dvě cesty k jedné frontě, kterou
         // stejně serializuje zámek souboru ve workeru.
-        $this->spawnWorker($supplierId, (int) $job['id']);
+        $failure = $this->spawnWorker($supplierId, (int) $job['id']);
         $this->activity->log(
             'payroll.period_export_queued',
             $userId,
@@ -404,20 +402,20 @@ final class PayrollPeriodExportAction
             $supplierId,
         );
 
-        return Json::ok($response, $this->jobPayload($supplierId, $job), 202)
+        return Json::ok($response, $this->jobPayload($supplierId, $job) + self::workerStartError($failure), 202)
             ->withHeader('Cache-Control', 'private, no-store')
             ->withHeader('Pragma', 'no-cache');
     }
 
     /**
      * Odpálí worker na pozadí (vzor ClosingPackageAction::spawnWorker).
-     * Návratovou hodnotu schválně neřešíme: neúspěšný spawn není chyba
-     * požadavku, job zůstává ve frontě a doběhne ho cron.
+     * Neúspěšný spawn není chyba požadavku: job zůstává ve frontě a doběhne
+     * ho cron. Důvod se ale nezamlčí, vrací se v `worker_start_error`.
      */
-    private function spawnWorker(int $supplierId, int $jobId): void
+    private function spawnWorker(int $supplierId, int $jobId): ?\MyInvoice\Service\BackgroundSpawnFailure
     {
         $rootDir = \MyInvoice\Bootstrap::rootDir();
-        \MyInvoice\Service\BackgroundProcess::spawnPhp(
+        return \MyInvoice\Service\BackgroundProcess::start(
             $rootDir . '/api/bin/payroll-period-export-worker.php',
             ['--supplier-id=' . $supplierId, '--job-id=' . $jobId],
             \MyInvoice\Infrastructure\Config\RuntimePaths::log(
@@ -425,6 +423,12 @@ final class PayrollPeriodExportAction
             ),
             $rootDir,
         );
+    }
+
+    /** @return array{worker_start_error?: array{code:string, message:string}} */
+    private static function workerStartError(?\MyInvoice\Service\BackgroundSpawnFailure $failure): array
+    {
+        return $failure === null ? [] : ['worker_start_error' => $failure->toArray()];
     }
 
     /** @param array<string,mixed> $job

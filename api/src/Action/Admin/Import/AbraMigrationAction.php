@@ -99,7 +99,9 @@ final class AbraMigrationAction extends AbstractMigrationAction
             if ($pdo->inTransaction()) $pdo->rollBack();
             return Json::error($response, 'job_failed', 'Převod ceníku se nepodařilo spustit.', 500);
         }
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         return Json::ok($response, ['job_id' => $jobId], 202);
     }
 
@@ -146,7 +148,9 @@ final class AbraMigrationAction extends AbstractMigrationAction
             if ($pdo->inTransaction()) $pdo->rollBack();
             return Json::error($response, 'job_failed', 'Převod se nepodařilo spustit.', 500);
         }
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         return Json::ok($response, ['job_id' => $jobId], 202);
     }
 }

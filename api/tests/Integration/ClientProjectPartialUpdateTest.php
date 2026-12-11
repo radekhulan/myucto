@@ -115,10 +115,20 @@ final class ClientProjectPartialUpdateTest extends StockTestCase
     {
         [$sid, $clientId] = $this->seededClient();
 
-        $res = $this->updateClient($sid, $clientId, ['company_name' => '']);
+        $res = $this->updateClient($sid, $clientId, ['company_name' => '', 'first_name' => '', 'last_name' => '']);
 
         self::assertSame(400, $res->getStatusCode());
         self::assertSame(['company_name'], array_keys($this->body($res)['error']['fields']));
+    }
+
+    public function testClientWithoutCompanyNameIsNamedAfterThePerson(): void
+    {
+        [$sid, $clientId] = $this->seededClient();
+
+        $res = $this->updateClient($sid, $clientId, ['company_name' => '']);
+
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+        self::assertSame('Jan Testovací', $this->clientRow($clientId)['company_name']);
     }
 
     public function testProjectPartialPutKeepsOmittedFieldsAndBillingEmails(): void

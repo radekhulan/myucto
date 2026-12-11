@@ -7,6 +7,7 @@ namespace MyInvoice\Repository;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AdvancePaidAccount;
 use MyInvoice\Service\Accounting\PartnerSettlementAccount;
+use MyInvoice\Service\Client\ClientDisplayName;
 use MyInvoice\Service\Client\ClientFieldLimits;
 use MyInvoice\Service\Client\VendorDuplicateFinder;
 use MyInvoice\Service\Invoice\InvoiceNumberFormat;
@@ -293,7 +294,7 @@ final class ClientRepository
 
     public function create(array $data, int $supplierId): int
     {
-        $data = ClientFieldLimits::fit($data);
+        $data = ClientFieldLimits::fit(ClientDisplayName::fill($data));
         $emailAttachIsdoc = ClientIsdocPreference::toDatabase($data['email_attach_isdoc'] ?? null);
         $countryId = $this->countryIdFromIso2((string) ($data['country_iso2'] ?? 'CZ'));
         $currencyId = $this->resolveCurrencyId($data, $supplierId);
@@ -625,7 +626,7 @@ final class ClientRepository
         if ($stored !== null) {
             $data = $this->mergeWithStored($stored, $data);
         }
-        $data = ClientFieldLimits::fit($data);
+        $data = ClientFieldLimits::fit(ClientDisplayName::fill($data));
 
         $emailAttachIsdoc = ClientIsdocPreference::toDatabase($data['email_attach_isdoc'] ?? null);
 

@@ -12,6 +12,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\Cron\BackupEncryption;
 use MyInvoice\Service\Export\Instance\InstanceExportException;
 use MyInvoice\Service\Export\Instance\InstanceExportJobStore;
@@ -122,6 +123,10 @@ final class InstanceExportAction
         if (!$spawned) {
             $this->jobs->markFailed($jobId, 'Nepodařilo se spustit proces exportu na pozadí (' . (string) $diag . ').');
             $this->log->error('Export instance: spawn workeru selhal', ['job_id' => $jobId, 'diag' => $diag]);
+            $failure = BackgroundProcess::failureFromDiag($diag);
+            if ($failure->code !== BackgroundSpawnFailure::CODE_FAILED) {
+                return $failure->respond($response);
+            }
             return Json::error($response, 'spawn_failed', 'Export se nepodařilo spustit na pozadí.', 500);
         }
 

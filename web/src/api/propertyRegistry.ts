@@ -2,7 +2,7 @@ import { api } from './client'
 
 export type PropertyKind = 'house' | 'unit' | 'service'
 export type Fraction = { num: string; den: string }
-export type Ownership = { group_key: string; kind: 'single' | 'coownership_share' | 'marital_community'; share: Fraction; members: number[]; title_ref: string }
+export type Ownership = { group_key: string; kind: 'single' | 'coownership_share' | 'marital_community' | 'marital_foreign'; share: Fraction; members: number[]; title_ref: string }
 export type PropertyRole = { client_id: number; role: 'payer' | 'representative' | 'delivery'; scopes: string[]; title_ref: string }
 export type Identifier = { kind: 'vs' | 'ss' | 'account' | 'text' | 'sipo_link'; value: string; payment_scope: string; source: 'manual' | 'import'; title_ref: string }
 export interface UnitState { unit_no: string; kind: string; active: boolean; attributes: Record<string, Fraction>; ownerships: Ownership[]; roles: PropertyRole[]; identifiers: Identifier[]; services: number[] }

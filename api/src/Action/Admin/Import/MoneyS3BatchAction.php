@@ -282,7 +282,9 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
             MoneyS3BatchUploads::store()->touch($supplierId, $item['token']);
         }
 
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         $this->logger->log('import.money_s3_batch_started', $userId, 'import_job', $jobId,
             $options->toArray() + ['companies' => count($items), 'filings' => count($filingIds)],
             $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));

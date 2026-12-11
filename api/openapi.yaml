@@ -1406,7 +1406,7 @@ paths:
       description: |
         `parent_id` je dům. Vlastnické účasti (`state.ownerships`) musí dát součtem přesně jeden celek
         (422 `property_ownership_incomplete`), `kind=single` jen jako jediná skupina, společné jmění manželů
-        (`marital_community`) má dva členy. Osoby (`members`, `roles[].client_id`) jsou kontakty firmy.
+        (`marital_community`) i manželé cizího práva (`marital_foreign`, v katastru MCP) mají dva členy. Osoby (`members`, `roles[].client_id`) jsou kontakty firmy.
         Ostatní pravidla jako u domu (`expected_revision` 0, `status`, idempotence).
         Jen v relaci nebo tokenem s plným zápisem (`system_write`); běžný token 403 `token_write_forbidden`.
         Právo `property.registry.manage` (zápis).
@@ -43575,10 +43575,10 @@ components:
       type: object
       additionalProperties: false
       required: [group_key, kind, share, members, title_ref]
-      description: Vlastnická účast. Součet `share` všech skupin jednotky je přesně 1/1; členové SJM podíl nenásobí.
+      description: Vlastnická účast. Součet `share` všech skupin jednotky je přesně 1/1; členové SJM ani MCP podíl nenásobí.
       properties:
         group_key: { type: string, pattern: '^[A-Za-z0-9_.-]{1,80}$' }
-        kind: { type: string, enum: [single, coownership_share, marital_community], description: '`single` jen jako jediná skupina, `marital_community` (SJM) má dva členy, ostatní jednoho' }
+        kind: { type: string, enum: [single, coownership_share, marital_community, marital_foreign], description: '`single` jen jako jediná skupina, `marital_community` (SJM) a `marital_foreign` (MCP, manželé cizího práva) mají dva členy, ostatní jednoho' }
         share: { $ref: '#/components/schemas/PropertyPublicRational' }
         members: { type: array, minItems: 1, maxItems: 2, items: { type: integer, minimum: 1 }, description: ID kontaktů firmy }
         title_ref: { type: string, maxLength: 2000, description: Nabývací titul }
@@ -58622,8 +58622,8 @@ components:
 
     ClientInput:
       type: object
-      required: [company_name, street, city, zip]
-      description: "Adresa (`street`, `city`, `zip`) není povinná u drobného zákazníka (`simplified_only: true`), ten místo ní musí mít `main_email` nebo `phone`."
+      required: [street, city, zip]
+      description: "Adresa (`street`, `city`, `zip`) není povinná u drobného zákazníka (`simplified_only: true`), ten místo ní musí mít `main_email` nebo `phone`. Povinná je `company_name`, nebo `first_name` či `last_name`: bez firmy se karta pojmenuje „Jméno Příjmení“."
       properties:
         simplified_only: { type: boolean, default: false, description: "Drobný zákazník bez adresy, jen pro zjednodušené daňové doklady (§ 30 ZDPH). Nelze kombinovat s `reverse_charge`. Při PUT vynechání zachová uloženou hodnotu; vypnutí vyžaduje adresu." }
         company_name: { type: string, maxLength: 190, description: "Delší textová pole než uvedené maxLength = 400 `validation_failed`." }
@@ -77261,6 +77261,7 @@ components:
           - single
           - coownership_share
           - marital_community
+          - marital_foreign
         share:
           type: object
           additionalProperties: false

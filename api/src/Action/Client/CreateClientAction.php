@@ -16,6 +16,7 @@ use MyInvoice\Service\Accounting\AdvancePaidAccount;
 use MyInvoice\Service\Accounting\PartnerSettlementAccount;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Ares\ClientBankAccountRegistrySynchronizer;
+use MyInvoice\Service\Client\ClientDisplayName;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Stock\StockException;
@@ -58,6 +59,7 @@ final class CreateClientAction
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
         }
+        $body = ClientDisplayName::fill($body);
         // Cenová hladina (1833) jen když ji tělo obsahuje; ověřit PŘED založením karty.
         $priceLevelId = null;
         if (array_key_exists('price_level_id', $body)) {

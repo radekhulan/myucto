@@ -118,14 +118,15 @@ final class MyuctoImportJobService extends AbstractImportJobService
 
     public function launch(int $id): void
     {
-        if (!BackgroundProcess::spawnPhp(
+        $failure = BackgroundProcess::start(
             Bootstrap::rootDir() . '/api/bin/import-worker.php',
             ['--job-id=' . $id],
             RuntimePaths::log('import-worker.log'),
             Bootstrap::rootDir(),
-        )) {
+        );
+        if ($failure !== null) {
             $this->jobs->removeParams($id, ['password_enc']);
-            $this->jobs->markFailed($id, 'Worker importu nelze spustit. Ověřte dostupnost PHP CLI.');
+            $this->jobs->markFailed($id, $failure->message);
         }
     }
 

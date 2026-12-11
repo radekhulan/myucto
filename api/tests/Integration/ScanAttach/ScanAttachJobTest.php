@@ -27,6 +27,7 @@ use MyInvoice\Service\Document\ScanAttach\ScanTargetRegistry;
 use MyInvoice\Service\Document\ScanAttach\UploadedScanSource;
 use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Service\Import\LlmGatewayInterface;
+use MyInvoice\Service\ProcessSpawnSupport;
 use MyInvoice\Tests\Support\FakeLlmGateway;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -464,6 +465,33 @@ final class ScanAttachJobTest extends TestCase
 
         self::assertSame(409, $res->getStatusCode(), (string) $res->getBody());
         self::assertSame('too_many_batches', json_decode((string) $res->getBody(), true)['error']['code'] ?? null);
+    }
+
+    /**
+     * Webové PHP se zakázaným exec dávku nespustí. Dřív akce hlásila úspěch
+     * a dávka navždy visela ve stavu `queued`; teď vrátí chybu a dávku označí
+     * jako selhanou s hláškou, kterou direktivu upravit.
+     */
+    public function testFinishWithDisabledExecFailsTheBatchInsteadOfLeavingItQueued(): void
+    {
+        $this->jobId = $this->uploadingBatch();
+        $this->stage($this->jobId, ['sken.pdf' => $this->pdf('A')]);
+        ProcessSpawnSupport::overrideForTests('exec,system,passthru,shell_exec,proc_open,popen', 'Linux');
+        try {
+            $res = $this->c->get(ScanAttachAction::class)->finish(
+                $this->request($this->sid)->withMethod('POST'),
+                new Psr7Response(),
+                ['id' => $this->jobId],
+            );
+        } finally {
+            ProcessSpawnSupport::overrideForTests(null);
+        }
+
+        self::assertSame(500, $res->getStatusCode(), (string) $res->getBody());
+        self::assertSame('process_spawn_disabled', json_decode((string) $res->getBody(), true)['error']['code'] ?? null);
+        $job = $this->jobs()->find($this->jobId, $this->sid);
+        self::assertSame('failed', $job['status']);
+        self::assertSame(ProcessSpawnSupport::MESSAGE_POSIX, $job['last_error']);
     }
 
     /** Režim jednotlivých souborů má strop celkové velikosti dávky, ne jen počtu souborů. */

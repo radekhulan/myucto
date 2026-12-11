@@ -237,7 +237,7 @@ final class ErrorCatalog
         'Služba nepatří do této firmy.' => 'The service does not belong to this company.',
         'Soubor XLSX nelze načíst.' => 'The XLSX file could not be read.',
         'Soubor obsahuje neplatné řádky.' => 'The file contains invalid rows.',
-        'Součet vlastnických účastí musí být přesně jeden celek. Členové SJM podíl nenásobí.' => 'Ownership interests must total exactly one. Members of joint marital ownership do not multiply the share.',
+        'Součet vlastnických účastí musí být přesně jeden celek. Členové SJM ani MCP podíl nenásobí.' => 'Ownership interests must total exactly one. Members of a married couple (joint marital property or foreign-law spouses) do not multiply the share.',
         'Tento kód již registr používá.' => 'The registry already uses this code.',
         'Tento čekající podklad již byl vyřešen.' => 'This pending evidence has already been resolved.',
         'Uveďte platný okamžik včetně času a časového posunu. Samotné datum nestačí.' => 'Enter a valid instant including time and UTC offset. A date alone is insufficient.',
@@ -659,6 +659,11 @@ final class ErrorCatalog
         \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_NOT_EXTERNAL => 'Only a Corrected outside MyÚčto mark can be undone. A correction recorded in MyÚčto is reported in the return, fix any error with a supplementary return for its period.',
         \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_LATER_MOVEMENT => 'A later § 74b movement of this document (for example a restoration after payment) builds on this mark, so it cannot be undone. If the mark is wrong, correct the difference with a supplementary return for the period in which the deadline passed.',
         'Seznam purchase_invoice_ids musí obsahovat kladná celá čísla.' => 'The purchase_invoice_ids list must contain positive integers.',
+        \MyInvoice\Service\ProcessSpawnSupport::MESSAGE_POSIX => 'The web PHP may not start background processes: the exec function is disabled in the disable_functions directive of php.ini. Allow exec in the php.ini used by the web server (PHP-FPM) and restart PHP-FPM. Other functions (system, shell_exec, passthru, popen, proc_open) may stay disabled.',
+        \MyInvoice\Service\ProcessSpawnSupport::MESSAGE_WINDOWS => 'The web PHP may not start background processes: the exec or popen function is disabled in the disable_functions directive of php.ini. Allow both functions in the php.ini used by the web server (FastCGI) and recycle the IIS application pool.',
+        \MyInvoice\Service\BackgroundSpawnFailure::MESSAGE_NO_PHP_CLI_POSIX => 'PHP CLI binary not found. Install PHP CLI version ' . \MyInvoice\Service\PhpCliLocator::MIN_VERSION . ' or later and make sure the web process may run it; details are in the installation log.',
+        \MyInvoice\Service\BackgroundSpawnFailure::MESSAGE_NO_PHP_CLI_WINDOWS => 'PHP CLI binary not found. Set the path to php.exe; details are in the installation log.',
+        \MyInvoice\Service\BackgroundSpawnFailure::MESSAGE_FAILED => 'The background job could not be started. Details are in the installation log.',
     ];
 
     /**

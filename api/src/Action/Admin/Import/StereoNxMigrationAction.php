@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Admin\Import;
 
-use MyInvoice\Bootstrap;
 use MyInvoice\Action\Settings\SettingsAction;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Migration\StereoNx\StereoNxCompanyCompatibility;
@@ -12,7 +11,6 @@ use MyInvoice\Service\Migration\StereoNx\StereoNxCompanyProfile;
 use MyInvoice\Service\Migration\StereoNx\StereoNxAccountMappingService;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
-use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\ImportJobRepository;
@@ -370,12 +368,9 @@ final class StereoNxMigrationAction
             return Json::error($response, 'migration_required',
                 'Chybí databázová migrace pro převod ze Stereo NX. Spusťte php api/bin/migrate.php.', 503);
         }
-        BackgroundProcess::spawnPhp(
-            Bootstrap::rootDir() . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            Bootstrap::rootDir(),
-        );
+        if (($failure = BackgroundProcess::startImportWorker($this->jobs, $jobId)) !== null) {
+            return $failure->respond($response);
+        }
         return Json::ok($response, ['mode' => $mode, 'job_id' => $jobId, 'status' => 'queued'], 202);
     }
 

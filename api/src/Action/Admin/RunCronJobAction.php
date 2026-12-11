@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\Cron\CronCatalog;
 use MyInvoice\Service\System\ManagedModeGuard;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -67,14 +68,18 @@ final class RunCronJobAction
             return Json::error($response, 'not_found', 'Soubor cron skriptu chybí. Detail je v logu instalace.', 404);
         }
 
-        $phpBin = $this->resolveCliPhpBinary();
+        // Zakázané spouštění procesů (disable_functions) se hlásí zvlášť: jinak
+        // by vypadalo jako chybějící binárka a správce by hledal ve špatném místě.
+        $unavailable = BackgroundSpawnFailure::forCliUnavailable();
+        $phpBin = $unavailable === null ? $this->resolveCliPhpBinary() : null;
         if ($phpBin === null) {
-            return Json::error(
-                $response,
-                'no_php_cli',
-                'PHP CLI binárka nenalezena. Nastav prosím cestu k php.exe; detail je v logu instalace.',
-                500
-            );
+            $unavailable ??= BackgroundSpawnFailure::phpCliNotFound('php cli not found (PHP_BINARY=' . PHP_BINARY . ')');
+            $this->appendLog($this->logPath($script), sprintf(
+                "[%s] %s\n",
+                date('Y-m-d H:i:s'),
+                $unavailable->diag,
+            ));
+            return $unavailable->respond($response);
         }
 
         $logPath = $this->logPath($script);
@@ -106,6 +111,10 @@ final class RunCronJobAction
         );
 
         if (!$spawned) {
+            $failure = \MyInvoice\Service\BackgroundProcess::failureFromDiag($diag);
+            if ($failure->code !== BackgroundSpawnFailure::CODE_FAILED) {
+                return $failure->respond($response);
+            }
             return Json::error($response, 'spawn_failed', 'Nepodařilo se spustit skript na pozadí: ' . $diag, 500);
         }
 
