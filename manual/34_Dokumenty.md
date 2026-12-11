@@ -47,6 +47,9 @@ pod jinou neuvidíte.
      a každý soubor uloží samostatně,
    - **Nahrát jako jeden ZIP** nechá archiv jako jediný soubor ke stažení.
 4. Velké soubory a složky se nahrávají na pozadí. Průběh uvidíte v panelu úloh.
+   Soubor větší než limit jednoho dokumentu aplikace odmítne hned, ještě před přenosem.
+   Úloha na pozadí u každého přeskočeného souboru uvede název a důvod; když se nenahraje
+   žádný soubor, skončí stavem **Chyba**.
 
 **Jak poznáte, že je hotovo:** soubory se objeví v seznamu a ohlásí se hláška
 o počtu nahraných souborů. Co se nenahrálo, aplikace vypíše i s důvodem (například
@@ -173,7 +176,7 @@ Seznam filtrujete podle stavu (**Všechny stavy**). Prošlý termín je v seznam
 | Nelze nahrávat, mazat ani přesouvat | Máte oprávnění jen pro čtení | Požádejte správce o konkrétní právo k požadované akci |
 | **Nic nenalezeno** u dokumentu, který určitě máte | Sken bez textové vrstvy se neindexuje podle obsahu | Hledejte podle názvu nebo tagu, případně přidejte popis a tag |
 | Soubor se nenahrál (**nepodporovaný typ**, **spustitelný soubor**) | Typ se ověřuje podle obsahu a spustitelné soubory, HTML a SVG jsou z bezpečnostních důvodů odmítnuty | Soubor nenahrávejte, nebo ho zabalte jinak, než jako spustitelný obsah |
-| Soubor je **příliš velký** | Překročen limit velikosti souboru, který aplikace u nahrávání uvádí | Soubor zmenšete, nebo ho rozdělte |
+| Soubor je **příliš velký** | Překročen limit velikosti souboru, který aplikace u nahrávání uvádí | Soubor zmenšete nebo rozdělte, pošlete ho jinou cestou, případně požádejte správce o zvýšení limitu |
 | Náhled souboru se nezobrazí | Ostatní typy souborů se nabízejí jen ke stažení; velký textový soubor má náhled zkrácený | Soubor stáhněte tlačítkem **Stáhnout**, celý originál je vždy dostupný |
 | Cizí osobní dokument nevidím | Osobní dokumenty vidí běžný uživatel jen své | Požádejte superadministrátora; správce firmy cizí osobní dokumenty nevidí |
 | Koš po vysypání nechal několik dokladů | Doklady jsou navázané jinou agendou | Odpojte vazbu v jiné agendě a koš vysypejte znovu |

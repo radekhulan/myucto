@@ -145,6 +145,12 @@ final class DocumentJobsAction
             return Json::error($response, 'folder_not_found', 'Cílová složka nenalezena.', 404);
         }
 
+        $declaredSize = max(0, (int) ($body['size'] ?? 0));
+        $sizeLimit = $mode === 'single' ? $this->storage->maxFileBytes() : self::MAX_CHUNKED_BYTES;
+        if ($mode !== 'folder' && $declaredSize > $sizeLimit) {
+            return $this->tooLarge($response, $sizeLimit);
+        }
+
         $source = $mode === 'zip-explode' ? 'document_zip_import' : 'document_folder_import';
         $params = ['folder_id' => $folderId, 'chunked' => true, 'mode' => $mode];
         if ($mode === 'single') {
@@ -187,11 +193,21 @@ final class DocumentJobsAction
                 return Json::error($response, 'write_failed', 'Zápis chunku selhal.', 500);
             }
         }
-        if ((int) @filesize($blob) > self::MAX_CHUNKED_BYTES) {
+        $params = is_array($job['params'] ?? null) ? $job['params'] : [];
+        $sizeLimit = ($params['mode'] ?? '') === 'single' ? $this->storage->maxFileBytes() : self::MAX_CHUNKED_BYTES;
+        if ((int) @filesize($blob) > $sizeLimit) {
             @unlink($blob);
-            return Json::error($response, 'too_large', 'Soubor je příliš velký.', 413);
+            return $this->tooLarge($response, $sizeLimit);
         }
         return Json::ok($response, ['size' => (int) @filesize($blob)]);
+    }
+
+    private function tooLarge(Response $response, int $limit): Response
+    {
+        return Json::error($response, 'file_too_large', sprintf(
+            'Soubor je příliš velký, limit jednoho dokumentu je %d MB. Pošlete ho jinou cestou, nebo požádejte správce o zvýšení limitu.',
+            (int) floor($limit / 1_048_576),
+        ), 413);
     }
 
     /** POST /api/documents/upload/chunk-files?job_id=N  (multipart file[]+relpaths[]) — folder. */

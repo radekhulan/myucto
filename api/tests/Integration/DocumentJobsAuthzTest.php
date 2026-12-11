@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ImportJobRepository;
+use MyInvoice\Service\Document\DocumentStorage;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
@@ -137,5 +138,22 @@ final class DocumentJobsAuthzTest extends TestCase
 
         // Job musí pořád existovat (delete cizímu neprošel).
         self::assertNotNull($this->jobs->find($jobId, $this->supplierId), 'job nesmazán cizím uživatelem');
+    }
+
+    /** Soubor nad limitem jednoho dokumentu se odmítne už při startu, ne až po přenosu všech chunků. */
+    public function testUploadStartRejectsDeclaredSizeOverDocumentLimit(): void
+    {
+        $limit = Bootstrap::buildContainer()->get(DocumentStorage::class)->maxFileBytes();
+        $lastJob = (int) $this->db->pdo()->query('SELECT COALESCE(MAX(id), 0) FROM import_jobs')->fetchColumn();
+
+        $res = $this->action->uploadStart(
+            $this->req('POST', 'admin', $this->ownerId)->withParsedBody(['mode' => 'single', 'name' => 'zaloha.lzh', 'size' => $limit + 1]),
+            new Psr7Response(),
+        );
+
+        self::assertSame(413, $res->getStatusCode());
+        self::assertSame('file_too_large', $this->body($res)['error']['code'] ?? null);
+        self::assertStringContainsString((string) intdiv($limit, 1_048_576) . ' MB', (string) ($this->body($res)['error']['message'] ?? ''));
+        self::assertSame($lastJob, (int) $this->db->pdo()->query('SELECT COALESCE(MAX(id), 0) FROM import_jobs')->fetchColumn(), 'job nevznikl');
     }
 }

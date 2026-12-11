@@ -130,27 +130,12 @@ final class DocumentJobService
         }
         @unlink($zipPath);
 
-        $limit = self::megabytes($this->ingest->maxFileBytes());
-        foreach ($skipped as $index => $entry) {
-            if ($index >= self::SKIPPED_LOG_LIMIT) {
-                $this->jobs->appendLog($jobId, 'A dalších ' . (count($skipped) - $index) . ' přeskočených souborů.');
-                break;
-            }
-            $this->jobs->appendLog($jobId, $entry['reason'] === 'file_too_large' && $entry['size'] !== null
-                ? sprintf('Přeskočeno: %s (%s) je větší než limit jednoho dokumentu %s%s.', $entry['name'],
-                    self::megabytes($entry['size']), $limit,
-                    $archiveKept !== null ? ', zůstává v uloženém ZIPu ' . $archiveName : '')
-                : sprintf('Přeskočeno: %s (%s).', $entry['name'], $entry['reason']));
-        }
-        if ($skipped !== []) {
-            $this->jobs->setReport($jobId, [
-                'skipped' => array_slice($skipped, 0, self::SKIPPED_LOG_LIMIT),
-                'skipped_total' => count($skipped),
-                'max_file_bytes' => $this->ingest->maxFileBytes(),
-                'archive_document_id' => $archiveKept,
-                'archive_name' => $archiveKept !== null ? $archiveName : null,
-            ]);
-        }
+        $this->recordSkipped(
+            $jobId,
+            $skipped,
+            $archiveKept !== null ? ', zůstává v uloženém ZIPu ' . $archiveName : '',
+            ['archive_document_id' => $archiveKept, 'archive_name' => $archiveKept !== null ? $archiveName : null],
+        );
 
         $this->jobs->updateProgress($jobId, [
             'processed'     => count($entries),
@@ -188,6 +173,36 @@ final class DocumentJobService
     }
 
     /**
+     * Zapíše přeskočené soubory do protokolu (název a důvod) a do výsledku jobu.
+     *
+     * @param list<array{name:string,reason:string,size:?int,message?:string}> $skipped
+     * @param array<string,mixed> $extraReport
+     */
+    private function recordSkipped(int $jobId, array $skipped, string $tooLargeNote = '', array $extraReport = []): void
+    {
+        if ($skipped === []) return;
+        $limit = self::megabytes($this->ingest->maxFileBytes());
+        foreach ($skipped as $index => $entry) {
+            if ($index >= self::SKIPPED_LOG_LIMIT) {
+                $this->jobs->appendLog($jobId, 'A dalších ' . (count($skipped) - $index) . ' přeskočených souborů.');
+                break;
+            }
+            $this->jobs->appendLog($jobId, $entry['reason'] === 'file_too_large' && $entry['size'] !== null
+                ? sprintf('Přeskočeno: %s (%s) je větší než limit jednoho dokumentu %s%s.', $entry['name'],
+                    self::megabytes($entry['size']), $limit, $tooLargeNote)
+                : sprintf('Přeskočeno: %s (%s).', $entry['name'], rtrim($entry['message'] ?? $entry['reason'], '.')));
+        }
+        $this->jobs->setReport($jobId, array_merge([
+            'skipped' => array_map(
+                static fn(array $s): array => ['name' => $s['name'], 'reason' => $s['reason'], 'size' => $s['size']],
+                array_slice($skipped, 0, self::SKIPPED_LOG_LIMIT),
+            ),
+            'skipped_total' => count($skipped),
+            'max_file_bytes' => $this->ingest->maxFileBytes(),
+        ], $extraReport));
+    }
+
+    /**
      * Upload celé složky: chunked nahrané soubory leží ve staging dir + manifest.jsonl
      * (po řádcích {f: staged_name, n: original_name, p: rel_dir}). Zpracujeme je stejně
      * jako běžný upload (vč. ZFO auto-rozbalení), s rekonstrukcí stromu z relativní cesty.
@@ -216,11 +231,12 @@ final class DocumentJobService
         $this->jobs->appendLog($jobId, 'Importuji ' . $total . ' souborů ze složky…');
 
         $created = 0;
-        $skipped = 0;
+        $skipped = [];
         $processed = 0;
         foreach ($lines as $line) {
             if ($processed % self::CANCEL_CHECK_EVERY === 0 && $this->jobs->isCancelRequested($jobId)) {
                 $this->cleanupStaging($staging);
+                $this->recordSkipped($jobId, $skipped);
                 $this->jobs->markCancelled($jobId);
                 return;
             }
@@ -228,8 +244,14 @@ final class DocumentJobService
             $e = json_decode($line, true);
             if (!is_array($e)) continue;
 
+            $name = (string) ($e['n'] ?? 'dokument');
             $staged = $staging . '/' . basename((string) ($e['f'] ?? ''));
-            if (!is_file($staged)) { $skipped++; continue; }
+            if (!is_file($staged)) {
+                $skipped[] = ['name' => $name, 'reason' => 'missing_upload', 'size' => null,
+                    'message' => 'Nahraný soubor na serveru chybí, nahrajte ho znovu'];
+                continue;
+            }
+            $size = (int) @filesize($staged);
 
             $segments = array_values(array_filter(
                 array_map([$this->storage, 'sanitizeFilename'], explode('/', trim(str_replace('\\', '/', (string) ($e['p'] ?? '')), '/'))),
@@ -238,18 +260,34 @@ final class DocumentJobService
             $targetFolder = $this->ingest->ensureFolderPath($sid, $folderId, $segments, $userId);
 
             try {
-                $res = $this->ingest->ingestUploadedTemp($staged, $sid, $targetFolder, (string) ($e['n'] ?? 'dokument'), $userId, 'keep');
+                $res = $this->ingest->ingestUploadedTemp($staged, $sid, $targetFolder, $name, $userId, 'keep');
                 $created += count($res['created_ids']);
-                $skipped += count($res['skipped']);
-            } catch (DocumentException) {
+                foreach ($res['skipped'] as $entry) {
+                    $skipped[] = ['name' => $entry['name'], 'reason' => $entry['reason'], 'size' => null];
+                }
+            } catch (DocumentException $ex) {
                 @unlink($staged);
-                $skipped++;
+                $skipped[] = ['name' => $name, 'reason' => $ex->errorCode, 'size' => $size > 0 ? $size : null,
+                    'message' => $ex->getMessage()];
             }
-            $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped]);
+            $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => count($skipped)]);
         }
 
         $this->cleanupStaging($staging);
-        $this->jobs->appendLog($jobId, 'Hotovo: ' . $created . ' souborů, ' . $skipped . ' přeskočeno.');
+        $this->recordSkipped($jobId, $skipped);
+        $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => count($skipped)]);
+        $this->jobs->appendLog($jobId, 'Hotovo: ' . $created . ' souborů, ' . count($skipped) . ' přeskočeno.');
+        if ($skipped !== [] && $created === 0) {
+            $first = $skipped[0];
+            $this->jobs->markFailed($jobId, count($skipped) === 1
+                ? sprintf('Soubor %s se nenahrál: %s', $first['name'], $first['message'] ?? $first['reason'])
+                : sprintf('Nenahrál se žádný soubor (%d přeskočeno).', count($skipped)));
+            return;
+        }
+        if ($skipped !== []) {
+            $this->jobs->markCompletedWithWarnings($jobId);
+            return;
+        }
         $this->jobs->markCompleted($jobId);
     }
 

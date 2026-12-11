@@ -32024,6 +32024,7 @@ paths:
                 mode: { type: string, enum: [zip-explode, folder, single] }
                 folder_id: { type: [integer, "null"] }
                 name: { type: string, description: 'Jen mode=single — název souboru' }
+                size: { type: integer, minimum: 0, description: 'Velikost nahrávaného souboru v bajtech (mode single/zip-explode); nad limitem vrátí 413 dřív, než se soubor přenese' }
       responses:
         '200':
           description: Job/staging založen
@@ -32036,6 +32037,7 @@ paths:
                   mode: { type: string }
         '400': { description: 'Neplatný mode' }
         '404': { description: 'Cílová složka nenalezena' }
+        '413': { description: 'Deklarovaná velikost přesahuje limit jednoho dokumentu (mode single, documents.max_file_bytes) nebo 1 GiB strop (mode zip-explode); kód file_too_large' }
         '500': { description: 'Úložiště nezapisovatelné / chybí DB migrace pro job' }
   /api/v1/documents/upload/chunk-bytes:
     parameters:
@@ -32063,7 +32065,7 @@ paths:
                 properties:
                   size: { type: integer }
         '409': { description: 'Neplatný/již dokončený job nebo chybí staging' }
-        '413': { description: 'Soubor přesáhl 1 GiB strop' }
+        '413': { description: 'Soubor přesáhl limit jednoho dokumentu (mode single, documents.max_file_bytes) nebo 1 GiB strop (mode zip-explode); kód file_too_large' }
         '500': { description: 'Zápis chunku selhal' }
   /api/v1/documents/upload/chunk-files:
     parameters:

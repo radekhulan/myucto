@@ -124,6 +124,63 @@ final class DocumentZipImportJobTest extends TestCase
         self::assertNull($job['report'] ?? null);
     }
 
+    /** Chunkovaný upload jednoho souboru nad limitem: job neskončí „Hotovo, 1 přeskočeno" bez důvodu. */
+    public function testChunkedSingleOverLimitFailsWithReason(): void
+    {
+        $jobId = $this->stagedJob('single', ['zaloha.lzh' => random_bytes(4096)]);
+
+        $this->service(2048)->run($jobId);
+
+        $job = $this->jobs()->find($jobId, $this->supplierId);
+        self::assertSame('failed', $job['status'] ?? null);
+        self::assertSame(0, (int) $job['created_count']);
+        self::assertSame(1, (int) $job['skipped_count']);
+        self::assertStringContainsString('Soubor zaloha.lzh se nenahrál: Soubor je příliš velký', (string) $job['last_error']);
+        self::assertStringContainsString('Přeskočeno: zaloha.lzh (0,0 MiB) je větší než limit jednoho dokumentu', (string) $job['log_text']);
+        self::assertSame([['name' => 'zaloha.lzh', 'reason' => 'file_too_large', 'size' => 4096]], $job['report']['skipped'] ?? null);
+        self::assertDirectoryDoesNotExist(DocumentStorage::baseDir($this->supplierId) . '/_jobs/up-' . $jobId);
+    }
+
+    public function testFolderUploadLogsEachSkippedFileAndWarns(): void
+    {
+        $jobId = $this->stagedJob('folder', ['faktura.txt' => 'Faktura 1', 'velky.bin' => random_bytes(4096), 'chybi.pdf' => null]);
+
+        $this->service(2048)->run($jobId);
+
+        $job = $this->jobs()->find($jobId, $this->supplierId);
+        self::assertSame('completed_with_warnings', $job['status'] ?? null, (string) ($job['last_error'] ?? ''));
+        self::assertSame(1, (int) $job['created_count']);
+        self::assertSame(2, (int) $job['skipped_count']);
+        self::assertStringContainsString('Přeskočeno: velky.bin', (string) $job['log_text']);
+        self::assertStringContainsString('Přeskočeno: chybi.pdf (Nahraný soubor na serveru chybí', (string) $job['log_text']);
+        self::assertSame(['velky.bin', 'chybi.pdf'], array_column($job['report']['skipped'] ?? [], 'name'));
+        self::assertSame(['file_too_large', 'missing_upload'], array_column($job['report']['skipped'] ?? [], 'reason'));
+    }
+
+    /** @param array<string,?string> $files název => obsah (null = soubor ve stagingu chybí) */
+    private function stagedJob(string $mode, array $files): int
+    {
+        $jobId = $this->jobs()->create($this->supplierId, 'document_folder_import', [
+            'folder_id' => null,
+            'chunked' => true,
+            'mode' => $mode,
+        ], $this->userId);
+        $staging = DocumentStorage::baseDir($this->supplierId) . '/_jobs/up-' . $jobId;
+        mkdir($staging, 0755, true);
+        $manifest = '';
+        $i = 0;
+        foreach ($files as $name => $content) {
+            $staged = $mode === 'single' ? 'blob' : 'p' . $i++;
+            if ($content !== null) {
+                file_put_contents($staging . '/' . $staged, $content);
+            }
+            $manifest .= json_encode(['f' => $staged, 'n' => $name, 'p' => ''], JSON_UNESCAPED_UNICODE) . "\n";
+        }
+        file_put_contents($staging . '/manifest.jsonl', $manifest);
+
+        return $jobId;
+    }
+
     /** @param array<string,string> $entries */
     private function job(array $entries): int
     {
