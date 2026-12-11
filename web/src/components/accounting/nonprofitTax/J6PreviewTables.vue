@@ -122,7 +122,7 @@ const counts = computed(() => {
   if (!summary) return []
   return (['source_row_count', 'decision_record_count', 'activity_group_count', 'funding_usage_count'] as const)
     .filter(key => typeof summary[key] === 'number')
-    .map(key => t('nonprofitTaxJ6.summary.' + key, { count: summary[key] as number }))
+    .map(key => t('nonprofitTaxJ6.summary.' + key, { count: summary[key] as number }, summary[key] as number))
 })
 </script>
 

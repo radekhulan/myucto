@@ -45367,11 +45367,16 @@
         "cost": "Funded cost"
       },
       "amount": "Amount drawn (CZK)",
-      "deductibleFunded": "Tax deductible part of the drawdown (CZK)"
+      "deductibleFunded": "Tax deductible part of the drawdown (CZK)",
+      "priorLine": "Journal line from an earlier period",
+      "priorUse": "Use line",
+      "priorHint": "Revenue from a confirmed assessment of earlier years (for example a grant drawn this year) is not in this period's source table. Enter its journal line number; the preview verifies it."
     },
     "activities": {
       "noKinds": "The company has no active activity type in dimensions. Add one in Dimensions.",
-      "none": "The draft documents no activity type yet."
+      "none": "The draft documents no activity type yet.",
+      "addCohort": "Add activity group",
+      "removeCohort": "Remove activity group"
     },
     "previewColumns": {
       "date": "Date",
@@ -45418,10 +45423,10 @@
       "excluded_revenue_cents": "Excluded revenue",
       "cost_addbacks_cents": "Added back costs",
       "assessed_result_cents": "Assessed result",
-      "source_row_count": "{count} source lines",
-      "decision_record_count": "{count} decisions",
-      "activity_group_count": "{count} activity groups",
-      "funding_usage_count": "{count} source drawdowns"
+      "source_row_count": "no source lines | 1 source line | {count} source lines",
+      "decision_record_count": "no decisions | 1 decision | {count} decisions",
+      "activity_group_count": "no activity groups | 1 activity group | {count} activity groups",
+      "funding_usage_count": "no source drawdowns | 1 source drawdown | {count} source drawdowns"
     }
   },
   "propertyPayments": {

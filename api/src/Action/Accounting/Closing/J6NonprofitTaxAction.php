@@ -44,6 +44,8 @@ final class J6NonprofitTaxAction
         'funding-pools' => 'fundingPoolPage', 'funding-links' => 'fundingLinkPage'];
     private const PATCHES = ['decisions' => 'patchDecisions', 'activities' => 'patchActivities',
         'funding-pools' => 'patchFundingPools', 'funding-links' => 'patchFundingLinks'];
+    /** Sloupce stránky kolekce s identifikátory řádků deníku, ke kterým odpověď přidá mapu `lines`. */
+    private const COLLECTION_LINES = ['decisions' => ['source_id'], 'funding-pools' => ['anchor'], 'funding-links' => ['source_id', 'cost_id']];
     private const PREVIEW_KINDS = ['decision', 'result', 'coverage', 'usage', 'funding_reference', 'funding_history', 'activity'];
 
     public function __construct(
@@ -248,10 +250,12 @@ final class J6NonprofitTaxAction
             $draft = $this->draft($request, $supplier, $args);
             $kind = (string) $args['collection'];
             $method = self::COLLECTIONS[$kind] ?? throw new \InvalidArgumentException('Collection is invalid.');
-            $limit = $this->limit($request);
+            $lines = self::COLLECTION_LINES[$kind] ?? null;
+            // Stránka s mapou řádků deníku má strop kontextu stránky podkladů.
+            $limit = $this->limit($request, $lines === null ? 500 : J6SourcePageContext::MAX_ROWS);
             $binding = $this->binding($request, $draft, 'draft', $kind, $limit);
             $page = $this->queries->$method($this->context($request, $draft), $this->after($request, $binding), $limit);
-            return $this->page($page, $binding);
+            return $lines === null ? $this->page($page, $binding) : $this->page($page, $binding) + ['lines' => $this->lines($supplier, $page['rows'], $lines)];
         });
     }
 
@@ -270,11 +274,12 @@ final class J6NonprofitTaxAction
     {
         return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
             $draft = $this->draft($request, $supplier, $args);
-            $limit = $this->limit($request);
+            $limit = $this->limit($request, J6SourcePageContext::MAX_ROWS);
             $binding = $this->binding($request, $draft, 'draft', 'funding-members', $limit)
                 + ['pool_kind' => (string) $args['poolKind'], 'anchor' => (string) $args['anchor']];
-            return $this->page($this->queries->fundingMemberPoolPage($this->context($request, $draft),
-                (string) $args['poolKind'], (string) $args['anchor'], $this->after($request, $binding), $limit), $binding);
+            $page = $this->queries->fundingMemberPoolPage($this->context($request, $draft),
+                (string) $args['poolKind'], (string) $args['anchor'], $this->after($request, $binding), $limit);
+            return $this->page($page, $binding) + ['lines' => $this->lines($supplier, $page['rows'], ['member_id'])];
         });
     }
 
@@ -624,6 +629,20 @@ final class J6NonprofitTaxAction
         if (!is_array($position) || !is_int($position['after_ordinal'] ?? null) || $position['after_ordinal'] < -1
             || array_diff(array_keys($position), ['after_ordinal', 'row_offset', 'finding_offset']) !== []) throw new \InvalidArgumentException('Source cursor is invalid.');
         return $position['after_ordinal'];
+    }
+
+    /**
+     * Mapa `line:<id>` => datum, doklad, popis a protistrana zápisu pro řádky deníku zmíněné na stránce kolekce.
+     * Prázdná mapa je v JSON `[]` stejně jako `entries` u stránky podkladů.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param list<string> $columns
+     */
+    private function lines(int $supplier, array $rows, array $columns): array
+    {
+        $ids = [];
+        foreach ($rows as $row) foreach ($columns as $column) if (is_string($row[$column] ?? null)) $ids[$row[$column]] = $row[$column];
+        return $this->sourceContext->forLines($supplier, array_values($ids));
     }
 
     private function page(array $page, array $binding): array

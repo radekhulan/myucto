@@ -7,7 +7,7 @@ import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6SourceFilter, J6SourceFinding, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
-import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { journalEntryLink, journalSourceLink } from '@/utils/journalSourceLink'
 import { activityKindLabel, dateLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
@@ -28,7 +28,9 @@ const props = withDefaults(defineProps<{
   pick?: { label: string; kind: J6SourceRow['kind'] | null } | null
   /** false = filtr jen na místě (výběr řádku v jiném panelu nemá měnit filtr hlavní tabulky v URL). */
   urlSync?: boolean
-}>(), { draftId: null, assessmentId: null, editable: false, pick: null, urlSync: true })
+  /** Konec období: nabídka účtů ve filtru podle účtového rozvrhu platného k tomuto datu, ne k dnešku. */
+  asOf?: string | null
+}>(), { draftId: null, assessmentId: null, editable: false, pick: null, urlSync: true, asOf: null })
 const emit = defineEmits<{
   assess: [view: J6SourceView]
   pick: [view: J6SourceView]
@@ -41,6 +43,8 @@ const { t, te, locale } = useI18n()
 const lang = computed(() => locale.value)
 const route = useRoute()
 const router = useRouter()
+// Tabulka žije ve stránce v KeepAlive: změny query jiné routy (proklik na doklad) se jí netýkají.
+const routeName = route.name
 const PAGE_LIMIT = 100
 const KINDS: J6SourceRow['kind'][] = ['revenue', 'expense', 'receipt', 'fund_decrease']
 
@@ -53,7 +57,8 @@ const after = ref<string | null>(null)
 const cursor = ref<string | null>(null)
 const back = ref<(string | null)[]>([])
 const loading = ref(false)
-const filter = ref<J6SourceFilter>(syncUrl.value ? sourceFilterFromQuery(route.query, true) : {})
+// Výběr řádku pro fond nebo vazbu začíná rovnou na druhu řádku, který cíl přijme.
+const filter = ref<J6SourceFilter>(syncUrl.value ? sourceFilterFromQuery(route.query, true) : (props.pick?.kind ? { kind: props.pick.kind } : {}))
 const accounts = ref<ChartAccount[]>([])
 const activityKinds = ref<DimensionValue[]>([])
 let ticket = 0
@@ -65,8 +70,11 @@ const accountCode = computed({
     setFilter({ ...filter.value, account_id: account?.id })
   },
 })
-const accountChoices = computed(() => accounts.value.filter(account => account.is_active && !account.is_synthetic)
+// Podklady J6 jsou výsledkové řádky (třídy 5 a 6) a fondy (třída 9); řádek může nést i syntetický účet bez analytiky.
+const accountChoices = computed(() => accounts.value.filter(account => /^[569]/.test(account.account_code))
   .sort((a, b) => a.account_code.localeCompare(b.account_code)))
+/** Nabídka filtru: aktivní druhy a právě filtrovaný, i když je mezitím vyřazený. */
+const activityChoices = computed(() => activityKinds.value.filter(kind => kind.is_active || kind.id === filter.value.activity_kind_id))
 const chips = computed<FilterChip[]>(() => {
   const out: FilterChip[] = []
   const value = filter.value
@@ -139,6 +147,25 @@ function activityName(view: J6SourceView): string {
 function pickable(view: J6SourceView): boolean {
   return !props.pick?.kind || view.row.kind === props.pick.kind
 }
+interface StateNote { text: string; tone: 'muted' | 'warning'; test?: string }
+/** Poznámky ke stavu řádku (fondy, storna z dřívějška) – stejné v tabulce i v mobilní kartě. */
+function stateNotes(view: J6SourceView): StateNote[] {
+  const row = view.row
+  const notes: StateNote[] = []
+  if (row.kind === 'fund_decrease') notes.push({ text: t('nonprofitTaxJ6.fundDecreaseRow'), tone: 'muted', test: 'fund-decrease-row' })
+  if (row.kind === 'receipt') notes.push({ text: t('nonprofitTaxJ6.fundReceiptRow'), tone: 'muted' })
+  else if (row.fund_release) {
+    notes.push({ text: row.fund_release.mode === 'capital' ? t('nonprofitTaxJ6.fundReleaseCapital', { line: row.fund_release.receipt_line_id })
+      : t('nonprofitTaxJ6.fundReleaseManual', { line: row.fund_release.fund_line_id }), tone: 'muted', test: 'fund-release' })
+  }
+  if (row.prior_period_reversal || (row.fund_release?.mode === 'manual' && row.fund_release.prior_period_reversal)) {
+    notes.push({ text: t('nonprofitTaxJ6.fundPriorPeriodReversal'), tone: 'warning' })
+  }
+  if (row.fund_release?.mode === 'capital' && row.fund_release.receipt_carried) {
+    notes.push({ text: t('nonprofitTaxJ6.fundReleaseCarried'), tone: 'warning', test: 'fund-release-carried' })
+  }
+  return notes
+}
 function decisionText(view: J6SourceView): string {
   if (!view.decision) return t('nonprofitTaxJ6.source.notDecided')
   const regime = regimeLabel(t, te, view.decision.final_regime)
@@ -148,7 +175,7 @@ const emptyText = computed(() => t(after.value ? 'nonprofitTaxJ6.source.continue
 
 // Filtr z URL (zpět v prohlížeči, odkaz): převzít, jen když se liší od zobrazeného.
 watch(() => route.query, (query) => {
-  if (!syncUrl.value) return
+  if (!syncUrl.value || route.name !== routeName) return
   const next = sourceFilterFromQuery(query, true)
   if (sameSourceFilter(next, filter.value)) return
   filter.value = next
@@ -158,7 +185,8 @@ watch(() => route.query, (query) => {
 onMounted(() => {
   void load(null)
   // Číselníky jen pro výběry filtrů; jejich chyba stránku podkladů neblokuje.
-  void accountingApi.listAccounts().then(value => { accounts.value = value }).catch(() => undefined)
+  void accountingApi.listAccounts(props.asOf ? { asOf: props.asOf, supplierId: props.supplierId } : undefined)
+    .then(value => { accounts.value = value }).catch(() => undefined)
   void loadActivityKinds().then(value => { activityKinds.value = value }).catch(() => undefined)
 })
 </script>
@@ -184,10 +212,10 @@ onMounted(() => {
           <option v-for="kind in KINDS" :key="kind" :value="kind">{{ t('nonprofitTaxJ6.source.kinds.' + kind) }}</option>
         </select>
       </label>
-      <label v-if="activityKinds.length || filter.activity_kind_id" class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.source.activityKind') }}
+      <label v-if="activityChoices.length || filter.activity_kind_id" class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.source.activityKind') }}
         <select :value="filter.activity_kind_id ? String(filter.activity_kind_id) : ''" data-test="source-filter-activity" :class="formInput" class="mt-1 h-9 min-w-[10rem]" @change="setFilter({ ...filter, activity_kind_id: Number(($event.target as HTMLSelectElement).value) || undefined })">
           <option value="">{{ t('nonprofitTaxJ6.source.all') }}</option>
-          <option v-for="kind in activityKinds" :key="kind.id" :value="String(kind.id)">{{ activityKindLabel(t, kind, kind.id) }}</option>
+          <option v-for="kind in activityChoices" :key="kind.id" :value="String(kind.id)">{{ activityKindLabel(t, kind, kind.id) }}</option>
         </select>
       </label>
       <label v-if="isDraft" class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.source.decided') }}
@@ -210,9 +238,10 @@ onMounted(() => {
         <p v-if="view.entry?.description || view.entry?.partner" class="text-xs text-neutral-600">{{ [view.entry?.description, view.entry?.partner].filter(Boolean).join(' · ') }}</p>
         <p v-if="activityName(view) || view.row.tax_regime" class="text-xs text-neutral-600">{{ [activityName(view), regimeLabel(t, te, view.row.tax_regime)].filter(Boolean).join(' · ') }}</p>
         <p v-for="code in rowFindings(view)" :key="code" class="mt-1 text-xs text-warning-700">{{ t('nonprofitTax.findings.' + code) }}</p>
+        <p v-for="note in stateNotes(view)" :key="note.text" :data-test="note.test" class="mt-1 text-xs" :class="note.tone === 'warning' ? 'text-warning-700' : 'text-neutral-500'">{{ note.text }}</p>
         <p v-if="view.decision !== undefined" class="mt-1 text-xs" :class="view.decision ? 'text-success-700' : 'text-neutral-500'">{{ decisionText(view) }}</p>
         <div class="mt-2 flex flex-wrap items-center gap-2">
-          <button v-if="pick" type="button" class="whitespace-nowrap" :class="btnFilled('primary')" data-test="source-pick-row" :disabled="!pickable(view)" @click="emit('pick', view)">
+          <button v-if="pick" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="source-pick-row" :disabled="!pickable(view)" @click="emit('pick', view)">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.source.pick') }}
           </button>
           <button v-else-if="isDraft" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="!editable" @click="emit('assess', view)">
@@ -259,15 +288,11 @@ onMounted(() => {
             <td class="px-3 py-2">
               <div v-if="view.decision !== undefined" class="text-xs" :class="view.decision ? 'text-success-700' : 'text-neutral-500'" data-test="source-decision">{{ decisionText(view) }}</div>
               <div v-for="code in rowFindings(view)" :key="code" class="text-xs text-warning-700">{{ t('nonprofitTax.findings.' + code) }}</div>
-              <div v-if="view.row.kind === 'fund_decrease'" data-test="fund-decrease-row" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.fundDecreaseRow') }}</div>
-              <div v-if="view.row.kind === 'receipt'" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.fundReceiptRow') }}</div>
-              <div v-else-if="view.row.fund_release" data-test="fund-release" class="text-xs text-neutral-500">{{ view.row.fund_release.mode === 'capital' ? t('nonprofitTaxJ6.fundReleaseCapital', { line: view.row.fund_release.receipt_line_id }) : t('nonprofitTaxJ6.fundReleaseManual', { line: view.row.fund_release.fund_line_id }) }}</div>
-              <div v-if="view.row.prior_period_reversal || (view.row.fund_release?.mode === 'manual' && view.row.fund_release.prior_period_reversal)" class="text-xs text-warning-700">{{ t('nonprofitTaxJ6.fundPriorPeriodReversal') }}</div>
-              <div v-if="view.row.fund_release?.mode === 'capital' && view.row.fund_release.receipt_carried" data-test="fund-release-carried" class="text-xs text-warning-700">{{ t('nonprofitTaxJ6.fundReleaseCarried') }}</div>
+              <div v-for="note in stateNotes(view)" :key="note.text" :data-test="note.test" class="text-xs" :class="note.tone === 'warning' ? 'text-warning-700' : 'text-neutral-500'">{{ note.text }}</div>
             </td>
             <td class="px-3 py-2 text-right">
               <div class="flex flex-col items-end gap-1">
-                <button v-if="pick" type="button" class="whitespace-nowrap" :class="btnFilled('primary')" data-test="source-pick-row" :disabled="!pickable(view)" @click="emit('pick', view)">
+                <button v-if="pick" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="source-pick-row" :disabled="!pickable(view)" @click="emit('pick', view)">
                   <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.source.pick') }}
                 </button>
                 <button v-else-if="isDraft" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="!editable" @click="emit('assess', view)">

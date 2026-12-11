@@ -47,6 +47,44 @@ final readonly class J6SourcePageContext
     }
 
     /**
+     * Řádky deníku zmíněné na stránce kolekce konceptu (rozhodnutí, fondy, vazby, členové fondu): datum, doklad,
+     * popis a protistrana zápisu, aby plocha neukazovala holé `line:<id>`. Řádek se čte jedním dotazem po
+     * primárním klíči s omezením na firmu, údaje zápisu stejnou cestou jako kontext stránky podkladů. Id, které
+     * není řádkem deníku firmy (smazaný zápis, cizí firma, jiný tvar identifikátoru), v mapě chybí.
+     *
+     * @param list<string> $sourceIds identifikátory ze stránky (např. `line:123`), nejvýše 2 × MAX_ROWS
+     * @return array<string,array{entry_id:int, date:string, document_no:?string, description:?string, partner:?string}>
+     */
+    public function forLines(int $supplierId, array $sourceIds): array
+    {
+        if ($supplierId <= 0) throw new \InvalidArgumentException('Source page context identity is invalid.');
+        $ids = [];
+        foreach ($sourceIds as $sourceId) {
+            if (is_string($sourceId) && preg_match('/^line:([1-9][0-9]{0,18})$/D', $sourceId, $match) === 1) {
+                $id = filter_var($match[1], FILTER_VALIDATE_INT);
+                if (is_int($id)) $ids[$id] = $id;
+            }
+        }
+        if (count($ids) > 2 * self::MAX_ROWS) throw new \InvalidArgumentException('Source page context accepts at most 200 lines.');
+        if ($ids === []) return [];
+        $stmt = $this->db->pdo()->prepare('SELECT l.id, l.entry_id, e.entry_date FROM journal_entry_lines l
+            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute([$supplierId, ...array_values($ids)]);
+        $lines = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $entries = $this->entries($supplierId, array_values(array_unique(array_map(static fn (array $row): int => (int) $row['entry_id'], $lines))));
+        $out = [];
+        foreach ($lines as $row) {
+            $entry = $entries[(int) $row['entry_id']] ?? null;
+            if ($entry === null) continue;
+            $out['line:' . $row['id']] = ['entry_id' => (int) $row['entry_id'], 'date' => (string) $row['entry_date'],
+                'document_no' => $entry['document_no'], 'description' => $entry['description'], 'partner' => $entry['partner']];
+        }
+        ksort($out, SORT_NATURAL);
+        return $out;
+    }
+
+    /**
      * Údaje zápisu přímo ze seznamu deníku ({@see JournalEntryRepository::paginate()} s filtrem entry_ids),
      * aby proklik vedl na tentýž prvotní doklad jako v deníku; stejně jako {@see J6SourceFindingService}.
      *

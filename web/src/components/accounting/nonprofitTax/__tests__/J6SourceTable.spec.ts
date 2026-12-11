@@ -4,15 +4,24 @@ import type { J6SourceRow } from '@/api/nonprofitTaxJ6Types'
 import J6SourceTable from '../J6SourceTable.vue'
 
 const api = vi.hoisted(() => ({ draftSource: vi.fn(), assessmentSource: vi.fn() }))
-const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+const state = vi.hoisted(() => ({ route: null as unknown as { name: string; query: Record<string, string> } }))
+const accounts = vi.hoisted(() => ({ listAccounts: vi.fn() }))
 const router = vi.hoisted(() => ({ replace: vi.fn(() => Promise.resolve()) }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([
+vi.mock('@/api/accounting', () => ({ accountingApi: accounts }))
+const ACCOUNTS = [
   { id: 41, account_code: '602', name: 'Tržby z prodeje služeb', is_active: true, is_synthetic: false },
-]) } }))
+  { id: 42, account_code: '501', name: 'Spotřeba materiálu', is_active: true, is_synthetic: true },
+  { id: 43, account_code: '911', name: 'Fondy', is_active: false, is_synthetic: false },
+  { id: 44, account_code: '221', name: 'Bankovní účty', is_active: true, is_synthetic: false },
+]
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
   types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }] }) } }))
-vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => router }))
+vi.mock('vue-router', async () => {
+  const { reactive } = await import('vue')
+  state.route = reactive({ name: 'accounting-nonprofit-tax', query: {} as Record<string, string> })
+  return { useRoute: () => state.route, useRouter: () => router }
+})
 vi.mock('vue-i18n', () => ({ useI18n: () => ({
   t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key,
   te: (key: string) => key.startsWith('nonprofitTax.regimes.') || key.startsWith('nonprofitTax.titles.'),
@@ -38,9 +47,11 @@ function render(props: Record<string, unknown> = { draftId: 11, editable: true }
 beforeEach(() => {
   vi.resetAllMocks()
   router.replace.mockImplementation(() => Promise.resolve())
-  route.query = {}
+  state.route.query = {}
   api.draftSource.mockResolvedValue(page())
   api.assessmentSource.mockResolvedValue(page())
+  accounts.listAccounts.mockResolvedValue(ACCOUNTS)
+  state.route.name = 'accounting-nonprofit-tax'
 })
 
 describe('J6 source table', () => {
@@ -79,7 +90,7 @@ describe('J6 source table', () => {
   })
 
   it('takes the filter from the URL, sends it to the server and writes a changed filter back to the URL', async () => {
-    route.query = { period: '7', j6_kind: 'expense', j6_decided: 'no', j6_activity: 'x' }
+    state.route.query = { period: '7', j6_kind: 'expense', j6_decided: 'no', j6_activity: 'x' }
     const w = render()
     await flushPromises()
     expect(api.draftSource).toHaveBeenCalledWith(1, 7, 11, null, 100, { kind: 'expense', decided: 'no' })
@@ -106,7 +117,7 @@ describe('J6 source table', () => {
   })
 
   it('reads the confirmed assessment through the workspace route without the decision filter or URL', async () => {
-    route.query = { j6_kind: 'expense', j6_decided: 'yes' }
+    state.route.query = { j6_kind: 'expense', j6_decided: 'yes' }
     const w = render({ assessmentId: 13 })
     await flushPromises()
     expect(api.assessmentSource).toHaveBeenCalledWith(1, 7, 13, null, 100, {})
@@ -125,5 +136,54 @@ describe('J6 source table', () => {
     expect(buttons.map(button => button.attributes('disabled') !== undefined)).toEqual([true, false])
     await buttons[1]!.trigger('click')
     expect((w.emitted('pick')![0]![0] as { row: J6SourceRow }).row.id).toBe('line:5')
+  })
+
+  it('offers accounts valid at the period end, including synthetic and since retired result and fund accounts', async () => {
+    const w = render({ draftId: 11, editable: true, asOf: '2026-12-31' })
+    await flushPromises()
+    expect(accounts.listAccounts).toHaveBeenCalledWith({ asOf: '2026-12-31', supplierId: 1 })
+    const options = w.get('[data-test=source-filter-account]').findAll('option').map(option => option.attributes('value'))
+    expect(options).toEqual(['', '501', '602', '911'])
+  })
+
+  it('ignores query changes of another route while kept alive in the background', async () => {
+    render()
+    await flushPromises()
+    api.draftSource.mockClear()
+    state.route.name = 'invoice-detail'
+    state.route.query = { j6_kind: 'expense' }
+    await flushPromises()
+    expect(api.draftSource).not.toHaveBeenCalled()
+    state.route.name = 'accounting-nonprofit-tax'
+    state.route.query = { j6_kind: 'revenue' }
+    await flushPromises()
+    expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'revenue' })
+  })
+
+  it('shows the fund warnings on the mobile card as in the table', async () => {
+    api.draftSource.mockResolvedValue(page({ rows: [row({ kind: 'expense', fund_release: { mode: 'capital', receipt_line_id: 9, receipt_carried: true } } as never)] }))
+    const w = render()
+    await flushPromises()
+    expect(w.get('[data-test=source-card] [data-test=fund-release-carried]').text()).toBe('nonprofitTaxJ6.fundReleaseCarried')
+  })
+
+  it('starts picking on the kind of line the target accepts', async () => {
+    render({ draftId: 11, editable: true, urlSync: false, pick: { label: 'cost', kind: 'expense' } })
+    await flushPromises()
+    expect(api.draftSource).toHaveBeenCalledWith(1, 7, 11, null, 100, { kind: 'expense' })
+  })
+
+  it('keeps the rows of the latest filter when an older page arrives late', async () => {
+    let release: (value: unknown) => void = () => undefined
+    api.draftSource.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+      .mockResolvedValueOnce(page({ rows: [row({ id: 'line:5', line_id: 5, kind: 'expense' })] }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-filter-kind]').setValue('expense')
+    await flushPromises()
+    release(page())
+    await flushPromises()
+    expect(w.findAll('[data-test=source-row]')).toHaveLength(1)
+    expect(w.get('[data-test=source-row]').text()).toContain('nonprofitTaxJ6.source.kinds.expense')
   })
 })

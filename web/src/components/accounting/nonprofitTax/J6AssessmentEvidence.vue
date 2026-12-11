@@ -13,7 +13,7 @@ import { loadActivityKinds } from './j6Labels'
  * Důkaz potvrzeného posouzení: souhrn a jeho neměnné stránky (podklad s kontextem dokladů přes
  * interní routu plochy, rozhodnutí, výsledek, pokrytí, použití prostředků) po stránkách kurzoru.
  */
-const props = defineProps<{ supplierId: number; periodId: number; assessmentId: number }>()
+const props = defineProps<{ supplierId: number; periodId: number; assessmentId: number; asOf?: string | null }>()
 const emit = defineEmits<{ failed: [error: unknown] }>()
 const { t } = useI18n()
 const PAGE_LIMIT = 100
@@ -26,15 +26,19 @@ const after = ref<string | null>(null)
 const cursor = ref<string | null>(null)
 const back = ref<(string | null)[]>([])
 const activityKinds = ref<DimensionValue[]>([])
+// Pozdě došlá stránka předchozí sekce nesmí přepsat řádky nově zvolené sekce.
+let ticket = 0
 
 async function loadPage(position: string | null) {
+  const current = ++ticket
   if (section.value === 'source') return
   try {
     const page = await nonprofitTaxJ6Api.frozenPage(props.supplierId, props.assessmentId, section.value, position, PAGE_LIMIT)
+    if (current !== ticket) return
     rows.value = page.rows
     after.value = page.after
     cursor.value = position
-  } catch (value) { emit('failed', value) }
+  } catch (value) { if (current === ticket) emit('failed', value) }
 }
 async function select(next: Section) {
   section.value = next
@@ -74,12 +78,12 @@ onMounted(() => {
       <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.revision', { revision: summary.revision_no }) }} · {{ t('nonprofitTaxJ6.status.' + summary.status) }} · {{ summary.reason }}</p>
     </div>
     <J6PreviewTables v-if="summary.summary" kind="result" :rows="[]" :summary="summary.summary" summary-only />
-    <nav class="flex flex-wrap border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
+    <nav class="flex overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
       <button v-for="kind in (['source', 'decision', 'result', 'coverage', 'usage'] as const)" :key="kind" type="button" :data-test="'evidence-tab-' + kind"
         class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm" :class="section === kind ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-800'"
         :aria-current="section === kind ? 'page' : undefined" @click="select(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
     </nav>
-    <J6SourceTable v-if="section === 'source'" :supplier-id="supplierId" :period-id="periodId" :assessment-id="assessmentId" @failed="(value: unknown) => emit('failed', value)" />
+    <J6SourceTable v-if="section === 'source'" :supplier-id="supplierId" :period-id="periodId" :assessment-id="assessmentId" :as-of="asOf" @failed="(value: unknown) => emit('failed', value)" />
     <template v-else>
       <J6PreviewTables :kind="section" :rows="rows" :activity-kinds="activityKinds" />
       <div class="flex flex-wrap gap-2">

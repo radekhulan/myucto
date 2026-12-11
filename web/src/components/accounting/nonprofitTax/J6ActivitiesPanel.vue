@@ -6,7 +6,7 @@ import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6ActivityRow, J6Draft, J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
-import { activityKindLabel, loadActivityKinds } from './j6Labels'
+import { activeKinds, activityKindLabel, loadActivityKinds } from './j6Labels'
 
 /**
  * Doložení druhů činnosti konceptu (roční test činnosti) a jejich skupin (kohort). Druh činnosti se
@@ -23,26 +23,31 @@ const cursor = ref<string | null>(null)
 const back = ref<(string | null)[]>([])
 const kinds = ref<DimensionValue[]>([])
 const kindsLoaded = ref(false)
-const form = ref({ activity_kind_id: '', evidence: '', cohort: '', cohortEvidence: '' })
+/** Druh činnosti může mít víc cenových skupin (kohort); uložení posílá všechny, server celý záznam nahrazuje. */
+interface CohortDraft { key: string; evidence: string }
+const form = ref({ activity_kind_id: '', evidence: '', cohorts: [] as CohortDraft[] })
+let ticket = 0
 
 const kindById = computed(() => new Map(kinds.value.map(kind => [String(kind.id), kind])))
 /** Uložený druh, který v číselníku už není aktivní, zůstane ve výběru, aby šel upravit. */
 const choices = computed(() => {
-  const list = kinds.value.map(kind => ({ value: String(kind.id), label: activityKindLabel(t, kind, kind.id) }))
   const id = form.value.activity_kind_id
-  return id && !kindById.value.has(id) ? [...list, { value: id, label: activityKindLabel(t, null, id) }] : list
+  const list = activeKinds(kinds.value).map(kind => ({ value: String(kind.id), label: activityKindLabel(t, kind, kind.id) }))
+  return id && !list.some(choice => choice.value === id) ? [...list, { value: id, label: kindLabel(id) }] : list
 })
 function kindLabel(id: string): string {
   return activityKindLabel(t, kindById.value.get(id), id)
 }
 
 async function load(position: string | null) {
+  const current = ++ticket
   try {
     const page = await nonprofitTaxJ6Api.activities(props.supplierId, props.periodId, props.draft.id, position, PAGE_LIMIT)
+    if (current !== ticket) return
     rows.value = page.rows
     after.value = page.after
     cursor.value = position
-  } catch (value) { emit('failed', value) }
+  } catch (value) { if (current === ticket) emit('failed', value) }
 }
 async function next() {
   if (!after.value) return
@@ -64,14 +69,14 @@ async function mutate(run: () => Promise<J6DraftEnvelope>) {
 }
 function save() {
   if (!props.editable || !form.value.activity_kind_id || !form.value.evidence.trim()) return
-  const cohort = form.value.cohort.trim()
-  const payload = { evidence: form.value.evidence.trim(), ...(cohort ? { cohorts: { [cohort]: form.value.cohortEvidence.trim() } } : {}) }
+  const cohorts = Object.fromEntries(form.value.cohorts.filter(cohort => cohort.key.trim()).map(cohort => [cohort.key.trim(), cohort.evidence.trim()]))
+  const payload = { evidence: form.value.evidence.trim(), ...(Object.keys(cohorts).length ? { cohorts } : {}) }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ activity_kind_id: form.value.activity_kind_id, payload }], deletes: [] }
   void mutate(() => nonprofitTaxJ6Api.patchActivities(props.supplierId, props.periodId, props.draft.id, body))
 }
 function edit(row: J6ActivityRow) {
-  const first = Object.entries(row.payload.cohorts ?? {})[0]
-  form.value = { activity_kind_id: row.activity_kind_id, evidence: row.payload.evidence, cohort: first?.[0] ?? '', cohortEvidence: first?.[1] ?? '' }
+  form.value = { activity_kind_id: row.activity_kind_id, evidence: row.payload.evidence,
+    cohorts: Object.entries(row.payload.cohorts ?? {}).map(([key, evidence]) => ({ key, evidence })) }
 }
 function remove(id: string) {
   const body = { expected_revision: props.draft.revision_no, upserts: [], deletes: [{ activity_kind_id: id }] }
@@ -97,10 +102,22 @@ onMounted(() => {
           <option v-for="choice in choices" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
         </select>
       </label>
-      <p v-if="kindsLoaded && !kinds.length" data-test="activity-kinds-missing" class="text-sm text-warning-700 md:self-end">{{ t('nonprofitTaxJ6.activities.noKinds') }}</p>
+      <p v-if="kindsLoaded && !activeKinds(kinds).length" data-test="activity-kinds-missing" class="text-sm text-warning-700 md:self-end">{{ t('nonprofitTaxJ6.activities.noKinds') }}</p>
       <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="form.evidence" data-test="activity-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
-      <label :class="formLabel">{{ t('nonprofitTaxJ6.cohort') }}<input v-model="form.cohort" data-test="activity-cohort" maxlength="64" :class="formInput" class="mt-1" /></label>
-      <label :class="formLabel">{{ t('nonprofitTaxJ6.cohortEvidence') }}<textarea v-model="form.cohortEvidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
+      <template v-for="(cohort, index) in form.cohorts" :key="index">
+        <label :class="formLabel">{{ t('nonprofitTaxJ6.cohort') }}<input v-model="cohort.key" data-test="activity-cohort" maxlength="64" :class="formInput" class="mt-1" /></label>
+        <div class="flex items-end gap-2">
+          <label :class="formLabel" class="flex-1">{{ t('nonprofitTaxJ6.cohortEvidence') }}<textarea v-model="cohort.evidence" data-test="activity-cohort-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
+          <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :aria-label="t('nonprofitTaxJ6.activities.removeCohort')" data-test="activity-cohort-remove" @click="form.cohorts.splice(index, 1)">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>
+          </button>
+        </div>
+      </template>
+      <div class="md:col-span-2">
+        <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="activity-cohort-add" @click="form.cohorts.push({ key: '', evidence: '' })">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('nonprofitTaxJ6.activities.addCohort') }}
+        </button>
+      </div>
       <div class="md:col-span-2">
         <button type="button" data-test="activity-save" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy || !form.activity_kind_id || !form.evidence.trim()" @click="save">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}

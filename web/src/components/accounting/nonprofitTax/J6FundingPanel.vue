@@ -2,20 +2,20 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6Draft, J6DraftEnvelope, J6LinkRow, J6MemberRow, J6PoolKind, J6PoolRow, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import type { J6Draft, J6DraftEnvelope, J6LineContext, J6LinkRow, J6MemberRow, J6PoolKind, J6PoolRow, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
 import J6SourceTable from './J6SourceTable.vue'
-import { money } from './j6Labels'
-import type { J6SourceView } from './j6SourceView'
+import { dateLabel, money } from './j6Labels'
+import { contextMap, type J6SourceView } from './j6SourceView'
 
 /**
  * Fondy a skupiny financování (kotva, členové, doložená úprava z dřívějška) a použití prostředků
  * (vazba výnosu na náklad). Řádky podkladu se vybírají z tabulky podkladů konceptu, ne zápisem
  * identifikátoru; částky se zadávají v Kč. Každá změna jde na server jednou dávkou a vrací nový koncept.
  */
-const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean; section: 'pools' | 'links' }>()
+const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean; section: 'pools' | 'links'; asOf?: string | null }>()
 const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
 const { t, locale } = useI18n()
 const lang = computed(() => locale.value)
@@ -29,7 +29,13 @@ const cursor = ref<string | null>(null)
 const back = ref<(string | null)[]>([])
 /** Řádky podkladu, které uživatel v této relaci vybral; z nich se skládá popis vybraného řádku. */
 const known = ref<Record<string, J6SourceView>>({})
+/** Popisy uložených řádků (kotvy, členové, vazby) ze stránek kolekcí podle současného deníku. */
+const lineContext = ref<Record<string, J6LineContext>>({})
 const picking = ref<PickTarget | null>(null)
+/** Číslo řádku deníku z dřívějšího období: kotva, člen i zdroj vazby smějí být příjmem z potvrzeného posouzení minulých let. */
+const priorLine = ref('')
+let ticket = 0
+let memberTicket = 0
 
 const poolDraft = ref({ pool_kind: 'revenue' as J6PoolKind, anchor: '', evidence: '', review: false, reviewEvidence: '', reviewBasis: '', reviewAdjustment: '' })
 const linkDraft = ref({ source_id: '', cost_id: '', amount: '', deductible: '', evidence: '' })
@@ -47,6 +53,12 @@ const pickSpec = computed(() => {
     : target === 'anchor' ? poolDraft.value.pool_kind : memberPool.value?.pool_kind ?? null
   return { label: t('nonprofitTaxJ6.funding.pick.' + target), kind }
 })
+// Náklad vazby je vždy řádek tohoto období; ostatní cíle mohou ukazovat na příjem dřívějšího roku.
+const priorAllowed = computed(() => picking.value !== null && picking.value !== 'cost')
+
+function remember(page: { lines?: Record<string, J6LineContext> | [] }) {
+  lineContext.value = { ...lineContext.value, ...contextMap(page.lines) }
+}
 
 /** Popis řádku podkladu: doklad, popis a částka, bez známého řádku jen číslo řádku deníku. */
 function sourceLabel(id: string): string {
@@ -56,32 +68,51 @@ function sourceLabel(id: string): string {
     const document = view.entry?.document_no || view.row.account_code
     return [document, view.entry?.description, money(locale.value, view.row.amount_cents)].filter(Boolean).join(' · ')
   }
+  const context = lineContext.value[id]
+  if (context) return [context.document_no || t('nonprofitTaxJ6.source.lineLabel', { line: id.replace(/^line:/, '') }), context.description, dateLabel(locale.value, context.date)].filter(Boolean).join(' · ')
   const match = /^line:(\d+)$/.exec(id)
   return match ? t('nonprofitTaxJ6.source.lineLabel', { line: match[1] }) : id
+}
+function assign(target: PickTarget | null, id: string) {
+  if (target === 'anchor') poolDraft.value.anchor = id
+  else if (target === 'source') linkDraft.value.source_id = id
+  else if (target === 'cost') linkDraft.value.cost_id = id
+  else if (target === 'member') void changeMember(id)
+}
+function pickPrior() {
+  const line = priorLine.value.trim()
+  if (!/^[1-9]\d{0,18}$/.test(line)) return
+  const target = picking.value
+  picking.value = null
+  priorLine.value = ''
+  assign(target, 'line:' + line)
 }
 function picked(view: J6SourceView) {
   known.value = { ...known.value, [view.row.id]: view }
   const target = picking.value
   picking.value = null
-  if (target === 'anchor') poolDraft.value.anchor = view.row.id
-  else if (target === 'source') linkDraft.value.source_id = view.row.id
-  else if (target === 'cost') linkDraft.value.cost_id = view.row.id
-  else if (target === 'member') void changeMember(view.row.id)
+  assign(target, view.row.id)
 }
 
+// Starší odpověď (souběh „Další“ a obnovy po nové revizi) nesmí přepsat novější.
 async function load(position: string | null) {
+  const current = ++ticket
   try {
     if (props.section === 'pools') {
       const page = await nonprofitTaxJ6Api.fundingPools(props.supplierId, props.periodId, props.draft.id, position, PAGE_LIMIT)
+      if (current !== ticket) return
+      remember(page)
       pools.value = page.rows
       after.value = page.after
     } else {
       const page = await nonprofitTaxJ6Api.fundingLinks(props.supplierId, props.periodId, props.draft.id, position, PAGE_LIMIT)
+      if (current !== ticket) return
+      remember(page)
       links.value = page.rows
       after.value = page.after
     }
     cursor.value = position
-  } catch (value) { emit('failed', value) }
+  } catch (value) { if (current === ticket) emit('failed', value) }
 }
 async function next() {
   if (!after.value) return
@@ -93,11 +124,13 @@ async function previous() {
   if (position === undefined) return
   await load(position)
 }
-async function mutate(run: () => Promise<J6DraftEnvelope>) {
+async function mutate(run: () => Promise<J6DraftEnvelope>, done?: () => void) {
   if (props.busy) return
   emit('busy', true)
   try {
-    emit('changed', await run())
+    const next = await run()
+    done?.()
+    emit('changed', next)
   } catch (value) { emit('failed', value) }
   finally { emit('busy', false) }
 }
@@ -129,7 +162,10 @@ function editPool(row: J6PoolRow) {
 }
 function deletePool(row: J6PoolRow) {
   const body = { expected_revision: props.draft.revision_no, upserts: [], deletes: [{ pool_kind: row.pool_kind, anchor: row.anchor }] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingPools(props.supplierId, props.periodId, props.draft.id, body))
+  // Smazaný fond už členy nemá: seznam členů zavřít, aby obnova po nové revizi nečetla neexistující fond.
+  void mutate(() => nonprofitTaxJ6Api.patchFundingPools(props.supplierId, props.periodId, props.draft.id, body), () => {
+    if (memberPool.value?.pool_kind === row.pool_kind && memberPool.value.anchor === row.anchor) { memberPool.value = null; members.value = [] }
+  })
 }
 function saveLink() {
   amountError.value = ''
@@ -149,12 +185,15 @@ function deleteLink(row: J6LinkRow) {
 async function loadMembers(position: string | null) {
   const pool = memberPool.value
   if (!pool) return
+  const current = ++memberTicket
   try {
     const page = await nonprofitTaxJ6Api.fundingMembers(props.supplierId, props.periodId, props.draft.id, pool.pool_kind, pool.anchor, position, PAGE_LIMIT)
+    if (current !== memberTicket || memberPool.value !== pool) return
+    remember(page)
     members.value = page.rows
     memberAfter.value = page.after
     memberCursor.value = position
-  } catch (value) { emit('failed', value) }
+  } catch (value) { if (current === memberTicket) emit('failed', value) }
 }
 function showMembers(row: J6PoolRow) {
   memberPool.value = row
@@ -192,8 +231,19 @@ onMounted(() => { void load(null) })
 
 <template>
   <section class="space-y-4" :data-test="'j6-funding-' + section">
-    <J6SourceTable v-if="picking && pickSpec" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :pick="pickSpec" :url-sync="false"
-      @pick="picked" @cancel-pick="picking = null" @failed="(value: unknown) => emit('failed', value)" />
+    <template v-if="picking && pickSpec">
+      <J6SourceTable :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :pick="pickSpec" :url-sync="false" :as-of="asOf"
+        @pick="picked" @cancel-pick="picking = null" @failed="(value: unknown) => emit('failed', value)" />
+      <form v-if="priorAllowed" data-test="pick-prior" class="flex flex-wrap items-end gap-2 rounded-lg border border-neutral-200 bg-surface p-3" @submit.prevent="pickPrior">
+        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.priorLine') }}
+          <input v-model="priorLine" data-test="pick-prior-line" inputmode="numeric" :class="formInput" class="mt-1 w-40" />
+        </label>
+        <button type="submit" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="!/^[1-9]\d*$/.test(priorLine.trim())">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.funding.priorUse') }}
+        </button>
+        <p class="w-full text-xs text-neutral-500">{{ t('nonprofitTaxJ6.funding.priorHint') }}</p>
+      </form>
+    </template>
 
     <template v-else-if="section === 'pools'">
       <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2">

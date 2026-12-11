@@ -5,12 +5,12 @@ import J6PreviewTables from '../J6PreviewTables.vue'
 
 const api = vi.hoisted(() => ({
   periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), preview: vi.fn(), previewPage: vi.fn(),
-  assessment: vi.fn(), assessmentSource: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(),
+  assessment: vi.fn(), assessmentSource: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), decisions: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
-  types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }] }) } }))
+  types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }, { id: 78, type_id: 5, code: 'OLD', name: 'Zrušený', is_active: false }] }) } }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({
   t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key,
@@ -50,6 +50,7 @@ beforeEach(() => {
   api.assessment.mockResolvedValue(confirmed)
   api.assessmentSource.mockResolvedValue({ rows: [], findings: [], after: null, entries: [], activity_kinds: [] })
   api.frozenPage.mockResolvedValue({ kind: 'decision', rows: [], after: null })
+  api.decisions.mockResolvedValue({ draft, rows: [], after: null })
 })
 
 describe('J6 workspace headings, preview tables and frozen evidence', () => {
@@ -113,5 +114,60 @@ describe('J6 preview tables', () => {
     const text = w.get('[data-test=preview-row-decision]').text()
     expect(text).toContain('nonprofitTaxJ6.previewColumns.records.funding_link')
     expect(text).toContain('nonprofitTaxJ6.source.lineLabel {"line":"4"} → nonprofitTaxJ6.source.lineLabel {"line":"8"}')
+  })
+})
+
+describe('J6 workspace after review', () => {
+  it('opens the existing decision of a decided line instead of an empty form', async () => {
+    api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [],
+      entries: { 2: { document_no: 'ID-1', description: 'Synthetic fee', partner: null } },
+      decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-row]').findAll('button')[0]!.trigger('click')
+    await flushPromises()
+    expect((w.get('[data-test=decision-title]').element as HTMLInputElement).value).toBe('business')
+    expect(w.get('[data-test=decision-source]').text()).toContain('ID-1')
+  })
+
+  it('describes decisions in the list by the journal context of their lines', async () => {
+    api.decisions.mockResolvedValue({ draft, after: null, rows: [{ source_id: 'line:1', payload: { title: 'business', evidence: 'x' }, record_hash: 'h' }],
+      lines: { 'line:1': { entry_id: 2, date: '2026-03-04', document_no: 'ID-1', description: 'Synthetic fee', partner: null } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=tab-decisions]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=decision-row]').text()).toContain('ID-1 · Synthetic fee')
+  })
+
+  it('names an activity type retired since the assessed period in the annual activity test', async () => {
+    api.previewPage.mockImplementation((_s: number, _p: number, _d: number, _t: string, kind: string) => Promise.resolve({ kind, next_page: null,
+      rows: kind === 'activity' ? [{ ...groups[0], activity_kind_id: '78' }] : [] }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test=preview-kind-activity]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=preview-row-activity]').text()).toContain('OLD – Zrušený')
+  })
+
+  it('keeps the rows of the newly chosen evidence section when the previous one arrives late', async () => {
+    let release: (value: unknown) => void = () => undefined
+    api.frozenPage.mockImplementation((_s: number, _a: number, kind: string) => kind === 'decision'
+      ? new Promise(resolve => { release = resolve })
+      : Promise.resolve({ kind, after: null, rows: [{ id: 'line:9', account_code: '501', kind: 'expense', amount_cents: 500 }, { id: 'line:10', account_code: '501', kind: 'expense', amount_cents: 700 }] }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=tab-history]').trigger('click')
+    await w.findAll('button').find(button => button.text() === 'nonprofitTaxJ6.openEvidence')!.trigger('click')
+    await flushPromises()
+    await w.get('[data-test=evidence-tab-decision]').trigger('click')
+    await w.get('[data-test=evidence-tab-result]').trigger('click')
+    await flushPromises()
+    release({ kind: 'decision', after: null, rows: [{ record_kind: 'source', source_id: 'line:1', payload: {} }] })
+    await flushPromises()
+    expect(w.findAll('[data-test=preview-row-result]')).toHaveLength(2)
+    expect(w.find('[data-test=preview-row-decision]').exists()).toBe(false)
   })
 })

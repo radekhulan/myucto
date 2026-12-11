@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\ApiScopeMiddleware;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\CsrfMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -13,13 +14,19 @@ use MyInvoice\Middleware\TenantDomainMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\NonprofitTaxDraftRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
+use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\DraftJ6DecisionProvider;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationHeader;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationReceipt;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewCache;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewIdentity;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\LegacyArrayJ6CalculationSink;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
@@ -27,6 +34,9 @@ use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
@@ -124,6 +134,26 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $other = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2025, '2025-01-01', '2025-12-31');
         [$status] = $this->http('GET', '/periods/' . $other . '/nonprofit-tax/assessments/' . $assessment . '/source');
         self::assertSame(404, $status, 'Posouzení patří jinému období.');
+
+        // Token odmítne už middleware veřejného API, ne až akce; právo je čtení účetnictví.
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/accounting' . $path)
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer')->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write']);
+        $response = (new ApiScopeMiddleware(new ResponseFactory()))->process($request, new class implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface { throw new \LogicException('Middleware pustil token k podkladu.'); }
+        });
+        self::assertSame([403, 'token_endpoint_forbidden'], [$response->getStatusCode(),
+            json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)['error']['code']]);
+        $permission = (new RoutePermissionMap())->match('GET', '/api/accounting' . $path);
+        self::assertSame(['accounting', AccessLevel::READ], [$permission?->key, $permission?->minimum]);
+
+        // Posouzení jiné firmy: období vlastní firmy, id cizího posouzení.
+        [$foreign, $foreignPeriod] = $this->company('CIZI', 'Cizí druh');
+        $original = $this->supplier;
+        $this->supplier = $foreign;
+        [$status, $body] = $this->http('GET', '/periods/' . $foreignPeriod . '/nonprofit-tax/assessments/' . $assessment . '/source');
+        $this->supplier = $original;
+        self::assertSame(404, $status, 'Posouzení jiné firmy se nevydá.');
+        self::assertArrayNotHasKey('rows', $body);
     }
 
     public function testContextNeverReadsAnotherCompany(): void
@@ -231,11 +261,14 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertCount(1300, $all);
 
         $expected = array_values(array_filter($all, fn (array $row): bool => $row['activity_kind_id'] === $camp));
+        self::assertCount(260, $expected, 'Každý pátý zápis je tábor.');
         self::assertSame(array_column($expected, 'id'), array_column($this->walk($path . '/source', ['activity_kind_id' => (string) $camp]), 'id'));
         $expected = array_values(array_filter($all, fn (array $row): bool => $row['kind'] === 'expense' && $row['activity_kind_id'] === $this->kind));
+        self::assertCount(520, $expected, 'Liché zápisy jsou náklady, z nich 130 je tábor.');
         self::assertSame(array_column($expected, 'id'), array_column($this->walk($path . '/source',
             ['kind' => 'expense', 'activity_kind_id' => (string) $this->kind]), 'id'));
         $expected = array_values(array_filter($all, fn (array $row): bool => $row['account_id'] === $this->accounts['602']));
+        self::assertCount(650, $expected, 'Sudé zápisy jsou výnosy 602.');
         self::assertSame(array_column($expected, 'id'), array_column($this->walk($path . '/source', ['account_id' => (string) $this->accounts['602']]), 'id'));
 
         $decided = [$all[3]['id'], $all[700]['id'], $all[1299]['id']];
@@ -290,6 +323,190 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame([200, [], null], [$status, $page['rows'], $page['after']]);
         [$status] = $this->http('GET', $path, query: ['decided' => 'yes']);
         self::assertSame(400, $status, 'Potvrzené posouzení nemá stav rozhodnutí ke filtrování.');
+    }
+
+    /**
+     * Větev kalkulátoru s financováním (fond výnosů daru a vazba na náklad): souhrn činností v náhledu je výstup
+     * `activities` z projekce resolveru fondů a otisky náhledu jsou stejné jako u výpočtu bez sinku činností.
+     */
+    public function testPreviewActivitySummaryWithFundingEqualsTheCalculatorGroups(): void
+    {
+        $this->pdo->prepare("UPDATE chart_of_accounts SET tax_deductibility='deductible' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->accounts['501']]);
+        $revenue = $this->entry('2026-07-10', [['602', 'credit', true], ['221', 'debit', false]], 'manual', null, 'SYN-TABOR-V', 'Syntetický tábor výnos', '500.00');
+        $cost = $this->entry('2026-07-11', [['501', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-TABOR-N', 'Syntetický tábor náklad', '300.00');
+        $gift = $this->entry('2026-07-12', [['682', 'credit', true], ['221', 'debit', false]], 'manual', null, 'SYN-DAR', 'Syntetický dar', '200.00');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $path . '/source');
+        $ids = array_column($source['rows'], 'id', 'entry_id');
+        [$status, $patched] = $this->http('PATCH', $path . '/activities', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetický tábor',
+                'cohorts' => ['member' => 'Syntetický členský ceník']]]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [], 'upserts' => [
+            ['source_id' => $ids[$revenue], 'payload' => ['title' => 'nonbusiness', 'evidence' => 'Syntetický tábor', 'cohort' => 'member']],
+            ['source_id' => $ids[$cost], 'payload' => ['title' => 'nonbusiness_cost', 'evidence' => 'Syntetický tábor', 'cohort' => 'member',
+                'legal_basis' => 'zdp_24_1', 'deductible_cents' => 30000]],
+            ['source_id' => $ids[$gift], 'payload' => ['title' => 'gift', 'evidence' => 'Syntetický dar', 'cohort' => 'member', 'facts' => ['claim_exemption' => false,
+                'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení']]]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/funding-pools', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => [['pool_kind' => 'revenue', 'anchor' => $ids[$gift], 'payload' => ['evidence' => 'Syntetický fond daru']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/funding-pools/revenue/' . $ids[$gift] . '/members', ['expected_revision' => $patched['draft']['revision_no'],
+            'deletes' => [], 'upserts' => [$ids[$gift]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/funding-links', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $ids[$gift], 'cost_id' => $ids[$cost], 'payload' => ['amount_cents' => 10000, 'evidence' => 'Syntetická vazba']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        $draft = $patched['draft'];
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame(200, $status, json_encode($preview));
+        $this->previewTokens[] = $preview['preview_token'];
+        self::assertGreaterThan(0, $preview['counts']['usage'], 'Scénář jde větví s financováním (použití fondu).');
+        [$status, $page] = $this->http('GET', $path . '/previews/' . $preview['preview_token'] . '/activity');
+        self::assertSame(200, $status, json_encode($page));
+
+        $context = new J6DraftContext($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
+        $drafts = $this->container->get(NonprofitTaxDraftRepository::class);
+        $sources = $this->container->get(J6CurrentProviderFactory::class);
+        $calculate = fn (J6CalculationSink $sink) => $this->container->get(J6AuthoritativeCalculator::class)->calculate($sources->create($this->supplier,
+            $this->period, true, $sources->draftRules($drafts->find($this->supplier, $draft['id']), true)), new DraftJ6DecisionProvider($drafts, $context), $sink);
+        $legacy = new LegacyArrayJ6CalculationSink([], [], [], []);
+        $calculate($legacy);
+        $expected = $legacy->result()['activities'];
+        self::assertNotEmpty($expected);
+        $actual = array_map(static function (array $row): array { unset($row['group']); ksort($row); return $row; }, $page['rows']);
+        $expected = array_map(static function (array $row): array { ksort($row); return $row; }, $expected);
+        self::assertSame($expected, $actual);
+
+        // Tentýž výpočet do cache náhledu přes sink, který projekci činností nezná: otisky i počty se nemění.
+        $spool = $this->container->get(J6PreviewCache::class)->createSink(new J6PreviewIdentity($this->actor, $this->supplier, $this->period,
+            $draft['id'], $draft['revision_no'], $draft['source_input_hash']));
+        $plain = new class($spool) implements J6CalculationSink {
+            public function __construct(private J6CalculationSink $inner) {}
+            public function begin(J6CalculationHeader $header): void { $this->inner->begin($header); }
+            public function appendDecisionPage(array $rows): void { $this->inner->appendDecisionPage($rows); }
+            public function appendResultPage(array $rows): void { $this->inner->appendResultPage($rows); }
+            public function appendCoveragePage(array $rows): void { $this->inner->appendCoveragePage($rows); }
+            public function appendFundingUsagePage(array $rows): void { $this->inner->appendFundingUsagePage($rows); }
+            public function appendFundingReferencePage(array $rows): void { $this->inner->appendFundingReferencePage($rows); }
+            public function appendFundingHistoryPage(array $rows): void { $this->inner->appendFundingHistoryPage($rows); }
+            public function complete(array $summary): J6CalculationReceipt { return $this->inner->complete($summary); }
+            public function abort(): void { $this->inner->abort(); }
+        };
+        $receipt = $calculate($plain);
+        $this->previewTokens[] = (string) $receipt->previewToken;
+        self::assertSame($preview['root_hashes'], $receipt->rootHashes);
+        self::assertSame($preview['counts'], $receipt->counts);
+        self::assertSame($preview['evidence_root_hashes'], $receipt->evidenceRootHashes);
+    }
+
+    /**
+     * Přijetí na fond (911, `receipt`) nemá osy, jen druh činnosti: kontext stránky zná jeho druh a filtr podle druhu
+     * činnosti i druhu řádku ho vrátí.
+     */
+    public function testFundReceiptRowCarriesItsActivityKindIntoContextAndFilter(): void
+    {
+        $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
+            ->execute([$this->catalog['activity_kind']['id'], $this->supplier, 'FOND', 'Syntetický druh fondu']);
+        $fundKind = (int) $this->pdo->lastInsertId();
+        $this->entry('2026-02-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-N-1', 'Syntetický náklad');
+        $receipt = $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-1', 'Syntetický dar na fond');
+        $stmt = $this->pdo->prepare("SELECT id FROM journal_entry_lines WHERE supplier_id=? AND entry_id=? AND line_no=2");
+        $stmt->execute([$this->supplier, $receipt]);
+        $line = (int) $stmt->fetchColumn();
+        $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin) VALUES(?,?,?,?,'explicit')")
+            ->execute([$this->supplier, $line, $this->catalog['activity_kind']['id'], $fundKind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [$status, $page] = $this->http('GET', $path . '/source');
+        self::assertSame(200, $status, json_encode($page));
+        $row = array_column($page['rows'], null, 'id')['line:' . $line] ?? null;
+        self::assertNotNull($row, 'Kredit fondu je řádkem přijetí.');
+        self::assertSame(['receipt', [], $fundKind], [$row['kind'], $row['axes'], $row['activity_kind_id']]);
+        self::assertSame(['code' => 'FOND', 'name' => 'Syntetický druh fondu'], $page['activity_kinds'][$fundKind]);
+        foreach ([['activity_kind_id' => (string) $fundKind], ['kind' => 'receipt']] as $query) {
+            [$status, $filtered] = $this->http('GET', $path . '/source', query: $query);
+            self::assertSame(200, $status, json_encode($filtered));
+            self::assertSame(['line:' . $line], array_column($filtered['rows'], 'id'), json_encode($query));
+            self::assertSame('Syntetický druh fondu', $filtered['activity_kinds'][$fundKind]['name']);
+        }
+    }
+
+    /**
+     * Kolekce konceptu (rozhodnutí, fondy, vazby, členové fondu) nesou mapu `lines` s datem, dokladem, popisem
+     * a protistranou zápisu každého zmíněného řádku deníku. Cizí a smazaný řádek v mapě chybí; mapa se čte dávkou.
+     */
+    public function testDraftCollectionsCarryJournalLinesOfTheirIds(): void
+    {
+        $transaction = $this->bankTransaction('Syntetický dárce s.r.o.');
+        $gift = $this->entry('2026-03-02', [['682', 'credit', true], ['221', 'debit', false]], 'bank', $transaction, 'SYN-DAR-1', 'Syntetický dar');
+        $cost = $this->entry('2026-03-05', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-N-2', 'Syntetický náklad');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $path . '/source');
+        $ids = array_column($source['rows'], 'id', 'entry_id');
+        [$giftId, $costId] = [$ids[$gift], $ids[$cost]];
+
+        [$status, $empty] = $this->http('GET', $path . '/decisions');
+        self::assertSame([200, []], [$status, $empty['lines']]);
+        $none = $this->selects(fn () => $this->http('GET', $path . '/decisions'));
+
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $giftId, 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí']],
+                ['source_id' => $costId, 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/funding-pools', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => [['pool_kind' => 'revenue', 'anchor' => $giftId, 'payload' => ['evidence' => 'Syntetický fond daru']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/funding-pools/revenue/' . $giftId . '/members', ['expected_revision' => $patched['draft']['revision_no'],
+            'deletes' => [], 'upserts' => [$giftId]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/funding-links', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $giftId, 'cost_id' => $costId, 'payload' => ['amount_cents' => 5000, 'evidence' => 'Syntetická vazba']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+
+        // Rozhodnutí k řádku jiné firmy a k řádku, který v deníku už není (zapsané přímo, mimo kontrolu snímku).
+        [$foreign] = $this->company('CIZI', 'Cizí druh');
+        $this->pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,description,posted_at)
+            SELECT ?, id, '2026-05-01', 'CIZI-1', 'manual', 'Cizí zápis', NOW() FROM accounting_periods WHERE supplier_id=? LIMIT 1")->execute([$foreign, $foreign]);
+        $foreignEntry = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare("INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount)
+            SELECT ?, ?, 1, id, 'debit', '1.00' FROM chart_of_accounts WHERE supplier_id=? AND account_code='518'")->execute([$foreign, $foreignEntry, $foreign]);
+        $foreignLine = 'line:' . $this->pdo->lastInsertId();
+        foreach ([$foreignLine, 'line:' . PHP_INT_MAX] as $orphan) {
+            $this->pdo->prepare('INSERT INTO nonprofit_tax_draft_decisions(supplier_id,draft_id,source_id,payload_json,record_hash) VALUES(?,?,?,?,?)')
+                ->execute([$this->supplier, $draft['id'], $orphan, '{"title":"review"}', str_repeat('b', 64)]);
+        }
+
+        $expect = fn (int $entry, string $date, string $document, string $description, ?string $partner): array =>
+            ['entry_id' => $entry, 'date' => $date, 'document_no' => $document, 'description' => $description, 'partner' => $partner];
+        $giftLine = $expect($gift, '2026-03-02', 'SYN-DAR-1', 'Syntetický dar', 'Syntetický dárce s.r.o.');
+        $costLine = $expect($cost, '2026-03-05', 'SYN-N-2', 'Syntetický náklad', null);
+
+        [$status, $decisions] = $this->http('GET', $path . '/decisions');
+        self::assertSame(200, $status, json_encode($decisions));
+        self::assertCount(4, $decisions['rows']);
+        self::assertEquals([$giftId => $giftLine, $costId => $costLine], $decisions['lines']);
+        self::assertSame($giftLine, $decisions['lines'][$giftId]);
+        [, $pools] = $this->http('GET', $path . '/funding-pools');
+        self::assertSame([$giftId => $giftLine], $pools['lines']);
+        [, $links] = $this->http('GET', $path . '/funding-links');
+        self::assertEquals([$giftId => $giftLine, $costId => $costLine], $links['lines']);
+        [, $members] = $this->http('GET', $path . '/funding-pools/revenue/' . $giftId . '/members');
+        self::assertSame([['member_id' => $giftId]], $members['rows']);
+        self::assertSame([$giftId => $giftLine], $members['lines']);
+        [, $activities] = $this->http('GET', $path . '/activities');
+        self::assertArrayNotHasKey('lines', $activities);
+        [$status] = $this->http('GET', $path . '/decisions', query: ['limit' => '101']);
+        self::assertSame(400, $status, 'Stránka s mapou řádků má strop 100 záznamů.');
+
+        // Mapa se čte dávkou: počet dotazů nezávisí na počtu řádků stránky a přibude nejvýš o tři (řádky + seznam deníku).
+        $two = $this->selects(fn () => $this->http('GET', $path . '/decisions', query: ['limit' => '1']));
+        $all = $this->selects(fn () => $this->http('GET', $path . '/decisions'));
+        self::assertSame($two, $all);
+        self::assertLessThanOrEqual(3, $all - $none);
     }
 
     /** @return list<array<string,mixed>> všechny řádky podkladů po stránkách s daným filtrem */
@@ -357,10 +574,10 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
             ->execute([$catalog['activity_kind']['id'], $supplier, $kindCode, $kindName]);
         $kind = (int) $this->pdo->lastInsertId();
-        $stmt = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','501','518','602')");
+        $stmt = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','501','518','602','682','911')");
         $stmt->execute([$supplier]);
         $accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        self::assertCount(4, $accounts);
+        self::assertCount(6, $accounts);
         return [$supplier, $period, $catalog, $kind, $accounts];
     }
 

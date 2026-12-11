@@ -48088,11 +48088,16 @@
         "cost": "Financovaný náklad"
       },
       "amount": "Čerpaná částka (Kč)",
-      "deductibleFunded": "Daňově uznatelná část čerpání (Kč)"
+      "deductibleFunded": "Daňově uznatelná část čerpání (Kč)",
+      "priorLine": "Řádek deníku z dřívějšího období",
+      "priorUse": "Použít řádek",
+      "priorHint": "Příjem z potvrzeného posouzení minulých let (například dotace čerpaná letos) v tabulce podkladů tohoto období není. Zadejte číslo jeho řádku deníku; platnost ověří náhled."
     },
     "activities": {
       "noKinds": "Firma nemá v dimenzích žádný aktivní druh činnosti. Doplňte ho v Dimenzích.",
-      "none": "Koncept zatím nemá doložený žádný druh činnosti."
+      "none": "Koncept zatím nemá doložený žádný druh činnosti.",
+      "addCohort": "Přidat skupinu činnosti",
+      "removeCohort": "Odebrat skupinu činnosti"
     },
     "previewColumns": {
       "date": "Datum",
@@ -48139,10 +48144,10 @@
       "excluded_revenue_cents": "Vyloučené výnosy",
       "cost_addbacks_cents": "Přičtené náklady",
       "assessed_result_cents": "Výsledek posouzení",
-      "source_row_count": "{count} řádků podkladů",
-      "decision_record_count": "{count} rozhodnutí",
-      "activity_group_count": "{count} skupin činností",
-      "funding_usage_count": "{count} čerpání zdrojů"
+      "source_row_count": "žádný řádek podkladů | 1 řádek podkladů | {count} řádky podkladů | {count} řádků podkladů",
+      "decision_record_count": "žádné rozhodnutí | 1 rozhodnutí | {count} rozhodnutí | {count} rozhodnutí",
+      "activity_group_count": "žádná skupina činností | 1 skupina činností | {count} skupiny činností | {count} skupin činností",
+      "funding_usage_count": "žádné čerpání zdrojů | 1 čerpání zdrojů | {count} čerpání zdrojů | {count} čerpání zdrojů"
     }
   },
   "propertyServiceLifecycle": {

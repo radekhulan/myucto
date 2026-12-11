@@ -20,12 +20,16 @@ export function activityKindLabel(t: Translate, ref: J6ActivityKindRef | Dimensi
   return t('nonprofitTaxJ6.activityKindUnknown', { id: String(id) })
 }
 
-/** Aktivní hodnoty dimenze druhu činnosti (osa `activity_kind`) firmy; bez dimenzí prázdný seznam. */
+/**
+ * Všechny hodnoty dimenze druhu činnosti (osa `activity_kind`) firmy, i deaktivované: posouzení minulého
+ * období musí ukázat název druhu, který firma mezitím vyřadila. Nabídky výběru berou jen aktivní (`activeKinds`).
+ */
 export async function loadActivityKinds(): Promise<DimensionValue[]> {
   const overview = await dimensionsApi.overview()
   const type = overview.types.find(candidate => candidate.system_key === 'activity_kind')
-  return type ? overview.values.filter(value => value.type_id === type.id && value.is_active) : []
+  return type ? overview.values.filter(value => value.type_id === type.id) : []
 }
+export const activeKinds = (kinds: DimensionValue[]): DimensionValue[] => kinds.filter(kind => kind.is_active)
 
 export function money(locale: string, cents: number | null | undefined): string {
   if (typeof cents !== 'number') return '—'
