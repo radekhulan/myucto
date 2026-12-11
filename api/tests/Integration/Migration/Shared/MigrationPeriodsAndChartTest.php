@@ -153,6 +153,27 @@ final class MigrationPeriodsAndChartTest extends SharedMigrationDbTestCase
         self::assertSame('non_deductible', $accounts->findById($supplier, $explicit)['tax_deductibility'], 'příznak ze zdroje má přednost');
     }
 
+    public function testTemplateAnalyticTakesSourceNameButKeepsAccountantName(): void
+    {
+        $supplier = $this->supplier();
+        $accounts = new ChartOfAccountsRepository($this->db);
+        $material = $accounts->insert($supplier, ['account_code' => '501', 'name' => 'Spotřeba materiálu',
+            'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => true]);
+        $fuel = $accounts->insert($supplier, ['account_code' => '501.100', 'name' => 'PHM — pohonné hmoty',
+            'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => false, 'parent_id' => $material]);
+        $other = $accounts->insert($supplier, ['account_code' => '501.900', 'name' => 'Materiál kancelář',
+            'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => false, 'parent_id' => $material]);
+        $creator = new ChartAccountCreator($accounts);
+
+        self::assertTrue($creator->adoptSourceName($supplier, $accounts->findById($supplier, $fuel), 'Drobný hmotný majetek'));
+        self::assertSame('Drobný hmotný majetek', $accounts->findById($supplier, $fuel)['name'], 'název ze šablony nahradí název ze zdroje');
+        self::assertFalse($creator->adoptSourceName($supplier, $accounts->findById($supplier, $fuel), 'Pohonné hmoty'), 'převzatý název už další převod nemění');
+
+        self::assertFalse($creator->adoptSourceName($supplier, $accounts->findById($supplier, $other), 'Ostatní materiál Money'));
+        self::assertSame('Materiál kancelář', $accounts->findById($supplier, $other)['name'], 'název od účetní zůstává');
+        self::assertFalse($creator->adoptSourceName($supplier, $accounts->findById($supplier, $material), 'Materiál'), 'syntetika drží směrnou osnovu');
+    }
+
     /** @return array<string,mixed> */
     private static function step(ImportProtocol $p, string $key): array
     {

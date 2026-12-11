@@ -175,6 +175,12 @@ final class ChartOfAccountsRepository
         });
     }
 
+    /** Firma vede osnovu s historií definic: změna názvu pak platí od data, ne zpětně. */
+    public function hasDefinitionHistory(int $supplierId): bool
+    {
+        return (new AccountDefinitionRepository($this->db))->hasHistory($supplierId);
+    }
+
     /** Daňový příznak převzatého výsledkového účtu. */
     public function setTaxDeductibility(int $supplierId, int $id, string $value, ?string $effectiveFrom = null): void
     {

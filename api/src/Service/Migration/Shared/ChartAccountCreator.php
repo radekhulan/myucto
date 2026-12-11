@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Shared;
 
 use MyInvoice\Repository\ChartOfAccountsRepository;
+use MyInvoice\Service\Accounting\ChartOfAccountsTemplate;
+use MyInvoice\Service\Accounting\ChartOfAccountsTemplate504;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 
 /**
@@ -80,5 +82,42 @@ final class ChartAccountCreator
             'is_active' => true,
             'tax_deductibility' => $taxDeductibility ?? $this->accounts->inheritedDeductibility($supplierId, (int) $parent['id']),
         ]);
+    }
+
+    /**
+     * Název analytiky podle zdrojového programu. Šablona MyÚčta vede pod stejným číslem
+     * analytiky často jiný obsah než zdroj (`501.100` je v šabloně PHM, v Money drobný
+     * majetek, `336.100` sociální vs. zdravotní pojištění), takže účet, na který převod
+     * účtuje, by nesl cizí název. Přejmenuje se jen analytika s názvem ze šablony: název,
+     * který si účetní přepsala, i syntetiky (směrná osnova) zůstávají. Osnova s historií
+     * definic se nepřepisuje, změna názvu by platila až od dneška.
+     *
+     * @param array<string,mixed> $row řádek účtu (id, account_code, name, is_synthetic)
+     */
+    public function adoptSourceName(int $supplierId, array $row, string $sourceName): bool
+    {
+        $name = mb_substr(trim($sourceName), 0, 190);
+        $current = (string) ($row['name'] ?? '');
+        if ($name === '' || $name === $current || !empty($row['is_synthetic'])
+            || !self::isTemplateName((string) ($row['account_code'] ?? ''), $current)
+            || $this->accounts->hasDefinitionHistory($supplierId)) {
+            return false;
+        }
+        return $this->accounts->update($supplierId, (int) $row['id'], ['name' => $name]);
+    }
+
+    /** Název účtu je beze změny ze šablony osnovy MyÚčta (podnikatelé i neziskovky). */
+    public static function isTemplateName(string $code, string $name): bool
+    {
+        static $names = null;
+        if ($names === null) {
+            $names = [];
+            foreach ([ChartOfAccountsTemplate::ACCOUNTS, ChartOfAccountsTemplate504::ACCOUNTS] as $accounts) {
+                foreach ($accounts as $account) {
+                    $names[(string) $account['code']][(string) $account['name']] = true;
+                }
+            }
+        }
+        return isset($names[$code][$name]);
     }
 }

@@ -433,6 +433,8 @@ final class ChartJournalImporter
         if ($name !== '' && empty($row['is_synthetic']) && $name !== (string) $row['name'] && !$this->hasPostings($ctx->supplierId, $id)) {
             $this->accounts->update($ctx->supplierId, $id, ['name' => mb_substr($name, 0, 190)]);
             $p->count(self::STEP_CHART, 'renamed');
+        } elseif ($name !== '' && (new ChartAccountCreator($this->accounts))->adoptSourceName($ctx->supplierId, $row, $name)) {
+            $p->count(self::STEP_CHART, 'renamed');
         }
     }
 

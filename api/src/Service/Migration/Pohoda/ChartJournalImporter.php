@@ -24,7 +24,8 @@ use MyInvoice\Service\Migration\Shared\SourceJournalPairs;
  * Účtová osnova, účetní období a účetní deník z Pohody.
  *
  * Osnova: firma má osnovu ze šablony MyÚčta, z Pohody se doplní jen účty, na které deník
- * účtuje (`321001` → `321.001` pod syntetikou `321`), s názvem z osnovy Pohody. Chybějící
+ * účtuje (`321001` → `321.001` pod syntetikou `321`), s názvem z osnovy Pohody. Analytika
+ * s názvem ze šablony dostane název z Pohody (pod stejným číslem bývá jiný obsah). Chybějící
  * syntetika dostane typ od sourozence ze skupiny, jinak ze třídy (stejně jako u Money S3).
  *
  * Deník je autoritativní kopie Pohody - zaúčtování se nepřepočítává, doklady se k němu
@@ -97,6 +98,10 @@ final class ChartJournalImporter
             }
             if (isset($ctx->accountIds[$target])) {
                 $p->count(self::STEP_CHART, 'existing');
+                $row = isset($names[$pohodaCode]) ? $this->accounts->findById($ctx->supplierId, $ctx->accountIds[$target]) : null;
+                if ($row !== null && (new ChartAccountCreator($this->accounts))->adoptSourceName($ctx->supplierId, $row, $names[$pohodaCode])) {
+                    $p->count(self::STEP_CHART, 'renamed');
+                }
                 continue;
             }
             if ($ctx->skipsNew(self::STEP_CHART)) {

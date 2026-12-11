@@ -16,7 +16,8 @@ use MyInvoice\Service\Migration\Shared\ChartAccountCreator;
  *
  * Firma má osnovu ze standardní šablony MyÚčta; analytiky z Money se pod ni doplní
  * (`042000` → `042.000` pod syntetikou `042`) s názvem z `UcOsnova.DAT`. Existující účet
- * se stejným kódem se použije tak, jak je. Syntetika, kterou šablona nemá, se založí
+ * se stejným kódem se použije; analytika s názvem ze šablony dostane název z Money
+ * (šablona má pod stejným číslem často jiný obsah, `501.100` PHM vs. drobný majetek). Syntetika, kterou šablona nemá, se založí
  * s typem převzatým od sourozence ze stejné skupiny (první dvě číslice), jinak ze stejné
  * třídy — bez sourozence typ účtu (aktivum/pasivum/náklad) odhadovat nejde a převod
  * skončí chybou.
@@ -96,6 +97,12 @@ final class ChartImporter
                 // Opravný ani opakovaný převod nastavení účtů, které mohla účetní mezitím změnit, nepřepisuje.
                 if (!$ctx->options->relinkOnly && !$alreadyConverted) {
                     $this->alignDeductibility($ctx, $target, $deductibility[$moneyCode] ?? null);
+                }
+                // Název ze šablony MyÚčta nahradí název z Money i při opakovaném převodu:
+                // přepsaný název účetní se nemění (ChartAccountCreator::adoptSourceName).
+                $row = $ctx->options->relinkOnly || !isset($names[$moneyCode]) ? null : $this->accounts->findById($ctx->supplierId, $ctx->accountIds[$target]);
+                if ($row !== null && (new ChartAccountCreator($this->accounts))->adoptSourceName($ctx->supplierId, $row, $names[$moneyCode])) {
+                    $p->count(self::STEP, 'renamed');
                 }
                 continue;
             }
