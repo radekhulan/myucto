@@ -171,6 +171,8 @@ test('čtení účetnictví volá správné cesty', async () => {
     ['list_document_journal_entries', { source: 'purchase-invoices', id: 5 }, '/accounting/journal/for-document/purchase-invoices/5', null],
     ['list_document_journal_entries', { source: 'other-items', id: 9 }, '/accounting/journal/for-document/other-items/9', null],
     ['open_items_listing', { as_of: '2026-12-31', account_codes: ['311', '321'] }, '/accounting/reports/open-items-list', { as_of: '2026-12-31', codes: '311,321' }],
+    ['unsettled_advances', { side: 'received', as_of: '2026-12-31', partner_id: 4, include_unpaid: true, sort: 'age', dir: 'desc' }, '/accounting/reports/unsettled-advances', { side: 'received', as_of: '2026-12-31', partner_id: 4, sort: 'age', dir: 'desc', include_unpaid: '1' }],
+    ['unsettled_advances', {}, '/accounting/reports/unsettled-advances', {}],
     ['vat_clearing_status', { year: 2026, month: 3 }, '/accounting/vat-clearing', { year: 2026, month: 3 }],
     ['get_cash_register_book', { id: 1, doc_type: 'out', query: 'benzín' }, '/accounting/cash-registers/1/book', { doc_type: 'out', q: 'benzín' }],
     ['list_small_assets', { status: 'in_use' }, '/accounting/small-assets', { status: 'in_use' }],

@@ -66,6 +66,7 @@ export const MANUAL_CHAPTERS: ManualChapterRule[] = [
   [/^\/accounting\/income-statement-by-function(?:\/|$)/, '59_Vysledovka_ucelova'],
   [/^\/accounting\/income-statement(?:\/|$)/, '58_Vysledovka_druhova'],
   [/^\/accounting\/saldo(?:\/|$)/, '60_Saldokonto'],
+  [/^\/accounting\/unsettled-advances(?:\/|$)/, '60_Saldokonto'],
   [/^\/accounting\/document-completeness(?:\/|$)/, '61_Uplnost_dokladu'],
   [/^\/accounting\/monthly-check(?:\/|$)/, '62_Mesicni_kontrola'],
   [/^\/accounting\/monthly-report(?:\/|$)/, '63_Mesicni_report'],

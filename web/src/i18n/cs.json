@@ -3115,6 +3115,7 @@
     "accounting_saldo": "Saldokonto",
     "other_items": "Ostatní pohledávky a závazky",
     "accounting_document_completeness": "Úplnost dokladů",
+    "accounting_unsettled_advances": "Nevyúčtované zálohy",
     "tax_evidence_bank_rules": "Pravidla bankovních pohybů",
     "accounting_section18": "Peněžní toky a kapitál",
     "accounting_balance_inventory": "Inventarizace účtů",
@@ -22043,7 +22044,8 @@
       "period_mismatch_switch": "Přepnout na období {fiscal_year}",
       "period_missing_hint": "Pro zvolený rozvahový den není založené žádné účetní období - zůstatky se počítají kumulativně od počátku historie.",
       "show_more": "Zobrazit dalších {count}",
-      "shown_of": "Zobrazeno {shown} z {total} řádků"
+      "shown_of": "Zobrazeno {shown} z {total} řádků",
+      "unsettled_advances_link": "Nevyúčtované zálohy k datu"
     },
     "saldo_settle": {
       "suggest": "Navrhnout párování",
@@ -36224,6 +36226,74 @@
     "open_doc": "Otevřít doklad",
     "show_more": "Zobrazit dalších {count}",
     "shown_of": "Zobrazeno {shown} z {total} řádků"
+  },
+  "unsettledAdvances": {
+    "title": "Nevyúčtované zálohy",
+    "subtitle": "Zálohy, které k datu ještě nevyúčtovala konečná faktura. Čerpání se sčítá z odpočtových řádků, úhrady zálohou v hlavičce faktury i čerpání ze saldokonta.",
+    "tab": {
+      "issued": "Vydané zálohy",
+      "received": "Přijaté zálohy"
+    },
+    "filter": {
+      "as_of": "K datu",
+      "customer": "Odběratel",
+      "vendor": "Dodavatel",
+      "partner_all": "Všichni",
+      "currency": "Měna",
+      "currency_all": "Všechny",
+      "min_age": "Stáří od (dní)",
+      "include_unpaid": "Včetně neuhrazených záloh"
+    },
+    "col": {
+      "number": "Záloha",
+      "customer": "Odběratel",
+      "vendor": "Dodavatel",
+      "issue_date": "Vystaveno",
+      "due_date": "Splatnost",
+      "amount": "Částka",
+      "paid": "Uhrazeno",
+      "tax_documents": "DDKP",
+      "drawn": "Čerpáno ve fakturách",
+      "remaining": "Zbývá",
+      "age": "Stáří (dní)",
+      "state": "Stav"
+    },
+    "state": {
+      "unpaid": "Neuhrazená",
+      "paid_without_tax_document": "Uhrazená bez DDKP",
+      "paid_with_tax_document": "Uhrazená s DDKP, nečerpaná",
+      "paid": "Uhrazená, nečerpaná",
+      "partially_drawn": "Částečně vyúčtovaná",
+      "overdrawn": "Přečerpaná"
+    },
+    "vs": "VS",
+    "partner_finals": "Faktury partnera",
+    "base_vat": "základ {base} + DPH {vat}",
+    "empty": "Žádná záloha k datu nečeká na vyúčtování.",
+    "totals": {
+      "count": "{currency} · počet {count} · zbývá",
+      "paid": "uhrazeno",
+      "drawn": "čerpáno",
+      "unpaid": "neuhrazeno"
+    },
+    "reconciliation": {
+      "matches": "Zůstatek účtu {account} odpovídá nevyúčtovaným zálohám.",
+      "mismatch": "Zůstatek účtu {account} se liší od nevyúčtovaných záloh.",
+      "balance": "Zůstatek {account}",
+      "documents": "Zálohy na účtu (bez DPH z DDKP)",
+      "difference": "Rozdíl",
+      "note": "Srovnání platí pro všechny zálohy firmy k datu bez ostatních filtrů. Rozdíl se jen hlásí, nic se automaticky neopravuje; hledejte ho v saldokontu.",
+      "fx_estimate": "Zálohy v cizí měně jsou přepočtené kurzem dokladu, srovnání je proto orientační.",
+      "missing_rate": "{count} záloh v cizí měně nemá kurz a ve srovnání chybí."
+    },
+    "help": {
+      "title": "Jak sestavu číst a co dělat",
+      "unpaid": "záloha není uhrazená a žádná konečná faktura ji zatím nenahradila. Upomeňte odběratele, nebo zálohu stornujte, pokud se plnění nekoná.",
+      "paid_without_tax_document": "úhrada přišla, ale chybí daňový doklad k přijaté platbě. Plátce DPH ho musí vystavit do 15 dnů od přijetí úhrady.",
+      "paid_with_tax_document": "uhrazená záloha s DDKP čeká na konečnou fakturu. Po dodání vystavte fakturu a zálohu na ní odečtěte.",
+      "partially_drawn": "část zálohy už odečetla konečná faktura, zbytek čeká na další fakturu (milník) nebo na vrácení přeplatku.",
+      "overdrawn": "faktury odečetly víc, než bylo uhrazeno. Zkontrolujte odpočty záloh na konečných fakturách."
+    }
   },
   "manualQueue": {
     "title": "K doúčtování",

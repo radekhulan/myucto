@@ -261,7 +261,78 @@ se ukládá ke každému uživateli.
 > ruční či kurzový zápis pokračujte proklikem do opisu účtu v
 > [Hlavní knize](55_Hlavni_kniha.md).
 
-## 60.7 Související kapitoly
+## 60.7 Nevyúčtované zálohy
+
+Sestava `Účetnictví → Nevyúčtované zálohy` ukazuje k vybranému dni zálohy, které ještě
+nevyúčtovala konečná faktura. Na rozdíl od saldokonta pracuje s doklady, takže ji najdete
+i v daňové evidenci (`Daňová evidence → Nevyúčtované zálohy`). Do sestavy se dostanete také
+odkazem **Nevyúčtované zálohy k datu** pod účtem 324 nebo 314 v saldokontu; sestava pak
+převezme stejné datum.
+
+### 60.7.1 Krok za krokem
+
+1. Otevřete `Účetnictví → Nevyúčtované zálohy`.
+2. Záložkou zvolte **Vydané zálohy** (proformy vydané odběratelům, účet 324) nebo
+   **Přijaté zálohy** (zálohy zaplacené dodavatelům, účet 314).
+3. V poli **K datu** zvolte rozhodný den. Sestava počítá jen zálohy vystavené do tohoto dne,
+   úhrady, daňové doklady k přijaté platbě (DDKP) a konečné faktury s datem do tohoto dne.
+   Koncepty a stornované doklady se nepočítají.
+4. Seznam zúžíte filtrem **Odběratel** nebo **Dodavatel**, **Měna** a **Stáří od (dní)**.
+   Stáří se počítá od první úhrady zálohy, u neuhrazené od data vystavení.
+5. Výchozí seznam obsahuje uhrazené zálohy, ze kterých ještě něco zbývá. Přepínač
+   **Včetně neuhrazených záloh** přidá i neuhrazené zálohy, které zatím žádná konečná faktura
+   nenahradila.
+6. Sloupce řadíte kliknutím na záhlaví. Číslo zálohy, DDKP i konečné faktury jsou odkazy na
+   detail dokladu, odkaz **Faktury partnera** otevře seznam faktur odběratele nebo dodavatele.
+7. Tlačítkem **CSV** nebo **XLSX** stáhnete celou sestavu se stejnými filtry, včetně součtů
+   po měnách a srovnání s účtem.
+
+### 60.7.2 Jak sestavu číst
+
+| Sloupec | Význam |
+|---|---|
+| **Částka** | celková částka zálohy |
+| **Uhrazeno** | úhrady zálohy k datu a datum první úhrady |
+| **DDKP** | daňové doklady k přijaté platbě vystavené k záloze |
+| **Čerpáno ve fakturách** | součet odpočtů zálohy v konečných fakturách k datu a jejich čísla |
+| **Zbývá** | uhrazená část, kterou ještě žádná faktura nevyúčtovala; u zálohy s DDKP i s rozpadem na základ a DPH |
+
+Do čerpání se počítají všechny způsoby vyúčtování: záporný řádek zálohy na faktuře
+z proformy, řádek **Odečíst zálohu** na faktuře, která čerpá víc záloh nebo zálohu postupně po
+milnících ([§ 15.4.2](15_Faktura_editor.md#1542-cerpat-zalohy-na-fakture-vic-zaloh-i-postupne-po-milnicich)),
+úhrada zálohou v hlavičce faktury k záloze, spárování přijaté zálohy s vyúčtovací fakturou
+([§ 23.8](23_Prijate_faktury.md#238-krok-za-krokem-sparovat-zalohu-s-vyuctovaci-fakturou)) a čerpání
+zadané v saldokontu nebo převzaté z převodu
+([§ 60.4](#vyrovnani-zalohy-konecnou-fakturou)). V podvojném účetnictví platí čerpání ze
+saldokonta od zaúčtování konečné faktury.
+
+Součty pod filtry jsou po měnách za celý filtr, ne jen za zobrazenou stránku.
+
+### 60.7.3 Stavy záloh a co s nimi dělat
+
+| Stav | Co znamená | Co udělat |
+|---|---|---|
+| **Neuhrazená** | Záloha není uhrazená a konečná faktura ji nenahradila. Vidíte ji jen s přepínačem neuhrazených. | Upomeňte odběratele, nebo zálohu stornujte, když se plnění nekoná. |
+| **Uhrazená bez DDKP** | Platba přišla, daňový doklad k přijaté platbě chybí. Stav se ukazuje plátcům DPH. | Vystavte DDKP do 15 dnů od přijetí platby. U přijaté zálohy si DDKP vyžádejte od dodavatele. |
+| **Uhrazená s DDKP, nečerpaná** | Uhrazená záloha s DDKP čeká na konečnou fakturu. | Po dodání vystavte konečnou fakturu a zálohu na ní odečtěte ([§ 15.4.2](15_Faktura_editor.md#1542-cerpat-zalohy-na-fakture-vic-zaloh-i-postupne-po-milnicich)). U přijaté zálohy spárujte vyúčtovací fakturu dodavatele ([§ 23.8.1](23_Prijate_faktury.md#2381-vyuctovani-zalohy-ke-ktere-dodavatel-vystavil-danovy-doklad-k-platbe)). |
+| **Uhrazená, nečerpaná** | Uhrazená záloha bez DDKP, u které se DDKP nevystavuje (neplátce, dodavatel neplátce). | Vyúčtujte ji konečnou fakturou. |
+| **Částečně vyúčtovaná** | Část zálohy už odečetla konečná faktura. | Zbytek odečtěte na další faktuře (milník), nebo přeplatek vraťte. |
+| **Přečerpaná** | Faktury odečetly víc, než bylo uhrazeno. | Zkontrolujte odpočty záloh na konečných fakturách. |
+
+### 60.7.4 Srovnání s účtem 324 a 314
+
+V podvojném účetnictví ukazuje sestava nad seznamem srovnání se zůstatkem účtu 324 (vydané
+zálohy) nebo 314 (přijaté zálohy) k datu. Na účtu zůstává ze zálohy s DDKP jen základ, protože
+DPH z DDKP se zaúčtovala na účet 343 (viz [§ 60.6.3](#6063-zalohy-314-a-324)); srovnává se proto
+zbytek bez DPH z DDKP. Zálohy v cizí měně se přepočtou kurzem dokladu a srovnání je pak
+orientační.
+
+Srovnání platí vždy pro všechny zálohy firmy k datu, filtry na něj nemají vliv. Rozdíl se jen
+hlásí, nic se automaticky neopravuje. Hledejte ho v saldokontu podle
+[§ 60.4](#604-krok-za-krokem-dohledani-rozdilu): typicky jde o úhradu zálohy zaúčtovanou mimo účet
+zálohy, ruční zápis na účet 324 nebo 314 bez dokladu, nebo nezaúčtovanou konečnou fakturu.
+
+## 60.8 Související kapitoly
 
 - [Hlavní kniha](55_Hlavni_kniha.md) - opis účtu a párování otevřených položek
 - [Inventarizace účtů](69_Inventarizace_rozvahovych_uctu.md) - inventarizační protokol

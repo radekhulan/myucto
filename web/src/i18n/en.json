@@ -3115,6 +3115,7 @@
     "accounting_saldo": "Open-item ledger",
     "other_items": "Other receivables and payables",
     "accounting_document_completeness": "Document completeness",
+    "accounting_unsettled_advances": "Unsettled advances",
     "tax_evidence_bank_rules": "Bank movement rules",
     "accounting_section18": "Cash flows & equity",
     "accounting_balance_inventory": "Account inventory",
@@ -22043,7 +22044,8 @@
       "period_mismatch_switch": "Switch to period {fiscal_year}",
       "period_missing_hint": "No accounting period is defined for the selected balance-sheet date — balances are computed cumulatively from the beginning of history.",
       "show_more": "Show {count} more",
-      "shown_of": "Showing {shown} of {total} rows"
+      "shown_of": "Showing {shown} of {total} rows",
+      "unsettled_advances_link": "Unsettled advances as of the date"
     },
     "saldo_settle": {
       "suggest": "Suggest matching",
@@ -36224,6 +36226,74 @@
     "open_doc": "Open document",
     "show_more": "Show {count} more",
     "shown_of": "Showing {shown} of {total} rows"
+  },
+  "unsettledAdvances": {
+    "title": "Unsettled advances",
+    "subtitle": "Advances not yet settled by a final invoice as of the date. Drawdowns include deduction lines, advance payment in the invoice header and settlements from the subledger.",
+    "tab": {
+      "issued": "Issued advances",
+      "received": "Received advances"
+    },
+    "filter": {
+      "as_of": "As of",
+      "customer": "Customer",
+      "vendor": "Vendor",
+      "partner_all": "All",
+      "currency": "Currency",
+      "currency_all": "All",
+      "min_age": "Age from (days)",
+      "include_unpaid": "Include unpaid advances"
+    },
+    "col": {
+      "number": "Advance",
+      "customer": "Customer",
+      "vendor": "Vendor",
+      "issue_date": "Issued",
+      "due_date": "Due",
+      "amount": "Amount",
+      "paid": "Paid",
+      "tax_documents": "Tax doc. for payment",
+      "drawn": "Drawn in invoices",
+      "remaining": "Remaining",
+      "age": "Age (days)",
+      "state": "State"
+    },
+    "state": {
+      "unpaid": "Unpaid",
+      "paid_without_tax_document": "Paid, no tax document",
+      "paid_with_tax_document": "Paid with tax document, not drawn",
+      "paid": "Paid, not drawn",
+      "partially_drawn": "Partially settled",
+      "overdrawn": "Overdrawn"
+    },
+    "vs": "VS",
+    "partner_finals": "Partner invoices",
+    "base_vat": "base {base} + VAT {vat}",
+    "empty": "No advance is waiting for settlement as of the date.",
+    "totals": {
+      "count": "{currency} · count {count} · remaining",
+      "paid": "paid",
+      "drawn": "drawn",
+      "unpaid": "unpaid"
+    },
+    "reconciliation": {
+      "matches": "The balance of account {account} matches the unsettled advances.",
+      "mismatch": "The balance of account {account} differs from the unsettled advances.",
+      "balance": "Balance {account}",
+      "documents": "Advances on the account (excl. VAT from tax documents)",
+      "difference": "Difference",
+      "note": "The comparison covers all advances of the company as of the date, ignoring other filters. The difference is only reported, nothing is fixed automatically; investigate it in the subledger.",
+      "fx_estimate": "Foreign currency advances are converted at the document rate, so the comparison is approximate.",
+      "missing_rate": "{count} foreign currency advances have no exchange rate and are missing from the comparison."
+    },
+    "help": {
+      "title": "How to read the report and what to do",
+      "unpaid": "the advance is unpaid and no final invoice has replaced it yet. Remind the customer, or cancel the advance if the supply will not happen.",
+      "paid_without_tax_document": "the payment arrived but the tax document for the received payment is missing. A VAT payer must issue it within 15 days of receiving the payment.",
+      "paid_with_tax_document": "a paid advance with a tax document waits for the final invoice. After delivery, issue the invoice and deduct the advance on it.",
+      "partially_drawn": "a final invoice has already deducted part of the advance; the rest waits for another invoice (milestone) or for a refund of the overpayment.",
+      "overdrawn": "invoices deducted more than was paid. Check the advance deductions on the final invoices."
+    }
   },
   "manualQueue": {
     "title": "To post manually",

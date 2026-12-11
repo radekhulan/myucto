@@ -21107,6 +21107,132 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
+  /api/v1/accounting/reports/unsettled-advances:
+    get:
+      tags: [Accounting]
+      summary: Nevyúčtované zálohy k datu (vydané proformy, přijaté zálohy)
+      description: |
+        Read-only sestava záloh, které ještě nevyúčtovala konečná faktura. Čerpání se sčítá ze všech cest:
+        odpočtové řádky konečné faktury (i vyznačené u faktury s víc zálohami), úhrada zálohou v hlavičce
+        faktury k záloze a čerpání po dvojicích ze saldokonta (v podvojném účetnictví od zaúčtování konečné faktury).
+        Stav k datu `as_of`: zálohy vystavené do data, úhrady, DDKP a konečné faktury s datem do `as_of`.
+        Koncepty a stornované doklady se nepočítají.
+
+        Výchozí výpis obsahuje zálohy se zbývající částkou, `include_unpaid=1` přidá neuhrazené zálohy, které
+        zatím žádná konečná faktura nenahradila. `remaining` je zbytek včetně DPH z DDKP; `remaining_base`
+        a `remaining_vat` rozpad podle DDKP (null bez DDKP); `remaining_on_account` je část na účtu 324/314.
+
+        `reconciliation` (jen podvojné účetnictví) srovnává zůstatek účtu 324 (vydané) nebo 314 (přijaté)
+        k datu se součtem `remaining_on_account` všech záloh bez filtrů, cizí měny přepočtené kurzem dokladu.
+        Rozdíl se jen hlásí. `totals` jsou součty po měnách za celý filtr, `items` jedna stránka.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: query, name: side, schema: { type: string, enum: [issued, received], default: issued } }
+        - { in: query, name: as_of, description: "Stav k datu, výchozí dnes.", schema: { type: string, format: date } }
+        - { in: query, name: partner_id, description: "Odběratel (vydané) nebo dodavatel (přijaté).", schema: { type: integer } }
+        - { in: query, name: currency, schema: { type: string, minLength: 3, maxLength: 3 } }
+        - { in: query, name: min_age, description: "Jen zálohy starší nejméně tolik dní (od první úhrady, jinak od vystavení).", schema: { type: integer, minimum: 0, maximum: 36500 } }
+        - { in: query, name: include_unpaid, schema: { type: integer, enum: [0, 1], default: 0 } }
+        - { in: query, name: sort, schema: { type: string, enum: [number, partner, issue_date, due_date, paid_on, amount, paid, drawn, remaining, age], default: issue_date } }
+        - { in: query, name: dir, schema: { type: string, enum: [asc, desc], default: asc } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  side: { type: string, enum: [issued, received] }
+                  as_of: { type: string, format: date }
+                  filters: { type: object }
+                  accounting_mode: { type: string }
+                  vat_payer: { type: boolean }
+                  page: { type: integer }
+                  per_page: { type: integer }
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        side: { type: string }
+                        number: { type: string }
+                        internal_number: { type: string, nullable: true }
+                        partner_id: { type: integer, nullable: true }
+                        partner_name: { type: string }
+                        payment_vs: { type: string, nullable: true }
+                        issue_date: { type: string, format: date }
+                        due_date: { type: string, format: date, nullable: true }
+                        currency: { type: string }
+                        amount: { type: number }
+                        paid: { type: number }
+                        paid_on: { type: string, format: date, nullable: true }
+                        unpaid: { type: number }
+                        tax_documents: { type: array, items: { type: object, properties: { id: { type: integer }, number: { type: string } } } }
+                        finals: { type: array, items: { type: object, properties: { id: { type: integer }, number: { type: string } } } }
+                        drawn: { type: number }
+                        remaining: { type: number }
+                        remaining_base: { type: number, nullable: true }
+                        remaining_vat: { type: number, nullable: true }
+                        remaining_on_account: { type: number }
+                        remaining_czk: { type: number, nullable: true }
+                        age_days: { type: integer }
+                        state: { type: string, enum: [unpaid, paid_without_tax_document, paid_with_tax_document, paid, partially_drawn, overdrawn] }
+                  totals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        currency: { type: string }
+                        count: { type: integer }
+                        amount: { type: number }
+                        paid: { type: number }
+                        unpaid: { type: number }
+                        drawn: { type: number }
+                        remaining: { type: number }
+                        remaining_base: { type: number }
+                        remaining_vat: { type: number }
+                        remaining_on_account: { type: number }
+                        remaining_czk: { type: number }
+                  reconciliation:
+                    type: object
+                    nullable: true
+                    properties:
+                      account_code: { type: string, enum: ['324', '314'] }
+                      balance: { type: number }
+                      documents_total_czk: { type: number }
+                      difference: { type: number }
+                      matches: { type: boolean }
+                      fx_estimate: { type: boolean }
+                      missing_rate_count: { type: integer }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/reports/unsettled-advances/export:
+    get:
+      tags: [Accounting]
+      summary: Export nevyúčtovaných záloh (CSV / XLSX)
+      description: Stejné filtry jako sestava, všechny řádky (nejvýš 100 000) se součty po měnách a srovnáním s účtem 324/314.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: query, name: format, required: true, schema: { type: string, enum: [csv, xlsx] } }
+        - { in: query, name: side, schema: { type: string, enum: [issued, received], default: issued } }
+        - { in: query, name: as_of, schema: { type: string, format: date } }
+        - { in: query, name: partner_id, schema: { type: integer } }
+        - { in: query, name: currency, schema: { type: string, minLength: 3, maxLength: 3 } }
+        - { in: query, name: min_age, schema: { type: integer, minimum: 0, maximum: 36500 } }
+        - { in: query, name: include_unpaid, schema: { type: integer, enum: [0, 1], default: 0 } }
+        - { in: query, name: sort, schema: { type: string, enum: [number, partner, issue_date, due_date, paid_on, amount, paid, drawn, remaining, age], default: issue_date } }
+        - { in: query, name: dir, schema: { type: string, enum: [asc, desc], default: asc } }
+      responses:
+        '200': { description: Soubor sestavy, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/reports/balance-inventory:
     get:
       tags: [Accounting]

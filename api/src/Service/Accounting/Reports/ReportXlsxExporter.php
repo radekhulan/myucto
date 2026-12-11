@@ -336,6 +336,87 @@ final class ReportXlsxExporter
     }
 
     /**
+     * Nevyúčtované zálohy k datu: řádky záloh, součty po měnách a srovnání se zálohovým účtem.
+     *
+     * @param array<string,mixed> $data výstup UnsettledAdvancesService::exportData()
+     * @return array{bytes:string, filename:string, mime:string}
+     */
+    public function unsettledAdvances(array $data): array
+    {
+        $ss = new Spreadsheet();
+        $sheet = $ss->getActiveSheet();
+        $asOf = (string) ($data['as_of'] ?? '');
+        $issued = ($data['side'] ?? '') === UnsettledAdvancesService::SIDE_ISSUED;
+        $sheet->setTitle($issued ? 'Vydané zálohy' : 'Přijaté zálohy');
+        $sheet->setCellValue('A1', ($issued ? 'Nevyúčtované vydané zálohy k ' : 'Nevyúčtované přijaté zálohy k ') . $this->czDate($asOf));
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        $recon = $data['reconciliation'] ?? null;
+        if (is_array($recon)) {
+            $sheet->setCellValue('A2', 'Zůstatek účtu ' . $recon['account_code'] . ': ' . $this->czMoney((float) $recon['balance'])
+                . ' · zálohy na účtu celkem: ' . $this->czMoney((float) $recon['documents_total_czk'])
+                . ($recon['matches'] ? ' · souhlasí' : ' · rozdíl ' . $this->czMoney((float) $recon['difference'])));
+        }
+        if (!empty($data['truncated'])) {
+            $sheet->setCellValue('A3', 'Export obsahuje jen prvních ' . UnsettledAdvancesService::EXPORT_MAX_ROWS . ' řádků.');
+        }
+
+        $headers = ['Doklad', 'Interní číslo', $issued ? 'Odběratel' : 'Dodavatel', 'VS platby', 'Vystaveno', 'Splatnost', 'Měna',
+            'Částka', 'Uhrazeno', 'Datum úhrady', 'Neuhrazeno', 'DDKP', 'Konečné faktury', 'Vyúčtováno', 'Zbývá',
+            'Zbývá základ (DDKP)', 'Zbývá DPH (DDKP)', 'Zbývá na zálohovém účtu', 'Zbývá na účtu v Kč', 'Stáří (dny)', 'Stav'];
+        $cols = count($headers);
+        $head = 5;
+        $this->headerRow($sheet, $head, $headers);
+        $r = $head + 1;
+        $money = static function (Worksheet $sheet, int $col, int $row, mixed $v): void {
+            if ($v !== null) {
+                $sheet->setCellValue([$col, $row], (float) $v);
+            }
+        };
+        foreach ($data['items'] ?? [] as $item) {
+            $sheet->setCellValueExplicit([1, $r], (string) $item['number'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit([2, $r], (string) ($item['internal_number'] ?? ''), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit([3, $r], (string) $item['partner_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit([4, $r], (string) ($item['payment_vs'] ?? ''), DataType::TYPE_STRING);
+            $sheet->setCellValue([5, $r], $this->czDate((string) $item['issue_date']));
+            $sheet->setCellValue([6, $r], $this->czDate((string) $item['due_date']));
+            $sheet->setCellValueExplicit([7, $r], (string) $item['currency'], DataType::TYPE_STRING);
+            $money($sheet, 8, $r, $item['amount']);
+            $money($sheet, 9, $r, $item['paid']);
+            $sheet->setCellValue([10, $r], $this->czDate((string) ($item['paid_on'] ?? '')));
+            $money($sheet, 11, $r, $item['unpaid']);
+            $sheet->setCellValueExplicit([12, $r], implode(', ', array_column($item['tax_documents'], 'number')), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit([13, $r], implode(', ', array_column($item['finals'], 'number')), DataType::TYPE_STRING);
+            $money($sheet, 14, $r, $item['drawn']);
+            $money($sheet, 15, $r, $item['remaining']);
+            $money($sheet, 16, $r, $item['remaining_base']);
+            $money($sheet, 17, $r, $item['remaining_vat']);
+            $money($sheet, 18, $r, $item['remaining_on_account']);
+            $money($sheet, 19, $r, $item['remaining_czk']);
+            $sheet->setCellValue([20, $r], (int) $item['age_days']);
+            $sheet->setCellValueExplicit([21, $r], UnsettledAdvancesService::stateLabel((string) $item['state']), DataType::TYPE_STRING);
+            $r++;
+        }
+        foreach ($data['totals'] ?? [] as $t) {
+            $sheet->setCellValueExplicit([1, $r], 'Celkem ' . $t['currency'] . ' (' . (int) $t['count'] . ')', DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit([7, $r], (string) $t['currency'], DataType::TYPE_STRING);
+            $money($sheet, 8, $r, $t['amount']);
+            $money($sheet, 9, $r, $t['paid']);
+            $money($sheet, 11, $r, $t['unpaid']);
+            $money($sheet, 14, $r, $t['drawn']);
+            $money($sheet, 15, $r, $t['remaining']);
+            $money($sheet, 16, $r, $t['remaining_base']);
+            $money($sheet, 17, $r, $t['remaining_vat']);
+            $money($sheet, 18, $r, $t['remaining_on_account']);
+            $money($sheet, 19, $r, $t['remaining_czk']);
+            $this->boldRow($sheet, $r, $cols);
+            $r++;
+        }
+        $this->finishTable($sheet, $head, $r - 1, $cols, 8);
+
+        return $this->out($ss, UnsettledAdvancesService::exportFilename((string) ($data['side'] ?? ''), $asOf) . '.xlsx');
+    }
+
+    /**
      * Inventarizace dlouhodobého majetku k rozvahovému dni (§29–30 ZoÚ, uzávěrkový
      * balíček #33) — soupis karet majetku s pořizovací cenou, oprávkami a ZC.
      *

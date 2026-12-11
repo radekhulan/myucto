@@ -195,6 +195,7 @@
     "tax_evidence",
     "template_tools",
     "time_billing",
+    "unsettledAdvances",
     "user_sessions",
     "users",
     "validation",
@@ -957,6 +958,9 @@
     ],
     "accounting-document-completeness": [
       "documentCompleteness"
+    ],
+    "accounting-unsettled-advances": [
+      "unsettledAdvances"
     ],
     "accounting-balance-inventory": [
       "accruals",

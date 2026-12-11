@@ -6972,6 +6972,15 @@
       ]
     ]
   },
+  "unsettled_advances": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/accounting/reports/unsettled-advances"
+      ]
+    ]
+  },
   "upcoming_tax_advances": {
     "write": false,
     "api": [

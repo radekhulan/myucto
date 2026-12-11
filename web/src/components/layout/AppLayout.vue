@@ -717,6 +717,7 @@ const navSections = computed<NavSection[]>(() => {
         ...(dimensionsEnabled ? [{ to: '/accounting/dimension-profit', label: t('nav.accounting_dimension_profit'), icon: ICONS.tax_income, permission: 'accounting' as PermissionKey }] : []),
         ...(nonprofitScope ? [{ to: '/accounting/nonprofit-dppo', label: t('nonprofitDppo.title'), icon: ICONS.tax_income, permission: 'accounting' as PermissionKey }] : []),
         { to: '/accounting/saldo',            label: t('nav.accounting_saldo'),            icon: ICONS.coin },
+        { to: '/accounting/unsettled-advances', label: t('nav.accounting_unsettled_advances'), icon: ICONS.coin, permission: 'accounting' },
         // 4) Ostatní: kontroly a nastavení. Předěl nese položka bez zvláštního oprávnění, aby se nikomu neztratil.
         { to: '/accounting/monthly-check',    label: t('nav.accounting_monthly_check'),    icon: ICONS.approvals, dividerBefore: true },
         { to: '/accounting/monthly-report',   label: t('nav.accounting_monthly_report'),   icon: ICONS.reports },
@@ -790,6 +791,7 @@ const navSections = computed<NavSection[]>(() => {
       items: [
         { to: '/tax-evidence/cash-journal',         label: t('nav.de_cash_journal'),         icon: ICONS.tax_book },
         { to: '/tax-evidence/receivables-payables', label: t('nav.de_receivables_payables'), icon: ICONS.crm },
+        { to: '/accounting/unsettled-advances', label: t('nav.accounting_unsettled_advances'), icon: ICONS.coin, permission: 'accounting' },
         { to: '/tax-evidence/tax-estimate',         label: t('nav.de_tax_estimate'),         icon: ICONS.tax_income },
         // Výsledovka po dimenzi stojí v daňové evidenci na peněžním deníku.
         ...(dimensionsEnabled ? [{ to: '/accounting/dimension-profit', label: t('nav.accounting_dimension_profit'), icon: ICONS.tax_income, permission: 'accounting' as PermissionKey }] : []),

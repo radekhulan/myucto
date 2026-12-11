@@ -352,6 +352,12 @@ function onSettleDone() {
   load()
 }
 
+/** Sestava nevyúčtovaných záloh ke stejnému datu: 324 = vydané proformy, 314 = přijaté zálohy. */
+function unsettledAdvancesLink(code: string) {
+  const side = ADVANCE_ACCOUNTS[code] === 'invoice' ? 'issued' : 'received'
+  return { name: 'accounting-unsettled-advances', query: { side, ...(report.value?.as_of ? { as_of: report.value.as_of } : {}) } }
+}
+
 /** Záloha na 314/324 se vyrovnává čerpáním konečnou fakturou, ne rozpadem zápisu. */
 const settleAdvance = computed(() => !!settleTargets.value?.length && isAdvanceAccount(settleTargets.value[0].account_code))
 
@@ -625,6 +631,11 @@ onMounted(async () => {
             </div>
             <SaldoAdvanceIssues v-if="b.advance_deduction_issues?.length && ADVANCE_ACCOUNTS[b.account.code]"
               :issues="b.advance_deduction_issues" :doc-type="ADVANCE_ACCOUNTS[b.account.code]" />
+            <div v-if="ADVANCE_ACCOUNTS[b.account.code]" class="px-4 py-2 text-xs border-t border-neutral-100">
+              <RouterLink :to="unsettledAdvancesLink(b.account.code)" class="font-medium text-primary-600 hover:underline" data-testid="saldo-unsettled-advances">
+                {{ t('accounting.saldo.unsettled_advances_link') }} →
+              </RouterLink>
+            </div>
           </div>
         </div>
 
@@ -772,6 +783,11 @@ onMounted(async () => {
         </div>
         <SaldoAdvanceIssues v-if="b.advance_deduction_issues?.length && ADVANCE_ACCOUNTS[b.account.code]"
           :issues="b.advance_deduction_issues" :doc-type="ADVANCE_ACCOUNTS[b.account.code]" />
+        <div v-if="ADVANCE_ACCOUNTS[b.account.code]" class="px-4 py-2 text-xs border-b border-neutral-100">
+          <RouterLink :to="unsettledAdvancesLink(b.account.code)" class="font-medium text-primary-600 hover:underline" data-testid="saldo-unsettled-advances">
+            {{ t('accounting.saldo.unsettled_advances_link') }} →
+          </RouterLink>
+        </div>
 
         <EmptyState v-if="b.partners.length === 0" dense accent="success" icon="checkCircle" :title="t('accounting.saldo.no_open_items')" />
 

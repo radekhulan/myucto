@@ -211,7 +211,7 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   'accounting-nonprofit-tax': ['accounting'], 'accounting-nonprofit-dppo': ['accounting'], 'accounting-nonprofit-funding': ['accounting'], 'accounting-nonprofit-capital': ['accounting'],
   'accounting-nonprofit-membership': ['accounting'], 'accounting-nonprofit-member-detail': ['accounting'],
   'accounting-statement-mapping': ['accounting'],
-  'accounting-document-completeness': ['accounting'],
+  'accounting-document-completeness': ['accounting'], 'accounting-unsettled-advances': ['accounting'],
   'accounting-balance-inventory': ['accounting'],
   'accounting-section18-statements': ['accounting'],
   'accounting-periods': ['accounting'], 'accounting-securities-debt': ['accounting'], 'accounting-framework-conversion': ['accounting'],

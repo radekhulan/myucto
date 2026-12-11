@@ -3268,6 +3268,9 @@ final class Routes
             // Kontrola úplnosti dokladů proti bance (REAL_data_followup_UX.md E) — read-only
             // report: bankovní pohyby bez dokladu po prahu X dní (§24/1) + doklady po splatnosti.
             $g->get('/reports/document-completeness',             [\MyInvoice\Action\Accounting\Reports\DocumentCompletenessAction::class, 'get']);
+            // Nevyúčtované zálohy (vydané proformy a přijaté zálohy bez vyúčtování konečnou fakturou).
+            $g->get('/reports/unsettled-advances',                [\MyInvoice\Action\Accounting\Reports\UnsettledAdvancesAction::class, 'get']);
+            $g->get('/reports/unsettled-advances/export',         [\MyInvoice\Action\Accounting\Reports\UnsettledAdvancesAction::class, 'export']);
             // Inventarizace rozvahových účtů (§29–30 ZoÚ, T2) — soupis účtů tříd 0–4 s KZ
             // k rozvahovému dni + doložení + prostor pro podpis (REAL_data_followup_UX.md T2).
             $g->get('/reports/balance-inventory',                 [BalanceInventoryAction::class, 'get']);

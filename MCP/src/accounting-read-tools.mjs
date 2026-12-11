@@ -113,6 +113,23 @@ export const ACCOUNTING_READ_TOOLS = [
     }, ['as_of'], false, (c, a, tool) => c.get('/accounting/reports/open-items-list', {
       ...pick(a, ['as_of']), ...(a.account_codes ? { codes: a.account_codes.join(',') } : {}),
     }, tool)),
+  custom('unsettled_advances', 'Nevyúčtované zálohy',
+    'Vydané proformy nebo přijaté zálohy k datu, které ještě nevyúčtovala konečná faktura: uhrazeno, čísla DDKP, '
+    + 'čerpáno ve fakturách (odpočtové řádky, úhrada v hlavičce i čerpání ze saldokonta), zbývá s rozpadem na základ '
+    + 'a DPH, stáří a stav. Součty po měnách a v podvojném účetnictví srovnání se zůstatkem účtu 324 / 314. Nic nemění.', {
+      side: str('issued = vydané proformy (výchozí), received = přijaté zálohy.', { enum: ['issued', 'received'] }),
+      as_of: date('Stav k datu, výchozí dnes.'),
+      partner_id: id('ID odběratele nebo dodavatele.'),
+      currency: str('Kód měny dokladu.', { pattern: '^[A-Za-z]{3}$' }),
+      min_age: int('Jen zálohy starší nejméně tolik dní od úhrady.', { minimum: 0, maximum: 36500 }),
+      include_unpaid: bool('Zahrnout i neuhrazené zálohy, které zatím nenahradila konečná faktura.'),
+      sort: str('Řazení.', { enum: ['number', 'partner', 'issue_date', 'due_date', 'paid_on', 'amount', 'paid', 'drawn', 'remaining', 'age'] }),
+      dir: str('Směr řazení.', { enum: ['asc', 'desc'] }),
+      ...PAGING,
+    }, [], false, (c, a, tool) => c.get('/accounting/reports/unsettled-advances', {
+      ...pick(a, ['side', 'as_of', 'partner_id', 'currency', 'min_age', 'sort', 'dir', 'page', 'per_page']),
+      ...(a.include_unpaid !== undefined ? { include_unpaid: a.include_unpaid ? '1' : '0' } : {}),
+    }, tool)),
   read('vat_clearing_status', 'Vypořádání DPH za měsíc',
     'Jen podvojné účetnictví: stav měsíčního vypořádání DPH na účtu 343 (částky vstupu a výstupu, zda je vypořádání '
     + 'zaúčtované). Vypořádání neprovádí.', { year: YEAR, month: MONTH }, '/accounting/vat-clearing', {
