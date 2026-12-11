@@ -57638,16 +57638,16 @@ components:
 
     LicenseUsage:
       type: object
-      required: [active_users, seats, read_only, payroll, accounting_office, seat_split]
+      required: [active_users, seats, read_only, payroll, accounting_office, seat_split, write_tokens]
       properties:
         active_users: { type: integer, minimum: 0, description: "Aktivní uživatelé instalace." }
-        seats: { type: integer, minimum: 0, description: "Aktivní uživatelé, kteří zabírají licenční místo." }
+        seats: { type: integer, minimum: 0, description: "Obsazená licenční místa: uživatelé se zápisem a s parametrem licence `count_write_tokens_as_seats` i tokeny se zápisem (`write_tokens.seats`)." }
         read_only: { type: integer, minimum: 0, description: "Aktivní uživatelé jen pro čtení, licenční místo nezabírají." }
         payroll:
           type: object
           required: [users, employees]
           properties:
-            users: { type: integer, minimum: 0, description: "Mzdoví uživatelé se zápisem do mezd ve firmě se zapnutými Mzdami." }
+            users: { type: integer, minimum: 0, description: "Mzdoví uživatelé se zápisem do mezd ve firmě se zapnutými Mzdami, s parametrem licence `count_write_tokens_as_seats` včetně tokenů se zápisem do Mezd (`write_tokens.payroll_users`)." }
             employees: { type: integer, minimum: 0, description: "Aktivní zaměstnanci všech firem." }
         accounting_office: { type: boolean, description: "Instalace je hostovaná účetní kancelář." }
         seat_split:
@@ -57659,12 +57659,45 @@ components:
               properties:
                 single_company: { $ref: '#/components/schemas/LicenseUsageBucket' }
                 office: { $ref: '#/components/schemas/LicenseUsageBucket' }
+        write_tokens:
+          type: object
+          description: "Platné API tokeny a MCP oprávnění se zápisem uživatelů, kteří zabírají místo. Všechny tokeny jedné firmy jsou jedno místo, token s přístupem k více firmám je místo sám za sebe."
+          required: [counted, tokens, seats, payroll_users, companies, multi]
+          properties:
+            counted: { type: boolean, description: "Parametr licence `count_write_tokens_as_seats`: tokeny se přičítají k místům a k uživatelům Mezd." }
+            tokens: { type: integer, minimum: 0, description: "Počet tokenů se zápisem." }
+            seats: { type: integer, minimum: 0, description: "Kolik míst tokeny zabírají (firmy s tokenem + tokeny pro více firem)." }
+            payroll_users: { type: integer, minimum: 0, description: "Kolik uživatelů Mezd tokeny se zápisem do Mezd přidávají." }
+            companies:
+              type: array
+              items:
+                type: object
+                required: [supplier_id, supplier_name, tokens, payroll]
+                properties:
+                  supplier_id: { type: integer }
+                  supplier_name: { type: [string, 'null'] }
+                  tokens: { type: integer, minimum: 1 }
+                  payroll: { type: boolean, description: "Aspoň jeden token firmy smí zapisovat do Mezd." }
+            multi:
+              type: array
+              items:
+                type: object
+                required: [kind, id, name, user_name, user_email, companies, payroll]
+                properties:
+                  kind: { type: string, enum: [api, mcp] }
+                  id: { type: integer }
+                  name: { type: string }
+                  user_name: { type: string }
+                  user_email: { type: string }
+                  companies: { type: integer, minimum: 0, description: "Počet firem uživatele; 0 = všechny firmy (superadmin bez členství)." }
+                  payroll: { type: boolean }
 
     LicenseUsageBucket:
       type: object
-      required: [count, users]
+      required: [count, tokens, users]
       properties:
-        count: { type: integer, minimum: 0 }
+        count: { type: integer, minimum: 0, description: "Uživatelé a s parametrem licence i místa tokenů se zápisem." }
+        tokens: { type: integer, minimum: 0, description: "Kolik z `count` tvoří tokeny se zápisem." }
         users:
           type: array
           items:

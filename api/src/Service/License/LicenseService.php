@@ -165,7 +165,7 @@ final class LicenseService
             $usersActive = $this->countActiveUsers($this->writeTokensCountIn($row));
             $companiesActive = $this->countCompanies();
             $payrollEmployeesActive = $this->countActivePayrollEmployees();
-            $payrollUsersActive = $this->countActivePayrollUsers();
+            $payrollUsersActive = $this->countActivePayrollUsers($this->writeTokensCountIn($row));
 
             try {
                 $resp = $this->client->activate(
@@ -488,7 +488,7 @@ final class LicenseService
         $usersActive = $this->countActiveUsers($this->writeTokensCountIn($row));
         $companiesActive = $this->countCompanies();
         $payrollEmployeesActive = $this->countActivePayrollEmployees();
-        $payrollUsersActive = $this->countActivePayrollUsers();
+        $payrollUsersActive = $this->countActivePayrollUsers($this->writeTokensCountIn($row));
 
         try {
             $resp = $this->client->renew(
@@ -1733,6 +1733,7 @@ final class LicenseService
         $params = self::paramsOf($payload);
         if (($params[LicenseState::PARAM_COUNT_WRITE_TOKENS_AS_SEATS] ?? false) === true) {
             $usersActive = $this->countActiveUsers(true);
+            $payrollUsersActive = $this->countActivePayrollUsers(true);
         }
 
         return new LicenseState(
@@ -1837,7 +1838,7 @@ final class LicenseService
         // Tokeny se zápisem se přičítají mimo cache: `api_tokens` cache
         // neinvaliduje a platnost tokenu navíc běží časem (expires_at).
         if ($includeWriteTokens) {
-            $seats += (new SeatPolicy($this->db))->countActiveWriteTokens();
+            $seats += (new SeatPolicy($this->db))->countWriteTokenSeats();
         }
         return $seats;
     }
@@ -1937,9 +1938,13 @@ final class LicenseService
         return (new PayrollUsagePolicy($this->db))->countActiveEmployees();
     }
 
-    public function countActivePayrollUsers(): int
+    public function countActivePayrollUsers(bool $includeWriteTokens = false): int
     {
-        return (new PayrollUsagePolicy($this->db))->countActiveUsers();
+        $users = (new PayrollUsagePolicy($this->db))->countActiveUsers();
+        if ($includeWriteTokens) {
+            $users += (new SeatPolicy($this->db))->countWriteTokenPayrollUsers();
+        }
+        return $users;
     }
 
     /**

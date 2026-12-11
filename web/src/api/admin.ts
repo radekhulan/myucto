@@ -219,7 +219,17 @@ export interface LicenseUsageUser {
 
 export interface LicenseUsageBucket {
   count: number
+  tokens: number
   users: LicenseUsageUser[]
+}
+
+export interface LicenseUsageWriteTokens {
+  counted: boolean
+  tokens: number
+  seats: number
+  payroll_users: number
+  companies: Array<{ supplier_id: number; supplier_name: string | null; tokens: number; payroll: boolean }>
+  multi: Array<{ kind: 'api' | 'mcp'; id: number; name: string; user_name: string; user_email: string; companies: number; payroll: boolean }>
 }
 
 export interface LicenseUsage {
@@ -229,6 +239,7 @@ export interface LicenseUsage {
   payroll: { users: number; employees: number }
   accounting_office: boolean
   seat_split: { single_company: LicenseUsageBucket; office: LicenseUsageBucket } | null
+  write_tokens: LicenseUsageWriteTokens
 }
 
 export const adminApi = {

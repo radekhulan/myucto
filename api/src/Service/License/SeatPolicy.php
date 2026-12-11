@@ -68,52 +68,165 @@ final class SeatPolicy
     }
 
     /**
-     * Kolik platných přístupů se zápisem existuje: osobní API tokeny se
-     * zápisem a MCP oprávnění se zápisem.
+     * Kolik licenčních míst zabírají přístupy se zápisem (osobní API tokeny
+     * a MCP oprávnění).
      *
      * Do míst se přičítají jen tehdy, když to stanoví parametr licence
-     * (`count_write_tokens_as_seats`), o tom rozhoduje volající. Token jedná
-     * jménem svého uživatele, takže se počítá jen token uživatele, který sám
-     * smí zapisovat (zabírá místo). MCP oprávnění se počítá jednou za grant,
-     * ne za krátkodobý přístupový token, který se každou hodinu obnovuje.
+     * (`count_write_tokens_as_seats`), o tom rozhoduje volající. Všechny tokeny
+     * se zápisem omezené na jednu firmu jsou dohromady jedno místo za firmu,
+     * token s přístupem k více firmám je jedno místo sám za sebe, stejně jako
+     * uživatel s právy ve více firmách.
      */
-    public function countActiveWriteTokens(): int
+    public function countWriteTokenSeats(): int
+    {
+        return self::seatUnits($this->activeWriteTokens());
+    }
+
+    /**
+     * Kolik uživatelů Mezd přidávají přístupy se zápisem, které smějí do Mezd
+     * zapisovat. Seskupují se stejně jako {@see countWriteTokenSeats()}.
+     */
+    public function countWriteTokenPayrollUsers(): int
+    {
+        return self::seatUnits(array_values(array_filter(
+            $this->activeWriteTokens(),
+            static fn (array $token): bool => $token['payroll'],
+        )));
+    }
+
+    /**
+     * @param list<array{supplier_id:int|null,companies:int}> $tokens
+     */
+    public static function seatUnits(array $tokens): int
+    {
+        $companies = [];
+        $multi = 0;
+        foreach ($tokens as $token) {
+            if ($token['companies'] === 1 && $token['supplier_id'] !== null) {
+                $companies[$token['supplier_id']] = true;
+            } else {
+                $multi++;
+            }
+        }
+        return count($companies) + $multi;
+    }
+
+    /**
+     * Platné přístupy se zápisem uživatelů, kteří sami zabírají místo.
+     *
+     * Token jedná jménem svého uživatele, proto se počítá jen token účtu, který
+     * smí zapisovat. MCP oprávnění se počítá jednou za grant, ne za krátkodobý
+     * přístupový token. `supplier_id` je firma, na kterou token reálně dosáhne
+     * (token bez omezení firmy uživatele s jedinou firmou patří k té firmě),
+     * `companies` počet takových firem (0 = všechny, superadmin bez členství).
+     *
+     * @return list<array{kind:string,id:int,name:string,user_id:int,user_name:string,user_email:string,supplier_id:int|null,supplier_name:string|null,companies:int,payroll:bool}>
+     */
+    public function activeWriteTokens(): array
     {
         if (!$this->db->hasTable('api_tokens') || !$this->supportsPermissionCounting()) {
-            return 0;
+            return [];
+        }
+        $hasAudience = $this->db->hasColumn('api_tokens', 'audience');
+        $hasTokenRole = $this->db->hasColumn('api_tokens', 'role_id');
+        $tokenRole = $hasTokenRole ? 't.role_id' : 'NULL';
+        $sources = ["SELECT 'api' AS kind, t.id, t.name, t.user_id, t.supplier_id, {$tokenRole} AS token_role_id
+                       FROM api_tokens t
+                      WHERE t.scope = 'read_write'
+                        AND t.revoked_at IS NULL
+                        AND (t.expires_at IS NULL OR t.expires_at > NOW())"
+            . ($hasAudience ? " AND t.audience = 'api'" : '')];
+        if ($hasAudience && $this->db->hasTable('mcp_oauth_grants')) {
+            $clientName = $this->db->hasTable('mcp_oauth_clients')
+                ? "COALESCE((SELECT c.client_name FROM mcp_oauth_clients c WHERE c.client_id = g.client_id LIMIT 1), g.client_id)"
+                : 'g.client_id';
+            $sources[] = "SELECT 'mcp' AS kind, g.id, {$clientName} AS name, g.user_id, g.supplier_id, {$tokenRole} AS token_role_id
+                            FROM mcp_oauth_grants g
+                            JOIN api_tokens t ON t.id = g.access_token_id AND t.revoked_at IS NULL
+                           WHERE g.scope = 'read_write'
+                             AND g.revoked_at IS NULL
+                             AND g.expires_at > NOW()";
         }
         $seat = $this->seatConditionSql('u.role_id', 'u.id');
-        $hasAudience = $this->db->hasColumn('api_tokens', 'audience');
-        $sql = "SELECT COUNT(*) FROM api_tokens t
-                  JOIN users u ON u.id = t.user_id AND u.is_active = 1
-                 WHERE t.scope = 'read_write'
-                   AND t.revoked_at IS NULL
-                   AND (t.expires_at IS NULL OR t.expires_at > NOW())"
-            . ($hasAudience ? " AND t.audience = 'api'" : '')
-            . " AND ({$seat})";
+        $payroll = $this->db->hasColumn('supplier', 'payroll_enabled') ? $this->tokenPayrollSql() : '0';
+        $sql = "SELECT x.kind, x.id, x.name, x.user_id, u.name AS user_name, u.email AS user_email,
+                       x.supplier_id,
+                       (SELECT COUNT(*) FROM user_suppliers m JOIN supplier ms ON ms.id = m.supplier_id
+                         WHERE m.user_id = u.id) AS member_count,
+                       (SELECT MIN(m.supplier_id) FROM user_suppliers m JOIN supplier ms ON ms.id = m.supplier_id
+                         WHERE m.user_id = u.id) AS member_supplier_id,
+                       ({$payroll}) AS payroll
+                  FROM (" . implode(' UNION ALL ', $sources) . ") x
+                  JOIN users u ON u.id = x.user_id AND u.is_active = 1
+                 WHERE ({$seat})
+                 ORDER BY x.kind, x.id";
         $statement = $this->db->pdo()->query($sql);
         if ($statement === false) {
-            throw new \RuntimeException('Počet tokenů se zápisem se nepodařilo načíst.');
+            throw new \RuntimeException('Tokeny se zápisem se nepodařilo načíst.');
         }
-        $count = (int) $statement->fetchColumn();
+        $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
 
-        if ($hasAudience && $this->db->hasTable('mcp_oauth_grants')) {
-            $statement = $this->db->pdo()->query(
-                "SELECT COUNT(*) FROM mcp_oauth_grants g
-                   JOIN users u ON u.id = g.user_id AND u.is_active = 1
-                   JOIN api_tokens t ON t.id = g.access_token_id AND t.revoked_at IS NULL
-                  WHERE g.scope = 'read_write'
-                    AND g.revoked_at IS NULL
-                    AND g.expires_at > NOW()
-                    AND ({$seat})"
-            );
-            if ($statement === false) {
-                throw new \RuntimeException('Počet MCP oprávnění se zápisem se nepodařilo načíst.');
+        $supplierIds = [];
+        $tokens = [];
+        foreach ($rows as $row) {
+            $memberCount = (int) $row['member_count'];
+            if ($row['supplier_id'] !== null) {
+                $supplierId = (int) $row['supplier_id'];
+                $companies = 1;
+            } elseif ($memberCount === 1) {
+                $supplierId = (int) $row['member_supplier_id'];
+                $companies = 1;
+            } else {
+                $supplierId = null;
+                $companies = $memberCount;
             }
-            $count += (int) $statement->fetchColumn();
+            if ($supplierId !== null) $supplierIds[$supplierId] = true;
+            $tokens[] = [
+                'kind' => (string) $row['kind'],
+                'id' => (int) $row['id'],
+                'name' => (string) $row['name'],
+                'user_id' => (int) $row['user_id'],
+                'user_name' => (string) $row['user_name'],
+                'user_email' => (string) $row['user_email'],
+                'supplier_id' => $supplierId,
+                'supplier_name' => null,
+                'companies' => $companies,
+                'payroll' => (bool) $row['payroll'],
+            ];
         }
+        if ($supplierIds !== []) {
+            $ids = array_keys($supplierIds);
+            $stmt = $this->db->pdo()->prepare('SELECT id, company_name FROM supplier WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $stmt->execute($ids);
+            $names = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
+            foreach ($tokens as &$token) {
+                if ($token['supplier_id'] !== null) $token['supplier_name'] = isset($names[$token['supplier_id']]) ? (string) $names[$token['supplier_id']] : null;
+            }
+            unset($token);
+        }
+        return $tokens;
+    }
 
-        return $count;
+    /**
+     * Smí token zapisovat do Mezd aspoň v jedné firmě se zapnutými Mzdami?
+     * Účinná role je role tokenu, jinak per-firemní a výchozí role uživatele,
+     * superadmin bez role tokenu jako v {@see PayrollUsagePolicy::countActiveUsers()}.
+     */
+    private function tokenPayrollSql(): string
+    {
+        $write = AccessLevel::WRITE->value;
+        return "EXISTS (SELECT 1 FROM roles gr
+                          JOIN supplier ps ON ps.payroll_enabled = 1 AND (x.supplier_id IS NULL OR ps.id = x.supplier_id)
+                         WHERE gr.id = u.role_id AND gr.is_active = 1 AND gr.role_type = 'superadmin'
+                           AND (x.token_role_id IS NULL OR EXISTS (
+                                SELECT 1 FROM role_permissions tp
+                                 JOIN roles tr ON tr.id = tp.role_id AND tr.is_active = 1
+                                 WHERE tp.role_id = x.token_role_id AND tp.permission_key LIKE 'payroll%' AND tp.access_level >= {$write})))
+             OR EXISTS (SELECT 1 FROM user_suppliers m
+                          JOIN supplier ps ON ps.id = m.supplier_id AND ps.payroll_enabled = 1
+                          JOIN roles er ON er.id = COALESCE(x.token_role_id, m.role_id, u.role_id) AND er.is_active = 1
+                          JOIN role_permissions p ON p.role_id = er.id AND p.permission_key LIKE 'payroll%' AND p.access_level >= {$write}
+                         WHERE m.user_id = u.id AND (x.supplier_id IS NULL OR m.supplier_id = x.supplier_id))";
     }
 
     /**

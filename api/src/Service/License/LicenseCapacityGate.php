@@ -46,12 +46,12 @@ final class LicenseCapacityGate
     {
         return $this->withLock(function () use ($mutation): mixed {
             $before = $this->countSeats();
-            $payrollBefore = $this->payroll->countActiveUsers();
+            $payrollBefore = $this->countPayrollUsers();
 
             return $this->transactional(function () use ($mutation, $before, $payrollBefore): mixed {
                 $result = $mutation();
                 $after = $this->countSeats();
-                $payrollAfter = $this->payroll->countActiveUsers();
+                $payrollAfter = $this->countPayrollUsers();
                 $state = $this->license->current()->withActiveUsers($before);
                 $reason = $state->seatCountBlockReason($after);
                 if ($reason !== null) {
@@ -92,9 +92,19 @@ final class LicenseCapacityGate
     {
         $seats = $this->seats->countActiveSeats();
         if ($this->writeTokensCount()) {
-            $seats += $this->seats->countActiveWriteTokens();
+            $seats += $this->seats->countWriteTokenSeats();
         }
         return $seats;
+    }
+
+    /** Uživatelé Mezd včetně tokenů se zápisem do Mezd, když je parametr licence počítá. */
+    private function countPayrollUsers(): int
+    {
+        $users = $this->payroll->countActiveUsers();
+        if ($this->writeTokensCount()) {
+            $users += $this->seats->countWriteTokenPayrollUsers();
+        }
+        return $users;
     }
 
     /** Parametr platné licence; bez licence se tokeny do míst nepočítají. */
@@ -118,7 +128,7 @@ final class LicenseCapacityGate
                 $after = $this->payroll->countActiveEmployees();
                 $state = $this->license->current()->withPayrollUsage(
                     $before,
-                    $this->payroll->countActiveUsers(),
+                    $this->countPayrollUsers(),
                 );
                 $reason = $state->payrollEmployeeBlockReason($after);
                 if ($reason !== null) {

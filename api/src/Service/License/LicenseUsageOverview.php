@@ -26,14 +26,17 @@ final class LicenseUsageOverview
         private readonly Config $config,
         private readonly SeatPolicy $seatPolicy,
         private readonly PayrollUsagePolicy $payroll,
+        private readonly LicenseService $license,
     ) {}
 
     /** @return array<string,mixed> */
     public function overview(): array
     {
-        $seats = $this->seatPolicy->countActiveSeats();
+        $userSeats = $this->seatPolicy->countActiveSeats();
         $users = $this->activeUsers();
         $accountingOffice = $this->config->get('accounting_office', false) === true;
+        $tokens = $this->writeTokens();
+        $counted = $tokens['counted'];
 
         $split = null;
         if ($accountingOffice) {
@@ -54,22 +57,66 @@ final class LicenseUsageOverview
                     $office[] = $row;
                 }
             }
+            $singleTokens = $counted ? count($tokens['companies']) : 0;
+            $officeTokens = $counted ? count($tokens['multi']) : 0;
             $split = [
-                'single_company' => ['count' => count($single), 'users' => $single],
-                'office' => ['count' => count($office), 'users' => $office],
+                'single_company' => ['count' => count($single) + $singleTokens, 'tokens' => $singleTokens, 'users' => $single],
+                'office' => ['count' => count($office) + $officeTokens, 'tokens' => $officeTokens, 'users' => $office],
             ];
         }
 
         return [
             'active_users' => count($users),
-            'seats' => $seats,
-            'read_only' => max(0, count($users) - $seats),
+            'seats' => $userSeats + ($counted ? $tokens['seats'] : 0),
+            'read_only' => max(0, count($users) - $userSeats),
             'payroll' => [
-                'users' => $this->payroll->countActiveUsers(),
+                'users' => $this->payroll->countActiveUsers() + ($counted ? $tokens['payroll_users'] : 0),
                 'employees' => $this->payroll->countActiveEmployees(),
             ],
             'accounting_office' => $accountingOffice,
             'seat_split' => $split,
+            'write_tokens' => $tokens,
+        ];
+    }
+
+    /**
+     * Tokeny se zápisem: všechny tokeny jedné firmy jsou jedno místo, token
+     * s přístupem k více firmám jedno místo sám za sebe ({@see SeatPolicy::seatUnits()}).
+     *
+     * @return array{counted:bool,tokens:int,seats:int,payroll_users:int,companies:list<array<string,mixed>>,multi:list<array<string,mixed>>}
+     */
+    private function writeTokens(): array
+    {
+        $all = $this->seatPolicy->activeWriteTokens();
+        $companies = [];
+        $multi = [];
+        foreach ($all as $token) {
+            if ($token['companies'] === 1 && $token['supplier_id'] !== null) {
+                $id = $token['supplier_id'];
+                $companies[$id] ??= ['supplier_id' => $id, 'supplier_name' => $token['supplier_name'], 'tokens' => 0, 'payroll' => false];
+                $companies[$id]['tokens']++;
+                $companies[$id]['payroll'] = $companies[$id]['payroll'] || $token['payroll'];
+                continue;
+            }
+            $multi[] = [
+                'kind' => $token['kind'],
+                'id' => $token['id'],
+                'name' => $token['name'],
+                'user_name' => $token['user_name'],
+                'user_email' => $token['user_email'],
+                'companies' => $token['companies'],
+                'payroll' => $token['payroll'],
+            ];
+        }
+        usort($companies, static fn (array $a, array $b): int => [(string) $a['supplier_name'], $a['supplier_id']] <=> [(string) $b['supplier_name'], $b['supplier_id']]);
+
+        return [
+            'counted' => $this->license->current()->boolParam(LicenseState::PARAM_COUNT_WRITE_TOKENS_AS_SEATS),
+            'tokens' => count($all),
+            'seats' => SeatPolicy::seatUnits($all),
+            'payroll_users' => SeatPolicy::seatUnits(array_values(array_filter($all, static fn (array $t): bool => $t['payroll']))),
+            'companies' => array_values($companies),
+            'multi' => $multi,
         ];
     }
 

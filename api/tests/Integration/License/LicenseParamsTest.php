@@ -184,6 +184,43 @@ final class LicenseParamsTest extends TestCase
         self::assertSame($baseline + 1, $this->license->current()->usersActive, 'Počítá se jen token se zápisem.');
     }
 
+    public function testWriteTokensOfOneCompanyCountAsOneSeatAndPayrollFollowsAccess(): void
+    {
+        $userId = $this->createWriteUser();
+        $pdo = $this->db->pdo();
+        $suppliers = array_map('intval', $pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 2')->fetchAll(\PDO::FETCH_COLUMN));
+        if (count($suppliers) < 2) $this->markTestSkipped('Test potřebuje aspoň dvě firmy.');
+        [$a, $b] = $suppliers;
+        $pdo->prepare('UPDATE supplier SET payroll_enabled = 1 WHERE id = ?')->execute([$a]);
+        $pdo->prepare('UPDATE supplier SET payroll_enabled = 0 WHERE id = ?')->execute([$b]);
+        $payrollLicence = ['payroll_enabled' => true, 'payroll_tier' => 'small', 'payroll_max_employees' => 100, 'payroll_users_licensed' => 1000];
+        $this->setToken(['count_write_tokens_as_seats' => true], ['users' => 0] + $payrollLicence);
+        $seats = $this->license->current()->usersActive;
+        $payroll = $this->license->current()->payrollUsersActive;
+        $tokens = $this->tokens();
+
+        $first = $tokens->generateInTransaction($pdo, $userId, $a, 'firma A 1', 'read_write');
+        $tokens->generateInTransaction($pdo, $userId, $a, 'firma A 2', 'read_write');
+        self::assertGreaterThan(0, $first['id'], 'Token za branou licence musí mít id (#46).');
+        self::assertSame($first['id'], (int) $pdo->query("SELECT id FROM api_tokens WHERE name = 'firma A 1' AND user_id = {$userId}")->fetchColumn());
+        $this->license->forgetCachedRow();
+        self::assertSame($seats + 1, $this->license->current()->usersActive, 'Více tokenů jedné firmy je jedno místo.');
+        self::assertSame($payroll + 1, $this->license->current()->payrollUsersActive);
+
+        $tokens->generateInTransaction($pdo, $userId, $b, 'firma B', 'read_write');
+        $this->license->forgetCachedRow();
+        self::assertSame($seats + 2, $this->license->current()->usersActive);
+        self::assertSame($payroll + 1, $this->license->current()->payrollUsersActive, 'Firma bez Mezd uživatele Mezd nepřidá.');
+
+        $tokens->generateInTransaction($pdo, $userId, null, 'všechny firmy', 'read_write');
+        $this->license->forgetCachedRow();
+        self::assertSame($seats + 3, $this->license->current()->usersActive, 'Token pro všechny firmy je místo sám za sebe.');
+        self::assertSame($payroll + 2, $this->license->current()->payrollUsersActive);
+
+        $this->setToken(['count_write_tokens_as_seats' => false], ['users' => 0] + $payrollLicence);
+        self::assertSame($payroll, $this->license->current()->payrollUsersActive, 'Bez parametru se tokeny do Mezd nepočítají.');
+    }
+
     public function testWriteTokenOverSeatLimitIsRejectedButReadTokenPasses(): void
     {
         $userId = $this->createWriteUser();

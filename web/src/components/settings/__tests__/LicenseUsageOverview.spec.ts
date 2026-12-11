@@ -15,6 +15,7 @@ const base = {
   payroll: { users: 1, employees: 12 },
   accounting_office: false,
   seat_split: null,
+  write_tokens: { counted: false, tokens: 0, seats: 0, payroll_users: 0, companies: [], multi: [] },
 }
 
 const user = (id: number, companies: number) => ({
@@ -45,8 +46,8 @@ describe('Přehled licence', () => {
       ...base,
       accounting_office: true,
       seat_split: {
-        single_company: { count: 2, users: [user(11, 1), user(12, 1)] },
-        office: { count: 3, users: [user(21, 4), user(22, 2), user(23, 0)] },
+        single_company: { count: 2, tokens: 0, users: [user(11, 1), user(12, 1)] },
+        office: { count: 3, tokens: 0, users: [user(21, 4), user(22, 2), user(23, 0)] },
       },
     })
     const wrapper = mount(LicenseUsageOverview)
@@ -60,6 +61,32 @@ describe('Přehled licence', () => {
     expect(office.get('[data-licence-user="21"]').text()).toContain('user21@example.test')
     expect(office.get('[data-licence-user="21"]').text()).toContain('users.licence.companies:{"n":4}')
     expect(office.get('[data-licence-user="21"]').text()).toContain('Účetní')
+    wrapper.unmount()
+  })
+
+  it('tokeny se zápisem ukáže po firmách a pro více firem i s příznakem Mezd', async () => {
+    m.licenseUsage.mockResolvedValue({
+      ...base,
+      accounting_office: true,
+      seat_split: {
+        single_company: { count: 4, tokens: 2, users: [user(11, 1), user(12, 1)] },
+        office: { count: 1, tokens: 1, users: [] },
+      },
+      write_tokens: {
+        counted: true, tokens: 4, seats: 3, payroll_users: 1,
+        companies: [{ supplier_id: 1, supplier_name: 'Synthetic A', tokens: 2, payroll: true }, { supplier_id: 2, supplier_name: 'Synthetic B', tokens: 1, payroll: false }],
+        multi: [{ kind: 'mcp', id: 9, name: 'Synthetic client', user_name: 'Synthetic user', user_email: 'u@example.test', companies: 0, payroll: false }],
+      },
+    })
+    const wrapper = mount(LicenseUsageOverview)
+    await flushPromises()
+    expect(wrapper.get('[data-licence-tile="write_tokens"]').text()).toContain('3')
+    const section = wrapper.get('[data-licence-write-tokens]')
+    expect(section.text()).toContain('users.licence.write_tokens_counted')
+    expect(section.get('[data-licence-token-company="1"]').text()).toContain('users.licence.write_tokens_payroll')
+    expect(section.get('[data-licence-token-company="2"]').text()).not.toContain('users.licence.write_tokens_payroll')
+    expect(section.get('[data-licence-token-multi="9"]').text()).toContain('users.licence.write_tokens_all_companies')
+    expect(wrapper.get('[data-licence-bucket="single_company"] [data-licence-bucket-tokens]').text()).toContain('{"n":2}')
     wrapper.unmount()
   })
 
