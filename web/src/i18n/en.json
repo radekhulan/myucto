@@ -37445,6 +37445,13 @@
         "actual_label": "Missing",
         "expected_label": "Checked"
       },
+      "process_spawn": {
+        "label": "Background jobs",
+        "impact": "If the web PHP may not start processes, imports, exports, bulk actions, running a cron job manually and in-app updates do not start. Cron jobs from crontab may still run because the CLI php.ini often has different settings.",
+        "fix": "In the php.ini used by the web server (PHP-FPM, FastCGI on Windows), remove exec (and popen on Windows) from the disable_functions directive and restart PHP. Other functions (system, shell_exec, passthru, proc_open) may stay disabled.",
+        "actual_label": "Disabled",
+        "expected_label": "Required functions"
+      },
       "memory_limit": {
         "label": "PHP memory limit",
         "impact": "PDF generation, exports and closing reports abort mid-way when the limit is too low.",

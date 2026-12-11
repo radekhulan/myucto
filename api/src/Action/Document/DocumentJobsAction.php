@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Document;
 
-use MyInvoice\Bootstrap;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Repository\DocumentFolderRepository;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\Document\DocumentStorage;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -84,7 +84,10 @@ final class DocumentJobsAction
             @unlink($zipPath);
             return $this->migrationError($response);
         }
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            @unlink($zipPath);
+            return $failure->respond($response);
+        }
         $this->logger->log('document.zip_import_started', $userId, 'document', null,
             ['job_id' => $jobId, 'zip' => $name], $this->clientIp($request), $request->getHeaderLine('User-Agent'), $sid);
 
@@ -113,7 +116,9 @@ final class DocumentJobsAction
         if ($this->jobSourceMissing($jobId, $sid, 'document_zip_export')) {
             return $this->migrationError($response);
         }
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         $this->logger->log('document.zip_export_started', $userId, 'document', null,
             ['job_id' => $jobId, 'count' => count($ids), 'folders' => count($folderIds)],
             $this->clientIp($request), $request->getHeaderLine('User-Agent'), $sid);
@@ -274,7 +279,9 @@ final class DocumentJobsAction
             ) . "\n");
         }
 
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         $this->logger->log('document.chunked_upload_finished', $this->userId($request), 'document', null,
             ['job_id' => $jobId, 'source' => $job['source']], $this->clientIp($request), $request->getHeaderLine('User-Agent'), $sid);
         return Json::ok($response, ['job_id' => $jobId, 'status' => 'queued']);
@@ -397,14 +404,9 @@ final class DocumentJobsAction
             'Chybí databázová migrace pro tento typ úlohy — spusťte `php api/bin/migrate.php`.', 500);
     }
 
-    private function spawnWorker(int $jobId): void
+    private function spawnWorker(int $jobId): ?BackgroundSpawnFailure
     {
-        BackgroundProcess::spawnPhp(
-            Bootstrap::rootDir() . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            Bootstrap::rootDir(),
-        );
+        return BackgroundProcess::startImportWorker($this->jobs, $jobId);
     }
 
     /** @param array<string,mixed> $j */

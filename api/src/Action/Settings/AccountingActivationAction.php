@@ -20,6 +20,7 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\IpMatcher;
 use PDOException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -277,6 +278,11 @@ final class AccountingActivationAction
             if ($kind === 'execute') {
                 $this->db->pdo()->prepare("UPDATE supplier SET accounting_activation_status = 'failed' WHERE id = ?")
                     ->execute([$supplierId]);
+            }
+            // Zakázaný exec ani chybějící CLI php opakování nespraví, hlásí se proto konkrétně.
+            $failure = BackgroundProcess::failureFromDiag($diag);
+            if ($failure->code !== BackgroundSpawnFailure::CODE_FAILED) {
+                return $failure->respond($response);
             }
             return Json::error($response, 'worker_start_failed', 'Doúčtování se nepodařilo spustit. Zkuste to znovu.', 500);
         }

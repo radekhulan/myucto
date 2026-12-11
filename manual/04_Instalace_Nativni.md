@@ -32,7 +32,11 @@ Pro build ze zdrojových kódů potřebujete:
 - **MariaDB 11.8+** (minimum 11.8 LTS, podporovaná i 12.3),
 - **Composer 2.x**, **Node.js 22+** (doporučeno 24) a **pnpm 10+**,
 - **Redis** (volitelné, jinak se použije záložní řešení v MariaDB MEMORY),
-- web server **IIS** nebo **Apache** (oba jsou podporované, repozitář má `web.config` i `.htaccess`).
+- web server **IIS** nebo **Apache** (oba jsou podporované, repozitář má `web.config` i `.htaccess`),
+- **PHP CLI 8.5+** a povolenou funkci `exec` v PHP, pod kterým běží web (na Windows
+  také `popen`). Importy, exporty, hromadné akce, ruční spuštění cronu i aktualizace běží jako
+  úlohy na pozadí a web je spouští právě přes `exec`. Ostatní funkce (`system`, `shell_exec`,
+  `passthru`, `proc_open`) mohou v `disable_functions` zůstat.
 
 Pro instalaci z hotového balíčku stačí PHP, MariaDB a web server.
 Požadavky na rozšíření PHP platí i pro hotový balíček. Při instalaci ze zdrojů
@@ -201,6 +205,7 @@ Migrace jsou idempotentní, takže `migrate.php` spouštějte po každém upgrad
 | Adresa `/manual` nezobrazí aktuální obsah | Manuál nebyl po stažení repozitáře znovu vygenerován | Spusťte `php tools/generateManualHtml.php` |
 | Adresy aplikace vrací 404 | Web server nemá zapnuté přepisování adres | Apache: zapněte `mod_rewrite` a `mod_headers`. IIS: ověřte, že `web.config` z kořene repozitáře je načtený |
 | Po změně domény nefungují passkeys | Klíče WebAuthn jsou svázané s hostname z `app.url` | Přihlaste se přes TOTP nebo administrátorskou obnovou a passkey zaregistrujte znovu |
+| Import nebo export skončí hláškou, že webové PHP nesmí spouštět procesy na pozadí (kód `process_spawn_disabled`) | `php.ini` pro PHP-FPM (IIS: FastCGI) má v `disable_functions` funkci `exec`. Crony z crontabu přitom běží, protože CLI `php.ini` ji obvykle povoluje | Odeberte `exec` (na Windows i `popen`) z `disable_functions` v `php.ini` webového PHP a PHP restartujte. Stav ukáže `Systém → Diagnostika`, kontrola Spouštění úloh na pozadí |
 | Upgrade selhal | Různé příčiny | Postup obnovy a návrat na předchozí verzi v [102.7 Co když upgrade selže](102_Aktualizace.md#10287-co-kdyz-upgrade-selze) |
 
 ## 4.7 Podrobnosti a pravidla

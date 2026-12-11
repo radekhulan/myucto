@@ -311,7 +311,9 @@ final class MoneyS3MigrationAction extends AbstractMigrationAction
             return $jobId;
         }
 
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         $this->logger->log('import.money_s3_started', $userId, 'import_job', $jobId, $options->toArray(),
             $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
 

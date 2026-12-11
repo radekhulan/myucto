@@ -74,7 +74,9 @@ final class StartFakturoidImportAction
         $userId = (int) ($user['id'] ?? 0);
         $jobId = $this->jobs->create($supplierId, 'fakturoid', $params, $userId);
 
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log('import.fakturoid_started', $userId, 'import_job', $jobId, $params,
             $ip, $request->getHeaderLine('User-Agent'));
@@ -82,18 +84,10 @@ final class StartFakturoidImportAction
         return Json::ok($response, ['job_id' => $jobId, 'status' => 'queued', 'params' => $params], 201);
     }
 
-    private function spawnWorker(int $jobId): void
+    private function spawnWorker(int $jobId): ?\MyInvoice\Service\BackgroundSpawnFailure
     {
-        // Stejný ověřený mechanismus jako admin/cron-jobs (BackgroundProcess).
-        // POZOR: root z Bootstrap::rootDir(), NE dirname(__DIR__, 4) — to z
-        // api/src/Action/Admin/Import/ ukazovalo na .../api → cesta api/api/bin/…
-        // neexistovala a worker se nikdy nespustil (job uvízl "queued").
-        $rootDir = \MyInvoice\Bootstrap::rootDir();
-        \MyInvoice\Service\BackgroundProcess::spawnPhp(
-            $rootDir . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            \MyInvoice\Infrastructure\Config\RuntimePaths::log('import-worker.log'),
-            $rootDir,
-        );
+        // Stejný ověřený mechanismus jako admin/cron-jobs (BackgroundProcess);
+        // nespuštěný worker označí job jako selhaný s čitelným důvodem.
+        return \MyInvoice\Service\BackgroundProcess::startImportWorker($this->jobs, $jobId);
     }
 }

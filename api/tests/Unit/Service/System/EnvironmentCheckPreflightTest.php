@@ -104,6 +104,34 @@ final class EnvironmentCheckPreflightTest extends TestCase
         self::assertSame(EnvironmentCheckService::STATUS_WARN, $native['status']);
     }
 
+    /**
+     * Zakázaný exec ve webovém PHP musí diagnostika i preflight ukázat předem,
+     * ne až jako tiše visící import.
+     */
+    public function testDisabledProcessSpawningFailsTheCheck(): void
+    {
+        self::assertContains('process_spawn', EnvironmentCheckService::PREFLIGHT_CHECKS);
+        $service = $this->service($this->createMock(VersionService::class));
+        $evaluate = new \ReflectionMethod(EnvironmentCheckService::class, 'evaluate');
+        $id = 'process_spawn';
+
+        $disabled = $evaluate->invoke($service, [
+            'php' => ['process_spawn_disabled' => ['exec']],
+            'system' => ['os' => 'Linux'],
+        ], [$id])[0];
+        self::assertSame(EnvironmentCheckService::STATUS_FAIL, $disabled['status']);
+        self::assertSame('exec', $disabled['actual']);
+        self::assertSame('exec', $disabled['expected']);
+        self::assertSame(['exec'], $disabled['meta']['disabled']);
+
+        $allowed = $evaluate->invoke($service, ['php' => ['process_spawn_disabled' => []], 'system' => ['os' => 'Windows']], [$id])[0];
+        self::assertSame(EnvironmentCheckService::STATUS_OK, $allowed['status']);
+        self::assertSame('exec, popen', $allowed['expected']);
+
+        $unknown = $evaluate->invoke($service, ['php' => []], [$id])[0];
+        self::assertSame(EnvironmentCheckService::STATUS_SKIP, $unknown['status']);
+    }
+
     public function testUnreachableDatabaseIsReportedAsAProblem(): void
     {
         $version = $this->createMock(VersionService::class);

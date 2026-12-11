@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Admin\Import;
 
-use MyInvoice\Bootstrap;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
-use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\AbstractMigrationImportRepository;
 use MyInvoice\Repository\ImportJobRepository;
@@ -15,6 +13,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Migration\Shared\AbstractImportJobService;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
@@ -228,8 +227,8 @@ abstract class AbstractMigrationAction
             return $this->sourceError($response, $e);
         }
 
-        if ($result['spawn']) {
-            $this->spawnWorker((int) $result['job_id']);
+        if ($result['spawn'] && ($failure = $this->spawnWorker((int) $result['job_id'])) !== null) {
+            return $failure->respond($response);
         }
         return Json::ok($response, ['token' => $token, 'job_id' => $result['job_id']], 202);
     }
@@ -391,14 +390,10 @@ abstract class AbstractMigrationAction
         return $jobId;
     }
 
-    protected function spawnWorker(int $jobId): void
+    /** Spustí worker převodu; když se nespustí, job označí jako selhaný a vrátí důvod. */
+    protected function spawnWorker(int $jobId): ?BackgroundSpawnFailure
     {
-        BackgroundProcess::spawnPhp(
-            Bootstrap::rootDir() . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            Bootstrap::rootDir(),
-        );
+        return BackgroundProcess::startImportWorker($this->jobs, $jobId);
     }
 
     protected function deny(Request $request, Response $response, AccessLevel $level): ?Response

@@ -117,7 +117,7 @@ migrace.
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
 | **Upgrade probíhá…** věčně | Neběží update watcher | Spusťte aktualizaci ručně a stav uvolněte (**Zrušit / odblokovat**) |
-| **Automatickou aktualizaci teď nelze spustit** | Preflight našel chybějící práva, místo nebo PHP CLI | Odstraňte uvedené důvody, nebo použijte ruční postup |
+| **Automatickou aktualizaci teď nelze spustit** | Preflight našel chybějící práva, místo, PHP CLI nebo zakázanou funkci `exec` v `disable_functions` | Odstraňte uvedené důvody, nebo použijte ruční postup |
 | **Upgrade selhal**, krok `verify` | Neshoda SHA-256, poškozené stažení | Zkuste znovu, případně stáhněte bundle ručně |
 | **Upgrade selhal**, krok `swap` | Zamčené soubory | Rollback proběhne sám; chybějící soubory vraťte ze zálohy |
 | **Upgrade selhal**, krok `migrate` | Konkrétní migrace selhala | Rollback se nespouští; opravte příčinu a dokončete `php api/bin/migrate.php` |

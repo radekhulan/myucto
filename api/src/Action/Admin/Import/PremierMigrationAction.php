@@ -216,7 +216,9 @@ final class PremierMigrationAction extends AbstractMigrationAction
         if ($jobId instanceof Response) {
             return $jobId;
         }
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
         $this->logger->log('import.premier_started', $userId, 'import_job', $jobId, ['mode' => $mode, 'years' => $years] + ($acceptDifferences ? ['accept_differences' => true] : []),
             $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
 

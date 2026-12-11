@@ -53,7 +53,7 @@ final class PayrollPeriodExportApiContractTest extends TestCase
         self::assertStringContainsString('), 202)', $action);
         // Archiv se skládá hned po zařazení; cron je jen pojistka.
         self::assertStringContainsString(
-            'BackgroundProcess::spawnPhp(',
+            'BackgroundProcess::start(',
             $action,
         );
         self::assertStringContainsString(

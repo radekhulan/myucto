@@ -37445,6 +37445,13 @@
         "actual_label": "Chybí",
         "expected_label": "Kontrolováno"
       },
+      "process_spawn": {
+        "label": "Spouštění úloh na pozadí",
+        "impact": "Když webové PHP nesmí spouštět procesy, nerozběhnou se importy, exporty, hromadné akce, ruční spuštění cronu ani aktualizace z aplikace. Crony z crontabu přitom běžet mohou, protože CLI php.ini mívá jiné nastavení.",
+        "fix": "V php.ini, který používá web (PHP-FPM, na Windows FastCGI), odeberte z direktivy disable_functions funkci exec (na Windows také popen) a PHP restartujte. Ostatní funkce (system, shell_exec, passthru, proc_open) mohou zůstat zakázané.",
+        "actual_label": "Zakázáno",
+        "expected_label": "Potřebné funkce"
+      },
       "memory_limit": {
         "label": "Paměťový limit PHP",
         "impact": "Generování PDF, exporty a uzávěrkové sestavy se při nízkém limitu ukončí uprostřed práce.",

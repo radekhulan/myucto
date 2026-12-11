@@ -362,8 +362,8 @@ final class PayrollDocumentAction
         // Dávka se začne zpracovávat hned, ne až příštím tickem cronu — na
         // instalaci bez cronu by jinak visela na 0 z N. Cron zůstává pojistkou,
         // souběh dvou workerů serializuje zámek souboru.
-        if (($report['status'] ?? null) !== 'completed') {
-            $this->spawnWorker();
+        if (($report['status'] ?? null) !== 'completed' && ($failure = $this->spawnWorker()) !== null) {
+            $report['worker_start_error'] = $failure->toArray();
         }
 
         return Json::ok($response, ['batch' => $report], 202)
@@ -420,8 +420,8 @@ final class PayrollDocumentAction
         if ($batch === null) {
             return Json::error($response, 'not_found', 'Dávka dokumentů nebyla nalezena.', 404);
         }
-        if ($batch['status'] !== 'completed') {
-            $this->spawnWorker();
+        if ($batch['status'] !== 'completed' && ($failure = $this->spawnWorker()) !== null) {
+            $batch['worker_start_error'] = $failure->toArray();
         }
 
         return Json::ok($response, ['batch' => $batch], 202)
@@ -431,12 +431,13 @@ final class PayrollDocumentAction
 
     /**
      * Worker na pozadí (vzor PayrollPeriodExportAction::spawnWorker). Neúspěšný
-     * spawn není chyba požadavku: dávka zůstává ve frontě a UI ukáže, že stojí.
+     * spawn není chyba požadavku: dávka zůstává ve frontě, doběhne ji cron
+     * a UI ukáže, že stojí. Důvod se ale nezamlčí, vrací se v `worker_start_error`.
      */
-    private function spawnWorker(): void
+    private function spawnWorker(): ?\MyInvoice\Service\BackgroundSpawnFailure
     {
         $rootDir = \MyInvoice\Bootstrap::rootDir();
-        \MyInvoice\Service\BackgroundProcess::spawnPhp(
+        return \MyInvoice\Service\BackgroundProcess::start(
             $rootDir . '/api/bin/payroll-document-worker.php',
             ['--limit=500'],
             \MyInvoice\Infrastructure\Config\RuntimePaths::log('payroll-document-worker.log'),

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Admin\Import;
 
-use MyInvoice\Bootstrap;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
@@ -248,12 +247,10 @@ final class StartFileImportAction
                 'Chybí databázová migrace pro import na pozadí — spusťte `php api/bin/migrate.php`.', 500);
         }
 
-        BackgroundProcess::spawnPhp(
-            Bootstrap::rootDir() . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            Bootstrap::rootDir(),
-        );
+        if (($failure = BackgroundProcess::startImportWorker($this->jobs, $jobId)) !== null) {
+            $this->purge($dir);
+            return $failure->respond($response);
+        }
 
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log('import.file_started', $userId, 'import_job', $jobId,

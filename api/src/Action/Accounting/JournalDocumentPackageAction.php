@@ -6,7 +6,6 @@ namespace MyInvoice\Action\Accounting;
 
 use MyInvoice\Http\GuardsAccountingMode;
 use MyInvoice\Http\Json;
-use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\NamedLockName;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -16,8 +15,8 @@ use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\BackgroundProcess;
+use MyInvoice\Service\BackgroundSpawnFailure;
 use MyInvoice\Service\IpMatcher;
-use MyInvoice\Bootstrap;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Psr7\Stream;
@@ -114,7 +113,9 @@ final class JournalDocumentPackageAction
         } finally {
             $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
         }
-        $this->spawnWorker($jobId);
+        if (($failure = $this->spawnWorker($jobId)) !== null) {
+            return $failure->respond($response);
+        }
 
         $this->logger->log('report.accounting_export', $userId, 'import_job', $jobId,
             ['report' => 'journal_document_package', 'format' => 'zip', 'documents' => count($plan['items'])],
@@ -328,18 +329,12 @@ final class JournalDocumentPackageAction
         ];
     }
 
-    private function spawnWorker(int $jobId): void
+    private function spawnWorker(int $jobId): ?BackgroundSpawnFailure
     {
         if ($this->spawn !== null) {
             ($this->spawn)($jobId);
-            return;
+            return null;
         }
-        $rootDir = Bootstrap::rootDir();
-        BackgroundProcess::spawnPhp(
-            $rootDir . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            $rootDir,
-        );
+        return BackgroundProcess::startImportWorker($this->jobs, $jobId);
     }
 }

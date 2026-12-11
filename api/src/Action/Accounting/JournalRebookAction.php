@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Accounting;
 
-use MyInvoice\Bootstrap;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
-use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\ImportJobRepository;
@@ -250,12 +248,9 @@ final class JournalRebookAction
                 'Chybí databázová migrace pro tuto úlohu - spusťte `php api/bin/migrate.php`.', 500);
         }
 
-        BackgroundProcess::spawnPhp(
-            Bootstrap::rootDir() . '/api/bin/import-worker.php',
-            ['--job-id=' . $jobId],
-            RuntimePaths::log('import-worker.log'),
-            Bootstrap::rootDir(),
-        );
+        if (($failure = BackgroundProcess::startImportWorker($this->jobs, $jobId)) !== null) {
+            return $failure->respond($response);
+        }
 
         $this->logger->log('accounting.journal_rebook_started', $userId, 'import_job', $jobId, $params,
             $this->ipMatcher->clientIpFromRequest($request->getServerParams()),

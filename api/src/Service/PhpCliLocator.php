@@ -38,9 +38,17 @@ final class PhpCliLocator
 
     /**
      * @return string|null Cesta / příkaz CLI php, nebo null pokud nic nenalezeno.
+     *                     Null vrací i tehdy, když webové PHP nesmí spouštět procesy;
+     *                     důvod rozliší {@see BackgroundSpawnFailure::forCliUnavailable()}.
      */
     public static function resolve(): ?string
     {
+        // Bez exec selže sonda u každého kandidáta, takže by to vypadalo jako
+        // „binárka nenalezena". Výsledek se nekešuje: jde o vlastnost php.ini,
+        // ne o hledání binárky.
+        if (ProcessSpawnSupport::isDisabled()) {
+            return null;
+        }
         if (self::$cached !== false) {
             return self::$cached;
         }
