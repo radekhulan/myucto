@@ -431,14 +431,14 @@ async function uploadBlobInChunks(jobId: number, file: File) {
 }
 
 async function chunkedZipImport(file: File) {
-  const { job_id } = await documentsApi.uploadStart('zip-explode', folderId.value, file.name)
+  const { job_id } = await documentsApi.uploadStart('zip-explode', folderId.value, file.name, file.size)
   await uploadBlobInChunks(job_id, file)
   await documentsApi.uploadFinish(job_id)
   toast.success(t('documents.zip_job_started', { name: file.name }))
 }
 
 async function chunkedSingle(file: File) {
-  const { job_id } = await documentsApi.uploadStart('single', folderId.value, file.name)
+  const { job_id } = await documentsApi.uploadStart('single', folderId.value, file.name, file.size)
   await uploadBlobInChunks(job_id, file)
   await documentsApi.uploadFinish(job_id)
 }
@@ -490,6 +490,17 @@ function reportSkipped(items: UploadSkip[]) {
   if (items.length > 8) shown.push(t('documents.upload_skipped_more', { n: items.length - 8 }))
   toast.warning(`${head}\n${shown.join('\n')}`)
 }
+// Soubory nad limitem jednoho dokumentu odmítneme dřív, než se začnou přenášet.
+function reportTooLarge(items: File[]) {
+  if (!items.length) return
+  const limit = Math.floor(maxFileBytes.value / 1048576)
+  const head = items.length === 1
+    ? t('documents.upload_too_large_one', { limit })
+    : t('documents.upload_too_large_many', { n: items.length, limit })
+  const shown = items.slice(0, 8).map(f => `• ${f.name} (${mebibytes(f.size)} MB)`)
+  if (items.length > 8) shown.push(t('documents.upload_skipped_more', { n: items.length - 8 }))
+  toast.error(`${head}\n${shown.join('\n')}\n${t('documents.upload_too_large_hint')}`)
+}
 
 async function uploadFiles(files: { file: File; path: string }[]) {
   if (files.length === 0) return
@@ -505,6 +516,12 @@ async function uploadFiles(files: { file: File; path: string }[]) {
       const zips = files.filter(f => isZip(f.file.name))
       files = files.filter(f => !isZip(f.file.name))
       for (const z of zips) { await chunkedZipImport(z.file); usedJob = true }
+      if (files.length === 0) { if (usedJob) await loadJobs(); return }
+    }
+
+    if (maxFileBytes.value > 0) {
+      reportTooLarge(files.filter(f => f.file.size > maxFileBytes.value).map(f => f.file))
+      files = files.filter(f => f.file.size <= maxFileBytes.value)
       if (files.length === 0) { if (usedJob) await loadJobs(); return }
     }
 
@@ -726,10 +743,10 @@ onMounted(() => {
       <div v-for="j in jobs" :key="j.id" class="bg-surface border border-neutral-200 rounded-lg p-3">
         <div class="flex items-center gap-2 text-sm flex-wrap">
           <svg class="w-4 h-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path v-if="j.source === 'document_zip_import'" stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M12 4v12m-4-8l4-4 4 4" />
+            <path v-if="j.source !== 'document_zip_export'" stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M12 4v12m-4-8l4-4 4 4" />
             <path v-else stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 10l5 5 5-5M12 15V3" />
           </svg>
-          <span class="font-medium text-neutral-700">{{ j.source === 'document_zip_import' ? t('documents.job_import') : t('documents.job_export') }}</span>
+          <span class="font-medium text-neutral-700">{{ j.source === 'document_zip_export' ? t('documents.job_export') : j.source === 'document_zip_import' ? t('documents.job_import') : t('documents.job_upload') }}</span>
           <span :class="['px-1.5 py-0.5 rounded text-[10px] font-medium uppercase', {
             'bg-primary-50 text-primary-700': j.status === 'queued' || j.status === 'running',
             'bg-success-50 text-success-600': j.status === 'completed',

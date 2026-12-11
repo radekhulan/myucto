@@ -305,9 +305,9 @@ export const documentsApi = {
   exportZip: (ids: number[], folderIds: number[] = []) =>
     api.post<{ job_id: number; status: string }>('/documents/export', { ids, folder_ids: folderIds }).then(r => r.data),
   // Chunkovaný upload (obchází PHP post_max_size) — velký ZIP / složka / velký soubor
-  uploadStart: (mode: 'zip-explode' | 'folder' | 'single', folderId: number | null, name?: string) =>
+  uploadStart: (mode: 'zip-explode' | 'folder' | 'single', folderId: number | null, name?: string, size?: number) =>
     api.post<{ job_id: number; mode: string }>('/documents/upload/start', {
-      mode, folder_id: folderId, ...(name ? { name } : {}),
+      mode, folder_id: folderId, ...(name ? { name } : {}), ...(size !== undefined ? { size } : {}),
     }).then(r => r.data),
   uploadChunkBytes: (jobId: number, chunk: Blob) =>
     api.post<{ size: number }>(`/documents/upload/chunk-bytes?job_id=${jobId}`, chunk, {
