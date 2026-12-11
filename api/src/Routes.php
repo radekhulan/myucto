@@ -4059,6 +4059,9 @@ final class Routes
         // náhled (účetní|admin), POST zaevidování období do ledgeru (reports.finalize).
         $app->get    ('/api/reports/s74b/preview',    [\MyInvoice\Action\Report\Section74bAction::class, 'preview']);
         $app->post   ('/api/reports/s74b/record',     [\MyInvoice\Action\Report\Section74bAction::class, 'record']);
+        // Oprava vykázaná mimo MyÚčto (převzaté firmy): do čisté korekce ano, do přiznání ne.
+        $app->post   ('/api/reports/s74b/external',   [\MyInvoice\Action\Report\Section74bAction::class, 'markExternal']);
+        $app->delete ('/api/reports/s74b/external/{id:[0-9]+}', [\MyInvoice\Action\Report\Section74bAction::class, 'undoExternal']);
         // § 46 — věřitelská oprava u nedobytné pohledávky. Oprava se ZADÁVÁ (právní důvod
         // systém neověří), obnova po úhradě (§ 46e) se odvozuje z evidovaných úhrad.
         $app->get    ('/api/reports/s46/candidates',   [\MyInvoice\Action\Report\Section46Action::class, 'candidates']);

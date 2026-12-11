@@ -699,13 +699,31 @@ export interface S74bRow {
   claimed_deduction_vat: number
   unpaid_ratio: number
   aged: boolean
+  /** Období (YYYY-MM), ve kterém uplynula lhůta § 74b a kam snížení odpočtu patří. */
+  lapse_period: string
+  /** Lhůta uplynula právě ve zvoleném období. */
+  lapsed_in_period: boolean
+  /** Dosud neopravené snížení s lhůtou uplynulou dřív (dodatečné přiznání nebo opraveno jinde). */
+  catch_up: boolean
+  /** Výchozí výběr k zaevidování (zvolené období, obnovy, dorovnání dříve opravených). */
+  selected_by_default: boolean
   target_reduction: number
   net_corrected: number
   delta: number
   movement: 'reduction' | 'restoration' | null
   state: string
   dphdp3_line_hint: string | null
-  kh_zdph_44: boolean
+  kh_zdph_44: string
+  /** Poslední pohyb evidence je oprava mimo MyÚčto (lze vrátit). */
+  external_mark: S74bExternalMark | null
+}
+
+export interface S74bExternalMark {
+  id: number
+  period: string
+  vat_amount: number
+  note: string | null
+  created_at: string
 }
 
 export interface S74bTotals {
@@ -722,6 +740,11 @@ export interface S74bPreview {
 
 export interface S74bRecordResult extends S74bPreview {
   recorded: number
+  recorded_totals: S74bTotals
+}
+
+export interface S74bExternalResult extends S74bPreview {
+  marked: number
 }
 
 // ── § 76 ZDPH — koeficient krácení nároku na odpočet ────────────────────────
@@ -1080,8 +1103,15 @@ export const reportsApi = {
   s74bPreview: (year: number, month: number) =>
     api.get<S74bPreview>('/reports/s74b/preview', { params: { year, month } }).then(r => r.data),
 
-  s74bRecord: (year: number, month: number) =>
-    api.post<S74bRecordResult>('/reports/s74b/record', { year, month }).then(r => r.data),
+  s74bRecord: (year: number, month: number, purchaseInvoiceIds: number[]) =>
+    api.post<S74bRecordResult>('/reports/s74b/record', { year, month, purchase_invoice_ids: purchaseInvoiceIds }).then(r => r.data),
+
+  // Snížení odpočtu vykázané mimo MyÚčto (převzaté firmy): do evidence ano, do přiznání ne.
+  s74bMarkExternal: (year: number, month: number, purchaseInvoiceIds: number[], note: string | null) =>
+    api.post<S74bExternalResult>('/reports/s74b/external', { year, month, purchase_invoice_ids: purchaseInvoiceIds, note }).then(r => r.data),
+
+  s74bUndoExternal: (id: number) =>
+    api.delete<{ deleted: number; purchase_invoice_id: number }>(`/reports/s74b/external/${id}`).then(r => r.data),
 
   // § 76 — koeficient krácení nároku na odpočet: zálohový (PUT) se uplatňuje na ř. 52
   // každé období roku; vypořádací vzniká JEN explicitním settle (nikdy jako vedlejší

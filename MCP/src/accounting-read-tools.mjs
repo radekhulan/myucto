@@ -187,7 +187,10 @@ export const ACCOUNTING_READ_TOOLS = [
   custom('vat_filing_checks', 'Kontroly před podáním DPH',
     'Čtecí kontroly kolem přiznání k DPH: `post_filing_changes` = doklady změněné po podání (kandidáti na dodatečné '
     + 'přiznání; year, month, period), `s46_candidates` = pohledávky po splatnosti pro opravu podle § 46 (as_of), '
-    + '`s74b_preview` = nezaplacené závazky pro opravu odpočtu podle § 74b (year, month), `vat_coefficient` = '
+    + '`s74b_preview` = nezaplacené závazky pro opravu odpočtu podle § 74b (year, month); řádek nese lapse_period '
+    + '(období uplynutí lhůty), catch_up = starší neopravený doklad, jehož oprava patří do dřívějšího období, '
+    + 'selected_by_default = patří do zvoleného období, external_mark = opraveno mimo MyÚčto (do přiznání nevstupuje), '
+    + '`vat_coefficient` = '
     + 'koeficient krácení nároku podle § 76 (year), `related_parties` = obchody se spojenými osobami (from, to), '
     + '`dph_settings` = zdaňovací období, finanční úřad a plátcovství. Opravy neeviduje a nic nepodává.', {
       check: str('Druh kontroly.', { enum: Object.keys(VAT_CHECKS) }),

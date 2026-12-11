@@ -421,7 +421,8 @@ final class DphBookBuilderTest extends TestCase
             id INTEGER PRIMARY KEY AUTOINCREMENT, supplier_id INTEGER NOT NULL,
             purchase_invoice_id INTEGER NOT NULL, period_year INTEGER NOT NULL, period_month INTEGER NOT NULL,
             movement TEXT NOT NULL, vat_amount REAL NOT NULL, claimed_deduction_vat REAL NOT NULL,
-            unpaid_ratio REAL NOT NULL, state TEXT NOT NULL, note TEXT NULL, created_by INTEGER NULL
+            unpaid_ratio REAL NOT NULL, state TEXT NOT NULL, is_external INTEGER NOT NULL DEFAULT 0,
+            note TEXT NULL, created_by INTEGER NULL
         )");
         $this->pdo->exec("CREATE TABLE vat_s46_corrections (
             id INTEGER PRIMARY KEY AUTOINCREMENT, supplier_id INTEGER NOT NULL, invoice_id INTEGER NOT NULL,

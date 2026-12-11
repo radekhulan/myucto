@@ -237,7 +237,7 @@ final class Section74bServiceTest extends TestCase
 
         $october = $this->previewRows(2026, 10);
         self::assertSame(34.54, $october[$id]['target_reduction'] ?? null);
-        $this->service->recordAging($this->supplierId, 2026, 10, $this->userId);
+        $this->service->recordAging($this->supplierId, 2026, 10, $this->userId, [$id]);
 
         $november = $this->previewRows(2026, 11);
         self::assertSame('restoration', $november[$id]['movement']);
@@ -286,7 +286,7 @@ final class Section74bServiceTest extends TestCase
         $rows8 = $this->previewRows(2025, 8);
         self::assertSame('reduction', $rows8[$id]['movement']);
         self::assertSame(2100.0, $rows8[$id]['delta']);
-        $this->service->recordAging($this->supplierId, 2025, 8, $this->userId);
+        $this->service->recordAging($this->supplierId, 2025, 8, $this->userId, [$id]);
 
         // Splátka 50 % → obnova 1 050.
         $this->db->pdo()->prepare('UPDATE purchase_invoices SET advance_paid_amount = 6050 WHERE id = ?')->execute([$id]);
@@ -312,7 +312,7 @@ final class Section74bServiceTest extends TestCase
     public function testRestorationAfterFullPayment(): void
     {
         $id = $this->seed('PF-RESTORE', '2025-01-15', 2100.0, 12100.0);
-        $this->service->recordAging($this->supplierId, 2025, 8, $this->userId);
+        $this->service->recordAging($this->supplierId, 2025, 8, $this->userId, [$id]);
 
         $this->db->pdo()->prepare('UPDATE purchase_invoices SET advance_paid_amount = 12100, paid_at = "2025-09-10" WHERE id = ?')
             ->execute([$id]);

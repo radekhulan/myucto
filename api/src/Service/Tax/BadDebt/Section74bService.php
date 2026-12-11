@@ -49,12 +49,24 @@ use MyInvoice\Support\Sql\PurchaseSettledExpr;
  * do DPHDP3/KH/knihy DPH XML (přesné řádkové mapování §74b) je označeno jako navazující —
  * viz {@see reportHintFor()} a poznámky v auditu; přesná ř. DPHDP3 vyžaduje potvrzení výkladu.
  *
+ * ── VÝBĚR DOKLADŮ A OPRAVY MIMO MyÚčto ──────────────────────────────────────────────────
+ * Náhled je kumulativní: nese i doklady, u kterých lhůta uplynula v DŘÍVĚJŠÍM období a korekce
+ * v evidenci chybí (`catch_up`). Taková oprava patří do období uplynutí lhůty (dodatečné
+ * přiznání), u převzatých firem bývá už vykázaná v původním systému. Zaevidování proto zapisuje
+ * jen vybrané doklady; bez výběru jen ty, které patří do zvoleného období
+ * (`selected_by_default`: lhůta uplynula v něm, obnovy a dorovnání dříve opravených dokladů).
+ * Doklad opravený jinde se označí {@see markExternal()}: pohyb s `is_external = 1` se počítá
+ * do čisté korekce (doklad se už nenabízí a pozdější úhrada dá běžnou obnovu), ale do přiznání,
+ * KH ani Knihy DPH nevstupuje ({@see correctionMovements()}).
+ *
  * @phpstan-type S74bRow array{
  *     purchase_invoice_id:int, vendor_name:string, vendor_dic:?string,
  *     vendor_invoice_number:string, tax_date:?string, due_date:string,
  *     total_with_vat:float, claimed_deduction_vat:float, unpaid_ratio:float,
- *     aged:bool, target_reduction:float, net_corrected:float, delta:float,
- *     movement:?string, state:string, dphdp3_line_hint:?string, kh_zdph_44:string
+ *     aged:bool, lapse_period:string, lapsed_in_period:bool, catch_up:bool,
+ *     selected_by_default:bool, target_reduction:float, net_corrected:float, delta:float,
+ *     movement:?string, state:string, dphdp3_line_hint:?string, kh_zdph_44:string,
+ *     external_mark:?array{id:int, period:string, vat_amount:float, note:?string, created_at:string}
  * }
  */
 final class Section74bService
@@ -65,6 +77,14 @@ final class Section74bService
      */
     private const AGING_MONTHS = 6;
     private const SHORT_AGING_FROM_YEAR = 2027;
+
+    /** Texty odmítnutí jsou pevné, aby je přeložil {@see \MyInvoice\I18n\ErrorCatalog}. */
+    public const MSG_SELECTION_EMPTY = 'Vyberte v náhledu alespoň jeden doklad.';
+    public const MSG_SELECTION_STALE = 'Některé vybrané doklady nejsou v aktuálním náhledu § 74b nebo u nich už není co evidovat. Načtěte náhled znovu a vyberte doklady podle aktuálního stavu.';
+    public const MSG_EXTERNAL_RESTORATION = 'Obnovu odpočtu nelze označit jako opravenou mimo MyÚčto, vykazuje se v přiznání za období úhrady. Zrušte u obnov výběr a zaevidujte je tlačítkem Zaevidovat vybrané.';
+    public const MSG_MOVEMENT_NOT_FOUND = 'Označení opravy podle § 74b nebylo nalezeno, mezitím ho nejspíš někdo vrátil. Načtěte náhled znovu.';
+    public const MSG_NOT_EXTERNAL = 'Vrátit lze jen označení Opraveno mimo MyÚčto. Oprava zaevidovaná v MyÚčtu se vykazuje v přiznání, případnou chybu opravte dodatečným přiznáním za její období.';
+    public const MSG_LATER_MOVEMENT = 'Na označení už navazuje pozdější pohyb evidence § 74b u tohoto dokladu (například obnova po úhradě), proto ho nelze vrátit. Je-li označení chybné, opravte rozdíl dodatečným přiznáním za období, kdy lhůta uplynula.';
 
     public function __construct(
         private readonly Connection $db,
@@ -93,6 +113,7 @@ final class Section74bService
 
         $invoiceIds = array_map(static fn ($r) => (int) $r['id'], $candidates);
         $netCorrectedMap = $this->ledger->netCorrectedByInvoice($supplierId, $invoiceIds);
+        $externalMap = $this->ledger->latestExternalByInvoice($supplierId, array_keys(array_filter($netCorrectedMap, static fn ($v) => $v != 0.0)));
 
         $periodYm = $year * 12 + $month;
         $rows = [];
@@ -121,7 +142,8 @@ final class Section74bService
 
             $taxYear = (int) substr((string) ($c['tax_date'] ?? $c['issue_date']), 0, 4);
             $invoiceAgingMonths = $taxYear < self::SHORT_AGING_FROM_YEAR ? $legacyAgingMonths : $agingMonths;
-            $aged = self::correctionPeriodYm((string) $c['due_date'], $invoiceAgingMonths) <= $periodYm;
+            $lapseYm = self::correctionPeriodYm((string) $c['due_date'], $invoiceAgingMonths);
+            $aged = $lapseYm <= $periodYm;
             $target = $aged ? round($claimed * $unpaidRatio, 2) : 0.0;
             $delta = round($target - $netCorrected, 2);
 
@@ -135,6 +157,10 @@ final class Section74bService
 
             $movement = $delta > 0.0 ? 'reduction' : ($delta < 0.0 ? 'restoration' : null);
             $state = $target > 0.0 ? 'corrected' : ($netCorrected > 0.0 ? 'restored' : 'identified');
+            $lapsedInPeriod = $lapseYm === $periodYm;
+            // Dosud neopravený doklad s lhůtou uplynulou dřív: oprava patří do toho období.
+            $catchUp = $movement === 'reduction' && !$lapsedInPeriod && $netCorrected == 0.0;
+            $external = $externalMap[$invoiceId] ?? null;
 
             if ($movement === 'reduction') {
                 $sumReduction += $delta;
@@ -153,6 +179,10 @@ final class Section74bService
                 'claimed_deduction_vat' => round($claimed, 2),
                 'unpaid_ratio'          => round($unpaidRatio, 6),
                 'aged'                  => $aged,
+                'lapse_period'          => self::ymLabel($lapseYm),
+                'lapsed_in_period'      => $lapsedInPeriod,
+                'catch_up'              => $catchUp,
+                'selected_by_default'   => $movement !== null && !$catchUp,
                 'target_reduction'      => $target,
                 'net_corrected'         => round($netCorrected, 2),
                 'delta'                 => $delta,
@@ -160,6 +190,13 @@ final class Section74bService
                 'state'                 => $state,
                 'dphdp3_line_hint'      => self::reportHintFor($movement),
                 'kh_zdph_44'            => 'P',
+                'external_mark'         => $external === null ? null : [
+                    'id'         => $external['id'],
+                    'period'     => sprintf('%04d-%02d', $external['period_year'], $external['period_month']),
+                    'vat_amount' => $external['vat_amount'],
+                    'note'       => $external['note'],
+                    'created_at' => $external['created_at'],
+                ],
             ];
         }
 
@@ -175,45 +212,222 @@ final class Section74bService
     }
 
     /**
-     * Zaeviduje pohyby §74b za období do ledgeru + auditní stopa. Zapisuje jen nenulové delty.
-     * Vrací stejný přehled jako {@see previewAging()} doplněný o `recorded` počet pohybů.
+     * Zaeviduje pohyby §74b za období do ledgeru + auditní stopa. Zapisuje jen nenulové delty
+     * vybraných dokladů; `$purchaseInvoiceIds = null` = výchozí výběr (`selected_by_default`).
+     * Vybraný doklad, který v aktuálním náhledu nemá co evidovat, odmítne celé zaevidování.
+     * Vrací náhled PO zaevidování doplněný o počet a součty zapsaných pohybů.
      *
+     * @param list<int>|null $purchaseInvoiceIds
      * @return array<string,mixed>
+     * @throws Section74bException výběr neodpovídá aktuálnímu náhledu
      */
-    public function recordAging(int $supplierId, int $year, int $month, ?int $userId): array
+    public function recordAging(int $supplierId, int $year, int $month, ?int $userId, ?array $purchaseInvoiceIds = null): array
     {
-        $preview = $this->previewAging($supplierId, $year, $month);
-        $recorded = 0;
+        return $this->inTransaction(function () use ($supplierId, $year, $month, $userId, $purchaseInvoiceIds): array {
+            $this->ledger->lockSupplier($supplierId);
+            $preview = $this->previewAging($supplierId, $year, $month);
+            $selected = $purchaseInvoiceIds === null
+                ? self::defaultSelection($preview['rows'])
+                : self::selectRows($preview, $purchaseInvoiceIds, false);
 
-        foreach ($preview['rows'] as $row) {
-            if ($row['movement'] === null || $row['delta'] == 0.0) {
-                continue;
+            $recorded = 0;
+            $reduction = 0.0;
+            $restoration = 0.0;
+            foreach ($selected as $row) {
+                $this->ledger->recordMovement(
+                    $supplierId,
+                    $row['purchase_invoice_id'],
+                    $year,
+                    $month,
+                    $row['movement'],
+                    abs($row['delta']),
+                    $row['claimed_deduction_vat'],
+                    $row['unpaid_ratio'],
+                    $row['state'],
+                    null,
+                    $userId,
+                );
+                $recorded++;
+                if ($row['movement'] === 'reduction') {
+                    $reduction += $row['delta'];
+                } else {
+                    $restoration += -$row['delta'];
+                }
             }
-            $this->ledger->recordMovement(
-                $supplierId,
-                $row['purchase_invoice_id'],
-                $year,
-                $month,
-                $row['movement'],
-                abs($row['delta']),
-                $row['claimed_deduction_vat'],
-                $row['unpaid_ratio'],
-                $row['state'],
-                null,
-                $userId,
-            );
-            $recorded++;
+
+            $this->logger->log('tax.s74b_period_recorded', $userId, null, null, [
+                'period'          => sprintf('%04d-%02d', $year, $month),
+                'recorded'        => $recorded,
+                'reduction'       => round($reduction, 2),
+                'restoration'     => round($restoration, 2),
+                'invoice_ids'     => array_map(static fn ($r) => $r['purchase_invoice_id'], $selected),
+                'default_selection' => $purchaseInvoiceIds === null,
+            ], null, null, $supplierId);
+
+            $result = $this->previewAging($supplierId, $year, $month);
+            $result['recorded'] = $recorded;
+            $result['recorded_totals'] = [
+                'reduction'   => round($reduction, 2),
+                'restoration' => round($restoration, 2),
+                'net_delta'   => round($reduction - $restoration, 2),
+            ];
+            return $result;
+        });
+    }
+
+    /**
+     * Označí snížení odpočtu u vybraných dokladů jako provedené mimo MyÚčto (typicky v původním
+     * systému před převodem). Pohyb se zapíše do evidence s `is_external = 1` do období, kdy
+     * lhůta uplynula: doklad se pak už nenabízí a pozdější úhrada dá běžnou obnovu, ale do
+     * přiznání, KH ani Knihy DPH se označení nepromítne. Obnovu označit nejde, ta se vykazuje.
+     *
+     * @param list<int> $purchaseInvoiceIds
+     * @return array<string,mixed> náhled po označení + `marked`
+     * @throws Section74bException výběr neodpovídá aktuálnímu náhledu nebo obsahuje obnovu
+     */
+    public function markExternal(int $supplierId, int $year, int $month, array $purchaseInvoiceIds, ?string $note, ?int $userId): array
+    {
+        $note = $note !== null ? trim($note) : '';
+        $note = $note === '' ? null : mb_substr($note, 0, 255);
+
+        return $this->inTransaction(function () use ($supplierId, $year, $month, $purchaseInvoiceIds, $note, $userId): array {
+            $this->ledger->lockSupplier($supplierId);
+            $preview = $this->previewAging($supplierId, $year, $month);
+            $selected = self::selectRows($preview, $purchaseInvoiceIds, true);
+
+            foreach ($selected as $row) {
+                [$lapseYear, $lapseMonth] = array_map('intval', explode('-', $row['lapse_period']));
+                $id = $this->ledger->recordMovement(
+                    $supplierId,
+                    $row['purchase_invoice_id'],
+                    $lapseYear,
+                    $lapseMonth,
+                    'reduction',
+                    $row['delta'],
+                    $row['claimed_deduction_vat'],
+                    $row['unpaid_ratio'],
+                    $row['state'],
+                    $note,
+                    $userId,
+                    true,
+                );
+                $this->logger->log('tax.s74b_external_marked', $userId, 'purchase_invoice', $row['purchase_invoice_id'], [
+                    'movement_id'  => $id,
+                    'period'       => sprintf('%04d-%02d', $year, $month),
+                    'lapse_period' => $row['lapse_period'],
+                    'vat_amount'   => $row['delta'],
+                    'note'         => $note,
+                ], null, null, $supplierId);
+            }
+
+            $result = $this->previewAging($supplierId, $year, $month);
+            $result['marked'] = count($selected);
+            return $result;
+        });
+    }
+
+    /**
+     * Vrátí označení „opraveno mimo MyÚčto" (smaže ten pohyb evidence). Jde jen u posledního
+     * pohybu dokladu: na pozdější pohyb už navazuje výpočet další korekce.
+     *
+     * @return array{deleted:int, purchase_invoice_id:int}
+     * @throws Section74bException pohyb neexistuje, není označení mimo MyÚčto, nebo na něj navazuje další
+     */
+    public function undoExternal(int $supplierId, int $movementId, ?int $userId): array
+    {
+        return $this->inTransaction(function () use ($supplierId, $movementId, $userId): array {
+            $this->ledger->lockSupplier($supplierId);
+            $row = $this->ledger->findForUpdate($supplierId, $movementId);
+            if ($row === null) {
+                throw new Section74bException(self::MSG_MOVEMENT_NOT_FOUND, 's74b_movement_not_found', 404);
+            }
+            if (!$row['is_external']) {
+                throw new Section74bException(self::MSG_NOT_EXTERNAL, 's74b_not_external', 422);
+            }
+            if ($row['latest_id'] !== $row['id']) {
+                throw new Section74bException(self::MSG_LATER_MOVEMENT, 's74b_external_has_later_movement', 409);
+            }
+
+            $this->ledger->delete($supplierId, $movementId);
+            $this->logger->log('tax.s74b_external_unmarked', $userId, 'purchase_invoice', $row['purchase_invoice_id'], [
+                'movement_id' => $movementId,
+                'period'      => sprintf('%04d-%02d', $row['period_year'], $row['period_month']),
+                'vat_amount'  => $row['vat_amount'],
+                'note'        => $row['note'],
+            ], null, null, $supplierId);
+
+            return ['deleted' => $movementId, 'purchase_invoice_id' => $row['purchase_invoice_id']];
+        });
+    }
+
+    /**
+     * Výchozí výběr k zaevidování: řádky s pohybem, které patří do zvoleného období.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    private static function defaultSelection(array $rows): array
+    {
+        return array_values(array_filter($rows, static fn (array $r): bool => $r['selected_by_default']));
+    }
+
+    /**
+     * Řádky náhledu podle výběru uživatele. Každé id musí v náhledu mít pohyb (u označení
+     * mimo MyÚčto snížení), jinak se odmítne celý výběr: náhled se mezitím změnil.
+     *
+     * @param array{rows:list<array<string,mixed>>} $preview
+     * @param list<int> $ids
+     * @return list<array<string,mixed>>
+     */
+    private static function selectRows(array $preview, array $ids, bool $reductionsOnly): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            throw new Section74bException(self::MSG_SELECTION_EMPTY, 's74b_selection_empty');
         }
+        $byId = [];
+        foreach ($preview['rows'] as $r) {
+            if ($r['movement'] !== null) {
+                $byId[$r['purchase_invoice_id']] = $r;
+            }
+        }
+        $invalid = array_values(array_filter($ids, static fn (int $id): bool => !isset($byId[$id])));
+        if ($invalid !== []) {
+            throw new Section74bException(self::MSG_SELECTION_STALE, 's74b_selection_stale', 422, ['invalid_ids' => $invalid]);
+        }
+        if ($reductionsOnly) {
+            $restorations = array_values(array_filter($ids, static fn (int $id): bool => $byId[$id]['movement'] !== 'reduction'));
+            if ($restorations !== []) {
+                throw new Section74bException(self::MSG_EXTERNAL_RESTORATION, 's74b_external_restoration', 422, ['invalid_ids' => $restorations]);
+            }
+        }
+        return array_map(static fn (int $id): array => $byId[$id], $ids);
+    }
 
-        $this->logger->log('tax.s74b_period_recorded', $userId, null, null, [
-            'period'      => sprintf('%04d-%02d', $year, $month),
-            'recorded'    => $recorded,
-            'reduction'   => $preview['totals']['reduction'],
-            'restoration' => $preview['totals']['restoration'],
-        ]);
-
-        $preview['recorded'] = $recorded;
-        return $preview;
+    /**
+     * @template T
+     * @param callable():T $work
+     * @return T
+     */
+    private function inTransaction(callable $work): mixed
+    {
+        $pdo = $this->db->pdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $result = $work();
+            if ($own) {
+                $pdo->commit();
+            }
+            return $result;
+        } catch (\Throwable $e) {
+            if ($own && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -311,6 +525,12 @@ final class Section74bService
         $d = new \DateTimeImmutable($dueDate);
         $dueYm = ((int) $d->format('Y')) * 12 + (int) $d->format('n');
         return $dueYm + $agingMonths;
+    }
+
+    /** Období year*12+month jako 'YYYY-MM'. */
+    private static function ymLabel(int $ym): string
+    {
+        return sprintf('%04d-%02d', intdiv($ym - 1, 12), ($ym - 1) % 12 + 1);
     }
 
     private static function monthEnd(int $year, int $month): string
@@ -481,6 +701,8 @@ final class Section74bService
                JOIN purchase_invoices pi ON pi.id = c.purchase_invoice_id
                JOIN clients cl ON cl.id = pi.vendor_id
               WHERE c.supplier_id = ? AND c.period_year = ? AND c.period_month IN ({$ph})
+                -- Oprava vykázaná mimo MyÚčto se do přiznání, KH ani Knihy DPH nepromítá.
+                AND c.is_external = 0
            GROUP BY c.purchase_invoice_id, c.movement, pi.vendor_invoice_number, pi.tax_date, {$vendorDic}
            ORDER BY c.purchase_invoice_id";
         $stmt = $this->db->pdo()->prepare($sql);

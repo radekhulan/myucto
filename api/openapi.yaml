@@ -39536,6 +39536,9 @@ paths:
       tags:
       - Reports
       summary: Náhled opravy odpočtu u nezaplacených závazků podle § 74b
+      description: 'Souhrnný náhled k poslednímu dni období. Nese i doklady, u kterých lhůta uplynula
+        v dřívějším období a korekce v evidenci chybí (catch_up). Zaevidování a označení opravy provedené
+        mimo MyÚčto dělá uživatel v aplikaci, přes API token jsou tyto úkony jen ke čtení.'
       operationId: publicReportsS74BPreviewGet
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -71172,6 +71175,10 @@ components:
       - claimed_deduction_vat
       - unpaid_ratio
       - aged
+      - lapse_period
+      - lapsed_in_period
+      - catch_up
+      - selected_by_default
       - target_reduction
       - net_corrected
       - delta
@@ -71179,6 +71186,7 @@ components:
       - state
       - dphdp3_line_hint
       - kh_zdph_44
+      - external_mark
       properties:
         purchase_invoice_id:
           type: integer
@@ -71208,10 +71216,24 @@ components:
           type: number
         aged:
           type: boolean
+        lapse_period:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}$
+          description: Období (YYYY-MM), ve kterém uplynula lhůta § 74b odst. 3 a do kterého snížení odpočtu patří.
+        lapsed_in_period:
+          type: boolean
+          description: Lhůta uplynula právě ve zvoleném období.
+        catch_up:
+          type: boolean
+          description: Dosud neopravené snížení s lhůtou uplynulou v dřívějším období. Oprava patří do toho období (dodatečné přiznání) nebo už proběhla mimo MyÚčto.
+        selected_by_default:
+          type: boolean
+          description: Řádek s pohybem, který patří do zvoleného období (lhůta v něm, obnova, dorovnání dříve opraveného dokladu). Zaevidování bez výslovného výběru zapíše jen tyto řádky.
         target_reduction:
           type: number
         net_corrected:
           type: number
+          description: Čistá dosud evidovaná korekce včetně oprav označených jako provedené mimo MyÚčto.
         delta:
           type: number
         movement:
@@ -71228,7 +71250,35 @@ components:
           - type: string
           - type: 'null'
         kh_zdph_44:
-          type: boolean
+          type: string
+          description: Příznak opravy podle § 44 v KH (B.2), vždy P.
+        external_mark:
+          description: Poslední pohyb evidence dokladu je oprava provedená mimo MyÚčto. Do přiznání, KH ani Knihy DPH nevstupuje.
+          anyOf:
+          - $ref: '#/components/schemas/S74bExternalMark'
+          - type: 'null'
+    S74bExternalMark:
+      type: object
+      required:
+      - id
+      - period
+      - vat_amount
+      - note
+      - created_at
+      properties:
+        id:
+          type: integer
+        period:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}$
+        vat_amount:
+          type: number
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+        created_at:
+          type: string
     S74bTotals:
       type: object
       required:

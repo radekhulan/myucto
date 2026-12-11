@@ -253,6 +253,8 @@ final class ApiScopeMiddlewareTest extends TestCase
             ['POST', '/api/bank-transactions/34/post'],
             ['POST', '/api/bank-transactions/34/unpost'],
             ['POST', '/api/reports/s74b/record'],
+            ['POST', '/api/reports/s74b/external'],
+            ['DELETE', '/api/reports/s74b/external/7'],
             ['POST', '/api/reports/s46/correction'],
             ['PUT',  '/api/tax/profile'],
             ['PUT',  '/api/tax-evidence/closing/2026'],

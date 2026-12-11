@@ -179,11 +179,18 @@ Používáte ji jako dlužník: snižujete uplatněný odpočet u závazků dél
 1. Otevřete `Nástroje → Oprava odpočtu (§74b)`.
 2. Vyberte měsíc a rok (**Za období**). Stránka ukáže **Rozhodný den**.
 3. Klikněte na **Náhled**. Je to jen nezávazný výpočet, nic se nezapisuje.
-4. Projděte tabulku: dodavatel, doklad, **Uplatněný odpočet**, **Neuhrazeno**, **Cílové snížení**, **Dosud korigováno** a **Delta**. Sloupec **Pohyb** ukazuje **Snížení** nebo **Obnova**.
-5. Zkontrolujte souhrn **Snížení odpočtu**, **Obnova odpočtu** a **Čistý dopad na odpočet**.
-6. Chcete-li korekce uložit, klikněte na **Zaevidovat období** a potvrďte.
+4. Projděte tabulku: dodavatel, doklad, **Lhůta uplynula v období**, **Uplatněný odpočet**, **Neuhrazeno**, **Cílové snížení**, **Dosud korigováno** a **Delta**. Sloupec **Pohyb** ukazuje **Snížení** nebo **Obnova**.
+5. Zkontrolujte zaškrtnutí v prvním sloupci. Předem jsou vybrané doklady, u kterých lhůta uplynula ve zvoleném období, a všechny obnovy po úhradě. Starší doklady, u kterých lhůta uplynula dřív a oprava v evidenci chybí, vybrané nejsou a mají u sebe vysvětlení s obdobím uplynutí lhůty. Výběr měníte zaškrtnutím u řádku nebo odkazy **Vybrat vše** a **Zrušit výběr**.
+6. Zkontrolujte souhrn **Snížení odpočtu**, **Obnova odpočtu** a **Čistý dopad na odpočet**. Velká čísla jsou součty vybraných dokladů, pod nimi je součet celého náhledu.
+7. Starší doklad, u kterého jste opravu odpočtu už vykázali v jiném programu (typicky v původním účetnictví před převodem do MyÚčta), zaškrtněte a klikněte na **Opraveno mimo MyÚčto**. V okně zkontrolujte seznam dokladů, případně doplňte poznámku a potvrďte **Označit jako opravené**. Obnovy ve výběru se neoznačí.
+8. Chcete-li korekce vybraných dokladů uložit, klikněte na **Zaevidovat vybrané** a potvrďte.
 
-**Jak poznáte, že je hotovo:** Zobrazí se hláška **Zaevidováno N korekcí za období do ledgeru.** Korekce se promítne do přiznání, kontrolního hlášení a Knihy DPH.
+**Jak poznáte, že je hotovo:** Zobrazí se hláška **Zaevidováno N korekcí za období do evidence.** Korekce se promítne do přiznání, kontrolního hlášení a Knihy DPH. Doklad označený jako opravený mimo MyÚčto má ve sloupci **Lhůta uplynula v období** štítek **Opraveno mimo MyÚčto** s obdobím, do přiznání se nepromítne a k evidenci se už nenabízí.
+
+Označení omylem vrátíte tlačítkem **Vrátit** u štítku. Jde to, dokud u dokladu nevznikl další pohyb, například obnova po úhradě. Pak vrácení skončí hláškou s postupem: rozdíl se opravuje dodatečným přiznáním za období, kdy lhůta uplynula.
+
+> [!TIP]
+> Opravu staršího dokladu, kterou jste mimo MyÚčto neprovedli, nezaevidujte do běžného měsíce. Patří do období, kdy lhůta uplynula: přepněte na to období, doklad tam zaevidujte a podejte za ně dodatečné přiznání a následné kontrolní hlášení.
 
 > [!WARNING]
 > Zaevidování je vědomý zápis do daňové evidence, ne zaúčtování do deníku. Před ním ověřte splatnost, skutečné úhrady a původní nárok na odpočet. Zápis vyžaduje oprávnění finalizovat výkazy.
@@ -791,6 +798,12 @@ Teprve zaevidované nenulové pohyby se promítnou do:
 - Knihy DPH.
 
 Náhled nic nezapisuje ani neúčtuje do deníku.
+
+**Období uplynutí lhůty.** Každý řádek nese období, ve kterém poslední den lhůty uplynul (sloupec **Lhůta uplynula v období**). Do tohoto období snížení odpočtu podle § 74b odst. 3 patří. Náhled je souhrnný: za zvolený měsíc ukazuje i doklady, u kterých lhůta uplynula dřív a korekce v evidenci MyÚčta chybí. Takový řádek je dorovnání do dřívějšího období a předem vybraný není. Buď ho zaevidujete do správného období a podáte za ně dodatečné přiznání, nebo ho označíte jako opravený mimo MyÚčto.
+
+**Výchozí výběr.** Předem vybrané jsou řádky, které patří do zvoleného období: snížení s lhůtou uplynulou právě v něm, všechny obnovy odpočtu (vznikají úhradou, takže patří do období úhrady) a změny dokladů, které už v evidenci opravené jsou. **Zaevidovat vybrané** zapíše jen vybrané řádky. Pokud se mezi načtením náhledu a zaevidováním stav dokladu změní, zaevidování se odmítne celé s výzvou náhled načíst znovu.
+
+**Opraveno mimo MyÚčto.** Označení zapíše do evidence § 74b snížení odpočtu jako opravu provedenou jinde, do období uplynutí lhůty. Započítá se do dosud korigované částky dokladu, takže se doklad už nenabízí, ale do přiznání (řádky 34, 40 a 41), kontrolního hlášení ani Knihy DPH nevstupuje. Když dodavatele později uhradíte, aplikace nabídne běžné obnovení odpočtu a to se vykáže v přiznání i v kontrolním hlášení jako každá jiná obnova. Obnovu jako opravenou mimo MyÚčto označit nelze. Označení i jeho vrácení se zapisuje do historie změn.
 
 ### 41.13.19 Opravy DPH § 43, § 79 a § 79a: pravidla
 

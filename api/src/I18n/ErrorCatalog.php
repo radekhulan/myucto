@@ -652,6 +652,13 @@ final class ErrorCatalog
         'AI si návrhem není dost jisté.' => 'AI is not confident enough about the suggestion.',
         'Pohyb je před začátkem vedení účetnictví.' => 'The transaction is before the start of bookkeeping.',
         'Účetnictví firmy ještě není aktivní.' => 'Bookkeeping for this company is not active yet.',
+        \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_SELECTION_EMPTY => 'Select at least one document in the preview.',
+        \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_SELECTION_STALE => 'Some selected documents are not in the current § 74b preview or have nothing left to record. Reload the preview and select the documents again.',
+        \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_EXTERNAL_RESTORATION => 'A deduction restoration cannot be marked as corrected outside MyÚčto, it is reported in the return for the payment period. Deselect the restorations and record them with Record selected.',
+        \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_MOVEMENT_NOT_FOUND => 'The § 74b correction mark was not found, someone has probably undone it in the meantime. Reload the preview.',
+        \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_NOT_EXTERNAL => 'Only a Corrected outside MyÚčto mark can be undone. A correction recorded in MyÚčto is reported in the return, fix any error with a supplementary return for its period.',
+        \MyInvoice\Service\Tax\BadDebt\Section74bService::MSG_LATER_MOVEMENT => 'A later § 74b movement of this document (for example a restoration after payment) builds on this mark, so it cannot be undone. If the mark is wrong, correct the difference with a supplementary return for the period in which the deadline passed.',
+        'Seznam purchase_invoice_ids musí obsahovat kladná celá čísla.' => 'The purchase_invoice_ids list must contain positive integers.',
     ];
 
     /**

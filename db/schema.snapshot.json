@@ -1321,7 +1321,8 @@
         "2415_ai_raw_confidence_and_queue_cleanup.sql",
         "2416_automation_recommendation_state.sql",
         "2417_other_item_euro_offset.sql",
-        "2418_other_item_fx_shared_entry.sql"
+        "2418_other_item_fx_shared_entry.sql",
+        "2419_vat_s74b_external.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -32180,6 +32181,7 @@
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "created_by": "int(10) unsigned NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "is_external": "tinyint(1) NOT NULL DEFAULT 0",
                 "movement": "enum('reduction','restoration') NOT NULL",
                 "note": "varchar(255) NULL DEFAULT NULL",
                 "period_month": "tinyint(3) unsigned NOT NULL",
