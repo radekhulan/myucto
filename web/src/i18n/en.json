@@ -4405,7 +4405,7 @@
     },
     "posting_map": {
       "title": "Payroll postings from the previous program",
-      "intro": "The taken-over postings are used to derive which account sat behind which payroll item, and the result is offered as a proposal for the posting settings. Only what you confirm is saved.",
+      "intro": "The taken-over postings are used to derive which account sat behind which payroll item, and the result is offered as a proposal for the posting settings. Unambiguous postings that still had the default account were already applied by the conversion; everything else is saved only once you confirm it.",
       "not_posted": "Accounting entries are not migrated. MyÚčto posts payroll on its own from these settings; taken-over entries would duplicate the migrated documents.",
       "reload": "Reload",
       "hide_missing": "Hide items with no evidence",

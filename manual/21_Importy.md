@@ -1121,8 +1121,10 @@ Chybějící sazby, neúplné údaje nebo nepodporované varianty mezd se označ
 v protokolu a nepřevezmou jako úplné historické mzdy. Převzatá srážka je částka
 již sražená v daném měsíci, nezakládá exekuci ani dohodu pro budoucí výpočty.
 Počáteční roční kumulace se zatím nedoplňují. Z ověřených mzdových kontací
-a parametrů zálohy vzniká návrh předkontací v `Mzdy → Nastavení mezd → Přechod z jiného programu`; použije se
-a nastavení teprve po potvrzení účetní. Již potvrzený návrh převod nepřepisuje.
+a parametrů zálohy vzniká návrh předkontací v `Mzdy → Nastavení mezd → Přechod z jiného programu`. Jednoznačné
+kontace, u kterých je v nastavení mezd pořád výchozí účet, převod uplatní sám; ostatní se použijí teprve po
+potvrzení účetní ([§ 108.9.11](108_Prechod_z_PAMICA.md#108911-kontace-mezd-z-puvodniho-programu)). Již
+potvrzený návrh převod nepřepisuje.
 
 Neúplné údaje dětí, mzdové daňové údaje, dovolené a průměry se bez ověřeného
 významu a období nepřebírají. Nepřevádí se leasing, skladové doklady a stavy

@@ -13,7 +13,8 @@ use MyInvoice\Service\Payroll\Migration\PayrollPostingMapProposalService;
  * Mzdové zápisy přišly převodem deníku 1:1, takže tenhle krok **nezakládá žádný
  * účetní zápis**. Z mzdových dokladů:
  *
- *  - uloží návrh kontací mezd k potvrzení účetní ({@see MoneyS3PayrollPostingMap}),
+ *  - uloží návrh kontací mezd ({@see MoneyS3PayrollPostingMap}); jednoznačné kontace nad
+ *    výchozím účtem uplatní do nastavení mezd, ostatní nechá k potvrzení účetní,
  *  - spočítá měsíční kontrolní úhrny celé firmy a porovná daň s měsíčním úhrnem daně
  *    z příjmů v Money ({@see MoneyS3PayrollTotals}); jdou do protokolu,
  *  - zapne firmě, která mzdy vede, modul Mzdy se začátkem za posledním zaúčtovaným
@@ -85,10 +86,17 @@ final class PayrollImporter
 
     private function postingMap(ImportContext $ctx, MoneyS3PayrollPostingMap $map): void
     {
-        $stored = $this->postingMap->refresh($ctx->supplierId, $map, $map->year, self::PROGRAM . ' ' . $ctx->agenda->ico);
-        if ($stored === null) {
+        $result = $this->postingMap->refreshAndApplyUnambiguous(
+            $ctx->supplierId,
+            $map,
+            $ctx->userId > 0 ? $ctx->userId : null,
+            $map->year,
+            self::PROGRAM . ' ' . $ctx->agenda->ico,
+        );
+        if ($result === null) {
             return;
         }
+        $stored = $result['proposal'];
         $p = $ctx->protocol;
         $p->set('posting_map', $stored['proposal']);
         $conflicts = (int) ($stored['proposal']['summary']['conflict'] ?? 0);
@@ -99,13 +107,16 @@ final class PayrollImporter
         if ($unmapped > 0) {
             $p->setCount(self::STEP, 'posting_map_unmapped', $unmapped);
         }
+        if ($result['applied'] !== []) {
+            $p->setCount(self::STEP, 'posting_map_applied', count($result['applied']));
+        }
         $p->info(self::STEP, 'posting_map', sprintf(
-            'Ze mzdových zápisů deníku %d vznikl návrh kontací mezd (Mzdy → Importy → Kontace mezd). Nastavení se nemění, '
-            . 'dokud návrh nepotvrdíte%s%s.',
+            'Ze mzdových zápisů deníku %d vznikl návrh kontací mezd (Mzdy → Importy → Kontace mezd). %s%s%s',
             (int) $map->year,
-            $conflicts > 0 ? "; u {$conflicts} kontací jsou v deníku různé účty a vybrat musíte sami" : '',
-            $unmapped > 0 ? "; {$unmapped} dvojic účtů převod nezařadil a jsou jen v přehledu" : '',
-        ));
+            PayrollPostingMapProposalService::outcomeText($result),
+            $conflicts > 0 ? " U {$conflicts} kontací jsou v deníku různé účty a vybrat musíte sami." : '',
+            $unmapped > 0 ? " {$unmapped} dvojic účtů převod nezařadil a jsou jen v přehledu." : '',
+        ), ['applied' => $result['applied'], 'open' => $result['open']]);
     }
 
     private function totals(ImportContext $ctx, MoneyS3PayrollLedger $ledger): void

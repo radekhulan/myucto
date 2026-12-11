@@ -140,6 +140,65 @@ final class PayrollPostingMapProposalTest extends TestCase
         PayrollPostingMapProposalBuilder::confirmedAccounts($current, ['employment_gross_debit' => '  ']);
     }
 
+    public function testOnlyUnambiguousSuggestionOverUntouchedDefaultIsApplicable(): void
+    {
+        $proposal = ['keys' => [
+            self::entry('social_insurance_credit', 'unambiguous', '336.100', '336.200'),
+            self::entry('health_insurance_credit', 'unambiguous', '336.200', '336.100'),
+            // Účetní předkontaci změnila: převod ji nepřepíše, i když deník ukazuje jinam.
+            self::entry('enforcement_deductions_credit', 'unambiguous', '379.200', '379.000'),
+            self::entry('employer_insurance_debit', 'conflict', '524', null),
+            self::entry('employment_gross_debit', 'outside_chart', '521', null),
+            self::entry('income_tax_credit', 'unambiguous', '342.100', '342.100'),
+            self::entry('travel_expense_debit', 'missing', '512', null),
+        ]];
+        $live = [
+            'social_insurance_credit' => '336.100',
+            'health_insurance_credit' => '336.200',
+            'enforcement_deductions_credit' => '379.100',
+            'employer_insurance_debit' => '524',
+            'employment_gross_debit' => '521',
+            'income_tax_credit' => '342.100',
+            'travel_expense_debit' => '512',
+        ];
+
+        self::assertSame(
+            ['social_insurance_credit' => '336.200', 'health_insurance_credit' => '336.100'],
+            PayrollPostingMapProposalBuilder::unambiguousOverDefaults($proposal, $live),
+        );
+        self::assertSame(
+            ['social_insurance_credit', 'health_insurance_credit', 'enforcement_deductions_credit', 'employer_insurance_debit', 'employment_gross_debit'],
+            PayrollPostingMapProposalBuilder::openDecisions($proposal, $live),
+        );
+
+        $applied = array_replace($live, ['social_insurance_credit' => '336.200', 'health_insurance_credit' => '336.100']);
+        self::assertSame([], PayrollPostingMapProposalBuilder::unambiguousOverDefaults($proposal, $applied));
+        self::assertSame(
+            ['enforcement_deductions_credit', 'employer_insurance_debit', 'employment_gross_debit'],
+            PayrollPostingMapProposalBuilder::openDecisions($proposal, $applied),
+        );
+    }
+
+    public function testEmptyOptionalAccountIsNotTreatedAsDefault(): void
+    {
+        $proposal = ['keys' => [self::entry('accident_insurance_credit', 'unambiguous', '379.400', '379.000')]];
+
+        self::assertSame([], PayrollPostingMapProposalBuilder::unambiguousOverDefaults($proposal, ['accident_insurance_credit' => '']));
+    }
+
+    /** @return array<string,mixed> */
+    private static function entry(string $key, string $status, string $default, ?string $suggested): array
+    {
+        return [
+            'key' => $key,
+            'status' => $status,
+            'default_code' => $default,
+            'current_code' => $default,
+            'suggested_code' => $suggested,
+            'candidates' => [],
+        ];
+    }
+
     public function testAccountCodeNormalizationKeepsAnalyticsLiteral(): void
     {
         self::assertSame('521', PayrollLegacyAccountCode::normalize('521000'));

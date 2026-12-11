@@ -169,6 +169,83 @@ final class PayrollPostingMapProposalBuilder
     }
 
     /**
+     * Jednoznačná doporučení, která smí převod uplatnit bez potvrzení účetní.
+     *
+     * Jen předkontace se stavem `unambiguous` (právě jeden účet a ten je aktivní
+     * v osnově), u které má firma v nastavení POŘÁD výchozí účet a doporučení se
+     * od něj liší. Výchozí účet je šablona, ne volba účetní; změněnou předkontaci
+     * ani prázdnou volitelnou (vědomě vypnutou) převod nepřepíše. Porovnává se
+     * proti nastavení uloženému teď, ne proti `current_code` v návrhu, který mohl
+     * vzniknout dřív.
+     *
+     * @param array<string,mixed> $proposal výstup {@see self::build()}
+     * @param array<string,string> $liveAccounts předkontace uložené v nastavení
+     * @return array<string,string> předkontace => účet
+     */
+    public static function unambiguousOverDefaults(array $proposal, array $liveAccounts): array
+    {
+        $out = [];
+        foreach (self::entries($proposal) as $entry) {
+            if (($entry['status'] ?? null) !== self::STATUS_UNAMBIGUOUS) {
+                continue;
+            }
+            $key = (string) ($entry['key'] ?? '');
+            $default = strtoupper(trim((string) ($entry['default_code'] ?? '')));
+            $suggested = strtoupper(trim((string) ($entry['suggested_code'] ?? '')));
+            $live = strtoupper(trim((string) ($liveAccounts[$key] ?? '')));
+            if ($key === '' || $default === '' || $suggested === '' || $live !== $default || $suggested === $live) {
+                continue;
+            }
+            $out[$key] = $suggested;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Předkontace, o kterých musí rozhodnout účetní: rozpor, účet mimo osnovu a
+     * jednoznačné doporučení, které se od uloženého nastavení liší. Prázdný seznam
+     * znamená, že návrh nemá co nabídnout k potvrzení.
+     *
+     * @param array<string,mixed> $proposal výstup {@see self::build()}
+     * @param array<string,string> $liveAccounts předkontace uložené v nastavení
+     * @return list<string>
+     */
+    public static function openDecisions(array $proposal, array $liveAccounts): array
+    {
+        $open = [];
+        foreach (self::entries($proposal) as $entry) {
+            $key = (string) ($entry['key'] ?? '');
+            $status = $entry['status'] ?? null;
+            if ($status === self::STATUS_CONFLICT || $status === self::STATUS_OUTSIDE_CHART) {
+                $open[] = $key;
+                continue;
+            }
+            if ($status !== self::STATUS_UNAMBIGUOUS) {
+                continue;
+            }
+            $suggested = strtoupper(trim((string) ($entry['suggested_code'] ?? '')));
+            $live = strtoupper(trim((string) ($liveAccounts[$key] ?? '')));
+            if ($suggested !== $live) {
+                $open[] = $key;
+            }
+        }
+
+        return $open;
+    }
+
+    /**
+     * @param array<string,mixed> $proposal
+     * @return list<array<string,mixed>>
+     */
+    private static function entries(array $proposal): array
+    {
+        $keys = $proposal['keys'] ?? [];
+
+        return is_array($keys) ? array_values(array_filter($keys, 'is_array')) : [];
+    }
+
+    /**
      * @param array<string,array<string,array<string,mixed>>> $tally
      */
     private static function addEvidence(

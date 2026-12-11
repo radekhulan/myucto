@@ -4405,7 +4405,7 @@
     },
     "posting_map": {
       "title": "Kontace mezd z původního programu",
-      "intro": "Z převzatého zaúčtování se odvodí, který účet stál u kterého mzdového plnění, a nabídne se to jako návrh nastavení kontací. Uloží se jen to, co potvrdíte.",
+      "intro": "Z převzatého zaúčtování se odvodí, který účet stál u kterého mzdového plnění, a nabídne se to jako návrh nastavení kontací. Jednoznačné kontace, u kterých zůstával výchozí účet, uplatnil už převod; ostatní se uloží, jen když je potvrdíte.",
       "not_posted": "Účetní zápisy se nepřebírají. Mzdy zaúčtuje MyÚčto vlastní cestou podle tohoto nastavení; převzaté zápisy by proti převedeným dokladům vyrobily duplicitu.",
       "reload": "Načíst znovu",
       "hide_missing": "Skrýt významy bez podkladu",

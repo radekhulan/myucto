@@ -168,8 +168,9 @@ final class PremierPayrollImportTest extends TestCase
     }
 
     /**
-     * Mzdové zápisy deníku dávají návrh kontací mezd stejnou cestou jako převod z PAMICA:
-     * uloží se jen návrh, nastavení zaměstnavatele se nemění.
+     * Mzdové zápisy deníku dávají návrh kontací mezd stejnou cestou jako převod z PAMICA.
+     * Nastavení firmy tu neprojde validátorem (neplatný kód OSSZ), takže převod
+     * neuplatní nic, nastavení zaměstnavatele se nemění a vše čeká na potvrzení.
      */
     public function testPostingMapProposalFromPayrollJournal(): void
     {
@@ -202,6 +203,7 @@ final class PremierPayrollImportTest extends TestCase
         self::assertSame($expected, $actual, $this->explain($protocol));
         self::assertSame([], json_decode((string) $stored[0]['proposal_json'], true)['unmapped']);
         self::assertContains('posting_map', $this->messageCodes($protocol));
+        self::assertStringContainsString('Jednoznačné kontace převod neuplatnil', $this->explain($protocol));
         self::assertSame(0, $this->scalar("SELECT COUNT(*) FROM payroll_posting_map_proposals WHERE supplier_id = ? AND status = 'confirmed'", $supplierId));
     }
 

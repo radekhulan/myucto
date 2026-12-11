@@ -29,8 +29,13 @@ final class StereoNxPayrollWriter
         private readonly PayrollPostingMapProposalService $postingMapProposals,
     ) {}
 
-    /** Uloží pouze návrh nastavení; převedený deník zůstává účetní pravdou. */
-    public function refreshPostingProposal(StereoNxBackup $backup, int $supplierId): ?array
+    /**
+     * Uloží návrh nastavení a uplatní z něj jen jednoznačné kontace nad výchozím
+     * účtem; převedený deník zůstává účetní pravdou.
+     *
+     * @return array{proposal:array<string,mixed>,applied:list<array{key:string,from:string,to:string}>,open:list<string>,skipped:?string}|null
+     */
+    public function refreshPostingProposal(StereoNxBackup $backup, int $supplierId, ?int $userId = null): ?array
     {
         $tables = $backup->tableNames();
         if (!in_array('MPARUCT', $tables, true) || !in_array('MPARZPR', $tables, true)
@@ -42,7 +47,9 @@ final class StereoNxPayrollWriter
             accountCodes: $this->map->accountCodes($supplierId, $backup->companyIdentity()['ico'], $backup->companyIndex()),
         );
         if ($source->postingRows() === []) return null;
-        return $this->postingMapProposals->refresh($supplierId, $source, $source->year, 'Stereo NX', true);
+        return $this->postingMapProposals->refreshAndApplyUnambiguous(
+            $supplierId, $source, $userId !== null && $userId > 0 ? $userId : null, $source->year, 'Stereo NX', true,
+        );
     }
 
     /** Volající vlastní transakci včetně zápisu osob a vztahů.

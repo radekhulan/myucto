@@ -855,11 +855,22 @@ a na jakých střediscích. Stavy jsou čtyři:
 Plnění, pro které MyÚčto kontaci nemá (zálohy, úhrada mzdy, zaokrouhlení,
 dávky nemocenské), se nezahazuje - je ve zvláštní tabulce pod návrhem.
 
-**Nic se neuloží samo.** Uloží se právě ty účty, které jste v nabídce
-vybrali; ostatní plnění zůstanou na dosavadní hodnotě. Zápis jde stejnou
-cestou jako obrazovka `Mzdy → Nastavení mezd`, takže platí stejné kontroly osnovy
-i typu účtu. Obrazovku vidí uživatel s oprávněním k nastavení mezd
-(`payroll.settings`).
+**Sám převod uplatní jen jednoznačné kontace nad výchozím účtem.** Když
+plnění vyšlo jednoznačně a v nastavení mezd u něj je pořád výchozí účet
+(nikdo ho neměnil), převod z Money S3, POHODY, PREMIERU i Stereo NX doporučený
+účet rovnou uloží a protokol vypíše, co z čeho na co změnil. Výchozí účet totiž
+nikdo nevybral a mzdy by se jinak od prvního měsíce účtovaly jinak než
+v původním programu. Rozpor, účet mimo osnovu a plnění, které jste už nastavili
+jinak, převod nemění. Když po převodu nic k rozhodnutí nezbývá, návrh je veden
+jako potvrzený. Opakovaný převod uplatněné účty nemění, protože už nejsou
+výchozí.
+
+Ostatní plnění se uloží, jen když je v nabídce vyberete a potvrdíte; nevybraná
+zůstanou na dosavadní hodnotě. Zápis jde stejnou cestou jako obrazovka
+`Mzdy → Nastavení mezd`, takže platí stejné kontroly osnovy i typu účtu.
+Neprojde-li jimi uložené nastavení (např. neplatný kód OSSZ), převod
+neuplatní nic a důvod uvede v protokolu. Obrazovku vidí uživatel s oprávněním
+k nastavení mezd (`payroll.settings`).
 
 ### 108.9.12 Odeslaná hlášení JMHZ a registrace
 

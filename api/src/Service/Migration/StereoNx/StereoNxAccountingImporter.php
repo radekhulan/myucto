@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Migration\Pohoda\PartnerImporter;
 use MyInvoice\Service\Migration\MoneyS3\AccountingUnitSwitch;
 use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
+use MyInvoice\Service\Payroll\Migration\PayrollPostingMapProposalService;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use PDO;
 use Psr\Log\LoggerInterface;
@@ -236,11 +237,15 @@ final class StereoNxAccountingImporter
                     array_push($report['review_movements'], ...($result['review_movements'] ?? []));
                 }
                 $report['written'] += $this->journalLinks->write($plans['journal'], $plans['documents'], $supplierId, $userId);
-                $proposal = $this->payroll->refreshPostingProposal($backup, $supplierId);
+                $proposal = $this->payroll->refreshPostingProposal($backup, $supplierId, $userId);
                 if ($proposal !== null) {
                     $report['written']['payroll_posting_proposals'] = 1;
+                    if ($proposal['applied'] !== []) {
+                        $report['written']['payroll_posting_applied'] = count($proposal['applied']);
+                    }
                     $report['warnings'][] = ['level' => 'info', 'code' => 'payroll_posting_proposal',
-                        'message' => 'Z ověřených mzdových kontací vznikl návrh předkontací. Zkontrolujte jej v Mzdy → Importy; nastavení se automaticky nepřepsalo.'];
+                        'message' => 'Z ověřených mzdových kontací vznikl návrh předkontací (Mzdy → Importy → Kontace mezd). '
+                            . PayrollPostingMapProposalService::outcomeText($proposal)];
                 }
                 elseif ($lastPayroll !== null) {
                     $report['warnings'][] = ['level' => 'warning', 'code' => 'payroll_posting_unverified',

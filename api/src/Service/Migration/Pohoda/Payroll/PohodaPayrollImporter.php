@@ -1055,23 +1055,31 @@ final class PohodaPayrollImporter
 
             // Návrh kontací mezd z převzatého zaúčtování. Účetní zápisy se NEPŘENÁŠEJÍ:
             // mzdy zaúčtuje MyÚčto vlastní cestou a převzaté zápisy by proti převedeným
-            // dokladům vyrobily duplicitu. Ukládá se jen návrh nastavení; do nastavení
-            // zaměstnavatele sáhne teprve potvrzení účetní.
+            // dokladům vyrobily duplicitu. Do nastavení zaměstnavatele převod promítne
+            // jen jednoznačné kontace nad výchozím účtem, zbytek potvrzuje účetní.
             if (!$protocol->failed()) {
                 $protocol->begin(self::STEP_POSTING_MAP);
                 if ($progress !== null) {
                     $progress(self::STEP_POSTING_MAP, 0, 1);
                 }
-                $stored = $this->postingMap->refresh(
+                $result = $this->postingMap->refreshAndApplyUnambiguous(
                     $supplierId,
                     PohodaPayrollPostingMap::read($file, $year),
+                    $userOrNull,
                     $year,
                     basename($sourceFile),
                 );
-                if ($stored !== null) {
+                if ($result !== null) {
+                    $stored = $result['proposal'];
                     $protocol->set('posting_map', $stored['proposal']);
                     $protocol->count(self::STEP_POSTING_MAP, 'posting_map_conflicts',
                         (int) ($stored['proposal']['summary']['conflict'] ?? 0));
+                    if ($result['applied'] !== []) {
+                        $protocol->count(self::STEP_POSTING_MAP, 'posting_map_applied', count($result['applied']));
+                    }
+                    $protocol->info(self::STEP_POSTING_MAP, 'posting_map',
+                        'Z převzatého zaúčtování mezd vznikl návrh kontací mezd (Mzdy → Importy → Kontace mezd). '
+                        . PayrollPostingMapProposalService::outcomeText($result));
                 }
                 $protocol->finish(self::STEP_POSTING_MAP);
             }

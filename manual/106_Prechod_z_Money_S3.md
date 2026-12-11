@@ -370,7 +370,9 @@ tři věci:
   které účty firma používá pro hrubé mzdy, pojistné, daň a srážky, a uloží je jako
   návrh v Mzdy → Nastavení mezd → Přechod z jiného programu → **Kontace mezd** (viz
   [§ 108.9.11](108_Prechod_z_PAMICA.md#108911-kontace-mezd-z-puvodniho-programu)).
-  Nastavení mezd se nemění, dokud návrh nepotvrdíte. Význam zápisu se bere
+  Jednoznačné kontace, u kterých je v nastavení mezd pořád výchozí účet, převod
+  uplatní sám (protokol je vypíše); sporné a vámi změněné čekají na vaše
+  potvrzení. Význam zápisu se bere
   z druhu mzdového dokladu, který Money u novějších dokladů vede (sociální,
   zdravotní pojištění, daň, srážky…); starší doklady bez druhu se zařadí podle
   páru účtů. Analytiku účtu 336 pro sociální a zdravotní pojištění pozná převod

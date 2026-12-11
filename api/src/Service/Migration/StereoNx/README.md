@@ -251,8 +251,10 @@ a pracovněprávní zapisovače a `PayrollMigrationReferenceTotalsWriter`.
 `PayrollMigrationModuleSetup` plánuje a doplňuje chybějící nastavení modulu;
 zkouška vrací i jeho změny. `StereoNxPayrollPostingMap` implementuje
 `PayrollLegacyPostingSource` jen pro kontace doložené současně MPARUCT,
-MPARZPR a Cdenik. `PayrollPostingMapProposalService` ukládá návrh s volbou
-zachovat potvrzený výsledek; výchozí chování ostatních převodů se nemění.
+MPARZPR a Cdenik. `PayrollPostingMapProposalService::refreshAndApplyUnambiguous()`
+ukládá návrh s volbou zachovat potvrzený výsledek a stejně jako ostatní převody
+uplatní jen jednoznačné kontace nad výchozím účtem nastavení; zbytek potvrzuje
+účetní.
 
 Karty skladů, zásob a vozidel zapisuje obecný `MigratedInventoryWriter` přes
 repozitáře příslušných evidencí, bez tvorby skladových pohybů nebo jízd.
