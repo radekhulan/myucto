@@ -58,7 +58,9 @@ final class MembershipJournalProof
 
         $entryIds = array_values($entries);
         $marks = implode(',', array_fill(0, count($entryIds), '?'));
-        $q = $pdo->prepare("SELECT l.*,a.account_code FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id WHERE l.supplier_id=? AND l.entry_id IN ({$marks}) ORDER BY l.entry_id,l.line_no,l.id{$lock}");
+        // Čte se od řádků zápisů po indexu zápisu: MariaDB 12.3 jinak začínala od účtů a četla všechny řádky
+        // pohledávkového a výnosového účtu firmy.
+        $q = $pdo->prepare("SELECT STRAIGHT_JOIN l.*,a.account_code FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id WHERE l.supplier_id=? AND l.entry_id IN ({$marks}) ORDER BY l.entry_id,l.line_no,l.id{$lock}");
         $q->execute([$supplier, ...$entryIds]);
         $lines = [];
         $lineIds = [];

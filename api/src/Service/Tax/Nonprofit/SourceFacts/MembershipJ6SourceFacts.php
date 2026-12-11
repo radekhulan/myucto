@@ -38,7 +38,9 @@ final class MembershipJ6SourceFacts implements NonprofitTaxSourceFactProvider
         if ($page === []) return [];
         if (count($page) > MembershipJournalProof::MAX_BATCH) throw new \InvalidArgumentException('Membership J6 facts exceed their batch bound.');
         $marks = implode(',', array_fill(0, count($page), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT o.*,c.member_id,c.title_key,cl.id AS claim_id,cl.original_claim_id,cl.client_id,
+        // Čte se od operací řádků stránky po indexu výnosového řádku: bez pevného pořadí optimalizátor začínal od
+        // právního profilu (jeden řádek) a pro každou stránku četl celou tabulku operací.
+        $stmt = $this->db->pdo()->prepare("SELECT STRAIGHT_JOIN o.*,c.member_id,c.title_key,cl.id AS claim_id,cl.original_claim_id,cl.client_id,
                 cl.kind AS claim_kind,cl.amount_cents AS claim_amount_cents,cl.record_hash AS claim_record_hash,
                 cl.recorded_at_utc AS claim_recorded_at_utc,
                 mr.record_hash AS member_revision_hash,mr.member_id AS revision_member_id,mr.revision_no,
@@ -49,7 +51,7 @@ final class MembershipJ6SourceFacts implements NonprofitTaxSourceFactProvider
                 mr.recorded_at_utc AS revision_recorded_at_utc,
                 mr.erasure_item_id AS revision_erasure_item_id,mr.erased_digest AS revision_erased_digest,
                 lp.record_hash AS legal_profile_hash
-            FROM nonprofit_membership_charge_operations o
+            FROM nonprofit_membership_charge_operations o FORCE INDEX (uq_nmop_revenue_line)
             JOIN nonprofit_membership_charge_cases c ON c.supplier_id=o.supplier_id AND c.id=o.case_id
             JOIN nonprofit_membership_charge_claims cl ON cl.supplier_id=o.supplier_id AND cl.operation_id=o.id
             JOIN nonprofit_member_revisions mr ON mr.supplier_id=o.supplier_id AND mr.id=o.member_revision_id
