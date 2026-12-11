@@ -14,6 +14,7 @@ const ACCOUNTS = [
   { id: 42, account_code: '501', name: 'Spotřeba materiálu', is_active: true, is_synthetic: true },
   { id: 43, account_code: '911', name: 'Fondy', is_active: false, is_synthetic: false },
   { id: 44, account_code: '221', name: 'Bankovní účty', is_active: true, is_synthetic: false },
+  { id: 45, account_code: '961', name: 'Počáteční účet rozvažný', is_active: true, is_synthetic: false },
 ]
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
   types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }] }) } }))

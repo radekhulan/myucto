@@ -70,8 +70,8 @@ const accountCode = computed({
     setFilter({ ...filter.value, account_id: account?.id })
   },
 })
-// Podklady J6 jsou výsledkové řádky (třídy 5 a 6) a fondy (třída 9); řádek může nést i syntetický účet bez analytiky.
-const accountChoices = computed(() => accounts.value.filter(account => /^[569]/.test(account.account_code))
+// Podklady J6 jsou výsledkové řádky (třídy 5 a 6) a fondy (účty 91x); řádek může nést i syntetický účet bez analytiky.
+const accountChoices = computed(() => accounts.value.filter(account => /^(5|6|91)/.test(account.account_code))
   .sort((a, b) => a.account_code.localeCompare(b.account_code)))
 /** Nabídka filtru: aktivní druhy a právě filtrovaný, i když je mezitím vyřazený. */
 const activityChoices = computed(() => activityKinds.value.filter(kind => kind.is_active || kind.id === filter.value.activity_kind_id))
