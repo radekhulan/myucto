@@ -1,11 +1,19 @@
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RegistrationApplyResult, RegistrationPreview, RegistrationRecord } from '@/api/payrollImports'
+import type {
+  RegistrationApplyResult,
+  RegistrationPreview,
+  RegistrationRecord,
+  RegistrationStartAdvance,
+  RegistrationStoredSubmission,
+  RegistrationTakeoverMonth,
+} from '@/api/payrollImports'
 
 const m = vi.hoisted(() => ({
   preview: vi.fn(),
   apply: vi.fn(),
+  stored: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
@@ -33,7 +41,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 }))
 vi.mock('@/api/client', () => ({ api: {} }))
 vi.mock('@/api/payrollImports', () => ({
-  payrollImportsApi: { previewRegistrations: m.preview, applyRegistrations: m.apply },
+  payrollImportsApi: { previewRegistrations: m.preview, applyRegistrations: m.apply, storedRegistrationReports: m.stored },
 }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.success, warning: m.warning, error: m.error }),
@@ -256,5 +264,104 @@ describe('import exportu ČSSZ — nabídka ukončení vztahu', () => {
     await applyAll(wrapper)
 
     expect(m.apply).toHaveBeenCalledWith(expect.objectContaining({ terminations: [ended.key] }))
+  })
+})
+
+function month(period: string, status: RegistrationTakeoverMonth['status']): RegistrationTakeoverMonth {
+  return { period, status, reason: null, ready_count: status === 'ready' ? 1 : 0, gross_minor: 0, net_minor: 0, advance_tax_minor: 0, blocked: [] }
+}
+
+function stored(id: number, period: string, usable: boolean): RegistrationStoredSubmission {
+  return {
+    id, period, submission_type: 'R', source: usable ? 'jmhz_xml' : 'manual_attestation', program: null,
+    file_name: usable ? `jmhz-${period}.xml` : null, filled_at: null, submitted_at: null, form_count: 1, usable,
+  }
+}
+
+const emptyResult: RegistrationApplyResult = {
+  results: [], summary: { applied: 0, failed: 0, skipped: 0 }, opening_balances: { saved: 0, skipped: [] },
+  averages: { created: 0, approved: 0, skipped: [] }, takeover: null, change_checklist: { completed: 0, failed: [] },
+  outcome: 'complete', unresolved: [],
+}
+
+describe('převzetí mezd z uložených hlášení a posun začátku', () => {
+  const advance = (overrides: Partial<RegistrationStartAdvance> = {}): RegistrationStartAdvance => ({
+    from: '2026-09', to: '2026-12', last: '2026-11', periods: ['2026-09', '2026-10', '2026-11'],
+    blocking_runs: [], missing: [], problem: null, permitted: true,
+    months: [month('2026-09', 'ready'), month('2026-10', 'ready'), month('2026-11', 'ready')],
+    ...overrides,
+  })
+  const withAdvance = (start: RegistrationStartAdvance): RegistrationPreview => ({
+    ...preview([record('dddddddddddddddd:1', { selectable: false, period: '2026-09' })]),
+    takeover: {
+      start_period: '2026-09',
+      months: [month('2026-09', 'computed'), month('2026-10', 'computed'), month('2026-11', 'computed')],
+      relations: [],
+      start_advance: start,
+    },
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    m.stored.mockResolvedValue([stored(7, '2026-09', true), stored(8, '2026-10', false)])
+    m.preview.mockResolvedValue(withAdvance(advance()))
+    m.apply.mockResolvedValue(emptyResult)
+  })
+
+  it('náhled jde načíst jen z uloženého hlášení, bez nahraného souboru', async () => {
+    const wrapper = mount(RegistrationImportPanel, {
+      props: { canWrite: true },
+      global: { stubs: { ImportFilesDropzone: DropzoneStub } },
+    })
+    await flushPromises()
+
+    expect(m.stored).toHaveBeenCalledWith('production')
+    expect(wrapper.get('[data-testid="registration-preview"]').attributes('disabled')).toBeDefined()
+    expect((wrapper.get('[data-testid="registration-stored-8"]').element as HTMLInputElement).disabled).toBe(true)
+    expect(wrapper.get('[data-testid="registration-stored"]').text()).toContain('payroll_imports.registration.stored.unusable')
+
+    await wrapper.get('[data-testid="registration-stored-7"]').setValue(true)
+    await wrapper.get('[data-testid="registration-preview"]').trigger('click')
+    await flushPromises()
+
+    expect(m.preview).toHaveBeenCalledWith(expect.objectContaining({ files: [], stored_submissions: [7] }))
+  })
+
+  it('výchozí volba začátek neposouvá; „Posunout začátek a převést“ ukáže převzaté měsíce a odejde při použití', async () => {
+    const wrapper = await mountWithPreview()
+    const takeover = wrapper.get('[data-testid="registration-apply-takeover"]').element as HTMLInputElement
+
+    expect((wrapper.get('[data-testid="registration-start-keep"]').element as HTMLInputElement).checked).toBe(true)
+    expect(takeover.disabled, 'Bez posunu není co převzít.').toBe(true)
+    expect(wrapper.text()).not.toContain('payroll_imports.registration.takeover.month_status.ready')
+
+    await wrapper.get('[data-testid="registration-start-advance-choice"]').setValue(true)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('payroll_imports.registration.takeover.month_status.ready')
+    expect(takeover.disabled).toBe(false)
+    expect(takeover.checked).toBe(true)
+
+    await wrapper.get('[data-testid="registration-confirm"]').setValue(true)
+    await wrapper.get('[data-testid="registration-apply"]').trigger('click')
+    await vi.waitFor(() => expect(m.apply).toHaveBeenCalled())
+
+    expect(m.apply).toHaveBeenCalledWith(expect.objectContaining({ apply_takeover: true, advance_start: true }))
+  })
+
+  it('bez práva na nastavení mezd posun nenabídne', async () => {
+    m.preview.mockResolvedValue(withAdvance(advance({ permitted: false })))
+    const wrapper = await mountWithPreview()
+
+    expect(wrapper.find('[data-testid="registration-start-advance-denied"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="registration-start-advance-choice"]').exists()).toBe(false)
+  })
+
+  it('posun, který nejde, ukáže důvod místo volby', async () => {
+    m.preview.mockResolvedValue(withAdvance(advance({ problem: 'MyÚčto už má vlastní mzdové běhy za 10/2026.' })))
+    const wrapper = await mountWithPreview()
+
+    expect(wrapper.get('[data-testid="registration-start-advance-problem"]').text()).toContain('10/2026')
+    expect(wrapper.find('[data-testid="registration-start-advance-choice"]').exists()).toBe(false)
   })
 })

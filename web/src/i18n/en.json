@@ -41042,7 +41042,22 @@
         "sickness_review": "The last taken-over report shows sickness, maternity or care leave. The takeover creates a task on the employment: enter a continuing absence with its real start date, otherwise the wage compensation window opens again.",
         "health_missing": "JMHZ reports do not carry the health insurer. Without it the health insurance calculation fails: {count} people do not have one yet.",
         "health_missing_action": "Assign insurers in bulk",
-        "apply_wages": "Take over wages and employment details"
+        "apply_wages": "Take over wages and employment details",
+        "start_advance": {
+          "title": "Payroll in MyÚčto starts in {from}, but according to the reports the previous program processed payroll up to {last}.",
+          "hint": "Without moving the start, months {from} to {last} are not taken over: MyÚčto treats them as months it computes itself, although the previous program already processed and filed them.",
+          "keep": "Take over without moving the start",
+          "keep_hint": "Only months before {from} are taken over. Compute months {from} to {last} in MyÚčto.",
+          "advance": "Move the start to {to} and take over",
+          "advance_hint": "Months up to {last} are taken over as processed by the previous program, MyÚčto starts computing from {to}. The change is recorded in the activity log.",
+          "no_permission": "Only a user with the payroll settings permission may move the payroll start. Ask an administrator to move it."
+        }
+      },
+      "stored": {
+        "title": "Stored reports of the previous program",
+        "hint": "Reports uploaded earlier whose wages have not been taken over yet (no taken-over wages exist for their month). The import reads the selected reports from the submission history just like an uploaded file, so you do not need to upload the original XML again.",
+        "form_count": "Forms: {count}",
+        "unusable": "The submission history does not hold the original XML file of this report (PAMICA migration or a submission confirmed outside MyÚčto). Upload the original file."
       },
       "operations": {
         "create_person": "Create person",
@@ -41074,7 +41089,7 @@
       "history_applied": "History taken over: {saved} opening balances saved, {created} averages created.",
       "takeover_applied": "History taken over: {months} employment months, {saved} opening balances, {created} averages.",
       "reason": {
-        "no_files": "Choose the registration or report XML files first.",
+        "no_files": "Choose the registration or report XML files, or stored reports, first.",
         "no_preview": "Load the preview first.",
         "no_selection": "Select at least one applicable record or turn on the history takeover.",
         "no_confirmation": "Confirm that you have compared the data with the submission accepted by ČSSZ."
@@ -41112,6 +41127,8 @@
       },
       "result_history": {
         "title": "History takeover",
+        "start_advanced": "The payroll start was moved from {from} to {to} before the takeover.",
+        "start_not_advanced": "The payroll start was not moved: {reason}",
         "openings_saved": "Opening balances saved: {count}",
         "averages_created": "Averages created: {created}, of which approved {approved}",
         "opening_skipped": "Opening balance skipped",

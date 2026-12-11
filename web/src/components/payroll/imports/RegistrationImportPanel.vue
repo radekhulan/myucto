@@ -16,6 +16,7 @@ import {
   type RegistrationPreview,
   type RegistrationRecord,
   type RegistrationResultStatus,
+  type RegistrationStoredSubmission,
   type RegistrationSubmissionType,
   type RegistrationTakeoverStatus,
 } from '@/api/payrollImports'
@@ -92,8 +93,14 @@ const autoApproveAverages = ref(true)
 const result = ref<RegistrationApplyResult | null>(null)
 const busy = ref<'preview' | 'apply' | null>(null)
 const error = ref('')
+/** Uložená hlášení předchozího programu, ze kterých jde převzít mzdy bez nového nahrání souboru. */
+const storedReports = ref<RegistrationStoredSubmission[]>([])
+const storedSelected = ref<number[]>([])
+/** „Posunout začátek a převést" (jako u převodu z POHODY); výchozí je začátek neposouvat. */
+const startChoice = ref<'keep' | 'advance'>('keep')
 
-const fingerprint = computed(() => `${environment.value}#${filesFingerprint(files.value)}`)
+const canPreview = computed(() => files.value.length > 0 || storedSelected.value.length > 0)
+const fingerprint = computed(() => `${environment.value}#${filesFingerprint(files.value)}#${storedSelected.value.join(',')}`)
 const records = computed<RegistrationRecord[]>(() => preview.value?.records ?? [])
 const selectableKeys = computed(() => selectableRegistrationKeys(records.value))
 const allSelectableSelected = computed(() =>
@@ -106,7 +113,16 @@ const averages = computed(() => preview.value?.averages ?? [])
 const openingsReady = computed(() => hasReadyItem(openingBalances.value))
 const averagesReady = computed(() => hasReadyItem(averages.value))
 const takeover = computed(() => preview.value?.takeover ?? null)
-const takeoverMonths = computed(() => takeover.value?.months ?? [])
+const startAdvance = computed(() => takeover.value?.start_advance ?? null)
+const advanceAvailable = computed(() => startAdvance.value !== null && startAdvance.value.problem === null && startAdvance.value.permitted)
+const advanceChosen = computed(() => advanceAvailable.value && startChoice.value === 'advance')
+const advanceParams = computed(() => startAdvance.value === null ? {} : {
+  from: formatPeriod(startAdvance.value.from),
+  to: formatPeriod(startAdvance.value.to),
+  last: formatPeriod(startAdvance.value.last),
+})
+// Po zvoleném posunu náhled ukazuje měsíce tak, jak se převezmou s novým začátkem.
+const takeoverMonths = computed(() => (advanceChosen.value ? startAdvance.value?.months : takeover.value?.months) ?? [])
 const takeoverRelations = computed(() => takeover.value?.relations ?? [])
 const takeoverReady = computed(() => hasTakeoverItem(takeoverMonths.value) || takeoverRelations.value.length > 0)
 const showTakeoverWages = computed(() => takeoverMonths.value.length > 0 || takeoverRelations.value.length > 0)
@@ -165,12 +181,55 @@ watch(fingerprint, value => {
     takeoverTouched.value = false
     autoApproveChanges.value = true
     autoApproveAverages.value = true
+    startChoice.value = 'keep'
   }
   result.value = null
 })
 
+// Volba posunu mění, které měsíce se převezmou; dokud účetní převzetí sama
+// nepřepnula, sleduje nabídku.
+watch(advanceChosen, () => {
+  applyTakeover.value = resolveHistoryToggle(applyTakeover.value, takeoverTouched.value,
+    hasTakeoverItem(takeoverMonths.value) || takeoverRelations.value.length > 0)
+})
+
+/*
+ * Po zápisu se seznam obnoví, ale vybraná hlášení v něm zůstanou, i když už
+ * nejsou k převzetí: změna výběru by zahodila náhled i výsledek zápisu.
+ */
+async function loadStoredReports(keepSelected = false) {
+  if (!props.canWrite) {
+    storedReports.value = []
+    return
+  }
+  let loaded: RegistrationStoredSubmission[] = []
+  try {
+    loaded = (await payrollImportsApi.storedRegistrationReports(environment.value)) ?? []
+  } catch {
+    loaded = []
+  }
+  if (keepSelected) {
+    const kept = storedReports.value.filter(report => storedSelected.value.includes(report.id) && !loaded.some(item => item.id === report.id))
+    storedReports.value = [...loaded, ...kept]
+    return
+  }
+  storedReports.value = loaded
+  storedSelected.value = storedSelected.value.filter(id => loaded.some(report => report.id === id && report.usable))
+}
+
+watch(environment, () => {
+  storedSelected.value = []
+  void loadStoredReports()
+}, { immediate: true })
+
+function toggleStored(id: number) {
+  storedSelected.value = storedSelected.value.includes(id)
+    ? storedSelected.value.filter(item => item !== id)
+    : [...storedSelected.value, id]
+}
+
 async function runPreview(options: { keepResult?: boolean; select?: string[] } = {}) {
-  if (files.value.length === 0) return
+  if (!canPreview.value) return
   error.value = ''
   if (!options.keepResult) result.value = null
   busy.value = 'preview'
@@ -186,6 +245,7 @@ async function runPreview(options: { keepResult?: boolean; select?: string[] } =
       ...(choiceList.length > 0 ? { relation_types: choiceList } : {}),
       ...(terminations.value.length > 0 ? { terminations: [...terminations.value] } : {}),
       ...(receivedList.length > 0 ? { received_on: receivedList } : {}),
+      ...(storedSelected.value.length > 0 ? { stored_submissions: [...storedSelected.value] } : {}),
     }
     const response = await payrollImportsApi.previewRegistrations(payload)
     preview.value = response
@@ -202,8 +262,10 @@ async function runPreview(options: { keepResult?: boolean; select?: string[] } =
     if (selected.value.length === 0 && !options.keepResult) selected.value = selectableRegistrationKeys(response.records)
     applyOpenings.value = resolveHistoryToggle(applyOpenings.value, openingsTouched.value, hasReadyItem(response.opening_balances ?? []))
     applyAverages.value = resolveHistoryToggle(applyAverages.value, averagesTouched.value, hasReadyItem(response.averages ?? []))
+    const advance = response.takeover?.start_advance ?? null
+    if (advance === null || advance.problem !== null || !advance.permitted) startChoice.value = 'keep'
     applyTakeover.value = resolveHistoryToggle(applyTakeover.value, takeoverTouched.value,
-      hasTakeoverItem(response.takeover?.months ?? []) || (response.takeover?.relations.length ?? 0) > 0)
+      hasTakeoverItem(takeoverMonths.value) || (response.takeover?.relations.length ?? 0) > 0)
   } catch (err) {
     error.value = apiErrorMessage(err, t('payroll_imports.registration.preview_failed'))
   } finally {
@@ -248,9 +310,13 @@ async function runApply() {
       relation_types: buildRelationChoices(relationChoices.value),
       terminations: [...terminations.value],
       received_on: buildReceivedOn(receivedOn.value),
+      ...(storedSelected.value.length > 0 ? { stored_submissions: [...storedSelected.value] } : {}),
+      ...(advanceChosen.value && applyTakeover.value && takeoverReady.value ? { advance_start: true } : {}),
     })
     result.value = response
+    startChoice.value = 'keep'
     void loadHealthMissing()
+    void loadStoredReports(true)
     const summary = response.summary
     if (response.outcome === 'incomplete' && response.unresolved.length > 0) {
       toast.warning(t('payroll_imports.registration.import_review.incomplete_toast', { count: response.unresolved.length }))
@@ -513,13 +579,36 @@ function historyRows(history: RegistrationHistory): { key: string; label: string
         :disabled="!canWrite || busy !== null"
       />
 
+      <div v-if="storedReports.length" class="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 p-3" data-testid="registration-stored">
+        <p class="text-sm font-medium text-neutral-800">{{ t('payroll_imports.registration.stored.title') }}</p>
+        <p class="mt-0.5 max-w-3xl text-xs text-neutral-500">{{ t('payroll_imports.registration.stored.hint') }}</p>
+        <ul class="mt-2 space-y-1.5">
+          <li v-for="report in storedReports" :key="report.id">
+            <label class="flex items-start gap-2 text-sm text-neutral-700">
+              <input type="checkbox" class="mt-0.5 rounded border-neutral-300 text-payroll-600" :data-testid="`registration-stored-${report.id}`"
+                :checked="storedSelected.includes(report.id)" :disabled="!canWrite || busy !== null || !report.usable"
+                @change="toggleStored(report.id)">
+              <span class="min-w-0">
+                <span class="flex flex-wrap items-center gap-2">
+                  <span class="font-medium text-neutral-900">{{ formatPeriod(report.period) }}</span>
+                  <span v-if="report.submission_type" class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs" :class="submissionClass(report.submission_type)">{{ t(`payroll_imports.registration.submission_types.${report.submission_type}`) }}</span>
+                  <span class="text-xs text-neutral-500">{{ t('payroll_imports.registration.stored.form_count', { count: report.form_count }) }}</span>
+                  <span v-if="report.file_name" class="min-w-0 truncate text-xs text-neutral-500" :title="report.file_name">{{ report.file_name }}</span>
+                </span>
+                <span v-if="!report.usable" class="mt-0.5 block text-xs text-warning-700">{{ t('payroll_imports.registration.stored.unusable') }}</span>
+              </span>
+            </label>
+          </li>
+        </ul>
+      </div>
+
       <div class="mt-4 flex flex-wrap items-center gap-2">
         <button
           type="button"
           data-testid="registration-preview"
           :class="btnOutline('primary')"
-          :disabled="!canWrite || busy !== null || files.length === 0"
-          :title="disabledTitle(files.length === 0, t('payroll_imports.registration.reason.no_files'))"
+          :disabled="!canWrite || busy !== null || !canPreview"
+          :title="disabledTitle(!canPreview, t('payroll_imports.registration.reason.no_files'))"
           @click="runPreview()"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.search" /></svg>
@@ -825,6 +914,29 @@ function historyRows(history: RegistrationHistory): { key: string; label: string
             <p class="mt-2 max-w-3xl rounded-md bg-warning-50 px-3 py-2 text-xs text-warning-800" data-testid="registration-takeover-missing">{{ t('payroll_imports.registration.takeover.missing_data_hint') }}</p>
             <p v-if="takeover?.start_period" class="mt-1 text-xs text-neutral-600">{{ t('payroll_imports.registration.takeover.start_period', { period: formatPeriod(takeover.start_period) }) }}</p>
             <p v-else class="mt-1 text-xs font-medium text-warning-700">{{ t('payroll_imports.registration.takeover.no_start_period') }}</p>
+            <fieldset v-if="startAdvance" class="mt-3 max-w-3xl rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm" data-testid="registration-start-advance">
+              <legend class="sr-only">{{ t('payroll_imports.registration.takeover.start_advance.title', advanceParams) }}</legend>
+              <p class="font-medium text-warning-700">{{ t('payroll_imports.registration.takeover.start_advance.title', advanceParams) }}</p>
+              <p class="mt-1 text-warning-700">{{ t('payroll_imports.registration.takeover.start_advance.hint', advanceParams) }}</p>
+              <p v-if="startAdvance.problem" class="mt-2 font-medium text-danger-700" data-testid="registration-start-advance-problem">{{ startAdvance.problem }}</p>
+              <p v-else-if="!startAdvance.permitted" class="mt-2 text-neutral-700" data-testid="registration-start-advance-denied">{{ t('payroll_imports.registration.takeover.start_advance.no_permission') }}</p>
+              <template v-else>
+                <label class="mt-3 flex cursor-pointer items-start gap-3">
+                  <input v-model="startChoice" type="radio" value="keep" class="mt-1 border-neutral-300 text-payroll-600" data-testid="registration-start-keep" :disabled="!canWrite || busy !== null">
+                  <span>
+                    <span class="font-medium text-neutral-800">{{ t('payroll_imports.registration.takeover.start_advance.keep') }}</span>
+                    <span class="block text-neutral-600">{{ t('payroll_imports.registration.takeover.start_advance.keep_hint', advanceParams) }}</span>
+                  </span>
+                </label>
+                <label class="mt-2 flex cursor-pointer items-start gap-3">
+                  <input v-model="startChoice" type="radio" value="advance" class="mt-1 border-neutral-300 text-payroll-600" data-testid="registration-start-advance-choice" :disabled="!canWrite || busy !== null">
+                  <span>
+                    <span class="font-medium text-neutral-800">{{ t('payroll_imports.registration.takeover.start_advance.advance', advanceParams) }}</span>
+                    <span class="block text-neutral-600">{{ t('payroll_imports.registration.takeover.start_advance.advance_hint', advanceParams) }}</span>
+                  </span>
+                </label>
+              </template>
+            </fieldset>
           </div>
 
           <div v-if="takeoverMonths.length" class="space-y-2">
@@ -1151,6 +1263,12 @@ function historyRows(history: RegistrationHistory): { key: string; label: string
 
       <div v-if="resultHasHistory" class="mt-4 space-y-3" data-testid="registration-result-history">
         <h4 class="text-sm font-medium text-neutral-800">{{ t('payroll_imports.registration.result_history.title') }}</h4>
+        <p v-if="result.start_advance?.to" class="rounded-md bg-success-50 px-3 py-2 text-sm text-success-700" data-testid="registration-result-start-advanced">
+          {{ t('payroll_imports.registration.result_history.start_advanced', { from: formatPeriod(result.start_advance.from ?? ''), to: formatPeriod(result.start_advance.to) }) }}
+        </p>
+        <p v-else-if="result.start_advance?.error" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-700" data-testid="registration-result-start-not-advanced">
+          {{ t('payroll_imports.registration.result_history.start_not_advanced', { reason: result.start_advance.error }) }}
+        </p>
         <div class="flex flex-wrap gap-2 text-xs">
           <span class="rounded-full bg-success-50 px-2 py-1 font-medium text-success-700">{{ t('payroll_imports.registration.result_history.openings_saved', { count: result.opening_balances.saved }) }}</span>
           <span class="rounded-full bg-success-50 px-2 py-1 font-medium text-success-700">{{ t('payroll_imports.registration.result_history.averages_created', { created: result.averages.created, approved: result.averages.approved }) }}</span>

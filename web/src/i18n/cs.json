@@ -41042,7 +41042,22 @@
         "sickness_review": "Poslední převzaté hlášení vykazuje nemoc, PPM nebo ošetřovné. Převzetí založí na vztahu úkol: pokračující nepřítomnost zadejte se skutečným dnem vzniku, jinak se okno náhrady mzdy otevře podruhé.",
         "health_missing": "Hlášení JMHZ zdravotní pojišťovnu nenese. Bez ní výpočet zdravotního pojištění skončí chybou: {count} osob ji zatím nemá.",
         "health_missing_action": "Zadat pojišťovny hromadně",
-        "apply_wages": "Převzít mzdy a údaje vztahů"
+        "apply_wages": "Převzít mzdy a údaje vztahů",
+        "start_advance": {
+          "title": "Začátek vedení mezd v MyÚčtu je {from}, předchozí program ale podle hlášení zpracoval mzdy až do {last}.",
+          "hint": "Bez posunu začátku se měsíce {from} až {last} nepřevezmou: MyÚčto je bere jako měsíce, které počítá samo, přestože je předchozí program už zpracoval a podal.",
+          "keep": "Převzít bez posunu začátku",
+          "keep_hint": "Převezmou se jen měsíce před {from}. Měsíce {from} až {last} pak spočítejte v MyÚčtu.",
+          "advance": "Posunout začátek na {to} a převést",
+          "advance_hint": "Měsíce do {last} se převezmou jako zpracované předchozím programem, MyÚčto začne počítat od {to}. Posun se zapíše do protokolu změn.",
+          "no_permission": "Posunout začátek vedení mezd smí jen uživatel s právem na nastavení mezd. Požádejte o posun správce."
+        }
+      },
+      "stored": {
+        "title": "Uložená hlášení předchozího programu",
+        "hint": "Hlášení nahraná dřív, ze kterých se mzdy ještě nepřevzaly (za jejich měsíc nejsou převzaté mzdy). Vybraná hlášení import přečte z historie podání stejně jako nahraný soubor, původní XML znovu nahrávat nemusíte.",
+        "form_count": "Formulářů: {count}",
+        "unusable": "Historie podání nenese původní XML soubor hlášení (převod z PAMICA nebo potvrzení podání mimo MyÚčto). Nahrajte původní soubor."
       },
       "operations": {
         "create_person": "Založit osobu",
@@ -41074,7 +41089,7 @@
       "history_applied": "Historie převzata: uloženo počátečních stavů {saved}, založeno průměrů {created}.",
       "takeover_applied": "Historie převzata: převzatých měsíců vztahů {months}, počátečních stavů {saved}, průměrů {created}.",
       "reason": {
-        "no_files": "Nejdřív vyberte XML soubory registrací nebo hlášení.",
+        "no_files": "Nejdřív vyberte XML soubory registrací nebo hlášení, případně uložená hlášení.",
         "no_preview": "Nejdřív načtěte náhled.",
         "no_selection": "Vyberte aspoň jednu použitelnou větu nebo zapněte převzetí historie.",
         "no_confirmation": "Potvrďte, že jste údaje porovnal(a) s podáním přijatým ČSSZ."
@@ -41112,6 +41127,8 @@
       },
       "result_history": {
         "title": "Převzetí historie",
+        "start_advanced": "Začátek vedení mezd se před převzetím posunul z {from} na {to}.",
+        "start_not_advanced": "Začátek vedení mezd se neposunul: {reason}",
         "openings_saved": "Uloženo počátečních stavů: {count}",
         "averages_created": "Založeno průměrů: {created}, z toho schváleno {approved}",
         "opening_skipped": "Počáteční stav přeskočen",

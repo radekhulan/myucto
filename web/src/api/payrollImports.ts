@@ -71,6 +71,23 @@ export interface RegistrationFileInfo {
   /** Období měsíčního hlášení (YYYY-MM); u registrací `null`. */
   period: string | null
   submission_type: RegistrationSubmissionType | null
+  /** Hlášení přečtené z historie podání místo nahraného souboru. */
+  stored_submission_id?: number | null
+}
+
+/** Uložené měsíční hlášení předchozího programu, ze kterého jde ještě převzít mzdy. */
+export interface RegistrationStoredSubmission {
+  id: number
+  period: string
+  submission_type: RegistrationSubmissionType | null
+  source: string
+  program: string | null
+  file_name: string | null
+  filled_at: string | null
+  submitted_at: string | null
+  form_count: number
+  /** Nese původní XML; jinak je potřeba soubor nahrát znovu. */
+  usable: boolean
 }
 
 export interface RegistrationHistory {
@@ -159,11 +176,30 @@ export interface RegistrationTakeoverRelation {
   sickness_review?: boolean
 }
 
+/**
+ * Nabídka „Posunout začátek a převést": hlášení dávky za měsíce od začátku vedení
+ * mezd podal předchozí program. `problem` = posun nejde (vlastní běhy, chybějící měsíc).
+ */
+export interface RegistrationStartAdvance {
+  from: string
+  to: string
+  last: string
+  periods: string[]
+  blocking_runs: string[]
+  missing: string[]
+  problem: string | null
+  /** Smí uživatel posunout začátek (právo na nastavení mezd). */
+  permitted: boolean
+  /** Měsíce, které se převezmou po posunu. */
+  months: RegistrationTakeoverMonth[]
+}
+
 /** Převzetí historie mezd z hlášení (společná vrstva převzatých mezd). */
 export interface RegistrationTakeover {
   start_period: string | null
   months: RegistrationTakeoverMonth[]
   relations: RegistrationTakeoverRelation[]
+  start_advance?: RegistrationStartAdvance | null
 }
 
 export interface RegistrationCandidate {
@@ -273,6 +309,7 @@ export interface RegistrationPreview {
   averages: RegistrationAverage[]
   /** `null`, když dávka nemá měsíční hlášení. */
   takeover: RegistrationTakeover | null
+  stored_submissions?: RegistrationStoredSubmission[]
 }
 
 export interface RegistrationRelationChoice {
@@ -296,6 +333,8 @@ export interface RegistrationPreviewPayload {
   terminations?: string[]
   /** Den doručení podání předchozího programu podle protokolu ČSSZ. */
   received_on?: RegistrationReceivedOn[]
+  /** Uložená hlášení z historie podání, která se přečtou spolu se soubory (nebo místo nich). */
+  stored_submissions?: number[]
 }
 
 export interface RegistrationUnresolvedForm {
@@ -317,6 +356,8 @@ export interface RegistrationApplyPayload extends RegistrationPreviewPayload {
   auto_approve_changes: boolean
   auto_approve_averages: boolean
   apply_takeover: boolean
+  /** „Posunout začátek a převést": posun začátku vedení mezd těsně před převzetím. */
+  advance_start?: boolean
 }
 
 export type RegistrationResultStatus = 'applied' | 'failed' | 'skipped'
@@ -375,6 +416,8 @@ export interface RegistrationApplyResult {
     counts: Record<string, number>
     skipped: { period: string | null; label: string; reason: string }[]
   } | null
+  /** Výsledek volby „Posunout začátek a převést"; `null`, když nebyla zvolená. */
+  start_advance?: { from: string | null; to: string | null; last: string | null; error: string | null } | null
   change_checklist: {
     completed: number
     failed: { employment_id: number; item_key: string; message: string }[]
@@ -1097,6 +1140,10 @@ export const payrollImportsApi = {
   applyRegistrations: (payload: RegistrationApplyPayload) =>
     api.post<RegistrationApplyResult>('/payroll/imports/registrations/apply', payload)
       .then(response => response.data),
+  storedRegistrationReports: (environment: RegistrationEnvironment) =>
+    api.get<{ stored_submissions: RegistrationStoredSubmission[] }>('/payroll/imports/registrations/stored-reports', {
+      params: { environment },
+    }).then(response => response.data.stored_submissions),
 
   previewAttendance: (payload: AttendancePreviewPayload) =>
     api.post<AttendancePreview>('/payroll/imports/attendance/preview', payload)

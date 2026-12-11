@@ -806,6 +806,27 @@ převzatý z jiného zdroje se nepřebírá a opakovaný import nic nezdvojí. �
 převzatý měsíc je označený **Převezme se částečně** se seznamem chybějících
 formulářů.
 
+**Hlášení za měsíce od začátku vedení mezd.** Leží-li v dávce hlášení za měsíc
+od začátku vedení mezd v MyÚčtu nebo pozdější (mzdy za něj ještě zpracoval
+a podal předchozí program), náhled nabídne stejnou volbu jako převod z POHODY:
+**Převzít bez posunu začátku** (výchozí, převezmou se jen měsíce před
+začátkem) nebo **Posunout začátek na MM/RRRR a převést**. Po zvolení posunu
+tabulka převzatých měsíců ukáže stav s novým začátkem. Začátek se posune těsně
+před převzetím za poslední měsíc hlášení a posun se zapíše do protokolu změn.
+Posun se nenabídne, když MyÚčto už má za přeskočené měsíce vlastní nezrušený
+mzdový běh, nebo když za některý přeskočený měsíc není v dávce hlášení ani
+převzaté mzdy; náhled vypíše důvod. Volbu vidí jen uživatel s právem na
+nastavení mezd, ostatním náhled napíše, ať o posun požádají správce.
+
+**Uložená hlášení předchozího programu.** Nahraná hlášení se ukládají do
+historie podání včetně původního XML souboru. Hlášení, za jehož měsíc zatím
+nejsou převzaté mzdy (například bylo nahrané, když měsíc ještě ležel za
+začátkem vedení mezd), nabídne import v seznamu **Uložená hlášení předchozího
+programu** pod polem pro soubory. Vybraná hlášení import přečte stejně jako
+nahraný soubor, takže náhled jde načíst i bez nahraného souboru a posun začátku
+s nimi počítá. Potvrzení podání mimo MyÚčto ani hlášení převzaté z PAMICA
+původní XML nenesou; u nich import vyzve k nahrání původního souboru.
+
 **Neúplný import.** Zůstane-li platný formulář bez vztahu nebo zablokovaný,
 případně selže některá věta, výsledek ohlásí **Import není úplný** se seznamem
 a důvodem; zapsané věty zůstávají. **Ukázat v náhledu** přejde k formuláři,
