@@ -10,6 +10,7 @@ use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Service\Accounting\OperationType;
 use MyInvoice\Service\Accounting\Payroll\PayrollPostingAccountResolver;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
@@ -393,6 +394,20 @@ final class TaxRemittanceDetector implements BankTransactionDetector
     /** @var array<string, bool> per-request cache "supplierId|code" => účet je v osnově a aktivní. */
     private array $activeAccountCache = [];
 
+    /** Zúčtovací účet DPH firmy, stejně jako u interního dokladu zúčtování ({@see VatPostingAccounts::settlement()}). */
+    private function vatSettlementAccount(int $supplierId): string
+    {
+        return VatPostingAccounts::settlement($this->postingRules->effectiveMap($supplierId, 'vat.clearing.'));
+    }
+
+    /** Účet daně OSS firmy, stejná kontace `oss.output.vat` jako u předpisu daně. */
+    private function ossAccount(int $supplierId): string
+    {
+        $code = (string) ($this->postingRules->resolve($supplierId, 'oss.output.vat')['credit_account_code'] ?? '');
+
+        return $code !== '' ? $code : PostingService::OSS_OUTPUT_VAT_ACCOUNT;
+    }
+
     private function hasActiveAccount(int $supplierId, string $code): bool
     {
         $key = $supplierId . '|' . $code;
@@ -466,12 +481,14 @@ final class TaxRemittanceDetector implements BankTransactionDetector
             // tam převede daň období z 343.100/343.200, takže právě 343.900 nese to, co se
             // reálně odvádí. Platba svedená na syntetiku by zůstatek zúčtovacího účtu
             // nevynulovala a saldo vůči FÚ by trvale viselo.
-            OperationType::REMITTANCE_VAT => PostingService::VAT_SETTLEMENT_ACCOUNT,
+            OperationType::REMITTANCE_VAT => $this->vatSettlementAccount($supplierId),
             // Daň v režimu OSS má vlastní ANALYTIKU, ne jen vlastní syntetický účet:
-            // předpis ji účtuje na 345.100 ({@see \MyInvoice\Service\Accounting\PostingService}),
-            // takže úhrada svedená na holé 345 (kde sedí daň z nemovitostí a silniční)
-            // by závazek nevynulovala o nic líp než dosavadní 343.
-            OperationType::REMITTANCE_OSS => '345.100',
+            // předpis ji účtuje podle kontace `oss.output.vat` (výchozí 345.100,
+            // {@see \MyInvoice\Service\Accounting\PostingService}), takže úhrada svedená
+            // na holé 345 (kde sedí daň z nemovitostí a silniční) by závazek nevynulovala
+            // o nic líp než dosavadní 343. Účet se bere z TÉŽE kontace: firma, jejíž
+            // osnova vede pod 345.100 něco jiného, má OSS jinde a úhrada musí dosednout tam.
+            OperationType::REMITTANCE_OSS => $this->ossAccount($supplierId),
             OperationType::REMITTANCE_PROPERTY, OperationType::REMITTANCE_ROAD => '345',
             OperationType::REMITTANCE_OTHER => '336',
             default => null,
@@ -502,7 +519,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
         // se nesmí přebít), ale když kontace chybí nebo míří jinam, doplní se 343.900.
         // Dřív se pro obojí bralo totéž '343', takže se každé pravidlo srovnávalo na
         // syntetiku a analytika zúčtování se nemohla uplatnit vůbec.
-        $expectedPrefix = $expectedDebit === PostingService::VAT_SETTLEMENT_ACCOUNT
+        $expectedPrefix = $operation === OperationType::REMITTANCE_VAT
             ? PostingService::VAT_SYNTHETIC
             : $expectedDebit;
         // U mzdových odvodů je přijatelná jakákoli analytika téže syntetiky —
@@ -513,7 +530,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
         // Degradace na syntetiku, dokud tenant analytiku nemá (nedoběhlá migrace 1323,
         // ručně smazaný účet) — zrcadlo PostingService::vatAccount(). Bez toho by návrh
         // mířil na účet, který v osnově není, a zaúčtování by spadlo na `unknown_account`.
-        if ($expectedDebit === PostingService::VAT_SETTLEMENT_ACCOUNT
+        if ($operation === OperationType::REMITTANCE_VAT
             && !$this->hasActiveAccount($supplierId, $expectedDebit)
             && $this->hasActiveAccount($supplierId, PostingService::VAT_SYNTHETIC)
         ) {

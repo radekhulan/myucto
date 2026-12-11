@@ -123,7 +123,7 @@ final class PostingService
      * přiznání k DPH ani do KH nevstupuje a odvádí se samostatně. Na 343 by trvale
      * rozbíjela vazbu „zůstatek účtu = přiznání".
      */
-    private const OSS_OUTPUT_VAT_ACCOUNT = '345.100';
+    public const OSS_OUTPUT_VAT_ACCOUNT = '345.100';
 
     /**
      * Analytiky DPH (migrace 1323). Do teď měla KAŽDÁ noha daně holé '343', takže se
