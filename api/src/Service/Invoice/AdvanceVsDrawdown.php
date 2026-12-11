@@ -148,7 +148,7 @@ final class AdvanceVsDrawdown
             }
             return self::skip($row, 'no_match', $row['other_clients'] !== []
                 ? 'Zálohy se stejným VS jsou jen na kartě jiného odběratele.'
-                : 'Odběratel nemá nevyčerpané zálohy se stejným VS vystavené do DUZP faktury.');
+                : 'Odběratel nemá nevyčerpané zálohy se stejným VS vystavené nebo uhrazené do DUZP faktury.');
         }
         $gross = round(array_sum(array_column($suggested, 'available')), 2);
         $header = round((float) ($invoice['advance_paid_amount'] ?? 0), 2);

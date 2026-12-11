@@ -158,7 +158,7 @@ final class AdvancePartialDrawdown
      * Párování podle variabilního symbolu: záloha, jejíž platební VS (jinak číslo) má stejný
      * klíč jako VS konečné faktury ({@see finalVsKey()}, typicky číslo odběrného místa nebo
      * zákazníka), je `vs_match` a řadí se první. `suggested` = shoda VS, záloha vystavená
-     * nejpozději k DUZP faktury, s nevyčerpanou částkou, se zaúčtovanou úhradou a zatím
+     * nejpozději k DUZP faktury (nebo s daňovým dokladem k platbě přijaté do DUZP), s nevyčerpanou částkou, se zaúčtovanou úhradou a zatím
      * nečerpaná touto fakturou; takové zálohy dialog předvybere k odečtení celé.
      *
      * @return list<array{id:int, varsymbol:?string, payment_variable_symbol:?string, issue_date:string, total_with_vat:float,
@@ -174,7 +174,10 @@ final class AdvancePartialDrawdown
         $taxDate = (string) ($invoice['tax_date'] ?? $invoice['issue_date'] ?? '');
         $stmt = $this->db->pdo()->prepare(
             "SELECT p.id, p.varsymbol, p.payment_variable_symbol, p.issue_date, p.total_with_vat,
-                    (? <> '' AND COALESCE(p.payment_variable_symbol_match_key, p.varsymbol_match_key) = ?) AS vs_match
+                    (? <> '' AND COALESCE(p.payment_variable_symbol_match_key, p.varsymbol_match_key) = ?) AS vs_match,
+                    (SELECT MIN(td.tax_date) FROM invoices td
+                      WHERE td.supplier_id = p.supplier_id AND td.parent_invoice_id = p.id
+                        AND td.invoice_type = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')) AS first_tax_date
                FROM invoices p
               WHERE p.supplier_id = ? AND p.client_id = ? AND p.currency_id = ?
                 AND p.invoice_type = 'proforma' AND p.status NOT IN ('draft', 'cancelled')
@@ -219,8 +222,11 @@ final class AdvancePartialDrawdown
                 // úhrady zálohy čerpání POST odmítne (advance_receipt_not_posted).
                 'receipt_posted' => $receiptPosted,
                 'vs_match'       => $vsMatch,
+                // Do DUZP faktury: záloha vystavená do DUZP, nebo přijatá (DDKP) do DUZP. Druhé
+                // platí pro zálohy vystavené zpětně k už přijatým platbám, jen kvůli DDKP.
                 'suggested'      => $vsMatch && $receiptPosted && !isset($own[$id]) && $available > self::TOLERANCE
-                    && ($taxDate === '' || (string) $row['issue_date'] <= $taxDate),
+                    && ($taxDate === '' || (string) $row['issue_date'] <= $taxDate
+                        || ($row['first_tax_date'] !== null && (string) $row['first_tax_date'] <= $taxDate)),
             ];
         }
         return $out;
