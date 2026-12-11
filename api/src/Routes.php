@@ -3500,7 +3500,7 @@ final class Routes
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/funding-pools/{poolKind:revenue|expense}/{anchor}/members', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'members']);
             $g->patch('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/funding-pools/{poolKind:revenue|expense}/{anchor}/members', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'patchMembers']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/preview', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'preview']);
-            $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/previews/{token:[a-f0-9]{64}}/{kind:decision|result|coverage|usage|funding_reference|funding_history}', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'previewPage']);
+            $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/previews/{token:[a-f0-9]{64}}/{kind:decision|result|coverage|usage|funding_reference|funding_history|activity}', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'previewPage']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/confirm', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'confirm']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/summary', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'periodSummary']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/source-findings', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'sourceFindings']);

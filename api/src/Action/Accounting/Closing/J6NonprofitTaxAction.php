@@ -42,7 +42,7 @@ final class J6NonprofitTaxAction
         'funding-pools' => 'fundingPoolPage', 'funding-links' => 'fundingLinkPage'];
     private const PATCHES = ['decisions' => 'patchDecisions', 'activities' => 'patchActivities',
         'funding-pools' => 'patchFundingPools', 'funding-links' => 'patchFundingLinks'];
-    private const PREVIEW_KINDS = ['decision', 'result', 'coverage', 'usage', 'funding_reference', 'funding_history'];
+    private const PREVIEW_KINDS = ['decision', 'result', 'coverage', 'usage', 'funding_reference', 'funding_history', 'activity'];
 
     public function __construct(
         private readonly J6AssessmentDraftService $drafts,

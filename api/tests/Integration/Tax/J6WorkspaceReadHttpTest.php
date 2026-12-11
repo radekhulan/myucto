@@ -11,11 +11,17 @@ use MyInvoice\Middleware\CsrfMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Middleware\TenantDomainMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\NonprofitTaxDraftRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\DraftJ6DecisionProvider;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewCache;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\LegacyArrayJ6CalculationSink;
+use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -25,11 +31,12 @@ use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * Kontext stránky podkladů pracovní plochy J6 (#402 bod 5): doklad, popis a protistrana zápisu, název druhu
- * činnosti a rozhodnutí konceptu k řádkům stránky. Řádky zůstávají shodné se snímkem a veřejná stránka
- * zmrazeného podkladu se nemění. Syntetický spolek, rok 2026.
+ * Čtení pracovní plochy J6 (#402 bod 5). Kontext stránky podkladů: doklad, popis a protistrana zápisu, název
+ * druhu činnosti a rozhodnutí konceptu k řádkům stránky; řádky zůstávají shodné se snímkem a veřejná stránka
+ * zmrazeného podkladu se nemění. Souhrn ročního testu činností v náhledu z projekce kalkulátoru.
+ * Syntetický spolek, rok 2026.
  */
-final class J6SourcePageContextHttpTest extends TestCase
+final class J6WorkspaceReadHttpTest extends TestCase
 {
     use IsolatedSupplierTrait;
 
@@ -159,6 +166,56 @@ final class J6SourcePageContextHttpTest extends TestCase
         $context->forRows($this->supplier, [...$rows, $rows[0]], $draft['id']);
     }
 
+    /**
+     * Tábor se dvěma cenovými kohortami (členové, veřejnost): náhled ukáže skupiny ročního testu činností tak,
+     * jak je vyhodnotil kalkulátor; plocha nic nedopočítává.
+     */
+    public function testPreviewActivitySummaryEqualsTheCalculatorGroups(): void
+    {
+        $this->pdo->prepare("UPDATE chart_of_accounts SET tax_deductibility='deductible' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->accounts['501']]);
+        $lines = [];
+        foreach ([['602', 'credit', 'member', 30000], ['501', 'debit', 'member', 40000], ['602', 'credit', 'public', 50000], ['501', 'debit', 'public', 20000]] as [$account, $side, $cohort, $cents]) {
+            $entry = $this->entry('2026-07-10', [[$account, $side, true], ['221', $side === 'debit' ? 'credit' : 'debit', false]], 'manual', null,
+                'SYN-TABOR-' . $cohort, 'Syntetický tábor ' . $cohort, number_format($cents / 100, 2, '.', ''), 'subject');
+            $lines[] = [$entry, $account === '602' ? 'nonbusiness' : 'nonbusiness_cost', $cohort, $cents];
+        }
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $path . '/source');
+        $ids = array_column($source['rows'], 'id', 'entry_id');
+        [$status, $patched] = $this->http('PATCH', $path . '/activities', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetický tábor',
+                'cohorts' => ['member' => 'Syntetický členský ceník', 'public' => 'Syntetický veřejný ceník']]]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => array_map(static fn (array $line): array => ['source_id' => $ids[$line[0]], 'payload' => ['title' => $line[1],
+                'evidence' => 'Syntetický doklad tábora', 'cohort' => $line[2]] + ($line[1] === 'nonbusiness_cost'
+                    ? ['legal_basis' => 'zdp_24_1', 'deductible_cents' => $line[3]] : [])], $lines)]);
+        self::assertSame(200, $status, json_encode($patched));
+        $draft = $patched['draft'];
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame(200, $status, json_encode($preview));
+        $this->previewTokens[] = $preview['preview_token'];
+        [$status, $page] = $this->http('GET', $path . '/previews/' . $preview['preview_token'] . '/activity');
+        self::assertSame(200, $status, json_encode($page));
+        self::assertNull($page['next_page']);
+
+        $context = new J6DraftContext($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
+        $drafts = $this->container->get(NonprofitTaxDraftRepository::class);
+        $sources = $this->container->get(J6CurrentProviderFactory::class);
+        $legacy = new LegacyArrayJ6CalculationSink([], [], [], []);
+        $this->container->get(J6AuthoritativeCalculator::class)->calculate($sources->create($this->supplier, $this->period, true,
+            $sources->draftRules($drafts->find($this->supplier, $draft['id']), true)), new DraftJ6DecisionProvider($drafts, $context), $legacy);
+        $expected = $legacy->result()['activities'];
+        self::assertCount(2, $expected, 'Scénář má dvě skupiny: druh činnosti × kohorta.');
+        $actual = array_map(static function (array $row): array { unset($row['group']); ksort($row); return $row; }, $page['rows']);
+        $expected = array_map(static function (array $row): array { ksort($row); return $row; }, $expected);
+        usort($actual, static fn (array $a, array $b): int => $a['cohort'] <=> $b['cohort']);
+        usort($expected, static fn (array $a, array $b): int => $a['cohort'] <=> $b['cohort']);
+        self::assertSame($expected, $actual);
+        self::assertSame(['member', 'public'], array_column($actual, 'cohort'));
+    }
+
     /** @return array{0:int,1:int,2:array<string,mixed>,3:int,4:array<string,int>} firma, období, katalog dimenzí, druh činnosti, účty */
     private function company(string $kindCode, string $kindName): array
     {
@@ -172,10 +229,10 @@ final class J6SourcePageContextHttpTest extends TestCase
         $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
             ->execute([$catalog['activity_kind']['id'], $supplier, $kindCode, $kindName]);
         $kind = (int) $this->pdo->lastInsertId();
-        $stmt = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','518','602')");
+        $stmt = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','501','518','602')");
         $stmt->execute([$supplier]);
         $accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        self::assertCount(3, $accounts);
+        self::assertCount(4, $accounts);
         return [$supplier, $period, $catalog, $kind, $accounts];
     }
 
@@ -197,22 +254,22 @@ final class J6SourcePageContextHttpTest extends TestCase
 
     /**
      * Zaúčtovaný zápis; řádek s třetím prvkem true nese všechny tři osy daňového posouzení (hlavní činnost,
-     * syntetický druh, mimo předmět daně), takže je podklad úplný.
+     * syntetický druh, režim daně – výchozí mimo předmět), takže je podklad úplný.
      *
      * @param list<array{0:string,1:string,2:bool}> $lines
      */
-    private function entry(string $date, array $lines, string $sourceType, ?int $sourceId, string $documentNo, string $description): int
+    private function entry(string $date, array $lines, string $sourceType, ?int $sourceId, string $documentNo, string $description, string $amount = '100.00', string $regime = 'out_of_scope'): int
     {
         $this->pdo->prepare('INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,source_id,description,posted_at) VALUES(?,?,?,?,?,?,?,NOW())')
             ->execute([$this->supplier, $this->period, $date, $documentNo, $sourceType, $sourceId, $description]);
         $entry = (int) $this->pdo->lastInsertId();
         foreach ($lines as $number => [$account, $side, $axes]) {
             $this->pdo->prepare('INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES(?,?,?,?,?,?)')
-                ->execute([$this->supplier, $entry, $number + 1, $this->accounts[$account], $side, '100.00']);
+                ->execute([$this->supplier, $entry, $number + 1, $this->accounts[$account], $side, $amount]);
             if (!$axes) continue;
             $line = (int) $this->pdo->lastInsertId();
             foreach (['activity' => $this->catalog['activity']['values']['main'], 'activity_kind' => $this->kind,
-                'tax_regime' => $this->catalog['tax_regime']['values']['out_of_scope']] as $axis => $value) {
+                'tax_regime' => $this->catalog['tax_regime']['values'][$regime]] as $axis => $value) {
                 $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin) VALUES(?,?,?,?,'explicit')")
                     ->execute([$this->supplier, $line, $this->catalog[$axis]['id'], $value]);
             }

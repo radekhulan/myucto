@@ -105,10 +105,35 @@ final class J6PreviewCacheTest extends TestCase
         self::assertSame([], glob($this->base . DIRECTORY_SEPARATOR . 'preview-*') ?: []);
     }
 
-    private function publish(int $now): object
+    /** Souhrn činností pracovní plochy (#402 bod 5) jde přečíst, ale otisk, počty ani potvrzení náhledu nemění. */
+    public function testActivitySummaryIsReadableButStaysOutsideThePreviewHashes(): void
+    {
+        $plain = $this->publish(4000);
+        $groups = [['group' => '5:member', 'activity_kind_id' => '5', 'cohort' => 'member', 'revenue_cents' => 30000,
+            'cost_cents' => 20000, 'regime' => 'subject', 'contribution_cents' => 10000]];
+        $withActivity = $this->publish(4001, $groups);
+        foreach (['rootHashes', 'counts', 'evidenceRootHashes', 'evidenceCounts', 'summary'] as $property) {
+            self::assertSame($plain->{$property}, $withActivity->{$property}, $property);
+        }
+        $page = $this->cache->read($withActivity->previewToken, $this->identity, 'activity', 0, 4002);
+        self::assertEquals($groups, $page['rows'], 'Kanonický JSON řadí klíče, hodnoty zůstávají.');
+        self::assertNull($page['next_page']);
+        $metadata = $page['metadata'];
+        unset($metadata['token'], $metadata['created_at'], $metadata['expires_at']);
+        $plainMetadata = $this->cache->read($plain->previewToken, $this->identity, 'activity', 0, 4002);
+        self::assertSame([], $plainMetadata['rows']);
+        $plainMetadata = $plainMetadata['metadata'];
+        unset($plainMetadata['token'], $plainMetadata['created_at'], $plainMetadata['expires_at']);
+        self::assertSame($plainMetadata, $metadata, 'Metadata náhledu (otisky, počty, stránky) souhrn činností nezná.');
+        $this->expectException(\InvalidArgumentException::class);
+        $this->cache->read($withActivity->previewToken, $this->identity, 'activities', 0, 4002);
+    }
+
+    private function publish(int $now, array $activity = []): object
     {
         $sink = $this->cache->createSink($this->identity, $now);
         $sink->begin($this->header);
+        if ($activity !== []) $sink->appendLegacyActivityPage($activity);
         $sink->appendDecisionPage([['source_id' => 'line:1']]);
         $sink->appendResultPage([['id' => 'line:1', 'amount_cents' => 100]]);
         $sink->appendCoveragePage([['source_id' => 'line:1', 'result_row_hash' => hash('sha256', 'row')]]);
