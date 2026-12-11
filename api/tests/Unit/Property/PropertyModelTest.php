@@ -90,4 +90,13 @@ final class PropertyModelTest extends TestCase
         $this->expectException(PropertyException::class);
         PropertyOwnership::normalize([['group_key' => 'SJM', 'kind' => 'marital_community', 'share' => ['num' => '1', 'den' => '1'], 'members' => [11, 11], 'title_ref' => 'Synthetic REG-2026']]);
     }
+
+    public function testForeignLawSpousesAreOneParticipationWithTwoMembers(): void
+    {
+        $out = PropertyOwnership::normalize([['group_key' => 'MCP', 'kind' => 'marital_foreign', 'share' => ['num' => '1', 'den' => '1'], 'members' => [22, 21], 'title_ref' => 'Synthetic REG-2026']]);
+        self::assertSame('marital_foreign', $out[0]['kind']);
+        self::assertSame([21, 22], $out[0]['members']);
+        $this->expectException(PropertyException::class);
+        PropertyOwnership::normalize([['group_key' => 'MCP', 'kind' => 'marital_foreign', 'share' => ['num' => '1', 'den' => '1'], 'members' => [21], 'title_ref' => 'Synthetic REG-2026']]);
+    }
 }

@@ -17,9 +17,9 @@ final class PropertyOwnership
             $members = $group['members'] ?? null;
             $title = is_string($group['title_ref'] ?? null) ? trim($group['title_ref']) : '';
             if (!is_string($key) || !preg_match('/^[A-Za-z0-9_.-]{1,80}$/D', $key) || isset($out[strtolower($key)])
-                || !in_array($kind, ['single', 'coownership_share', 'marital_community'], true)
+                || !in_array($kind, ['single', 'coownership_share', 'marital_community', 'marital_foreign'], true)
                 || !is_array($members) || !array_is_list($members) || $title === '' || mb_strlen($title) > 2000
-                || count($members) !== ($kind === 'marital_community' ? 2 : 1) || count(array_unique($members, SORT_REGULAR)) !== count($members)) self::invalid();
+                || count($members) !== (in_array($kind, ['marital_community', 'marital_foreign'], true) ? 2 : 1) || count(array_unique($members, SORT_REGULAR)) !== count($members)) self::invalid();
             foreach ($members as $member) if (!is_int($member) || $member <= 0) self::invalid();
             if (!is_array($group['share'] ?? null)) self::invalid();
             $share = PropertyRational::normalize($group['share']);
@@ -28,7 +28,7 @@ final class PropertyOwnership
             $out[strtolower($key)] = ['group_key' => $key, 'kind' => $kind, 'share' => $share, 'members' => $members, 'title_ref' => $title];
         }
         if (PropertyRational::sum(array_column($out, 'share')) !== ['num' => '1', 'den' => '1']) {
-            throw new PropertyException('property_ownership_incomplete', 'Součet vlastnických účastí musí být přesně jeden celek. Členové SJM podíl nenásobí.');
+            throw new PropertyException('property_ownership_incomplete', 'Součet vlastnických účastí musí být přesně jeden celek. Členové SJM ani MCP podíl nenásobí.');
         }
         ksort($out, SORT_STRING);
         return array_values($out);

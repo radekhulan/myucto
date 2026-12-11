@@ -45231,11 +45231,12 @@
     "noEnd": "Bez konce účinnosti",
     "numerator": "Čitatel",
     "optionalEnd": "Omezit konec účinnosti",
-    "ownershipHelp": "Vlastníka vyberte z adresáře. Manželé se společným jměním se zadávají jako jeden vlastník se dvěma osobami. Spoluvlastníky zadejte každého zvlášť s jeho podílem.",
+    "ownershipHelp": "Vlastníka vyberte z adresáře. Manželé se společným jměním i manželé cizího práva (v katastru MCP) se zadávají jako jeden vlastník se dvěma osobami. Spoluvlastníky zadejte každého zvlášť s jeho podílem.",
     "ownershipKind": "Forma účasti",
     "ownershipKinds": {
       "coownership_share": "Spoluvlastník s podílem",
       "marital_community": "Manželé (společné jmění)",
+      "marital_foreign": "Manželé cizího práva (MCP)",
       "single": "Jediný vlastník"
     },
     "ownershipMissing": "Vlastník zatím není zadaný. Jednotku lze uložit i bez něj a doplnit ho později.",

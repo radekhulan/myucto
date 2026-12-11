@@ -16,7 +16,7 @@ final class PropertyLegalRoleRepository
 {
     private const REVISION_BATCH = 500;
     private const MATERIALIZED_BATCH = 500;
-    private const OWNERSHIP_KINDS = ['single', 'coownership_share', 'marital_community'];
+    private const OWNERSHIP_KINDS = ['single', 'coownership_share', 'marital_community', 'marital_foreign'];
     private const ROLE_KINDS = ['payer', 'representative', 'delivery'];
 
     public function __construct(private readonly Connection $db) {}

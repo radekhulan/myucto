@@ -44173,11 +44173,12 @@
     "noEnd": "No end date",
     "numerator": "Numerator",
     "optionalEnd": "Limit the effective interval",
-    "ownershipHelp": "Choose the owner from the address book. Spouses with community property are entered as one owner with two persons. Enter each co-owner separately with their share.",
+    "ownershipHelp": "Choose the owner from the address book. Spouses with community property and spouses under foreign law (MCP in the land register) are entered as one owner with two persons. Enter each co-owner separately with their share.",
     "ownershipKind": "Interest type",
     "ownershipKinds": {
       "coownership_share": "Co-owner with a share",
       "marital_community": "Spouses (community property)",
+      "marital_foreign": "Spouses under foreign law (MCP)",
       "single": "Sole owner"
     },
     "ownershipMissing": "No owner entered yet. The unit can be saved without one and completed later.",

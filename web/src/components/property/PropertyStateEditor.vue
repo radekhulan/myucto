@@ -17,7 +17,7 @@ const attribute = ref('')
 const scopes = ['communication', 'delivery', 'voting', 'payment_instruction', 'setoff', 'refund_instruction']
 const req = (key: string) => `${t(key)} *`
 function addOwner() { unit.value.ownerships.push({ group_key: crypto.randomUUID(), kind: 'single', share: { num: '1', den: '1' }, members: [0], title_ref: t('propertyRegistry.defaults.ownershipTitle') }) }
-function ownerKind(group: Ownership) { group.members = group.kind === 'marital_community' ? [group.members[0] ?? 0, group.members[1] ?? 0] : [group.members[0] ?? 0] }
+function ownerKind(group: Ownership) { group.members = group.kind === 'marital_community' || group.kind === 'marital_foreign' ? [group.members[0] ?? 0, group.members[1] ?? 0] : [group.members[0] ?? 0] }
 function addAttribute() { const key = attribute.value.trim(); if (/^[a-zA-Z0-9_.-]{1,80}$/.test(key) && !unit.value.attributes[key]) { unit.value.attributes[key] = { num: '0', den: '1' }; attribute.value = '' } }
 function serviceName(object: PropertyObject) { return (object.revision?.state as ServiceState | undefined)?.name ?? object.code }
 </script>
@@ -51,7 +51,7 @@ function serviceName(object: PropertyObject) { return (object.revision?.state as
       <section class="space-y-3"><h3 class="font-medium">{{ t('propertyRegistry.ownerships') }}</h3><p class="text-sm text-neutral-500">{{ t('propertyRegistry.ownershipHelp') }}</p>
         <p v-if="!unit.ownerships.length" class="text-sm text-warning-600">{{ t('propertyRegistry.ownershipMissing') }}</p>
         <div v-for="(group, index) in unit.ownerships" :key="group.group_key" class="space-y-3 rounded-lg border border-neutral-200 p-3">
-          <div class="flex flex-wrap items-end gap-3"><label class="min-w-48 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyRegistry.ownershipKind') }}<select v-model="group.kind" :class="input" @change="ownerKind(group)"><option v-for="value in ['single', 'coownership_share', 'marital_community']" :key="value" :value="value">{{ t(`propertyRegistry.ownershipKinds.${value}`) }}</option></select></label><PropertyFractionInput v-model="group.share" :label="t('propertyRegistry.ownershipShare')" /></div>
+          <div class="flex flex-wrap items-end gap-3"><label class="min-w-48 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyRegistry.ownershipKind') }}<select v-model="group.kind" :class="input" @change="ownerKind(group)"><option v-for="value in ['single', 'coownership_share', 'marital_community', 'marital_foreign']" :key="value" :value="value">{{ t(`propertyRegistry.ownershipKinds.${value}`) }}</option></select></label><PropertyFractionInput v-model="group.share" :label="t('propertyRegistry.ownershipShare')" /></div>
           <div v-for="(_, member) in group.members" :key="member"><label class="block text-sm">{{ group.members.length > 1 ? t('propertyRegistry.member', { n: member + 1 }) : t('propertyRegistry.owner') }} *</label><PropertyPartyPicker :supplier-id="supplierId" :model-value="group.members[member] || null" :selected-label="partyLabels[group.members[member] ?? 0]" @update:model-value="group.members[member] = $event ?? 0" @selected="emit('party', $event)" /></div>
           <label class="flex min-w-0 flex-col gap-1 text-sm">{{ req('propertyRegistry.ownershipTitleRef') }}<input v-model="group.title_ref" :class="input"></label>
           <PropertyButton v-if="!readonly" icon="trash" variant="danger" @click="unit.ownerships.splice(index, 1)">{{ t('propertyRegistry.remove') }}</PropertyButton>

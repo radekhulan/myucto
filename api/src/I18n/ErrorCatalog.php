@@ -237,7 +237,7 @@ final class ErrorCatalog
         'Služba nepatří do této firmy.' => 'The service does not belong to this company.',
         'Soubor XLSX nelze načíst.' => 'The XLSX file could not be read.',
         'Soubor obsahuje neplatné řádky.' => 'The file contains invalid rows.',
-        'Součet vlastnických účastí musí být přesně jeden celek. Členové SJM podíl nenásobí.' => 'Ownership interests must total exactly one. Members of joint marital ownership do not multiply the share.',
+        'Součet vlastnických účastí musí být přesně jeden celek. Členové SJM ani MCP podíl nenásobí.' => 'Ownership interests must total exactly one. Members of a married couple (joint marital property or foreign-law spouses) do not multiply the share.',
         'Tento kód již registr používá.' => 'The registry already uses this code.',
         'Tento čekající podklad již byl vyřešen.' => 'This pending evidence has already been resolved.',
         'Uveďte platný okamžik včetně času a časového posunu. Samotné datum nestačí.' => 'Enter a valid instant including time and UTC offset. A date alone is insufficient.',

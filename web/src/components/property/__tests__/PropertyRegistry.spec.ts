@@ -124,6 +124,19 @@ describe('property registry UI', () => {
     wrapper.unmount()
   })
 
+  it('edits foreign-law spouses (MCP) as one interest with two members', async () => {
+    const state: UnitState = { unit_no: '14', kind: 'apartment', active: true, attributes: { share: { num: '778', den: '8987' } }, ownerships: [], roles: [], identifiers: [], services: [] }
+    const wrapper = mount(PropertyStateEditor, { props: { modelValue: state, kind: 'unit', supplierId: 1, services: [], partyLabels: {} }, global: { plugins: plugins(), stubs: { PropertyPartyPicker: partyStub } } })
+    await wrapper.findAll('button').find(b => b.text() === cs.propertyRegistry.addOwner)!.trigger('click')
+    const select = wrapper.findAll('select').find(s => s.find('option[value="marital_foreign"]').exists())!
+    expect(select.find('option[value="marital_foreign"]').text()).toBe(cs.propertyRegistry.ownershipKinds.marital_foreign)
+    await select.setValue('marital_foreign')
+    await wrapper.findAll('[data-party]')[0]!.setValue('21')
+    await wrapper.findAll('[data-party]')[1]!.setValue('22')
+    expect(state.ownerships[0]).toMatchObject({ kind: 'marital_foreign', members: [21, 22], share: { num: '1', den: '1' } })
+    wrapper.unmount()
+  })
+
   it('discards a previous company response and sends explicit company scope for all reads', async () => {
     const old = deferred<typeof profile>()
     calls.profile.mockImplementation((id: number) => id === 1 ? old.promise : Promise.resolve(profile))
