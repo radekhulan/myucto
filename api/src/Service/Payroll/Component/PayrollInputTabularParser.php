@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Component;
 
+use MyInvoice\Service\Payroll\Import\Attendance\AttendanceCp1250;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use ZipArchive;
@@ -65,8 +66,9 @@ final class PayrollInputTabularParser
         }
         $content = preg_replace('/^\xEF\xBB\xBF/', '', $content) ?? $content;
         if (!mb_check_encoding($content, 'UTF-8')) {
-            $converted = mb_convert_encoding($content, 'UTF-8', 'Windows-1250');
-            if (!mb_check_encoding($converted, 'UTF-8')) {
+            // mbstring Windows-1250 nezná (ValueError), převod jde vlastní tabulkou.
+            $converted = AttendanceCp1250::toUtf8($content);
+            if ($converted === null) {
                 throw new \InvalidArgumentException('CSV není v podporovaném textovém kódování.');
             }
             $content = $converted;

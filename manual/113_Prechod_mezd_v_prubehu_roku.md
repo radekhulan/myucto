@@ -114,6 +114,57 @@ Evidenční list ani daňové doklady z převzatého běhu nečerpají.
 **Jak poznáte, že je hotovo:** Kontrola převzetí neukazuje měsíce **Převzatá
 mzda bez počátečního stavu**.
 
+### 113.4.1 Sestava Money S3 „Vyúčtování mezd“
+
+Money S3 vede mzdy osob v šifrované databázi agendy, takže převod ze zálohy
+převezme jen úhrny celé firmy (viz [§ 106.10.2.2](106_Prechod_z_Money_S3.md#1061022-mzdy)).
+Převzaté mzdy po zaměstnancích nahrajete z tiskové sestavy **Vyúčtování mezd**,
+kterou Money umí uložit jako XML i CSV.
+
+1. V Money S3 vytiskněte za měsíc sestavu **Vyúčtování mezd** pro všechny
+   zaměstnance a všechna střediska a z náhledu ji exportujte do XML nebo CSV.
+   Jeden soubor je jeden měsíc.
+2. Na záložce **Převzaté mzdy** zvolte zdroj **Money S3** a vyberte soubor.
+   Sestavu MyÚčto pozná podle obsahu, takže projde i se zdrojem **Jiný mzdový
+   systém**; uloží se vždy pod zdrojem Money S3.
+3. Do pole **Měsíc sestavy Money** zadejte mzdové období. Sestava měsíc nenese;
+   když pole necháte prázdné, vezme se z názvu souboru (například
+   `Vyúčtování mezd_10-2026.xml`).
+4. Klikněte na **Zkontrolovat**. Náhled ukáže období, osoby s hrubou mzdou
+   a k výplatě, přeskočené měsíce a body k ověření.
+5. Je-li náhled bez chyb, klikněte na **Nahrát**. Postup opakujte pro každý
+   měsíc.
+
+Jak import sestavu čte:
+
+- **Osoba** se páruje s kartou zaměstnance podle rodného čísla, pak podle OIČ
+  a nakonec podle jména, příjmení a data narození. Osobu, která ve firmě není,
+  náhled ohlásí jako chybu a soubor se nezapíše; založte ji nebo ji převezměte
+  importem registrací a sestavu zkontrolujte znovu.
+- **Pracovní vztah** se páruje podle data začátku pracovního poměru. Když má
+  osoba v sestavě jediný poměr a v evidenci jediný vztah trvající v daném
+  měsíci, spárují se i bez shody data.
+- **Částky** jsou z pracovního poměru (hrubá mzda, vyměřovací základy,
+  pojistné zaměstnance po slevě a zaměstnavatele) a z vyúčtování osoby (čistá
+  mzda, srážky, k výplatě, záloha na daň, daňový bonus, srážková daň). Má-li
+  osoba víc poměrů, vyúčtování osoby se převezme u prvního z nich a náhled to
+  ohlásí.
+- **Doby:** druh činnosti je první znak kódu ELDP. Účast na důchodovém
+  pojištění dokládá kód ELDP nebo nenulový vyměřovací základ a dny pojištění
+  jsou trvání vztahu v měsíci podle evidence. Vyloučené doby sestava nenese,
+  zapíšou se jako nula; měsíc s nepřítomností náhled ohlásí k ověření a dny
+  opravíte ručním zadáním ([§ 113.3](#1133-krok-za-krokem-rucni-zadani-prevzatych-mezd)).
+  Odpracované dny a hodiny jsou převzaté, jak je vede Money (včetně placeného
+  svátku). Výplatní termín sestava nenese.
+- **Kontrola úplnosti:** součet hrubých mezd zaměstnanců musí dát úhrn sestavy.
+  Jinak je soubor neúplný a nezapíše se.
+- **Přeskočené měsíce:** měsíc, od kterého mzdy počítá MyÚčto, a měsíc vztahu
+  převzatý už z jiného zdroje (typicky z importu hlášení JMHZ) se nepřevezmou,
+  aby se převzetí nesečetlo. Náhled je vypíše s důvodem.
+
+**Jak poznáte, že je hotovo:** Přehled převzatých měsíců ukazuje u měsíce zdroj
+Money S3 a počet osob odpovídá sestavě.
+
 ## 113.5 Krok za krokem: počáteční stavy na kartě pracovního vztahu
 
 1. Otevřete `Mzdy → Zaměstnanci`, kartu hlavního vztahu zaměstnance, který

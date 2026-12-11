@@ -1,0 +1,204 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<REPORT Name="Vyúčtování mezd" Id="VYUCTON" Date="05.04.2026" Time="10:00:00" Type="Vyúčtování mezd">
+<Detail1 Name="Středisko">
+<Header Name="Titul střediska">
+<_2101 Name="Středisko - název">Výroba</_2101><_2100 Name="Středisko - zkratka">VYR</_2100><_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Zaměstnanec">
+<Header Name="Titul zaměstnance - osobní údaje">
+<_1 Name="Osobní číslo">00101</_1><_2 Name="Příjmení">Vzorová</_2><_3 Name="Jméno">Jana</_3><_4 Name="Titul před"></_4><_9 Name="Datum narození">14.06.1991</_9><_10 Name="Rodné číslo">915614-0004</_10><_37 Name="Zdravotní pojišťovna">111-VZP ČR</_37><_97 Name="OIČ (IK MPSV)"></_97><_2001 Name="Měsíc"></_2001><_2002 Name="Rok"></_2002><_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Pracovní poměry">
+<Detail1 Name="Pracovní poměry - rozpis">
+</Detail1>
+<Detail2 Name="Pracovní poměry - souhrn">
+<Header Name="Mzda pracovního poměru - souhrn">
+<_170 Name="Běžné náhrady - celkem">0</_170><_2004 Name="Datum ukončení"></_2004><_2003 Name="Datum vstupu do zaměstnání">01.02.2020</_2003><_2002 Name="Datum začátku prac. poměru">01.02.2020</_2002><_300 Name="Hrubá mzda">40000</_300><_2006 Name="Kód ELDP">1++</_2006><_108 Name="Nepřítomnosti - celkem dnů">0</_108><_109 Name="Nepřítomnosti - celkem hodin">0</_109><_106 Name="Odpracovaných dnů">22</_106><_107 Name="Odpracovaných hodin">176</_107><_2001 Name="Pracovní poměr - druh">Běžný pracovní poměr</_2001><_2000 Name="Pracovní poměr - popis">Běžný pracovní poměr</_2000><_104 Name="Pracovních dnů">22</_104><_400 Name="Soc. poj. - vyměřovací základ">40000</_400><_2005 Name="Středisko">VYR</_2005><_145 Name="Základní mzda - celkem">40000</_145><_420 Name="Zdr. poj. - vyměřovací základ">40000</_420><_423 Name="Zdr. poj. - zaměstnanec - částka">1800</_423><_425 Name="Zdr. poj. - zaměstnavatel - částka">3600</_425><_409 Name="Soc. poj. - zaměstnav. - částka před sl.">9920</_409><_408 Name="Soc. poj. - zaměstnav. - sleva">0</_408><_407 Name="Soc. poj. - zaměstnav. - částka po sl.">9920</_407><_411 Name="Soc. poj. - zaměstnanec - částka před sl">2840</_411><_405 Name="Soc. poj. - zaměstnanec - po sl.">2840</_405><_410 Name="Soc. poj. - zaměstnanec - sleva">0</_410>
+</Header>
+</Detail2>
+<Detail3 Name="Podrobný rozpis">
+<Detail1 Name="Základní mzda">
+<Header Name="Titul základní mzdy">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Složka základní mzdy">
+<_1 Name="Druh složky">Základní sazba</_1><_3 Name="Měsíční / hodinová sazba">40000</_3><_2 Name="Název">Základní mzda</_2>
+</Detail1>
+</Detail1>
+</Detail3>
+<Footer Name="Závěr pracovního poměru">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Footer>
+</Detail1>
+<Detail2 Name="Vyúčtování">
+<Detail1 Name="Vyúčtování - rozpis">
+</Detail1>
+<Detail2 Name="Vyúčtování - souhrn">
+<Header Name="Vyúčtování - souhrn">
+<_50 Name="Číslo bankovního účtu">1000000005</_50><_1000 Name="Čistá mzda">31930</_1000><_655 Name="DSD - Srážková daň">0</_655><_705 Name="DSO - Srážková daň">0</_705><_583 Name="DZ - Daň po slevách a daň. zvýh.">3430</_583><_582 Name="DZ - Daň po slevách (kladná hodnota)">3430</_582><_584 Name="DZ - Daňový bonus">0</_584><_570 Name="DZ - Úhrn hrubých mezd">40000</_570><_300 Name="Hrubá mzda - celkem">40000</_300><_51 Name="Kód banky">0100</_51><_1007 Name="Srážky">1000</_1007><_1010 Name="Vyúčtování">30930</_1010><_1006 Name="Záloha">0</_1006><_500 Name="Soc. pojištění - vym. základ - celkem">40000</_500><_501 Name="Soc. pojištění - zaměstnanec - celkem">2840</_501><_503 Name="Zdr. pojištění - vym. základ - celkem">40000</_503><_504 Name="Zdr. pojištění - zaměstnanec - celkem">1800</_504><_755 Name="DSP - Srážková daň">0</_755>
+</Header>
+</Detail2>
+<Detail3 Name="Podrobný rozpis">
+<Detail1 Name="Daň z příjmů - rozpis">
+</Detail1>
+<Detail2 Name="Srážky">
+</Detail2>
+<Detail3 Name="Kontrolingové proměnné">
+<Header Name="Titul kontrolingu">
+<_1 Name="Superhrubá mzda - popis">0</_1>
+</Header>
+<Detail1 Name="Kontrolingové proměnné">
+<_2 Name="Středisko - název">Výroba</_2><_3 Name="Středisko - procento">100</_3><_1 Name="Středisko - zkratka">VYR</_1><_505 Name="Zdr. pojištění - zaměstnavatel - celkem">3600</_505>
+</Detail1>
+</Detail3>
+</Detail3>
+</Detail2>
+<Footer Name="Závěr zaměstnance">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Footer>
+<Header Name="Titul zaměstnance - osobní údaje">
+<_1 Name="Osobní číslo">00102</_1><_2 Name="Příjmení">Pokusný</_2><_3 Name="Jméno">Petr</_3><_4 Name="Titul před"></_4><_9 Name="Datum narození">15.03.1985</_9><_10 Name="Rodné číslo">850315-0007</_10><_37 Name="Zdravotní pojišťovna">111-VZP ČR</_37><_97 Name="OIČ (IK MPSV)"></_97><_2001 Name="Měsíc"></_2001><_2002 Name="Rok"></_2002><_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Pracovní poměry">
+<Detail1 Name="Pracovní poměry - rozpis">
+</Detail1>
+<Detail2 Name="Pracovní poměry - souhrn">
+<Header Name="Mzda pracovního poměru - souhrn">
+<_170 Name="Běžné náhrady - celkem">0</_170><_2004 Name="Datum ukončení"></_2004><_2003 Name="Datum vstupu do zaměstnání">16.03.2026</_2003><_2002 Name="Datum začátku prac. poměru">16.03.2026</_2002><_300 Name="Hrubá mzda">15000</_300><_2006 Name="Kód ELDP">1++</_2006><_108 Name="Nepřítomnosti - celkem dnů">0</_108><_109 Name="Nepřítomnosti - celkem hodin">0</_109><_106 Name="Odpracovaných dnů">12</_106><_107 Name="Odpracovaných hodin">96</_107><_2001 Name="Pracovní poměr - druh">Běžný pracovní poměr</_2001><_2000 Name="Pracovní poměr - popis">Běžný pracovní poměr</_2000><_104 Name="Pracovních dnů">12</_104><_400 Name="Soc. poj. - vyměřovací základ">15000</_400><_2005 Name="Středisko">VYR</_2005><_145 Name="Základní mzda - celkem">15000</_145><_420 Name="Zdr. poj. - vyměřovací základ">15000</_420><_423 Name="Zdr. poj. - zaměstnanec - částka">675</_423><_425 Name="Zdr. poj. - zaměstnavatel - částka">1350</_425><_409 Name="Soc. poj. - zaměstnav. - částka před sl.">3720</_409><_408 Name="Soc. poj. - zaměstnav. - sleva">0</_408><_407 Name="Soc. poj. - zaměstnav. - částka po sl.">3720</_407><_411 Name="Soc. poj. - zaměstnanec - částka před sl">1065</_411><_405 Name="Soc. poj. - zaměstnanec - po sl.">1065</_405><_410 Name="Soc. poj. - zaměstnanec - sleva">0</_410>
+</Header>
+</Detail2>
+<Detail3 Name="Podrobný rozpis">
+<Detail1 Name="Základní mzda">
+<Header Name="Titul základní mzdy">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Složka základní mzdy">
+<_1 Name="Druh složky">Základní sazba</_1><_3 Name="Měsíční / hodinová sazba">15000</_3><_2 Name="Název">Základní mzda</_2>
+</Detail1>
+</Detail1>
+</Detail3>
+<Footer Name="Závěr pracovního poměru">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Footer>
+</Detail1>
+<Detail2 Name="Vyúčtování">
+<Detail1 Name="Vyúčtování - rozpis">
+</Detail1>
+<Detail2 Name="Vyúčtování - souhrn">
+<Header Name="Vyúčtování - souhrn">
+<_50 Name="Číslo bankovního účtu">1000000005</_50><_1000 Name="Čistá mzda">13260</_1000><_655 Name="DSD - Srážková daň">0</_655><_705 Name="DSO - Srážková daň">0</_705><_583 Name="DZ - Daň po slevách a daň. zvýh.">0</_583><_582 Name="DZ - Daň po slevách (kladná hodnota)">0</_582><_584 Name="DZ - Daňový bonus">0</_584><_570 Name="DZ - Úhrn hrubých mezd">15000</_570><_300 Name="Hrubá mzda - celkem">15000</_300><_51 Name="Kód banky">0100</_51><_1007 Name="Srážky">0</_1007><_1010 Name="Vyúčtování">13260</_1010><_1006 Name="Záloha">0</_1006><_500 Name="Soc. pojištění - vym. základ - celkem">15000</_500><_501 Name="Soc. pojištění - zaměstnanec - celkem">1065</_501><_503 Name="Zdr. pojištění - vym. základ - celkem">15000</_503><_504 Name="Zdr. pojištění - zaměstnanec - celkem">675</_504><_755 Name="DSP - Srážková daň">0</_755>
+</Header>
+</Detail2>
+<Detail3 Name="Podrobný rozpis">
+<Detail1 Name="Daň z příjmů - rozpis">
+</Detail1>
+<Detail2 Name="Srážky">
+</Detail2>
+<Detail3 Name="Kontrolingové proměnné">
+<Header Name="Titul kontrolingu">
+<_1 Name="Superhrubá mzda - popis">0</_1>
+</Header>
+<Detail1 Name="Kontrolingové proměnné">
+<_2 Name="Středisko - název">Výroba</_2><_3 Name="Středisko - procento">100</_3><_1 Name="Středisko - zkratka">VYR</_1><_505 Name="Zdr. pojištění - zaměstnavatel - celkem">1350</_505>
+</Detail1>
+</Detail3>
+</Detail3>
+</Detail2>
+<Footer Name="Závěr zaměstnance">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Footer>
+</Detail1>
+<Detail2 Name="Sumace za středisko">
+<Header Name="Titul střediska">
+<_2101 Name="Středisko - název">Výroba</_2101><_2100 Name="Středisko - zkratka">VYR</_2100>
+</Header>
+<Detail1 Name="Pracovní poměry">
+<Header Name="Sumace za pracovní poměry">
+<_300 Name="Hrubá mzda">55000</_300><_400 Name="Soc. poj. - vyměřovací základ">55000</_400>
+</Header>
+</Detail1>
+<Detail2 Name="Vyúčtování">
+<Header Name="Sumace za vyúčtování">
+<_300 Name="Hrubá mzda - celkem">55000</_300>
+</Header>
+</Detail2>
+</Detail2>
+<Header Name="Titul střediska">
+<_2101 Name="Středisko - název">Správa</_2101><_2100 Name="Středisko - zkratka">ADM</_2100><_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Zaměstnanec">
+<Header Name="Titul zaměstnance - osobní údaje">
+<_1 Name="Osobní číslo">00103</_1><_2 Name="Příjmení">Nenalezený</_2><_3 Name="Jméno">Karel</_3><_4 Name="Titul před"></_4><_9 Name="Datum narození">02.02.1980</_9><_10 Name="Rodné číslo">800202-0004</_10><_37 Name="Zdravotní pojišťovna">111-VZP ČR</_37><_97 Name="OIČ (IK MPSV)"></_97><_2001 Name="Měsíc"></_2001><_2002 Name="Rok"></_2002><_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Pracovní poměry">
+<Detail1 Name="Pracovní poměry - rozpis">
+</Detail1>
+<Detail2 Name="Pracovní poměry - souhrn">
+<Header Name="Mzda pracovního poměru - souhrn">
+<_170 Name="Běžné náhrady - celkem">0</_170><_2004 Name="Datum ukončení"></_2004><_2003 Name="Datum vstupu do zaměstnání">01.09.2018</_2003><_2002 Name="Datum začátku prac. poměru">01.09.2018</_2002><_300 Name="Hrubá mzda">30000</_300><_2006 Name="Kód ELDP">1++</_2006><_108 Name="Nepřítomnosti - celkem dnů">2</_108><_109 Name="Nepřítomnosti - celkem hodin">16</_109><_106 Name="Odpracovaných dnů">20</_106><_107 Name="Odpracovaných hodin">160</_107><_2001 Name="Pracovní poměr - druh">Běžný pracovní poměr</_2001><_2000 Name="Pracovní poměr - popis">Běžný pracovní poměr</_2000><_104 Name="Pracovních dnů">22</_104><_400 Name="Soc. poj. - vyměřovací základ">30000</_400><_2005 Name="Středisko">ADM</_2005><_145 Name="Základní mzda - celkem">30000</_145><_420 Name="Zdr. poj. - vyměřovací základ">30000</_420><_423 Name="Zdr. poj. - zaměstnanec - částka">1350</_423><_425 Name="Zdr. poj. - zaměstnavatel - částka">2700</_425><_409 Name="Soc. poj. - zaměstnav. - částka před sl.">7440</_409><_408 Name="Soc. poj. - zaměstnav. - sleva">0</_408><_407 Name="Soc. poj. - zaměstnav. - částka po sl.">7440</_407><_411 Name="Soc. poj. - zaměstnanec - částka před sl">2130</_411><_405 Name="Soc. poj. - zaměstnanec - po sl.">2130</_405><_410 Name="Soc. poj. - zaměstnanec - sleva">0</_410>
+</Header>
+</Detail2>
+<Detail3 Name="Podrobný rozpis">
+<Detail1 Name="Základní mzda">
+<Header Name="Titul základní mzdy">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Header>
+<Detail1 Name="Složka základní mzdy">
+<_1 Name="Druh složky">Základní sazba</_1><_3 Name="Měsíční / hodinová sazba">30000</_3><_2 Name="Název">Základní mzda</_2>
+</Detail1>
+</Detail1>
+</Detail3>
+<Footer Name="Závěr pracovního poměru">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Footer>
+</Detail1>
+<Detail2 Name="Vyúčtování">
+<Detail1 Name="Vyúčtování - rozpis">
+</Detail1>
+<Detail2 Name="Vyúčtování - souhrn">
+<Header Name="Vyúčtování - souhrn">
+<_50 Name="Číslo bankovního účtu">1000000005</_50><_1000 Name="Čistá mzda">24590</_1000><_655 Name="DSD - Srážková daň">0</_655><_705 Name="DSO - Srážková daň">0</_705><_583 Name="DZ - Daň po slevách a daň. zvýh.">1930</_583><_582 Name="DZ - Daň po slevách (kladná hodnota)">1930</_582><_584 Name="DZ - Daňový bonus">0</_584><_570 Name="DZ - Úhrn hrubých mezd">30000</_570><_300 Name="Hrubá mzda - celkem">30000</_300><_51 Name="Kód banky">0100</_51><_1007 Name="Srážky">0</_1007><_1010 Name="Vyúčtování">22590</_1010><_1006 Name="Záloha">2000</_1006><_500 Name="Soc. pojištění - vym. základ - celkem">30000</_500><_501 Name="Soc. pojištění - zaměstnanec - celkem">2130</_501><_503 Name="Zdr. pojištění - vym. základ - celkem">30000</_503><_504 Name="Zdr. pojištění - zaměstnanec - celkem">1350</_504><_755 Name="DSP - Srážková daň">0</_755>
+</Header>
+</Detail2>
+<Detail3 Name="Podrobný rozpis">
+<Detail1 Name="Daň z příjmů - rozpis">
+</Detail1>
+<Detail2 Name="Srážky">
+</Detail2>
+<Detail3 Name="Kontrolingové proměnné">
+<Header Name="Titul kontrolingu">
+<_1 Name="Superhrubá mzda - popis">0</_1>
+</Header>
+<Detail1 Name="Kontrolingové proměnné">
+<_2 Name="Středisko - název">Správa</_2><_3 Name="Středisko - procento">100</_3><_1 Name="Středisko - zkratka">ADM</_1><_505 Name="Zdr. pojištění - zaměstnavatel - celkem">2700</_505>
+</Detail1>
+</Detail3>
+</Detail3>
+</Detail2>
+<Footer Name="Závěr zaměstnance">
+<_40000 Name="Adresa provozovny firmy – Název">Vzorová výroba s.r.o.</_40000><_40001 Name="Adresa provozovny firmy – Ulice">Zkušební 1</_40001><_40003 Name="Adresa provozovny firmy – Město">Praha</_40003><_40027 Name="Jméno programu">Money S3</_40027><_40033 Name="Číslo strany">1</_40033><_40023 Name="Účetní rok">2026</_40023><_40005 Name="Údaje o firmě - IČO">12345678</_40005>
+</Footer>
+</Detail1>
+<Detail2 Name="Sumace za středisko">
+<Header Name="Titul střediska">
+<_2101 Name="Středisko - název">Správa</_2101><_2100 Name="Středisko - zkratka">ADM</_2100>
+</Header>
+<Detail1 Name="Pracovní poměry">
+<Header Name="Sumace za pracovní poměry">
+<_300 Name="Hrubá mzda">30000</_300><_400 Name="Soc. poj. - vyměřovací základ">30000</_400>
+</Header>
+</Detail1>
+<Detail2 Name="Vyúčtování">
+<Header Name="Sumace za vyúčtování">
+<_300 Name="Hrubá mzda - celkem">30000</_300>
+</Header>
+</Detail2>
+</Detail2>
+</Detail1>
+<Detail5 Name="Součet za kontroling">
+<_2 Name="Středisko - název">Výroba</_2><_3 Name="Středisko - procento">64.71</_3><_1 Name="Středisko - zkratka">VYR</_1>
+</Detail5>
+<Footer Name="Závěr vyúčtování mezd">
+<_1000 Name="Čistá mzda">69780</_1000><_300 Name="Hrubá mzda">85000</_300><_400 Name="Soc. poj. - vyměřovací základ">85000</_400><_1010 Name="Vyúčtování">66780</_1010>
+</Footer>
+</REPORT>

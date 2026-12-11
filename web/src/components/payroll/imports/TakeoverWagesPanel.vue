@@ -45,12 +45,18 @@ const importResult = ref<string>('')
 const importError = ref('')
 const importBusy = ref(false)
 
-const importFormat = computed<'csv' | 'xlsx' | null>(() => {
+/** Měsíc sestavy Money S3 „Vyúčtování mezd“; sestava ho nenese, prázdný = z názvu souboru. */
+const importPeriod = ref('')
+
+const importFormat = computed<'csv' | 'xlsx' | 'xml' | null>(() => {
   const name = importFile.value?.name.toLowerCase() ?? ''
   if (name.endsWith('.csv')) return 'csv'
   if (name.endsWith('.xlsx')) return 'xlsx'
+  if (name.endsWith('.xml')) return 'xml'
   return null
 })
+
+const showImportPeriod = computed(() => importSource.value === 'money_s3' || importFormat.value === 'xml')
 
 const canApplyImport = computed(() =>
   importPreview.value !== null
@@ -119,9 +125,10 @@ function onImportFile(event: Event): void {
 
 async function importPayload(): Promise<{
   source: PayrollMigrationSource
-  format: 'csv' | 'xlsx'
+  format: 'csv' | 'xlsx' | 'xml'
   source_name: string
   content_base64: string
+  period?: string
 } | null> {
   const file = importFile.value
   const format = importFormat.value
@@ -134,6 +141,7 @@ async function importPayload(): Promise<{
     format,
     source_name: file.name,
     content_base64: await readFileAsBase64(file),
+    ...(showImportPeriod.value && importPeriod.value !== '' ? { period: importPeriod.value } : {}),
   }
 }
 
@@ -263,6 +271,9 @@ onMounted(() => {
         <p class="mt-1 max-w-3xl text-sm text-neutral-500">
           {{ t('payroll.migration_reconciliation.takeover.upload_hint') }}
         </p>
+        <p class="mt-1 max-w-3xl text-sm text-neutral-500" data-test="takeover-money-hint">
+          {{ t('payroll.migration_reconciliation.takeover.money_hint') }}
+        </p>
         <div class="mt-3 flex flex-wrap items-end gap-2">
           <label class="block">
             <span class="mb-1 block text-xs font-medium text-neutral-600">
@@ -284,10 +295,22 @@ onMounted(() => {
             </span>
             <input
               type="file"
-              accept=".csv,.xlsx"
+              accept=".csv,.xlsx,.xml"
               class="h-9 text-sm text-neutral-700"
               data-test="takeover-import-file"
               @change="onImportFile"
+            >
+          </label>
+          <label v-if="showImportPeriod" class="block" :title="t('payroll.migration_reconciliation.takeover.money_period_title')">
+            <span class="mb-1 block text-xs font-medium text-neutral-600">
+              {{ t('payroll.migration_reconciliation.takeover.money_period') }}
+            </span>
+            <input
+              v-model="importPeriod"
+              type="month"
+              class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900"
+              data-test="takeover-import-period"
+              @change="importPreview = null"
             >
           </label>
           <button
@@ -327,6 +350,33 @@ onMounted(() => {
         </p>
 
         <template v-if="importPreview">
+          <p v-if="importPreview.period" class="mt-3 text-sm text-neutral-700" data-test="takeover-import-period-detected">
+            {{ t('payroll.migration_reconciliation.takeover.period_detected', {
+              period: formatPeriod(importPreview.period),
+            }) }}
+          </p>
+          <div v-if="importPreview.skipped.length > 0" class="mt-3 text-sm text-neutral-600" data-test="takeover-import-skipped">
+            <p class="font-medium">
+              {{ t('payroll.migration_reconciliation.takeover.skipped_title', { count: importPreview.skipped.length }) }}
+            </p>
+            <ul class="mt-1 space-y-1">
+              <li v-for="(item, index) in importPreview.skipped.slice(0, 20)" :key="`skip-${index}`">
+                {{ t('payroll.migration_reconciliation.takeover.skipped_row', {
+                  label: item.label,
+                  period: item.period ? formatPeriod(item.period) : '—',
+                }) }}
+                {{ item.reason }}
+              </li>
+            </ul>
+          </div>
+          <div v-if="importPreview.warnings.length > 0" class="mt-3 text-sm text-warning-700" data-test="takeover-import-warnings">
+            <p class="font-medium">{{ t('payroll.migration_reconciliation.takeover.warnings_title') }}</p>
+            <ul class="mt-1 space-y-1">
+              <li v-for="(item, index) in importPreview.warnings.slice(0, 20)" :key="`warn-${index}`">
+                {{ item.message }}
+              </li>
+            </ul>
+          </div>
           <p
             v-if="importPreview.errors.length > 0"
             class="mt-3 text-sm text-danger-700"

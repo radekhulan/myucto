@@ -214,6 +214,7 @@ final class PayrollTakeoverWageAction
                 is_string($body['format'] ?? null) ? $body['format'] : '',
                 is_string($body['source_name'] ?? null) ? $body['source_name'] : '',
                 $this->content($body),
+                is_string($body['period'] ?? null) ? $body['period'] : null,
             )]);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
@@ -234,6 +235,7 @@ final class PayrollTakeoverWageAction
                 is_string($body['format'] ?? null) ? $body['format'] : '',
                 is_string($body['source_name'] ?? null) ? $body['source_name'] : '',
                 $this->content($body),
+                is_string($body['period'] ?? null) ? $body['period'] : null,
             )]);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);

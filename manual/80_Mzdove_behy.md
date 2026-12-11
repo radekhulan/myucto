@@ -812,14 +812,16 @@ hranicí mzdový běh založit nejde, MyÚčto ten měsíc nepočítalo.
 Panel **Převzaté měsíce roku přechodu** zabírá ve výchozím stavu jeden řádek
 s rozsahem převzatých měsíců a hranicí. Tlačítkem **Zobrazit** se rozbalí
 seznam historických měsíců s převzatými mzdami (z převodu z PAMICA, POHODY,
-PREMIER nebo z importu CSV/XLSX). Dokud nějaký měsíc čeká na převzetí, panel
+PREMIER, z importu CSV/XLSX nebo ze sestavy Money S3). Dokud nějaký měsíc čeká na převzetí, panel
 se rozbalí sám. Rozbalení si aplikace pamatuje pro každého uživatele v jeho
 prohlížeči. Panel se ukazuje jen při výběru období v roce přechodu (jiný rok
 jen tehdy, když v něm měsíc čeká na převzetí) a u firmy bez převzatých měsíců
 se nezobrazí. Převod z Money S3 převzaté mzdy jednotlivých zaměstnanců nemá
 (Money je vede v šifrované databázi agendy); protokol převodu ukáže jen
 kontrolní úhrny celé firmy po měsících, viz
-[§ 106.10.2.2](106_Prechod_z_Money_S3.md#1061022-mzdy).
+[§ 106.10.2.2](106_Prechod_z_Money_S3.md#1061022-mzdy). Mzdy po zaměstnancích
+nahrajete ze sestavy Money **Vyúčtování mezd**, viz
+[§ 113.4.1](113_Prechod_mezd_v_prubehu_roku.md#11341-sestava-money-s3-vyuctovani-mezd).
 
 **Převzatý běh** je zrcadlo cizího výpočtu, ne pracovní dokument:
 

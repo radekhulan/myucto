@@ -28,6 +28,19 @@ final class PayrollInputTabularParserTest extends TestCase
         self::assertSame('column_count', $parsed['errors'][0]['error_code']);
     }
 
+    /** Excel v českém prostředí ukládá CSV ve Windows-1250; mbstring to kódování nezná. */
+    public function testCsvInWindows1250IsConvertedInsteadOfFailing(): void
+    {
+        $csv = "employment_id;employment_code;component_code;amount_minor;external_id\n"
+            . "10;HPP-1;PR\xC9MIE;25000;\x9Akoln\xED\n";
+
+        $parsed = (new PayrollInputTabularParser())->parse('csv', $csv);
+
+        self::assertSame([], $parsed['errors']);
+        self::assertSame('PRÉMIE', $parsed['rows'][0]['component_code']);
+        self::assertSame('školní', $parsed['rows'][0]['external_id']);
+    }
+
     public function testXlsxReadsStaticValues(): void
     {
         $spreadsheet = new Spreadsheet();

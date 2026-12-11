@@ -165,12 +165,23 @@ export interface PayrollTakeoverImportError {
   error_message: string
 }
 
+/** Měsíc vztahu, který import nepřevezme (počítá ho MyÚčto, nebo je převzatý z jiného zdroje). */
+export interface PayrollTakeoverImportSkipped {
+  period: string | null
+  label: string
+  reason: string
+}
+
 export interface PayrollTakeoverImportPreview {
   format: string
   source: PayrollMigrationSource
   source_name: string
   row_count: number
+  /** Mzdové období sestavy Money S3; u tabulky `null`. */
+  period: string | null
   errors: PayrollTakeoverImportError[]
+  warnings: { row_number: number; message: string }[]
+  skipped: PayrollTakeoverImportSkipped[]
   periods: { period: string; row_count: number; gross_minor: number }[]
   people: {
     employee_id: number | null
@@ -188,6 +199,7 @@ export interface PayrollTakeoverImportResult {
   written: number
   employee_count: number
   periods: string[]
+  skipped: PayrollTakeoverImportSkipped[]
 }
 
 /**
@@ -263,9 +275,11 @@ export interface PayrollTakeoverManualEntry {
 
 interface PayrollTakeoverImportRequest {
   source: PayrollMigrationSource
-  format: 'csv' | 'xlsx'
+  format: 'csv' | 'xlsx' | 'xml'
   source_name: string
   content_base64: string
+  /** Mzdové období sestavy Money S3 (`YYYY-MM`); bez něj se vezme z názvu souboru. */
+  period?: string
 }
 
 export const payrollTakeoverWagesApi = {

@@ -1,0 +1,74 @@
+Detail 1 - Header;0;Støedisko - název;Støedisko - zkratka;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Header;1;Vıroba;VYR;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Header;0;Osobní èíslo;Pøíjmení;Jméno;Titul pøed;Datum narození;Rodné èíslo;Zdravotní pojišovna;OIÈ (IK MPSV);Mìsíc;Rok;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Header;1;00101;Vzorová;Jana;;14.06.1991;915614-0004;111-VZP ÈR;;;;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 1 - Detail 2 - Header;0;Bìné náhrady - celkem;Datum ukonèení;Datum vstupu do zamìstnání;Datum zaèátku prac. pomìru;Hrubá mzda;Kód ELDP;Nepøítomnosti - celkem dnù;Nepøítomnosti - celkem hodin;Odpracovanıch dnù;Odpracovanıch hodin;Pracovní pomìr - druh;Pracovní pomìr - popis;Pracovních dnù;Soc. poj. - vymìøovací základ;Støedisko;Základní mzda - celkem;Zdr. poj. - vymìøovací základ;Zdr. poj. - zamìstnanec - èástka;Zdr. poj. - zamìstnavatel - èástka;Soc. poj. - zamìstnav. - èástka pøed sl.;Soc. poj. - zamìstnav. - sleva;Soc. poj. - zamìstnav. - èástka po sl.;Soc. poj. - zamìstnanec - èástka pøed sl;Soc. poj. - zamìstnanec - po sl.;Soc. poj. - zamìstnanec - sleva
+Detail 1 - Detail 1 - Detail 1 - Detail 2 - Header;1;0;;01.02.2020;01.02.2020;40000;1++;0;0;22;176;Bìnı pracovní pomìr;Bìnı pracovní pomìr;22;40000;VYR;40000;40000;1800;3600;9920;0;9920;2840;2840;0
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Header;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Header;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Detail 1;0;Druh sloky;Mìsíèní / hodinová sazba;Název
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Detail 1;1;Základní sazba;40000;Základní mzda
+Detail 1 - Detail 1 - Detail 1 - Footer;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Detail 1 - Footer;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 2 - Detail 2 - Header;0;Èíslo bankovního úètu;Èistá mzda;DSD - Sráková daò;DSO - Sráková daò;DZ - Daò po slevách a daò. zvıh.;DZ - Daò po slevách (kladná hodnota);DZ - Daòovı bonus;DZ - Úhrn hrubıch mezd;Hrubá mzda - celkem;Kód banky;Sráky;Vyúètování;Záloha;Soc. pojištìní - vym. základ - celkem;Soc. pojištìní - zamìstnanec - celkem;Zdr. pojištìní - vym. základ - celkem;Zdr. pojištìní - zamìstnanec - celkem;DSP - Sráková daò
+Detail 1 - Detail 1 - Detail 2 - Detail 2 - Header;1;1000000005;31930;0;0;3430;3430;0;40000;40000;0100;1000;30930;0;40000;2840;40000;1800;0
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Header;0;Superhrubá mzda - popis
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Header;1;0
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Detail 1;0;Støedisko - název;Støedisko - procento;Støedisko - zkratka;Zdr. pojištìní - zamìstnavatel - celkem
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Detail 1;1;Vıroba;100;VYR;3600
+Detail 1 - Detail 1 - Footer;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Footer;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Header;0;Osobní èíslo;Pøíjmení;Jméno;Titul pøed;Datum narození;Rodné èíslo;Zdravotní pojišovna;OIÈ (IK MPSV);Mìsíc;Rok;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Header;1;00102;Pokusnı;Petr;;15.03.1985;850315-0007;111-VZP ÈR;;;;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 1 - Detail 2 - Header;0;Bìné náhrady - celkem;Datum ukonèení;Datum vstupu do zamìstnání;Datum zaèátku prac. pomìru;Hrubá mzda;Kód ELDP;Nepøítomnosti - celkem dnù;Nepøítomnosti - celkem hodin;Odpracovanıch dnù;Odpracovanıch hodin;Pracovní pomìr - druh;Pracovní pomìr - popis;Pracovních dnù;Soc. poj. - vymìøovací základ;Støedisko;Základní mzda - celkem;Zdr. poj. - vymìøovací základ;Zdr. poj. - zamìstnanec - èástka;Zdr. poj. - zamìstnavatel - èástka;Soc. poj. - zamìstnav. - èástka pøed sl.;Soc. poj. - zamìstnav. - sleva;Soc. poj. - zamìstnav. - èástka po sl.;Soc. poj. - zamìstnanec - èástka pøed sl;Soc. poj. - zamìstnanec - po sl.;Soc. poj. - zamìstnanec - sleva
+Detail 1 - Detail 1 - Detail 1 - Detail 2 - Header;1;0;;16.03.2026;16.03.2026;15000;1++;0;0;12;96;Bìnı pracovní pomìr;Bìnı pracovní pomìr;12;15000;VYR;15000;15000;675;1350;3720;0;3720;1065;1065;0
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Header;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Header;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Detail 1;0;Druh sloky;Mìsíèní / hodinová sazba;Název
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Detail 1;1;Základní sazba;15000;Základní mzda
+Detail 1 - Detail 1 - Detail 1 - Footer;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Detail 1 - Footer;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 2 - Detail 2 - Header;0;Èíslo bankovního úètu;Èistá mzda;DSD - Sráková daò;DSO - Sráková daò;DZ - Daò po slevách a daò. zvıh.;DZ - Daò po slevách (kladná hodnota);DZ - Daòovı bonus;DZ - Úhrn hrubıch mezd;Hrubá mzda - celkem;Kód banky;Sráky;Vyúètování;Záloha;Soc. pojištìní - vym. základ - celkem;Soc. pojištìní - zamìstnanec - celkem;Zdr. pojištìní - vym. základ - celkem;Zdr. pojištìní - zamìstnanec - celkem;DSP - Sráková daò
+Detail 1 - Detail 1 - Detail 2 - Detail 2 - Header;1;1000000005;13260;0;0;0;0;0;15000;15000;0100;0;13260;0;15000;1065;15000;675;0
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Header;0;Superhrubá mzda - popis
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Header;1;0
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Detail 1;0;Støedisko - název;Støedisko - procento;Støedisko - zkratka;Zdr. pojištìní - zamìstnavatel - celkem
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Detail 1;1;Vıroba;100;VYR;1350
+Detail 1 - Detail 1 - Footer;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Footer;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 2 - Header;0;Støedisko - název;Støedisko - zkratka
+Detail 1 - Detail 2 - Header;1;Vıroba;VYR
+Detail 1 - Detail 2 - Detail 1 - Header;0;Hrubá mzda;Soc. poj. - vymìøovací základ
+Detail 1 - Detail 2 - Detail 1 - Header;1;55000;55000
+Detail 1 - Detail 2 - Detail 2 - Header;0;Hrubá mzda - celkem
+Detail 1 - Detail 2 - Detail 2 - Header;1;55000
+Detail 1 - Header;0;Støedisko - název;Støedisko - zkratka;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Header;1;Správa;ADM;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Header;0;Osobní èíslo;Pøíjmení;Jméno;Titul pøed;Datum narození;Rodné èíslo;Zdravotní pojišovna;OIÈ (IK MPSV);Mìsíc;Rok;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Header;1;00103;Nenalezenı;Karel;;02.02.1980;800202-0004;111-VZP ÈR;;;;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 1 - Detail 2 - Header;0;Bìné náhrady - celkem;Datum ukonèení;Datum vstupu do zamìstnání;Datum zaèátku prac. pomìru;Hrubá mzda;Kód ELDP;Nepøítomnosti - celkem dnù;Nepøítomnosti - celkem hodin;Odpracovanıch dnù;Odpracovanıch hodin;Pracovní pomìr - druh;Pracovní pomìr - popis;Pracovních dnù;Soc. poj. - vymìøovací základ;Støedisko;Základní mzda - celkem;Zdr. poj. - vymìøovací základ;Zdr. poj. - zamìstnanec - èástka;Zdr. poj. - zamìstnavatel - èástka;Soc. poj. - zamìstnav. - èástka pøed sl.;Soc. poj. - zamìstnav. - sleva;Soc. poj. - zamìstnav. - èástka po sl.;Soc. poj. - zamìstnanec - èástka pøed sl;Soc. poj. - zamìstnanec - po sl.;Soc. poj. - zamìstnanec - sleva
+Detail 1 - Detail 1 - Detail 1 - Detail 2 - Header;1;0;;01.09.2018;01.09.2018;30000;1++;2;16;20;160;Bìnı pracovní pomìr;Bìnı pracovní pomìr;22;30000;ADM;30000;30000;1350;2700;7440;0;7440;2130;2130;0
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Header;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Header;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Detail 1;0;Druh sloky;Mìsíèní / hodinová sazba;Název
+Detail 1 - Detail 1 - Detail 1 - Detail 3 - Detail 1 - Detail 1;1;Základní sazba;30000;Základní mzda
+Detail 1 - Detail 1 - Detail 1 - Footer;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Detail 1 - Footer;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 1 - Detail 2 - Detail 2 - Header;0;Èíslo bankovního úètu;Èistá mzda;DSD - Sráková daò;DSO - Sráková daò;DZ - Daò po slevách a daò. zvıh.;DZ - Daò po slevách (kladná hodnota);DZ - Daòovı bonus;DZ - Úhrn hrubıch mezd;Hrubá mzda - celkem;Kód banky;Sráky;Vyúètování;Záloha;Soc. pojištìní - vym. základ - celkem;Soc. pojištìní - zamìstnanec - celkem;Zdr. pojištìní - vym. základ - celkem;Zdr. pojištìní - zamìstnanec - celkem;DSP - Sráková daò
+Detail 1 - Detail 1 - Detail 2 - Detail 2 - Header;1;1000000005;24590;0;0;1930;1930;0;30000;30000;0100;0;22590;2000;30000;2130;30000;1350;0
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Header;0;Superhrubá mzda - popis
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Header;1;0
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Detail 1;0;Støedisko - název;Støedisko - procento;Støedisko - zkratka;Zdr. pojištìní - zamìstnavatel - celkem
+Detail 1 - Detail 1 - Detail 2 - Detail 3 - Detail 3 - Detail 1;1;Správa;100;ADM;2700
+Detail 1 - Detail 1 - Footer;0;Adresa provozovny firmy – Název;Adresa provozovny firmy – Ulice;Adresa provozovny firmy – Mìsto;Jméno programu;Èíslo strany;Úèetní rok;Údaje o firmì - IÈO
+Detail 1 - Detail 1 - Footer;1;Vzorová vıroba s.r.o.;Zkušební 1;Praha;Money S3;1;2026;12345678
+Detail 1 - Detail 2 - Header;0;Støedisko - název;Støedisko - zkratka
+Detail 1 - Detail 2 - Header;1;Správa;ADM
+Detail 1 - Detail 2 - Detail 1 - Header;0;Hrubá mzda;Soc. poj. - vymìøovací základ
+Detail 1 - Detail 2 - Detail 1 - Header;1;30000;30000
+Detail 1 - Detail 2 - Detail 2 - Header;0;Hrubá mzda - celkem
+Detail 1 - Detail 2 - Detail 2 - Header;1;30000
+Detail 5;0;Støedisko - název;Støedisko - procento;Støedisko - zkratka
+Detail 5;1;Vıroba;64.71;VYR
+Footer;0;Èistá mzda;Hrubá mzda;Soc. poj. - vymìøovací základ;Vyúètování
+Footer;1;69780;85000;85000;66780

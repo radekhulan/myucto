@@ -244,7 +244,7 @@ Pravidla dávky včetně příkazové řádky jsou v
 | Rok se neuzavřel | Konečné stavy nesedí na počáteční stavy dalšího roku | Rok zůstává otevřený; důvod je v protokolu, rozdíl opravte a převod zopakujte |
 | Doklad je koncept | Zálohová faktura, dobropis, stornovaný doklad nebo členění DPH mimo tuzemské řádky | Opravte druh dokladu nebo klasifikaci DPH a potvrďte ho |
 | Číslo dokladu má příponu roku (např. `FP001/2025`) | Číslo už ve firmě existuje; Money čísluje řady každý rok od začátku | Není chyba |
-| Chybí zaměstnanci | Převod osoby a mzdy zaměstnanců nepřebírá | Importujte podání JMHZ v `Mzdy → Podání a hlášení → Import podání ČSSZ` |
+| Chybí zaměstnanci | Převod osoby a mzdy zaměstnanců nepřebírá | Importujte podání JMHZ v `Mzdy → Podání a hlášení → Import podání ČSSZ`; převzaté mzdy za měsíce bez hlášení nahrajte ze sestavy Vyúčtování mezd ([§ 113.4.1](113_Prechod_mezd_v_prubehu_roku.md#11341-sestava-money-s3-vyuctovani-mezd)) |
 | Chybí přílohy a archiv dokumentů | Money je ukládá šifrovaně | Připojte skeny v `Dokumenty → Skeny k dokladům` |
 | Kontrola K1 hlásí rozdíl pod 1,00 Kč | Zaokrouhlení dokladů ve zdroji | Je to upozornění, kontrola platí |
 | Je potřeba převést znovu od začátku | Firma byla smazána | Před smazáním stáhněte profil firmy a po převodu ho nahrajte zpět ([§ 106.10.8](#106108-opakovany-prevod)) |
@@ -402,6 +402,9 @@ nemůže. Starší čitelné tabulky mzdového modulu v záloze (u agend vedený
 končí typicky rokem 2020) převod také nepřebírá: historie osob se nepřevádí.
 Zaměstnance i historii jejich mezd převezměte importem přijatých podání JMHZ a registrací
 v `Mzdy → Podání a hlášení → Import podání ČSSZ`, viz [§ 90.14.10](90_Nastaveni_mezd.md#901410-import-jmhz-registrace-a-mesicni-hlaseni).
+Převzaté mzdy po zaměstnancích za měsíce, ke kterým hlášení JMHZ nemáte, nahrajete
+z tiskové sestavy Money **Vyúčtování mezd** exportované do XML nebo CSV, viz
+[§ 113.4.1](113_Prechod_mezd_v_prubehu_roku.md#11341-sestava-money-s3-vyuctovani-mezd).
 
 **Zaúčtování se nepřepočítává.** Deník je přesná kopie toho, co bylo v Money,
 a doklady se k němu jen připojí. Z dokladu je proto vidět jeho zápis a naopak,
