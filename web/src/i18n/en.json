@@ -27304,6 +27304,25 @@
         "assessment_incomplete": "a current confirmed income assessment is missing",
         "income_unclassified": "some income has no documented tax category"
       }
+    },
+    "nonprofit_tax_findings": {
+      "assessment_missing": "no confirmed assessment",
+      "assessment_withdrawn": "the assessment was withdrawn",
+      "assessment_stale": "the confirmation does not match the current sources",
+      "sources_incomplete": "the sources lack a complete breakdown",
+      "mixed_framework": "mixed accounting frameworks",
+      "svj_income_unclassified": "unclassified SVJ income",
+      "assessment_legal_profile_conflict": "the position of the confirmed assessment does not match the legal profile or the SVJ module – restore the draft and confirm the assessment again",
+      "legal_profile_unavailable": "the legal profile of the period cannot be proven – fix it with a new confirmation",
+      "posture": "assessment: {asserted}, profile: {expected}",
+      "postureManual": "manual without a documented organisation type",
+      "postures": {
+        "narrow_vpp": "narrow tax base",
+        "broad_vpp": "broad tax base",
+        "non_vpp": "outside the public benefit taxpayer regime",
+        "svj": "unit owners association",
+        "documented": "other documented status"
+      }
     }
   },
   "common": {
@@ -44459,8 +44478,27 @@
     "currentSource": "Current source evidence",
     "rows": "{count} accounting rows",
     "findings": "{count} findings",
-    "profile": "Legal profile",
-    "profileEvidence": "Legal profile evidence",
+    "profile": "Taxpayer posture",
+    "profileEvidence": "Posture evidence",
+    "legalProfile": {
+      "adopted": "The posture and its evidence are taken from the CIT legal profile, revision {revision}. They can only change by confirming a new profile revision.",
+      "outdated": "The draft is pinned to legal profile revision {pinned}; the current revision {current} has the same posture. Decisions in the draft stay valid; pin to take over the current revision.",
+      "unpinned": "The draft was created before the legal profile was confirmed (current revision {current}). The posture matches; pin it to record which revision it relies on.",
+      "conflictTitle": "The draft posture does not match the CIT legal profile",
+      "conflict": "The draft assesses the position \"{draft}\", the confirmed profile of the period states \"{profile}\". Preview and confirmation are not possible. \"Restore draft\" adopts the current profile, keeps the decisions that remain valid for the new position and shows the rest as proposals to confirm.",
+      "none": "The period has no confirmed CIT legal profile. Enter the posture manually or confirm the legal profile first.",
+      "open": "Open the CIT legal profile",
+      "confirm": "Confirm the legal profile",
+      "pin": "Pin the current revision",
+      "evidenceFromProfile": "Taken from the CIT legal profile",
+      "svjModule": "The draft assesses the position \"{draft}\", but the SVJ module is enabled in the period, which requires the SVJ position. Choose the SVJ position (for a manual assessment the documented organisation type SVJ, which is prefilled) and use \"Restore draft\".",
+      "unavailable": "The CIT legal profile of the period cannot be verified now: {message} Creating and resetting the draft, preview and confirmation wait until the profile is fixed by a new confirmation.",
+      "latest": "posture from CIT legal profile revision {revision}",
+      "refreshFailed": "The entered posture does not match the confirmed CIT legal profile and the profile state could not be loaded. Reload the overview and repeat the action.",
+      "errors": {
+        "nonprofit_dppo_legal_profile_invalid": "The posture in the profile does not match the documented legal form or the enabled SVJ module."
+      }
+    },
     "entityKind": "Documented entity kind",
     "choose": "Choose",
     "profiles": {
@@ -44474,8 +44512,8 @@
     "methodBasis": "Legal basis for the method",
     "methodEvidence": "Evidence for the method",
     "openDraft": "Open draft",
-    "resetDraft": "Capture sources again",
-    "resetWarning": "A new capture advances the draft revision and invalidates its current cursors and preview. Continue?",
+    "resetDraft": "Start over",
+    "resetWarning": "Starting over discards all decisions, activities, funding and carry-over proposals of the draft and captures the current sources. \"Restore draft\" keeps the data that still applies. Continue?",
     "reload": "Refresh overview",
     "stale": "The draft or page changed in the meantime. Refresh the overview and continue from the current revision.",
     "draft": "Draft #{id}",
@@ -44612,8 +44650,19 @@
       "nonprofit_tax_facts_incomplete": "Required facts or their evidence are missing.",
       "nonprofit_tax_framework_unsupported": "The accounting framework or period is not supported for this calculation.",
       "nonprofit_tax_preview_not_found": "The preview expired or no longer belongs to the current revision. Prepare a new preview.",
-      "nonprofit_tax_draft_rules_changed": "The draft was created under earlier rules and the period now contains gifts received on a fund. Refresh the draft sources.",
-      "nonprofit_tax_draft_rules_unchanged": "The draft sources match the current rules. Capture sources again loads new sources."
+      "nonprofit_tax_draft_rules_changed": "The draft was created under earlier rules and the period now contains gifts received on a fund. Restore the draft.",
+      "nonprofit_tax_draft_rules_unchecked": "After the draft edit it was not checked whether the sources match the current rules. Reload the draft.",
+      "nonprofit_tax_legal_profile_conflict": "The draft position does not match the confirmed CIT legal profile or the SVJ module. Use \"Restore draft\" to adopt the current position.",
+      "nonprofit_tax_legal_profile_mismatch": "The entered posture does not match the confirmed CIT legal profile. The form was refreshed from the profile; repeat the action.",
+      "nonprofit_tax_legal_profile_missing": "The period has no confirmed CIT legal profile to pin.",
+      "nonprofit_tax_draft_proposals_pending": "The draft has unresolved carry-over proposals from a restore. Apply or discard them; preview and confirmation will then be possible.",
+      "nonprofit_tax_draft_source_stale": "The accounting sources have changed since the draft was created. Restore the draft.",
+      "nonprofit_tax_restore_plan_changed": "The sources, position or draft changed since the restore preview. Create a new restore preview.",
+      "nonprofit_tax_restore_preview_not_found": "The restore preview has expired. Create it again.",
+      "nonprofit_tax_draft_proposal_not_applicable": "The proposal row is no longer in the sources; the proposal can only be discarded.",
+      "nonprofit_tax_draft_proposal_not_found": "The carry-over proposal no longer exists. Reload the overview.",
+      "nonprofit_tax_draft_proposal_conflict": "You edited the record after the restore; the proposal would overwrite your change. Discard the proposal or revert the change.",
+      "nonprofit_tax_draft_proposals_none": "The draft has no unresolved carry-over proposals."
     },
     "sourceFindings": {
       "title": "Source findings",
@@ -44685,16 +44734,127 @@
       "done": "Done: classification set on {changed} lines, origin documented on {documented} assignments (decision no. {batch}).",
       "skipped": "Skipped {lines} lines in {entries} entries. Open the entry, remove the reason and repeat the decision:"
     },
-    "refreshSources": "Refresh sources",
-    "refreshWarning": "Refreshing loads the sources under the current rules. Decisions on unchanged rows are kept, the others are discarded. Continue?",
-    "rulesChanged": "The draft was created under earlier rules and the period now contains gifts received on a fund (account 911). It cannot be confirmed. Refresh the sources: decisions on unchanged rows are kept and the new fund rows will await assessment.",
-    "refreshDone": "Sources refreshed. Kept {decisions} decisions, {links} funding links, {pools} funding pools and {activities} activities.",
-    "refreshDiscarded": "Discarded {decisions} decisions, {links} links and {pools} pools (the row changed or disappeared):",
-    "refreshTruncated": "The list shows the first 500 items.",
-    "refreshKind": {
-      "decision": "Decision",
-      "link": "Link",
-      "pool": "Funding pool"
+    "rulesChanged": "The draft was created under earlier rules and the period now contains gifts received on a fund (account 911). It cannot be confirmed. Restore the draft: decisions on unchanged rows are kept, you add the new fund rows, and whatever cannot be carried over is shown in the restore preview.",
+    "restore": {
+      "open": "Restore draft",
+      "title": "Draft restore",
+      "help": "Restoring captures the current sources and position and keeps the decisions, activities and funding of the draft that still apply. Nothing is lost: whatever cannot be carried over is shown as a proposal you can apply or discard.",
+      "preview": "Show restore preview",
+      "apply": "Restore draft",
+      "refresh": "Recalculate preview",
+      "close": "Close",
+      "show": "Show",
+      "hide": "Hide",
+      "confirm": "Restore the draft as previewed? Records not carried over: {count}; they stay as carry-over proposals.",
+      "confirmAll": "Restore the draft as previewed? Everything in the draft is carried over; no carry-over proposals will be created.",
+      "target": "Target position: {posture}",
+      "postureChanged": "the position changes",
+      "sourceChanged": "the sources changed",
+      "staleSources": "The accounting sources have changed since the draft was created. The assessment cannot be confirmed; restoring keeps the decisions of rows that did not change.",
+      "proposalsNote": "Carry-over proposals after restore: {count}. Until you resolve them, preview and confirmation are not possible.",
+      "proposalsNone": "The restore carries over everything in the draft; no carry-over proposals will be created.",
+      "blockingHelp": "Rows with a blocking obstacle: {count}. The draft can be restored, but the assessment cannot be confirmed with the new position yet.",
+      "reviewFields": "To confirm: {fields}",
+      "resultChange": "Result: {before} → {after}",
+      "activityLabel": "Activity type {id}",
+      "poolLabel": "{kind} pool {anchor}",
+      "linkLabel": "Link {source} → {cost}",
+      "poolKinds": {
+        "revenue": "Revenue",
+        "expense": "Expense"
+      },
+      "regimes": {
+        "subject": "taxable",
+        "exempt": "exempt",
+        "out_of_scope": "outside the tax base",
+        "pending": "subject to the activity test"
+      },
+      "blocking": {
+        "gift_election_locked": "The gift has a confirmed exemption election that the position \"{posture}\" does not allow, and it cannot be changed."
+      },
+      "classes": {
+        "blocking": "Blocking obstacles",
+        "carried": "Decisions carried over",
+        "carried_result_changed": "Carried over, result changes",
+        "review": "Facts carried over, choices to confirm",
+        "invalid": "Not valid for the new position",
+        "changed": "Changed rows",
+        "vanished": "Vanished rows",
+        "unverified": "Cannot be verified",
+        "new": "New rows without a decision",
+        "activity_carried": "Activities carried over",
+        "activity_vanished": "Vanished activities",
+        "pool_carried": "Pools carried over",
+        "pool_review": "Pools to review",
+        "link_carried": "Funding links carried over",
+        "link_review": "Links to review"
+      },
+      "classHelp": {
+        "blocking": "An obstacle the restore does not remove; the preview shows it in advance.",
+        "carried": "The row did not change in substance and the decision applies unchanged.",
+        "carried_result_changed": "The decision contains facts only and applies, but the rules of the new position give a different regime.",
+        "review": "Facts (title, document) are carried over; position-dependent choices and conclusions wait as a proposal.",
+        "invalid": "The new position does not allow the title or facts; the decision waits as a proposal.",
+        "changed": "The row changed in substance (amount, account, date, breakdown or origin); the original decision waits as a proposal.",
+        "vanished": "The row is no longer in the sources; the original decision can only be discarded.",
+        "unverified": "The draft has no immutable source snapshot to compare with; all decisions wait as proposals.",
+        "new": "The row was added to the sources; add its decision in the draft.",
+        "activity_carried": "The activity type occurs in the sources.",
+        "activity_vanished": "The activity type is no longer in the sources; its evidence waits as a proposal.",
+        "pool_carried": "All period members of the pool are carried over unchanged.",
+        "pool_review": "A member changed or the position changes; the whole pool waits as a proposal.",
+        "link_carried": "The revenue, the cost and the cost pool are carried over.",
+        "link_review": "A side of the link changed or the position changes; the link waits as a proposal."
+      },
+      "fields": {
+        "legal_basis": "legal basis of the cost",
+        "deductible_cents": "deductible part of the cost",
+        "final_regime": "final regime",
+        "final_method": "final taxation method",
+        "facts_claim_exemption": "gift exemption election",
+        "facts_election_evidence": "evidence of the election",
+        "facts_qualifying_purpose": "statutory purpose of the gift",
+        "facts_qualifying_membership": "membership fee exemption",
+        "facts_income_treatment": "attribution of income to an activity",
+        "facts_income_attribution_evidence": "evidence of the attribution"
+      },
+      "methods": {
+        "return": "in the return",
+        "final_withholding": "final withholding",
+        "none": "not taxed",
+        "cost": "cost",
+        "annual_activity_test": "annual activity test",
+        "already_taxed": "already taxed earlier",
+        "deferred": "taxation deferred to release",
+        "unbooked_addition": "addition to the tax base outside the books"
+      },
+      "needsSvj": "The enabled HOA module requires the HOA status: select it in the form (for the manual method as the organisation type)."
+    },
+    "proposals": {
+      "title": "Carry-over proposals from restore ({count})",
+      "help": "The restore did not carry these records over. Apply writes the original content to the draft (the preview checks its validity), Discard removes it. Until you resolve the proposals, preview and confirmation are not possible.",
+      "apply": "Apply",
+      "dismiss": "Discard",
+      "dismissShown": "Discard shown ({count})",
+      "applyConfirm": "Apply the original content of the proposal to the draft? | Apply the original content of {count} proposals to the draft?",
+      "dismissConfirm": "Discard the carry-over proposal? The original content will be lost. | Discard {count} carry-over proposals? The original content will be lost.",
+      "kinds": {
+        "decision": "Decision",
+        "activity": "Activity",
+        "pool": "Pool",
+        "link": "Funding link"
+      },
+      "reasons": {
+        "changed": "The row changed in substance.",
+        "vanished": "The row is no longer in the sources.",
+        "invalid": "Not valid for the new position.",
+        "unverified": "The draft had no source snapshot to compare with.",
+        "posture_review": "The position changed; choices must be confirmed again.",
+        "activity_vanished": "The activity type is no longer in the sources.",
+        "pool_member_changed": "A pool member changed.",
+        "link_endpoint_changed": "A side of the link changed."
+      },
+      "applyShown": "Apply shown ({count})"
     }
   },
   "propertyPayments": {
@@ -47161,6 +47321,7 @@
     "reductionUncertain": "The save outcome is unknown. Verify the current draft. The same request can only be repeated against the original unchanged revision.",
     "readiness": {
       "title": "Calculation readiness",
+      "profileRevisions": "the assessment relies on profile revision {pinned}, the current revision is {current}",
       "steps": {
         "sources": "Sources and tax assessment",
         "legal_profile": "Legal profile",

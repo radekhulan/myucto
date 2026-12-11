@@ -351,7 +351,7 @@ final class GlobalSeedTables
         'nonprofit_tax_fund_decreases',
         'nonprofit_tax_snapshot_chunks', 'nonprofit_tax_snapshot_manifests', 'nonprofit_tax_snapshot_manifest_chunks',
         'nonprofit_tax_drafts', 'nonprofit_tax_draft_activities', 'nonprofit_tax_draft_decisions',
-        'nonprofit_tax_draft_funding_pools', 'nonprofit_tax_draft_funding_members', 'nonprofit_tax_draft_funding_links',
+        'nonprofit_tax_draft_funding_pools', 'nonprofit_tax_draft_funding_members', 'nonprofit_tax_draft_funding_links', 'nonprofit_tax_draft_carry_proposals',
         'nonprofit_tax_calculation_chunks', 'nonprofit_tax_calculation_manifests', 'nonprofit_tax_calculation_manifest_chunks',
         'nonprofit_tax_source_evidence_chunks', 'nonprofit_tax_source_evidence_manifests', 'nonprofit_tax_source_evidence_manifest_chunks',
         'nonprofit_dppo_acceptances', 'nonprofit_source_classification_batches',

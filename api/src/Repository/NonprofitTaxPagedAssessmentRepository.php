@@ -224,15 +224,29 @@ final readonly class NonprofitTaxPagedAssessmentRepository
             $row['graph_receipt'] = J6AssessmentGraphReceipt::fromArray(json_decode($row['j6_receipt_json'], true, flags: JSON_THROW_ON_ERROR));
         }
         unset($row['j6_receipt_json']);
+        // Hlavička rozhodnutí potvrzené revize (postavení a připnutá revize právního profilu, J6LegalProfileMatch);
+        // odvolání ani legacy ji nemají.
+        $header = $row['decision_header_json'] ?? null;
+        $header = is_string($header) ? json_decode($header, true, flags: JSON_THROW_ON_ERROR) : null;
+        $row['decision_header'] = is_array($header) ? $header : null;
+        $row['legal_profile'] = is_array($header['legal_profile'] ?? null) ? $header['legal_profile'] : null;
+        unset($row['decision_header_json']);
         return $row;
     }
 
     private function columns(string $alias = ''): string
     {
         $prefix = $alias === '' ? '' : $alias . '.';
+        $table = $alias === '' ? 'nonprofit_tax_assessments' : $alias;
         return implode(',', array_map(static fn (string $column): string => $prefix . $column,
             ['id', 'supplier_id', 'period_id', 'revision_no', 'previous_id', 'status', 'reason', 'ruleset', 'storage_version',
-                'input_hash', 'request_hash', 'idempotency_key', 'created_by', 'created_at', 'j6_receipt_json']));
+                'input_hash', 'request_hash', 'idempotency_key', 'created_by', 'created_at', 'j6_receipt_json']))
+            // Hlavička rozhodnutí z manifestu potvrzené revize, stejný zdroj jako dokument posouzení
+            // (HistoricJ6DecisionProvider::header). assessment_json (u legacy celá rozhodnutí) se nečte vůbec;
+            // odvolání odkazuje na manifest předchozí revize, hlavičku proto nenese.
+            . ",CASE WHEN {$table}.storage_version='paged_v2' AND {$table}.status='confirmed' THEN (SELECT JSON_EXTRACT(m.header_json,'$.decision_header')
+                FROM nonprofit_tax_calculation_manifests m
+                WHERE m.supplier_id={$table}.supplier_id AND m.id={$table}.decision_manifest_id AND m.chunk_kind='decision') END AS decision_header_json";
     }
 
     private function currentRead(bool $currentRead): void

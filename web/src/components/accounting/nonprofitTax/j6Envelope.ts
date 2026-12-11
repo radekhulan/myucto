@@ -1,23 +1,27 @@
-import type { J6DraftEnvelope, J6RefreshSummary } from '@/api/nonprofitTaxJ6Types'
+import type { J6ActionCapability, J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
+
+const RULES_CHANGED = 'nonprofit_tax_draft_rules_changed'
+const RULES_UNCHECKED = 'nonprofit_tax_draft_rules_unchecked'
 
 /**
- * Obálka konceptu po odpovědi serveru. U konceptu podle dřívějších pravidel úprava rozhodnutí sondu změny pravidel
- * vynechá (`rules_checked: false`, server náhled ani potvrzení nenabídne): u téhož konceptu platí poslední známý stav.
+ * Obálka konceptu po odpovědi serveru. Odpověď úpravy nezjišťuje zastarání podkladů (`source_stale: null`) a u konceptu
+ * podle dřívějších pravidel ani změnu pravidel (`rules_checked: false`, náhled a potvrzení server pak nenabídne s kódem
+ * `nonprofit_tax_draft_rules_unchecked`): u téhož konceptu a snímku podkladů platí poslední zjištěný stav. Jiný koncept
+ * nebo nový snímek (obnova) bere stav serveru.
  */
 export function mergeJ6Envelope(previous: J6DraftEnvelope | null, next: J6DraftEnvelope): J6DraftEnvelope {
-  if (next.capabilities?.rules_checked !== false || !previous || previous.draft?.id !== next.draft?.id) return next
-  const capabilities = next.capabilities
-  if (previous.capabilities?.can_refresh) {
-    return { ...next, capabilities: { ...capabilities, can_preview: false, can_confirm: false, can_refresh: capabilities.can_edit,
-      reason_code: 'nonprofit_tax_draft_rules_changed' } }
+  if (!previous || previous.draft?.id !== next.draft?.id || previous.draft?.source_input_hash !== next.draft?.source_input_hash) return next
+  let capabilities = next.capabilities
+  if (capabilities.source_stale == null && previous.capabilities?.source_stale === true) {
+    capabilities = { ...capabilities, source_stale: true }
   }
-  const ready = capabilities.can_edit && capabilities.source_complete
-  return { ...next, capabilities: { ...capabilities, can_preview: ready, can_confirm: ready } }
-}
-
-/** Souhrn obnovení podkladů zůstává až do další obnovy, resetu podkladů nebo jiného konceptu. */
-export function nextRefreshSummary(current: J6RefreshSummary | null, previous: J6DraftEnvelope | null, next: J6DraftEnvelope): J6RefreshSummary | null {
-  if (next.refresh) return next.refresh
-  const same = previous?.draft?.id === next.draft?.id && previous?.draft?.source_input_hash === next.draft?.source_input_hash
-  return same ? current : null
+  const actions = capabilities.actions
+  if (capabilities.rules_checked === false && actions) {
+    const known = previous.capabilities?.actions
+    const pick = (key: 'preview' | 'confirm'): J6ActionCapability => actions[key].code === RULES_UNCHECKED && known?.[key] ? known[key] : actions[key]
+    const merged = { ...actions, preview: pick('preview'), confirm: pick('confirm') }
+    capabilities = { ...capabilities, actions: merged, can_preview: merged.preview.allowed, can_confirm: merged.confirm.allowed,
+      reason_code: merged.preview.code === RULES_CHANGED ? RULES_CHANGED : capabilities.reason_code }
+  }
+  return capabilities === next.capabilities ? next : { ...next, capabilities }
 }

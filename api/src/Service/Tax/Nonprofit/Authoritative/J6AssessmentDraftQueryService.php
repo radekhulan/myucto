@@ -107,6 +107,13 @@ final readonly class J6AssessmentDraftQueryService
             static fn (array $row): array => ['source_id' => $row['source_id'], 'cost_id' => $row['cost_id']], $limit);
     }
 
+    /** Nevyřízené návrhy přenosu z obnovy konceptu (#451). */
+    public function proposalPage(J6DraftContext $context, ?array $after = null, int $limit = 100): array
+    {
+        return $this->page($context, $this->drafts->proposalPage($context->supplierId, $context->draftId, $after, $limit),
+            static fn (array $row): array => ['record_kind' => $row['record_kind'], 'record_key' => $row['record_key']], $limit);
+    }
+
     private function page(J6DraftContext $context, array $rows, callable $cursor, int $limit): array
     {
         $draft = $this->exact($context);

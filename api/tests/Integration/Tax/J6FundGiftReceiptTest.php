@@ -1064,6 +1064,64 @@ final class J6FundGiftReceiptTest extends TestCase
             '2026-01-01 – 2026-12-31. Nejdřív posouzení těchto období odvolejte');
     }
 
+    /**
+     * Náhled obnovy ohlásí dar, jehož volbu osvobození převzalo potvrzené zúčtování z jiného roku
+     * (cílové postavení ji nepřipouští), a potvrzení po obnově s novým posouzením daru skončí stejným zámkem, dokud se
+     * zúčtování neodvolá. Zdaněný dar (volba false) obnovu neblokuje.
+     */
+    public function testRestorePreviewReportsGiftLockedByReleaseInAnotherYearAndConfirmationAgrees(): void
+    {
+        $this->legalProfile(2025, 'narrow_vpp');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true)]);
+        $this->legalProfile(2025, 'non_vpp');
+
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $draft = $this->container->get(\MyInvoice\Repository\NonprofitTaxDraftRepository::class)->ownedByActor($this->supplier, $this->periods[2025], $this->actor);
+        $plan = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        self::assertSame([true, 1], [$plan['posture_changed'], $plan['counts']['blocking']]);
+        $restored = $drafts->restore($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], $plan['plan_hash'], null, null, $this->actor);
+        $restored = $drafts->resolveProposals($this->supplier, $this->periods[2025], $draft['id'], $restored['revision_no'],
+            [['record_kind' => 'decision', 'record_key' => 'line:' . $receipt]], [], $this->actor);
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'locked'),
+            '2026-01-01 – 2026-12-31');
+
+        // Zdaněný dar (volba false), jehož volbu také převzalo zúčtování 2026, cílové postavení připouští: obnova ho
+        // mezi blokující nezařadí.
+        $this->legalProfile(2025, 'narrow_vpp');
+        $taxed = $this->receive('2025-04-01', '200.00');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true), $this->receiptDecision($taxed, false)], 'with-taxed');
+        $taxedRelease = $this->lineOf($this->entryOf($this->post('2026-06-01', [['911', 'debit', '50.00'], ['648', 'credit', '50.00']])), '648');
+        $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true), $this->releaseDecision($taxedRelease, $taxed, false)], 'taxed-release');
+        $this->legalProfile(2025, 'non_vpp');
+        $draft = $this->container->get(\MyInvoice\Repository\NonprofitTaxDraftRepository::class)->ownedByActor($this->supplier, $this->periods[2025], $this->actor);
+        $plan = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        self::assertSame(1, $plan['counts']['blocking'], 'Blokuje jen dar se závaznou volbou osvobození.');
+    }
+
+    /**
+     * I přijetí, které historie ještě neposoudila, zamyká platné doložené zúčtování z jiného roku
+     * (assertReleases ho porovná s přijetím v potvrzované revizi). Náhled obnovy dar ohlásí jako blokující a potvrzení
+     * skončí stejným zámkem: náhled a potvrzení se shodují.
+     */
+    public function testRestorePreviewBlocksGiftWhoseUnassessedReceiptWasReleasedInAnotherYear(): void
+    {
+        $this->legalProfile(2025, 'narrow_vpp');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->confirm(2026, 'narrow_vpp', [$this->releaseDecision($release, $receipt, true, [], self::EVIDENCE)], 'documented');
+        $draft = $this->openDraft(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)]);
+        $this->legalProfile(2025, 'non_vpp');
+
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $plan = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        self::assertSame([true, 1], [$plan['posture_changed'], $plan['counts']['blocking']]);
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'non-vpp-receipt'),
+            '2026-01-01 – 2026-12-31');
+    }
+
     /** Zúčtování v roce přijetí nahrazuje potvrzovaná revize: oprava postavení ho nevypíše jako cizí období. */
     public function testCorrectedReceiptYearStatusCarriesItsOwnReleaseWithIt(): void
     {
@@ -1094,8 +1152,9 @@ final class J6FundGiftReceiptTest extends TestCase
             self::assertSame('nonprofit_tax_gift_election_locked', $failure->errorCode);
             self::assertStringNotContainsString('2026', $failure->getMessage(), 'Odvolané zúčtování už nic nečerpá.');
         }
-        // Bez doloženého profilu non_vpp se oprava postavení za výjimku nepovažuje.
-        $this->expectFailure('nonprofit_tax_gift_election_locked',
+        // Bez doloženého profilu non_vpp se oprava postavení za výjimku nepovažuje: postavení v rozporu s potvrzeným
+        // profilem VPP koncept nepřevezme (#451), takže se k zámku daru vůbec nedostane.
+        $this->expectFailure('nonprofit_tax_legal_profile_mismatch',
             fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'undocumented'));
     }
 
@@ -1121,7 +1180,8 @@ final class J6FundGiftReceiptTest extends TestCase
         $this->legalProfile(2025, 'narrow_vpp');
         $this->expectFailure('nonprofit_tax_gift_election_locked',
             fn () => $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false)], 'receipt-documented-vpp'));
-        $this->expectFailure('nonprofit_tax_gift_election_locked',
+        // Postavení non_vpp proti potvrzenému profilu VPP koncept nepřevezme (#451).
+        $this->expectFailure('nonprofit_tax_legal_profile_mismatch',
             fn () => $this->confirm(2025, 'non_vpp', [$this->receiptDecision($receipt, false)], 'receipt-undocumented-non-vpp'));
         self::assertNotSame(0, $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, true)], 'receipt-same')['id']);
     }
@@ -2120,10 +2180,31 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * M2: koncept podle BASE, jehož podklady podle nejnovějších pravidel nejdou sestavit (zápis modulu fondů bez události),
-     * potvrdit nejde a obnovení vrátí důvod z čtečky; koncept bez zmrazeného zdroje obnovení odmítne a rozhodnutí nechá.
+     * Věcný otisk obnovy (J6SourceFactProjection) musí znát každé pole řádku snímku: pole mimo výčet by obnova
+     * nepoznala jako změnu a převzala by rozhodnutí řádku, jehož význam se změnil (čerpání fondu podle pravidel fondu).
      */
-    public function testRefreshRefusesUnreadableSourcesAndUncapturedDraft(): void
+    public function testEverySnapshotRowFieldIsClassifiedForRestore(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->post('2025-06-20', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']]);
+        $this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']]);
+        $source = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer::class)->materializeCurrent($this->supplier, $this->periods[2025]);
+        $known = array_flip([...\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFactProjection::FACT_FIELDS,
+            ...\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFactProjection::IDENTITY_FIELDS, 'axes', 'provenance']);
+        $seen = [];
+        foreach ($this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::class)->manifestRows($this->supplier, $source->id) as $rows) {
+            foreach ($rows as $row) foreach (array_keys($row) as $key) $seen[$key] = true;
+        }
+        self::assertArrayHasKey('fund_release', $seen, 'Podklady musí obsahovat čerpání fondu (přijetí line:' . $receipt . ').');
+        self::assertSame([], array_keys(array_diff_key($seen, $known)), 'Pole řádku snímku mimo věcný otisk i identitu.');
+    }
+
+    /**
+     * Obnova konceptu podle dřívějších pravidel (dříve samostatné „Obnovit podklady“): nečitelné podklady odmítne důvodem
+     * čtečky; koncept bez zmrazeného zdroje obnovit jde, rozhodnutí ale nelze ověřit a čekají jako návrhy. Náhled
+     * i potvrzení takového konceptu hlásí totéž co obálka (koncept bez zdroje), ne změnu pravidel.
+     */
+    public function testRestoreRefusesUnreadableSourcesAndKeepsUncapturedDecisionsAsProposals(): void
     {
         $this->legalProfiles('narrow_vpp');
         $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
@@ -2131,31 +2212,61 @@ final class J6FundGiftReceiptTest extends TestCase
         $broken = $this->post('2025-12-30', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']], 'nonprofit_capital');
         self::assertTrue($this->container->get(J6RevisionRules::class)->draftRulesChanged($draft));
         $drafts = $this->container->get(J6AssessmentDraftService::class);
-        $this->expectFailure('nonprofit_tax_account_changed', fn () => $drafts->refreshCurrent($this->supplier, $this->periods[2025],
-            $draft['id'], $draft['revision_no'], $this->actor), 'nemá dohledatelnou událost');
+        $this->expectFailure('nonprofit_tax_account_changed', fn () => $drafts->restorePreview($this->supplier, $this->periods[2025],
+            $draft['id'], $draft['revision_no'], null, null, $this->actor), 'nemá dohledatelnou událost');
         $this->pdo->prepare('DELETE FROM journal_entries WHERE supplier_id=? AND id=?')->execute([$this->supplier, $this->entryOf($broken)]);
 
         $this->receive('2025-03-01', '1000.00');
         $this->pdo->prepare('UPDATE nonprofit_tax_drafts SET source_manifest_id=NULL WHERE supplier_id=? AND id=?')->execute([$this->supplier, $draft['id']]);
-        $this->expectFailure('nonprofit_tax_draft_source_not_captured', fn () => $drafts->refreshCurrent($this->supplier, $this->periods[2025],
-            $draft['id'], $draft['revision_no'], $this->actor));
-        // Náhled i potvrzení hlásí totéž co obálka (jen reset), ne změnu pravidel.
+        $draft['source_manifest_id'] = null;
         $this->expectFailure('nonprofit_tax_draft_source_not_captured', fn () => $this->container
             ->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService::class)->prepare($this->contextOf($draft, 2025)));
         $this->expectFailure('nonprofit_tax_draft_source_not_captured', fn () => $this->container->get(J6AssessmentConfirmationService::class)
             ->confirm($this->contextOf($draft, 2025), 'uncaptured-' . $this->supplier, self::EVIDENCE, null));
+        $actions = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftAvailability::evaluate($this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate::class)
+            ->state($this->supplier, $this->periods[2025], $draft, true, false));
+        self::assertSame(['nonprofit_tax_draft_source_not_captured', true], [$actions['preview']['code'], $actions['restore']['allowed']]);
+        $preview = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        self::assertSame(1, $preview['counts']['unverified']);
         $kept = $this->pdo->prepare('SELECT COUNT(*) FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=?');
         $kept->execute([$this->supplier, $draft['id']]);
-        self::assertSame(1, (int) $kept->fetchColumn());
+        self::assertSame(1, (int) $kept->fetchColumn(), 'Náhled obnovy koncept nemění.');
     }
 
     /**
-     * M1/M2/M3: koncept podle BASE v období, jehož podklady dnes obsahují řádky fondu, náhled ani potvrzení nepustí
-     * (409 nonprofit_tax_draft_rules_changed). Obnovení podkladů ponechá rozhodnutí nezměněných řádků, zahodí rozhodnutí
-     * řádku, který nově nese vazbu zúčtování fondu, přijetí čeká na posouzení; potom se koncept potvrdí. Druhé obnovení
-     * už odmítne (podklady odpovídají platným pravidlům).
+     * Oba toky v jedné obnově. Koncept podle BASE s řádky fondu a zároveň změněné postavení profilu:
+     * obnova převezme koncept na platná pravidla i nové postavení najednou, rozhodnutí bez voleb převezme a volby
+     * nabídne; po vyřízení se koncept potvrdí s novým postavením podle platných pravidel.
      */
-    public function testEarlierRulesDraftWithFundRowsIsRefreshedKeepingDecisions(): void
+    public function testEarlierRulesDraftWithChangedPostureIsRestoredInOneStep(): void
+    {
+        $this->legalProfile(2025, 'narrow_vpp');
+        $revenue = $this->lineOf($this->entryOf($this->post('2025-02-01', [['221', 'debit', '400.00'], ['602', 'credit', '400.00']])), '602');
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $draft = $this->openDraft(2025, 'narrow_vpp', [['source_id' => 'line:' . $revenue, 'payload' => ['title' => 'business', 'evidence' => self::EVIDENCE]]],
+            $this->baseRulesContainer());
+        self::assertTrue($this->container->get(J6RevisionRules::class)->draftRulesChanged($draft));
+        $this->legalProfile(2025, 'non_vpp');
+
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $preview = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        self::assertSame([true, 1], [$preview['posture_changed'], $preview['counts']['carried']]);
+        $restored = $drafts->restore($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], $preview['plan_hash'], null, null, $this->actor);
+        self::assertSame(J6SourceRules::LATEST, J6SourceRules::forDraft($restored, $this->container->get(NonprofitTaxSnapshotManifestRepository::class), false));
+        self::assertSame('non_vpp', $restored['header']['profile']['kind']);
+        self::assertFalse($this->container->get(J6RevisionRules::class)->draftRulesChanged($restored));
+        $restored = $drafts->patchDecisions($this->supplier, $this->periods[2025], $restored['id'], $restored['revision_no'],
+            [$this->receiptDecision($receipt, false)], [], $this->actor);
+        self::assertNotSame(0, $this->confirmDraft($restored, 2025, 'restored-posture-rules'));
+    }
+
+    /**
+     * M1/M2/M3 nad jednou obnovou: koncept podle BASE v období, jehož podklady dnes obsahují řádky fondu, náhled ani
+     * potvrzení nepustí (409 nonprofit_tax_draft_rules_changed) a příznaky akcí v API říkají totéž. Obnova převezme
+     * rozhodnutí nezměněného řádku, rozhodnutí řádku, který nově nese vazbu zúčtování fondu, čeká jako návrh; přijetí
+     * čeká na posouzení. Po vyřízení návrhu se koncept potvrdí podle platných pravidel.
+     */
+    public function testEarlierRulesDraftWithFundRowsIsRestoredKeepingDecisions(): void
     {
         $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
         $receipt = $this->receive('2025-03-01', '1000.00');
@@ -2163,28 +2274,36 @@ final class J6FundGiftReceiptTest extends TestCase
         $draft = $this->openDraft(2025, 'broad_vpp', [$this->costDecision($cost, 40000),
             ['source_id' => 'line:' . $release, 'payload' => ['title' => 'nonbusiness', 'evidence' => self::EVIDENCE]]], $this->baseRulesContainer());
         self::assertTrue($this->container->get(J6RevisionRules::class)->draftRulesChanged($draft));
+        $gate = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate::class);
+        $actions = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftAvailability::evaluate($gate->state($this->supplier, $this->periods[2025], $draft, true, false));
+        self::assertSame(['nonprofit_tax_draft_rules_changed', 'nonprofit_tax_draft_rules_changed', true],
+            [$actions['preview']['code'], $actions['confirm']['code'], $actions['restore']['allowed']]);
+        self::assertNull($gate->state($this->supplier, $this->periods[2025], $draft, true, false, probeRules: false)['rules_changed'],
+            'Bez sondy (odpověď úpravy) se změna pravidel nezjišťuje.');
         $context = $this->contextOf($draft, 2025);
         $this->expectFailure('nonprofit_tax_draft_rules_changed', fn () => $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService::class)->prepare($context));
         $this->expectFailure('nonprofit_tax_draft_rules_changed', fn () => $this->container->get(J6AssessmentConfirmationService::class)
             ->confirm($context, 'rules-changed-' . $this->supplier, self::EVIDENCE, null));
 
         $drafts = $this->container->get(J6AssessmentDraftService::class);
-        $result = $drafts->refreshCurrent($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], $this->actor);
-        self::assertSame(['decision' => 1, 'link' => 0, 'pool' => 0, 'activity' => 1], $result['summary']['kept']);
-        self::assertSame(['decision' => 1, 'link' => 0, 'pool' => 0], $result['summary']['discarded']);
-        self::assertSame([['kind' => 'decision', 'id' => 'line:' . $release]], $result['summary']['discarded_records']);
-        self::assertFalse($result['summary']['truncated']);
-        $refreshed = $result['draft'];
-        self::assertSame(J6SourceRules::LATEST, J6SourceRules::forDraft($refreshed, $this->container->get(NonprofitTaxSnapshotManifestRepository::class), false));
-        self::assertSame($draft['header'], $refreshed['header'], 'Profil konceptu zůstává.');
-        $kept = $this->container->get(\MyInvoice\Repository\NonprofitTaxDraftRepository::class)->page($this->supplier, $draft['id'], 'decision');
-        self::assertSame(['line:' . $cost], array_column($kept, 'source_id'));
-        $this->expectFailure('nonprofit_tax_draft_rules_unchanged', fn () => $drafts->refreshCurrent($this->supplier, $this->periods[2025],
-            $refreshed['id'], $refreshed['revision_no'], $this->actor));
+        $preview = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        self::assertSame([1, 1, 1, false], [$preview['counts']['carried'], $preview['counts']['changed'], $preview['counts']['activity_carried'],
+            $preview['posture_changed']]);
+        $restored = $drafts->restore($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], $preview['plan_hash'], null, null, $this->actor);
+        self::assertSame(J6SourceRules::LATEST, J6SourceRules::forDraft($restored, $this->container->get(NonprofitTaxSnapshotManifestRepository::class), false));
+        self::assertSame($draft['header']['profile'], $restored['header']['profile'], 'Postavení konceptu zůstává.');
+        $repository = $this->container->get(\MyInvoice\Repository\NonprofitTaxDraftRepository::class);
+        self::assertSame(['line:' . $cost], array_column($repository->page($this->supplier, $draft['id'], 'decision'), 'source_id'));
+        self::assertSame(['line:' . $release], array_column($repository->proposalPage($this->supplier, $draft['id']), 'record_key'));
+        $actions = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftAvailability::evaluate($gate->state($this->supplier, $this->periods[2025], $restored, true, false));
+        self::assertSame([false, 'nonprofit_tax_draft_proposals_pending'], [$gate->state($this->supplier, $this->periods[2025], $restored, true, false)['rules_changed'],
+            $actions['preview']['code']]);
 
-        $refreshed = $drafts->patchDecisions($this->supplier, $this->periods[2025], $refreshed['id'], $refreshed['revision_no'],
+        $restored = $drafts->resolveProposals($this->supplier, $this->periods[2025], $restored['id'], $restored['revision_no'],
+            [], [['record_kind' => 'decision', 'record_key' => 'line:' . $release]], $this->actor);
+        $restored = $drafts->patchDecisions($this->supplier, $this->periods[2025], $restored['id'], $restored['revision_no'],
             [$this->receiptDecision($receipt, true), $this->releaseDecision($release, $receipt, true)], [], $this->actor);
-        $id = $this->confirmDraft($refreshed, 2025, 'refreshed');
+        $id = $this->confirmDraft($restored, 2025, 'restored');
         $rows = $this->rows(['supplier_id' => $this->supplier, 'id' => $id, 'period_id' => $this->periods[2025]]);
         self::assertSame('receipt', $rows['line:' . $receipt]['kind']);
         self::assertArrayHasKey('fund_release', $rows['line:' . $release]);
@@ -2204,11 +2323,12 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * M2: obnovení odmítne koncept cizího uživatele, zastaralou revizi konceptu a uzamčené období. Vazba financování
-     * zůstane jen se zdrojem i nákladem beze změny, fond financování jen s kotvou i všemi členy beze změny. Seznam
-     * zahozených rozhodnutí má nejvýše 500 položek, počty jsou úplné.
+     * M2 nad obnovou: obnova odmítne koncept cizího uživatele, zastaralou revizi konceptu a uzamčené období. Fond
+     * financování se převezme jen se všemi členy beze změny, vazba financování jen se zdrojem i nákladem beze změny
+     * a mimo fond k revizi (vazba ze zdroje ve fondu příjmů k revizi čeká s fondem). Ostatní (i 501 rozhodnutí
+     * zaniklých řádků) čeká jako návrh přenosu, nic se tiše nezahodí.
      */
-    public function testRefreshKeepsOnlyRecordsOnUnchangedRowsAndRefusesForeignStaleOrLockedDraft(): void
+    public function testRestoreKeepsOnlyRecordsOnUnchangedRowsAndRefusesForeignStaleOrLockedDraft(): void
     {
         $cost = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
         $release = $this->lineOf($this->entryOf($this->post('2025-06-20', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
@@ -2231,25 +2351,22 @@ final class J6FundGiftReceiptTest extends TestCase
             'revenue', 'line:' . $cost, ['line:' . $cost, 'line:' . $release], [], $this->actor);
 
         $drafts = $this->container->get(J6AssessmentDraftService::class);
-        $refresh = fn (int $revision, ?int $actor = null): array => $drafts->refreshCurrent($this->supplier, $this->periods[2025],
-            $draft['id'], $revision, $actor ?? $this->actor);
-        $this->expectFailure('nonprofit_tax_draft_not_found', fn () => $refresh($draft['revision_no'], $this->actor + 1000));
-        $this->expectFailure('nonprofit_tax_draft_changed', fn () => $refresh($draft['revision_no'] - 1));
+        $preview = fn (int $revision, ?int $actor = null): array => $drafts->restorePreview($this->supplier, $this->periods[2025],
+            $draft['id'], $revision, null, null, $actor ?? $this->actor);
+        $this->expectFailure('nonprofit_tax_draft_not_found', fn () => $preview($draft['revision_no'], $this->actor + 1000));
+        $this->expectFailure('nonprofit_tax_draft_changed', fn () => $preview($draft['revision_no'] - 1));
         $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
-        $this->expectFailure('nonprofit_tax_period_locked', fn () => $refresh($draft['revision_no']));
+        $this->expectFailure('nonprofit_tax_period_locked', fn () => $preview($draft['revision_no']));
         $this->pdo->prepare("UPDATE accounting_periods SET status='open' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2025]]);
 
-        $summary = $refresh($draft['revision_no'])['summary'];
-        self::assertSame(['decision' => 1, 'link' => 1, 'pool' => 1, 'activity' => 1], $summary['kept']);
-        self::assertSame(['decision' => 501, 'link' => 1, 'pool' => 1], $summary['discarded']);
-        self::assertTrue($summary['truncated']);
-        self::assertCount(500, $summary['discarded_records']);
+        $plan = $preview($draft['revision_no']);
+        self::assertSame(['carried' => 1, 'vanished' => 501, 'pool_carried' => 1, 'pool_review' => 1, 'link_carried' => 0, 'link_review' => 2],
+            array_intersect_key($plan['counts'], array_flip(['carried', 'vanished', 'link_carried', 'link_review', 'pool_carried', 'pool_review'])));
+        $drafts->restore($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], $plan['plan_hash'], null, null, $this->actor);
         $repository = $this->container->get(\MyInvoice\Repository\NonprofitTaxDraftRepository::class);
-        self::assertSame(['line:' . $cost . ':line:' . $cost], array_map(static fn (array $row): string => $row['source_id'] . ':' . $row['cost_id'],
-            $repository->fundingLinkPage($this->supplier, $draft['id'])));
+        self::assertSame([], $repository->fundingLinkPage($this->supplier, $draft['id']));
         self::assertSame(['expense'], array_column($repository->fundingPoolPage($this->supplier, $draft['id']), 'pool_kind'));
-        self::assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM nonprofit_tax_draft_funding_members
-            WHERE supplier_id={$this->supplier} AND draft_id={$draft['id']} AND pool_kind='revenue'")->fetchColumn(), 'Členy zahozeného fondu smaže cizí klíč.');
+        self::assertSame(504, $repository->pendingProposals($this->supplier, $draft['id']), 'Zaniklá rozhodnutí, vazby i fond čekají jako návrhy.');
     }
 
     /** M4: posouzení potvrzené podle BASE v otevřeném roce s řádky fondu zastará (potvrdí se znovu). */

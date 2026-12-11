@@ -82,6 +82,59 @@ final class J6NonprofitTaxHttpTest extends TestCase
             ? $content : json_decode($content, true, 512, JSON_THROW_ON_ERROR)];
     }
 
+    /** Review 2/8: routy obnovy a návrhů – právo zápisu, vlastník, meze těla a obálka s příznaky akcí. */
+    public function testRestoreAndProposalRoutesEnforceWriteOwnerAndBounds(): void
+    {
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = ['expected_revision' => $draft['revision_no']];
+        [$status] = $this->http('POST', $path . '/restore-preview', $revision, permissions: ['accounting' => 1]);
+        self::assertSame(403, $status);
+        [$status, $preview] = $this->http('POST', $path . '/restore-preview', $revision);
+        self::assertSame(200, $status, json_encode($preview));
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $preview['plan_hash']);
+        [$status] = $this->http('GET', $path . '/restore-previews/' . str_repeat('a', 64) . '/carried');
+        self::assertSame(404, $status);
+        [$status] = $this->http('GET', $path . '/restore-previews/' . $preview['preview_token'] . '/carried', actor: $this->actor + 1000000);
+        self::assertSame(404, $status);
+        [$status] = $this->http('GET', $path . '/restore-previews/' . $preview['preview_token'] . '/unknown_kind');
+        self::assertSame(400, $status);
+        [$status] = $this->http('POST', $path . '/restore', $revision + ['plan_hash' => 'x']);
+        self::assertSame(400, $status);
+        [$status] = $this->http('POST', $path . '/proposals/resolve', $revision + ['dismiss' => array_fill(0, 501, ['record_kind' => 'decision', 'record_key' => 'line:1'])]);
+        self::assertSame(400, $status);
+        [$status, $restored] = $this->http('POST', $path . '/restore', $revision + ['plan_hash' => $preview['plan_hash']]);
+        self::assertSame(200, $status, json_encode($restored));
+        self::assertSame(['open', 'restore', 'reset', 'pin', 'preview', 'confirm', 'resolve'], array_keys($restored['capabilities']['actions']));
+        self::assertSame([0, null], [$restored['capabilities']['pending_proposals'], $restored['capabilities']['source_stale']]);
+        // Zastarání z otisku podkladů, který spočítal přehled období (bez druhého průchodu podkladů).
+        [$status, $current] = $this->http('GET', $this->base() . '/draft');
+        self::assertSame([200, false], [$status, $current['capabilities']['source_stale']]);
+        [$status, $current] = $this->http('GET', $this->base() . '/draft', query: ['current_input_hash' => $restored['draft']['source_input_hash']]);
+        self::assertSame([200, false, true], [$status, $current['capabilities']['source_stale'], $current['capabilities']['actions']['preview']['allowed']]);
+        [$status, $current] = $this->http('GET', $path, query: ['current_input_hash' => str_repeat('0', 64)]);
+        self::assertSame([200, true, 'nonprofit_tax_draft_source_stale', false], [$status, $current['capabilities']['source_stale'],
+            $current['capabilities']['actions']['preview']['code'], $current['capabilities']['can_confirm']]);
+        [$status] = $this->http('GET', $this->base() . '/draft', query: ['current_input_hash' => 'x']);
+        self::assertSame(400, $status);
+        $empty = (new AccountingPeriodRepository($this->db))->create($this->supplier, 2025, '2025-01-01', '2025-12-31');
+        [$status] = $this->http('GET', '/periods/' . $empty . '/nonprofit-tax/draft', query: ['current_input_hash' => 'x']);
+        self::assertSame(400, $status, 'Neplatný otisk i bez konceptu.');
+        // Bez otisku (jiný klient API) server zastarání spočítá sám: příznak i odmítnutí náhledu sedí.
+        $account = $this->pdo->prepare("SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('602','221') ORDER BY account_code");
+        $account->execute([$this->supplier]);
+        [$bank, $revenue] = array_map('intval', $account->fetchAll(PDO::FETCH_COLUMN));
+        $this->container->get(JournalEntryRepository::class)->insert(['supplier_id' => $this->supplier, 'period_id' => $this->period,
+            'entry_date' => '2026-06-01', 'source_type' => 'manual', 'description' => 'Synthetic stale source',
+            'posted_at' => '2026-06-01 12:00:00', 'posted_by' => $this->actor], [['account_id' => $revenue, 'side' => 'credit', 'amount' => '1.00'],
+                ['account_id' => $bank, 'side' => 'debit', 'amount' => '1.00']]);
+        [$status, $stale] = $this->http('GET', $path);
+        self::assertSame([200, true, false, 'nonprofit_tax_draft_source_stale'], [$status, $stale['capabilities']['source_stale'],
+            $stale['capabilities']['actions']['preview']['allowed'], $stale['capabilities']['actions']['preview']['code']]);
+        [$status, $proposals] = $this->http('GET', $path . '/proposals');
+        self::assertSame([200, []], [$status, $proposals['rows']]);
+    }
+
     private function base(): string { return '/periods/' . $this->period . '/nonprofit-tax'; }
     private function profile(): array { return ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy HTTP']; }
     private function open(): array
@@ -297,17 +350,16 @@ final class J6NonprofitTaxHttpTest extends TestCase
 
     /**
      * M1/M2: koncept zachycený podle pravidel bez fondu (stav před nasazením) v období, kam pak přibyl dar na fond, obálka
-     * označí `nonprofit_tax_draft_rules_changed` s nabídkou obnovení místo náhledu; náhled vrátí 409. Obnovení vrátí
-     * souhrn a koncept podle platných pravidel; ten už obnovit nejde.
+     * označí `nonprofit_tax_draft_rules_changed` a nabídne obnovu konceptu místo náhledu; náhled vrátí 409. Odpověď úpravy
+     * pravidla neověřuje a náhled nenabídne (`rules_unchecked`). Obnova vrátí koncept podle platných pravidel. Koncept podle
+     * dřívějších pravidel v období bez fondu se nehlásí jako zastaralý (otisk podkladů ve verzi pravidel snímku).
      */
-    public function testEarlierRulesDraftOffersRefreshInsteadOfPreview(): void
+    public function testEarlierRulesDraftOffersRestoreInsteadOfPreview(): void
     {
         $opened = $this->open();
         $draft = $opened['draft'];
         $path = $this->base() . '/drafts/' . $draft['id'];
-        self::assertFalse($opened['capabilities']['can_refresh']);
-        [$status, $body] = $this->http('POST', $path . '/refresh', ['expected_revision' => $draft['revision_no']]);
-        self::assertSame([409, 'nonprofit_tax_draft_rules_unchanged'], [$status, $body['error']['code']]);
+        self::assertSame([null, true], [$opened['capabilities']['reason_code'], $opened['capabilities']['actions']['restore']['allowed']]);
         [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => []]);
         self::assertSame([200, true], [$status, $patched['capabilities']['rules_checked']], 'Koncept podle platných pravidel sondu nepotřebuje.');
         $draft = $patched['draft'];
@@ -321,7 +373,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
             ->execute([$base->id, $base->inputHash, $this->supplier, $draft['id']]);
         [$status, $body] = $this->http('GET', $path);
         self::assertSame(200, $status, json_encode($body));
-        self::assertSame([false, null, true], [$body['capabilities']['can_refresh'], $body['capabilities']['reason_code'], $body['capabilities']['can_preview']],
+        self::assertSame([false, null, true], [$body['capabilities']['source_stale'], $body['capabilities']['reason_code'], $body['capabilities']['can_preview']],
             'Koncept podle dřívějších pravidel v období bez fondu se potvrdí beze změny.');
 
         $accounts = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','911')");
@@ -334,26 +386,157 @@ final class J6NonprofitTaxHttpTest extends TestCase
              ['account_id' => (int) $accounts['911'], 'side' => 'credit', 'amount' => '500.00']]);
         [$status, $body] = $this->http('GET', $path);
         self::assertSame(200, $status, json_encode($body));
-        self::assertSame([true, 'nonprofit_tax_draft_rules_changed', false, false],
-            [$body['capabilities']['can_refresh'], $body['capabilities']['reason_code'], $body['capabilities']['can_preview'], $body['capabilities']['can_confirm']]);
+        self::assertSame([true, 'nonprofit_tax_draft_rules_changed', false, false, 'nonprofit_tax_draft_rules_changed'],
+            [$body['capabilities']['actions']['restore']['allowed'], $body['capabilities']['reason_code'], $body['capabilities']['can_preview'],
+                $body['capabilities']['can_confirm'], $body['capabilities']['actions']['confirm']['code']]);
         self::assertTrue($body['capabilities']['rules_checked']);
         // Úprava rozhodnutí podklady nemění: sondu (průchod podkladů roku) vynechá a klient ponechá poslední stav.
         [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => []]);
         self::assertSame(200, $status, json_encode($patched));
-        self::assertSame([false, false, false], [$patched['capabilities']['rules_checked'], $patched['capabilities']['can_refresh'], $patched['capabilities']['can_preview']]);
+        self::assertSame([false, false, 'nonprofit_tax_draft_rules_unchecked'], [$patched['capabilities']['rules_checked'],
+            $patched['capabilities']['can_preview'], $patched['capabilities']['actions']['preview']['code']]);
         $draft = $patched['draft'];
         [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
         self::assertSame([409, 'nonprofit_tax_draft_rules_changed'], [$status, $preview['error']['code']]);
-        [$status] = $this->http('POST', $path . '/refresh', ['expected_revision' => $draft['revision_no']], permissions: ['accounting' => 1]);
+        $revision = ['expected_revision' => $draft['revision_no']];
+        [$status] = $this->http('POST', $path . '/restore-preview', $revision, permissions: ['accounting' => 1]);
         self::assertSame(403, $status);
+        [$status, $plan] = $this->http('POST', $path . '/restore-preview', $revision);
+        self::assertSame([200, 1], [$status, $plan['counts']['new'] ?? null], json_encode($plan));
+        [$status, $restored] = $this->http('POST', $path . '/restore', $revision + ['plan_hash' => $plan['plan_hash']]);
+        self::assertSame(200, $status, json_encode($restored));
+        self::assertSame($draft['revision_no'] + 1, $restored['draft']['revision_no']);
+        self::assertSame([null, true, false], [$restored['capabilities']['reason_code'], $restored['capabilities']['rules_checked'],
+            $restored['capabilities']['source_stale'] ?? false]);
+    }
 
-        [$status, $refreshed] = $this->http('POST', $path . '/refresh', ['expected_revision' => $draft['revision_no']]);
-        self::assertSame(200, $status, json_encode($refreshed));
-        self::assertSame($draft['revision_no'] + 1, $refreshed['draft']['revision_no']);
-        self::assertSame(['decision' => 0, 'link' => 0, 'pool' => 0, 'activity' => 0], $refreshed['refresh']['kept']);
-        self::assertSame([false, null], [$refreshed['capabilities']['can_refresh'], $refreshed['capabilities']['reason_code']]);
-        [$status, $body] = $this->http('POST', $path . '/refresh', ['expected_revision' => $refreshed['draft']['revision_no']]);
-        self::assertSame([409, 'nonprofit_tax_draft_rules_unchanged'], [$status, $body['error']['code']]);
+    /** #402 krok 2, A13: převzetí profilu přes HTTP, připnutí revize a jeho práva. */
+    public function testResetWithoutPostureAndWithoutLegalProfileIsRejectedWithoutWriting(): void
+    {
+        [$status, $opened] = $this->http('POST', $this->base() . '/draft', ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
+        self::assertSame(200, $status, json_encode($opened));
+        $path = $this->base() . '/drafts/' . $opened['draft']['id'];
+        [$status, $reset] = $this->http('POST', $path . '/reset', ['expected_revision' => $opened['draft']['revision_no']]);
+        self::assertSame(422, $status, json_encode($reset));
+        self::assertSame('nonprofit_tax_facts_incomplete', $reset['error']['code']);
+        [$status, $after] = $this->http('GET', $path);
+        self::assertSame(200, $status, json_encode($after));
+        self::assertSame($opened['draft']['revision_no'], $after['draft']['revision_no']);
+        self::assertEquals(['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy'], $after['draft']['header']['profile']);
+    }
+
+    public function testLegalProfileIsAdoptedPinnedAndGuardedOverHttp(): void
+    {
+        [$status, $empty] = $this->http('GET', $this->base() . '/draft');
+        self::assertSame(200, $status);
+        self::assertSame(['state' => null, 'current' => null, 'pinned' => null, 'pinnable' => false, 'svj_module' => false], $empty['legal_profile']);
+        // Bez profilu ani postavení v těle: chybí doložené postavení.
+        [$status, $missing] = $this->http('POST', $this->base() . '/draft');
+        self::assertSame(422, $status, json_encode($missing));
+        self::assertSame('nonprofit_tax_facts_incomplete', $missing['error']['code']);
+        // Cizí nebo neexistující období: čtení konceptu zůstává 200 bez konceptu, chyba profilu jen ve stavu.
+        [$status, $foreign] = $this->http('GET', '/periods/999999999/nonprofit-tax/draft');
+        self::assertSame(200, $status, json_encode($foreign));
+        self::assertNull($foreign['draft']);
+        self::assertSame('nonprofit_legal_profile_period_not_found', $foreign['legal_profile']['error']['code']);
+
+        $legal = $this->confirmLegalProfile('narrow_vpp', 'association', 0, 'http-legal-1');
+        [$status, $empty] = $this->http('GET', $this->base() . '/draft');
+        self::assertSame(['id' => $legal['id'], 'revision_no' => 1, 'kind' => 'narrow_vpp', 'entity_type' => 'association'], $empty['legal_profile']['current']);
+
+        [$status, $mismatch] = $this->http('POST', $this->base() . '/draft', ['profile' => ['kind' => 'broad_vpp', 'evidence' => 'Syntetické']]);
+        self::assertSame(422, $status);
+        self::assertSame('nonprofit_tax_legal_profile_mismatch', $mismatch['error']['code']);
+        $count = $this->pdo->prepare('SELECT COUNT(*) FROM nonprofit_tax_drafts WHERE supplier_id=?');
+        $count->execute([$this->supplier]);
+        self::assertSame(0, (int) $count->fetchColumn());
+
+        [$status, $opened] = $this->http('POST', $this->base() . '/draft');
+        self::assertSame(200, $status, json_encode($opened));
+        self::assertEquals(['kind' => 'narrow_vpp', 'evidence' => 'Synthetic statutes'], $opened['draft']['header']['profile']);
+        self::assertEquals(['id' => $legal['id'], 'revision_no' => 1, 'record_hash' => $legal['record_hash']], $opened['draft']['header']['legal_profile']);
+        self::assertSame('pinned_current', $opened['legal_profile']['state']);
+
+        $this->confirmLegalProfile('narrow_vpp', 'association', 1, 'http-legal-2');
+        $pinPath = $this->base() . '/drafts/' . $opened['draft']['id'] . '/legal-profile';
+        $body = ['expected_revision' => $opened['draft']['revision_no']];
+        foreach (['bearer', ''] as $auth) {
+            [$status, $denied] = $this->http('POST', $pinPath, $body, auth: $auth);
+            self::assertSame(403, $status);
+            self::assertSame('nonprofit_tax_session_only', $denied['error']['code']);
+        }
+        [$status] = $this->http('POST', $pinPath, $body, permissions: ['accounting' => 1]);
+        self::assertSame(403, $status);
+        [$status] = $this->http('POST', $pinPath, $body, csrf: false);
+        self::assertSame(403, $status);
+        [$status] = $this->http('POST', $pinPath, $body, actor: $this->actor + 100000);
+        self::assertSame(404, $status);
+        [$status] = $this->http('POST', $pinPath, $body + ['profile' => $this->profile()]);
+        self::assertSame(400, $status);
+        foreach ([(string) $body['expected_revision'], 0] as $invalid) {
+            [$status] = $this->http('POST', $pinPath, ['expected_revision' => $invalid]);
+            self::assertSame(400, $status);
+        }
+        [$status, $outdated] = $this->http('GET', $this->base() . '/drafts/' . $opened['draft']['id']);
+        self::assertSame('pinned_same_kind_outdated', $outdated['legal_profile']['state']);
+        self::assertSame(1, $outdated['legal_profile']['pinned']['revision_no']);
+        self::assertSame(2, $outdated['legal_profile']['current']['revision_no']);
+
+        [$status, $pinned] = $this->http('POST', $pinPath, $body);
+        self::assertSame(200, $status, json_encode($pinned));
+        self::assertSame('pinned_current', $pinned['legal_profile']['state']);
+        self::assertSame($opened['draft']['revision_no'] + 1, $pinned['draft']['revision_no']);
+        [$status, $stale] = $this->http('POST', $pinPath, $body);
+        self::assertSame(409, $status);
+        self::assertSame('nonprofit_tax_draft_changed', $stale['error']['code']);
+
+        // Skutečná změna postavení: připnout nejde, reset bez postavení v těle převezme nový profil.
+        $this->confirmLegalProfile('broad_vpp', 'public_benefit_company', 2, 'http-legal-3');
+        [$status, $conflict] = $this->http('POST', $pinPath, ['expected_revision' => $pinned['draft']['revision_no']]);
+        self::assertSame(409, $status);
+        self::assertSame('nonprofit_tax_legal_profile_conflict', $conflict['error']['code']);
+        [$status, $preview] = $this->http('POST', $this->base() . '/drafts/' . $opened['draft']['id'] . '/preview', ['expected_revision' => $pinned['draft']['revision_no']]);
+        self::assertSame(409, $status);
+        self::assertSame('nonprofit_tax_legal_profile_conflict', $preview['error']['code']);
+        [$status, $reset] = $this->http('POST', $this->base() . '/drafts/' . $opened['draft']['id'] . '/reset', ['expected_revision' => $pinned['draft']['revision_no']]);
+        self::assertSame(200, $status, json_encode($reset));
+        self::assertSame('broad_vpp', $reset['draft']['header']['profile']['kind']);
+        self::assertSame(3, $reset['draft']['header']['legal_profile']['revision_no']);
+        self::assertSame('pinned_current', $reset['legal_profile']['state']);
+
+        // Modul SVJ zapnutý po potvrzení profilu jiného postavení: profil nejde doložit. Čtení a provedená
+        // mutace konceptu vrací stav `unavailable` s kódem chyby (ne 500), náhled chybu vrátí jako 4xx.
+        (new \MyInvoice\Repository\Property\PropertyProfileRepository($this->db))->save($this->supplier, ['expected_revision' => 0,
+            'effective_from' => '2026-01-01T00:00:00Z', 'effective_to' => null, 'enabled' => true, 'reason' => 'Synthetic SVJ module',
+            'title_ref' => 'Synthetic legal title', 'idempotency_key' => 'http-svj-' . $this->supplier], $this->actor);
+        $draftPath = $this->base() . '/drafts/' . $opened['draft']['id'];
+        [$status, $read] = $this->http('GET', $draftPath);
+        self::assertSame(200, $status, json_encode($read));
+        self::assertSame('unavailable', $read['legal_profile']['state']);
+        self::assertSame('nonprofit_dppo_legal_profile_invalid', $read['legal_profile']['error']['code']);
+        [$status, $patched] = $this->http('PATCH', $draftPath . '/activities', ['expected_revision' => $reset['draft']['revision_no'],
+            'upserts' => [['activity_kind_id' => 'synthetic-http-activity', 'payload' => ['kind' => 'nonbusiness']]], 'deletes' => []]);
+        self::assertSame(200, $status, json_encode($patched));
+        self::assertSame($reset['draft']['revision_no'] + 1, $patched['draft']['revision_no']);
+        self::assertSame('unavailable', $patched['legal_profile']['state']);
+        [$status, $blocked] = $this->http('POST', $draftPath . '/preview', ['expected_revision' => $patched['draft']['revision_no']]);
+        self::assertSame(422, $status);
+        self::assertSame('nonprofit_dppo_legal_profile_invalid', $blocked['error']['code']);
+        // Nový koncept ani reset postavení z nedoložitelného profilu nepřevezmou: 422 s důvodem, koncept beze změny.
+        [$status, $reopen] = $this->http('POST', $this->base() . '/draft');
+        self::assertSame([422, 'nonprofit_dppo_legal_profile_invalid'], [$status, $reopen['error']['code']]);
+        [$status, $failedReset] = $this->http('POST', $draftPath . '/reset', ['expected_revision' => $patched['draft']['revision_no']]);
+        self::assertSame([422, 'nonprofit_dppo_legal_profile_invalid'], [$status, $failedReset['error']['code']]);
+        [$status, $unchanged] = $this->http('GET', $draftPath);
+        self::assertSame($patched['draft']['revision_no'], $unchanged['draft']['revision_no']);
+    }
+
+    private function confirmLegalProfile(string $kind, string $entity, int $expected, string $key): array
+    {
+        return (new \MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->period,
+            ['expected_revision' => $expected, 'idempotency_key' => $key . '-' . $this->supplier, 'reason' => 'Synthetic review',
+                'profile' => ['kind' => $kind, 'entity_type' => $entity, 'main_activity_nonbusiness' => true,
+                    'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
     }
 
     private function dml(): array

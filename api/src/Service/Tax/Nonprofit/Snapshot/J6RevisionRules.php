@@ -60,6 +60,12 @@ final class J6RevisionRules
             ? J6SourceRules::LATEST : J6SourceRules::BASE;
     }
 
+    /** Verze pravidel, podle které vznikl zmrazený snímek konceptu (bez sondy podkladů). */
+    public function capturedRules(array $draft, bool $currentRead = false): string
+    {
+        return J6SourceRules::forDraft($draft, $this->manifests, $currentRead);
+    }
+
     /**
      * Pravidla, ve kterých se ověřuje rozepsaný koncept (náhled i potvrzení).
      *
@@ -74,8 +80,14 @@ final class J6RevisionRules
         if ((int) ($draft['source_manifest_id'] ?? 0) <= 0) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_source_not_captured', 'Koncept nemá neměnný stránkovaný zdroj.', 409);
         }
-        throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_rules_changed',
-            'Podklady konceptu vznikly podle dřívějších pravidel a období dnes obsahuje řádky fondu. Obnovte podklady konceptu.', 409);
+        throw self::rulesChangedError();
+    }
+
+    /** Jedna chyba pro příznak akce (J6DraftAvailability) i pro odmítnutí náhledu a potvrzení. */
+    public static function rulesChangedError(): NonprofitTaxAssessmentException
+    {
+        return new NonprofitTaxAssessmentException('nonprofit_tax_draft_rules_changed',
+            'Podklady konceptu vznikly podle dřívějších pravidel a období dnes obsahuje řádky fondu. Obnovte koncept.', 409);
     }
 
     /**
