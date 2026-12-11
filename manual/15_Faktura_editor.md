@@ -148,8 +148,12 @@ a má vystavený daňový doklad k přijaté platbě.
 
 1. Založte běžnou fakturu s položkami plnění v plné ceně a uložte ji jako koncept.
 2. V detailu konceptu klikněte na **Odečíst zálohu**. Okno ukazuje **Plnění faktury** a jakou
-   část ještě nekryjí odečtené zálohy.
-3. Vyberte zálohovou fakturu. U každé zálohy vidíte čísla jejích daňových dokladů, kolik
+   část ještě nekryjí odečtené zálohy. Má dvě záložky: **Celé zálohy** odečte vybrané zálohy
+   celé (viz [Vyúčtování s přeplatkem](#vyuctovani-s-preplatkem-rocni-vyuctovani-zaloh)),
+   **Část zálohy** odečte z jedné zálohy zadanou částku. Najde-li MyÚčto zálohy podle
+   variabilního symbolu ([§ 15.4.3](#1543-konecna-faktura-k-zaloze-s-danovym-dokladem-jak-nezdvojit-dph)),
+   otevře se záložka **Celé zálohy** s nimi předvybranými, jinak záložka **Část zálohy**.
+3. Na záložce **Část zálohy** vyberte zálohovou fakturu. U každé zálohy vidíte čísla jejích daňových dokladů, kolik
    z ní ještě zbývá a kolik z ní faktura už čerpá.
 4. Zadejte částku a zvolte, jak ji zadáváte: **s DPH**, **bez DPH**, nebo **% z plnění
    faktury** (u procenta okno ukáže odpovídající částku s DPH). Výchozí částka je zbytek
@@ -162,9 +166,58 @@ a má vystavený daňový doklad k přijaté platbě.
 7. Okno zavřete, fakturu zkontrolujte a vystavte.
 
 Faktura, která zálohu vyčerpá, odečte přesný zbytek základu i daně, takže součet odpočtů
-všech faktur sedí na daňový doklad k platbě. Víc, než ze zálohy zbývá, odečíst nejde. Čerpá-li
-faktura víc záloh, nesmí odpočty dohromady převýšit plnění faktury. Odpočty všech záloh
+všech faktur sedí na daňový doklad k platbě. Víc, než ze zálohy zbývá, odečíst nejde. Odpočty
+záloh smí převýšit plnění faktury, jen když faktura čerpá **každou zálohu celou** (celý její
+zbytek). Vyúčtování pak skončí přeplatkem, viz níže. Kdyby odpočty převýšily plnění a některá
+záloha byla čerpaná jen zčásti, nebylo by jasné, ze které zálohy přeplatek pochází, a MyÚčto
+čerpání odmítne s hláškou „Odpočty záloh … by převýšily plnění faktury“. Odečtěte zálohy celé
+(okno nabídne tlačítko **Odečíst zálohy celé**), nebo jen do výše plnění. Odpočty všech záloh
 odeberete tlačítkem **Odebrat čerpání záloh** v nabídce akcí.
+
+#### Vyúčtování s přeplatkem (roční vyúčtování záloh)
+
+Typický případ je roční vyúčtování dodávky plynu nebo tepla: odběratel platí měsíční zálohy,
+ke každé platbě vznikne daňový doklad a na konci roku vyúčtovací faktura odečte všech dvanáct
+záloh. Spotřeboval-li odběratel méně, než zaplatil, končí faktura **přeplatkem**, který mu
+vrátíte.
+
+Vyúčtování s přeplatkem musí mít firma povolené volbou **Povolit vyúčtování s částkou
+k vyplacení** (`Nastavení`, záložka **Fakturace**, viz
+[Vyúčtování s částkou k vyplacení](#vyuctovani-s-castkou-k-vyplaceni)). Bez ní okno přeplatek
+ukáže předem, odečtení nepustí a nabídne odkaz do nastavení (uživateli bez práva měnit nastavení
+firmy poradí obrátit se na správce). Do výše plnění odečíst zálohy jde i bez volby.
+
+1. Založte koncept vyúčtovací faktury s položkami skutečné dodávky za celé období.
+2. Klikněte na **Odečíst zálohu**, na záložce **Celé zálohy** zkontrolujte předvybrané zálohy,
+   případně klikněte na **Odečíst všechny zbývající zálohy**.
+3. Souhrn pod seznamem ukazuje plnění, odpočty záloh a výsledek. Převýší-li odpočty plnění,
+   ukáže **Vyúčtování skončí přeplatkem X Kč**.
+4. Klikněte na **Odečíst vybrané zálohy** a fakturu vystavte. Totéž jde i na vystavené faktuře,
+   která se pak přeúčtuje.
+
+**Příklad (smyšlená čísla):** dvanáct měsíčních záloh po 1 000 Kč, každý daňový doklad k platbě
+má základ 826,45 Kč a DPH 21 % 173,55 Kč. Skutečná dodávka za rok je 8 509,50 Kč bez DPH,
+DPH 1 787,00 Kč, celkem 10 296,50 Kč.
+
+<!-- cols: 46 18 18 18 -->
+| | Základ | DPH | Celkem |
+|---|---:|---:|---:|
+| Plnění (dodávka za rok) | 8 509,50 | 1 787,00 | 10 296,50 |
+| Odpočet 12 záloh podle daňových dokladů | -9 917,40 | -2 082,60 | -12 000,00 |
+| **Vyúčtovací faktura** | **-1 407,90** | **-295,60** | **-1 703,50** |
+
+- Faktura je **dokladem k vrácení**: PDF místo „K úhradě“ tiskne **K vrácení 1 703,50 Kč**
+  a při vystavení se neoznačí jako uhrazená.
+- Zaúčtování: výnos (602) 8 509,50 Kč, MD 324 / D 311 9 917,40 Kč (zúčtování přijatých záloh),
+  DPH 343 za měsíc faktury -295,60 Kč (DPH dodávky minus DPH z daňových dokladů k platbám).
+  Účet 324 je po vyúčtování nulový a na 311 zůstane přeplatek -1 703,50 Kč, dokud ho nevrátíte.
+- Přiznání k DPH a kontrolní hlášení vykážou za měsíc vyúčtování záporný rozdíl základu
+  a daně po sazbách (v KH oddíl A.4 nebo A.5 podle odběratele a částky).
+- Vrácení: odchozí platba s VS faktury se z bankovního výpisu spáruje s fakturou a zaúčtuje
+  MD 311 / D 221, tím je přeplatek vyrovnaný. Vrácení můžete zadat i akcí **Vrátit peníze**
+  nebo platebním příkazem.
+- Platila-li faktura už dřív i skutečnou platbou, vrací se přeplatek záloh i tato platba:
+  faktura zůstane otevřená, dokud odchozí platby nevyrovnají celou částku.
 
 > [!NOTE]
 > Zálohu bez daňového dokladu k přijaté platbě takto čerpat nejde: daň z ní nebyla přiznaná,
@@ -197,22 +250,51 @@ mezi DPH plnění a DPH z DDKP. Konečná faktura, která zálohu odečte jen v 
 
 #### Podle čeho MyÚčto páruje
 
-MyÚčto nepáruje zálohu, DDKP a konečnou fakturu podle variabilního symbolu, čísla dokladu ani
-částky. Rozhoduje **vazba mezi doklady**, kterou založí akce v aplikaci nebo převod dat:
+MyÚčto nezakládá vazbu zálohy, DDKP a konečné faktury samo podle variabilního symbolu, čísla
+dokladu ani částky. Variabilní symbol slouží jen k návrhu záloh v okně **Odečíst zálohu** (viz
+[Návrh záloh podle variabilního symbolu](#navrh-zaloh-podle-variabilniho-symbolu)). Rozhoduje
+**vazba mezi doklady**, kterou založí akce v aplikaci nebo převod dat:
 
 | Krok | Jak vznikne vazba | Co se při tom kontroluje |
 |---|---|---|
 | Platba zálohové faktury | Banka nebo pokladna spáruje platbu se zálohou podle variabilního symbolu a částky (stejně jako u každé faktury) | odběratel se nekontroluje, jen platba |
 | DDKP k platbě | Podle volby firmy **Po úhradě zálohové faktury vystavit** vznikne koncept DDKP, nebo ho vystavíte v boxu **Platby** zálohy. DDKP nese vazbu na zálohu i na platbu | plátcovství DPH k datu platby, ne přenesená daňová povinnost |
 | Konečná faktura z detailu zálohy | **Vystavit fakturu k záloze** zkopíruje položky zálohy a za každý DDKP a sazbu přidá odpočtový řádek. Úhradu zálohy bez DDKP odečte v hlavičce | DDKP se hledá jen přes vazbu na zálohu nebo na její platbu |
-| Konečná faktura založená jinak | **Odečíst zálohu** na konceptu i na vystavené faktuře přidá odpočtové řádky podle DDKP vybrané zálohy. Vystavená faktura se přeúčtuje | stejný odběratel a měna, záloha vystavená a zaplacená, s DDKP navázaným na zálohu; u vystavené faktury nepodané období a právo upravit vystavenou fakturu i zaúčtovat |
+| Konečná faktura založená jinak | **Odečíst zálohu** na konceptu i na vystavené faktuře přidá odpočtové řádky podle DDKP vybrané zálohy. Zálohy se shodným variabilním symbolem nabídne předvybrané ([Návrh záloh podle variabilního symbolu](#navrh-zaloh-podle-variabilniho-symbolu)). Vystavená faktura se přeúčtuje | stejný odběratel a měna, záloha vystavená a zaplacená, s DDKP navázaným na zálohu; u vystavené faktury nepodané období a právo upravit vystavenou fakturu i zaúčtovat |
 | Ruční spárování | **Spárovat se zálohou** jen uloží vazbu a odečte úhradu v hlavičce ([§ 15.4.1](#1541-sparovat-uz-existujici-zalohu-a-konecnou-fakturu-zaloha-bez-ddkp)). **Zrušit propojení** odečtenou úhradu zase vrátí a faktura přestane být uhrazená zálohou | stejný odběratel a měna; zálohu s navázaným DDKP odmítne |
 | AI import vydané faktury z PDF | Žádná. Vznikne koncept s položkami z dokladu v plné výši, odpočet zálohy z PDF se nepřebírá | koncept z ISDOC, který zálohu odečítá, dostane upozornění **Koncept zkontrolujte před vystavením** |
 | Převod z POHODY | Konečná faktura převezme odpočet zálohy z POHODY a vazbu na zálohu. DDKP (interní doklad) dostane vazbu na zálohu podle vazby v exportu, nebo podle čísla zálohy v textu dokladu, sedí-li odběratel i částka | DDKP bez vazby na zálohu nevidí **Odečíst zálohu** ani kontrola ručního spárování |
 
-Stejný variabilní symbol zálohy a konečné faktury proto párování neovlivní. Rozhoduje, zda je
+Stejný variabilní symbol zálohy a konečné faktury vazbu sám nezaloží. Rozhoduje, zda je
 DDKP navázaný na zálohu: v detailu DDKP je odkaz na zálohovou fakturu, v detailu zálohy
 odkaz na její DDKP.
+
+#### Návrh záloh podle variabilního symbolu
+
+Variabilní symbol slouží v okně **Odečíst zálohu** jen jako **návrh**, odečtení vždy potvrzujete:
+
+| Co MyÚčto porovná | Kdy zálohu navrhne |
+|---|---|
+| VS platby zálohy (jinak číslo zálohy) a VS platby konečné faktury (jinak její číslo) | shodují se (porovnávají se jen číslice bez úvodních nul) |
+| Odběratel a měna | stejné jako na konečné faktuře; zálohy jiného odběratele se nenabízejí |
+| Datum vystavení zálohy | nejpozději DUZP konečné faktury (záloha vystavená později patří do dalšího období) |
+| Úhrada zálohy | v podvojném účetnictví zaúčtovaná bankou nebo pokladnou, nebo převzatá z počátečních stavů |
+| Zbytek zálohy | záloha ještě není vyčerpaná |
+
+Zálohy se shodným VS mají v okně štítek **shoda VS** a řadí se nahoru. Má-li faktura už
+v hlavičce **Zaplaceno zálohou** přesně součet navržených záloh, okno nabídne hlavičkovou
+zálohu nahradit odpočty. Jsou-li zálohy se stejným VS na kartě **jiného odběratele** (typicky
+zdvojená karta zákazníka), okno na ně upozorní s odkazem na kartu odběratele. Z této faktury je
+odečíst nejde: opravte odběratele na záloze, nebo je odečtěte na faktuře správného odběratele.
+
+**Hromadně pro víc faktur:** v `Prodej → Faktury` označte faktury a v liště hromadných akcí
+(pod **Další**) zvolte **Odečíst zálohy podle VS**. Okno nejdřív ukáže náhled po fakturách:
+které zálohy se odečtou celé, kolik bude k úhradě, nebo kolik k vrácení, a u přeskočených
+faktur důvod (bez VS, bez shodné zálohy, nezaúčtovaná úhrada zálohy, zálohy už odečtené,
+nesouhlasící hlavičková záloha, přeplatek bez povoleného vyúčtování k vyplacení, uzavřené
+období) s odkazem na fakturu. Velký výběr se zpracuje postupně po 50 fakturách, okno ukazuje průběh. Po potvrzení se každá
+faktura změní samostatně: chyba u jedné nezastaví ostatní a výsledek ukáže stav u každé faktury.
+Vystavené faktury se přeúčtují, platí pro ně stejné podmínky jako pro **Odečíst zálohu**.
 
 #### Doporučený postup
 
@@ -355,6 +437,8 @@ Rozdíl mezi stornem a dobropisem a zaúčtování dobropisu viz [§ 15.9.9](#15
 | „Tento odkaz byl již použit nebo není platný“ | Schvalovací odkaz je jednorázový | Pošlete výkaz ke schválení znovu |
 | DPH ze zálohy je v přiznání a KH dvakrát (DDKP i konečná faktura se stejným základem a daní) | Konečná faktura odečetla zálohu jen v hlavičce (**Spárovat se zálohou**, AI import) a nese plnou DPH | Opravte fakturu podle [§ 15.4.3](#1543-konecna-faktura-k-zaloze-s-danovym-dokladem-jak-nezdvojit-dph) |
 | **Spárovat se zálohou** hlásí, že k záloze existují daňové doklady k přijaté platbě | Ruční spárování by DPH ze zálohy zdvojilo | Na konceptu i vystavené faktuře použijte **Odečíst zálohu**, nebo vystavte fakturu z detailu zálohy |
+| „Vyúčtování by skončilo přeplatkem … firma ale nemá zapnuté Povolit vyúčtování s částkou k vyplacení“ | Odečtené zálohy převyšují plnění a firma nepovoluje doklady k vyplacení | Zapněte volbu v `Nastavení`, záložce **Fakturace**, nebo odečtěte zálohy nejvýš do výše plnění, viz [Vyúčtování s přeplatkem](#vyuctovani-s-preplatkem-rocni-vyuctovani-zaloh) |
+| „Odpočty záloh (… s DPH) by převýšily plnění faktury“ | Faktura odečítá víc, než je plnění, a aspoň jednu zálohu čerpá jen zčásti | V okně **Odečíst zálohu** použijte záložku **Celé zálohy** (nebo tlačítko **Odečíst zálohy celé** u chyby), nebo snižte čerpání do výše plnění, viz [Vyúčtování s přeplatkem](#vyuctovani-s-preplatkem-rocni-vyuctovani-zaloh) |
 | **Odečíst zálohu** zálohu nenabízí | Záloha nemá vystavený DDKP navázaný na zálohu, není zaplacená nebo má jiného odběratele či měnu | V detailu zálohy zkontrolujte platbu a DDKP, postup B v [§ 15.4.3](#1543-konecna-faktura-k-zaloze-s-danovym-dokladem-jak-nezdvojit-dph) |
 | Uložení faktury s prodejem majetku skončí chybou | Karta majetku už byla prodána jiným dokladem, nebo je vyřazená | Vyberte jinou kartu, viz [§ 15.9.3](#1593-polozky) |
 | Doklad zálohy nelze automaticky zaúčtovat | Vyúčtovací faktura neodečítá zálohu podle daňového dokladu k platbě, faktury dohromady odečítají víc, než ze zálohy bylo, chybí zaúčtovaná úhrada zálohy, nebo je k proformě bez daňového dokladu víc vyúčtovacích faktur | Opravte odpočet ([§ 15.4.2](#1542-cerpat-zalohy-na-fakture-vic-zaloh-i-postupne-po-milnicich)), zaúčtujte úhradu zálohy, nebo dořešte ručním zápisem, viz [§ 15.9.8](#1598-zalohova-faktura-a-danovy-doklad) |

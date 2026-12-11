@@ -42,6 +42,7 @@ import { markRowsTouched, consumeFlashedRows } from '@/composables/useRowFlash'
 import { useListKeyboard } from '@/composables/useListKeyboard'
 import WorkReportModal from '@/components/modals/WorkReportModal.vue'
 import OriginalPdfBulkUploadModal from '@/components/invoices/OriginalPdfBulkUploadModal.vue'
+import AdvanceVsBulkModal from '@/components/invoices/AdvanceVsBulkModal.vue'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import TableColorsMenu from '@/components/ui/TableColorsMenu.vue'
@@ -1097,6 +1098,19 @@ const bulk = useListBulkActions({
 })
 // Hromadné nahrání originálů PDF (párování podle čísla dokladu v názvu souboru).
 const originalPdfBulkOpen = ref(false)
+/** Hromadné odečtení záloh podle VS: jen běžné faktury (koncepty i vystavené). */
+const advanceVsBulkIds = ref<number[] | null>(null)
+const advanceVsSelected = computed(() => {
+  const ids = new Set(selectedIds.value)
+  return groups.value.flatMap(g => g.invoices)
+    .filter(inv => ids.has(inv.id) && inv.invoice_type === 'invoice' && inv.status !== 'cancelled')
+    .map(inv => inv.id)
+})
+async function onAdvanceVsApplied(ids: number[]) {
+  markRowsTouched('invoice', ids)
+  selectedIds.value = selectedIds.value.filter(id => !ids.includes(id))
+  await load()
+}
 const canUploadOriginals = computed(() => auth.canWrite('invoices'))
 const headerActions = computed<ActionItem[]>(() => [
   {
@@ -1432,7 +1446,7 @@ const yearOptions = useYearOptions('invoices', yearFilter)
 // `rt()` zformátuje jednotlivé položky pole (pro případnou interpolaci).
 const monthOptions = computed(() => (tm('common.months_short') as unknown as string[]).map(m => rt(m)))
 useWindowRefresh(refreshLoadedPages,
-  () => !loading.value && !loadingMore.value && !bulkBusy.value && !bulkPdfOpen.value && !ossBulkOpen.value && !wrModalOpen.value && !originalPdfBulkOpen.value && selectedIds.value.length === 0)
+  () => !loading.value && !loadingMore.value && !bulkBusy.value && !bulkPdfOpen.value && !ossBulkOpen.value && advanceVsBulkIds.value === null && !wrModalOpen.value && !originalPdfBulkOpen.value && selectedIds.value.length === 0)
 </script>
 
 <template>
@@ -1573,6 +1587,15 @@ useWindowRefresh(refreshLoadedPages,
             :class="btnOutline('warning')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 010 18M12 3a15 15 0 000 18M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
             {{ t('invoice.bulk_oss', { n: selectedIds.length }) }}
+          </button>
+          <button v-if="(advanceVsSelected.length > 0) && auth.canWrite('invoices')"
+            @click="advanceVsBulkIds = [...advanceVsSelected]"
+            :disabled="bulkBusy"
+            :class="btnOutline('warning')"
+            class="whitespace-nowrap"
+            data-test="invoice-bulk-advance-vs">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
+            {{ t('invoice.advance_vs_bulk.button', { n: advanceVsSelected.length }) }}
           </button>
           <button v-if="(selectedIds.length > 0) && dimensions.canEdit.value && !auth.isClientRole"
             @click="bulkDimsOpen = true"
@@ -2339,5 +2362,7 @@ useWindowRefresh(refreshLoadedPages,
       :invoice-id="wrModalInvoiceId"
       @saved="load(true)" />
     <OriginalPdfBulkUploadModal v-if="originalPdfBulkOpen" @close="originalPdfBulkOpen = false" />
+    <AdvanceVsBulkModal v-if="advanceVsBulkIds" :invoice-ids="advanceVsBulkIds"
+      @close="advanceVsBulkIds = null" @applied="onAdvanceVsApplied" />
   </div>
 </template>

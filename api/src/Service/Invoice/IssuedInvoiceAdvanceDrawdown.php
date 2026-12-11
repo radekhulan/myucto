@@ -49,14 +49,48 @@ final class IssuedInvoiceAdvanceDrawdown
         }
         try {
             $row = $this->lockIssued($supplierId, $invoiceId);
-            if ((int) ($row['parent_invoice_id'] ?? 0) === $proformaId && !$this->hasDeductionLines($invoiceId)) {
-                $pdo->prepare('UPDATE invoices SET advance_paid_amount = 0, parent_invoice_id = NULL WHERE id = ? AND supplier_id = ?')
-                    ->execute([$invoiceId, $supplierId]);
-            }
+            $this->dropHeaderDeduction($supplierId, $invoiceId, $row, [$proformaId]);
             $result = $percent !== null
                 ? $this->drawdown->applyPercent($supplierId, $invoiceId, $proformaId, $percent, $basis, true)
                 : $this->drawdown->apply($supplierId, $invoiceId, $proformaId, (float) $amount, $basis, true);
+            $this->reopenRefund($supplierId, $invoiceId, (float) $row['amount_to_pay']);
             $result['reposted_entry_id'] = $this->resync($supplierId, $invoiceId, $meta);
+            if ($own) {
+                $pdo->commit();
+            }
+            return $result;
+        } catch (\Throwable $e) {
+            if ($own && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Čerpání celých zbytků záloh `$proformaIds` na vystavené faktuře ({@see AdvancePartialDrawdown::applyFull()}),
+     * srovná stav úhrady a přepíše zápis jednou, vše v jedné transakci.
+     *
+     * @param list<int> $proformaIds
+     * @param array{user_id?:?int, posted_by?:?int, ip?:?string, user_agent?:?string} $meta
+     * @return array{drawdowns:list<array{proforma_id:int, amount:float, base:float, available:float, remaining:float}>, reposted_entry_id:?int}
+     */
+    public function applyFull(int $supplierId, int $invoiceId, array $proformaIds, array $meta, bool $replaceHeaderAdvance = false): array
+    {
+        $pdo = $this->db->pdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $row = $this->lockIssued($supplierId, $invoiceId);
+            // Odpočet vybrané zálohy jen v hlavičce („Spárovat se zálohou") nahradí odpočtové řádky
+            // jen tehdy, sedí-li částka na zbytky vybraných záloh; jinak se čerpání odmítne
+            // ({@see AdvancePartialDrawdown::applyFull()}), aby hlavička nezmizela bez náhrady.
+            $replace = $replaceHeaderAdvance || $this->headerDeductsAny($invoiceId, $row, array_map('intval', $proformaIds));
+            $drawdowns = $this->drawdown->applyFull($supplierId, $invoiceId, $proformaIds, true, $replace);
+            $this->reopenRefund($supplierId, $invoiceId, (float) $row['amount_to_pay']);
+            $result = ['drawdowns' => $drawdowns, 'reposted_entry_id' => $this->resync($supplierId, $invoiceId, $meta)];
             if ($own) {
                 $pdo->commit();
             }
@@ -84,8 +118,9 @@ final class IssuedInvoiceAdvanceDrawdown
             $pdo->beginTransaction();
         }
         try {
-            $this->lockIssued($supplierId, $invoiceId);
+            $row = $this->lockIssued($supplierId, $invoiceId);
             $removed = $this->drawdown->remove($supplierId, $invoiceId, $proformaId, true);
+            $this->reopenRefund($supplierId, $invoiceId, (float) $row['amount_to_pay']);
             $result = ['removed' => $removed, 'reposted_entry_id' => $this->resync($supplierId, $invoiceId, $meta)];
             if ($own) {
                 $pdo->commit();
@@ -144,11 +179,64 @@ final class IssuedInvoiceAdvanceDrawdown
         ]);
     }
 
+    /**
+     * Odečítá faktura v hlavičce úhradu některé z `$proformaIds` (vazba na zálohu bez odpočtových řádků)?
+     *
+     * @param array<string,mixed> $row
+     * @param list<int> $proformaIds
+     */
+    private function headerDeductsAny(int $invoiceId, array $row, array $proformaIds): bool
+    {
+        return in_array((int) ($row['parent_invoice_id'] ?? 0), $proformaIds, true)
+            && abs((float) ($row['advance_paid_amount'] ?? 0)) >= 0.01
+            && !$this->hasDeductionLines($invoiceId);
+    }
+
+    /**
+     * Odpočet téže zálohy jen v hlavičce (`advance_paid_amount` z „Spárovat se zálohou") nahradí
+     * odpočtové řádky, jinak by se záloha odečetla dvakrát.
+     *
+     * @param array<string,mixed> $row
+     * @param list<int> $proformaIds
+     */
+    private function dropHeaderDeduction(int $supplierId, int $invoiceId, array $row, array $proformaIds): void
+    {
+        if (in_array((int) ($row['parent_invoice_id'] ?? 0), $proformaIds, true) && !$this->hasDeductionLines($invoiceId)) {
+            $this->db->pdo()->prepare('UPDATE invoices SET advance_paid_amount = 0, parent_invoice_id = NULL WHERE id = ? AND supplier_id = ?')
+                ->execute([$invoiceId, $supplierId]);
+        }
+    }
+
+    /**
+     * Faktura, kterou změna čerpání záloh nově převedla do přeplatku k vrácení
+     * ({@see RefundDocument}), nemůže být vrácená: stav „zaplaceno" z dřívějšího vyrovnání
+     * zálohou (finál plně krytý zálohou) se vrátí na vystavenou, ať přeplatek čeká na vrácení
+     * a odchozí platba jde spárovat. `$amountBefore` = částka k úhradě před změnou.
+     */
+    private function reopenRefund(int $supplierId, int $invoiceId, float $amountBefore): void
+    {
+        if (round($amountBefore, 2) < 0.0) {
+            return;
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT invoice_type, status, amount_to_pay, parent_invoice_id FROM invoices WHERE id = ? AND supplier_id = ?'
+        );
+        $stmt->execute([$invoiceId, $supplierId]);
+        $inv = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($inv === false || (string) $inv['status'] !== 'paid' || !RefundDocument::isRefundDocument($inv)) {
+            return;
+        }
+        $this->db->pdo()->prepare(
+            "UPDATE invoices SET status = IF(sent_at IS NOT NULL, 'sent', 'issued'), paid_at = NULL
+              WHERE id = ? AND supplier_id = ? AND status = 'paid'"
+        )->execute([$invoiceId, $supplierId]);
+    }
+
     /** @return array<string,mixed> */
     private function lockIssued(int $supplierId, int $invoiceId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, invoice_type, status, parent_invoice_id, import_total_with_vat_czk
+            'SELECT id, invoice_type, status, parent_invoice_id, amount_to_pay, advance_paid_amount, import_total_with_vat_czk
                FROM invoices WHERE id = ? AND supplier_id = ? FOR UPDATE'
         );
         $stmt->execute([$invoiceId, $supplierId]);

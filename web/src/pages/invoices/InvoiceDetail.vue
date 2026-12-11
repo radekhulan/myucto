@@ -12,8 +12,12 @@ import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vu
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { invoicesApi, type Invoice, type InvoiceCashDocument, type WorkReport, type ApprovalStatus, type InvoiceAttachment, type AdvanceCandidate, type AdvanceDrawdownCandidate, type InvoiceAdvanceDrawdown, type InvoicePayment, type PenaltyPreview, type RelatedBankTransaction } from '@/api/invoices'
-import { defaultDrawdownAmount, uncoveredSupply, type AdvanceDrawdownMode } from './invoiceAdvanceDrawdown'
+import { invoicesApi, type Invoice, type InvoiceCashDocument, type WorkReport, type ApprovalStatus, type InvoiceAttachment, type AdvanceCandidate, type AdvanceDrawdownCandidate, type AdvanceDrawdownSuggestions, type InvoiceAdvanceDrawdown, type InvoicePayment, type PenaltyPreview, type RelatedBankTransaction } from '@/api/invoices'
+import {
+  ADVANCE_DRAWDOWN_TABS, allRemainingSelection, defaultDrawdownAmount, defaultWholeSelection, uncoveredSupply,
+  wholeDrawdownPreview, wholeDrawdownSelectable, type AdvanceDrawdownMode, type AdvanceDrawdownTab,
+} from './invoiceAdvanceDrawdown'
+import BulkJobTabs from '@/components/accounting/BulkJobTabs.vue'
 import { hasPaymentSchedule, isCalendarType } from '@/utils/invoiceCalendar'
 import { invoiceVatStatusFromSnapshot } from '@/utils/invoiceVatStatus'
 import {
@@ -1614,9 +1618,26 @@ const drawdownProformaId = ref<number | null>(null)
 const drawdownAmount = ref<number | null>(null)
 const drawdownMode = ref<AdvanceDrawdownMode>('gross')
 const drawdownError = ref('')
+const drawdownErrorCode = ref('')
+const drawdownTab = ref<AdvanceDrawdownTab>('part')
+const drawdownWholeIds = ref<number[]>([])
+const drawdownSuggestions = ref<AdvanceDrawdownSuggestions | null>(null)
+const drawdownReplaceHeader = ref(false)
 
 const drawdownSummary = computed(() => invoice.value?.advance_drawdown ?? null)
 const drawdownList = computed(() => drawdownSummary.value?.drawdowns ?? [])
+const headerAdvancePaid = computed(() => Number(invoice.value?.advance_paid_amount ?? 0))
+const wholePreview = computed(() => wholeDrawdownPreview(drawdownSummary.value, drawdownCandidates.value,
+  drawdownWholeIds.value, drawdownReplaceHeader.value ? 0 : headerAdvancePaid.value))
+const wholeSelectable = computed(() => drawdownCandidates.value.filter(wholeDrawdownSelectable))
+/** Přeplatek k vrácení firma povoluje (Nastavení → Fakturace); bez toho ho server odmítne. */
+const drawdownRefundAllowed = computed(() => drawdownSuggestions.value?.refund_allowed
+  ?? supplierStore.currentSupplier?.allow_refund_invoices ?? false)
+const wholeRefundBlocked = computed(() => wholePreview.value.overpayment > 0 && !drawdownRefundAllowed.value)
+const canEditRefundSetting = computed(() => auth.canWrite('settings.company.write'))
+const REFUND_SETTING_ROUTE = { name: 'admin-settings', query: { tab: 'documents' } } as const
+const wholeValid = computed(() => drawdownWholeIds.value.length > 0 && !wholeRefundBlocked.value
+  && drawdownWholeIds.value.every(id => wholeSelectable.value.some(c => c.id === id)))
 const selectedDrawdown = computed(() =>
   drawdownCandidates.value.find(c => c.id === drawdownProformaId.value) ?? null)
 const drawdownLimit = computed(() => selectedDrawdown.value
@@ -1661,7 +1682,14 @@ async function loadDrawdownCandidates() {
   if (!invoice.value) return
   drawdownLoading.value = true
   try {
-    drawdownCandidates.value = await invoicesApi.advanceDrawdownCandidates(invoice.value.id)
+    const [candidates, suggestions] = await Promise.all([
+      invoicesApi.advanceDrawdownCandidates(invoice.value.id),
+      invoicesApi.advanceDrawdownSuggestions(invoice.value.id).catch(() => null),
+    ])
+    drawdownCandidates.value = candidates
+    drawdownSuggestions.value = suggestions
+    drawdownWholeIds.value = defaultWholeSelection(candidates)
+    drawdownReplaceHeader.value = suggestions?.header_advance_matches === true
     const selectable = drawdownCandidates.value.filter(drawdownSelectable)
     const pre = selectable.find(c => !Number(c.drawn) && Number(c.available) > 0.005)
       ?? selectable[0]
@@ -1681,14 +1709,62 @@ async function openDrawdownModal() {
   drawdownProformaId.value = null
   drawdownAmount.value = null
   drawdownMode.value = 'gross'
+  drawdownErrorCode.value = ''
+  drawdownSuggestions.value = null
+  drawdownWholeIds.value = []
   drawdownOpen.value = true
   await loadDrawdownCandidates()
+  // Zálohy navržené podle VS se odečítají celé; bez návrhu zůstává čerpání jedné zálohy.
+  drawdownTab.value = drawdownCandidates.value.some(c => c.suggested && wholeDrawdownSelectable(c)) ? 'whole' : 'part'
+}
+
+function setDrawdownError(e: unknown) {
+  drawdownError.value = apiErrorMessage(e)
+  drawdownErrorCode.value = apiErrorCode(e)
+}
+
+function setDrawdownTab(tab: AdvanceDrawdownTab) {
+  drawdownTab.value = tab
+  drawdownError.value = ''
+  drawdownErrorCode.value = ''
+}
+
+function toggleWholeDrawdown(id: number) {
+  const i = drawdownWholeIds.value.indexOf(id)
+  if (i === -1) drawdownWholeIds.value = [...drawdownWholeIds.value, id]
+  else drawdownWholeIds.value = drawdownWholeIds.value.filter(x => x !== id)
+}
+
+function selectAllRemainingDrawdowns() {
+  drawdownWholeIds.value = allRemainingSelection(drawdownCandidates.value)
+}
+
+async function confirmWholeDrawdown() {
+  if (!invoice.value || drawdownSaving.value || !wholeValid.value) return
+  drawdownSaving.value = true
+  drawdownError.value = ''
+  drawdownErrorCode.value = ''
+  try {
+    const r = await invoicesApi.applyAdvanceDrawdownFull(invoice.value.id, {
+      proforma_ids: drawdownWholeIds.value,
+      replace_header_advance: drawdownReplaceHeader.value && headerAdvancePaid.value > 0.005,
+    })
+    invoice.value = r.invoice
+    toast.success(t('invoice.advance_drawdown.applied_whole', { n: drawdownWholeIds.value.length }))
+    invoicesApi.activity(r.invoice.id).then(a => { activity.value = a }).catch(() => {})
+    await loadDrawdownCandidates()
+  } catch (e) {
+    setDrawdownError(e)
+  } finally {
+    drawdownSaving.value = false
+  }
 }
 
 async function confirmDrawdown() {
   if (!invoice.value || drawdownSaving.value || !drawdownAmountValid.value || drawdownProformaId.value === null) return
   drawdownSaving.value = true
   drawdownError.value = ''
+  drawdownErrorCode.value = ''
   try {
     const amount = Number(drawdownAmount.value)
     const r = await invoicesApi.applyAdvanceDrawdown(invoice.value.id, drawdownMode.value === 'percent'
@@ -1700,7 +1776,7 @@ async function confirmDrawdown() {
     // Modal zůstává otevřený, ať jde přidat další zálohu.
     await loadDrawdownCandidates()
   } catch (e) {
-    drawdownError.value = apiErrorMessage(e)
+    setDrawdownError(e)
   } finally {
     drawdownSaving.value = false
   }
@@ -1717,7 +1793,7 @@ async function removeDrawdownOf(d: InvoiceAdvanceDrawdown) {
     invoicesApi.activity(invoice.value.id).then(a => { activity.value = a }).catch(() => {})
     await loadDrawdownCandidates()
   } catch (e) {
-    drawdownError.value = apiErrorMessage(e)
+    setDrawdownError(e)
   } finally {
     drawdownSaving.value = false
   }
@@ -3353,7 +3429,7 @@ useWindowRefresh(async () => {
 
       <!-- Modal čerpání záloh: seznam čerpání na faktuře a přidání / úprava další zálohy -->
       <div v-if="drawdownOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-test="drawdown-modal" @click.self="drawdownOpen = false">
-        <div class="bg-surface rounded-lg shadow-xl max-w-lg w-full max-h-[85vh] overflow-hidden flex flex-col">
+        <div class="bg-surface rounded-lg shadow-xl max-w-2xl w-full max-h-[85vh] overflow-hidden flex flex-col">
           <div class="px-5 py-3 border-b border-neutral-100 flex items-center justify-between">
             <h3 class="font-medium">{{ t('invoice.advance_drawdown.modal_title') }}</h3>
             <button type="button" @click="drawdownOpen = false" class="cursor-pointer text-neutral-400 hover:text-neutral-600">✕</button>
@@ -3383,9 +3459,91 @@ useWindowRefresh(async () => {
                 </li>
               </ul>
             </div>
+            <div v-if="drawdownSuggestions && drawdownSuggestions.other_clients.length > 0" data-test="drawdown-other-clients"
+              class="rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700 space-y-1">
+              <p>{{ t('invoice.advance_drawdown.other_clients', { vs: drawdownSuggestions.variable_symbol }) }}</p>
+              <ul class="list-disc pl-5">
+                <li v-for="oc in drawdownSuggestions.other_clients" :key="oc.client_id">
+                  <RouterLink :to="`/clients/${oc.client_id}`" class="font-medium hover:underline">{{ oc.client_name }}</RouterLink>
+                  · {{ t('invoice.advance_drawdown.other_clients_count', { n: oc.advances, amount: formatMoney(oc.total_with_vat, invoice.currency) }) }}
+                </li>
+              </ul>
+              <p class="text-xs">{{ t('invoice.advance_drawdown.other_clients_hint') }}</p>
+            </div>
             <div v-if="drawdownLoading" class="text-sm text-neutral-500">{{ t('common.loading') }}</div>
             <div v-else-if="drawdownCandidates.length === 0 && !drawdownError" class="text-sm text-neutral-500">{{ t('invoice.advance_drawdown.no_candidates') }}</div>
             <template v-else-if="drawdownCandidates.length > 0">
+              <BulkJobTabs :tabs="ADVANCE_DRAWDOWN_TABS" :active="drawdownTab" i18n-prefix="invoice.advance_drawdown"
+                :label="t('invoice.advance_drawdown.modal_title')" data-test="drawdown-tabs" @select="setDrawdownTab" />
+            </template>
+            <template v-if="!drawdownLoading && drawdownCandidates.length > 0 && drawdownTab === 'whole'">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span v-if="drawdownSuggestions?.variable_symbol" class="text-neutral-600" data-test="drawdown-vs">
+                  {{ t('invoice.advance_drawdown.vs_hint', { vs: drawdownSuggestions.variable_symbol, n: drawdownSuggestions.suggested_ids.length }) }}
+                </span>
+                <span v-else class="text-neutral-500">{{ t('invoice.advance_drawdown.no_vs') }}</span>
+                <button type="button" :class="btnOutlineSm('primary')" :disabled="wholeSelectable.length === 0"
+                  data-test="drawdown-select-all" @click="selectAllRemainingDrawdowns">
+                  <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.check" /></svg>
+                  {{ t('invoice.advance_drawdown.select_all') }}
+                </button>
+              </div>
+              <ul class="space-y-2" data-test="drawdown-whole-candidates">
+                <li v-for="cand in drawdownCandidates" :key="cand.id" :data-test="`drawdown-whole-${cand.id}`">
+                  <label class="flex items-center gap-3 px-3 py-2 border rounded-md"
+                    :class="!wholeDrawdownSelectable(cand) ? 'cursor-not-allowed opacity-60 border-neutral-200 bg-neutral-50'
+                      : drawdownWholeIds.includes(cand.id) ? 'cursor-pointer border-primary-500 bg-primary-50' : 'cursor-pointer border-neutral-200 hover:border-primary-400'">
+                    <input type="checkbox" :checked="drawdownWholeIds.includes(cand.id)" :disabled="!wholeDrawdownSelectable(cand)"
+                      @change="toggleWholeDrawdown(cand.id)" />
+                    <span class="min-w-0">
+                      <span class="font-mono text-sm">{{ cand.varsymbol || ('#' + cand.id) }}</span>
+                      <span v-if="cand.vs_match" class="ml-2 text-xs px-1.5 py-0.5 rounded bg-success-50 text-success-700" data-test="drawdown-vs-match">
+                        {{ t('invoice.advance_drawdown.vs_match') }}
+                      </span>
+                      <span v-if="cand.tax_documents" class="block text-xs text-neutral-500 truncate">{{ cand.tax_documents }}</span>
+                      <span v-if="cand.receipt_posted === false" class="block text-xs text-warning-700">
+                        {{ t('invoice.advance_drawdown.receipt_not_posted') }}
+                        <RouterLink :to="`/invoices/${cand.id}`" class="underline">{{ t('invoice.advance_drawdown.open_advance') }}</RouterLink>
+                      </span>
+                    </span>
+                    <span class="text-xs text-neutral-500 ml-auto text-right">
+                      {{ cand.issue_date ? formatDate(cand.issue_date) : '' }} · {{ t('invoice.advance_drawdown.total') }} {{ formatMoney(cand.total_with_vat, invoice.currency) }}
+                      <br />{{ t('invoice.advance_drawdown.available') }} {{ formatMoney(cand.available, invoice.currency) }}
+                      <template v-if="Number(cand.drawn) > 0"><br /><span class="text-primary-700">{{ t('invoice.advance_drawdown.drawn') }} {{ formatMoney(Number(cand.drawn), invoice.currency) }}</span></template>
+                    </span>
+                  </label>
+                </li>
+              </ul>
+              <div v-if="headerAdvancePaid > 0.005" class="rounded-md border p-3 text-sm space-y-1" data-test="drawdown-header-advance"
+                :class="drawdownSuggestions?.header_advance_matches ? 'border-primary-200 bg-primary-50 text-primary-700' : 'border-warning-500/40 bg-warning-50 text-warning-700'">
+                <p>{{ t('invoice.advance_drawdown.header_advance', { amount: formatMoney(headerAdvancePaid, invoice.currency) }) }}</p>
+                <label v-if="drawdownSuggestions?.header_advance_matches" class="flex items-center gap-2 cursor-pointer">
+                  <input v-model="drawdownReplaceHeader" type="checkbox" data-test="drawdown-replace-header" />
+                  {{ t('invoice.advance_drawdown.header_replace') }}
+                </label>
+                <p v-else class="text-xs">
+                  {{ t('invoice.advance_drawdown.header_mismatch') }}
+                  <RouterLink v-if="isDraft" :to="`/invoices/${invoice.id}/edit`" class="underline">{{ t('invoice.advance_drawdown.header_edit') }}</RouterLink>
+                </p>
+              </div>
+              <dl class="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm space-y-1" data-test="drawdown-whole-summary">
+                <div class="flex justify-between gap-2"><dt>{{ t('invoice.advance_drawdown.supply') }}</dt><dd>{{ formatMoney(wholePreview.supply, invoice.currency) }}</dd></div>
+                <div class="flex justify-between gap-2"><dt>{{ t('invoice.advance_drawdown.deductions') }}</dt><dd>−{{ formatMoney(wholePreview.deductions, invoice.currency) }}</dd></div>
+                <div v-if="wholePreview.overpayment > 0" class="flex justify-between gap-2 font-medium text-primary-700" data-test="drawdown-overpayment">
+                  <dt>{{ t('invoice.advance_drawdown.overpayment', { amount: formatMoney(wholePreview.overpayment, invoice.currency) }) }}</dt>
+                </div>
+                <div v-else class="flex justify-between gap-2 font-medium"><dt>{{ t('invoice.advance_drawdown.to_pay') }}</dt><dd>{{ formatMoney(wholePreview.result, invoice.currency) }}</dd></div>
+                <p v-if="wholePreview.overpayment > 0 && !wholeRefundBlocked" class="text-xs text-neutral-600">{{ t('invoice.advance_drawdown.overpayment_hint') }}</p>
+              </dl>
+              <div v-if="wholeRefundBlocked" class="rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700 space-y-1" data-test="drawdown-refund-blocked">
+                <p>{{ t('invoice.advance_drawdown.refund_not_allowed') }}</p>
+                <RouterLink v-if="canEditRefundSetting" :to="REFUND_SETTING_ROUTE" class="underline font-medium" data-test="drawdown-refund-setting">
+                  {{ t('invoice.advance_drawdown.refund_setting_link') }}
+                </RouterLink>
+                <p v-else class="text-xs">{{ t('invoice.advance_drawdown.refund_ask_admin') }}</p>
+              </div>
+            </template>
+            <template v-else-if="!drawdownLoading && drawdownCandidates.length > 0">
               <h4 v-if="drawdownList.length > 0" class="text-xs font-medium uppercase tracking-wide text-neutral-500 -mb-2">{{ t('invoice.advance_drawdown.pick') }}</h4>
               <ul class="space-y-2" data-test="drawdown-candidates">
                 <li v-for="cand in drawdownCandidates" :key="cand.id" :data-test="`drawdown-candidate-${cand.id}`">
@@ -3399,6 +3557,7 @@ useWindowRefresh(async () => {
                       <span v-if="cand.tax_documents" class="block text-xs text-neutral-500 truncate">{{ cand.tax_documents }}</span>
                       <span v-if="!drawdownSelectable(cand)" class="block text-xs text-warning-700" data-test="drawdown-receipt-not-posted">
                         {{ t('invoice.advance_drawdown.receipt_not_posted') }}
+                        <RouterLink :to="`/invoices/${cand.id}`" class="underline">{{ t('invoice.advance_drawdown.open_advance') }}</RouterLink>
                       </span>
                     </span>
                     <span class="text-xs text-neutral-500 ml-auto text-right">
@@ -3429,12 +3588,29 @@ useWindowRefresh(async () => {
                 <p class="text-xs text-neutral-500 mt-1">{{ t('invoice.advance_drawdown.amount_hint') }}</p>
               </div>
             </template>
-            <p v-if="drawdownError" class="text-sm text-danger-600">{{ drawdownError }}</p>
+            <div v-if="drawdownError" class="text-sm text-danger-600 space-y-1" data-test="drawdown-error">
+              <p>{{ drawdownError }}</p>
+              <button v-if="drawdownTab === 'part' && drawdownErrorCode === 'drawdown_failed'" type="button" :class="btnOutlineSm('primary')"
+                data-test="drawdown-error-whole" @click="setDrawdownTab('whole')">
+                {{ t('invoice.advance_drawdown.error_switch_whole') }}
+              </button>
+              <template v-if="drawdownErrorCode === 'refund_not_allowed'">
+                <RouterLink v-if="canEditRefundSetting" :to="REFUND_SETTING_ROUTE" class="underline font-medium block">
+                  {{ t('invoice.advance_drawdown.refund_setting_link') }}
+                </RouterLink>
+                <p v-else class="text-xs">{{ t('invoice.advance_drawdown.refund_ask_admin') }}</p>
+              </template>
+            </div>
           </div>
           <div class="px-5 py-3 border-t border-neutral-100 flex flex-wrap justify-end gap-2">
             <button type="button" @click="drawdownOpen = false"
               class="cursor-pointer whitespace-nowrap text-sm px-3 py-1.5 border border-neutral-300 rounded-md hover:bg-neutral-50">{{ t('invoice.advance_drawdown.close') }}</button>
-            <button type="button" data-test="drawdown-confirm" @click="confirmDrawdown" :disabled="!drawdownAmountValid || drawdownSaving"
+            <button v-if="drawdownTab === 'whole' && drawdownCandidates.length > 0" type="button" data-test="drawdown-confirm-whole" @click="confirmWholeDrawdown" :disabled="!wholeValid || drawdownSaving"
+              class="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap text-sm px-3 py-1.5 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50">
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.coin" /></svg>
+              {{ t('invoice.advance_drawdown.confirm_whole', { n: drawdownWholeIds.length }) }}
+            </button>
+            <button v-else type="button" data-test="drawdown-confirm" @click="confirmDrawdown" :disabled="!drawdownAmountValid || drawdownSaving"
               class="cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap text-sm px-3 py-1.5 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50">
               <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.coin" /></svg>
               {{ Number(selectedDrawdown?.drawn) > 0 ? t('invoice.advance_drawdown.confirm_update') : t('invoice.advance_drawdown.confirm') }}

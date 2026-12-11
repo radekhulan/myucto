@@ -193,7 +193,8 @@ zápis provádějí samostatné nástroje se zápisovým tokenem:
 | Operace | Nástroje | Potřebné právo zápisu |
 |---|---|---|
 | Propojení nebo odpojení vydané zálohy | `link_invoice_advance`, `unlink_invoice_advance` | Vydané faktury |
-| Čerpání na konceptu nebo jeho odebrání | `apply_invoice_advance_drawdown`, `remove_invoice_advance_drawdown` | Vydané faktury |
+| Čerpání na konceptu nebo jeho odebrání | `apply_invoice_advance_drawdown`, `apply_invoice_advance_drawdown_full`, `remove_invoice_advance_drawdown` | Vydané faktury |
+| Hromadné odečtení záloh podle VS | `preview_invoice_advance_drawdown_by_vs`, `apply_invoice_advance_drawdown_by_vs` | Vydané faktury |
 | Finální faktura ze zálohy | `create_final_invoice_from_proforma` | Vystavování vydaných faktur (`invoices.issue`) |
 | Daňový doklad k přijaté platbě | `create_payment_tax_document` | Evidence úhrad (`invoices.mark_paid`) |
 | Propojení nebo odpojení přijaté zálohy | `link_purchase_advance`, `unlink_purchase_advance` | Přijaté faktury |
@@ -219,7 +220,14 @@ a nevyčerpanou částku zálohy; OSS nepodporuje. Jeden koncept může čerpat 
 záloh: každé volání `apply_invoice_advance_drawdown` přidá zálohu `proforma_id`,
 nebo nahradí čerpání téže zálohy, ostatní zálohy zůstanou. Částka je `amount`
 (`basis` `gross` s DPH, nebo `net` bez DPH), nebo `percent` z plnění faktury.
-Odpočty víc záloh nesmí převýšit plnění faktury. Odpojení vazby vydané i přijaté faktury
+Odpočty záloh smí převýšit plnění faktury, jen když faktura čerpá každou zálohu
+celou: to dělá `apply_invoice_advance_drawdown_full` (seznam `proforma_ids`), vyúčtování
+pak skončí přeplatkem k vrácení (firma musí mít povolené vyúčtování s částkou k vyplacení,
+jinak 409 `refund_not_allowed`). Zálohy navržené podle variabilního symbolu vrátí
+`get_invoice_advance_drawdown_suggestions` (i upozornění na zálohy se stejným VS u jiného
+odběratele). Pro víc faktur najednou (nejvýš 50 v jednom volání) slouží `preview_invoice_advance_drawdown_by_vs`
+(náhled po fakturách) a `apply_invoice_advance_drawdown_by_vs` (zápis po potvrzení, každá
+faktura zvlášť). Odpojení vazby vydané i přijaté faktury
 a odebrání čerpání se provedou až s `confirm: true`. Bez potvrzení asistent
 ukáže náhled. Samotné odpojení vazby ponechá odečtenou zálohu na dokladu;
 odebrání čerpání odstraní i odpočtové řádky konceptu.
@@ -944,6 +952,8 @@ Kromě konceptu umí asistent s vydanými doklady totéž, co detail faktury v a
 | `clone_invoice` | založí koncept jako kopii dokladu |
 | `create_final_invoice_from_proforma` | ze zaplacené zálohy založí koncept finální faktury s odečtenou zálohou |
 | `list_invoice_advance_drawdown_candidates`, `apply_invoice_advance_drawdown`, `remove_invoice_advance_drawdown` | čerpání záloh na konceptu faktury: faktura odečte jednu nebo víc záloh (každou zvlášť částkou s DPH, bez DPH, nebo procentem plnění faktury) a jednu zálohu může čerpat víc faktur (milníky); odebrat jde jednu zálohu (`proforma_id`), nebo všechny |
+| `get_invoice_advance_drawdown_suggestions`, `apply_invoice_advance_drawdown_full` | návrh záloh podle variabilního symbolu a odečtení vybraných záloh celých na konceptu i vystavené faktuře (vyúčtování smí skončit přeplatkem) |
+| `preview_invoice_advance_drawdown_by_vs`, `apply_invoice_advance_drawdown_by_vs` | hromadné odečtení záloh podle VS u víc faktur: náhled a zápis po potvrzení |
 | `list_invoice_advance_candidates`, `list_proforma_final_candidates`, `link_invoice_advance`, `unlink_invoice_advance` | ruční propojení faktury se zálohou a jeho zrušení |
 | `preview_invoice_penalty`, `create_invoice_penalty` | výpočet úroku z prodlení a koncept penalizační faktury |
 | `add_invoice_payment`, `delete_invoice_payment`, `unmark_invoice_paid` | evidence částečné i celé úhrady, smazání úhrady, vrácení stavu zaplaceno |

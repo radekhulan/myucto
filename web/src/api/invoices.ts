@@ -117,6 +117,57 @@ export interface AdvanceDrawdownCandidate {
   tax_documents?: string
   /** Podvojné účetnictví: úhrada zálohy je zaúčtovaná (banka, pokladna nebo počáteční stavy). */
   receipt_posted?: boolean
+  payment_variable_symbol?: string | null
+  /** Variabilní symbol platby zálohy odpovídá VS vyúčtování. */
+  vs_match?: boolean
+  /** Záloha je navržená k odečtení (shoda VS, úhrada zaúčtovaná, vystavená nejpozději k DUZP). */
+  suggested?: boolean
+}
+
+/** Zálohy se stejným VS na kartě jiného klienta (nelze je odečíst, jen upozornit). */
+export interface AdvanceVsOtherClient {
+  client_id: number
+  client_name: string
+  advances: number
+  total_with_vat: number
+}
+
+export interface AdvanceDrawdownSuggestions {
+  variable_symbol: string | null
+  suggested_ids: number[]
+  suggested_gross: number
+  header_advance_paid: number
+  /** Hlavičková „Zaplaceno zálohou" odpovídá navrženým zálohám (null = hlavička je prázdná). */
+  header_advance_matches: boolean | null
+  /** Firma smí vystavit vyúčtování s přeplatkem k vrácení (Povolit vyúčtování s částkou k vyplacení). */
+  refund_allowed: boolean
+  other_clients: AdvanceVsOtherClient[]
+}
+
+export interface AdvanceVsPreviewRow {
+  invoice_id: number
+  varsymbol: string | null
+  status: string
+  client_id: number | null
+  client_name: string | null
+  currency: string | null
+  variable_symbol: string | null
+  amount_to_pay: number
+  advances: Array<{ id: number; varsymbol: string | null; issue_date: string | null; available: number }>
+  advances_gross: number
+  amount_to_pay_after: number
+  overpayment: number
+  replace_header_advance: boolean
+  ready: boolean
+  reason: string | null
+  message: string | null
+  other_clients: AdvanceVsOtherClient[]
+  applied?: boolean
+}
+
+export interface AdvanceVsBulkResult {
+  invoices: AdvanceVsPreviewRow[]
+  summary: { invoices: number; ready: number; applied: number; skipped: number; advances: number; advances_gross: number; overpayments: number }
 }
 
 /** Vazba dokladu na otevírací zápis (doklad převzatý z počátečních stavů). */
@@ -1338,6 +1389,16 @@ export const invoicesApi = {
     api.get<AdvanceDrawdownCandidate[]>(`/invoices/${id}/advance-drawdown`).then(r => r.data),
   applyAdvanceDrawdown: (id: number, body: { proforma_id: number; amount?: number; percent?: number; basis?: AdvanceDrawdownBasis }) =>
     api.post<AdvanceDrawdownResult>(`/invoices/${id}/advance-drawdown`, body).then(r => r.data),
+  /** Odečte vybrané zálohy celé (celý zbytek); vyúčtování smí skončit přeplatkem. */
+  applyAdvanceDrawdownFull: (id: number, body: { proforma_ids: number[]; replace_header_advance?: boolean }) =>
+    api.post<{ invoice: Invoice; drawdowns: unknown[] }>(`/invoices/${id}/advance-drawdown/full`, body).then(r => r.data),
+  advanceDrawdownSuggestions: (id: number) =>
+    api.get<AdvanceDrawdownSuggestions>(`/invoices/${id}/advance-drawdown/suggestions`).then(r => r.data),
+  /** Hromadné odečtení záloh podle VS: náhled bez zápisu. */
+  advanceDrawdownByVsPreview: (invoiceIds: number[]) =>
+    api.post<AdvanceVsBulkResult>('/invoices/advance-drawdown/by-vs/preview', { invoice_ids: invoiceIds }).then(r => r.data),
+  advanceDrawdownByVsApply: (invoiceIds: number[]) =>
+    api.post<AdvanceVsBulkResult>('/invoices/advance-drawdown/by-vs/apply', { invoice_ids: invoiceIds, confirm: true }).then(r => r.data),
   /** Bez `proformaId` odebere čerpání všech záloh. */
   removeAdvanceDrawdown: (id: number, proformaId?: number) =>
     api.delete<Invoice>(`/invoices/${id}/advance-drawdown`, proformaId ? { params: { proforma_id: proformaId } } : undefined).then(r => r.data),

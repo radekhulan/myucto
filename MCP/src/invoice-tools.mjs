@@ -497,10 +497,33 @@ export const INVOICE_TOOLS = [
       + 'daňový doklad k platbě, s dosud nevyčerpanou částkou (`available` s DPH, `available_base` '
       + 'bez DPH, bez čerpání tohoto konceptu) a s částkou, kterou z nich koncept čerpá teď (`drawn`, '
       + '`drawn_base`). Faktura může čerpat víc záloh najednou; plnění faktury a čerpání po zálohách '
-      + 'ukazuje `advance_drawdown` v detailu faktury. Čerpá se přes `apply_invoice_advance_drawdown`.',
+      + 'ukazuje `advance_drawdown` v detailu faktury. Čerpá se přes `apply_invoice_advance_drawdown`, '
+      + 'celé zbytky záloh přes `apply_invoice_advance_drawdown_full`.\n\n'
+      + '`payment_variable_symbol` je platební VS zálohy; `vs_match` = VS zálohy (platební, jinak její číslo) '
+      + 'se shoduje s VS faktury, takové zálohy jsou v seznamu první. `suggested` = návrh k odečtení: shoda VS, '
+      + 'zaúčtovaná úhrada (`receipt_posted`), faktura ji ještě nečerpá, má nevyčerpanou částku a je vystavená '
+      + 'nejpozději k DUZP faktury (souhrn návrhu vrací `get_invoice_advance_drawdown_suggestions`).',
     inputSchema: schema({ id: id('ID konceptu faktury.') }, ['id']),
     write: false,
     run: (c, a, tool) => c.get(`/invoices/${seg(a.id)}/advance-drawdown`, null, tool),
+  },
+  {
+    name: 'get_invoice_advance_drawdown_suggestions',
+    api: [
+      ['GET', '/api/invoices/{id}/advance-drawdown/suggestions'],
+    ],
+    title: 'Návrh záloh k odečtení podle VS',
+    description:
+      'K faktuře navrhne zálohy téhož odběratele se shodným variabilním symbolem (typicky roční vyúčtování, '
+      + 'kde měsíční zálohy i vyúčtování nesou stejný platební VS): `suggested_ids` a jejich nevyčerpaný součet '
+      + 's DPH `suggested_gross`. `header_advance_paid` je odpočet záloh v hlavičce faktury (převzaté „zahrnuté '
+      + 'zálohy“), `header_advance_matches` říká, jestli se rovná součtu návrhu (null = hlavička zálohy '
+      + 'neodečítá). `other_clients` upozorní na zálohy se stejným VS na kartě JINÉHO odběratele téže firmy '
+      + '(zdvojená karta zákazníka); ty čerpat nejde, je třeba sjednotit karty. Nic nemění. Navržené zálohy '
+      + 'odečte `apply_invoice_advance_drawdown_full`.',
+    inputSchema: schema({ id: id('ID faktury.') }, ['id']),
+    write: false,
+    run: (c, a, tool) => c.get(`/invoices/${seg(a.id)}/advance-drawdown/suggestions`, null, tool),
   },
   {
     name: 'apply_invoice_advance_drawdown',
@@ -515,9 +538,11 @@ export const INVOICE_TOOLS = [
       + 'čerpání ostatních záloh na faktuře zůstává. Částka je `amount` (v měně dokladu, `basis` '
       + '`gross` = s DPH, výchozí, nebo `net` = bez DPH), nebo `percent` = procento plnění faktury '
       + '(součtu jejích řádků mimo odpočty záloh, typicky 30). Záloha musí mít vystavený daňový doklad '
-      + 'k platbě; jednu zálohu může čerpat víc faktur, dokud se nevyčerpá. Při čerpání víc záloh nesmí '
-      + 'odpočty převýšit plnění faktury. Na rozdíl od `create_final_invoice_from_proforma` nekopíruje '
-      + 'položky zálohy.',
+      + 'k platbě; jednu zálohu může čerpat víc faktur, dokud se nevyčerpá. Odpočty smí převýšit plnění '
+      + 'faktury jen tehdy, když se každá čerpaná záloha odečítá celým zbytkem: faktura pak skončí přeplatkem '
+      + '(záporné `amount_to_pay`) k vrácení odběrateli. Částečné čerpání nad plnění faktury server odmítne; '
+      + 'celé zbytky záloh odečte `apply_invoice_advance_drawdown_full`. Na rozdíl od '
+      + '`create_final_invoice_from_proforma` nekopíruje položky zálohy.',
     inputSchema: schema({
       id: id('ID konceptu faktury.'),
       proforma_id: id('ID zálohové faktury.'),
@@ -532,6 +557,56 @@ export const INVOICE_TOOLS = [
       { proforma_id: a.proforma_id, ...changed(a, ['amount', 'percent', 'basis']) },
       tool,
     ),
+  },
+  {
+    name: 'apply_invoice_advance_drawdown_full',
+    api: [
+      ['GET', '/api/invoices/{id}'],
+      ['POST', '/api/invoices/{id}/advance-drawdown/full'],
+    ],
+    title: 'Odečíst celé zálohy na faktuře',
+    description:
+      'Odečte na faktuře celý nevyčerpaný zbytek každé zálohy z `proforma_ids` v jedné transakci (buď všechny, '
+      + 'nebo žádnou). Funguje na KONCEPTU i na VYSTAVENÉ faktuře; vystavenou jednou přeúčtuje (potřebuje '
+      + 'právo upravit vystavenou fakturu i „Zaúčtovat doklad“, v podaném období DPH správce firmy). Odpočty '
+      + 'smí převýšit plnění faktury: faktura pak skončí přeplatkem (záporné `amount_to_pay`), který se '
+      + 'odběrateli vrací, a páruje se k ní odchozí platba. Přeplatek musí firma povolovat (volba „Povolit '
+      + 'vyúčtování s částkou k vyplacení“, `refund_allowed` v návrhu), jinak server vrátí 409 `refund_not_allowed`. Zálohy typicky vybere '
+      + '`get_invoice_advance_drawdown_suggestions` (`suggested_ids`).\n\n'
+      + '`replace_header_advance: true` nahradí odpočet záloh v hlavičce faktury (`advance_paid_amount`, převzaté '
+      + '„zahrnuté zálohy“) odpočtovými řádky; jen když se rovná součtu vybraných záloh, jinak server čerpání '
+      + 'odmítne. Bez `confirm: true` nic neodečte a jen popíše fakturu a zálohy.',
+    inputSchema: schema({
+      id: id('ID faktury (koncept nebo vystavená).'),
+      proforma_ids: {
+        type: 'array',
+        description: 'ID zálohových faktur téhož odběratele a měny, nejvýš 200.',
+        items: { type: 'integer', minimum: 1 },
+        minItems: 1,
+        maxItems: 200,
+        uniqueItems: true,
+      },
+      replace_header_advance: bool('Nahradit odpočet záloh v hlavičce faktury odpočtovými řádky.'),
+      confirm: CONFIRM,
+    }, ['id', 'proforma_ids']),
+    write: true,
+    destructive: true,
+    run: async (c, a, tool) => {
+      const ids = [...new Set((a.proforma_ids ?? []).map(Number))];
+      if (ids.length === 0 || ids.length > 200) throw new Error('Zadejte 1 až 200 ID záloh.');
+      const invoice = await getInvoice(c, a.id, tool);
+      requireConfirm(
+        a,
+        `Odečíst se mají celé zbytky záloh ${ids.map((pid) => `#${pid}`).join(', ')}`
+          + (a.replace_header_advance ? ' místo odpočtu záloh v hlavičce' : ''),
+        invoiceLabel(invoice, a.id),
+      );
+      return c.post(
+        `/invoices/${seg(a.id)}/advance-drawdown/full`,
+        { proforma_ids: ids, ...changed(a, ['replace_header_advance']) },
+        tool,
+      );
+    },
   },
   {
     name: 'remove_invoice_advance_drawdown',
@@ -558,6 +633,80 @@ export const INVOICE_TOOLS = [
         invoiceLabel(invoice, a.id),
       );
       return c.del(`/invoices/${seg(a.id)}/advance-drawdown`, tool, a.proforma_id ? { proforma_id: a.proforma_id } : undefined);
+    },
+  },
+  {
+    name: 'preview_invoice_advance_drawdown_by_vs',
+    api: [
+      ['POST', '/api/invoices/advance-drawdown/by-vs/preview'],
+    ],
+    title: 'Náhled hromadného odečtení záloh podle VS',
+    description:
+      'Pro vybrané faktury (nejvýš 50) ukáže, které zálohy téhož odběratele se shodným variabilním symbolem by '
+      + 'se odečetly celé (`advances`, `advances_gross`), částku k úhradě po odečtení (`amount_to_pay_after`, '
+      + 'záporná = přeplatek k vrácení, `overpayment`) a u faktur, které se přeskočí, důvod (`ready: false`, '
+      + '`reason`, `message`: např. `no_match`, `receipt_not_posted`, `already_drawn`, `header_advance_mismatch`, '
+      + '`period_closed`, `period_filed`). `other_clients` upozorní na zálohy se stejným VS na kartě jiného '
+      + 'odběratele. Nic nemění, server ale vyžaduje právo zápisu faktur. Provede se přes '
+      + '`apply_invoice_advance_drawdown_by_vs`.',
+    inputSchema: schema({
+      invoice_ids: {
+        type: 'array',
+        description: 'ID faktur, nejvýš 50.',
+        items: { type: 'integer', minimum: 1 },
+        minItems: 1,
+        maxItems: 50,
+        uniqueItems: true,
+      },
+    }, ['invoice_ids']),
+    write: true,
+    mutatesData: false,
+    run: (c, a, tool) => {
+      const ids = [...new Set((a.invoice_ids ?? []).map(Number))];
+      if (ids.length === 0 || ids.length > 50) throw new Error('Zadejte 1 až 50 ID faktur.');
+      return c.post('/invoices/advance-drawdown/by-vs/preview', { invoice_ids: ids }, tool);
+    },
+  },
+  {
+    name: 'apply_invoice_advance_drawdown_by_vs',
+    api: [
+      ['POST', '/api/invoices/advance-drawdown/by-vs/preview'],
+      ['POST', '/api/invoices/advance-drawdown/by-vs/apply'],
+    ],
+    title: 'Hromadně odečíst zálohy podle VS',
+    description:
+      'Na vybraných fakturách (nejvýš 50) odečte celé zbytky záloh téhož odběratele se shodným variabilním '
+      + 'symbolem, každou fakturu zvlášť (vystavenou přeúčtuje). Faktura smí skončit přeplatkem k vrácení '
+      + 'odběrateli. Faktury, které nejsou připravené (viz `preview_invoice_advance_drawdown_by_vs`), se '
+      + 'přeskočí; výsledek je po fakturách (`applied`, `amount_to_pay_after`, `overpayment`, u chyby `reason` '
+      + 'a `message`). Nejdřív ukaž náhled z `preview_invoice_advance_drawdown_by_vs`. Bez `confirm: true` nic '
+      + 'neodečte a jen shrne náhled.',
+    inputSchema: schema({
+      invoice_ids: {
+        type: 'array',
+        description: 'ID faktur, nejvýš 50.',
+        items: { type: 'integer', minimum: 1 },
+        minItems: 1,
+        maxItems: 50,
+        uniqueItems: true,
+      },
+      confirm: CONFIRM,
+    }, ['invoice_ids']),
+    write: true,
+    destructive: true,
+    run: async (c, a, tool) => {
+      const ids = [...new Set((a.invoice_ids ?? []).map(Number))];
+      if (ids.length === 0 || ids.length > 50) throw new Error('Zadejte 1 až 50 ID faktur.');
+      const preview = await c.post('/invoices/advance-drawdown/by-vs/preview', { invoice_ids: ids }, tool);
+      const sum = preview?.summary ?? {};
+      requireConfirm(
+        a,
+        'Zálohy podle VS se mají odečíst',
+        `připraveno ${sum.ready ?? 0} z ${sum.invoices ?? ids.length} faktur, ${sum.advances ?? 0} záloh za `
+          + `${Number(sum.advances_gross ?? 0).toFixed(2)} s DPH, přeplatek u ${sum.overpayments ?? 0} faktur, `
+          + `přeskočí se ${sum.skipped ?? 0}`,
+      );
+      return c.post('/invoices/advance-drawdown/by-vs/apply', { invoice_ids: ids }, tool);
     },
   },
   {

@@ -241,10 +241,12 @@ final class MultiAdvanceDrawdownTest extends BankPostingTestCase
         $invoice = $this->draft($client, [[1500.00, 315.00, $this->rate21, 21.0]]);
         $this->drawdown->apply($this->supplierId, $invoice, $pfA, 1210.00);
         try {
-            $this->drawdown->apply($this->supplierId, $invoice, $pfB, 1210.00);
-            self::fail('Odpočty víc záloh nad plnění faktury mají selhat.');
+            // Záloha B jen zčásti: odpočty nad plnění faktury nejdou rozdělit (přeplatek jen u záloh čerpaných celých).
+            $this->drawdown->apply($this->supplierId, $invoice, $pfB, 1000.00);
+            self::fail('Odpočty víc záloh nad plnění faktury mají selhat, když se záloha nečerpá celá.');
         } catch (\DomainException $e) {
             self::assertStringContainsString('plnění faktury', $e->getMessage());
+            self::assertStringContainsString('celou', $e->getMessage());
         }
         $this->drawdown->apply($this->supplierId, $invoice, $pfB, 605.00);
 

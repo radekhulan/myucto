@@ -125,6 +125,32 @@
       ]
     ]
   },
+  "apply_invoice_advance_drawdown_by_vs": {
+    "write": true,
+    "api": [
+      [
+        "POST",
+        "/api/invoices/advance-drawdown/by-vs/preview"
+      ],
+      [
+        "POST",
+        "/api/invoices/advance-drawdown/by-vs/apply"
+      ]
+    ]
+  },
+  "apply_invoice_advance_drawdown_full": {
+    "write": true,
+    "api": [
+      [
+        "GET",
+        "/api/invoices/{id}"
+      ],
+      [
+        "POST",
+        "/api/invoices/{id}/advance-drawdown/full"
+      ]
+    ]
+  },
   "archive_project": {
     "write": true,
     "api": [
@@ -424,6 +450,15 @@
       [
         "GET",
         "/api/invoices/{id}"
+      ]
+    ]
+  },
+  "get_invoice_advance_drawdown_suggestions": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/invoices/{id}/advance-drawdown/suggestions"
       ]
     ]
   },
@@ -854,6 +889,15 @@
       [
         "POST",
         "/api/recurring/{id}/pause"
+      ]
+    ]
+  },
+  "preview_invoice_advance_drawdown_by_vs": {
+    "write": true,
+    "api": [
+      [
+        "POST",
+        "/api/invoices/advance-drawdown/by-vs/preview"
       ]
     ]
   },

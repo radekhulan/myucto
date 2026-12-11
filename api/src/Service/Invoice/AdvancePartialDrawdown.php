@@ -77,6 +77,39 @@ final class AdvancePartialDrawdown
     }
 
     /**
+     * Čerpání celých zbytků záloh `$proformaIds` jednou fakturou (např. roční vyúčtování, které
+     * odečte všechny zaplacené zálohy období), všechno v jedné transakci: selže-li jediná záloha,
+     * nezmění se nic. Faktura, která každou zálohu dočerpá celou, smí skončit přeplatkem
+     * ({@see AdvanceOverpaymentPolicy}). `$allowIssued` jako u {@see apply()}.
+     *
+     * `$replaceHeaderAdvance`: faktura odečítá v hlavičce úhradu záloh (`advance_paid_amount`,
+     * typicky převzaté „zahrnuté zálohy"). Odpovídá-li částka s DPH právě čerpaným zbytkům záloh,
+     * odpočtové řádky ji nahradí (jinak by se zálohy odečetly dvakrát); nesouhlasí-li, nezmění se nic.
+     *
+     * @param list<int> $proformaIds
+     * @return list<array{proforma_id:int, amount:float, base:float, available:float, remaining:float}>
+     */
+    public function applyFull(int $supplierId, int $invoiceId, array $proformaIds, bool $allowIssued = false, bool $replaceHeaderAdvance = false): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $proformaIds), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            throw new \InvalidArgumentException('Vyberte aspoň jednu zálohu (proforma_ids).');
+        }
+        sort($ids);
+        return $this->synchronizedMany($ids, fn (): array => $this->transactional(function () use ($supplierId, $invoiceId, $ids, $allowIssued, $replaceHeaderAdvance): array {
+            $this->assertFullDrawRefundAllowed($supplierId, $invoiceId, $ids, $allowIssued);
+            if ($replaceHeaderAdvance) {
+                $this->replaceHeaderAdvance($supplierId, $invoiceId, $ids, $allowIssued);
+            }
+            $out = [];
+            foreach ($ids as $proformaId) {
+                $out[] = $this->applyUnlocked($supplierId, $invoiceId, $proformaId, null, null, self::BASIS_GROSS, $allowIssued);
+            }
+            return $out;
+        }));
+    }
+
+    /**
      * Odebere z konceptu faktury čerpání zálohy `$proformaId`, nebo bez něj čerpání všech
      * záloh i vazbu na proformu. `$allowIssued` jako u {@see apply()}.
      *
@@ -122,26 +155,36 @@ final class AdvancePartialDrawdown
      * Zálohy odběratele, ze kterých může koncept čerpat, s dosud nevyčerpanou částkou
      * (bez čerpání tohoto konceptu) a s částkou, kterou z nich koncept čerpá teď.
      *
-     * @return list<array{id:int, varsymbol:?string, issue_date:string, total_with_vat:float, available:float,
-     *                    available_base:float, drawn:float, drawn_base:float, tax_documents:string, receipt_posted:bool}>
+     * Párování podle variabilního symbolu: záloha, jejíž platební VS (jinak číslo) má stejný
+     * klíč jako VS konečné faktury ({@see finalVsKey()}, typicky číslo odběrného místa nebo
+     * zákazníka), je `vs_match` a řadí se první. `suggested` = shoda VS, záloha vystavená
+     * nejpozději k DUZP faktury, s nevyčerpanou částkou, se zaúčtovanou úhradou a zatím
+     * nečerpaná touto fakturou; takové zálohy dialog předvybere k odečtení celé.
+     *
+     * @return list<array{id:int, varsymbol:?string, payment_variable_symbol:?string, issue_date:string, total_with_vat:float,
+     *                    available:float, available_base:float, drawn:float, drawn_base:float, tax_documents:string,
+     *                    receipt_posted:bool, vs_match:bool, suggested:bool}>
      */
     public function candidates(int $supplierId, int $invoiceId): array
     {
         $invoice = $this->draftInvoice($supplierId, $invoiceId, false, true);
         $own = $this->ownDraws($invoiceId, $this->parentProforma($supplierId, $invoice));
         $ownSql = $own === [] ? '' : ' OR p.id IN (' . implode(',', array_map('intval', array_keys($own))) . ')';
+        $vsKey = self::finalVsKey($invoice);
+        $taxDate = (string) ($invoice['tax_date'] ?? $invoice['issue_date'] ?? '');
         $stmt = $this->db->pdo()->prepare(
-            "SELECT p.id, p.varsymbol, p.issue_date, p.total_with_vat
+            "SELECT p.id, p.varsymbol, p.payment_variable_symbol, p.issue_date, p.total_with_vat,
+                    (? <> '' AND COALESCE(p.payment_variable_symbol_match_key, p.varsymbol_match_key) = ?) AS vs_match
                FROM invoices p
               WHERE p.supplier_id = ? AND p.client_id = ? AND p.currency_id = ?
                 AND p.invoice_type = 'proforma' AND p.status NOT IN ('draft', 'cancelled')
                 AND (EXISTS (SELECT 1 FROM invoices td
                               WHERE td.supplier_id = p.supplier_id AND td.parent_invoice_id = p.id
                                 AND td.invoice_type = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')){$ownSql})
-              ORDER BY p.issue_date DESC, p.id DESC
+              ORDER BY vs_match DESC, p.issue_date DESC, p.id DESC
               LIMIT 50"
         );
-        $stmt->execute([$supplierId, (int) $invoice['client_id'], (int) $invoice['currency_id']]);
+        $stmt->execute([$vsKey, $vsKey, $supplierId, (int) $invoice['client_id'], (int) $invoice['currency_id']]);
         $out = [];
         $receipts = new AdvanceReceiptGuard($this->db);
         $postsAccounting = $receipts->postsAccounting($supplierId);
@@ -159,9 +202,12 @@ final class AdvancePartialDrawdown
             if ($available <= self::TOLERANCE && !isset($own[$id])) {
                 continue;
             }
+            $vsMatch = (int) $row['vs_match'] === 1;
+            $receiptPosted = $receipts->covers($supplierId, $id, 0.0, $postsAccounting);
             $out[] = [
                 'id'             => $id,
                 'varsymbol'      => $row['varsymbol'],
+                'payment_variable_symbol' => $row['payment_variable_symbol'],
                 'issue_date'     => (string) $row['issue_date'],
                 'total_with_vat' => (float) $row['total_with_vat'],
                 'available'      => max(0.0, $available),
@@ -171,10 +217,72 @@ final class AdvancePartialDrawdown
                 'tax_documents'  => $groups === [] ? '' : (string) reset($groups)['label'],
                 // Lze čerpání zaúčtovat ({@see AdvanceReceiptGuard})? Bez zaúčtované nebo převzaté
                 // úhrady zálohy čerpání POST odmítne (advance_receipt_not_posted).
-                'receipt_posted' => $receipts->covers($supplierId, $id, 0.0, $postsAccounting),
+                'receipt_posted' => $receiptPosted,
+                'vs_match'       => $vsMatch,
+                'suggested'      => $vsMatch && $receiptPosted && !isset($own[$id]) && $available > self::TOLERANCE
+                    && ($taxDate === '' || (string) $row['issue_date'] <= $taxDate),
             ];
         }
         return $out;
+    }
+
+    /**
+     * Nevyčerpané zbytky záloh s DPH (bez čerpání faktury `$invoiceId`), pro souhrn vybraných
+     * záloh a porovnání s úhradou záloh v hlavičce.
+     *
+     * @param list<int> $proformaIds
+     */
+    public function availableGross(int $supplierId, int $invoiceId, array $proformaIds): float
+    {
+        $sum = 0.0;
+        foreach ($proformaIds as $proformaId) {
+            foreach ($this->taxDocumentGroups($supplierId, (int) $proformaId, false) as $g) {
+                $sum += $g['gross'];
+            }
+            foreach ($this->drawnGroups($supplierId, (int) $proformaId, $invoiceId) as $g) {
+                $sum -= $g['gross'];
+            }
+        }
+        return round($sum, 2);
+    }
+
+    /** @param list<int> $proformaIds */
+    private function replaceHeaderAdvance(int $supplierId, int $invoiceId, array $proformaIds, bool $allowIssued): void
+    {
+        $invoice = $this->draftInvoice($supplierId, $invoiceId, true, $allowIssued);
+        $header = round((float) ($invoice['advance_paid_amount'] ?? 0), 2);
+        if (abs($header) < self::TOLERANCE) {
+            return;
+        }
+        $own = $this->ownDraws($invoiceId, $this->parentProforma($supplierId, $invoice));
+        $selected = $this->availableGross($supplierId, $invoiceId, array_values(array_diff($proformaIds, array_keys($own))));
+        if (abs($header - $selected) > self::TOLERANCE) {
+            throw new \DomainException(sprintf(
+                'Faktura odečítá v hlavičce úhradu záloh %.2f, vybrané zálohy ale dávají %.2f s DPH. Upravte výběr záloh, '
+                    . 'nebo odečet úhrady v hlavičce faktury zrušte ručně.',
+                $header,
+                $selected,
+            ));
+        }
+        $this->db->pdo()->prepare(
+            'UPDATE invoices SET advance_paid_amount = 0, parent_invoice_id = IF(parent_invoice_id IN (' . implode(',', array_map('intval', $proformaIds)) . '), NULL, parent_invoice_id)
+              WHERE id = ? AND supplier_id = ?'
+        )->execute([$invoiceId, $supplierId]);
+    }
+
+    /**
+     * Klíč variabilního symbolu konečné faktury pro párování záloh: platební VS, jinak číslo
+     * dokladu, jako číslice bez vodicích nul (shodně se sloupci `*_match_key`). Prázdný = nepáruje se.
+     *
+     * @param array<string,mixed> $invoice
+     */
+    public static function finalVsKey(array $invoice): string
+    {
+        $vs = trim((string) ($invoice['payment_variable_symbol'] ?? ''));
+        if ($vs === '') {
+            $vs = trim((string) ($invoice['varsymbol'] ?? ''));
+        }
+        return $vs === '' ? '' : \MyInvoice\Service\Bank\VariableSymbolNormalizer::matchKey($vs);
     }
 
     /**
@@ -300,6 +408,13 @@ final class AdvancePartialDrawdown
         $available = $basis === self::BASIS_NET ? $availableBase : $availableGross;
 
         $supply = $this->supply($invoiceId, $parentProforma);
+        if ($amount === null && $percent === null) {
+            // Čerpání celého zbytku zálohy ({@see applyFull()}).
+            if ($availableGross <= self::TOLERANCE) {
+                throw new \DomainException(sprintf('Záloha %s je už celá vyčerpaná.', trim((string) ($p['varsymbol'] ?? '')) ?: '#' . $proformaId));
+            }
+            $amount = $basis === self::BASIS_NET ? $availableBase : $availableGross;
+        }
         if ($percent !== null) {
             $amount = round(($basis === self::BASIS_NET ? $supply['base'] : $supply['gross']) * $percent / 100, 2);
             if ($amount <= 0.0) {
@@ -340,22 +455,23 @@ final class AdvancePartialDrawdown
         $drawGross = round(array_sum(array_column($lines, 'gross')), 2);
         $drawBase = round(array_sum(array_column($lines, 'base')), 2);
 
-        if ($multi) {
-            // Faktura čerpající víc záloh zúčtuje každou zálohu jejím základem proti předpisu
-            // faktury; odpočty proto nesmí převýšit plnění (přeplatek by zůstal na zálohách
-            // a čerpání by nešlo rozdělit). Postupné čerpání jediné zálohy se nemění.
-            $otherGross = 0.0;
-            foreach ($own as $advanceId => $d) {
-                if ($advanceId !== $proformaId) {
-                    $otherGross += $d['gross'];
-                }
+        // Faktura čerpající víc záloh zúčtuje každou zálohu jejím základem. Převýší-li odpočty
+        // plnění, zůstane přeplatek na pohledávce faktury k vrácení; jednoznačné je to jen
+        // u záloh čerpaných celých ({@see AdvanceOverpaymentPolicy}). Postupné čerpání jediné
+        // zálohy se nemění. Přeplatek k vrácení (i z jediné celé zálohy) musí firma povolovat,
+        // ověří se před zápisem, aby odmítnutí nic nezměnilo.
+        $others = $own;
+        unset($others[$proformaId]);
+        $deductionGross = round(array_sum(array_column($others, 'gross')) + $drawGross, 2);
+        if (AdvanceOverpaymentPolicy::exceedsSupply($supply['gross'], $deductionGross, self::TOLERANCE)) {
+            $remaining = $this->remainingAfter($supplierId, $invoiceId, $others);
+            $remaining[$proformaId] = round($availableGross - $drawGross, 2);
+            $allowed = AdvanceOverpaymentPolicy::allows($supply['gross'], $deductionGross, $remaining, self::TOLERANCE);
+            if ($multi && !$allowed) {
+                throw new \DomainException(AdvanceOverpaymentPolicy::rejectionMessage($deductionGross, $supply['gross']));
             }
-            if (round($otherGross + $drawGross, 2) > $supply['gross'] + self::TOLERANCE) {
-                throw new \DomainException(sprintf(
-                    'Odpočty záloh (%.2f s DPH) by převýšily plnění faktury (%.2f s DPH). Při čerpání více záloh odečtěte nejvýš plnění faktury.',
-                    round($otherGross + $drawGross, 2),
-                    $supply['gross'],
-                ));
+            if ($allowed && !$this->refundAllowed($supplierId)) {
+                throw RefundNotAllowedException::forOverpayment(round($deductionGross - $supply['gross'], 2));
             }
         }
 
@@ -589,10 +705,81 @@ final class AdvancePartialDrawdown
         if ($parentId > 0 && $parentProforma !== $parentId) {
             return;
         }
-        $advances = array_keys($this->ownDraws($invoiceId, $parentProforma));
-        $target = count($advances) === 1 ? $advances[0] : null;
+        $own = $this->ownDraws($invoiceId, $parentProforma);
+        $advances = array_keys($own);
+        $target = count($advances) === 1 && !$this->overpaid($supplierId, $invoiceId, $parentProforma, $own) ? $advances[0] : null;
         $this->db->pdo()->prepare('UPDATE invoices SET parent_invoice_id = ? WHERE id = ? AND supplier_id = ?')
             ->execute([$target, $invoiceId, $supplierId]);
+    }
+
+    /**
+     * Končí faktura přeplatkem, který zůstane na její pohledávce k vrácení (odpočty převyšují
+     * plnění a každá čerpaná záloha je dočerpaná celá, {@see AdvanceOverpaymentPolicy})? Taková
+     * faktura nemá vazbu dokladu ani při jediné záloze: zaúčtuje se jako čerpání záloh řádky
+     * (zúčtování celého základu zálohy) a je dokladem k vyplacení ({@see RefundDocument}),
+     * kdežto finál s vazbou na proformu nechává přeplatek na záloze a označí se jako zaplacený.
+     *
+     * @param array<int, array{gross:float, base:float}> $own
+     */
+    private function overpaid(int $supplierId, int $invoiceId, int $parentProforma, array $own): bool
+    {
+        if ($own === []) {
+            return false;
+        }
+        $supply = $this->supply($invoiceId, $parentProforma);
+        $deductionGross = round(array_sum(array_column($own, 'gross')), 2);
+        return AdvanceOverpaymentPolicy::exceedsSupply($supply['gross'], $deductionGross, self::TOLERANCE)
+            && AdvanceOverpaymentPolicy::allows($supply['gross'], $deductionGross, $this->remainingAfter($supplierId, $invoiceId, $own), self::TOLERANCE);
+    }
+
+    /**
+     * Skončí faktura po odečtení celých zbytků `$proformaIds` přeplatkem, musí ho firma povolovat.
+     * Ověří se před prvním zápisem, aby odmítnutí nenechalo čerpanou jen část výběru.
+     *
+     * @param list<int> $proformaIds
+     */
+    private function assertFullDrawRefundAllowed(int $supplierId, int $invoiceId, array $proformaIds, bool $allowIssued): void
+    {
+        if ($this->refundAllowed($supplierId)) {
+            return;
+        }
+        $invoice = $this->draftInvoice($supplierId, $invoiceId, true, $allowIssued);
+        $parentProforma = $this->parentProforma($supplierId, $invoice);
+        $others = array_diff_key($this->ownDraws($invoiceId, $parentProforma), array_flip($proformaIds));
+        $supply = $this->supply($invoiceId, $parentProforma);
+        $deductionGross = round(array_sum(array_column($others, 'gross')) + $this->availableGross($supplierId, $invoiceId, $proformaIds), 2);
+        if (AdvanceOverpaymentPolicy::exceedsSupply($supply['gross'], $deductionGross, self::TOLERANCE)) {
+            throw RefundNotAllowedException::forOverpayment(round($deductionGross - $supply['gross'], 2));
+        }
+    }
+
+    /** Smí firma vystavit vyúčtování s přeplatkem k vrácení? */
+    public function refundAllowed(int $supplierId): bool
+    {
+        return RefundDocument::enabledForSupplier($this->db->pdo(), $supplierId);
+    }
+
+    /**
+     * Zbytek každé zálohy z `$own` (s DPH) po čerpání všech nestornovaných faktur, této
+     * s čerpáním `$own`. Počet záloh je omezený jednou fakturou.
+     *
+     * @param array<int, array{gross:float, base:float}> $own
+     * @return array<int, float>
+     */
+    private function remainingAfter(int $supplierId, int $invoiceId, array $own): array
+    {
+        $out = [];
+        foreach ($own as $advanceId => $draw) {
+            $rest = 0.0;
+            foreach ($this->taxDocumentGroups($supplierId, (int) $advanceId, false) as $g) {
+                $rest += $g['gross'];
+            }
+            foreach ($this->drawnGroups($supplierId, (int) $advanceId, $invoiceId) as $g) {
+                $rest -= $g['gross'];
+            }
+            $out[(int) $advanceId] = round($rest - $draw['gross'], 2);
+        }
+        return $out;
     }
 
     /**
@@ -622,7 +809,7 @@ final class AdvancePartialDrawdown
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT id, client_id, currency_id, status, invoice_type, parent_invoice_id, prices_include_vat, language,
-                    advance_paid_amount, import_total_with_vat_czk
+                    advance_paid_amount, import_total_with_vat_czk, varsymbol, payment_variable_symbol, issue_date, tax_date
                FROM invoices WHERE id = ? AND supplier_id = ?' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$invoiceId, $supplierId]);

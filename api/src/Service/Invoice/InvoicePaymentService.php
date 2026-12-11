@@ -848,7 +848,7 @@ final class InvoicePaymentService
         )->execute([$invoiceId]);
 
         $stmt = $pdo->prepare(
-            'SELECT status, amount_to_pay, paid_total, sent_at FROM invoices WHERE id = ?'
+            'SELECT status, amount_to_pay, paid_total, sent_at, invoice_type, parent_invoice_id FROM invoices WHERE id = ?'
         );
         $stmt->execute([$invoiceId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -859,7 +859,9 @@ final class InvoicePaymentService
         $due       = (float) $row['amount_to_pay'];
         $paidTotal = (float) $row['paid_total'];
         $remaining = round($due - $paidTotal, 2);
-        $covered   = $paidTotal > 0 && $paidTotal >= $due - self::TOLERANCE;
+        // Doklad k vyplacení (přeplatek vyúčtování, dobropis) přijatou platbou uhrazený být nemůže:
+        // přijaté peníze dluh vůči odběrateli jen zvětší ({@see RefundDocument}).
+        $covered   = $paidTotal > 0 && $paidTotal >= $due - self::TOLERANCE && !RefundDocument::isRefundDocument($row);
 
         $becamePaid = false;
         $becameUnpaid = false;

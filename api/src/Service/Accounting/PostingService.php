@@ -31,6 +31,7 @@ use MyInvoice\Service\Accounting\Product\IssuedDiscountAllocation;
 use MyInvoice\Service\Accounting\Product\ProductPostingDefaults;
 use MyInvoice\Service\Accounting\Revenue\RevenueRuleMatcher;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Invoice\AdvanceOverpaymentPolicy;
 use MyInvoice\Service\Invoice\InvoiceOtherItemPayments;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Invoice\MultiPurposeVoucher;
@@ -3789,16 +3790,26 @@ final class PostingService
             return; // jen finální vyúčtovací faktura (ne dobropis/proforma/DDKP)
         }
         if ($deduction['multi']) {
-            // Faktura čerpající víc záloh: každá záloha se zúčtuje svým základem jako postupné
-            // čerpání. Zúčtování dohromady nesmí převýšit předpis faktury, jinak by přeplatek
-            // nešlo přiřadit žádné záloze (čerpání služba omezuje plněním faktury).
-            if ($deduction['base'] > $receivable + self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
+            // Faktura čerpající zálohy odpočtovými řádky (víc záloh, nebo zálohu bez vazby dokladu):
+            // každá záloha se zúčtuje svým základem jako postupné čerpání. Základ odpočtů nad
+            // předpisem 311 (předpis = plnění s DPH − daň odpočtů, takže základ > předpis právě
+            // když odpočty s DPH převyšují plnění) je vyúčtování s přeplatkem. Jednoznačné je jen
+            // u záloh dočerpaných celých ({@see AdvanceOverpaymentPolicy}): pak se každá záloha
+            // zúčtuje celým základem a přeplatek zůstane na 311 faktury (dal) k vrácení.
+            $overpaid = $deduction['base'] > $receivable + self::ADVANCE_DEDUCTION_TOLERANCE_CZK;
+            if ($overpaid && !AdvanceOverpaymentPolicy::allows(
+                $receivable,
+                $deduction['base'],
+                array_column($deduction['groups'], 'remaining_after'),
+                self::ADVANCE_DEDUCTION_TOLERANCE_CZK,
+            )) {
                 throw new PostingException(
                     'advance_settlement_ambiguous',
                     sprintf(
-                        'Vyúčtovací faktura #%d čerpá víc záloh se základem %.2f Kč, ale její předpis je jen %.2f Kč, '
-                            . 'odpočty záloh tedy převyšují plnění faktury a zúčtování nejde rozdělit mezi zálohy. '
-                            . 'Sniž čerpání záloh, nebo zaúčtuj ručně.',
+                        'Vyúčtovací faktura #%d čerpá zálohy se základem %.2f Kč, ale její předpis je jen %.2f Kč, '
+                            . 'odpočty záloh tedy převyšují plnění faktury a některou zálohu faktura nečerpá celou. '
+                            . 'Přeplatek nejde přiřadit, dokud se zálohy nečerpají celé. Odečti zálohy celé, sniž '
+                            . 'čerpání záloh na plnění faktury, nebo zaúčtuj ručně.',
                         (int) $inv['id'],
                         $deduction['base'],
                         $receivable,
@@ -3806,7 +3817,7 @@ final class PostingService
                 );
             }
             foreach ($deduction['groups'] as $group) {
-                $this->appendPartialAdvanceSettlementSale($supplierId, (int) $inv['id'], $group['advance_id'], $group['parent'], $lines, $documentSaldo, $receivable, $group);
+                $this->appendPartialAdvanceSettlementSale($supplierId, (int) $inv['id'], $group['advance_id'], $group['parent'], $lines, $documentSaldo, $overpaid ? null : $receivable, $group);
             }
             return;
         }
@@ -3880,6 +3891,8 @@ final class PostingService
      *
      * @param array<string,mixed> $parent hlavička proformy
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}> $lines
+     * @param ?float $receivable strop zúčtování (předpis 311); null = vyúčtování s přeplatkem
+     *               záloh čerpaných celých, zúčtuje se celý základ ({@see AdvanceOverpaymentPolicy})
      * @param array{base:float, drawn_vat:float} $deduction čerpání téhle zálohy fakturou
      */
     private function appendPartialAdvanceSettlementSale(
@@ -3889,7 +3902,7 @@ final class PostingService
         array $parent,
         array &$lines,
         string $documentSaldo,
-        float $receivable,
+        ?float $receivable,
         array $deduction,
     ): void {
         $received = $this->receivedAdvanceCzk($supplierId, $parent);
@@ -3907,7 +3920,7 @@ final class PostingService
                 ),
             );
         }
-        $amount = min($deduction['base'], $receivable);
+        $amount = $receivable === null ? $deduction['base'] : min($deduction['base'], $receivable);
         if (self::cents($amount) <= 0) {
             return;
         }
@@ -4641,7 +4654,7 @@ final class PostingService
      *
      * @param array<int, list<array<string,mixed>>> $byAdvance odpočtové řádky po zálohách
      * @return array{active:bool, partial:bool, multi:bool, base:float, foreign_base:float, drawn_vat:float, item_ids:list<int>,
-     *               groups:list<array{advance_id:int, parent:array<string,mixed>, base:float, foreign_base:float, drawn_vat:float}>}
+     *               groups:list<array{advance_id:int, parent:array<string,mixed>, base:float, foreign_base:float, drawn_vat:float, remaining_after:float}>}
      */
     private function multiAdvanceDeduction(int $supplierId, int $invoiceId, array $inv, float $rate, int $parentProforma, array $byAdvance): array
     {
@@ -4701,11 +4714,13 @@ final class PostingService
                 );
             }
             $groups[] = [
-                'advance_id'   => $advanceId,
-                'parent'       => $header,
-                'base'         => round($base, 2),
-                'foreign_base' => round($foreignBase, 2),
-                'drawn_vat'    => round($drawnVat, 2),
+                'advance_id'     => $advanceId,
+                'parent'         => $header,
+                'base'           => round($base, 2),
+                'foreign_base'   => round($foreignBase, 2),
+                'drawn_vat'      => round($drawnVat, 2),
+                // Zbytek zálohy po čerpání všech nestornovaných faktur ({@see AdvanceOverpaymentPolicy}).
+                'remaining_after' => round($ddkpGross - $drawnTotal, 2),
             ];
             $allIds = [...$allIds, ...$ids];
             $sumBase += $base;

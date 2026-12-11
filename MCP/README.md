@@ -304,6 +304,14 @@ opakované čerpání na témže konceptu nahrazuje dosavadní odpočet. Čerpá
 vyžaduje vystavený doklad k platbě, stejnou protistranu a měnu, dostupný zůstatek
 a nepodporuje OSS. Nadále platí serverové zámky období a dokladů.
 
+Zálohy se stejným variabilním symbolem (typicky roční vyúčtování) navrhne
+`get_invoice_advance_drawdown_suggestions` a celé zbytky vybraných záloh odečte
+`apply_invoice_advance_drawdown_full`, i na vystavené faktuře. Pro víc faktur
+naráz slouží `preview_invoice_advance_drawdown_by_vs` (jen náhled)
+a `apply_invoice_advance_drawdown_by_vs`. Odečtou-li se zálohy celé, smí
+faktura skončit přeplatkem k vrácení odběrateli; částečné čerpání nad plnění
+faktury server odmítne. Obě odečtení vyžadují `confirm: true`.
+
 Obě odpojení vazby a odebrání čerpání vyžadují `confirm: true`; bez něj
 zobrazí pouze náhled. Samotné odpojení vazby ponechá `advance_paid_amount`
 na dokladu. Odebrání čerpání naopak odstraní i odpočtové řádky konceptu.

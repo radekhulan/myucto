@@ -249,8 +249,10 @@ final class InvoiceAmountPolicy
      * se totiž promítá přes daňový doklad, ne přes proformu, a doklad by jinak zbytečně
      * visel jako nezaplacený/po splatnosti. Dobropisy (type=credit_note, rovněž nekladný
      * amount_to_pay) sem NEpatří — automaticky „zaplacené" být nesmí (vrácení peněz).
-     * Totéž platí pro fakturu k vyplacení bez parent_invoice_id; se zálohou (přeplatek
-     * zálohy) se označí jako dosud.
+     * Totéž platí pro fakturu k vyplacení bez parent_invoice_id, i když čerpá zálohy
+     * odpočtovými řádky (vyúčtování s přeplatkem záloh čerpaných celých, přeplatek zůstává
+     * na její pohledávce k vrácení, {@see \MyInvoice\Service\Invoice\AdvanceOverpaymentPolicy});
+     * s vazbou na proformu (přeplatek zůstává na záloze) se označí jako dosud.
      */
     public static function shouldAutoMarkPaidOnIssue(array $invoice): bool
     {
@@ -259,7 +261,8 @@ final class InvoiceAmountPolicy
         // takže se při vystavení označí jako zaplacený stejně jako finál krytý zálohou.
         return in_array((string) ($invoice['invoice_type'] ?? ''), ['invoice', 'tax_document'], true)
             && self::advanceLinkId($invoice) !== null
-            && (float) ($invoice['amount_to_pay'] ?? 0) <= 0.0;
+            && (float) ($invoice['amount_to_pay'] ?? 0) <= 0.0
+            && !RefundDocument::isRefundDocument($invoice);
     }
 
     /**

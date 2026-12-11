@@ -34,6 +34,7 @@ final class ClientMcpToolPolicyTest extends TestCase
     private const ADVANCE_READ_TOOLS = [
         'list_invoice_advance_candidates', 'list_proforma_final_candidates', 'list_invoice_advance_drawdown_candidates',
         'list_purchase_advance_candidates', 'list_purchase_settlement_candidates', 'preview_invoice_penalty',
+        'get_invoice_advance_drawdown_suggestions',
     ];
     private const DOCUMENT_WRITE_TOOLS = [
         'update_purchase_invoice', 'add_purchase_invoice_item', 'update_purchase_invoice_item', 'remove_purchase_invoice_item',
@@ -42,6 +43,7 @@ final class ClientMcpToolPolicyTest extends TestCase
     private const ADVANCE_WRITE_TOOLS = [
         'link_invoice_advance', 'unlink_invoice_advance', 'apply_invoice_advance_drawdown', 'remove_invoice_advance_drawdown',
         'create_final_invoice_from_proforma', 'create_payment_tax_document', 'link_purchase_advance', 'unlink_purchase_advance',
+        'apply_invoice_advance_drawdown_full', 'preview_invoice_advance_drawdown_by_vs', 'apply_invoice_advance_drawdown_by_vs',
     ];
 
     #[TestWith(['client_read'])]
@@ -98,7 +100,7 @@ final class ClientMcpToolPolicyTest extends TestCase
     }
 
     #[TestWith(['invoices', ['list_invoice_advance_candidates', 'list_proforma_final_candidates',
-        'list_invoice_advance_drawdown_candidates', 'preview_invoice_penalty']])]
+        'list_invoice_advance_drawdown_candidates', 'preview_invoice_penalty', 'get_invoice_advance_drawdown_suggestions']])]
     #[TestWith(['purchase_invoices', ['list_purchase_advance_candidates', 'list_purchase_settlement_candidates']])]
     public function testAdvanceAndPenaltyReadsRequireTheirOwnAgenda(string $key, array $expected): void
     {
@@ -122,7 +124,8 @@ final class ClientMcpToolPolicyTest extends TestCase
         }
     }
 
-    #[TestWith(['invoices', ['link_invoice_advance', 'unlink_invoice_advance', 'apply_invoice_advance_drawdown', 'remove_invoice_advance_drawdown']])]
+    #[TestWith(['invoices', ['link_invoice_advance', 'unlink_invoice_advance', 'apply_invoice_advance_drawdown', 'remove_invoice_advance_drawdown',
+        'apply_invoice_advance_drawdown_full', 'preview_invoice_advance_drawdown_by_vs', 'apply_invoice_advance_drawdown_by_vs']])]
     #[TestWith(['invoices.issue', ['create_final_invoice_from_proforma']])]
     #[TestWith(['invoices.mark_paid', ['create_payment_tax_document']])]
     #[TestWith(['purchase_invoices', ['link_purchase_advance', 'unlink_purchase_advance']])]

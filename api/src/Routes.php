@@ -839,6 +839,11 @@ final class Routes
         $app->get    ('/api/invoices/{id:[0-9]+}/advance-drawdown', [\MyInvoice\Action\Invoice\AdvanceDrawdownAction::class, 'candidates']);
         $app->post   ('/api/invoices/{id:[0-9]+}/advance-drawdown', [\MyInvoice\Action\Invoice\AdvanceDrawdownAction::class, 'apply']);
         $app->delete ('/api/invoices/{id:[0-9]+}/advance-drawdown', [\MyInvoice\Action\Invoice\AdvanceDrawdownAction::class, 'remove']);
+        // Odečtení celých záloh (i víc najednou, vyúčtování s přeplatkem) a návrh podle variabilního symbolu
+        $app->post   ('/api/invoices/{id:[0-9]+}/advance-drawdown/full', [\MyInvoice\Action\Invoice\AdvanceDrawdownAction::class, 'applyFull']);
+        $app->get    ('/api/invoices/{id:[0-9]+}/advance-drawdown/suggestions', [\MyInvoice\Action\Invoice\AdvanceDrawdownAction::class, 'suggestions']);
+        $app->post   ('/api/invoices/advance-drawdown/by-vs/preview', [\MyInvoice\Action\Invoice\AdvanceDrawdownAction::class, 'bulkPreview']);
+        $app->post   ('/api/invoices/advance-drawdown/by-vs/apply', [\MyInvoice\Action\Invoice\AdvanceDrawdownAction::class, 'bulkApply']);
         // Doklad převzatý z počátečních stavů (vazba na otevírací zápis)
         $app->get    ('/api/invoices/{id:[0-9]+}/opening-balance', [\MyInvoice\Action\Accounting\OpeningBalanceDocumentAction::class, 'invoiceState']);
         $app->put    ('/api/invoices/{id:[0-9]+}/opening-balance', [\MyInvoice\Action\Accounting\OpeningBalanceDocumentAction::class, 'markInvoice']);

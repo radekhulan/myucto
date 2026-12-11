@@ -15820,6 +15820,7 @@ paths:
         Zálohové faktury téhož odběratele a měny s vystaveným daňovým dokladem k platbě a dosud
         nevyčerpanou částkou (bez čerpání tohoto konceptu), i zálohy, které koncept čerpá teď.
         Faktura může čerpat víc záloh najednou, jednu zálohu může čerpat víc faktur.
+        Zálohy se shodným variabilním symbolem (`vs_match`) jsou v seznamu první.
       responses:
         '200':
           description: OK
@@ -15832,6 +15833,7 @@ paths:
                   properties:
                     id: { type: integer, format: int64 }
                     varsymbol: { type: string, nullable: true }
+                    payment_variable_symbol: { type: string, nullable: true, description: Platební variabilní symbol zálohy. }
                     issue_date: { type: string, format: date }
                     total_with_vat: { type: number }
                     available: { type: number, description: Nevyčerpaná částka zálohy s DPH (bez čerpání tohoto konceptu). }
@@ -15846,6 +15848,16 @@ paths:
                         pokladnou, nebo úhradu převzatou z počátečních stavů (`PUT /invoices/{id}/opening-balance`
                         na zálohovém listu). Bez ní čerpání POST odmítne (`advance_receipt_not_posted`).
                         V daňové evidenci vždy true.
+                    vs_match:
+                      type: boolean
+                      description: >-
+                        Platební variabilní symbol zálohy (není-li, její číslo) se shoduje s variabilním
+                        symbolem faktury (platebním, jinak číslem dokladu); porovnává se bez úvodních nul.
+                    suggested:
+                      type: boolean
+                      description: >-
+                        Návrh k odečtení: shoda VS (`vs_match`), zaúčtovaná úhrada (`receipt_posted`), faktura
+                        zálohu ještě nečerpá, záloha má nevyčerpanou částku a je vystavená nejpozději k DUZP faktury.
         '409': { description: Doklad není koncept běžné faktury }
     post:
       tags: [InvoiceOps]
@@ -15857,7 +15869,11 @@ paths:
         procento plnění faktury s DPH (součtu řádků mimo odpočty záloh). Zadává se právě jedno z nich.
         Faktura čerpající jedinou zálohu ji má v `parent_invoice_id`, faktura čerpající víc záloh
         vazbu dokladu nemá a čerpání nese `advance_drawdown` a `items[].advance_invoice_id`.
-        Při čerpání víc záloh nesmí odpočty převýšit plnění faktury.
+        Odpočty záloh smí převýšit plnění faktury jen tehdy, když se každá čerpaná záloha odečítá celým
+        zbytkem: faktura pak skončí přeplatkem (záporné `amount_to_pay`), který se odběrateli vrací,
+        a je dokladem k vyplacení (páruje se k ní odchozí platba). Částečné čerpání záloh nad plnění
+        faktury server odmítne (`drawdown_failed`). Celé zbytky záloh odečte najednou
+        `POST /invoices/{id}/advance-drawdown/full`.
       requestBody:
         required: true
         content:
@@ -15914,6 +15930,178 @@ paths:
               schema: { $ref: '#/components/schemas/Invoice' }
         '400': { description: Neplatná záloha }
         '409': { description: Doklad není koncept běžné faktury, nebo faktura ze zálohy nečerpá }
+
+  /api/v1/invoices/{id}/advance-drawdown/full:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [InvoiceOps]
+      summary: Odečte na faktuře celé zbytky vybraných záloh
+      description: >-
+        Odečte nevyčerpaný zbytek každé zálohy z `proforma_ids` v jedné transakci (buď všechny, nebo
+        žádnou). Funguje na konceptu i na vystavené faktuře (stav issued, sent, reminded, paid);
+        vystavenou fakturu jednou přeúčtuje, k tomu je potřeba právo upravit vystavenou fakturu
+        i „Zaúčtovat doklad“ (`journal_post_forbidden`) a v podaném období DPH správce firmy
+        (`period_filed`). Odpočty smí převýšit plnění faktury: faktura pak skončí přeplatkem
+        (záporné `amount_to_pay`) a je dokladem k vyplacení, ke kterému se páruje odchozí platba.
+
+        `replace_header_advance`: odečítá-li faktura zálohy v hlavičce (`advance_paid_amount`,
+        typicky převzaté „zahrnuté zálohy“) a částka se rovná součtu vybraných záloh, nahradí ji
+        odpočtové řádky; při neshodě server čerpání odmítne (`drawdown_failed`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proforma_ids]
+              properties:
+                proforma_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items: { type: integer, format: int64 }
+                  description: Zálohové faktury téhož odběratele a měny.
+                replace_header_advance:
+                  type: boolean
+                  default: false
+                  description: Nahradit odpočet záloh v hlavičce faktury odpočtovými řádky.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  drawdowns:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdvanceDrawdownResult' }
+                  invoice: { $ref: '#/components/schemas/Invoice' }
+        '400':
+          description: Neplatný vstup (`invalid_input`), například prázdné nebo příliš dlouhé `proforma_ids`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: >-
+            `journal_post_forbidden` (vystavenou fakturu nejde přeúčtovat bez práva „Zaúčtovat doklad“),
+            nebo `document_locked` (doklad je uzamčený účetními pravidly).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: >-
+            `drawdown_failed` (zálohu nejde čerpat, neshoda s odpočtem v hlavičce), `advance_receipt_not_posted`
+            (úhrada zálohy není zaúčtovaná), `refund_not_allowed` (faktura by skončila přeplatkem a firma
+            nemá povolené vyúčtování s částkou k vyplacení), `period_filed` (podané období DPH) nebo `period_closed`
+            (uzavřené účetní období).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: >-
+            Vystavenou fakturu nejde přeúčtovat; kód chyby je z účtování (například
+            `advance_settlement_ambiguous`, `unbalanced_entry`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/invoices/{id}/advance-drawdown/suggestions:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [InvoiceOps]
+      summary: Návrh záloh k odečtení podle variabilního symbolu
+      description: >-
+        Zálohy téhož odběratele, které GET `/invoices/{id}/advance-drawdown` označí jako `suggested`
+        (shoda VS, zaúčtovaná úhrada, vystavené nejpozději k DUZP faktury, s nevyčerpanou částkou),
+        jejich součet a porovnání s odpočtem záloh v hlavičce faktury. Typicky roční vyúčtování,
+        kde měsíční zálohy i vyúčtování nesou stejný platební VS. `other_clients` upozorní na zálohy
+        se stejným VS na kartě jiného odběratele téže firmy (zdvojená karta zákazníka); ty čerpat nejde.
+        Nic nemění.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdvanceDrawdownSuggestions' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Doklad zálohy čerpat nemůže (`drawdown_failed`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/invoices/advance-drawdown/by-vs/preview:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [InvoiceOps]
+      summary: Náhled hromadného odečtení záloh podle variabilního symbolu
+      description: >-
+        Pro vybrané faktury (v pořadí zadání) ukáže zálohy se shodným VS, které by se odečetly celé,
+        částku k úhradě po odečtení (záporná = přeplatek k vrácení) a u faktur, které se přeskočí,
+        důvod (`ready = false`, `reason`, `message`). Nic nemění; vyžaduje ale právo zápisu faktur.
+        Provede se přes `POST /invoices/advance-drawdown/by-vs/apply`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdvanceVsDrawdownRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdvanceVsDrawdownResult' }
+        '400':
+          description: Prázdné nebo příliš dlouhé `invoice_ids` (`invalid_input`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403': { description: Chybí oprávnění }
+
+  /api/v1/invoices/advance-drawdown/by-vs/apply:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [InvoiceOps]
+      summary: Hromadně odečte zálohy podle variabilního symbolu
+      description: >-
+        Na každé připravené faktuře z náhledu (`ready = true`) odečte celé zbytky záloh se shodným VS,
+        každou fakturu ve vlastní transakci (vystavenou ji přeúčtuje). Výsledek je po fakturách:
+        `applied`, skutečné `amount_to_pay_after` a `overpayment`; chyba jedné faktury se vrací
+        v jejím řádku (`reason`, `message`), ne jako chyba HTTP. Faktury v uzavřeném účetním období,
+        uzamčené, v podaném období DPH nebo bez práva přeúčtovat se přeskočí.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdvanceVsDrawdownRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdvanceVsDrawdownResult' }
+        '400':
+          description: Prázdné nebo příliš dlouhé `invoice_ids` (`invalid_input`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403': { description: Chybí oprávnění }
 
   /api/v1/invoices/{id}/opening-balance:
     parameters:
@@ -56826,6 +57014,109 @@ components:
             social: { type: number }
             health: { type: number }
         warnings: { type: array, items: { type: string } }
+    AdvanceDrawdownResult:
+      type: object
+      description: Čerpání jedné zálohy fakturou.
+      properties:
+        proforma_id: { type: integer, format: int64 }
+        amount: { type: number, description: Čerpání zálohy s DPH. }
+        base: { type: number, description: Čerpání zálohy bez DPH. }
+        available: { type: number, description: Nevyčerpaná částka zálohy před čerpáním (s DPH). }
+        remaining: { type: number, description: Zbytek zálohy po čerpání (s DPH). }
+    AdvanceOtherClientMatch:
+      type: object
+      description: Zálohy se stejným platebním VS na kartě jiného odběratele téže firmy (jen upozornění).
+      properties:
+        client_id: { type: integer, format: int64 }
+        client_name: { type: string }
+        advances: { type: integer, description: Počet zálohových faktur. }
+        total_with_vat: { type: number, description: Jejich součet s DPH. }
+    AdvanceDrawdownSuggestions:
+      type: object
+      description: Návrh záloh k odečtení podle variabilního symbolu faktury.
+      properties:
+        variable_symbol: { type: [string, "null"], description: VS faktury (platební, jinak číslo dokladu). }
+        suggested_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: Navržené zálohové faktury.
+        suggested_gross: { type: number, description: Součet nevyčerpaných částek navržených záloh s DPH. }
+        header_advance_paid: { type: number, description: Odpočet záloh v hlavičce faktury (`advance_paid_amount`). }
+        header_advance_matches:
+          type: [boolean, "null"]
+          description: Odpočet v hlavičce se rovná součtu návrhu; null, když hlavička zálohy neodečítá.
+        refund_allowed:
+          type: boolean
+          description: Firma smí vystavit vyúčtování s přeplatkem k vrácení (`allow_refund_invoices`); jinak čerpání nad plnění skončí 409 `refund_not_allowed`.
+        other_clients:
+          type: array
+          items: { $ref: '#/components/schemas/AdvanceOtherClientMatch' }
+    AdvanceVsDrawdownRequest:
+      type: object
+      required: [invoice_ids]
+      properties:
+        invoice_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: integer, format: int64 }
+          description: Faktury aktuální firmy (duplicity se sloučí).
+    AdvanceVsDrawdownRow:
+      type: object
+      description: Výsledek hromadného odečtení záloh podle VS pro jednu fakturu.
+      properties:
+        invoice_id: { type: integer, format: int64 }
+        varsymbol: { type: [string, "null"] }
+        status: { type: [string, "null"] }
+        client_id: { type: [integer, "null"], format: int64 }
+        client_name: { type: [string, "null"] }
+        currency: { type: [string, "null"], description: Kód měny faktury (ISO 4217). }
+        variable_symbol: { type: [string, "null"], description: VS faktury (platební, jinak číslo dokladu). }
+        amount_to_pay: { type: number, description: Částka k úhradě před odečtením. }
+        advances:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer, format: int64 }
+              varsymbol: { type: [string, "null"] }
+              issue_date: { type: string, format: date }
+              available: { type: number, description: Odečítaný zbytek zálohy s DPH. }
+        advances_gross: { type: number, description: Součet odečítaných záloh s DPH. }
+        amount_to_pay_after: { type: number, description: Částka k úhradě po odečtení; záporná = přeplatek k vrácení. }
+        overpayment: { type: number, description: Přeplatek k vrácení odběrateli (kladně), jinak 0. }
+        replace_header_advance: { type: boolean, description: Odpočtové řádky nahradí odpočet záloh v hlavičce faktury. }
+        ready: { type: boolean, description: Fakturu jde zpracovat. }
+        applied: { type: boolean, description: Zálohy se odečetly (jen u apply). }
+        reason:
+          type: [string, "null"]
+          description: >-
+            Proč se faktura přeskočí: `not_found`, `not_drawable`, `no_variable_symbol`, `no_match`,
+            `receipt_not_posted`, `already_drawn`, `header_advance_mismatch`, `refund_not_allowed`
+            (přeplatek k vrácení, firma nemá povolené vyúčtování s částkou k vyplacení), `period_closed`,
+            `document_locked`, `journal_post_forbidden`, `period_filed`; u apply i kód chyby čerpání
+            nebo účtování (`drawdown_failed`, `advance_receipt_not_posted`, …), u neočekávané chyby
+            `internal_error` (faktura zůstala beze změny, ostatní faktury se zpracovaly).
+        message: { type: [string, "null"] }
+        other_clients:
+          type: array
+          items: { $ref: '#/components/schemas/AdvanceOtherClientMatch' }
+    AdvanceVsDrawdownResult:
+      type: object
+      properties:
+        invoices:
+          type: array
+          items: { $ref: '#/components/schemas/AdvanceVsDrawdownRow' }
+        summary:
+          type: object
+          properties:
+            invoices: { type: integer, description: Počet zpracovaných faktur. }
+            ready: { type: integer, description: Faktury připravené k odečtení (u apply bez těch, které selhaly). }
+            applied: { type: integer, description: Faktury, na kterých se zálohy odečetly (jen apply). }
+            skipped: { type: integer }
+            advances: { type: integer, description: Počet odečítaných záloh. }
+            advances_gross: { type: number, description: Součet odečítaných záloh s DPH. }
+            overpayments: { type: integer, description: Faktury, které skončí přeplatkem. }
     OpeningBalanceDocumentResult:
       type: object
       description: Stav vazby dokladu na počáteční stavy (otevírací zápis).
