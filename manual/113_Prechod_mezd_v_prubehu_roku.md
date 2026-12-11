@@ -207,6 +207,29 @@ a první měsíční hlášení z MyÚčta navazuje na převzaté identifikátor
    tlačítkem **Nástup je správně**.
 5. Splňte úkoly, které převzetí založilo na vztazích: **Zaevidovat srážky
    ze mzdy** a **Ověřit rozběhnutou nemoc, PPM nebo ošetřovné**.
+6. V sekci **Převzaté mzdy proti účetnictví** porovnejte převzaté mzdy
+   s deníkem. Za každý převzatý měsíc vidíte částku **Převzato**,
+   **Účetnictví**, **Rozdíl** a stav **Sedí**, **Rozdíl** nebo
+   **Nezaúčtováno**:
+
+   | Veličina | Převzato | Účetnictví |
+   |---|---|---|
+   | Hrubé příjmy zaměstnanců a dohod | hrubé příjmy pracovních poměrů a dohod | obrat MD − D účtu mezd (521) |
+   | Odměny statutárů a společníků | odměny statutárních orgánů a společníků, jen když je firma účtuje jinam než mzdy | obrat MD − D 522 a 523 |
+   | Pojistné zaměstnavatele | sociální a zdravotní pojistné zaměstnavatele | obrat MD − D 524 |
+   | Pojistné celkem (předpis) | pojistné zaměstnance i zaměstnavatele | obrat Dal 336 |
+   | Záloha a srážková daň (předpis) | záloha na daň a srážková daň | obrat Dal 342 |
+
+   Účty jsou podle předkontací mezd firmy a berou se včetně analytik.
+   Započítají se zaúčtované zápisy s datem v měsíci mzdy, bez storno
+   dvojic, počátečních stavů a uzávěrky. U závazků se bere jen strana Dal,
+   protože na Má dáti jsou úhrady a daňový bonus. Rozdíl do 1 Kč je
+   zaokrouhlení. Řádek **Převzaté měsíce celkem** vyrovná předpis
+   zaúčtovaný v sousedním měsíci.
+
+   Typické příčiny rozdílu: plnění mimo převzatou hrubou mzdu (náhrada mzdy
+   za nemoc, odměny dohod nebo osob, které převzetí nemá), pojistné za
+   měsíc zaúčtované až v dalším měsíci a měsíc, který v deníku chybí.
 
 **Jak poznáte, že je hotovo:** Kontrola nic nehlásí, nebo zbývají jen
 vysvětlené rozdíly (například osvobozený příjem v hrubé mzdě). Uzávěrka roku

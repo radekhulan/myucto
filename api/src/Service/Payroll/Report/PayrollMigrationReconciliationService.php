@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Payroll\Report;
 
 use MyInvoice\Repository\Payroll\PayrollMigrationReconciliationRepository;
 use MyInvoice\Service\Payroll\Migration\PayrollMigrationReferenceTotalsWriter;
+use MyInvoice\Service\Payroll\Migration\PayrollTakeoverAccountingCheck;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverCoverage;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverDiscountIntentCheck;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverInvariants;
@@ -32,6 +33,7 @@ final class PayrollMigrationReconciliationService
         private readonly PayrollTakeoverDiscountIntentCheck $discountIntents,
         private readonly PayrollTakeoverJmhzFormCheck $jmhzForms,
         private readonly PayrollTakeoverInvariants $invariants,
+        private readonly PayrollTakeoverAccountingCheck $accounting,
         ?PayrollMigrationReconciliationBuilder $builder = null,
     ) {
         $this->builder = $builder ?? new PayrollMigrationReconciliationBuilder();
@@ -90,6 +92,9 @@ final class PayrollMigrationReconciliationService
                 'stored' => $this->invariants->stored($supplierId),
             ],
         ];
+        // Převzaté mzdy proti deníku po měsících. Vždy ze všech zdrojů: účetnictví
+        // zdroj nerozlišuje a porovnání jednoho zdroje by hlásilo zbytek jako rozdíl.
+        $report['accounting_check'] = $this->accounting->check($supplierId, $year);
 
         return $report;
     }

@@ -4453,6 +4453,39 @@
       }
     },
     "migration_reconciliation": {
+      "accounting": {
+        "title": "Migrated payroll vs. accounting",
+        "hint": "Monthly totals of migrated payroll against turnovers of payroll accounts in the journal. Posted entries dated in the payroll month are used, without reversal pairs, opening balances and closing entries. Synthetic accounts are compared including their analytical accounts; a difference up to {tolerance} is rounding.",
+        "period": "Month",
+        "metric_column": "Amount",
+        "reference": "Migrated",
+        "accounting": "Accounting",
+        "difference": "Difference",
+        "state": "State",
+        "year_total": "Migrated months in total",
+        "year_total_hint": "The total evens out amounts posted in a neighbouring month; a difference that remains here is real.",
+        "side_debit": "Dr {accounts}",
+        "side_credit": "Cr {accounts}",
+        "status": {
+          "match": "Matches",
+          "differs": "Difference",
+          "not_posted": "Not posted"
+        },
+        "metric": {
+          "gross_employment": "Gross income of employees and agreements",
+          "gross_statutory": "Remuneration of statutory bodies and partners",
+          "employer_insurance": "Employer contributions",
+          "insurance_payable": "Total contributions (liability)",
+          "tax_payable": "Advance and withholding tax (liability)"
+        },
+        "explain": {
+          "gross_higher": "Accounting is higher: income outside the migrated gross pay (sick pay compensation, agreement pay or people the migration does not include).",
+          "gross_lower": "Accounting is lower: part of the payroll is posted in another month or to another account, or the migration contains an extra person.",
+          "other_higher": "Accounting is higher: liability of another month (e.g. January contributions posted in February), additional payments or corrections.",
+          "other_lower": "Accounting is lower: the liability is posted in another month or to another account.",
+          "not_posted": "Nothing on the account in the payroll month: the month is not posted or the liability is in another month."
+        }
+      },
       "title": "Migrated payroll check",
       "subtitle": "Compares the payroll recalculated in MyÚčto with the payroll taken over from the previous system. The previous system already filed those figures with social security, the health insurers and the tax office, so any difference has to be known before the recalculation is approved.",
       "year": "Year",

@@ -4453,6 +4453,39 @@
       }
     },
     "migration_reconciliation": {
+      "accounting": {
+        "title": "Převzaté mzdy proti účetnictví",
+        "hint": "Součty převzatých mezd za měsíc proti obratům mzdových účtů v deníku. Berou se zaúčtované zápisy s datem v měsíci mzdy, bez storno dvojic, počátečních stavů a uzávěrky. Porovnává se na syntetických účtech včetně analytik, rozdíl do {tolerance} je zaokrouhlení.",
+        "period": "Měsíc",
+        "metric_column": "Veličina",
+        "reference": "Převzato",
+        "accounting": "Účetnictví",
+        "difference": "Rozdíl",
+        "state": "Stav",
+        "year_total": "Převzaté měsíce celkem",
+        "year_total_hint": "Součet vyrovná předpis zaúčtovaný v sousedním měsíci; rozdíl, který zůstane i tady, je skutečný.",
+        "side_debit": "MD {accounts}",
+        "side_credit": "D {accounts}",
+        "status": {
+          "match": "Sedí",
+          "differs": "Rozdíl",
+          "not_posted": "Nezaúčtováno"
+        },
+        "metric": {
+          "gross_employment": "Hrubé příjmy zaměstnanců a dohod",
+          "gross_statutory": "Odměny statutárů a společníků",
+          "employer_insurance": "Pojistné zaměstnavatele",
+          "insurance_payable": "Pojistné celkem (předpis)",
+          "tax_payable": "Záloha a srážková daň (předpis)"
+        },
+        "explain": {
+          "gross_higher": "Účetnictví má víc: plnění mimo převzatou hrubou mzdu (náhrada mzdy za nemoc, odměny dohod nebo osob, které převzetí nemá).",
+          "gross_lower": "Účetnictví má méně: část mezd je zaúčtovaná v jiném měsíci nebo na jiném účtu, případně převzetí obsahuje osobu navíc.",
+          "other_higher": "Účetnictví má víc: předpis za jiný měsíc (třeba pojistné za leden zaúčtované v únoru), doplatky nebo opravy.",
+          "other_lower": "Účetnictví má méně: předpis je zaúčtovaný v jiném měsíci nebo na jiném účtu.",
+          "not_posted": "Na účtu v měsíci mzdy nic není: měsíc není zaúčtovaný nebo je předpis v jiném měsíci."
+        }
+      },
       "title": "Kontrola převzatých mezd",
       "subtitle": "Porovná mzdu přepočítanou v MyÚčtu s mzdou převzatou z původního systému. Původní systém už ta čísla podal do JMHZ, na zdravotní pojišťovny a na finanční úřad, takže rozdíl je potřeba znát dřív, než se přepočet schválí.",
       "year": "Rok",

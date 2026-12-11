@@ -114,6 +114,36 @@ export interface PayrollMigrationReconciliation {
   takeover_periods_not_compared?: string[]
   /** Měsíce od začátku vedení mezd, ke kterým původní systém nic nemá (`YYYY-MM`). */
   calculated_periods_not_compared?: string[]
+  /** Převzaté mzdy proti obratům mzdových účtů v deníku, po měsících. */
+  accounting_check?: PayrollTakeoverAccountingCheck
+}
+
+/** Porovnávané dvojice převzaté mzdy × obrat syntetiky v deníku. */
+export type PayrollTakeoverAccountingMetric =
+  | 'gross_employment'
+  | 'gross_statutory'
+  | 'employer_insurance'
+  | 'insurance_payable'
+  | 'tax_payable'
+
+export interface PayrollTakeoverAccountingCell {
+  reference_minor: number
+  accounting_minor: number
+  difference_minor: number
+  status: 'match' | 'differs'
+  /** Směr rozdílu pro vysvětlení; `null`, když částky sedí. */
+  hint: 'not_posted' | 'accounting_higher' | 'accounting_lower' | null
+}
+
+export interface PayrollTakeoverAccountingCheck {
+  metrics: { metric: PayrollTakeoverAccountingMetric; accounts: string[]; side: 'debit' | 'credit' }[]
+  months: {
+    period: string
+    status: 'match' | 'differs' | 'not_posted'
+    metrics: Partial<Record<PayrollTakeoverAccountingMetric, PayrollTakeoverAccountingCell>>
+  }[]
+  totals: Partial<Record<PayrollTakeoverAccountingMetric, PayrollTakeoverAccountingCell>>
+  tolerance_minor: number
 }
 
 export const payrollMigrationReconciliationApi = {

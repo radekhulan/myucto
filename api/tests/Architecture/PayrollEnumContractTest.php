@@ -124,6 +124,9 @@ final class PayrollEnumContractTest extends TestCase
             => 'const:MyInvoice\Service\Payroll\Report\PayrollMigrationReconciliationBuilder::STATUSES',
         'payrollMigrationReconciliation.ts::PayrollMigrationRowMetric'
             => 'const:MyInvoice\Service\Payroll\Report\PayrollMigrationReconciliationBuilder::ROW_METRICS',
+        // Dvojice kontroly převzatých mezd proti obratům mzdových účtů v deníku.
+        'payrollMigrationReconciliation.ts::PayrollTakeoverAccountingMetric'
+            => 'const:MyInvoice\Service\Payroll\Migration\PayrollTakeoverAccountingCheck::METRICS',
         // Veličiny kontroly shody počátečních stavů s převzatými mzdami.
         'payrollTakeover.ts::TakeoverLayerMetric'
             => 'const:MyInvoice\Service\Payroll\Migration\PayrollTakeoverLayerCheck::METRIC_NAMES',
