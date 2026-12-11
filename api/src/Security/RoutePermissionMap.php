@@ -690,6 +690,8 @@ final class RoutePermissionMap
         // Import registrací zakládá osoby a vztahy a zapisuje jejich identifikátory
         // od ČSSZ — stejné právo jako ruční založení osoby.
         ['POST', '#^/api/payroll/imports/registrations/(preview|apply)$#', 'payroll.person.write', AccessLevel::WRITE],
+        // Seznam uložených hlášení je část téhož náhledu importu.
+        ['GET', '#^/api/payroll/imports/registrations/stored-reports$#', 'payroll.person.write', AccessLevel::WRITE],
         // Založení chybějících osob z podkladů je personální zápis, ne mzdový vstup.
         ['POST', '#^/api/payroll/imports/attendance/persons$#', 'payroll.person.write', AccessLevel::WRITE],
         // Profily mapování sloupců jsou nastavení firmy; číst je smí každý, kdo importuje.

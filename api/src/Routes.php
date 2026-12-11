@@ -1253,6 +1253,7 @@ final class Routes
             // z docházkového systému. Obojí je náhled → použití nad týmiž soubory.
             $g->post('/imports/registrations/preview', [\MyInvoice\Action\Payroll\PayrollRegistrationImportAction::class, 'preview']);
             $g->post('/imports/registrations/apply', [\MyInvoice\Action\Payroll\PayrollRegistrationImportAction::class, 'apply']);
+            $g->get('/imports/registrations/stored-reports', [\MyInvoice\Action\Payroll\PayrollRegistrationImportAction::class, 'storedReports']);
             $g->post('/imports/pohoda-oic/preview', [\MyInvoice\Action\Payroll\PayrollPohodaOicImportAction::class, 'preview']);
             $g->post('/imports/pohoda-oic/apply', [\MyInvoice\Action\Payroll\PayrollPohodaOicImportAction::class, 'apply']);
             $g->post('/imports/attendance/preview', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'preview']);

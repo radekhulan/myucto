@@ -948,7 +948,7 @@ final class PayrollMigrationModuleSetup
             : $date;
     }
 
-    private static function monthLabel(string $period): string
+    public static function monthLabel(string $period): string
     {
         return preg_match('/^([0-9]{4})-([0-9]{2})/', $period, $m) === 1 ? ((int) $m[2]) . '/' . $m[1] : $period;
     }

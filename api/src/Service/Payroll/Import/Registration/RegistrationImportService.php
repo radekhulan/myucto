@@ -31,6 +31,7 @@ use MyInvoice\Service\Payroll\Import\Sickness\SicknessDocumentXmlReader;
 use MyInvoice\Service\Payroll\Import\Sickness\SicknessImportPlanner;
 use MyInvoice\Service\Payroll\Import\Sickness\SicknessImportRecord;
 use MyInvoice\Service\Payroll\Import\Sickness\SicknessImportWriter;
+use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
 use MyInvoice\Service\Payroll\Submission\Ozuspoj\OzuspojException;
 
 /**
@@ -85,9 +86,30 @@ final class RegistrationImportService
         private readonly OzuspojImportPlanner $ozuspojPlanner,
         private readonly OzuspojPredecessorIntentImporter $ozuspojImporter,
         private readonly Connection $db,
+        private readonly PayrollMigrationModuleSetup $moduleSetup,
     ) {}
 
-    /** @return array<string,mixed> */
+    /**
+     * Uložená měsíční hlášení předchozího programu, ze kterých jde ještě převzít mzdy
+     * ({@see JmhzExternalSubmissionStore::takeoverCandidates()}). Náhled i použití je
+     * přečtou místo nahraného souboru, když je účetní vybere (`stored_submissions`).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function storedReports(int $supplierId, string $environment): array
+    {
+        $this->environment($environment);
+
+        return $this->externalSubmissions->takeoverCandidates($supplierId, $environment);
+    }
+
+    /**
+     * @param mixed $storedSubmissions čísla uložených hlášení z historie podání, která se
+     *        přečtou spolu s nahranými soubory (nebo místo nich)
+     * @param bool $mayAdvanceStart smí uživatel posunout začátek vedení mezd; bez práva
+     *        náhled nabídku posunu ukáže jako nedostupnou
+     * @return array<string,mixed>
+     */
     public function preview(
         int $supplierId,
         string $environment,
@@ -96,13 +118,15 @@ final class RegistrationImportService
         mixed $relationTypes = null,
         mixed $terminations = null,
         mixed $receivedOn = null,
+        mixed $storedSubmissions = null,
+        bool $mayAdvanceStart = false,
     ): array {
         $this->environment($environment);
         $pairMap = $this->pairs($pairs);
         $relationTypeMap = $this->relationTypes($relationTypes);
         $terminationKeys = $this->terminations($terminations);
         $receivedMap = $this->receivedOn($receivedOn);
-        $read = $this->read($supplierId, $files);
+        $read = $this->read($supplierId, $files, $environment, $this->storedIds($storedSubmissions));
         $records = [];
         $registrationPlans = [];
         $pairs = self::noShowPairs($read['registrations'], null);
@@ -176,8 +200,9 @@ final class RegistrationImportService
                 ? $this->averagePlanner->preview($supplierId, array_values($jmhzPlans))
                 : [],
             'takeover' => $read['has_jmhz']
-                ? $this->takeoverPlanner->preview($supplierId, array_values($jmhzPlans), $read['batch'])
+                ? $this->takeoverPlanner->preview($supplierId, array_values($jmhzPlans), $read['batch'], $mayAdvanceStart)
                 : null,
+            'stored_submissions' => $this->externalSubmissions->takeoverCandidates($supplierId, $environment),
         ];
     }
 
@@ -198,6 +223,11 @@ final class RegistrationImportService
      * platný formulář hlášení bez pracovního vztahu či zablokovaný (`unresolved`).
      * Zapsané věty zůstávají zapsané — výsledek ale nesmí vypadat jako hotový
      * import, když z dávky část nepřešla.
+     *
+     * `$advanceStart` = volba „Posunout začátek a převést": těsně před převzetím mezd
+     * se začátek vedení mezd posune za poslední měsíc, který podle hlášení dávky
+     * zpracoval předchozí program ({@see PayrollMigrationModuleSetup::advanceStartBeforeTakeover()}),
+     * stejně jako u převodu z POHODY. Výsledek posunu nese `start_advance`.
      */
     public function apply(
         int $supplierId,
@@ -219,16 +249,29 @@ final class RegistrationImportService
         mixed $terminations = null,
         mixed $receivedOn = null,
         bool $mayWriteSubmissions = false,
+        mixed $storedSubmissions = null,
+        bool $advanceStart = false,
+        bool $mayAdvanceStart = false,
     ): array {
         $this->environment($environment);
         $relationTypeMap = $this->relationTypes($relationTypes);
         $terminationKeys = $this->terminations($terminations);
         $receivedMap = $this->receivedOn($receivedOn);
+        $storedIds = $this->storedIds($storedSubmissions);
         if (!$evidenceConfirmed) {
             throw new \InvalidArgumentException(
                 'Potvrďte, že soubory odpovídají podáním přijatým ČSSZ. Import podle nich zapisuje '
                 . 'identifikátory OIČ a ID PPV jako ověřený opis, stejně jako ruční zadání z protokolu.',
             );
+        }
+        if ($advanceStart && !$mayAdvanceStart) {
+            throw new \InvalidArgumentException(
+                'Začátek vedení mezd smí posunout jen uživatel s právem na nastavení mezd. Požádejte správce, '
+                . 'nebo převezměte mzdy bez posunu začátku.',
+            );
+        }
+        if ($advanceStart && !$applyTakeover) {
+            throw new \InvalidArgumentException('Začátek vedení mezd se posouvá jen spolu s převzetím mezd z hlášení.');
         }
         if (!is_array($keys) || !array_is_list($keys)) {
             throw new \InvalidArgumentException('Vyberte aspoň jednu větu, která se má zapsat.');
@@ -248,7 +291,23 @@ final class RegistrationImportService
             throw new \InvalidArgumentException('Mzdová účtárna není platná.');
         }
 
-        $read = $this->read($supplierId, $files);
+        $read = $this->read($supplierId, $files, $environment, $storedIds);
+        if ($advanceStart) {
+            // Podmínky posunu se ověří dřív, než import cokoli zapíše: nesplněná volba
+            // nesmí skončit polovičním zápisem dávky.
+            $proposal = $this->takeoverPlanner->startAdvance(
+                $supplierId,
+                array_values($this->planJmhz($supplierId, $environment, $read['batch'], $pairMap)),
+            );
+            if ($proposal === null) {
+                throw new \InvalidArgumentException(
+                    'Dávka nenese hlášení za měsíc od začátku vedení mezd, začátek proto není kam posunout.',
+                );
+            }
+            if ($proposal['problem'] !== null) {
+                throw new \InvalidArgumentException('Začátek vedení mezd nejde posunout: ' . $proposal['problem']);
+            }
+        }
         $byKey = [];
         foreach ($read['registrations'] as $item) {
             $byKey[RegistrationImportPlanner::key($item['sha256'], $item['record']->position)] = $item;
@@ -429,11 +488,15 @@ final class RegistrationImportService
         $openings = ['saved' => 0, 'skipped' => []];
         $averages = ['created' => 0, 'approved' => 0, 'skipped' => []];
         $takeover = null;
+        $startAdvance = null;
         if (($applyOpeningBalances || $applyAverages || $applyTakeover) && $batch->items() !== []) {
             $fresh = array_values($settled);
             // Převzetí historie jde první: schválí průměry, se kterými počítal předchozí
             // program, a návrh průměru z hlášení pak za tatáž čtvrtletí už nevzniká.
             if ($applyTakeover) {
+                if ($advanceStart) {
+                    $startAdvance = $this->advanceStartBeforeTakeover($supplierId, $fresh, $userId);
+                }
                 $takeover = $this->takeoverPlanner->apply($supplierId, $fresh, $batch, $userId);
                 $settled = $this->planJmhz($supplierId, $environment, $batch, $pairMap);
                 $fresh = array_values($settled);
@@ -474,10 +537,76 @@ final class RegistrationImportService
             'opening_balances' => $openings,
             'averages' => $averages,
             'takeover' => $takeover,
+            'start_advance' => $startAdvance,
             'change_checklist' => $checklist,
             'outcome' => $summary['failed'] === 0 && $unresolved === [] ? 'complete' : 'incomplete',
             'unresolved' => $unresolved,
         ];
+    }
+
+    /**
+     * Posun začátku vedení mezd těsně před převzetím (volba „Posunout začátek
+     * a převést"). Posun nezávisí na tom, co dávka právě zapsala: rozhoduje
+     * poslední měsíc hlášení za začátkem a vlastní běhy MyÚčta. Selhání posunu
+     * import nezastaví (formuláře už jsou zapsané), převezmou se jen měsíce před
+     * dosavadním začátkem a výsledek nese důvod.
+     *
+     * @param list<array<string,mixed>> $plans
+     * @return array{from:?string,to:?string,last:?string,error:?string}
+     */
+    private function advanceStartBeforeTakeover(int $supplierId, array $plans, ?int $userId): array
+    {
+        $proposal = $this->takeoverPlanner->startAdvance($supplierId, $plans);
+        if ($proposal === null) {
+            return ['from' => null, 'to' => null, 'last' => null, 'error' => null];
+        }
+        if ($proposal['problem'] !== null) {
+            return ['from' => null, 'to' => null, 'last' => $proposal['last'], 'error' => $proposal['problem']];
+        }
+        $outer = $this->db->pdo()->inTransaction();
+        try {
+            $moved = $this->moduleSetup->advanceStartBeforeTakeover($supplierId, $userId, $proposal['last']);
+        } catch (\DomainException|\RuntimeException $e) {
+            $this->rethrowOuterAbort($outer, $e);
+            return ['from' => null, 'to' => null, 'last' => $proposal['last'], 'error' => $e->getMessage()];
+        }
+
+        return [
+            'from' => $moved['from'] ?? null,
+            'to' => $moved['to'] ?? null,
+            'last' => $proposal['last'],
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Čísla uložených hlášení z historie podání, která se mají přečíst spolu
+     * s nahranými soubory.
+     *
+     * @return list<int>
+     */
+    private function storedIds(mixed $ids): array
+    {
+        if ($ids === null) {
+            return [];
+        }
+        if (!is_array($ids) || !array_is_list($ids)) {
+            throw new \InvalidArgumentException('Uložená hlášení musí být seznam jejich čísel.');
+        }
+        $result = [];
+        foreach ($ids as $id) {
+            if (!is_int($id) || $id <= 0) {
+                throw new \InvalidArgumentException('Seznam uložených hlášení obsahuje neplatné číslo.');
+            }
+            $result[$id] = $id;
+        }
+        if (count($result) > ImportFiles::MAX_FILES) {
+            throw new \InvalidArgumentException(
+                'Najednou lze přečíst nejvýše ' . ImportFiles::MAX_FILES . ' uložených hlášení. Rozdělte import na víc dávek.',
+            );
+        }
+
+        return array_values($result);
     }
 
     /**
@@ -754,8 +883,14 @@ final class RegistrationImportService
      *   history:JmhzEmploymentHistory,
      *   has_jmhz:bool
      * }
+     *
+     * Uložená hlášení z historie podání (`$storedIds`) se čtou jako další soubory dávky
+     * stejnou cestou jako nahrané: týž převodník i plánovač. Uložené hlášení se stejným
+     * obsahem jako nahraný soubor se nečte dvakrát.
+     *
+     * @param list<int> $storedIds
      */
-    private function read(int $supplierId, mixed $files): array
+    private function read(int $supplierId, mixed $files, string $environment, array $storedIds = []): array
     {
         $fileRows = [];
         $records = [];
@@ -765,12 +900,32 @@ final class RegistrationImportService
         $reports = [];
         $sickness = [];
         $ozuspoj = [];
-        foreach (ImportFiles::fromRequest(
-            $files,
-            ['xml'],
-            ImportFiles::XML_MAX_FILE_BYTES,
-            ImportFiles::XML_MAX_TOTAL_BYTES,
-        ) as $index => $file) {
+        $batchFiles = $storedIds !== [] && ($files === null || $files === [])
+            ? []
+            : ImportFiles::fromRequest($files, ['xml'], ImportFiles::XML_MAX_FILE_BYTES, ImportFiles::XML_MAX_TOTAL_BYTES);
+        $stored = $this->externalSubmissions->storedReportFiles($supplierId, $environment, $storedIds);
+        $uploaded = array_flip(array_column($batchFiles, 'sha256'));
+        foreach ($stored['files'] as $file) {
+            if (!isset($uploaded[$file['sha256']])) {
+                $uploaded[$file['sha256']] = true;
+                $batchFiles[] = $file;
+            }
+        }
+        foreach ($stored['errors'] as $offset => $missing) {
+            $fileRows[count($batchFiles) + $offset] = $this->fileRow(
+                [
+                    'name' => $missing['file_name'] ?? ('hlaseni-' . ($missing['period'] ?? '') . '.xml'),
+                    'sha256' => '',
+                    'stored_submission_id' => $missing['id'],
+                ],
+                'JMHZ',
+                0,
+                $missing['reason'],
+                [],
+                $missing['period'],
+            );
+        }
+        foreach ($batchFiles as $index => $file) {
             if (JmhzReportReader::isJmhz($file['content'])) {
                 $hasJmhz = true;
                 try {
@@ -1182,7 +1337,7 @@ final class RegistrationImportService
     }
 
     /**
-     * @param array{name:string,sha256:string} $file
+     * @param array{name:string,sha256:string,stored_submission_id?:int} $file
      * @param list<string> $warnings
      * @return array<string,mixed>
      */
@@ -1204,6 +1359,7 @@ final class RegistrationImportService
             'warnings' => $warnings,
             'period' => $period,
             'submission_type' => $submissionType,
+            'stored_submission_id' => $file['stored_submission_id'] ?? null,
         ];
     }
 

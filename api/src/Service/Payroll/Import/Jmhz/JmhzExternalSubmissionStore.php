@@ -548,6 +548,121 @@ final class JmhzExternalSubmissionStore
     }
 
     /**
+     * Uložená měsíční hlášení předchozího programu, ze kterých jde ještě převzít mzdy:
+     * podání stále platí ({@see inForceSql()}) a za jeho měsíc firma zatím nemá úhrny
+     * převzatých mezd z žádného zdroje. Typicky hlášení nahrané v době, kdy jeho měsíc
+     * ležel za začátkem vedení mezd, takže import z něj mzdy nepřevzal.
+     *
+     * Převzít jde jen hlášení nahrané jako XML (zdroj `jmhz_xml`): nese celý původní
+     * soubor, který import přečte stejně jako nahraný ({@see storedReportFiles()}).
+     * Převod z PAMICA ukládá jen atributy formulářů a potvrzení podání mimo MyÚčto
+     * žádný obsah nemá; u nich `usable` = false a import radí nahrát původní XML.
+     *
+     * @return list<array{id:int,period:string,submission_type:?string,source:string,program:?string,
+     *   file_name:?string,filled_at:?string,submitted_at:?string,form_count:int,usable:bool}>
+     */
+    public function takeoverCandidates(int $supplierId, string $environment): array
+    {
+        if (!$this->db->hasTable('payroll_external_jmhz_submissions') || !$this->db->hasTable('payroll_migration_reference_totals')) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT s.id, s.source, s.period, s.submission_type, s.program, s.file_name, s.filled_at, s.submitted_at, s.form_count
+               FROM payroll_external_jmhz_submissions s
+              WHERE s.supplier_id = ? AND s.environment = ? AND s.document_kind = 'monthly' AND s.status = 'sent'
+                AND (s.submission_type IS NULL OR s.submission_type <> 'S')
+                " . self::inForceSql('s', $this->db->hasTable('payroll_imported_jmhz_protocols')) . "
+                AND NOT EXISTS (SELECT 1 FROM payroll_migration_reference_totals t
+                                 WHERE t.supplier_id = s.supplier_id AND t.period_start = CONCAT(s.period, '-01'))
+              ORDER BY s.period, COALESCE(s.submitted_at, s.filled_at), s.id"
+        );
+        $stmt->execute([$supplierId, $environment]);
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'period' => (string) $row['period'],
+            'submission_type' => $row['submission_type'],
+            'source' => (string) $row['source'],
+            'program' => $row['program'],
+            'file_name' => $row['file_name'],
+            'filled_at' => $row['filled_at'],
+            'submitted_at' => $row['submitted_at'],
+            'form_count' => (int) $row['form_count'],
+            'usable' => $row['source'] === self::SOURCE_JMHZ_XML,
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Původní XML soubory uložených měsíčních hlášení k novému přečtení importem
+     * (převzetí mezd z historie podání). Hlášení, které soubor nenese (PAMICA,
+     * potvrzení podání mimo MyÚčto, starší záznam bez obsahu), skončí v `errors`
+     * s radou nahrát původní soubor; nic se za něj nedomýšlí.
+     *
+     * @param list<int> $ids
+     * @return array{files:list<array{name:string,content:string,sha256:string,extension:string,stored_submission_id:int}>,
+     *   errors:list<array{id:int,period:?string,file_name:?string,reason:string}>}
+     */
+    public function storedReportFiles(int $supplierId, string $environment, array $ids): array
+    {
+        $out = ['files' => [], 'errors' => []];
+        if ($ids === [] || !$this->db->hasTable('payroll_external_jmhz_submissions')) {
+            return $out;
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, source, period, file_name, payload_ciphertext
+               FROM payroll_external_jmhz_submissions
+              WHERE supplier_id = ? AND environment = ? AND document_kind = 'monthly'
+                AND id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ')'
+        );
+        $stmt->execute([$supplierId, $environment, ...$ids]);
+        $rows = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $rows[(int) $row['id']] = $row;
+        }
+        foreach ($ids as $id) {
+            $row = $rows[$id] ?? null;
+            if ($row === null) {
+                $out['errors'][] = ['id' => $id, 'period' => null, 'file_name' => null,
+                    'reason' => 'Uložené hlášení v historii podání téhle firmy a prostředí není. Obnovte seznam uložených hlášení.'];
+                continue;
+            }
+            $error = ['id' => $id, 'period' => (string) $row['period'], 'file_name' => $row['file_name']];
+            $xml = null;
+            if ($row['source'] === self::SOURCE_JMHZ_XML) {
+                try {
+                    $payload = json_decode($this->sensitive->reveal((string) $row['payload_ciphertext'], PayrollSensitiveField::EXTERNAL_JMHZ_PAYLOAD,
+                        $supplierId, $id, PayrollRevealPurpose::SUBMISSION_CSSZ_MONTHLY_REPORT), true);
+                    $xml = is_array($payload) && is_string($payload['xml'] ?? null) && $payload['xml'] !== '' ? $payload['xml'] : null;
+                } catch (\Throwable) {
+                    $xml = null;
+                }
+            }
+            if ($xml === null) {
+                $out['errors'][] = $error + ['reason' => match ($row['source']) {
+                    self::SOURCE_MANUAL_ATTESTATION => 'Za měsíc je jen potvrzení, že hlášení podal předchozí program; obsah hlášení '
+                        . 'MyÚčto nemá. Nahrajte původní XML soubor hlášení.',
+                    self::SOURCE_PAMICA => 'Hlášení převzaté z PAMICA nenese původní XML soubor. Nahrajte původní XML soubor hlášení.',
+                    default => 'Uložené hlášení nenese čitelný původní XML soubor. Nahrajte původní XML soubor hlášení.',
+                }];
+                continue;
+            }
+            $name = trim((string) ($row['file_name'] ?? ''));
+            if ($name === '' || strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'xml') {
+                $name = 'hlaseni-' . $row['period'] . '.xml';
+            }
+            $out['files'][] = [
+                'name' => $name,
+                'content' => $xml,
+                'sha256' => hash('sha256', $xml),
+                'extension' => 'xml',
+                'stored_submission_id' => $id,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
      * Odebere převzaté podání z historie (i s formuláři) - když záznam neodpovídá
      * skutečnosti (hlášení ve skutečnosti neodešlo, nahrané omylem). Vrací, jestli
      * v téhle firmě a prostředí nějaké bylo.

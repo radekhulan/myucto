@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Import\Jmhz;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportLookup;
+use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
 use MyInvoice\Service\Payroll\Migration\PayrollMigrationReferenceTotals;
 use MyInvoice\Service\Payroll\Migration\PayrollMigrationReferenceTotalsWriter;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverAbsenceWriter;
@@ -54,15 +55,106 @@ final class JmhzTakeoverPlanner
         private readonly PayrollTakeoverEmploymentWriter $employmentWriter,
         private readonly PayrollTakeoverAbsenceWriter $absenceWriter,
         private readonly PayrollTakeoverInvariants $invariants,
+        private readonly PayrollMigrationModuleSetup $moduleSetup,
     ) {}
 
     /**
      * @param list<array<string,mixed>> $plans plány formulářů hlášení (včetně interních klíčů)
-     * @return array{start_period:?string,months:list<array<string,mixed>>,relations:list<array<string,mixed>>}
+     * @param bool $mayAdvanceStart smí uživatel posunout začátek vedení mezd (právo na nastavení mezd)
+     * @return array{start_period:?string,months:list<array<string,mixed>>,relations:list<array<string,mixed>>,start_advance:?array<string,mixed>}
      */
-    public function preview(int $supplierId, array $plans, JmhzBatch $batch): array
+    public function preview(int $supplierId, array $plans, JmhzBatch $batch, bool $mayAdvanceStart = false): array
     {
         $start = $this->startPeriod($supplierId);
+        $advance = $this->startAdvance($supplierId, $plans);
+        if ($advance !== null) {
+            // Měsíce, které by se převzaly po posunu: týž plán, jen s novým začátkem.
+            $advance['permitted'] = $mayAdvanceStart;
+            $advance['months'] = $this->previewMonths($supplierId, $plans, $batch, $advance['to']);
+        }
+
+        return [
+            'start_period' => $start,
+            'months' => $this->previewMonths($supplierId, $plans, $batch, $start),
+            'relations' => $this->previewRelations($supplierId, $plans, $batch, $start),
+            'start_advance' => $advance,
+        ];
+    }
+
+    /**
+     * Posun začátku vedení mezd za měsíce, které podle hlášení dávky zpracoval a podal
+     * předchozí program, přestože leží na začátku vedení mezd nebo za ním (volba
+     * „Posunout začátek a převést" jako u převodu z POHODY). Hlášení samo je doklad,
+     * že měsíc zpracoval předchozí program.
+     *
+     * Podmínky jsou tytéž jako u převodu z POHODY ({@see PayrollMigrationModuleSetup::startAdvance()}):
+     * vlastní nezrušený běh v přeskočených měsících posun zastaví. Navíc nesmí zůstat
+     * přeskočený měsíc, za který MyÚčto nemá ani hlášení v dávce, ani převzaté úhrny:
+     * po posunu by ho nespočítal nikdo. Nic nezapisuje; `null`, když dávka žádné
+     * hlášení za začátkem vedení mezd nenese nebo posun nedává smysl.
+     *
+     * @param list<array<string,mixed>> $plans
+     * @return ?array{from:string,to:string,last:string,periods:list<string>,blocking_runs:list<string>,missing:list<string>,problem:?string}
+     */
+    public function startAdvance(int $supplierId, array $plans): ?array
+    {
+        $start = $this->startPeriod($supplierId);
+        if ($start === null) {
+            return null;
+        }
+        $periods = [];
+        foreach ($plans as $plan) {
+            /** @var JmhzBatchItem $item */
+            $item = $plan['_item'];
+            if (($plan['_effective'] ?? false) === true && $item->period() >= $start) {
+                $periods[$item->period()] = true;
+            }
+        }
+        if ($periods === []) {
+            return null;
+        }
+        ksort($periods, SORT_STRING);
+        $periods = array_keys($periods);
+        $last = $periods[count($periods) - 1];
+        $advance = $this->moduleSetup->startAdvance($supplierId, $last);
+        if ($advance['from'] === null || $advance['to'] === null) {
+            return null;
+        }
+        $missing = array_values(array_diff(
+            $this->moduleSetup->monthsWithoutReferenceTotals($supplierId, $advance['from'], $advance['to']),
+            $periods,
+        ));
+        $label = static fn (array $list): string => implode(', ', array_map(PayrollMigrationModuleSetup::monthLabel(...), $list));
+        $problem = match (true) {
+            $advance['blocking_runs'] !== [] => sprintf(
+                'MyÚčto už má vlastní mzdové běhy za %s. Zrušte je, nebo začátek neposouvejte.',
+                $label($advance['blocking_runs']),
+            ),
+            $missing !== [] => sprintf(
+                'Za %s nemá MyÚčto ani hlášení v dávce, ani mzdy z předchozího programu, takže by je po posunu '
+                . 'nikdo nespočítal. Přidejte do dávky i hlášení za tyto měsíce.',
+                $label($missing),
+            ),
+            default => null,
+        };
+
+        return [
+            'from' => $advance['from'],
+            'to' => $advance['to'],
+            'last' => $last,
+            'periods' => $periods,
+            'blocking_runs' => $advance['blocking_runs'],
+            'missing' => $missing,
+            'problem' => $problem,
+        ];
+    }
+
+    /**
+     * @param list<array<string,mixed>> $plans
+     * @return list<array<string,mixed>>
+     */
+    private function previewMonths(int $supplierId, array $plans, JmhzBatch $batch, ?string $start): array
+    {
         $months = [];
         foreach ($this->months($supplierId, $plans, $batch, $start) as $candidate) {
             $period = $candidate['period'];
@@ -105,6 +197,15 @@ final class JmhzTakeoverPlanner
         }
         ksort($months, SORT_STRING);
 
+        return array_values($months);
+    }
+
+    /**
+     * @param list<array<string,mixed>> $plans
+     * @return list<array<string,mixed>>
+     */
+    private function previewRelations(int $supplierId, array $plans, JmhzBatch $batch, ?string $start): array
+    {
         $relations = [];
         foreach ($this->relations($supplierId, $plans, $batch, $start) as $relation) {
             /** @var PayrollTakeoverRecord $record */
@@ -130,7 +231,7 @@ final class JmhzTakeoverPlanner
             ];
         }
 
-        return ['start_period' => $start, 'months' => array_values($months), 'relations' => $relations];
+        return $relations;
     }
 
     /**
