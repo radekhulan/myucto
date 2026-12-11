@@ -58585,8 +58585,8 @@ components:
 
     ClientInput:
       type: object
-      required: [company_name, street, city, zip]
-      description: "Adresa (`street`, `city`, `zip`) není povinná u drobného zákazníka (`simplified_only: true`), ten místo ní musí mít `main_email` nebo `phone`."
+      required: [street, city, zip]
+      description: "Adresa (`street`, `city`, `zip`) není povinná u drobného zákazníka (`simplified_only: true`), ten místo ní musí mít `main_email` nebo `phone`. Povinná je `company_name`, nebo `first_name` či `last_name`: bez firmy se karta pojmenuje „Jméno Příjmení“."
       properties:
         simplified_only: { type: boolean, default: false, description: "Drobný zákazník bez adresy, jen pro zjednodušené daňové doklady (§ 30 ZDPH). Nelze kombinovat s `reverse_charge`. Při PUT vynechání zachová uloženou hodnotu; vypnutí vyžaduje adresu." }
         company_name: { type: string, maxLength: 190, description: "Delší textová pole než uvedené maxLength = 400 `validation_failed`." }

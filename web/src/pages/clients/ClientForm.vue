@@ -172,6 +172,7 @@ const form = ref<ClientPayload>({
   email_attachment_name_format: null,
   email_attach_isdoc: null,
 })
+const personName = computed(() => [form.value.first_name, form.value.last_name].map((v) => (v ?? '').trim()).filter(Boolean).join(' '))
 
 // Cenová hladina odběratele — jen se zapnutým skladem. Drží se mimo `form`, aby se bez
 // skladu vůbec neposlala (backend pak hladinu nemění). null = hladina „Default".
@@ -684,7 +685,7 @@ async function submit() {
 }
 if (!props.embedded) {
   useWindowTitle(
-    () => form.value.company_name.trim() || (isEdit.value ? t('client.edit_title') : t(form.value.is_vendor && !form.value.is_customer ? 'purchase_invoice.new_vendor' : 'client.new_title')),
+    () => form.value.company_name.trim() || personName.value || (isEdit.value ? t('client.edit_title') : t(form.value.is_vendor && !form.value.is_customer ? 'purchase_invoice.new_vendor' : 'client.new_title')),
     () => [form.value.is_customer ? t('client.is_customer_label') : null, form.value.is_vendor ? t('client.is_vendor_label') : null].filter(Boolean).join(', '),
   )
 }
@@ -829,8 +830,8 @@ if (!props.embedded) {
 
         <!-- Základní -->
         <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.company_name') }} *</label>
-          <input autocomplete="off" v-model="form.company_name" required
+          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.company_name') }}{{ personName ? '' : ' *' }}</label>
+          <input autocomplete="off" v-model="form.company_name" :required="!personName" :placeholder="personName"
             class="w-full h-10 px-3 border border-neutral-300 rounded-md focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
           <p data-field-error v-if="errors.company_name" class="text-xs text-danger-500 mt-1">{{ errors.company_name[0] }}</p>
         </div>

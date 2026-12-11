@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Service;
 
+use MyInvoice\Service\Client\ClientDisplayName;
 use MyInvoice\Service\Validation;
 use PHPUnit\Framework\TestCase;
 
@@ -146,5 +147,16 @@ final class ValidationTest extends TestCase
         // IČO záměrně neporovnává.
         $warn = Validation::clientWarnings(['ic' => '12345679', 'dic' => 'CZ123456789']);
         self::assertNotContains('dic_ic_mismatch', $warn);
+    }
+
+    public function testPersonNameReplacesMissingCompanyName(): void
+    {
+        $data = ['company_name' => ''] + $this->validBase();
+        self::assertArrayHasKey('company_name', Validation::client($data));
+        $data['first_name'] = 'Jana';
+        $data['last_name'] = 'Testová';
+        self::assertSame([], Validation::client($data));
+        self::assertSame('Jana Testová', ClientDisplayName::fill($data)['company_name']);
+        self::assertSame('Testovací s.r.o.', ClientDisplayName::fill(['first_name' => 'Jana'] + $this->validBase())['company_name']);
     }
 }

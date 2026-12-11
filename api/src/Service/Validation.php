@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service;
 
+use MyInvoice\Service\Client\ClientDisplayName;
 use MyInvoice\Service\Client\ClientFieldLimits;
 use MyInvoice\Service\Mail\ClientEmailFormat;
 use MyInvoice\Service\Mail\ClientIsdocPreference;
@@ -20,8 +21,8 @@ final class Validation
     {
         $err = [];
 
-        if (empty($data['company_name']) || !is_string($data['company_name']) || trim($data['company_name']) === '') {
-            $err['company_name'][] = 'Firma / jméno je povinné';
+        if (ClientDisplayName::resolve($data) === '') {
+            $err['company_name'][] = 'Vyplňte firmu, nebo jméno a příjmení';
         }
         // Drobný zákazník (#310): karta bez adresy smí odebírat jen zjednodušené daňové
         // doklady (§ 30 ZDPH), hlídá to InvoiceIssueTaxGate::simplifiedOnlyClientRejection().
