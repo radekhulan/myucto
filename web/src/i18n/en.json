@@ -25444,6 +25444,8 @@
       "close": "Close",
       "save_next": "Save and next",
       "save_finish": "Save and finish",
+      "save_accept": "Save and accept",
+      "save_accept_hint": "Saves the review and accepts the document right away. While it stays a draft, no bank payment can be matched to it.",
       "done": "Review of extracted documents is complete.",
       "nothing": "The extracted documents need no review.",
       "reposted": "The document was re-posted with the new expense kind.",

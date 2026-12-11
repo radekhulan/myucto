@@ -25444,6 +25444,8 @@
       "close": "Zavřít",
       "save_next": "Uložit a další",
       "save_finish": "Uložit a dokončit",
+      "save_accept": "Uložit a přijmout",
+      "save_accept_hint": "Uloží kontrolu a doklad hned přijme. Dokud je doklad koncept, platba z banky se k němu nespáruje.",
       "done": "Kontrola vytěžených dokladů je hotová.",
       "nothing": "Vytěžené doklady nevyžadují kontrolu.",
       "reposted": "Doklad byl přeúčtován podle nového druhu nákladu.",
