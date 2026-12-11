@@ -55,6 +55,7 @@ use MyInvoice\Service\Invoice\TimeBilling;
  *     'client_ext_ids'        => list<array{ids:string, system:?string}>,
  *     'ext_id'                => array{ids:string, system:?string}|null,
  *     'payment_account'       => array{account_number:string, bank_code:?string}|null,
+ *     'payment_method'        => string|null,   // forma úhrady MyÚčta z inv:paymentType, viz PohodaPaymentType
  *     'monetary'              => array{payable:float}|null, // jen dataPack, viz monetary()
  *     'file_issues'           => list<string>,
  *   ]
@@ -504,6 +505,9 @@ final class PohodaXmlParser
             'ext_id'                => $documentExtId,
             // Účet odběratele pro vrácení přeplatku (`inv:paymentAccount`).
             'payment_account'       => $this->paymentAccount($xpath, $hdr),
+            // Forma úhrady (`inv:paymentType/typ:paymentType`); bez ní zůstane výchozí převod.
+            'payment_method'        => ($paymentType = $this->text($xpath, 'inv:paymentType/typ:paymentType', $hdr)) !== ''
+                ? \MyInvoice\Support\PohodaPaymentType::fromPohoda($paymentType) : null,
             'monetary'              => $monetary,
             // Rozpory MEZI položkami a rekapitulací TÉHOŽ souboru (§ G2). U dopočtených
             // řádků se kontrola vynechává — položky Z rekapitulace jí odpovídají z definice,
@@ -1152,7 +1156,9 @@ final class PohodaXmlParser
     private function parseAddress(\DOMXPath $xpath, \DOMElement $addr): array
     {
         return [
-            'company_name' => $this->text($xpath, 'typ:company', $addr) ?: null,
+            // Soukromá osoba (host hotelu, odběratel energie) má v Pohodě jen `typ:name`;
+            // u firmy je tam kontaktní osoba, proto jen jako náhrada za chybějící firmu.
+            'company_name' => $this->text($xpath, 'typ:company', $addr) ?: ($this->text($xpath, 'typ:name', $addr) ?: null),
             'ic'           => $this->text($xpath, 'typ:ico',     $addr) ?: null,
             'dic'          => $this->text($xpath, 'typ:dic',     $addr) ?: null,
             'street'       => $this->text($xpath, 'typ:street',  $addr) ?: null,

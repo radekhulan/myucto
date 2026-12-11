@@ -1522,8 +1522,8 @@ final class InvoiceImportService
              issue_date, tax_date, due_date, currency_id, exchange_rate, exchange_rate_date,
              reverse_charge, language, note_above_items,
              total_without_vat, total_vat, total_with_vat,
-             status, sent_at, paid_at, revenue_category_id, created_by, import_ext_ref, import_ext_system)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?)';
+             status, sent_at, paid_at, revenue_category_id, created_by, import_ext_ref, import_ext_system, payment_method)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)';
 
         $pdo->prepare($sql)->execute([
             $supplierId,
@@ -1554,6 +1554,7 @@ final class InvoiceImportService
             $userId,
             $extId[0] ?? null,
             $extId[1] ?? null,
+            \MyInvoice\Support\PaymentMethods::normalize($inv['payment_method'] ?? null),
         ]);
         $invoiceId = (int) $pdo->lastInsertId();
 

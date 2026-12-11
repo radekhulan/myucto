@@ -58,6 +58,44 @@ final class PohodaXmlParserTest extends TestCase
 XML;
     }
 
+    public function testPrivatePersonNameFallsBackToTypName(): void
+    {
+        $xml = str_replace(
+            "<typ:company>Klient X s.r.o.</typ:company>\n            <typ:ico>12345678</typ:ico>",
+            '<typ:name>Jana Testová</typ:name>',
+            $this->minimalPohoda(),
+        );
+        $inv = $this->parser->parse($xml)['invoices'][0];
+
+        self::assertSame('Jana Testová', $inv['client']['company_name']);
+        self::assertNull($inv['client']['ic']);
+    }
+
+    public function testCompanyWinsOverContactPersonName(): void
+    {
+        $xml = str_replace(
+            '<typ:company>Klient X s.r.o.</typ:company>',
+            '<typ:company>Klient X s.r.o.</typ:company><typ:name>Jan Kontakt</typ:name>',
+            $this->minimalPohoda(),
+        );
+
+        self::assertSame('Klient X s.r.o.', $this->parser->parse($xml)['invoices'][0]['client']['company_name']);
+    }
+
+    public function testPaymentTypeMapsToPaymentMethod(): void
+    {
+        self::assertNull($this->parser->parse($this->minimalPohoda())['invoices'][0]['payment_method']);
+
+        foreach (['creditcard' => 'card', 'draft' => 'bank_transfer', 'cash' => 'cash', 'cheque' => 'other'] as $pohoda => $expected) {
+            $xml = str_replace(
+                '<inv:text>Faktura test</inv:text>',
+                "<inv:text>Faktura test</inv:text><inv:paymentType><typ:paymentType>{$pohoda}</typ:paymentType></inv:paymentType>",
+                $this->minimalPohoda(),
+            );
+            self::assertSame($expected, $this->parser->parse($xml)['invoices'][0]['payment_method'], $pohoda);
+        }
+    }
+
     public function testHappyPath(): void
     {
         $result = $this->parser->parse($this->minimalPohoda());
