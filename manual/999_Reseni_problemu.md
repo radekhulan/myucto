@@ -604,6 +604,28 @@ Když ČNB není dostupná, aktualizace doběhne a kurzy doplní až noční úl
 odchozího přístupu na internet může stahování ročních kurzovních lístků vypnout proměnnou
 prostředí `MYINVOICE_CNB_OFFLINE=1`. Instance bez cizích měn je v pořádku.
 
+#### 999.5.6.11 Diagnostika hlásí role účtů s jiným významem
+
+Kontrola **Role účtů s jiným významem** v `Systém → Diagnostika` projde u každé firmy
+s podvojným účetnictvím účty, které aplikace vybírá sama podle role (PHM, servis
+vozidel, DPH, OSS, ostatní materiál, mzdové závazky), a hlásí ty, jejichž název roli
+zjevně neodpovídá. Například PHM na účtu „Drobný hmotný majetek", sociální pojištění
+na účtu se zdravotním pojištěním v názvu nebo DPH v režimu OSS na účtu daně
+z nemovitostí. U DPH hlásí i účet, který firma v předkontacích po sazbách používá
+pro opačný směr daně. Kontrola čte jen osnovu, nastavení a předkontace.
+
+Nález je varování: účtování nestojí, jde ale na účet s jiným významem. Typicky jde
+o firmu převedenou z jiného programu
+([Kontrola dat po převodu](126_Kontrola_dat_po_prevodu.md#12619-role-uctu-po-prevodu-osnovy)).
+U nálezu je firma, účet a místo, kde roli nastavíte:
+
+- PHM a servis vozidel v `Účetní nastavení → Role účtů`,
+- DPH, OSS a ostatní materiál v `Účetní nastavení → Předkontace`,
+- mzdové závazky v `Mzdy → Nastavení mezd → Předkontace mezd`.
+
+Slouží-li účet roli opravdu, jen má neobvyklý název, přejmenujte ho
+v `Účetnictví → Účtová osnova` a nález zmizí.
+
 ### 999.5.7 Výkon
 
 #### 999.5.7.1 Dashboard se otevírá pomalu

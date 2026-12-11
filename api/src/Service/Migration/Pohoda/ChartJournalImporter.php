@@ -16,6 +16,7 @@ use MyInvoice\Service\Accounting\JournalDescriptionBuilder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Migration\MoneyS3\AccountCode;
 use MyInvoice\Service\Migration\Shared\ChartAccountCreator;
+use MyInvoice\Service\Migration\Shared\MigrationAccountRoleReconciler;
 use MyInvoice\Service\Migration\Shared\MigrationPeriods;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
 use MyInvoice\Service\Migration\Shared\SourceJournalPairs;
@@ -45,6 +46,7 @@ final class ChartJournalImporter
         private readonly JournalEntryRepository $journal,
         private readonly PohodaImportRepository $map,
         private readonly EntryFormService $entryForms,
+        private readonly MigrationAccountRoleReconciler $roles,
     ) {}
 
     public function chart(PohodaContext $ctx): void
@@ -118,6 +120,14 @@ final class ChartJournalImporter
             $this->map->put($ctx->supplierId, PohodaImportRepository::KIND_ACCOUNT, $target, $id, $ctx->runId);
             $p->count(self::STEP_CHART, 'created');
         }
+        $source = [];
+        foreach ($names as $code => $name) {
+            $target = AccountCode::fromMoney((string) $code);
+            if ($target !== null) {
+                $source[$target] = $name;
+            }
+        }
+        $this->roles->reconcile($ctx->supplierId, $source, $p, self::STEP_CHART, 'POHODA');
         $p->finish(self::STEP_CHART);
     }
 

@@ -17,6 +17,24 @@ import type { DimensionRuleWarning, DimensionSplits } from './dimensions'
 export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense' | 'offbalance' | 'closing'
 export type NormalSide = 'debit' | 'credit'
 
+export type AccountRoleVerdict = 'consistent' | 'conflict' | 'unknown'
+
+/** Role účtu firmy a účet, na který ukazuje ({@see AccountRolesAction}). */
+export interface AccountRoleState {
+  key: string
+  kind: 'setting' | 'rule' | 'payroll'
+  default_code: string
+  editable: boolean
+  accounts: {
+    account_code: string
+    account_name: string
+    origin: 'setting' | 'firm_rule' | 'seeded_rule' | 'global_rule' | 'constant' | 'payroll_setting' | 'payroll_default'
+    own: boolean
+    rule_key: string | null
+    verdict: AccountRoleVerdict
+  }[]
+}
+
 export interface ChartAccount {
   id: number
   supplier_id: number
@@ -3329,6 +3347,12 @@ export const accountingApi = {
   cnbPrefillRate: (currency: string, fiscalYear: number, month: number) =>
     api.get<{ currency: string; rate: number; rate_date: string; fallback_used: boolean }>(
       '/accounting/fx-rate-settings/cnb-prefill', { params: { currency, fiscal_year: fiscalYear, month } }).then(r => r.data),
+
+  // Role účtů (PHM, DPH, OSS, mzdy): účet role a posouzení jeho názvu
+  getAccountRoles: () =>
+    api.get<{ roles: AccountRoleState[] }>('/accounting/account-roles').then(r => r.data.roles),
+  setAccountRole: (role: string, accountCode: string | null) =>
+    api.put<{ roles: AccountRoleState[] }>(`/accounting/account-roles/${role}`, { account_code: accountCode }).then(r => r.data.roles),
 
   // Repo sazba ČNB (úrok z prodlení, NV 351/2013)
   getRepoRates: () =>

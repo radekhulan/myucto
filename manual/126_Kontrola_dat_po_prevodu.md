@@ -388,7 +388,46 @@ analytikách a chybějící kurz ČNB. Kurzy aplikace sama nestahuje; doplní je
 nebo `php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply`). Výpisy v uzavřeném nebo
 zamčeném období jsou ve stavu **Chráněné období**.
 
-## 126.19 Související kapitoly
+## 126.19 Role účtů po převodu osnovy
+
+Některé účty vybírá aplikace sama podle role: PHM, servis vozidel, DPH na vstupu
+a na výstupu, zúčtování DPH, DPH v režimu OSS, ostatní materiál a mzdové závazky
+(sociální a zdravotní pojištění, daň ze závislé činnosti, srážky ze mzdy). Výchozí
+účty jsou analytiky směrné osnovy MyÚčta, například PHM na 501.100 a sociální
+pojištění na 336.100. Program, ze kterého převádíte, vede pod stejným číslem často
+něco jiného (v Money S3 bývá na 501.100 drobný hmotný majetek a na 336.100 zdravotní
+pojištění).
+
+Krok osnovy převodu z Money S3, POHODY a PREMIER proto každou roli posoudí podle
+názvu účtu ve zdroji. U DPH vezme v úvahu i převzaté předkontace po sazbách: účet,
+na který zdroj účtuje daň na vstupu, nesmí nést DPH na výstupu. Když účet roli
+neodpovídá:
+
+- **Přesměruje roli**, jestliže zdroj prokazatelně vede roli na jiném účtu: jediný
+  účet téže syntetiky, jehož název ve zdroji význam role nese (PHM na 501.600
+  „Pohonné hmoty"), u DPH jediný účet převzatých předkontací po sazbách.
+- **Vypne roli PHM nebo servisu vozidel**, když takový účet není. Náklad se pak
+  zařadí podle druhu výdaje jako u firmy bez těchto analytik.
+- **Ponechá a ohlásí** role předkontací a mezd, které vypnout nejde.
+
+O každé takové roli zapíše převod varování do protokolu a uvede, kde roli nastavíte.
+Roli, kterou si firma nastavila sama (jiný účet než výchozí, vlastní předkontace),
+převod nemění. Opakovaný převod rozhodnutí neopakuje.
+
+Kde role nastavíte:
+
+| Role | Kde |
+|---|---|
+| PHM, servis vozidel | `Účetní nastavení → Role účtů` |
+| DPH na vstupu a výstupu, zúčtování DPH, DPH OSS, ostatní materiál | `Účetní nastavení → Předkontace` |
+| mzdové závazky | `Mzdy → Nastavení mezd → Předkontace mezd` |
+
+Záložka **Role účtů** ukazuje u každé role účet, na který míří, odkud ho bere
+(nastavení firmy, předkontace, výchozí účet) a zda jeho název roli odpovídá.
+Firmy převedené dřív zkontroluje Diagnostika
+([Řešení problémů](999_Reseni_problemu.md#9995611-diagnostika-hlasi-role-uctu-s-jinym-vyznamem)).
+
+## 126.20 Související kapitoly
 
 - [Přechod z Money S3](106_Prechod_z_Money_S3.md)
 - [Přechod z POHODY](107_Prechod_z_POHODY.md)

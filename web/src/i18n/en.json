@@ -24969,6 +24969,56 @@
         "skipped_zero": "nothing to settle",
         "forbidden": "not posted, missing posting permission"
       }
+    },
+    "account_roles": {
+      "title": "Account roles",
+      "hint": "Accounts the application picks by role (fuel, VAT, OSS, payroll). A company converted from another program may use the same account number for something else. A role whose account has a different meaning is flagged; set it at the place shown on the right.",
+      "col_role": "Role",
+      "col_default": "Default account",
+      "col_account": "Company account",
+      "col_where": "Where to set it",
+      "off": "Do not use (account by expense kind)",
+      "turn_off": "Turn off",
+      "none": "Role not in use",
+      "saved": "Role account saved",
+      "verdict": {
+        "consistent": "Matches",
+        "conflict": "Different meaning",
+        "unknown": "Cannot assess"
+      },
+      "origin": {
+        "setting": "company setting",
+        "firm_rule": "company posting rule",
+        "seeded_rule": "chart preset",
+        "global_rule": "default posting rule",
+        "constant": "default account",
+        "payroll_setting": "payroll settings",
+        "payroll_default": "payroll default account"
+      },
+      "where": {
+        "setting": "Accounting settings → Account roles (here)",
+        "rule": "Accounting settings → Posting rules",
+        "payroll": "Payroll → Payroll settings → Payroll posting rules"
+      },
+      "roles": {
+        "fuel": "Fuel",
+        "vehicle_repair": "Vehicle service and repairs",
+        "vat_input": "Input VAT",
+        "vat_output": "Output VAT",
+        "vat_settlement": "VAT settlement",
+        "oss": "OSS VAT",
+        "material_residual": "Other material and low-value assets",
+        "payroll": {
+          "social_insurance_credit": "Social insurance (liability)",
+          "health_insurance_credit": "Health insurance (liability)",
+          "income_tax_credit": "Employment income tax advance",
+          "withholding_tax_credit": "Withholding tax",
+          "other_deductions_credit": "Payroll deductions",
+          "enforcement_deductions_credit": "Enforcement and insolvency deductions",
+          "risky_savings_credit": "Hazardous work savings",
+          "accident_insurance_credit": "Employer statutory liability insurance"
+        }
+      }
     }
   },
   "support": {
@@ -37578,6 +37628,32 @@
         "label": "Application version",
         "impact": "A newer version is available — the problem you are chasing may already be fixed.",
         "fix": "Check the Updates section to see what the new version brings."
+      },
+      "account_roles": {
+        "label": "Account roles with a different meaning",
+        "impact": "Fuel, VAT, OSS or payroll is posted to an account whose name does not match the role - typically in a company converted from another program that uses the same account number for something else. Posting does not stop, it silently goes to the wrong account.",
+        "fix": "For each company, set the role to the correct account at the place shown with the finding, or rename the account if it really serves the role. The company overview is in Accounting settings → Account roles.",
+        "actual_label": "Findings",
+        "expected_label": "Expected",
+        "findings": {
+          "fuel": "Fuel (Accounting settings → Account roles)",
+          "vehicle_repair": "Vehicle service and repairs (Accounting settings → Account roles)",
+          "vat_input": "Input VAT (Accounting settings → Posting rules)",
+          "vat_output": "Output VAT (Accounting settings → Posting rules)",
+          "vat_settlement": "VAT settlement (Accounting settings → Posting rules)",
+          "oss": "OSS VAT (Accounting settings → Posting rules)",
+          "material_residual": "Other material and low-value assets (Accounting settings → Posting rules)",
+          "payroll": {
+            "social_insurance_credit": "Social insurance (liability) (Payroll → Payroll settings → Payroll posting rules)",
+            "health_insurance_credit": "Health insurance (liability) (Payroll → Payroll settings → Payroll posting rules)",
+            "income_tax_credit": "Employment income tax advance (Payroll → Payroll settings → Payroll posting rules)",
+            "withholding_tax_credit": "Withholding tax (Payroll → Payroll settings → Payroll posting rules)",
+            "other_deductions_credit": "Payroll deductions (Payroll → Payroll settings → Payroll posting rules)",
+            "enforcement_deductions_credit": "Enforcement and insolvency deductions (Payroll → Payroll settings → Payroll posting rules)",
+            "risky_savings_credit": "Hazardous work savings (Payroll → Payroll settings → Payroll posting rules)",
+            "accident_insurance_credit": "Employer statutory liability insurance (Payroll → Payroll settings → Payroll posting rules)"
+          }
+        }
       }
     },
     "findings_more": "and {n} more; run php api/bin/check-schema.php for the full list",

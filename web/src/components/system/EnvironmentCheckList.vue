@@ -104,7 +104,7 @@ interface CheckFinding {
   actual: string
 }
 
-/** Jednotlivé nálezy kontroly, která je nese v `meta.findings` (struktura databáze). */
+/** Jednotlivé nálezy kontroly, která je nese v `meta.findings` (struktura databáze, role účtů). */
 function findingsOf(check: DiagnosticCheck): CheckFinding[] {
   const list = check.meta?.findings
   return Array.isArray(list) ? (list as CheckFinding[]) : []
@@ -115,7 +115,10 @@ function moreFindings(check: DiagnosticCheck): number {
   return Math.max(0, Number(check.meta?.total ?? 0) - findingsOf(check).length)
 }
 
-function findingLabel(code: string): string {
+/** Popisek nálezu: kontrola si ho smí dát vlastní (role účtů), jinak nálezy struktury databáze. */
+function findingLabel(check: DiagnosticCheck, code: string): string {
+  const own = `diagnostics.checks.${check.id}.findings.${code}`
+  if (te(own)) return t(own)
   const key = `diagnostics.schema_findings.${code}`
   return te(key) ? t(key) : code
 }
@@ -222,7 +225,7 @@ function statusPill(status: string): string {
           :title="findingTitle(finding)"
         >
           <span :class="findingClass(finding.severity)">
-            {{ findingLabel(finding.code) }}
+            {{ findingLabel(check, finding.code) }}
           </span>
           <span class="font-mono break-all text-neutral-700">{{ finding.object }}</span>
         </li>

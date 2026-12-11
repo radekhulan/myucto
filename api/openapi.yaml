@@ -22232,6 +22232,65 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
+  /api/v1/accounting/account-roles:
+    get:
+      tags: [Accounting]
+      summary: Role účtů firmy (PHM, DPH, OSS, mzdy) a posouzení názvu účtu
+      description: U každé role účet, na který ukazuje (z nastavení, předkontace nebo výchozí), zda je to volba firmy a zda název účtu roli odpovídá (`consistent`, `conflict`, `unknown`).
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  roles:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string }
+                        kind: { type: string, enum: [setting, rule, payroll] }
+                        default_code: { type: string }
+                        editable: { type: boolean }
+                        accounts:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              account_code: { type: string }
+                              account_name: { type: string }
+                              origin: { type: string, enum: [setting, firm_rule, seeded_rule, global_rule, constant, payroll_setting, payroll_default] }
+                              own: { type: boolean }
+                              rule_key: { type: [string, "null"] }
+                              verdict: { type: string, enum: [consistent, conflict, unknown] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/accounting/account-roles/{role}:
+    put:
+      tags: [Accounting]
+      summary: Nastaví účet role z nastavení účetnictví (PHM, servis vozidel)
+      description: Účetní/admin. Prázdný `account_code` roli vypne (účet se odvodí z druhu výdaje). Ostatní role se nastavují v předkontacích a v nastavení mezd.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: role, required: true, schema: { type: string, enum: [fuel, vehicle_repair] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                account_code: { type: [string, "null"] }
+      responses:
+        '200': { description: "OK {roles}", content: { application/json: { schema: { type: object } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/fx-rate-settings/cnb-prefill:
     get:
       tags: [Accounting]

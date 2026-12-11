@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\ChartOfAccounts504Policy;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\ChartOfAccountsTemplate504;
 use MyInvoice\Service\Migration\Shared\ChartAccountCreator;
+use MyInvoice\Service\Migration\Shared\MigrationAccountRoleReconciler;
 
 /**
  * Účtová osnova: z Money se přenášejí používané účty a vybrané analytiky pro předkontace záloh.
@@ -30,6 +31,7 @@ final class ChartImporter
         private readonly ChartOfAccountsRepository $accounts,
         private readonly ChartOfAccountsSeeder $seeder,
         private readonly MoneyS3ImportRepository $map,
+        private readonly MigrationAccountRoleReconciler $roles,
     ) {}
 
     public function run(ImportContext $ctx, ?string $seedDate = null): void
@@ -137,6 +139,16 @@ final class ChartImporter
             // by se to projevilo celým obratem, proto seznam na očích.
             $p->info(self::STEP, 'non_deductible_accounts', 'Daňově neuznatelné náklady podle osnovy Money (DPPO ř. 40): '
                 . implode(', ', array_map('trim', $nonDeductible)) . '. Ověřte proti podanému přiznání.', ['accounts' => $nonDeductible]);
+        }
+        if (!$ctx->options->relinkOnly) {
+            $source = [];
+            foreach ($names as $code => $name) {
+                $target = AccountCode::fromMoney((string) $code);
+                if ($target !== null) {
+                    $source[$target] = $name;
+                }
+            }
+            $this->roles->reconcile($ctx->supplierId, $source, $p, self::STEP, 'Money S3');
         }
         if ($ctx->nonprofit()) {
             $p->info(self::STEP, 'nonprofit_tax_assessment_manual',

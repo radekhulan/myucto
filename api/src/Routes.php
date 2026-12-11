@@ -3352,6 +3352,10 @@ final class Routes
             $g->get   ('/fx-rate-settings/cnb-prefill',           [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'cnbPrefill']);
             $g->put   ('/fx-rate-settings/rates',                 [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'upsertRate']);
             $g->delete('/fx-rate-settings/rates/{id:[0-9]+}',     [\MyInvoice\Action\Accounting\FxRateSettingsAction::class, 'deleteRate']);
+            // Role účtů (PHM, DPH, OSS, mzdy …): na který účet role ukazuje a zda mu odpovídá
+            // název. Zapisovat jde jen role z nastavení účetnictví. GET readonly+, zápis účetní|admin.
+            $g->get('/account-roles',                             [\MyInvoice\Action\Accounting\AccountRolesAction::class, 'list']);
+            $g->put('/account-roles/{role:[a-z_.]+}',             [\MyInvoice\Action\Accounting\AccountRolesAction::class, 'update']);
             // Repo sazba ČNB (číselník pro úrok z prodlení, NV 351/2013). GET readonly+, zápisy účetní|admin.
             $g->get   ('/repo-rates',                             [\MyInvoice\Action\Accounting\CnbRepoRateAction::class, 'get']);
             $g->put   ('/repo-rates',                             [\MyInvoice\Action\Accounting\CnbRepoRateAction::class, 'upsert']);

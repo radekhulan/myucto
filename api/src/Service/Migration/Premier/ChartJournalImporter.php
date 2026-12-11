@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\JournalDescriptionBuilder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Migration\MoneyS3\AccountCode;
 use MyInvoice\Service\Migration\Shared\ChartAccountCreator;
+use MyInvoice\Service\Migration\Shared\MigrationAccountRoleReconciler;
 use MyInvoice\Service\Migration\Shared\MigrationPeriods;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
@@ -50,6 +51,7 @@ final class ChartJournalImporter
         private readonly JournalEntryRepository $journal,
         private readonly PremierImportRepository $map,
         private readonly EntryFormService $entryForms,
+        private readonly MigrationAccountRoleReconciler $roles,
     ) {}
 
     public function chart(PremierContext $ctx): void
@@ -107,6 +109,14 @@ final class ChartJournalImporter
                 $p->count(self::STEP_CHART, 'non_deductible');
             }
         }
+        $source = [];
+        foreach ($chart as $code => $info) {
+            $target = AccountCode::fromMoney((string) $code);
+            if ($target !== null && trim((string) ($info['name'] ?? '')) !== '') {
+                $source[$target] = trim((string) $info['name']);
+            }
+        }
+        $this->roles->reconcile($ctx->supplierId, $source, $p, self::STEP_CHART, 'PREMIER');
         $p->finish(self::STEP_CHART);
     }
 

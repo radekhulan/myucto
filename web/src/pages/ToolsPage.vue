@@ -8,6 +8,7 @@ import FxRateSettings from '@/pages/accounting/FxRateSettings.vue'
 import RepoRates from '@/pages/accounting/RepoRates.vue'
 import CostCenters from '@/pages/accounting/CostCenters.vue'
 import DocumentSeries from '@/pages/accounting/DocumentSeries.vue'
+import AccountRoles from '@/pages/accounting/AccountRoles.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -24,8 +25,8 @@ const isDoubleEntry = computed(() => supplierStore.currentSupplier?.accounting_m
 // Účetní období (Uzávěrka) se vytáhla do vlastní top-level položky menu
 // /accounting/periods — už tady není záložka; číselné řady deníku naopak přišly
 // z modalu Uzávěrky sem jako vlastní záložka (jen podvojné účetnictví).
-type Tab = 'cost-centers' | 'posting-rules' | 'fx-rates' | 'repo-rates' | 'document-series'
-const DOUBLE_ENTRY_TABS: Tab[] = ['posting-rules', 'cost-centers', 'fx-rates', 'repo-rates', 'document-series']
+type Tab = 'cost-centers' | 'posting-rules' | 'account-roles' | 'fx-rates' | 'repo-rates' | 'document-series'
+const DOUBLE_ENTRY_TABS: Tab[] = ['posting-rules', 'account-roles', 'cost-centers', 'fx-rates', 'repo-rates', 'document-series']
 // Číselné řady používá i daňová evidence: pokladní doklady se v ní číslují z týchž
 // řad, takže bez téhle záložky si firma vlastní řadu pokladny zapne, ale prefix už
 // nespraví — a `series_prefix_unavailable` ji přitom posílá právě sem.
@@ -63,6 +64,7 @@ function switchTab(v: Tab) {
 function tabLabel(v: Tab): string {
   return v === 'cost-centers' ? t('nav.accounting_cost_centers')
     : v === 'posting-rules' ? t('nav.accounting_rules')
+    : v === 'account-roles' ? t('accounting.account_roles.title')
     : v === 'fx-rates' ? t('nav.accounting_fx_rates')
     : v === 'repo-rates' ? t('nav.accounting_repo_rates')
     : t('accounting.closing.series.title')
@@ -88,6 +90,7 @@ function tabLabel(v: Tab): string {
 
     <CostCenters          v-if="section === 'cost-centers'" embedded />
     <PostingRules         v-else-if="section === 'posting-rules'"   embedded />
+    <AccountRoles         v-else-if="section === 'account-roles'"   embedded />
     <FxRateSettings       v-else-if="section === 'fx-rates'"        embedded />
     <RepoRates            v-else-if="section === 'repo-rates'"      embedded />
     <DocumentSeries       v-else-if="section === 'document-series'" embedded />

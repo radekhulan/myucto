@@ -24969,6 +24969,56 @@
         "skipped_zero": "není co vyrovnat",
         "forbidden": "nezaúčtováno, chybí právo účtovat"
       }
+    },
+    "account_roles": {
+      "title": "Role účtů",
+      "hint": "Účty, které aplikace vybírá sama podle role (PHM, DPH, OSS, mzdy). Firma převedená z jiného programu může mít pod stejným číslem účet jiného významu. Role, jejíž účet má jiný význam, je označená a nastavíte ji na místě uvedeném vpravo.",
+      "col_role": "Role",
+      "col_default": "Výchozí účet",
+      "col_account": "Účet ve firmě",
+      "col_where": "Kde se nastavuje",
+      "off": "Nepoužívat (účet podle druhu výdaje)",
+      "turn_off": "Vypnout",
+      "none": "Role se nepoužívá",
+      "saved": "Účet role uložen",
+      "verdict": {
+        "consistent": "Odpovídá",
+        "conflict": "Jiný význam",
+        "unknown": "Nelze posoudit"
+      },
+      "origin": {
+        "setting": "nastavení firmy",
+        "firm_rule": "předkontace firmy",
+        "seeded_rule": "předvolba osnovy",
+        "global_rule": "výchozí předkontace",
+        "constant": "výchozí účet",
+        "payroll_setting": "nastavení mezd",
+        "payroll_default": "výchozí účet mezd"
+      },
+      "where": {
+        "setting": "Účetní nastavení → Role účtů (zde)",
+        "rule": "Účetní nastavení → Předkontace",
+        "payroll": "Mzdy → Nastavení mezd → Předkontace mezd"
+      },
+      "roles": {
+        "fuel": "PHM",
+        "vehicle_repair": "Servis a opravy vozidel",
+        "vat_input": "DPH na vstupu",
+        "vat_output": "DPH na výstupu",
+        "vat_settlement": "Zúčtování DPH",
+        "oss": "DPH v režimu OSS",
+        "material_residual": "Ostatní materiál a drobný majetek",
+        "payroll": {
+          "social_insurance_credit": "Sociální pojištění (závazek)",
+          "health_insurance_credit": "Zdravotní pojištění (závazek)",
+          "income_tax_credit": "Záloha na daň ze závislé činnosti",
+          "withholding_tax_credit": "Srážková daň",
+          "other_deductions_credit": "Srážky ze mzdy",
+          "enforcement_deductions_credit": "Exekuční a insolvenční srážky",
+          "risky_savings_credit": "Spoření u rizikové práce",
+          "accident_insurance_credit": "Zákonné pojištění odpovědnosti zaměstnavatele"
+        }
+      }
     }
   },
   "support": {
@@ -37578,6 +37628,32 @@
         "label": "Verze aplikace",
         "impact": "Je k dispozici novější verze - problém, který řešíte, už může být opravený.",
         "fix": "Podívejte se do sekce Aktualizace, co nová verze přináší."
+      },
+      "account_roles": {
+        "label": "Role účtů s jiným významem",
+        "impact": "Aplikace účtuje PHM, DPH, OSS nebo mzdy na účet, jehož název roli neodpovídá - typicky u firmy převedené z jiného programu, která pod stejným číslem vede něco jiného. Účtování se nezastaví, jde ale potichu na nesprávný účet.",
+        "fix": "U každé firmy nastavte roli na správný účet na místě uvedeném u nálezu, nebo účet přejmenujte, pokud roli opravdu slouží. Přehled rolí firmy je v Účetní nastavení → Role účtů.",
+        "actual_label": "Nálezů",
+        "expected_label": "Očekáváno",
+        "findings": {
+          "fuel": "PHM (Účetní nastavení → Role účtů)",
+          "vehicle_repair": "Servis a opravy vozidel (Účetní nastavení → Role účtů)",
+          "vat_input": "DPH na vstupu (Účetní nastavení → Předkontace)",
+          "vat_output": "DPH na výstupu (Účetní nastavení → Předkontace)",
+          "vat_settlement": "Zúčtování DPH (Účetní nastavení → Předkontace)",
+          "oss": "DPH v režimu OSS (Účetní nastavení → Předkontace)",
+          "material_residual": "Ostatní materiál a drobný majetek (Účetní nastavení → Předkontace)",
+          "payroll": {
+            "social_insurance_credit": "Sociální pojištění (závazek) (Mzdy → Nastavení mezd → Předkontace mezd)",
+            "health_insurance_credit": "Zdravotní pojištění (závazek) (Mzdy → Nastavení mezd → Předkontace mezd)",
+            "income_tax_credit": "Záloha na daň ze závislé činnosti (Mzdy → Nastavení mezd → Předkontace mezd)",
+            "withholding_tax_credit": "Srážková daň (Mzdy → Nastavení mezd → Předkontace mezd)",
+            "other_deductions_credit": "Srážky ze mzdy (Mzdy → Nastavení mezd → Předkontace mezd)",
+            "enforcement_deductions_credit": "Exekuční a insolvenční srážky (Mzdy → Nastavení mezd → Předkontace mezd)",
+            "risky_savings_credit": "Spoření u rizikové práce (Mzdy → Nastavení mezd → Předkontace mezd)",
+            "accident_insurance_credit": "Zákonné pojištění odpovědnosti zaměstnavatele (Mzdy → Nastavení mezd → Předkontace mezd)"
+          }
+        }
       }
     },
     "findings_more": "a dalších {n}, úplný výpis dá php api/bin/check-schema.php",

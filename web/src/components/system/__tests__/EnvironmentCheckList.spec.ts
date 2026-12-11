@@ -17,6 +17,7 @@ const TRANSLATED = new Set([
   'diagnostics.cron_inactive.not_in_use_by_script.cron-epo-status',
   'diagnostics.schema_findings.table_leftover',
   'diagnostics.checks.cnb_rates.fix',
+  'diagnostics.checks.account_roles.findings.payroll.social_insurance_credit',
 ])
 
 vi.mock('vue-i18n', () => ({
@@ -168,6 +169,26 @@ describe('EnvironmentCheckList', () => {
     expect(finding).toHaveLength(1)
     expect(finding[0].classes()).toContain('text-neutral-600')
     expect(wrapper.text()).toContain('bank_statement_owners')
+  })
+
+  it('nález role účtu popíše vlastním textem kontroly, ne slovníkem struktury databáze', () => {
+    const wrapper = mount(EnvironmentCheckList, {
+      props: {
+        checks: [check({
+          id: 'account_roles',
+          status: 'warn',
+          actual: '1',
+          meta: {
+            findings: [{ severity: 'warn', code: 'payroll.social_insurance_credit', object: 'Firma · 336.100 „Zdravotní pojišťovny"', expected: '', actual: '336.100' }],
+            total: 1,
+          },
+        })],
+      },
+    })
+
+    const finding = wrapper.findAll('span').filter((s) => s.text() === 'diagnostics.checks.account_roles.findings.payroll.social_insurance_credit')
+    expect(finding).toHaveLength(1)
+    expect(finding[0].classes()).toContain('text-warning-800')
   })
 
   it('bezpečný reason code konfigurace přeloží přes slovník kontroly', () => {
