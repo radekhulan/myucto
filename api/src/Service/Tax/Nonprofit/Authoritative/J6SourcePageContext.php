@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
+
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\JournalEntryRepository;
+use PDO;
+
+/**
+ * Kontext jedné stránky podkladů pracovní plochy J6: doklad, popis a protistrana zápisu, název druhu
+ * činnosti a u konceptu rozhodnutí k řádkům stránky.
+ *
+ * Řádky podkladů se nemění: kontext jde do odpovědi vedle nich a volá se až nad odříznutou stránkou
+ * (po ověření otisku chunku), takže otisk řádků i stránek zůstává stejný. Doklad a popis se čtou
+ * ze současného deníku: zápis, který od zachycení podkladů zmizel, v kontextu chybí a podklad platí dál.
+ */
+final readonly class J6SourcePageContext
+{
+    /** Strop řádků jedné stránky (meze stránkování podkladů v J6NonprofitTaxAction). */
+    public const MAX_ROWS = 100;
+
+    public function __construct(private Connection $db, private JournalEntryRepository $journal) {}
+
+    /**
+     * @param list<array<string,mixed>> $rows řádky stránky podkladů beze změny
+     * @param ?int $draftId koncept, jehož rozhodnutí se k řádkům připojí; null u zmrazeného posouzení
+     * @return array{entries: array<int,array<string,mixed>>, activity_kinds: array<int,array{code:?string,name:?string}>, decisions?: array<string,array<string,mixed>>}
+     */
+    public function forRows(int $supplierId, array $rows, ?int $draftId = null): array
+    {
+        if ($supplierId <= 0 || ($draftId !== null && $draftId <= 0)) throw new \InvalidArgumentException('Source page context identity is invalid.');
+        if (count($rows) > self::MAX_ROWS) throw new \InvalidArgumentException('Source page context accepts at most 100 rows.');
+        $entryIds = [];
+        $kindIds = [];
+        $sourceIds = [];
+        foreach ($rows as $row) {
+            if (is_int($row['entry_id'] ?? null) && $row['entry_id'] > 0) $entryIds[$row['entry_id']] = $row['entry_id'];
+            if (is_int($row['activity_kind_id'] ?? null) && $row['activity_kind_id'] > 0) $kindIds[$row['activity_kind_id']] = $row['activity_kind_id'];
+            if (is_string($row['id'] ?? null)) $sourceIds[$row['id']] = $row['id'];
+        }
+        $out = ['entries' => $this->entries($supplierId, array_values($entryIds)),
+            'activity_kinds' => $this->activityKinds($supplierId, array_values($kindIds))];
+        if ($draftId !== null) $out['decisions'] = $this->decisions($supplierId, $draftId, array_values($sourceIds));
+        return $out;
+    }
+
+    /**
+     * Údaje zápisu přímo ze seznamu deníku ({@see JournalEntryRepository::paginate()} s filtrem entry_ids),
+     * aby proklik vedl na tentýž prvotní doklad jako v deníku; stejně jako {@see J6SourceFindingService}.
+     *
+     * @param list<int> $ids
+     * @return array<int,array<string,mixed>>
+     */
+    private function entries(int $supplierId, array $ids): array
+    {
+        if ($ids === []) return [];
+        $out = [];
+        foreach ($this->journal->paginate($supplierId, ['entry_ids' => $ids], count($ids), 0)['items'] as $entry) {
+            $item = ['document_no' => $entry['document_no'] ?? null, 'description' => $entry['description'] ?? null,
+                'partner' => $entry['partner_name'] ?? null];
+            // Všechna pole zdroje, ne výčet: nový druh prokliku v deníku platí i tady (viz journalSourceLink ve frontendu).
+            foreach ($entry as $key => $value) if (str_starts_with((string) $key, 'source_')) $item[$key] = $value;
+            $out[(int) $entry['id']] = $item;
+        }
+        return $out;
+    }
+
+    /**
+     * Kód a název hodnoty druhu činnosti. Řádky přijetí na fond nesou jen `activity_kind_id` bez os,
+     * proto se název čte z číselníku dimenzí firmy, ne z řádku.
+     *
+     * @param list<int> $ids
+     * @return array<int,array{code:?string,name:?string}>
+     */
+    private function activityKinds(int $supplierId, array $ids): array
+    {
+        if ($ids === []) return [];
+        $stmt = $this->db->pdo()->prepare("SELECT v.id, v.code, v.name FROM dimension_values v
+            JOIN dimension_types t ON t.supplier_id=v.supplier_id AND t.id=v.type_id
+            WHERE v.supplier_id=? AND v.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ") AND t.system_key='activity_kind'");
+        $stmt->execute([$supplierId, ...$ids]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[(int) $row['id']] = ['code' => $row['code'] === null ? null : (string) $row['code'],
+                'name' => $row['name'] === null ? null : (string) $row['name']];
+        }
+        return $out;
+    }
+
+    /**
+     * Rozhodnutí konceptu k řádkům stránky jedním dotazem po primárním klíči.
+     *
+     * @param list<string> $sourceIds
+     * @return array<string,array<string,mixed>>
+     */
+    private function decisions(int $supplierId, int $draftId, array $sourceIds): array
+    {
+        if ($sourceIds === []) return [];
+        $stmt = $this->db->pdo()->prepare('SELECT source_id, payload_json FROM nonprofit_tax_draft_decisions
+            WHERE supplier_id=? AND draft_id=? AND source_id IN (' . implode(',', array_fill(0, count($sourceIds), '?')) . ')');
+        $stmt->execute([$supplierId, $draftId, ...$sourceIds]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[(string) $row['source_id']] = json_decode((string) $row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+        }
+        return $out;
+    }
+}

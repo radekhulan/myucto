@@ -3509,6 +3509,7 @@ final class Routes
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/source-classification/preview', [\MyInvoice\Action\Accounting\Closing\NonprofitSourceClassificationAction::class, 'preview']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/source-classification', [\MyInvoice\Action\Accounting\Closing\NonprofitSourceClassificationAction::class, 'apply']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/source-summary', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'draftSourceSummary']);
+            $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/assessments/{assessmentId:[0-9]+}/source', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'assessmentSource']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/assessments/{assessmentId:[0-9]+}/withdraw', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'withdraw']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/assessments/{assessmentId:[0-9]+}/convert', [\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, 'convertLegacy']);
             $g->post('/periods/{id:[0-9]+}/nonprofit-tax/preview', [\MyInvoice\Action\Accounting\Closing\NonprofitTaxAssessmentAction::class, 'preview']);

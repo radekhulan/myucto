@@ -24,6 +24,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
@@ -59,6 +60,7 @@ final class J6NonprofitTaxAction
         private readonly J6LegalProfileMatch $legalProfiles,
         private readonly J6DraftGate $gate,
         private readonly J6CurrentProviderFactory $current,
+        private readonly J6SourcePageContext $sourceContext,
     ) {}
 
     public function source(Request $request, Response $response, array $args): Response
@@ -221,7 +223,9 @@ final class J6NonprofitTaxAction
             $binding = $this->binding($request, $draft, 'draft', 'source', $limit);
             $position = $this->after($request, $binding);
             $page = $this->queries->sourcePage($context, $this->ordinal($position));
-            return ['draft' => $page['draft']] + $this->sourceSlice($page, $position, $limit, $binding);
+            $slice = $this->sourceSlice($page, $position, $limit, $binding);
+            // Kontext až nad odříznutou stránkou ověřeného chunku: řádky zůstávají bajtově shodné se snímkem.
+            return ['draft' => $page['draft']] + $slice + $this->sourceContext->forRows($supplier, $slice['rows'], $draft['id']);
         });
     }
 
@@ -413,6 +417,26 @@ final class J6NonprofitTaxAction
             if ($kind !== 'source') unset($out['findings']);
             return ($kind === 'source' ? [] : ['kind' => $kind]) + $out;
         });
+    }
+
+    /**
+     * Podklad potvrzeného posouzení pro pracovní plochu: tytéž ověřené řádky jako veřejná stránka
+     * `nonprofit-tax-assessments/{id}/source` a k nim kontext dokladů a druhů činnosti. Veřejná routa
+     * se nemění; tahle je jen pro přihlášenou relaci a posouzení musí patřit danému období.
+     */
+    public function assessmentSource(Request $request, Response $response, array $args): Response
+    {
+        return $this->handle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $period = (int) $args['periodId'];
+            $assessment = $this->assessments->summaryById($supplier, (int) $args['assessmentId']);
+            if ($assessment['period_id'] !== $period) throw new NonprofitTaxAssessmentException('nonprofit_tax_assessment_not_found', 'Daňové posouzení nebylo nalezeno.', 404);
+            $limit = $this->limit($request, 100);
+            $binding = $this->binding($request, $assessment, 'assessment', 'source', $limit);
+            $position = $this->after($request, $binding);
+            $page = $this->assessments->sourcePage($supplier, $period, $assessment['id'], $this->ordinal($position));
+            $slice = $this->sourceSlice($page, $position, $limit, $binding);
+            return $slice + $this->sourceContext->forRows($supplier, $slice['rows']);
+        }, true);
     }
 
     public function export(Request $request, Response $response, array $args): Response
