@@ -24,6 +24,8 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
@@ -61,6 +63,7 @@ final class J6NonprofitTaxAction
         private readonly J6DraftGate $gate,
         private readonly J6CurrentProviderFactory $current,
         private readonly J6SourcePageContext $sourceContext,
+        private readonly J6SourceFilterScan $filterScan,
     ) {}
 
     public function source(Request $request, Response $response, array $args): Response
@@ -220,8 +223,18 @@ final class J6NonprofitTaxAction
             $draft = $this->draft($request, $supplier, $args);
             $context = $this->context($request, $draft);
             $limit = $this->limit($request, 100);
-            $binding = $this->binding($request, $draft, 'draft', 'source', $limit);
+            $filter = J6SourceFilter::fromQuery($request->getQueryParams(), true);
+            $binding = $this->sourceBinding($this->binding($request, $draft, 'draft', 'source', $limit), $filter);
             $position = $this->after($request, $binding);
+            if (!$filter->isEmpty()) {
+                $view = null;
+                $slice = $this->filteredSlice(function (int $after) use ($context, &$view): array {
+                    $page = $this->queries->sourcePage($context, $after);
+                    $view ??= $page['draft'];
+                    return $page;
+                }, $filter, $supplier, $draft['id'], $position, $limit, $binding);
+                return ['draft' => $view] + $slice + $this->sourceContext->forRows($supplier, $slice['rows'], $draft['id']);
+            }
             $page = $this->queries->sourcePage($context, $this->ordinal($position));
             $slice = $this->sourceSlice($page, $position, $limit, $binding);
             // Kontext až nad odříznutou stránkou ověřeného chunku: řádky zůstávají bajtově shodné se snímkem.
@@ -431,8 +444,14 @@ final class J6NonprofitTaxAction
             $assessment = $this->assessments->summaryById($supplier, (int) $args['assessmentId']);
             if ($assessment['period_id'] !== $period) throw new NonprofitTaxAssessmentException('nonprofit_tax_assessment_not_found', 'Daňové posouzení nebylo nalezeno.', 404);
             $limit = $this->limit($request, 100);
-            $binding = $this->binding($request, $assessment, 'assessment', 'source', $limit);
+            $filter = J6SourceFilter::fromQuery($request->getQueryParams(), false);
+            $binding = $this->sourceBinding($this->binding($request, $assessment, 'assessment', 'source', $limit), $filter);
             $position = $this->after($request, $binding);
+            if (!$filter->isEmpty()) {
+                $slice = $this->filteredSlice(fn (int $after): array => $this->assessments->sourcePage($supplier, $period, $assessment['id'], $after),
+                    $filter, $supplier, null, $position, $limit, $binding);
+                return $slice + $this->sourceContext->forRows($supplier, $slice['rows']);
+            }
             $page = $this->assessments->sourcePage($supplier, $period, $assessment['id'], $this->ordinal($position));
             $slice = $this->sourceSlice($page, $position, $limit, $binding);
             return $slice + $this->sourceContext->forRows($supplier, $slice['rows']);
@@ -577,6 +596,26 @@ final class J6NonprofitTaxAction
             ? ['after_ordinal' => $ordinal, 'row_offset' => $rowOffset, 'finding_offset' => $findingOffset]
             : ($page['next_cursor'] === null ? null : ['after_ordinal' => $page['next_cursor'], 'row_offset' => 0, 'finding_offset' => 0]);
         return ['rows' => $rows, 'findings' => $visibleFindings, 'after' => $next === null ? null : $this->cursors->encode($binding, $next)];
+    }
+
+    /** Filtr patří do vazby kurzoru; bez filtru zůstává vazba (a tedy kurzory) beze změny. */
+    private function sourceBinding(array $binding, J6SourceFilter $filter): array
+    {
+        return $filter->isEmpty() ? $binding : $binding + ['filter' => $filter->binding()];
+    }
+
+    /** @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, after:?string} */
+    private function filteredSlice(callable $chunk, J6SourceFilter $filter, int $supplier, ?int $draftId,
+        int|string|array|null $position, int $limit, array $binding): array
+    {
+        $position ??= ['after_ordinal' => -1, 'row_offset' => 0];
+        if (!is_array($position) || array_keys($position) !== ['after_ordinal', 'row_offset'] || !is_int($position['after_ordinal'])
+            || $position['after_ordinal'] < -1 || !is_int($position['row_offset']) || $position['row_offset'] < 0) {
+            throw new \InvalidArgumentException('Source cursor is invalid.');
+        }
+        $page = $this->filterScan->scan($chunk, $filter, $supplier, $draftId, $position, $limit);
+        return ['rows' => $page['rows'], 'findings' => $page['findings'],
+            'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
     }
 
     private function ordinal(int|string|array|null $position): int

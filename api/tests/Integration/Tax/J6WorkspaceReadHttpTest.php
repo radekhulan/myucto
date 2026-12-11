@@ -216,6 +216,134 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(['member', 'public'], array_column($actual, 'cohort'));
     }
 
+    /** Filtr podkladů jde přes celý snímek po chunkech, ne jen přes načtenou stránku. */
+    public function testSourceFilterWalksAllChunksAndKeepsTheCursorBoundToTheFilter(): void
+    {
+        $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
+            ->execute([$this->catalog['activity_kind']['id'], $this->supplier, 'TABOR', 'Syntetický tábor']);
+        $camp = (int) $this->pdo->lastInsertId();
+        $this->bulk(1300, fn (int $index): array => [$index % 2 === 0 ? '602' : '518', $index % 5 === 0 ? $camp : $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $summary] = $this->http('GET', $path . '/source-summary');
+        self::assertGreaterThanOrEqual(3, $summary['chunk_count'], 'Scénář má podklad ve více chuncích.');
+        $all = $this->walk($path . '/source', []);
+        self::assertCount(1300, $all);
+
+        $expected = array_values(array_filter($all, fn (array $row): bool => $row['activity_kind_id'] === $camp));
+        self::assertSame(array_column($expected, 'id'), array_column($this->walk($path . '/source', ['activity_kind_id' => (string) $camp]), 'id'));
+        $expected = array_values(array_filter($all, fn (array $row): bool => $row['kind'] === 'expense' && $row['activity_kind_id'] === $this->kind));
+        self::assertSame(array_column($expected, 'id'), array_column($this->walk($path . '/source',
+            ['kind' => 'expense', 'activity_kind_id' => (string) $this->kind]), 'id'));
+        $expected = array_values(array_filter($all, fn (array $row): bool => $row['account_id'] === $this->accounts['602']));
+        self::assertSame(array_column($expected, 'id'), array_column($this->walk($path . '/source', ['account_id' => (string) $this->accounts['602']]), 'id'));
+
+        $decided = [$all[3]['id'], $all[700]['id'], $all[1299]['id']];
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => array_map(static fn (string $id): array => ['source_id' => $id, 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí']], $decided)]);
+        self::assertSame(200, $status, json_encode($patched));
+        // Koncept jiného uživatele téže firmy s rozhodnutím na jiném řádku stav tohoto konceptu nemění.
+        $this->pdo->prepare("INSERT INTO users (email, password_hash, name, role) VALUES (?, 'x', 'Syntetický uživatel', 'accountant')")
+            ->execute(['j6-filter-' . $this->supplier . '@example.invalid']);
+        $other = (int) $this->pdo->lastInsertId();
+        $mainActor = $this->actor;
+        $this->actor = $other;
+        $foreignDraft = $this->open()['draft'];
+        [$status] = $this->http('PATCH', $this->base() . '/drafts/' . $foreignDraft['id'] . '/decisions', ['expected_revision' => $foreignDraft['revision_no'],
+            'deletes' => [], 'upserts' => [['source_id' => $all[5]['id'], 'payload' => ['title' => 'review', 'evidence' => 'Cizí koncept']]]]);
+        self::assertSame(200, $status);
+        $this->actor = $mainActor;
+        self::assertSame($decided, array_column($this->walk($path . '/source', ['decided' => 'yes']), 'id'));
+        $undecided = $this->walk($path . '/source', ['decided' => 'no']);
+        self::assertCount(1297, $undecided);
+        self::assertSame([], array_intersect($decided, array_column($undecided, 'id')));
+
+        [$status, $first] = $this->http('GET', $path . '/source', query: ['activity_kind_id' => (string) $camp, 'limit' => '10']);
+        self::assertSame(200, $status, json_encode($first));
+        self::assertCount(10, $first['rows']);
+        self::assertArrayHasKey('entries', $first);
+        foreach ([['activity_kind_id' => (string) $this->kind], [], ['activity_kind_id' => (string) $camp, 'decided' => 'no']] as $other) {
+            [$status, $stale] = $this->http('GET', $path . '/source', query: $other + ['limit' => '10', 'after' => $first['after']]);
+            self::assertSame(409, $status, 'Kurzor patří ke svému filtru: ' . json_encode($other));
+            self::assertSame('nonprofit_tax_cursor_stale', $stale['error']['code']);
+        }
+        [, $unfiltered] = $this->http('GET', $path . '/source', query: ['limit' => '10']);
+        [$status] = $this->http('GET', $path . '/source', query: ['limit' => '10', 'activity_kind_id' => (string) $camp, 'after' => $unfiltered['after']]);
+        self::assertSame(409, $status, 'Kurzor bez filtru nejde použít s filtrem.');
+        foreach ([['kind' => 'asset'], ['account_id' => '0'], ['account_id' => '-1'], ['account_id' => 'abc'], ['activity_kind_id' => '1.5'],
+            ['decided' => 'maybe'], ['kind' => ['expense']]] as $invalid) {
+            [$status, $body] = $this->http('GET', $path . '/source', query: $invalid);
+            self::assertSame(400, $status, json_encode($invalid) . ' ' . json_encode($body));
+        }
+    }
+
+    public function testFrozenSourceFilterHasNoDecisionState(): void
+    {
+        $cost = $this->entry('2026-04-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-ID-4', 'Syntetický náklad');
+        $assessment = $this->confirmed();
+        $path = $this->base() . '/assessments/' . $assessment . '/source';
+        [$status, $page] = $this->http('GET', $path, query: ['kind' => 'expense']);
+        self::assertSame(200, $status, json_encode($page));
+        self::assertSame([$cost], array_column($page['rows'], 'entry_id'));
+        self::assertSame('SYN-ID-4', $page['entries'][$cost]['document_no']);
+        [$status, $page] = $this->http('GET', $path, query: ['kind' => 'revenue']);
+        self::assertSame([200, [], null], [$status, $page['rows'], $page['after']]);
+        [$status] = $this->http('GET', $path, query: ['decided' => 'yes']);
+        self::assertSame(400, $status, 'Potvrzené posouzení nemá stav rozhodnutí ke filtrování.');
+    }
+
+    /** @return list<array<string,mixed>> všechny řádky podkladů po stránkách s daným filtrem */
+    private function walk(string $path, array $query): array
+    {
+        $rows = [];
+        $after = null;
+        $pages = 0;
+        do {
+            [$status, $page] = $this->http('GET', $path, query: $query + ['limit' => '100'] + ($after === null ? [] : ['after' => $after]));
+            self::assertSame(200, $status, json_encode($page));
+            self::assertLessThanOrEqual(100, count($page['rows']));
+            array_push($rows, ...$page['rows']);
+            $after = $page['after'];
+            self::assertLessThan(100, ++$pages);
+        } while ($after !== null);
+        return $rows;
+    }
+
+    /**
+     * Zápisy hromadně (výsledkový řádek s osami + protiřádek 221), aby podklad měl více chunků.
+     *
+     * @param callable(int):array{0:string,1:int} $shape účet a druh činnosti podle pořadí zápisu
+     */
+    private function bulk(int $count, callable $shape): void
+    {
+        foreach (array_chunk(range(0, $count - 1), 250) as $chunk) {
+            $this->pdo->prepare('INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,description,posted_at) VALUES '
+                . implode(',', array_fill(0, count($chunk), "(?,?,'2026-05-01',?,'manual','Syntetická operace',NOW())")))
+                ->execute(array_merge(...array_map(fn (int $index): array => [$this->supplier, $this->period, 'SYN-B-' . $index], $chunk)));
+            $first = (int) $this->pdo->lastInsertId();
+            $lines = $dimensions = [];
+            foreach ($chunk as $position => $index) {
+                [$account] = $shape($index);
+                $side = $account === '602' ? 'credit' : 'debit';
+                array_push($lines, $this->supplier, $first + $position, 1, $this->accounts[$account], $side, '10.00');
+                array_push($lines, $this->supplier, $first + $position, 2, $this->accounts['221'], $side === 'debit' ? 'credit' : 'debit', '10.00');
+            }
+            $this->pdo->prepare('INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES '
+                . implode(',', array_fill(0, count($chunk) * 2, '(?,?,?,?,?,?)')))->execute($lines);
+            $stmt = $this->pdo->prepare('SELECT entry_id, id FROM journal_entry_lines WHERE supplier_id=? AND line_no=1 AND entry_id BETWEEN ? AND ?');
+            $stmt->execute([$this->supplier, $first, $first + count($chunk) - 1]);
+            foreach ($stmt->fetchAll(PDO::FETCH_KEY_PAIR) as $entry => $line) {
+                [, $kind] = $shape($chunk[(int) $entry - $first]);
+                foreach (['activity' => $this->catalog['activity']['values']['main'], 'activity_kind' => $kind,
+                    'tax_regime' => $this->catalog['tax_regime']['values']['out_of_scope']] as $axis => $value) {
+                    array_push($dimensions, $this->supplier, (int) $line, $this->catalog[$axis]['id'], $value);
+                }
+            }
+            $this->pdo->prepare('INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin) VALUES '
+                . implode(',', array_fill(0, intdiv(count($dimensions), 4), "(?,?,?,?,'explicit')")))->execute($dimensions);
+        }
+    }
+
     /** @return array{0:int,1:int,2:array<string,mixed>,3:int,4:array<string,int>} firma, období, katalog dimenzí, druh činnosti, účty */
     private function company(string $kindCode, string $kindName): array
     {
@@ -323,10 +451,10 @@ final class J6WorkspaceReadHttpTest extends TestCase
         return $body;
     }
 
-    private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null): array
+    private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null, array $query = []): array
     {
         $request = (new ServerRequestFactory())->createServerRequest($method, '/api/accounting' . $path)
-            ->withParsedBody($body)->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
+            ->withParsedBody($body)->withQueryParams($query)->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
             ->withAttribute(AuthMiddleware::ATTR_SESSION, ['csrf_token' => 'synthetic-j6-context-csrf'])
             ->withAttribute('auth.effective_role', new EffectiveRole(126, 'Synthetic J6 context', 'staff', true,
