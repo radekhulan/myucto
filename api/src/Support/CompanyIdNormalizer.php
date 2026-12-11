@@ -78,16 +78,7 @@ final class CompanyIdNormalizer
      */
     public static function nameKey(?string $name): ?string
     {
-        $lower = mb_strtolower(trim((string) $name), 'UTF-8');
-        $ascii = strtr($lower, [
-            'á' => 'a', 'č' => 'c', 'ď' => 'd', 'é' => 'e', 'ě' => 'e', 'í' => 'i',
-            'ň' => 'n', 'ó' => 'o', 'ř' => 'r', 'š' => 's', 'ť' => 't', 'ú' => 'u',
-            'ů' => 'u', 'ý' => 'y', 'ž' => 'z', 'ä' => 'a', 'ô' => 'o', 'ĺ' => 'l',
-            'ľ' => 'l', 'ŕ' => 'r', 'ü' => 'u', 'ö' => 'o', 'ß' => 'ss', 'à' => 'a',
-            'è' => 'e', 'ç' => 'c', 'ê' => 'e', 'î' => 'i', 'û' => 'u', 'ł' => 'l',
-            'ą' => 'a', 'ę' => 'e', 'ś' => 's', 'ź' => 'z', 'ż' => 'z', 'ć' => 'c', 'ń' => 'n',
-        ]);
-        $key = trim((string) preg_replace('/[^a-z0-9]+/', ' ', $ascii));
+        $key = self::plainKey($name);
         do {
             $before = $key;
             foreach (self::LEGAL_FORM_SUFFIXES as $form) {
@@ -98,5 +89,47 @@ final class CompanyIdNormalizer
             }
         } while ($key !== $before);
         return $key !== '' ? $key : null;
+    }
+
+    /**
+     * Končí název právní formou („s.r.o.", „sp. z o.o.", „GmbH")? Takový odběratel je firma,
+     * ne fyzická osoba, i když doklad neuvádí IČO.
+     */
+    public static function hasLegalForm(?string $name): bool
+    {
+        $plain = self::plainKey($name);
+        return $plain !== '' && self::nameKey($name) !== $plain;
+    }
+
+    /** Malá písmena bez diakritiky a interpunkce, slova oddělená mezerou. */
+    private static function plainKey(?string $name): string
+    {
+        $lower = mb_strtolower(trim((string) $name), 'UTF-8');
+        $ascii = strtr($lower, [
+            'á' => 'a', 'č' => 'c', 'ď' => 'd', 'é' => 'e', 'ě' => 'e', 'í' => 'i',
+            'ň' => 'n', 'ó' => 'o', 'ř' => 'r', 'š' => 's', 'ť' => 't', 'ú' => 'u',
+            'ů' => 'u', 'ý' => 'y', 'ž' => 'z', 'ä' => 'a', 'ô' => 'o', 'ĺ' => 'l',
+            'ľ' => 'l', 'ŕ' => 'r', 'ü' => 'u', 'ö' => 'o', 'ß' => 'ss', 'à' => 'a',
+            'è' => 'e', 'ç' => 'c', 'ê' => 'e', 'î' => 'i', 'û' => 'u', 'ł' => 'l',
+            'ą' => 'a', 'ę' => 'e', 'ś' => 's', 'ź' => 'z', 'ż' => 'z', 'ć' => 'c', 'ń' => 'n',
+        ]);
+        return trim((string) preg_replace('/[^a-z0-9]+/', ' ', $ascii));
+    }
+
+    /**
+     * Klíč názvu nezávislý na pořadí slov: {@see self::nameKey()} se seřazenými slovy.
+     * Jméno fyzické osoby se v různých systémech píše „Novák Jan" i „Jan Novák"; obě
+     * podoby dají „jan novak".
+     */
+    public static function nameTokensKey(?string $name): ?string
+    {
+        $key = self::nameKey($name);
+        if ($key === null) {
+            return null;
+        }
+        $tokens = explode(' ', $key);
+        sort($tokens, SORT_STRING);
+
+        return implode(' ', $tokens);
     }
 }

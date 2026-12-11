@@ -49,6 +49,13 @@ use MyInvoice\Service\Invoice\TimeBilling;
  *     'items_source'          => 'detail'|'summary_recap',
  *     'vat_recap'             => ['21.00' => ['base' => float, 'vat' => float], ...],
  *     'advance_deduction'     => ['gross' => float, 'vat' => float]|null, // odpočet zálohy
+ *     'advance_items'         => list<array>,   // odpočty záloh po řádcích, viz advanceItems()
+ *     'pairing_key'           => string|null,   // párovací klíč záloh (číslo zákazníka), viz pairingKey()
+ *     'pairing_key_source'    => string|null,
+ *     'client_ext_ids'        => list<array{ids:string, system:?string}>,
+ *     'ext_id'                => array{ids:string, system:?string}|null,
+ *     'payment_account'       => array{account_number:string, bank_code:?string}|null,
+ *     'monetary'              => array{payable:float}|null, // jen dataPack, viz monetary()
  *     'file_issues'           => list<string>,
  *   ]
  *
@@ -426,6 +433,18 @@ final class PohodaXmlParser
         }
         $recap = self::recapFromBuckets($buckets);
         $advanceDeduction = $this->advanceDeduction($xpath, $invEl, $currency !== 'CZK');
+        $advanceItems = $this->advanceItems($xpath, $invEl, $currency !== 'CZK', $buckets);
+        $partnerExtIds = $this->partnerExtIds($xpath, $hdr);
+        $pairing = self::pairingKey(
+            $partnerExtIds,
+            $this->text($xpath, 'inv:symPar', $hdr),
+            $advanceItems,
+            (string) $noteAbove,
+            $documentNumber,
+            $varsymbol,
+        );
+        $documentExtId = $this->extId($xpath, 'inv:extId', $hdr);
+        $monetary = $this->monetary($xpath, $hdr, $invEl, $currency !== 'CZK');
 
         // Doklad bez rozpisu položek, ale s vyplněnou rekapitulací — viz
         // {@see self::itemsFromSummary()}. `items_source` říká volajícímu, že řádky
@@ -473,10 +492,23 @@ final class PohodaXmlParser
             // Odpočet zálohy (`<inv:invoiceAdvancePaymentItem>`) — není mezi položkami,
             // viz {@see self::advanceDeduction()}.
             'advance_deduction'     => $advanceDeduction,
+            // Tytéž odpočty po řádcích — podklad pro automatické čerpání záloh při importu
+            // ({@see ImportedAdvancePairing}), viz {@see self::advanceItems()}.
+            'advance_items'         => $advanceItems,
+            // Párovací klíč záloh (číslo zákazníka), viz {@see self::pairingKey()}.
+            'pairing_key'           => $pairing[0],
+            'pairing_key_source'    => $pairing[1],
+            'client_ext_ids'        => $partnerExtIds,
+            // Odkaz na doklad ve zdrojovém systému (`inv:extId`) — podle něj import pozná
+            // znovu poslaný doklad i opravu pod stejným číslem.
+            'ext_id'                => $documentExtId,
+            // Účet odběratele pro vrácení přeplatku (`inv:paymentAccount`).
+            'payment_account'       => $this->paymentAccount($xpath, $hdr),
+            'monetary'              => $monetary,
             // Rozpory MEZI položkami a rekapitulací TÉHOŽ souboru (§ G2). U dopočtených
             // řádků se kontrola vynechává — položky Z rekapitulace jí odpovídají z definice,
             // takže by neověřila nic a jen předstírala kontrolu.
-            'file_issues'           => $itemsSource === 'detail' ? self::recapConflicts($items, $recap) : [],
+            'file_issues'           => $itemsSource === 'detail' ? self::recapConflicts($items, $recap, $advanceItems) : [],
         ];
     }
 
@@ -728,11 +760,16 @@ final class PohodaXmlParser
      * rekapitulace Y" by ji jen přehlušil. Nulová sazba se nepočítá — rekapitulace pro ni
      * přihrádku nemá (čteme jen High/Low/3), takže by chyběla vždycky.
      *
+     * Zdaněné odpočty záloh (`<inv:invoiceAdvancePaymentItem>`) rekapitulaci snižují, takže
+     * se od položek odečtou dřív, než se obě strany porovnají. Jinak by každé vyúčtování
+     * záloh hlásilo rozpor, který v souboru není (plnění 5 000,00 proti rekapitulaci −200,00).
+     *
      * @param  list<array<string,mixed>>              $items
      * @param  array<string,array{base:float,vat:float}> $recap
+     * @param  list<array<string,mixed>>              $advanceItems
      * @return list<string>
      */
-    private static function recapConflicts(array $items, array $recap): array
+    private static function recapConflicts(array $items, array $recap, array $advanceItems = []): array
     {
         if ($items === [] || $recap === []) {
             return [];
@@ -754,7 +791,23 @@ final class PohodaXmlParser
             $itemBases[$key] = ($itemBases[$key] ?? 0.0)
                 + TimeBilling::invoiceAmountInput($item);
         }
+        $deducted = [];
+        foreach ($advanceItems as $advance) {
+            $rate = $advance['vat_rate'] ?? null;
+            if ($rate === null || (float) $rate <= 0.0 || abs((float) $advance['vat']) <= 0.0) {
+                continue;
+            }
+            $key = self::rateKey((float) $rate);
+            $itemBases[$key] = ($itemBases[$key] ?? 0.0) - (float) $advance['base'];
+            $deducted[$key] = true;
+        }
         $itemBases = array_map('abs', $itemBases);
+        // Sazba, kterou odpočty záloh vynulovaly, v rekapitulaci chybí právem.
+        foreach (array_keys($deducted) as $key) {
+            if ($itemBases[$key] <= self::RECAP_ABS_TOLERANCE) {
+                unset($itemBases[$key]);
+            }
+        }
         if ($itemBases === []) {
             return [];
         }
@@ -1153,6 +1206,244 @@ final class PohodaXmlParser
             return null;
         }
         return ['gross' => round(abs($gross), 2), 'vat' => round(abs($vat), 2)];
+    }
+
+    /**
+     * Odpočty záloh konečné faktury po jednotlivých `<inv:invoiceAdvancePaymentItem>`.
+     *
+     * Souhrn {@see self::advanceDeduction()} stačí na rozhodnutí „doklad odečítá zdaněnou
+     * zálohu", ale ne na spárování se zálohami v MyÚčtu: k tomu je potřeba každá úhrada
+     * zvlášť — částka, den přijetí platby a odkaz na zálohu, pokud ho soubor nese
+     * (`sourceDocument`, `symPar`, `extId`). Den platby nemá v `invoiceAdvancePaymentItem`
+     * vlastní element, exportéry ho píšou do poznámky („platba přijata 2026-05-15").
+     *
+     * Částky jsou kladné a nezaokrouhlené, jak je soubor uvádí; daň a základ odpočtu se při
+     * čerpání berou z daňových dokladů k platbě, ne odsud (§ 37a ZDPH).
+     *
+     * @param  array<string,array{base:float,vat:float,rate:?float,stated:?float}> $buckets
+     * @return list<array{gross:float, base:float, vat:float, vat_rate:?float, note:?string, paid_on:?string,
+     *                    source_document_number:?string, source_document_id:?string, sym_par:?string, ext_id:?string}>
+     */
+    private function advanceItems(\DOMXPath $xpath, \DOMElement $invEl, bool $foreign, array $buckets): array
+    {
+        $blockName = $foreign ? 'inv:foreignCurrency' : 'inv:homeCurrency';
+        $out = [];
+        foreach ($xpath->query('inv:invoiceDetail/inv:invoiceAdvancePaymentItem', $invEl) ?: [] as $el) {
+            if (!$el instanceof \DOMElement) {
+                continue;
+            }
+            $sum = $this->text($xpath, "$blockName/typ:priceSum", $el);
+            $gross = is_numeric($sum)
+                ? abs((float) $sum)
+                : abs((float) ($this->text($xpath, "$blockName/typ:unitPrice", $el) ?: '0'));
+            if ($gross < 0.005) {
+                continue;
+            }
+            $vatRaw = $this->text($xpath, "$blockName/typ:priceVAT", $el);
+            $baseRaw = $this->text($xpath, "$blockName/typ:price", $el);
+            $vat = is_numeric($vatRaw) ? abs((float) $vatRaw) : 0.0;
+            $base = is_numeric($baseRaw) ? abs((float) $baseRaw) : max(0.0, $gross - $vat);
+
+            $rateNode = $xpath->query('inv:rateVAT', $el)->item(0);
+            $rateEl = $rateNode instanceof \DOMElement ? $rateNode : null;
+            $enum = $rateEl !== null ? trim($rateEl->textContent) : null;
+            $level = $enum !== null ? (self::ENUM_LEVELS[$enum] ?? null) : null;
+            [$rate] = $this->itemVatRate($xpath, $el, $rateEl, $level, $buckets);
+            if ($rate === null && $base > 0.0 && $vat > 0.0) {
+                $rate = self::anchoredRate(round($vat / $base * 100.0, 2), $foreign ? null : (self::currentCzechScaleRate($level)));
+            }
+
+            $note = $this->text($xpath, 'inv:note', $el);
+            $out[] = [
+                'gross'                  => round($gross, 2),
+                'base'                   => $base,
+                'vat'                    => $vat,
+                'vat_rate'               => $rate,
+                'note'                   => $note !== '' ? $note : null,
+                'paid_on'                => self::dateInText($note),
+                'source_document_number' => $this->text($xpath, 'inv:sourceDocument/typ:number', $el) ?: null,
+                'source_document_id'     => $this->text($xpath, 'inv:sourceDocument/typ:id', $el) ?: null,
+                'sym_par'                => $this->text($xpath, 'inv:symPar', $el) ?: null,
+                'ext_id'                 => $this->text($xpath, 'inv:extId', $el) ?: null,
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Dopočtené procento přichycené ke kotvě v rámci haléřové tolerance. */
+    private static function anchoredRate(float $derived, ?float $anchor): float
+    {
+        return $anchor !== null && abs($derived - $anchor) <= self::RATE_MATCH_TOLERANCE ? $anchor : $derived;
+    }
+
+    /**
+     * První platné datum v textu (`2026-05-15`, `15. 5. 2026`), nebo `null`.
+     */
+    public static function dateInText(string $text): ?string
+    {
+        if (preg_match('/(\d{4})-(\d{2})-(\d{2})/', $text, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return sprintf('%04d-%02d-%02d', (int) $m[1], (int) $m[2], (int) $m[3]);
+        }
+        if (preg_match('/\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\b/', $text, $m) && checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            return sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Párovací klíč záloh konečné faktury — typicky číslo zákazníka nebo odběrného místa,
+     * pod kterým odběratel platí měsíční zálohy, zatímco faktura nese jako VS své číslo.
+     *
+     * Pořadí zdrojů od nejspolehlivějšího:
+     *   1. `<inv:partnerIdentity>/<typ:extId>/<typ:ids>` — ID odběratele ve zdrojovém systému;
+     *   2. `<inv:symPar>` hlavičky — párový symbol, v Pohodě určený právě k párování dokladů;
+     *   3. `<inv:symPar>` odpočtů záloh;
+     *   4. text hlavičky („Vyúčtování klienta č. 900123"), nejdřív s označením odběratele,
+     *      pak obecné „č. N" — ne však číslo, které je číslem nebo VS dokladu;
+     *   5. poznámka odpočtu zálohy („Platba zákazníka č. 900123, …").
+     *
+     * Klíč musí projít tvarem variabilního symbolu a obsahovat nenulovou číslici: páruje
+     * se klíčem VS (číslice bez vodicích nul), takže klíč bez číslic by nespároval nic.
+     *
+     * @param list<array{ids:string, system:?string}> $partnerExtIds
+     * @param list<array<string,mixed>>               $advanceItems
+     * @return array{0:?string,1:?string} [klíč, zdroj]
+     */
+    public static function pairingKey(
+        array $partnerExtIds,
+        string $headerSymPar,
+        array $advanceItems,
+        string $headerText,
+        string $documentNumber = '',
+        string $varsymbol = '',
+    ): array {
+        $usable = static fn (?string $v): bool => $v !== null && self::isAcceptableVarsymbol($v)
+            && \MyInvoice\Service\Bank\VariableSymbolNormalizer::matchKey($v) !== '';
+
+        foreach ($partnerExtIds as $ext) {
+            $ids = trim($ext['ids']);
+            if ($usable($ids)) {
+                return [$ids, 'partner_ext_id'];
+            }
+        }
+        $symPar = trim($headerSymPar);
+        if ($usable($symPar)) {
+            return [$symPar, 'sym_par'];
+        }
+        foreach ($advanceItems as $advance) {
+            $symPar = trim((string) ($advance['sym_par'] ?? ''));
+            if ($usable($symPar)) {
+                return [$symPar, 'advance_sym_par'];
+            }
+        }
+        $own = array_filter([trim($documentNumber), trim($varsymbol)], static fn (string $v): bool => $v !== '');
+        foreach (['/(?:klienta|zákazníka|odběratele|customer|client)\s+(?:č\.|číslo|no\.?)\s*(\d{1,20})/iu', '/(?<![\p{L}\p{N}])č\.\s?(\d{1,20})/u'] as $pattern) {
+            if (preg_match($pattern, $headerText, $m) && $usable($m[1]) && !in_array($m[1], $own, true)) {
+                return [$m[1], 'header_text'];
+            }
+        }
+        foreach ($advanceItems as $advance) {
+            if (preg_match('/(?:klienta|zákazníka|odběratele|customer|client)\s+(?:č\.|číslo|no\.?)\s*(\d{1,20})/iu', (string) ($advance['note'] ?? ''), $m)
+                && $usable($m[1])) {
+                return [$m[1], 'advance_note'];
+            }
+        }
+
+        return [null, null];
+    }
+
+    /**
+     * Identifikátory odběratele ve zdrojovém systému (`<inv:partnerIdentity>/<typ:extId>`).
+     *
+     * @return list<array{ids:string, system:?string}>
+     */
+    private function partnerExtIds(\DOMXPath $xpath, \DOMElement $hdr): array
+    {
+        $out = [];
+        foreach ($xpath->query('inv:partnerIdentity/typ:extId', $hdr) ?: [] as $el) {
+            if (!$el instanceof \DOMElement) {
+                continue;
+            }
+            $ids = $this->text($xpath, 'typ:ids', $el);
+            if ($ids !== '') {
+                $out[] = ['ids' => $ids, 'system' => $this->text($xpath, 'typ:exSystemName', $el) ?: null];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return array{ids:string, system:?string}|null */
+    private function extId(\DOMXPath $xpath, string $expr, \DOMElement $context): ?array
+    {
+        $el = $xpath->query($expr, $context)->item(0);
+        if (!$el instanceof \DOMElement) {
+            return null;
+        }
+        $ids = $this->text($xpath, 'typ:ids', $el);
+
+        return $ids !== '' ? ['ids' => $ids, 'system' => $this->text($xpath, 'typ:exSystemName', $el) ?: null] : null;
+    }
+
+    /**
+     * Účet, na který se odběrateli vrací přeplatek (`<inv:paymentAccount>`, invoice.xsd:
+     * „číslo bude uvedeno na příkazu k úhradě"). Číslo bez kódu banky může být IBAN.
+     *
+     * @return array{account_number:string, bank_code:?string}|null
+     */
+    private function paymentAccount(\DOMXPath $xpath, \DOMElement $hdr): ?array
+    {
+        $number = $this->text($xpath, 'inv:paymentAccount/typ:accountNo', $hdr);
+        if ($number === '') {
+            return null;
+        }
+
+        return ['account_number' => $number, 'bank_code' => $this->text($xpath, 'inv:paymentAccount/typ:bankCode', $hdr) ?: null];
+    }
+
+    /**
+     * Částka k úhradě z `<inv:liquidation>` — JEN u importního balíku (`dataPack`).
+     *
+     * invoice.xsd uvádí `liquidation` jako „Stav likvidace faktury. Pouze pro export, při
+     * importu je ignorováno". V exportu z Pohody (`responsePack`) je to zbývající částka po
+     * úhradách, takže u částečně zaplacené faktury nemá s částkou k úhradě dokladu nic
+     * společného a jako `payable` by doklad poslala do konceptu. Importní balík od jiného
+     * producenta (vyúčtování energií) do ní naopak píše částku k úhradě po odpočtu záloh
+     * — nezaokrouhlenou, kterou pak {@see ImportedIssuedDocumentPolicy::payableRounding()}
+     * převezme jako haléřové zaokrouhlení dokladu.
+     *
+     * Pojistka proti výkladu „zbývá uhradit": částka se převezme jen tehdy, když do jednotky
+     * měny sedí na součet rekapitulace dokladu (ta už odpočty záloh obsahuje). Zbytek po
+     * částečné úhradě na rekapitulaci nesedí, a takový doklad zůstane bez `payable`.
+     *
+     * @return array{payable:float}|null
+     */
+    private function monetary(\DOMXPath $xpath, \DOMElement $hdr, \DOMElement $invEl, bool $foreign): ?array
+    {
+        $root = $invEl->ownerDocument?->documentElement;
+        if ($root === null || $root->localName !== 'dataPack') {
+            return null;
+        }
+        $raw = $this->text($xpath, $foreign ? 'inv:liquidation/typ:amountForeign' : 'inv:liquidation/typ:amountHome', $hdr);
+        $sum = $xpath->query('inv:invoiceSummary/' . ($foreign ? 'inv:foreignCurrency' : 'inv:homeCurrency'), $invEl)->item(0);
+        if (!is_numeric($raw) || !$sum instanceof \DOMElement) {
+            return null;
+        }
+        $number = fn (string $path): float => is_numeric($v = $this->text($xpath, $path, $sum)) ? (float) $v : 0.0;
+        if ($foreign) {
+            $total = $number('typ:priceSum');
+        } else {
+            $total = $number('typ:priceNone') + $number('typ:round/typ:priceRound');
+            foreach (array_keys(self::RECAP_BUCKETS) as $suffix) {
+                $total += $this->text($xpath, "typ:price{$suffix}Sum", $sum) !== ''
+                    ? $number("typ:price{$suffix}Sum")
+                    : $number("typ:price{$suffix}") + $number("typ:price{$suffix}VAT");
+            }
+        }
+
+        return abs((float) $raw - $total) < 1.0 ? ['payable' => round((float) $raw, 2)] : null;
     }
 
     private function parseItem(\DOMXPath $xpath, \DOMElement $itemEl, bool $foreign, array $buckets): array

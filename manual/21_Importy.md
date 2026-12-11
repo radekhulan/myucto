@@ -372,8 +372,11 @@ Pro každou fakturu v souboru:
   jako **Zaplacená**.
 - **Daňový doklad k přijaté platbě** je vždy **Zaplacený** (ke dni přijetí
   platby) a nic se na něm nedoplácí. Dokumentuje platbu, která už přišla.
-- **Faktura, která odečítá zálohy**, nebo jejíž součet položek se od celkové
-  částky či částky k úhradě ze souboru liší o víc než 1 Kč, se uloží jako
+- **Vyúčtování zdaněných záloh**, jehož všechny odečtené zálohy se spárovaly
+  se zálohami v MyÚčtu, se zálohy odečte a uloží jako **Odeslané** (s přeplatkem
+  jako vyúčtování k vyplacení), viz [§ 21.9.18](#21918-vyuctovani-zaloh-z-pohoda-xml).
+- **Faktura, která odečítá zálohy** a nespárovala se celá, nebo jejíž součet
+  položek se od celkové částky či částky k úhradě ze souboru liší o víc než 1 Kč, se uloží jako
   **Koncept** s varováním v reportu. Odpočet zálohy je v souboru mimo položky,
   takže by vystavená faktura zaevidovala tržbu i DPH v plné výši a platba
   zdaněná dokladem k záloze by se zdanila podruhé. Koncept nejde do DPH ani do
@@ -385,7 +388,10 @@ Pro každou fakturu v souboru:
   neodpovídá aktuální firmě. V reportu je hláška.
 - **Duplicita** - pokud doklad **stejného druhu** s daným variabilním symbolem
   u této firmy už existuje, přeskočí se. V reportu se zobrazí důvod a odkaz na
-  existující fakturu.
+  existující fakturu. Nese-li Pohoda XML odkaz na doklad ve zdrojovém systému
+  (`inv:extId`), přeskočí se i doklad se stejným odkazem pod jiným číslem. Má-li
+  doklad pod stejným číslem **jiný** odkaz, přeskočí se také, ale s varováním:
+  může jít o opravu dokladu, kterou import uložený doklad nepřepíše.
 - **Doklad bez položek** - doklad, který v souboru nemá jedinou položku, se
   **nezaloží** a v reportu skončí jako chyba. Vznikl by doklad na nulu, který
   v seznamu vypadá jako naimportovaný, ale do žádného výkazu nepřispěje.
@@ -1476,6 +1482,57 @@ systémů`, použijte stabilní název původní
 instance a nejprve spusťte kontrolu nanečisto. Obnova pak běží ve stávajícím
 workeru s jeho průběhem a protokoly; opakované spuštění stejného balíčku a
 názvu instance nevytváří duplicity.
+
+### 21.9.18 Vyúčtování záloh z Pohoda XML
+
+Dodavatelé energií a služeb (plyn, teplo, nájem) posílají vyúčtovací faktury jako Pohoda XML,
+ve kterém konečná faktura odečítá měsíční zálohy řádky `inv:invoiceAdvancePaymentItem`.
+Každý řádek je jedna přijatá platba: částka s DPH a den přijetí v poznámce (např. „platba
+přijata 2026-05-15"). Variabilní symbol faktury je její číslo, zálohy ale zákazník platí pod
+**číslem zákazníka**. Import ho najde a podle něj zálohy odečte sám.
+
+**Párovací symbol záloh.** Číslo zákazníka hledá import v tomto pořadí: ID odběratele ve
+zdrojovém systému (`partnerIdentity/extId`), párový symbol dokladu (`inv:symPar`), párový
+symbol odpočtu zálohy, text dokladu („Vyúčtování klienta č. 900123") a poznámka odpočtu
+zálohy („Platba zákazníka č. 900123"). Uloží se na faktuře jako **Párovací symbol záloh**
+(v detailu faktury, jen ke čtení) a podle něj hledají zálohy i akce **Odečíst zálohu**
+a **Odečíst zálohy podle VS** ([§ 15.4.2](15_Faktura_editor.md#1542-cerpat-zalohy-na-fakture-vic-zaloh-i-postupne-po-milnicich)).
+Variabilní symbol faktury zůstává její číslo. Text dokladu se převezme jako text nad položkami.
+
+**Odběratel bez IČO.** Fyzickou osobu najde import nejdřív podle zálohových faktur s párovacím
+symbolem (karta, na kterou chodí zálohy), pak podle jména v libovolném pořadí slov („Novák Jan"
+i „Jan Novák") se shodným PSČ nebo obcí. Jmenuje-li se karta stejně, ale adresa se liší,
+založí import novou kartu a v reportu na to upozorní.
+
+**Co musí být v MyÚčtu před importem.** Ke každé platbě ze souboru zálohová faktura odběratele
+s platebním VS = číslo zákazníka, přijatá úhrada ve stejné výši (tolerance 0,01 Kč) a ze
+stejného dne (jiný den do ±3 dnů jen tehdy, je-li taková úhrada jediná), daňový doklad
+k přijaté platbě a v podvojném účetnictví zaúčtovaná úhrada. Zálohové faktury můžete vystavit
+i zpětně k už přijatým platbám, jen kvůli daňovým dokladům.
+
+**Když se spárují všechny platby,** import zálohy odečte celé podle daňových dokladů k platbě
+(základ a DPH odpočtu jsou z nich, ne z nezaokrouhlených čísel v souboru) a fakturu uloží jako
+**Odeslanou**. Částka k úhradě se porovná s částkou ze souboru (`inv:liquidation`), haléřový
+rozdíl se převezme jako zaokrouhlení dokladu. Je-li záloh víc než plnění, vznikne vyúčtování
+s přeplatkem k vrácení; to musí mít firma povolené volbou **Povolit vyúčtování s částkou
+k vyplacení** (viz [Vyúčtování s přeplatkem](15_Faktura_editor.md#vyuctovani-s-preplatkem-rocni-vyuctovani-zaloh)).
+Účet odběratele ze souboru (`inv:paymentAccount`) se uloží mezi jeho bankovní účty, příkaz
+k vrácení přeplatku ho pak nabídne.
+
+**Když některá platba chybí,** neodečte se nic a faktura zůstane **Konceptem**. Varování
+v reportu vypíše každou nespárovanou platbu s důvodem, například „Platba z 15. 5. 2026 ve výši
+1 000,00 Kč: chybí zálohová faktura nebo daňový doklad k přijaté platbě s VS 900123".
+Postup:
+
+1. Vystavte chybějící zálohové faktury a daňové doklady k platbám (a zaúčtujte úhrady).
+2. Otevřete koncept faktury a klikněte na **Odečíst zálohu**; zálohy se stejným párovacím
+   symbolem přijaté do DUZP faktury budou předvybrané. Víc faktur najednou zpracuje
+   **Odečíst zálohy podle VS** v seznamu faktur.
+3. Zkontrolujte, že částka k úhradě odpovídá vyúčtování, a fakturu vystavte.
+
+**PDF k vyúčtování.** Nahrajete-li spolu s XML i PDF se stejným jménem (např.
+`vyuctovani-2026-05.xml` a `vyuctovani-2026-05.pdf`), připojí se k faktuře jako její originál.
+Platí jen pro XML s jediným dokladem.
 
 ## 21.10 Související kapitoly
 

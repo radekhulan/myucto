@@ -48,12 +48,16 @@ final class ClientResolver
      * vyvrací ({@see self::identityConflicts()}). Dohledá se pak podle DIČ, a nenajde-li se,
      * založí se karta z údajů dokladu. Nesoulad jde do `warnings`.
      *
+     * `$pairingKey` = číslo zákazníka z dokladu ({@see PohodaXmlParser::pairingKey()}). Odběratele
+     * bez IČO a DIČ, jehož zálohy nesou tenhle klíč jako variabilní symbol, najde i tehdy,
+     * když se jeho jméno na kartě píše jinak ({@see self::findByPairingKey()}).
+     *
      * @param array<string,?string> $parsedClient
-     * @return array{id:int, created:bool, registry_verified?:bool, warnings?:list<string>}
+     * @return array{id:int, created:bool, registry_verified?:bool, warnings?:list<string>, matched_by?:string}
      */
-    public function resolve(array $parsedClient, int $supplierId, bool $strict = false): array
+    public function resolve(array $parsedClient, int $supplierId, bool $strict = false, ?string $pairingKey = null): array
     {
-        return $this->resolveAny($parsedClient, $supplierId, isCustomer: true, isVendor: false, strict: $strict);
+        return $this->resolveAny($parsedClient, $supplierId, isCustomer: true, isVendor: false, strict: $strict, pairingKey: $pairingKey);
     }
 
     /**
@@ -136,7 +140,7 @@ final class ClientResolver
      * @param array<string,?string> $parsed
      * @return array{id:int, created:bool, registry_verified?:bool}
      */
-    private function resolveAny(array $parsed, int $supplierId, bool $isCustomer, bool $isVendor, bool $strict = false): array
+    private function resolveAny(array $parsed, int $supplierId, bool $isCustomer, bool $isVendor, bool $strict = false, ?string $pairingKey = null): array
     {
         $ic = $this->normalizeIc($parsed['ic'] ?? null);
         $companyName = trim((string) ($parsed['company_name'] ?? ''));
@@ -212,9 +216,34 @@ final class ClientResolver
             }
         }
 
+        // 1b'. Číslo zákazníka (párovací klíč záloh) — jen odběratel bez IČO a DIČ, u firmy
+        // rozhoduje registr. Jméno fyzické osoby je slabý klíč, číslo, pod kterým platí zálohy,
+        // ne.
+        $noIds = $ic === null && $dicRaw === '';
+        // Fyzická osoba = bez IČO a DIČ a bez právní formy v názvu. Firma bez IČO
+        // (zahraniční odběratel) se dál páruje přesným názvem jako dřív.
+        $person = $noIds && !CompanyIdNormalizer::hasLegalForm($companyName);
+        if ($isCustomer && $noIds && $pairingKey !== null && trim($pairingKey) !== '') {
+            $byKey = $this->findByPairingKey($supplierId, trim($pairingKey), $parsed);
+            $warnings = array_merge($warnings, $byKey['warnings']);
+            if ($byKey['id'] !== null) {
+                return ['id' => $byKey['id'], 'created' => false, 'warnings' => $warnings, 'matched_by' => 'pairing_key'];
+            }
+        }
+
+        // 1c. Odběratel bez IČO i DIČ (fyzická osoba) — jméno v libovolném pořadí slov a shoda
+        // adresy, viz {@see self::findPersonByName()}.
+        if ($isCustomer && $person && $companyName !== '') {
+            $byName = $this->findPersonByName($supplierId, $parsed);
+            $warnings = array_merge($warnings, $byName['warnings']);
+            if ($byName['id'] !== null) {
+                return ['id' => $byName['id'], 'created' => false, 'warnings' => $warnings];
+            }
+        }
+
         // 1c. Last resort — exact company_name match (pro zahraniční bez IČO i DIČ).
         // Bez tohoto by AI/inbox scan vytvořila duplikát pro každou fakturu.
-        if ($ic === null && $dicRaw === '' && $companyName !== '') {
+        if (!($isCustomer && $person) && $noIds && $companyName !== '') {
             $stmt = $this->db->pdo()->prepare(
                 "SELECT id FROM clients
                   WHERE supplier_id = ?
@@ -276,7 +305,9 @@ final class ClientResolver
         // jinak přečtené IČO nebo název založilo další variantu téže firmy. Při výpadku
         // ARES se podle názvu nehledá: platné IČO by se přiřadilo stejnojmenné cizí kartě.
         $registryVerified = $aresData !== null || $viesValid;
-        if (!$registryVerified && !$aresUnavailable) {
+        // Odběratele bez IČO a DIČ už hledal krok 1c i se shodou adresy; klíč názvu bez adresy
+        // by teď spároval jmenovce z jiné obce, kterého 1c záměrně odmítl.
+        if (!$registryVerified && !$aresUnavailable && !($isCustomer && $person)) {
             $byName = $this->findByNameKey($supplierId, $companyName, $strict ? $parsed : null);
             if ($byName !== null) {
                 return ['id' => $byName, 'created' => false, 'registry_verified' => false] + ($strict ? ['warnings' => $warnings] : []);
@@ -322,7 +353,7 @@ final class ClientResolver
         // řádek „AT-1230 Wien", do DIČ i s popiskem); na sloupce je upraví repository
         // přes ClientFieldLimits::fit().
         $id = $this->clients->create($data, $supplierId);
-        return ['id' => $id, 'created' => true, 'registry_verified' => $registryVerified] + ($strict ? ['warnings' => $warnings] : []);
+        return ['id' => $id, 'created' => true, 'registry_verified' => $registryVerified] + ($strict || $warnings !== [] ? ['warnings' => $warnings] : []);
     }
 
     /**
@@ -371,6 +402,180 @@ final class ClientResolver
             }
         }
         return null;
+    }
+
+    /**
+     * Karta odběratele, kterému patří zálohy (proformy) s variabilním symbolem `$pairingKey`,
+     * nebo dřív importované vyúčtování se stejným párovacím symbolem.
+     *
+     * Páruje se jen jednoznačná karta, která dokladu neodporuje: shoduje se jméno (v libovolném
+     * pořadí slov) nebo adresa (PSČ či obec). Číslo zákazníka cizího odběratele (překlep ve
+     * zdroji, recyklované číslo) tak doklad nepřesune na cizí kartu. Víc karet se stejným
+     * klíčem, nebo karta, které doklad odporuje, jde do varování a hledá se dál podle jména.
+     *
+     * Dotazy jdou po indexech `(supplier_id, payment_variable_symbol_match_key)`,
+     * `(supplier_id, varsymbol_match_key)` a `(supplier_id, advance_pairing_symbol)`.
+     *
+     * @param array<string,mixed> $parsed
+     * @return array{id:?int, warnings:list<string>}
+     */
+    private function findByPairingKey(int $supplierId, string $pairingKey, array $parsed): array
+    {
+        $vsKey = \MyInvoice\Service\Bank\VariableSymbolNormalizer::matchKey($pairingKey);
+        if ($vsKey === '') {
+            return ['id' => null, 'warnings' => []];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT c.id, c.company_name, c.zip, c.city
+               FROM (SELECT client_id FROM invoices
+                      WHERE supplier_id = ? AND payment_variable_symbol_match_key = ? AND invoice_type = 'proforma'
+                        AND status NOT IN ('draft', 'cancelled')
+                     UNION
+                     SELECT client_id FROM invoices
+                      WHERE supplier_id = ? AND varsymbol_match_key = ? AND payment_variable_symbol_match_key IS NULL
+                        AND invoice_type = 'proforma' AND status NOT IN ('draft', 'cancelled')
+                     UNION
+                     SELECT client_id FROM invoices
+                      WHERE supplier_id = ? AND advance_pairing_symbol = ? AND invoice_type = 'invoice' AND status <> 'cancelled') k
+               JOIN clients c ON c.id = k.client_id AND c.supplier_id = ?
+              ORDER BY c.archived_at IS NULL DESC, c.id
+              LIMIT 5"
+        );
+        $stmt->execute([$supplierId, $vsKey, $supplierId, $vsKey, $supplierId, $pairingKey, $supplierId]);
+        $cards = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        if ($cards === []) {
+            return ['id' => null, 'warnings' => []];
+        }
+        if (count($cards) > 1) {
+            return ['id' => null, 'warnings' => [sprintf(
+                'Zálohy s číslem zákazníka %s jsou na více kartách odběratelů (%s). Odběratele jsme proto '
+                    . 'hledali podle jména a adresy; zkontrolujte, zda doklad patří ke správné kartě, a zdvojené karty sloučte.',
+                $pairingKey,
+                implode(', ', array_map(static fn (array $c): string => '#' . (int) $c['id'], $cards)),
+            )]];
+        }
+        $card = $cards[0];
+        $docName = CompanyIdNormalizer::nameTokensKey(isset($parsed['company_name']) ? (string) $parsed['company_name'] : null);
+        $sameName = $docName === null || $docName === CompanyIdNormalizer::nameTokensKey((string) $card['company_name']);
+        if ($sameName || self::addressAgreement($parsed, $card) === true) {
+            return ['id' => (int) $card['id'], 'warnings' => []];
+        }
+
+        return ['id' => null, 'warnings' => [sprintf(
+            'Číslo zákazníka %s vede ke kartě #%d „%s", ale jméno ani adresa na dokladu („%s") s ní nesouhlasí. '
+                . 'Podle čísla zákazníka jsme doklad nespárovali; ověřte číslo zákazníka ve zdrojovém systému.',
+            $pairingKey,
+            (int) $card['id'],
+            (string) $card['company_name'],
+            trim((string) ($parsed['company_name'] ?? '')),
+        )]];
+    }
+
+    /**
+     * Karta odběratele bez IČO a DIČ (fyzická osoba) podle jména a adresy.
+     *
+     * Jméno se porovná bez ohledu na pořadí slov ({@see CompanyIdNormalizer::nameTokensKey()}):
+     * „Novák Jan" z exportu dodavatele energií je táž osoba jako „Jan Novák" na kartě. Samotné
+     * jméno ale osobu neurčuje, a nese-li doklad adresu, musí se shodovat PSČ nebo obec. Jmenovec
+     * z jiného místa se nespáruje: vznikne nová karta a varování s odkazem na stejnojmennou kartu.
+     * Karta bez adresy se spáruje, je-li jediná, s varováním (adresa nejde ověřit).
+     *
+     * Kandidáty zúží prefix KTERÉHOKOLI slova jména po indexu `company_name` (collation
+     * nerozlišuje velikost písmen ani diakritiku), klíč se porovná v PHP.
+     *
+     * @param array<string,mixed> $parsed
+     * @return array{id:?int, warnings:list<string>}
+     */
+    private function findPersonByName(int $supplierId, array $parsed): array
+    {
+        $name = trim((string) ($parsed['company_name'] ?? ''));
+        $key = CompanyIdNormalizer::nameTokensKey($name);
+        preg_match_all('/[\p{L}\p{N}]{2,}/u', $name, $m);
+        $words = array_slice(array_values(array_unique($m[0])), 0, 4);
+        if ($key === null || $words === []) {
+            return ['id' => null, 'warnings' => []];
+        }
+        $like = implode(' OR ', array_fill(0, count($words), 'company_name LIKE ?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, company_name, zip, city FROM clients
+              WHERE supplier_id = ? AND (ic IS NULL OR ic = '') AND (dic IS NULL OR dic = '') AND ({$like})
+              ORDER BY archived_at IS NULL DESC, company_name = ? DESC, id
+              LIMIT 200"
+        );
+        $stmt->execute([$supplierId, ...array_map(static fn (string $w): string => $w . '%', $words), $name]);
+        $same = array_values(array_filter(
+            $stmt->fetchAll(\PDO::FETCH_ASSOC),
+            static fn (array $row): bool => CompanyIdNormalizer::nameTokensKey((string) $row['company_name']) === $key,
+        ));
+        if ($same === []) {
+            return ['id' => null, 'warnings' => []];
+        }
+        if (self::addressLabel($parsed) === '') {
+            return ['id' => (int) $same[0]['id'], 'warnings' => []];
+        }
+        $unverifiable = [];
+        $differs = [];
+        foreach ($same as $row) {
+            $agreement = self::addressAgreement($parsed, $row);
+            if ($agreement === true) {
+                return ['id' => (int) $row['id'], 'warnings' => []];
+            }
+            if ($agreement === null) {
+                $unverifiable[] = $row;
+            } else {
+                $differs[] = $row;
+            }
+        }
+        if (count($unverifiable) === 1 && $differs === []) {
+            $row = $unverifiable[0];
+            return ['id' => (int) $row['id'], 'warnings' => [sprintf(
+                'Odběratele „%s" bez IČO jsme spárovali podle jména s kartou #%d, která nemá vyplněnou adresu, '
+                    . 'takže shodu nešlo ověřit. Zkontrolujte, zda jde o tutéž osobu, a doplňte adresu na kartě.',
+                $name,
+                (int) $row['id'],
+            )]];
+        }
+        $other = $differs[0] ?? $unverifiable[0];
+
+        return ['id' => null, 'warnings' => [sprintf(
+            'Odběratel „%s" bez IČO se jmenuje stejně jako karta #%d („%s"%s), ale adresa na dokladu (%s) se liší. '
+                . 'Založili jsme novou kartu. Je-li to tatáž osoba, přesuňte doklad na kartu #%d a novou kartu smažte.',
+            $name,
+            (int) $other['id'],
+            (string) $other['company_name'],
+            self::addressLabel($other) !== '' ? ', ' . self::addressLabel($other) : '',
+            self::addressLabel($parsed) ?: 'bez adresy',
+            (int) $other['id'],
+        )]];
+    }
+
+    /**
+     * Shodují se adresy dokladu a karty? `true` = shoda PSČ nebo obce, `false` = obě strany
+     * adresu mají a neshoduje se ani jedno, `null` = nejde ověřit (některá strana adresu nemá).
+     *
+     * @param array<string,mixed> $doc
+     * @param array<string,mixed> $card
+     */
+    private static function addressAgreement(array $doc, array $card): ?bool
+    {
+        $zip = static fn (array $a): string => (string) preg_replace('/\D/', '', (string) ($a['zip'] ?? ''));
+        $city = static fn (array $a): ?string => CompanyIdNormalizer::nameKey(isset($a['city']) ? (string) $a['city'] : null);
+        $docZip = $zip($doc);
+        $cardZip = $zip($card);
+        $docCity = $city($doc);
+        $cardCity = $city($card);
+        if (($docZip !== '' && $docZip === $cardZip) || ($docCity !== null && $docCity === $cardCity)) {
+            return true;
+        }
+        $comparable = ($docZip !== '' && $cardZip !== '') || ($docCity !== null && $cardCity !== null);
+
+        return $comparable ? false : null;
+    }
+
+    /** @param array<string,mixed> $a */
+    private static function addressLabel(array $a): string
+    {
+        return trim(implode(' ', array_filter([trim((string) ($a['zip'] ?? '')), trim((string) ($a['city'] ?? ''))])));
     }
 
     /**
