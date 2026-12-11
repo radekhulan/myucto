@@ -161,16 +161,21 @@ final class ApiTokenService
         // ⚠️ Token se zápisem může podle parametru licence zabírat místo.
         // `$seatGate = false` smí předat jen cesta, která počet přístupů
         // nemění (obnova MCP oprávnění vytváří token jen dočasně).
-        if ($seatGate && $scope === 'read_write' && $this->capacity !== null) {
-            $this->capacity->mutateWriteTokens(static fn () => $stmt->execute($params));
-        } else {
+        $insert = static function () use ($stmt, $params, $pdo): int {
             $stmt->execute($params);
+            return (int) $pdo->lastInsertId();
+        };
+        $id = $seatGate && $scope === 'read_write' && $this->capacity !== null
+            ? $this->capacity->mutateWriteTokens($insert)
+            : $insert();
+        if ($id < 1) {
+            throw new \RuntimeException('API token se nepodařilo založit.');
         }
 
         return [
             'plaintext' => $plaintext,
             'prefix'    => $prefix,
-            'id'        => (int) $pdo->lastInsertId(),
+            'id'        => $id,
         ];
     }
 

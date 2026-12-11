@@ -310,6 +310,9 @@ final class PasswordTokenAction
      */
     private function revokePreviousDeviceTokens(int $userId, string $deviceName, int $keepId): int
     {
+        if ($keepId < 1) {
+            return 0;
+        }
         $stmt = $this->db->pdo()->prepare(
             "UPDATE api_tokens SET revoked_at = NOW()
               WHERE user_id = ? AND name = ? AND id <> ? AND supplier_id IS NULL
