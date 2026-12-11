@@ -738,6 +738,7 @@ final class OidcLoginFlowTest extends TestCase
             $clock,
             new ResponseFactory(),
             new OidcFlowStore($this->db),
+            new \MyInvoice\Service\Auth\MobileOidcIdentityStore($this->db),
         );
     }
 

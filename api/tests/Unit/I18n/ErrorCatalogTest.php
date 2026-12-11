@@ -54,6 +54,18 @@ final class ErrorCatalogTest extends TestCase
         }
     }
 
+    public function testMobileIdentityAndRetryErrorsHaveEnglishTranslations(): void
+    {
+        foreach ([
+            'Tento účet ještě nebyl aktivován. Kontaktujte prosím podporu MyÚčto.',
+            'Údaje o přihlášení vypršely. Přihlaste se znovu.',
+            'Ověření vypršelo. Přihlaste se znovu.',
+            'Příliš mnoho pokusů. Zkuste to později.',
+        ] as $message) {
+            self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'), $message);
+        }
+    }
+
     public function testCanonicalHostnameConflictHasEnglishTranslation(): void
     {
         self::assertSame(

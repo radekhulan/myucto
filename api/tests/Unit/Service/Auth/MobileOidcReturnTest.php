@@ -20,9 +20,21 @@ final class MobileOidcReturnTest extends TestCase
     {
         foreach (MobileOidcReturn::REDIRECTS as $redirect) {
             self::assertSame(
-                ['redirect_uri' => $redirect, 'state' => self::STATE],
+                ['redirect_uri' => $redirect, 'state' => self::STATE, 'code_challenge' => null],
                 MobileOidcReturn::fromReturnTo(self::returnTo(['provider' => 'google', 'state' => self::STATE, 'redirect_uri' => $redirect])),
             );
+        }
+    }
+
+    public function testCodeChallengeIsReturnedOnlyInPkceShape(): void
+    {
+        $params = ['provider' => 'google', 'state' => self::STATE, 'redirect_uri' => 'myucto://oauth/callback'];
+        $challenge = str_repeat('Ab0_-', 8) . 'xyz';
+        self::assertSame($challenge, MobileOidcReturn::fromReturnTo(self::returnTo($params + ['code_challenge' => $challenge]))['code_challenge']);
+        foreach (['', substr($challenge, 1), $challenge . 'a', str_repeat('a', 42) . '=', [$challenge]] as $invalid) {
+            $target = MobileOidcReturn::fromReturnTo(self::returnTo($params + ['code_challenge' => $invalid]));
+            self::assertNotNull($target);
+            self::assertNull($target['code_challenge'], (string) json_encode($invalid));
         }
     }
 
@@ -53,6 +65,10 @@ final class MobileOidcReturnTest extends TestCase
         self::assertSame(
             'myucto://oauth/callback?state=' . self::STATE . '&error=account_not_found',
             MobileOidcReturn::errorLocation('myucto://oauth/callback', self::STATE, 'account_not_found'),
+        );
+        self::assertSame(
+            'myucto://oauth/callback?state=' . self::STATE . '&error=account_not_found&identity_code=' . str_repeat('f', 64),
+            MobileOidcReturn::errorLocation('myucto://oauth/callback', self::STATE, 'account_not_found', str_repeat('f', 64)),
         );
         self::assertFalse(MobileOidcReturn::isAllowedTarget('myucto://oauth/callback', self::STATE . "\n"));
         self::assertTrue(MobileOidcReturn::isAllowedTarget('myucto-dev://oauth/callback', self::STATE));

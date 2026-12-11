@@ -286,8 +286,12 @@ final class RateLimitMiddleware implements MiddlewareInterface
         }
         // Nonce a ověření id_tokenu nativního přihlášení: veřejné, bez session, zápis
         // do DB a klíče poskytovatele. Každá cesta má vlastní kbelík na IP s rezervou
-        // na více zařízení za jednou adresou operátora.
-        if ($method === 'POST' && in_array($path, ['/api/public/mobile-auth/nonce', '/api/public/mobile-auth/native'], true)) {
+        // na více zařízení za jednou adresou operátora. Stejně výměna kódu identity
+        // a opakované ověření účtu (na jeden údaj má ještě vlastní strop v akci).
+        if ($method === 'POST' && in_array($path, [
+            '/api/public/mobile-auth/nonce', '/api/public/mobile-auth/native',
+            '/api/public/mobile-auth/identity', '/api/public/mobile-auth/native/retry',
+        ], true)) {
             return ['rl:mobile-auth:' . sha1($path) . ':ip:' . $this->ipBucket($ip), (int) ($rl['login_per_min_per_ip'] ?? 10) * 2, 60];
         }
         if ($path === '/api/auth/webauthn/login/verify' && $method === 'POST') {

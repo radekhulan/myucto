@@ -26,8 +26,9 @@ final class MobileOidcReturn
     /**
      * Adresa a `state` aplikace z návratové cesty webového přihlášení
      * (`/oauth/continue?target=/api/auth/mobile/authorize?…`), jinak null.
+     * `code_challenge` je null, když v návratové cestě chybí nebo nemá tvar PKCE S256.
      *
-     * @return array{redirect_uri:string,state:string}|null
+     * @return array{redirect_uri:string,state:string,code_challenge:?string}|null
      */
     public static function fromReturnTo(?string $returnTo): ?array
     {
@@ -55,11 +56,20 @@ final class MobileOidcReturn
         if (!is_string($redirect) || !is_string($state) || !self::isAllowedTarget($redirect, $state)) {
             return null;
         }
-        return ['redirect_uri' => $redirect, 'state' => $state];
+        $challenge = $params['code_challenge'] ?? null;
+        return [
+            'redirect_uri' => $redirect,
+            'state' => $state,
+            'code_challenge' => is_string($challenge) && preg_match('/^[A-Za-z0-9_-]{43}$/D', $challenge) === 1 ? $challenge : null,
+        ];
     }
 
-    public static function errorLocation(string $redirectUri, string $state, string $error): string
+    public static function errorLocation(string $redirectUri, string $state, string $error, ?string $identityCode = null): string
     {
-        return $redirectUri . '?' . http_build_query(['state' => $state, 'error' => $error], '', '&', PHP_QUERY_RFC3986);
+        $query = ['state' => $state, 'error' => $error];
+        if ($identityCode !== null) {
+            $query['identity_code'] = $identityCode;
+        }
+        return $redirectUri . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
     }
 }

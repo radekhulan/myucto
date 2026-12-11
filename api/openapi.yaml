@@ -4650,7 +4650,7 @@ paths:
 
         | `error` | Kdy |
         |---|---|
-        | `account_not_found` | identita poskytovatele nemá v MyÚčtu účet |
+        | `account_not_found` | identita poskytovatele nemá v MyÚčtu účet; u Googlu a Applu s platným `code_challenge` navíc `identity_code` (viz `/api/public/mobile-auth/identity`) |
         | `sign_in_failed` | jiná chyba přihlášení u poskytovatele |
         | `myeet_license_expired` | licence MyEET všech firem skončila |
         | `mobile_company_unavailable` | žádná firma, pro kterou lze token vydat |
@@ -4683,6 +4683,59 @@ paths:
         '400': { description: Neplatný nebo použitý kód }
         '403': { description: Vydání tokenu nepovoluje licence }
         '404': { description: Mobilní OIDC přihlášení je vypnuté }
+  /api/public/mobile-auth/identity:
+    post:
+      tags: [Auth]
+      operationId: exchangeMobileIdentityCode
+      summary: Identita bez účtu z webového toku mobilní aplikace
+      description: |
+        Webový tok, který skončí `error=account_not_found`, přidá do návratu
+        `identity_code`, když identita patří Googlu nebo Applu a návratová cesta nesla
+        platný `code_challenge` (S256). Kód platí 180 sekund a jde jednou vyměnit jen
+        s PKCE verifierem téhož přihlášení. V návratové adrese e-mail ani jméno nejsou.
+
+        Odpověď nese poskytovatele, e-mail (jen ověřený, jinak `null`) a jméno (je-li
+        známé). `is_private_email` je `true` pro skrytý e-mail Applu
+        (`@privaterelay.appleid.com`). Údaj pro opakované ověření (`retry_token`) webový
+        tok nevydává: aplikace pro „zkusit znovu“ znovu otevře přihlášení poskytovatele.
+
+        Limit na IP sdílený s ostatními veřejnými kroky mobilního přihlášení.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identity_code, code_verifier]
+              properties:
+                identity_code: { type: string, pattern: '^[a-f0-9]{64}$' }
+                code_verifier: { type: string, minLength: 43, maxLength: 128 }
+      responses:
+        '200':
+          description: Identita, kterou se uživatel přihlásil
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [provider, email, name, is_private_email]
+                properties:
+                  provider: { type: string, enum: [google, apple] }
+                  email: { type: string, nullable: true }
+                  name: { type: string, nullable: true }
+                  is_private_email: { type: boolean }
+        '400':
+          description: Kód je neplatný, prošlý, použitý nebo nesedí verifier (`identity_code_invalid`, bez rozlišení důvodu).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Mobilní přihlášení je vypnuté nebo jde o jinou instanci (`mobile_sign_in_unavailable`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Příliš mnoho požadavků z jedné IP.
   /api/public/mobile-auth/nonce:
     post:
       tags: [Auth]
@@ -4817,12 +4870,109 @@ paths:
         '404':
           description: |
             `account_not_found` (identita bez účtu) nebo `mobile_sign_in_unavailable`
-            (vypnuto, jiná instance).
+            (vypnuto, jiná instance). `account_not_found` nese `error.retry_token` pro
+            `native/retry`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      error:
+                        type: object
+                        properties:
+                          retry_token: { type: string, pattern: '^[a-f0-9]{64}$', description: Jen u `account_not_found`. }
+        '429':
+          description: Příliš mnoho požadavků z jedné IP.
+  /api/public/mobile-auth/native/retry:
+    post:
+      tags: [Auth]
+      operationId: retryMobileNativeSignIn
+      summary: Opakované ověření účtu bez nového přihlášení u poskytovatele
+      description: |
+        Znovu spáruje identitu z `native`, ke které nebyl účet (podle `sub`, případně
+        ověřeného e-mailu při `auth.oidc.autolink_verified_email`), bez nového okna
+        Googlu nebo Applu.
+
+        `retry_token` je jednorázový a platí 24 hodin od přihlášení u poskytovatele.
+        Když účet pořád chybí, odpověď `404 account_not_found` nese nový `error.retry_token`
+        se stejnou platností (opakování ji neprodlužuje) a předchozí přestane platit.
+        Jakákoli jiná odpověď údaj spotřebuje. Údaj je vázaný na `app_id` z `native`
+        (bez `app_id` na prázdnou hodnotu). Na jeden řetězec opakování je strop
+        30 pokusů za hodinu, navíc limit na IP.
+
+        Úspěch má stejný tvar jako `native`: token se vydá přes `native/token` se stejným
+        výběrem firmy a dodatečným ověřením. Platí politika přihlášení a vynucený
+        poskytovatel v okamžiku opakování.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [retry_token]
+              properties:
+                retry_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+                app_id: { type: string, example: cz.myucto.app, description: Stejná hodnota jako v `native`. }
+      responses:
+        '200':
+          description: Účet už existuje; autorizace a nabídka firem jako z `native`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorization, expires_in, email, companies, methods]
+                properties:
+                  authorization: { type: string, description: Neprůhledný jednorázový řetězec. }
+                  expires_in: { type: integer, example: 300 }
+                  email: { type: string }
+                  companies:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                  methods:
+                    type: array
+                    items: { type: string, enum: [passkey, totp, password] }
+        '402':
+          description: Licence MyEET všech firem skončila (`myeet_license_expired`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: |
+            `sign_in_method_not_allowed`, `mobile_company_unavailable`, `mfa_setup_required`
+            nebo `second_factor_unsupported`, jako u `native`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: |
+            `account_not_found` s novým `error.retry_token`, nebo `mobile_sign_in_unavailable`
+            (vypnuto, jiná instance, nativní přihlášení poskytovatele není nastavené).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      error:
+                        type: object
+                        properties:
+                          retry_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+        '410':
+          description: Údaj je neplatný, použitý, prošlý nebo patří jiné aplikaci (`mobile_retry_expired`). Aplikace otevře přihlášení poskytovatele.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429':
-          description: Příliš mnoho požadavků z jedné IP.
+          description: Příliš mnoho pokusů (limit na IP nebo strop na jeden údaj, `rate_limited` s `Retry-After`).
   /api/public/mobile-auth/native/token:
     post:
       tags: [Auth]

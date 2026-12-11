@@ -664,6 +664,10 @@ final class ErrorCatalog
         \MyInvoice\Service\BackgroundSpawnFailure::MESSAGE_NO_PHP_CLI_POSIX => 'PHP CLI binary not found. Install PHP CLI version ' . \MyInvoice\Service\PhpCliLocator::MIN_VERSION . ' or later and make sure the web process may run it; details are in the installation log.',
         \MyInvoice\Service\BackgroundSpawnFailure::MESSAGE_NO_PHP_CLI_WINDOWS => 'PHP CLI binary not found. Set the path to php.exe; details are in the installation log.',
         \MyInvoice\Service\BackgroundSpawnFailure::MESSAGE_FAILED => 'The background job could not be started. Details are in the installation log.',
+        'Tento účet ještě nebyl aktivován. Kontaktujte prosím podporu MyÚčto.' => 'This account has not been activated yet. Please contact MyÚčto support.',
+        'Údaje o přihlášení vypršely. Přihlaste se znovu.' => 'The sign-in details have expired. Sign in again.',
+        'Ověření vypršelo. Přihlaste se znovu.' => 'The verification has expired. Sign in again.',
+        'Příliš mnoho pokusů. Zkuste to později.' => 'Too many attempts. Try again later.',
     ];
 
     /**

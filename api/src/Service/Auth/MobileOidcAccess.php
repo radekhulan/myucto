@@ -22,7 +22,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 final class MobileOidcAccess
 {
     private const INSTANCE = 'https://eet.myucto.online';
-    private const PROVIDERS = ['google', 'apple'];
+    public const PROVIDERS = ['google', 'apple'];
     private const GOOGLE_CLIENT_ID = '/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/D';
     private const APPLE_BUNDLE_ID = '/^[A-Za-z0-9.\-]{3,200}$/D';
 

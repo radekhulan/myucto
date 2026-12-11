@@ -15,6 +15,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
 use MyInvoice\Service\Auth\LoginPolicyService;
 use MyInvoice\Service\Auth\MobileOidcAccess;
+use MyInvoice\Service\Auth\MobileOidcIdentityStore;
 use MyInvoice\Service\Auth\MobileOidcNativeStore;
 use MyInvoice\Service\Auth\Oidc\ExternalIdentity;
 use MyInvoice\Service\Auth\Oidc\IdTokenVerifier;
@@ -59,6 +60,7 @@ final class MobileOidcNativeAction
         private readonly IpMatcher $ipMatcher,
         private readonly Config $config,
         private readonly RateLimitMiddleware $rateLimit,
+        private readonly MobileOidcIdentityStore $unlinked,
     ) {}
 
     /** POST /api/public/mobile-auth/nonce */
@@ -122,10 +124,81 @@ final class MobileOidcNativeAction
         try {
             [$user, $identityId] = $this->oidc->resolveNativeLogin($settings, $identity, $ip, $userAgent);
         } catch (OidcException $e) {
-            return $e->errorCode === OidcException::IDENTITY_MISMATCH
-                ? self::error($response, 'sign_in_method_not_allowed')
-                : self::error($response, 'account_not_found');
+            if ($e->errorCode === OidcException::IDENTITY_MISMATCH) {
+                return self::error($response, 'sign_in_method_not_allowed');
+            }
+            // Aplikace může účet znovu ověřit bez nového okna poskytovatele (native/retry).
+            return self::error($response, 'account_not_found', [
+                'retry_token' => $this->unlinked->issueRetryToken($identity, self::field($body, 'app_id')),
+            ]);
         }
+        return $this->authorization($request, $response, $provider, $user, $identityId, $ip, $userAgent);
+    }
+
+    /**
+     * POST /api/public/mobile-auth/native/retry
+     *
+     * Opakované ověření identity, ke které při `native` nebyl účet. Identita se spáruje
+     * znovu stejně jako u `native` (podle `sub`, případně ověřeného e-mailu). Údaj je
+     * jednorázový: účet pořád chybí = `account_not_found` s novým údajem se stejnou
+     * platností (24 hodin od přihlášení u poskytovatele, neprodlužuje se), jakýkoli
+     * jiný výsledek ho spotřebuje. Token se vydá až přes `native/token` se stejným
+     * dodatečným ověřením jako po `native`.
+     */
+    public function retry(Request $request, Response $response): Response
+    {
+        if (!$this->access->instanceEnabled($request)) {
+            return $this->unavailable($response);
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
+        $userAgent = $request->getHeaderLine('User-Agent');
+        $token = self::field($body, 'retry_token');
+
+        $id = $this->unlinked->retryId($token);
+        if ($id === null) {
+            return $this->retryExpired($response, $ip, $userAgent);
+        }
+        $retryAfter = $this->rateLimit->consume('rl:mobile-retry:' . $id, MobileOidcIdentityStore::RETRY_ATTEMPTS_PER_HOUR, 3600);
+        if ($retryAfter !== null) {
+            return Json::error($response, 'rate_limited', 'Příliš mnoho pokusů. Zkuste to později.', 429)
+                ->withHeader('Retry-After', (string) $retryAfter);
+        }
+        $claim = $this->unlinked->claimRetry($token, self::field($body, 'app_id'));
+        if ($claim === null) {
+            return $this->retryExpired($response, $ip, $userAgent);
+        }
+        $identity = $claim['identity'];
+        $provider = $identity->provider;
+        $settings = $this->providers->get($provider);
+        if ($settings === null || !$this->access->nativeConfigured($request, $provider)) {
+            $this->unlinked->forget($claim['id']);
+            return $this->unavailable($response);
+        }
+        if (!$this->loginPolicy->authMethodAllowed('oidc:' . $provider)) {
+            $this->unlinked->forget($claim['id']);
+            return self::error($response, 'sign_in_method_not_allowed');
+        }
+        try {
+            [$user, $identityId] = $this->oidc->resolveNativeLogin($settings, $identity, $ip, $userAgent, 'mobile_native_retry');
+        } catch (OidcException $e) {
+            if ($e->errorCode === OidcException::IDENTITY_MISMATCH) {
+                $this->unlinked->forget($claim['id']);
+                return self::error($response, 'sign_in_method_not_allowed');
+            }
+            return self::error($response, 'account_not_found', ['retry_token' => $claim['token']]);
+        }
+        $this->unlinked->forget($claim['id']);
+        return $this->authorization($request, $response, $provider, $user, $identityId, $ip, $userAgent);
+    }
+
+    /**
+     * Spárovaný účet: nabídka firem, dodatečné ověření a krátkodobá autorizace pro `native/token`.
+     *
+     * @param array<string,mixed> $user
+     */
+    private function authorization(Request $request, Response $response, string $provider, array $user, int $identityId, string $ip, string $userAgent): Response
+    {
         $userId = (int) $user['id'];
 
         ['choices' => $choices, 'license_ended' => $licenseEnded] = $this->access->companies($this->asUser($request, $user), $userId);
@@ -358,6 +431,15 @@ final class MobileOidcNativeAction
         return self::error($response, $code, $methods !== [] ? ['methods' => $methods] : []);
     }
 
+    private function retryExpired(Response $response, string $ip, string $userAgent): Response
+    {
+        $this->activity->log('auth.login_failed', null, null, null, [
+            'purpose' => 'mobile_native_retry',
+            'reason' => 'mobile_retry_expired',
+        ], $ip, $userAgent);
+        return self::error($response, 'mobile_retry_expired');
+    }
+
     private function unavailable(Response $response): Response
     {
         return self::error($response, 'mobile_sign_in_unavailable');
@@ -381,6 +463,7 @@ final class MobileOidcNativeAction
             'step_up_proof_invalid' => [400, 'Ověření se nepodařilo. Zkontrolujte kód a zkuste to znovu.'],
             'mobile_authorization_used' => [409, 'Přihlášení už bylo použito. Začněte znovu.'],
             'mobile_authorization_expired' => [410, 'Přihlášení vypršelo. Začněte znovu.'],
+            'mobile_retry_expired' => [410, 'Ověření vypršelo. Přihlaste se znovu.'],
             default => throw new \LogicException('Neznámý kód chyby.'),
         };
         return Json::error($response, $code, $message, $status, $extra)->withHeader('Referrer-Policy', 'no-referrer');

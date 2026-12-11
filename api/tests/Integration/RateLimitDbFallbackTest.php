@@ -240,7 +240,8 @@ final class RateLimitDbFallbackTest extends TestCase
         }
         self::assertSame([200, 200, 200, 429], $codes, 'Výdej tokenu nativního přihlášení sdílí limit přihlášení (3/min)');
 
-        foreach (['/api/public/mobile-auth/nonce', '/api/public/mobile-auth/native'] as $path) {
+        foreach (['/api/public/mobile-auth/nonce', '/api/public/mobile-auth/native',
+            '/api/public/mobile-auth/identity', '/api/public/mobile-auth/native/retry'] as $path) {
             $codes = [];
             for ($i = 0; $i < 7; $i++) {
                 $codes[] = $mw->process($request($path), $handler)->getStatusCode();

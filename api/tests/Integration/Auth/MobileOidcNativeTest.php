@@ -65,6 +65,8 @@ final class MobileOidcNativeTest extends TestCase
     private array $suppliers = [];
     /** @var array<string,mixed> */
     private array $overrides = [];
+    /** @var list<string> */
+    private array $retrySubs = [];
 
     protected function setUp(): void
     {
@@ -113,6 +115,9 @@ final class MobileOidcNativeTest extends TestCase
         foreach (['mobile_oidc_native_authorizations', 'api_request_log', 'api_tokens', 'myeet_checkouts'] as $table) {
             $this->pdo->prepare("DELETE FROM {$table} WHERE user_id = ?")->execute([$this->user]);
         }
+        $this->pdo->prepare('DELETE FROM mobile_oidc_unlinked_identities WHERE subject IN (' . implode(',', array_fill(0, count($this->retrySubs) + 1, '?')) . ')')
+            ->execute(['42', ...$this->retrySubs]);
+        $this->pdo->exec("DELETE FROM rate_limit_counters WHERE bucket_key LIKE 'rl:mobile-retry:%'");
         $this->pdo->prepare('DELETE FROM rate_limit_counters WHERE bucket_key IN (?, ?, ?)')->execute([
             'rl:password-token:fail:email:' . sha1(mb_strtolower($this->email)), 'rl:password-token:fail:all', 'rl:pat:user:' . $this->user,
         ]);
@@ -482,12 +487,149 @@ final class MobileOidcNativeTest extends TestCase
         self::assertSame('mobile_sign_in_unavailable', $this->code($this->request('nonce', ['provider' => 'apple'])));
         self::assertSame(404, $this->request('nonce', ['provider' => 'entra'])->getStatusCode());
         $this->overrides = ['app' => ['url' => 'https://other.example.test']];
-        foreach (['nonce', 'native', 'token'] as $endpoint) {
+        foreach (['nonce', 'native', 'token', 'retry'] as $endpoint) {
             $res = $this->request($endpoint, ['provider' => 'google', 'device_name' => 'x']);
             self::assertSame(404, $res->getStatusCode(), $endpoint);
             self::assertSame('mobile_sign_in_unavailable', $this->code($res));
         }
         self::assertSame(['google' => false, 'apple' => false], $this->json($this->request('providers', []))['native']);
+    }
+
+    public function testRetryTokenSignsInOnceTheIdentityIsLinkedAndIsSingleUse(): void
+    {
+        $sub = $this->retrySub();
+        $nonce = $this->nonce('google');
+        $missing = $this->native('google', $this->googleToken($nonce, ['sub' => $sub, 'email' => 'nobody-' . $sub . '@example.test']), $nonce);
+        self::assertSame(404, $missing->getStatusCode());
+        self::assertSame('account_not_found', $this->code($missing));
+        $first = $this->retryToken($missing);
+        $stored = $this->pdo->prepare('SELECT COUNT(*) FROM mobile_oidc_unlinked_identities WHERE secret_hash = ? OR secret_hash = ?');
+        $stored->execute([$first, hash('sha256', $first)]);
+        self::assertSame(1, (int) $stored->fetchColumn(), 'V databázi je jen hash údaje.');
+
+        $still = $this->request('retry', ['retry_token' => $first]);
+        self::assertSame(404, $still->getStatusCode(), (string) $still->getBody());
+        self::assertSame('account_not_found', $this->code($still));
+        $second = $this->retryToken($still);
+        self::assertNotSame($first, $second);
+        self::assertSame('mobile_retry_expired', $this->code($this->request('retry', ['retry_token' => $first])), 'Použitý údaj neplatí.');
+
+        $this->pdo->prepare("INSERT INTO user_external_identities (user_id, provider, issuer, subject, linked_by) VALUES (?, 'google', 'https://accounts.google.com', ?, 'admin')")
+            ->execute([$this->user, $sub]);
+        $signedIn = $this->request('retry', ['retry_token' => $second]);
+        self::assertSame(200, $signedIn->getStatusCode(), (string) $signedIn->getBody());
+        $body = $this->json($signedIn);
+        self::assertSame($this->email, $body['email']);
+        self::assertSame($this->suppliers, array_column($body['companies'], 'id'));
+        self::assertSame([], $body['methods']);
+        $gone = $this->request('retry', ['retry_token' => $second]);
+        self::assertSame(410, $gone->getStatusCode());
+        self::assertSame('mobile_retry_expired', $this->code($gone));
+        self::assertSame(0, $this->unlinkedRows($sub));
+
+        $issued = $this->token(['authorization' => $body['authorization'], 'supplier_id' => $this->suppliers[0]]);
+        self::assertSame(201, $issued->getStatusCode(), (string) $issued->getBody());
+        self::assertSame('oidc:google', $this->tokens()->validate($this->json($issued)['token'])['issued_auth_method']);
+    }
+
+    public function testRetryAutolinksAccountCreatedMeanwhileAndStillAsksForSecondFactor(): void
+    {
+        $this->overrides = ['auth' => ['oidc' => ['autolink_verified_email' => true]]];
+        $email = 'autolink-' . bin2hex(random_bytes(4)) . '@example.test';
+        $sub = $this->retrySub();
+        $nonce = $this->nonce('google');
+        $missing = $this->native('google', $this->googleToken($nonce, ['sub' => $sub, 'email' => $email]), $nonce);
+        self::assertSame('account_not_found', $this->code($missing));
+
+        $this->pdo->prepare('INSERT INTO users (email, password_hash, name, role_id, is_active, totp_enabled, totp_secret) VALUES (?, ?, ?, ?, 1, 1, ?)')
+            ->execute([$email, 'disabled', 'Autolink', $this->role, TotpService::generateSecret()]);
+        $other = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$other, $this->suppliers[1]]);
+        $linked = $this->request('retry', ['retry_token' => $this->retryToken($missing)]);
+        self::assertSame(200, $linked->getStatusCode(), (string) $linked->getBody());
+        self::assertSame(['totp'], $this->json($linked)['methods']);
+        $identity = $this->pdo->prepare("SELECT user_id FROM user_external_identities WHERE provider = 'google' AND subject = ?");
+        $identity->execute([$sub]);
+        self::assertSame($other, (int) $identity->fetchColumn());
+        $step = $this->token(['authorization' => $this->json($linked)['authorization'], 'supplier_id' => $this->suppliers[1]]);
+        self::assertSame('step_up_required', $this->code($step));
+        $this->pdo->prepare('DELETE FROM mobile_oidc_native_authorizations WHERE user_id = ?')->execute([$other]);
+    }
+
+    public function testRetryTokenIsBoundToAppAndKeepsOriginalDeadline(): void
+    {
+        $sub = $this->retrySub('apple');
+        $nonce = $this->nonce('apple');
+        $missing = $this->native('apple', $this->appleToken(hash('sha256', $nonce), $sub), $nonce, ['app_id' => self::BUNDLE]);
+        self::assertSame('account_not_found', $this->code($missing));
+        $token = $this->retryToken($missing);
+        $deadline = $this->pdo->prepare('SELECT expires_at, expires_at > UTC_TIMESTAMP(6) + INTERVAL 23 HOUR FROM mobile_oidc_unlinked_identities WHERE subject = ?');
+        $deadline->execute([$sub]);
+        [$expires, $dayAhead] = $deadline->fetch(\PDO::FETCH_NUM);
+        self::assertSame(1, (int) $dayAhead);
+
+        foreach (['cz.other.app', ''] as $foreign) {
+            $res = $this->request('retry', ['retry_token' => $token, 'app_id' => $foreign]);
+            self::assertSame(410, $res->getStatusCode(), $foreign);
+            self::assertSame('mobile_retry_expired', $this->code($res));
+        }
+        $again = $this->request('retry', ['retry_token' => $token, 'app_id' => self::BUNDLE, 'device_name' => 'Synthetic phone']);
+        self::assertSame('account_not_found', $this->code($again));
+        $deadline->execute([$sub]);
+        self::assertSame($expires, $deadline->fetch(\PDO::FETCH_NUM)[0], 'Opakování platnost neprodlužuje.');
+
+        $this->pdo->prepare('UPDATE mobile_oidc_unlinked_identities SET expires_at = UTC_TIMESTAMP(6) WHERE subject = ?')->execute([$sub]);
+        $expired = $this->request('retry', ['retry_token' => $this->retryToken($again), 'app_id' => self::BUNDLE]);
+        self::assertSame(410, $expired->getStatusCode());
+        self::assertSame('mobile_retry_expired', $this->code($expired));
+        foreach ([bin2hex(random_bytes(32)), 'garbage', ''] as $unknown) {
+            self::assertSame('mobile_retry_expired', $this->code($this->request('retry', ['retry_token' => $unknown])));
+        }
+    }
+
+    public function testRetryHonoursRequiredProviderAndAttemptCap(): void
+    {
+        $sub = $this->retrySub();
+        $nonce = $this->nonce('google');
+        $token = $this->retryToken($this->native('google', $this->googleToken($nonce, ['sub' => $sub]), $nonce));
+        for ($i = 0; $i < \MyInvoice\Service\Auth\MobileOidcIdentityStore::RETRY_ATTEMPTS_PER_HOUR; $i++) {
+            $token = $this->retryToken($this->request('retry', ['retry_token' => $token]));
+        }
+        $limited = $this->request('retry', ['retry_token' => $token]);
+        self::assertSame(429, $limited->getStatusCode(), (string) $limited->getBody());
+        $this->pdo->exec("DELETE FROM rate_limit_counters WHERE bucket_key LIKE 'rl:mobile-retry:%'");
+
+        $this->overrides = ['auth' => ['oidc' => [
+            'required_provider' => 'entra',
+            'providers' => ['entra' => ['enabled' => true, 'tenant_id' => FakeOidcIdp::TENANT, 'client_id' => FakeOidcIdp::CLIENT, 'client_secret' => 's']],
+        ]]];
+        $blocked = $this->request('retry', ['retry_token' => $token]);
+        self::assertSame(403, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertSame('sign_in_method_not_allowed', $this->code($blocked));
+        self::assertSame(0, $this->unlinkedRows($sub), 'Odmítnutý údaj se spotřebuje.');
+    }
+
+    private function retrySub(string $provider = 'google'): string
+    {
+        return $this->retrySubs[] = $provider === 'apple'
+            ? '000123.' . bin2hex(random_bytes(8)) . '.0002'
+            : '7' . random_int(100000000, 999999999) . random_int(100000000, 999999999);
+    }
+
+    private function retryToken(ResponseInterface $res): string
+    {
+        self::assertSame(404, $res->getStatusCode(), (string) $res->getBody());
+        $token = $this->json($res)['error']['retry_token'] ?? null;
+        self::assertIsString($token);
+        self::assertSame(1, preg_match('/^[a-f0-9]{64}$/D', $token));
+        return $token;
+    }
+
+    private function unlinkedRows(string $sub): int
+    {
+        $q = $this->pdo->prepare('SELECT COUNT(*) FROM mobile_oidc_unlinked_identities WHERE subject = ?');
+        $q->execute([$sub]);
+        return (int) $q->fetchColumn();
     }
 
     private function nonce(string $provider): string
@@ -517,12 +659,12 @@ final class MobileOidcNativeTest extends TestCase
         return $this->idp->sign($this->idp->googleClaims($this->googleSub, $nonce, array_merge(['aud' => self::WEB, 'azp' => self::ANDROID], $override)));
     }
 
-    private function appleToken(string $nonce): string
+    private function appleToken(string $nonce, ?string $sub = null): string
     {
         $now = time();
         return $this->idp->sign([
             'iss' => 'https://appleid.apple.com', 'aud' => self::BUNDLE, 'exp' => $now + 600, 'iat' => $now,
-            'sub' => $this->appleSub, 'nonce' => $nonce, 'nonce_supported' => true,
+            'sub' => $sub ?? $this->appleSub, 'nonce' => $nonce, 'nonce_supported' => true,
             'email' => 'x1y2@privaterelay.appleid.com', 'email_verified' => 'true',
         ]);
     }
@@ -535,6 +677,7 @@ final class MobileOidcNativeTest extends TestCase
             'nonce' => '/api/public/mobile-auth/nonce',
             'native' => '/api/public/mobile-auth/native',
             'token' => '/api/public/mobile-auth/native/token',
+            'retry' => '/api/public/mobile-auth/native/retry',
         };
         $request = (new ServerRequestFactory())
             ->createServerRequest($endpoint === 'providers' ? 'GET' : 'POST', self::ORIGIN . $path, ['REMOTE_ADDR' => '127.0.0.1'])

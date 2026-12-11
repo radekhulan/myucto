@@ -11,7 +11,9 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Auth\ApiTokenStepUpPolicy;
 use MyInvoice\Service\Auth\MobileOidcAccess;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\MobileOidcAuthorizationStore;
+use MyInvoice\Service\Auth\MobileOidcIdentityStore;
 use MyInvoice\Service\Auth\MobileOidcReturn;
 use MyInvoice\Service\Auth\MfaStepUpService;
 use MyInvoice\Service\Auth\OneTimeTokenException;
@@ -20,6 +22,7 @@ use MyInvoice\Service\Auth\SecurityClock;
 use MyInvoice\Service\Auth\SensitiveOperationReauth;
 use MyInvoice\Service\Auth\StepUpOperationException;
 use MyInvoice\Service\Auth\LoginPolicyService;
+use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Service\OAuth\Pkce;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -40,6 +43,9 @@ final class MobileOidcAction
         private readonly MfaStepUpService $stepUp,
         private readonly SecurityClock $clock,
         private readonly SensitiveOperationReauth $reauth,
+        private readonly MobileOidcIdentityStore $identities,
+        private readonly ActivityLogger $activity,
+        private readonly IpMatcher $ipMatcher,
     ) {}
 
     public function providers(Request $request, Response $response): Response
@@ -226,6 +232,40 @@ final class MobileOidcAction
         return $json ? Json::ok($response, ['redirect_url' => $location]) : $response->withStatus(303)
             ->withHeader('Location', $location)
             ->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
+    /**
+     * POST /api/public/mobile-auth/identity
+     *
+     * Výměna kódu identity z návratu `account_not_found` webového toku za poskytovatele,
+     * ověřený e-mail a jméno, které aplikace ukáže na obrazovce „Účet není aktivní“.
+     * Jen s PKCE verifierem aplikace, jednou a do 180 s. Údaj pro opakované ověření
+     * (`retry_token`) se tu nevydává: návratovou cestu webového toku i s `code_challenge`
+     * může sestavit kdokoli a bez souhlasu uživatele by šlo identitu převzít.
+     */
+    public function identity(Request $request, Response $response): Response
+    {
+        $providers = $this->access->providers($request);
+        if ($providers === []) {
+            return Json::error($response, 'mobile_sign_in_unavailable', self::UNAVAILABLE, 404);
+        }
+        $body = (array) $request->getParsedBody();
+        $identity = $this->identities->takeIdentity($this->field($body, 'identity_code'), $this->field($body, 'code_verifier'));
+        $valid = $identity !== null && in_array($identity['provider'], $providers, true);
+        $this->activity->log('auth.mobile_identity', null, null, null, [
+            'login_method' => $valid ? 'oidc:' . $identity['provider'] : null,
+            'result' => $valid ? 'exchanged' : 'identity_code_invalid',
+        ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+        if (!$valid) {
+            return Json::error($response, 'identity_code_invalid', 'Údaje o přihlášení vypršely. Přihlaste se znovu.', 400)
+                ->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
+        }
+        return Json::ok($response, [
+            'provider' => $identity['provider'],
+            'email' => $identity['email'],
+            'name' => $identity['name'],
+            'is_private_email' => MobileOidcIdentityStore::isPrivateEmail($identity['provider'], $identity['email']),
+        ])->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
     }
 
     public function token(Request $request, Response $response): Response

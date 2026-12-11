@@ -236,9 +236,10 @@ class OidcLoginService
     }
 
     /**
-     * Přihlášení z nativní mobilní aplikace: identita z ověřeného id_tokenu se
-     * spáruje stejně jako po návratu od poskytovatele, jen bez pozvánky. Sezení
-     * nevzniká, výsledek je účet a ID propojené identity.
+     * Přihlášení z nativní mobilní aplikace: identita z ověřeného id_tokenu (nebo
+     * z údaje pro opakované ověření, který z něj vznikl) se spáruje stejně jako po
+     * návratu od poskytovatele, jen bez pozvánky. Sezení nevzniká, výsledek je účet
+     * a ID propojené identity.
      *
      * @return array{0:array<string,mixed>,1:int}
      */
@@ -247,13 +248,14 @@ class OidcLoginService
         ExternalIdentity $identity,
         string $ip,
         string $userAgent,
+        string $purpose = 'mobile_native',
     ): array {
         try {
             return $this->resolveLogin($provider, $identity, null, $ip, $userAgent);
         } catch (OidcException $e) {
             $this->activity->log('auth.login_failed', null, null, null, [
                 'login_method' => 'oidc:' . $provider->id,
-                'purpose' => 'mobile_native',
+                'purpose' => $purpose,
                 'reason' => $e->errorCode,
                 'email' => $identity->email,
             ], $ip, $userAgent);
@@ -277,7 +279,9 @@ class OidcLoginService
             $row = $this->linkByVerifiedEmail($identity, $ip, $userAgent);
         }
         if ($row === null) {
-            throw new OidcException(OidcException::NOT_LINKED, 'Účet není propojený, požádejte správce o pozvánku.');
+            $exception = new OidcException(OidcException::NOT_LINKED, 'Účet není propojený, požádejte správce o pozvánku.');
+            $exception->identity = $identity;
+            throw $exception;
         }
         $userId = (int) $row['user_id'];
         $user = $this->loadUser($userId);

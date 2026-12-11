@@ -1325,7 +1325,8 @@
         "2419_vat_s74b_external.sql",
         "2420_invoice_import_pairing_symbol.sql",
         "2421_property_group_kind_marital_foreign.sql",
-        "2422_nonprofit_tax_draft_carry_proposals.sql"
+        "2422_nonprofit_tax_draft_carry_proposals.sql",
+        "2423_mobile_oidc_unlinked_identities.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -9800,6 +9801,31 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (nonce_hash)",
                 "ix_mobile_oidc_nonces_expires": "BTREE (expires_at)"
+            },
+            "foreign_keys": [],
+            "checks": []
+        },
+        "mobile_oidc_unlinked_identities": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "app_id": "varchar(200) NOT NULL DEFAULT '' COLLATE ascii_bin",
+                "code_challenge": "char(43) NULL DEFAULT NULL COLLATE ascii_bin",
+                "display_name": "varchar(190) NULL DEFAULT NULL",
+                "email": "varchar(190) NULL DEFAULT NULL",
+                "expires_at": "datetime(6) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "issuer": "varchar(255) NOT NULL COLLATE ascii_bin",
+                "kind": "enum('identity','retry') NOT NULL COLLATE ascii_bin",
+                "provider": "varchar(16) NOT NULL COLLATE ascii_bin",
+                "secret_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "subject": "varchar(255) NOT NULL COLLATE ascii_bin"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_mobile_oidc_unlinked_expires": "BTREE (expires_at)",
+                "uq_mobile_oidc_unlinked_secret": "UNIQUE BTREE (secret_hash)"
             },
             "foreign_keys": [],
             "checks": []

@@ -12,6 +12,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\LoginPolicyService;
 use MyInvoice\Service\Auth\LoginSessionIssuer;
 use MyInvoice\Service\Auth\MfaStepUpService;
+use MyInvoice\Service\Auth\MobileOidcIdentityStore;
 use MyInvoice\Service\Auth\MobileOidcReturn;
 use MyInvoice\Service\Auth\Oidc\ExternalIdentityRepository;
 use MyInvoice\Service\Auth\Oidc\OidcException;
@@ -59,6 +60,7 @@ final class OidcAction
         private readonly ClockInterface $clock,
         private readonly ResponseFactory $responses,
         private readonly OidcFlowStore $flows,
+        private readonly MobileOidcIdentityStore $mobileIdentities,
     ) {}
 
     /**
@@ -354,11 +356,16 @@ final class OidcAction
         if ($target === null) {
             return null;
         }
-        return MobileOidcReturn::errorLocation(
-            $target['redirect_uri'],
-            $target['state'],
-            $e->errorCode === OidcException::NOT_LINKED ? 'account_not_found' : 'sign_in_failed',
-        );
+        if ($e->errorCode !== OidcException::NOT_LINKED) {
+            return MobileOidcReturn::errorLocation($target['redirect_uri'], $target['state'], 'sign_in_failed');
+        }
+        // Identita bez účtu jde do aplikace jen jako kód, který vymění aplikace
+        // s PKCE verifierem (POST /api/public/mobile-auth/identity). E-mail v adrese
+        // by mohla zachytit jiná aplikace registrovaná na stejné schéma.
+        $identityCode = $e->identity !== null
+            ? $this->mobileIdentities->issueIdentityCode($e->identity, $target['code_challenge'])
+            : null;
+        return MobileOidcReturn::errorLocation($target['redirect_uri'], $target['state'], 'account_not_found', $identityCode);
     }
 
     private function userId(Request $request): ?int

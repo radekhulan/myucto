@@ -38,6 +38,11 @@ final class OidcException extends \RuntimeException
      * ale pokračuje běžným interaktivním přihlášením se stejným `returnTo`.
      */
     public bool $interactiveRetry = false;
+    /**
+     * Ověřená identita bez účtu (`NOT_LINKED`). Použije ji jen návrat do mobilní
+     * aplikace, kde ji vydá jako kód identity vázaný na PKCE (MobileOidcIdentityStore).
+     */
+    public ?ExternalIdentity $identity = null;
 
     public function __construct(public readonly string $errorCode, string $message = '')
     {
