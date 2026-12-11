@@ -44998,7 +44998,6 @@
     "previous": "Previous page",
     "next": "Next page",
     "decisionEditor": "Tax decision for a row",
-    "sourceId": "Source identifier",
     "titleField": "Legal title",
     "deductibleBeforeFunding": "Deductible expense before the funding exclusion (CZK)",
     "deductibleRequired": "Enter the deductible expense. If it is zero, enter 0.",
@@ -45035,19 +45034,12 @@
     "save": "Save",
     "edit": "Edit",
     "remove": "Remove",
-    "activityKind": "Activity kind identifier",
+    "activityKind": "Activity type",
     "poolKind": "Pool kind",
     "anchor": "Pool anchor",
-    "poolMembers": "Members of one selected pool",
     "priorReview": "Documented prior-period adjustment",
     "reviewEvidence": "Prior-period adjustment evidence",
-    "adjustmentCents": "Adjustment in cents",
-    "loadMembers": "Load members",
-    "memberId": "Member identifier",
     "addMember": "Add member",
-    "costId": "Cost identifier",
-    "amountCents": "Drawdown amount in cents",
-    "deductibleFundedCents": "Deductible funded amount in cents",
     "preview": "Prepare preview",
     "noPreview": "No preview has been prepared. It is created only when requested.",
     "previewSummary": "Preview summary",
@@ -45058,7 +45050,8 @@
       "coverage": "Coverage",
       "usage": "Funding usage",
       "funding_reference": "Funding reference",
-      "funding_history": "Funding history"
+      "funding_history": "Funding history",
+      "activity": "Annual activity test"
     },
     "freshConfirm": "Confirmation does not reuse the preview result. The server reloads current sources and checks the current confirmed head.",
     "reason": "Confirmation reason",
@@ -45316,6 +45309,119 @@
         "link_endpoint_changed": "A side of the link changed."
       },
       "applyShown": "Apply shown ({count})"
+    },
+    "workspaceTitle": "J6 tax assessment",
+    "workspaceTitlePeriod": "J6 tax assessment – period {from} – {to}",
+    "activityKindUnknown": "Activity type no. {id} (not in the list)",
+    "decisionSource": "Assessed source line",
+    "decisionSourceHint": "Choose the line with Assess in the sources.",
+    "previewSections": "Preview sections",
+    "source": {
+      "account": "Account",
+      "kind": "Line type",
+      "activityKind": "Activity type",
+      "decided": "Assessment",
+      "all": "All",
+      "kinds": {
+        "revenue": "Revenue",
+        "expense": "Expense",
+        "receipt": "Fund receipt",
+        "fund_decrease": "Fund decrease"
+      },
+      "decidedValues": {
+        "yes": "Assessed",
+        "no": "Not assessed"
+      },
+      "notDecided": "Not assessed",
+      "state": "State",
+      "actions": "Actions",
+      "continueSearch": "No line in the searched part of the sources matches the filter. Continue with the next page.",
+      "noMatch": "No source line matches the filter.",
+      "liveContext": "Document, description and counterparty follow the current journal; amounts and classification follow the captured sources.",
+      "entryMissing": "Entry no longer in the journal",
+      "pick": "Choose",
+      "pickHint": "Choose a source line: {target}",
+      "lineLabel": "Journal line {line}"
+    },
+    "funding": {
+      "pick": {
+        "anchor": "fund anchor",
+        "member": "fund member",
+        "source": "link revenue",
+        "cost": "link cost"
+      },
+      "poolKinds": {
+        "revenue": "Revenue fund",
+        "expense": "Cost fund"
+      },
+      "notChosen": "Not chosen",
+      "choose": "Choose in sources",
+      "adjustment": "Prior period adjustment (CZK)",
+      "amountInvalid": "Enter an amount in CZK with at most two decimal places.",
+      "members": "Members",
+      "membersOf": "Fund members: {pool}",
+      "noPools": "The draft has no fund yet.",
+      "noLinks": "The draft has no use of funds yet.",
+      "link": {
+        "source": "Revenue (funding source)",
+        "cost": "Funded cost"
+      },
+      "amount": "Amount drawn (CZK)",
+      "deductibleFunded": "Tax deductible part of the drawdown (CZK)"
+    },
+    "activities": {
+      "noKinds": "The company has no active activity type in dimensions. Add one in Dimensions.",
+      "none": "The draft documents no activity type yet."
+    },
+    "previewColumns": {
+      "date": "Date",
+      "account": "Account",
+      "activityKind": "Activity type",
+      "title": "Legal title",
+      "regime": "Regime",
+      "method": "Taxation method",
+      "amount": "Amount",
+      "deductible": "Deductible part",
+      "adjustment": "Result adjustment",
+      "fundedExcluded": "Excluded by funding",
+      "assessment": "Assessment",
+      "current": "Current",
+      "cohort": "Group",
+      "noCohort": "no group",
+      "revenue": "Revenue",
+      "cost": "Deductible costs",
+      "contribution": "Contribution to the base",
+      "anchor": "Funding source",
+      "member": "Member",
+      "netSource": "Net source",
+      "priorDrawdown": "Drawn before",
+      "drawdown": "Drawn now",
+      "remaining": "Remaining",
+      "source": "Source line",
+      "resultHash": "Result hash",
+      "decisionHash": "Decision hash",
+      "coverageHash": "Coverage hash",
+      "record": "Record",
+      "subject": "Subject",
+      "evidence": "Evidence",
+      "records": {
+        "activity": "Activity type",
+        "source": "Line decision",
+        "funding_pool": "Fund",
+        "funding_member": "Fund member",
+        "funding_link": "Use of funds"
+      },
+      "noGroups": "No activity is subject to the annual test."
+    },
+    "summary": {
+      "accounting_result_cents": "Accounting result",
+      "excluded_revenue_cents": "Excluded revenue",
+      "cost_addbacks_cents": "Added back costs",
+      "assessed_result_cents": "Assessed result",
+      "source_row_count": "{count} source lines",
+      "decision_record_count": "{count} decisions",
+      "activity_group_count": "{count} activity groups",
+      "funding_usage_count": "{count} source drawdowns"
     }
   },
   "propertyPayments": {

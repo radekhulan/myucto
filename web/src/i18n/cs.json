@@ -47719,7 +47719,6 @@
     "previous": "Předchozí stránka",
     "next": "Další stránka",
     "decisionEditor": "Daňové rozhodnutí k řádku",
-    "sourceId": "Identifikátor zdroje",
     "titleField": "Právní titul",
     "deductibleBeforeFunding": "Uznatelná část nákladu před vyloučením financování (Kč)",
     "deductibleRequired": "Zadejte uznatelnou část nákladu. Pokud je nulová, zadejte 0.",
@@ -47756,19 +47755,12 @@
     "save": "Uložit",
     "edit": "Upravit",
     "remove": "Odebrat",
-    "activityKind": "Identifikátor druhu činnosti",
+    "activityKind": "Druh činnosti",
     "poolKind": "Druh fondu",
     "anchor": "Kotva fondu",
-    "poolMembers": "Členové jedné vybrané skupiny",
     "priorReview": "Doložená úprava z předchozího období",
     "reviewEvidence": "Důkaz předchozí úpravy",
-    "adjustmentCents": "Úprava v haléřích",
-    "loadMembers": "Načíst členy",
-    "memberId": "Identifikátor člena",
     "addMember": "Přidat člena",
-    "costId": "Identifikátor nákladu",
-    "amountCents": "Čerpaná částka v haléřích",
-    "deductibleFundedCents": "Daňově uznatelná část v haléřích",
     "preview": "Připravit náhled",
     "noPreview": "Náhled zatím nebyl připraven. Vytvoří se jen na výslovný pokyn.",
     "previewSummary": "Souhrn náhledu",
@@ -47779,7 +47771,8 @@
       "coverage": "Pokrytí",
       "usage": "Použití prostředků",
       "funding_reference": "Reference financování",
-      "funding_history": "Historie financování"
+      "funding_history": "Historie financování",
+      "activity": "Roční test činností"
     },
     "freshConfirm": "Potvrzení nepřebírá výsledek náhledu. Server znovu načte aktuální podklady a ověří poslední potvrzenou revizi.",
     "reason": "Důvod potvrzení",
@@ -48037,6 +48030,119 @@
         "link_endpoint_changed": "Některá strana vazby se změnila."
       },
       "applyShown": "Použít zobrazené ({count})"
+    },
+    "workspaceTitle": "Daňové posouzení J6",
+    "workspaceTitlePeriod": "Daňové posouzení J6 – období {from} – {to}",
+    "activityKindUnknown": "Druh činnosti č. {id} (není v číselníku)",
+    "decisionSource": "Posuzovaný řádek podkladu",
+    "decisionSourceHint": "Řádek vyberte tlačítkem Posoudit v podkladech.",
+    "previewSections": "Části náhledu",
+    "source": {
+      "account": "Účet",
+      "kind": "Druh řádku",
+      "activityKind": "Druh činnosti",
+      "decided": "Posouzení",
+      "all": "Vše",
+      "kinds": {
+        "revenue": "Výnos",
+        "expense": "Náklad",
+        "receipt": "Přijetí na fond",
+        "fund_decrease": "Úbytek fondu"
+      },
+      "decidedValues": {
+        "yes": "Posouzené",
+        "no": "Neposouzené"
+      },
+      "notDecided": "Neposouzeno",
+      "state": "Stav",
+      "actions": "Akce",
+      "continueSearch": "V prohledané části podkladů žádný řádek filtru neodpovídá. Pokračujte další stránkou.",
+      "noMatch": "Filtru neodpovídá žádný řádek podkladů.",
+      "liveContext": "Doklad, popis a protistrana jsou podle současného deníku; částky a členění podle zachycených podkladů.",
+      "entryMissing": "Zápis už v deníku není",
+      "pick": "Vybrat",
+      "pickHint": "Vyberte řádek podkladů: {target}",
+      "lineLabel": "Řádek deníku {line}"
+    },
+    "funding": {
+      "pick": {
+        "anchor": "kotva fondu",
+        "member": "člen fondu",
+        "source": "příjem vazby",
+        "cost": "náklad vazby"
+      },
+      "poolKinds": {
+        "revenue": "Fond výnosů",
+        "expense": "Fond nákladů"
+      },
+      "notChosen": "Nevybráno",
+      "choose": "Vybrat v podkladech",
+      "adjustment": "Úprava z předchozího období (Kč)",
+      "amountInvalid": "Zadejte částku v Kč s nejvýše dvěma desetinnými místy.",
+      "members": "Členové",
+      "membersOf": "Členové fondu: {pool}",
+      "noPools": "Koncept zatím nemá žádný fond.",
+      "noLinks": "Koncept zatím nemá žádné použití prostředků.",
+      "link": {
+        "source": "Příjem (výnos financování)",
+        "cost": "Financovaný náklad"
+      },
+      "amount": "Čerpaná částka (Kč)",
+      "deductibleFunded": "Daňově uznatelná část čerpání (Kč)"
+    },
+    "activities": {
+      "noKinds": "Firma nemá v dimenzích žádný aktivní druh činnosti. Doplňte ho v Dimenzích.",
+      "none": "Koncept zatím nemá doložený žádný druh činnosti."
+    },
+    "previewColumns": {
+      "date": "Datum",
+      "account": "Účet",
+      "activityKind": "Druh činnosti",
+      "title": "Právní titul",
+      "regime": "Režim",
+      "method": "Způsob zdanění",
+      "amount": "Částka",
+      "deductible": "Uznatelná část",
+      "adjustment": "Úprava výsledku",
+      "fundedExcluded": "Vyloučeno financováním",
+      "assessment": "Posouzení",
+      "current": "Aktuální",
+      "cohort": "Skupina",
+      "noCohort": "bez skupiny",
+      "revenue": "Výnosy",
+      "cost": "Uznatelné náklady",
+      "contribution": "Příspěvek do základu",
+      "anchor": "Zdroj financování",
+      "member": "Člen",
+      "netSource": "Čistý zdroj",
+      "priorDrawdown": "Čerpáno dříve",
+      "drawdown": "Čerpáno nyní",
+      "remaining": "Zbývá",
+      "source": "Řádek podkladu",
+      "resultHash": "Otisk výsledku",
+      "decisionHash": "Otisk rozhodnutí",
+      "coverageHash": "Otisk pokrytí",
+      "record": "Záznam",
+      "subject": "Předmět",
+      "evidence": "Důkaz",
+      "records": {
+        "activity": "Druh činnosti",
+        "source": "Rozhodnutí k řádku",
+        "funding_pool": "Fond",
+        "funding_member": "Člen fondu",
+        "funding_link": "Použití prostředků"
+      },
+      "noGroups": "Žádná činnost nepodléhá ročnímu testu."
+    },
+    "summary": {
+      "accounting_result_cents": "Výsledek hospodaření",
+      "excluded_revenue_cents": "Vyloučené výnosy",
+      "cost_addbacks_cents": "Přičtené náklady",
+      "assessed_result_cents": "Výsledek posouzení",
+      "source_row_count": "{count} řádků podkladů",
+      "decision_record_count": "{count} rozhodnutí",
+      "activity_group_count": "{count} skupin činností",
+      "funding_usage_count": "{count} čerpání zdrojů"
     }
   },
   "propertyServiceLifecycle": {

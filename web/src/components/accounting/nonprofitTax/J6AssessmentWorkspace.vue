@@ -3,23 +3,33 @@ import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
+import type { DimensionValue } from '@/api/dimensions'
 import type {
-  J6ActivityRow, J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6DraftEnvelope,
-  J6DraftOpenRequest, J6LegalProfileStatus, J6LinkRow, J6MemberRow, J6PoolKind, J6PoolRow, J6PreviewKind,
+  J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6DraftEnvelope,
+  J6DraftOpenRequest, J6LegalProfileStatus, J6PreviewKind,
   J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6SourceRow, J6TaxDecision, J6CurrentDraft, J6DraftAction,
 } from '@/api/nonprofitTaxJ6Types'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formTextarea, formLabel } from '@/components/ui/formStyles'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
+import J6ActivitiesPanel from './J6ActivitiesPanel.vue'
+import J6AssessmentEvidence from './J6AssessmentEvidence.vue'
 import J6CarryProposals from './J6CarryProposals.vue'
 import J6DraftRestorePanel from './J6DraftRestorePanel.vue'
+import J6FundingPanel from './J6FundingPanel.vue'
+import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
+import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
+import { dateLabel, loadActivityKinds, methodLabel, regimeLabel, titleLabel } from './j6Labels'
+import type { J6SourceView } from './j6SourceView'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
 const { t, te, locale } = useI18n()
 const PAGE_LIMIT = 100
+const PREVIEW_KINDS: J6PreviewKind[] = ['result', 'activity', 'decision', 'coverage', 'usage', 'funding_reference', 'funding_history']
+const TABS = ['source', 'decisions', 'activities', 'pools', 'links', 'preview', 'history'] as const
 const expenseTitles = ['cost', 'nonbusiness_cost', 'excluded_cost', 'withholding_interest_cost']
 type Tab = 'source' | 'decisions' | 'activities' | 'pools' | 'links' | 'preview' | 'history'
 type DecisionFact = { key: string; type: 'string' | 'number' | 'boolean'; value: string }
@@ -52,19 +62,12 @@ const restoreOpen = ref(false)
 // Dostupnost akcí bez konceptu (založení) podle serveru.
 const noDraftActions = ref<J6CurrentDraft['actions'] | null>(null)
 
+/** Řádky zobrazené stránky podkladů (tabulka je hlásí po každém načtení); editor rozhodnutí z nich bere zdroj. */
 const sourceRows = ref<J6SourceRow[]>([])
-const sourceFindings = ref<{ line_id: number; code: string }[]>([])
-const sourceAfter = ref<string | null>(null)
-const sourceCursor = ref<string | null>(null)
-const sourceBack = ref<(string | null)[]>([])
+const sourceViewList = ref<J6SourceView[]>([])
+/** Změna klíče tabulku podkladů znovu připojí: nová stránka od začátku se stejným filtrem z URL. */
+const sourceKey = ref(0)
 const decisions = ref<J6DecisionRow[]>([])
-const activities = ref<J6ActivityRow[]>([])
-const pools = ref<J6PoolRow[]>([])
-const links = ref<J6LinkRow[]>([])
-const members = ref<J6MemberRow[]>([])
-const memberAfter = ref<string | null>(null)
-const memberCursor = ref<string | null>(null)
-const memberBack = ref<(string | null)[]>([])
 const collectionAfter = ref<string | null>(null)
 const collectionCursor = ref<string | null>(null)
 const collectionBack = ref<(string | null)[]>([])
@@ -80,19 +83,13 @@ const receiptEvidence = ref('')
 /** Výsledek ročního testu činnosti v roce přijetí neosvobozeného daru (úzký VPP); prázdné = přičten (zdanitelný). */
 const receiptRegime = ref<'' | 'subject' | 'out_of_scope'>('')
 const decisionSource = ref<J6SourceRow | null>(null)
+/** Řádek podkladu s kontextem dokladu, ke kterému se rozhodnutí píše (popis místo identifikátoru). */
+const decisionView = ref<J6SourceView | null>(null)
 const deductibleAmount = ref('')
 const deductibleError = ref('')
 const deductibleErrorId = useId()
-const activityDraft = ref({ activity_kind_id: '', evidence: '' })
-const activityCohortCode = ref('')
-const activityCohortEvidence = ref('')
-const poolDraft = ref({ pool_kind: 'revenue' as J6PoolKind, anchor: '', evidence: '', review: false,
-  reviewEvidence: '', reviewBasis: '', reviewAdjustment: 0 })
-const linkDraft = ref({ source_id: '', cost_id: '', amount_cents: 0, deductible_funded_cents: 0, evidence: '' })
-const memberPoolKind = ref<J6PoolKind>('revenue')
-const memberAnchor = ref('')
-const memberId = ref('')
 
+const activityKinds = ref<DimensionValue[]>([])
 const preview = ref<J6PreviewReceipt | null>(null)
 const previewKind = ref<J6PreviewKind>('result')
 const previewPage = ref<J6PreviewPage | null>(null)
@@ -101,14 +98,19 @@ const reason = ref('')
 const acknowledged = ref(false)
 const confirmRetry = ref<{ draftId: number; body: { expected_revision: number; expected_assessment_id: number | null; reason: string; idempotency_key: string } } | null>(null)
 const selectedAssessment = ref<number | null>(null)
-const frozenSummary = ref<Record<string, unknown> | null>(null)
-const frozenRows = ref<Record<string, unknown>[]>([])
-const frozenKind = ref<'source' | 'decision' | 'result' | 'coverage' | 'usage'>('source')
-const frozenAfter = ref<string | null>(null)
-const frozenCursor = ref<string | null>(null)
-const frozenBack = ref<(string | null)[]>([])
 
 const draft = computed(() => envelope.value?.draft ?? null)
+/** Nadpis odlišný od obrazovky DPPO a položky menu: posouzení J6 a období, za které se dělá. */
+const heading = computed(() => {
+  const period = current.value?.header.period
+  return period
+    ? t('nonprofitTaxJ6.workspaceTitlePeriod', { from: dateLabel(locale.value, period.starts_on), to: dateLabel(locale.value, period.ends_on) })
+    : t('nonprofitTaxJ6.workspaceTitle')
+})
+/** Záložky stejným stylem jako sousední obrazovky (podtržená aktivní záložka). */
+function tabClass(selected: boolean): string {
+  return selected ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-800'
+}
 const capabilities = computed(() => envelope.value?.capabilities ?? null)
 const rulesChanged = computed(() => capabilities.value?.reason_code === 'nonprofit_tax_draft_rules_changed')
 const editable = computed(() => props.canManage && !!capabilities.value?.can_edit && !stale.value)
@@ -356,18 +358,9 @@ async function refreshLegalProfile(): Promise<'ok' | 'failed' | 'discarded' | 's
 }
 function invalidatePages() {
   sourceRows.value = []
-  sourceFindings.value = []
-  sourceAfter.value = null
-  sourceCursor.value = null
-  sourceBack.value = []
+  sourceKey.value++
+  sourceViewList.value = []
   decisions.value = []
-  activities.value = []
-  pools.value = []
-  links.value = []
-  members.value = []
-  memberAfter.value = null
-  memberCursor.value = null
-  memberBack.value = []
   collectionAfter.value = null
   collectionCursor.value = null
   collectionBack.value = []
@@ -375,10 +368,6 @@ function invalidatePages() {
   previewPage.value = null
   previewPageNo.value = 0
   acknowledged.value = false
-  frozenRows.value = []
-  frozenAfter.value = null
-  frozenCursor.value = null
-  frozenBack.value = []
 }
 function adopt(next: J6DraftEnvelope) {
   // Odpověď úpravy nezjišťuje zastarání podkladů ani změnu pravidel; u téhož snímku platí dříve zjištěný stav.
@@ -414,6 +403,7 @@ async function loadOverview() {
   stale.value = false
   envelope.value = null
   decisionSource.value = null
+  decisionView.value = null
   invalidatePages()
   historyCursor.value = null
   historyBack.value = []
@@ -444,7 +434,6 @@ async function loadOverview() {
       methodBasis.value = mine.draft.header.method?.legal_basis ?? ''
       methodEvidence.value = mine.draft.header.method?.evidence ?? ''
       syncProfileFields()
-      await loadSource(null)
     } else {
       syncProfileFields()
     }
@@ -460,7 +449,6 @@ async function openDraft() {
     adopt(await nonprofitTaxJ6Api.openDraft(props.supplierId, props.periodId, requestBody()))
     syncProfileFields()
     active.value = 'source'
-    await loadSource(null)
   } catch (value) { report(value) }
   finally { busy.value = false }
 }
@@ -475,7 +463,6 @@ async function resetDraft() {
       ...requestBody(),
     }))
     syncProfileFields()
-    await loadSource(null)
   } catch (value) { report(value) }
   finally { busy.value = false }
 }
@@ -487,7 +474,6 @@ async function adoptChanged(next: J6DraftEnvelope) {
   restoreOpen.value = false
   adopt(next)
   syncProfileFields()
-  await loadSource(null)
 }
 /** Tělo obnovy: postavení z formuláře jen bez potvrzeného profilu, metoda z formuláře. */
 function restoreBody(): J6DraftOpenRequest {
@@ -503,36 +489,31 @@ async function pinLegalProfile() {
       expected_revision: draft.value.revision_no,
     }))
     syncProfileFields()
-    await loadSource(null)
   } catch (value) { report(value) }
   finally { busy.value = false }
 }
-async function loadSource(cursor: string | null) {
-  if (!draft.value) return
-  try {
-    const page = await nonprofitTaxJ6Api.draftSource(props.supplierId, props.periodId, draft.value.id, cursor, PAGE_LIMIT)
-    sourceRows.value = page.rows
-    sourceFindings.value = page.findings
-    sourceAfter.value = page.after
-    sourceCursor.value = cursor
-  } catch (value) { report(value) }
+function sourceLoaded(views: J6SourceView[]) {
+  sourceViewList.value = views
+  sourceRows.value = views.map(view => view.row)
 }
-async function sourceNext() {
-  if (!sourceAfter.value) return
-  sourceBack.value.push(sourceCursor.value)
-  await loadSource(sourceAfter.value)
+/** Popis řádku podkladu pro rozhodnutí: doklad a popis, bez načteného kontextu jen číslo řádku deníku. */
+function sourceLabel(id: string): string {
+  const view = decisionView.value?.row.id === id ? decisionView.value : null
+  if (view) return [view.entry?.document_no || view.row.account_code, view.entry?.description, dateLabel(locale.value, view.row.date)].filter(Boolean).join(' · ')
+  const match = /^line:(\d+)$/.exec(id)
+  return match ? t('nonprofitTaxJ6.source.lineLabel', { line: match[1] }) : id
 }
-async function sourcePrevious() {
-  const cursor = sourceBack.value.pop()
-  if (cursor === undefined) return
-  await loadSource(cursor)
+/** Změna konceptu z panelu činností nebo financování: panel zůstane, jen znovu načte svůj seznam. */
+function adoptPanel(next: J6DraftEnvelope) {
+  clearError()
+  adopt(next)
 }
 
 async function selectTab(tab: Tab) {
   active.value = tab
   collectionCursor.value = null
   collectionBack.value = []
-  if (!draft.value || tab === 'source' || tab === 'preview' || tab === 'history') return
+  if (!draft.value || tab !== 'decisions') return
   await loadCollection(tab, null)
 }
 async function loadCollection(tab: Tab, cursor: string | null) {
@@ -541,15 +522,6 @@ async function loadCollection(tab: Tab, cursor: string | null) {
     if (tab === 'decisions') {
       const page = await nonprofitTaxJ6Api.decisions(props.supplierId, props.periodId, draft.value.id, cursor, PAGE_LIMIT)
       decisions.value = page.rows; collectionAfter.value = page.after
-    } else if (tab === 'activities') {
-      const page = await nonprofitTaxJ6Api.activities(props.supplierId, props.periodId, draft.value.id, cursor, PAGE_LIMIT)
-      activities.value = page.rows; collectionAfter.value = page.after
-    } else if (tab === 'pools') {
-      const page = await nonprofitTaxJ6Api.fundingPools(props.supplierId, props.periodId, draft.value.id, cursor, PAGE_LIMIT)
-      pools.value = page.rows; collectionAfter.value = page.after
-    } else if (tab === 'links') {
-      const page = await nonprofitTaxJ6Api.fundingLinks(props.supplierId, props.periodId, draft.value.id, cursor, PAGE_LIMIT)
-      links.value = page.rows; collectionAfter.value = page.after
     }
     collectionCursor.value = cursor
   } catch (value) { report(value) }
@@ -571,6 +543,7 @@ function editDecision(row: J6DecisionRow) {
   const { receipt, ...facts } = row.payload.facts ?? {}
   const reference = receipt !== null && typeof receipt === 'object' ? receipt : null
   const source = sourceRows.value.find(candidate => candidate.id === row.source_id)
+  decisionView.value = sourceViewList.value.find(view => view.row.id === row.source_id) ?? null
   receiptLine.value = reference?.line_id !== undefined ? String(reference.line_id)
     : source?.fund_release?.mode === 'capital' ? String(source.fund_release.receipt_line_id) : ''
   receiptEvidence.value = reference?.treatment_evidence ?? ''
@@ -581,8 +554,10 @@ function editDecision(row: J6DecisionRow) {
     value: String(value),
   }))
 }
-function assessSource(row: J6SourceRow) {
+function assessSource(view: J6SourceView) {
+  const row = view.row
   decisionSource.value = row
+  decisionView.value = view
   decision.value = { source_id: row.id, payload: { title: '', evidence: '', final_regime: '', final_method: '' } }
   decisionFacts.value = []
   receiptLine.value = row.fund_release?.mode === 'capital' ? String(row.fund_release.receipt_line_id) : ''
@@ -652,96 +627,6 @@ function deleteDecision(sourceId: string) {
   const body = { expected_revision: draft.value.revision_no, upserts: [], deletes: [{ source_id: sourceId }] }
   void mutate(() => nonprofitTaxJ6Api.patchDecisions(props.supplierId, props.periodId, draft.value!.id, body), 'decisions')
 }
-function saveActivity() {
-  if (!draft.value || !activityDraft.value.activity_kind_id || !activityDraft.value.evidence.trim()) return
-  const payload = { evidence: activityDraft.value.evidence.trim(),
-    ...(activityCohortCode.value.trim() ? { cohorts: { [activityCohortCode.value.trim()]: activityCohortEvidence.value.trim() } } : {}) }
-  const body = { expected_revision: draft.value.revision_no,
-    upserts: [{ activity_kind_id: activityDraft.value.activity_kind_id, payload }], deletes: [] }
-  void mutate(() => nonprofitTaxJ6Api.patchActivities(props.supplierId, props.periodId, draft.value!.id, body), 'activities')
-}
-function editActivity(row: J6ActivityRow) {
-  activityDraft.value = { activity_kind_id: row.activity_kind_id, evidence: row.payload.evidence }
-  const first = Object.entries(row.payload.cohorts ?? {})[0]
-  activityCohortCode.value = first?.[0] ?? ''
-  activityCohortEvidence.value = first?.[1] ?? ''
-}
-function deleteActivity(id: string) {
-  if (!draft.value) return
-  const body = { expected_revision: draft.value.revision_no, upserts: [], deletes: [{ activity_kind_id: id }] }
-  void mutate(() => nonprofitTaxJ6Api.patchActivities(props.supplierId, props.periodId, draft.value!.id, body), 'activities')
-}
-function savePool() {
-  if (!draft.value || !poolDraft.value.anchor || !poolDraft.value.evidence.trim()) return
-  const payload = { evidence: poolDraft.value.evidence.trim(),
-    ...(poolDraft.value.review ? { prior_period_review: { evidence: poolDraft.value.reviewEvidence.trim(),
-      legal_basis: poolDraft.value.reviewBasis.trim(), adjustment_cents: Number(poolDraft.value.reviewAdjustment) } } : {}) }
-  const body = { expected_revision: draft.value.revision_no,
-    upserts: [{ pool_kind: poolDraft.value.pool_kind, anchor: poolDraft.value.anchor, payload }], deletes: [] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingPools(props.supplierId, props.periodId, draft.value!.id, body), 'pools')
-}
-function editPool(row: J6PoolRow) {
-  poolDraft.value = { pool_kind: row.pool_kind, anchor: row.anchor, evidence: row.payload.evidence,
-    review: !!row.payload.prior_period_review,
-    reviewEvidence: row.payload.prior_period_review?.evidence ?? '',
-    reviewBasis: row.payload.prior_period_review?.legal_basis ?? '',
-    reviewAdjustment: row.payload.prior_period_review?.adjustment_cents ?? 0 }
-}
-function deletePool(row: J6PoolRow) {
-  if (!draft.value) return
-  const body = { expected_revision: draft.value.revision_no, upserts: [], deletes: [{ pool_kind: row.pool_kind, anchor: row.anchor }] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingPools(props.supplierId, props.periodId, draft.value!.id, body), 'pools')
-}
-function saveLink() {
-  if (!draft.value || !linkDraft.value.source_id || !linkDraft.value.cost_id || !linkDraft.value.evidence.trim()) return
-  const payload = { amount_cents: Number(linkDraft.value.amount_cents), evidence: linkDraft.value.evidence.trim(),
-    deductible_funded_cents: Number(linkDraft.value.deductible_funded_cents) }
-  const body = { expected_revision: draft.value.revision_no,
-    upserts: [{ source_id: linkDraft.value.source_id, cost_id: linkDraft.value.cost_id, payload }], deletes: [] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, draft.value!.id, body), 'links')
-}
-function deleteLink(row: J6LinkRow) {
-  if (!draft.value) return
-  const body = { expected_revision: draft.value.revision_no, upserts: [], deletes: [{ source_id: row.source_id, cost_id: row.cost_id }] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, draft.value!.id, body), 'links')
-}
-async function loadMembers(cursor: string | null = null) {
-  if (!draft.value || !memberAnchor.value) return
-  try {
-    const page = await nonprofitTaxJ6Api.fundingMembers(props.supplierId, props.periodId, draft.value.id,
-      memberPoolKind.value, memberAnchor.value, cursor, PAGE_LIMIT)
-    members.value = page.rows
-    memberAfter.value = page.after
-    memberCursor.value = cursor
-  } catch (value) { report(value) }
-}
-async function membersNext() {
-  if (!memberAfter.value) return
-  memberBack.value.push(memberCursor.value)
-  await loadMembers(memberAfter.value)
-}
-async function membersPrevious() {
-  const cursor = memberBack.value.pop()
-  if (cursor === undefined) return
-  await loadMembers(cursor)
-}
-async function changeMember(id: string, remove = false) {
-  if (!draft.value || !memberAnchor.value || !id) return
-  busy.value = true
-  try {
-    adopt(await nonprofitTaxJ6Api.patchFundingMembers(props.supplierId, props.periodId, draft.value.id,
-      memberPoolKind.value, memberAnchor.value, {
-        expected_revision: draft.value.revision_no,
-        upserts: remove ? [] : [id],
-        deletes: remove ? [id] : [],
-      }))
-    active.value = 'pools'
-    await loadCollection('pools', null)
-    await loadMembers(null)
-  } catch (value) { report(value) }
-  finally { busy.value = false }
-}
-
 async function createPreview() {
   if (!draft.value || busy.value) return
   busy.value = true
@@ -754,6 +639,11 @@ async function createPreview() {
     active.value = 'preview'
   } catch (value) { report(value) }
   finally { busy.value = false }
+}
+function selectPreviewKind(kind: J6PreviewKind) {
+  previewKind.value = kind
+  previewPageNo.value = 0
+  void loadPreviewPage()
 }
 async function loadPreviewPage() {
   if (!draft.value || !preview.value) return
@@ -855,45 +745,8 @@ async function historyPrevious() {
   if (cursor === undefined) return
   await loadHistory(cursor)
 }
-async function openAssessment(id: number) {
+function openAssessment(id: number) {
   selectedAssessment.value = id
-  frozenCursor.value = null
-  frozenBack.value = []
-  try {
-    frozenSummary.value = await nonprofitTaxJ6Api.assessment(props.supplierId, id) as unknown as Record<string, unknown>
-    frozenKind.value = 'source'
-    await loadFrozen(null)
-  } catch (value) { report(value) }
-}
-async function loadFrozen(cursor: string | null) {
-  if (!selectedAssessment.value) return
-  try {
-    if (frozenKind.value === 'source') {
-      const page = await nonprofitTaxJ6Api.frozenSource(props.supplierId, selectedAssessment.value, cursor, PAGE_LIMIT)
-      frozenRows.value = page.rows as unknown as Record<string, unknown>[]
-      frozenAfter.value = page.after
-    } else {
-      const page = await nonprofitTaxJ6Api.frozenPage(props.supplierId, selectedAssessment.value, frozenKind.value, cursor, PAGE_LIMIT)
-      frozenRows.value = page.rows
-      frozenAfter.value = page.after
-    }
-    frozenCursor.value = cursor
-  } catch (value) { report(value) }
-}
-async function selectFrozen(kind: typeof frozenKind.value) {
-  frozenKind.value = kind
-  frozenBack.value = []
-  await loadFrozen(null)
-}
-async function frozenNext() {
-  if (!frozenAfter.value) return
-  frozenBack.value.push(frozenCursor.value)
-  await loadFrozen(frozenAfter.value)
-}
-async function frozenPrevious() {
-  const cursor = frozenBack.value.pop()
-  if (cursor === undefined) return
-  await loadFrozen(cursor)
 }
 async function downloadExport(id: number) {
   try {
@@ -925,13 +778,17 @@ watch(manualMethod, () => {
 watch(() => props.reloadKey, () => { void loadOverview() })
 // Volba „zdaněno“ storna daru na majetek se po změně faktů (osvobození, jiný účel) nesmí odeslat skrytě.
 watch(reversalRow, reversal => { if (!reversal && receiptRegime.value === 'subject') receiptRegime.value = '' })
-onMounted(() => { void loadOverview() })
+onMounted(() => {
+  void loadOverview()
+  // Názvy druhů činnosti pro souhrn činností v náhledu; bez číselníku zůstane zástupný text s id.
+  void loadActivityKinds().then(value => { activityKinds.value = value }).catch(() => undefined)
+})
 </script>
 
 <template>
   <div class="space-y-6">
     <header>
-      <h1 class="text-2xl font-semibold">{{ t('nonprofitTaxJ6.title') }}</h1>
+      <h1 class="text-2xl font-semibold" data-test="workspace-title">{{ heading }}</h1>
       <p class="mt-2 max-w-4xl text-sm text-neutral-600">{{ t('nonprofitTaxJ6.scope') }}</p>
     </header>
     <ActionBar :actions="actions" />
@@ -1029,38 +886,26 @@ onMounted(() => { void loadOverview() })
           <span :class="capabilities?.source_complete ? 'text-success-700' : 'text-warning-700'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</span>
         </div>
       </section>
-      <nav class="flex flex-wrap gap-2" :aria-label="t('nonprofitTaxJ6.sections')">
-        <button v-for="tab in (['source','decisions','activities','pools','links','preview','history'] as const)" :key="tab" type="button"
-          :class="active === tab ? 'rounded-md bg-primary-600 px-3 py-2 text-sm text-white' : btnOutline('neutral')" @click="selectTab(tab)">
+      <nav class="flex flex-wrap border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
+        <button v-for="tab in TABS" :key="tab" type="button" :data-test="'tab-' + tab" :aria-current="active === tab ? 'page' : undefined"
+          class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm" :class="tabClass(active === tab)" @click="selectTab(tab)">
           {{ t('nonprofitTaxJ6.tabs.' + tab) }}
         </button>
       </nav>
 
-      <section v-if="active === 'source'" class="space-y-3">
-        <article v-for="row in sourceRows" :key="row.id" class="rounded-lg border border-neutral-200 bg-surface p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div><strong>{{ row.account_code }} · {{ row.date }}</strong><p class="text-xs text-neutral-600">{{ row.id }} · {{ row.kind }} · {{ row.tax_regime ?? t('nonprofitTaxJ6.unknown') }}</p></div>
-            <div class="flex flex-wrap items-center gap-2"><span class="font-mono">{{ (row.amount_cents / 100).toFixed(2) }}</span><button type="button" :class="btnOutline('primary')" :disabled="!editable" @click="assessSource(row)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.assess') }}</button></div>
-          </div>
-          <p v-if="row.kind === 'fund_decrease'" data-test="fund-decrease-row" class="mt-2 text-sm text-neutral-600">{{ t('nonprofitTaxJ6.fundDecreaseRow') }}</p>
-          <p v-if="row.kind === 'receipt'" class="mt-2 text-sm text-neutral-600">{{ t('nonprofitTaxJ6.fundReceiptRow') }}</p>
-          <p v-else-if="row.fund_release" class="mt-2 text-sm text-neutral-600">{{ row.fund_release.mode === 'capital' ? t('nonprofitTaxJ6.fundReleaseCapital', { line: row.fund_release.receipt_line_id }) : t('nonprofitTaxJ6.fundReleaseManual', { line: row.fund_release.fund_line_id }) }}</p>
-          <p v-if="row.prior_period_reversal || (row.fund_release?.mode === 'manual' && row.fund_release.prior_period_reversal)" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxJ6.fundPriorPeriodReversal') }}</p>
-          <p v-if="row.fund_release?.mode === 'capital' && row.fund_release.receipt_carried" data-test="fund-release-carried" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxJ6.fundReleaseCarried') }}</p>
-          <p v-for="finding in sourceFindings.filter(item => item.line_id === row.line_id)" :key="finding.code" class="mt-2 text-sm text-warning-700">{{ t('nonprofitTaxJ6.finding') }}: {{ t('nonprofitTax.findings.' + finding.code) }}</p>
-        </article>
-        <p v-if="!sourceRows.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.empty') }}</p>
-        <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!sourceBack.length" @click="sourcePrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" data-test="source-next" :class="btnOutline('neutral')" :disabled="!sourceAfter" @click="sourceNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
-      </section>
+      <J6SourceTable v-if="active === 'source' && !stale" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
+        :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
       <section v-else-if="active === 'decisions'" class="space-y-4">
         <div class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3">
           <h2 class="font-semibold">{{ t('nonprofitTaxJ6.decisionEditor') }}</h2>
           <div class="grid gap-3 md:grid-cols-2">
-            <label :class="formLabel">{{ t('nonprofitTaxJ6.sourceId') }}<input v-model="decision.source_id" :class="formInput" class="mt-1" /></label>
+            <div :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.decisionSource') }}
+              <p data-test="decision-source" class="mt-1 text-sm text-neutral-800">{{ decision.source_id ? sourceLabel(decision.source_id) : t('nonprofitTaxJ6.decisionSourceHint') }}</p>
+            </div>
             <label :class="formLabel">{{ t('nonprofitTaxJ6.titleField') }}<input v-model="decision.payload.title" :class="formInput" class="mt-1" /></label>
-            <label :class="formLabel">{{ t('nonprofitTaxJ6.regime') }}<select v-model="decision.payload.final_regime" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.choose') }}</option><option v-for="value in ['subject','exempt','out_of_scope']" :key="value" :value="value">{{ value }}</option></select></label>
-            <label :class="formLabel">{{ t('nonprofitTaxJ6.finalMethod') }}<select v-model="decision.payload.final_method" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.choose') }}</option><option v-for="value in finalMethods" :key="value" :value="value">{{ value }}</option></select></label>
+            <label :class="formLabel">{{ t('nonprofitTaxJ6.regime') }}<select v-model="decision.payload.final_regime" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.choose') }}</option><option v-for="value in ['subject','exempt','out_of_scope']" :key="value" :value="value">{{ regimeLabel(t, te, value) }}</option></select></label>
+            <label :class="formLabel">{{ t('nonprofitTaxJ6.finalMethod') }}<select v-model="decision.payload.final_method" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.choose') }}</option><option v-for="value in finalMethods" :key="value" :value="value">{{ methodLabel(t, te, value) }}</option></select></label>
             <label :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<input v-model="decision.payload.legal_basis" maxlength="2000" :class="formInput" class="mt-1" /></label>
             <template v-if="decisionSourceRow?.fund_release || decisionSourceRow?.kind === 'fund_decrease' || receiptLine || receiptEvidence">
               <label :class="formLabel">{{ t(decision.payload.title.trim() === 'gift' || !decisionSourceRow?.fund_release ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine') }}<input v-model="receiptLine" inputmode="numeric" data-test="receipt-line" :readonly="decisionSourceRow?.fund_release?.mode === 'capital' && !decisionSourceRow.fund_release.receipt_carried && receiptLine !== ''" :class="formInput" class="mt-1" /></label>
@@ -1097,36 +942,29 @@ onMounted(() => { void loadOverview() })
           <button type="button" :class="btnOutline('success')" :disabled="!editable" @click="saveDecision"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}</button>
         </div>
         <article v-for="row in decisions" :key="row.source_id" class="rounded-lg border border-neutral-200 bg-surface p-4">
-          <div class="flex flex-wrap items-start justify-between gap-2"><div><strong>{{ row.source_id }}</strong><p class="text-sm">{{ row.payload.title }} · {{ row.payload.final_regime }}</p><p class="text-sm text-neutral-600">{{ row.payload.evidence }}</p></div><div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" @click="editDecision(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.edit') }}</button><button type="button" :class="btnOutline('danger')" :disabled="!editable" @click="deleteDecision(row.source_id)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button></div></div>
+          <div class="flex flex-wrap items-start justify-between gap-2"><div><strong>{{ sourceLabel(row.source_id) }}</strong><p class="text-sm">{{ [titleLabel(t, te, row.payload.title), regimeLabel(t, te, row.payload.final_regime)].filter(Boolean).join(" · ") }}</p><p class="text-sm text-neutral-600">{{ row.payload.evidence }}</p></div><div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" @click="editDecision(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.edit') }}</button><button type="button" :class="btnOutline('danger')" :disabled="!editable" @click="deleteDecision(row.source_id)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button></div></div>
         </article>
         <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!collectionBack.length" @click="collectionPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="!collectionAfter" @click="collectionNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
       </section>
 
-      <section v-else-if="active === 'activities'" class="space-y-3">
-        <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2"><label :class="formLabel">{{ t('nonprofitTaxJ6.activityKind') }}<input v-model="activityDraft.activity_kind_id" :class="formInput" class="mt-1" /></label><label :class="formLabel">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="activityDraft.evidence" rows="2" :class="formTextarea" class="mt-1" /></label><label :class="formLabel">{{ t('nonprofitTaxJ6.cohort') }}<input v-model="activityCohortCode" :class="formInput" class="mt-1" /></label><label :class="formLabel">{{ t('nonprofitTaxJ6.cohortEvidence') }}<textarea v-model="activityCohortEvidence" rows="2" :class="formTextarea" class="mt-1" /></label><button type="button" :class="btnOutline('success')" :disabled="!editable" @click="saveActivity"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}</button></div>
-        <article v-for="row in activities" :key="row.activity_kind_id" class="rounded-lg border border-neutral-200 bg-surface p-4"><div class="flex flex-wrap justify-between gap-2"><div><strong>{{ row.activity_kind_id }}</strong><p class="text-sm text-neutral-600">{{ row.payload.evidence }}</p></div><div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" @click="editActivity(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.edit') }}</button><button type="button" :class="btnOutline('danger')" :disabled="!editable" @click="deleteActivity(row.activity_kind_id)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button></div></div></article>
-        <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!collectionBack.length" @click="collectionPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="!collectionAfter" @click="collectionNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
-      </section>
-
-      <section v-else-if="active === 'pools'" class="space-y-4">
-        <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2"><label :class="formLabel">{{ t('nonprofitTaxJ6.poolKind') }}<select v-model="poolDraft.pool_kind" :class="formInput" class="mt-1"><option value="revenue">revenue</option><option value="expense">expense</option></select></label><label :class="formLabel">{{ t('nonprofitTaxJ6.anchor') }}<input v-model="poolDraft.anchor" :class="formInput" class="mt-1" /></label><label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="poolDraft.evidence" rows="2" :class="formTextarea" class="mt-1" /></label><label class="flex items-center gap-2 text-sm md:col-span-2"><input v-model="poolDraft.review" type="checkbox" />{{ t('nonprofitTaxJ6.priorReview') }}</label><template v-if="poolDraft.review"><label :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<input v-model="poolDraft.reviewBasis" :class="formInput" class="mt-1" /></label><label :class="formLabel">{{ t('nonprofitTaxJ6.adjustmentCents') }}<input v-model.number="poolDraft.reviewAdjustment" type="number" :class="formInput" class="mt-1" /></label><label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.reviewEvidence') }}<textarea v-model="poolDraft.reviewEvidence" rows="2" :class="formTextarea" class="mt-1" /></label></template><button type="button" :class="btnOutline('success')" :disabled="!editable" @click="savePool"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}</button></div>
-        <article v-for="row in pools" :key="row.pool_kind + ':' + row.anchor" class="rounded-lg border border-neutral-200 bg-surface p-4"><div class="flex flex-wrap justify-between gap-2"><div><strong>{{ row.pool_kind }} · {{ row.anchor }}</strong><p class="text-sm text-neutral-600">{{ row.payload.evidence }}</p></div><div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" @click="editPool(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.edit') }}</button><button type="button" :class="btnOutline('danger')" :disabled="!editable" @click="deletePool(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button></div></div></article>
-        <div class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><h3 class="font-semibold">{{ t('nonprofitTaxJ6.poolMembers') }}</h3><div class="grid gap-3 md:grid-cols-3"><select v-model="memberPoolKind" :class="formInput"><option value="revenue">revenue</option><option value="expense">expense</option></select><input v-model="memberAnchor" :placeholder="t('nonprofitTaxJ6.anchor')" :class="formInput" /><button type="button" :class="btnOutline('neutral')" @click="loadMembers(null)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.search" /></svg>{{ t('nonprofitTaxJ6.loadMembers') }}</button></div><div class="flex flex-wrap gap-2"><input v-model="memberId" :placeholder="t('nonprofitTaxJ6.memberId')" :class="formInput" /><button type="button" :class="btnOutline('success')" :disabled="!editable" @click="changeMember(memberId)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('nonprofitTaxJ6.addMember') }}</button></div><div v-for="row in members" :key="row.member_id" class="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 py-2"><code>{{ row.member_id }}</code><button type="button" :class="btnOutline('danger')" :disabled="!editable" @click="changeMember(row.member_id, true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button></div><div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!memberBack.length" @click="membersPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="!memberAfter" @click="membersNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div></div>
-        <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!collectionBack.length" @click="collectionPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="!collectionAfter" @click="collectionNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
-      </section>
-
-      <section v-else-if="active === 'links'" class="space-y-3">
-        <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2"><label :class="formLabel">{{ t('nonprofitTaxJ6.sourceId') }}<input v-model="linkDraft.source_id" :class="formInput" class="mt-1" /></label><label :class="formLabel">{{ t('nonprofitTaxJ6.costId') }}<input v-model="linkDraft.cost_id" :class="formInput" class="mt-1" /></label><label :class="formLabel">{{ t('nonprofitTaxJ6.amountCents') }}<input v-model.number="linkDraft.amount_cents" type="number" :class="formInput" class="mt-1" /></label><label :class="formLabel">{{ t('nonprofitTaxJ6.deductibleFundedCents') }}<input v-model.number="linkDraft.deductible_funded_cents" type="number" :class="formInput" class="mt-1" /></label><label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="linkDraft.evidence" rows="2" :class="formTextarea" class="mt-1" /></label><button type="button" :class="btnOutline('success')" :disabled="!editable" @click="saveLink"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}</button></div>
-        <article v-for="row in links" :key="row.source_id + ':' + row.cost_id" class="rounded-lg border border-neutral-200 bg-surface p-4"><div class="flex flex-wrap justify-between gap-2"><div><strong>{{ row.source_id }} → {{ row.cost_id }}</strong><p class="text-sm">{{ row.payload.amount_cents }} · {{ row.payload.evidence }}</p></div><button type="button" :class="btnOutline('danger')" :disabled="!editable" @click="deleteLink(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button></div></article>
-        <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!collectionBack.length" @click="collectionPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="!collectionAfter" @click="collectionNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
-      </section>
+      <J6ActivitiesPanel v-else-if="active === 'activities'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft" :editable="editable" :busy="busy"
+        @changed="adoptPanel" @failed="report" @busy="(value: boolean) => { busy = value }" />
+      <J6FundingPanel v-else-if="active === 'pools' || active === 'links'" :key="active" :section="active" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+        :editable="editable" :busy="busy" @changed="adoptPanel" @failed="report" @busy="(value: boolean) => { busy = value }" />
 
       <section v-else-if="active === 'preview'" class="space-y-4">
         <p v-if="!preview" class="rounded-lg border border-neutral-200 bg-surface p-4 text-sm text-neutral-600">{{ t('nonprofitTaxJ6.noPreview') }}</p>
         <template v-else>
-          <div class="rounded-lg border border-neutral-200 bg-surface p-4"><h2 class="font-semibold">{{ t('nonprofitTaxJ6.previewSummary') }}</h2><pre class="mt-3 overflow-auto text-xs">{{ JSON.stringify(preview.summary, null, 2) }}</pre></div>
-          <div class="flex flex-wrap gap-2"><button v-for="kind in (['decision','result','coverage','usage','funding_reference','funding_history'] as const)" :key="kind" type="button" :class="previewKind === kind ? 'rounded-md bg-primary-600 px-3 py-2 text-sm text-white' : btnOutline('neutral')" @click="previewKind = kind; previewPageNo = 0; loadPreviewPage()">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button></div>
-          <div class="rounded-lg border border-neutral-200 bg-surface p-4"><pre class="overflow-auto text-xs">{{ JSON.stringify(previewPage?.rows ?? [], null, 2) }}</pre><div class="mt-3 flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="previewPageNo === 0" @click="previewPageNo--; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="previewPage?.next_page == null" @click="previewPageNo = previewPage?.next_page ?? previewPageNo; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div></div>
+          <div class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4">
+            <h2 class="font-semibold">{{ t('nonprofitTaxJ6.previewSummary') }}</h2>
+            <J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only />
+          </div>
+          <nav class="flex flex-wrap border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.previewSections')">
+            <button v-for="kind in PREVIEW_KINDS" :key="kind" type="button" :data-test="'preview-kind-' + kind" :aria-current="previewKind === kind ? 'page' : undefined"
+              class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm" :class="tabClass(previewKind === kind)" @click="selectPreviewKind(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
+          </nav>
+          <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" />
+          <div class="flex flex-wrap gap-2"><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPageNo === 0" @click="previewPageNo--; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPage?.next_page == null" @click="previewPageNo = previewPage?.next_page ?? previewPageNo; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
           <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" :class="btnOutline('success')" :disabled="!reason.trim() || !acknowledged || busy || sourceStale || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div></div>
         </template>
       </section>
@@ -1167,7 +1005,7 @@ onMounted(() => { void loadOverview() })
       </article>
       <p v-if="!history.rows.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.noHistory') }}</p>
       <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!historyBack.length" @click="historyPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" data-test="history-next" :class="btnOutline('neutral')" :disabled="!history.after" @click="historyNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
-      <div v-if="selectedAssessment && frozenSummary" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><h3 class="font-semibold">{{ t('nonprofitTaxJ6.frozenAssessment', { id: selectedAssessment }) }}</h3><pre class="overflow-auto text-xs">{{ JSON.stringify(frozenSummary, null, 2) }}</pre><div class="flex flex-wrap gap-2"><button v-for="kind in (['source','decision','result','coverage','usage'] as const)" :key="kind" type="button" :class="frozenKind === kind ? 'rounded-md bg-primary-600 px-3 py-2 text-sm text-white' : btnOutline('neutral')" @click="selectFrozen(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button></div><pre class="overflow-auto text-xs">{{ JSON.stringify(frozenRows, null, 2) }}</pre><div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!frozenBack.length" @click="frozenPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="!frozenAfter" @click="frozenNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div></div>
+      <J6AssessmentEvidence v-if="selectedAssessment" :key="selectedAssessment" :supplier-id="props.supplierId" :period-id="props.periodId" :assessment-id="selectedAssessment" @failed="report" />
     </section>
 
     <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>

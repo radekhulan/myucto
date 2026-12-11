@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import type { J6Draft, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import J6ActivitiesPanel from '../J6ActivitiesPanel.vue'
+import J6FundingPanel from '../J6FundingPanel.vue'
+
+const api = vi.hoisted(() => ({
+  draftSource: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn(), fundingMembers: vi.fn(), activities: vi.fn(),
+  patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(), patchFundingMembers: vi.fn(), patchActivities: vi.fn(),
+}))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
+vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
+  types: [{ id: 5, system_key: 'activity_kind' }, { id: 6, system_key: 'activity' }],
+  values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }, { id: 78, type_id: 5, code: 'OLD', name: 'Zrušený', is_active: false },
+    { id: 90, type_id: 6, code: 'HL', name: 'Hlavní', is_active: true }] }) } }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({
+  t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: () => false, locale: { value: 'cs' },
+}) }))
+
+const RouterLink = { props: ['to'], template: '<a><slot /></a>' }
+const draft: J6Draft = { id: 11, supplier_id: 1, period_id: 7, revision_no: 3, source_manifest_id: 5, source_input_hash: 'a'.repeat(64),
+  header: { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } }, created_by: 1, created_at: '2026-12-01', updated_at: '2026-12-01' }
+const envelope = { draft: { ...draft, revision_no: 4 }, capabilities: { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null },
+  legal_profile: { state: null, current: null, pinned: null, pinnable: false } }
+function row(id: number, kind: J6SourceRow['kind']): J6SourceRow {
+  return { id: 'line:' + id, line_id: id, entry_id: 100 + id, line_no: 1, account_id: 1, account_code: kind === 'revenue' ? '691' : '518', date: '2026-05-01',
+    kind, amount_cents: 50000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false,
+    axes: [], provenance: {}, origin: { line_id: id, type: 'journal', id: 100 + id }, source_type: 'journal', source_id: null, allocation: null, module_facts: [] }
+}
+const sourcePage = { draft, rows: [row(1, 'revenue'), row(2, 'expense')], findings: [], after: null, decisions: [], activity_kinds: [],
+  entries: { 101: { document_no: 'DOT-2026-1', description: 'Synthetic grant', partner: null }, 102: { document_no: 'PF-2026-7', description: 'Synthetic tents', partner: null } } }
+
+function funding(section: 'pools' | 'links') {
+  return mount(J6FundingPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false, section }, global: { stubs: { RouterLink } } })
+}
+async function pick(w: ReturnType<typeof funding>, button: string, index: number) {
+  await w.get(`[data-test=${button}]`).trigger('click')
+  await flushPromises()
+  await w.findAll('tr [data-test=source-pick-row]')[index]!.trigger('click')
+  await flushPromises()
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.draftSource.mockResolvedValue(sourcePage)
+  api.fundingPools.mockResolvedValue({ draft, rows: [], after: null })
+  api.fundingLinks.mockResolvedValue({ draft, rows: [], after: null })
+  api.fundingMembers.mockResolvedValue({ draft, rows: [], after: null })
+  api.activities.mockResolvedValue({ draft, rows: [], after: null })
+  for (const patch of [api.patchFundingPools, api.patchFundingLinks, api.patchFundingMembers, api.patchActivities]) patch.mockResolvedValue(envelope)
+})
+
+describe('J6 funding and activities without typed identifiers', () => {
+  it('chooses the fund anchor from the source table and sends the prior period adjustment in cents', async () => {
+    const w = funding('pools')
+    await flushPromises()
+    expect(w.findAll('input:not([type=checkbox])').length).toBe(0)
+    await pick(w, 'pick-anchor', 0)
+    expect(w.get('[data-test=pool-anchor]').text()).toContain('DOT-2026-1')
+    expect(w.get('[data-test=pool-anchor]').text()).not.toContain('line:1')
+    await w.get('[data-test=pool-evidence]').setValue('Synthetic grant contract')
+    await w.get('[data-test=pool-review]').setValue(true)
+    await w.get('[data-test=pool-adjustment]').setValue('-1250,50')
+    await w.get('[data-test=pool-save]').trigger('click')
+    await flushPromises()
+    expect(api.patchFundingPools).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, deletes: [], upserts: [{ pool_kind: 'revenue', anchor: 'line:1',
+      payload: { evidence: 'Synthetic grant contract', prior_period_review: { evidence: '', legal_basis: '', adjustment_cents: -125050 } } }] })
+    expect(w.emitted('changed')![0]![0]).toEqual(envelope)
+  })
+
+  it('offers only cost lines for the expense fund anchor', async () => {
+    const w = funding('pools')
+    await flushPromises()
+    await w.get('[data-test=pool-kind]').setValue('expense')
+    await w.get('[data-test=pick-anchor]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('tr [data-test=source-pick-row]').map(button => button.attributes('disabled') !== undefined)).toEqual([true, false])
+  })
+
+  it('adds a fund member chosen from the sources', async () => {
+    api.fundingPools.mockResolvedValue({ draft, rows: [{ pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'x' }, record_hash: 'h' }], after: null })
+    const w = funding('pools')
+    await flushPromises()
+    await w.get('[data-test=pool-members]').trigger('click')
+    await flushPromises()
+    await pick(w, 'pick-member', 0)
+    expect(api.patchFundingMembers).toHaveBeenCalledWith(1, 7, 11, 'revenue', 'line:1', { expected_revision: 3, upserts: ['line:1'], deletes: [] })
+  })
+
+  it('links a revenue to a cost chosen from the sources with amounts in CZK', async () => {
+    const w = funding('links')
+    await flushPromises()
+    expect(w.findAll('[data-test=link-amount], [data-test=link-deductible]').length).toBe(2)
+    await pick(w, 'pick-source', 0)
+    await pick(w, 'pick-cost', 1)
+    expect(w.get('[data-test=link-source]').text()).toContain('DOT-2026-1')
+    expect(w.get('[data-test=link-cost]').text()).toContain('PF-2026-7')
+    await w.get('[data-test=link-amount]').setValue('300,25')
+    await w.get('[data-test=link-evidence]').setValue('Synthetic grant settlement')
+    await w.get('[data-test=link-save]').trigger('click')
+    await flushPromises()
+    expect(api.patchFundingLinks).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, deletes: [], upserts: [{ source_id: 'line:1', cost_id: 'line:2',
+      payload: { amount_cents: 30025, evidence: 'Synthetic grant settlement', deductible_funded_cents: 0 } }] })
+  })
+
+  it('refuses an amount that is not CZK with at most two decimals', async () => {
+    const w = funding('links')
+    await flushPromises()
+    await pick(w, 'pick-source', 0)
+    await pick(w, 'pick-cost', 1)
+    await w.get('[data-test=link-amount]').setValue('300,255')
+    await w.get('[data-test=link-evidence]').setValue('Synthetic')
+    await w.get('[data-test=link-save]').trigger('click')
+    expect(w.get('[role=alert]').text()).toBe('nonprofitTaxJ6.funding.amountInvalid')
+    expect(api.patchFundingLinks).not.toHaveBeenCalled()
+  })
+
+  it('documents an activity type chosen from the dimension values', async () => {
+    api.activities.mockResolvedValue({ draft, rows: [{ activity_kind_id: '78', payload: { evidence: 'old', cohorts: { members: 'list' } }, record_hash: 'h' }], after: null })
+    const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
+    await flushPromises()
+    const options = w.get('[data-test=activity-kind]').findAll('option').map(option => option.text())
+    expect(options).toEqual(['nonprofitTaxJ6.choose', 'TAB – Tábor'])
+    expect(w.get('[data-test=activity-row]').text()).toContain('nonprofitTaxJ6.activityKindUnknown {"id":"78"}')
+    await w.get('[data-test=activity-kind]').setValue('77')
+    await w.get('[data-test=activity-evidence]').setValue('Synthetic camp programme')
+    await w.get('[data-test=activity-cohort]').setValue('members')
+    await w.get('[data-test=activity-save]').trigger('click')
+    await flushPromises()
+    expect(api.patchActivities).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, deletes: [],
+      upserts: [{ activity_kind_id: '77', payload: { evidence: 'Synthetic camp programme', cohorts: { members: '' } } }] })
+  })
+})

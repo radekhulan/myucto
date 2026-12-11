@@ -1080,11 +1080,20 @@ nevstupuje do otisku podkladů ani do důkazu výpočtu, takže dříve finalizo
 ní neukáže jako změněné. Jeho uložené XML ale přílohu nemá a EPO na to upozorní; chcete-li ji
 v podání mít, vraťte přiznání do rozpracovaného stavu a znovu finalizujte.
 
-Pracovní plocha pro posouzení neziskové organizace načítá podklady po stránkách. Nejprve
-zobrazí pouze souhrn zdrojů a potvrzenou historii. Koncept otevřete výslovně po volbě
+Pracovní plocha **Daňové posouzení J6** (nadpis uvádí i období) načítá podklady po stránkách.
+Nejprve zobrazí pouze souhrn zdrojů a potvrzenou historii. Koncept otevřete výslovně po volbě
 právního profilu a jeho důkazu; teprve potom procházíte účetní řádky, rozhodnutí,
-činnosti a vazby použitých prostředků. Další stránka se načte jen po stisknutí tlačítka,
-takže ani dlouhé účetní období nestahuje celý rok do prohlížeče.
+činnosti a vazby použitých prostředků v záložkách. Další stránka se načte jen po stisknutí
+tlačítka, takže ani dlouhé účetní období nestahuje celý rok do prohlížeče.
+
+Záložka **Podklady** ukazuje u každého řádku datum, doklad, popis, protistranu, účet a druh
+řádku, druh činnosti, předběžné daňové zařazení, částku v Kč, zjištění a stav posouzení.
+Doklad, popis a protistrana se berou ze současného deníku; zápis smazaný od zachycení podkladů
+je označen a podklad dál platí. Odkaz vede na prvotní doklad, jinak na zápis v deníku.
+Filtry účet, druh řádku, druh činnosti a posouzené / neposouzené řádky prohledávají celé
+podklady období a zůstávají v adrese stránky. Pokud v prohledané části žádný řádek filtru
+neodpovídá, stránka to oznámí a pokračuje tlačítkem další stránky. Na úzké obrazovce se
+řádky zobrazují jako karty.
 
 Každé uložení posune revizi konceptu. Staré stránkovací odkazy a starý náhled tím
 pozbudou platnost. Náhled slouží ke kontrole rozhodnutí, výsledku, pokrytí a doloženého
@@ -1098,7 +1107,7 @@ uživatel má pro účetní období nejvýše jeden vlastní koncept.
 
 Potvrzenou historii lze opět procházet po stránkách. Pokud mezitím vznikne nová
 revize, obrazovka historii načte znovu od začátku. U každé revize otevřete její
-neměnné zdroje a výsledkové části, stáhnete souhrn v PDF nebo XLSX, případně úplný
+neměnné zdroje (s dokladem a popisem) a výsledkové části v tabulkách, stáhnete souhrn v PDF nebo XLSX, případně úplný
 proudový NDJSON export. Souhrn obsahuje přechod od účetního výsledku k výsledku
 posouzení; úplné podklady jsou jen v NDJSON exportu.
 

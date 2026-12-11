@@ -1,7 +1,7 @@
 import type { JournalSourceRef } from '@/utils/journalSourceLink'
 export type J6ProfileKind = 'narrow_vpp' | 'broad_vpp' | 'non_vpp' | 'svj' | 'documented'
 export type J6PoolKind = 'revenue' | 'expense'
-export type J6PreviewKind = 'decision' | 'result' | 'coverage' | 'usage' | 'funding_reference' | 'funding_history'
+export type J6PreviewKind = 'decision' | 'result' | 'coverage' | 'usage' | 'funding_reference' | 'funding_history' | 'activity'
 export type J6FrozenKind = 'decision' | 'result' | 'coverage' | 'usage'
 
 export interface J6Profile { kind: J6ProfileKind; evidence: string; entity_kind?: string }
@@ -95,7 +95,37 @@ export interface J6SourceRow {
 export type J6FindingCode = 'missing_activity' | 'missing_activity_kind' | 'missing_tax_regime' | 'invalid_activity' | 'invalid_tax_regime' | 'unknown_activity_origin' | 'unknown_activity_kind_origin' | 'unknown_tax_regime_origin' | 'joint_allocation_required' | 'joint_dimensions_changed'
   | 'fund_debit_requires_paged' | 'fund_entry_ambiguous' | 'fund_receipt_requires_paged' | 'fund_release_requires_paged'
 export interface J6SourceFinding { line_id: number; code: J6FindingCode }
-export interface J6DraftSourcePage { draft: J6Draft; rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
+/**
+ * Kontext zápisu k řádku stránky podkladů podle současného deníku (ne podle snímku): doklad, popis,
+ * protistrana a zdroj pro proklik. Zápis smazaný od snímku v mapě chybí, podklad i tak platí.
+ */
+export interface J6SourceEntryContext extends Partial<JournalSourceRef> {
+  document_no: string | null
+  description: string | null
+  partner: string | null
+}
+/** Hodnota dimenze druhu činnosti (id → kód a název z číselníku firmy). */
+export interface J6ActivityKindRef { code: string | null; name: string | null }
+/** Kontext stránky podkladů; prázdná mapa přijde z PHP jako prázdné pole. */
+export interface J6SourcePageContext {
+  entries: Record<string, J6SourceEntryContext> | []
+  activity_kinds: Record<string, J6ActivityKindRef> | []
+}
+export interface J6DraftSourcePage extends J6SourcePageContext {
+  draft: J6Draft
+  rows: J6SourceRow[]
+  findings: J6SourceFinding[]
+  after: string | null
+  /** Rozhodnutí konceptu k řádkům stránky podle `id` řádku (`line:<id>`). */
+  decisions: Record<string, J6TaxDecision> | []
+}
+/** Filtr podkladů přes celý snímek; `decided` jen u konceptu. Stránka může být prázdná a přesto mít `after`. */
+export interface J6SourceFilter {
+  account_id?: number
+  kind?: J6SourceRow['kind']
+  activity_kind_id?: number
+  decided?: 'yes' | 'no'
+}
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */
 export interface J6SourceFindingGroup { account_id: number; account_code: string; account_name: string | null; code: J6FindingCode; line_count: number }
 export interface J6SourceFindingSummary { source: J6CurrentSourceHeader; line_count: number; groups: J6SourceFindingGroup[] }
@@ -194,6 +224,45 @@ export interface J6PreviewReceipt {
   expires_in: 900
 }
 export interface J6PreviewPage { kind: J6PreviewKind; rows: Record<string, unknown>[]; next_page: number | null }
+/** Řádek výsledku (J6AuthoritativeCalculator::finishRow): řádek podkladu s rozhodnutím a dopadem do základu daně. */
+export interface J6ResultRow extends J6SourceRow {
+  decision: J6TaxDecision
+  group: string
+  deductible_cents: number
+  classification: { regime: string; method: string; legal_basis: string | null }
+  adjustment_cents: number
+  funded_excluded_cents: number
+  fund_exempt_cents?: number
+  result_row_hash: string
+}
+/** Řádek výsledku dřívějšího posouzení, na který se odkazuje financování. */
+export interface J6FundingReferenceRow extends J6ResultRow { reference_assessment_id: number; reference_context_current: boolean; reference_current: boolean }
+export interface J6CoverageRow { source_id: string; source_line_id: number | null; source_row_hash: string; decision_record_hash: string; result_row_hash: string; coverage_record_hash: string }
+/** Záznam rozhodnutí v proudu náhledu podle druhu záznamu. */
+export interface J6DecisionRecordRow {
+  record_kind: 'activity' | 'source' | 'funding_pool' | 'funding_member' | 'funding_link'
+  decision_record_hash: string
+  source_id?: string
+  activity_kind_id?: string
+  pool_kind?: J6PoolKind
+  anchor?: string
+  member_id?: string
+  cost_id?: string
+  payload?: Record<string, unknown>
+}
+/** Čerpání zdroje financování (kotva) jeho členem. */
+export interface J6UsageRow { anchor: string; member_id: string; net_source_cents: number; prior_drawdown_cents: number; drawdown_cents: number; remaining_cents: number; usage_record_hash: string }
+export interface J6FundingHistoryRow extends J6UsageRow { assessment_id: number; period_id: number; status: string; current: boolean }
+/** Skupina ročního testu činnosti (druh činnosti × kohorta); jen v náhledu, mimo otisky. */
+export interface J6ActivityGroupRow {
+  group: string
+  activity_kind_id: string
+  cohort: string
+  revenue_cents: number
+  cost_cents: number
+  regime: 'subject' | 'out_of_scope'
+  contribution_cents: number
+}
 export type J6AssessmentStatus = 'confirmed' | 'withdrawn'
 export type J6StorageVersion = 'paged_v2' | 'legacy_json_v1' | 'legacy_json_v2'
 export interface J6BridgeSummary {
@@ -275,6 +344,8 @@ export interface J6WithdrawRequest { reason: string; idempotency_key: string }
 export interface J6ConvertRequest { expected_storage_version: J6StorageVersion; expected_input_hash: string; reason: string }
 export type J6DocumentFormat = 'pdf' | 'xlsx'
 export interface J6FrozenSourcePage { rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
+/** Podklad potvrzeného posouzení pro pracovní plochu: tytéž řádky jako veřejná stránka a k nim kontext. */
+export interface J6AssessmentSourcePage extends J6FrozenSourcePage, J6SourcePageContext {}
 export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<string, unknown>[]; after: string | null }
 
 /** Postavení vynechte, je-li potvrzený právní profil DPPO: server ho převezme a připne revizi. */

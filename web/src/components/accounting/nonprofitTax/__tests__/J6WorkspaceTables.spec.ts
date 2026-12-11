@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
+import J6PreviewTables from '../J6PreviewTables.vue'
+
+const api = vi.hoisted(() => ({
+  periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), preview: vi.fn(), previewPage: vi.fn(),
+  assessment: vi.fn(), assessmentSource: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(),
+}))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
+vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
+  types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }] }) } }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({
+  t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key,
+  te: (key: string) => key.startsWith('nonprofitTax.regimes.') || key.startsWith('nonprofitTax.titles.') || key.startsWith('nonprofitTaxJ6.restore.methods.'),
+  locale: { value: 'cs' },
+}) }))
+
+const RouterLink = { props: ['to'], template: '<a><slot /></a>' }
+const ActionBar = { props: ['actions'], template: '<div><button v-for="a in actions.filter((x) => x.show !== false)" :key="a.key" type="button" :data-action="a.key" :disabled="a.disabled" @click="a.run()">{{ a.label }}</button></div>' }
+const period = { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' }
+const draft = { id: 11, supplier_id: 1, period_id: 7, revision_no: 3, source_manifest_id: 5, source_input_hash: 'a'.repeat(64),
+  header: { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } }, created_by: 1, created_at: '2026-12-01', updated_at: '2026-12-01' }
+const capabilities = { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null }
+const legal = { state: 'manual', current: null, pinned: null, pinnable: false }
+const summary = { accounting_result_cents: 1500000, excluded_revenue_cents: 400000, cost_addbacks_cents: 25000, assessed_result_cents: 1125000,
+  source_row_count: 12, decision_record_count: 4, activity_group_count: 2, funding_usage_count: 0 }
+const groups = [
+  { group: '77:members', activity_kind_id: '77', cohort: 'members', revenue_cents: 200000, cost_cents: 300000, regime: 'out_of_scope', contribution_cents: 0 },
+  { group: '77:public', activity_kind_id: '77', cohort: 'public', revenue_cents: 500000, cost_cents: 200000, regime: 'subject', contribution_cents: 300000 },
+]
+const confirmed = { id: 9, supplier_id: 1, period_id: 7, revision_no: 1, previous_id: null, status: 'confirmed', reason: 'Synthetic review', ruleset: 'r',
+  storage_version: 'paged_v2', created_by: 1, created_at: '2026-12-01', summary, source_input_hash: 'a'.repeat(64), snapshot_input_hash: 'b'.repeat(64), receipt_hash: 'c'.repeat(64) }
+
+function render() {
+  return mount(J6AssessmentWorkspace, { props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
+    global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 }, latest: null })
+  api.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [confirmed], after: null })
+  api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: legal })
+  api.draftSource.mockResolvedValue({ draft, rows: [], findings: [], after: null, entries: [], activity_kinds: [], decisions: [] })
+  api.preview.mockResolvedValue({ header: {}, root_hashes: {}, counts: {}, evidence_root_hashes: {}, evidence_counts: {}, summary, preview_token: 'f'.repeat(64), expires_in: 900 })
+  api.previewPage.mockImplementation((_s: number, _p: number, _d: number, _t: string, kind: string) => Promise.resolve({ kind, rows: kind === 'activity' ? groups : [], next_page: null }))
+  api.assessment.mockResolvedValue(confirmed)
+  api.assessmentSource.mockResolvedValue({ rows: [], findings: [], after: null, entries: [], activity_kinds: [] })
+  api.frozenPage.mockResolvedValue({ kind: 'decision', rows: [], after: null })
+})
+
+describe('J6 workspace headings, preview tables and frozen evidence', () => {
+  it('titles the workspace as the J6 assessment of the period, not as the CIT screen', async () => {
+    const w = render()
+    await flushPromises()
+    const title = w.get('[data-test=workspace-title]').text()
+    expect(title).toContain('nonprofitTaxJ6.workspaceTitlePeriod')
+    expect(title).not.toContain('nonprofitTaxJ6.title')
+  })
+
+  it('shows the preview summary as tiles and the annual activity test as a table without raw JSON', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.find('pre').exists()).toBe(false)
+    expect(w.get('[data-test=j6-summary-assessed_result_cents]').text()).toMatch(/11\s?250,00\s?Kč/)
+    await w.get('[data-test=preview-kind-activity]').trigger('click')
+    await flushPromises()
+    expect(api.previewPage).toHaveBeenLastCalledWith(1, 7, 11, 'f'.repeat(64), 'activity', 0)
+    const rows = w.findAll('[data-test=preview-row-activity]').map(row => row.text())
+    expect(rows[0]).toContain('TAB – Tábor')
+    expect(rows[0]).toContain('members')
+    expect(rows[0]).toContain('nonprofitTax.regimes.out_of_scope')
+    expect(rows[1]).toMatch(/3\s?000,00\s?Kč/)
+  })
+
+  it('opens the frozen evidence with the source through the workspace route and calculation pages as tables', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=tab-history]').trigger('click')
+    await w.findAll('button').find(button => button.text() === 'nonprofitTaxJ6.openEvidence')!.trigger('click')
+    await flushPromises()
+    expect(api.assessmentSource).toHaveBeenCalledWith(1, 7, 9, null, 100, {})
+    expect(api.frozenSource).not.toHaveBeenCalled()
+    expect(w.get('[data-test=j6-evidence]').text()).toContain('nonprofitTaxJ6.summary.assessed_result_cents')
+    await w.get('[data-test=evidence-tab-decision]').trigger('click')
+    await flushPromises()
+    expect(api.frozenPage).toHaveBeenCalledWith(1, 9, 'decision', null, 100)
+    expect(w.find('pre').exists()).toBe(false)
+  })
+})
+
+describe('J6 preview tables', () => {
+  it('translates the result row and shows its tax effect in CZK', () => {
+    const w = mount(J6PreviewTables, { props: { kind: 'result', rows: [{ id: 'line:1', date: '2026-02-03', account_code: '604', kind: 'revenue',
+      activity_kind_id: 77, amount_cents: 10000, decision: { title: 'business' }, classification: { regime: 'subject', method: 'return', legal_basis: 'zdp_18' },
+      deductible_cents: 0, adjustment_cents: -10000, funded_excluded_cents: 0 }], activityKinds: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }] } as never })
+    const text = w.get('[data-test=preview-row-result]').text()
+    for (const part of ['TAB – Tábor', 'nonprofitTax.titles.business', 'nonprofitTax.regimes.subject', 'nonprofitTaxJ6.restore.methods.return', 'nonprofitTaxJ6.source.kinds.revenue']) {
+      expect(text).toContain(part)
+    }
+    expect(text).toMatch(/-100,00\s?Kč/)
+  })
+
+  it('describes decision records by their subject instead of raw keys', () => {
+    const w = mount(J6PreviewTables, { props: { kind: 'decision', rows: [
+      { record_kind: 'funding_link', source_id: 'line:4', cost_id: 'line:8', payload: { evidence: 'Synthetic' }, decision_record_hash: 'h' },
+    ] } as never })
+    const text = w.get('[data-test=preview-row-decision]').text()
+    expect(text).toContain('nonprofitTaxJ6.previewColumns.records.funding_link')
+    expect(text).toContain('nonprofitTaxJ6.source.lineLabel {"line":"4"} → nonprofitTaxJ6.source.lineLabel {"line":"8"}')
+  })
+})
