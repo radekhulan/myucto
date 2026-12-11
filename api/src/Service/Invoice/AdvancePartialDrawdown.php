@@ -271,18 +271,25 @@ final class AdvancePartialDrawdown
     }
 
     /**
-     * Klíč variabilního symbolu konečné faktury pro párování záloh: platební VS, jinak číslo
-     * dokladu, jako číslice bez vodicích nul (shodně se sloupci `*_match_key`). Prázdný = nepáruje se.
+     * Klíč variabilního symbolu konečné faktury pro párování záloh: párovací symbol záloh
+     * (`advance_pairing_symbol`, typicky číslo zákazníka z importu vyúčtování), jinak platební
+     * VS, jinak číslo dokladu, jako číslice bez vodicích nul (shodně se sloupci `*_match_key`).
+     * Prázdný = nepáruje se.
+     *
+     * Párovací symbol má přednost, protože vyúčtování dodavatele energií nese jako VS své
+     * číslo (na ně odběratel platí nedoplatek), kdežto zálohy chodí pod číslem zákazníka.
      *
      * @param array<string,mixed> $invoice
      */
     public static function finalVsKey(array $invoice): string
     {
-        $vs = trim((string) ($invoice['payment_variable_symbol'] ?? ''));
-        if ($vs === '') {
-            $vs = trim((string) ($invoice['varsymbol'] ?? ''));
+        foreach (['advance_pairing_symbol', 'payment_variable_symbol', 'varsymbol'] as $column) {
+            $vs = trim((string) ($invoice[$column] ?? ''));
+            if ($vs !== '') {
+                return \MyInvoice\Service\Bank\VariableSymbolNormalizer::matchKey($vs);
+            }
         }
-        return $vs === '' ? '' : \MyInvoice\Service\Bank\VariableSymbolNormalizer::matchKey($vs);
+        return '';
     }
 
     /**
@@ -809,7 +816,8 @@ final class AdvancePartialDrawdown
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT id, client_id, currency_id, status, invoice_type, parent_invoice_id, prices_include_vat, language,
-                    advance_paid_amount, import_total_with_vat_czk, varsymbol, payment_variable_symbol, issue_date, tax_date
+                    advance_paid_amount, import_total_with_vat_czk, varsymbol, payment_variable_symbol, advance_pairing_symbol,
+                    issue_date, tax_date
                FROM invoices WHERE id = ? AND supplier_id = ?' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$invoiceId, $supplierId]);

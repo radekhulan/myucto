@@ -533,6 +533,8 @@ const selectedClient = computed(() => clients.value.find(c => c.id === form.valu
 // Vystavený doklad: údaje odběratele ve snapshotu (jdou do Knihy DPH a KH) proti kartě.
 // Koncept snapshot nemá (bere kartu při vystavení), upozornění se u něj neukáže.
 const clientDicCheck = ref<PartnerDocumentCheck | null>(null)
+/** Párovací symbol záloh z importu (jen ke čtení), viz api/invoices.ts. */
+const advancePairingSymbol = ref<string | null>(null)
 const partnerFromCardOpen = ref(false)
 const canTakeClientFromCard = computed(() => !!invoiceId.value && !auth.isClientRole && auth.canWrite('invoices'))
 async function onClientTakenFromCard(): Promise<void> {
@@ -1809,6 +1811,7 @@ onMounted(async () => {
 
   if (invoiceRequest) {
     const inv = await invoiceRequest
+    advancePairingSymbol.value = inv.advance_pairing_symbol ?? null
     clientDicCheck.value = inv.client_dic_check ?? null
     storedTagNames.value = (inv.tags ?? []).map(tag => tag.name)
     tagNames.value = [...storedTagNames.value]
@@ -3930,6 +3933,10 @@ useWindowTitle(
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono" />
               <p v-if="paymentVsInvalid" class="text-xs text-danger-600 mt-1">{{ t('invoice.payment_variable_symbol_invalid') }}</p>
               <p v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.payment_variable_symbol_hint') }}</p>
+              <p v-if="advancePairingSymbol" class="text-xs text-neutral-600 mt-1" data-test="advance-pairing-symbol"
+                :title="t('invoice.advance_pairing_symbol_hint')">
+                {{ t('invoice.advance_pairing_symbol') }}: <code class="font-mono">{{ advancePairingSymbol }}</code>
+              </p>
             </div>
             <div>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.supplier_order_number') }}</label>

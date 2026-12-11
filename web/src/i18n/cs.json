@@ -28631,6 +28631,8 @@
     "payment_variable_symbol_placeholder": "odvodí se z čísla dokladu",
     "payment_variable_symbol_invalid": "Platební VS smí obsahovat jen číslice, nejvýše 10.",
     "payment_variable_symbol_hint": "Vyplňte, jen pokud má klient platit pod jiným VS než číslem dokladu. Nemusí být unikátní.",
+    "advance_pairing_symbol": "Párovací symbol záloh",
+    "advance_pairing_symbol_hint": "Převzato z importu (číslo zákazníka). Podle něj se hledají zálohy k odečtení.",
     "dates_section": "Datumy",
     "modals": {
       "mark_paid_title": "Označit jako zaplacené",

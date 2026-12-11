@@ -3644,6 +3644,11 @@ useWindowRefresh(async () => {
               <dt class="text-neutral-500">{{ t('invoice.payment_variable_symbol') }}</dt>
               <dd class="font-mono text-right">{{ invoice.payment_variable_symbol }}</dd>
             </div>
+            <div v-if="invoice.advance_pairing_symbol" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"
+              data-test="advance-pairing-symbol" :title="t('invoice.advance_pairing_symbol_hint')">
+              <dt class="text-neutral-500">{{ t('invoice.advance_pairing_symbol') }}</dt>
+              <dd class="font-mono text-right">{{ invoice.advance_pairing_symbol }}</dd>
+            </div>
             <div v-if="invoice.supplier_order_number" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right">
               <dt class="text-neutral-500">{{ t('invoice.supplier_order_number') }}</dt>
               <dd class="font-mono text-right">{{ invoice.supplier_order_number }}</dd>

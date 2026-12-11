@@ -562,6 +562,11 @@ export interface Invoice {
   payment_variable_symbol?: string | null
   /** Efektivní platební VS (payment_variable_symbol, jinak číslice z čísla dokladu). */
   payment_varsymbol?: string
+  /** Párovací symbol záloh z importu (číslo zákazníka), jen ke čtení. */
+  advance_pairing_symbol?: string | null
+  /** Odkaz na doklad ve zdrojovém systému importu (`inv:extId`), jen ke čtení. */
+  import_ext_ref?: string | null
+  import_ext_system?: string | null
   invoice_type: InvoiceType
   parent_invoice_id: number | null
   /** Kalendář, ke kterému patří interní doklad splátky nebo daňový doklad k její úhradě. */

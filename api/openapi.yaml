@@ -58673,6 +58673,9 @@ components:
         varsymbol: { type: [string, "null"], description: "Variabilní symbol = číslo faktury. Přiděluje se při issue (u draft je null nebo manuální override)." }
         payment_variable_symbol: { type: [string, "null"], pattern: "^[0-9]{1,10}$", description: "Samostatný platební VS (jen číslice, max 10, nemusí být unikátní). null = platební VS se odvodí z čísla dokladu." }
         payment_varsymbol: { type: string, description: "Efektivní platební VS (payment_variable_symbol, jinak číslice z čísla dokladu, max 10). Ten jde do PDF, QR platby, e-mailů a exportů." }
+        advance_pairing_symbol: { type: [string, "null"], maxLength: 20, readOnly: true, description: "Párovací symbol záloh, typicky číslo zákazníka z importu vyúčtování (Pohoda XML). Návrh čerpání záloh ho upřednostní před platebním VS a číslem dokladu; platební VS se jím nemění." }
+        import_ext_ref: { type: [string, "null"], maxLength: 64, readOnly: true, description: "ID dokladu ve zdrojovém systému importu (Pohoda XML `inv:extId`)." }
+        import_ext_system: { type: [string, "null"], maxLength: 64, readOnly: true, description: "Název zdrojového systému importu (Pohoda XML `inv:extId/exSystemName`)." }
         invoice_type:
           type: string
           enum: [invoice, proforma, credit_note, cancellation, tax_document, penalty, payment_calendar, rent_calendar, advance_calendar]

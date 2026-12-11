@@ -28631,6 +28631,8 @@
     "payment_variable_symbol_placeholder": "derived from the document number",
     "payment_variable_symbol_invalid": "The payment variable symbol may contain digits only, up to 10.",
     "payment_variable_symbol_hint": "Fill in only if the client should pay under a variable symbol other than the document number. It does not have to be unique.",
+    "advance_pairing_symbol": "Advance pairing symbol",
+    "advance_pairing_symbol_hint": "Taken over from the import (customer number). Advances to deduct are looked up by it.",
     "dates_section": "Dates",
     "modals": {
       "mark_paid_title": "Mark as paid",

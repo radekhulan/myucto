@@ -8,7 +8,8 @@ use MyInvoice\Infrastructure\Database\Connection;
 
 /**
  * Návrh čerpání záloh podle variabilního symbolu (typicky roční vyúčtování dodavatele energií:
- * měsíční zálohy i vyúčtování nesou jako platební VS číslo zákazníka nebo odběrného místa).
+ * měsíční zálohy i vyúčtování nesou jako platební VS číslo zákazníka nebo odběrného místa, nebo
+ * ho vyúčtování nese jako párovací symbol záloh, viz {@see AdvancePartialDrawdown::finalVsKey()}).
  *
  * Návrh tvoří zálohy téhož odběratele a měny, které {@see AdvancePartialDrawdown::candidates()}
  * označí jako `suggested` (shoda VS, vystavené nejpozději k DUZP faktury, s nevyčerpanou částkou
@@ -239,7 +240,7 @@ final class AdvanceVsDrawdown
     private function invoice(int $supplierId, int $invoiceId): ?array
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT i.id, i.client_id, i.status, i.invoice_type, i.varsymbol, i.payment_variable_symbol,
+            "SELECT i.id, i.client_id, i.status, i.invoice_type, i.varsymbol, i.payment_variable_symbol, i.advance_pairing_symbol,
                     i.amount_to_pay, i.advance_paid_amount, cur.code AS currency,
                     COALESCE(NULLIF(c.company_name, ''), TRIM(CONCAT_WS(' ', c.first_name, c.last_name))) AS client_name
                FROM invoices i
@@ -255,7 +256,7 @@ final class AdvanceVsDrawdown
     /** @param array<string,mixed> $invoice */
     private static function displayVs(array $invoice): ?string
     {
-        foreach (['payment_variable_symbol', 'varsymbol'] as $key) {
+        foreach (['advance_pairing_symbol', 'payment_variable_symbol', 'varsymbol'] as $key) {
             $vs = trim((string) ($invoice[$key] ?? ''));
             if ($vs !== '') {
                 return $vs;
