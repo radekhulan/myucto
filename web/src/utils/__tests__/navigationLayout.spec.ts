@@ -109,6 +109,7 @@ describe('user initials', () => {
     expect(userInitials('Radek Hulán', null)).toBe('RH')
     expect(userInitials('  jan  karel novák ', null)).toBe('JN')
     expect(userInitials('Šárka Čermáková', 'x@y.cz')).toBe('ŠČ')
+    expect(userInitials('Test Velín (agent)', null)).toBe('TA')
   })
 
   it('uses one word of the name as up to two letters', () => {

@@ -33053,7 +33053,17 @@
     "mfa_recovery_logins": "Bez přihlášení záložním kódem | Přihlášení záložním kódem: 1× | Přihlášení záložním kódem: {n}× | Přihlášení záložním kódem: {n}×",
     "mfa_recovery_logins_hint": "Za posledních 30 dní, naposledy {last}. Uživateli zřejmě nefunguje přístupový klíč nebo autentikátor. Pomozte mu přidat nový, případně mu v úpravě uživatele resetujte dvoufázové ověření.",
     "mfa_recovery_low": "Žádný záložní kód | Záložní kódy: 1 | Záložní kódy: {n} | Záložní kódy: {n}",
-    "mfa_recovery_low_hint": "Uživateli docházejí záložní kódy. Novou sadu si vygeneruje v profilu (Přístupové klíče), pokud má funkční přístupový klíč nebo TOTP."
+    "mfa_recovery_low_hint": "Uživateli docházejí záložní kódy. Novou sadu si vygeneruje v profilu (Přístupové klíče), pokud má funkční přístupový klíč nebo TOTP.",
+    "access_label": "Přístup k firmám",
+    "access_all": "Všechny firmy",
+    "access_all_hint": "Superadmin má přístup ke všem firmám instance.",
+    "access_technical": "Technický přístup",
+    "access_none": "Bez přístupu k firmě",
+    "access_none_hint": "Bez přiřazené firmy se uživatel do aplikace nedostane. Firmu přidáte v úpravě uživatele.",
+    "access_role_override": "Role v této firmě: {role}",
+    "access_more": "+{n} další | +{n} další | +{n} další | +{n} dalších",
+    "access_less": "Skrýt",
+    "group_count": "Žádný uživatel | 1 uživatel | {n} uživatelé | {n} uživatelů"
   },
   "template_tools": {
     "journal": "Šablony zápisů",

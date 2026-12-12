@@ -33053,7 +33053,17 @@
     "mfa_recovery_logins": "No recovery code sign-ins | Recovery code sign-ins: 1× | Recovery code sign-ins: {n}×",
     "mfa_recovery_logins_hint": "In the last 30 days, last on {last}. The user's passkey or authenticator app is probably not working. Help them add a new one, or reset two-factor authentication when editing the user.",
     "mfa_recovery_low": "No recovery codes | Recovery codes: 1 | Recovery codes: {n}",
-    "mfa_recovery_low_hint": "The user is running out of recovery codes. They can generate a new set in their profile (Passkeys) if they have a working passkey or TOTP."
+    "mfa_recovery_low_hint": "The user is running out of recovery codes. They can generate a new set in their profile (Passkeys) if they have a working passkey or TOTP.",
+    "access_label": "Company access",
+    "access_all": "All companies",
+    "access_all_hint": "Superadmin has access to every company in the instance.",
+    "access_technical": "Technical access",
+    "access_none": "No company access",
+    "access_none_hint": "Without an assigned company the user cannot get into the application. Add a company when editing the user.",
+    "access_role_override": "Role in this company: {role}",
+    "access_more": "+{n} more",
+    "access_less": "Hide",
+    "group_count": "No users | 1 user | {n} users"
   },
   "template_tools": {
     "journal": "Entry templates",

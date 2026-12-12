@@ -108,10 +108,76 @@ final class UserAdminAction
         }
         // Přihlášení záložním kódem jedním dotazem pro celý seznam, ne po uživatelích.
         $recoveryLogins = $this->recoveryInsight->recentLoginsByUser();
+        $access = $this->supplierAccessByUser();
         return Json::ok($response, array_map(
-            fn (array $row): array => $this->normalize($row, $recoveryLogins),
+            fn (array $row): array => $this->normalize($row, $recoveryLogins) + [
+                'access' => $this->accessSummary($row, $access),
+            ],
             $statement->fetchAll(\PDO::FETCH_ASSOC),
         ));
+    }
+
+    /**
+     * Firmy všech uživatelů pro přehled v seznamu: členství (user_suppliers)
+     * a technický rozsah správců instance. Dva dotazy pro celý seznam, ne po uživatelích.
+     *
+     * @return array{members: array<int, list<array{id:int, name:string, role:?array{id:int, name:string}}>>,
+     *               technical: array<int, list<array{id:int, name:string, role:null}>>, technical_all: array<int, bool>}
+     */
+    private function supplierAccessByUser(): array
+    {
+        $pdo = $this->db->pdo();
+        $members = [];
+        $rows = $pdo->query(
+            "SELECT us.user_id, us.supplier_id, COALESCE(NULLIF(s.display_name, ''), s.company_name) AS name,
+                    ro.id AS role_id, ro.name AS role_name
+               FROM user_suppliers us
+               JOIN supplier s ON s.id = us.supplier_id
+               LEFT JOIN roles ro ON ro.id = us.role_id
+              ORDER BY us.user_id, name, us.supplier_id"
+        );
+        foreach ($rows === false ? [] : $rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $members[(int) $row['user_id']][] = [
+                'id' => (int) $row['supplier_id'], 'name' => (string) $row['name'],
+                'role' => $row['role_id'] === null ? null : ['id' => (int) $row['role_id'], 'name' => (string) $row['role_name']],
+            ];
+        }
+        $technical = [];
+        $rows = $pdo->query(
+            "SELECT t.user_id, t.supplier_id, COALESCE(NULLIF(s.display_name, ''), s.company_name) AS name
+               FROM user_technical_suppliers t JOIN supplier s ON s.id = t.supplier_id
+              ORDER BY t.user_id, name, t.supplier_id"
+        );
+        foreach ($rows === false ? [] : $rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $technical[(int) $row['user_id']][] = ['id' => (int) $row['supplier_id'], 'name' => (string) $row['name'], 'role' => null];
+        }
+        $technicalAll = [];
+        $rows = $pdo->query('SELECT user_id, all_suppliers FROM user_technical_access');
+        foreach ($rows === false ? [] : $rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $technicalAll[(int) $row['user_id']] = (int) $row['all_suppliers'] === 1;
+        }
+        return ['members' => $members, 'technical' => $technical, 'technical_all' => $technicalAll];
+    }
+
+    /**
+     * Superadmin má všechny firmy z role, správce instance svůj technický rozsah
+     * (TechnicalSupplierAccessRepository), ostatní jen firmy z členství.
+     *
+     * @param array<string, mixed> $row
+     * @param array{members: array<int, list<array<string, mixed>>>, technical: array<int, list<array<string, mixed>>>, technical_all: array<int, bool>} $access
+     * @return array{all: bool, technical: bool, suppliers: list<array<string, mixed>>}
+     */
+    private function accessSummary(array $row, array $access): array
+    {
+        $id = (int) $row['id'];
+        if ($row['system_key'] === 'superadmin') {
+            return ['all' => true, 'technical' => false, 'suppliers' => []];
+        }
+        if ($row['role_type'] === 'instance_admin') {
+            $all = $row['system_key'] === 'instance_admin' && ($access['technical_all'][$id] ?? false);
+            return ['all' => $all, 'technical' => true, 'suppliers' => $all ? [] : ($access['technical'][$id] ?? [])];
+        }
+        return ['all' => false, 'technical' => false, 'suppliers' => $access['members'][$id] ?? []];
     }
 
     public function create(Request $request, Response $response): Response
@@ -643,7 +709,8 @@ final class UserAdminAction
                        u.totp_enabled,
                        (SELECT COUNT(*) FROM webauthn_credentials c WHERE c.user_id = u.id AND c.revoked_at IS NULL) AS passkey_count,
                        (SELECT COUNT(*) FROM mfa_recovery_codes rc WHERE rc.user_id = u.id AND rc.used_at IS NULL) AS recovery_remaining,
-                       r.name AS role_name, r.role_type, r.is_active AS role_active, r.system_key, ' . $sso . '
+                       r.name AS role_name, r.role_type, r.is_active AS role_active, r.system_key,
+                       (SELECT COALESCE(SUM(rp.access_level), 0) FROM role_permissions rp WHERE rp.role_id = r.id) AS role_permission_score, ' . $sso . '
                   FROM users u JOIN roles r ON r.id = u.role_id' . $join;
     }
 
@@ -658,7 +725,8 @@ final class UserAdminAction
             'id' => (int) $row['id'], 'email' => (string) $row['email'], 'name' => (string) $row['name'],
             'role_id' => (int) $row['role_id'],
             'role' => ['id' => (int) $row['role_id'], 'name' => (string) $row['role_name'], 'type' => (string) $row['role_type'],
-                'is_active' => (bool) $row['role_active'], 'system_key' => $row['system_key']],
+                'is_active' => (bool) $row['role_active'], 'system_key' => $row['system_key'],
+                'permission_score' => (int) ($row['role_permission_score'] ?? 0)],
             'is_superadmin' => $row['system_key'] === 'superadmin', 'locale' => (string) $row['locale'],
             'is_active' => (bool) $row['is_active'], 'created_at' => $row['created_at'], 'last_login_at' => $row['last_login_at'],
             'mfa' => [

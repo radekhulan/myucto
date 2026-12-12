@@ -127,7 +127,8 @@ export interface AdminUser {
   email: string
   name: string
   role_id: number
-  role: RoleSummary
+  /** permission_score = součet úrovní práv role; seznam podle něj řadí skupiny rolí od nejvyšších práv. */
+  role: RoleSummary & { permission_score?: number }
   is_superadmin?: boolean
   locale: 'cs' | 'en'
   is_active: boolean
@@ -145,6 +146,15 @@ export interface AdminUser {
   }
   /** Napojený účet organizace; jen při vynuceném přihlášení přes poskytovatele, jinak null. */
   sso_identity?: { provider: string | null; email: string | null; display_name: string | null; last_used_at: string | null } | null
+  /** Firmy, ke kterým má uživatel přístup: superadmin všechny, správce instance technický rozsah, ostatní členství. */
+  access?: AdminUserAccess
+}
+
+export interface AdminUserAccess {
+  all: boolean
+  technical: boolean
+  /** role je přepsaná role uživatele v dané firmě, null = platí role účtu. */
+  suppliers: Array<{ id: number; name: string; role: { id: number; name: string } | null }>
 }
 
 /** Epic F0 — membership uživatel ↔ firma (user_suppliers). role null = zdědit globální users.role. */

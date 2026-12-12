@@ -77,7 +77,7 @@ export function selectNavCompactLevel(
 
 /** Iniciály z jména („Radek Hulán" -> „RH"), jinak z e-mailu; prázdný řetězec když není z čeho. */
 export function userInitials(name?: string | null, email?: string | null): string {
-  const first = (word: string) => Array.from(word)[0] ?? ''
+  const first = (word: string) => Array.from(word).find(char => /[\p{L}\p{N}]/u.test(char)) ?? ''
   const words = (name ?? '').split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word))
   if (words.length >= 2) return (first(words[0]!) + first(words[words.length - 1]!)).toLocaleUpperCase()
   if (words.length === 1) return Array.from(words[0]!).slice(0, 2).join('').toLocaleUpperCase()

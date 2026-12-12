@@ -180,6 +180,33 @@ final class UserAdminTest extends TestCase
         self::assertSame($this->roleId('accountant'), $rows[0]['role_id'] ?? null);
     }
 
+    public function testListShowsSupplierAccessAndRolePermissionScore(): void
+    {
+        $admin = $this->mkUser('admin');
+        $session = $this->mkSession($admin);
+        $accountant = $this->mkUser('accountant');
+        $noSupplier = $this->mkUser('readonly');
+        $this->db->pdo()->prepare('INSERT INTO user_suppliers (user_id, supplier_id, role_id) VALUES (?, ?, ?)')
+            ->execute([$accountant, $this->supplierA, $this->roleId('readonly')]);
+
+        $res = $this->sessionRequest('GET', '/api/admin/users', $session);
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+        $byId = array_column($this->json($res), null, 'id');
+
+        self::assertSame(['all' => true, 'technical' => false, 'suppliers' => []], $byId[$admin]['access'] ?? null);
+        $access = $byId[$accountant]['access'] ?? [];
+        self::assertFalse($access['all'] ?? null);
+        self::assertSame([$this->supplierA], array_column($access['suppliers'] ?? [], 'id'));
+        self::assertSame($this->roleId('readonly'), $access['suppliers'][0]['role']['id'] ?? null);
+        self::assertSame([], $byId[$noSupplier]['access']['suppliers'] ?? null);
+
+        // Skóre práv řadí skupiny v seznamu: účetní má víc práv než role Pouze pro čtení.
+        self::assertGreaterThan(
+            $byId[$noSupplier]['role']['permission_score'] ?? PHP_INT_MAX,
+            $byId[$accountant]['role']['permission_score'] ?? 0,
+        );
+    }
+
     public function testCreateWithoutRoleIsRejected(): void
     {
         $admin = $this->mkUser('admin');
