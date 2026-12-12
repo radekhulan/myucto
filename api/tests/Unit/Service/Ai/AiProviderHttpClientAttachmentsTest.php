@@ -254,8 +254,8 @@ final class AiProviderHttpClientAttachmentsTest extends TestCase
     {
         foreach ([
             'anthropic' => 'claude-sonnet-5-5',
-            'openai' => 'gpt-6.2-sol',
-            'gemini' => 'gemini-3.8-flash',
+            'openai' => 'gpt-6-luna',
+            'gemini' => 'gemini-3.5-flash-lite',
         ] as $provider => $model) {
             $client = FakeAiProviderHttpClientFactory::create($this, $provider, [], model: '');
             $conversation = $client->startToolConversation(1, 'SYS', 'DOTAZ', [], ['type' => 'object'], 4000);

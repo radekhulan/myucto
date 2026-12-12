@@ -197,6 +197,27 @@ describe('Externí integrace → AI extrakce', () => {
     w.unmount()
   })
 
+  it('nabídne výchozí model a umí zrušit uloženou volbu', async () => {
+    const status = creds('anthropic', { anthropic: true })
+    Object.assign(status.providers.anthropic, {
+      default_model: 'claude-haiku-5-5',
+      models: ['claude-sonnet-5-5', 'claude-haiku-5-5'],
+      system_default_model: 'claude-sonnet-5-5',
+      uses_system_default_model: false,
+    })
+    m.getAiCredentials.mockResolvedValue(status)
+    m.setAiCredentials.mockResolvedValue({ saved: true, tested: false })
+    const w = await mountPage()
+    const select = w.get<HTMLSelectElement>('#ai-extraction-default-model')
+    expect(select.element.value).toBe('claude-haiku-5-5')
+    expect(select.get('option[value=""]').text()).toContain('claude-sonnet-5-5')
+    await select.setValue('')
+    await w.get('[data-test="save-ai-credentials"]').trigger('click')
+    await flushPromises()
+    expect(m.setAiCredentials).toHaveBeenCalledWith(expect.objectContaining({ provider: 'anthropic', default_model: '' }))
+    w.unmount()
+  })
+
   it('načte modely Gemini s právě zadaným klíčem a nic neuloží', async () => {
     m.getAiCredentials.mockResolvedValue(creds('gemini', {}))
     m.listCloudModels.mockResolvedValue({ models: ['gemini-4-hydrogen'] })

@@ -75,7 +75,7 @@ final class GeminiClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
             'UPDATE supplier SET gemini_api_key_enc = ?, gemini_default_model = ? WHERE id = ?'
         )->execute([
             $enc,
-            $defaultModel !== null && $defaultModel !== '' ? $defaultModel : LlmProviderCapabilities::GEMINI_DEFAULT_MODEL,
+            $defaultModel ?: null,
             $supplierId,
         ]);
     }

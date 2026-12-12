@@ -164,6 +164,13 @@ final class AiProviderCredentialsAction
                 'extractions_count' => $counts[$p] ?? 0,
                 'replaced_model'    => $creds['replaced_model'] ?? null,
             ];
+            if (in_array($p, self::CLOUD_CATALOG_PROVIDERS, true)) {
+                $default = LlmProviderCapabilities::resolveModel($p, null);
+                $providers[$p]['system_default_model'] = $default;
+                $providers[$p]['uses_system_default_model'] = isset($creds['stored_model'])
+                    ? $creds['stored_model'] === ''
+                    : $caps->defaultModel === $default;
+            }
             // Non-secret konfigurace (NIKDY klíč) pro předvyplnění FE formu.
             if ($p === 'azure_openai' && $creds !== null) {
                 $providers[$p]['endpoint']    = $creds['endpoint'] ?? null;
@@ -325,7 +332,9 @@ final class AiProviderCredentialsAction
             }
         }
         // Persist secret přes dedikovaný setCredentials (do *_enc; NIKDY přes SettingsAction).
-        $this->persistCredentials($provider, $supplierId, $apiKey, $body);
+        $this->persistCredentials($provider, $supplierId, $apiKey, $body + [
+            'default_model' => $existing['stored_model'] ?? null,
+        ]);
         $this->logger->log('import.ai_credentials_set', $userId, 'supplier', $supplierId, ['provider' => $provider], $ip, $ua);
 
         $result = ['saved' => true] + $this->runTest($provider, $supplierId);
@@ -397,7 +406,7 @@ final class AiProviderCredentialsAction
             return Json::error($response, 'validation_failed', 'Neplatný provider.', 400);
         }
         match ($provider) {
-            'anthropic'    => $this->anthropic->setCredentials($supplierId, '', LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL, ''),
+            'anthropic'    => $this->anthropic->setCredentials($supplierId, '', null, ''),
             'azure_openai' => $this->azure->clearCredentials($supplierId),
             'openai'       => $this->openai->clearCredentials($supplierId),
             'gemini'       => $this->gemini->clearCredentials($supplierId),
@@ -687,7 +696,7 @@ final class AiProviderCredentialsAction
     {
         switch ($provider) {
             case 'anthropic':
-                $model = trim((string) ($body['default_model'] ?? '')) ?: LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL;
+                $model = trim((string) ($body['default_model'] ?? ''));
                 // Bez pole v požadavku zůstává uložené ID workspace (null), validace proběhla v update().
                 $workspaceId = array_key_exists('workspace_id', $body) ? (string) $body['workspace_id'] : null;
                 $this->anthropic->setCredentials($supplierId, $apiKey, $model, $workspaceId);
@@ -726,8 +735,7 @@ final class AiProviderCredentialsAction
         switch ($provider) {
             case 'anthropic':
                 if (array_key_exists('default_model', $body)) {
-                    $model = trim((string) $body['default_model']) ?: LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL;
-                    $this->anthropic->updateDefaultModel($supplierId, $model);
+                    $this->anthropic->updateDefaultModel($supplierId, trim((string) $body['default_model']));
                 }
                 if (array_key_exists('workspace_id', $body)) {
                     $this->anthropic->updateWorkspaceId($supplierId, (string) $body['workspace_id']);
@@ -738,7 +746,7 @@ final class AiProviderCredentialsAction
                 $params = [];
                 if (array_key_exists('default_model', $body)) {
                     $sets[] = 'openai_default_model = ?';
-                    $params[] = trim((string) $body['default_model']) ?: LlmProviderCapabilities::OPENAI_DEFAULT_MODEL;
+                    $params[] = trim((string) $body['default_model']) ?: null;
                 }
                 if (array_key_exists('base_url', $body)) {
                     $baseUrl = trim((string) $body['base_url']);
@@ -753,7 +761,7 @@ final class AiProviderCredentialsAction
             case 'gemini':
                 if (array_key_exists('default_model', $body)) {
                     $pdo->prepare('UPDATE supplier SET gemini_default_model = ? WHERE id = ?')->execute([
-                        trim((string) $body['default_model']) ?: LlmProviderCapabilities::GEMINI_DEFAULT_MODEL,
+                        trim((string) $body['default_model']) ?: null,
                         $supplierId,
                     ]);
                 }

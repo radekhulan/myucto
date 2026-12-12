@@ -401,13 +401,13 @@ final class AiCredentialsBulkApplier
     {
         match ($provider) {
             'anthropic'    => $this->anthropic->setCredentials(
-                $supplierId, $creds['api_key'], $creds['default_model'] ?? null, (string) ($creds['workspace_id'] ?? ''),
+                $supplierId, $creds['api_key'], $creds['stored_model'] ?? $creds['default_model'] ?? null, (string) ($creds['workspace_id'] ?? ''),
             ),
             'azure_openai' => $this->azure->setCredentials(
                 $supplierId, $creds['api_key'], $creds['endpoint'] ?? null, $creds['deployment'] ?? null, $creds['api_version'] ?? null,
             ),
-            'openai'       => $this->openai->setCredentials($supplierId, $creds['api_key'], $creds['default_model'] ?? null, $creds['base_url'] ?? null),
-            'gemini'       => $this->gemini->setCredentials($supplierId, $creds['api_key'], $creds['default_model'] ?? null),
+            'openai'       => $this->openai->setCredentials($supplierId, $creds['api_key'], $creds['stored_model'] ?? $creds['default_model'] ?? null, $creds['base_url'] ?? null),
+            'gemini'       => $this->gemini->setCredentials($supplierId, $creds['api_key'], $creds['stored_model'] ?? $creds['default_model'] ?? null),
             'ollama'       => $this->ollama->setCredentials($supplierId, $creds['base_url'], $creds['default_model'], $creds['api_key']),
         };
     }

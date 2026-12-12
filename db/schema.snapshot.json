@@ -1331,7 +1331,8 @@
         "2425_document_list_amount_indexes.sql",
         "2426_portfolio_agendas.sql",
         "2427_scheduled_journal_pair_conversion.sql",
-        "2428_myeet_company_license.sql"
+        "2428_myeet_company_license.sql",
+        "2429_ai_default_model_inheritance.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -29409,7 +29410,7 @@
                 "ai_pseudo_salt": "varbinary(32) NULL DEFAULT NULL",
                 "allow_refund_invoices": "tinyint(1) NOT NULL DEFAULT 0",
                 "anthropic_api_key_enc": "varbinary(512) NULL DEFAULT NULL",
-                "anthropic_default_model": "varchar(64) NULL DEFAULT 'claude-haiku-4-5'",
+                "anthropic_default_model": "varchar(64) NULL DEFAULT NULL",
                 "anthropic_extractions_count": "int(10) unsigned NOT NULL DEFAULT 0",
                 "anthropic_workspace_id": "varchar(128) NULL DEFAULT NULL",
                 "auto_generate_recurring": "tinyint(1) NOT NULL DEFAULT 1",

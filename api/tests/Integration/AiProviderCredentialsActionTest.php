@@ -291,7 +291,8 @@ final class AiProviderCredentialsActionTest extends TestCase
         $container = Bootstrap::buildContainer();
         $history = [];
         $reply = new \GuzzleHttp\Psr7\Response(200, [], '{"data":[{"id":"gpt-6.2-sol-2026-11-12"},{"id":"gpt-4o-realtime-preview"}]}');
-        $stack = \GuzzleHttp\HandlerStack::create(new \GuzzleHttp\Handler\MockHandler([$reply, clone $reply]));
+        $check = new \GuzzleHttp\Psr7\Response(200, [], '{"choices":[{"message":{"content":"OK"}}]}');
+        $stack = \GuzzleHttp\HandlerStack::create(new \GuzzleHttp\Handler\MockHandler([$reply, clone $reply, $check]));
         $stack->push(\GuzzleHttp\Middleware::history($history));
         $client = new OpenAiClient(
             $this->db,
@@ -335,7 +336,15 @@ final class AiProviderCredentialsActionTest extends TestCase
                 self::assertSame(200, $cleared->getStatusCode());
                 self::assertSame('gpt-6-luna', $client->getCredentials($this->supplierId)['default_model']);
             }
-            self::assertCount(2, $history);
+            $client->setCredentials($this->supplierId, 'sk-test-fixture-synthetic', 'gpt-6.2-sol', 'https://eu.api.openai.com');
+            $rotated = $action->update($update->withParsedBody([
+                'provider' => 'openai', 'api_key' => 'sk-test-fixture-rotated', 'base_url' => 'https://eu.api.openai.com',
+            ]), new Psr7Response());
+            self::assertSame(200, $rotated->getStatusCode());
+            self::assertTrue(json_decode((string) $rotated->getBody(), true)['test_ok']);
+            self::assertSame('gpt-6.2-sol', $client->getCredentials($this->supplierId)['default_model']);
+            self::assertCount(3, $history);
+            self::assertSame('gpt-6.2-sol', json_decode((string) $history[2]['request']->getBody(), true)['model']);
         } finally {
             $pdo->prepare('UPDATE supplier SET openai_api_key_enc = ?, openai_default_model = ?, openai_base_url = ? WHERE id = ?')
                 ->execute([...$saved, $this->supplierId]);
@@ -604,6 +613,42 @@ final class AiProviderCredentialsActionTest extends TestCase
                     $saved['anthropic_workspace_id'] ?? null,
                     $this->supplierId,
                 ]);
+        }
+    }
+
+    public function testDefaultModelCanBeInheritedOverriddenAndRestored(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $anthropic = $container->get(\MyInvoice\Service\Import\AnthropicClient::class);
+            $openai = $container->get(\MyInvoice\Service\Import\OpenAiClient::class);
+            $gemini = $container->get(\MyInvoice\Service\Import\GeminiClient::class);
+            foreach ([
+                ['anthropic', $anthropic, 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+                ['openai', $openai, 'gpt-6-luna', 'gpt-6.2-sol'],
+                ['gemini', $gemini, 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+            ] as [$provider, $client, $default, $override]) {
+                $client->setCredentials($this->supplierId, 'synthetic-provider-key');
+                $status = $this->call('status', 'GET', 'admin')['body']['providers'][$provider];
+                self::assertSame($default, $status['default_model']);
+                self::assertSame($default, $status['system_default_model']);
+                self::assertTrue($status['uses_system_default_model']);
+
+                self::assertSame(200, $this->call('update', 'PUT', 'admin', ['provider' => $provider, 'default_model' => $override])['status']);
+                self::assertSame(200, $this->call('update', 'PUT', 'admin', ['provider' => $provider])['status']);
+                $status = $this->call('status', 'GET', 'admin')['body']['providers'][$provider];
+                self::assertSame($override, $status['default_model']);
+                self::assertFalse($status['uses_system_default_model']);
+
+                self::assertSame(200, $this->call('update', 'PUT', 'admin', ['provider' => $provider, 'default_model' => ''])['status']);
+                $status = $this->call('status', 'GET', 'admin')['body']['providers'][$provider];
+                self::assertSame($default, $status['default_model']);
+                self::assertTrue($status['uses_system_default_model']);
+            }
+        } finally {
+            $pdo->rollBack();
         }
     }
 

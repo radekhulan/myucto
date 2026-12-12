@@ -431,9 +431,8 @@ Spojit lze PDF a fotky JPG, PNG a WebP. PDF chráněné heslem spojit nejde a sp
 AI extrakce neběží natvrdo nad jedním modelem, MyÚčto.cz nabízí **AI bránu** s pěti poskytovateli, mezi kterými si každá firma
 vybere podle toho, co už používá, kde chce mít API klíč a jaké má požadavky na rezidenci dat:
 
-- **Anthropic Claude** - vlastní klíč z Claude Console. Pro běžné vytěžování je výchozí `claude-haiku-5-5`, pro náročnější
-  úlohy se používá `claude-sonnet-5-5`. Claude čte PDF přímo jako dokument. V nabídce jsou také `claude-opus-5-5` a
-  `claude-fable-5-2`.
+- **Anthropic Claude** - vlastní klíč z Claude Console. Výchozí je `claude-sonnet-5-5`. Claude čte PDF přímo jako dokument.
+  V nabídce jsou i `claude-haiku-5-5`, `claude-opus-5-5` a `claude-fable-5-2`.
 - **Azure OpenAI** - zadáte název vlastního nasazeného modelu a adresu Azure. Azure se hodí, pokud firma využívá vlastní
   smlouvu s Microsoftem nebo potřebuje provoz v evropském regionu.
 - **OpenAI** (přímé API) - vlastní klíč z platformy OpenAI. Výchozí je `gpt-6-luna`, pro náročné doklady lze zvolit
@@ -446,6 +445,9 @@ vybere podle toho, co už používá, kde chce mít API klíč a jaké má poža
 
 Nastavení je **na firmu** (celá firma sdílí jednoho aktivního poskytovatele a jeho přihlašovací údaje, ne po jednotlivých
 uživatelích).
+
+Volba **Výchozí model** používá aktuální výchozí model poskytovatele pro vytěžování i AI asistenci. Když firma vybere
+konkrétní model, používá se uložená volba. Na systémový výchozí model se můžete kdykoli přepnout v nastavení AI.
 
 Podrobnosti k formuláři:
 

@@ -65,13 +65,15 @@ final class AnthropicCredentialsAction
 
         $body = (array) ($request->getParsedBody() ?? []);
         $apiKey = (string) ($body['api_key'] ?? '');
-        $model  = (string) ($body['default_model'] ?? self::DEFAULT_MODEL);
+        $existing = $this->anthropic->getCredentials($supplierId);
+        $hasModel = array_key_exists('default_model', $body);
+        $model = $hasModel ? trim((string) $body['default_model']) : ($existing['stored_model'] ?? '');
+        $effectiveModel = LlmProviderCapabilities::resolveModel('anthropic', $model);
 
-        if (!in_array($model, self::ALLOWED_MODELS, true)) {
+        if ($hasModel && $model !== '' && !in_array($model, self::ALLOWED_MODELS, true)) {
             return Json::error($response, 'validation_failed', 'Neplatný model.', 400);
         }
 
-        $existing = $this->anthropic->getCredentials($supplierId);
         $userId = (int) ($user['id'] ?? 0);
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
 
@@ -79,13 +81,13 @@ final class AnthropicCredentialsAction
         if ($apiKey === '' && $existing !== null) {
             $this->anthropic->updateDefaultModel($supplierId, $model);
             $this->logger->log('import.anthropic_model_changed', $userId, 'supplier', $supplierId, [
-                'default_model' => $model,
+                'default_model' => $effectiveModel,
             ], $ip, $request->getHeaderLine('User-Agent'));
             return Json::ok($response, [
                 'saved'      => true,
                 'test_ok'    => true,
                 'test_error' => null,
-                'model'      => $model,
+                'model'      => $effectiveModel,
             ]);
         }
 
@@ -98,7 +100,7 @@ final class AnthropicCredentialsAction
 
         $this->anthropic->setCredentials($supplierId, $apiKey, $model);
         $this->logger->log('import.anthropic_credentials_set', $userId, 'supplier', $supplierId, [
-            'default_model' => $model,
+            'default_model' => $effectiveModel,
         ], $ip, $request->getHeaderLine('User-Agent'));
 
         $test = $this->anthropic->testConnection($supplierId);
@@ -115,7 +117,7 @@ final class AnthropicCredentialsAction
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         if (!RequestAuthorization::allows($request, 'settings.ai_provider', AccessLevel::WRITE)) return Json::error($response, 'forbidden', 'Nemáš oprávnění.', 403);
         $supplierId = SupplierGuard::currentId($request);
-        $this->anthropic->setCredentials($supplierId, '', self::DEFAULT_MODEL);
+        $this->anthropic->setCredentials($supplierId, '');
         $userId = (int) ($user['id'] ?? 0);
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
         $this->logger->log('import.anthropic_credentials_removed', $userId, 'supplier', $supplierId, null,

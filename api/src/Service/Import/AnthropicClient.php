@@ -13,9 +13,8 @@ use Psr\Log\LoggerInterface;
 /**
  * Anthropic Claude API client pro AI extraction z PDF faktur.
  *
- * BYOK — per-tenant API klíč (uživatel platí sám). Default model:
- * claude-haiku-5-5 ($0.10 / $0.50 za MTok do 100k tokenů vstupu, desetina ceny
- * Haiku 4.5); pro těžké doklady lze přepnout na Sonnet nebo eskalovat.
+ * BYOK — per-tenant API klíč (uživatel platí sám). Výchozí model určuje
+ * {@see LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL}.
  * Generace 5 přemýšlí i bez vyžádání a odmítá temperature — pravidla drží
  * {@see LlmProviderCapabilities}.
  *
@@ -126,7 +125,7 @@ final class AnthropicClient implements LlmGatewayInterface, PdfBundleBoundaryGat
     public function setCredentials(int $supplierId, #[\SensitiveParameter] string $apiKey, ?string $defaultModel = null, ?string $workspaceId = null): void
     {
         $enc = $apiKey === '' ? null : $this->crypto->encrypt($apiKey);
-        $model = $defaultModel ?: LlmProviderCapabilities::ANTHROPIC_DEFAULT_MODEL;
+        $model = $defaultModel ?: null;
         unset($this->storedModels[$supplierId]);
         if ($workspaceId === null) {
             $this->db->pdo()->prepare(
@@ -149,11 +148,11 @@ final class AnthropicClient implements LlmGatewayInterface, PdfBundleBoundaryGat
         )->execute([$workspaceId !== '' ? $workspaceId : null, $supplierId]);
     }
 
-    public function updateDefaultModel(int $supplierId, string $defaultModel): void
+    public function updateDefaultModel(int $supplierId, ?string $defaultModel): void
     {
         $this->db->pdo()->prepare(
             'UPDATE supplier SET anthropic_default_model = ? WHERE id = ?'
-        )->execute([$defaultModel, $supplierId]);
+        )->execute([$defaultModel ?: null, $supplierId]);
         unset($this->storedModels[$supplierId]);
     }
 

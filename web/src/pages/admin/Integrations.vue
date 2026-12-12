@@ -386,7 +386,7 @@ function syncCredForm() {
   const inf = providerInfo.value
   credForm.api_key = ''
   credForm.clear_api_key = false
-  credForm.default_model = inf?.default_model ?? (models.value[0] ?? '')
+  credForm.default_model = inf?.uses_system_default_model ? '' : (inf?.default_model ?? models.value[0] ?? '')
   credForm.endpoint = inf?.endpoint ?? ''
   credForm.deployment = inf?.deployment ?? ''
   credForm.api_version = inf?.api_version ?? ''
@@ -629,7 +629,7 @@ async function saveAiCredentials() {
     if (applyToCompanies) await settingsApi.updateSupplier(selection)
     const payload: AiCredentialsPayload = { provider: aiProvider.value }
     if (credForm.api_key) payload.api_key = credForm.api_key
-    if (credForm.default_model) payload.default_model = credForm.default_model
+    if (credForm.default_model || providerInfo.value?.system_default_model) payload.default_model = credForm.default_model
     if (aiProvider.value === 'azure_openai') {
       payload.endpoint = credForm.endpoint
       payload.deployment = credForm.deployment
@@ -1389,6 +1389,9 @@ onMounted(() => {
               <label for="ai-extraction-default-model" class="block text-sm text-neutral-700 mb-1">{{ t('aiGateway.model') }}</label>
               <div class="flex flex-wrap items-center gap-2">
                 <select id="ai-extraction-default-model" v-model="credForm.default_model" class="min-w-0 flex-1 h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
+                  <option v-if="providerInfo?.system_default_model" value="">
+                    {{ t('aiGateway.model_system_default', { model: providerInfo.system_default_model }) }}
+                  </option>
                   <option v-if="catalogProvider && credForm.default_model && !models.includes(credForm.default_model)" :value="credForm.default_model" disabled>
                     {{ t('aiGateway.model_not_listed', { model: credForm.default_model }) }}
                   </option>

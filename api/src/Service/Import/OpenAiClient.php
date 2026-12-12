@@ -77,7 +77,7 @@ final class OpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
             'UPDATE supplier SET openai_api_key_enc = ?, openai_default_model = ?, openai_base_url = ? WHERE id = ?'
         )->execute([
             $enc,
-            $defaultModel !== null && $defaultModel !== '' ? $defaultModel : LlmProviderCapabilities::OPENAI_DEFAULT_MODEL,
+            $defaultModel ?: null,
             $baseUrl !== null && $baseUrl !== '' ? $baseUrl : null,
             $supplierId,
         ]);

@@ -295,7 +295,7 @@ final class AiProviderContractTest extends TestCase
             $model  = $caps->strongerModel($model);
         }
         self::assertSame(
-            ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
+            ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
             $seen,
         );
     }
@@ -386,13 +386,13 @@ final class AiProviderContractTest extends TestCase
         self::assertNotContains('gpt-5.2-pro', $caps->models);
     }
 
-    public function testEmptyModelUsesAnEconomicalPdfCapableDefault(): void
+    public function testEmptyModelUsesTheProviderDefault(): void
     {
         foreach ([null, ''] as $model) {
             $openai = LlmProviderCapabilities::openai(null, $model);
             self::assertSame('gpt-6-luna', $openai->defaultModel);
             self::assertTrue(LlmProviderCapabilities::isOpenaiPdfModel($openai->defaultModel));
-            self::assertSame('claude-haiku-5-5', LlmProviderCapabilities::anthropic(defaultModel: $model)->defaultModel);
+            self::assertSame('claude-sonnet-5-5', LlmProviderCapabilities::anthropic(defaultModel: $model)->defaultModel);
             self::assertSame('gemini-3.5-flash-lite', LlmProviderCapabilities::gemini($model)->defaultModel);
         }
     }

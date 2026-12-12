@@ -145,6 +145,8 @@ export interface AiProviderInfo {
   /** whitelist model/deployment id z LlmProviderCapabilities. */
   models: string[]
   default_model: string | null
+  system_default_model?: string
+  uses_system_default_model?: boolean
   replaced_model?: string | null
   data_region: AiDataRegion
   /** true = lze pro tohoto tenanta dosáhnout EU rezidence dat. */
@@ -343,7 +345,7 @@ export const integrationsApi = {
   // Anthropic Claude
   getAnthropicCreds: () =>
     api.get<AnthropicCredentialsStatus>('/admin/imports/anthropic/credentials').then(r => r.data),
-  setAnthropicCreds: (apiKey: string, defaultModel = 'claude-haiku-5-5') =>
+  setAnthropicCreds: (apiKey: string, defaultModel?: string) =>
     api.put<AnthropicCredentialsUpdateResult>('/admin/imports/anthropic/credentials', {
       api_key: apiKey, default_model: defaultModel,
     }).then(r => r.data),

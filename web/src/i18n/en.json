@@ -35408,6 +35408,7 @@
     "workspace_id_invalid": "The workspace ID can contain up to 128 letters, digits, underscores and hyphens.",
     "invalid_settings": "Check the AI provider settings.",
     "model_not_listed": "{model} (outside the available list)",
+    "model_system_default": "Default model ({model})",
     "model_replaced": "{previous} was retired from extraction. MyÚčto is using {current} as its replacement. You can save this replacement or choose another model in settings.",
     "anthropic_workspace_id": "Workspace ID",
     "anthropic_workspace_id_hint": "Optional. Fill it in only for a key that is not assigned to any workspace. You can find the ID in the Claude Console, it starts with wrkspc_.",

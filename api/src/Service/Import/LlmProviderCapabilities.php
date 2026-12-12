@@ -15,11 +15,11 @@ namespace MyInvoice\Service\Import;
  */
 final readonly class LlmProviderCapabilities
 {
-    public const ANTHROPIC_DEFAULT_MODEL = 'claude-haiku-5-5';
     public const ANTHROPIC_SONNET_MODEL = 'claude-sonnet-5-5';
+    public const ANTHROPIC_DEFAULT_MODEL = self::ANTHROPIC_SONNET_MODEL;
     public const ANTHROPIC_MODELS = [
         self::ANTHROPIC_DEFAULT_MODEL,
-        self::ANTHROPIC_SONNET_MODEL,
+        'claude-haiku-5-5',
         'claude-opus-5-5',
         'claude-fable-5-2',
         'claude-fable-5-1',
@@ -34,10 +34,9 @@ final readonly class LlmProviderCapabilities
     ];
 
     public const OPENAI_DEFAULT_MODEL = 'gpt-6-luna';
-    private const OPENAI_ASSISTANT_DEFAULT_MODEL = 'gpt-6.2-sol';
     public const OPENAI_MODELS = [
         self::OPENAI_DEFAULT_MODEL,
-        self::OPENAI_ASSISTANT_DEFAULT_MODEL,
+        'gpt-6.2-sol',
         'gpt-6.2-astra',
         'gpt-6.1-terra',
         'gpt-5.4-mini',
@@ -53,10 +52,9 @@ final readonly class LlmProviderCapabilities
     ];
 
     public const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
-    private const GEMINI_ASSISTANT_DEFAULT_MODEL = 'gemini-3.8-flash';
     public const GEMINI_MODELS = [
         self::GEMINI_DEFAULT_MODEL,
-        self::GEMINI_ASSISTANT_DEFAULT_MODEL,
+        'gemini-3.8-flash',
         'gemini-3.6-flash',
         'gemini-4-hydrogen',
         'gemini-4-carbon',
@@ -201,9 +199,9 @@ final readonly class LlmProviderCapabilities
     public static function resolveModel(string $provider, ?string $model, ?string $today = null, bool $forAssistant = false): string
     {
         $defaultModel = match ($provider) {
-            'anthropic' => $forAssistant ? self::ANTHROPIC_SONNET_MODEL : self::ANTHROPIC_DEFAULT_MODEL,
-            'openai' => $forAssistant ? self::OPENAI_ASSISTANT_DEFAULT_MODEL : self::OPENAI_DEFAULT_MODEL,
-            'gemini' => $forAssistant ? self::GEMINI_ASSISTANT_DEFAULT_MODEL : self::GEMINI_DEFAULT_MODEL,
+            'anthropic' => self::ANTHROPIC_DEFAULT_MODEL,
+            'openai' => self::OPENAI_DEFAULT_MODEL,
+            'gemini' => self::GEMINI_DEFAULT_MODEL,
             default => '',
         };
         if ($model === null || $model === '') {
