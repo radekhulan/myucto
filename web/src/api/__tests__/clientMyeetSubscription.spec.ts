@@ -29,8 +29,16 @@ describe('MyEET company expiry response', () => {
   })
 
   it('leaves read-only errors and native authorization in their existing flows', async () => {
-    await expect(api.post('/invoices', {}, { adapter: licenseDenied('myeet_license_readonly') })).rejects.toBeInstanceOf(AxiosError)
-    await expect(api.get('/auth/mobile/authorize', { adapter: licenseDenied('myeet_license_expired') })).rejects.toBeInstanceOf(AxiosError)
+    const readonly = vi.fn()
+    window.addEventListener('myinvoice:myeet-readonly', readonly)
+    try {
+      await expect(api.post('/invoices', {}, { adapter: licenseDenied('myeet_license_readonly') })).rejects.toBeInstanceOf(AxiosError)
+      await expect(api.get('/auth/mobile/authorize', { adapter: licenseDenied('myeet_license_expired') })).rejects.toBeInstanceOf(AxiosError)
+    } finally {
+      window.removeEventListener('myinvoice:myeet-readonly', readonly)
+    }
     expect(replace).not.toHaveBeenCalled()
+    // Zápis v ochranné lhůtě jen ohlásí, aby se ukázala cesta k úhradě; čtení zůstává.
+    expect(readonly).toHaveBeenCalledOnce()
   })
 })

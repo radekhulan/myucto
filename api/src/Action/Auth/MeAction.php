@@ -167,6 +167,11 @@ final class MeAction
         }
         $blockedIds = $this->supplierAccess->expiredMyeetSupplierIds($request, $candidateIds);
         $visibleIds = array_values(array_diff($candidateIds, $blockedIds));
+        // Firmy v ochranné lhůtě MyEET jen pro čtení: čtení a export běží, zápis vrací 402
+        // `myeet_license_readonly`. Plátce tu má cestu k úhradě stejně jako u zablokované firmy.
+        $readonlyIds = array_values(array_diff(
+            $this->supplierAccess->renewableMyeetSupplierIds($request, $candidateIds), $blockedIds,
+        ));
         $visibleSet = array_fill_keys($visibleIds, true);
         $suppliers = array_values(array_filter($suppliers, static fn (array $s): bool => isset($visibleSet[(int) $s['id']])));
         if (!isset($visibleSet[$currentSupplierId])) $currentSupplierId = $visibleIds[0] ?? 0;
@@ -256,6 +261,10 @@ final class MeAction
             $s['ai_provider']                    = (string) ($s['ai_provider'] ?? 'anthropic');
             $s['ai_data_region']                 = (string) ($s['ai_data_region'] ?? 'us');
             $s['ai_eu_residency_required']       = (bool) ($s['ai_eu_residency_required'] ?? false);
+            // Konec ochranné lhůty MyEET jen pro čtení (unix čas), null = firma není v lhůtě.
+            $s['myeet_readonly_until'] = in_array($s['id'], $readonlyIds, true)
+                ? (int) ($this->supplierAccess->myeetLicense($request, $s['id'])['readonly_until'] ?? 0)
+                : null;
         }
 
         $totpEnabled  = (bool) ($user['totp_enabled'] ?? false);
@@ -364,7 +373,8 @@ final class MeAction
             'stock_module_available' => $stockAvailable,
             'cross_supplier_copy_available' => CrossSupplierCopyPolicy::allows($this->config),
             'myeet_company_blocked' => $blockedIds !== [],
-            'myeet_renewal_available' => $blockedIds !== [] && $this->myeetRenewal?->order($request, $blockedIds) !== null,
+            'myeet_renewal_available' => ($blockedIds !== [] || $readonlyIds !== [])
+                && $this->myeetRenewal?->order($request, [...$blockedIds, ...$readonlyIds]) !== null,
             'domain_context'      => !$isInstanceAdmin && $domainContext instanceof TenantDomainContext
                 && !in_array($domainContext->supplierId, $blockedIds, true)
                 ? $domainContext->toArray()

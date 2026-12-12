@@ -104,6 +104,8 @@ export interface SupplierBrief {
   fiscal_year_start_month?: number
   /** Skladová evidence (Epic SKLAD) — gate sekce Sklad v menu + editorů. Funguje nezávisle na accounting_mode. */
   stock_enabled?: boolean
+  /** Konec ochranné lhůty MyEET jen pro čtení (unix čas); `null` = firma v lhůtě není. */
+  myeet_readonly_until?: number | null
   /** Firma → Dimenze zapnuté (opt-in, migrace 1860) — bez něj se dimenze nikde neukazují. */
   dimensions_enabled?: boolean
   /**

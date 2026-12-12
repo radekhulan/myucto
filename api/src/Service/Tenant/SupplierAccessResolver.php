@@ -90,12 +90,37 @@ final class SupplierAccessResolver
     /** @param list<int> $supplierIds @return list<int> */
     public function expiredMyeetSupplierIds(Request $request, array $supplierIds): array
     {
+        return $this->myeetSupplierIdsInState($request, $supplierIds, ['expired']);
+    }
+
+    /**
+     * Firmy, jejichž licenci MyEET jde obnovit: zablokované i ty v ochranné lhůtě jen pro
+     * čtení. Přístup se tím nemění, slouží jen k nabídce úhrady.
+     *
+     * @param list<int> $supplierIds @return list<int>
+     */
+    public function renewableMyeetSupplierIds(Request $request, array $supplierIds): array
+    {
+        return $this->myeetSupplierIdsInState($request, $supplierIds, ['expired', 'readonly']);
+    }
+
+    /** @param list<int> $supplierIds @param list<string> $states @return list<int> */
+    private function myeetSupplierIdsInState(Request $request, array $supplierIds, array $states): array
+    {
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         if ($this->myeet === null || self::isSuperadmin($user)) {
             return [];
         }
         $this->myeet->preload($supplierIds);
-        return array_values(array_filter($supplierIds, fn (int $id): bool => ($this->myeet->license($id)['state'] ?? null) === 'expired'));
+        return array_values(array_filter($supplierIds,
+            fn (int $id): bool => in_array($this->myeet->license($id)['state'] ?? null, $states, true)));
+    }
+
+    /** @return array{state: string, valid_until: int, readonly_until: int}|null */
+    public function myeetLicense(Request $request, int $supplierId): ?array
+    {
+        $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        return $this->myeet === null || self::isSuperadmin($user) ? null : $this->myeet->license($supplierId);
     }
 
     /**

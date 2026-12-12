@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
@@ -7,12 +7,16 @@ import { authApi } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
+import { formatDate } from '@/composables/useFormat'
 
 const props = defineProps<{ compact?: boolean }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const suppliers = useSupplierStore()
+// Ochranná lhůta jen pro čtení u aktuální firmy; zablokovaná firma má přednost.
+const readonlyUntil = computed(() => auth.myeetCompanyBlocked ? null : suppliers.currentSupplier?.myeet_readonly_until ?? null)
+const readonlyDate = computed(() => readonlyUntil.value ? formatDate(new Date(readonlyUntil.value * 1000).toISOString()) : '')
 const pending = ref<'renew' | 'check' | null>(null)
 const error = ref<'renew' | 'check' | null>(null)
 const stillBlocked = ref(false)
@@ -69,7 +73,11 @@ onUnmounted(() => window.removeEventListener('pageshow', resumeAfterNavigation))
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <p class="flex min-w-0 items-center gap-2" role="status">
         <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.lock" /></svg>
-        {{ t('myeet_subscription.title') }}
+        <span v-if="readonlyUntil" data-myeet-subscription="readonly">
+          {{ t('myeet_subscription.readonly_title', { date: readonlyDate }) }}
+          {{ auth.myeetRenewalAvailable ? t('myeet_subscription.readonly_owner_message') : t('myeet_subscription.readonly_member_message') }}
+        </span>
+        <template v-else>{{ t('myeet_subscription.title') }}</template>
       </p>
       <button v-if="auth.myeetRenewalAvailable" type="button" :class="btnOutlineSm('warning')" :disabled="pending !== null" @click="renew">
         <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>

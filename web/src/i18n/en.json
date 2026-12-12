@@ -102,7 +102,10 @@
     "checking": "Checking access…",
     "check_failed": "Access could not be checked. Try again.",
     "still_blocked": "The company is still unavailable. If you have already paid, check access again shortly.",
-    "continue": "Continue to the application"
+    "continue": "Continue to the application",
+    "readonly_title": "The company subscription has expired. Until {date} the company is available for reading and export only.",
+    "readonly_owner_message": "Renew the subscription to unlock the company for changes again.",
+    "readonly_member_message": "To make changes, ask the person who pays for the company subscription to renew it."
   },
   "mobile_authorize": {
     "title": "Connect the MyÚčto app",

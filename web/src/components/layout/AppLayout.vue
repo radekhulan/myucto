@@ -1875,6 +1875,11 @@ function demoReadOnly(): void {
   toast.info(t('demo.read_only'))
 }
 
+/** Zápis odmítnutý ochrannou lhůtou MyEET: profil bez lhůty u firmy je zastaralý, obnoví se. */
+function myeetReadonly(): void {
+  if (!supplierStore.currentSupplier?.myeet_readonly_until) void auth.refresh()
+}
+
 onMounted(async () => {
   // Jednorázová hláška po návratu od poskytovatele identity (propojení / chyba).
   const ssoNotice = takeSsoNotice()
@@ -1884,6 +1889,7 @@ onMounted(async () => {
   void keyboardShortcuts.load()
   window.addEventListener('keydown', onGlobalShortcut)
   window.addEventListener('myinvoice:demo-read-only', demoReadOnly)
+  window.addEventListener('myinvoice:myeet-readonly', myeetReadonly)
   window.addEventListener('resize', scheduleDesktopStateUpdate)
   headerResizeObserver = new ResizeObserver(() => {
     appHeaderHeight.value = appHeader.value?.getBoundingClientRect().height ?? 48
@@ -1927,6 +1933,7 @@ function refreshPurchaseApprovalNav(supplierId: number, path: string) {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalShortcut)
   window.removeEventListener('myinvoice:demo-read-only', demoReadOnly)
+  window.removeEventListener('myinvoice:myeet-readonly', myeetReadonly)
   window.removeEventListener('resize', scheduleDesktopStateUpdate)
   headerResizeObserver?.disconnect()
   footerResizeObserver?.disconnect()
@@ -2416,7 +2423,7 @@ onBeforeUnmount(() => {
                zatím NEZMĚŘENÁ spotřeba). -->
           <StorageQuotaBanner />
           <MaintenanceNoticeBanner poll />
-          <MyeetSubscriptionNotice v-if="auth.myeetCompanyBlocked && activeRoute.name !== 'profile-subscription'" compact />
+          <MyeetSubscriptionNotice v-if="(auth.myeetCompanyBlocked || supplierStore.currentSupplier?.myeet_readonly_until) && activeRoute.name !== 'profile-subscription'" compact />
           <!-- Přihlášení záložním kódem a docházející záložní kódy: navede
                k obnově přístupového klíče nebo TOTP. Data jen z auth store. -->
           <MfaRecoveryBanner />

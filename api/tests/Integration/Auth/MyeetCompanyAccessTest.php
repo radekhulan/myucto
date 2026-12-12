@@ -141,6 +141,39 @@ final class MyeetCompanyAccessTest extends TestCase
         self::assertSame('active', $bound['myeet_license']['state']);
     }
 
+    public function testReadonlyGracePeriodOffersRenewalToPayerAndKeepsWritesBlocked(): void
+    {
+        $ownerSession = $this->session($this->owner);
+        $memberSession = $this->session($this->member);
+        $readonlyUntil = time() + 86400 * 20;
+        $this->pdo->prepare('UPDATE myeet_checkouts SET license_valid_until = ?, license_readonly_until = ? WHERE order_id = ?')
+            ->execute([time() - 1, $readonlyUntil, $this->order]);
+
+        $owner = $this->body($this->request('GET', '/api/auth/me', $ownerSession, $this->company), 200);
+        self::assertSame([$this->company], array_column($owner['suppliers'], 'id'));
+        self::assertSame($readonlyUntil, $owner['suppliers'][0]['myeet_readonly_until']);
+        self::assertFalse($owner['myeet_company_blocked']);
+        self::assertTrue($owner['myeet_renewal_available']);
+
+        $member = $this->body($this->request('GET', '/api/auth/me', $memberSession, $this->company), 200);
+        $bySupplier = array_column($member['suppliers'], null, 'id');
+        self::assertSame($readonlyUntil, $bySupplier[$this->company]['myeet_readonly_until']);
+        self::assertNull($bySupplier[$this->other]['myeet_readonly_until']);
+        self::assertFalse($member['myeet_renewal_available']);
+
+        $this->body($this->request('GET', '/api/v1/suppliers', $ownerSession, $this->company), 200);
+        $write = $this->body($this->request('POST', '/api/clients', $ownerSession, $this->company, body: []), 402);
+        self::assertSame('myeet_license_readonly', $write['error']['code']);
+        self::assertSame($readonlyUntil, $write['error']['readonly_until']);
+
+        $renewal = (new ServerRequestFactory())->createServerRequest('POST', self::ORIGIN . '/api/auth/myeet/renew')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->owner]);
+        self::assertSame(['order_id' => $this->order, 'user_id' => $this->owner, 'supplier_id' => $this->company, 'sandbox' => false],
+            $this->app()->getContainer()->get(MyeetRenewal::class)->order($renewal));
+        $denied = $this->body($this->request('POST', '/api/auth/myeet/renew', $memberSession, $this->company, body: []), 404);
+        self::assertSame('myeet_renewal_unavailable', $denied['error']['code']);
+    }
+
     public function testPayrollIsDisabledEvenWithLegacyCompanyFlagAndSuperadmin(): void
     {
         $this->pdo->prepare('UPDATE supplier SET payroll_enabled = 1 WHERE id = ?')->execute([$this->company]);

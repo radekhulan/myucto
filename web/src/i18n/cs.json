@@ -102,7 +102,10 @@
     "checking": "Kontroluji přístup…",
     "check_failed": "Stav přístupu se nepodařilo ověřit. Zkuste to znovu.",
     "still_blocked": "Firma zatím není dostupná. Pokud už jste zaplatili, zkuste přístup zkontrolovat za chvíli.",
-    "continue": "Pokračovat do aplikace"
+    "continue": "Pokračovat do aplikace",
+    "readonly_title": "Předplatné firmy skončilo. Do {date} je firma dostupná jen pro čtení a export.",
+    "readonly_owner_message": "Obnovením předplatného firmu znovu odemknete pro zápis.",
+    "readonly_member_message": "Pro zápis požádejte o obnovení předplatného osobu, která ho za firmu hradí."
   },
   "mobile_authorize": {
     "title": "Připojit aplikaci MyÚčto",
