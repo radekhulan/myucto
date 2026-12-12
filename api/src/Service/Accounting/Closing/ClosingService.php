@@ -294,6 +294,7 @@ final class ClosingService
         // DppoReturnDataProvider::gather nepoužije, takže ostatní firmy počítají jako dosud.
         private readonly \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider $nonprofitDppo,
         private readonly AssetSaleDerecognitionCheck $assetSaleDerecognition,
+        private readonly \MyInvoice\Infrastructure\Config\Config $config,
     ) {}
 
     /**
@@ -8564,9 +8565,14 @@ final class ClosingService
     /**
      * Krok „Zásoby" je povinný jen pro firmu se zapnutým skladem A podvojným
      * účetnictvím (SKLAD §3.4) — jinak se v gatingu close_books nevyžaduje.
+     * Na instalaci bez modulu Sklad (MyEET) krok udělat nejde, takže ho neblokuje
+     * ani starý příznak stock_enabled uložený u firmy.
      */
     private function stockStepRequired(int $supplierId): bool
     {
+        if (!\MyInvoice\Service\Stock\StockInstanceAvailability::allows($this->config)) {
+            return false;
+        }
         $stmt = $this->db->pdo()->prepare('SELECT stock_enabled, accounting_mode FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);

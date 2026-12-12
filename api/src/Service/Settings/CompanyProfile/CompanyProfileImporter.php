@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Settings\CompanyProfile;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
@@ -26,6 +27,7 @@ use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 use MyInvoice\Service\Supplier\SupplierPersonTitle;
 use PDO;
@@ -85,6 +87,7 @@ final class CompanyProfileImporter
         private readonly ChartOfAccountsRepository $accounts,
         private readonly AccountingSupplierSettingsRepository $settings,
         private readonly DimensionRuleService $dimensionRules,
+        private readonly Config $config,
     ) {}
 
     /**
@@ -165,7 +168,15 @@ final class CompanyProfileImporter
     private function importCompany(int $supplierId, array $data): void
     {
         $values = [];
+        $stockAvailable = StockInstanceAvailability::allows($this->config);
         foreach ($this->known('company', $data, CompanyProfileFormat::COMPANY_COLUMNS) as $column => $value) {
+            // Stejná pojistka jako PUT /api/suppliers/{id}: bez modulu Sklad profil sklad nezapne.
+            if (!$stockAvailable && str_starts_with($column, 'stock_')) {
+                if ($column === 'stock_enabled' && self::flag($value, $column)) {
+                    $this->warn('company', 'Sklad není na této instalaci dostupný, volba skladu přeskočena.');
+                }
+                continue;
+            }
             if ($column === 'stock_in_transit_from') {
                 if (!in_array($value, ['sent', 'confirmed'], true)) {
                     throw new CompanyProfileException('validation_failed', "stock_in_transit_from musí být 'sent' nebo 'confirmed'.");
