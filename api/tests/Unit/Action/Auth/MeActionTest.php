@@ -31,11 +31,11 @@ final class MeActionTest extends TestCase
     private function supplierAccess(): \MyInvoice\Service\Tenant\SupplierAccessResolver
     {
         $access = $this->createStub(\MyInvoice\Service\Tenant\SupplierAccessResolver::class);
-        $access->method('filterAllowedSupplierIds')->willReturnArgument(1);
+        $access->method('expiredMyeetSupplierIds')->willReturn([]);
         return $access;
     }
 
-    public function testProfileOmitsCompaniesRejectedByLoginPolicyAndKeepsTheUserProfile(): void
+    public function testProfileOmitsExpiredCompaniesAndKeepsTheUserProfile(): void
     {
         $statement = $this->createStub(\PDOStatement::class);
         $statement->method('fetchAll')->willReturn([['id' => 12]]);
@@ -47,7 +47,7 @@ final class MeActionTest extends TestCase
         $memberships = $this->createStub(UserSupplierRepository::class);
         $memberships->method('allowedSupplierIds')->willReturn([12]);
         $access = $this->createMock(\MyInvoice\Service\Tenant\SupplierAccessResolver::class);
-        $access->expects(self::once())->method('filterAllowedSupplierIds')->with(self::anything(), [12])->willReturn([]);
+        $access->expects(self::once())->method('expiredMyeetSupplierIds')->with(self::anything(), [12])->willReturn([12]);
         $role = new EffectiveRole(2, 'Synthetic staff', 'staff', true);
         $permissions = $this->createMock(PermissionResolver::class);
         $permissions->expects(self::never())->method('resolve');
@@ -68,6 +68,8 @@ final class MeActionTest extends TestCase
         self::assertSame([], $body['suppliers']);
         self::assertSame(0, $body['current_supplier_id']);
         self::assertSame(10, $body['user']['id']);
+        self::assertTrue($body['myeet_company_blocked']);
+        self::assertFalse($body['myeet_renewal_available']);
     }
 
     public function testTechnicalProfileDoesNotReadMembershipOrExposeCommercialOrTenantData(): void

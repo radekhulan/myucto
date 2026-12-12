@@ -19,6 +19,7 @@ use MyInvoice\Service\Accounting\Closing\AccrualDeferralService;
 use MyInvoice\Service\Accounting\Dimension\DimensionAccountMapService;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\PostingService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -98,6 +99,7 @@ final class DimensionAccountMapPostingTest extends TestCase
             if ($this->db->pdo()->inTransaction()) {
                 $this->db->pdo()->rollBack();
             }
+            EntryFormService::forgetShared($this->supplierId);
             $this->db->close();
         }
     }
@@ -108,6 +110,7 @@ final class DimensionAccountMapPostingTest extends TestCase
         $this->map->saveForValue($this->supplierId, $this->fve, [['synthetic_code' => '518', 'analytic_code' => '518.100']], $this->userId);
         $this->db->pdo()->prepare("INSERT INTO accounting_entry_form_history (supplier_id, valid_from, entry_form, created_by) VALUES (?, ?, 'single', ?)")
             ->execute([$this->supplierId, self::YEAR . '-01-01', $this->userId]);
+        EntryFormService::forgetShared($this->supplierId);
         $purchase = $this->purchase('F2-PREVIEW-REPLAY', [[1000.00, 210.00]]);
         $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $purchase, [], [], false, [0 => [$this->centerType => [
             ['value_id' => $this->fve, 'share' => 0.6],
