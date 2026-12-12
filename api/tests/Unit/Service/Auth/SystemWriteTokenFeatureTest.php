@@ -12,9 +12,9 @@ use PHPUnit\Framework\TestCase;
 final class SystemWriteTokenFeatureTest extends TestCase
 {
     #[DataProvider('instances')]
-    public function testFullWriteAvailabilityAndEffectiveFlag(string $url, array $api, bool $enabled): void
+    public function testFullWriteAvailabilityAndEffectiveFlag(string $url, array $api, bool $enabled, array $myeet = []): void
     {
-        $feature = new SystemWriteTokenFeature(new Config(['app' => ['url' => $url], 'api' => $api]));
+        $feature = new SystemWriteTokenFeature(new Config(['app' => ['url' => $url], 'api' => $api, 'myeet' => $myeet]));
 
         self::assertSame($enabled, $feature->isEnabled());
         self::assertSame($enabled, $feature->appliesTo([
@@ -32,7 +32,9 @@ final class SystemWriteTokenFeatureTest extends TestCase
         return [
             'MyEET with explicit opt-in' => ['https://eet.myucto.online', ['allow_system_write_tokens' => true], false],
             'MyEET with default options' => ['https://EET.MYUCTO.ONLINE./', [], false],
+            'MyEET sandbox on another host' => ['https://eet-sandbox.example.test', ['allow_system_write_tokens' => true], false, ['sale_managed' => true]],
             'standard installation default' => ['https://ucto.example.test', [], true],
+            'standard installation with MyEET defaults' => ['https://ucto.example.test', [], true, ['sale_managed' => false]],
             'standard installation disabled' => ['https://ucto.example.test', ['allow_system_write_tokens' => false], false],
         ];
     }
