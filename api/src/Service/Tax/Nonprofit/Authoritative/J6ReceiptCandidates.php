@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use PDO;
@@ -23,12 +24,20 @@ final readonly class J6ReceiptCandidates
         private J6SourceFilterScan $scan,
         private J6SourcePageContext $context,
         private NonprofitGiftElectionGuard $guard,
+        private DimensionPeriodGuard $periods,
     ) {}
 
     /**
      * @return array{rows: list<array<string,mixed>>, next: ?int}
      */
     public function page(J6DraftContext $draft, string $sourceId, ?string $title, int $after, int $limit): array
+    {
+        // Strážce čte potvrzenou historii stejně jako potvrzení (čtení aktuálního stavu jen v transakci), jako náhled obnovy.
+        return $this->periods->transaction(fn (): array => $this->read($draft, $sourceId, $title, $after, $limit));
+    }
+
+    /** @return array{rows: list<array<string,mixed>>, next: ?int} */
+    private function read(J6DraftContext $draft, string $sourceId, ?string $title, int $after, int $limit): array
     {
         $source = $this->sourceRow($draft, $sourceId);
         $page = $this->guard->receiptCandidates($draft->supplierId, $draft->periodId, $source, $title, $after, $limit);

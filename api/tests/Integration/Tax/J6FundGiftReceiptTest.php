@@ -1495,6 +1495,16 @@ final class J6FundGiftReceiptTest extends TestCase
      * přijetí téže analytiky fondu nejpozději v den zúčtování, ze kterého zbývá aspoň částka zúčtování, ne jinou analytiku,
      * pozdější období, stornované přijetí, cizí firmu ani (u daru) příděl ze zisku. Zbývající částka odečte čerpání potvrzených ostatních období.
      */
+    public function testReceiptCandidatesReadHistoryInTheirOwnTransaction(): void
+    {
+        // Požadavek HTTP nemá otevřenou transakci; čtení potvrzené historie ji vyžaduje (dřív 500 „Current assessment reads require a transaction“).
+        $receipt = $this->fundLineOf($this->entryOf($this->receive('2026-02-01', '1000.00')), 'credit');
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $page = $this->receiptCandidates(2026, $release, 'gift', true);
+        self::assertSame([$receipt], array_column($page['rows'], 'line_id'));
+        self::assertFalse($this->pdo->inTransaction(), 'Výběr transakci po sobě uzavře.');
+    }
+
     public function testReceiptCandidatesAreExactlyTheReceiptsConfirmationAccepts(): void
     {
         foreach (['911100' => 'Syntetický fond A', '911200' => 'Syntetický fond B'] as $code => $name) {
@@ -3118,13 +3128,17 @@ final class J6FundGiftReceiptTest extends TestCase
         return $container;
     }
 
-    /** @return array{rows: list<array<string,mixed>>, next: ?int} kandidáti na řádek přijetí pro řádek podkladu konceptu roku */
-    private function receiptCandidates(int $year, int $line, ?string $title): array
+    /**
+     * @param bool $outsideTransaction data testu se potvrdí a výběr běží bez otevřené transakce (jako požadavek HTTP)
+     * @return array{rows: list<array<string,mixed>>, next: ?int} kandidáti na řádek přijetí pro řádek podkladu konceptu roku
+     */
+    private function receiptCandidates(int $year, int $line, ?string $title, bool $outsideTransaction = false): array
     {
         $drafts = $this->container->get(J6AssessmentDraftService::class);
         $header = ['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE];
         $draft = $drafts->openCurrent($this->supplier, $this->periods[$year], $header, null, $this->actor);
         $draft = $drafts->resetCurrent($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $header, null, $this->actor);
+        if ($outsideTransaction) $this->pdo->commit();
         return $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class)->page(new J6DraftContext($this->supplier,
             $this->periods[$year], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']), 'line:' . $line, $title, 0, 100);
     }
