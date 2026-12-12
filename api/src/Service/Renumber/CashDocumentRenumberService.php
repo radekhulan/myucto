@@ -59,7 +59,7 @@ final class CashDocumentRenumberService extends AgendaRenumberService
         if ($stmt->fetchColumn() === false) {
             throw new \InvalidArgumentException('Pokladna nenalezena.');
         }
-        return ['register_id' => $registerId];
+        return ['register_id' => $registerId, 'internal_receipts' => in_array($scope['internal_receipts'] ?? false, [true, 1, '1'], true)];
     }
 
     protected function seriesPatterns(int $supplierId, array $scope): array
@@ -73,23 +73,27 @@ final class CashDocumentRenumberService extends AgendaRenumberService
     {
         $pdo = $this->db->pdo();
         $params = [$supplierId, (int) $scope['register_id'], $from, $to];
+        $series = ($scope['series_storage'] ?? null) === 'native' ? ' AND cd.number_series_id = ?' : '';
+        if ($series !== '') {
+            $params[] = $scope['number_series_id'];
+        }
         if ($forUpdate) {
             $pdo->prepare(
-                'SELECT id FROM cash_documents
-                  WHERE supplier_id = ? AND register_id = ? AND issue_date >= ? AND issue_date <= ? AND doc_number IS NOT NULL
-                  FOR UPDATE'
+                "SELECT cd.id FROM cash_documents cd
+                  WHERE cd.supplier_id = ? AND cd.register_id = ? AND cd.issue_date >= ? AND cd.issue_date <= ? AND cd.doc_number IS NOT NULL
+                    {$series} ORDER BY cd.id FOR UPDATE"
             )->execute($params);
         }
         $stmt = $pdo->prepare(
             "SELECT cd.id, cd.doc_number, cd.doc_type, cd.issue_date, cd.tax_date, cd.vat_mode, cd.status,
                     cd.partner_name, cd.description, cd.total_amount, cd.currency_code,
-                    cd.journal_entry_id, cd.reversal_entry_id,
+                    cd.journal_entry_id, cd.reversal_entry_id, cd.number_series_id,
                     EXISTS (SELECT 1 FROM payment_event_allocations a
                               JOIN eet_records r ON r.payment_event_id = a.payment_event_id AND r.supplier_id = a.supplier_id
                              WHERE a.cash_document_id = cd.id AND a.supplier_id = cd.supplier_id) AS eet
                FROM cash_documents cd
               WHERE cd.supplier_id = ? AND cd.register_id = ? AND cd.issue_date >= ? AND cd.issue_date <= ?
-                AND cd.doc_number IS NOT NULL
+                AND cd.doc_number IS NOT NULL {$series}
               ORDER BY cd.issue_date ASC, cd.id ASC"
         );
         $stmt->execute($params);
@@ -102,8 +106,8 @@ final class CashDocumentRenumberService extends AgendaRenumberService
                 'entry_ids'   => self::entryIds($r['journal_entry_id'], $r['reversal_entry_id']),
                 'keep_reason' => match (true) {
                     (bool) $r['eet']          => 'eet',
-                    $r['doc_type'] === 'in'   => 'cash_in',
                     $r['vat_mode'] === 'vat'  => 'vat_document',
+                    $r['doc_type'] === 'in' && (!$scope['internal_receipts'] || $scope['number_series_id'] === null) => 'cash_in',
                     default                   => null,
                 },
             ];

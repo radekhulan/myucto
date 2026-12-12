@@ -476,8 +476,8 @@ final class LedgerReportRepository
     public function accountCounterTotalsQuery(int $supplierId, int $accountId, string $from, string $to, bool $excludeClosing = false, bool $pairs = false, ?AccountStatementScope $scope = null): array
     {
         $scope ??= new AccountStatementScope();
-        if ($scope->filters !== []) {
-            throw new \LogicException('Součty podle protiúčtu filtry hlavní knihy nepodporují.');
+        if (isset($scope->filters['dimension'])) {
+            throw new \LogicException('Součty podle protiúčtu nepodporují filtr dimenze.');
         }
         $accountDefinitions = AccountDefinitionRepository::relation($to, $supplierId);
         // Klíč skupiny spárovaných řádků: dnes částka v zápisu, u jednoduchého zápisu dvojice
@@ -486,6 +486,7 @@ final class LedgerReportRepository
         $groupOuter = $pairs ? 'x.entry_id, x.pair_no, x.pair_amount' : 'x.entry_id, x.amount';
         $pairColumns = $pairs ? 'o.pair_no, CASE WHEN o.pair_no IS NULL THEN o.amount END AS pair_amount, ' : '';
         [$technicalSql, $technicalParams] = $this->technicalEntryFilter($from, $excludeClosing, $scope->openingDate);
+        [$filterSql, $filterParams] = $this->counterpartyFilter($scope->filters, 'e', correlated: true);
         // Jeden průchod řádky zápisů účtu, bez spojení řádku s protistranou: každý řádek zápisu
         // dostane okny součty vlastních řádků (podle účinné a zapsané strany) a z nich svůj díl.
         // CTE odkazované dvakrát MariaDB materializuje dvakrát, proto se na `counterpart`
@@ -516,11 +517,11 @@ final class LedgerReportRepository
             entries AS (
                 SELECT DISTINCT l.entry_id
                   FROM journal_entry_lines l
-                  JOIN journal_entries e ON e.id = l.entry_id
+                  JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
                   " . ($excludeClosing ? JournalTaxOrigin::join() : "") . "
                  WHERE l.supplier_id = ? AND e.posted_at IS NOT NULL
                    AND l.account_id IN (SELECT id FROM own_accounts)
-                   AND e.entry_date BETWEEN ? AND ?{$technicalSql}
+                   AND e.entry_date BETWEEN ? AND ?{$technicalSql}{$filterSql}
             ),
             -- Pořadí a index pevně: řádky hledáme jen pro zápisy účtu. Plánovač jinak
             -- staví rowid filtr nad celou firmou a na tisíci řádcích je to desetkrát pomalejší.
@@ -563,7 +564,7 @@ final class LedgerReportRepository
               FROM allocated x
          LEFT JOIN {$accountDefinitions} a ON a.id = x.account_id
              ORDER BY a.account_code IS NULL, a.account_code";
-        return [$sql, [$accountId, $scope->parentId($accountId), $supplierId, $from, $to, ...$technicalParams, $supplierId]];
+        return [$sql, [$accountId, $scope->parentId($accountId), $supplierId, $from, $to, ...$technicalParams, ...$filterParams, $supplierId]];
     }
 
     /**
@@ -1224,48 +1225,51 @@ final class LedgerReportRepository
      *
      * @param array{vendor?:string, client?:string, item?:string, dimension?:DimensionFilter, without_reversed?:array{from:string, to:string, supplier_id:int}} $filters
      * @param string $alias alias `journal_entries` v dotazu (vždy `e`)
+     * @param bool $correlated dohledání jednotlivého dokladu bez materializace poddotazu přes položky
      * @return array{0:string, 1:list<mixed>} SQL fragment (s vedoucím ' AND ...') + params
      */
-    private function counterpartyFilter(array $filters, string $alias): array
+    private function counterpartyFilter(array $filters, string $alias, bool $correlated = false): array
     {
         $sql = '';
         $params = [];
+        $lookup = $correlated ? '(' : 'EXISTS (';
+        $endLookup = $correlated ? 'LIMIT 1) = 1' : ')';
         if (!empty($filters['vendor'])) {
             $needle = '%' . self::escapeLike((string) $filters['vendor']) . '%';
-            $sql .= " AND ({$alias}.source_type = 'purchase_invoice' AND EXISTS (
+            $sql .= " AND ({$alias}.source_type = 'purchase_invoice' AND {$lookup}
                 SELECT 1 FROM purchase_invoices pi
                 JOIN clients v ON v.id = pi.vendor_id
                 WHERE pi.id = {$alias}.source_id AND pi.supplier_id = {$alias}.supplier_id
                   AND v.company_name LIKE ? ESCAPE '='
-            ))";
+            {$endLookup})";
             $params[] = $needle;
         }
         if (!empty($filters['client'])) {
             $needle = '%' . self::escapeLike((string) $filters['client']) . '%';
-            $sql .= " AND ({$alias}.source_type = 'invoice' AND EXISTS (
+            $sql .= " AND ({$alias}.source_type = 'invoice' AND {$lookup}
                 SELECT 1 FROM invoices i
                 JOIN clients c ON c.id = i.client_id
                 WHERE i.id = {$alias}.source_id AND i.supplier_id = {$alias}.supplier_id
                   AND c.company_name LIKE ? ESCAPE '='
-            ))";
+            {$endLookup})";
             $params[] = $needle;
         }
         if (!empty($filters['item'])) {
             $needle = '%' . self::escapeLike((string) $filters['item']) . '%';
             $sql .= " AND ((
-                {$alias}.source_type = 'invoice' AND EXISTS (
+                {$alias}.source_type = 'invoice' AND {$lookup}
                     SELECT 1 FROM invoice_items ii
                     JOIN invoices i2 ON i2.id = ii.invoice_id
                     WHERE ii.invoice_id = {$alias}.source_id AND i2.supplier_id = {$alias}.supplier_id
                       AND ii.description LIKE ? ESCAPE '='
-                )
+                {$endLookup}
             ) OR (
-                {$alias}.source_type = 'purchase_invoice' AND EXISTS (
+                {$alias}.source_type = 'purchase_invoice' AND {$lookup}
                     SELECT 1 FROM purchase_invoice_items pii
                     JOIN purchase_invoices pi2 ON pi2.id = pii.purchase_invoice_id
                     WHERE pii.purchase_invoice_id = {$alias}.source_id AND pi2.supplier_id = {$alias}.supplier_id
                       AND pii.description LIKE ? ESCAPE '='
-                )
+                {$endLookup}
             ))";
             $params[] = $needle;
             $params[] = $needle;

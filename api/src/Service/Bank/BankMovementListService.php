@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankPostingSuggestionRepository;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 
 /**
  * Stránkovaný přehled bankovních pohybů napříč účty a roky. Sdílí ho záložka
@@ -34,7 +35,7 @@ final class BankMovementListService
      * @param 'all'|'unposted'    $scope
      * @return array<string,mixed>
      */
-    public function list(int $supplierId, array $query, string $scope, bool $strictOwnership = false): array
+    public function list(int $supplierId, array $query, string $scope, bool $strictOwnership = false, ?DocumentListQuery $documentQuery = null): array
     {
         $page = max(1, (int) ($query['page'] ?? 1));
         $perPage = max(1, min(self::MAX_PER_PAGE, (int) ($query['per_page'] ?? 50)));
@@ -43,7 +44,7 @@ final class BankMovementListService
             $supplierId,
             $perPage,
             ($page - 1) * $perPage,
-            $this->filters($query, $scope, $doubleEntry) + ['strict_ownership' => $strictOwnership],
+            $this->filters($query, $scope, $doubleEntry) + ['strict_ownership' => $strictOwnership, 'document_list_query' => $documentQuery],
         );
         $txIds = array_map('intval', array_column($result['items'], 'id'));
         $postingByTx = $this->posting->transactionPostingInfo($supplierId, $txIds);
@@ -71,7 +72,7 @@ final class BankMovementListService
             'scope' => $scope,
             'years' => $this->suggestions->transactionYears($supplierId),
             'accounts' => $this->suggestions->transactionAccounts($supplierId),
-        ];
+        ] + (isset($result['insights']) ? ['insights' => $result['insights']] : []);
     }
 
     /**
@@ -82,9 +83,9 @@ final class BankMovementListService
      * @param 'all'|'unposted'    $scope
      * @return array{ids:list<int>, total:int}
      */
-    public function listIds(int $supplierId, array $query, string $scope, int $limit): array
+    public function listIds(int $supplierId, array $query, string $scope, int $limit, ?DocumentListQuery $documentQuery = null): array
     {
-        return $this->suggestions->listIds($supplierId, $this->filters($query, $scope, $this->isDoubleEntry($supplierId)), $limit);
+        return $this->suggestions->listIds($supplierId, $this->filters($query, $scope, $this->isDoubleEntry($supplierId)) + ['document_list_query' => $documentQuery], $limit);
     }
 
     /**

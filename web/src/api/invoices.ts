@@ -1,3 +1,4 @@
+import type { DocumentListFilterParams, DocumentListInsights } from './documentList'
 import type { PartnerDocumentCheck } from './partnerIdentity'
 import type { EntityTag } from './entityTags'
 import type { WorkReportBillingSnapshot, WorkReportBillingPreview } from './workReportBilling'
@@ -1019,7 +1020,7 @@ export interface InvoicePayloadTextItem {
  */
 export type OssReviewScope = 'any' | 'oss' | 'domestic'
 
-export interface ListFilters {
+export interface ListFilters extends DocumentListFilterParams {
   tag_ids?: string
   include_tags?: boolean
   include_vat_classification?: boolean
@@ -1182,7 +1183,7 @@ export const invoicesApi = {
     if (filters.include_vat_breakdown) params['filter[include_vat_breakdown]'] = 1
     if (filters.include_posting_accounts) params['filter[include_posting_accounts]'] = 1
     if (filters.include_dimensions) params['filter[include_dimensions]'] = 1
-    return api.get<{ data: MonthGroup[]; meta: InvoiceListMeta }>('/invoices', { params }).then(r => r.data)
+    return api.get<{ data: MonthGroup[]; meta: InvoiceListMeta; insights?: DocumentListInsights }>('/invoices', { params }).then(r => r.data)
   },
 
   /**

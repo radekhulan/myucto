@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
+import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
+import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
+import DocumentListFilterFooter from '@/components/document-list/DocumentListFilterFooter.vue'
+import DocumentListColumnFilter from '@/components/document-list/DocumentListColumnFilter.vue'
+import DocumentListCellFilter from '@/components/document-list/DocumentListCellFilter.vue'
+import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
+import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import { documentWorkQuery, withoutDocumentWorkQuery } from '@/composables/documentAppearancePreferences'
+import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
@@ -18,6 +28,7 @@ import {
   type ImportBatch,
 } from '@/api/purchaseInvoices'
 import { formatMoney, formatMoneyWhole, formatUnitPrice, formatDate, formatMonth, formatNumber, taxDateClass } from '@/composables/useFormat'
+import PurchasePaymentRegistryBadge from '@/components/clients/PurchasePaymentRegistryBadge.vue'
 import { useRowLink } from '@/composables/useRowLink'
 import { useListNavigationSource } from '@/composables/useListNavigation'
 import { useToast } from '@/composables/useToast'
@@ -71,6 +82,12 @@ import DateInput from '@/components/ui/DateInput.vue'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
+const companyFilterOpen = ref(false)
+const documentFilters = useDocumentListFilters('purchase')
+const filterColumn: Record<string, string> = { client: 'partner', vendor: 'partner', type: 'kind', issue_date: 'issued', tax_date: 'tax',
+  received_at: 'received', due_date: 'due', payment_vs: 'variable_symbol', balance: 'payable', paid_amount: 'paid' }
+const fetchDocumentInsights: FetchDocumentListInsights = options => purchaseInvoicesApi.listGrouped({ ...listParams(), page: 1, per_page: 5, ...options }).then(result => result.insights)
+const documentInsightContext = computed(() => JSON.stringify(listParams()))
 const supplierStore = useSupplierStore()
 const dimensions = useDimensions()
 // Hromadné účtování a filtr zaúčtování jsou dostupné jen v podvojném účetnictví.
@@ -242,6 +259,8 @@ function clearAllFilters() {
 // Chipy hledání nenesou, takže se ruší zvlášť — jinak by tlačítko v prázdném
 // stavu po hledání zdánlivě nic neudělalo.
 function clearFiltersAndSearch() {
+  documentFilters.setFromQuery('')
+  documentFilters.setDimension([], true)
   clearAllFilters()
   search.value = ''
 }
@@ -293,6 +312,7 @@ const rowIndexById = computed(() => {
 })
 
 const { activeIndex } = useListKeyboard({
+  enabled: () => workTable.value,
   count: () => flatRows.value.length,
   open: (i) => { const inv = flatRows.value[i]; if (inv) openInvoice(inv) },
   toggle: (i) => { const inv = flatRows.value[i]; if (inv) toggleSelected(inv.id) },
@@ -511,12 +531,13 @@ onMounted(async () => {
   purchaseInvoicesApi.listImportBatches().then(b => { importBatches.value = b }).catch(() => {})
   // Číselník dimenzí pro popisek chipu filtru; při vypnutých dimenzích nic nenačte.
   dimensions.load().catch(() => { /* chip ukáže #id */ })
-  if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
+  if (Object.keys(withoutDocumentWorkQuery(route.query)).length === 0 && await saved.applyDefaultIfAny()) return
   loadFiltersFromQuery(route.query)
   load()
 })
 
 function loadFiltersFromQuery(q: typeof route.query) {
+  documentFilters.setFromQuery(q.advanced_filter)
   overdueOnly.value = q.overdue === '1' || q.overdue === 'true'
   unpaidOnly.value  = q.unpaid === '1' || q.unpaid === 'true'
   unpaidAsOf.value  = typeof q.unpaid_as_of === 'string' ? q.unpaid_as_of : ''
@@ -555,6 +576,7 @@ function loadFiltersFromQuery(q: typeof route.query) {
 
 function buildQuery(): Record<string, string> {
   const q: Record<string, string> = {}
+  if (documentFilters.serialized.value) q.advanced_filter = documentFilters.serialized.value
   if (statusFilter.value) q.status = statusFilter.value
   if (kindFilter.value) q.kind = kindFilter.value
   // Výchozí jsou všechny roky a do URL nepatří; starý odkaz year=all se čte dál.
@@ -588,20 +610,20 @@ function buildQuery(): Record<string, string> {
 let suppressUrlSync = false
 function syncFiltersToUrl() {
   if (suppressUrlSync) return
-  router.replace({ query: buildQuery() })
+  router.replace({ query: { ...buildQuery(), ...documentWorkQuery(route.query) } })
 }
 
 function applyQueryToPage(q: Record<string, string>) {
   suppressUrlSync = true
   loadFiltersFromQuery(q)
-  router.replace({ query: q })
+  router.replace({ query: { ...q, ...documentWorkQuery(route.query) } })
   setTimeout(() => { suppressUrlSync = false }, 0)
   load()
 }
 
 watch([statusFilter, kindFilter, yearFilter, monthFilter, dateFrom, dateTo,
        overdueOnly, unpaidOnly, unpaidAsOf, unmatchedOnly, paidShortfallOnly, needsReviewOnly, approvalFilter, paymentOrderedFilter, bookedFilter, structuredSourceFilter, visualDocumentFilter,
-       currencyFilter, vendorFilter, projectFilter, importBatchFilter, dimensionValueIds, dimensionDescendants], () => {
+       currencyFilter, vendorFilter, projectFilter, importBatchFilter, dimensionValueIds, dimensionDescendants, documentFilters.requestKey], () => {
   syncFiltersToUrl()
   load()
 })
@@ -639,6 +661,7 @@ watch(() => route.query, (newQ) => {
     importBatchFilter.value = ''
     if (dimensionValueIds.value.length) dimensionValueIds.value = []
     dimensionDescendants.value = true
+    documentFilters.setFromQuery('')
     search.value = ''
     // Uvolnit po flush (watch effects)
     setTimeout(() => { suppressUrlSync = false }, 0)
@@ -741,6 +764,7 @@ const purchaseBook = useBookDownloadActions({
 })
 function listParams(): PurchaseListParams {
   return {
+    ...documentFilters.queryParams(),
     status:        statusFilter.value || undefined,
     document_kind: kindFilter.value   || undefined,
     year:          yearFilter.value   || undefined,
@@ -1133,6 +1157,17 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
   bar?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.click()
   if (reveal) bar?.scrollIntoView?.({ block: 'start' })
 }
+const workTable = ref(true)
+const workView = ref<InstanceType<typeof DocumentWorkView>>()
+const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
+  id: inv.id,
+  number: inv.varsymbol || inv.vendor_invoice_number || '#' + inv.id,
+  partner: inv.vendor_company_name,
+  date: formatDate(inv.tax_date || inv.issue_date),
+  amount: formatMoney(inv.total_with_vat, inv.currency),
+  status: t(`purchase_invoice.status.${inv.status}`),
+  to: { name: auth.canWrite('purchase_invoices') && inv.status === 'draft' && !inv.locked?.is_locked ? 'purchase-invoice-edit' : 'purchase-invoice-detail', params: { id: inv.id } },
+})))
 </script>
 
 <template>
@@ -1168,7 +1203,7 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
         </button>
         <ActionBar v-if="bulk.canUse.value || auth.canRead('purchase_invoices')" :actions="headerActions" data-test="purchase-more-actions" />
         <RouterLink
-          v-if="auth.canWrite('purchase_invoices.create') || auth.isDemo"
+          v-if="workTable && (auth.canWrite('purchase_invoices.create') || auth.isDemo)"
           to="/purchase-invoices/new"
           :class="[btnFilled('primary'), 'max-md:order-first max-md:flex-1 max-md:justify-center max-md:h-10']"
         >
@@ -1180,7 +1215,7 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
 
     <!-- Hromadné akce v plovoucí liště u spodní hrany — u výběru řádků, ne
          v hlavičce mimo zorné pole (viz BulkActionBar). -->
-    <BulkActionBar :count="selectedIds.length" @clear="selectedIds = []">
+    <BulkActionBar v-if="workTable" :count="selectedIds.length" @clear="selectedIds = []">
         <button v-if="(selectedIds.length > 0) && auth.canWrite('purchase_invoices.payment_orders') && !auth.isClientRole"
           @click="goToPaymentOrder"
           :class="btnOutline('primary')">
@@ -1289,8 +1324,10 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
 
     <!-- ═══ Filtry v boxu ═══ -->
     <FilterBar
-      :active-count="activeFilterCount"
+      :active-count="activeFilterCount + documentFilters.conditionCount.value + Number(Boolean(documentFilters.dimension.value?.ids.length))"
       collapsible
+      inline-mobile-actions
+      class="relative"
       :chips="filterChips"
       @clear="clearFilter"
       @clear-all="clearAllFilters"
@@ -1448,19 +1485,31 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
             {{ t('purchase_invoice.filters.show_results', { count: total }) }}
           </button>
         </div>
+        <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
-        <SavedFiltersMenu :ctrl="saved" />
-        <button type="button" :class="btnOutline('neutral')" :title="groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly')" @click="toggleGrouping">
+        <SavedFiltersMenu :ctrl="saved" compact-mobile />
+        <button v-if="workTable" type="button" :class="btnOutline('neutral')" :title="groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly')" @click="toggleGrouping">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           <span class="max-md:hidden">{{ groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly') }}</span><span class="hidden max-md:inline">{{ groupByMonth ? t('invoice.view_continuous_short') : t('invoice.view_monthly') }}</span>
         </button>
-        <ColumnPicker :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
-        <TableColorsMenu :ctrl="tbl" :colors="colors" />
-        <DensityToggle class="hidden md:block" :ctrl="tbl" />
+        <ColumnPicker v-if="workTable" :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
+        <TableColorsMenu v-if="workTable" :ctrl="tbl" :colors="colors" />
+        <DensityToggle v-if="workTable" class="hidden md:block" :ctrl="tbl" />
+        <DocumentWorkMenu page="purchase-invoices" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+      </template>
+      <template #below>
+        <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+          :show-actions="false" v-model:company-open="companyFilterOpen" />
       </template>
     </FilterBar>
 
     <!-- ═══ Loading / Error / Empty / Data ═══ -->
+    <DocumentWorkView ref="workView" page="purchase-invoices" :loading="loading" :get-rows="() => workRows"
+      :route-names="['purchase-invoice-new', 'purchase-invoice-edit', 'purchase-invoice-detail']"
+      :new-to="auth.canWrite('purchase_invoices.create') || auth.isDemo ? { name: 'purchase-invoice-new' } : undefined"
+      :next-page="page < pages ? () => load(false) : undefined" @saved="refreshLoadedPages().catch(() => undefined)"
+      @table-mode="workTable = $event" />
+    <div v-show="workTable" class="contents">
     <div v-if="loading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
       <TableSkeleton :rows="6" :cols="7" />
     </div>
@@ -1470,7 +1519,7 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
     </div>
 
     <div v-else-if="!groups.length" class="bg-surface border border-neutral-200 rounded-lg shadow-sm">
-      <EmptyState v-if="search || activeFilterCount" variant="filtered"
+      <EmptyState v-if="search || activeFilterCount || documentFilters.serialized.value || documentFilters.dimension.value?.ids.length" variant="filtered"
         :title="t('purchase_invoice.empty_filtered')"
         :cta="t('common.empty_state.clear_filters')" @action="clearFiltersAndSearch" />
       <EmptyState v-else icon="inbox"
@@ -1521,7 +1570,9 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
                     <th v-if="['kh', 'dimensions', 'vat_classification', 'vat_return_lines', 'document_tags'].includes(c.key)" scope="col" class="py-2 px-3 text-xs uppercase tracking-wide font-medium text-neutral-500 text-left" v-bind="columnDrag.headerAttrs(c.key)"><ColumnDragHandle /> {{ t(c.labelKey) }}</th>
                     <SortableTh v-else v-bind="columnDrag.headerAttrs(c.key)" reorderable :label="t(c.labelKey)" :sort-key="c.key" :sort="tbl.sort.value"
                       :align="['amount', 'exchange_rate', 'base', 'vat', 'balance', 'paid_amount', 'remaining_amount'].includes(c.key) ? 'right' : 'left'"
-                      @toggle="onSortToggle" />
+                      @toggle="onSortToggle">
+                      <template #trailing><DocumentListColumnFilter :controller="documentFilters" :field="filterColumn[c.key] ?? c.key" /></template>
+                    </SortableTh>
                   </template>
                   <th class="px-1 py-2 w-8">
                     <button v-if="tbl.sort.value" type="button" class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-200 hover:text-neutral-800"
@@ -1562,7 +1613,12 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
                     </RouterLink>
                   </td>
                   <td v-else-if="c.key === 'vendor'" :data-custom-color="!!colors.color('vendor')" :style="colors.cellStyle('vendor')" class="px-3 py-2.5">
-                    <div class="font-medium text-neutral-900 truncate max-w-[15rem]" :title="inv.vendor_company_name">{{ inv.vendor_company_name }}</div>
+                    <DocumentListCellFilter :controller="documentFilters" field="partner" :value="inv.vendor_company_name">
+                      <div class="flex min-w-0 items-center gap-1.5">
+                        <PurchasePaymentRegistryBadge :check="inv.payment_registry_check" />
+                        <span class="truncate font-medium text-neutral-900 max-w-[15rem]" :title="inv.vendor_company_name">{{ inv.vendor_company_name }}</span>
+                      </div>
+                    </DocumentListCellFilter>
                   </td>
                   <td v-else-if="c.key === 'vendor_ic'" :data-custom-color="!!colors.color('vendor_ic')" :style="colors.cellStyle('vendor_ic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.vendor_ic || '—' }}</td>
                   <td v-else-if="c.key === 'vendor_dic'" :data-custom-color="!!colors.color('vendor_dic')" :style="colors.cellStyle('vendor_dic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.vendor_dic || '—' }}</td>
@@ -1786,6 +1842,7 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
                         <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"/>
                       </svg>
                     </span>
+                    <PurchasePaymentRegistryBadge :check="inv.payment_registry_check" />
                     <span class="truncate max-md:whitespace-normal max-md:line-clamp-2 max-md:break-words" data-test="card-vendor-name">{{ inv.vendor_company_name }}</span>
                   </div>
                   <div class="font-mono text-sm whitespace-nowrap" :data-custom-color="!!colors.color('amount')" :style="colors.cellStyle('amount')">
@@ -1862,6 +1919,9 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
       </div>
     </div>
     <ListLoadingSpinner :show="loading || loadingMore" />
+    <DocumentListFilterFooter :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+      :context-key="documentInsightContext" :selected-ids="selectedIds" />
+    </div>
     <JournalSourceDrawer v-if="previewInvoiceId" :purchase-invoice-id="previewInvoiceId" @close="previewInvoiceId = null"
       @focus-entry="id => router.push({ name: 'accounting-journal', query: { entry_id: String(id) } })" />
     <ExtractionReviewModal v-if="reviewIds" :invoice-ids="reviewIds" @close="onReviewClosed" />

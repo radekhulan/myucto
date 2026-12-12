@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, reactive, computed, watch, useId, nextTick, onBeforeUnmount } from 'vue'
+import { ref, onMounted, reactive, computed, provide, watch, useId, nextTick, onBeforeUnmount } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
+import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
+import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
+import { documentWorkId, documentWorkQuery } from '@/composables/documentAppearancePreferences'
+import { useDocumentWorkRecord } from '@/composables/useDocumentWorkRecord'
+import { documentWorkEditorKey, type DocumentWorkEditorHost } from '@/composables/useDocumentWorkEditor'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useAdaptiveTableRows } from '@/composables/useAdaptiveTableRows'
@@ -17,6 +24,12 @@ import {
   type JournalFilters,
 } from '@/api/accounting'
 import { usePaneDom } from '@/composables/usePaneDom'
+import { useDocumentListFilters, type DocumentListFilterParams, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
+import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
+import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
+import DocumentListFilterFooter from '@/components/document-list/DocumentListFilterFooter.vue'
+import DocumentListColumnFilter from '@/components/document-list/DocumentListColumnFilter.vue'
+import DocumentListCellFilter from '@/components/document-list/DocumentListCellFilter.vue'
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
@@ -68,6 +81,7 @@ import DimensionReportFilters from '@/components/dimensions/DimensionReportFilte
 import { dimensionFilterChip, dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
 import VatBreakdownCell from '@/components/ui/VatBreakdownCell.vue'
 import { useDimensions } from '@/composables/useDimensions'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -76,12 +90,41 @@ const route = useRoute()
 const router = useRouter()
 const pageId = useId()
 const paneDom = usePaneDom()
+const workView = ref<InstanceType<typeof DocumentWorkView>>()
+const workTable = ref(true)
+const workSelection = computed(() => documentWorkId(route.query))
+const preferredWorkEntryId = computed(() => entryIdFilter.value || expandedIds.value.at(-1))
+const [DefineJournalDetail, ReuseJournalDetail] = createReusableTemplate<{ entry: JournalEntryDetail; appearanceInHeader?: boolean }>()
+const tableEditors = new Set<Parameters<DocumentWorkEditorHost['attach']>[0]>()
+provide(documentWorkEditorKey, {
+  attach(editor) {
+    tableEditors.add(editor)
+    return () => { tableEditors.delete(editor) }
+  },
+  afterSave: () => {},
+})
+let removeTableGuard: (() => void) | undefined
+onMounted(() => {
+  removeTableGuard = router.beforeEach?.((to, from) => {
+    if (!workTable.value
+      || (to.path === from.path && !['split', 'form'].includes(documentWorkQuery(to.query).work_view ?? ''))) return true
+    const editors = [...tableEditors]
+    return !editors.some(editor => editor.busy())
+      && (!editors.some(editor => editor.dirty()) || window.confirm(t('common.document_work.discard')))
+  })
+})
+onBeforeUnmount(() => removeTableGuard?.())
 let initialized = false
 let disposed = false
 let focusSeq = 0
 let focusPending = false
 onBeforeUnmount(() => { disposed = true; ++focusSeq; ++loadSeq })
 const dims = useDimensions()
+const { control: detailDensityControl, density: detailDensity, compact: compactDetail } = useDocumentDensity('journal-detail')
+const companyFilterOpen = ref(false)
+const documentFilters = useDocumentListFilters('journal')
+const summaryOpen = ref(false)
+const journalColumnFields: Readonly<Record<string, string>> = { date: 'entry_date', document_no: 'number', description: 'description', document_date: 'issued', amount: 'journal_amount' }
 
 const entries = ref<JournalEntry[]>([])
 const periods = ref<AccountingPeriod[]>([])
@@ -116,7 +159,15 @@ const detailViewportStyle = computed(() => listBoxWidth.value > 48
 const total = ref(0)
 const perPage = ref(50)
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage.value)))
-useScrollLoadMore(loadMoreTarget, () => !loading.value && !loadingMore.value && page.value < totalPages.value, () => load(false))
+const workRows = computed<DocumentWorkRow[]>(() => entries.value.map(entry => ({
+  id: entry.id,
+  number: [entry.document_no || `#${entry.id}`, entry.description].filter(Boolean).join(' · '),
+  partner: entry.partner_name,
+  date: formatDate(entry.entry_date),
+  amount: formatMoney(entry.amount),
+  status: t(entry.reversed_by ? 'accounting.journal.reversed_badge' : entry.posted_at ? 'accounting.journal.posted' : 'accounting.journal.draft'),
+})))
+useScrollLoadMore(loadMoreTarget, () => workTable.value && !loading.value && !loadingMore.value && page.value < totalPages.value, () => load(false))
 
 const filters = reactive({
   document_no: '',
@@ -190,8 +241,14 @@ const sourceIdFilter = ref<number | ''>('')
 const entryIdFilter = ref<number | ''>('')
 
 /** Filtr seznamu tak, jak jde na `GET /accounting/journal` (bez stránkování, řazení a sloupců). */
-function listFilters(): JournalFilters {
+function listFilters(options?: DocumentListFilterParams): JournalFilters {
+  const documentQuery = documentFilters.queryParams(options)
+  if (sourceIdFilter.value || entryIdFilter.value) {
+    delete documentQuery.global_dimension_value_id
+    delete documentQuery.global_dimension_descendants
+  }
   return {
+    ...documentQuery,
     document_no: filters.document_no || undefined,
     period_id: filters.period_id || undefined,
     date_from: filters.date_from || undefined,
@@ -215,6 +272,16 @@ function listFilters(): JournalFilters {
 }
 
 // ── Výběr řádků a hromadné akce ────────────────────────────────────────────
+const appliedListFilters = ref<JournalFilters | null>(null)
+const fetchDocumentInsights: FetchDocumentListInsights = options => {
+  const request = { ...appliedListFilters.value, ...options, page: 1, per_page: 1 }
+  if (request.source_id || request.entry_id) {
+    delete request.global_dimension_value_id
+    delete request.global_dimension_descendants
+  }
+  return accountingApi.listJournal(request).then(result => result.insights)
+}
+const documentInsightContext = computed(() => JSON.stringify([requestSupplierId(), appliedListFilters.value]))
 const selectedIds = ref<number[]>([])
 const bulk = useListBulkActions({
   target: 'journal_entry',
@@ -226,10 +293,12 @@ const bulk = useListBulkActions({
 // v „…" a seznam jinak zůstane čistý.
 const bulkMode = ref(false)
 const bulkActive = computed(() => bulk.canUse.value && bulkMode.value)
+const selectionActive = computed(() => bulkActive.value || summaryOpen.value)
 function setBulkMode(on: boolean) {
   bulkMode.value = on
-  if (!on) selectedIds.value = []
+  if (!on && !summaryOpen.value) selectedIds.value = []
 }
+watch(selectionActive, active => { if (!active) selectedIds.value = [] })
 const headerActions = computed<ActionItem[]>(() => [
   {
     key: 'document-list',
@@ -247,7 +316,10 @@ const headerActions = computed<ActionItem[]>(() => [
     tier: 'overflow',
     variant: 'neutral',
     show: bulk.canUse.value,
-    run: () => setBulkMode(!bulkMode.value),
+    run: async () => {
+      if (!bulkMode.value && !workTable.value) await workView.value?.changeMode('table')
+      if (workTable.value) setBulkMode(!bulkMode.value)
+    },
   },
   { ...bulk.menuItem.value, show: bulkActive.value },
 ])
@@ -266,9 +338,14 @@ async function onBulkChanged() {
 }
 
 let loadSeq = 0
+let loadedAdvancedKey = ''
+watch(documentFilters.requestKey, key => {
+  if (initialized && key !== loadedAdvancedKey && !focusPending) applyFilters()
+})
 async function load(reset = true): Promise<boolean> {
   if (!reset && (loading.value || loadingMore.value || page.value >= totalPages.value)) return false
   const seq = ++loadSeq
+  loadedAdvancedKey = documentFilters.requestKey.value
   const supplierId = requestSupplierId()
   if (reset) {
     loading.value = true
@@ -278,10 +355,11 @@ async function load(reset = true): Promise<boolean> {
     loadingMore.value = true
     page.value++
   }
+  const requestFilters = listFilters()
   try {
     const r = await accountingApi.listJournal({
       page: page.value,
-      ...listFilters(),
+      ...requestFilters,
       sort_key: tbl.sort.value?.key,
       sort_dir: tbl.sort.value?.dir,
       include_vat_breakdown: tbl.isVisible('vat_breakdown'),
@@ -292,7 +370,10 @@ async function load(reset = true): Promise<boolean> {
     })
     if (seq !== loadSeq || disposed || supplierId !== requestSupplierId()) return false
     entries.value = reset ? r.items : [...entries.value, ...r.items]
-    if (reset) selectedIds.value = []
+    if (reset) {
+      selectedIds.value = []
+      appliedListFilters.value = requestFilters
+    }
     total.value = r.total
     perPage.value = r.per_page
     return true
@@ -334,6 +415,7 @@ function onPeriodChange() {
   applyFilters()
 }
 function resetFilters() {
+  documentFilters.setFromQuery(null)
   filters.document_no = ''
   filters.period_id = ''
   filters.date_from = ''
@@ -386,6 +468,7 @@ function buildQuery(): Record<string, string> {
     q.dimension_value_id = dimensionValueIdsParam(filters.dimension_value_ids) as string
     if (!filters.dimension_descendants) q.dimension_descendants = '0'
   }
+  if (documentFilters.serialized.value) q.advanced_filter = documentFilters.serialized.value
   return q
 }
 
@@ -398,10 +481,11 @@ function buildQuery(): Record<string, string> {
 let suppressUrlSync = false
 function syncFiltersToUrl() {
   if (suppressUrlSync) return
-  void router.replace({ query: buildQuery() })
+  void router.replace({ query: { ...buildQuery(), ...documentWorkQuery(route.query) } })
 }
 
 function hydrateFilters(q: Record<string, unknown>) {
+  documentFilters.setFromQuery(q.advanced_filter)
   const value = (key: string) => typeof q[key] === 'string' ? q[key] : ''
   const numberValue = (key: string): number | '' => {
     const parsed = Number(value(key))
@@ -441,7 +525,7 @@ function applyQueryToPage(q: Record<string, string>) {
   // „klik z menu" a hned se zase zrušil).
   suppressUrlSync = true
   setTimeout(() => { suppressUrlSync = false }, 0)
-  void router.replace({ query: q })
+  void router.replace({ query: { ...q, ...documentWorkQuery(route.query) } })
   hydrateFilters(q)
   applyFilters()
 }
@@ -539,7 +623,7 @@ watch(() => route.query, (q) => {
  * případě znovu nespustí, takže bez tohohle watcheru by odkaz mířící z deníku do
  * deníku jen přepsal adresu a jinak neudělal nic.
  */
-watch(() => [route.query.entry_id, route.query.source_type, route.query.source_id], async ([raw]) => {
+watch([() => route.query.entry_id, () => route.query.source_type, () => route.query.source_id], async ([raw]) => {
   const pending = focusPending
   focusPending = false
   ++focusSeq
@@ -602,7 +686,8 @@ function onListScroll(event: Event) {
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240
     && !loading.value && !loadingMore.value && page.value < totalPages.value) void load(false)
 }
-watch(() => [tbl.isVisible('vat_breakdown'), tbl.isVisible('debit_accounts'), tbl.isVisible('credit_accounts'), tbl.isVisible('dimensions'), tbl.isVisible('note'), tbl.isVisible('documents')], () => { if (entries.value.length) load() })
+watch(['vat_breakdown', 'debit_accounts', 'credit_accounts', 'dimensions', 'note', 'documents'].map(key => () => tbl.isVisible(key)),
+  () => { if (entries.value.length) void load() })
 function postingAccounts(entry: JournalEntry, side: 'debit' | 'credit'): string {
   return [...new Set(entry.posting_lines?.filter(line => line.side === side).map(line => line.account_code) ?? [])].join(', ') || '—'
 }
@@ -672,29 +757,9 @@ function onViewClick(f: SavedFilter) {
 // ── Export PDF/XLSX (audit 2026-07) — respektuje AKTUÁLNĚ aplikované filtry ────
 const exporting = ref(false)
 function exportQueryParams(): Record<string, string | number> {
-  const q: Record<string, string | number> = {}
-  if (filters.document_no) q.document_no = filters.document_no
-  if (filters.period_id !== '') q.period_id = filters.period_id
-  if (filters.date_from) q.date_from = filters.date_from
-  if (filters.date_to) q.date_to = filters.date_to
-  if (filters.source_type) q.source_type = filters.source_type
-  if (sourceIdFilter.value) q.source_id = sourceIdFilter.value
-  if (filters.posted) q.posted = filters.posted === 'posted' ? '1' : '0'
-  if (filters.reversal) q.reversal = filters.reversal
-  if (filters.automation) q.automation = filters.automation
-  if (filters.q) q.q = filters.q
-  if (filters.account_from) q.account_from = filters.account_from
-  if (filters.account_to) q.account_to = filters.account_to
-  if (filters.amount_from !== '') q.amount_from = filters.amount_from
-  if (filters.amount_to !== '') q.amount_to = filters.amount_to
-  if (filters.integrity) q.integrity = filters.integrity
-  if (filters.pair_status) q.pair_status = filters.pair_status
-  if (filters.dimension_value_ids.length > 0) {
-    q.dimension_value_id = dimensionValueIdsParam(filters.dimension_value_ids) as string
-    if (!filters.dimension_descendants) q.dimension_descendants = 0
-  }
-  return q
+  return journalListFilterParams(listFilters())
 }
+
 async function exportFile(format: 'pdf' | 'xlsx') {
   exporting.value = true
   try {
@@ -897,6 +962,11 @@ async function submitRepostPair() {
 const expandedIds = ref<number[]>([])
 const details = ref<Record<number, JournalEntryDetail>>({})
 const detailLoadingIds = ref<number[]>([])
+const { record: workEntry, pending: workEntryLoading, refresh: refreshWorkEntry } = useDocumentWorkRecord(
+  computed(() => Object.values(details.value)),
+  async id => reactive(await accountingApi.getEntry(id)),
+  () => requestSupplierId() ?? '',
+)
 
 const euroBalance = ref<{ line: SaldoSettlementLine; accountName: string; supplierId: string } | null>(null)
 const adoptedEuroBalances = ref<Record<number, number>>({})
@@ -955,6 +1025,7 @@ function collapseAll() {
   expandedIds.value = []
   details.value = {}
   detailLoadingIds.value = []
+  refreshWorkEntry()
 }
 
 async function toggleExpand(entry: JournalEntry) {
@@ -978,9 +1049,10 @@ async function toggleExpand(entry: JournalEntry) {
 // Pohyb po zápisech klávesnicí (šipky, j/k), Enter rozbalí detail, x označí zápis
 // pro hromadné akce, jsou-li zapnuté.
 const { activeIndex } = useListKeyboard({
+  enabled: () => workTable.value,
   count: () => entries.value.length,
   open: (i) => { const e = entries.value[i]; if (e) void toggleExpand(e) },
-  toggle: (i) => { const e = entries.value[i]; if (e && bulkActive.value) toggleSelected(e.id) },
+  toggle: (i) => { const e = entries.value[i]; if (e && selectionActive.value) toggleSelected(e.id) },
   clear: () => { selectedIds.value = [] },
 })
 function onRowClick(entry: JournalEntry, index: number) {
@@ -1042,8 +1114,7 @@ async function deleteEntry(entry: JournalEntryDetail) {
           ? 'accounting.journal.manual_deleted'
           : 'accounting.journal.deleted'
     toast.success(t(successKey))
-    collapseAll()
-    await load()
+    await reloadAfterRemoval(entry.id)
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
   }
@@ -1074,8 +1145,7 @@ async function deleteEntryPair(entry: JournalEntryDetail) {
   try {
     if (await lockedAck.run(ack => accountingApi.deleteEntryReversalPair(entry.id, ack)) === null) return
     toast.success(t('accounting.journal.pair_deleted'))
-    collapseAll()
-    await load()
+    await reloadAfterRemoval(entry.id)
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
   }
@@ -1083,7 +1153,7 @@ async function deleteEntryPair(entry: JournalEntryDetail) {
 
 /** Sync editovaného description zpět do řádku listu i do detailu (Epic F7). */
 function onDescriptionUpdated(entryId: number, description: string, rowVersion: number) {
-  const d = details.value[entryId]
+  const d = details.value[entryId] ?? (workEntry.value?.id === entryId ? workEntry.value : null)
   if (d) {
     d.description = description
     d.row_version = rowVersion
@@ -1139,6 +1209,7 @@ async function focusEntry(entryId: number): Promise<boolean> {
     return false
   }
   if (!current()) return true
+  documentFilters.setFromQuery(null)
   filters.document_no = ''
   filters.period_id = ''
   filters.source_type = ''
@@ -1177,7 +1248,25 @@ async function focusEntry(entryId: number): Promise<boolean> {
 
 /** Proklik na stornující zápis. */
 async function openReversal(id: number) {
+  if (!workTable.value) { await selectWorkEntry(id); return }
   if (!await focusEntry(id)) toast.error(t('common.error'))
+}
+
+async function selectWorkEntry(id: number | null, replace = false) {
+  const view = workView.value?.mode
+  if (!view || view === 'table') return
+  const destination = id === null ? undefined : String(id)
+  if (route.query.work_document === destination) return
+  const location = { query: { ...route.query, work_view: view, work_document: destination } }
+  const failure = await (replace ? router.replace(location) : router.push(location))
+  if (!failure) sourceDrawerEntryId.value = null
+}
+
+async function reloadAfterRemoval(id: number) {
+  collapseAll()
+  if (await load() && workSelection.value === id) {
+    await selectWorkEntry(entries.value[0]?.id ?? null, true)
+  }
 }
 
 /**
@@ -1185,6 +1274,7 @@ async function openReversal(id: number) {
  * zůstal viset přes výsledek a odskok by nebyl vidět.
  */
 async function onFocusEntry(entryId: number) {
+  if (!workTable.value) { await selectWorkEntry(entryId); return }
   sourceDrawerEntryId.value = null
   const seq = focusSeq + 1
   if (!await focusEntry(entryId)) {
@@ -1193,7 +1283,7 @@ async function onFocusEntry(entryId: number) {
   }
   if (seq !== focusSeq || disposed) return
   // Adresa musí odpovídat tomu, co je vidět (sdílitelný odkaz, zpětné tlačítko).
-  void router.replace({ query: { entry_id: String(entryId) } })
+  void router.replace({ query: { entry_id: String(entryId), ...documentWorkQuery(route.query) } })
 }
 
 function sourceLabel(type: string): string {
@@ -1306,8 +1396,9 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
 
     <!-- Filtry -->
     <FilterBar
-      :active-count="activeFilterCount"
+      :active-count="activeFilterCount + documentFilters.conditionCount.value + Number(Boolean(documentFilters.dimension.value?.ids.length))"
       collapsible
+      class="relative"
       :chips="filterChips"
       @clear="clearFilter"
       @clear-all="resetFilters"
@@ -1315,7 +1406,7 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
       <!-- Hledání zůstává viditelné i se sbalenými filtry — je to nejpoužívanější
            prvek lišty a schovat ho za „Filtry" znamená dvě kliknutí na každé hledání. -->
       <template #primary>
-        <div class="relative flex-1 min-w-56">
+        <div class="relative min-w-56 flex-1 max-md:min-w-0 max-md:basis-full">
           <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400"
             fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0z" />
@@ -1439,15 +1530,87 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
       <DimensionReportFilters class="mt-3"
         :value-ids="filters.dimension_value_ids" :descendants="filters.dimension_descendants"
         @update:value-ids="onDimensionValues" @update:descendants="onDimensionDescendants" />
+        <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
         <button @click="resetFilters" class="cursor-pointer text-xs text-neutral-500 hover:text-neutral-700">{{ t('accounting.journal.reset_filters') }}</button>
-        <SavedFiltersMenu :ctrl="saved" />
-        <ColumnPicker :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
-        <TableColorsMenu :ctrl="tbl" :colors="colors" />
-        <DensityToggle class="hidden md:block" :ctrl="tbl" />
+        <SavedFiltersMenu :ctrl="saved" compact-mobile />
+        <template v-if="workTable">
+          <ColumnPicker :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
+          <TableColorsMenu :ctrl="tbl" :colors="colors" />
+          <DensityToggle class="hidden md:block" :ctrl="tbl" />
+        </template>
+        <DocumentWorkMenu page="journal" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+      </template>
+      <template #below>
+        <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+          :show-actions="false" v-model:company-open="companyFilterOpen" />
       </template>
     </FilterBar>
 
+    <DefineJournalDetail v-slot="{ entry, appearanceInHeader }">
+      <DensityToggle v-if="!appearanceInHeader" :ctrl="detailDensityControl" document-appearance class="mb-2" data-test="document-density-toggle" />
+      <section v-if="entryHasPairs(entry)" :class="compactDetail ? 'mb-2' : 'mb-3'" data-test="journal-entry-pairs">
+        <div class="mb-1 text-xs font-medium text-neutral-600">{{ t('accounting.pairs.title') }}</div>
+        <JournalPairsTable :pairs="entry.pairs!" :selectable="pairsEditable(entry)"
+          :dense="compactDetail" data-density-table
+          :model-value="selectedPairs(entry.id)" :disabled-pairs="pairsDisabled(entry)"
+          :actions="pairActions(entry)" @update:model-value="nos => setSelectedPairs(entry.id, nos)"
+          @open-entry="onFocusEntry">
+          <template v-if="canAdoptEuro" #pair-actions="{ pair }">
+            <JournalEuroBalanceAction v-for="line in euroLinesInPair(entry, pair.pair_no)" :key="line.id"
+              :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(entry, line)" />
+          </template>
+        </JournalPairsTable>
+        <p v-if="pairsEditable(entry) && entry.source_type !== 'manual' && !entry.internal_document"
+          class="mt-1 text-xs text-neutral-500">{{ t('accounting.pairs.document_repost_only') }}</p>
+      </section>
+      <JournalEntryDetailPanel :compact="compactDetail"
+        :detail="entry" :related-key="relatedVersion[entry.id] ?? 0"
+        :can-write="auth.canWrite('accounting')" :can-delete="canDeleteEntry(entry)"
+        :can-delete-pair="canDeletePair(entry)"
+        :date-from="entryRange(entry).from" :date-to="entryRange(entry).to"
+        @preview="id => sourceDrawerEntryId = id" @focus-entry="onFocusEntry"
+        @description-updated="onDescriptionUpdated" @links-changed="onLinksChanged"
+        @reverse="reverse" @remove="deleteEntry" @remove-pair="deleteEntryPair" @open-reversal="openReversal"
+        @reposted="onReposted">
+        <template v-if="canAdoptEuro" #line-actions="{ line }">
+          <JournalEuroBalanceAction v-if="canAdoptEuroLine(entry, line)"
+            :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(entry, line)" />
+        </template>
+      </JournalEntryDetailPanel>
+    </DefineJournalDetail>
+
+    <DocumentWorkView ref="workView" page="journal" :get-rows="() => workRows" :loading="loading || loadingMore"
+      :preferred-row-id="preferredWorkEntryId" :next-page="page < totalPages ? () => load(false) : undefined"
+      @table-mode="workTable = $event">
+      <template #form="{ id }">
+        <article v-if="workEntry?.id === id" :key="id" :data-document-density="detailDensity"
+          class="min-w-0" data-test="journal-work-entry" :data-entry-id="id">
+          <header class="mb-3 flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h2 class="wrap-anywhere font-semibold">{{ workEntry.document_no || `#${id}` }}<span v-if="workEntry.description"> · {{ workEntry.description }}</span></h2>
+              <p class="wrap-anywhere text-sm text-neutral-500">
+                {{ formatDate(workEntry.entry_date) }} · {{ sourceLabel(workEntry.source_type) }}
+                <span v-if="workEntry.partner_name"> · {{ workEntry.partner_name }}</span>
+              </p>
+            </div>
+            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+              <button v-if="sourceLink(workEntry)" type="button" :class="btnOutlineSm('primary')" @click="openSourceDrawer(workEntry)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
+                {{ t('accounting.journal.source_drawer.open') }}
+              </button>
+              <DensityToggle :ctrl="detailDensityControl" document-appearance compact-trigger data-test="document-density-toggle" />
+            </div>
+          </header>
+          <ReuseJournalDetail :entry="workEntry" :appearance-in-header="true" />
+        </article>
+        <p v-else role="status" class="text-sm text-neutral-500">
+          {{ t(workEntryLoading || workSelection !== id ? 'common.loading' : 'common.document_work.empty_form') }}
+        </p>
+      </template>
+    </DocumentWorkView>
+
+    <template v-if="workTable">
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
     <EmptyState v-else-if="entries.length === 0" boxed
@@ -1462,19 +1625,23 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
            vodorovným posunem — rozbalený detail se schová do buňky široké jako
            obrazovka a čte se přes scrollbar. Proto stack karet. -->
       <div ref="listBox" class="hidden md:block overflow-auto scrollbar-slim" @scroll.passive="onListScroll">
-        <table v-column-labels="tbl" class="w-max min-w-full text-sm singleline-list-table list-gutter-first-line" :class="[tbl.densityClass.value, bulkActive ? '' : 'list-gutter-mini']">
+        <table v-column-labels="tbl" class="w-max min-w-full text-sm singleline-list-table list-gutter-first-line" :class="[tbl.densityClass.value, selectionActive ? '' : 'list-gutter-mini']">
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide sticky top-0 z-20 shadow-sm">
             <tr>
               <!-- Výběr řádku sdílí první buňku se šipkou rozbalení: useAdaptiveTableRows
                    bere první a poslední buňku jako ovládací a do rozložení sloupců je nepočítá. -->
-              <th class="px-3 py-2" :class="bulkActive ? 'w-16' : 'w-8'">
-                <input v-if="bulkActive" type="checkbox" class="h-4 w-4 cursor-pointer align-middle" :checked="allLoadedSelected"
+              <th class="px-3 py-2" :class="selectionActive ? 'w-16' : 'w-8'">
+                <input v-if="selectionActive" type="checkbox" class="h-4 w-4 cursor-pointer align-middle" :checked="allLoadedSelected"
                   :aria-label="t('common.select_all')" data-test="journal-select-all" @change="toggleAllLoaded" />
               </th>
               <template v-for="c in tbl.orderedColumns.value.filter(c => tbl.isVisible(c.key))" :key="c.key">
                 <th v-if="c.key === 'dimensions' || isDocumentFact(c.key)" scope="col" class="px-3 py-2 text-left font-medium whitespace-nowrap" v-bind="columnDrag.headerAttrs(c.key)"><ColumnDragHandle /> {{ t(c.labelKey) }}</th>
                 <SortableTh v-else v-bind="columnDrag.headerAttrs(c.key)" reorderable :label="t(c.labelKey)" :sort-key="c.key" :sort="tbl.sort.value"
-                  :align="c.key === 'amount' ? 'right' : 'left'" :data-adaptive-weight="c.key === 'description' ? 2 : undefined" :data-adaptive-max="c.key === 'description' ? 224 : undefined" :class="c.key === 'description' ? 'wrap-cell' : ''" @toggle="onSortToggle" />
+                  :align="c.key === 'amount' ? 'right' : 'left'" :data-adaptive-weight="c.key === 'description' ? 2 : undefined" :data-adaptive-max="c.key === 'description' ? 224 : undefined" :class="c.key === 'description' ? 'wrap-cell' : ''" @toggle="onSortToggle">
+                  <template v-if="journalColumnFields[c.key]" #trailing>
+                    <DocumentListColumnFilter :controller="documentFilters" :field="journalColumnFields[c.key]!" />
+                  </template>
+                </SortableTh>
               </template>
               <th class="px-1 py-2 w-8">
                 <button v-if="tbl.sort.value" type="button" class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-200 hover:text-neutral-800"
@@ -1495,8 +1662,8 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                       : entryIdFilter === e.id ? 'bg-primary-50' : 'hover:bg-neutral-50',
                   ]" @click="onRowClick(e, rowIndex)">
                 <td class="px-3 py-2 text-neutral-400 whitespace-nowrap">
-                  <div class="flex items-center gap-2" :class="bulkActive ? '' : 'justify-center'">
-                    <input v-if="bulkActive" type="checkbox" class="h-4 w-4 shrink-0 cursor-pointer" :checked="selectedIds.includes(e.id)"
+                  <div class="flex items-center gap-2" :class="selectionActive ? '' : 'justify-center'">
+                    <input v-if="selectionActive" type="checkbox" class="h-4 w-4 shrink-0 cursor-pointer" :checked="selectedIds.includes(e.id)"
                       :aria-label="e.document_no || String(e.id)" data-test="journal-row-select" @click.stop @change="toggleSelected(e.id)" />
                     <span class="inline-flex h-4 w-3 shrink-0 items-center justify-center leading-none transition-transform" :class="{ 'rotate-90': isExpanded(e.id) }" aria-hidden="true">▸</span>
                   </div>
@@ -1504,7 +1671,9 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                 <template v-for="c in tbl.orderedColumns.value.filter(c => tbl.isVisible(c.key))" :key="c.key">
                 <td v-if="c.key === 'date'" :data-custom-color="!!colors.color('date')" :style="colors.cellStyle('date')" class="px-3 py-2 whitespace-nowrap">{{ formatDate(e.entry_date) }}</td>
                 <td v-else-if="c.key === 'document_no'" :data-custom-color="!!colors.color('document_no')" :style="colors.cellStyle('document_no')" class="px-3 py-2 font-mono text-xs">
-                  {{ e.document_no || '—' }}
+                  <DocumentListCellFilter :controller="documentFilters" field="number" :value="e.document_no">
+                    {{ e.document_no || '—' }}
+                  </DocumentListCellFilter>
                   <div v-if="e.source_bank_ref && e.source_bank_ref !== e.document_no"
                        class="text-[10px] text-neutral-400 whitespace-nowrap truncate max-w-[9rem]"
                        :title="t('accounting.journal.bank_ref_hint', { ref: e.source_bank_ref })">{{ e.source_bank_ref }}</div>
@@ -1561,7 +1730,10 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                   </div>
                 </td>
                 <td v-else-if="c.key === 'amount'" :style="colors.cellStyle('amount')" :data-custom-color="!!colors.color('amount')" class="px-3 py-2 text-right font-mono">
-                  {{ formatMoney(e.amount ?? 0) }}
+                  <DocumentListCellFilter v-if="!filters.account_from && !filters.account_to" :controller="documentFilters" field="journal_amount" :value="e.amount">
+                    {{ formatMoney(e.amount ?? 0) }}
+                  </DocumentListCellFilter>
+                  <template v-else>{{ formatMoney(e.amount ?? 0) }}</template>
                   <!-- Jen při filtru na účet (account_from/account_to) — jinak by MD/Dal
                        značka naznačovala stranu SOUČTU zápisu, který žádnou jednoznačnou
                        stranu nemá (Σ MD = Σ Dal u vyváženého zápisu). -->
@@ -1603,38 +1775,9 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
               <tr v-if="isExpanded(e.id)" class="table-detail-row">
                 <td :colspan="visibleColCount"
                   class="px-3 py-3 bg-primary-50/60 border-x-2 border-b-2 border-primary-500/60">
-                  <div data-test="journal-detail-viewport" :style="detailViewportStyle">
+                  <div data-test="journal-detail-viewport" :style="detailViewportStyle" :data-document-density="detailDensity">
                   <div v-if="isDetailLoading(e.id)" class="text-center text-neutral-500 py-4 text-sm">{{ t('common.loading') }}</div>
-                  <template v-else-if="details[e.id]">
-                    <section v-if="entryHasPairs(details[e.id]!)" class="mb-3" data-test="journal-entry-pairs">
-                      <div class="mb-1 text-xs font-medium text-neutral-600">{{ t('accounting.pairs.title') }}</div>
-                      <JournalPairsTable :pairs="details[e.id]!.pairs!" :selectable="pairsEditable(details[e.id]!)"
-                        :model-value="selectedPairs(e.id)" :disabled-pairs="pairsDisabled(details[e.id]!)"
-                        :actions="pairActions(details[e.id]!)" @update:model-value="nos => setSelectedPairs(e.id, nos)"
-                        @open-entry="onFocusEntry">
-                        <template v-if="canAdoptEuro" #pair-actions="{ pair }">
-                          <JournalEuroBalanceAction v-for="line in euroLinesInPair(details[e.id]!, pair.pair_no)" :key="line.id"
-                            :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
-                        </template>
-                      </JournalPairsTable>
-                      <p v-if="pairsEditable(details[e.id]!) && details[e.id]!.source_type !== 'manual' && !details[e.id]!.internal_document"
-                        class="mt-1 text-xs text-neutral-500">{{ t('accounting.pairs.document_repost_only') }}</p>
-                    </section>
-                    <JournalEntryDetailPanel
-                      :detail="details[e.id]!" :related-key="relatedVersion[e.id] ?? 0"
-                      :can-write="auth.canWrite('accounting')" :can-delete="canDeleteEntry(details[e.id]!)"
-                      :can-delete-pair="canDeletePair(details[e.id]!)"
-                      :date-from="entryRange(details[e.id]!).from" :date-to="entryRange(details[e.id]!).to"
-                      @preview="id => sourceDrawerEntryId = id" @focus-entry="onFocusEntry"
-                      @description-updated="onDescriptionUpdated" @links-changed="onLinksChanged"
-                      @reverse="reverse" @remove="deleteEntry" @remove-pair="deleteEntryPair" @open-reversal="openReversal"
-                      @reposted="onReposted">
-                      <template v-if="canAdoptEuro" #line-actions="{ line }">
-                        <JournalEuroBalanceAction v-if="canAdoptEuroLine(details[e.id]!, line)"
-                          :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
-                      </template>
-                    </JournalEntryDetailPanel>
-                  </template>
+                  <ReuseJournalDetail v-else-if="details[e.id]" :entry="details[e.id]!" />
                   </div>
                 </td>
               </tr>
@@ -1650,7 +1793,7 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
         <div v-for="e in entries" :key="`m-${e.id}`" :data-journal-entry="e.id" :aria-current="entryIdFilter === e.id ? 'true' : undefined" class="scroll-mt-12"
           :class="[isExpanded(e.id) || entryIdFilter === e.id ? 'bg-primary-50/60' : '', entryIdFilter === e.id ? 'ring-2 ring-inset ring-primary-500' : '']">
           <div class="flex items-start">
-          <label v-if="bulkActive" class="shrink-0 pl-3 pt-3.5 cursor-pointer">
+          <label v-if="selectionActive" class="shrink-0 pl-3 pt-3.5 cursor-pointer">
             <input type="checkbox" class="h-4 w-4 cursor-pointer" :checked="selectedIds.includes(e.id)"
               :aria-label="e.document_no || String(e.id)" data-test="journal-card-select" @change="toggleSelected(e.id)" />
           </label>
@@ -1720,35 +1863,8 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
           </div>
           <div v-if="isExpanded(e.id)" class="px-3 pb-3 border-t border-primary-500/30">
             <div v-if="isDetailLoading(e.id)" class="text-center text-neutral-500 py-4 text-sm">{{ t('common.loading') }}</div>
-            <div v-else-if="details[e.id]" class="pt-3">
-              <section v-if="entryHasPairs(details[e.id]!)" class="mb-3" data-test="journal-entry-pairs">
-                <div class="mb-1 text-xs font-medium text-neutral-600">{{ t('accounting.pairs.title') }}</div>
-                <JournalPairsTable :pairs="details[e.id]!.pairs!" :selectable="pairsEditable(details[e.id]!)"
-                  :model-value="selectedPairs(e.id)" :disabled-pairs="pairsDisabled(details[e.id]!)"
-                  :actions="pairActions(details[e.id]!)" @update:model-value="nos => setSelectedPairs(e.id, nos)"
-                  @open-entry="onFocusEntry">
-                  <template v-if="canAdoptEuro" #pair-actions="{ pair }">
-                    <JournalEuroBalanceAction v-for="line in euroLinesInPair(details[e.id]!, pair.pair_no)" :key="line.id"
-                      :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
-                  </template>
-                </JournalPairsTable>
-                <p v-if="pairsEditable(details[e.id]!) && details[e.id]!.source_type !== 'manual' && !details[e.id]!.internal_document"
-                  class="mt-1 text-xs text-neutral-500">{{ t('accounting.pairs.document_repost_only') }}</p>
-              </section>
-              <JournalEntryDetailPanel
-                :detail="details[e.id]!" :related-key="relatedVersion[e.id] ?? 0"
-                :can-write="auth.canWrite('accounting')" :can-delete="canDeleteEntry(details[e.id]!)"
-                :can-delete-pair="canDeletePair(details[e.id]!)"
-                :date-from="entryRange(details[e.id]!).from" :date-to="entryRange(details[e.id]!).to"
-                @preview="id => sourceDrawerEntryId = id" @focus-entry="onFocusEntry"
-                @description-updated="onDescriptionUpdated" @links-changed="onLinksChanged"
-                @reverse="reverse" @remove="deleteEntry" @remove-pair="deleteEntryPair" @open-reversal="openReversal"
-                @reposted="onReposted">
-                <template v-if="canAdoptEuro" #line-actions="{ line }">
-                  <JournalEuroBalanceAction v-if="canAdoptEuroLine(details[e.id]!, line)"
-                    :account-code="line.account_code" :item-id="adoptedEuroBalances[line.id]" @open="openEuroBalance(details[e.id]!, line)" />
-                </template>
-              </JournalEntryDetailPanel>
+            <div v-else-if="details[e.id]" class="pt-3 min-w-0" :data-document-density="detailDensity">
+              <ReuseJournalDetail :entry="details[e.id]!" />
             </div>
           </div>
         </div>
@@ -1759,7 +1875,10 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
       <div v-if="page < totalPages" ref="loadMoreTarget" class="text-center text-sm text-neutral-500 pointer-fine-hidden">
       </div>
     </div>
+    </template>
     <ListLoadingSpinner :show="loading || loadingMore" />
+    <DocumentListFilterFooter v-model:expanded="summaryOpen" :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+      :context-key="documentInsightContext" :selected-ids="selectedIds" />
 
     <BulkActionBar v-if="bulkActive" :count="selectedIds.length" @clear="selectedIds = []">
       <button type="button" :class="btnOutline('warning')" class="whitespace-nowrap" data-test="journal-bulk-open" @click="bulk.open">

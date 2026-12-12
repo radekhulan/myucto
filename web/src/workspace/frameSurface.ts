@@ -71,6 +71,8 @@ export function createFrameSurface(options: FrameSurfaceOptions, purchaseCapture
   url.searchParams.set('__myucto_supplier', String(options.supplierId))
   let destroyed = false
   let initialized = false
+  let restoreSequence = 0
+  let restore: { request: number; finish: (fullPath?: string) => void } | undefined
   function send(type: string, extra: Record<string, unknown> = {}): void {
     iframe.contentWindow?.postMessage({ type, id: options.id, ...options.appearance(), ...extra }, window.location.origin)
   }
@@ -86,6 +88,10 @@ export function createFrameSurface(options: FrameSurfaceOptions, purchaseCapture
     } else if (data.type === 'myucto-window-route' && typeof data.fullPath === 'string' && data.fullPath.startsWith('/') && !data.fullPath.startsWith('//')) {
       options.route(data.fullPath, typeof data.title === 'string' ? data.title : data.fullPath, typeof data.subtitle === 'string' ? data.subtitle : null,
         { back: data.canGoBack === true, forward: data.canGoForward === true })
+    } else if (data.type === 'myucto-window-restored' && restore && data.request === restore.request
+      && typeof data.fullPath === 'string' && data.fullPath.startsWith('/') && !data.fullPath.startsWith('//')) {
+      restore.finish(data.fullPath)
+      restore = undefined
     } else if (data.type === 'myucto-window-navigate' && (typeof data.to === 'string' || typeof data.to === 'object' && data.to !== null)) {
       if (data.placement === 'beside' || data.placement === 'right' || data.placement === 'tab') options.navigate(data.to, data.newPane === true, data.placement)
       else options.navigate(data.to, data.newPane === true)
@@ -121,9 +127,20 @@ export function createFrameSurface(options: FrameSurfaceOptions, purchaseCapture
       send('myucto-window-state', { navigateTo: fullPath })
       return true
     },
+    restore: (fullPath: string): Promise<string | undefined> => {
+      if (!initialized) return Promise.resolve(undefined)
+      restore?.finish()
+      return new Promise(finish => {
+        const request = ++restoreSequence
+        restore = { request, finish }
+        send('myucto-window-state', { navigateTo: fullPath, restoreRequest: request })
+      })
+    },
     focus: () => iframe.contentWindow?.focus(),
     destroy: () => {
       destroyed = true
+      restore?.finish()
+      restore = undefined
       window.removeEventListener('message', onMessage)
       iframe.remove()
     },

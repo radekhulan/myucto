@@ -201,6 +201,35 @@ final class PurchasePartialUpdateTest extends TestCase
         self::assertSame('888', $row['payment_variable_symbol']);
     }
 
+    public function testChangingPaymentAccountStoresRegistryCheckForTheNewAccount(): void
+    {
+        $dic = '9876543210';
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE clients SET dic = ? WHERE id = ?')->execute(['CZ' . $dic, $this->vendorId]);
+        $pdo->prepare('INSERT INTO crpdph_cache (dic, payload, fetched_at) VALUES (?, ?, NOW())
+            ON DUPLICATE KEY UPDATE payload = VALUES(payload), fetched_at = VALUES(fetched_at)')
+            ->execute([$dic, json_encode([
+                'found' => true, 'unreliable' => false, 'fu_code' => '451',
+                'accounts' => [['prefix' => '', 'number' => '1000000005', 'bank_code' => '0100',
+                    'iban' => null, 'display' => '1000000005/0100']],
+            ], JSON_THROW_ON_ERROR)]);
+        $id = $this->createInvoice();
+        $repo = $this->c->get(PurchaseInvoiceRepository::class);
+
+        $saved = $this->callQr('updateAccount', 'PUT', $id, ['account_number' => '1000000005', 'bank_code' => '0100']);
+        self::assertSame(200, $saved['status']);
+        $first = $repo->find($id, $this->supplierId)['payment_registry_check'];
+        self::assertSame('verified', $first['status']);
+        self::assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T.*Z$/D', $first['checked_at']);
+
+        $saved = $this->callQr('updateAccount', 'PUT', $id, ['bank_code' => '0800']);
+        self::assertSame(200, $saved['status']);
+        $second = $repo->find($id, $this->supplierId)['payment_registry_check'];
+        self::assertSame(['status' => 'not_listed', 'checked_at' => $first['checked_at']], $second);
+        self::assertSame('not_listed', $saved['body']['vat_risk']['status']);
+        self::assertNull($saved['body']['qr_data_uri']);
+    }
+
     // ── POST /purchase-invoices/{id}/payment-qr/extract-account ─────────────
 
     public function testExtractAccountWithoutResultKeepsPartialStoredValues(): void
@@ -513,6 +542,8 @@ final class PurchasePartialUpdateTest extends TestCase
             $this->c->get(ActivityLogger::class),
             $this->c->get(IpMatcher::class),
             $this->c->get(SupplierPaymentQrSettingsRepository::class),
+            $this->c->get(\MyInvoice\Service\Payment\VatRegistryAccountCheck::class),
+            $this->c->get(\MyInvoice\Repository\PaymentOrderRepository::class),
         );
 
         return self::decode($action->{$method}($this->request($httpMethod, $body), new Psr7Response(), ['id' => (string) $id]));

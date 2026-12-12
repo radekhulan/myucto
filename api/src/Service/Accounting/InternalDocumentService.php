@@ -819,7 +819,7 @@ final class InternalDocumentService
 
     private static function listFilters(array $filters): array
     {
-        $out = [];
+        $out = array_intersect_key($filters, ['document_list_query' => true]);
         if (isset($filters['status']) && in_array($filters['status'], ['draft', 'posted', 'reversed', 'all'], true)) {
             $out['status'] = $filters['status'];
         }

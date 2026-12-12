@@ -228,6 +228,7 @@ final class MarkPaidUnpostedByAccountingModeTest extends TestCase
             $this->container->get(OverduePolicy::class),
             $this->container->get(NumberSeriesGapGuard::class),
             $access,
+            $this->container->get(\MyInvoice\Service\Payment\VatRegistryAccountCheck::class),
         );
     }
 

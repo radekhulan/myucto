@@ -63,6 +63,7 @@ export interface NumberSeriesOption {
   storage: 'legacy' | 'native'
   prefix: string | null
   template: string
+  next_preview?: string | null
   valid_to: string | null
 }
 
@@ -120,8 +121,8 @@ export const numberSeriesApi = {
   remove: (id: number) => api.delete(`/settings/number-series/${id}`).then(r => r.data),
   completeness: (year: number) =>
     api.get<NumberSeriesCompleteness>('/settings/number-series/completeness', { params: { year } }).then(r => r.data),
-  options: (scope: NumberSeriesScope) =>
-    api.get<NumberSeriesOptions>(optionsUrl(scope), { params: optionsParams(scope) }).then(r => r.data),
+  options: (scope: NumberSeriesScope, forRenumber = false) =>
+    api.get<NumberSeriesOptions>(optionsUrl(scope), { params: { ...optionsParams(scope), ...(forRenumber ? { for_renumber: 1 } : {}) } }).then(r => r.data),
   setUserDefault: (scope: NumberSeriesScope, seriesId: number | null) =>
     api.put<NumberSeriesOptions>(`${optionsUrl(scope)}/default`, { ...optionsParams(scope), number_series_id: seriesId }).then(r => r.data),
 }

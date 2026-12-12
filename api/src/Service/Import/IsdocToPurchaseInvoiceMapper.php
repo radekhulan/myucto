@@ -273,6 +273,7 @@ final class IsdocToPurchaseInvoiceMapper
         // Zaokrouhlení „k úhradě" z ISDOC <LegalMonetaryTotal>/<PayableAmount>.
         // Až po recompute/seederu/ČNB (kdy je total_with_vat finální).
         $this->applyRoundingFromPayable($id, $supplierId, $parsed, $payload['document_kind'] === 'credit_note');
+        $this->repo->refreshPaymentRegistryCheck($id, $supplierId);
 
         return [
             'purchase_invoice_id' => $id,

@@ -15,6 +15,13 @@ const m = vi.hoisted(() => ({
   listLocations: vi.fn(),
 }))
 
+vi.mock('@/api/preferences', () => ({
+  preferencesApi: {
+    getPreferences: vi.fn(async () => ({})),
+    listFilters: vi.fn(async () => []),
+  },
+}))
+
 vi.mock('@/api/stock', () => ({
   stockApi: {
     getItem: vi.fn(async () => ({

@@ -200,10 +200,9 @@ function onPosted(payload: { result: PostResult; debit: string; credit: string }
       :confirm-label="t('bank.posting.action_unpost')" variant="danger"
       @confirm="confirmUnpost" @cancel="unpostConfirm = false" />
 
-    <PostTransactionModal v-if="showModal" :tx="tx" :currency="currency" :can-request-document="canRequestDocument"
-      @posted="onPosted" @close="showModal = false" @request-document="emit('request-document')" />
-
     <WorkspaceTeleport>
+      <PostTransactionModal v-if="showModal" :tx="tx" :currency="currency" :can-request-document="canRequestDocument"
+        @posted="onPosted" @close="showModal = false" @request-document="emit('request-document')" />
       <RepostModal v-if="repostOpen" :open="repostOpen" source="bank-transactions" :doc-id="tx.id"
         :doc-label="tx.description || tx.variable_symbol"
         @close="repostOpen = false" @reposted="onReposted" @dimensions-saved="emit('changed')" />

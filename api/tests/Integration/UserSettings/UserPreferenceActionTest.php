@@ -95,6 +95,39 @@ final class UserPreferenceActionTest extends TestCase
         self::assertArrayNotHasKey('table.journal', $get['body']);
     }
 
+    public function testDocumentViewModesAndDensityRoundTripIndependently(): void
+    {
+        $prefs = [
+            'table.invoices' => ['density' => 'comfortable'],
+            'table.document-work.invoices' => ['options' => ['mode' => 'split'], 'hidden' => ['date']],
+            'table.document-work.bank-movements-unposted' => ['options' => ['mode' => 'form']],
+            'table.document-work.bank-statement' => ['options' => ['mode' => 'split']],
+            'table.document-work.journal' => ['options' => ['mode' => 'form']],
+            'table.document-density.sales-editor' => ['density' => 'compact'],
+            'table.document-density.sales-detail' => ['density' => 'comfortable'],
+            'table.document-density.bank-movement' => ['density' => 'compact'],
+            'table.document-density.journal-editor' => ['density' => 'compact'],
+            'table.document-density.journal-detail' => ['density' => 'comfortable'],
+            'table.document-density.stock-item' => ['density' => 'compact'],
+        ];
+        foreach ($prefs as $key => $payload) {
+            $put = $this->call('put', 'PUT', ['args' => ['key' => $key], 'body' => $payload]);
+            self::assertSame(200, $put['status'], $key);
+        }
+
+        $query = ['keys' => implode(',', array_keys($prefs))];
+        $saved = $this->call('list', 'GET', ['query' => $query]);
+        self::assertEquals($prefs, $saved['body']);
+        $other = $this->call('list', 'GET', ['query' => $query, 'user' => $this->userId + 999000]);
+        self::assertSame([], $other['body']);
+
+        $reset = $this->call('delete', 'DELETE', ['args' => ['key' => 'table.document-density.sales-editor']]);
+        self::assertSame(200, $reset['status']);
+        $remaining = $this->call('list', 'GET', ['query' => $query]);
+        unset($prefs['table.document-density.sales-editor']);
+        self::assertEquals($prefs, $remaining['body']);
+    }
+
     public function testColumnColorsRoundTripAndReset(): void
     {
         foreach (['invoices', 'purchase_invoices', 'journal'] as $page) {

@@ -942,7 +942,7 @@ final class BankPostingService
         $receivable = $rule['credit_account_code'] ?? '311';
         $lines = [
             $this->line($bankAcc, 'debit', $net),
-            $this->line(AccountRoleResolver::fromConnection($this->db)->resolve($supplierId, 'bank.fee', (string) $tx['posted_at']), 'debit', $fee),
+            FxSettlementPosting::supplementaryLine(AccountRoleResolver::fromConnection($this->db)->resolve($supplierId, 'bank.fee', (string) $tx['posted_at']), 'debit', $fee),
         ];
         $texts = $this->paymentTexts($supplierId, (string) ($tx['posted_at'] ?? ''),
             array_map(static fn (array $a): array => ['invoice', (int) $a['invoice_id']], $allocations), []);
@@ -4047,6 +4047,9 @@ final class BankPostingService
         $absAmount     = $fxRate === null ? $foreignAmount : round($foreignAmount * $fxRate, 2);
 
         $lines = $this->manualLines($rawLines, $signedAmount, $absAmount, $currency, $fxRate, $foreignAmount);
+        foreach (array_values($rawLines) as $index => $line) {
+            $lines[$index] += array_intersect_key($line, ['pair_no' => true, 'cost_center' => true, 'line_text' => true]);
+        }
 
         return $this->withBankAnalytic($supplierId, $tx, $lines);
     }

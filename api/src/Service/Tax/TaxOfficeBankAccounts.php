@@ -22,6 +22,7 @@ final class TaxOfficeBankAccounts
     public const BANK_CODE = '0710';
 
     public const PREFIX_VAT = '705';
+    public const PREFIX_VAT_SECURITY = '80039';
     public const PREFIX_DPPO = '7704';
     public const PREFIX_DPFO = '721';
     public const PREFIX_EMPLOYMENT = '713';

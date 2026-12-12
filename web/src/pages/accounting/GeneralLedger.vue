@@ -7,8 +7,10 @@ import {
   type AccountingPeriod,
   type GeneralLedgerReport,
   type GeneralLedgerAccount,
+  type AccountCounterTotal,
   type AccountStatementItem,
   type AccountStatementParams,
+  type AccountStatementReport,
   type ChartAccount,
 } from '@/api/accounting'
 import { useToast } from '@/composables/useToast'
@@ -23,6 +25,7 @@ import { useSavedFilters, savedFilterTone, type SavedFilterTone } from '@/compos
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import type { SavedFilter } from '@/api/preferences'
 import { ICONS, btnOutline, btnOutlineSm, btnFilled } from '@/components/ui/buttonStyles'
+import { formInput } from '@/components/ui/formStyles'
 import Modal from '@/components/ui/Modal.vue'
 import { errorResponseData } from '@/utils/downloadFile'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
@@ -303,7 +306,15 @@ const MONTH_LINE_LIMIT = 200
 const openMonth = ref<string | null>(null)
 const monthLines = ref<AccountStatementItem[]>([])
 const monthTotal = ref(0)
+const monthPage = ref(0)
 const monthLoading = ref(false)
+const monthFailed = ref(false)
+const monthCounterId = ref<number | null>(null)
+const monthCounterOptions = ref<AccountCounterTotal[]>([])
+const monthCounterInfo = ref<AccountStatementReport['counter_filter']>(null)
+const monthCanLoadMore = computed(() => monthPage.value * MONTH_LINE_LIMIT < monthTotal.value)
+
+const monthCounterBlocked = computed(() => Boolean(loadedQuery.value?.dimension_value_id))
 
 function monthBounds(ym: string): { from: string; to: string } {
   const [y, m] = ym.split('-').map(Number)
@@ -343,43 +354,68 @@ function monthScope(): Omit<AccountStatementParams, 'from' | 'to'> {
 // nebo předchozí stránku po znovuotevření se nesmí přimíchat k aktuálním řádkům.
 let monthSeq = 0
 
-function closeMonth() {
+function resetMonthLines() {
   monthSeq++
-  openMonth.value = null
   monthLines.value = []
   monthTotal.value = 0
+  monthPage.value = 0
+  monthLoading.value = false
+  monthFailed.value = false
+  monthCounterInfo.value = null
+}
+
+function closeMonth() {
+  resetMonthLines()
+  openMonth.value = null
+  monthCounterId.value = null
+  monthCounterOptions.value = []
 }
 
 async function toggleMonth(a: GeneralLedgerAccount, ym: string) {
-  if (openMonth.value === ym) { closeMonth(); return }
-  monthSeq++
+  const alreadyOpen = openMonth.value === ym
+  closeMonth()
+  if (alreadyOpen) return
   openMonth.value = ym
-  monthLines.value = []
-  monthTotal.value = 0
+  await loadMonthLines(a, ym)
+}
+
+async function setMonthCounter(a: GeneralLedgerAccount, ym: string, accountId: number | null) {
+  if (monthCounterBlocked.value || monthCounterId.value === accountId) return
+  monthCounterId.value = accountId
+  resetMonthLines()
   await loadMonthLines(a, ym)
 }
 
 /** Další stránka řádků měsíce; opis účtu bez filtrů knihy by ukázal jinou množinu řádků. */
 function loadMoreMonthLines(a: GeneralLedgerAccount, ym: string) {
-  return loadMonthLines(a, ym, Math.floor(monthLines.value.length / MONTH_LINE_LIMIT) + 1)
+  if (!monthLoading.value && monthCanLoadMore.value) {
+    void loadMonthLines(a, ym, monthPage.value + 1)
+  }
 }
 
 async function loadMonthLines(a: GeneralLedgerAccount, ym: string, page = 1) {
   const seq = monthSeq
   monthLoading.value = true
+  monthFailed.value = false
   const { from, to } = monthLineRange(ym)
   try {
     const r = await accountingApi.getAccountStatement(a.account_id, {
       from, to, page, per_page: MONTH_LINE_LIMIT,
       ...monthScope(),
+      ...(monthCounterId.value === null ? {} : { counter_account_id: monthCounterId.value }),
     })
     // Mezitím mohl uživatel měsíc zavřít, otevřít jiný nebo změnit knihu — pozdní odpověď zahoď.
     if (seq !== monthSeq) return
     monthLines.value = page === 1 ? r.items : [...monthLines.value, ...r.items]
     monthTotal.value = r.total
+    monthPage.value = page
+    if (page === 1) {
+      monthCounterOptions.value = (r.counter_totals ?? []).filter(row => row.account_id !== null)
+      monthCounterInfo.value = r.counter_filter ?? null
+    }
   } catch (e: any) {
     if (seq !== monthSeq) return
-    if (page === 1) closeMonth()
+    if (page === 1) monthFailed.value = true
     toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {
     if (seq === monthSeq) monthLoading.value = false
@@ -395,7 +431,8 @@ function monthStatementLink(a: GeneralLedgerAccount, ym: string) {
   const { from, to } = monthLineRange(ym)
   const link = statementLink(a, from, to)
   const scope = Object.fromEntries(Object.entries(monthScope()).map(([k, v]) => [k, String(v)]))
-  return { ...link, query: { ...link.query, ...scope } }
+  const counter = monthCounterId.value === null ? {} : { counter: String(monthCounterId.value) }
+  return { ...link, query: { ...link.query, ...scope, ...counter } }
 }
 
 /**
@@ -776,7 +813,7 @@ onMounted(async () => {
     <EmptyState v-else-if="!report || report.accounts.length === 0" boxed accent="neutral" icon="chart" :title="t('accounting.general_ledger.empty')" />
 
     <div v-else class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
-      <div class="overflow-x-auto">
+      <div class="@container overflow-x-auto">
         <table v-column-labels="tbl" class="w-full text-sm" :class="tbl.densityClass.value">
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
             <tr>
@@ -865,6 +902,7 @@ onMounted(async () => {
                     <tbody class="divide-y divide-neutral-200">
                       <template v-for="m in report.months" :key="m">
                         <tr class="hover:bg-neutral-100"
+                          :data-test="`ledger-month-${m}`"
                           :class="[
                             (a.months[m]?.md || a.months[m]?.d) ? 'cursor-pointer' : 'text-neutral-400',
                             openMonth === m ? 'bg-neutral-100' : '',
@@ -880,7 +918,8 @@ onMounted(async () => {
                         </tr>
                         <tr v-if="openMonth === m">
                           <td colspan="4" class="px-2 py-2">
-                            <div class="bg-surface border border-neutral-200 rounded-md overflow-hidden">
+                            <div class="bg-surface border border-neutral-200 rounded-md overflow-hidden max-w-[calc(100cqw-2.5rem)]"
+                              data-test="month-movements">
                               <div class="px-2 py-1.5 bg-neutral-50 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2">
                                 <span class="text-xs font-medium text-neutral-500">
                                   {{ t('accounting.general_ledger.month_lines', { month: m }) }}
@@ -890,9 +929,41 @@ onMounted(async () => {
                                   {{ t('accounting.account_statement.title') }}
                                 </RouterLink>
                               </div>
+                              <div class="flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-neutral-100 px-2 py-2">
+                                <span v-if="monthCounterBlocked" class="text-xs text-neutral-500" data-test="month-counter-blocked">
+                                  {{ t('accounting.general_ledger.month_counter_blocked') }}
+                                </span>
+                                <template v-else>
+                                  <label class="flex w-full min-w-0 max-w-64 flex-col gap-1 text-xs text-neutral-600">
+                                    <span>{{ t('accounting.account_statement.filter_counter') }}</span>
+                                    <select :class="formInput" :value="monthCounterId ?? ''" data-test="month-counter-filter"
+                                      @change="setMonthCounter(a, m, Number(($event.target as HTMLSelectElement).value) || null)">
+                                      <option value="">{{ t('accounting.account_statement.counter_all') }}</option>
+                                      <option v-if="monthCounterInfo && !monthCounterOptions.some(option => option.account_id === monthCounterId)" :value="monthCounterInfo.account_id">
+                                        {{ monthCounterInfo.account_code }} {{ monthCounterInfo.name }}
+                                      </option>
+                                      <option v-for="option in monthCounterOptions" :key="option.account_id ?? 0" :value="option.account_id ?? ''">
+                                        {{ option.account_code }} {{ option.name }}
+                                      </option>
+                                    </select>
+                                  </label>
+                                  <p v-if="monthCounterInfo" class="min-w-0 max-w-full break-words py-1 text-xs text-neutral-600"
+                                    aria-live="polite" data-test="month-counter-totals">
+                                    {{ t('accounting.general_ledger.month_counter_share', {
+                                      md: formatMoney(monthCounterInfo.md), d: formatMoney(monthCounterInfo.d),
+                                    }) }}
+                                  </p>
+                                </template>
+                              </div>
                               <div v-if="monthLoading && monthLines.length === 0" class="px-2 py-4 text-center text-xs text-neutral-500">{{ t('common.loading') }}</div>
+                              <div v-else-if="monthFailed" class="px-2 py-4 text-center">
+                                <button type="button" :class="btnOutlineSm('neutral')" @click="loadMonthLines(a, m)">
+                                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-width="2" :d="ICONS.cycle" /></svg>
+                                  {{ t('common.retry') }}
+                                </button>
+                              </div>
                               <div v-else-if="monthLines.length === 0" class="px-2 py-4 text-center text-xs text-neutral-500">
-                                {{ t('accounting.general_ledger.month_empty') }}
+                                {{ t(monthCounterId === null ? 'accounting.general_ledger.month_empty' : 'accounting.general_ledger.month_counter_empty') }}
                               </div>
                               <div v-else class="overflow-x-auto">
                                 <table class="w-full text-sm">
@@ -932,8 +1003,8 @@ onMounted(async () => {
                                   </tbody>
                                 </table>
                               </div>
-                              <div v-if="monthTotal > monthLines.length" class="px-2 py-1.5 border-t border-neutral-100 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-                                {{ t('accounting.general_ledger.month_more', { shown: monthLines.length, total: monthTotal }) }}
+                              <div v-if="monthCanLoadMore" class="px-2 py-1.5 border-t border-neutral-100 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+                                {{ t('accounting.general_ledger.month_more', { shown: Math.min(monthPage * MONTH_LINE_LIMIT, monthTotal), total: monthTotal }) }}
                                 <span v-if="monthLoading">{{ t('common.loading') }}</span>
                                 <button v-else type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap"
                                   @click="loadMoreMonthLines(a, m)">

@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting\Bank;
 
+use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
+use MyInvoice\Service\Accounting\JournalLineAmount;
+use MyInvoice\Service\Accounting\Pair\JournalPairInvariant;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -12,6 +16,12 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('integration')]
 final class BankPostingServiceSplitTest extends BankPostingTestCase
 {
+    protected function tearDown(): void
+    {
+        EntryFormService::forgetShared($this->supplierId);
+        parent::tearDown();
+    }
+
     public function testSplitTwoPurchaseInvoicesOneEntry(): void
     {
         $vendor = $this->client('Dodavatel s.r.o.');
@@ -102,8 +112,19 @@ final class BankPostingServiceSplitTest extends BankPostingTestCase
         self::assertEqualsWithDelta(1.00, $byAcc['548']['debit'], 0.001);
     }
 
-    public function testFeeGapSuggestionPostsNetBankFeeAndGrossAllocations(): void
+    public static function entryForms(): array
     {
+        return ['složená' => [false], 'párová' => [true]];
+    }
+
+    #[DataProvider('entryForms')]
+    public function testFeeGapSuggestionPostsNetBankFeeAndGrossAllocations(bool $single): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO accounting_entry_form_history (supplier_id, valid_from, entry_form) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE entry_form = VALUES(entry_form)'
+        )->execute([$this->supplierId, self::YEAR . '-01-01', $single ? 'single' : 'composite']);
+        EntryFormService::forgetShared($this->supplierId);
         $client = $this->client('Odběratel s poplatkem s.r.o.');
         $invoice = $this->saleInvoice('FV-FEE-1', $client, 5000.00);
         $proforma = $this->saleInvoice('ZF-FEE-2', $client, 5000.00, 'proforma');
@@ -132,5 +153,25 @@ final class BankPostingServiceSplitTest extends BankPostingTestCase
         self::assertEqualsWithDelta(200.00, $byAcc['568']['debit'], 0.001);
         self::assertEqualsWithDelta(5000.00, $byAcc['311']['credit'], 0.001);
         self::assertEqualsWithDelta(5000.00, $byAcc['324']['credit'], 0.001);
+
+        $lines = $this->journal->find($entryId, $this->supplierId)['lines'];
+        if (!$single) {
+            self::assertCount(4, $lines);
+            self::assertSame([], array_filter($lines, static fn (array $line): bool => isset($line['pair_no'])));
+            return;
+        }
+        $pairs = [];
+        foreach ($lines as $line) {
+            self::assertNotNull($line['pair_no']);
+            $pairs[$line['pair_no']][] = $line;
+        }
+        $amounts = [];
+        foreach ($pairs as $pair) {
+            self::assertCount(2, $pair);
+            self::assertNull(JournalPairInvariant::pairViolation($pair[0], $pair[1]));
+            $amounts[] = JournalLineAmount::cents($pair[0]['amount']);
+        }
+        sort($amounts);
+        self::assertSame([20000, 480000, 500000], $amounts);
     }
 }

@@ -7,10 +7,12 @@ import { accessLevelValue } from '@/security/permissions'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
 
-const m = vi.hoisted(() => ({ release: null as null | (() => void) }))
+const m = vi.hoisted(() => ({ release: null as null | (() => void), loading: null as Promise<void> | null }))
 
 vi.mock('@/composables/useUserPrefs', () => ({
-  ensurePrefsLoaded: () => new Promise<void>(resolve => { m.release = resolve }),
+  ensurePrefsLoaded: () => m.release && m.loading ? m.loading
+    : (m.loading = new Promise<void>(resolve => { m.release = resolve })),
+  getPagePrefs: () => ref({}),
   patchDisplayPrefs: vi.fn(),
 }))
 vi.mock('@/api/codebooks', () => ({
@@ -67,6 +69,7 @@ async function arrive(prefs: Record<string, unknown>) {
   await tick()
   setLoadedDisplayPrefs(prefs)
   m.release?.()
+  m.release = null
   await flushPromises()
   await tick()
   await flushPromises()

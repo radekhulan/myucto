@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 const m = vi.hoisted(() => ({
   getEntryForm: vi.fn(),
+  getEntry: vi.fn(),
+  warning: vi.fn(),
   createEntry: vi.fn(),
   push: vi.fn(),
   success: vi.fn(),
@@ -31,13 +33,22 @@ vi.mock('@/api/accounting', () => ({
     listCostCenters: vi.fn().mockResolvedValue([]),
     getEntryForm: m.getEntryForm,
     createEntry: m.createEntry,
-    getEntry: vi.fn(),
+    getEntry: m.getEntry,
   },
 }))
 vi.mock('@/api/closing', () => ({ transferApi: {} }))
 vi.mock('@/api/documents', () => ({ documentsApi: {} }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn(), warning: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn(), warning: m.warning }) }))
 vi.mock('@/composables/useDemoMode', () => ({ useDemoMode: () => ({ blockDemoMutation: () => false }) }))
+vi.mock('@/composables/useUserPrefs', async () => {
+  const { ref } = await import('vue')
+  const prefs = ref<{ density?: 'comfortable' | 'compact' }>({})
+  return {
+    ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined),
+    getPagePrefs: () => prefs,
+    patchPagePrefs: (_key: string, patch: typeof prefs.value) => { prefs.value = patch },
+  }
+})
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number) => String(v) }))
 vi.mock('@/composables/useDimensions', () => ({ useDimensions: () => ({ enabled: { get value() { return m.dims } } }) }))
 vi.mock('@/utils/date', () => ({ appIsoDate: () => '2027-03-15' }))
@@ -89,6 +100,13 @@ describe('ManualEntry: jednoduchý zápis po dvojicích', () => {
     expect(w.text()).not.toContain('accounting.manual.add_line')
 
     await fillPair(w, '221', '311', '1250.5')
+    const density = w.get('[data-test="document-density-toggle"] button')
+    const amount = w.get('[data-pair-row="1"] input[type="number"]')
+    await density.trigger('click')
+    expect(w.get('[data-test="journal-manual-entry"]').attributes('data-document-density')).toBe('compact')
+    expect(w.get('[data-pair-row="1"] input[type="number"]').element).toBe(amount.element)
+    expect((amount.element as HTMLInputElement).value).toBe('1250.5')
+    await density.trigger('click')
     await flushPromises()
     const post = w.findAll('button').find(b => b.text().includes('accounting.manual.post'))!
     await post.trigger('click')
@@ -99,6 +117,69 @@ describe('ManualEntry: jednoduchý zápis po dvojicích', () => {
     expect(body.lines).toBeUndefined()
     expect(body.pairs).toEqual([{ debit_account_code: '221', credit_account_code: '311', amount: 1250.5, is_red_storno: false }])
     expect(m.push).toHaveBeenCalledWith('/accounting/journal')
+    w.unmount()
+  })
+
+  it('přepnutí data mezi formami drží středisko a text rozepsané dvojice', async () => {
+    m.getEntryForm.mockResolvedValue(single)
+    const w = mountPage()
+    await flushPromises()
+    await fillPair(w, '501', '311', '1250.5')
+    await w.get('input[aria-label="accounting.manual.cost_center"]').setValue('PROVOZ')
+    await w.get('input[aria-label="accounting.pairs.col_text"]').setValue('Spotřební materiál')
+    const date = w.get('[data-test="date"]')
+    await date.setValue('')
+    expect(w.find('[data-pair-row="1"]').exists()).toBe(true)
+    await date.setValue('2026-12-30')
+    const rows = w.get('[data-test="manual-lines"]')
+    expect(rows.findAll('input[placeholder="accounting.manual.cost_center"]').map(f => (f.element as HTMLInputElement).value))
+      .toEqual(['PROVOZ', ''])
+    expect(rows.findAll('input[aria-label="accounting.pairs.col_text"]').map(f => (f.element as HTMLInputElement).value))
+      .toEqual(['Spotřební materiál', 'Spotřební materiál'])
+    await date.setValue('2027-01-03')
+    expect((w.get('input[aria-label="accounting.manual.cost_center"]').element as HTMLInputElement).value).toBe('PROVOZ')
+    expect((w.get('input[aria-label="accounting.pairs.col_text"]').element as HTMLInputElement).value).toBe('Spotřební materiál')
+    w.unmount()
+  })
+
+  it('při nejednoznačném převodu zachová řádky i původní datum', async () => {
+    m.getEntryForm.mockResolvedValue(single)
+    const w = mountPage()
+    await flushPromises()
+    const date = w.get('[data-test="date"]')
+    await date.setValue('2026-12-30')
+    const rows = w.get('[data-test="manual-lines"]')
+    const amounts = rows.findAll('input[type="number"]')
+    await amounts[0].setValue('200')
+    await amounts[1].setValue('300')
+    await date.setValue('2027-01-03')
+    await flushPromises()
+    expect((date.element as HTMLInputElement).value).toBe('2026-12-30')
+    expect((amounts[1].element as HTMLInputElement).value).toBe('300')
+    expect(m.warning).toHaveBeenCalledWith('accounting.pairs.manual.date_conversion_conflict')
+    w.unmount()
+  })
+
+  it('kopie dvojice použije analytiku výsledkového účtu a zachová rozpad dimenze', async () => {
+    m.dims = true
+    m.query.copy_from = '23'
+    m.getEntryForm.mockResolvedValue(single)
+    m.getEntry.mockResolvedValue({
+      lines: [
+        { id: 44, account_code: '221', side: 'debit', amount: 25, dimensions: {} },
+        { id: 45, account_code: '602', side: 'credit', amount: 25, line_text: 'Výnos', dimensions: { 3: 11 },
+          dimension_splits: { 6: [{ value_id: 7, share: 100 }] } },
+      ],
+      pairs: [{ debit_line_id: 44, credit_line_id: 45, debit_account_code: '221', credit_account_code: '602', amount: 25, line_text: 'Výnos' }],
+    })
+    const w = mountPage()
+    await flushPromises()
+    await w.findAll('button').find(b => b.text().includes('accounting.manual.post'))!.trigger('click')
+    await flushPromises()
+    expect(m.createEntry.mock.calls[0][0]).toMatchObject({
+      pairs: [{ debit_account_code: '221', credit_account_code: '602', amount: 25, line_text: 'Výnos',
+        dimensions: { 3: 11 }, dimension_splits: { 6: [{ value_id: 7, share: 100 }] } }],
+    })
     w.unmount()
   })
 

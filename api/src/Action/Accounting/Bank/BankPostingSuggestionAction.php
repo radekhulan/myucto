@@ -17,6 +17,8 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Bank\BankMovementListService;
 use MyInvoice\Service\IpMatcher;
 use Psr\Http\Message\ResponseInterface as Response;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -41,6 +43,7 @@ final class BankPostingSuggestionAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly BankMovementListService $movements,
+        private readonly DimensionService $dimensions,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -78,7 +81,12 @@ final class BankPostingSuggestionAction
         // Fronta k zaúčtování. scope=all zůstává kvůli zpětné kompatibilitě; záložka
         // „Všechny pohyby" čte GET /api/bank-transactions, který není vázaný na režim účetnictví.
         $scope = ($q['scope'] ?? '') === 'all' ? 'all' : 'unposted';
-        return Json::ok($response, $this->movements->list($supplierId, $q, $scope));
+        try {
+            $documentQuery = DocumentListQuery::fromRequest($request, DocumentListQuery::BANK, $this->dimensions);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        return Json::ok($response, $this->movements->list($supplierId, $q, $scope, false, $documentQuery));
     }
 
     public function unpostedCount(Request $request, Response $response): Response

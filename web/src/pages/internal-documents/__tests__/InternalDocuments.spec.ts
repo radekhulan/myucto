@@ -25,6 +25,9 @@ vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.download }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ canWrite: m.canWrite }),
 }))
+vi.mock('@/stores/supplier', () => ({
+  useSupplierStore: () => ({ currentSupplier: { id: 1 } }),
+}))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.toastSuccess, error: m.toastError }),
 }))
@@ -43,7 +46,8 @@ vi.mock('vue-router', async () => {
     RouterLink: { template: '<a><slot /></a>' },
   }
 })
-vi.mock('vue-i18n', () => ({
+vi.mock('vue-i18n', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key }),
 }))
 

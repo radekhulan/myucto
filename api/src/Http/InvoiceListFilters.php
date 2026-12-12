@@ -11,6 +11,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilterQuery;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -32,6 +33,11 @@ final class InvoiceListFilters
     public static function issued(Request $request, ?DimensionService $dimensions = null): array|string
     {
         $q = $request->getQueryParams();
+        try {
+            $documentListQuery = DocumentListQuery::fromRequest($request, DocumentListQuery::ISSUED, $dimensions);
+        } catch (\InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
         $filter = (array) ($q['filter'] ?? []);
         $tagIds = $filter['tag_ids'] ?? '';
         if (!EntityTagRepository::validFilter($tagIds)) return 'Neplatný filtr štítků.';
@@ -90,6 +96,7 @@ final class InvoiceListFilters
                 ? (string) $filter['oss_review']
                 : null,
             'dimension'   => $dimension,
+            'document_list_query' => $documentListQuery,
         ] + self::common($request, $q, $filter);
 
         return self::splitLists($filters, ['status', 'type']);
@@ -99,6 +106,11 @@ final class InvoiceListFilters
     public static function purchase(Request $request, ?DimensionService $dimensions = null): array|string
     {
         $q = $request->getQueryParams();
+        try {
+            $documentListQuery = DocumentListQuery::fromRequest($request, DocumentListQuery::PURCHASE, $dimensions);
+        } catch (\InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
         $filter = (array) ($q['filter'] ?? []);
         $dimension = self::dimension($request, $filter, $dimensions);
         if (is_string($dimension)) {
@@ -141,6 +153,7 @@ final class InvoiceListFilters
             'has_structured_source' => $filter['has_structured_source'] ?? null,
             'import_batch_id' => $filter['import_batch_id'] ?? null,
             'dimension'     => $dimension,
+            'document_list_query' => $documentListQuery,
         ] + self::common($request, $q, $filter);
 
         return self::splitLists($filters, ['status', 'document_kind']);

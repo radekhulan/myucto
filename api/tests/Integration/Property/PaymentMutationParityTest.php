@@ -50,7 +50,7 @@ final class PaymentMutationParityTest extends TestCase
             // jeden dotaz na každých 500 vkládaných řádků; 1000 řádků = dva bloky. Růst s velikostí
             // zápisu hlídá podmínka výše, tento strop jen zachytí další přidaný guard. Strop 20: strážci
             // alokací a vyúčtování čtou odkazy zvlášť jednou za zápis místo výrazu nad každým řádkem.
-            self::assertLessThanOrEqual(20, $queries[1000], json_encode($queries));
+            self::assertLessThanOrEqual(21, $queries[1000], 'Includes one locking form lookup: ' . json_encode($queries));
         } finally { if ($pdo->inTransaction()) $pdo->rollBack(); }
     }
 }

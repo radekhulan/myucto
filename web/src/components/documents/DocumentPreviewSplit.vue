@@ -43,6 +43,7 @@ const props = withDefaults(defineProps<{
   embedded?: boolean
   /** Třídy sloupce s formulářem. */
   formClass?: string
+  formDensity?: 'compact' | 'comfortable'
   /** Omezení šířky, když není náhled vedle formuláře. */
   narrowClass?: string
   /** Výška a přilepení panelu vedle formuláře. */
@@ -139,6 +140,7 @@ function onKeydown(event: KeyboardEvent): void {
     <div
       class="min-w-0"
       :class="[formClass, sideBySide ? 'document-preview-split-form flex-1' : narrowClass]"
+      :data-document-density="formDensity"
     >
       <slot />
     </div>

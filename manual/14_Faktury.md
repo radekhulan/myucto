@@ -238,6 +238,19 @@ Pravidla přeskočení a chování dávky při chybě jsou v [§ 14.11.7](#14117
 5. **Barvy.** Otevřete nabídku **Barvy položek** (ikona palety) a nastavte podklad buněk
    vybraných sloupců.
 6. **Seskupení.** Přepínačem nad tabulkou zvolte **Po měsících** nebo **Souvislý seznam**.
+7. **Seznam a formulář.** V liště vedle **Hustota** otevřete **Zobrazení** a vyberte **Tabulka**, **Tabulka s formulářem** nebo **Formulář**.
+   V děleném pohledu vyberete doklad vlevo. Šipky nahoru a dolů v seznamu otevřou sousední
+   doklad podle stávajících filtrů a řazení. Formulář využije celou šířku, v užším okně
+   se dělený pohled složí pod sebe. Rozpracované změny uložte nebo potvrďte jejich zahození.
+   **Uložit a nový** uloží formulář a otevře další prázdný doklad. Zobrazení i sloupce
+   zkráceného seznamu se ukládají do profilu.
+
+Tlačítkem **Změnit vzhled** v záhlaví editoru nebo detailu přepnete mezi klasickým
+a kompaktním zobrazením. Vedle názvu tlačítka vidíte aktuální volbu. Editor a detail
+si nastavení pamatují samostatně. Kompaktní formulář zmenší
+mezery a při dostatku místa ukáže popisek vedle pole. Nápovědu zobrazíte ikonou
+u pole. Při zúžení pracovního panelu nebo při otevření náhledu PDF se pole
+přeskládají podle dostupného místa. Přepnutí vzhledu zachová rozepsané hodnoty.
 
 **Jak poznáte, že je hotovo:** seznam vypadá podle vašich voleb. Volby se ukládají
 automaticky a při příštím otevření zůstanou.

@@ -5722,6 +5722,13 @@ paths:
         měsíční skupiny se skládají až z aktuální stránky, takže skupina na
         hranici stránky může pokračovat na stránce další.
       parameters:
+        - $ref: '#/components/parameters/DocumentListAdvancedFilter'
+        - $ref: '#/components/parameters/DocumentListSummaryField'
+        - $ref: '#/components/parameters/DocumentListSummarySelection'
+        - $ref: '#/components/parameters/DocumentListFilterOptions'
+        - $ref: '#/components/parameters/DocumentListFilterOptionSearch'
+        - $ref: '#/components/parameters/DocumentListGlobalDimension'
+        - $ref: '#/components/parameters/DocumentListGlobalDimensionDescendants'
         - in: query
           name: 'filter[cashflow_draft_unscheduled]'
           description: "Koncepty vhodné pro cashflow s chybějící nebo minulou splatností; lze kombinovat s měnou a stránkováním."
@@ -12122,6 +12129,39 @@ paths:
               schema: { type: object }
         '404': { description: "Faktura nenalezena" }
 
+  /api/v1/purchase-invoices/payment-registry/preview:
+    post:
+      tags: [Purchase invoices]
+      summary: Ověření platebního účtu při editaci přijaté faktury
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vendor_id]
+              properties:
+                vendor_id: { type: integer, minimum: 1 }
+                invoice_id: { type: [integer, "null"], minimum: 1 }
+                account_number: { type: [string, "null"] }
+                bank_code: { type: [string, "null"] }
+                iban: { type: [string, "null"] }
+      responses:
+        '200':
+          description: Stav z registru plátců DPH
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  account_verified: { $ref: '#/components/schemas/PaymentRegistryStatus' }
+                  checked_at: { type: [string, "null"], format: date-time }
+                  unreliable: { type: [boolean, "null"] }
+        '403': { description: Chybí právo zápisu přijatých faktur }
+        '404': { description: Dodavatel nebo doklad v této firmě nenalezen }
+        '422': { description: Neplatný formát účtu }
+
   /api/v1/purchase-invoices/payment-orders:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -12190,6 +12230,15 @@ paths:
                   description: "Datum splatnosti / provedení příkazu."
                 constant_symbol: { type: [string, "null"] }
                 note: { type: [string, "null"] }
+                vat_risk_decisions:
+                  type: object
+                  description: Potvrzení podle ID dokladu a otisku z odpovědi 409.
+                  additionalProperties:
+                    type: object
+                    required: [choice, fingerprint]
+                    properties:
+                      choice: { type: string, enum: [pay, split] }
+                      fingerprint: { type: string }
                 mark_paid:
                   type: boolean
                   description: "Označit zařazené faktury jako předané k úhradě."
@@ -12218,6 +12267,19 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Riziková platba vyžaduje aktuální potvrzení.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code: { type: string, const: payment_order_vat_review_required }
+                      message: { type: string }
+                      rows: { type: array, items: { $ref: '#/components/schemas/VatPaymentRisk' } }
         '422':
           description: "Validace selhala (`validation_failed`) — např. prázdný výběr faktur"
           content:
@@ -12363,6 +12425,11 @@ paths:
         klient může spustit doplnění účtu přes `/payment-qr/extract-account`.
         Volitelné pole SPAYD `DT` se řídí firemním nastavením
         `purchase_invoice_qr_include_due_date`; EPC QR datum splatnosti nepřenáší.
+      parameters:
+        - in: query
+          name: vat_confirmation
+          schema: { type: string }
+          description: Otisk z pole vat_risk po potvrzení rizikové úhrady uživatelem.
       responses:
         '200':
           description: OK
@@ -12804,6 +12871,13 @@ paths:
         vzestupném řazení podle DUZP jdou i měsíce od nejstaršího.
         Odpověď má stejný tvar jako `/invoices`, ale s `vendor_*` poli.
       parameters:
+        - $ref: '#/components/parameters/DocumentListAdvancedFilter'
+        - $ref: '#/components/parameters/DocumentListSummaryField'
+        - $ref: '#/components/parameters/DocumentListSummarySelection'
+        - $ref: '#/components/parameters/DocumentListFilterOptions'
+        - $ref: '#/components/parameters/DocumentListFilterOptionSearch'
+        - $ref: '#/components/parameters/DocumentListGlobalDimension'
+        - $ref: '#/components/parameters/DocumentListGlobalDimensionDescendants'
         - $ref: '#/components/parameters/SupplierIdHeader'
         - in: query
           name: filter[has_visual_document]
@@ -15275,6 +15349,74 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PortfolioOverview' }
+
+  /api/v1/portfolio/agendas:
+    get:
+      tags: [Portfolio]
+      summary: Měsíční nebo roční přehled agend dostupných firem
+      parameters:
+        - { in: query, name: year, schema: { type: integer, minimum: 2000, maximum: 2199 } }
+        - { in: query, name: month, schema: { type: integer, minimum: 1, maximum: 12 }, description: Bez měsíce vrací roční přehled. }
+      responses:
+        '200':
+          description: Přehled s podanými a ručními stavy, termíny a upozorněními
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PortfolioAgendaBoard' }
+        '422': { description: Neplatný rok nebo měsíc }
+
+  /api/v1/portfolio/agenda-completions:
+    get:
+      tags: [Portfolio]
+      summary: Dokončené agendy za kalendářní rok
+      parameters:
+        - { in: query, name: year, schema: { type: integer, minimum: 2000, maximum: 2199 } }
+      responses:
+        '200':
+          description: Položky se stabilním klíčem pro evidenci fakturace
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PortfolioAgendaCompletion' } }
+        '422': { description: Neplatný rok }
+
+  /api/v1/portfolio/agendas/{supplierId}/{agendaCode}/rule:
+    parameters:
+      - { in: path, name: supplierId, required: true, schema: { type: integer, minimum: 1 } }
+      - { in: path, name: agendaCode, required: true, schema: { type: string } }
+    put:
+      tags: [Portfolio]
+      summary: Uloží nastavení periodicity agendy v cílové firmě
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PortfolioAgendaRule' }
+      responses:
+        '200': { description: Uloženo, content: { application/json: { schema: { $ref: '#/components/schemas/PortfolioAgendaVersion' } } } }
+        '404': { description: Agenda v cílové firmě není dostupná k zápisu }
+        '409': { description: Nastavení změnil jiný uživatel nebo dotčená období mají vlastní údaje }
+        '422': { description: Neplatné nastavení }
+
+  /api/v1/portfolio/agendas/{supplierId}/{agendaCode}/period:
+    parameters:
+      - { in: path, name: supplierId, required: true, schema: { type: integer, minimum: 1 } }
+      - { in: path, name: agendaCode, required: true, schema: { type: string } }
+    put:
+      tags: [Portfolio]
+      summary: Uloží ruční stav, poznámku a výjimku termínu pro období
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PortfolioAgendaPeriodInput' }
+      responses:
+        '200': { description: Uloženo, content: { application/json: { schema: { $ref: '#/components/schemas/PortfolioAgendaVersion' } } } }
+        '404': { description: Agenda v cílové firmě není dostupná k zápisu }
+        '409': { description: Nastavení nebo stav období se mezitím změnily }
+        '422': { description: Neplatné údaje období }
 
   # ─────────────────────────────── Dokumenty ───────────────────────────────
   /api/v1/documents:
@@ -18939,6 +19081,13 @@ paths:
       - Accounting
       summary: Stránkovaný seznam účetních zápisů
       parameters:
+      - $ref: '#/components/parameters/DocumentListAdvancedFilter'
+      - $ref: '#/components/parameters/DocumentListSummaryField'
+      - $ref: '#/components/parameters/DocumentListSummarySelection'
+      - $ref: '#/components/parameters/DocumentListFilterOptions'
+      - $ref: '#/components/parameters/DocumentListFilterOptionSearch'
+      - $ref: '#/components/parameters/DocumentListGlobalDimension'
+      - $ref: '#/components/parameters/DocumentListGlobalDimensionDescendants'
       - $ref: '#/components/parameters/SupplierIdHeader'
       - in: query
         name: page
@@ -19320,6 +19469,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JournalPostDocumentBody' }
       responses:
         '200':
           description: Zaúčtováno (idempotentní — opakování vrací týž zápis)
@@ -19345,13 +19498,7 @@ paths:
       requestBody:
         content:
           application/json:
-            schema:
-              type: object
-              properties:
-                entry_date:
-                  type: string
-                  format: date
-                  description: Datum zápisu v deníku. Výchozí je DUZP, případně datum vystavení.
+            schema: { $ref: '#/components/schemas/JournalPostDocumentBody' }
       responses:
         '200':
           description: Zaúčtováno (idempotentní)
@@ -19421,13 +19568,7 @@ paths:
                   type: array
                   minItems: 1
                   items:
-                    type: object
-                    required: [account_code, side, amount]
-                    properties:
-                      account_code: { type: string }
-                      side: { type: string, enum: [debit, credit] }
-                      amount: { type: number, format: float, exclusiveMinimum: 0 }
-                      is_red_storno: { type: boolean, default: false, description: "Červené storno snižující původní stranu MD/Dal." }
+                    $ref: '#/components/schemas/JournalEditedPostingLine'
       responses:
         '200':
           description: OK
@@ -19478,13 +19619,7 @@ paths:
                   type: array
                   minItems: 1
                   items:
-                    type: object
-                    required: [account_code, side, amount]
-                    properties:
-                      account_code: { type: string }
-                      side: { type: string, enum: [debit, credit] }
-                      amount: { type: number, format: float, exclusiveMinimum: 0 }
-                      is_red_storno: { type: boolean, default: false, description: "Červené storno snižující původní stranu MD/Dal." }
+                    $ref: '#/components/schemas/JournalEditedPostingLine'
                 description: { type: [string, "null"] }
                 confirm_date_shift:
                   type: boolean
@@ -20588,12 +20723,14 @@ paths:
       summary: Opis účtu (pohyby s běžícím zůstatkem, stránkované)
       description: |
         Filtry hlavní knihy (dimenze, vendor, client, item) zúží řádky, obraty i počáteční stav.
-        U řádku s rozpadem dimenze se započte jen vybraný díl. S těmito filtry se nevrací
-        `counter_totals` a kombinace s `counter_account_id` vrací 422. S `opening_date`
+        U řádku s rozpadem dimenze se započte jen vybraný díl. Filtr dimenze vynechá
+        `counter_totals` a jeho kombinace s `counter_account_id` vrací 422. Dodavatele,
+        odběratele a položku lze s protiúčtem kombinovat. S `opening_date`
         a `include_analytics=0` lze získat řádky jednoho měsíce z hlavní knihy.
         `group_by_dimension_type` přidá rozpad celých součtů výpisu podle skutečných hodnot
-        zvoleného typu, bez ohledu na stránkování. Filtr protiúčtu omezuje položky výpisu,
-        součty zůstávají za celý účet.
+        zvoleného typu, bez ohledu na stránkování. Filtr protiúčtu omezuje položky výpisu.
+        Počáteční a konečný zůstatek i obraty pokrývají všechny pohyby účtu v rozsahu sestavy; podíl protiúčtu
+        vrací na první stránce `counter_filter`.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - $ref: '#/components/parameters/DimensionValueId'
@@ -20602,7 +20739,7 @@ paths:
         - { in: path, name: accountId, required: true, schema: { type: integer } }
         - { in: query, name: from, required: true, schema: { type: string, format: date } }
         - { in: query, name: to, required: true, schema: { type: string, format: date } }
-        - { in: query, name: counter_account_id, description: "Jen řádky s tímto účtem nebo jeho analytikou na opačné účinné straně téhož zápisu. Řádek se shodnou částkou na obou stranách se filtruje jen ve své dvojici. Zůstatek zůstává zůstatkem celého účtu.", schema: { type: integer } }
+        - { in: query, name: counter_account_id, description: "Účet nebo syntetika s analytikami na opačné účinné straně. Párový řádek se hledá v konkrétní dvojici, nerozložitelný složený zápis se zobrazí s více možnými protiúčty.", schema: { type: integer, minimum: 1 } }
         - { in: query, name: vendor, description: "Jen zápisy přijatých faktur dodavatele (část názvu)", schema: { type: string, maxLength: 100 } }
         - { in: query, name: client, description: "Jen zápisy vydaných faktur odběratele (část názvu)", schema: { type: string, maxLength: 100 } }
         - { in: query, name: item, description: "Jen zápisy faktur s položkou obsahující text", schema: { type: string, maxLength: 100 } }
@@ -20623,7 +20760,10 @@ paths:
       description: |
         Je-li zvolen `group_by_dimension_type`, PDF obsahuje tabulku rozpadu a XLSX
         samostatný list. Filtry hlavní knihy se v tomto exportu uplatní a uvedou v hlavičce.
-        Bez parametru rozpadu vrací zúžený export 422.
+        S parametrem `counter_account_id` lze exportovat i rozbalený měsíc hlavní knihy
+        se stejným `opening_date`, `include_analytics` a filtry dodavatele, odběratele
+        nebo položky. Kombinace protiúčtu s filtrem hodnoty dimenze vrací 422.
+        Ostatní zúžené exporty vyžadují parametr rozpadu podle dimenze.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - $ref: '#/components/parameters/DimensionValueId'
@@ -20635,7 +20775,7 @@ paths:
         - { in: query, name: opening_date, schema: { type: string, format: date } }
         - { in: query, name: include_analytics, schema: { type: integer, enum: [0, 1], default: 1 } }
         - { in: path, name: accountId, required: true, schema: { type: integer } }
-        - { in: query, name: counter_account_id, description: "Jen řádky s tímto účtem nebo jeho analytikou na opačné účinné straně téhož zápisu. Řádek se shodnou částkou na obou stranách se filtruje jen ve své dvojici. Zůstatek zůstává zůstatkem celého účtu.", schema: { type: integer } }
+        - { in: query, name: counter_account_id, description: "Stejné zúžení pohybů jako v opisu účtu. Zůstatek a obraty jsou za celý účet.", schema: { type: integer, minimum: 1 } }
         - { in: query, name: from, required: true, schema: { type: string, format: date } }
         - { in: query, name: to, required: true, schema: { type: string, format: date } }
         - { in: query, name: format, required: true, schema: { type: string, enum: [pdf, xlsx] } }
@@ -25937,6 +26077,13 @@ paths:
       summary: Interní doklady (ID) s filtry, řazením a stránkováním
       description: Jen podvojné účetnictví (jinak 403 wrong_accounting_mode). Čtení vyžaduje právo `accounting`.
       parameters:
+        - $ref: '#/components/parameters/DocumentListAdvancedFilter'
+        - $ref: '#/components/parameters/DocumentListSummaryField'
+        - $ref: '#/components/parameters/DocumentListSummarySelection'
+        - $ref: '#/components/parameters/DocumentListFilterOptions'
+        - $ref: '#/components/parameters/DocumentListFilterOptionSearch'
+        - $ref: '#/components/parameters/DocumentListGlobalDimension'
+        - $ref: '#/components/parameters/DocumentListGlobalDimensionDescendants'
         - { $ref: '#/components/parameters/SupplierIdHeader' }
         - { in: query, name: status, schema: { type: string, enum: [all, draft, posted, reversed] } }
         - { in: query, name: kind, schema: { type: string, enum: [other, offset, reclassification, write_off, fx_difference, correction, accrual] } }
@@ -26199,6 +26346,13 @@ paths:
       tags: [Accounting]
       summary: Stránkovaný seznam pokladních dokladů (filtry)
       parameters:
+        - $ref: '#/components/parameters/DocumentListAdvancedFilter'
+        - $ref: '#/components/parameters/DocumentListSummaryField'
+        - $ref: '#/components/parameters/DocumentListSummarySelection'
+        - $ref: '#/components/parameters/DocumentListFilterOptions'
+        - $ref: '#/components/parameters/DocumentListFilterOptionSearch'
+        - $ref: '#/components/parameters/DocumentListGlobalDimension'
+        - $ref: '#/components/parameters/DocumentListGlobalDimensionDescendants'
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: register_id, schema: { type: integer } }
         - { in: query, name: doc_type, schema: { type: string, enum: [in, out] } }
@@ -33206,6 +33360,13 @@ paths:
         zaúčtování se mimo podvojné účetnictví ignorují.
         Členské úhrady nesou resolution=membership; matched_membership_claims je přes běžný API token (bez plného zápisu), bez čtení účetnictví, bez licence nebo pro klientskou roli prázdné.
       parameters:
+        - $ref: '#/components/parameters/DocumentListAdvancedFilter'
+        - $ref: '#/components/parameters/DocumentListSummaryField'
+        - $ref: '#/components/parameters/DocumentListSummarySelection'
+        - $ref: '#/components/parameters/DocumentListFilterOptions'
+        - $ref: '#/components/parameters/DocumentListFilterOptionSearch'
+        - $ref: '#/components/parameters/DocumentListGlobalDimension'
+        - $ref: '#/components/parameters/DocumentListGlobalDimensionDescendants'
         - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
         - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { in: query, name: year, schema: { type: integer }, description: Kalendářní rok pohybu. }
@@ -43412,6 +43573,41 @@ components:
           - $ref: '#/components/schemas/CashJournalClassification'
           - { type: string, enum: [''] }
 
+    DocumentListAdvancedFilter:
+      in: query
+      name: advanced_filter
+      schema: { type: string, maxLength: 3600 }
+      description: JSON objekt s join (and/or) a polem rules, volitelně required. Platné sloupce závisejí na agendě.
+    DocumentListSummaryField:
+      in: query
+      name: summary_field
+      schema: { type: string, maxLength: 32 }
+      description: Souhrny za celý filtrovaný seznam, rozdělené podle měny.
+    DocumentListSummarySelection:
+      in: query
+      name: summary_selection
+      schema: { type: string, maxLength: 4200 }
+      description: Nejvýše 200 vybraných ID oddělených čárkou. Vyžaduje summary_field.
+    DocumentListFilterOptions:
+      in: query
+      name: filter_options
+      schema: { type: string, maxLength: 32 }
+      description: Sloupec pro výběr nejvýše 25 různých hodnot z filtrovaných dokladů.
+    DocumentListFilterOptionSearch:
+      in: query
+      name: filter_option_search
+      schema: { type: string, maxLength: 160 }
+      description: Začátek hledané hodnoty. Vyžaduje filter_options.
+    DocumentListGlobalDimension:
+      in: query
+      name: global_dimension_value_id
+      schema: { type: string, pattern: '^[1-9][0-9]*(,[1-9][0-9]*){0,9}$' }
+      description: Až deset ID hodnot dimenze oddělených čárkou. Vyžaduje čtení účetnictví.
+    DocumentListGlobalDimensionDescendants:
+      in: query
+      name: global_dimension_descendants
+      schema: { type: integer, enum: [0, 1] }
+      description: Rozšíří firemní filtr o podřízené hodnoty.
     SupplierIdHeader:
       in: header
       name: X-Supplier-Id
@@ -51222,6 +51418,7 @@ components:
               storage: { type: string, enum: [legacy, native], description: legacy = převedená dosavadní řada, native = řada založená v číselníku }
               prefix: { type: [string, "null"] }
               template: { type: string, description: Tvar čísla se zástupnými symboly }
+              next_preview: { type: [string, "null"], description: Ukázka příštího čísla v aktuálním období bez přidělení čísla }
               valid_to: { type: [string, "null"], format: date, description: Ukončení řady }
     InternalDocumentList:
       type: object
@@ -60380,6 +60577,145 @@ components:
             revenue: { type: number }
             count: { type: integer }
 
+    PaymentRegistryStatus:
+      type: string
+      enum: [verified, not_listed, unreliable, na]
+
+    VatPaymentRisk:
+      type: object
+      properties:
+        id: { type: integer }
+        document_number: { type: string }
+        vendor: { type: [string, "null"] }
+        account: { type: [string, "null"] }
+        currency: { type: string }
+        amount: { type: number }
+        status: { type: string, enum: [not_listed, unreliable] }
+        fingerprint: { type: string }
+        split:
+          type: [object, "null"]
+          properties:
+            supplier_amount: { type: number }
+            tax_amount: { type: number }
+            tax_account: { type: string }
+            tax_office: { type: string }
+
+    PortfolioAgendaCadence:
+      type: string
+      enum: [monthly, quarterly, yearly]
+
+    PortfolioAgendaVersion:
+      type: object
+      properties:
+        row_version: { type: integer, minimum: 0 }
+
+    PortfolioAgendaManualStatus:
+      type: [string, "null"]
+      enum: [waiting, in_progress, ready, submitted, done, null]
+
+    PortfolioAgendaSourceStatus:
+      type: [string, "null"]
+      enum: [submitted, accepted, closed, posted, paid, in_progress, bookings_exist, null]
+
+    PortfolioAgendaRule:
+      type: object
+      required: [effective_from, enabled, cadence, row_version]
+      properties:
+        effective_from: { type: string, format: date }
+        enabled: { type: boolean }
+        cadence: { $ref: '#/components/schemas/PortfolioAgendaCadence' }
+        reminder_days: { type: integer, minimum: 0, maximum: 60, default: 7 }
+        default_deadline_days: { type: [integer, "null"], minimum: 1, maximum: 365 }
+        row_version: { type: integer, minimum: 0 }
+        default_reason:
+          allOf:
+            - $ref: '#/components/schemas/PortfolioAgendaDefaultReason'
+          readOnly: true
+
+    PortfolioAgendaDefaultReason:
+      type: [string, "null"]
+      enum: [saved_period, filing, accounting, payroll, jmhz, tax_advances, closing, corporate_tax, personal_tax, double_entry, oss, corporate_vat, vat, null]
+
+    PortfolioAgendaPeriodInput:
+      type: object
+      required: [period_start, cadence, row_version]
+      properties:
+        period_start: { type: string, format: date }
+        cadence: { $ref: '#/components/schemas/PortfolioAgendaCadence' }
+        row_version: { type: integer, minimum: 0 }
+        manual_status: { $ref: '#/components/schemas/PortfolioAgendaManualStatus' }
+        deadline_override: { type: [string, "null"], format: date }
+        deadline_reason: { type: [string, "null"], maxLength: 255 }
+        note: { type: [string, "null"], maxLength: 1000 }
+
+    PortfolioAgendaPeriod:
+      type: object
+      properties:
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+        cadence: { $ref: '#/components/schemas/PortfolioAgendaCadence' }
+        source_status: { $ref: '#/components/schemas/PortfolioAgendaSourceStatus' }
+        source_at: { type: [string, "null"] }
+        source_count: { type: [integer, "null"] }
+        source_link: { type: [string, "null"] }
+        default_reason: { $ref: '#/components/schemas/PortfolioAgendaDefaultReason' }
+        manual_status: { $ref: '#/components/schemas/PortfolioAgendaManualStatus' }
+        completed: { type: boolean }
+        attention: { type: [string, "null"], enum: [overdue, upcoming, null] }
+        computed_deadline: { type: [string, "null"], format: date }
+        deadline: { type: [string, "null"], format: date }
+        days_until_deadline: { type: [integer, "null"] }
+        deadline_override: { type: [string, "null"], format: date }
+        deadline_reason: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+        row_version: { type: integer, minimum: 0 }
+
+    PortfolioAgendaBoard:
+      type: object
+      properties:
+        year: { type: integer }
+        month: { type: [integer, "null"] }
+        today: { type: string, format: date }
+        catalog:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              cadences: { type: array, items: { $ref: '#/components/schemas/PortfolioAgendaCadence' } }
+        companies:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              ic: { type: [string, "null"] }
+              can_edit: { type: boolean }
+              agendas:
+                type: object
+                additionalProperties:
+                  type: object
+                  properties:
+                    total: { type: integer }
+                    completed: { type: integer }
+                    rule:
+                      anyOf:
+                        - { $ref: '#/components/schemas/PortfolioAgendaRule' }
+                        - { type: 'null' }
+                    periods: { type: array, items: { $ref: '#/components/schemas/PortfolioAgendaPeriod' } }
+
+    PortfolioAgendaCompletion:
+      type: object
+      properties:
+        key: { type: string }
+        supplier_id: { type: integer }
+        agenda_code: { type: string }
+        period_start: { type: string, format: date }
+        period_end: { type: string, format: date }
+        source_status: { $ref: '#/components/schemas/PortfolioAgendaSourceStatus' }
+        manual_status: { $ref: '#/components/schemas/PortfolioAgendaManualStatus' }
+
     PurchasePaymentQr:
       type: object
       description: "QR platba + bankovní účet přijaté faktury (GET/POST/PUT na /purchase-invoices/{id}/payment-qr resp. /payment-account)."
@@ -60400,6 +60736,12 @@ components:
         editable: { type: boolean }
         needs_account: { type: boolean }
         can_extract: { type: [boolean, "null"] }
+        vat_risk:
+          type: object
+          properties:
+            status: { type: string, enum: [not_listed, unreliable] }
+            fingerprint: { type: string }
+        vat_split_ordered: { type: boolean }
 
     WorkReportLinkStatus:
       type: object
@@ -62518,6 +62860,11 @@ components:
       type: object
       properties:
         id: { type: integer }
+        payment_registry_check:
+          type: [object, "null"]
+          properties:
+            status: { $ref: '#/components/schemas/PaymentRegistryStatus' }
+            checked_at: { type: string, format: date-time }
         supplier_id: { type: integer }
         vendor_id: { type: integer }
         varsymbol: { type: [string, "null"] }
@@ -64620,12 +64967,21 @@ components:
         entry_date:
           type: string
           format: date
+        entry_form:
+          type: string
+          enum: [composite, single]
+          description: Forma účetního zápisu firmy k datu `entry_date`.
         document_date:
           type: string
           format: date
           description: Výchozí datum zápisu podle dokladu (DUZP, případně vystavení).
         lines:
           type: array
+          items:
+            $ref: '#/components/schemas/PostingPreviewLine'
+        editable_lines:
+          type: array
+          description: Zdrojové řádky pro editor před rozdělením nebo přesměrováním účtů podle dimenzí. Dvojice v poli lines zůstanou v náhledu; při potvrzení editor odešle zdrojové řádky bez pair_no.
           items:
             $ref: '#/components/schemas/PostingPreviewLine'
         balanced:
@@ -64636,7 +64992,7 @@ components:
           - 'null'
         dimension_routing:
           type: array
-          description: Účtotvorná dimenze — výsledkové syntetiky, které zaúčtování přesune na analytiky (návrh zůstává na syntetice).
+          description: Účtotvorná dimenze — výsledkové syntetiky, které zaúčtování přesune na analytiky.
           items:
             type: object
             required:
@@ -64712,6 +65068,50 @@ components:
           type:
           - string
           - 'null'
+        pair_no:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: Číslo sestavené dvojice v jednoduché formě zápisu.
+        line_text:
+          type: string
+          maxLength: 255
+          description: Text řádku, u dvojice společný text.
+    JournalPostDocumentBody:
+      type: object
+      properties:
+        entry_date:
+          type: string
+          format: date
+          description: Datum zápisu v deníku. Výchozí je DUZP, případně datum vystavení.
+        description: { type: [string, "null"] }
+        document_no: { type: [string, "null"] }
+        lines:
+          type: array
+          description: Vlastní upravená kontace. Bez řádků se použije návrh serveru.
+          items:
+            $ref: '#/components/schemas/JournalEditedPostingLine'
+    JournalEditedPostingLine:
+      type: object
+      required: [account_code, side, amount]
+      properties:
+        account_code: { type: string }
+        side: { type: string, enum: [debit, credit] }
+        amount: { type: number, format: float, exclusiveMinimum: 0 }
+        is_red_storno: { type: boolean, default: false, description: "Červené storno snižující původní stranu MD/Dal." }
+        pair_no:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: Výslovné číslo dvojice v jednoduché formě. Pokud se uvádí, musí mít číslo každý řádek a obě strany každé dvojice musí být vyrovnané.
+        cost_center:
+          type: [string, "null"]
+          maxLength: 50
+          description: Středisko konkrétního řádku.
+        line_text:
+          type: [string, "null"]
+          maxLength: 255
+          description: Text řádku. Obě strany explicitní dvojice musí mít stejný text, pokud jej uvádějí obě.
     JournalRebookLine:
       type: object
       properties:
@@ -73746,6 +74146,7 @@ components:
             $ref: '#/components/schemas/AccountStatementItem'
         total:
           type: integer
+          description: Počet vyhovujících řádků deníku před rozložením starších zápisů na díly.
         page:
           type: integer
         per_page:
@@ -73761,7 +74162,7 @@ components:
         turnover_d:
           type: number
         counter_totals:
-          description: Obraty podle protiúčtu, Σ = obrat účtu. Řádky se shodnou částkou na obou stranách zápisu patří své dvojici, ostatní se dělí poměrem řádků protistrany. Jen na první stránce a bez filtrů hlavní knihy (dimenze, vendor, client, item), jinak null.
+          description: Obraty podle protiúčtu se sčítají na obrat účtu v rozsahu sestavy. Párové řádky se přiřadí podle dvojice, ostatní podle tvaru zápisu. Jen na první stránce a bez filtru hodnoty dimenze, jinak null.
           type:
           - array
           - 'null'

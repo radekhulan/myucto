@@ -23,11 +23,14 @@ use MyInvoice\Service\Nonprofit\Membership\MembershipUseGuard;
 use MyInvoice\Service\Property\Charges\Issuance\IssuanceReversalIntent;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Closing\Fx504JournalProof;
+use MyInvoice\Service\Accounting\EntryForm\EntryForm;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\Pair\JournalPairInvariant;
 use MyInvoice\Service\Accounting\Pair\JournalPairer;
 use MyInvoice\Service\Accounting\Pair\TypedJournalPairs;
 use MyInvoice\Security\FrameworkScopePolicy;
+use MyInvoice\Service\DocumentList\DocumentListInsights;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use PDO;
 
 /**
@@ -98,8 +101,9 @@ final class JournalEntryRepository
         }
         try {
             (new SystemDimensionWritePolicy($this->db))->assertJournal($header, $lines);
-            $lines = $this->pairGenericLines($header, $lines);
-            $entryId = $this->persistJournal($header, $lines, false);
+            $form = $this->entryForms()->formAt((int) $header['supplier_id'], (string) $header['entry_date'], currentRead: true);
+            $lines = $this->pairGenericLines($header, $lines, $form);
+            $entryId = $this->persistJournal($header, $lines, false, entryForm: $form);
 
             if ($ownTx) {
                 $pdo->commit();
@@ -123,12 +127,11 @@ final class JournalEntryRepository
      * @param list<array<string,mixed>> $lines
      * @return list<array<string,mixed>>
      */
-    private function pairGenericLines(array $header, array $lines): array
+    private function pairGenericLines(array $header, array $lines, EntryForm $form): array
     {
         if (isset($header['pair_status']) || array_filter($lines, static fn (array $l): bool => isset($l['pair_no'])) !== []) {
             return $lines;
         }
-        $form = $this->entryForms()->formAt((int) $header['supplier_id'], (string) $header['entry_date'], currentRead: true);
         if (!$form->isSingle()) {
             return $lines;
         }
@@ -563,7 +566,7 @@ final class JournalEntryRepository
      * @param ?string $typedPairs režim {@see TypedJournalPairs} typovaného zápisu, jehož důkazy
      *        přijmou zápis po dvojicích: v jednoduché formě se rozdělí, složená forma beze změny
      */
-    private function persistJournal(array $header, array $lines, bool $typedOwner = true, ?string $typedPairs = null): int
+    private function persistJournal(array $header, array $lines, bool $typedOwner = true, ?string $typedPairs = null, ?EntryForm $entryForm = null): int
     {
         $pdo = $this->db->pdo();
         if (!$pdo->inTransaction()) {
@@ -592,7 +595,7 @@ final class JournalEntryRepository
             $header['posted_by'] ?? null,
         ]);
         $entryId = (int) $pdo->lastInsertId();
-        $this->insertLines($pdo, $entryId, $header + ['pair_typed_owner' => $typedOwner], $lines);
+        $this->insertLines($pdo, $entryId, $header + ['pair_typed_owner' => $typedOwner], $lines, entryForm: $entryForm);
         return $entryId;
     }
 
@@ -1744,7 +1747,7 @@ final class JournalEntryRepository
      * @param list<array<string,mixed>> $lines
      * @return array{status:string, reason:?string}|null
      */
-    private function assertPairs(array $header, array $lines): ?array
+    private function assertPairs(array $header, array $lines, ?EntryForm $entryForm = null): ?array
     {
         $paired = false;
         foreach ($lines as $line) {
@@ -1753,7 +1756,7 @@ final class JournalEntryRepository
                 break;
             }
         }
-        $form = $this->entryForms()->formAt((int) $header['supplier_id'], (string) $header['entry_date'], currentRead: true);
+        $form = $entryForm ?? $this->entryForms()->formAt((int) $header['supplier_id'], (string) $header['entry_date'], currentRead: true);
         if (!$paired && !$form->isSingle()) {
             return null;
         }
@@ -1798,11 +1801,11 @@ final class JournalEntryRepository
      * @param list<array{account_id:int, side:'debit'|'credit', amount:float|string, is_red_storno?:bool, cost_center?:?string, project_id?:?int, line_no?:int, pair_no?:?int, line_text?:?string}> $lines
      * @param list<array<string,mixed>>|null $resultLines celý zápis po zápisu (výměna části řádků)
      */
-    private function insertLines(\PDO $pdo, int $entryId, array $header, array $lines, ?array $resultLines = null): void
+    private function insertLines(\PDO $pdo, int $entryId, array $header, array $lines, ?array $resultLines = null, ?EntryForm $entryForm = null): void
     {
         $supplierId = (int) $header['supplier_id'];
         $result = $resultLines ?? $lines;
-        $status = $this->assertPairs($header, $result);
+        $status = $this->assertPairs($header, $result, $entryForm);
         $this->writeLines($pdo, $entryId, $supplierId, $lines);
         $paired = false;
         foreach ($result as $line) {
@@ -2161,8 +2164,8 @@ final class JournalEntryRepository
      * Stránkovaný seznam zápisů pro firmu s filtry (období / rozsah dat / typ zdroje /
      * stav zaúčtování). Vrací hlavičky (bez řádků) + celkový počet pro paginaci.
      *
-     * @param array{document_no?:string, period_id?:int, date_from?:string, date_to?:string, source_type?:string, source_id?:int, entry_id?:int, entry_ids?:list<int>, posted?:bool, automation?:string, q?:string, account_from?:string, account_to?:string, amount_from?:float, amount_to?:float, dimension?:DimensionFilter} $filters
-     * @return array{items:list<array<string,mixed>>, total:int}
+     * @param array{document_no?:string, period_id?:int, date_from?:string, date_to?:string, source_type?:string, source_id?:int, entry_id?:int, entry_ids?:list<int>, posted?:bool, automation?:string, q?:string, account_from?:string, account_to?:string, amount_from?:float, amount_to?:float, dimension?:DimensionFilter, document_list?:DocumentListQuery} $filters
+     * @return array{items:list<array<string,mixed>>, total:int, insights?:array<string,mixed>}
      */
     public function paginate(int $supplierId, array $filters, int $limit, int $offset): array
     {
@@ -2198,10 +2201,7 @@ final class JournalEntryRepository
             'posted_at' => 'je.posted_at',
             'posted_by' => '(SELECT u.name FROM users u WHERE u.id = je.posted_by)',
             'entry_id' => 'je.id', 'created_at' => 'je.created_at', 'updated_at' => 'je.updated_at',
-            'document_no' => "COALESCE(je.document_no,
-                (SELECT i.varsymbol FROM invoices i WHERE je.source_type = 'invoice' AND i.id = je.source_id AND i.supplier_id = je.supplier_id),
-                (SELECT pi.vendor_invoice_number FROM purchase_invoices pi WHERE je.source_type = 'purchase_invoice' AND pi.id = je.source_id AND pi.supplier_id = je.supplier_id),
-                (SELECT pi.varsymbol FROM purchase_invoices pi WHERE je.source_type = 'purchase_invoice' AND pi.id = je.source_id AND pi.supplier_id = je.supplier_id))",
+            'document_no' => DocumentListQuery::JOURNAL_DOCUMENT_NUMBER,
             'amount' => $accountFiltered ? 'ABS(' . self::FILTERED_NET_AMOUNT_SUBQUERY . ')' : self::AMOUNT_SUBQUERY,
             'debit_accounts' => "(SELECT MIN(ca.account_code) FROM journal_entry_lines jel JOIN chart_of_accounts ca ON ca.id = jel.account_id WHERE jel.entry_id = je.id AND jel.supplier_id = je.supplier_id AND jel.side = 'debit')",
             'credit_accounts' => "(SELECT MIN(ca.account_code) FROM journal_entry_lines jel JOIN chart_of_accounts ca ON ca.id = jel.account_id WHERE jel.entry_id = je.id AND jel.supplier_id = je.supplier_id AND jel.side = 'credit')",
@@ -2277,7 +2277,12 @@ final class JournalEntryRepository
         $stmt->execute([...$selectParams, ...$sortParams, ...$params]);
         $items = array_map(fn (array $r): array => $this->castListRow($r, $accountFiltered), $stmt->fetchAll(PDO::FETCH_ASSOC));
 
-        return ['items' => $items, 'total' => $total];
+        $result = ['items' => $items, 'total' => $total];
+        $documentList = $filters['document_list'] ?? null;
+        if ($documentList !== null && ($documentList->summaryField !== null || $documentList->facetField !== null)) {
+            $result['insights'] = DocumentListInsights::read($pdo, $documentList, 'journal_entries je', $whereSql, $params);
+        }
+        return $result;
     }
 
     /**
@@ -2462,8 +2467,7 @@ final class JournalEntryRepository
              LEFT JOIN clients fc ON fc.id = COALESCE(fi.client_id, fpi.vendor_id, foi.partner_id, fid.partner_id)";
 
     /** Korelovaný subselect s celkovou částkou zápisu (Σ MD = Σ Dal u vyváženého zápisu). */
-    private const AMOUNT_SUBQUERY =
-        '(SELECT COALESCE(SUM(jel.signed_amount), 0) FROM journal_entry_lines jel WHERE jel.entry_id = je.id AND jel.side = \'debit\')';
+    private const AMOUNT_SUBQUERY = DocumentListQuery::JOURNAL_ENTRY_AMOUNT;
 
     /**
      * Korelovaný subselect s ČISTOU částkou zápisu na filtrovaném rozsahu účtů
@@ -2988,6 +2992,13 @@ final class JournalEntryRepository
     {
         $where = ['je.supplier_id = ?'];
         $params = [$supplierId];
+        if (($filters['document_list'] ?? null) instanceof DocumentListQuery) {
+            [$advancedSql, $advancedParams] = $filters['document_list']->predicate($supplierId);
+            if ($advancedSql !== '') {
+                $where[] = $advancedSql;
+                array_push($params, ...$advancedParams);
+            }
+        }
         if (!empty($filters['document_no'])) {
             $needle = '%' . self::escapeLike((string) $filters['document_no']) . '%';
             $where[] = "(je.document_no LIKE ? ESCAPE '='

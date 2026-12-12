@@ -450,7 +450,7 @@ final class CashDocumentService
             'total'    => $res['total'],
             'page'     => $page,
             'per_page' => $perPage,
-        ];
+        ] + (isset($res['insights']) ? ['insights' => $res['insights']] : []);
     }
 
     /**

@@ -184,6 +184,8 @@ final class ActionTenantReferenceTest extends TestCase
     ];
 
     private const METHOD_ALTERNATIVE_GUARDS = [
+        'PreviewPaymentRegistryCheckAction.php::__invoke:vendor_id' => 'SupplierGuard::owns() verifies the vendor loaded in __invoke()',
+        'PreviewPaymentRegistryCheckAction.php::__invoke:invoice_id' => 'PurchaseInvoiceRepository::find($invoiceId, $supplierId) in __invoke() scopes the invoice',
         'McpOAuthAction.php::authorize:client_id' => 'OAuth string client id: McpOAuth::client(), registered redirect URI and S256 challenge; not clients.id',
         'McpOAuthAction.php::token:client_id' => 'OAuth string client id: McpOAuth::client(), exchange() binds client/redirect/resource/PKCE, refresh() binds client; not clients.id',
     ];

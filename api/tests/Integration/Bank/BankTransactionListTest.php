@@ -181,6 +181,30 @@ final class BankTransactionListTest extends TestCase
         self::assertSame([], array_column($queue['body']['items'], 'id'));
     }
 
+    public function testFilteredBankInsightsAreScopedToAllMatchingRowsAndSelection(): void
+    {
+        $this->setMode('tax_evidence');
+        $res = $this->movements([
+            'advanced_filter' => json_encode(['join' => 'or', 'rules' => [
+                ['field' => 'amount', 'op' => 'gt', 'value' => '950'],
+                ['field' => 'amount', 'op' => 'lt', 'value' => '0'],
+            ]], JSON_THROW_ON_ERROR),
+            'per_page' => '1',
+            'q' => self::MARK,
+            'summary_field' => 'amount',
+            'summary_selection' => $this->tx['income'] . ',' . $this->foreignTx,
+            'filter_options' => 'partner',
+        ]);
+        self::assertSame(200, $res['status'], json_encode($res['body']));
+        self::assertSame(2, $res['body']['total']);
+        self::assertCount(1, $res['body']['items']);
+        $insights = $res['body']['insights'];
+        self::assertSame(['Dodavatel', 'Odběratel'], $insights['options']);
+        self::assertSame([2], array_column($insights['filtered'], 'count'));
+        self::assertSame(['900.00'], array_column($insights['filtered'], 'sum'));
+        self::assertSame(['1200.00'], array_column($insights['selected'], 'sum'));
+    }
+
     public function testDetailReturnsOneOwnMovementAndHidesForeign(): void
     {
         $this->setMode('tax_evidence');

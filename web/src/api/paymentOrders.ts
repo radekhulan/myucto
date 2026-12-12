@@ -66,6 +66,7 @@ export interface PaymentCandidate {
 }
 
 export interface VerifyAccountResponse {
+  checked_at?: string | null
   account_verified: PaymentAccountVerified
   found: boolean
   unreliable: boolean | null
@@ -252,6 +253,21 @@ export interface CreatePaymentOrderPayload {
   constant_symbol?: string
   note?: string
   mark_paid?: boolean
+  vat_risk_decisions?: VatPaymentDecisions
+}
+
+export type VatPaymentDecisions = Record<number, { choice: 'pay' | 'split'; fingerprint: string }>
+
+export interface VatPaymentRiskRow {
+  id: number
+  document_number: string
+  vendor: string | null
+  account: string | null
+  currency: string
+  amount: number
+  status: 'unreliable' | 'not_listed'
+  fingerprint: string
+  split: { supplier_amount: number; tax_amount: number; tax_account: string; tax_office: string } | null
 }
 
 /** Důvod přeskočení faktury při vytváření příkazu. */

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { ref } from 'vue'
+import type { TablePrefs } from '@/api/preferences'
 
 const m = vi.hoisted(() => ({
   createItem: vi.fn(),
@@ -10,6 +12,18 @@ const m = vi.hoisted(() => ({
   getCustomerPrices: vi.fn(),
   permissions: ['eshop.write', 'stock.items.write'],
 }))
+
+const preferences = ref<Record<string, TablePrefs>>({})
+vi.mock('@/composables/useUserPrefs', async () => {
+  const { computed } = await import('vue')
+  return {
+    ensurePrefsLoaded: async () => undefined,
+    getPagePrefs: (page: string) => computed(() => preferences.value[page] ?? {}),
+    patchPagePrefs: (page: string, patch: TablePrefs) => {
+      preferences.value = { ...preferences.value, [page]: { ...preferences.value[page], ...patch } }
+    },
+  }
+})
 
 vi.mock('@/api/eshop', () => ({
   eshopApi: {
@@ -134,6 +148,7 @@ function eshopField(wrapper: VueWrapper, text: string) {
 describe('ItemEditor založení karty', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    preferences.value = {}
     m.permissions = ['eshop.write', 'stock.items.write']
     m.createItem.mockResolvedValue({ ...created })
     m.getProduct.mockResolvedValue({ ...created })
@@ -166,6 +181,36 @@ describe('ItemEditor založení karty', () => {
       row_version: 1,
       product: expect.objectContaining({ is_stocked: false }),
     }))
+  })
+
+  it('přepnutí vzhledu zachová rozepsané jednotky a šarže při přechodu do editace', async () => {
+    const { router, wrapper } = await mountNewItem()
+    const editor = wrapper.get('[data-document-density]')
+    const toggle = wrapper.get('[data-test="document-density-toggle"] button')
+    const unit = eshopField(wrapper, 'stock.items.field_unit')
+    const tracking = eshopField(wrapper, 'stock.tracking.mode')
+    const originalUnit = unit.element
+    await wrapper.get('input[required]').setValue('Nová karta')
+    await unit.setValue('bal')
+    await tracking.setValue('lot')
+    expect(editor.attributes('data-document-density')).toBe('comfortable')
+
+    await toggle.trigger('click')
+    expect(editor.attributes('data-document-density')).toBe('compact')
+    expect(preferences.value['document-density.stock-item']).toEqual({ density: 'compact' })
+    expect(eshopField(wrapper, 'stock.items.field_unit').element).toBe(originalUnit)
+    expect((unit.element as HTMLInputElement).value).toBe('bal')
+    expect((tracking.element as HTMLSelectElement).value).toBe('lot')
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(m.createItem).toHaveBeenCalledWith(expect.objectContaining({ unit: 'bal', tracking_mode: 'lot' }))
+    expect(router.currentRoute.value.fullPath).toBe('/stock/items/77/edit')
+    expect(wrapper.get('[data-document-density]').attributes('data-document-density')).toBe('compact')
+
+    await wrapper.get('[data-test="document-density-toggle"] button').trigger('click')
+    expect(wrapper.get('[data-document-density]').attributes('data-document-density')).toBe('comfortable')
+    wrapper.unmount()
   })
 
   it('pošle při založení i e-shop parametry z formuláře', async () => {

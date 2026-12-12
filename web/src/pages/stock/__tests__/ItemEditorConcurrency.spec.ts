@@ -41,6 +41,13 @@ vi.mock('@/api/eshop', () => ({
   },
 }))
 
+vi.mock('@/api/preferences', () => ({
+  preferencesApi: {
+    getPreferences: vi.fn(async () => ({})),
+    listFilters: vi.fn(async () => []),
+  },
+}))
+
 vi.mock('@/api/stock', () => ({
   stockApi: {
     createItem: vi.fn(),

@@ -21,6 +21,8 @@ use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\SalesQuote\QuoteInvoiceOrigin;
 use MyInvoice\Support\PaymentMethods;
 use MyInvoice\Service\Accounting\Bulk\BulkTransaction;
+use MyInvoice\Service\DocumentList\DocumentListInsights;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use PDO;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
@@ -1312,6 +1314,14 @@ final class InvoiceRepository
             $where[] = '(' . implode(' OR ', $or) . ')';
         }
 
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            [$sql, $extra] = $documentQuery->predicate($supplierId);
+            if ($sql !== '') {
+                $where[] = $sql;
+                array_push($params, ...$extra);
+            }
+        }
         return [implode(' AND ', $where), $params];
     }
 
@@ -1475,10 +1485,15 @@ final class InvoiceRepository
             $meta['pages']    = (int) ceil(($total ?? 0) / max(1, $perPage));
         }
 
-        return [
-            'data' => array_values($grouped),
-            'meta' => $meta,
-        ];
+        $result = ['data' => array_values($grouped), 'meta' => $meta];
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            $insights = DocumentListInsights::read($this->db->pdo(), $documentQuery,
+                'invoices i JOIN clients c ON c.id = i.client_id JOIN currencies cur ON cur.id = i.currency_id LEFT JOIN projects p ON p.id = i.project_id',
+                $whereSql, $params);
+            if ($insights !== []) $result['insights'] = $insights;
+        }
+        return $result;
     }
 
     /**

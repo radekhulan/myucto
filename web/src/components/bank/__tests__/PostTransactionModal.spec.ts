@@ -3,6 +3,8 @@ import { mount, shallowMount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
 import type { ChartAccount } from '@/api/accounting'
 import type { BankTransaction } from '@/api/bank'
+import type { TablePrefsCtrl } from '@/composables/useTablePrefs'
+import { bankAppearanceKey } from '../bankAppearance'
 
 const m = vi.hoisted(() => ({
   listAccounts: vi.fn(),
@@ -108,13 +110,18 @@ function tx(amount: number): BankTransaction {
   } as BankTransaction
 }
 
-async function open(amount: number, currency = 'CZK') {
+async function open(amount: number, currency = 'CZK', appearance?: TablePrefsCtrl) {
   const movement = currency === 'EUR'
     ? { ...tx(amount), currency, amount_czk: amount * 25, fx_rate: 25 }
     : tx(amount)
   const wrapper = mount(PostTransactionModal, {
     props: { tx: movement, currency },
-    global: { stubs: { AutomationBadge: true, ConfidenceLabel: true, RuleForm: true, RuleTemplatesModal: true } },
+    global: {
+      provide: appearance ? {
+        [bankAppearanceKey as symbol]: appearance,
+      } : {},
+      stubs: { AutomationBadge: true, ConfidenceLabel: true, RuleForm: true, RuleTemplatesModal: true },
+    },
   })
   await flushPromises()
   return wrapper
@@ -180,6 +187,39 @@ describe('PostTransactionModal — našeptávač účtů', () => {
     expect((wrapper.get('[data-test="posting-debit"]').element as HTMLInputElement).value).toBe('221.100')
     expect((wrapper.get('[data-test="posting-credit"]').element as HTMLInputElement).value).toBe('518')
     expect(submit().attributes('disabled')).toBeUndefined()
+  })
+
+  it('přepne vzhled rozepsaného zaúčtování a uchová účty i poznámku až do potvrzení', async () => {
+    const density = ref<'comfortable' | 'compact'>('comfortable')
+    const appearance = { density, setDensity: (mode: typeof density.value) => { density.value = mode } } as TablePrefsCtrl
+    m.postTransaction.mockResolvedValue({ journal_entry_id: 1, document_no: 'TEST' })
+    m.createJournalNote.mockResolvedValue({})
+    const wrapper = await open(10, 'CZK', appearance)
+    const modal = wrapper.get('[data-test="bank-posting-modal"]')
+    const debit = modal.get('[data-test="posting-debit"]')
+    const credit = modal.get('[data-test="posting-credit"]')
+    const note = modal.get('[data-test="post-note"]')
+    await debit.setValue('221.100')
+    await credit.setValue('518')
+    await note.setValue('Rozepsaná poznámka k účtování')
+
+    const toggle = modal.get('[data-test="document-density-toggle"] button')
+    await toggle.trigger('click')
+    expect(density.value).toBe('compact')
+    expect(modal.attributes('data-document-density')).toBe('compact')
+    expect(modal.get('[data-test="post-note"]').element).toBe(note.element)
+    expect((note.element as HTMLTextAreaElement).value).toBe('Rozepsaná poznámka k účtování')
+    expect(m.postTransaction).not.toHaveBeenCalled()
+
+    await toggle.trigger('click')
+    expect(modal.attributes('data-document-density')).toBe('comfortable')
+    const submit = modal.findAll('button').find(button => button.text() === 'bank.posting.action_post')!
+    expect(submit.attributes('disabled')).toBeUndefined()
+    await submit.trigger('click')
+    await flushPromises()
+    expect(m.postTransaction).toHaveBeenCalledWith(1, expect.objectContaining({ debit_account_code: '221.100', credit_account_code: '518' }))
+    expect(m.createJournalNote).toHaveBeenCalledWith(1, 'Rozepsaná poznámka k účtování')
+    wrapper.unmount()
   })
 
   it('allows manual accounts when the preview cannot yet resolve the bank analytic', async () => {

@@ -371,6 +371,9 @@ final class CreatePurchaseInvoiceAction
             $transition = $this->receiveCreated($request, $id);
         }
 
+        if (!$preview) {
+            $this->repo->refreshPaymentRegistryCheck($id, $supplierId);
+        }
         $invoice = $this->repo->find($id, $supplierId);
         if ($transition !== null && is_array($invoice)) {
             $invoice['status_transition'] = $transition['status_transition'];

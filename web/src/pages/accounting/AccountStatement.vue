@@ -98,13 +98,14 @@ const dimensionColumns = [
   { key: 'closing_balance_signed', label: 'closing' },
 ] as const
 
-/** Filtry knihy (ne jen pravidlo PS) — s nimi nejde filtr protiúčtu. */
+const hasDimensionFilter = computed(() => dimensionValueIds.value.length > 0)
 const hasLedgerFilters = computed(() => {
   const s = ledgerScope.value
-  return !!(s.vendor || s.client || s.item || s.dimension_value_id)
+  return hasDimensionFilter.value || !!(s.vendor || s.client || s.item)
 })
 const exportBlocked = computed(() => !groupByDimension.value
-  && (hasLedgerFilters.value || !!ledgerScope.value.opening_date || ledgerScope.value.include_analytics === '0'))
+  && (hasDimensionFilter.value || (!counterAccountId.value
+    && (hasLedgerFilters.value || !!ledgerScope.value.opening_date || ledgerScope.value.include_analytics === '0'))))
 
 const groupingParams = computed(() => mode.value === 'movements' && groupByDimension.value
   ? { group_by_dimension_type: groupByDimension.value }
@@ -144,7 +145,7 @@ function setLedgerScope(next: LedgerScope) {
   ledgerScope.value = next
   const query: Record<string, unknown> = { ...route.query }
   for (const k of SCOPE_KEYS) delete query[k]
-  if (hasLedgerFilters.value) {
+  if (hasDimensionFilter.value) {
     counterAccountId.value = null
     delete query.counter
   }
@@ -197,7 +198,7 @@ async function load() {
       per_page: perPage.value,
       ...scopeParams(),
       ...groupingParams.value,
-      ...(counterAccountId.value && !hasLedgerFilters.value ? { counter_account_id: counterAccountId.value } : {}),
+      ...(counterAccountId.value && !hasDimensionFilter.value ? { counter_account_id: counterAccountId.value } : {}),
     })
     if (sequence !== loadSequence) return
     report.value = data
@@ -287,7 +288,7 @@ async function exportFile(format: 'pdf' | 'xlsx') {
       format,
       ...scopeParams(),
       ...groupingParams.value,
-      ...(counterAccountId.value && !hasLedgerFilters.value ? { counter_account_id: counterAccountId.value } : {}),
+      ...(counterAccountId.value && !hasDimensionFilter.value ? { counter_account_id: counterAccountId.value } : {}),
     })
     downloadBlob(r.data as unknown as Blob, `opis-uctu-${report.value.account.code}-${filters.from}-${filters.to}.${format}`)
   } catch (e: any) {
@@ -681,7 +682,7 @@ onMounted(reload)
           <DateInput v-model="filters.to" @change="applyFilters"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" />
         </div>
-        <div v-if="mode === 'movements' && !hasLedgerFilters">
+        <div v-if="mode === 'movements' && !hasDimensionFilter">
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.account_statement.filter_counter') }}</label>
           <select :value="counterAccountId ?? ''" data-testid="counter-filter"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface"
@@ -797,7 +798,7 @@ onMounted(reload)
         </div>
       </div>
 
-      <div v-if="report && !hasLedgerFilters && counterTotals.length" class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4 overflow-hidden" data-testid="counter-totals">
+      <div v-if="report && !hasDimensionFilter && counterTotals.length" class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4 overflow-hidden" data-testid="counter-totals">
         <div class="px-3 py-2 border-b border-neutral-100 text-sm font-medium">
           {{ t('accounting.account_statement.counter_totals_title') }}
           <span class="ml-2 text-xs font-normal text-neutral-500">{{ t('accounting.account_statement.counter_totals_hint') }}</span>
@@ -833,7 +834,7 @@ onMounted(reload)
         </div>
       </div>
 
-      <div v-if="!hasLedgerFilters && counterFilterInfo" class="mb-4 px-3 py-2 rounded-md bg-primary-50 border border-primary-200 text-primary-800 text-sm" data-testid="counter-filter-note">
+      <div v-if="!hasDimensionFilter && counterFilterInfo" class="mb-4 px-3 py-2 rounded-md bg-primary-50 border border-primary-200 text-primary-800 text-sm" data-testid="counter-filter-note">
         {{ t('accounting.account_statement.counter_filter_note', {
           account: `${counterFilterInfo.account_code} ${counterFilterInfo.name}`,
           md: formatMoney(counterFilterInfo.md),

@@ -83,6 +83,7 @@ final class CrpDphClient
 
             $parsed = self::parseResponse((string) $resp->getBody(), $dic);
             $parsed['source'] = 'fresh';
+            $parsed['checked_at'] = gmdate('Y-m-d\TH:i:s\Z');
             $this->cache($dic, $parsed);
             return $parsed;
         } catch (GuzzleException $e) {
@@ -251,15 +252,20 @@ final class CrpDphClient
     {
         $ttl = (int) $this->config->get('crpdph.cache_ttl', 86400);
         $stmt = $this->db->pdo()->prepare(
-            'SELECT payload FROM crpdph_cache WHERE dic = ? AND fetched_at > NOW() - INTERVAL ? SECOND'
+            'SELECT payload, UNIX_TIMESTAMP(fetched_at) AS checked_epoch
+               FROM crpdph_cache WHERE dic = ? AND fetched_at > NOW() - INTERVAL ? SECOND'
         );
         $stmt->execute([$dic, $ttl]);
-        $row = $stmt->fetchColumn();
-        if ($row === false) {
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
             return null;
         }
-        $data = json_decode((string) $row, true);
-        return is_array($data) ? $data : null;
+        $data = json_decode((string) $row['payload'], true);
+        if (!is_array($data)) {
+            return null;
+        }
+        $data['checked_at'] = gmdate('Y-m-d\TH:i:s\Z', (int) $row['checked_epoch']);
+        return $data;
     }
 
     private function cache(string $dic, array $payload): void

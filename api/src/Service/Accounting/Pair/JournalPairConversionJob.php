@@ -146,6 +146,7 @@ final class JournalPairConversionJob
                 (string) $run['mode'] === 'apply',
                 $run['date_from'] !== null ? (string) $run['date_from'] : null,
                 $run['date_to'] !== null ? (string) $run['date_to'] : null,
+                $run['entry_form_change_id'] !== null ? (int) $run['entry_form_change_id'] : null,
             );
         } catch (\Throwable $e) {
             if (!$pdo->inTransaction() || !TransactionFailure::aborted($e)) {
@@ -169,7 +170,7 @@ final class JournalPairConversionJob
     /**
      * @return array{counts: array<string,mixed>, sample: list<array<string,mixed>>}
      */
-    private function process(int $runId, int $supplierId, bool $apply, ?string $from, ?string $to): array
+    private function process(int $runId, int $supplierId, bool $apply, ?string $from, ?string $to, ?int $changeId): array
     {
         $pdo = $this->db->pdo();
         $this->entryForms->forget($supplierId);
@@ -207,6 +208,41 @@ final class JournalPairConversionJob
                 $entry = $entries[$entryId];
                 $class = $item['class'];
                 $counts['processed']++;
+
+                if ($apply && ($class === self::CLASS_AUTO || ($changeId !== null && $class !== self::CLASS_PAIRED))) {
+                    if ($changeId === null && EntryFormService::formFromHistory($history, (string) $entry['entry_date']) !== EntryForm::Single) {
+                        $counts['skipped_composite_form']++;
+                    } else {
+                        $ownsTransaction = !$pdo->inTransaction();
+                        try {
+                            $outcome = TransactionFailure::retrying($pdo, fn (): ?array => $this->convertEntry($runId, $supplierId, $entryId, $changeId));
+                            if ($outcome === null) {
+                                $counts['skipped_composite_form']++;
+                                if ($changeId !== null) {
+                                    continue;
+                                }
+                            } else {
+                                $item = $outcome;
+                                $class = $item['class'];
+                                if ($class === self::CLASS_AUTO) {
+                                    $counts['converted']++;
+                                }
+                            }
+                        } catch (\RuntimeException $e) {
+                            if (!$ownsTransaction && TransactionFailure::aborted($e)) {
+                                throw $e;
+                            }
+                            $counts['failed']++;
+                            if (count($blocked) < self::SAMPLE_LIMIT) {
+                                $blocked[] = self::sampleRow($entry, 'failed', $e instanceof JournalPairException ? $e->errorCode : 'error')
+                                    + ['error' => mb_substr($e->getMessage(), 0, 255)];
+                            }
+                        }
+                    }
+                } elseif ($apply && ($class === self::CLASS_COMPOSITE_MN || $class === self::CLASS_INELIGIBLE)) {
+                    $this->storeStatus($supplierId, $entryId, $class, $item['reason'], $runId);
+                }
+
                 $counts[$class]++;
                 $source = (string) $entry['source_type'];
                 $counts['by_source_type'][$source][$class] = ($counts['by_source_type'][$source][$class] ?? 0) + 1;
@@ -218,46 +254,6 @@ final class JournalPairConversionJob
                         $manual[] = $row;
                     } elseif ($class === self::CLASS_INELIGIBLE && count($blocked) < self::SAMPLE_LIMIT) {
                         $blocked[] = $row;
-                    }
-                }
-                if (!$apply) {
-                    continue;
-                }
-                if ($class === self::CLASS_COMPOSITE_MN || $class === self::CLASS_INELIGIBLE) {
-                    $this->storeStatus($supplierId, $entryId, $class, $item['reason'], $runId);
-                    continue;
-                }
-                if ($class !== self::CLASS_AUTO) {
-                    continue;
-                }
-                if (EntryFormService::formFromHistory($history, (string) $entry['entry_date']) !== EntryForm::Single) {
-                    $counts['skipped_composite_form']++;
-                    continue;
-                }
-                $ownsTransaction = !$pdo->inTransaction();
-                try {
-                    $outcome = $this->convertEntry($runId, $supplierId, $entryId);
-                } catch (\RuntimeException $e) {
-                    // Odvolaná transakce volajícího (savepoint) nejde přeskočit: dostane ji vlastník.
-                    if (!$ownsTransaction && TransactionFailure::aborted($e)) {
-                        throw $e;
-                    }
-                    $counts['failed']++;
-                    if (count($blocked) < self::SAMPLE_LIMIT) {
-                        $blocked[] = self::sampleRow($entry, 'failed', $e instanceof JournalPairException ? $e->errorCode : 'error')
-                            + ['error' => mb_substr($e->getMessage(), 0, 255)];
-                    }
-                    continue;
-                }
-                if ($outcome['class'] === self::CLASS_AUTO) {
-                    $counts['converted']++;
-                } else {
-                    // Mezi náhledem dávky a zámkem se zápis změnil: platí čerstvé posouzení.
-                    $counts[self::CLASS_AUTO]--;
-                    $counts[$outcome['class']]++;
-                    if ($outcome['class'] !== self::CLASS_PAIRED) {
-                        $key = $outcome['class'] . '_reasons';
-                        $counts[$key][$outcome['reason']] = ($counts[$key][$outcome['reason']] ?? 0) + 1;
                     }
                 }
             }
@@ -276,9 +272,9 @@ final class JournalPairConversionJob
      * Rozdělí jeden zápis ve vlastní transakci. Zámky ve stejném pořadí jako zaúčtování
      * (období → nastavení firmy → zápis), posouzení se opakuje nad čerstvými daty.
      *
-     * @return array{class:string, reason:?string}
+     * @return array{class:string, reason:?string}|null
      */
-    private function convertEntry(int $runId, int $supplierId, int $entryId): array
+    private function convertEntry(int $runId, int $supplierId, int $entryId, ?int $changeId): ?array
     {
         $pdo = $this->db->pdo();
         $ownsTransaction = !$pdo->inTransaction();
@@ -299,24 +295,30 @@ final class JournalPairConversionJob
             }
             $period = $pdo->prepare('SELECT status FROM accounting_periods WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $period->execute([$supplierId, (int) $row['period_id']]);
-            $period->fetchColumn();
+            $periodStatus = $period->fetchColumn();
             $lock = $pdo->prepare('SELECT locked_until FROM accounting_supplier_settings WHERE supplier_id = ? FOR UPDATE');
             $lock->execute([$supplierId]);
-            $lock->fetchColumn();
-            $this->loadSupplierContext($supplierId);
-            if ($this->entryForms->formAt($supplierId, (string) $row['entry_date'], currentRead: true) !== EntryForm::Single) {
-                throw new JournalPairException(
-                    JournalPairInvariant::COMPOSITE_FORM,
-                    JournalPairInvariant::message(JournalPairInvariant::COMPOSITE_FORM),
-                    409,
-                );
+            $lockedUntil = $lock->fetchColumn();
+            $this->context = [
+                'supplier' => $supplierId,
+                'periods' => is_string($periodStatus) ? [(int) $row['period_id'] => $periodStatus] : [],
+                'locked_until' => is_string($lockedUntil) && $lockedUntil !== '' ? $lockedUntil : null,
+            ];
+            $currentChange = $this->entryForms->currentChangeAt($supplierId, (string) $row['entry_date']);
+            if (($currentChange['form'] ?? null) !== EntryForm::Single || ($changeId !== null && $currentChange['id'] !== $changeId)) {
+                $ownsTransaction ? $pdo->commit() : $pdo->exec('RELEASE SAVEPOINT pair_conversion_entry');
+                return null;
             }
             $entry = $pdo->prepare(
                 'SELECT id, period_id, entry_date, document_no, source_type, source_id, reversed_by, row_version
-                   FROM journal_entries WHERE supplier_id = ? AND id = ? FOR UPDATE'
+                   FROM journal_entries WHERE supplier_id = ? AND id = ? AND posted_at IS NOT NULL FOR UPDATE'
             );
             $entry->execute([$supplierId, $entryId]);
-            $row = $entry->fetch(PDO::FETCH_ASSOC);
+            $currentRow = $entry->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($currentRow) || $currentRow['entry_date'] !== $row['entry_date'] || $currentRow['period_id'] !== $row['period_id']) {
+                throw new JournalPairException('entry_changed', 'Datum nebo období zápisu se během převodu změnilo.', 409);
+            }
+            $row = $currentRow;
 
             $item = $this->classifyBatch($supplierId, [$entryId => $row], forUpdate: true)[$entryId];
             if ($item['class'] !== self::CLASS_AUTO) {
@@ -459,6 +461,10 @@ final class JournalPairConversionJob
             'project_id'     => $line['project_id'] !== null ? (int) $line['project_id'] : null,
             'line_text'      => $line['line_text'],
         ], $lines);
+        $sideCounts = array_count_values(array_filter(array_map(JournalPairInvariant::effectiveSide(...), $input)));
+        if (($sideCounts['debit'] ?? 0) > 1 && ($sideCounts['credit'] ?? 0) > 1) {
+            return $result(self::CLASS_COMPOSITE_MN, JournalPairer::REASON_MANY_TO_MANY);
+        }
         $paired = JournalPairer::pair($input);
         if ($paired['status'] !== JournalPairer::STATUS_PAIRED) {
             return $result(self::CLASS_COMPOSITE_MN, $paired['reason'] ?? JournalPairer::REASON_MANY_TO_MANY);

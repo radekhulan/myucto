@@ -2,10 +2,28 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia } from 'pinia'
+import { ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import type { SupplierBrief } from '@/api/auth'
 import { invoicesApi, type Invoice, type InvoiceItem, type InvoicePayload } from '@/api/invoices'
+import type { TablePrefs } from '@/api/preferences'
+import DateInput from '@/components/ui/DateInput.vue'
+import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useSupplierStore } from '@/stores/supplier'
+
+const tablePrefs = ref<Record<string, TablePrefs>>({})
+vi.mock('@/composables/useUserPrefs', async importOriginal => {
+  const { computed } = await import('vue')
+  const actual = await importOriginal<typeof import('@/composables/useUserPrefs')>()
+  return {
+    ...actual,
+    ensurePrefsLoaded: async () => undefined,
+    getPagePrefs: (page: string) => computed(() => tablePrefs.value[page] ?? {}),
+    patchPagePrefs: (page: string, patch: TablePrefs) => {
+      tablePrefs.value = { ...tablePrefs.value, [page]: { ...tablePrefs.value[page], ...patch } }
+    },
+  }
+})
 
 vi.mock('@/api/codebooks', () => ({
   codebooksApi: {
@@ -62,7 +80,8 @@ const syntheticInvoice = (extra: Partial<Invoice> = {}): Invoice => ({
   ...extra,
 } as unknown as Invoice)
 
-async function mountEditor(invoice?: Invoice) {
+async function mountEditor(invoice?: Invoice, density?: TablePrefs['density']) {
+  tablePrefs.value = density ? { 'document-density.sales-editor': { density } } : {}
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -76,11 +95,20 @@ async function mountEditor(invoice?: Invoice) {
   useSupplierStore(pinia).setAvailable([{ id: 1, is_vat_payer: false } as SupplierBrief], 1)
   const i18n = createI18n({ legacy: false, locale: 'cs', missingWarn: false, fallbackWarn: false, messages: { cs: {} } })
   const wrapper = shallowMount(InvoiceEditor, {
-    global: { plugins: [router, pinia, i18n], directives: { math: {} } },
+    global: {
+      plugins: [router, pinia, i18n],
+      directives: { math: {} },
+      stubs: { Teleport: false, RowActionsMenu: false, WorkspaceTeleport: { template: '<slot />' } },
+    },
   })
   await flushPromises()
   const vm = wrapper.vm as unknown as EditorVm
   return { wrapper, vm }
+}
+
+async function openRetention(wrapper: Awaited<ReturnType<typeof mountEditor>>['wrapper']) {
+  await wrapper.get('[data-test="doc-options-more"] button').trigger('click')
+  await wrapper.get('[data-action="retention"]').trigger('click')
 }
 
 function setTotal(vm: EditorVm, amount: number) {
@@ -94,7 +122,7 @@ describe('Pozastávka v editoru faktury', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="retention-option"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="doc-options-more"]').exists()).toBe(true)
-    await wrapper.get('[data-test="doc-options-more"]').trigger('click')
+    await openRetention(wrapper)
     expect(wrapper.find('[data-test="retention-toggle"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="summary-retention"]').exists()).toBe(false)
@@ -106,7 +134,7 @@ describe('Pozastávka v editoru faktury', () => {
   it('zapnutí volbou zobrazí sekci, přepíná % a částku a počítá K úhradě nyní', async () => {
     const { wrapper, vm } = await mountEditor()
     setTotal(vm, 10000)
-    await wrapper.get('[data-test="doc-options-more"]').trigger('click')
+    await openRetention(wrapper)
     await wrapper.get('[data-test="retention-toggle"]').setValue(true)
     expect(wrapper.find('[data-test="retention-section"]').exists()).toBe(true)
 
@@ -194,6 +222,82 @@ describe('Pozastávka v editoru faktury', () => {
     expect(wrapper.find('[data-test="retention-option"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="doc-options-more"]').exists()).toBe(false)
     expect(vm.buildPayload(vm.form.items as unknown as InvoiceItem[]).retention_mode).toBeNull()
+    wrapper.unmount()
+  })
+})
+
+describe('Datumy v editoru faktury', () => {
+  it('přepne krátké popisky při zhuštění a ponechá vazby na stejná datumová pole', async () => {
+    const { wrapper } = await mountEditor()
+    const dates = wrapper.get('[data-invoice-compact-dates]')
+    const fields = dates.findAll('[data-invoice-compact-date]')
+    expect(fields.map(field => field.get('label').text())).toEqual([
+      'invoice.issue_date *', 'invoice.tax_date *', 'invoice.due_date *',
+    ])
+    const inputs = dates.findAllComponents(DateInput).map(input => input.element)
+    wrapper.getComponent(DensityToggle).props('ctrl').setDensity('compact')
+    await flushPromises()
+    expect(dates.findAll('[data-invoice-compact-date]').map(field => field.get('label').text())).toEqual([
+      'common.document_dates.issue *', 'common.document_dates.tax *', 'common.document_dates.due *',
+    ])
+    expect(dates.findAllComponents(DateInput).map(input => input.element)).toEqual(inputs)
+    for (const field of fields) {
+      expect(field.get('label').attributes('for')).toBe(field.getComponent(DateInput).props('inputId'))
+    }
+    wrapper.unmount()
+  })
+
+  it('v proformě ponechá jen vystavení a splatnost a vysvětlení DUZP', async () => {
+    const { wrapper } = await mountEditor(syntheticInvoice({ invoice_type: 'proforma' }))
+    wrapper.getComponent(DensityToggle).props('ctrl').setDensity('compact')
+    await flushPromises()
+    const dates = wrapper.get('[data-invoice-compact-dates]')
+    expect(dates.findAll('[data-invoice-compact-date]')).toHaveLength(2)
+    expect(dates.get('[data-invoice-compact-date-note]').text()).toBe('invoice.proforma_no_tax_point')
+    wrapper.unmount()
+  })
+})
+
+describe('Úhrada v editoru faktury', () => {
+  it('přesune způsob úhrady, pokladnu a zaokrouhlení ve stejném formuláři a zachová zadané hodnoty', async () => {
+    const { wrapper } = await mountEditor()
+    const changeDensity = wrapper.getComponent(DensityToggle).props('ctrl').setDensity
+    const settings = wrapper.get('[data-test="invoice-payment-settings"]')
+    const payment = wrapper.get<HTMLSelectElement>('select[id$="-payment-method"]')
+    const rounding = wrapper.get<HTMLSelectElement>('select[id$="-rounding"]')
+    await payment.setValue('cash')
+    const cashRegister = wrapper.get<HTMLSelectElement>('select[id$="-cash-register"]')
+    await rounding.setValue('whole_czk')
+    const original = [payment.element, cashRegister.element, rounding.element]
+    expect(settings.findAll('select')).toHaveLength(0)
+
+    changeDensity('compact')
+    await flushPromises()
+    const compactControls = settings.findAll<HTMLSelectElement>('select').map(control => control.element)
+    expect(compactControls).toHaveLength(original.length)
+    compactControls.forEach((element, index) => {
+      expect(element).toBe(original[index])
+      expect(element.form).toBe(wrapper.get('form').element)
+    })
+    expect(payment.element.value).toBe('cash')
+    expect(rounding.element.value).toBe('whole_czk')
+
+    changeDensity('comfortable')
+    await flushPromises()
+    expect(settings.findAll('select')).toHaveLength(0)
+    expect(wrapper.get('select[id$="-payment-method"]').element).toBe(payment.element)
+    expect(wrapper.get('select[id$="-rounding"]').element).toBe(rounding.element)
+    expect(payment.element.value).toBe('cash')
+    expect(rounding.element.value).toBe('whole_czk')
+    wrapper.unmount()
+  })
+
+  it('načte uložený kompaktní vzhled i podmínky úhrady pro proformu', async () => {
+    const { wrapper } = await mountEditor(syntheticInvoice({ invoice_type: 'proforma', payment_method: 'cash' }), 'compact')
+    const settings = wrapper.get('[data-test="invoice-payment-settings"]')
+    expect(settings.get<HTMLSelectElement>('select[id$="-payment-method"]').element.value).toBe('cash')
+    expect(settings.find('select[id$="-cash-register"]').exists()).toBe(false)
+    expect(settings.get<HTMLSelectElement>('select[id$="-rounding"]').element.disabled).toBe(true)
     wrapper.unmount()
   })
 })

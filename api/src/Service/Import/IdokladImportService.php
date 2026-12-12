@@ -836,6 +836,7 @@ final class IdokladImportService
             $taxDate ?: $issueDate,
         );
 
+        $this->purchaseRepo->refreshPaymentRegistryCheck($id, $supplierId);
         return $id;
     }
 
@@ -1054,6 +1055,7 @@ final class IdokladImportService
             ?? ['status' => 'paid', 'paid_at' => $issueDate];
         $this->applyPurchasePaymentState($id, $supplierId, $paymentState, $issueDate);
 
+        $this->purchaseRepo->refreshPaymentRegistryCheck($id, $supplierId);
         return $id;
     }
 

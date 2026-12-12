@@ -49,7 +49,7 @@ onMounted(load)
 const current = computed<EntryForm>(() => state.value?.entry_form ?? 'composite')
 const history = computed(() => [...(state.value?.history ?? [])].sort((a, b) => b.valid_from.localeCompare(a.valid_from)))
 /** Naplánovaná změna v budoucnosti (valid_from po dnešku): ukáže se zvlášť, dnešní forma se nemění. */
-const upcoming = computed(() => history.value.find(h => h.valid_from > appIsoDate()) ?? null)
+const upcoming = computed(() => history.value.filter(h => h.valid_from > appIsoDate()).at(-1) ?? null)
 
 // ── Dialog změny formy ──────────────────────────────────────────────────────
 const dialog = reactive({ open: false, saving: false, error: '' })
@@ -71,6 +71,7 @@ function suggestedDate(): string {
 async function openDialog() {
   dialog.error = ''
   dialog.saving = false
+  today.value = appIsoDate()
   previewId.value = null
   form.entry_form = current.value === 'single' ? 'composite' : 'single'
   form.note = ''
@@ -85,7 +86,9 @@ function onFormChange() {
   previewId.value = null
 }
 
-const needsPreview = computed(() => form.entry_form === 'single')
+const today = ref(appIsoDate())
+const futureChange = computed(() => form.valid_from > today.value)
+const canPreview = computed(() => form.entry_form === 'single' && !!form.valid_from && !futureChange.value)
 const canSave = computed(() => !!form.valid_from && !dialog.saving)
 
 async function submit() {
@@ -95,7 +98,7 @@ async function submit() {
     const saved = await accountingApi.scheduleEntryForm({
       valid_from: form.valid_from,
       entry_form: form.entry_form,
-      ...(previewId.value ? { conversion_preview_id: previewId.value } : {}),
+      ...(canPreview.value && previewId.value ? { conversion_preview_id: previewId.value } : {}),
       ...(form.note.trim() ? { note: form.note.trim() } : {}),
     })
     toast.success(t('accounting.pairs.settings.saved'))
@@ -186,9 +189,12 @@ function formLabel(f: string): string {
           <input v-model="form.note" type="text" maxlength="255" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
         </div>
 
-        <PairConversionPreview v-if="needsPreview" :date-from="form.valid_from" :date-to="appIsoDate()"
+        <PairConversionPreview v-if="canPreview" :date-from="form.valid_from"
           @ready="id => previewId = id" @reset="previewId = null" />
-        <p v-if="needsPreview && !previewId" class="text-xs text-warning-600">{{ t('accounting.pairs.settings.preview_recommended') }}</p>
+        <p v-if="canPreview && !previewId" class="text-xs text-warning-600">{{ t('accounting.pairs.settings.preview_recommended') }}</p>
+        <p v-else-if="form.entry_form === 'single' && futureChange" class="text-xs text-neutral-500">
+          {{ t('accounting.pairs.settings.future_conversion') }}
+        </p>
         <p v-if="form.entry_form === 'composite'" class="text-xs text-neutral-500">{{ t('accounting.pairs.settings.back_to_composite') }}</p>
 
         <div v-if="dialog.error" class="text-sm text-danger-500" role="alert" data-test="entry-form-error">{{ dialog.error }}</div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { DocumentListFilterController } from '@/composables/useDocumentListFilters'
+import DocumentListCellFilter from '@/components/document-list/DocumentListCellFilter.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
@@ -44,6 +46,7 @@ type RowTx = BankTransaction & {
 
 const props = withDefaults(defineProps<{
   tx: RowTx
+  filterController?: DocumentListFilterController
   /** 'desktop' = <tr> fragmenty do <tbody>, 'mobile' = jedna karta <div>. */
   layout: 'desktop' | 'mobile'
   isDoubleEntry: boolean
@@ -467,7 +470,10 @@ function candidateReject() {
       </td>
       <td class="px-3 py-2">
         <div class="font-mono text-xs text-neutral-600">{{ tx.counterparty_account }}<span v-if="tx.counterparty_bank">/{{ tx.counterparty_bank }}</span></div>
-        <div v-if="tx.counterparty_name" class="text-neutral-600">{{ tx.counterparty_name }}</div>
+        <div v-if="tx.counterparty_name || filterController" class="text-neutral-600">
+          <DocumentListCellFilter v-if="filterController" :controller="filterController" field="partner" :value="tx.counterparty_name">{{ tx.counterparty_name || '—' }}</DocumentListCellFilter>
+          <template v-else>{{ tx.counterparty_name }}</template>
+        </div>
         <div v-if="tx.card_last4" class="text-xs text-neutral-600" data-test="tx-card">
           {{ t('payment_cards.tx_card', { last4: tx.card_last4 }) }}<template v-if="tx.card"> · {{ tx.card.holder || tx.card.label }}</template>
         </div>
@@ -616,7 +622,7 @@ function candidateReject() {
     </tr>
   </template>
 
-  <div v-else class="p-3 space-y-2" :class="{ 'opacity-50': tx.match_status === 'ignored' }">
+  <div v-else :data-tx-id="tx.id" data-density-card class="p-3 space-y-2" :class="{ 'opacity-50': tx.match_status === 'ignored' }">
     <div class="flex items-baseline justify-between gap-2">
       <div class="flex items-baseline gap-2 min-w-0">
         <input v-if="selectable && !selectionDisabled" type="checkbox" class="h-4 w-4 shrink-0 cursor-pointer self-center" :checked="selected"
@@ -780,23 +786,20 @@ function candidateReject() {
          Při dvou se pruh zalomil. První akce v `matchActions` je vždycky ta
          stavově relevantní — Otevřít u spárovaného pohybu, Spárovat u ostatních
          — takže na očích zůstane to, co uživatel na daném řádku opravdu chce. -->
-    <div v-if="isPhone" data-test="tx-phone-actions"
-      class="flex flex-wrap items-center justify-end gap-1.5 pt-1 [&_button]:min-h-10 [&_a]:min-h-10 [&_button]:min-w-10">
+    <div :data-test="isPhone ? 'tx-phone-actions' : undefined" class="flex flex-wrap items-center justify-end gap-1.5 pt-1"
+      :class="isPhone ? '[&_button]:min-h-10 [&_a]:min-h-10 [&_button]:min-w-10' : ''">
+      <BankTransactionJournalLink v-if="!isPhone" :tx="tx" />
       <PostingRowActions v-if="isDoubleEntry"
         :tx="tx" :currency="currency()" :can-request-document="actions.canRunDetailAction(tx, 'request')"
         @changed="emit('changed')" @posted="onPosted" @request-document="openRequestDoc(tx)" />
-      <RowActionsMenu :actions="phoneActions" :inline-count="isDoubleEntry ? 0 : 1" />
-    </div>
-    <div v-else class="flex flex-wrap items-center justify-end gap-1.5 pt-1">
-      <BankTransactionJournalLink :tx="tx" />
-      <PostingRowActions v-if="isDoubleEntry"
-        :tx="tx" :currency="currency()" :can-request-document="actions.canRunDetailAction(tx, 'request')"
-        @changed="emit('changed')" @posted="onPosted" @request-document="openRequestDoc(tx)" />
-      <RowActionsMenu :actions="matchActions(tx)" :inline-count="1" />
-          <button type="button" @click="actions.textDetail.value = tx" :title="t('bank.show_transaction_text')" :aria-label="t('bank.show_transaction_text')"
-            :class="[BTN_ICON_SM_BASE, OUTLINE.primary]">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
-          </button>
+      <RowActionsMenu v-if="isPhone" :actions="phoneActions" :inline-count="isDoubleEntry ? 0 : 1" />
+      <template v-else>
+        <RowActionsMenu :actions="matchActions(tx)" :inline-count="1" />
+        <button type="button" @click="actions.textDetail.value = tx" :title="t('bank.show_transaction_text')" :aria-label="t('bank.show_transaction_text')"
+          :class="[BTN_ICON_SM_BASE, OUTLINE.primary]">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
+        </button>
+      </template>
     </div>
   </div>
   <WorkspaceTeleport>

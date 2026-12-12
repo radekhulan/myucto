@@ -105,6 +105,13 @@ const fileInput = ref<HTMLInputElement | null>(null)
 
 const editingAttId = ref<number | null>(null)
 const attDraft = ref('')
+const savingAttachment = ref(false)
+const notes = ref<InstanceType<typeof JournalEntryNotes>>()
+const hasPending = computed(() => (editing.value && draft.value.trim() !== (currentDescription.value ?? '').trim())
+  || (editingAttId.value !== null && attDraft.value.trim() !== (attachments.value.find(a => a.id === editingAttId.value)?.description ?? '').trim())
+  || !!notes.value?.hasPending)
+const isSaving = computed(() => savingDesc.value || uploading.value || savingAttachment.value || !!notes.value?.isSaving)
+defineExpose({ hasPending, isSaving })
 
 async function loadAttachments() {
   loadingAtt.value = true
@@ -165,6 +172,7 @@ function cancelEditAtt() {
   attDraft.value = ''
 }
 async function saveAttDescription(a: JournalAttachment) {
+  savingAttachment.value = true
   try {
     const updated = await accountingApi.updateJournalAttachmentDescription(props.entry.id, a.id, attDraft.value.trim())
     const idx = attachments.value.findIndex(x => x.id === a.id)
@@ -173,6 +181,8 @@ async function saveAttDescription(a: JournalAttachment) {
     toast.success(t('common.saved'))
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
+  } finally {
+    savingAttachment.value = false
   }
 }
 
@@ -342,7 +352,7 @@ onMounted(loadAttachments)
     </CollapsibleSection>
 
     <!-- ── poznámky (1:N) — lazy, jdou psát i tam, kde je description read-only ── -->
-    <JournalEntryNotes :entry-id="entry.id" @count="n => noteCount = n" />
+    <JournalEntryNotes ref="notes" :entry-id="entry.id" @count="n => noteCount = n" />
 
     <!-- ── historie (SYSTEM VERSIONING timeline) ── -->
     <JournalEntryHistory :entry-id="entry.id" />

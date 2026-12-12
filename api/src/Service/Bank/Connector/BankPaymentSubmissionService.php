@@ -17,6 +17,7 @@ final class BankPaymentSubmissionService
     private const TERMINAL_RESUME_ERRORS = [
         'payment_order_changed', 'payment_order_no_longer_payable', 'payment_order_not_found', 'payment_order_date_expired',
         'payment_order_date_in_past', 'payment_order_items_not_payable', 'payment_order_not_domestic', 'payment_order_invalid',
+        'payment_order_vat_review_required',
         'payment_order_account_mismatch', 'payment_order_mark_paid_forbidden', 'payment_order_unsupported', 'payment_export_invalid',
         'payment_order_duplicate_items', 'payment_order_too_many_items',
     ];

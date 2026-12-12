@@ -74,7 +74,7 @@ final class RenumberAgendaDocumentsAction
             return Json::ok($response, $service->preview(
                 SupplierGuard::currentId($request),
                 (string) ($query['period'] ?? ''),
-                array_intersect_key($query, array_flip($scopeKeys)),
+                array_intersect_key($query, array_flip([...$scopeKeys, 'period_to', 'number_series_id', 'internal_receipts'])),
             ));
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
@@ -93,7 +93,7 @@ final class RenumberAgendaDocumentsAction
             return Json::ok($response, $service->renumber(
                 SupplierGuard::currentId($request),
                 (string) ($body['period'] ?? ''),
-                array_intersect_key($body, array_flip($scopeKeys)),
+                array_intersect_key($body, array_flip([...$scopeKeys, 'period_to', 'number_series_id', 'internal_receipts', 'plan_hash'])),
                 isset($user['id']) ? (int) $user['id'] : null,
             ));
         } catch (\InvalidArgumentException $e) {

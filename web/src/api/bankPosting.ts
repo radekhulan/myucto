@@ -1,3 +1,4 @@
+import type { DocumentListFilterParams, DocumentListInsights } from './documentList'
 import { api } from './client'
 import { apiErrorMessage, POSTING_PERIOD_ERROR_KEYS } from './errors'
 import type { BankTransaction, BankAccountOption, BankTransactionSortKey } from './bank'
@@ -112,7 +113,8 @@ export type UnpostedBankTransaction = BankTransaction & {
   account_label: string | null
 }
 
-export type BankMovementListParams = {
+export type BankMovementListParams = DocumentListFilterParams & {
+  id?: number
   page?: number; per_page?: number; year?: number; q?: string; scope?: 'unposted' | 'all'; account?: string
   status?: 'unmatched' | 'auto_exact' | 'auto_partial' | 'manual' | 'ignored'
   posting_status?: 'unposted' | 'posted'
@@ -120,6 +122,7 @@ export type BankMovementListParams = {
 }
 
 export interface BankMovementListResult {
+  insights?: DocumentListInsights
   items: UnpostedBankTransaction[]; total: number; page: number; per_page: number
   scope: 'unposted' | 'all'; years: number[]; accounts: BankAccountOption[]
 }
@@ -238,6 +241,8 @@ export const bankPostingApi = {
   // bez ohledu na režim účetnictví. Stav zaúčtování server vyplní jen v podvojném účetnictví.
   listMovements: (params: Omit<BankMovementListParams, 'scope'> = {}) =>
     api.get<BankMovementListResult>('/bank-transactions', { params }).then(r => r.data),
+  getMovement: (id: number) =>
+    api.get<UnpostedBankTransaction>(`/bank-transactions/${id}`).then(r => r.data),
   unpostedCount: () =>
     api.get<{ unposted: number }>('/accounting/bank-posting-unposted/count')
       .then(r => r.data.unposted),

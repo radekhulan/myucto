@@ -118,6 +118,34 @@ final class ConversionApplyTest extends TestCase
         self::assertSame($after, $this->lines($auto));
     }
 
+    public function testEqualAmountsDoNotEstablishCounterAccountsInHistoricalManyToMany(): void
+    {
+        $this->setSingleFrom('2098-01-01');
+        $entryId = $this->entry('2098-02-01', [
+            ['518', 'debit', '100.00'],
+            ['568', 'debit', '100.00'],
+            ['321', 'credit', '100.00'],
+            ['221', 'credit', '100.00'],
+        ]);
+        $before = $this->lines($entryId);
+
+        $previewId = $this->service->preview($this->supplierId, null, null, $this->actorId);
+        $this->job->run($previewId);
+        $preview = $this->service->run($this->supplierId, $previewId);
+        self::assertSame(1, $preview['counts']['composite_mn']);
+        self::assertSame(0, $preview['counts']['auto']);
+        self::assertSame($before, $this->lines($entryId));
+        self::assertArrayNotHasKey($entryId, $this->pairStatus());
+
+        $runId = $this->service->apply($this->supplierId, null, null, $this->actorId);
+        $this->job->run($runId);
+        self::assertSame(0, $this->service->run($this->supplierId, $runId)['counts']['converted']);
+        self::assertSame($before, $this->lines($entryId));
+        $status = $this->pairStatus()[$entryId];
+        self::assertSame('composite_mn', $status['status']);
+        self::assertSame('many_to_many', $status['reason']);
+    }
+
     public function testEntriesBeforeSingleFormStayComposite(): void
     {
         $this->setSingleFrom('2098-06-01');

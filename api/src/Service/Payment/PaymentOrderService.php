@@ -9,7 +9,6 @@ use MyInvoice\Repository\ClientBankAccountRepository;
 use MyInvoice\Repository\PaymentOrderRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\RefundPaymentRepository;
-use MyInvoice\Service\Ares\CrpDphClient;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Export\ExportFilename;
@@ -56,7 +55,7 @@ final class PaymentOrderService
     public function __construct(
         private readonly PurchaseInvoiceRepository $invoices,
         private readonly PaymentOrderRepository $orders,
-        private readonly CrpDphClient $crpdph,
+        private readonly VatRegistryAccountCheck $vatRegistry,
         private readonly AboPaymentOrderWriter $abo,
         private readonly PaymentOrderCsvWriter $csv,
         private readonly PaymentOrderPdfRenderer $pdf,
@@ -360,6 +359,10 @@ final class PaymentOrderService
         $items = [];
         $skipped = [];
         $validIds = [];
+        $riskRows = [];
+        $riskDecisions = [];
+        $submittedDecisions = is_array($input['vat_risk_decisions'] ?? null) ? $input['vat_risk_decisions'] : [];
+        $payerDic = $ids === [] ? null : $this->supplierDic($supplierId);
         foreach ($ids as $id) {
             $inv = $this->invoices->find($id, $supplierId);
             if ($inv === null) {
@@ -395,14 +398,15 @@ final class PaymentOrderService
                 continue;
             }
 
-            $payee = ['account_number' => $account, 'bank_code' => $bank, 'iban' => $iban, 'bic' => $inv['payment_bic'] ?? null];
+            $check = $this->vatRegistry->checkInvoice($inv);
+            $registryStatus = $check['account_verified'];
             $vs = $this->variableSymbol($inv);
             $message = (string) ($inv['vendor_invoice_number'] ?? '');
             if ($message === '') {
                 $message = $vs;
             }
 
-            $items[] = [
+            $item = [
                 'purchase_invoice_id' => $id,
                 'payee_name'          => $inv['vendor_company_name'] ?? null,
                 'payee_account_number' => $account,
@@ -415,10 +419,49 @@ final class PaymentOrderService
                 'constant_symbol'     => $batchKs ?? $this->digitsOrNull((string) ($inv['payment_constant_symbol'] ?? '')),
                 'specific_symbol'     => null,
                 'message'             => $message !== '' ? $message : null,
-                // Registr plátců se ptá na DIČ z karty dodavatele, jako před zavedením DIČ dokladu v detailu.
-                'account_verified'    => $this->verify((string) ($inv['vendor_card_dic'] ?? $inv['vendor_dic'] ?? ''), $payee),
+                'account_verified'    => $registryStatus,
             ];
+            if (VatRegistryAccountCheck::requiresConfirmation($registryStatus)) {
+                $split = VatSecurityPayment::prepare($inv, $check, $amount, $payerDic);
+                $fingerprint = hash('sha256', json_encode([$item, $check['dic'], $split, $payerCurrencyId], JSON_THROW_ON_ERROR));
+                $decision = $submittedDecisions[$id] ?? [];
+                $choice = is_array($decision) ? ($decision['choice'] ?? null) : null;
+                if (!is_array($decision) || ($decision['fingerprint'] ?? null) !== $fingerprint
+                    || !in_array($choice, ['pay', 'split'], true) || ($choice === 'split' && $split === null)) {
+                    $riskRows[] = [
+                        'id' => $id,
+                        'document_number' => (string) ($inv['vendor_invoice_number'] ?? $id),
+                        'vendor' => $item['payee_name'],
+                        'account' => $hasCz ? $this->czechAccount($account, $bank) . '/' . $bank : $iban,
+                        'currency' => $orderCurrency,
+                        'amount' => $amount,
+                        'status' => $registryStatus,
+                        'fingerprint' => $fingerprint,
+                        'split' => $split === null ? null : [
+                            'supplier_amount' => $split['supplier_amount'],
+                            'tax_amount' => $split['tax_item']['amount'],
+                            'tax_account' => $split['tax_item']['payee_account_number'] . '/' . $split['tax_item']['payee_bank_code'],
+                            'tax_office' => $split['tax_item']['payee_name'],
+                        ],
+                    ];
+                    continue;
+                }
+                $riskDecisions[] = ['id' => $id, 'status' => $registryStatus, 'choice' => $choice];
+                $item['vat_risk_confirmed'] = true;
+                if ($choice === 'split') {
+                    if (!empty($input['mark_paid'])) {
+                        throw new \InvalidArgumentException('Dělenou úhradu označí jako zaplacenou až kontrola obou skutečných plateb.');
+                    }
+                    $item['amount'] = $split['supplier_amount'];
+                    $items[] = $split['tax_item'];
+                }
+            }
+            $items[] = $item;
             $validIds[] = $id;
+        }
+
+        if ($riskRows !== []) {
+            throw new VatPaymentReviewRequired($riskRows);
         }
 
         $refundValidIds = [];
@@ -491,6 +534,7 @@ final class PaymentOrderService
             'view'         => $view ?? [],
             'skipped'      => $skipped,
             'clamped_date' => $clamped,
+            'vat_risk_decisions' => $riskDecisions,
         ];
     }
 
@@ -604,6 +648,7 @@ final class PaymentOrderService
                 'specific_symbol'     => $it['specific_symbol'],
                 'message'             => $it['message'],
                 'account_verified'    => $it['account_verified'],
+                'vat_security_payment' => (bool) ($it['vat_security_payment'] ?? false),
             ];
             foreach (['invoice_id', 'tax_submission_id', 'tax_advance_schedule_id', 'other_item_id', 'other_item_installment_id'] as $target) {
                 if (($it[$target] ?? null) !== null) {
@@ -715,6 +760,29 @@ final class PaymentOrderService
         }
         $datePart = ExportFilename::sanitize((string) $view['payment_date'], 'prikaz');
         return $this->render($view, $format, 'platebni-prikaz-' . $orderId . '-' . $datePart);
+    }
+
+    public function registryReviewStillValid(array $order): bool
+    {
+        foreach ($order['items'] as $item) {
+            if ($item['purchase_invoice_id'] === null || !empty($item['vat_security_payment'])) {
+                continue;
+            }
+            $invoice = $this->invoices->find((int) $item['purchase_invoice_id'], (int) $order['supplier_id']);
+            if ($invoice === null) {
+                return false;
+            }
+            $payee = ['account_number' => $item['payee_account_number'], 'bank_code' => $item['payee_bank_code'], 'iban' => $item['payee_iban']];
+            $status = $this->verify((string) ($invoice['vendor_dic'] ?? ''), $payee);
+            if ($status === 'na' && VatRegistryAccountCheck::requiresConfirmation($item['account_verified'])) {
+                $status = $item['account_verified'];
+            }
+            if (VatRegistryAccountCheck::requiresConfirmation($status)
+                && (empty($item['vat_risk_confirmed']) || $item['account_verified'] !== $status)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -830,6 +898,7 @@ final class PaymentOrderService
                 'constant_symbol' => $it['constant_symbol'],
                 'specific_symbol' => $it['specific_symbol'],
                 'message'         => $it['message'],
+                'vat_security_payment' => $it['vat_security_payment'] ?? false,
                 // Dodavatelský příkaz smí jít i bez VS (dobropis, platba na
                 // základě smlouvy) — writer je od té doby fail-closed, takže
                 // se to musí povolit výslovně. Mzdové odvody tuhle výjimku
@@ -862,113 +931,30 @@ final class PaymentOrderService
         if ($inv === null) {
             return null;
         }
-        $dic = (string) ($inv['vendor_card_dic'] ?? $inv['vendor_dic'] ?? '');
-        $payee = [
-            'account_number' => $inv['payment_account_number'] ?? null,
-            'bank_code'      => $inv['payment_bank_code'] ?? null,
-            'iban'           => $inv['payment_iban'] ?? null,
-        ];
-
-        if (!$this->canVerify($dic)) {
-            return ['account_verified' => 'na', 'found' => false, 'unreliable' => null, 'accounts' => [], 'dic' => $dic ?: null];
-        }
-
-        $res = $this->crpdph->lookup($dic);
-        $verified = $this->verify($dic, $payee);
-        $accounts = array_values(array_filter(array_map(
-            static fn ($a) => (string) ($a['display'] ?? ''),
-            (array) ($res['accounts'] ?? [])
-        )));
-
-        return [
-            'account_verified' => $verified,
-            'found'            => (bool) ($res['found'] ?? false),
-            'unreliable'       => $res['unreliable'] ?? null,
-            'accounts'         => $accounts,
-            'dic'              => $dic,
-        ];
+        return $this->vatRegistry->check($inv['vendor_dic'] ?? null, VatRegistryAccountCheck::invoicePayee($inv));
     }
 
-    /** Lze ověřit přes CRPDPH? (tuzemské DIČ — 8–10 číslic). */
     private function canVerify(string $dic): bool
     {
-        return preg_match('/^\d{8,10}$/', (string) preg_replace('/\D/', '', $dic)) === 1;
+        return VatRegistryAccountCheck::dicDigits($dic) !== null;
     }
 
-    /**
-     * Ověření účtu příjemce proti registru plátců DPH (CRPDPH). Vrací:
-     *   verified   = zveřejněný účet plátce,
-     *   not_listed = plátce nalezen, ale účet není mezi zveřejněnými,
-     *   unreliable = nespolehlivý plátce (riziko ručení za DPH),
-     *   na         = nelze ověřit (ne-CZ DIČ, prázdné, služba nedostupná).
-     *
-     * @param array{account_number?:?string, bank_code?:?string, iban?:?string} $payee
-     */
     private function verify(string $vendorDic, array $payee): string
     {
-        $digits = (string) preg_replace('/\D/', '', $vendorDic);
-        if (strlen($digits) < 8) {
-            return 'na';
-        }
-        $res = $this->crpdph->lookup($vendorDic);
-        if (($res['source'] ?? '') === 'error' || empty($res['found'])) {
-            return 'na';
-        }
-        if (($res['unreliable'] ?? null) === true) {
-            return 'unreliable';
-        }
-        return $this->accountMatches($payee, (array) ($res['accounts'] ?? [])) ? 'verified' : 'not_listed';
-    }
-
-    /**
-     * @param array{account_number?:?string, bank_code?:?string, iban?:?string} $payee
-     * @param list<array{prefix:string,number:string,bank_code:string,iban:?string}> $accounts
-     */
-    private function accountMatches(array $payee, array $accounts): bool
-    {
-        $payeeIban = strtoupper((string) preg_replace('/\s+/', '', (string) ($payee['iban'] ?? '')));
-        [$pPrefix, $pNumber] = $this->splitAccount((string) ($payee['account_number'] ?? ''));
-        $pBank = (string) preg_replace('/\D/', '', (string) ($payee['bank_code'] ?? ''));
-
-        foreach ($accounts as $a) {
-            $aIban = strtoupper((string) preg_replace('/\s+/', '', (string) ($a['iban'] ?? '')));
-            if ($payeeIban !== '' && $aIban !== '' && $payeeIban === $aIban) {
-                return true;
-            }
-            $aNumber = (string) ($a['number'] ?? '');
-            $aBank   = (string) ($a['bank_code'] ?? '');
-            $aPrefix = (string) ($a['prefix'] ?? '');
-            if ($pNumber !== '' && $aNumber !== ''
-                && ltrim($pNumber, '0') === ltrim($aNumber, '0')
-                && $pBank === $aBank
-                && ltrim($pPrefix, '0') === ltrim($aPrefix, '0')) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** @return array{0:string,1:string} [prefix, number] (jen číslice, bez paddingu) */
-    private function splitAccount(string $account): array
-    {
-        $account = (string) preg_replace('/\s+/', '', $account);
-        $slash = strpos($account, '/');
-        if ($slash !== false) {
-            $account = substr($account, 0, $slash);
-        }
-        if (str_contains($account, '-')) {
-            [$p, $n] = explode('-', $account, 2);
-        } else {
-            $p = '';
-            $n = $account;
-        }
-        return [(string) preg_replace('/\D/', '', $p), (string) preg_replace('/\D/', '', $n)];
+        return $this->vatRegistry->check($vendorDic, $payee)['account_verified'];
     }
 
     /** VS pro platbu: payment_variable_symbol → vendor_invoice_number → varsymbol. */
     private function variableSymbol(array $inv): string
     {
         return VariableSymbolNormalizer::forPurchasePayment($inv);
+    }
+
+    private function supplierDic(int $supplierId): ?string
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT dic FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        return $this->nullableString($stmt->fetchColumn());
     }
 
     /** @return array{company_name:?string, abo_client_number:?string} */

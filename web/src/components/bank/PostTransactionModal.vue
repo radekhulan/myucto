@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, useId } from 'vue'
+import { ref, reactive, computed, inject, watch, onMounted, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
 import { accountPickerOptions } from '@/utils/chartAccountOptions'
@@ -14,9 +14,12 @@ import {
 } from '@/api/bankPosting'
 import AutomationBadge from '@/components/automation/AutomationBadge.vue'
 import ConfidenceLabel from '@/components/automation/ConfidenceLabel.vue'
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import BankAppearanceHint from './BankAppearanceHint.vue'
 import RuleForm from './RuleForm.vue'
 import RuleTemplatesModal from './RuleTemplatesModal.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { bankAppearanceKey } from './bankAppearance'
 
 /** Saldokonta — do PRAVIDLA nepatří (H2). Jednorázové ruční zaúčtování je smí. */
 const SALDO_PREFIXES = ['311', '321', '314', '324', '325']
@@ -28,6 +31,7 @@ const emit = defineEmits<{ posted: [{ result: PostResult; debit: string; credit:
 
 const { t } = useI18n()
 const toast = useToast()
+const appearance = inject(bankAppearanceKey, null)
 const idPrefix = `post-transaction-${useId()}`
 const debitListId = `${idPrefix}-debit`
 const creditListId = `${idPrefix}-credit`
@@ -429,19 +433,23 @@ onMounted(async () => {
 
 <template>
   <div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-    <!-- Dialog se vykresluje uvnitř buňky tabulky (text-right, nowrap): bez resetu by se texty nezalamovaly. -->
-    <div class="bg-surface rounded-xl shadow-lg max-w-md w-full max-h-[85vh] overflow-y-auto overflow-x-hidden p-5 text-left whitespace-normal">
-      <h3 class="text-lg font-semibold mb-1">{{ t('bank.posting.modal_title') }}</h3>
+    <div class="bank-posting-panel bg-surface rounded-xl shadow-lg max-w-md w-full max-h-[85vh] overflow-y-auto overflow-x-hidden p-5 text-left whitespace-normal"
+      role="dialog" aria-modal="true" :aria-labelledby="`${idPrefix}-title`" :data-document-density="appearance?.density.value" data-test="bank-posting-modal">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 :id="`${idPrefix}-title`" class="text-lg font-semibold mb-1">{{ t('bank.posting.modal_title') }}</h3>
+        <DensityToggle v-if="appearance" :ctrl="appearance" document-appearance data-test="document-density-toggle" />
+      </div>
 
+      <div class="bank-posting-content">
       <!-- Kontext transakce -->
-      <p class="text-xs text-neutral-500 mb-3 font-mono">
+      <p class="bank-posting-context text-xs text-neutral-500 mb-3 font-mono">
         <span :class="isIncoming ? 'text-success-600' : 'text-danger-500'">
           {{ isIncoming ? '+' : '−' }}{{ formatMoney(absAmount, currency) }}
         </span>
         · {{ formatDate(tx.posted_at) }}
         <span v-if="tx.counterparty_name" class="text-neutral-400"> · {{ tx.counterparty_name }}</span>
       </p>
-      <p v-if="tx.description" class="text-xs text-neutral-500 font-mono mb-3 truncate">{{ tx.description }}</p>
+      <p v-if="tx.description" class="bank-posting-context text-xs text-neutral-500 font-mono mb-3 truncate">{{ tx.description }}</p>
       <p v-if="previewLoading" role="status" class="text-xs text-neutral-500 mb-3">{{ t('common.loading') }}</p>
       <p v-if="previewError" role="alert" class="text-sm text-danger-600 mb-3">{{ previewError }}</p>
 
@@ -452,16 +460,16 @@ onMounted(async () => {
       <!-- Účty MD/D (jednoduchá dvojice) -->
       <div v-if="!splitMode">
         <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.debit') }}</label>
-            <input v-model="debit" :list="debitListId" type="text" data-test="posting-debit"
+          <div class="bank-posting-field">
+            <label :for="`${idPrefix}-debit-account`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.debit') }}</label>
+            <input :id="`${idPrefix}-debit-account`" v-model="debit" :list="debitListId" type="text" data-test="posting-debit"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono text-left" />
             <div v-if="debit && accountByCode[debit]" class="text-xs text-neutral-500 mt-0.5 truncate">{{ accountName(debit) }}</div>
             <div v-else-if="debit" class="text-xs text-danger-500 mt-0.5">{{ t('bank.posting.err_account_not_found') }}</div>
           </div>
-          <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.credit') }}</label>
-            <input v-model="credit" :list="creditListId" type="text" data-test="posting-credit"
+          <div class="bank-posting-field">
+            <label :for="`${idPrefix}-credit-account`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.credit') }}</label>
+            <input :id="`${idPrefix}-credit-account`" v-model="credit" :list="creditListId" type="text" data-test="posting-credit"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono text-left" />
             <div v-if="credit && accountByCode[credit]" class="text-xs text-neutral-500 mt-0.5 truncate">{{ accountName(credit) }}</div>
             <div v-else-if="credit" class="text-xs text-danger-500 mt-0.5">{{ t('bank.posting.err_account_not_found') }}</div>
@@ -491,7 +499,7 @@ onMounted(async () => {
           <input v-model="splitInForeign" type="checkbox" data-test="posting-split-foreign" class="rounded border-neutral-300" />
           {{ t('bank.posting.split_in_foreign', { currency }) }}
         </label>
-        <div v-for="(l, i) in splitLines" :key="i" class="flex items-start gap-1.5">
+        <div v-for="(l, i) in splitLines" :key="i" class="bank-posting-line flex items-start gap-1.5">
           <select v-model="l.side" class="h-10 px-2 border border-neutral-300 rounded-md text-xs shrink-0">
             <option value="debit">{{ t('bank.posting.debit') }}</option>
             <option value="credit">{{ t('bank.posting.credit') }}</option>
@@ -504,7 +512,7 @@ onMounted(async () => {
             </div>
             <div v-else-if="l.account_code" class="text-xs text-danger-500 mt-0.5">{{ t('bank.posting.err_account_not_found') }}</div>
           </div>
-          <div class="w-28 shrink-0">
+          <div class="bank-posting-line-amount w-28 shrink-0">
             <input v-model.number="l.amount" type="number" step="0.01" min="0"
               class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm font-mono text-right" />
             <div v-if="splitInForeign && splitForeignCzk.czk[i] != null"
@@ -521,7 +529,7 @@ onMounted(async () => {
 
         <!-- Kontroly: vyváženost a shoda banky s výpisem -->
         <div class="text-xs space-y-0.5 pt-1 border-t border-neutral-100">
-          <div class="flex justify-between font-mono">
+          <div class="bank-posting-sums flex justify-between font-mono">
             <span class="text-neutral-500">{{ t('bank.posting.split_sums') }}</span>
             <span>{{ formatMoney(splitDebitSum, splitUnit) }} / {{ formatMoney(splitCreditSum, splitUnit) }}</span>
           </div>
@@ -561,19 +569,21 @@ onMounted(async () => {
           {{ a.account_code }} - {{ a.name }}
         </option>
       </datalist>
-      <p v-if="!splitMode" class="text-xs text-neutral-500 mt-1">{{ t('bank.posting.saldo_manual_hint') }}</p>
+      <BankAppearanceHint v-if="!splitMode" class="text-xs text-neutral-500 mt-1">
+        {{ t('bank.posting.saldo_manual_hint') }}
+      </BankAppearanceHint>
 
       <!-- Popis -->
-      <div class="mt-3">
-        <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
-        <input v-model="description" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+      <div class="bank-posting-field bank-posting-section mt-3">
+        <label :for="`${idPrefix}-description`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
+        <input :id="`${idPrefix}-description`" v-model="description" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
       </div>
 
       <!-- Poznámka se uloží k zápisu v deníku hned po zaúčtování — je pak vidět
            u pohybu, v deníku i u hrazeného dokladu (panel Souvisí). -->
-      <div class="mt-3">
-        <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.note.field') }}</label>
-        <textarea v-model="note" rows="2" maxlength="5000" data-test="post-note"
+      <div class="bank-posting-field bank-posting-section mt-3">
+        <label :for="`${idPrefix}-note`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.note.field') }}</label>
+        <textarea :id="`${idPrefix}-note`" v-model="note" rows="2" maxlength="5000" data-test="post-note"
           :placeholder="t('bank.note.field_placeholder')"
           class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm resize-y" />
       </div>
@@ -629,7 +639,7 @@ onMounted(async () => {
       </section>
 
       <!-- Live náhled zápisu -->
-      <div class="mt-3 border border-neutral-200 rounded-md p-3">
+      <div class="bank-posting-preview bank-posting-section mt-3 border border-neutral-200 rounded-md p-3">
         <div class="text-xs font-medium text-neutral-500 uppercase mb-1.5">{{ t('bank.posting.preview_title') }}</div>
         <table class="w-full text-sm">
           <tbody v-if="splitMode">
@@ -669,8 +679,9 @@ onMounted(async () => {
         <RuleForm :model-value="rulePayload" :accounts="accounts" mode="create" :base-amount="absAmount" @update:model-value="Object.assign(rulePayload, $event)" />
       </div>
 
+      </div>
       <p v-if="submitError" role="alert" class="mt-3 text-sm text-danger-600 break-words">{{ submitError }}</p>
-      <div class="flex flex-wrap justify-end gap-2 pt-4">
+      <div class="bank-posting-actions flex flex-wrap justify-end gap-2 pt-4">
         <button @click="emit('close')" :disabled="saving"
           :class="btnOutline('neutral')">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
@@ -687,3 +698,53 @@ onMounted(async () => {
     <RuleTemplatesModal v-if="templatesOpen" @applied="onTemplateApplied" @close="templatesOpen = false" />
   </div>
 </template>
+
+<style scoped>
+.bank-posting-panel[data-document-density="compact"] {
+  container: bank-posting / inline-size;
+  display: flex;
+  flex-direction: column;
+  padding: .75rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+[data-document-density="compact"] .bank-posting-content {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-block: .25rem;
+}
+
+[data-document-density="compact"] .bank-posting-context { margin-block-end: .375rem; }
+[data-document-density="compact"] .bank-posting-section { margin-block-start: .5rem; }
+[data-document-density="compact"] .bank-posting-preview { padding: .5rem; }
+[data-document-density="compact"] .bank-posting-actions {
+  flex: none;
+  padding-block-start: .625rem;
+  border-block-start: 1px solid var(--color-neutral-200);
+}
+[data-document-density="compact"] .bank-posting-line-amount { width: min(7rem, 34%); }
+[data-document-density="compact"] .bank-posting-sums { flex-wrap: wrap; gap: .25rem .5rem; }
+
+@media (pointer: coarse) {
+  .bank-posting-actions > button { min-height: 2.5rem; }
+}
+
+[data-document-density="compact"] :is(.bank-posting-field, .bank-posting-line) :is(input, select) {
+  min-width: 0;
+  height: var(--document-control-height, 2rem);
+}
+
+@container bank-posting (min-width: 22rem) {
+  .bank-posting-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+    gap: .25rem .5rem;
+    align-items: baseline;
+  }
+
+  .bank-posting-field > label { margin-block-end: 0; }
+  .bank-posting-field > div { grid-column: 2; }
+}
+</style>

@@ -5,20 +5,11 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Service\Payment;
 
 use MyInvoice\Service\Ares\CrpDphClient;
-use MyInvoice\Service\Payment\PaymentOrderService;
+use MyInvoice\Service\Payment\VatRegistryAccountCheck;
 use PHPUnit\Framework\TestCase;
 
 final class PaymentOrderServiceAccountMatchTest extends TestCase
 {
-    private \ReflectionClass $ref;
-    private PaymentOrderService $service;
-
-    protected function setUp(): void
-    {
-        $this->ref = new \ReflectionClass(PaymentOrderService::class);
-        $this->service = $this->ref->newInstanceWithoutConstructor();
-    }
-
     public function testForeignIbanDifferentFromPublishedIbanIsNotListed(): void
     {
         $accounts = $this->registry('<nestandardniUcet cislo="DE64 1007 0000 0123 4567 00"/>');
@@ -69,6 +60,6 @@ final class PaymentOrderServiceAccountMatchTest extends TestCase
      */
     private function accountMatches(array $payee, array $accounts): bool
     {
-        return (bool) $this->ref->getMethod('accountMatches')->invoke($this->service, $payee, $accounts);
+        return VatRegistryAccountCheck::accountMatches($payee, $accounts);
     }
 }

@@ -92,9 +92,10 @@ final class PurchaseInvoiceRenumberService
         $from = substr($period, 0, 4) . '-' . substr($period, 4, 2) . '-01';
         $to = date('Y-m-t', (int) strtotime($from));
         $stmt = $this->db->pdo()->prepare(
-            "SELECT p.id, p.supplier_id, p.varsymbol, p.vendor_invoice_number, p.document_kind, p.issue_date,
+            "SELECT p.id, p.supplier_id, p.varsymbol, p.number_series_id, p.vendor_invoice_number, p.document_kind, p.issue_date,
                     p.tax_date, p.received_at, p.effective_cost_date, p.booked_at, p.status, p.vat_deduction,
-                    p.tax_deductible, c.company_name
+                    p.tax_deductible, c.company_name,
+                    " . \MyInvoice\Service\Report\VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'p', 'c') . " AS vendor_dic
                FROM purchase_invoices p
                LEFT JOIN clients c ON c.id = p.vendor_id AND c.supplier_id = p.supplier_id
               WHERE p.supplier_id = ? AND p.varsymbol IS NOT NULL AND p.varsymbol <> ''
@@ -109,6 +110,10 @@ final class PurchaseInvoiceRenumberService
         $monthLocked = null;
         while (($row = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
             $vs = (string) $row['varsymbol'];
+            if (!empty($row['number_series_id'])) {
+                $occupied[$vs] = true;
+                continue;
+            }
             $row['date_fallback'] = PurchaseNumberingDate::usesFallback($row, $basis);
             $row['basis_date'] = PurchaseNumberingDate::of($row, $basis);
             $inMonth = $row['basis_date'] >= $from && $row['basis_date'] <= $to;
@@ -190,7 +195,8 @@ final class PurchaseInvoiceRenumberService
             $changes[] = self::describe($row) + ['new_varsymbol' => $new, 'series' => $key, 'changed' => $new !== (string) $row['varsymbol']];
         }
 
-        return ['period' => $period, 'date_basis' => $basis, 'changes' => $changes, 'kept' => $kept, 'blocked' => $blocked];
+        return ['period' => $period, 'date_basis' => $basis, 'changes' => $changes, 'kept' => $kept, 'blocked' => $blocked,
+            'plan_hash' => hash('sha256', json_encode([$supplierId, $period, $basis, $changes, $kept, $blocked], JSON_THROW_ON_ERROR))];
     }
 
     /**
@@ -247,7 +253,7 @@ final class PurchaseInvoiceRenumberService
      * @return array{period: string, date_basis: string, changes: list<array<string,mixed>>, kept: list<array<string,mixed>>, blocked: list<array<string,mixed>>, renumbered: int}
      * @throws \DomainException měsíc obsahuje doklad v uzavřeném nebo uzamčeném období
      */
-    public function renumber(int $supplierId, string $period, ?int $userId, ?string $basis = null): array
+    public function renumber(int $supplierId, string $period, ?int $userId, ?string $basis = null, ?string $previewHash = null): array
     {
         $basis = $basis === null ? null : self::normalizeBasis($basis);
         $pdo = $this->db->pdo();
@@ -262,6 +268,9 @@ final class PurchaseInvoiceRenumberService
             $pdo->prepare('SELECT period FROM purchase_invoice_counters WHERE supplier_id = ? FOR UPDATE')->execute([$supplierId]);
 
             $plan = $this->preview($supplierId, $period, $basis);
+            if ($previewHash !== null && $previewHash !== $plan['plan_hash']) {
+                throw new \DomainException('Náhled přečíslování se změnil. Před potvrzením jej načtěte znovu.');
+            }
             if ($plan['blocked'] !== []) {
                 throw new \DomainException('Měsíc je po uzávěrce nebo uzamčený k datu, přečíslovat ho nelze.');
             }
@@ -314,7 +323,7 @@ final class PurchaseInvoiceRenumberService
      * a popis příjemky „Příjem z PF …". Popis se mění jen v celém slově, aby PF2610001
      * nepřepsal začátek čísla PF26100015.
      */
-    private function rewriteCopies(int $supplierId, int $id, string $old, string $new): void
+    public function rewriteCopies(int $supplierId, int $id, string $old, string $new): void
     {
         $pdo = $this->db->pdo();
         $pattern = '(?<![0-9A-Za-z])' . preg_quote($old, '/') . '(?![0-9A-Za-z])';
@@ -368,7 +377,7 @@ final class PurchaseInvoiceRenumberService
     }
 
     /** @param array<string,mixed> $row */
-    private static function describe(array $row): array
+    public static function describe(array $row): array
     {
         return [
             'id'                    => (int) $row['id'],
@@ -381,6 +390,9 @@ final class PurchaseInvoiceRenumberService
             'tax_date'              => (string) ($row['tax_date'] ?? ''),
             'date'                  => (string) ($row['basis_date'] ?? $row['issue_date']),
             'date_fallback'         => (bool) ($row['date_fallback'] ?? false),
+            'effective_cost_date'   => $row['effective_cost_date'] ?? null,
+            'vendor_dic'            => $row['vendor_dic'] ?? null,
+            'vat_deduction'         => $row['vat_deduction'] ?? null,
             // Období čísla jiného měsíce (YYYYMM / YYYY), které doklad opouští; null = číslo tohoto měsíce.
             'from_period'           => isset($row['from_period']) ? (string) $row['from_period'] : null,
         ];

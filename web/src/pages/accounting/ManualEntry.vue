@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { journalAmount } from '@/utils/journalAmount'
-import { ref, onMounted, reactive, computed, useId, watch } from 'vue'
+import { ref, onMounted, reactive, computed, nextTick, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, useRoute } from 'vue-router'
 import {
   accountingApi,
   type ChartAccount, type CostCenter, type JournalSide, type ManualLinePayload,
-  type JournalTemplateSummary, type JournalTemplateLinePayload,
+  type JournalTemplateSummary, type JournalTemplateLinePayload, type JournalTemplateLine,
   type LinkCandidate, type JournalLinkPayload, type EntryFormHistoryRow, type ManualPairPayload,
 } from '@/api/accounting'
 import { transferApi } from '@/api/closing'
@@ -22,12 +22,16 @@ import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import JournalPairsEditor, { type PairEditorRow } from '@/components/accounting/JournalPairsEditor.vue'
-import { apiErrorInfo, apiErrorText, entryFormAt, linesToPairs, pairsToLines } from '@/utils/entryForm'
-import { compactDimensions, type DimensionMap } from '@/api/dimensions'
+import { apiErrorInfo, apiErrorText, entryFormAt, matchPairLines } from '@/utils/entryForm'
+import { compactDimensions, type DimensionMap, type DimensionSplits } from '@/api/dimensions'
 import { useDimensions } from '@/composables/useDimensions'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import Modal from '@/components/ui/Modal.vue'
 
 const { t } = useI18n()
 const dims = useDimensions()
+const { control: densityControl, density } = useDocumentDensity('journal-editor')
 const router = useRouter()
 const route = useRoute()
 const toast = useToast()
@@ -47,6 +51,8 @@ interface LineRow {
   cost_center: string
   /** Dimenze řádku (Firma → Dimenze) — typ → hodnota. */
   dimensions: DimensionMap
+  dimension_splits?: DimensionSplits
+  line_text?: string
 }
 
 function emptyLine(side: JournalSide = 'debit'): LineRow {
@@ -62,39 +68,114 @@ const lines = ref<LineRow[]>([emptyLine('debit'), emptyLine('credit')])
 
 // ── Forma zápisu (bod 6): jednoduchý zápis po dvojicích, složený po řádcích ──
 // Forma se čte z historie firmy k datu zápisu; firma bez volby (složená) nevidí nic nového.
-interface PairRow extends PairEditorRow { dimensions: DimensionMap }
+interface PairRow extends PairEditorRow {
+  dimensions: DimensionMap
+  dimension_splits?: DimensionSplits
+}
 function emptyPair(): PairRow {
   return { debit_account_code: '', credit_account_code: '', amount: null, line_text: '', cost_center: '', dimensions: {} }
 }
 const entryFormHistory = ref<EntryFormHistoryRow[]>([])
-const entryForm = computed(() => entryFormAt(entryFormHistory.value, form.entry_date))
-const isSingle = computed(() => entryForm.value === 'single')
+const isSingle = ref(false)
+let draftDate = form.entry_date
 const pairs = ref<PairRow[]>([emptyPair()])
 const pairErrors = ref<Record<number, string>>({})
 const pairsEditor = ref<InstanceType<typeof JournalPairsEditor> | null>(null)
 
-function pairsFromLines(src: LineRow[]): PairRow[] | null {
-  const drafts = linesToPairs(src.map(l => ({ account_code: l.account_code, side: l.side, amount: l.amount, is_red_storno: l.is_red_storno })))
-  if (!drafts) return null
-  return drafts.map(d => ({ ...emptyPair(), ...d }))
+function pairAnalyticsSides(debit: string, credit: string) {
+  const debitResult = /^[56]/.test(debit.trim())
+  const creditResult = /^[56]/.test(credit.trim())
+  return { debit: debitResult || !creditResult, credit: creditResult || !debitResult }
 }
 
-// Změna data přes hranici formy (např. před datum přepnutí) převede rozepsané řádky
-// na dvojice a zpět, kde je převod jednoznačný; jinak se začne prázdnou verzí.
-watch(isSingle, (single) => {
-  pairErrors.value = {}
-  if (single) {
-    if (lines.value.every(l => !l.account_code.trim() && l.amount == null)) { pairs.value = [emptyPair()]; return }
-    const converted = pairsFromLines(lines.value)
-    if (converted) pairs.value = converted
-    else { pairs.value = [emptyPair()]; toast.warning(t('accounting.pairs.manual.lines_not_pairable')) }
-  } else {
-    const filled = pairs.value.filter(p => p.debit_account_code.trim() || p.credit_account_code.trim() || p.amount != null)
-    lines.value = filled.length
-      ? pairsToLines(filled.map(p => ({ debit_account_code: p.debit_account_code, credit_account_code: p.credit_account_code, amount: Number(p.amount) || 0, is_red_storno: p.is_red_storno })))
-        .map(l => ({ ...emptyLine(l.side), account_code: l.account_code, amount: l.amount, is_red_storno: l.is_red_storno }))
-      : [emptyLine('debit'), emptyLine('credit')]
+function analytics(line: LineRow) {
+  return {
+    cost_center: line.cost_center.trim(),
+    dimensions: compactDimensions(line.dimensions),
+    dimension_splits: line.dimension_splits ?? {},
   }
+}
+
+function hasAnalytics(row: Pick<PairRow, 'cost_center' | 'dimensions' | 'dimension_splits'>) {
+  return !!row.cost_center?.trim() || Object.keys(compactDimensions(row.dimensions)).length > 0
+    || Object.keys(row.dimension_splits ?? {}).length > 0
+}
+
+function buildPair(debit: LineRow, credit: LineRow, amount: number | null, hasExplicitSides = false): PairRow | null {
+  const sides = pairAnalyticsSides(debit.account_code, credit.account_code)
+  const md = analytics(debit)
+  const dal = analytics(credit)
+  const sharedAnalytics = JSON.stringify(md) === JSON.stringify(dal)
+  const representableAnalytics = sides.debit && sides.credit
+    ? sharedAnalytics || (hasExplicitSides && (!hasAnalytics(md) || !hasAnalytics(dal)))
+    : !hasAnalytics(sides.debit ? dal : md)
+  const debitText = debit.line_text?.trim()
+  const creditText = credit.line_text?.trim()
+  if (!representableAnalytics || (debitText && creditText && debitText !== creditText)) return null
+  const values = sides.debit && (!sides.credit || hasAnalytics(md)) ? md : dal
+  return {
+    ...values,
+    debit_account_code: debit.account_code,
+    credit_account_code: credit.account_code,
+    amount,
+    line_text: debitText || creditText || '',
+    is_red_storno: debit.is_red_storno,
+  }
+}
+
+function pairsFromLines(src: LineRow[]): PairRow[] | null {
+  const drafts = matchPairLines(src)
+  if (!drafts) return null
+  const result: PairRow[] = []
+  for (const draft of drafts) {
+    const pair = buildPair(draft.debit, draft.credit, draft.amount)
+    if (!pair) return null
+    result.push(pair)
+  }
+  return result
+}
+
+function expandPair(pair: PairRow): LineRow[] {
+  const sides = pairAnalyticsSides(pair.debit_account_code, pair.credit_account_code)
+  return (['debit', 'credit'] as const).map(side => ({
+    ...emptyLine(side),
+    account_code: side === 'debit' ? pair.debit_account_code : pair.credit_account_code,
+    amount: pair.amount,
+    is_red_storno: pair.is_red_storno,
+    line_text: pair.line_text || undefined,
+    ...(sides[side] ? {
+      cost_center: pair.cost_center ?? '',
+      dimensions: { ...pair.dimensions },
+      dimension_splits: pair.dimension_splits,
+    } : {}),
+  }))
+}
+
+watch([() => form.entry_date, entryFormHistory], ([date, history]) => {
+  if (!date) return
+  const simpleAtDate = entryFormAt(history, date) === 'single'
+  if (simpleAtDate !== isSingle.value) {
+    if (simpleAtDate) {
+      const filled = lines.value.filter(l => l.account_code.trim() || l.amount != null || l.line_text || hasAnalytics(l))
+      const converted = filled.length ? pairsFromLines(filled) : [emptyPair()]
+      if (!converted) {
+        const previousDate = draftDate
+        void nextTick(() => {
+          if (form.entry_date === date) form.entry_date = previousDate
+        })
+        toast.warning(t('accounting.pairs.manual.date_conversion_conflict'))
+        return
+      }
+      pairs.value = converted
+    } else {
+      const filled = pairs.value.filter(p => p.debit_account_code.trim() || p.credit_account_code.trim()
+        || p.amount != null || p.line_text || hasAnalytics(p))
+      lines.value = filled.length ? filled.flatMap(expandPair) : [emptyLine('debit'), emptyLine('credit')]
+    }
+    pairErrors.value = {}
+    isSingle.value = simpleAtDate
+  }
+  draftDate = date
 })
 /** Dokumenty (Dokumenty → soubory), které se na zápis z AI návrhu navážou po uložení. */
 const aiDraftDocumentIds = ref<number[]>([])
@@ -143,7 +224,10 @@ onMounted(async () => {
   // ne v URL — částky a popis nemají co dělat v adrese ani v historii prohlížeče.
   const aiDraft = (window.history.state as { aiDraft?: AiManualDraft } | null)?.aiDraft
   if (aiDraft && Array.isArray(aiDraft.lines) && aiDraft.lines.length) {
-    if (aiDraft.entry_date) form.entry_date = aiDraft.entry_date
+    if (aiDraft.entry_date) {
+      form.entry_date = aiDraft.entry_date
+      await nextTick()
+    }
     form.description = aiDraft.description ?? ''
     form.document_no = aiDraft.document_no ?? ''
     lines.value = aiDraft.lines.map(l => ({
@@ -170,20 +254,19 @@ onMounted(async () => {
         is_red_storno: 'is_red_storno' in l ? !!l.is_red_storno : false,
         cost_center: l.cost_center ?? '',
         dimensions: { ...(l.dimensions ?? {}) },
+        dimension_splits: l.dimension_splits,
+        line_text: l.line_text ?? undefined,
       }))
       if (isSingle.value) {
-        if (src.pairs?.length) {
-          pairs.value = src.pairs.map(p => ({
-            ...emptyPair(),
-            debit_account_code: p.debit_account_code,
-            credit_account_code: p.credit_account_code,
-            amount: p.amount,
-            line_text: p.line_text ?? '',
-            is_red_storno: !!p.is_red_storno,
-          }))
-        } else {
-          adoptLinesAsPairs()
-        }
+        const byId = new Map(src.lines.map((l, i) => [l.id, lines.value[i]]))
+        const copied = src.pairs?.map(p => {
+          const debit = byId.get(p.debit_line_id)
+          const credit = byId.get(p.credit_line_id)
+          if (!debit || !credit) return null
+          return buildPair({ ...debit, line_text: debit.line_text || p.line_text || '' }, credit, p.amount, true)
+        })
+        if (copied?.length && copied.every(p => p !== null)) pairs.value = copied
+        else adoptLinesAsPairs()
       }
       // Vazby na doklady jedou s kopií: opravný zápis se skoro vždy váže na tentýž
       // doklad jako ten původní. Doklad mezitím smazaný (bez popisu) se vynechá.
@@ -319,6 +402,7 @@ async function save(andNew = false) {
     if (p.cost_center?.trim()) pair.cost_center = p.cost_center.trim()
     const pairDims = compactDimensions(p.dimensions)
     if (dims.enabled.value && Object.keys(pairDims).length > 0) pair.dimensions = pairDims
+    if (dims.enabled.value && p.dimension_splits) pair.dimension_splits = p.dimension_splits
     return pair
   }) : []
 
@@ -332,6 +416,8 @@ async function save(andNew = false) {
     if (l.cost_center.trim()) line.cost_center = l.cost_center.trim()
     const lineDims = compactDimensions(l.dimensions)
     if (dims.enabled.value && Object.keys(lineDims).length > 0) line.dimensions = lineDims
+    if (dims.enabled.value && l.dimension_splits) line.dimension_splits = l.dimension_splits
+    if (l.line_text?.trim()) line.line_text = l.line_text.trim()
     return line
   })
 
@@ -390,7 +476,7 @@ const templateForm = reactive({ name: '', description: '', keepAmounts: false })
 const templateLineLabels = ref<string[]>([])
 
 /** Řádky pro šablonu: ve formě jednoduchý zápis dvojice rozepsané na MD a Dal s číslem dvojice. */
-interface TemplateSourceLine extends LineRow { pair_no?: number; line_text?: string }
+interface TemplateSourceLine extends LineRow { pair_no?: number }
 const templateSource = computed<TemplateSourceLine[]>(() => isSingle.value
   ? pairs.value.flatMap((p, i) => (['debit', 'credit'] as const).map(side => ({
       ...emptyLine(side),
@@ -422,7 +508,8 @@ async function submitSaveTemplate() {
   if (!name) { templateError.value = t('accounting.manual.template.name_required'); return }
 
   const payloadLines: JournalTemplateLinePayload[] = templateSource.value.map((l, i) => ({
-    ...(l.pair_no ? { pair_no: l.pair_no, line_text: l.line_text?.trim() || null } : {}),
+    ...(l.pair_no ? { pair_no: l.pair_no } : {}),
+    ...(l.line_text?.trim() ? { line_text: l.line_text.trim() } : {}),
     account_code: l.account_code.trim(),
     side: l.side,
     amount: templateForm.keepAmounts && Number(l.amount) > 0 ? Number(l.amount) : null,
@@ -477,29 +564,27 @@ async function openLoadTemplate() {
  * Šablona po dvojicích (řádky s `pair_no`) naplní editor dvojic přímo; řádková šablona
  * se převede, kde je párování jednoznačné, jinak uživatel dvojice zadá sám.
  */
-function applyTemplatePairs(tplLines: { pair_no?: number | null; line_text?: string | null; account_code: string; side: JournalSide; default_amount: number | null; cost_center: string | null; dimensions?: Record<number, number> }[]) {
-  if (tplLines.length > 0 && tplLines.every(l => l.pair_no)) {
-    const byNo = new Map<number, typeof tplLines>()
-    for (const l of tplLines) byNo.set(l.pair_no!, [...(byNo.get(l.pair_no!) ?? []), l])
-    const built: PairRow[] = []
-    for (const [, group] of [...byNo.entries()].sort((a, b) => a[0] - b[0])) {
-      const debit = group.find(l => l.side === 'debit')
-      const credit = group.find(l => l.side === 'credit')
-      if (!debit || !credit) { adoptLinesAsPairs(); return }
-      built.push({
-        ...emptyPair(),
-        debit_account_code: debit.account_code,
-        credit_account_code: credit.account_code,
-        amount: debit.default_amount,
-        line_text: debit.line_text ?? credit.line_text ?? '',
-        cost_center: debit.cost_center ?? credit.cost_center ?? '',
-        dimensions: { ...(debit.dimensions ?? credit.dimensions ?? {}) },
-      })
-    }
-    pairs.value = built
+function applyTemplatePairs(tplLines: JournalTemplateLine[]) {
+  if (!tplLines.length || tplLines.some(l => !l.pair_no)) {
+    adoptLinesAsPairs()
     return
   }
-  adoptLinesAsPairs()
+  const byNo = new Map<number, LineRow[]>()
+  for (const [index, l] of tplLines.entries()) {
+    byNo.set(l.pair_no!, [...(byNo.get(l.pair_no!) ?? []), lines.value[index]])
+  }
+  const built: PairRow[] = []
+  for (const [, group] of [...byNo.entries()].sort((a, b) => a[0] - b[0])) {
+    const debit = group.find(l => l.side === 'debit')
+    const credit = group.find(l => l.side === 'credit')
+    const pair = debit && credit && buildPair(debit, credit, debit.amount, true)
+    if (!pair) {
+      adoptLinesAsPairs()
+      return
+    }
+    built.push(pair)
+  }
+  pairs.value = built
 }
 
 /** Předvyplní řádky ManualEntry ze šablony; needitovatelné nic není — účet/strana/částka lze v gridu přepsat. */
@@ -514,6 +599,7 @@ async function applyTemplate(id: number): Promise<void> {
       amount: l.default_amount,
       cost_center: l.cost_center ?? '',
       dimensions: { ...(l.dimensions ?? {}) },
+      line_text: l.line_text ?? undefined,
     }))
     if (isSingle.value) applyTemplatePairs(tpl.lines)
     if (!form.description.trim()) form.description = tpl.name
@@ -656,13 +742,14 @@ async function submitTransfer(force = false) {
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center justify-between mb-4">
+  <div :data-document-density="density" data-test="journal-manual-entry">
+    <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('accounting.manual.title') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('accounting.manual.subtitle') }}</p>
       </div>
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
         <button type="button" @click="openLoadTemplate" :class="btnOutline('neutral')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>
           <span class="whitespace-nowrap">{{ t('accounting.manual.template.new_from') }}</span>
@@ -682,20 +769,23 @@ async function submitTransfer(force = false) {
       <option v-for="center in costCenters" :key="center.id" :value="center.code">{{ center.code }} - {{ center.name }}</option>
     </datalist>
 
-    <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-5 space-y-4">
+    <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 sm:p-5 space-y-4 manual-entry-card" data-density-card>
       <!-- Hlavička -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.entry_date') }}</label>
-          <DateInput v-model="form.entry_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" data-density-grid>
+        <div data-density-field>
+          <label :for="`${pageId}-entry-date`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.entry_date') }}</label>
+          <DateInput :input-id="`${pageId}-entry-date`" v-model="form.entry_date" data-density-control
+            class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
         </div>
-        <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.document_no') }}</label>
-          <input v-model="form.document_no" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
+        <div data-density-field>
+          <label :for="`${pageId}-document-no`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.document_no') }}</label>
+          <input :id="`${pageId}-document-no`" v-model="form.document_no" type="text"
+            class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
         </div>
-        <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
-          <input v-model="form.description" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+        <div data-density-field>
+          <label :for="`${pageId}-description`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
+          <input :id="`${pageId}-description`" v-model="form.description" type="text"
+            class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
         </div>
       </div>
 
@@ -709,7 +799,7 @@ async function submitTransfer(force = false) {
           <li v-for="(l, i) in pickedLinks" :key="`${l.doc_type}:${l.doc_id}`"
             class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-3 py-2 text-sm">
             <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
                 <span class="text-xs text-neutral-500">{{ docTypeLabel(l.doc_type) }}</span>
                 <span class="font-medium">{{ l.label }}</span>
                 <span v-if="l.date" class="text-xs text-neutral-500">{{ formatDate(l.date) }}</span>
@@ -756,9 +846,9 @@ async function submitTransfer(force = false) {
             {{ t('accounting.manual.add_line') }}
           </button>
         </div>
-        <div class="space-y-2">
-          <div v-for="(l, i) in lines" :key="i" class="grid grid-cols-12 gap-2 items-start">
-            <div class="col-span-12 sm:col-span-5">
+        <div class="space-y-2" data-test="manual-lines">
+          <div v-for="(l, i) in lines" :key="i" class="grid grid-cols-12 gap-2 items-start manual-entry-line">
+            <div class="col-span-12 sm:col-span-5 min-w-0">
               <input v-model="l.account_code" :list="`${pageId}-coa-options`" type="text"
                 :placeholder="t('accounting.manual.account_placeholder')"
                 class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm font-mono" />
@@ -767,13 +857,13 @@ async function submitTransfer(force = false) {
               </div>
               <div v-else-if="l.account_code" class="text-xs text-danger-500 mt-0.5 pl-1">{{ t('accounting.manual.unknown_code') }}</div>
             </div>
-            <div class="col-span-4 sm:col-span-2">
-              <select v-model="l.side" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+            <div class="col-span-3 sm:col-span-2 min-w-0">
+              <select v-model="l.side" :aria-label="t('accounting.manual.side')" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
                 <option value="debit">{{ t('accounting.journal.side.debit') }}</option>
                 <option value="credit">{{ t('accounting.journal.side.credit') }}</option>
               </select>
             </div>
-            <div class="col-span-5 sm:col-span-2">
+            <div class="col-span-4 sm:col-span-2 min-w-0">
               <input v-model.number="l.amount" type="number" step="0.01" min="0" :placeholder="t('accounting.manual.amount')"
                 class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm text-right" />
               <label class="mt-1 flex items-center gap-1 text-xs text-neutral-600">
@@ -781,15 +871,17 @@ async function submitTransfer(force = false) {
                 {{ t('accounting.journal.red_storno') }}
               </label>
             </div>
-            <div class="col-span-2 sm:col-span-2">
+            <div class="col-span-3 sm:col-span-2 min-w-0">
               <input v-model="l.cost_center" :list="`${pageId}-cost-center-options`" type="text" maxlength="50" :placeholder="t('accounting.manual.cost_center')"
                 class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" />
             </div>
-            <div class="col-span-1 flex items-center justify-center h-9">
-              <button @click="removeLine(i)" :disabled="lines.length <= 1"
+            <div class="col-span-2 sm:col-span-1 flex items-center justify-center h-9">
+              <button type="button" @click="removeLine(i)" :disabled="lines.length <= 1"
                 class="cursor-pointer text-danger-500 hover:text-danger-600 disabled:opacity-30 disabled:cursor-not-allowed"
                 :title="t('accounting.manual.remove_line')">✕</button>
             </div>
+            <input v-if="l.line_text !== undefined" v-model="l.line_text" type="text" maxlength="255"
+              :aria-label="t('accounting.pairs.col_text')" class="col-span-12 sm:col-span-11 w-full h-9 px-2 border border-neutral-300 rounded-md text-sm" />
             <!-- Dimenze řádku (Firma → Dimenze) — jen id hodnot, nikdy jména osob. -->
             <DimensionFields v-if="dims.enabled.value" v-model="l.dimensions" compact class="col-span-12 sm:col-span-11" />
           </div>
@@ -798,9 +890,9 @@ async function submitTransfer(force = false) {
 
       <!-- Balance indikátor -->
       <div v-if="!isSingle" class="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3">
-        <div class="flex items-center gap-4 text-sm">
-          <span class="text-neutral-500">{{ t('accounting.journal.side.debit') }}: <strong class="font-mono text-neutral-800">{{ formatMoney(totalDebit) }}</strong></span>
-          <span class="text-neutral-500">{{ t('accounting.journal.side.credit') }}: <strong class="font-mono text-neutral-800">{{ formatMoney(totalCredit) }}</strong></span>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span class="text-neutral-500">{{ t('accounting.journal.side.debit') }}: <strong class="font-mono text-neutral-800 whitespace-nowrap">{{ formatMoney(totalDebit) }}</strong></span>
+          <span class="text-neutral-500">{{ t('accounting.journal.side.credit') }}: <strong class="font-mono text-neutral-800 whitespace-nowrap">{{ formatMoney(totalCredit) }}</strong></span>
           <span class="px-2 py-0.5 rounded text-xs font-medium"
             :class="balanced ? 'bg-success-50 text-success-600' : 'bg-warning-50 text-warning-600'">
             {{ balanced ? t('accounting.manual.balanced') : t('accounting.manual.unbalanced', { diff: formatMoney(diff) }) }}
@@ -870,130 +962,129 @@ async function submitTransfer(force = false) {
     </div>
 
     <!-- Modal: převod mezi účty (261) -->
-    <div v-if="showTransfer" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5">
-        <h3 class="text-lg font-semibold mb-1">{{ t('accounting.closing.transfer.title') }}</h3>
-        <p class="text-sm text-neutral-500 mb-3">{{ t('accounting.closing.transfer.hint') }}</p>
-        <div class="space-y-3">
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.from') }}</label>
-              <input v-model="transfer.account_from" :list="`${pageId}-coa-options`" type="text"
-                :placeholder="t('accounting.manual.account_placeholder')"
-                class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
-              <div v-if="transfer.account_from && accountByCode[transfer.account_from.trim()]"
-                class="text-xs text-neutral-500 mt-0.5 truncate">{{ accountByCode[transfer.account_from.trim()].name }}</div>
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.to') }}</label>
-              <input v-model="transfer.account_to" :list="`${pageId}-coa-options`" type="text"
-                :placeholder="t('accounting.manual.account_placeholder')"
-                class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
-              <div v-if="transfer.account_to && accountByCode[transfer.account_to.trim()]"
-                class="text-xs text-neutral-500 mt-0.5 truncate">{{ accountByCode[transfer.account_to.trim()].name }}</div>
-            </div>
-          </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.amount') }}</label>
-              <input v-model.number="transfer.amount" type="number" step="0.01" min="0"
-                class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm text-right" />
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.date_out') }}</label>
-              <DateInput v-model="transfer.date_out" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.date_in') }}</label>
-              <DateInput v-model="transfer.date_in" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
-            </div>
+    <Modal v-if="showTransfer" :title="t('accounting.closing.transfer.title')" width-class="max-w-lg"
+      @close="!transferSaving && (showTransfer = false)">
+      <div :data-document-density="density" data-test="journal-transfer-dialog" class="space-y-3 manual-entry-dialog">
+        <p class="text-sm text-neutral-500">{{ t('accounting.closing.transfer.hint') }}</p>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.from') }}</label>
+            <input v-model="transfer.account_from" :list="`${pageId}-coa-options`" type="text"
+              :placeholder="t('accounting.manual.account_placeholder')"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
+            <div v-if="transfer.account_from && accountByCode[transfer.account_from.trim()]"
+              class="text-xs text-neutral-500 mt-0.5 truncate">{{ accountByCode[transfer.account_from.trim()].name }}</div>
           </div>
           <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
-            <input v-model="transfer.description" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
-          </div>
-          <div v-if="transferCandidates.length" class="rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700">
-            <div class="flex items-start gap-2">
-              <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.bell" /></svg>
-              <div class="min-w-0 flex-1">
-                <p>{{ t('accounting.closing.transfer.bank_candidates_warning') }}</p>
-                <ul class="mt-2 space-y-1">
-                  <li v-for="candidate in transferCandidates" :key="candidate.tx_id" class="flex flex-wrap items-center gap-x-2">
-                    <RouterLink :to="`/bank/${candidate.statement_id}`" class="font-medium underline hover:no-underline">
-                      {{ formatDate(candidate.posted_at) }}
-                    </RouterLink>
-                    <span>{{ formatMoney(Math.abs(candidate.amount)) }}</span>
-                  </li>
-                </ul>
-                <button type="button" @click="submitTransfer(true)" :disabled="transferSaving" :class="btnOutline('warning')" class="mt-3">
-                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-                  {{ t('accounting.closing.transfer.force_submit') }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <div v-if="transferError" class="text-sm text-danger-500">{{ transferError }}</div>
-          <div class="flex justify-end gap-2 pt-2">
-            <button @click="showTransfer = false" :class="btnOutline('neutral')">
-              {{ t('common.cancel') }}
-            </button>
-            <button @click="submitTransfer()" :disabled="transferSaving" :class="btnFilled('primary')">
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-              {{ transferSaving ? t('common.saving') : t('accounting.closing.transfer.submit') }}
-            </button>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.to') }}</label>
+            <input v-model="transfer.account_to" :list="`${pageId}-coa-options`" type="text"
+              :placeholder="t('accounting.manual.account_placeholder')"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
+            <div v-if="transfer.account_to && accountByCode[transfer.account_to.trim()]"
+              class="text-xs text-neutral-500 mt-0.5 truncate">{{ accountByCode[transfer.account_to.trim()].name }}</div>
           </div>
         </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.amount') }}</label>
+            <input v-model.number="transfer.amount" type="number" step="0.01" min="0"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm text-right" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.date_out') }}</label>
+            <DateInput v-model="transfer.date_out" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.closing.transfer.date_in') }}</label>
+            <DateInput v-model="transfer.date_in" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
+          <input v-model="transfer.description" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+        </div>
+        <div v-if="transferCandidates.length" class="rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700">
+          <div class="flex items-start gap-2">
+            <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.bell" /></svg>
+            <div class="min-w-0 flex-1">
+              <p>{{ t('accounting.closing.transfer.bank_candidates_warning') }}</p>
+              <ul class="mt-2 space-y-1">
+                <li v-for="candidate in transferCandidates" :key="candidate.tx_id" class="flex flex-wrap items-center gap-x-2">
+                  <RouterLink :to="`/bank/${candidate.statement_id}`" class="font-medium underline hover:no-underline">
+                    {{ formatDate(candidate.posted_at) }}
+                  </RouterLink>
+                  <span>{{ formatMoney(Math.abs(candidate.amount)) }}</span>
+                </li>
+              </ul>
+              <button type="button" @click="submitTransfer(true)" :disabled="transferSaving" :class="btnOutline('warning')" class="mt-3">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+                {{ t('accounting.closing.transfer.force_submit') }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div v-if="transferError" class="text-sm text-danger-500">{{ transferError }}</div>
       </div>
-    </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" @click="showTransfer = false" :disabled="transferSaving" :class="btnOutline('neutral')">
+            {{ t('common.cancel') }}
+          </button>
+          <button type="button" @click="submitTransfer()" :disabled="transferSaving" :class="btnFilled('primary')">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+            {{ transferSaving ? t('common.saving') : t('accounting.closing.transfer.submit') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
 
     <!-- Modal: uložit jako šablonu -->
-    <div v-if="showSaveTemplate" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5">
-        <h3 class="text-lg font-semibold mb-1">{{ t('accounting.manual.template.save_as') }}</h3>
-        <p class="text-sm text-neutral-500 mb-3">{{ t('accounting.manual.template.save_hint') }}</p>
-        <div class="space-y-3">
-          <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.template.name') }}</label>
-            <input v-model="templateForm.name" type="text" maxlength="255" autofocus
-              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
-            <input v-model="templateForm.description" type="text" maxlength="255"
-              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
-          </div>
-          <div class="space-y-1.5">
-            <label class="block text-sm font-medium text-neutral-700">{{ t('accounting.manual.template.line_labels') }}</label>
-            <div v-for="(l, i) in templateSource" :key="i" class="flex items-center gap-2 text-sm">
-              <span class="font-mono text-xs text-neutral-500 w-24 shrink-0 truncate">{{ l.account_code || '—' }} {{ t(`accounting.journal.side.${l.side}`) }}</span>
-              <input v-model="templateLineLabels[i]" type="text" maxlength="255"
-                :placeholder="t('accounting.manual.template.line_label_placeholder')"
-                class="flex-1 h-8 px-2 border border-neutral-300 rounded-md text-xs" />
-            </div>
-          </div>
-          <label class="flex items-center gap-2 text-sm text-neutral-700">
-            <input v-model="templateForm.keepAmounts" type="checkbox" class="rounded border-neutral-300" />
-            {{ t('accounting.manual.template.keep_amounts') }}
-          </label>
-          <p class="text-xs text-neutral-400">{{ t('accounting.manual.template.keep_amounts_hint') }}</p>
-          <div v-if="templateError" class="text-sm text-danger-500">{{ templateError }}</div>
-          <div class="flex justify-end gap-2 pt-2">
-            <button type="button" @click="showSaveTemplate = false" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
-            <button type="button" @click="submitSaveTemplate" :disabled="templateSaving" :class="btnFilled('primary')">
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-              {{ templateSaving ? t('common.saving') : t('common.save') }}
-            </button>
+    <Modal v-if="showSaveTemplate" :title="t('accounting.manual.template.save_as')" width-class="max-w-lg"
+      @close="!templateSaving && (showSaveTemplate = false)">
+      <div :data-document-density="density" data-test="journal-save-template-dialog" class="space-y-3 manual-entry-dialog">
+        <p class="text-sm text-neutral-500">{{ t('accounting.manual.template.save_hint') }}</p>
+        <div>
+          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.template.name') }}</label>
+          <input v-model="templateForm.name" type="text" maxlength="255" autofocus
+            class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.manual.description') }}</label>
+          <input v-model="templateForm.description" type="text" maxlength="255"
+            class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-sm font-medium text-neutral-700">{{ t('accounting.manual.template.line_labels') }}</label>
+          <div v-for="(l, i) in templateSource" :key="i" class="flex items-center gap-2 text-sm">
+            <span class="font-mono text-xs text-neutral-500 w-24 shrink-0 truncate">{{ l.account_code || '—' }} {{ t(`accounting.journal.side.${l.side}`) }}</span>
+            <input v-model="templateLineLabels[i]" type="text" maxlength="255"
+              :placeholder="t('accounting.manual.template.line_label_placeholder')"
+              class="min-w-0 flex-1 h-8 px-2 border border-neutral-300 rounded-md text-xs" />
           </div>
         </div>
+        <label class="flex items-center gap-2 text-sm text-neutral-700">
+          <input v-model="templateForm.keepAmounts" type="checkbox" class="rounded border-neutral-300" />
+          {{ t('accounting.manual.template.keep_amounts') }}
+        </label>
+        <p class="text-xs text-neutral-400">{{ t('accounting.manual.template.keep_amounts_hint') }}</p>
+        <div v-if="templateError" class="text-sm text-danger-500">{{ templateError }}</div>
       </div>
-    </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" @click="showSaveTemplate = false" :disabled="templateSaving" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
+          <button type="button" @click="submitSaveTemplate" :disabled="templateSaving" :class="btnFilled('primary')">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+            {{ templateSaving ? t('common.saving') : t('common.save') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
 
     <!-- Modal: nový ze šablony -->
-    <div v-if="showLoadTemplate" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5">
-        <h3 class="text-lg font-semibold mb-1">{{ t('accounting.manual.template.new_from') }}</h3>
-        <p class="text-sm text-neutral-500 mb-3">{{ t('accounting.manual.template.load_hint') }}</p>
-
+    <Modal v-if="showLoadTemplate" :title="t('accounting.manual.template.new_from')" width-class="max-w-lg"
+      @close="!(loadingTemplateDetail || csvImporting) && (showLoadTemplate = false)">
+      <div :data-document-density="density" data-test="journal-load-template-dialog" class="space-y-3 manual-entry-dialog">
+        <p class="text-sm text-neutral-500">{{ t('accounting.manual.template.load_hint') }}</p>
         <div v-if="loadingTemplates" class="text-center text-neutral-500 py-6 text-sm">{{ t('common.loading') }}</div>
         <EmptyState v-else-if="templates.length === 0" dense accent="neutral" icon="doc" :title="t('accounting.manual.template.empty')" />
         <div v-else class="space-y-3">
@@ -1033,16 +1124,39 @@ async function submitTransfer(force = false) {
           </div>
 
           <div v-if="loadTemplateError" class="text-sm text-danger-500">{{ loadTemplateError }}</div>
-          <div class="flex justify-end gap-2 pt-2">
-            <button type="button" @click="showLoadTemplate = false" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
-            <button type="button" @click="selectedTemplateId && applyTemplate(Number(selectedTemplateId))"
-              :disabled="!selectedTemplateId || loadingTemplateDetail" :class="btnFilled('primary')">
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-              {{ loadingTemplateDetail ? t('common.loading') : t('accounting.manual.template.load') }}
-            </button>
-          </div>
         </div>
       </div>
-    </div>
+      <template v-if="!loadingTemplates && templates.length > 0" #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" @click="showLoadTemplate = false" :disabled="loadingTemplateDetail || csvImporting" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
+          <button type="button" @click="selectedTemplateId && applyTemplate(Number(selectedTemplateId))"
+            :disabled="!selectedTemplateId || loadingTemplateDetail" :class="btnFilled('primary')">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+            {{ loadingTemplateDetail ? t('common.loading') : t('accounting.manual.template.load') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
   </div>
 </template>
+
+<style scoped>
+[data-document-density="compact"] .manual-entry-card > :not(:last-child),
+[data-document-density="compact"].manual-entry-dialog > :not(:last-child) {
+  margin-block-end: .625rem;
+}
+
+[data-document-density="compact"] .manual-entry-card > .border-t {
+  padding-block-start: .625rem;
+}
+
+[data-document-density="compact"] .manual-entry-line {
+  row-gap: .25rem;
+}
+
+[data-document-density="compact"] .manual-entry-line :is(input:not([type="checkbox"]), select),
+[data-document-density="compact"] :deep([data-test="journal-pairs-editor"] input:not([type="checkbox"])) {
+  min-height: var(--document-control-height);
+  height: var(--document-control-height);
+}
+</style>

@@ -2484,7 +2484,7 @@ final class CrmAggregationService
      * nejbližší pracovní den) — stejná logika jako taxCalendarItems() (tam se
      * zastoupení zatím nepromítá, viz docblock u volání).
      */
-    private function dppoDeadlineFromInput(int $supplierId, string $manualDeadline, int $filingYear): string
+    public function dppoDeadlineFromInput(int $supplierId, string $manualDeadline, int $filingYear): string
     {
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $manualDeadline) === 1) {
             return $manualDeadline;

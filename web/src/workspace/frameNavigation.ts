@@ -5,6 +5,7 @@ import { internalRouteFromElement, prepareExternalAnchorNavigation } from './pan
 export interface FrameHistoryState {
   canGoBack: () => boolean
   canGoForward: () => boolean
+  restore: (fullPath: string) => Promise<void>
 }
 
 export function installFrameNavigation(router: Router, traverse: (direction: -1 | 1) => void, resetScroll: () => void): FrameHistoryState {
@@ -12,18 +13,22 @@ export function installFrameNavigation(router: Router, traverse: (direction: -1 
   const push = history.push.bind(history)
   const replace = history.replace.bind(history)
   const go = router.go.bind(router)
-  let length = 1
+  const locations: string[] = []
   const position = () => Number(history.state.workspaceFramePosition ?? 0)
-  history.replace = (to, data) => replace(to, { ...data, workspaceFramePosition: position() })
+  history.replace = (to, data) => {
+    const index = position()
+    replace(to, { ...data, workspaceFramePosition: index })
+    locations[index] = to
+  }
   history.replace(history.location, history.state)
   history.push = (to, data) => {
     const next = position() + 1
     push(to, { ...data, workspaceFramePosition: next })
-    length = next + 1
+    locations.splice(next, locations.length - next, to)
   }
   router.go = delta => {
     if (delta === 0) return
-    if (position() + delta >= 0 && position() + delta < length) go(delta)
+    if (position() + delta >= 0 && position() + delta < locations.length) go(delta)
     else traverse(delta < 0 ? -1 : 1)
   }
   router.back = () => router.go(-1)
@@ -33,7 +38,25 @@ export function installFrameNavigation(router: Router, traverse: (direction: -1 
   })
   return {
     canGoBack: () => position() > 0,
-    canGoForward: () => position() < length - 1,
+    canGoForward: () => position() < locations.length - 1,
+    async restore(fullPath) {
+      if (router.currentRoute.value.fullPath === fullPath) return
+      const current = position()
+      const target = locations.reduce((closest, path, index) => path === fullPath
+        && (closest === -1 || Math.abs(index - current) < Math.abs(closest - current)) ? index : closest, -1)
+      if (target === -1 || target === current) { await router.replace(fullPath); return }
+      await new Promise<void>((resolve, reject) => {
+        const finish = (error?: unknown) => {
+          stopAfter()
+          stopError()
+          if (error) reject(error)
+          else resolve()
+        }
+        const stopAfter = router.afterEach(() => finish())
+        const stopError = router.onError(finish)
+        go(target - current)
+      })
+    },
   }
 }
 

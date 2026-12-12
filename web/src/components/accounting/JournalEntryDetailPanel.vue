@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, inject, onBeforeUnmount } from 'vue'
+import { documentWorkEditorKey } from '@/composables/useDocumentWorkEditor'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { formatDate } from '@/composables/useFormat'
@@ -29,6 +30,7 @@ import type { EntityType } from '@/api/documents'
  */
 const props = defineProps<{
   detail: JournalEntryDetail
+  compact?: boolean
   /** Verze vazeb — bump překreslí panel „Souvisí" po přidání/zrušení vazby. */
   relatedKey: number
   canWrite: boolean
@@ -71,6 +73,17 @@ const repostSource = computed(() => REPOST_SOURCES[props.detail.source_type] ?? 
 const canRepost = computed(() => props.canWrite && repostSource.value !== null && !!props.detail.source_id
   && !props.detail.reversed_by && !props.detail.reverses_entry_id)
 const repostOpen = ref(false)
+const extras = ref<InstanceType<typeof JournalEntryExtras>>()
+const dimensionEditor = ref<InstanceType<typeof JournalLineDimensionsEditor>>()
+const workEditor = inject(documentWorkEditorKey, null)
+const detachWorkEditor = workEditor?.attach({
+  dirty: () => !!(extras.value?.hasPending || dimensionEditor.value?.hasPending || repostOpen.value),
+  busy: () => !!(extras.value?.isSaving || dimensionEditor.value?.isSaving),
+  ready: () => false,
+  beginEdit: () => {},
+  save: null,
+})
+onBeforeUnmount(() => detachWorkEditor?.())
 
 // Zúčtování DPH se nestornuje, přepočítává se a maže na místě (VatClearingService).
 // Zápis interního dokladu se stornuje v detailu dokladu. Zápisy uzávěrky a otevření účtů
@@ -112,15 +125,16 @@ function onLineDimensionsSaved(byLine: Record<number, Record<number, number>>, s
   <div>
     <!-- Rozpad na účty — sdílená karta, tutéž ukazuje panel Souvisí
          u protějšku, aby je účetní poznal jako stejnou věc. -->
-    <JournalLinesTable v-if="!hasPairs" class="mb-3" :lines="detail.lines" :date-from="dateFrom" :date-to="dateTo">
+    <JournalLinesTable v-if="!hasPairs" :class="compact ? 'mb-2' : 'mb-3'" :dense="compact" data-density-table
+      :lines="detail.lines" :date-from="dateFrom" :date-to="dateTo">
       <template v-if="$slots['line-actions']" #line-actions="{ line }">
         <slot name="line-actions" :line="line" />
       </template>
     </JournalLinesTable>
-    <JournalLineDimensionsEditor v-if="canWrite" class="mb-3" :entry-id="detail.id" :lines="detail.lines" @saved="onLineDimensionsSaved" />
+    <JournalLineDimensionsEditor v-if="canWrite" ref="dimensionEditor" :class="compact ? 'mb-2' : 'mb-3'" :entry-id="detail.id" :lines="detail.lines" @saved="onLineDimensionsSaved" />
     <!-- Souvisí hned za kontacemi: protějšek zápisu (doklad ↔ úhrada)
          je to první, co účetní po rozpadu na účty hledá. -->
-    <JournalRelatedPanel class="mt-3 block"
+    <JournalRelatedPanel class="block" :class="compact ? 'mt-2' : 'mt-3'"
       :key="`related-${detail.id}-${relatedKey}`"
       :entry-id="detail.id" show-preview
       @preview="id => emit('preview', id)" @focus-entry="id => emit('focus-entry', id)" />
@@ -129,9 +143,9 @@ function onLineDimensionsSaved(byLine: Record<number, Record<number, number>>, s
     <InternalDocumentJournalContext :key="`internal-document-${detail.id}`" :detail="detail" />
     <WhyPanel v-if="detail.automation" class="mt-3" :provenance="detail.automation" />
     <!-- Epic F7: inline editace description (§35) + přílohy §33a -->
-    <CollapsibleSection class="mt-4" :title="t('accounting.journal.extras_title')"
+    <CollapsibleSection :class="compact ? 'mt-2' : 'mt-4'" :title="t('accounting.journal.extras_title')"
       :icon="ICONS.doc" :count="extrasTotal">
-      <JournalEntryExtras :entry="detail"
+      <JournalEntryExtras ref="extras" :entry="detail"
         @description-updated="(desc, rv) => emit('description-updated', detail.id, desc, rv)"
         @links-changed="emit('links-changed', detail.id)"
         @count="n => extrasCount = n" />
@@ -141,7 +155,7 @@ function onLineDimensionsSaved(byLine: Record<number, Record<number, number>>, s
         :entity-type="sourceEntityType" :entity-id="Number(detail.source_id)" collapsible readonly
         :title="t('accounting.journal.source_documents')" @count="n => sourceDocumentCount = n" />
     </CollapsibleSection>
-    <div class="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t border-neutral-200">
+    <div class="flex flex-wrap items-center justify-between border-t border-neutral-200" :class="compact ? 'gap-2 mt-2 pt-2' : 'gap-3 mt-4 pt-3'">
       <div class="text-xs text-neutral-500">
         <span v-if="detail.created_at">{{ t('accounting.journal.created_at') }}: {{ formatDate(detail.created_at) }}</span>
       </div>

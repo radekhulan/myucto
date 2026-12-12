@@ -607,6 +607,9 @@ final class UpdatePurchaseInvoiceAction
             $request->getHeaderLine('User-Agent'),
         );
 
+        if (array_key_exists('payment', $body) || array_key_exists('vendor_id', $body) || array_key_exists('vendor_snapshot', $body)) {
+            $this->repo->refreshPaymentRegistryCheck($id, $supplierId);
+        }
         $invoice = $this->repo->find($id, $supplierId);
         if ($invoice !== null && $settlement['status'] !== CashSettlementService::NOOP) {
             $invoice['_cash_settlement'] = $settlement;

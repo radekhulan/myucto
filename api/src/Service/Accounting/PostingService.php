@@ -282,7 +282,7 @@ final class PostingService
     }
 
     /** @return list<array<string,mixed>> */
-    public function prepareDocumentLines(int $supplierId, string $sourceType, ?int $sourceId, array $lines, string $entryDate, bool $currentRead = false, bool $keepComposite = false, bool $repost = false): array
+    public function prepareDocumentLines(int $supplierId, string $sourceType, ?int $sourceId, array $lines, string $entryDate, bool $currentRead = false, bool $keepComposite = false, bool $repost = false, ?bool &$sourceLinesRequired = null): array
     {
         $this->pairOutcome = null;
         // 1) překlad CODE → account_id (v rámci osnovy firmy) + kontrola vyváženosti.
@@ -290,6 +290,7 @@ final class PostingService
         //    tj. přesně na tom, co se uloží — ne na surovém vstupu.
         $codeMap = $this->accounts->codeToIdMap($supplierId, $entryDate, $currentRead);
         $resolved = $this->resolveLines($supplierId, $lines, $codeMap, $sourceType, $entryDate, $currentRead);
+        $source = $sourceLinesRequired !== null ? $resolved : null;
         $resolved = $this->stampProjectDimension($supplierId, $sourceType, $sourceId, $resolved);
         $stamper = $this->dimensionStamper();
         $itemAccounts = $this->itemAccountIds($supplierId, $sourceType, $sourceId, $codeMap, $entryDate, $currentRead);
@@ -331,6 +332,11 @@ final class PostingService
         $this->dimensionWarnings = [];
 
         self::assertBalanced($resolved); // v haléřích; UnbalancedEntryException při nerovnosti
+
+        if ($source !== null) {
+            $shape = static fn (array $line): array => [$line['account_id'], $line['side'], self::cents($line['amount'])];
+            $sourceLinesRequired = array_map($shape, $source) !== array_map($shape, $resolved);
+        }
 
         return $this->pairLines($supplierId, $sourceType, $entryDate, $resolved, $currentRead, $keepComposite);
     }

@@ -85,15 +85,16 @@ final class AccountStatementAction
         }
         $scope = $this->ledgerScope($request, $response, $supplierId, $params['from'], $err);
         if ($scope === null) return $err;
-        if (!$scope->isDefault() && $params['group_by_dimension_type'] === null) {
-            return Json::error($response, 'validation_failed', 'Export opisu účtu nepodporuje filtr dimenze, dodavatele, odběratele ani položky, opening_date ani include_analytics.', 422);
+        $counterWithWholeLines = $params['counter_account_id'] !== null && !isset($scope->filters['dimension']);
+        if (!$scope->isDefault() && $params['group_by_dimension_type'] === null && !$counterWithWholeLines) {
+            return Json::error($response, 'validation_failed', 'Zúžený export opisu vyžaduje rozpad podle dimenze nebo výběr protiúčtu bez filtru dimenze.', 422);
         }
 
         try {
             $data = $this->buildStatement($supplierId, $params, $scope, 1, self::EXPORT_MAX_ROWS);
             $data['from'] = $params['from'];
             $data['to']   = $params['to'];
-            if (isset($data['dimension_breakdown'])) {
+            if (isset($data['dimension_breakdown']) || ($counterWithWholeLines && !$scope->isDefault())) {
                 $data['scope_notes'] = array_filter([
                     isset($data['dimension']['label']) ? 'Dimenze: ' . $data['dimension']['label'] : null,
                     isset($data['vendor']) ? 'Dodavatel: ' . $data['vendor'] : null,
@@ -138,7 +139,7 @@ final class AccountStatementAction
             $supplierId, $params['account_id'], $params['from'], $params['to'], $page, $perPage,
             $params['after_closing'], $params['counter_account_id'], $scope, $groupBy,
         );
-        return $groupBy === null ? $build() : $this->snapshot->read($build);
+        return $groupBy === null && $params['counter_account_id'] === null ? $build() : $this->snapshot->read($build);
     }
 
     /**
@@ -171,9 +172,13 @@ final class AccountStatementAction
         $perPage = (int) ($q['per_page'] ?? 50);
         $perPage = max(1, min(self::MAX_PER_PAGE, $perPage));
 
-        $counterRaw = trim((string) ($q['counter_account_id'] ?? ''));
-        if ($counterRaw !== '' && !ctype_digit($counterRaw)) {
-            $err = Json::error($response, 'validation_failed', 'counter_account_id musí být ID účtu.', 422);
+        $counter = $q['counter_account_id'] ?? '';
+        $counterRaw = is_string($counter) || is_int($counter) ? trim((string) $counter) : null;
+        $counterId = $counterRaw !== null && ctype_digit($counterRaw)
+            ? filter_var(ltrim($counterRaw, '0'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            : false;
+        if ($counterRaw !== '' && $counterId === false) {
+            $err = Json::error($response, 'validation_failed', 'counter_account_id musí být kladné ID účtu.', 422);
             return null;
         }
         $groupBy = $q['group_by_dimension_type'] ?? null;
@@ -198,7 +203,7 @@ final class AccountStatementAction
             // Výchozí je stav PŘED uzavřením knih — po uzavření je zůstatek účtu
             // nulový a opis by k rozvahovému dni neukázal nic.
             'after_closing' => (string) ($q['after_closing'] ?? '') === '1',
-            'counter_account_id' => $counterRaw === '' ? null : (int) $counterRaw,
+            'counter_account_id' => $counterId === false ? null : $counterId,
             'group_by_dimension_type' => $dimensionTypeId,
         ];
     }

@@ -6,9 +6,11 @@ namespace MyInvoice\Tests\Integration\Accounting;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\EntryForm\EntryForm;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormException;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
+use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -66,6 +68,48 @@ final class EntryFormServiceTest extends TestCase
         self::assertSame(EntryForm::Composite, $this->service->formAt($this->supplierId, '2098-06-01'));
         self::assertSame(EntryForm::Composite, $this->service->formAt($this->supplierId, '2098-06-01', currentRead: true));
         self::assertSame([], $this->service->history($this->supplierId));
+    }
+
+    public function testPostingUsesCommittedFormAfterFirstSwitchDespiteOldSnapshotAndCache(): void
+    {
+        $pdo = $this->db->pdo();
+        self::assertStringEndsWith('_test', (string) $pdo->query('SELECT DATABASE()')->fetchColumn());
+        $container = Bootstrap::buildContainer();
+        $container->get(ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
+        $pdo->commit();
+
+        $snapshotIsolation = (int) $pdo->query('SELECT @@SESSION.innodb_snapshot_isolation')->fetchColumn();
+        $other = Connection::withoutSharedTestConnection(static fn (): Connection => Bootstrap::buildContainer()->get(Connection::class));
+        $entryDate = '2098-06-01';
+        try {
+            self::assertNotSame($pdo->query('SELECT CONNECTION_ID()')->fetchColumn(), $other->pdo()->query('SELECT CONNECTION_ID()')->fetchColumn());
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $pdo->exec('SET SESSION innodb_snapshot_isolation = OFF');
+            $pdo->beginTransaction();
+            self::assertFalse($this->service->hasAnySingle($this->supplierId));
+            self::assertSame([], $this->service->history($this->supplierId));
+
+            $other->pdo()->prepare(
+                "INSERT INTO accounting_entry_form_history (supplier_id, valid_from, entry_form) VALUES (?, ?, 'single')"
+            )->execute([$this->supplierId, $entryDate]);
+
+            self::assertSame(EntryForm::Composite, $this->service->formAt($this->supplierId, $entryDate));
+            $entryId = $container->get(PostingService::class)->postDocument($this->supplierId, 'manual', null, [
+                ['account_code' => '211', 'side' => 'debit', 'amount' => 100],
+                ['account_code' => '321', 'side' => 'credit', 'amount' => 100],
+            ], ['entry_date' => $entryDate, 'description' => 'První změna formy při účtování']);
+            $pairNumbers = $pdo->prepare('SELECT pair_no FROM journal_entry_lines WHERE entry_id = ? ORDER BY line_no');
+            $pairNumbers->execute([$entryId]);
+            self::assertSame([1, 1], $pairNumbers->fetchAll(\PDO::FETCH_COLUMN));
+        } finally {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $pdo->exec('SET SESSION innodb_snapshot_isolation = ' . $snapshotIsolation);
+            $pdo->prepare('DELETE FROM supplier WHERE id = ?')->execute([$this->supplierId]);
+            $this->service->forget($this->supplierId);
+            $other->close();
+        }
     }
 
     public function testScheduleSwitchesFormFromDateAndWritesAuditLog(): void

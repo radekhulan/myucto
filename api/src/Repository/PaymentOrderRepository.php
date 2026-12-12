@@ -117,6 +117,7 @@ final class PaymentOrderRepository
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
         try {
+            $this->assertNoVatSplitConflict($pdo, (int) $order['supplier_id'], $items);
             $stmt = $pdo->prepare(
                 'INSERT INTO payment_orders
                    (supplier_id, currency, payer_currency_id, payer_account_number, payer_bank_code,
@@ -147,8 +148,8 @@ final class PaymentOrderRepository
                    (payment_order_id, purchase_invoice_id, invoice_id, tax_submission_id, tax_advance_schedule_id,
                     other_item_id, other_item_installment_id,
                     payee_name, payee_account_number, payee_bank_code, payee_iban, payee_bic, amount, currency,
-                    variable_symbol, constant_symbol, specific_symbol, message, account_verified)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    variable_symbol, constant_symbol, specific_symbol, message, account_verified, vat_security_payment, vat_risk_confirmed)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             foreach ($items as $it) {
                 $itemStmt->execute([
@@ -171,6 +172,8 @@ final class PaymentOrderRepository
                     $it['specific_symbol'] ?? null,
                     $it['message'] ?? null,
                     (string) ($it['account_verified'] ?? 'na'),
+                    !empty($it['vat_security_payment']) ? 1 : 0,
+                    !empty($it['vat_risk_confirmed']) ? 1 : 0,
                 ]);
             }
 
@@ -179,6 +182,48 @@ final class PaymentOrderRepository
         } catch (\Throwable $e) {
             $pdo->rollBack();
             throw $e;
+        }
+    }
+
+    public function hasOpenVatSplit(int $invoiceId, int $supplierId): bool
+    {
+        $query = $this->db->pdo()->prepare('SELECT 1
+            FROM payment_order_items i JOIN payment_orders o ON o.id = i.payment_order_id AND o.supplier_id = ?
+            WHERE i.purchase_invoice_id = ? AND i.vat_security_payment = 1 AND o.archived_at IS NULL
+            LIMIT 1');
+        $query->execute([$supplierId, $invoiceId]);
+        return $query->fetchColumn() !== false;
+    }
+
+    private function assertNoVatSplitConflict(PDO $pdo, int $supplierId, array $items): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_column($items, 'purchase_invoice_id')))));
+        if ($ids === []) {
+            return;
+        }
+        sort($ids, SORT_NUMERIC);
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $lock = $pdo->prepare("SELECT id FROM purchase_invoices WHERE supplier_id = ? AND id IN ($marks) ORDER BY id FOR UPDATE");
+        $lock->execute([$supplierId, ...$ids]);
+        if (count($lock->fetchAll(PDO::FETCH_COLUMN)) !== count($ids)) {
+            throw new \InvalidArgumentException('Platební příkaz obsahuje nedostupný doklad.');
+        }
+
+        $splitIds = [];
+        foreach ($items as $item) {
+            if (!empty($item['vat_security_payment'])) {
+                $splitIds[(int) $item['purchase_invoice_id']] = true;
+            }
+        }
+        $existing = $pdo->prepare("SELECT i.purchase_invoice_id, MAX(i.vat_security_payment) AS has_split
+            FROM payment_order_items i JOIN payment_orders o ON o.id = i.payment_order_id AND o.supplier_id = ?
+            WHERE i.purchase_invoice_id IN ($marks) AND o.archived_at IS NULL
+            GROUP BY i.purchase_invoice_id");
+        $existing->execute([$supplierId, ...$ids]);
+        foreach ($existing->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ((bool) $row['has_split'] || isset($splitIds[(int) $row['purchase_invoice_id']])) {
+                throw new \InvalidArgumentException('Doklad už je v jiném platebním příkazu. Před vytvořením nové dělené úhrady zkontrolujte původní příkaz.');
+            }
         }
     }
 
@@ -237,7 +282,7 @@ final class PaymentOrderRepository
                                   AND pi.payment_method = 'bank_transfer'
                                   AND cur.code = ?
                                   AND {$outstanding}
-                                  AND GREATEST({$remaining}, 0) + 0.005 >= poi.amount
+                                  AND GREATEST({$remaining}, 0) + 0.005 >= IFNULL(split.full_amount, poi.amount)
                              THEN 1
                              WHEN inv.id IS NOT NULL
                                   AND {$openRefund}
@@ -266,6 +311,10 @@ final class PaymentOrderRepository
                                                          AND a.reversed_on IS NULL), 0) + 0.005 >= poi.amount)
                              THEN 1 ELSE 0 END) AS payable_count
                FROM payment_order_items poi
+          LEFT JOIN (SELECT payment_order_id, purchase_invoice_id, SUM(amount) AS full_amount
+                       FROM payment_order_items WHERE payment_order_id = ? AND purchase_invoice_id IS NOT NULL
+                      GROUP BY payment_order_id, purchase_invoice_id HAVING MAX(vat_security_payment) = 1) split
+                 ON split.payment_order_id = poi.payment_order_id AND split.purchase_invoice_id = poi.purchase_invoice_id
           LEFT JOIN purchase_invoices pi
                  ON pi.id = poi.purchase_invoice_id AND pi.supplier_id = ?
           LEFT JOIN currencies cur ON cur.id = pi.currency_id AND cur.supplier_id = pi.supplier_id
@@ -277,7 +326,7 @@ final class PaymentOrderRepository
               WHERE poi.payment_order_id = ?"
         );
         $code = strtoupper($currency);
-        $stmt->execute([$code, $code, $code, $code, $supplierId, $supplierId, $supplierId, $orderId]);
+        $stmt->execute([$code, $code, $code, $code, $orderId, $supplierId, $supplierId, $supplierId, $orderId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
         $total = (int) ($row['total_count'] ?? 0);
         return $total > 0 && $total === (int) ($row['payable_count'] ?? 0)

@@ -244,6 +244,104 @@ final class PostingPreviewTest extends TestCase
         self::assertSame($realLines, $previewLines);
     }
 
+    public function testEditedPairsKeepTheirCounteraccountsAndSeparateCostCenters(): void
+    {
+        $this->setSingleFrom('2026-03-01');
+        $id = $this->purchase(2_000.0);
+        $lines = [
+            ['pair_no' => 1, 'account_code' => '518', 'side' => 'debit', 'amount' => 1000, 'cost_center' => 'Služby', 'line_text' => 'První dvojice'],
+            ['pair_no' => 2, 'account_code' => '501', 'side' => 'debit', 'amount' => 1000, 'cost_center' => 'Spotřeba', 'line_text' => 'Druhá dvojice'],
+            ['pair_no' => 2, 'account_code' => '325', 'side' => 'credit', 'amount' => 1000, 'cost_center' => 'Jiný závazek'],
+            ['pair_no' => 1, 'account_code' => '321', 'side' => 'credit', 'amount' => 1000, 'cost_center' => 'Dodavatelé', 'line_text' => 'První dvojice'],
+        ];
+        $lines[0] += ['currency_code' => 'EUR', 'fx_rate' => 25, 'amount_foreign' => 40, 'project_id' => PHP_INT_MAX];
+        $response = $this->postEdited($id, $lines);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $entry = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertNull($entry['lines'][0]['currency_code']);
+        self::assertNull($entry['lines'][0]['project_id']);
+        $query = $this->db->pdo()->prepare(
+            'SELECT l.pair_no, a.account_code, l.cost_center, l.line_text
+               FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id
+              WHERE l.entry_id = ? AND l.supplier_id = ? ORDER BY l.pair_no, l.line_no'
+        );
+        $query->execute([(int) $entry['id'], $this->supplierId]);
+        self::assertSame([
+            [1, '518', 'Služby', 'První dvojice'], [1, '321', 'Dodavatelé', 'První dvojice'],
+            [2, '501', 'Spotřeba', 'Druhá dvojice'], [2, '325', 'Jiný závazek', 'Druhá dvojice'],
+        ], $query->fetchAll(\PDO::FETCH_NUM));
+    }
+
+    public function testEditedPairsCannotBeSilentlyRearrangedToBalance(): void
+    {
+        $this->setSingleFrom('2026-03-01');
+        $id = $this->purchase(250.0);
+        $before = $this->entryCount();
+        $response = $this->postEdited($id, [
+            ['pair_no' => 1, 'account_code' => '518', 'side' => 'debit', 'amount' => 100],
+            ['pair_no' => 1, 'account_code' => '321', 'side' => 'credit', 'amount' => 150],
+            ['pair_no' => 2, 'account_code' => '501', 'side' => 'debit', 'amount' => 150],
+            ['pair_no' => 2, 'account_code' => '325', 'side' => 'credit', 'amount' => 100],
+        ]);
+        self::assertSame(422, $response->getStatusCode(), (string) $response->getBody());
+        $body = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('pair_unbalanced', $body['error']['code']);
+        self::assertSame(1, $body['error']['pair_no']);
+        self::assertSame($before, $this->entryCount());
+    }
+
+    public function testPreviewUsesEntryFormAtTheSelectedDate(): void
+    {
+        $this->setSingleFrom('2026-04-01');
+        $id = $this->purchase(12_100.0);
+        $composite = $this->preview($id);
+        $paired = $this->preview($id, ['entry_date' => '2026-04-02']);
+        self::assertSame('composite', $composite['entry_form']);
+        self::assertSame([], array_column($composite['lines'], 'pair_no'));
+        self::assertSame('single', $paired['entry_form']);
+        self::assertSame([1, 1, 2, 2], array_column($paired['lines'], 'pair_no'));
+    }
+
+    public function testSinglePreviewKeepsInactiveProposedAccountEditable(): void
+    {
+        $this->setSingleFrom('2026-03-01');
+        $id = $this->purchase(250.0, 'Služby', false);
+        $this->db->pdo()->prepare("UPDATE chart_of_accounts SET is_active = 0 WHERE supplier_id = ? AND account_code = '321'")
+            ->execute([$this->supplierId]);
+
+        $before = $this->entryCount();
+        $proposal = $this->preview($id);
+        self::assertSame('single', $proposal['entry_form']);
+        self::assertTrue($proposal['balanced']);
+        self::assertContains('321', array_column($proposal['lines'], 'account_code'));
+        self::assertSame([], array_column($proposal['lines'], 'pair_no'));
+        self::assertSame($before, $this->entryCount());
+
+        $lines = [];
+        foreach ($proposal['lines'] as $line) {
+            if ($line['side'] === 'debit') {
+                $pairNo = intdiv(count($lines), 2) + 1;
+                $lines[] = $line + ['pair_no' => $pairNo];
+                $lines[] = ['account_code' => '321', 'side' => 'credit', 'amount' => $line['amount'], 'pair_no' => $pairNo];
+            }
+        }
+        $rejected = $this->postEdited($id, $lines);
+        self::assertSame(422, $rejected->getStatusCode(), (string) $rejected->getBody());
+        $problem = json_decode((string) $rejected->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('account_inactive', $problem['error']['code']);
+        self::assertSame($before, $this->entryCount());
+
+        $fixed = array_map(static function (array $line): array {
+            if ($line['account_code'] === '321') {
+                $line['account_code'] = '325';
+            }
+            return $line;
+        }, $lines);
+        $posted = $this->postEdited($id, $fixed);
+        self::assertSame(200, $posted->getStatusCode(), (string) $posted->getBody());
+        self::assertSame($before + 1, $this->entryCount());
+    }
+
     public function testPaidPurchaseCanBePreviewedAndPostedAtAnExplicitEntryDate(): void
     {
         $id = $this->purchase(12_100.0);
@@ -317,6 +415,19 @@ final class PostingPreviewTest extends TestCase
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    private function setSingleFrom(string $date): void
+    {
+        $this->db->pdo()->prepare(
+            "INSERT INTO accounting_entry_form_history (supplier_id, valid_from, entry_form, created_by) VALUES (?, ?, 'single', ?)"
+        )->execute([$this->supplierId, $date, $this->userId]);
+    }
+
+    private function postEdited(int $id, array $lines): Psr7Response
+    {
+        return $this->action->postPurchase($this->request('POST', '/api/accounting/journal/post-purchase/' . $id)
+            ->withParsedBody(['lines' => $lines]), new Psr7Response(), ['id' => (string) $id]);
+    }
 
     private function purchase(float $withVat, string $description = 'Služby', bool $taxDeductible = true): int
     {

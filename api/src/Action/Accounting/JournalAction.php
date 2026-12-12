@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Accounting;
 
+use InvalidArgumentException;
 use MyInvoice\Http\GuardsAccountingMode;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
@@ -26,13 +27,14 @@ use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\JournalListExtras;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
-use MyInvoice\Service\Accounting\AccountCodeRangeException;
 use MyInvoice\Service\Accounting\AutomationProvenanceService;
 use MyInvoice\Service\Accounting\DocumentAutoPoster;
 use MyInvoice\Service\Accounting\DocumentRepostService;
+use MyInvoice\Service\Accounting\EntryForm\EntryForm;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\JournalEntryDeletionRules;
 use MyInvoice\Service\Accounting\JournalHistoryService;
+use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\JournalLinkService;
 use MyInvoice\Service\Accounting\JournalRelatedAccess;
 use MyInvoice\Service\Accounting\InvoicePostingProposal;
@@ -42,6 +44,8 @@ use MyInvoice\Service\Accounting\ManualJournalEntryException;
 use MyInvoice\Service\Accounting\ManualJournalEntryService;
 use MyInvoice\Service\Accounting\OtherItemException;
 use MyInvoice\Service\Accounting\OtherItemService;
+use MyInvoice\Service\Accounting\Pair\JournalPairException;
+use MyInvoice\Service\Accounting\Pair\JournalPairInvariant;
 use MyInvoice\Service\Accounting\PostingOriginService;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
@@ -135,9 +139,11 @@ final class JournalAction
         $offset = ($page - 1) * $perPage;
 
         try {
-            $filters = $this->parseFilters($q, $supplierId);
-        } catch (AccountCodeRangeException $e) {
+            $filters = $this->filterParser->parse($q, $supplierId, insights: true);
+        } catch (InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        } catch (DimensionException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }
         $filters['sort_key'] = is_scalar($q['sort_key'] ?? null) ? (string) $q['sort_key'] : '';
         $filters['sort_dir'] = is_scalar($q['sort_dir'] ?? null) ? (string) $q['sort_dir'] : '';
@@ -216,6 +222,7 @@ final class JournalAction
             'total'    => $result['total'],
             'page'     => $page,
             'per_page' => $perPage,
+            ...(isset($result['insights']) ? ['insights' => $result['insights']] : []),
         ]);
     }
 
@@ -237,8 +244,10 @@ final class JournalAction
 
         try {
             $filters = $this->parseFilters($request->getQueryParams(), $supplierId);
-        } catch (AccountCodeRangeException $e) {
+        } catch (InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        } catch (DimensionException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }
         if (!$this->applyDimensionFilter($request, $response, $supplierId, $filters, $err)) return $err;
         try {
@@ -350,7 +359,7 @@ final class JournalAction
     {
         try {
             $filters = $this->parseFilters($request->getQueryParams(), $supplierId);
-        } catch (AccountCodeRangeException $e) {
+        } catch (InvalidArgumentException|DimensionException $e) {
             return $e->getMessage();
         }
         if (!$this->applyDimensionFilter($request, new \Slim\Psr7\Response(), $supplierId, $filters, $err)) {
@@ -362,8 +371,8 @@ final class JournalAction
 
     /**
      * @param array<string,mixed> $q query params (Request::getQueryParams())
-     * @throws AccountCodeRangeException neplatný rozsah účtů (akce vrací 422)
-     * @return array{document_no?:string, period_id?:int, date_from?:string, date_to?:string, source_type?:string, source_id?:int, entry_id?:int, entry_ids?:list<int>, posted?:bool, automation?:string, q?:string, account_from?:string, account_to?:string, amount_from?:float, amount_to?:float}
+     * @throws InvalidArgumentException|DimensionException
+     * @return array<string,mixed>
      */
     private function parseFilters(array $q, int $supplierId): array
     {
@@ -630,15 +639,7 @@ final class JournalAction
         try {
             if (strtoupper($request->getMethod()) === 'POST') {
                 $body = (array) ($request->getParsedBody() ?? []);
-                $lines = is_array($body['lines'] ?? null) ? $this->parsePostingLines($body['lines']) : null;
-                if ($lines === null) {
-                    return Json::error(
-                        $response,
-                        'validation_failed',
-                        'Každý řádek potřebuje account_code, side (debit/credit) a kladnou částku.',
-                        422,
-                    );
-                }
+                $lines = $this->parsePostingLines($body['lines'] ?? null);
                 return Json::ok($response, $this->repost->previewPlan($supplierId, $sourceType, $docId, $lines));
             }
             return Json::ok($response, $this->repost->plan($supplierId, $sourceType, $docId));
@@ -706,14 +707,10 @@ final class JournalAction
         }
 
         $body = (array) ($request->getParsedBody() ?? []);
-        $lines = is_array($body['lines'] ?? null) ? $this->parsePostingLines($body['lines']) : null;
-        if ($lines === null) {
-            return Json::error(
-                $response,
-                'validation_failed',
-                'Každý řádek potřebuje account_code, side (debit/credit) a kladnou částku.',
-                422,
-            );
+        try {
+            $lines = $this->parsePostingLines($body['lines'] ?? null);
+        } catch (PostingException $e) {
+            return $this->mapPostingError($response, $e);
         }
 
         $meta = array_merge($this->auditMeta($request), array_filter([
@@ -861,6 +858,18 @@ final class JournalAction
 
         try {
             $lines = $this->proposal->lines($supplierId, $sourceType, $docId, $entryDate);
+            $entryForm = $this->entryForms->formAt($supplierId, $entryDate);
+            $previewLines = $lines;
+            $sourceLinesRequired = false;
+            if ($entryForm->isSingle()) {
+                try {
+                    $previewLines = $this->proposal->prepared($supplierId, $sourceType, $docId, $lines, $entryDate, $sourceLinesRequired);
+                } catch (PostingException $e) {
+                    if (!in_array($e->errorCode, [PostingService::AUTOMATIC_PAIRING_FAILED, 'unknown_account', 'account_inactive'], true)) {
+                        throw $e;
+                    }
+                }
+            }
         } catch (\Throwable $e) {
             return $this->mapPostingError($response, $e);
         }
@@ -869,9 +878,11 @@ final class JournalAction
             'source_type'   => $sourceType,
             'doc_id'        => $docId,
             'entry_date'    => $entryDate,
+            'entry_form'    => $entryForm->value,
             'document_date' => $docDate,
-            'lines'         => $this->describeLines($supplierId, $lines),
-            'balanced'      => self::linesBalanced($lines),
+            'lines'         => $this->describeLines($supplierId, $previewLines),
+            ...($sourceLinesRequired ? ['editable_lines' => $this->describeLines($supplierId, $lines)] : []),
+            'balanced'      => self::linesBalanced($previewLines),
             'ai_override'   => $aiOverride,
             // Účtotvorná dimenze: kam zaúčtování přesune výsledkové syntetiky (návrh je nese dál).
             'dimension_routing' => $this->dimensionRouting($supplierId, $sourceType, $docId, $lines, $entryDate),
@@ -974,36 +985,85 @@ final class JournalAction
         return $id === false ? null : (int) $id;
     }
     /**
-     * Tvar řádků zaúčtování z požadavku, nebo null když některý řádek nesedí.
+     * Veřejná metadata řádků zaúčtování z požadavku.
      *
      * Záměrně se NEDOPLŇUJÍ chybějící hodnoty: řádek bez účtu nebo s nulovou částkou
      * je chyba v zadání, ne něco, co se má domyslet. Doplněný dohad by se navíc zapsal
      * pod uživatelovým jménem, aniž by ho kdy viděl.
      *
-     * @param list<mixed> $raw
-     * @return list<array{account_code:string, side:string, amount:float, is_red_storno:bool}>|null
+     * @return list<array{account_code:string, side:string, amount:float, is_red_storno:bool, pair_no?:int, cost_center?:string, line_text?:string}>
      */
-    private function parsePostingLines(array $raw): ?array
+    private function parsePostingLines(mixed $raw): array
     {
+        if (!is_array($raw) || !array_is_list($raw) || $raw === []) {
+            throw new PostingException('validation_failed', 'Zaúčtování vyžaduje seznam řádků.');
+        }
         $out = [];
-        foreach ($raw as $line) {
+        $explicitPairs = false;
+        foreach ($raw as $i => $line) {
+            $row = $i + 1;
             if (!is_array($line)) {
-                return null;
+                throw new PostingException('validation_failed', "Řádek {$row} není platný.");
             }
-            $code = trim((string) ($line['account_code'] ?? ''));
-            $side = (string) ($line['side'] ?? '');
-            $amount = round((float) ($line['amount'] ?? 0), 2);
-            if ($code === '' || !in_array($side, ['debit', 'credit'], true) || $amount <= 0) {
-                return null;
+            $account = $line['account_code'] ?? null;
+            $code = is_string($account) || is_int($account) ? trim((string) $account) : '';
+            $side = $line['side'] ?? null;
+            $amount = $line['amount'] ?? null;
+            try {
+                $cents = is_int($amount) || is_float($amount) || is_string($amount)
+                    ? JournalLineAmount::cents($amount) : 0;
+            } catch (\InvalidArgumentException) {
+                $cents = 0;
+            }
+            if ($code === '' || !in_array($side, ['debit', 'credit'], true) || $cents <= 0) {
+                throw new PostingException('validation_failed', "Řádek {$row} vyžaduje účet, stranu (debit/credit) a kladnou částku.");
             }
             if (array_key_exists('is_red_storno', $line) && !is_bool($line['is_red_storno'])) {
-                return null;
+                throw new PostingException('validation_failed', "Řádek {$row}: is_red_storno musí být boolean.");
             }
-            $out[] = ['account_code' => $code, 'side' => $side, 'amount' => $amount,
+            $parsed = ['account_code' => $code, 'side' => $side, 'amount' => $cents / 100.0,
                 'is_red_storno' => (bool) ($line['is_red_storno'] ?? false)];
+            if (isset($line['pair_no'])) {
+                $explicitPairs = true;
+                $pairNo = JournalPairInvariant::pairNoOf($line);
+                if ($pairNo !== null) {
+                    $parsed['pair_no'] = $pairNo;
+                }
+            }
+            foreach (['cost_center' => 50, 'line_text' => 255] as $key => $limit) {
+                if (!isset($line[$key])) {
+                    continue;
+                }
+                if (!is_string($line[$key]) || mb_strlen(trim($line[$key])) > $limit) {
+                    throw new PostingException('validation_failed', "Řádek {$row}: {$key} musí být text o délce nejvýše {$limit} znaků.");
+                }
+                $value = trim($line[$key]);
+                if ($value !== '') {
+                    $parsed[$key] = $value;
+                }
+            }
+            $out[] = $parsed;
+        }
+        if ($explicitPairs) {
+            try {
+                JournalPairInvariant::assert([], $out, EntryForm::Single);
+            } catch (JournalPairException $e) {
+                throw new PostingException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
+            }
+            $texts = [];
+            foreach ($out as $line) {
+                if (!isset($line['line_text'])) {
+                    continue;
+                }
+                $pairNo = $line['pair_no'];
+                if (isset($texts[$pairNo]) && $texts[$pairNo] !== $line['line_text']) {
+                    throw new PostingException('pair_text_mismatch', 'Dvojice může mít jen jeden společný text.', 422, ['pair_no' => $pairNo]);
+                }
+                $texts[$pairNo] = $line['line_text'];
+            }
         }
 
-        return $out === [] ? null : $out;
+        return $out;
     }
 
     /**
@@ -1038,20 +1098,9 @@ final class JournalAction
         // rozúčtování na střediska nebo jiný nákladový účet umí posoudit jen účetní.
         // Vyváženost a existenci účtů kontroluje PostingService — tady se jen ověří tvar,
         // aby se do služby nedostal řádek bez účtu nebo se zápornou částkou.
-        $customLines = null;
-        if (isset($body['lines']) && is_array($body['lines']) && $body['lines'] !== []) {
-            $customLines = $this->parsePostingLines($body['lines']);
-            if ($customLines === null) {
-                return Json::error(
-                    $response,
-                    'validation_failed',
-                    'Každý řádek potřebuje account_code, side (debit/credit) a kladnou částku.',
-                    422,
-                );
-            }
-        }
-
         try {
+            $rawLines = $body['lines'] ?? null;
+            $customLines = $rawLines === null || $rawLines === [] ? null : $this->parsePostingLines($rawLines);
             $lines = $customLines ?? $this->proposal->lines($supplierId, $sourceType, $docId, $entryDate ?? $docDate);
 
             $effectiveEntryDate = $entryDate ?? $docDate;

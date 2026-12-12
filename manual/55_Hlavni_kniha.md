@@ -38,13 +38,13 @@ Hlavní kniha zahrnuje rozvahové, výsledkové, uzávěrkové i podrozvahové �
 ## 55.4 Krok za krokem: dohledání, z čeho se skládá zůstatek
 
 1. U účtu klikněte na šipku na začátku řádku. Rozbalí se obrat MD a Dal po měsících.
-2. Klikněte na měsíc s pohybem. Zobrazí se jednotlivé řádky deníku: datum, doklad, analytika, popis a částka.
+2. Klikněte na měsíc s pohybem. Zobrazí se řádky deníku s datem, dokladem, analytikou, protiúčtem, popisem a částkou. V poli **Protiúčet** zvolte účet, jehož pohyby hledáte.
 3. Klikněte na doklad. Otevře se prvotní doklad.
 4. Přesahuje-li měsíc 200 řádků, klikněte v patičce na **Načíst další**.
-5. Chcete-li vidět celý účet, klikněte na **kód účtu**. Otevře se karta účtu se zachovaným rozsahem **Od / Do**. Odtud otevřete **Opis účtu**.
+5. Odkaz **Opis účtu** v záhlaví měsíce otevře stejné pohyby a převzatý výběr protiúčtu. Kartu celého účtu otevřete kliknutím na jeho **kód**.
 6. V opisu čtěte sloupec **Zůstatek**, což je běžící saldo. Aktiva a náklady se zobrazují jako MD minus Dal, pasiva, vlastní kapitál a výnosy jako Dal minus MD. Znaménko proto posuzujte podle typu účtu, viz [§ 55.8.5](#5585-opis-uctu).
 
-**Jak poznáte, že je hotovo:** Součet řádků opisu odpovídá zůstatku účtu v knize.
+**Jak poznáte, že je hotovo:** Při výběru protiúčtu vidíte jeho podíl na obratu. Měsíční obraty a zůstatek zahrnují všechny protiúčty v rozsahu sestavy.
 
 ## 55.5 Krok za krokem: párování otevřených položek
 
@@ -225,8 +225,15 @@ uzavření knih) a na krajích rozsahu `Od / Do` jen dny uvnitř rozsahu. Souče
 proto sedí na obrat měsíce; u řádku rozděleného mezi víc hodnot dimenze se ukáže
 jen díl vybrané hodnoty. Při rozpadu po analytikách ukáže řádek syntetiky jen
 pohyby zaúčtované přímo na ni. Najednou se zobrazí 200 řádků, další načte tlačítko
-**Načíst další** v patičce. Odkaz **Opis účtu** v záhlaví měsíce otevře opis za
-stejné dny bez filtrů knihy a ve výchozím stavu před uzavřením knih.
+**Načíst další** v patičce. Filtr **Protiúčet** zúží pohyby v celém rozbaleném měsíci
+a ukáže podíl vybraného protiúčtu na stranách MD a Dal. U složeného zápisu označeného
+**M : N** se zobrazí celý pohyb s možnými protiúčty a do podílu se započte poměrná část.
+Protiúčet lze kombinovat s dodavatelem, odběratelem nebo položkou faktury. Pokud je kniha
+zúžená na hodnotu dimenze, pro výběr protiúčtu nejdřív odeberte filtr dimenze.
+
+Odkaz **Opis účtu** v záhlaví měsíce přenese období, filtry knihy i vybraný protiúčet.
+Z opisu můžete tyto pohyby stáhnout v PDF nebo XLSX. Export v dialogu hlavní knihy
+je určený pro souhrn nebo rozpis všech účtů v rozsahu sestavy.
 
 Kliknutí na **kód účtu** otevře [kartu účtu](66_Ucetni_osnova.md#666-krok-za-krokem-karta-uctu)
 se zachovaným rozsahem `Od / Do`. Z karty vede odkaz zpět do hlavní knihy;

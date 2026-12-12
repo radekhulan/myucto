@@ -81,7 +81,7 @@ final class NumberSeriesService
      *
      * @return array{kind:string, multiple:bool, default_id:?int, series:list<array<string,mixed>>}
      */
-    public function options(int $supplierId, string $kind, int $registerId = 0, ?int $userId = null): array
+    public function options(int $supplierId, string $kind, int $registerId = 0, ?int $userId = null, bool $forRenumber = false): array
     {
         if (!NumberSeriesKinds::isSelectable($kind)) {
             throw new NumberSeriesException('kind_invalid', 'Pro tento druh dokladu se řada nevybírá.');
@@ -94,18 +94,18 @@ final class NumberSeriesService
             if (!NumberSeriesAllocator::usableFor($row, $kind, $registerId)) {
                 continue;
             }
-            if ($row['valid_to'] !== null && (string) $row['valid_to'] < $today) {
+            if (!$forRenumber && $row['valid_to'] !== null && (string) $row['valid_to'] < $today) {
                 continue;
             }
             // Z převedených řad je na výběr jen hlavní řada druhu (u pokladny i řada pokladny);
             // ostatní převedené řady volí dosavadní generátor sám.
-            if ($row['storage'] === 'legacy' && !$this->isMainLegacy($row)) {
+            if (!$forRenumber && $row['storage'] === 'legacy' && !$this->isMainLegacy($row)) {
                 continue;
             }
             $usable[] = $row;
         }
         // Pokladna s vlastní řadou čísluje svou řadou; firemní PPD/VPD se pro ni nenabízí.
-        if ($registerId > 0 && array_filter($usable, static fn (array $r): bool => $r['storage'] === 'legacy' && $r['scope_type'] === 'cash_register') !== []) {
+        if (!$forRenumber && $registerId > 0 && array_filter($usable, static fn (array $r): bool => $r['storage'] === 'legacy' && $r['scope_type'] === 'cash_register') !== []) {
             $usable = array_values(array_filter($usable, static fn (array $r): bool => !($r['storage'] === 'legacy' && $r['scope_type'] === 'company')));
         }
         try {
@@ -115,14 +115,16 @@ final class NumberSeriesService
         }
         $series = [];
         foreach ($usable as $row) {
+            $details = $this->describe($supplierId, $row);
             $series[] = [
-                'id'       => $row['id'],
-                'name'     => $row['name'],
-                'label'    => $this->label($row, $scopeNames),
-                'storage'  => $row['storage'],
-                'prefix'   => $row['prefix'],
-                'template' => $this->describe($supplierId, $row)['template'],
-                'valid_to' => $row['valid_to'],
+                'id'           => $row['id'],
+                'name'         => $row['name'],
+                'label'        => $this->label($row, $scopeNames),
+                'storage'      => $row['storage'],
+                'prefix'       => $row['prefix'],
+                'template'     => $details['template'],
+                'next_preview' => $details['preview'],
+                'valid_to'     => $row['valid_to'],
             ];
         }
         $defaultId = $default !== null && in_array($default['id'], array_column($series, 'id'), true) ? $default['id'] : null;

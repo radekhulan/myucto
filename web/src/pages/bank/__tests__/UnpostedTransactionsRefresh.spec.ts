@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import { nextTick } from 'vue'
 
 const mocks = vi.hoisted(() => ({
@@ -33,7 +34,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 async function open() {
-  const wrapper = mount({ ...UnpostedTransactions, render: () => null })
+  const wrapper = mount({ ...UnpostedTransactions, render: () => null }, { global: { provide: { [routeLocationKey]: START_LOCATION } } })
   await flushPromises()
   const vm = wrapper.vm as unknown as {
     items: { id: number }[]; total: number; loading: boolean; year: number | null; search: string; page: number; loadingMore: boolean; loadMore: () => Promise<void>

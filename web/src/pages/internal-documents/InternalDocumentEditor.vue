@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
+import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
+import DocumentTipDismiss from '@/components/documents/DocumentTipDismiss.vue'
+import { useDocumentWorkEditor } from '@/composables/useDocumentWorkEditor'
 import { computed, nextTick, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -208,6 +213,7 @@ async function save(post = false) {
     } else {
       toast.success(t('internal_documents.saved_draft'))
     }
+    if (workEditor.saved(id)) return
     await router.push({ name: 'accounting-internal-document-detail', params: { id } })
   } catch (e: any) {
     error.value = errorMessage(e)
@@ -280,24 +286,36 @@ async function load() {
 }
 
 onMounted(load)
+const workEditor = useDocumentWorkEditor({
+  ready: () => !loading.value,
+  state: () => ({ form, lines: lines.value, links: links.value, series: numberSeriesId.value }),
+  busy: () => saving.value,
+  saveAndNew: () => save(false),
+})
+const { control: densityControl, density: documentDensity, compact: compactDensity } = useDocumentDensity('internal-editor')
+const tipDismissed = ref(false)
 </script>
 
 <template>
-  <div @keydown="onKeydown">
+  <div :data-document-density="documentDensity" @keydown="onKeydown">
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
         <RouterLink :to="isEdit ? { name: 'accounting-internal-document-detail', params: { id: editId } } : { name: 'accounting-internal-documents' }"
           class="text-sm text-primary-700 hover:underline">← {{ t('internal_documents.back') }}</RouterLink>
         <h1 class="mt-1 text-2xl font-semibold">{{ t(isEdit ? 'internal_documents.edit' : 'internal_documents.quick_entry') }}</h1>
-        <p class="mt-0.5 text-sm text-neutral-500">{{ t('internal_documents.form_hint') }}</p>
+        <div v-if="!compactDensity || !tipDismissed" class="flex flex-wrap items-center gap-1">
+          <p class="mt-0.5 text-sm text-neutral-500">{{ t('internal_documents.form_hint') }}</p>
+          <DocumentTipDismiss v-if="compactDensity" @dismiss="tipDismissed = true" />
+        </div>
       </div>
+      <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
     </div>
 
     <div v-if="loading" class="py-12 text-center text-sm text-neutral-500">{{ t('common.loading') }}</div>
     <form v-else class="max-w-5xl space-y-4" @submit.prevent="save(false)">
       <section v-if="!isEdit" class="rounded-lg border border-neutral-200 bg-surface p-4" data-test="templates">
         <h2 class="mb-1 font-semibold">{{ t('internal_documents.templates_title') }}</h2>
-        <p class="mb-3 text-sm text-neutral-500">{{ t('internal_documents.templates_hint') }}</p>
+        <DocumentFieldHint class="mb-3 text-sm text-neutral-500">{{ t('internal_documents.templates_hint') }}</DocumentFieldHint>
         <div class="flex flex-wrap gap-2">
           <button v-for="tpl in INTERNAL_DOCUMENT_TEMPLATES" :key="tpl.key" type="button" :data-test="`template-${tpl.key}`"
             :aria-pressed="activeTemplate === tpl.key" :title="t(`internal_documents.templates.${tpl.key}.hint`)"
@@ -308,35 +326,35 @@ onMounted(load)
         </div>
       </section>
 
-      <section class="rounded-lg border border-neutral-200 bg-surface p-4">
+      <section data-density-card class="rounded-lg border border-neutral-200 bg-surface p-4">
         <h2 class="mb-4 font-semibold">{{ t('internal_documents.details') }}</h2>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <label class="text-sm font-medium lg:col-span-3">{{ t('internal_documents.item') }}
+        <div data-density-grid class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <label data-density-field data-density-wide class="text-sm font-medium lg:col-span-3">{{ t('internal_documents.item') }}
             <input v-model="form.title" required maxlength="255" data-test="title" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" />
           </label>
-          <label class="text-sm font-medium">{{ t('internal_documents.kind_label') }}
+          <label data-density-field class="text-sm font-medium">{{ t('internal_documents.kind_label') }}
             <select v-model="form.kind" data-test="kind" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2">
               <option v-for="k in INTERNAL_DOCUMENT_KINDS" :key="k" :value="k">{{ t(`internal_documents.kind.${k}`) }}</option>
             </select>
           </label>
           <NumberSeriesSelect class="text-sm font-medium" :scope="{ module: 'internal-documents' }" v-model="numberSeriesId" />
-          <label class="text-sm font-medium">{{ t('internal_documents.document_date') }}
-            <DateInput v-model="form.document_date" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
+          <label data-density-field class="text-sm font-medium">{{ t('internal_documents.document_date') }}
+            <DateInput data-density-control v-model="form.document_date" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" />
           </label>
-          <label class="text-sm font-medium">{{ t('internal_documents.entry_date') }}
-            <DateInput v-model="form.entry_date" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" @update:model-value="entryDateTouched = true" />
+          <label data-density-field class="text-sm font-medium">{{ t('internal_documents.entry_date') }}
+            <DateInput data-density-control v-model="form.entry_date" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 px-2" @update:model-value="entryDateTouched = true" />
           </label>
           <div class="text-sm font-medium sm:col-span-2">
             <span>{{ t('internal_documents.partner_directory') }}</span>
             <ClientSearchSelect v-model="form.partner_id" :selected-label="form.partner_name" class="mt-1 block" @selected="onPartnerSelected" />
           </div>
-          <label class="text-sm font-medium sm:col-span-2 lg:col-span-4">{{ t('internal_documents.partner') }}
+          <label data-density-field data-density-wide class="text-sm font-medium sm:col-span-2 lg:col-span-4">{{ t('internal_documents.partner') }}
             <input v-model="form.partner_name" maxlength="190" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" @input="onPartnerNameInput" />
           </label>
         </div>
       </section>
 
-      <section class="rounded-lg border border-neutral-200 bg-surface p-4" data-test="lines">
+      <section data-density-card class="rounded-lg border border-neutral-200 bg-surface p-4" data-test="lines">
         <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 class="font-semibold">{{ t('internal_documents.lines') }}</h2>
@@ -406,7 +424,7 @@ onMounted(load)
         </div>
       </section>
 
-      <section class="rounded-lg border border-neutral-200 bg-surface p-4">
+      <section data-density-card class="rounded-lg border border-neutral-200 bg-surface p-4">
         <h2 class="mb-1 font-semibold">{{ t('internal_documents.links_title') }}</h2>
         <p class="mb-3 text-sm text-neutral-500">{{ t(activeTemplate === 'offset' ? 'internal_documents.links_hint_offset' : 'internal_documents.links_hint') }}</p>
         <ul v-if="links.length" class="mb-2 divide-y divide-neutral-200 rounded-lg border border-neutral-200">
@@ -426,7 +444,7 @@ onMounted(load)
         <DocumentLinkPicker :excluded="pickedKeys" :types="linkTypes" @select="addLink" />
       </section>
 
-      <section class="rounded-lg border border-neutral-200 bg-surface p-4">
+      <section data-density-card class="rounded-lg border border-neutral-200 bg-surface p-4">
         <label class="text-sm font-medium">{{ t('internal_documents.note') }}
           <textarea v-model="form.note" rows="3" maxlength="10000" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface p-2" />
         </label>

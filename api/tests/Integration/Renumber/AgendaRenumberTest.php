@@ -293,6 +293,28 @@ final class AgendaRenumberTest extends TestCase
         self::assertSame('RNI990001', $this->number('internal_documents', 'document_no', $late['id']));
     }
 
+    public function testSelectedAnnualSeriesSpansMonthsAndRejectsChangedPreview(): void
+    {
+        $this->nativeSeries('manual', 'RNI');
+        $late = $this->internalDoc('2099-08-30', 'RNI990001', 'Pozdější ID');
+        $early = $this->internalDoc('2099-07-04', 'RNI990002', 'Dřívější ID');
+        $other = $this->internalDoc('2099-07-12', 'ID-CIZI-8', 'Vlastní evidenční číslo');
+        $scope = ['number_series_id' => $this->nativeSeriesId, 'period_to' => '2099-08'];
+        $plan = $this->internal->preview($this->supplierId, '2099-07', $scope);
+        self::assertSame(['RNI990001', 'RNI990002'], array_column($plan['changes'], 'new_number'));
+        self::assertSame([], $plan['kept']);
+        try {
+            $this->internal->renumber($this->supplierId, '2099-07', $scope + ['plan_hash' => 'stale'], $this->userId);
+            self::fail('Přečíslování musí odmítnout neaktuální náhled.');
+        } catch (\DomainException $e) {
+            self::assertStringContainsString('Náhled', $e->getMessage());
+        }
+        self::assertSame(2, $this->internal->renumber($this->supplierId, '2099-07', $scope + ['plan_hash' => $plan['plan_hash']], $this->userId)['renumbered']);
+        self::assertSame('RNI990001', $this->number('internal_documents', 'document_no', $early['id']));
+        self::assertSame('RNI990002', $this->number('internal_documents', 'document_no', $late['id']));
+        self::assertSame('ID-CIZI-8', $this->number('internal_documents', 'document_no', $other['id']));
+    }
+
     // ── pomocníci ────────────────────────────────────────────────────────────
 
     private function legacySeries(string $code, int $registerId, string $prefix): void
@@ -356,9 +378,9 @@ final class AgendaRenumberTest extends TestCase
     {
         $entry = $this->journal($date, $number, $title, 'manual', null);
         $this->db->pdo()->prepare(
-            "INSERT INTO internal_documents (supplier_id, kind, title, document_date, entry_date, document_no, status, journal_entry_id)
-             VALUES (?, 'other', ?, ?, ?, ?, 'posted', ?)"
-        )->execute([$this->supplierId, $title, $date, $date, $number, $entry]);
+            "INSERT INTO internal_documents (supplier_id, kind, title, document_date, entry_date, document_no, status, journal_entry_id, number_series_id)
+             VALUES (?, 'other', ?, ?, ?, ?, 'posted', ?, ?)"
+        )->execute([$this->supplierId, $title, $date, $date, $number, $entry, str_starts_with($number, 'RNI') ? $this->nativeSeriesId : null]);
         return ['id' => $this->created['internal_documents'][] = (int) $this->db->pdo()->lastInsertId(), 'entry' => $entry];
     }
 

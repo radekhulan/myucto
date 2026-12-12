@@ -38,6 +38,9 @@ final class VendorVatPayerResolverGroupRegistrationTest extends TestCase
             $payload !== null ? json_encode($payload, JSON_UNESCAPED_UNICODE) : false
         );
         $pdo = $this->createStub(PDO::class);
+        $stmt->method('fetch')->willReturn(
+            $payload !== null ? ['payload' => json_encode($payload, JSON_UNESCAPED_UNICODE), 'checked_epoch' => 1780000000] : false,
+        );
         $pdo->method('prepare')->willReturn($stmt);
 
         $connection = new Connection($config);

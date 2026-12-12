@@ -22,11 +22,8 @@ use MyInvoice\Service\ActivityLogger;
  * Čtenáři deníku (opis, cash flow, exporty) se ptají nejdřív {@see hasAnySingle()}:
  * firma bez jediného řádku `single` jde beze změny dnešní cestou (i dnešním SQL).
  *
- * Paměť: history() se v instanci čte jednou. Odpověď hasAnySingle() sdílí celý proces
- * (webový požadavek; v dlouho běžícím workeru nejvýš {@see ANY_SINGLE_TTL} s), takže firma
- * bez jednoduchého zápisu po prvním dotazu neplatí za zaúčtování ani zápis řádků deníku
- * žádný dotaz navíc. schedule() paměť zahodí. Firma, která jednoduchý zápis má, čte
- * formu k datu s currentRead pokaždé znovu (pod zámkem období zaúčtování).
+ * Běžná čtení sdílejí hasAnySingle() v procesu a history() v instanci. Zapisovače
+ * s currentRead se řídí stavem databáze i po změně formy provedené jiným procesem.
  */
 final class EntryFormService
 {
@@ -56,20 +53,28 @@ final class EntryFormService
     /** Forma zápisu firmy k datu (YYYY-MM-DD). Bez řádku historie = složený zápis. */
     public function formAt(int $supplierId, string $date, bool $currentRead = false): EntryForm
     {
+        if ($currentRead) {
+            return $this->currentChangeAt($supplierId, $date)['form'] ?? EntryForm::Composite;
+        }
         if (!$this->hasAnySingle($supplierId)) {
             return EntryForm::Composite;
         }
-        if ($currentRead) {
-            $stmt = $this->db->pdo()->prepare(
-                'SELECT entry_form FROM accounting_entry_form_history
-                  WHERE supplier_id = ? AND valid_from <= ?
-                  ORDER BY valid_from DESC LIMIT 1'
-            );
-            $stmt->execute([$supplierId, $date]);
-            $form = $stmt->fetchColumn();
-            return is_string($form) ? EntryForm::from($form) : EntryForm::Composite;
-        }
         return self::formFromHistory($this->history($supplierId), $date);
+    }
+
+    /** @return array{id:int, form:EntryForm}|null */
+    public function currentChangeAt(int $supplierId, string $date): ?array
+    {
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare(
+            'SELECT id, entry_form FROM accounting_entry_form_history
+              WHERE supplier_id = ? AND valid_from <= ?
+              ORDER BY valid_from DESC LIMIT 1'
+            . ($pdo->inTransaction() ? ' LOCK IN SHARE MODE' : '')
+        );
+        $stmt->execute([$supplierId, $date]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return is_array($row) ? ['id' => (int) $row['id'], 'form' => EntryForm::from($row['entry_form'])] : null;
     }
 
     /**
@@ -151,8 +156,8 @@ final class EntryFormService
      * firmy) řeší Action přes RequestAuthorization, služba ho nepředpokládá.
      *
      * Zápis historie a auditní záznam `accounting.entry_form_changed` jsou v jedné
-     * transakci. Převod starších zápisů v okně valid_from..dnes spouští volající
-     * (JournalPairConversionService), ne tahle metoda.
+     * transakci. Převod už zaúčtovaných zápisů od valid_from zajistí volající
+     * prostřednictvím JournalPairConversionService.
      *
      * @return int id nového řádku historie
      * @throws EntryFormException

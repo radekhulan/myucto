@@ -18,6 +18,8 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Export\CsvWriter;
 use MyInvoice\Service\IpMatcher;
 use Psr\Http\Message\ResponseInterface as Response;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Psr7\Stream;
 
@@ -53,6 +55,7 @@ final class InternalDocumentAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly JournalLinkService $links,
+        private readonly DimensionService $dimensions,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -60,7 +63,7 @@ final class InternalDocumentAction
         if (!$this->guard($request, $response, 'accounting', AccessLevel::READ, $err)) return $err;
         $q = $request->getQueryParams();
         return $this->run($request, $response, fn () => $this->service->list(
-            $this->currentSupplierId($request), $this->filters($q),
+            $this->currentSupplierId($request), $this->filters($request),
             (int) ($q['page'] ?? 1), (int) ($q['per_page'] ?? 50),
         ));
     }
@@ -209,7 +212,7 @@ final class InternalDocumentAction
             fwrite($fp, "\xEF\xBB\xBF");
             fputcsv($fp, ['Číslo', 'Datum dokladu', 'Datum účetního případu', 'Druh', 'Popis', 'Partner',
                 'Částka', 'Stav', 'Zápis deníku', 'Storno zápis', 'Poznámka'], ';', '"', '');
-            foreach ($this->service->exportRows($supplierId, $this->filters($q)) as $row) {
+            foreach ($this->service->exportRows($supplierId, $this->filters($request)) as $row) {
                 fputcsv($fp, [
                     CsvWriter::safe($row['document_no'] ?? ''),
                     (string) $row['document_date'],
@@ -247,9 +250,15 @@ final class InternalDocumentAction
         return $this->requireDoubleEntry($this->db, $this->currentSupplierId($request), $response, $err);
     }
 
-    private function filters(array $q): array
+    private function filters(Request $request): array
     {
-        $filters = [];
+        $q = $request->getQueryParams();
+        try {
+            $documentQuery = DocumentListQuery::fromRequest($request, DocumentListQuery::INTERNAL, $this->dimensions);
+        } catch (\InvalidArgumentException $e) {
+            throw new InternalDocumentException('invalid_filter', $e->getMessage(), 422);
+        }
+        $filters = ['document_list_query' => $documentQuery];
         foreach (self::FILTER_KEYS as $key) {
             if (isset($q[$key]) && is_scalar($q[$key])) $filters[$key] = trim((string) $q[$key]);
         }

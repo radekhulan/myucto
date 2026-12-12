@@ -72,9 +72,9 @@ final class InvoicePostingProposal
      * @param list<array<string,mixed>> $lines řádky z {@see lines()}
      * @return list<array<string,mixed>> account_code, side, amount, is_red_storno, cost_center (+ pair_no)
      */
-    public function prepared(int $supplierId, string $sourceType, int $docId, array $lines, string $entryDate): array
+    public function prepared(int $supplierId, string $sourceType, int $docId, array $lines, string $entryDate, ?bool &$sourceLinesRequired = null): array
     {
-        $prepared = $this->posting->prepareDocumentLines($supplierId, $sourceType, $docId, $lines, $entryDate);
+        $prepared = $this->posting->prepareDocumentLines($supplierId, $sourceType, $docId, $lines, $entryDate, sourceLinesRequired: $sourceLinesRequired);
         $ids = array_values(array_unique(array_map(static fn (array $l): int => (int) $l['account_id'], $prepared)));
         if ($ids === []) {
             return [];
@@ -99,6 +99,9 @@ final class InvoicePostingProposal
             ];
             if (isset($l['pair_no'])) {
                 $out['pair_no'] = (int) $l['pair_no'];
+            }
+            if (isset($l['line_text'])) {
+                $out['line_text'] = (string) $l['line_text'];
             }
 
             return $out;
@@ -144,6 +147,9 @@ final class InvoicePostingProposal
             ];
             if (isset($l['pair_no'])) {
                 $out['pair_no'] = (int) $l['pair_no'];
+            }
+            if (isset($l['line_text'])) {
+                $out['line_text'] = (string) $l['line_text'];
             }
 
             return $out;

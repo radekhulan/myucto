@@ -75,6 +75,9 @@ final class BankPaymentOrderSubmissionService
         if (!$this->orders->allItemsStillPayable((int) $order['id'], (int) $order['supplier_id'], 'CZK')) {
             throw new BankConnectorOperationException('payment_order_items_not_payable');
         }
+        if (!$this->paymentOrders->registryReviewStillValid($order)) {
+            throw new BankConnectorOperationException('payment_order_vat_review_required');
+        }
     }
 
     /**

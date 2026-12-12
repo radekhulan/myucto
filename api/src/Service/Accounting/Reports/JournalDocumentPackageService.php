@@ -18,6 +18,7 @@ use MyInvoice\Service\Accounting\AccountingDocument\AccountingDocumentService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Document\DocumentViewerResolver;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use MyInvoice\Service\Document\JournalAttachmentStorage;
 use MyInvoice\Service\Export\ExportFilename;
 use MyInvoice\Service\Export\RetainedExportCleaner;
@@ -152,9 +153,11 @@ final class JournalDocumentPackageService
             }
             // JSON true/false převede na '1'/'0' jako query string; (string) false je prázdný řetězec.
             $value = is_bool($q[$key]) ? ($q[$key] ? '1' : '0') : (string) $q[$key];
+            if ($key === 'advanced_filter' && strlen($value) > DocumentListQuery::MAX_FILTER_LENGTH) {
+                throw new ReportException('validation_failed', 'Pokročilý filtr je příliš dlouhý.', 422);
+            }
             if ($value !== '') {
-                // Do params úlohy jde nejvýš šířka textového sloupce; filtr si hodnoty zúží sám (q 100 znaků).
-                $out[$key] = mb_substr($value, 0, self::QUERY_VALUE_MAX);
+                $out[$key] = $key === 'advanced_filter' ? $value : mb_substr($value, 0, self::QUERY_VALUE_MAX);
             }
         }
         return $out;

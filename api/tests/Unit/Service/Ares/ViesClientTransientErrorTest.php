@@ -81,7 +81,7 @@ final class ViesClientTransientErrorTest extends TestCase
         $empty->method('fetchColumn')->willReturn(false);
         $registry = $this->createStub(PDOStatement::class);
         $registry->method('execute')->willReturn(true);
-        $registry->method('fetchColumn')->willReturn(json_encode($crpdphPayload));
+        $registry->method('fetch')->willReturn(['payload' => json_encode($crpdphPayload), 'checked_epoch' => 1780000000]);
         $pdo = $this->createStub(PDO::class);
         $pdo->method('prepare')->willReturnCallback(
             static fn (string $sql) => str_contains($sql, 'crpdph_cache') ? $registry : $empty,

@@ -8,6 +8,7 @@ vi.mock('@/api/accounting', () => ({
   postingErrorMessage: (_t: unknown, e: any) => e?.response?.data?.error?.message ?? 'error',
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/composables/useFormat', () => ({ formatMoney: (amount: number) => amount.toFixed(2) }))
 
 import ItemPostingFields from '../ItemPostingFields.vue'

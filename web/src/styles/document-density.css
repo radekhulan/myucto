@@ -1,0 +1,217 @@
+[data-document-density="compact"] {
+  --document-card-padding: .75rem;
+  --document-field-gap: .5rem;
+  --document-control-height: 2rem;
+}
+
+[data-document-density="compact"] [data-density-card] {
+  padding: var(--document-card-padding);
+  min-width: 0;
+}
+
+[data-document-density="compact"] [data-density-flow] {
+  row-gap: var(--document-field-gap);
+}
+
+[data-document-density="compact"] [data-density-grid] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+  gap: var(--document-field-gap) .75rem;
+}
+
+[data-document-density="compact"] [data-density-wide] { grid-column: 1 / -1; }
+
+[data-document-density="compact"] [data-density-field] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-document-density="compact"] [data-density-field] > :is(label, [data-density-label]) {
+  margin-block-end: .125rem;
+}
+
+[data-document-density="compact"] [data-density-field] > :is(
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]),
+  select
+) {
+  min-width: 0;
+  padding-inline: .5rem;
+}
+
+[data-document-density="compact"] [data-density-field] > textarea {
+  min-width: 0;
+  padding: .25rem .5rem;
+}
+
+[data-document-density="compact"] [data-density-table] :is(th, td) {
+  padding-block: .25rem;
+}
+
+[data-document-density="compact"] [data-density-values] {
+  gap: .375rem .75rem;
+}
+
+[data-document-density="compact"] [data-density-values] dt {
+  margin-block-end: .125rem;
+}
+
+[data-document-density="compact"] [data-density-values] :is(dt, dd) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@container workspace (min-width: 30rem) {
+  [data-document-density="compact"] [data-density-field] {
+    display: grid;
+    grid-template-columns: minmax(0, .68fr) minmax(0, 1.32fr) auto;
+    align-items: center;
+    gap: .125rem .375rem;
+  }
+
+  [data-document-density="compact"] [data-density-field] > * {
+    grid-column: 2 / -1;
+    min-width: 0;
+  }
+
+  [data-document-density="compact"] [data-density-field] > :is(label, [data-density-label]) {
+    grid-column: 1;
+    margin: 0;
+  }
+
+  [data-document-density="compact"] [data-density-field] > :is(
+    input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]),
+    select, textarea, [data-density-control], :has(> input[data-density-control])
+  ) {
+    grid-column: 2;
+    min-width: 0;
+    margin: 0;
+  }
+
+  [data-document-density="compact"] [data-density-field] > :is(
+    input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]),
+    select
+  ),
+  [data-document-density="compact"] [data-density-field] > :has(> input[data-density-control]) > input[data-density-control] {
+    min-height: var(--document-control-height);
+    height: var(--document-control-height);
+  }
+
+  [data-document-density="compact"] [data-density-field] > .document-field-hint {
+    display: contents;
+  }
+
+  [data-document-density="compact"] [data-density-field] > .document-field-hint > button {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: start;
+  }
+
+  [data-document-density="compact"] [data-density-field] > :is(p, [data-density-feedback]),
+  [data-document-density="compact"] [data-density-field] > .document-field-hint > p {
+    grid-column: 2 / -1;
+  }
+
+  [data-document-density="compact"] [data-density-values] > [data-density-value] {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    gap: .375rem;
+    min-width: 0;
+  }
+}
+
+@container workspace (30rem <= width < 60rem) {
+  [data-document-density="compact"] [data-density-field][data-density-wide-control] > :is(label, div, [data-density-control]) {
+    grid-column: 1 / -1;
+  }
+}
+
+[data-document-density="compact"] [data-invoice-compact-dates] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: var(--document-field-gap) .625rem;
+}
+
+[data-document-density="compact"] [data-invoice-compact-dates] > [data-invoice-compact-date] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .25rem;
+}
+
+[data-document-density="compact"] [data-invoice-compact-date] > :is(label, [data-density-label]) {
+  display: flex;
+  min-block-size: 1.25rem;
+  align-items: center;
+  gap: .25rem;
+  margin: 0;
+  white-space: nowrap;
+}
+
+[data-document-density="compact"] [data-invoice-compact-date] input[data-density-control] {
+  min-block-size: var(--document-control-height);
+  block-size: var(--document-control-height);
+  padding-inline: .5rem 2.125rem;
+  font-size: .875rem;
+}
+
+[data-document-density="compact"] [data-invoice-compact-date-note] {
+  grid-column: 1 / -1;
+  order: 1;
+}
+
+[data-document-density="compact"] [data-invoice-compact-numbers] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+  gap: var(--document-field-gap) .875rem;
+}
+
+[data-document-density="compact"] [data-invoice-compact-numbers] > [data-density-field] {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .125rem .375rem;
+}
+
+[data-document-density="compact"] [data-invoice-compact-numbers] > [data-density-field] > :is(label, [data-density-label]) {
+  grid-column: 1;
+  margin: 0;
+  white-space: nowrap;
+}
+
+[data-document-density="compact"] [data-invoice-compact-numbers] > [data-density-field] > input {
+  grid-column: 2;
+  min-block-size: var(--document-control-height);
+  block-size: var(--document-control-height);
+}
+
+[data-document-density="compact"] [data-invoice-compact-numbers] > [data-density-field] > p {
+  grid-column: 2 / -1;
+}
+
+[data-document-density="compact"] [data-invoice-compact-number-series] { grid-column: 1 / -1; }
+
+[data-document-density="compact"] [data-density-title] {
+  overflow-wrap: anywhere;
+}
+
+[data-document-density="compact"] [data-density-title] > * {
+  white-space: normal;
+}
+
+.document-detail-back > svg { display: none; }
+
+@container workspace (max-width: 24rem) {
+  .document-detail-back {
+    display: inline-flex;
+    inline-size: 2rem;
+    block-size: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: .375rem;
+  }
+  .document-detail-back > span { display: none; }
+  .document-detail-back > svg { display: block; }
+}
+
+@media (pointer: coarse) {
+  [data-document-density="compact"] {
+    --document-control-height: 2.5rem;
+  }
+}

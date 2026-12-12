@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting\Pair;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Http\IsoDate;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\ActivityLogger;
@@ -28,7 +29,8 @@ use PDO;
  *  - náhled nic v deníku nemění; jeho id jde do auditu změny formy
  *    (`conversion_preview_id`).
  *
- * Firma smí mít nejvýš jeden čekající nebo běžící převod (apply); náhledů může být víc.
+ * Ruční převod lze spustit jen bez čekajícího či běžícího převodu. Změna formy eviduje
+ * vlastní automatický běh pro svůj interval. Náhledů může být víc.
  * Chyby hlásí přes {@see JournalPairException} (kód + HTTP status).
  */
 final class JournalPairConversionService
@@ -48,12 +50,21 @@ final class JournalPairConversionService
         private readonly ActivityLogger $logger,
         ?\Closure $launcher = null,
     ) {
-        $this->launcher = $launcher ?? static function (int $runId): ?string {
+        $this->launcher = $launcher ?? static function (int $runId) use ($db): ?string {
             $root = Bootstrap::rootDir();
+            $database = $db->pdo()->query('SELECT DATABASE()')->fetchColumn();
+            if (!is_string($database) || $database === '') {
+                return 'Nelze zjistit databázi převodu.';
+            }
+            $args = ['--run-id=' . $runId, '--expected-db=' . $database];
+            $dataDir = Config::resolveDataDir();
+            if ($dataDir !== null) {
+                $args[] = '--data-dir=' . (realpath($dataDir) ?: $dataDir);
+            }
             $diag = null;
             $spawned = BackgroundProcess::spawnPhp(
                 $root . '/api/bin/journal-pair-conversion-worker.php',
-                ['--run-id=' . $runId],
+                $args,
                 RuntimePaths::log('journal-pair-conversion-worker.log'),
                 $root,
                 $diag,
@@ -82,6 +93,22 @@ final class JournalPairConversionService
     public function apply(int $supplierId, ?string $from, ?string $to, int $actor): int
     {
         return $this->start($supplierId, 'apply', $from, $to, $actor);
+    }
+
+    public function enqueueForEntryFormChange(int $supplierId, int $changeId, string $from, int $actor): ?int
+    {
+        $pdo = $this->db->pdo();
+        if (!$pdo->inTransaction()) {
+            throw new \LogicException('The scheduled conversion must be queued with the entry form change.');
+        }
+        $latest = $pdo->prepare(
+            'SELECT entry_date FROM journal_entries FORCE INDEX (idx_je_supplier_entry_date)
+              WHERE supplier_id = ? AND entry_date >= ? AND posted_at IS NOT NULL
+              ORDER BY entry_date DESC, id DESC LIMIT 1 LOCK IN SHARE MODE'
+        );
+        $latest->execute([$supplierId, $from]);
+        $to = $latest->fetchColumn();
+        return is_string($to) ? $this->insertRun($supplierId, 'apply', $from, $to, $actor, $changeId) : null;
     }
 
     /**
@@ -172,25 +199,41 @@ final class JournalPairConversionService
             }
         }
 
+        $runId = $this->insertRun($supplierId, $mode, $from, $to, $actor);
+        $this->launch($runId);
+        return $runId;
+    }
+
+    private function insertRun(int $supplierId, string $mode, ?string $from, ?string $to, int $actor, ?int $changeId = null): int
+    {
+        $pdo = $this->db->pdo();
         $pdo->prepare(
-            'INSERT INTO journal_pair_conversion_runs (supplier_id, mode, date_from, date_to, created_by) VALUES (?, ?, ?, ?, ?)'
-        )->execute([$supplierId, $mode, $from, $to, $actor > 0 ? $actor : null]);
+            'INSERT INTO journal_pair_conversion_runs (supplier_id, mode, date_from, date_to, created_by, entry_form_change_id)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        )->execute([$supplierId, $mode, $from, $to, $actor > 0 ? $actor : null, $changeId]);
         $runId = (int) $pdo->lastInsertId();
         if ($mode === 'apply') {
+            $details = ['run_id' => $runId, 'date_from' => $from, 'date_to' => $to];
+            if ($changeId !== null) {
+                $details['entry_form_change_id'] = $changeId;
+            }
             $this->logger->log(self::AUDIT_STARTED, $actor > 0 ? $actor : null, 'supplier', $supplierId,
-                ['run_id' => $runId, 'date_from' => $from, 'date_to' => $to], supplierId: $supplierId);
+                $details, supplierId: $supplierId);
         }
+        return $runId;
+    }
 
+    public function launch(int $runId): void
+    {
         $failure = ($this->launcher)($runId);
         if ($failure !== null) {
-            $pdo->prepare(
+            $this->db->pdo()->prepare(
                 "UPDATE journal_pair_conversion_runs SET status = 'failed', error = ?, finished_at = NOW()
                   WHERE id = ? AND status = 'queued'"
             )->execute([mb_substr('Worker se nepodařilo spustit: ' . $failure, 0, 255), $runId]);
             throw new JournalPairException('worker_start_failed', 'Převod se nepodařilo spustit. Zkuste to znovu.', 500,
                 ['run_id' => $runId]);
         }
-        return $runId;
     }
 
     /**

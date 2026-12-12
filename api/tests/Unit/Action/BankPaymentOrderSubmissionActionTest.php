@@ -145,6 +145,7 @@ final class BankPaymentOrderSubmissionActionTest extends TestCase
             'items' => [['payee_account_number' => '1000000005', 'payee_bank_code' => '0100', 'payee_iban' => null, 'currency' => 'CZK']],
         ]);
         $orders->method('allItemsStillPayable')->willReturn(true);
+        $paymentOrders->method('registryReviewStillValid')->willReturn(true);
         $paymentOrders->method('download')->willReturn(['bytes' => 'SYNTHETIC-ABO']);
         $secrets->method('validateKey')->willReturn(null);
         $secrets->method('decryptFor')->willReturn('synthetic-token');

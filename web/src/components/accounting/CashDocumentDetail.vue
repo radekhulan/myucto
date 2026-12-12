@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -30,14 +32,18 @@ const auth = useAuthStore()
 const preview = useSidePreview('cash_documents')
 const linkedDocs = ref<DocItem[]>([])
 const original = computed(() => linkedDocs.value.find(d => d.doc_type === 'pdf' || d.doc_type === 'image') ?? null)
+const { control: densityControl, density: documentDensity } = useDocumentDensity('cash-detail')
 </script>
 
 <template>
   <!-- Řádek seznamu není dost vysoký na přilepení, panel má jen pevnou výšku. -->
   <DocumentPreviewSplit :ctrl="preview" :show="!!original && preview.open.value"
     :src="original ? documentsApi.previewUrl(original.id) : null" :file-name="original?.title" :doc-type="original?.doc_type"
-    side-class="h-[70vh] min-h-[24rem]" isolate-clicks>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+    side-class="h-[70vh] min-h-[24rem]" :form-density="documentDensity" isolate-clicks>
+    <div class="mb-2 flex justify-end" @click.stop>
+      <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
+    </div>
+    <div data-density-grid class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
       <div class="space-y-1">
         <div><span class="text-neutral-500">{{ t('cash.col.link') }}:</span> {{ purposeLabel(doc.purpose) }}</div>
         <div v-if="doc.partner_ic"><span class="text-neutral-500">{{ t('common.ic') }}:</span> {{ doc.partner_ic }}</div>

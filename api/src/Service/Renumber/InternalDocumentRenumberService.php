@@ -58,19 +58,26 @@ final class InternalDocumentRenumberService extends AgendaRenumberService
 
     protected function monthRows(int $supplierId, string $from, string $to, array $scope, bool $forUpdate): array
     {
+        $series = ($scope['series_storage'] ?? null) === 'native' ? ' AND d.number_series_id = ?' : '';
+        $params = [$supplierId, $from, $to, $from, $to];
+        if ($series !== '') {
+            $params[] = $scope['number_series_id'];
+        }
         // Měsíc se hledá přes zápisy deníku (index firma + datum zápisu), doklad přes
         // unikátní vazbu na zápis; interní doklady samy index podle data případu nemají.
         $stmt = $this->db->pdo()->prepare(
             "SELECT d.id, d.document_no, d.kind, d.status, d.entry_date, d.document_date, d.title,
-                    d.partner_name, d.amount, d.journal_entry_id, d.reversal_entry_id
+                    d.partner_name, d.amount, d.journal_entry_id, d.reversal_entry_id, d.number_series_id,
+                    COALESCE(ap.fiscal_year, YEAR(d.entry_date)) AS series_year
                FROM journal_entries je
                JOIN internal_documents d ON d.supplier_id = je.supplier_id AND d.journal_entry_id = je.id
+               LEFT JOIN accounting_periods ap ON ap.supplier_id = je.supplier_id AND ap.id = je.period_id
               WHERE je.supplier_id = ? AND je.entry_date >= ? AND je.entry_date <= ?
-                AND d.entry_date >= ? AND d.entry_date <= ? AND d.document_no IS NOT NULL
+                AND d.entry_date >= ? AND d.entry_date <= ? AND d.document_no IS NOT NULL {$series}
               ORDER BY d.entry_date ASC, d.id ASC"
             . ($forUpdate ? ' FOR UPDATE' : '')
         );
-        $stmt->execute([$supplierId, $from, $to, $from, $to]);
+        $stmt->execute($params);
         $rows = [];
         while (($r = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
             $rows[] = $r + [

@@ -10,12 +10,14 @@ use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
+use MyInvoice\Repository\PaymentOrderRepository;
 use MyInvoice\Repository\SupplierPaymentQrSettingsRepository;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Import\LlmGatewayInterface;
 use MyInvoice\Service\Import\IsdocParser;
 use MyInvoice\Service\Import\PdfIsdocExtractor;
 use MyInvoice\Service\Payment\BankAccountParser;
+use MyInvoice\Service\Payment\VatRegistryAccountCheck;
 use MyInvoice\Service\Pdf\PdfImageExtractor;
 use MyInvoice\Service\Qr\PaymentQrDueDate;
 use MyInvoice\Service\Qr\QrPaymentGenerator;
@@ -55,6 +57,8 @@ final class PaymentQrAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly SupplierPaymentQrSettingsRepository $paymentQrSettings,
+        private readonly VatRegistryAccountCheck $vatRegistry,
+        private readonly PaymentOrderRepository $orders,
         private readonly ?\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals = null,
     ) {}
 
@@ -67,7 +71,7 @@ final class PaymentQrAction
         }
 
         if ($this->hasStoredAccount($invoice)) {
-            return Json::ok($response, $this->buildQrPayload($invoice));
+            return Json::ok($response, $this->reviewQr($request, $invoice, $this->buildQrPayload($invoice)));
         }
 
         $hasPdf = ((string) ($invoice['pdf_path'] ?? '')) !== '';
@@ -82,7 +86,7 @@ final class PaymentQrAction
         // Fallback: zkus z PDF vytáhnout obrázek QR kódu (heuristika).
         $imageUri = $this->tryQrImage($invoice);
         if ($imageUri !== null) {
-            return Json::ok($response, $this->imageFallbackPayload($invoice, $imageUri));
+            return Json::ok($response, $this->reviewQr($request, $invoice, $this->imageFallbackPayload($invoice, $imageUri)));
         }
 
         return Json::ok($response, $this->needsAccountPayload($invoice, canExtract: false));
@@ -105,7 +109,7 @@ final class PaymentQrAction
         )) return $denied;
 
         if ($this->hasStoredAccount($invoice)) {
-            return Json::ok($response, $this->buildQrPayload($invoice));
+            return Json::ok($response, $this->reviewQr($request, $invoice, $this->buildQrPayload($invoice)));
         }
 
         $pdf = $this->readPdfBytes($invoice);
@@ -156,12 +160,12 @@ final class PaymentQrAction
             return Json::error($response, 'not_found', 'Přijatá faktura nenalezena.', 404);
         }
         if ($this->hasStoredAccount($fresh)) {
-            return Json::ok($response, $this->buildQrPayload($fresh));
+            return Json::ok($response, $this->reviewQr($request, $fresh, $this->buildQrPayload($fresh)));
         }
 
         $imageUri = $this->tryQrImage($fresh);
         if ($imageUri !== null) {
-            return Json::ok($response, $this->imageFallbackPayload($fresh, $imageUri));
+            return Json::ok($response, $this->reviewQr($request, $fresh, $this->imageFallbackPayload($fresh, $imageUri)));
         }
         return Json::ok($response, $this->needsAccountPayload($fresh, canExtract: false));
     }
@@ -206,7 +210,7 @@ final class PaymentQrAction
             return Json::error($response, 'not_found', 'Přijatá faktura nenalezena.', 404);
         }
         return Json::ok($response, $this->hasStoredAccount($fresh)
-            ? $this->buildQrPayload($fresh)
+            ? $this->reviewQr($request, $fresh, $this->buildQrPayload($fresh))
             : $this->needsAccountPayload($fresh, canExtract: false));
     }
 
@@ -243,6 +247,35 @@ final class PaymentQrAction
             $invoice['payment_bank_code'] ?? null,
             $invoice['payment_iban'] ?? null,
         );
+    }
+
+    private function reviewQr(Request $request, array $invoice, array $payload): array
+    {
+        if ($payload['qr_data_uri'] === null) {
+            return $payload;
+        }
+        if ($this->orders->hasOpenVatSplit((int) $invoice['id'], (int) $invoice['supplier_id'])) {
+            $payload['qr_data_uri'] = null;
+            $payload['ok'] = false;
+            $payload['vat_split_ordered'] = true;
+            return $payload;
+        }
+        $check = $this->vatRegistry->checkInvoice($invoice);
+        $status = $check['account_verified'];
+        if (!VatRegistryAccountCheck::requiresConfirmation($status)) {
+            return $payload;
+        }
+
+        $fingerprint = hash('sha256', json_encode([
+            $invoice['supplier_id'], $invoice['id'], $check['dic'], $status, $payload,
+        ], JSON_THROW_ON_ERROR));
+        if ($request->getMethod() === 'GET' && ($request->getQueryParams()['vat_confirmation'] ?? null) === $fingerprint) {
+            return $payload;
+        }
+        $payload['qr_data_uri'] = null;
+        $payload['ok'] = false;
+        $payload['vat_risk'] = ['status' => $status, 'fingerprint' => $fingerprint];
+        return $payload;
     }
 
     /**

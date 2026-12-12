@@ -6,8 +6,11 @@ namespace MyInvoice\Action\Accounting;
 
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\EntryForm\EntryForm;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormException;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
@@ -24,7 +27,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *
  * Čtení a zápis jdou výhradně přes {@see EntryFormService}. Změnu smí jen správce firmy
  * ({@see RequestAuthorization::canChangeEntryForm()}). Přepnutí na jednoduchý zápis
- * k datu v minulosti spustí po uložení převod zápisů od `valid_from` na pozadí; jeho
+ * spustí po uložení převod již zaúčtovaných zápisů od `valid_from` na pozadí; jeho
  * chyba změnu formy nevrací (převod jde spustit znovu z obrazovky převodu).
  */
 final class EntryFormAction
@@ -34,6 +37,7 @@ final class EntryFormAction
     public function __construct(
         private readonly EntryFormService $entryForms,
         private readonly JournalPairConversionService $conversions,
+        private readonly Connection $db,
     ) {}
 
     /** GET /api/accounting/entry-form */
@@ -68,18 +72,21 @@ final class EntryFormAction
         $actor = (int) ($this->userId($request) ?? 0);
 
         try {
-            $this->entryForms->schedule($supplierId, $validFrom, $form, $actor, $previewId, $note);
+            $runId = TransactionFailure::retrying($this->db->pdo(), fn (): ?int => (new DimensionPeriodGuard($this->db))->transaction(
+                function () use ($supplierId, $validFrom, $form, $actor, $previewId, $note): ?int {
+                    $changeId = $this->entryForms->schedule($supplierId, $validFrom, $form, $actor, $previewId, $note);
+                    return $form->isSingle() ? $this->conversions->enqueueForEntryFormChange($supplierId, $changeId, $validFrom, $actor) : null;
+                },
+            ));
         } catch (EntryFormException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
 
-        // Zápisy v jednoduchém okně musí být po dvojicích: převod od valid_from běží
-        // až po uložení formy a jeho chyba změnu nevrací.
         $conversion = null;
-        $today = date('Y-m-d');
-        if ($form->isSingle() && $validFrom <= $today) {
+        if ($runId !== null) {
             try {
-                $conversion = ['run_id' => $this->conversions->apply($supplierId, $validFrom, $today, $actor), 'error' => null];
+                $this->conversions->launch($runId);
+                $conversion = ['run_id' => $runId, 'error' => null];
             } catch (\Throwable $e) {
                 $conversion = ['run_id' => null, 'error' => $e instanceof JournalPairException ? $e->errorCode : 'conversion_failed'];
             }

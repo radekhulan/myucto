@@ -401,6 +401,11 @@ Sestava **Výchozí klient** zachovává na desktopu jeden řádek dokladu. Z ú
 
 #### Zobrazení
 
+V nabídce **Zobrazení** za tlačítkem **Hustota** vyberte **Tabulka s formulářem**. Koncept se otevře vedle zkráceného seznamu.
+**Formulář** využije celou šířku a **Tabulka** vrátí plný seznam. Filtry a řazení
+zůstávají při přepnutí zachované. Klávesové ovládání a volbu **Uložit a nový**
+popisuje [přizpůsobení seznamu](14_Faktury.md#149-krok-za-krokem-prizpusobit-seznam).
+
 Šířka sloupců se přizpůsobuje obsahu a dostupné šířce okna nebo pracovního panelu. Pokud se údaje nevejdou na jeden řádek,
 zobrazí se každý doklad jako přehledný blok s vlastními popisky hodnot. Hlavní údaje jsou nahoře a doplňující údaje
 na jemném podkladu pod nimi. Sloupce v každém řádku jsou stejně široké a využijí celou šířku. Záhlaví slouží k řazení
@@ -883,10 +888,13 @@ doklady v pořadí podle data vystavení. Doklady očíslované v jiném pořad�
 
 1. V poli **Číslovat podle data** zvolte datum vystavení, datum přijetí nebo DUZP. Předvyplněné je nastavení firmy
    **Číslovat přijaté doklady podle data**.
-2. Zvolte měsíc. Zobrazí se náhled se sloupci **Vystaveno** a **Přijato** (při řazení podle DUZP i **DUZP**) a se
+2. Zvolte měsíc. Pro rozsah vyplňte i **Do měsíce** a v poli **Číselná řada** případně vyberte řadu. Zobrazí se náhled se sloupci **Vystaveno** a **Přijato** (při řazení podle DUZP i **DUZP**) a se
    současným a novým číslem každého dokladu.
-3. Klikněte na **Přečíslovat** a potvrďte. Zvolené datum se uloží do nastavení firmy, takže podle něj dostávají číslo
-   i nově přijaté doklady.
+3. Klikněte na **Přečíslovat** a potvrďte. Ve výchozím měsíčním režimu se zvolené datum uloží do nastavení firmy, takže podle něj dostávají číslo i nově přijaté doklady.
+
+Při výběru řady nebo rozsahu se mezi doklady přerozdělí jejich stávající čísla uvnitř období, ve kterém má řada vlastní počítadlo. Doklady se stejným datem drží své dosavadní pořadí podle čísla. Pokud se doklady od načtení náhledu změnily, aplikace načte nový náhled k potvrzení.
+
+Ve sloupci **Poznámka** uvidíte také shodu čísla dodavatele, DIČ a DUZP s archivovaným podaným kontrolním hlášením. U souhrnného oddílu aplikace upozorní na podané hlášení za dané období. Přepisuje se interní číslo, číslo dodavatele v podání zůstává stejné.
 
 Zvolené datum určuje, které doklady do měsíce patří, i jejich pořadí. Doklad, který zvolené datum nemá, se řadí podle
 data vystavení a náhled u něj uvede „bez data přijetí, řazeno podle data vystavení“ (u DUZP obdobně). Přečíslují se jen
@@ -916,9 +924,7 @@ očíslované doklady měsíce v řadě už mají, a rozdá je dokladům znovu p
 nezmění a v řadě nevznikne díra. Rozhoduje datum úhrady u pokladny, datum vzniku u ostatních pohledávek a závazků
 a datum účetního případu u interních dokladů.
 
-- **Pokladna** se přečísluje po jednotlivých pokladnách a jen u výdajových dokladů bez DPH. Příjmový doklad si číslo
-  nechává, protože ho jako stvrzenku, zjednodušený daňový doklad nebo účtenku EET dostal plátce. Výdajový doklad s DPH
-  si číslo nechává, protože jde do evidence DPH a kontrolního hlášení. Číslo si nechává i doklad evidovaný v EET.
+- **Pokladna** se přečísluje po jednotlivých pokladnách. Ve výchozím režimu vstupují do náhledu výdajové doklady bez DPH. U vybrané příjmové řady lze potvrdit, že doklady byly pouze interní a nikdo je nedostal. Doklady s DPH i doklady evidované v EET si číslo nechávají.
 - **Ostatní pohledávky a závazky** se přečíslují zvlášť. Pohledávka navázaná na vydanou fakturu si číslo nechává.
 - **Interní doklady** se přečíslují všechny automaticky očíslované. Ruční zápisy deníku bez interního dokladu se
   nemění, i když čerpají z téže řady.

@@ -37,12 +37,17 @@ const saving = ref(false)
 const draft = ref<Record<number, DimensionMap>>({})
 const splitDraft = ref<Record<number, DimensionSplits>>({})
 const splitLine = ref<JournalLine | null>(null)
+let initialDraft = ''
+const snapshot = () => JSON.stringify([draft.value, splitDraft.value])
+const hasPending = computed(() => editing.value && (splitLine.value !== null || snapshot() !== initialDraft))
+defineExpose({ hasPending, isSaving: saving })
 
 const splitTypes = computed(() => dims.documentTypes.value)
 
 function start() {
   draft.value = Object.fromEntries(props.lines.map(l => [l.id, { ...(l.dimensions ?? {}) }]))
   splitDraft.value = Object.fromEntries(props.lines.map(l => [l.id, { ...(l.dimension_splits ?? {}) }]))
+  initialDraft = snapshot()
   editing.value = true
   void dims.load()
 }

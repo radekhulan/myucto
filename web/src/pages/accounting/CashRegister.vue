@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
+import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
+import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
+import DocumentListFilterFooter from '@/components/document-list/DocumentListFilterFooter.vue'
+import DocumentListColumnFilter from '@/components/document-list/DocumentListColumnFilter.vue'
+import DocumentListCellFilter from '@/components/document-list/DocumentListCellFilter.vue'
+import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
+import { useDocumentWorkRecord } from '@/composables/useDocumentWorkRecord'
+import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import { ref, onMounted, onBeforeUnmount, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useIsPhone } from '@/composables/useIsPhone'
@@ -28,6 +38,12 @@ import { formInput } from '@/components/ui/formStyles'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const companyFilterOpen = ref(false)
+const documentFilters = useDocumentListFilters('cash')
+const summaryOpen = ref(false)
+const summarySelection = ref<number[]>([])
+const fetchDocumentInsights: FetchDocumentListInsights = options => cashApi.listDocuments({ ...documentParams(), page: 1, per_page: 1, ...options }).then(result => result.insights)
+const documentInsightContext = computed(() => JSON.stringify(documentParams()))
 const toast = useToast()
 const route = useRoute()
 
@@ -108,31 +124,39 @@ async function loadRegisters() {
   }
 }
 
+function documentParams() {
+  return {
+    ...documentFilters.queryParams(),
+    register_id: filters.register_id || undefined,
+    doc_type: filters.doc_type || undefined,
+    purpose: filters.purpose || undefined,
+    status: filters.status || undefined,
+    from: filters.from || undefined,
+    to: filters.to || undefined,
+    q: filters.q || undefined,
+  }
+}
+let documentRequest = 0
 async function load() {
+  const request = ++documentRequest
   loading.value = true
   try {
-    const r = await cashApi.listDocuments({
-      page: page.value,
-      register_id: filters.register_id || undefined,
-      doc_type: filters.doc_type || undefined,
-      purpose: filters.purpose || undefined,
-      status: filters.status || undefined,
-      from: filters.from || undefined,
-      to: filters.to || undefined,
-      q: filters.q || undefined,
-    })
+    const r = await cashApi.listDocuments({ ...documentParams(), page: page.value })
+    if (request !== documentRequest) return
     documents.value = r.items
     total.value = r.total
     perPage.value = r.per_page
   } catch (e: any) {
+    if (request !== documentRequest) return
     toast.error(e?.response?.data?.error?.message || t('common.error'))
     documents.value = []
   } finally {
-    loading.value = false
+    if (request === documentRequest) loading.value = false
   }
 }
 
-function applyFilters() { page.value = 1; load() }
+function applyFilters() { page.value = 1; summarySelection.value = []; load() }
+watch(documentFilters.requestKey, applyFilters)
 
 // Na telefonu je pět filtrů pod sebou přes půl obrazovky, proto jsou sbalené
 // za tlačítkem „Filtry"; odznáček počítá jen odchylky od výchozího stavu.
@@ -141,7 +165,8 @@ const filtersOpen = ref(false)
 const activeFilterCount = computed(() => {
   const def = defaultRange()
   return [filters.doc_type, filters.status, filters.q.trim()].filter(Boolean).length
-    + (filters.from !== def.from || filters.to !== def.to ? 1 : 0)
+    + (filters.from !== def.from || filters.to !== def.to ? 1 : 0) + documentFilters.conditionCount.value
+    + Number(Boolean(documentFilters.dimension.value?.ids.length))
 })
 function resetFilters() {
   filters.register_id = ''
@@ -151,7 +176,9 @@ function resetFilters() {
   filters.from = defaultRange().from
   filters.to = defaultRange().to
   filters.q = ''
-  applyFilters()
+  const previous = documentFilters.requestKey.value
+  documentFilters.setFromQuery('')
+  if (previous === documentFilters.requestKey.value) applyFilters()
 }
 
 function goToPage(p: number) {
@@ -161,6 +188,7 @@ function goToPage(p: number) {
 
 function buildQuery(): Record<string, string> {
   const q: Record<string, string> = {}
+  if (documentFilters.serialized.value) q.advanced_filter = documentFilters.serialized.value
   if (filters.register_id !== '') q.register_id = String(filters.register_id)
   if (filters.doc_type) q.doc_type = filters.doc_type
   if (filters.purpose) q.purpose = filters.purpose
@@ -180,7 +208,9 @@ function applyQueryToPage(q: Record<string, string>) {
   filters.from = q.from ?? defaultRange().from
   filters.to = q.to ?? defaultRange().to
   filters.q = q.q ?? ''
-  applyFilters()
+  const previous = documentFilters.requestKey.value
+  documentFilters.setFromQuery(q.advanced_filter)
+  if (previous === documentFilters.requestKey.value) applyFilters()
 }
 
 const COLUMNS: ColumnDef[] = [
@@ -198,7 +228,7 @@ const COLUMNS: ColumnDef[] = [
 ]
 const tbl = useTablePrefs('cash_documents', COLUMNS)
 const saved = useSavedFilters('cash_documents', { getQuery: buildQuery, applyQuery: applyQueryToPage })
-const visibleColCount = computed(() => 2 + tbl.columns.filter(c => tbl.isVisible(c.key)).length)
+const visibleColCount = computed(() => 2 + Number(summaryOpen.value) + tbl.columns.filter(c => tbl.isVisible(c.key)).length)
 
 /**
  * Řádek pohledů = uložené filtry vytažené z dropdownu do záložek nad seznamem.
@@ -378,12 +408,12 @@ const headerActions = computed<ActionItem[]>(() => {
   return [
     {
       key: 'new-in', tier: 'primary', variant: 'success', icon: 'plus',
-      label: t('cash.type.in_short'), show: canWrite && reg !== null,
+      label: t('cash.type.in_short'), show: workTable.value && canWrite && reg !== null,
       to: { path: '/accounting/cash/new', query: { doc_type: 'in', register_id: reg?.id } },
     },
     {
       key: 'new-out', tier: 'primary', variant: 'warning', icon: 'plus',
-      label: t('cash.type.out_short'), show: canWrite && reg !== null,
+      label: t('cash.type.out_short'), show: workTable.value && canWrite && reg !== null,
       to: { path: '/accounting/cash/new', query: { doc_type: 'out', register_id: reg?.id } },
     },
     {
@@ -419,6 +449,34 @@ async function postDraft(d: CashDocument) {
   } finally {
     postingId.value = null
   }
+}
+const workTable = ref(true)
+const workView = ref<InstanceType<typeof DocumentWorkView>>()
+const { record: linkedWorkDocument, pending: workDocumentLoading } = useDocumentWorkRecord(
+  documents, cashApi.getDocument, () => supplierStore.currentSupplierId ?? 0,
+)
+const workRows = computed<DocumentWorkRow[]>(() => documents.value.map(doc => ({
+  id: doc.id,
+  number: doc.doc_number || doc.description,
+  partner: doc.partner_name,
+  date: formatDate(doc.issue_date),
+  amount: formatMoney(signedAmount(doc)),
+  status: t(`cash.status.${doc.status}`),
+  to: doc.status === 'draft' && auth.canWrite('cash.document.write')
+    ? { name: 'accounting-cash-edit', params: { id: doc.id } }
+    : undefined,
+})))
+const workNewCash = computed(() => auth.canWrite('cash.document.write')
+  ? { name: 'accounting-cash-new', query: { register_id: selectedRegister.value?.id } }
+  : undefined)
+
+async function changeWorkPage(step: number) {
+  page.value += step
+  await load()
+}
+
+async function refreshWorkRows() {
+  await Promise.all([loadRegisters(), load()])
 }
 </script>
 
@@ -527,7 +585,7 @@ async function postDraft(d: CashDocument) {
       </div>
 
       <!-- Filtry -->
-      <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4 max-md:flex max-md:flex-col">
+      <div class="relative bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4 max-md:flex max-md:flex-col">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 max-md:mt-3" :class="filtersOpen ? '' : 'max-md:hidden'" data-test="cash-filters">
           <div>
             <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('cash.col.date_from') }}</label>
@@ -574,12 +632,29 @@ async function postDraft(d: CashDocument) {
             </svg>
           </button>
           <button @click="resetFilters" class="cursor-pointer text-xs text-neutral-500 hover:text-neutral-700">{{ t('accounting.journal.reset_filters') }}</button>
-          <SavedFiltersMenu :ctrl="saved" />
-          <ColumnPicker class="hidden md:block" :ctrl="tbl" />
-          <DensityToggle class="hidden md:block" :ctrl="tbl" />
+          <SavedFiltersMenu :ctrl="saved" compact-mobile />
+          <ColumnPicker v-if="workTable" class="hidden md:block" :ctrl="tbl" />
+          <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
+          <DensityToggle v-if="workTable" class="hidden md:block" :ctrl="tbl" />
+          <DocumentWorkMenu page="cash" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
         </div>
+        <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+          :show-actions="false" v-model:company-open="companyFilterOpen" />
       </div>
-
+      <DocumentWorkView ref="workView" page="cash" :loading="loading || workDocumentLoading" :get-rows="() => workRows"
+        :route-names="['accounting-cash-new', 'accounting-cash-edit']" :new-to="workNewCash"
+        :next-page="page < totalPages ? () => changeWorkPage(1) : undefined"
+        :previous-page="page > 1 ? () => changeWorkPage(-1) : undefined" @saved="refreshWorkRows" @table-mode="workTable = $event">
+        <template #form="{ id }">
+          <div v-if="linkedWorkDocument?.id === id" :key="id">
+            <h2 class="mb-2 break-words text-base font-semibold">{{ linkedWorkDocument.doc_number || linkedWorkDocument.description }}</h2>
+            <p class="mb-3 break-words text-sm">{{ linkedWorkDocument.description }}</p>
+            <CashDocumentDetail :doc="linkedWorkDocument" :purpose-label="purposeLabel" />
+          </div>
+          <p v-else role="status" class="text-sm text-neutral-500">{{ t(workDocumentLoading ? 'common.loading' : 'common.document_work.empty_form') }}</p>
+        </template>
+      </DocumentWorkView>
+      <div v-show="workTable" class="contents">
       <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
       <EmptyState v-else-if="documents.length === 0" boxed accent="neutral" icon="doc" :title="t('cash.empty.documents')" />
@@ -592,16 +667,17 @@ async function postDraft(d: CashDocument) {
           <table v-column-labels="tbl" class="w-full text-sm" :class="tbl.densityClass.value">
             <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
               <tr>
+                <th v-if="summaryOpen" scope="col" class="w-8 px-3 py-2"><span class="sr-only">{{ t('document_list_filter.summary_scope.selected') }}</span></th>
                 <th class="px-3 py-2 w-8"></th>
-                <th v-if="tbl.isVisible('number')" class="px-3 py-2 text-left font-medium w-32">{{ t('cash.col.number') }}</th>
-                <th v-if="tbl.isVisible('date')" class="px-3 py-2 text-left font-medium w-28">{{ t('cash.col.date') }}</th>
-                <th v-if="tbl.isVisible('type')" class="px-3 py-2 text-left font-medium w-20">{{ t('cash.col.type') }}</th>
-                <th v-if="tbl.isVisible('partner')" class="px-3 py-2 text-left font-medium">{{ t('cash.col.partner') }}</th>
-                <th v-if="tbl.isVisible('description')" class="px-3 py-2 text-left font-medium">{{ t('cash.col.description') }}</th>
-                <th v-if="tbl.isVisible('amount')" class="px-3 py-2 text-right font-medium w-32">{{ t('cash.col.amount') }}</th>
+                <th v-if="tbl.isVisible('number')" class="px-3 py-2 text-left font-medium w-32"><span class="inline-flex items-center gap-1">{{ t('cash.col.number') }}<DocumentListColumnFilter :controller="documentFilters" field="number" /></span></th>
+                <th v-if="tbl.isVisible('date')" class="px-3 py-2 text-left font-medium w-28"><span class="inline-flex items-center gap-1">{{ t('cash.col.date') }}<DocumentListColumnFilter :controller="documentFilters" field="issued" /></span></th>
+                <th v-if="tbl.isVisible('type')" class="px-3 py-2 text-left font-medium w-20"><span class="inline-flex items-center gap-1">{{ t('cash.col.type') }}<DocumentListColumnFilter :controller="documentFilters" field="kind" /></span></th>
+                <th v-if="tbl.isVisible('partner')" class="px-3 py-2 text-left font-medium"><span class="inline-flex items-center gap-1">{{ t('cash.col.partner') }}<DocumentListColumnFilter :controller="documentFilters" field="partner" /></span></th>
+                <th v-if="tbl.isVisible('description')" class="px-3 py-2 text-left font-medium"><span class="inline-flex items-center gap-1">{{ t('cash.col.description') }}<DocumentListColumnFilter :controller="documentFilters" field="description" /></span></th>
+                <th v-if="tbl.isVisible('amount')" class="px-3 py-2 text-right font-medium w-32"><span class="inline-flex items-center gap-1">{{ t('cash.col.amount') }}<DocumentListColumnFilter :controller="documentFilters" field="amount" /></span></th>
                 <th v-if="tbl.isVisible('link')" class="px-3 py-2 text-left font-medium w-28">{{ t('cash.col.link') }}</th>
-                <th v-if="tbl.isVisible('status')" class="px-3 py-2 text-center font-medium w-24">{{ t('cash.col.status') }}</th>
-                <th v-if="tbl.isVisible('tax_date')" class="px-3 py-2 text-left font-medium w-28">{{ t('cash.col.tax_date') }}</th>
+                <th v-if="tbl.isVisible('status')" class="px-3 py-2 text-center font-medium w-24"><span class="inline-flex items-center gap-1">{{ t('cash.col.status') }}<DocumentListColumnFilter :controller="documentFilters" field="status" /></span></th>
+                <th v-if="tbl.isVisible('tax_date')" class="px-3 py-2 text-left font-medium w-28"><span class="inline-flex items-center gap-1">{{ t('cash.col.tax_date') }}<DocumentListColumnFilter :controller="documentFilters" field="tax" /></span></th>
                 <th v-if="tbl.isVisible('created_at')" class="px-3 py-2 text-left font-medium w-28">{{ t('cash.col.created_at') }}</th>
                 <th v-if="tbl.isVisible('created_by')" class="px-3 py-2 text-left font-medium w-32">{{ t('cash.col.created_by') }}</th>
                 <th class="px-3 py-2 text-right font-medium w-24"></th>
@@ -610,6 +686,7 @@ async function postDraft(d: CashDocument) {
             <tbody class="divide-y divide-neutral-100">
               <template v-for="d in documents" :key="d.id">
                 <tr class="hover:bg-neutral-50 cursor-pointer" :class="{ 'opacity-60': d.status === 'reversed' }" @click="toggleExpand(d)">
+                  <td v-if="summaryOpen" class="px-3 py-2" @click.stop><input v-model="summarySelection" type="checkbox" :value="d.id" :aria-label="t('document_list_filter.select_row', { document: d.doc_number || d.description })" class="rounded border-neutral-300" /></td>
                   <td class="px-3 py-2 text-neutral-400">
                     <span class="inline-block transition-transform" aria-hidden="true" :class="{ 'rotate-90': expandedId === d.id }">▸</span>
                   </td>
@@ -621,7 +698,7 @@ async function postDraft(d: CashDocument) {
                       {{ d.doc_type === 'in' ? t('cash.type.in_short') : t('cash.type.out_short') }}
                     </span>
                   </td>
-                  <td v-if="tbl.isVisible('partner')" class="px-3 py-2 truncate max-w-[16rem]">{{ d.partner_name || '—' }}</td>
+                  <td v-if="tbl.isVisible('partner')" class="px-3 py-2 truncate max-w-[16rem]"><DocumentListCellFilter :controller="documentFilters" field="partner" :value="d.partner_name">{{ d.partner_name || '—' }}</DocumentListCellFilter></td>
                   <td v-if="tbl.isVisible('description')" class="px-3 py-2 truncate max-w-[20rem]">{{ d.description }}</td>
                   <td v-if="tbl.isVisible('amount')" class="px-3 py-2 text-right font-mono"
                     :class="d.doc_type === 'in' ? 'text-success-600' : 'text-warning-600'">
@@ -693,6 +770,7 @@ async function postDraft(d: CashDocument) {
           <div v-for="d in documents" :key="`m-${d.id}`" class="p-3 space-y-2"
             :class="{ 'opacity-60': d.status === 'reversed' }" @click="toggleExpand(d)">
             <div class="flex items-baseline justify-between gap-2 max-md:flex-wrap max-md:items-center">
+              <input v-if="summaryOpen" v-model="summarySelection" type="checkbox" :value="d.id" :aria-label="t('document_list_filter.select_row', { document: d.doc_number || d.description })" class="rounded border-neutral-300" @click.stop />
               <div class="font-mono text-base font-semibold whitespace-nowrap"
                 :class="d.doc_type === 'in' ? 'text-success-600' : 'text-warning-600'">
                 {{ formatMoney(signedAmount(d)) }}
@@ -761,8 +839,11 @@ async function postDraft(d: CashDocument) {
         </div>
       </div>
 
+      <DocumentListFilterFooter v-model:expanded="summaryOpen" :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+        :context-key="documentInsightContext" :selected-ids="summarySelection" />
       <PaginationBar v-if="!loading" class="mt-4" :page="page" :per-page="perPage" :total="total"
         @update:page="goToPage" />
+      </div>
     </template>
 
     <!-- Modal správy pokladen -->

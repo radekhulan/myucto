@@ -1374,11 +1374,15 @@ final class GeneralLedgerReportTest extends TestCase
         self::assertSame('beta', $statement['vendor']);
     }
 
-    public function testStatementRejectsCounterAccountWithLedgerFilter(): void
+    public function testStatementRejectsCounterAccountWithDimensionFilter(): void
     {
+        $dimension = new \MyInvoice\Service\Accounting\Dimension\DimensionFilter(1, 1, [1]);
         try {
-            $this->statement()->build($this->supplierId, $this->accountId('518'), '2099-03-01', '2099-03-31', 1, 200, false, $this->accountId('211'), new \MyInvoice\Service\Accounting\Reports\AccountStatementScope(['vendor' => 'beta']));
-            self::fail('Kombinace protiúčtu a filtru knihy musí skončit chybou.');
+            $this->statement()->build(
+                $this->supplierId, $this->accountId('518'), '2099-03-01', '2099-03-31', 1, 200, false,
+                $this->accountId('211'), new \MyInvoice\Service\Accounting\Reports\AccountStatementScope(['dimension' => $dimension]),
+            );
+            self::fail('Kombinace protiúčtu a filtru hodnoty dimenze musí skončit chybou.');
         } catch (\MyInvoice\Service\Accounting\Reports\ReportException $e) {
             self::assertSame(422, $e->httpStatus);
         }
@@ -1455,6 +1459,8 @@ final class GeneralLedgerReportTest extends TestCase
         $this->insertJournalEntry('purchase_invoice', $feb, '518', '321', 300.00, self::YEAR . '-02-05');
         $mar = $this->insertPurchaseWithItem($vendorId, 'Hosting', 700.00, self::YEAR . '-03-05');
         $this->insertJournalEntry('purchase_invoice', $mar, '518', '321', 700.00, self::YEAR . '-03-05');
+        $marOtherCounter = $this->insertPurchaseWithItem($vendorId, 'Licence placená hotově', 200.00, self::YEAR . '-03-06');
+        $this->insertJournalEntry('purchase_invoice', $marOtherCounter, '518', '211', 200.00, self::YEAR . '-03-06');
         $this->manual([self::l('518', 'debit', 50), self::l('211', 'credit', 50)], '2099-02-06');
         $invoice = $this->insertInvoiceWithItem($clientId, 'Konzultace Alfa', 1000.00, self::YEAR . '-03-10');
         $this->insertJournalEntry('invoice', $invoice, '311', '602', 1000.00, self::YEAR . '-03-10');
@@ -1468,6 +1474,22 @@ final class GeneralLedgerReportTest extends TestCase
         self::assertSame(0, $noClient['total']);
         $item = $this->statement()->build($this->supplierId, $this->accountId('518'), '2099-02-01', '2099-03-31', 1, 200, false, null, $scope(['item' => 'host']));
         self::assertSame([700.0], array_column($item['items'], 'amount'));
+
+        foreach ([
+            [['vendor' => 'beta'], '518', '321', 'md', 700.0, 900.0],
+            [['client' => 'alfa'], '602', '311', 'd', 1000.0, 1000.0],
+            [['item' => 'host'], '518', '321', 'md', 700.0, 700.0],
+        ] as [$filters, $account, $counter, $side, $movement, $wholeTurnover]) {
+            $filtered = $this->statement()->build(
+                $this->supplierId, $this->accountId($account), '2099-03-01', '2099-03-31',
+                1, 200, false, $this->accountId($counter), $scope($filters),
+            );
+            self::assertSame(1, $filtered['total']);
+            self::assertSame([$movement], array_column($filtered['items'], 'amount'));
+            self::assertSame($movement, $filtered['counter_filter'][$side]);
+            self::assertSame($wholeTurnover, $filtered['turnover_' . $side]);
+            self::assertSame($wholeTurnover, array_sum(array_column($filtered['counter_totals'], $side)));
+        }
     }
 
     public function testStatementWithTwoDimensionsAndForeignShare(): void

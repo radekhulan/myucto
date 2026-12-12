@@ -1372,6 +1372,7 @@ final class AiPdfExtractor
                 $this->logger->warning('AI import: automatické pravidlo nákladů selhalo', ['purchase_invoice_id' => $id, 'error' => $e->getMessage()]);
             }
         }
+        $this->repo->refreshPaymentRegistryCheck($id, $supplierId);
         return $id;
     }
 

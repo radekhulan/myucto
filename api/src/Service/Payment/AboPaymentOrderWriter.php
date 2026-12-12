@@ -231,7 +231,14 @@ final class AboPaymentOrderWriter
 
         // Zpráva pro příjemce (max 35 vč. prefixu „AV:"), čisté ASCII.
         $message = $this->optionalText($item, 'message', $vs);
-        $msg = 'AV:' . $this->asciiMessage($message);
+        if (!empty($item['vat_security_payment'])) {
+            if (preg_match('#^\d{2}/\d{2}/\d{4}-P$#D', $message) !== 1) {
+                throw new \InvalidArgumentException('Dělená platba DPH vyžaduje zprávu s DUZP ve formátu DD/MM/RRRR-P.');
+            }
+        } else {
+            $message = $this->asciiMessage($message);
+        }
+        $msg = 'AV:' . $message;
         $msg = substr($msg, 0, 35);
 
         $line = $prefix . '-' . $number

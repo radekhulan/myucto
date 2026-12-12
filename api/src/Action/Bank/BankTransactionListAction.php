@@ -9,6 +9,8 @@ use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Service\Bank\BankMovementListService;
 use MyInvoice\Security\RequestAuthorization;
 use Psr\Http\Message\ResponseInterface as Response;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -19,7 +21,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 final class BankTransactionListAction
 {
-    public function __construct(private readonly BankMovementListService $movements, private readonly ClientBankAccess $clientAccess) {}
+    public function __construct(private readonly BankMovementListService $movements, private readonly ClientBankAccess $clientAccess, private readonly DimensionService $dimensions) {}
 
     public function __invoke(Request $request, Response $response): Response
     {
@@ -27,7 +29,12 @@ final class BankTransactionListAction
         if ($supplierId <= 0) {
             return Json::error($response, 'no_supplier', 'Není zvolen dodavatel.', 400);
         }
-        $result = $this->movements->list($supplierId, $request->getQueryParams(), 'all', RequestAuthorization::isClientType($request));
+        try {
+            $documentQuery = DocumentListQuery::fromRequest($request, DocumentListQuery::BANK, $this->dimensions);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        $result = $this->movements->list($supplierId, $request->getQueryParams(), 'all', RequestAuthorization::isClientType($request), $documentQuery);
         $result['items'] = $this->clientAccess->redactTransactions($request, $result['items']);
         return Json::ok($response, $result);
     }

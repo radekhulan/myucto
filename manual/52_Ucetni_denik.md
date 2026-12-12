@@ -63,6 +63,10 @@ Z bankovního výpisu použijte u pohybu **Otevřít v účetním deníku**. Ote
 
 **Jak poznáte, že je hotovo:** Vidíte hledaný zápis se stavem **Zaúčtováno** a jeho zdroj. Koncept se označí badge **Koncept**.
 
+Nabídka **Zobrazení** vedle filtrů přepíná mezi pohledy **Tabulka**, **Tabulka s formulářem** a **Formulář**. V děleném pohledu vybíráte zápis ze seznamu, ve formuláři přecházíte mezi zápisy šipkami. Filtry platí ve všech pohledech a aplikace si zvolený pohled zapamatuje.
+
+V rozbaleném zápisu přepnete tlačítkem **Změnit vzhled** mezi klasickým a kompaktním detailem. Tuto volbu si aplikace pamatuje zvlášť od hustoty seznamu a od vzhledu ručního zápisu.
+
 > [!TIP]
 > Sloupce, jejich pořadí, barvy a hustotu upravíte v nabídkách **Sloupce**, **Barvy položek** a **Hustota**. Kombinace filtrů uložíte přes **Uložené filtry**. Podrobnosti jsou v [§ 52.14.3](#52143-seznam-zapisu).
 
@@ -78,6 +82,8 @@ Z bankovního výpisu použijte u pohybu **Otevřít v účetním deníku**. Ote
 8. Volitelně v sekci **Poznámky a doklady** přidejte soubory (tlačítkem **Přidat přílohu** nebo přetažením) a napište poznámku. Po zaúčtování se soubory nahrají jako přílohy zápisu ([§ 52.14.7.2](#521472-prilohy-zapisu)) a poznámka se uloží k zápisu ([§ 52.14.7.3](#521473-poznamky-k-zapisu)).
 9. Klikněte na **Zaúčtovat**. Zápis se rovnou zaúčtuje a vrátíte se do seznamu.
 10. Zapisujete-li víc podobných zápisů za sebou, klikněte místo toho na **Uložit a nový**. Řádky se vyčistí, datum a popis zůstanou.
+
+V hlavičce formuláře najdete **Změnit vzhled**. Můžete přepínat i během práce, rozepsané hodnoty zůstanou ve formuláři. Kompaktní vzhled funguje pro složený zápis po řádcích i jednoduchý zápis po dvojicích.
 
 **Jak poznáte, že je hotovo:** Zápis je v seznamu deníku se stavem **Zaúčtováno**. Tlačítko **Zaúčtovat** je aktivní, až když je zápis vyrovnaný a žádný řádek nemá prázdný účet nebo nekladnou částku.
 
@@ -2473,6 +2479,10 @@ rozdíly, opravy a dohadné položky. Interní doklad je hlavička nad ručním 
 deníku. Nese číslo, data, popis, partnera, přílohy a poznámku, zápis v deníku nese
 kontaci.
 
+Na záložce dokladů otevřete v liště **Zobrazení**. **Tabulka s formulářem** slouží ke kontrole rozpracovaných
+dokladů vedle seznamu a **Formulář** zvětší prostor pro položky dokladu.
+V obou pohledech lze **Uložit a nový** nebo přejít na sousední vyfiltrovaný doklad.
+
 #### 52.14.15.1 Krok za krokem: rychlé zadání
 
 1. Otevřete `Účetnictví → Interní doklady` a klikněte na **Nový interní doklad**.
@@ -2666,10 +2676,13 @@ Formu zápisu mění **správce firmy** na stránce `Nástroje → Uzávěrka` v
 1. Klikněte na **Změnit formu zápisu**.
 2. Zvolte **Jednoduchý zápis (po dvojicích)** a datum **Platí od**. Datum musí ležet v otevřeném a nezamčeném účetním
    období, předvyplněný je první den období. Rozhoduje datum zápisu, ne datum jeho pořízení.
-3. Klikněte na **Spustit náhled**. Náhled převodu nanečisto spočítá, kolik zápisů od zvoleného data se rozdělí na dvojice
+3. Použijte **Spustit náhled**, pokud je datum účinnosti dnes nebo dřív. Náhled převodu nanečisto spočítá, kolik zápisů od zvoleného data se rozdělí na dvojice
    automaticky, kolik se zobrazí po dvojicích beze změny dat, kolik zůstane složených (M : N) a kolik se nezmění vůbec
-   (uzavřené období, vazby na úhrady, mzdy). Náhled nic nezapisuje.
+   (uzavřené období, vazby na úhrady, mzdy). Do výsledku vstupují i už zaúčtované zápisy s pozdějším datem.
 4. Klikněte na **Uložit změnu formy**. Změna je v auditním logu (`accounting.entry_form_changed`) a v historii formy.
+
+Budoucí účinnost lze naplánovat bez náhledu. Uložením změny se na pozadí prověří už zaúčtované zápisy
+od data účinnosti. Způsobilé zápisy se přepíšou na dvojice. Zápisy M : N zůstanou v seznamu k ručnímu řešení.
 
 Zpět na složený zápis jde přejít stejným postupem. Zápisy, které už jsou po dvojicích, zůstanou po dvojicích.
 
@@ -2700,6 +2713,11 @@ jednoznačný. Středisko a dimenze dvojice se zapíší na oba její řádky, i
 takže předvaha a rozvaha po středisku jsou po dvojicích vyrovnané. Totéž platí pro automatické zápisy z dokladů:
 saldokontní strana dvojice nese středisko, zakázku a dimenze řádku dokladu, ke kterému patří. **Kopírovat jako nový**, **Uložit a nový** i nový
 zápis ze šablony nesou dvojice.
+
+V dialogu **Návrh zaúčtování** otevře **Upravit návrh** řádky s čísly dvojic,
+střediskem každé strany a společným textem dvojice. Pokud dimenze dokladu
+automaticky mění rozúčtování, upravíte podkladové řádky. Výsledné dvojice se
+spočítají při zaúčtování.
 
 Server odmítne dvojici, která nemá účet MD, nemá účet Dal, má oba účty stejné nebo má nulovou či zápornou částku.
 Hláška ukazuje číslo dvojice:

@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, provide, watch, nextTick } from 'vue'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useRoute, RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -24,9 +27,15 @@ import RuleHintBanner from '@/components/bank/RuleHintBanner.vue'
 import BankTransactionRow from '@/components/bank/BankTransactionRow.vue'
 import BankTransactionDialogs from '@/components/bank/BankTransactionDialogs.vue'
 import BankMatchModal from '@/components/bank/BankMatchModal.vue'
+import { bankAppearanceKey } from '@/components/bank/bankAppearance'
+import BankMovementWorkForm from '@/components/bank/BankMovementWorkForm.vue'
+import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
+import { useDocumentWorkRecord } from '@/composables/useDocumentWorkRecord'
+import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import BankCreatePurchaseModal from '@/components/bank/BankCreatePurchaseModal.vue'
 import BankRequestDocModal from '@/components/bank/BankRequestDocModal.vue'
-import type { PostResult } from '@/api/bankPosting'
+import { bankPostingApi, type PostResult } from '@/api/bankPosting'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useBankTransactionActions } from '@/composables/useBankTransactionActions'
@@ -44,9 +53,11 @@ const router = useRouter()
 const auth = useAuthStore()
 const supplierStore = useSupplierStore()
 const paneDom = usePaneDom()
+const workView = ref<InstanceType<typeof DocumentWorkView> | null>(null)
+const workTable = ref(true)
 const listBox = ref<HTMLElement | null>(null)
 const loadMoreTarget = ref<HTMLElement | null>(null)
-useFillViewportHeight(listBox)
+useFillViewportHeight(listBox, { enabled: workTable })
 
 // Stažení jde přes axios, aby nesl hlavičku X-Supplier-Id. Holý odkaz ji nepošle
 // a server by u výpisu jiné než výchozí firmy vrátil not_found.
@@ -164,14 +175,34 @@ useBankFilterMemory(() => `${supplierStore.currentSupplierId}:statement:${route.
     : value.posting === 'unposted' || value.posting === 'posted' ? value.posting : ''
   txSort.selectValue.value = typeof value.sort === 'string' ? value.sort : ''
 })
-useScrollLoadMore(loadMoreTarget, () => !loading.value && !loadingMore.value && !refreshing.value && txPage.value < txPages.value, () => load(false))
+useScrollLoadMore(loadMoreTarget, () => workTable.value && !loading.value && !loadingMore.value && !refreshing.value && txPage.value < txPages.value, () => load(false))
 function onListScroll(event: Event) {
   const el = event.currentTarget as HTMLElement
-  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240 && !loading.value && !loadingMore.value && !refreshing.value && txPage.value < txPages.value) void load(false)
+  if (workTable.value && el.scrollTop + el.clientHeight >= el.scrollHeight - 240 && !loading.value && !loadingMore.value && !refreshing.value && txPage.value < txPages.value) void load(false)
 }
 
 // Aktuálně načtené (a serverem filtrované) transakce — název ponechán kvůli šabloně.
 const filteredTransactions = computed<BankTransaction[]>(() => statement.value?.transactions ?? [])
+const { record: linkedWorkMovement, pending: workMovementLoading, refresh: refreshWorkMovement } = useDocumentWorkRecord<BankTransaction>(
+  filteredTransactions,
+  async id => {
+    const movement = await bankPostingApi.getMovement(id)
+    return movement.statement_id === Number(route.params.id) ? movement : null
+  },
+  currentStatementKey,
+)
+const preferredWorkRowId = computed(() => {
+  const id = linkedTxId()
+  return id !== null && filteredTransactions.value.some(tx => tx.id === id) ? id : null
+})
+const workRows = computed<DocumentWorkRow[]>(() => filteredTransactions.value.map(tx => ({
+  id: tx.id,
+  number: tx.variable_symbol || tx.description || tx.bank_ref || `#${tx.id}`,
+  partner: tx.counterparty_name,
+  date: formatDate(tx.posted_at),
+  amount: formatMoney(tx.amount, tx.currency ?? statement.value?.currency ?? 'CZK'),
+  status: statusLabel(tx.match_status),
+})))
 // Souhrn pro měsíční avízo-výpis: disponibilní zůstatek z nejnovějšího avíza,
 // které ho neslo (Creditas/Fio/RB), + součty příjmů/výdajů měsíce — počítá backend
 // přes VŠECHNY transakce výpisu (notice_summary), ne jen aktuálně načtenou stránku.
@@ -268,6 +299,7 @@ async function refreshTransactions() {
     txTotal.value = first.transactions_meta.total
     txPages.value = first.transactions_meta.pages
     bankActions.setSuggestions(new Map(suggestions.suggestions.filter(s => s.status === 'pending').map(s => [s.bank_transaction_id, s])))
+    refreshWorkMovement()
   } finally {
     if (generation === loadGeneration) {
       refreshing.value = false
@@ -281,9 +313,13 @@ let linkedTxGeneration = 0
 let disposed = false
 let linkedStatementKey = ''
 
-function wantsLinkedTxDetail(): boolean {
+function linkedTxId(): number | null {
   const id = Number(route.query.tx)
-  return route.query.detail === '1' && Number.isInteger(id) && id > 0
+  return Number.isInteger(id) && id > 0 ? id : null
+}
+
+function wantsLinkedTxDetail(): boolean {
+  return route.query.detail === '1' && linkedTxId() !== null
 }
 
 function currentStatementKey(): string {
@@ -332,15 +368,15 @@ watch([() => route.params.id, () => route.query.tx, () => route.query.detail,
 
 /** `?tx=` zvýrazní řádek; `&detail=1` navíc otevře jeho existující detail. */
 async function highlightLinkedTx(): Promise<void> {
-  const id = Number(route.query.tx)
-  if (!Number.isInteger(id) || id <= 0) return
+  const id = linkedTxId()
+  if (id === null) return
   const generation = linkedTxGeneration
   const statementId = route.params.id
   const supplierId = supplierStore.currentSupplierId
   const detail = route.query.detail
   const isCurrent = () => !disposed && generation === linkedTxGeneration
     && statementId === route.params.id && supplierId === supplierStore.currentSupplierId
-    && Number(route.query.tx) === id && route.query.detail === detail
+    && linkedTxId() === id && route.query.detail === detail
   let tx = statement.value?.transactions.find(tx => tx.id === id)
   while (!tx && txPage.value < txPages.value) {
     if (!isCurrent() || refreshing.value) return
@@ -353,7 +389,8 @@ async function highlightLinkedTx(): Promise<void> {
   await nextTick()
   if (!isCurrent() || !tx) return
   if (detail === '1') bankActions.textDetail.value = tx
-  const row = paneDom.querySelector<HTMLElement>(`[data-tx-id="${id}"]`)
+  const row = [...paneDom.querySelectorAll<HTMLElement>(`[data-work-row="${id}"], [data-tx-id="${id}"]`)]
+    .find(element => element.getClientRects().length > 0)
   if (!row) return
   row.scrollIntoView({ block: 'center', behavior: 'smooth' })
   row.classList.add('row-flash')
@@ -573,14 +610,16 @@ useWindowRefresh(refreshTransactions)
 const isPhone = useIsPhone()
 const balanceDetailsOpen = ref(false)
 const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.value)
+const { control: densityControl, density: documentDensity } = useDocumentDensity('bank-statement')
+provide(bankAppearanceKey, densityControl)
 </script>
 
 <template>
   <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
-  <div v-else-if="statement">
+  <div v-else-if="statement" :data-document-density="documentDensity">
     <RouterLink to="/bank" class="text-sm text-neutral-600 hover:text-neutral-900">{{ t('bank.back') }}</RouterLink>
-    <h1 class="text-2xl font-semibold mt-1 flex items-center gap-2 flex-wrap">
+    <h1 data-density-title class="text-2xl font-semibold mt-1 flex items-center gap-2 flex-wrap">
       <span v-if="statement.source === 'email_notice'" :title="t('bank.email_notice_hint')"
         class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-neutral-100 text-neutral-500 font-medium">
         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
@@ -621,49 +660,49 @@ const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.v
 
     <!-- Měsíční avízo-výpis: disponibilní zůstatek z nejnovějšího avíza (nesou ho
          Creditas/Fio/RB) + součty příjmů/výdajů měsíce spočtené z transakcí. -->
-    <div v-if="isVirtual && noticeSummary" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mt-4 mb-4 max-md:grid-cols-2 max-md:gap-2">
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+    <div v-if="isVirtual && noticeSummary" data-density-grid class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mt-4 mb-4 max-md:grid-cols-2 max-md:gap-2">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.available_balance') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all font-semibold">
           {{ noticeSummary.balance !== null ? formatMoney(noticeSummary.balance, statement.currency ?? 'CZK') : '—' }}
         </div>
       </div>
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.available_balance_as_of') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all">
           {{ noticeSummary.balanceAt !== null ? formatDate(noticeSummary.balanceAt) : '—' }}
         </div>
       </div>
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.credit_total') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all text-success-600">+{{ formatMoney(noticeSummary.credit, statement.currency ?? 'CZK') }}</div>
       </div>
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.debit_total') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all text-danger-500">−{{ formatMoney(noticeSummary.debit, statement.currency ?? 'CZK') }}</div>
       </div>
     </div>
 
-    <div v-else-if="!isVirtual" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mt-4 mb-4 max-md:grid-cols-2 max-md:gap-2">
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+    <div v-else-if="!isVirtual" data-density-grid class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mt-4 mb-4 max-md:grid-cols-2 max-md:gap-2">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.prev_balance') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all">{{ openingBalance == null ? '-' : formatMoney(openingBalance, statement.currency ?? 'CZK') }}</div>
       </div>
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.curr_balance') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all font-semibold">{{ closingBalance == null ? '-' : formatMoney(closingBalance, statement.currency ?? 'CZK') }}</div>
       </div>
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.credit_total') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all text-success-600">+{{ formatMoney(confirmedPeriod?.credit ?? statement.credit_total, statement.currency ?? 'CZK') }}</div>
       </div>
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm max-md:p-2.5">
         <div class="text-xs text-neutral-500 uppercase max-md:text-[11px] max-md:leading-tight">{{ t('bank.debit_total') }}</div>
         <div class="text-lg font-mono max-md:text-sm max-md:break-all text-danger-500">−{{ formatMoney(Math.abs(confirmedPeriod?.debit ?? statement.debit_total), statement.currency ?? 'CZK') }}</div>
       </div>
     </div>
 
-    <div v-if="statement.balance_calculation" class="mt-4 mb-4 rounded-lg border border-neutral-200 bg-surface p-4 text-sm max-md:p-3" role="status">
+    <div v-if="statement.balance_calculation" data-density-card class="mt-4 mb-4 rounded-lg border border-neutral-200 bg-surface p-4 text-sm max-md:p-3" role="status">
       <div v-if="isPhone" class="flex items-start justify-between gap-2">
         <strong>{{ t(`bank.balance_${statement.balance_calculation.status}`) }}</strong>
         <button type="button" data-test="balance-details-toggle" :aria-expanded="balanceDetailsOpen"
@@ -705,10 +744,9 @@ const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.v
       :debit-account-code="hintData.debit" :credit-account-code="hintData.credit"
       @close="closeHint" @created="load" />
 
-    <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mt-4">
-      <!-- Nadpis, dva filtry a lišta akcí se na mobilu do jedné řady nevejdou —
-           `flex-wrap` je nechá zalomit místo vytlačení mimo kartu. -->
-      <header class="px-4 md:px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2 md:gap-3">
+    <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm mt-4"
+      :class="workTable ? 'overflow-hidden' : 'overflow-clip'">
+      <header class="px-4 md:px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 flex flex-wrap items-center gap-2">
           {{ t('bank.transactions') }}
           ({{ txTotal }}<span v-if="statusFilter || postingFilter"> / {{ statement.transaction_count }}</span>)
@@ -722,29 +760,44 @@ const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.v
             {{ t('bank.notice_superseded_chip', { count: statement.superseded_count }) }}
           </span>
         </h2>
-        <div class="flex flex-wrap items-center gap-2">
+        <FilterBar embedded inline-mobile-actions :active-count="Number(Boolean(statusFilter)) + Number(Boolean(postingFilter))">
           <select v-model="statusFilter"
-            :title="t('bank.filter_status')"
-            class="h-8 px-2 text-xs border border-neutral-300 rounded-md text-neutral-700 bg-surface">
+            :title="t('bank.filter_status')" :aria-label="t('bank.filter_status')"
+            class="h-9 max-w-full rounded-md border border-neutral-300 bg-surface px-2 text-sm text-neutral-700">
             <option value="">{{ t('bank.filter_all') }}</option>
             <option v-for="s in STATUS_OPTIONS" :key="s" :value="s">{{ statusLabel(s) }}</option>
           </select>
           <select v-if="isDoubleEntry" v-model="postingFilter"
-            :title="t('bank.filter_posting')"
-            class="h-8 px-2 text-xs border border-neutral-300 rounded-md text-neutral-700 bg-surface">
+            :title="t('bank.filter_posting')" :aria-label="t('bank.filter_posting')"
+            class="h-9 max-w-full rounded-md border border-neutral-300 bg-surface px-2 text-sm text-neutral-700">
             <option value="">{{ t('bank.filter_posting_all') }}</option>
             <option value="unposted">{{ t('bank.filter_posting_unposted') }}</option>
             <option value="posted">{{ t('bank.filter_posting_posted') }}</option>
           </select>
           <!-- Mobilní karty nemají hlavičku tabulky — řazení přes výběr. -->
-          <BankTransactionSortSelect v-model="txSort.selectValue.value" class="md:hidden" :keys="txSort.keys" />
-          <!-- Pět akcí v řadě porušovalo konvenci „max 3 a zbytek do …". ActionBar
-               cap řeší sám; nahrávání PDF jede přes skrytý input, protože položka
-               lišty je tlačítko, ne <label>. -->
-          <ActionBar :actions="statementActions" />
-          <input ref="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" @change="onPdfSelected" />
-        </div>
+          <BankTransactionSortSelect v-model="txSort.selectValue.value" class="max-w-full" :class="{ 'md:hidden': workTable }" :keys="txSort.keys" />
+          <template #actions>
+            <DensityToggle :ctrl="densityControl" document-appearance compact-trigger data-test="document-density-toggle" />
+            <DocumentWorkMenu page="bank-statement" compact-trigger :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+            <ActionBar :actions="statementActions" />
+            <input ref="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" @change="onPdfSelected" />
+          </template>
+        </FilterBar>
       </header>
+      <p v-if="!filteredTransactions.length" role="status" class="px-4 py-8 text-center text-sm text-neutral-500" data-test="statement-movements-empty">
+        {{ t(statusFilter || postingFilter ? 'bank.statement_no_matching_movements' : 'bank.statement_no_movements') }}
+      </p>
+      <DocumentWorkView v-show="filteredTransactions.length > 0 || !workTable" ref="workView" page="bank-statement" :get-rows="() => workRows" :loading="loading || workMovementLoading"
+        :preferred-row-id="preferredWorkRowId" :next-page="txPage < txPages ? () => load(false) : undefined"
+        :class="{ 'p-2 md:p-3': !workTable }" @table-mode="workTable = $event">
+        <template #form="{ id }">
+          <BankMovementWorkForm v-if="linkedWorkMovement?.id === id" :key="id" :transaction="linkedWorkMovement"
+            :actions="bankActions" :is-double-entry="isDoubleEntry" :fallback-currency="statement.currency" in-statement
+            @posted="onTxPosted" @changed="refreshTransactions" />
+          <p v-else role="status" class="text-sm text-neutral-500">{{ t(workMovementLoading ? 'common.loading' : 'common.document_work.empty_form') }}</p>
+        </template>
+      </DocumentWorkView>
+      <div v-show="workTable && filteredTransactions.length > 0">
       <!-- Desktop: tabulka -->
       <div ref="listBox" class="hidden md:block overflow-auto scrollbar-slim" @scroll.passive="onListScroll">
       <table class="w-full text-sm table-sticky-first">
@@ -783,10 +836,11 @@ const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.v
           {{ loadingMore ? t('common.loading_more') : t('common.load_more') }}
         </button>
       </div>
+      </div>
     </div>
 
     <BankTransactionDialogs :actions="bankActions" :fallback-currency="statement.currency" :own-account="statement.account_number" :own-bank-code="statement.bank_code" />
-    <BankMatchModal :actions="bankActions" :fallback-currency="statement.currency" />
+    <BankMatchModal v-if="workTable" :actions="bankActions" :fallback-currency="statement.currency" />
     <BankCreatePurchaseModal :actions="bankActions" />
     <BankRequestDocModal :actions="bankActions" />
 
@@ -807,3 +861,10 @@ const showBalanceDetails = computed(() => !isPhone.value || balanceDetailsOpen.v
     </Modal>
   </div>
 </template>
+
+<style scoped>
+:deep([data-work-row].row-flash),
+:deep(div[data-tx-id].row-flash) {
+  animation: row-flash 1.6s var(--ease-quiet) 1;
+}
+</style>

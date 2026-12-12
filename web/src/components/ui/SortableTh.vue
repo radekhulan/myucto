@@ -35,6 +35,7 @@ const ariaSort = computed<'ascending' | 'descending' | 'none'>(() =>
       <span v-if="dir" aria-hidden="true" class="text-[10px] text-primary-600 leading-none">
         {{ dir === 'asc' ? '▲' : '▼' }}
       </span>
+      <slot name="trailing" />
     </span>
   </th>
 </template>

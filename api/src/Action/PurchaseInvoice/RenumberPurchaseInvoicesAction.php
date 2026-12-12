@@ -9,6 +9,8 @@ use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceRenumberService;
+use MyInvoice\Service\Renumber\PurchaseDocumentSeriesRenumberService;
+use MyInvoice\Service\Renumber\PurchaseRenumberKhWarnings;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -27,6 +29,8 @@ final class RenumberPurchaseInvoicesAction
 {
     public function __construct(
         private readonly PurchaseInvoiceRenumberService $service,
+        private readonly PurchaseDocumentSeriesRenumberService $selected,
+        private readonly PurchaseRenumberKhWarnings $khWarnings,
     ) {}
 
     public function preview(Request $request, Response $response): Response
@@ -37,7 +41,11 @@ final class RenumberPurchaseInvoicesAction
         $query = $request->getQueryParams();
         $period = (string) ($query['period'] ?? '');
         try {
-            return Json::ok($response, $this->service->preview(SupplierGuard::currentId($request), $period, self::basis($query)));
+            $supplierId = SupplierGuard::currentId($request);
+            $plan = self::hasScope($query)
+                ? self::seriesPlan($this->selected->preview($supplierId, $period, self::scope($query)))
+                : $this->service->preview($supplierId, $period, self::basis($query));
+            return Json::ok($response, $this->khWarnings->annotate($supplierId, $plan));
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
         }
@@ -51,12 +59,13 @@ final class RenumberPurchaseInvoicesAction
         $body = (array) ($request->getParsedBody() ?? []);
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         try {
-            return Json::ok($response, $this->service->renumber(
-                SupplierGuard::currentId($request),
-                (string) ($body['period'] ?? ''),
-                isset($user['id']) ? (int) $user['id'] : null,
-                self::basis($body),
-            ));
+            $supplierId = SupplierGuard::currentId($request);
+            $period = (string) ($body['period'] ?? '');
+            $userId = isset($user['id']) ? (int) $user['id'] : null;
+            $plan = self::hasScope($body)
+                ? self::seriesPlan($this->selected->renumber($supplierId, $period, self::scope($body), $userId))
+                : $this->service->renumber($supplierId, $period, $userId, self::basis($body), isset($body['plan_hash']) ? (string) $body['plan_hash'] : null);
+            return Json::ok($response, $this->khWarnings->annotate($supplierId, $plan));
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
         } catch (\DomainException $e) {
@@ -73,5 +82,25 @@ final class RenumberPurchaseInvoicesAction
         }
         // Neplatná hodnota (i pole) skončí validační chybou služby.
         return is_scalar($basis) ? (string) $basis : '?';
+    }
+
+    private static function hasScope(array $input): bool
+    {
+        return isset($input['period_to']) || isset($input['number_series_id']);
+    }
+
+    private static function scope(array $input): array
+    {
+        return array_intersect_key($input, array_flip(['period_to', 'number_series_id', 'plan_hash'])) + ['date_basis' => self::basis($input)];
+    }
+
+    private static function seriesPlan(array $plan): array
+    {
+        $plan['date_basis'] = $plan['scope']['date_basis'];
+        foreach ($plan['changes'] as &$row) {
+            $row['new_varsymbol'] = $row['new_number'];
+        }
+        unset($row);
+        return $plan;
     }
 }

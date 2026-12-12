@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import ClientQuickLinks from '@/components/clients/ClientQuickLinks.vue'
@@ -55,6 +57,7 @@ import ListNavArrows from '@/components/ui/ListNavArrows.vue'
 import { useListNavigation } from '@/composables/useListNavigation'
 import { useOpeningBalanceDocument } from '@/composables/useOpeningBalanceDocument'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import VatQrReview from '@/components/bank/VatQrReview.vue'
 
 const ExtractionReviewModal = defineAsyncComponent(() => import('@/components/purchase/ExtractionReviewModal.vue'))
 const PaymentCalendarModal = defineAsyncComponent(() => import('@/components/purchase/PaymentCalendarModal.vue'))
@@ -798,14 +801,16 @@ function syncQrForm(res: PaymentQrResponse): void {
   qrForm.variable_symbol = res.account.variable_symbol || ''
 }
 
-async function openQr(): Promise<void> {
-  if (!invoice.value) return
+async function openQr(confirmation?: string): Promise<void> {
+  const id = invoice.value?.id
+  if (!id) return
   qrOpen.value = true
   qrEditing.value = false
   qrData.value = null
   qrLoading.value = true
   try {
-    const res = await purchaseInvoicesApi.paymentQr(invoice.value.id)
+    const res = await purchaseInvoicesApi.paymentQr(id, confirmation)
+    if (!qrOpen.value || invoice.value?.id !== id) return
     qrData.value = res
     syncQrForm(res)
     // Jednorázová lazy extrakce účtu (ISDOC → AI) — jen pokud ji endpoint nabídl
@@ -1139,6 +1144,7 @@ useWindowRefresh(async () => {
   && !markPaidOpen.value && !settleRestOpen.value && !advanceModalOpen.value
   && !stockReceiptOpen.value && !paymentCalendarOpen.value && !bankMatchTarget.value
   && !openingBalance.confirming.value && !openingBalance.busy.value)
+const { control: densityControl, density: documentDensity } = useDocumentDensity('purchase-detail')
 </script>
 
 <template>
@@ -1149,7 +1155,7 @@ useWindowRefresh(async () => {
 
   <div v-else-if="invoice">
     <DocumentPreviewSplit :ctrl="pdfPreview" :show="!!invoice.pdf_path && pdfPreviewOpen" :src="pdfInlineUrl"
-      :file-name="invoice.pdf_original_name" form-class="space-y-4" narrow-class="max-w-5xl">
+      :file-name="invoice.pdf_original_name" form-class="space-y-4" narrow-class="max-w-5xl" :form-density="documentDensity">
       <DefinePdfSection>
         <div v-if="invoice.pdf_path" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
           <!-- Na mobilu se trojice tlačítek vedle názvu souboru nevejde — bez zalomení
@@ -1190,18 +1196,23 @@ useWindowRefresh(async () => {
             </div>
           </div>
         </div>
-        <div v-else class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div v-else data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.pdf.title') }}</h3>
           <PdfDropzone v-if="auth.canWrite('purchase_invoices') && !lockedForMe" crop-photos :uploading="pdfUploading" @file-dropped="onPdfDropped" @error="onPdfError" />
           <p v-else class="text-sm text-neutral-500">{{ t('purchase_invoice.pdf.no_pdf') }}</p>
         </div>
       </DefinePdfSection>
-      <div class="flex items-center gap-2">
-        <ListNavArrows v-if="listNav.active.value" :has-previous="listNav.hasPrevious.value" :has-next="listNav.hasNext.value"
-          :busy="listNav.busy.value" @previous="listNav.previous" @next="listNav.next" />
-        <RouterLink :to="listNav.listPath.value ?? '/purchase-invoices'" class="text-sm text-neutral-600 hover:text-neutral-900">
-          {{ t('purchase_invoice.back_to_list') }}
+      <div class="flex flex-wrap items-center gap-2" data-test="document-detail-navigation">
+        <RouterLink :to="listNav.listPath.value ?? '/purchase-invoices'" :aria-label="t('purchase_invoice.back_to_list')" :title="t('purchase_invoice.back_to_list')"
+          class="document-detail-back whitespace-nowrap text-sm text-neutral-600 hover:text-neutral-900">
+          <span>{{ t('purchase_invoice.back_to_list') }}</span>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronLeft" /></svg>
         </RouterLink>
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <ListNavArrows v-if="listNav.active.value" :has-previous="listNav.hasPrevious.value" :has-next="listNav.hasNext.value"
+            :busy="listNav.busy.value" @previous="listNav.previous" @next="listNav.next" />
+          <DensityToggle :ctrl="densityControl" document-appearance compact-trigger data-test="document-density-toggle" />
+        </div>
       </div>
 
       <!-- AI extraction warning — uživatel by měl řádky ověřit proti PDF před zaúčtováním. -->
@@ -1245,7 +1256,7 @@ useWindowRefresh(async () => {
       <!-- Hlavička se zalamuje podle místa, ne podle breakpointu: ve sloupci vedle náhledu PDF
            by štítky vedle akcí dostaly tak úzký pruh, že by šel každý na vlastní řádek. -->
       <div class="flex flex-wrap items-start justify-between gap-3 md:gap-4" data-test="detail-header">
-        <h1 class="text-2xl font-semibold flex items-center gap-x-3 gap-y-2 flex-wrap min-w-0 flex-[1_1_20rem] *:whitespace-nowrap *:max-w-full">
+        <h1 data-density-title class="text-2xl font-semibold flex items-center gap-x-3 gap-y-2 flex-wrap min-w-0 flex-[1_1_20rem] *:whitespace-nowrap *:max-w-full">
           <span v-if="invoice.varsymbol" class="font-mono">{{ invoice.varsymbol }}</span>
           <span v-else class="text-neutral-400 font-mono">#{{ invoice.id }}</span>
           <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(invoice.status)">
@@ -1332,7 +1343,7 @@ useWindowRefresh(async () => {
       </div>
 
       <template v-if="isPhone">
-        <div data-test="phone-summary" class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm space-y-3">
+        <div data-test="phone-summary" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm space-y-3">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="text-xs text-neutral-500">{{ t('purchase_invoice.totals.to_pay') }}</div>
@@ -1345,7 +1356,7 @@ useWindowRefresh(async () => {
               {{ t('purchase_invoice.phone_summary.state.' + phonePaymentState) }}
             </span>
           </div>
-          <dl class="grid grid-cols-2 gap-3 text-sm border-t border-neutral-100 pt-3">
+          <dl data-density-values class="grid grid-cols-2 gap-3 text-sm border-t border-neutral-100 pt-3">
             <div>
               <dt class="text-xs text-neutral-500">{{ t('purchase_invoice.fields.due_date') }}</dt>
               <dd class="font-mono" :class="phonePaymentState === 'overdue' ? 'text-danger-600 font-semibold' : ''">{{ formatDate(invoice.due_date) }}</dd>
@@ -1686,9 +1697,9 @@ useWindowRefresh(async () => {
       <!-- ═══ Datumy & metadata (3 sloupce ala vystavená InvoiceDetail) ═══ -->
       <div v-show="!isPhone || phoneDetailsOpen" data-test="detail-cards" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-4">
         <!-- Datumy -->
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.fields.issue_date') }} / {{ t('purchase_invoice.fields.tax_date') }} / {{ t('purchase_invoice.fields.due_date') }}</h3>
-          <dl class="space-y-2 text-sm">
+          <dl data-density-values class="space-y-2 text-sm">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.fields.issue_date') }}</dt><dd class="font-mono">{{ formatDate(invoice.issue_date) }}</dd></div>
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.fields.tax_date') }}</dt><dd class="font-mono">{{ invoice.tax_date ? formatDate(invoice.tax_date) : '—' }}</dd></div>
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.fields.due_date') }}</dt><dd class="font-mono">{{ formatDate(invoice.due_date) }}</dd></div>
@@ -1707,9 +1718,9 @@ useWindowRefresh(async () => {
 
         <!-- Měna & úhrada — platební účet je tady s měnou v jedné kartě schválně:
              samostatně byl skoro prázdný a grid se lámal do druhé řady. -->
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.currency_payment_section') }}</h3>
-          <dl class="space-y-2 text-sm">
+          <dl data-density-values class="space-y-2 text-sm">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.fields.currency') }}</dt><dd class="font-mono">{{ invoice.currency }}</dd></div>
             <div v-if="invoice.exchange_rate" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.fields.exchange_rate') }}</dt><dd class="font-mono">{{ invoice.exchange_rate }}</dd></div>
             <div v-if="invoice.exchange_rate_date" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.fields.exchange_rate') }} ({{ t('purchase_invoice.fields.exchange_rate_source') }})</dt><dd class="font-mono text-xs">{{ formatDate(invoice.exchange_rate_date) }} / {{ t(`purchase_invoice.exchange_rate_source.${invoice.exchange_rate_source}`) }}</dd></div>
@@ -1737,7 +1748,7 @@ useWindowRefresh(async () => {
               </dd>
             </div>
           </dl>
-          <button v-if="canPayWithQr" type="button" @click="openQr"
+          <button v-if="canPayWithQr" type="button" @click="openQr()"
             class="mt-3 cursor-pointer text-sm text-primary-700 hover:underline inline-flex items-center gap-1.5">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4V4zm0 10h6v6H4v-6zM14 4h6v6h-6V4zm2 10h2m2 0v2m-4 2v2m4 0h2m-2-6h.01M14 18h.01"/></svg>
             {{ t('purchase_invoice.qr.button') }}
@@ -1746,9 +1757,9 @@ useWindowRefresh(async () => {
 
         <!-- Daňové zařazení — rychlý přehled údajů, které přímo rozhodují o DPH.
              Účetní klasifikace dokladu je ve sbalené sekci Zaúčtování níže. -->
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.classification.section') }}</h3>
-          <dl class="space-y-2 text-sm">
+          <dl data-density-values class="space-y-2 text-sm">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right">
               <dt class="text-neutral-500">{{ t('purchase_invoice.fields.reverse_charge') }}</dt>
               <dd class="font-medium text-right" :class="invoice.reverse_charge ? 'text-warning-600' : 'text-neutral-700'">
@@ -1784,9 +1795,9 @@ useWindowRefresh(async () => {
         </div>
 
         <!-- Platba v jiné měně -->
-        <div v-if="invoice.payment_currency_id" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div v-if="invoice.payment_currency_id" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.payment_currency.toggle') }}</h3>
-          <dl class="space-y-2 text-sm">
+          <dl data-density-values class="space-y-2 text-sm">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.payment_currency.currency') }}</dt><dd class="font-mono">{{ invoice.payment_currency || '—' }}</dd></div>
             <div v-if="invoice.payment_exchange_rate" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.payment_currency.rate') }}</dt><dd class="font-mono">{{ invoice.payment_exchange_rate }}</dd></div>
             <div v-if="invoice.paid_amount_payment_ccy" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('purchase_invoice.payment_currency.paid_payment_ccy') }}</dt><dd class="font-mono">{{ formatMoney(invoice.paid_amount_payment_ccy, invoice.payment_currency || '') }}</dd></div>
@@ -1960,7 +1971,7 @@ useWindowRefresh(async () => {
 
       <!-- ═══ Totals + VAT breakdown ═══ -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-medium text-neutral-700 mb-3 flex items-center gap-2">
             {{ t('purchase_invoice.vat_breakdown.title') }}
             <span v-if="invoice.vat_overrides && invoice.vat_overrides.length"
@@ -2017,21 +2028,21 @@ useWindowRefresh(async () => {
             </div>
           </div>
         </div>
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.totals.with_vat') }}</h3>
-          <dl class="space-y-2 text-sm">
-            <div class="flex justify-between"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.without_vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_without_vat, invoice.currency) }}</dd></div>
-            <div class="flex justify-between"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_vat, invoice.currency) }}</dd></div>
-            <div class="flex justify-between font-semibold border-t border-neutral-100 pt-2"><dt>{{ t('purchase_invoice.totals.with_vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_with_vat, invoice.currency) }}</dd></div>
+          <dl data-density-values class="space-y-2 text-sm">
+            <div data-density-value class="flex justify-between"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.without_vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_without_vat, invoice.currency) }}</dd></div>
+            <div data-density-value class="flex justify-between"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_vat, invoice.currency) }}</dd></div>
+            <div data-density-value class="flex justify-between font-semibold border-t border-neutral-100 pt-2"><dt>{{ t('purchase_invoice.totals.with_vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_with_vat, invoice.currency) }}</dd></div>
             <template v-if="invoice.rounding && Math.abs(invoice.rounding) > 0.001">
-              <div class="flex justify-between text-neutral-500"><dt>{{ t('purchase_invoice.totals.rounding') }}</dt><dd class="font-mono">{{ invoice.rounding > 0 ? '+' : '' }}{{ formatMoney(invoice.rounding, invoice.currency) }}</dd></div>
-              <div class="flex justify-between font-semibold border-t border-neutral-100 pt-2"><dt>{{ t('purchase_invoice.totals.with_vat_rounded') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_with_vat + invoice.rounding, invoice.currency) }}</dd></div>
+              <div data-density-value class="flex justify-between text-neutral-500"><dt>{{ t('purchase_invoice.totals.rounding') }}</dt><dd class="font-mono">{{ invoice.rounding > 0 ? '+' : '' }}{{ formatMoney(invoice.rounding, invoice.currency) }}</dd></div>
+              <div data-density-value class="flex justify-between font-semibold border-t border-neutral-100 pt-2"><dt>{{ t('purchase_invoice.totals.with_vat_rounded') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_with_vat + invoice.rounding, invoice.currency) }}</dd></div>
             </template>
             <div v-if="invoice.advance_paid_amount > 0" class="flex justify-between text-neutral-500"><dt>{{ t('purchase_invoice.totals.advance_paid') }}</dt><dd class="font-mono">−{{ formatMoney(invoice.advance_paid_amount, invoice.currency) }}</dd></div>
-            <div class="flex justify-between font-semibold text-lg border-t border-neutral-200 pt-2"><dt>{{ t('purchase_invoice.totals.to_pay') }}</dt><dd class="font-mono">{{ formatMoney((invoice.amount_to_pay ?? invoice.total_with_vat) + (invoice.rounding || 0), invoice.currency) }}</dd></div>
+            <div data-density-value class="flex justify-between font-semibold text-lg border-t border-neutral-200 pt-2"><dt>{{ t('purchase_invoice.totals.to_pay') }}</dt><dd class="font-mono">{{ formatMoney((invoice.amount_to_pay ?? invoice.total_with_vat) + (invoice.rounding || 0), invoice.currency) }}</dd></div>
             <!-- Úhrada dokladu: uhrazeno / zbývá (v měně dokladu) -->
             <template v-if="showPaymentSummary">
-              <div class="flex justify-between text-neutral-600" data-testid="pi-paid-amount"><dt>{{ t('purchase_invoice.payment_summary.paid') }}</dt><dd class="font-mono">{{ formatMoney(paidAmountDisplay, invoice.currency) }}</dd></div>
+              <div data-density-value class="flex justify-between text-neutral-600" data-testid="pi-paid-amount"><dt>{{ t('purchase_invoice.payment_summary.paid') }}</dt><dd class="font-mono">{{ formatMoney(paidAmountDisplay, invoice.currency) }}</dd></div>
               <div class="flex justify-between font-semibold" data-testid="pi-remaining-amount"
                 :class="hasPaidShortfall ? 'text-warning-700' : (invoice.status !== 'paid' && (invoice.remaining_amount ?? 0) > 0.005 ? 'text-neutral-900' : 'text-neutral-500')">
                 <dt>{{ t('purchase_invoice.payment_summary.remaining') }}</dt>
@@ -2057,9 +2068,9 @@ useWindowRefresh(async () => {
                     date: invoice.exchange_rate_date ? formatDate(invoice.exchange_rate_date) : formatDate(invoice.tax_date || invoice.issue_date),
                   }) }}
                 </p>
-                <div class="flex justify-between text-sm"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.without_vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_without_vat * Number(invoice.exchange_rate), 'CZK') }}</dd></div>
-                <div class="flex justify-between text-sm"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_vat * Number(invoice.exchange_rate), 'CZK') }}</dd></div>
-                <div class="flex justify-between text-sm font-semibold border-t border-neutral-100 pt-1.5"><dt>{{ t('purchase_invoice.totals.with_vat') }}</dt><dd class="font-mono">{{ formatMoney((invoice.total_with_vat + (invoice.rounding || 0)) * Number(invoice.exchange_rate), 'CZK') }}</dd></div>
+                <div data-density-value class="flex justify-between text-sm"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.without_vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_without_vat * Number(invoice.exchange_rate), 'CZK') }}</dd></div>
+                <div data-density-value class="flex justify-between text-sm"><dt class="text-neutral-600">{{ t('purchase_invoice.totals.vat') }}</dt><dd class="font-mono">{{ formatMoney(invoice.total_vat * Number(invoice.exchange_rate), 'CZK') }}</dd></div>
+                <div data-density-value class="flex justify-between text-sm font-semibold border-t border-neutral-100 pt-1.5"><dt>{{ t('purchase_invoice.totals.with_vat') }}</dt><dd class="font-mono">{{ formatMoney((invoice.total_with_vat + (invoice.rounding || 0)) * Number(invoice.exchange_rate), 'CZK') }}</dd></div>
               </div>
             </template>
           </dl>
@@ -2175,6 +2186,16 @@ useWindowRefresh(async () => {
               </div>
             </template>
 
+            <template v-else-if="qrData?.vat_risk || qrData?.vat_split_ordered">
+              <VatQrReview :result="qrData" @confirm="openQr" />
+              <button v-if="auth.canWrite('purchase_invoices')" type="button" :class="btnOutline('neutral')" @click="qrEditing = true">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" />
+                </svg>
+                {{ t('purchase_invoice.qr.edit') }}
+              </button>
+            </template>
+
             <!-- QR k dispozici -->
             <template v-else-if="qrData && qrData.qr_data_uri">
               <div class="flex flex-col items-center gap-2">
@@ -2182,7 +2203,7 @@ useWindowRefresh(async () => {
                 <div class="text-lg font-semibold">{{ formatMoney(qrData.amount, qrData.currency) }}</div>
                 <p class="text-xs text-neutral-500 text-center">{{ t('purchase_invoice.qr.scan_hint') }}</p>
               </div>
-              <dl class="text-sm space-y-1">
+              <dl data-density-values class="text-sm space-y-1">
                 <div v-if="qrData.account.iban" class="flex justify-between gap-2">
                   <dt class="text-neutral-500">{{ t('purchase_invoice.qr.iban') }}</dt><dd class="font-mono">{{ qrData.account.iban }}</dd>
                 </div>
@@ -2222,7 +2243,7 @@ useWindowRefresh(async () => {
       <ReusePdfSection v-if="!isPhone" />
 
       <!-- ═══ Poznámky (jen pokud existují) ═══ -->
-      <div v-if="invoice.note_above_items || invoice.note_below_items" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div v-if="invoice.note_above_items || invoice.note_below_items" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h3 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.fields.note_above_items') }} / {{ t('purchase_invoice.fields.note_below_items') }}</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div v-if="invoice.note_above_items">

@@ -73,7 +73,8 @@ final class NumberSeriesOptionsAction
     private function options(Request $request, Response $response, string $kind, int $registerId = 0): Response
     {
         try {
-            return Json::ok($response, $this->service->options(SupplierGuard::currentId($request), $kind, $registerId, self::userId($request)));
+            $historical = ($request->getQueryParams()['for_renumber'] ?? null) === '1';
+            return Json::ok($response, $this->service->options(SupplierGuard::currentId($request), $kind, $registerId, self::userId($request), $historical));
         } catch (NumberSeriesException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }

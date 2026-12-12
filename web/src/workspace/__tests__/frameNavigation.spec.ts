@@ -198,6 +198,27 @@ describe('navigace uvnitř pracovního okna', () => {
     expect(traverse).toHaveBeenLastCalledWith(1)
   })
 
+  it('obnovuje záznamy prohlížeče v historii téhož panelu a respektuje odmítnutí navigace', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/invoices', component: { render: () => null } }] })
+    const first = '/invoices?work_view=split&work_document=/invoices/42'
+    const second = '/invoices?work_view=form&work_document=/invoices/43'
+    await router.push(first)
+    const history = installFrameNavigation(router, vi.fn(), vi.fn())
+    await router.push(second)
+    const block = router.beforeEach(to => to.fullPath !== first)
+    await history.restore(first)
+    expect(router.currentRoute.value.fullPath).toBe(second)
+    expect(history.canGoBack()).toBe(true)
+    block()
+    await history.restore(first)
+    expect(router.currentRoute.value.fullPath).toBe(first)
+    expect(history.canGoBack()).toBe(false)
+    expect(history.canGoForward()).toBe(true)
+    await history.restore(second)
+    expect(router.currentRoute.value.fullPath).toBe(second)
+    expect(history.canGoForward()).toBe(false)
+  })
+
   it('po úspěšné změně stránky resetuje scroll, změna filtru a zamítnutá navigace ho zachovají', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }] })
     await router.push('/invoices/new')

@@ -1109,6 +1109,7 @@ final class FakturoidImportService
             ImportedPaymentStateMapper::fromFakturoid($e),
             $taxDate ?: $issueDate,
         );
+        $this->purchaseRepo->refreshPaymentRegistryCheck($id, $supplierId);
         return $id;
     }
 

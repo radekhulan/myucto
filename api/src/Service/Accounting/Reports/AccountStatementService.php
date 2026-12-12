@@ -40,17 +40,17 @@ final class AccountStatementService
     /**
      * @param AccountStatementScope|null $scope zúžení podle řádku hlavní knihy (rozbalený
      *        měsíc ukazuje tytéž řádky, které kniha sčítá do obratu). Součty podle protiúčtu
-     *        se s filtry knihy nepočítají.
+     *        se nepočítají u dílů pohybů vybraných filtrem dimenze.
      * @return array<string,mixed> struktura dle spec §2.6
      */
     public function build(int $supplierId, int $accountId, string $from, string $to, int $page, int $perPage, bool $afterClosing = false, ?int $counterAccountId = null, ?AccountStatementScope $scope = null, ?int $groupByDimensionType = null, bool $newestFirst = false): array
     {
         $scope ??= new AccountStatementScope();
         $filters = $scope->filters;
-        if ($filters !== [] && $counterAccountId !== null) {
-            // Rozdělení obratu podle protiúčtu počítá s celými řádky; díl rozpadu dimenze ani
-            // zúžení na zápisy protistrany v něm nejsou.
-            throw new ReportException('validation_failed', 'Filtr protiúčtu nejde kombinovat s filtrem dimenze, dodavatele, odběratele ani položky.', 422);
+        $dimensionFiltered = isset($filters['dimension']);
+        if ($dimensionFiltered && $counterAccountId !== null) {
+            // Rozdělení obratu podle protiúčtu počítá s celými řádky, ne s podílem dimenze.
+            throw new ReportException('validation_failed', 'Filtr protiúčtu nejde kombinovat s filtrem dimenze.', 422);
         }
         $account = $this->accounts->findById($supplierId, $accountId, $to);
         if ($account === null) {
@@ -144,7 +144,7 @@ final class AccountStatementService
 
         $turnovers = $this->ledger->accountTurnovers($supplierId, $accountId, $from, $to, $excludeClosing, $scope);
         // Součty jdou přes všechny pohyby účtu a stránkováním se nemění, stačí první stránka.
-        $counterTotals = $page === 1 && $filters === []
+        $counterTotals = $page === 1 && !$dimensionFiltered
             ? self::reconcileCounterTotals($this->ledger->accountCounterTotals($supplierId, $accountId, $from, $to, $excludeClosing, $pairs, $scope), $turnovers)
             : null;
         $closing = round($opening + $turnovers['md'] - $turnovers['d'], 2);

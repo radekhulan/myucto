@@ -30,12 +30,12 @@ final class ClientBankAccountRegistrySynchronizerTest extends TestCase
             $this->registryQueries[] = $sql;
             $stmt = $this->createStub(PDOStatement::class);
             $stmt->method('execute')->willReturn(true);
-            $stmt->method('fetchColumn')->willReturn(json_encode([
+            $stmt->method('fetch')->willReturn(['payload' => json_encode([
                 'found' => true,
                 'accounts' => [[
                     'prefix' => '', 'number' => '1000000005', 'bank_code' => '0100', 'iban' => null,
                 ]],
-            ]));
+            ]), 'checked_epoch' => 1780000000]);
             return $stmt;
         });
         $accountPdo = $this->createStub(PDO::class);

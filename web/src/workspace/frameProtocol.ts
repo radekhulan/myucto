@@ -67,12 +67,14 @@ export interface WindowFrameStateMessage {
   history?: -1 | 1
   /** Navigace uvnitř okna („Otevřít vedle" do panelu, kde už okno je). */
   navigateTo?: string
+  restoreRequest?: number
 }
 
 export type WindowFrameParentMessage = WindowFrameInitMessage | WindowFrameStateMessage
 
 export type WindowFrameChildMessage =
   | { type: 'myucto-window-ready'; id: string }
+  | { type: 'myucto-window-restored'; id: string; request: number; fullPath: string }
   | { type: 'myucto-window-route'; id: string; fullPath: string; title: string; subtitle?: string | null; canGoBack?: boolean; canGoForward?: boolean }
   | { type: 'myucto-window-navigate'; id: string; to: RouteLocationRaw; newPane?: boolean; placement?: 'beside' | 'right' | 'tab' }
   | { type: 'myucto-window-key'; id: string; event: WindowFrameKeyboardEvent }
@@ -131,6 +133,7 @@ export function isWindowFrameParentMessage(value: unknown, id: string): value is
   return message.type === 'myucto-window-state'
     && (message.refreshAuth === undefined || typeof message.refreshAuth === 'boolean')
     && (message.history === undefined || message.history === -1 || message.history === 1)
+    && (message.restoreRequest === undefined || (Number.isSafeInteger(message.restoreRequest) && typeof message.navigateTo === 'string'))
     && (message.navigateTo === undefined || (typeof message.navigateTo === 'string'
       && message.navigateTo.startsWith('/') && !message.navigateTo.startsWith('//')))
 }
@@ -141,6 +144,7 @@ export function isWindowFrameChildMessage(value: unknown): value is WindowFrameC
   if (typeof message.id !== 'string' || !FRAME_ID.test(message.id)) return false
   return [
     'myucto-window-ready',
+    'myucto-window-restored',
     'myucto-window-route',
     'myucto-window-navigate',
     'myucto-window-key',

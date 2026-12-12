@@ -1,5 +1,5 @@
 export const PERMISSION_KEYS = [
-  'dashboard', 'dashboard.portfolio',
+  'dashboard', 'dashboard.portfolio', 'dashboard.portfolio.agendas',
   'clients', 'clients.create', 'clients.archive', 'clients.public_links',
   'projects', 'projects.create', 'projects.archive',
   'invoices', 'invoices.create', 'invoices.issue', 'invoices.send',

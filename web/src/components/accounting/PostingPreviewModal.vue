@@ -26,6 +26,7 @@ import { expenseRulesApi, type ExpenseKind } from '@/api/expenseRules'
 import { useToast } from '@/composables/useToast'
 import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
 import { apiErrorCode } from '@/api/errors'
+import { apiErrorText, explicitPairProblem, PAIR_ERROR_CODES } from '@/utils/entryForm'
 import ConfidenceLabel from '../automation/ConfidenceLabel.vue'
 
 const props = defineProps<{
@@ -67,23 +68,54 @@ const totals = computed(() => {
 const editing = ref(false)
 const lines = ref<EditorLine[]>([])
 const accounts = ref<ChartAccount[]>([])
+let accountsDate = ''
 const description = ref('')
 const editorRef = ref<InstanceType<typeof JournalLinesEditor> | null>(null)
 
 const isPurchase = computed(() => props.source === 'purchase-invoices')
+const postingForm = computed(() => preview.value?.entry_form
+  ?? (preview.value?.lines.some(line => line.pair_no != null) ? 'single' : 'composite'))
+const proposedEditableLines = computed(() => preview.value?.editable_lines ?? preview.value?.lines ?? [])
+const editingForm = computed(() => preview.value?.editable_lines ? 'composite' : postingForm.value)
+const pairProblem = computed(() => (editing.value ? editingForm.value : postingForm.value) === 'single'
+  ? explicitPairProblem(editing.value ? lines.value : preview.value?.lines ?? [])
+  : null)
+const pairProblemMessage = computed(() => {
+  const problem = pairProblem.value
+  if (!problem) return ''
+  if (!editing.value) return t('accounting.error.single_unpaired')
+  const text = t(`accounting.error.${problem.code}`)
+  return problem.pairNo ? `${t('accounting.pairs.pair_label', { n: problem.pairNo })}: ${text}` : text
+})
+
+function errorText(error: unknown): string {
+  const code = apiErrorCode(error)
+  return (PAIR_ERROR_CODES as readonly string[]).includes(code ?? '')
+    ? apiErrorText(error, t)
+    : postingErrorMessage(t, error)
+}
 
 async function startEditing(): Promise<void> {
   const proposal = preview.value
   if (!proposal || dateForm.value?.reportValidity() === false) return
-  if (accounts.value.length === 0) {
-    accounts.value = await accountingApi.listAccounts()
+  try {
+    const chart = accountsDate === proposal.entry_date ? accounts.value
+      : await accountingApi.listAccounts({ asOf: proposal.entry_date })
+    if (!props.open || preview.value !== proposal || !dateIsCurrent.value || posting.value) return
+    accounts.value = chart
+    accountsDate = proposal.entry_date
+  } catch (e) {
+    if (props.open && preview.value === proposal) error.value = errorText(e)
+    return
   }
-  if (!props.open || preview.value !== proposal || !dateIsCurrent.value || posting.value) return
-  lines.value = proposal.lines.map(l => ({
+  lines.value = proposedEditableLines.value.map(l => ({
     account_code: l.account_code,
     side: l.side as 'debit' | 'credit',
     amount: l.amount,
     is_red_storno: l.is_red_storno,
+    pair_no: l.pair_no,
+    cost_center: l.cost_center,
+    line_text: l.line_text,
   }))
   editing.value = true
 }
@@ -125,13 +157,14 @@ const createRule = ref(false)
  * Nákladový účet z kontace: jediný řádek MD, který není DPH. Když jich je víc (rozúčtování
  * na střediska), pravidlo se nenabízí — neslo by jen jeden účet a který, to by byl dohad.
  */
-const costAccount = computed<string | null>(() => {
+const expenseLine = computed(() => {
   const debits = lines.value.filter(l => l.side === 'debit' && !l.account_code.startsWith('343'))
-  return debits.length === 1 && debits[0].account_code ? debits[0].account_code : null
+  return debits.length === 1 ? debits[0] : null
 })
+const costAccount = computed(() => expenseLine.value?.account_code || null)
 
 const proposedCostAccount = computed<string | null>(() => {
-  const debits = (preview.value?.lines ?? []).filter(l => l.side === 'debit' && !l.account_code.startsWith('343'))
+  const debits = proposedEditableLines.value.filter(l => l.side === 'debit' && !l.account_code.startsWith('343'))
   return debits.length === 1 ? debits[0].account_code : null
 })
 
@@ -148,13 +181,25 @@ const canCreateRule = computed(() =>
  * rozpočítat celkovou částku mezi neznámé řádky by byl dohad.
  */
 async function applyTemplate(id: number): Promise<void> {
+  const original = preview.value
   const detail = await accountingApi.getJournalTemplate(id)
+  if (!editing.value || preview.value !== original || posting.value) return
   const sameShape = detail.lines.length === lines.value.length
-  lines.value = detail.lines.map((l, i) => ({
-    account_code: l.account_code,
-    side: l.side as 'debit' | 'credit',
-    amount: l.default_amount ?? (sameShape ? lines.value[i]?.amount ?? null : null),
-  }))
+  lines.value = detail.lines.map((l, i) => {
+    const pairNo = editingForm.value === 'single' ? l.pair_no : undefined
+    const previous = lines.value[i]
+    const keepPrevious = sameShape && previous?.side === l.side
+      && (editingForm.value === 'composite' || (pairNo != null && previous.pair_no === pairNo))
+    return {
+      account_code: l.account_code,
+      side: l.side,
+      amount: l.default_amount ?? (keepPrevious ? previous.amount : null),
+      is_red_storno: keepPrevious ? previous.is_red_storno : undefined,
+      pair_no: pairNo,
+      cost_center: l.cost_center ?? (keepPrevious ? previous.cost_center : null),
+      line_text: l.line_text ?? (keepPrevious ? previous.line_text : null),
+    }
+  })
   templatesOpen.value = false
 }
 
@@ -186,15 +231,14 @@ async function askAi(): Promise<void> {
 }
 
 /**
- * AI navrhuje jen nákladový účet, takže se přepíše PRVNÍ řádek na straně MD. Ostatní
- * řádky (DPH, závazek) plynou z dokladu a model do nich co mluvit nemá.
+ * AI navrhuje jen nákladový účet, použít ho lze jen na jednoznačný řádek nákladu.
  */
 function applyAiSuggestion(): void {
   const suggestion = aiSuggestion.value
   const code = suggestion?.debit_account_code
-  if (!suggestion || !code) return
-  const target = lines.value.find(l => l.side === 'debit')
-  if (target) target.account_code = code
+  const target = expenseLine.value
+  if (!suggestion || !code || !target) return
+  target.account_code = code
   // Použitý návrh se potvrdí: započte se do úspěšnosti AI a zaúčtování ho najde i tehdy,
   // když účetní řádky ještě upraví. Selhání potvrzení nesmí zrušit už provedenou změnu řádku.
   if (suggestion.suggestion_id) {
@@ -220,7 +264,7 @@ async function load(date?: string): Promise<void> {
     entryDate.value = result.entry_date
     description.value = ''
   } catch (e: any) {
-    if (!request.signal.aborted) error.value = postingErrorMessage(t, e)
+    if (!request.signal.aborted) error.value = errorText(e)
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -244,7 +288,7 @@ function refreshDate(): void {
 }
 
 const canPost = computed(() => {
-  if (!preview.value || !dateIsCurrent.value || loading.value || posting.value || preview.value.already_posted) return false
+  if (!preview.value || !dateIsCurrent.value || loading.value || posting.value || preview.value.already_posted || pairProblem.value) return false
   return editing.value ? (editorRef.value?.valid ?? false) : preview.value.balanced
 })
 
@@ -260,7 +304,10 @@ async function confirmPost(): Promise<void> {
             account_code: l.account_code,
             side: l.side,
             amount: l.amount ?? 0,
-        is_red_storno: l.is_red_storno,
+            is_red_storno: l.is_red_storno,
+            pair_no: editingForm.value === 'single' ? l.pair_no ?? undefined : undefined,
+            cost_center: l.cost_center?.trim() || undefined,
+            line_text: l.line_text?.trim() || undefined,
           })),
         }
       : undefined
@@ -296,7 +343,7 @@ async function confirmPost(): Promise<void> {
     emit('posted')
     emit('close')
   } catch (e: any) {
-    error.value = postingErrorMessage(t, e)
+    error.value = errorText(e)
   } finally {
     posting.value = false
   }
@@ -396,7 +443,7 @@ async function confirmPost(): Promise<void> {
               <ConfidenceLabel :confidence="aiSuggestion.confidence" :raw="aiSuggestion.raw_confidence" :band="aiSuggestion.confidence_band ?? 'review'" />
               <span v-if="aiSuggestion.reasoning" class="text-neutral-500 truncate" :title="aiSuggestion.reasoning">{{ aiSuggestion.reasoning }}</span>
               <button type="button" class="text-primary-600 hover:underline text-xs ml-auto shrink-0"
-                @click="applyAiSuggestion">
+                :disabled="!expenseLine" @click="applyAiSuggestion">
                 {{ t('accounting.posting_preview.ai_apply') }}
               </button>
             </div>
@@ -408,7 +455,11 @@ async function confirmPost(): Promise<void> {
               class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm" />
           </label>
 
-          <JournalLinesEditor ref="editorRef" v-model="lines" :accounts="accounts" list-id="posting-coa" />
+          <p v-if="preview.editable_lines" class="text-sm text-neutral-600" data-test="posting-source-editing">
+            {{ t('accounting.posting_preview.edit_source_before_routing') }}
+          </p>
+          <JournalLinesEditor ref="editorRef" v-model="lines" :accounts="accounts" :posting-form="editingForm"
+            :disabled="posting" list-id="posting-coa" />
 
           <label v-if="canCreateRule" class="flex items-start gap-2 text-sm">
             <input v-model="createRule" type="checkbox" class="mt-0.5" />
@@ -438,7 +489,11 @@ async function confirmPost(): Promise<void> {
                 <td class="px-3 py-2">
                   <span class="font-mono">{{ l.account_code }}</span>
                   <span v-if="l.account_name" class="text-neutral-500"> - {{ l.account_name }}</span>
+                  <span v-if="l.pair_no != null" class="ml-2 inline-block rounded bg-neutral-100 px-1 text-xs text-neutral-700" data-test="posting-preview-pair">
+                    {{ t('accounting.pairs.pair_label', { n: l.pair_no }) }}
+                  </span>
                   <span v-if="l.cost_center" class="ml-2 text-xs text-neutral-400">{{ l.cost_center }}</span>
+                  <span v-if="l.line_text" class="block text-xs text-neutral-500">{{ l.line_text }}</span>
                 </td>
                 <td class="px-3 py-2 text-right font-mono">
                   {{ l.side === 'debit' ? formatMoney(journalAmount(l), 'CZK') : '' }}
@@ -457,6 +512,9 @@ async function confirmPost(): Promise<void> {
             </tfoot>
           </table>
         </div>
+
+        <p v-if="pairProblemMessage" role="alert" class="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-sm text-warning-700"
+          data-test="posting-pair-problem">{{ pairProblemMessage }}</p>
 
         <p v-if="!editing && !preview.balanced"
           class="px-3 py-2 rounded-md bg-danger-50 border border-danger-500/30 text-danger-600 text-sm">

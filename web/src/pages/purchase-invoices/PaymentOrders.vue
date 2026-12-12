@@ -14,11 +14,14 @@ import {
   type RefundCandidate,
   type TaxPaymentCandidate,
   type OtherPayablePaymentCandidate,
+  type VatPaymentDecisions,
+  type VatPaymentRiskRow,
 } from '@/api/paymentOrders'
 import { otherItemKindLabel } from '@/utils/otherItemKind'
 import {
   purchaseInvoicesApi,
   type PaymentAccountSource,
+  type PaymentQrResponse,
 } from '@/api/purchaseInvoices'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { bankNameByCode } from '@/utils/czBankCodes'
@@ -34,6 +37,8 @@ import PdfFrame from '@/components/documents/PdfFrame.vue'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
 import BankPaymentSubmission from '@/components/bank/BankPaymentSubmission.vue'
+import VatPaymentReview from '@/components/bank/VatPaymentReview.vue'
+import VatQrReview from '@/components/bank/VatQrReview.vue'
 import { bankConnectionsApi } from '@/api/bankConnections'
 
 const { t } = useI18n()
@@ -577,26 +582,34 @@ const pdfPreviewUrlFor = (id: number) => purchaseInvoicesApi.pdfUrl(id, true) + 
 
 // Inline QR k platbě (z uloženého účtu příjemce).
 const qrPreviewId = ref<number | null>(null)
-const qrData = ref<string | null>(null)
+const qrResult = ref<PaymentQrResponse | null>(null)
+const qrData = computed(() => qrResult.value?.qr_data_uri)
 const qrLoading = ref(false)
 async function toggleQr(c: PaymentCandidate) {
   if (qrPreviewId.value === c.id) {
     qrPreviewId.value = null
-    qrData.value = null
+    qrResult.value = null
     return
   }
   qrPreviewId.value = c.id
-  qrData.value = null
+  await loadQr(c.id)
+}
+
+async function loadQr(id: number, confirmation?: string) {
+  qrResult.value = null
   qrLoading.value = true
   try {
-    const r = await purchaseInvoicesApi.paymentQr(c.id)
-    qrData.value = r.qr_data_uri
-    if (!r.qr_data_uri) toast.info(t('payment_order.qr_unavailable'))
+    const r = await purchaseInvoicesApi.paymentQr(id, confirmation)
+    if (qrPreviewId.value !== id) return
+    qrResult.value = r
+    if (!r.qr_data_uri && !r.vat_risk && !r.vat_split_ordered) toast.info(t('payment_order.qr_unavailable'))
   } catch (e) {
-    toast.error(apiErrorMessage(e))
-    qrPreviewId.value = null
+    if (qrPreviewId.value === id) {
+      toast.error(apiErrorMessage(e))
+      qrPreviewId.value = null
+    }
   } finally {
-    qrLoading.value = false
+    if (qrPreviewId.value === id || qrPreviewId.value === null) qrLoading.value = false
   }
 }
 
@@ -685,7 +698,15 @@ const reasonText = (reason: string): string => {
   return v === key ? reason : v
 }
 
-async function createAndDownload(format: PaymentOrderFormat | 'bank') {
+type PaymentDestination = PaymentOrderFormat | 'bank'
+const vatReview = ref<{ format: PaymentDestination; rows: VatPaymentRiskRow[]; decisions: VatPaymentDecisions; revision: number } | null>(null)
+
+function confirmVatReview(decisions: VatPaymentDecisions) {
+  if (!vatReview.value) return
+  void createAndDownload(vatReview.value.format, { ...vatReview.value.decisions, ...decisions })
+}
+
+async function createAndDownload(format: PaymentDestination, decisions: VatPaymentDecisions = {}) {
   if (!auth.canWrite('purchase_invoices.payment_orders') || creating.value) return
   if (format === 'bank' && (!auth.canWrite('settings.bank_accounts') || !isCzk.value)) return
   if (selectedCount.value === 0) {
@@ -716,8 +737,10 @@ async function createAndDownload(format: PaymentOrderFormat | 'bank') {
       payment_date: paymentDate.value,
       constant_symbol: constantSymbol.value || undefined,
       note: note.value || undefined,
-      mark_paid: format === 'bank' ? false : markPaid.value || undefined,
+      mark_paid: format === 'bank' || Object.values(decisions).some(row => row.choice === 'split') ? false : markPaid.value || undefined,
+      ...(Object.keys(decisions).length ? { vat_risk_decisions: decisions } : {}),
     })
+    vatReview.value = null
 
     if (res.clamped_date) {
       toast.warning(t('payment_order.date_clamped'))
@@ -737,6 +760,14 @@ async function createAndDownload(format: PaymentOrderFormat | 'bank') {
     await loadHistory()
     if (format === 'bank') bankOrderId.value = res.order_id
   } catch (e) {
+    if (apiErrorCode(e) === 'payment_order_vat_review_required') {
+      const error = e as { response?: { data?: { error?: { rows?: VatPaymentRiskRow[] } } } }
+      const rows = error.response?.data?.error?.rows
+      if (Array.isArray(rows) && rows.length) {
+        vatReview.value = { format, rows, decisions, revision: (vatReview.value?.revision ?? 0) + 1 }
+        return
+      }
+    }
     toast.error(apiErrorMessage(e))
   } finally {
     creating.value = false
@@ -1117,6 +1148,7 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                   <td colspan="6" class="px-4 py-3 bg-neutral-50">
                     <div class="flex flex-col items-center gap-2">
                       <div v-if="qrLoading" class="text-sm text-neutral-500 py-6">{{ t('common.loading') }}</div>
+                      <VatQrReview v-else-if="qrResult?.vat_risk || qrResult?.vat_split_ordered" :result="qrResult" @confirm="loadQr(c.id, $event)" />
                       <template v-else-if="qrData">
                         <img :src="qrData" :alt="t('payment_order.qr_code')" class="w-44 h-44 bg-white rounded border border-neutral-200 p-2" />
                         <div class="text-xs text-neutral-500">{{ accountDisplay(c) }} · {{ formatMoney(c.amount_to_pay, c.currency) }} · VS {{ c.variable_symbol || c.varsymbol || '—' }}</div>
@@ -1268,6 +1300,7 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
               <!-- Inline QR (mobile) -->
               <div v-if="qrPreviewId === c.id" class="mt-2 flex flex-col items-center gap-1">
                 <div v-if="qrLoading" class="text-sm text-neutral-500 py-4">{{ t('common.loading') }}</div>
+                <VatQrReview v-else-if="qrResult?.vat_risk || qrResult?.vat_split_ordered" :result="qrResult" @confirm="loadQr(c.id, $event)" />
                 <img v-else-if="qrData" :src="qrData" :alt="t('payment_order.qr_code')" class="w-40 h-40 bg-white rounded border border-neutral-200 p-2" />
                 <div v-else class="text-sm text-neutral-500 py-4">{{ t('payment_order.qr_unavailable') }}</div>
               </div>
@@ -1767,6 +1800,9 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
 
     <JournalSourceDrawer v-if="sourceDrawerEntryId" :entry-id="sourceDrawerEntryId"
       @close="sourceDrawerEntryId = null" @focus-entry="focusInJournal" />
+
+    <VatPaymentReview v-if="vatReview" :key="vatReview.revision" :rows="vatReview.rows" :busy="creating"
+      @close="vatReview = null" @confirm="confirmVatReview" />
 
     <div v-if="isPhone && selectedCount > 0" data-test="po-phone-bar"
       class="sticky bottom-[calc(var(--app-footer-height,0px)+0.5rem)] z-10 mt-4 flex items-center gap-2 rounded-lg border border-neutral-200 bg-surface p-2 shadow-lg">

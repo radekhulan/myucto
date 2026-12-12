@@ -28,6 +28,7 @@ final class PermissionCatalog
         $rows = [
             ['dashboard', 'dashboard', 'Dashboard', $staffOnly],
             ['dashboard.portfolio', 'dashboard', 'Přehled firem', $staffOnly],
+            ['dashboard.portfolio.agendas', 'dashboard', 'Spravovat agendy klientů', $staffOnly],
             ['clients', 'clients', 'Klienti a dodavatelé', $both],
             ['clients.create', 'clients', 'Vytvořit klienta', $both],
             ['clients.archive', 'clients', 'Archivovat klienta', $both],

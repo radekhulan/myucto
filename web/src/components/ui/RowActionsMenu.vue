@@ -4,7 +4,7 @@ import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
 import { usePaneActivity } from '@/workspace/paneActivity'
-import { BTN_SM_BASE, OUTLINE, FILLED, MENU_ICON, ICONS, type ActionVariant, type ActionIcon } from './buttonStyles'
+import { BTN_BASE, BTN_SM_BASE, OUTLINE, FILLED, MENU_ICON, ICONS, type ActionVariant, type ActionIcon } from './buttonStyles'
 
 /**
  * Kompaktní řádková lišta akcí pro husté tabulky (výpis banky, seznam zaměstnanců).
@@ -23,6 +23,7 @@ import { BTN_SM_BASE, OUTLINE, FILLED, MENU_ICON, ICONS, type ActionVariant, typ
 export interface RowAction {
   key: string
   label: string
+  checked?: boolean
   icon?: ActionIcon
   variant?: ActionVariant   // default 'neutral'
   /** Nadpis skupiny v nabídce „…“: souvislé akce se stejnou skupinou jsou pod nadpisem, od ostatních je dělí čára. */
@@ -59,6 +60,8 @@ const props = withDefaults(defineProps<{
   iconOnly?: boolean
   /** Popisek spouštěče „…" — přebíjí obecné „Další akce". */
   menuLabel?: string
+  labeledTrigger?: ActionIcon
+  compactLabeledTrigger?: boolean
 }>(), {
   inlineCount: 2,
   iconOnly: false,
@@ -189,13 +192,18 @@ function navigateItem(a: RowAction, event: MouseEvent) {
 
 function runItem(a: RowAction) {
   if (a.disabled) return
-  close()
+  close(a.checked !== undefined || Boolean(props.labeledTrigger))
   if (a.run) a.run()
 }
 
 /** Spouštěč: šipka dolů/nahoru otevře nabídku rovnou na první/poslední položce. */
 function onTriggerKey(e: KeyboardEvent) {
-  if (e.key === 'ArrowDown') { e.preventDefault(); void openMenu(0) }
+  if (props.labeledTrigger && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault()
+    if (open.value) close(true)
+    else void openMenu(0)
+  }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); void openMenu(0) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); void openMenu(-1) }
 }
 
@@ -263,11 +271,24 @@ onBeforeUnmount(() => {
     </component>
 
     <button v-if="hasMenu" ref="triggerRef" type="button" @click.stop="toggle" @keydown="onTriggerKey"
-      :class="['cursor-pointer w-7 h-7 max-md:w-10 max-md:h-10 shrink-0 inline-flex items-center justify-center rounded-md ring-1 ring-inset transition-colors',
-               open ? 'bg-neutral-100 text-neutral-700 ring-neutral-400'
-                    : 'text-neutral-500 ring-neutral-300 hover:bg-neutral-100 hover:text-neutral-700']"
+      :class="labeledTrigger
+        ? [BTN_BASE, OUTLINE.neutral, 'shrink-0 bg-surface', compactLabeledTrigger && 'max-[375px]:px-2', open && 'bg-neutral-50 border-neutral-400']
+        : ['cursor-pointer w-7 h-7 max-md:w-10 max-md:h-10 shrink-0 inline-flex items-center justify-center rounded-md ring-1 ring-inset transition-colors',
+          open ? 'bg-neutral-100 text-neutral-700 ring-neutral-400'
+               : 'text-neutral-500 ring-neutral-300 hover:bg-neutral-100 hover:text-neutral-700']"
       aria-haspopup="menu" :aria-expanded="open" :title="triggerLabel" :aria-label="triggerLabel">
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path :d="DOTS" /></svg>
+      <template v-if="labeledTrigger">
+        <svg class="h-4 w-4" :class="{ 'max-[375px]:hidden': compactLabeledTrigger }"
+          viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[labeledTrigger]" />
+        </svg>
+        <span>{{ triggerLabel }}</span>
+        <svg class="h-3.5 w-3.5 transition-transform" :class="{ 'rotate-180': open, 'max-[375px]:hidden': compactLabeledTrigger }"
+          viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" />
+        </svg>
+      </template>
+      <svg v-else class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path :d="DOTS" /></svg>
     </button>
 
     <WorkspaceTeleport>
@@ -282,10 +303,12 @@ onBeforeUnmount(() => {
               <div v-if="segment.group" data-test="row-actions-group" aria-hidden="true"
                 class="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{{ segment.group }}</div>
             <component :is="menuTagOf(a)" v-for="a in segment.items" :key="a.key" v-bind="a.disabled ? { 'aria-disabled': 'true' } : attrsOf(a)"
-              data-menu-item role="menuitem" :tabindex="a.disabled ? -1 : 0"
+              data-menu-item :role="a.checked === undefined ? 'menuitem' : 'menuitemradio'" :aria-checked="a.checked"
+              :tabindex="a.disabled ? -1 : 0"
               :class="['w-full flex items-start gap-2.5 px-3 py-2 max-md:min-h-11 max-md:py-3 text-left',
-                       a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
-                       a.disabled ? 'opacity-70 cursor-default' : 'cursor-pointer']"
+                       a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : a.checked ? 'bg-primary-50 text-primary-700 font-medium' : 'text-neutral-700 hover:bg-neutral-50',
+                       a.disabled ? 'opacity-70 cursor-default' : 'cursor-pointer',
+                       a.checked !== undefined && 'focus-visible:outline-offset-[-2px]']"
               :title="a.title || undefined" :data-workspace-open="a.workspaceOpen" :data-action="a.key"
               @click.capture="navigateItem(a, $event)" @click="runItem(a)">
               <svg v-if="a.icon" :class="['w-4 h-4 mt-0.5 shrink-0', a.variant === 'danger' ? 'text-danger-600' : MENU_ICON[a.variant ?? 'neutral']]"
@@ -303,6 +326,9 @@ onBeforeUnmount(() => {
                   {{ a.disabledReason }}
                 </span>
               </span>
+              <svg v-if="a.checked" class="ml-auto mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" />
+              </svg>
             </component>
             </div>
           </template>

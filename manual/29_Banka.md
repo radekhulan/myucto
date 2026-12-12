@@ -200,7 +200,7 @@ U už zaúčtovaného pohybu máte dvojici **Přeúčtovat** a **Zrušit zaúčt
 | **Přeúčtovat** | otevře řádky existujícího zápisu k opravě a zapíše opravenou kontaci; pohyb zůstane zaúčtovaný | i v zamčeném nebo uzavřeném období (tam vznikne storno a nový zápis) |
 | **Zrušit zaúčtování** | zápis stornuje a pohyb vrátí nezaúčtovaný do fronty | jen když je období původního zápisu otevřené a nezamčené |
 
-Nad transakcemi v detailu výpisu můžete filtrovat **Zaúčtování: vše / Nezaúčtované / Zaúčtované** pohyby, filtr se kombinuje s filtrem stavu párování. V detailu výpisu i na záložkách **Všechny pohyby** a **K zaúčtování** seřadíte pohyby klikem na hlavičku sloupce (datum, částka, náš účet, VS, protistrana, faktura, stav). První klik řadí vzestupně, druhý sestupně, třetí vrátí výchozí pořadí. Řadí se celý seznam, ne jen načtená stránka, a pohyby bez hodnoty (bez VS, bez faktury) jsou vždy na konci. Na mobilu je místo hlaviček výběr **Řadit podle**.
+Nad transakcemi v detailu výpisu můžete filtrovat **Zaúčtování: vše / Nezaúčtované / Zaúčtované** pohyby, filtr se kombinuje s filtrem stavu párování. V detailu výpisu i na záložkách **Všechny pohyby** a **K zaúčtování** seřadíte pohyby klikem na hlavičku sloupce (datum, částka, náš účet, VS, protistrana, faktura, stav). První klik řadí vzestupně, druhý sestupně, třetí vrátí výchozí pořadí. Řadí se celý seznam, ne jen načtená stránka, a pohyby bez hodnoty (bez VS, bez faktury) jsou vždy na konci. Na mobilu otevřete **Filtry** a použijte **Řadit podle**.
 
 > [!TIP]
 > Poznámku k zaúčtovanému pohybu přidáte v nabídce **…** u pohybu volbou **Poznámka**. Ukládá se k zápisu v účetním deníku (viz [§ 29.13.13](#291313-automaticke-zauctovani-sparovanych-plateb-jen-podvojne-ucetnictvi)).
@@ -341,6 +341,12 @@ Protistranu lze vyhledat psaním do filtru. Nabídka ukazuje nejvýše 50 shod; 
 Měsíční výpis API skládá pohyby z jednotlivých stažení. Stažení s pohyby najdete v detailu měsíčního výpisu v nabídce **…** pod **Stažení z banky**. Zdrojový výpis, který přinesl duplicitu (například po opětovném připojení banky), smažete tlačítkem **Smazat zdrojový výpis**. Výpis se odpojí od měsíce, jeho vlastní pohyby se uvolní a smažou a měsíční výpis se přepočítá. Ostatní zdrojové výpisy zůstanou beze změny. Smazání se odmítne, když pohyb dokládá ještě jiný import.
 
 ### 29.13.3 Všechny pohyby
+
+Nabídka **Zobrazení** je v liště **Všech pohybů**, pohybů **K zaúčtování** i v části **Transakce** na bankovním výpisu. **Tabulka s formulářem** otevře u vybraného pohybu stejné akce jako v seznamu.
+Ruční párování v tomto pohledu probíhá přímo vedle seznamu. Na šířku celé oblasti
+ho rozbalí volba **Formulář**. Pohyb mezi položkami respektuje aktuální filtry.
+
+Tlačítkem **Změnit vzhled** přepnete detail pohybu, ruční párování, zaúčtování i rozúčtování. Rozepsané hodnoty se při přepnutí zachovají. Detail výpisu si pamatuje vlastní volbu.
 
 Záložka **Všechny pohyby** je společný přehled transakcí napříč výpisy, účty a roky. Má ji každá firma bez ohledu na způsob vedení účetnictví, stačí nahrané výpisy. Ukazuje i již spárované a ignorované pohyby. U každého řádku vidíte náš zdrojový účet, účet protistrany, výpis a párování. Firma s podvojným účetnictvím navíc vidí stav zaúčtování a protiúčet a na rozdíl od fronty **K zaúčtování** i zaúčtované pohyby. Filtr **Stav** nabízí stejné stavy párování jako detail výpisu. Pod **Nespárováno** jsou pouze pohyby čekající na fakturu; vlastní převody, mzdy a pohyby zaúčtované mimo saldokonto se vynechají. Filtr **Ignorováno** ukáže i dříve ignorované položky.
 

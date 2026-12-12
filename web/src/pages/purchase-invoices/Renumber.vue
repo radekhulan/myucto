@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { purchaseInvoicesApi, type PurchaseRenumberBasis, type PurchaseRenumberPlan } from '@/api/purchaseInvoices'
-import { renumberApi, type AgendaRenumberPlan, type RenumberAgenda } from '@/api/renumber'
+import { renumberApi, type AgendaRenumberPlan, type RenumberAgenda, type RenumberSelection } from '@/api/renumber'
+import { numberSeriesApi, type NumberSeriesKind, type NumberSeriesOption, type NumberSeriesScope } from '@/api/numberSeries'
 import { cashApi, type CashRegister } from '@/api/cash'
 import { apiErrorMessage } from '@/api/errors'
 import { formatDate } from '@/composables/useFormat'
@@ -11,6 +12,7 @@ import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { ICONS, btnFilled, disabledTitle } from '@/components/ui/buttonStyles'
+import { numberSeriesLabel } from '@/utils/numberSeries'
 
 /**
  * Přečíslování dokladů jednoho měsíce podle data. Záložky = agendy: přijaté doklady
@@ -40,12 +42,15 @@ interface ViewRow {
   taxDate?: string
   fallback?: boolean
   fromPeriod?: string | null
+  filedKhSection?: string
+  filedKhAggregatePeriod?: boolean
 }
 
 interface ViewPlan {
   changes: ViewRow[]
   kept: ViewRow[]
   blocked: ViewRow[]
+  hash?: string
 }
 
 const { t } = useI18n()
@@ -78,6 +83,27 @@ function selectTab(tab: Agenda): void {
 
 const now = new Date()
 const period = ref(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
+const periodTo = ref('')
+const seriesSelection = ref<number | 'all' | null>(null)
+const seriesOptions = ref<(NumberSeriesOption & { doc_kind: NumberSeriesKind; cashIncome: boolean })[]>([])
+const seriesChoices = computed(() => {
+  const labelCounts = new Map<string, number>()
+  const choices = seriesOptions.value.map(series => {
+    const name = numberSeriesLabel(t, series)
+    const template = series.template.replace('{PREFIX}', series.prefix ?? '').trim()
+    const example = series.next_preview?.trim()
+    const label = example
+      ? t('purchase_invoice.renumber.series_example', { name, number: example })
+      : (template ? `${name} (${template})` : name)
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+    return { id: series.id, label }
+  })
+  return choices.map(choice => ({
+    id: choice.id,
+    label: labelCounts.get(choice.label) === 1 ? choice.label : `${choice.label} · #${choice.id}`,
+  }))
+})
+const internalReceipts = ref(false)
 const plan = ref<ViewPlan | null>(null)
 const loading = ref(false)
 const running = ref(false)
@@ -99,6 +125,10 @@ const canRun = computed(() => !!plan.value && moves.value.length > 0 && plan.val
 const isPurchase = computed(() => agenda.value === 'purchase')
 const showKind = computed(() => agenda.value === 'purchase' || agenda.value === 'cash')
 const agendaGroup = computed(() => agenda.value === 'other_receivable' || agenda.value === 'other_payable' ? 'other' : agenda.value)
+const canSelectSeries = computed(() => isPurchase.value || agenda.value === 'cash' || agenda.value === 'internal')
+const cashIncome = computed(() => agenda.value === 'cash' && seriesOptions.value.some(option => option.id === seriesSelection.value && option.cashIncome))
+const validRange = computed(() => /^\d{4}-\d{2}$/.test(period.value)
+  && (!periodTo.value || (/^\d{4}-\d{2}$/.test(periodTo.value) && periodTo.value >= period.value)))
 
 function docLink(id: number): string {
   switch (agenda.value) {
@@ -117,9 +147,11 @@ function fromPurchase(p: PurchaseRenumberPlan): ViewPlan {
     newNumber: r.new_varsymbol ?? '', changed: !!r.changed, reason: r.reason ?? '',
     issued: r.issue_date, received: r.received_at, taxDate: r.tax_date, fallback: !!r.date_fallback,
     fromPeriod: r.from_period ?? null,
+    filedKhSection: r.filed_kh_section,
+    filedKhAggregatePeriod: r.filed_kh_aggregate_period,
   }))
   dateBasis.value = p.date_basis
-  return { changes: map(p.changes), kept: map(p.kept), blocked: map(p.blocked) }
+  return { changes: map(p.changes), kept: map(p.kept), blocked: map(p.blocked), hash: p.plan_hash }
 }
 
 /** Období čísla jiného měsíce: 209907 → 07/2099, u roční řady jen rok. */
@@ -128,7 +160,11 @@ function periodLabel(p: string): string {
 }
 
 function movedNote(r: ViewRow): string {
-  return r.fromPeriod != null && r.changed ? t('purchase_invoice.renumber.moved_from', { period: periodLabel(r.fromPeriod) }) : ''
+  const notes = []
+  if (r.fromPeriod != null && r.changed) notes.push(t('purchase_invoice.renumber.moved_from', { period: periodLabel(r.fromPeriod) }))
+  if (r.filedKhSection) notes.push(t('purchase_invoice.renumber.filed_kh', { section: r.filedKhSection }))
+  else if (r.filedKhAggregatePeriod) notes.push(t('purchase_invoice.renumber.filed_kh_aggregate'))
+  return notes.join(' · ')
 }
 
 const hasMoves = computed(() => isPurchase.value && (plan.value?.changes ?? []).some(c => movedNote(c) !== ''))
@@ -139,7 +175,44 @@ function fromAgenda(p: AgendaRenumberPlan): ViewPlan {
     kind: r.doc_type ? t(`cash.type.${r.doc_type}_short`) : '', number: r.number,
     newNumber: r.new_number ?? '', changed: !!r.changed, reason: r.reason ?? '',
   }))
-  return { changes: map(p.changes), kept: map(p.kept), blocked: map(p.blocked) }
+  return { changes: map(p.changes), kept: map(p.kept), blocked: map(p.blocked), hash: p.plan_hash }
+}
+
+let seriesRequest = 0
+async function loadSeriesOptions() {
+  const request = ++seriesRequest
+  seriesOptions.value = []
+  const scopes: NumberSeriesScope[] = []
+  if (agenda.value === 'purchase') scopes.push({ module: 'purchase-invoices' })
+  if (agenda.value === 'internal') scopes.push({ module: 'internal-documents' })
+  if (agenda.value === 'cash' && registerId.value !== null) {
+    scopes.push({ module: 'cash-documents', docType: 'out', registerId: registerId.value },
+      { module: 'cash-documents', docType: 'in', registerId: registerId.value })
+  }
+  try {
+    const options = await Promise.all(scopes.map(async scope => {
+      const { kind, series } = await numberSeriesApi.options(scope, true)
+      const cashIncome = scope.module === 'cash-documents' && scope.docType === 'in'
+      return series.map(row => ({ ...row, doc_kind: kind, cashIncome }))
+    }))
+    if (request === seriesRequest) seriesOptions.value = options.flat()
+  } catch (e) {
+    if (request === seriesRequest) toast.error(apiErrorMessage(e))
+  }
+}
+
+function selection(hash?: string): RenumberSelection | undefined {
+  if (!periodTo.value && seriesSelection.value === null) return undefined
+  return {
+    period_to: periodTo.value || period.value,
+    number_series_id: typeof seriesSelection.value === 'number' ? seriesSelection.value : undefined,
+    plan_hash: hash,
+  }
+}
+
+function agendaScope(hash?: string) {
+  return { register_id: registerId.value ?? undefined, ...selection(hash), plan_hash: hash,
+    internal_receipts: cashIncome.value && internalReceipts.value ? 1 as const : undefined }
 }
 
 async function ensureRegisters(): Promise<void> {
@@ -155,17 +228,23 @@ async function ensureRegisters(): Promise<void> {
 
 async function fetchPlan(): Promise<ViewPlan | null> {
   const a = agenda.value
-  if (a === 'purchase') return fromPurchase(await purchaseInvoicesApi.renumberPreview(period.value, dateBasis.value ?? undefined))
+  if (a === 'purchase') {
+    const scope = selection()
+    return fromPurchase(scope
+      ? await purchaseInvoicesApi.renumberPreview(period.value, dateBasis.value ?? undefined, scope)
+      : await purchaseInvoicesApi.renumberPreview(period.value, dateBasis.value ?? undefined))
+  }
   if (a === 'cash' && registerId.value === null) return null
-  return fromAgenda(await renumberApi.preview(a, period.value, { register_id: registerId.value ?? undefined }))
+  return fromAgenda(await renumberApi.preview(a, period.value, agendaScope()))
 }
 
 let seq = 0
 async function load(): Promise<void> {
-  if (!/^\d{4}-\d{2}$/.test(period.value) || !tabs.value.length) return
   const mine = ++seq
-  loading.value = true
   plan.value = null
+  loading.value = false
+  if (!validRange.value || !tabs.value.length) return
+  loading.value = true
   try {
     if (agenda.value === 'cash') await ensureRegisters()
     const result = await fetchPlan()
@@ -182,23 +261,33 @@ async function load(): Promise<void> {
 
 async function run(): Promise<void> {
   if (!canRun.value || running.value) return
-  if (!confirm(t('purchase_invoice.renumber.confirm', { count: moves.value.length, period: period.value }))) return
+  const range = periodTo.value && periodTo.value !== period.value ? `${period.value} – ${periodTo.value}` : period.value
+  if (!confirm(t('purchase_invoice.renumber.confirm', { count: moves.value.length, period: range }))) return
   running.value = true
   try {
     const a = agenda.value
+    const scope = selection(plan.value?.hash) ?? (plan.value?.hash ? { plan_hash: plan.value.hash } : undefined)
     const result = a === 'purchase'
-      ? await purchaseInvoicesApi.renumber(period.value, dateBasis.value ?? undefined)
-      : await renumberApi.renumber(a, period.value, { register_id: registerId.value ?? undefined })
+      ? (scope ? await purchaseInvoicesApi.renumber(period.value, dateBasis.value ?? undefined, scope)
+        : await purchaseInvoicesApi.renumber(period.value, dateBasis.value ?? undefined))
+      : await renumberApi.renumber(a, period.value, agendaScope(plan.value?.hash))
     toast.success(t('purchase_invoice.renumber.done', { count: result.renumbered }))
     plan.value = await fetchPlan()
   } catch (e) {
     toast.error(apiErrorMessage(e))
+    void load()
   } finally {
     running.value = false
   }
 }
 
-watch([period, agenda, registerId], () => { void load() }, { immediate: true })
+watch([agenda, registerId, () => supplierStore.currentSupplier?.id], () => {
+  seriesSelection.value = null
+  internalReceipts.value = false
+  void loadSeriesOptions()
+}, { immediate: true })
+watch(seriesSelection, () => { internalReceipts.value = false })
+watch([period, periodTo, agenda, registerId, seriesSelection, internalReceipts], () => { void load() }, { immediate: true })
 </script>
 
 <template>
@@ -206,11 +295,17 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
     <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
       <div>
         <h1 class="text-2xl font-semibold">{{ tabs.length <= 1 && isPurchase ? t('purchase_invoice.renumber.title') : t('purchase_invoice.renumber.page_title') }}</h1>
-        <p class="text-sm text-neutral-500 mt-0.5 max-w-3xl">{{ t('purchase_invoice.renumber.not_offered') }}</p>
       </div>
     </div>
 
-    <nav v-if="tabs.length > 1" class="flex flex-wrap gap-1 border-b border-neutral-200 mb-4" role="tablist"
+    <label v-if="tabs.length > 1" class="renumber-agenda-picker mb-4 min-w-0 space-y-1 text-sm font-medium">
+      <span class="block">{{ t('purchase_invoice.renumber.tabs.label') }}</span>
+      <select :value="agenda" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3" data-test="renumber-agenda-picker"
+        @change="selectTab(($event.target as HTMLSelectElement).value as Agenda)">
+        <option v-for="tab in tabs" :key="tab" :value="tab">{{ t(`purchase_invoice.renumber.tabs.${tab}`) }}</option>
+      </select>
+    </label>
+    <nav v-if="tabs.length > 1" class="renumber-tabs flex flex-wrap gap-1 border-b border-neutral-200 mb-4" role="tablist"
       :aria-label="t('purchase_invoice.renumber.tabs.label')" data-test="renumber-tabs">
       <button v-for="tab in tabs" :key="tab" type="button" role="tab" :aria-selected="agenda === tab"
         :data-test="`renumber-tab-${tab}`"
@@ -223,10 +318,6 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
       </button>
     </nav>
 
-    <p class="text-sm text-neutral-500 mb-4 max-w-3xl" data-test="renumber-intro">
-      {{ isPurchase ? t('purchase_invoice.renumber.intro') : t(`purchase_invoice.renumber.agenda_intro.${agenda}`) }}
-    </p>
-
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4 p-4 space-y-3">
       <div class="flex flex-wrap items-end gap-3">
         <div>
@@ -234,20 +325,36 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
             {{ isPurchase ? t(`purchase_invoice.renumber.period_by_basis.${dateBasis ?? 'issue'}`) : t(`purchase_invoice.renumber.period_by.${agendaGroup}`) }}
           </label>
           <input id="renumber-period" v-model="period" type="month" data-test="renumber-period"
-            class="h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface" />
+            :disabled="running" class="h-10 max-w-full px-3 border border-neutral-300 rounded-md text-sm bg-surface" />
+        </div>
+        <div>
+          <label for="renumber-period-to" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('purchase_invoice.renumber.period_to') }}</label>
+          <input id="renumber-period-to" v-model="periodTo" type="month" :min="period" :disabled="running" data-test="renumber-period-to"
+            class="h-10 max-w-full px-3 border border-neutral-300 rounded-md text-sm bg-surface" />
         </div>
         <div v-if="isPurchase">
           <label class="block text-sm font-medium text-neutral-700 mb-1" for="renumber-basis">{{ t('purchase_invoice.renumber.basis') }}</label>
-          <select id="renumber-basis" v-model="dateBasis" data-test="renumber-basis" :disabled="dateBasis === null"
+          <select id="renumber-basis" v-model="dateBasis" data-test="renumber-basis" :disabled="dateBasis === null || running"
             class="h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface min-w-48" @change="load()">
             <option v-for="b in bases" :key="b" :value="b">{{ t(`purchase_invoice.renumber.basis_option.${b}`) }}</option>
           </select>
         </div>
-        <div v-if="agenda === 'cash'">
+        <div v-if="agenda === 'cash'" class="min-w-0 max-w-full">
           <label class="block text-sm font-medium text-neutral-700 mb-1" for="renumber-register">{{ t('purchase_invoice.renumber.register') }}</label>
-          <select id="renumber-register" v-model="registerId" data-test="renumber-register"
-            class="h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface min-w-48">
+          <select id="renumber-register" v-model="registerId" data-test="renumber-register" :disabled="running"
+            class="h-10 min-w-0 max-w-full px-3 border border-neutral-300 rounded-md text-sm bg-surface sm:min-w-48">
             <option v-for="r in registers" :key="r.id" :value="r.id">{{ r.name }}</option>
+          </select>
+        </div>
+        <div v-if="canSelectSeries" class="min-w-0 max-w-full">
+          <label for="renumber-series" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('purchase_invoice.renumber.series_label') }}</label>
+          <select id="renumber-series" v-model="seriesSelection" :disabled="running" data-test="renumber-series"
+            class="h-10 max-w-full px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+            <option :value="null">{{ t('purchase_invoice.renumber.series_default') }}</option>
+            <option value="all">{{ t('purchase_invoice.renumber.series_all') }}</option>
+            <optgroup v-if="seriesChoices.length" :label="t('purchase_invoice.renumber.series_specific')">
+              <option v-for="s in seriesChoices" :key="s.id" :value="s.id">{{ s.label }}</option>
+            </optgroup>
           </select>
         </div>
         <button type="button" :class="btnFilled('warning')" class="whitespace-nowrap" data-test="renumber-run"
@@ -257,10 +364,20 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
           {{ t('purchase_invoice.renumber.run', { count: moves.length }) }}
         </button>
       </div>
-      <p v-if="isPurchase" class="text-xs text-neutral-500" data-test="renumber-basis-hint">{{ t('purchase_invoice.renumber.basis_hint') }}</p>
-      <p class="text-xs text-neutral-500">
-        {{ isPurchase ? t('purchase_invoice.renumber.tax_note') : t(`purchase_invoice.renumber.agenda_note.${agendaGroup}`) }}
-      </p>
+      <p v-if="!validRange && periodTo" class="text-sm text-danger-700" role="status">{{ t('purchase_invoice.renumber.period_invalid') }}</p>
+      <label v-if="cashIncome" class="flex cursor-pointer items-start gap-2 text-sm text-neutral-700">
+        <input v-model="internalReceipts" type="checkbox" :disabled="running" class="mt-0.5 shrink-0 rounded" data-test="renumber-internal-receipts" />
+        {{ t('purchase_invoice.renumber.internal_receipts') }}
+      </label>
+      <details class="border-t border-neutral-200 pt-2 text-sm text-neutral-600">
+        <summary class="w-fit cursor-pointer py-1 font-medium">{{ t('purchase_invoice.renumber.rules') }}</summary>
+        <div class="mt-1 max-w-prose space-y-2">
+          <p data-test="renumber-intro">{{ isPurchase ? t('purchase_invoice.renumber.intro') : t(`purchase_invoice.renumber.agenda_intro.${agenda}`) }}</p>
+          <p v-if="isPurchase" data-test="renumber-basis-hint">{{ t('purchase_invoice.renumber.basis_hint') }}</p>
+          <p>{{ isPurchase ? t('purchase_invoice.renumber.tax_note') : t(`purchase_invoice.renumber.agenda_note.${agendaGroup}`) }}</p>
+          <p>{{ t('purchase_invoice.renumber.not_offered') }}</p>
+        </div>
+      </details>
     </div>
 
     <p v-if="agenda === 'cash' && registersLoaded && !registers.length" class="text-sm text-neutral-500 mb-4">
@@ -287,7 +404,7 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
       </p>
       <p v-else class="text-sm text-neutral-700 mb-2">{{ t('purchase_invoice.renumber.changes_count', { count: moves.length }) }}</p>
 
-      <div v-if="plan.changes.length" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
+      <div v-if="plan.changes.length" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-x-auto mb-4">
         <table class="hidden md:table w-full text-sm" data-test="renumber-table">
           <thead class="bg-neutral-50 text-neutral-500 text-xs">
             <tr>
@@ -328,7 +445,7 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
             </tr>
           </tbody>
         </table>
-        <ul class="md:hidden divide-y divide-neutral-100">
+        <ul class="md:hidden divide-y divide-neutral-100 [overflow-wrap:anywhere]">
           <li v-for="c in plan.changes" :key="c.id" class="p-3 text-sm" :class="c.changed ? '' : 'text-neutral-400'">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <span class="font-medium">{{ c.party }}</span>
@@ -344,7 +461,7 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
         </ul>
       </div>
 
-      <div v-if="plan.kept.length" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden" data-test="renumber-kept">
+      <div v-if="plan.kept.length" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-x-auto" data-test="renumber-kept">
         <button type="button" class="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-neutral-50"
           :aria-expanded="keptOpen" @click="keptOpen = !keptOpen">
           <span>
@@ -384,7 +501,7 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
               </tr>
             </tbody>
           </table>
-          <ul class="md:hidden divide-y divide-neutral-100 border-t border-neutral-200">
+          <ul class="md:hidden divide-y divide-neutral-100 border-t border-neutral-200 [overflow-wrap:anywhere]">
             <li v-for="k in plan.kept" :key="k.id" class="p-3 text-sm text-neutral-600">
               <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <span class="font-medium">{{ k.party }}</span>
@@ -399,3 +516,11 @@ watch([period, agenda, registerId], () => { void load() }, { immediate: true })
     </template>
   </div>
 </template>
+
+<style scoped>
+.renumber-agenda-picker { display: none; }
+@container workspace (max-width: 45rem) {
+  .renumber-tabs { display: none; }
+  .renumber-agenda-picker { display: block; }
+}
+</style>

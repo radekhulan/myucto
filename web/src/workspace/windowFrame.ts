@@ -18,6 +18,7 @@ import { installFrameNavigation, internalAnchorNavigation, type FrameHistoryStat
 import { windowContextKey } from '@/workspace/windowContext'
 import { setWindowVisible } from '@/workspace/windowActivity'
 import { installWindowDataRefresh } from '@/workspace/windowDataRefresh'
+import { documentWorkLinks } from '@/composables/useDocumentWorkEditor'
 import WindowStaleNotice from '@/components/workspace/WindowStaleNotice.vue'
 import Toaster from '@/components/Toaster.vue'
 import WebAuthnCeremonyPrompt from '@/components/WebAuthnCeremonyPrompt.vue'
@@ -163,6 +164,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
   let routeMessageQueued = false
   let lastRouteMessage: { fullPath: string; title: string; subtitle: string | null; canGoBack: boolean; canGoForward: boolean } | undefined
   let frameHistory: FrameHistoryState | undefined
+  let restoreTask = Promise.resolve()
   const viewKey = ref(0)
   const dataRefresh = installWindowDataRefresh({
     path: () => router.currentRoute.value.path,
@@ -288,7 +290,18 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     if (state.invalidation?.supplierId === frame.supplierId) window.dispatchEvent(new CustomEvent('myucto:window-data-changed', { detail: state.invalidation }))
     if (state.refreshAuth) void auth.refresh()
     if (state.history) router.go(state.history)
-    if (state.navigateTo) void router.push(state.navigateTo)
+    if (state.navigateTo) {
+      const request = state.restoreRequest
+      const destination = state.navigateTo
+      if (request === undefined) void router.push(destination)
+      else {
+        const report = () => postWindowFrameMessage({
+          type: 'myucto-window-restored', id: frame.id, request, fullPath: router.currentRoute.value.fullPath,
+        })
+        restoreTask = restoreTask.then(() => frameHistory ? frameHistory.restore(destination) : router.replace(destination))
+          .then(report, report)
+      }
+    }
   })
 
   window.addEventListener('keydown', (event) => {
@@ -326,6 +339,13 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     // je celá aplikace v iframe, takže okno navíc vzniká jen na výslovný pokyn
     // (Ctrl/Shift+klik, „Otevřít vedle"); jinak se okna hromadila a pollovala.
     if (!navigation.newPane && !navigation.placement) {
+      const local = event.target instanceof Element
+        ? event.target.closest('[data-document-work-editor]') : null
+      const navigate = local && documentWorkLinks.get(local)
+      if (navigate) {
+        navigate(navigation.to)
+        return
+      }
       void router.push(navigation.to)
       return
     }

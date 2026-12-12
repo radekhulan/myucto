@@ -93,6 +93,7 @@ export function bankConnectionErrorMessage(error: unknown, t: (key: string, para
     payment_order_items_not_payable: 'payable', payment_order_date_expired: 'date', payment_order_no_longer_payable: 'no_longer_payable',
     payment_submission_unavailable: 'payment_unavailable',
     payment_order_not_domestic: 'not_domestic', payment_order_invalid: 'order_invalid', payment_order_changed: 'order_changed',
+    payment_order_vat_review_required: 'vat_review_required',
     payment_order_too_many_items: 'too_many_items', payment_order_account_mismatch: 'account',
     payment_execution_date_too_early: 'date', payment_execution_date_too_far: 'date_too_far',
     csas_payments_scope_missing: 'csas_scope', csas_shared_consent_unavailable: 'csas_shared_consent', csas_mass_authorization_forbidden: 'csas_mass_authorization',

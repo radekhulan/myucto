@@ -69,6 +69,7 @@ describe('linesToPairs', () => {
   it('M : N bez shody a nevyrovnaný zápis nepáruje', () => {
     expect(linesToPairs([l('501', 'debit', 100), l('502', 'debit', 50), l('321', 'credit', 80), l('325', 'credit', 70)])).toBeNull()
     expect(linesToPairs([l('311', 'debit', 100), l('602', 'credit', 90)])).toBeNull()
+    expect(linesToPairs([l('501', 'debit', 100), l('502', 'debit', 100), l('321', 'credit', 100), l('325', 'credit', 100)])).toBeNull()
     expect(linesToPairs([])).toBeNull()
   })
 

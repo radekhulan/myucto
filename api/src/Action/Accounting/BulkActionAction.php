@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Action\Accounting;
 
 use MyInvoice\Http\InvoiceListFilters;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -346,7 +347,12 @@ final class BulkActionAction
         if ($target === 'journal_entry') {
             $result = $this->journal->bulkSelection($scoped, $supplierId, $limit);
         } elseif ($target === 'bank_transaction') {
-            $result = $this->bankMovements->listIds($supplierId, $query, ($query['scope'] ?? '') === 'unposted' ? 'unposted' : 'all', $limit);
+            try {
+                $documentQuery = DocumentListQuery::fromRequest($scoped, DocumentListQuery::BANK, $this->dimensions);
+            } catch (\InvalidArgumentException $e) {
+                throw new BulkActionException('validation_failed', $e->getMessage(), 422);
+            }
+            $result = $this->bankMovements->listIds($supplierId, $query, ($query['scope'] ?? '') === 'unposted' ? 'unposted' : 'all', $limit, $documentQuery);
         } else {
             $filters = $target === 'invoice' ? InvoiceListFilters::issued($scoped, $this->dimensions) : InvoiceListFilters::purchase($scoped, $this->dimensions);
             if (is_string($filters)) {

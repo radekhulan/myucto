@@ -436,6 +436,7 @@ final class DynamicRolesMigrationRuntimeTest extends TestCase
                 '2332_accrual_agenda_permissions.sql',
                 '2371_company_messages.sql',
                 '2372_company_message_archives.sql',
+                '2426_portfolio_agendas.sql',
             ]),
         ];
         $env = getenv();

@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   agendaPreview: vi.fn(),
   agendaRenumber: vi.fn(),
   listRegisters: vi.fn(),
+  numberSeriesOptions: vi.fn(),
   replace: vi.fn(),
   writable: new Set<string>(),
   query: {} as Record<string, string>,
@@ -21,6 +22,7 @@ vi.mock('@/api/renumber', () => ({
   renumberApi: { preview: m.agendaPreview, renumber: m.agendaRenumber },
 }))
 vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: m.listRegisters } }))
+vi.mock('@/api/numberSeries', () => ({ numberSeriesApi: { options: m.numberSeriesOptions } }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: () => 'chyba' }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v }))
@@ -91,6 +93,7 @@ describe('Renumber', () => {
     m.purchasePreview.mockResolvedValue(emptyPlan)
     m.agendaPreview.mockResolvedValue(emptyPlan)
     m.listRegisters.mockResolvedValue([{ id: 7, name: 'Hlavní', is_default: true }, { id: 8, name: 'Vedlejší', is_default: false }])
+    m.numberSeriesOptions.mockResolvedValue({ kind: 'purchase', series: [] })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
@@ -188,6 +191,33 @@ describe('Renumber', () => {
 
     expect(wrapper.find('[data-test="renumber-col-taxDate"]').text()).toBe('purchase_invoice.renumber.col_tax_date')
     expect(wrapper.find('[data-test="renumber-fallback"]').text()).toBe('purchase_invoice.renumber.fallback.tax')
+  })
+
+  it('rozliší převedené řady bez názvu a použije vybrané ID v náhledu', async () => {
+    m.writable = new Set(['purchase_invoices'])
+    m.numberSeriesOptions.mockResolvedValue({
+      kind: 'purchase',
+      series: [
+        { id: 31, label: '', name: '', storage: 'legacy', prefix: 'PF', template: '{PREFIX}{YY}{MM}{CCC}' },
+        { id: 32, label: '', name: ' ', storage: 'legacy', prefix: 'PF', template: '{PREFIX}{YY}{MM}{CCC}' },
+        { id: 33, label: 'Dovoz', name: 'Dovoz', storage: 'native', prefix: null, template: 'D-{YY}-{CCC}', next_preview: 'D-99-001' },
+      ],
+    })
+    const wrapper = mount(Renumber)
+    await flushPromises()
+
+    const select = wrapper.get('[data-test="renumber-series"]')
+    expect(select.findAll('optgroup option').map(option => option.text())).toEqual([
+      'number_series.kinds.purchase (PF{YY}{MM}{CCC}) · #31',
+      'number_series.kinds.purchase (PF{YY}{MM}{CCC}) · #32',
+      'purchase_invoice.renumber.series_example:{"name":"Dovoz","number":"D-99-001"}',
+    ])
+
+    await select.setValue('32')
+    await flushPromises()
+    expect(m.purchasePreview).toHaveBeenLastCalledWith(expect.any(String), 'issue', {
+      period_to: expect.any(String), number_series_id: 32,
+    })
   })
 
   it('přijaté doklady: doklad s číslem jiného měsíce má poznámku o přesunu a dialog vysvětlí nastavení', async () => {

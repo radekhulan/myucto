@@ -1326,7 +1326,11 @@
         "2420_invoice_import_pairing_symbol.sql",
         "2421_property_group_kind_marital_foreign.sql",
         "2422_nonprofit_tax_draft_carry_proposals.sql",
-        "2423_mobile_oidc_unlinked_identities.sql"
+        "2423_mobile_oidc_unlinked_identities.sql",
+        "2424_purchase_vat_registry.sql",
+        "2425_document_list_amount_indexes.sql",
+        "2426_portfolio_agendas.sql",
+        "2427_scheduled_journal_pair_conversion.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4162,6 +4166,7 @@
                 "idx_bt_card_last4": "BTREE (card_last4, posted_at)",
                 "idx_bt_match": "BTREE (matched_invoice_id)",
                 "idx_bt_statement": "BTREE (statement_id)",
+                "idx_bt_statement_amount": "BTREE (statement_id, amount)",
                 "idx_bt_status": "BTREE (match_status, posted_at)",
                 "idx_bt_vs": "BTREE (variable_symbol)",
                 "uq_bank_transaction_statement_id": "UNIQUE BTREE (statement_id, id)",
@@ -4374,6 +4379,7 @@
                 "invoice_payment_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "issue_date": "date NOT NULL",
                 "journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "list_signed_amount": "decimal(15,2) NULL DEFAULT NULL VIRTUAL GENERATED AS (case when `doc_type` = 'in' then `total_amount` else -`total_amount` end)",
                 "number_series_id": "int(10) unsigned NULL DEFAULT NULL",
                 "partner_dic": "varchar(20) NULL DEFAULT NULL",
                 "partner_ic": "varchar(20) NULL DEFAULT NULL",
@@ -4404,6 +4410,7 @@
                 "idx_cashdoc_purchase": "BTREE (purchase_invoice_id)",
                 "idx_cashdoc_register_date": "BTREE (register_id, issue_date)",
                 "idx_cashdoc_supplier_external_barcode": "BTREE (supplier_id, external_barcode)",
+                "idx_cashdoc_supplier_list_signed_amount": "BTREE (supplier_id, list_signed_amount)",
                 "idx_cashdoc_supplier_status": "BTREE (supplier_id, status, issue_date)",
                 "uq_cash_document_supplier_id": "UNIQUE BTREE (supplier_id, id)",
                 "uq_cashdoc_supplier_number": "UNIQUE BTREE (supplier_id, doc_number)"
@@ -7920,6 +7927,7 @@
                 "fk_internal_document_partner": "BTREE (partner_id)",
                 "fk_internal_document_posted_by": "BTREE (posted_by)",
                 "fk_internal_document_updated_by": "BTREE (updated_by)",
+                "idx_internal_document_amount": "BTREE (supplier_id, amount)",
                 "idx_internal_document_date": "BTREE (supplier_id, document_date, id)",
                 "idx_internal_document_number_series": "BTREE (supplier_id, number_series_id, entry_date)",
                 "idx_internal_document_partner": "BTREE (supplier_id, partner_id, document_date)",
@@ -8402,6 +8410,7 @@
                 "idx_inv_supplier_efftax": "BTREE (supplier_id, effective_tax_date)",
                 "idx_inv_supplier_import_ext": "BTREE (supplier_id, import_ext_ref)",
                 "idx_inv_supplier_issue": "BTREE (supplier_id, issue_date)",
+                "idx_inv_supplier_list_amount": "BTREE (supplier_id, total_with_vat)",
                 "idx_inv_supplier_pairing_symbol": "BTREE (supplier_id, advance_pairing_symbol)",
                 "idx_inv_supplier_parent": "BTREE (supplier_id, parent_invoice_id)",
                 "idx_inv_supplier_payment_vs": "BTREE (supplier_id, payment_variable_symbol)",
@@ -9201,6 +9210,7 @@
                 "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "date_from": "date NULL DEFAULT NULL",
                 "date_to": "date NULL DEFAULT NULL",
+                "entry_form_change_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "error": "varchar(255) NULL DEFAULT NULL",
                 "finished_at": "datetime NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
@@ -9212,9 +9222,11 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "idx_jpcr_created_by": "BTREE (created_by)",
+                "idx_jpcr_form_change": "BTREE (entry_form_change_id)",
                 "idx_jpcr_supplier": "BTREE (supplier_id, id)"
             },
             "foreign_keys": {
+                "fk_jpcr_form_change": "(entry_form_change_id) -> accounting_entry_form_history (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_jpcr_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_jpcr_user": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
             },
@@ -12670,7 +12682,9 @@
                 "specific_symbol": "varchar(10) NULL DEFAULT NULL",
                 "tax_advance_schedule_id": "int(10) unsigned NULL DEFAULT NULL",
                 "tax_submission_id": "int(10) unsigned NULL DEFAULT NULL",
-                "variable_symbol": "varchar(10) NULL DEFAULT NULL"
+                "variable_symbol": "varchar(10) NULL DEFAULT NULL",
+                "vat_risk_confirmed": "tinyint(1) NOT NULL DEFAULT 0",
+                "vat_security_payment": "tinyint(1) NOT NULL DEFAULT 0"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
@@ -23309,6 +23323,55 @@
                 "protocol": "`protocol` is null or json_valid(`protocol`)"
             }
         },
+        "portfolio_agenda_periods": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "agenda_code": "varchar(32) NOT NULL",
+                "cadence": "enum('monthly','quarterly','yearly') NOT NULL",
+                "deadline_override": "date NULL DEFAULT NULL",
+                "deadline_reason": "varchar(255) NULL DEFAULT NULL",
+                "manual_status": "enum('waiting','in_progress','ready','submitted','done') NULL DEFAULT NULL",
+                "note": "varchar(1000) NULL DEFAULT NULL",
+                "period_start": "date NOT NULL",
+                "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, agenda_code, period_start, cadence)",
+                "idx_portfolio_agenda_period_range": "BTREE (supplier_id, period_start)"
+            },
+            "foreign_keys": {
+                "fk_portfolio_agenda_period_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "portfolio_agenda_rules": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "agenda_code": "varchar(32) NOT NULL",
+                "cadence": "enum('monthly','quarterly','yearly') NOT NULL",
+                "default_deadline_days": "smallint(5) unsigned NULL DEFAULT NULL",
+                "effective_from": "date NOT NULL",
+                "enabled": "tinyint(1) NOT NULL DEFAULT 1",
+                "reminder_days": "tinyint(3) unsigned NOT NULL DEFAULT 7",
+                "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, agenda_code, effective_from)"
+            },
+            "foreign_keys": {
+                "fk_portfolio_agenda_rule_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_portfolio_agenda_default_deadline": "`default_deadline_days` is null or `default_deadline_days` between 1 and 365",
+                "chk_portfolio_agenda_reminder": "`reminder_days` <= 60"
+            }
+        },
         "posting_rules": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -25522,6 +25585,7 @@
                 "is_fixed_asset": "tinyint(1) NOT NULL DEFAULT 0",
                 "issue_date": "date NOT NULL",
                 "language": "enum('cs','en') NOT NULL DEFAULT 'cs'",
+                "list_tax_date": "date NULL DEFAULT NULL VIRTUAL GENERATED AS (coalesce(`tax_date`,`issue_date`))",
                 "note_above_items": "text NULL DEFAULT NULL",
                 "note_below_items": "text NULL DEFAULT NULL",
                 "number_series_id": "int(10) unsigned NULL DEFAULT NULL",
@@ -25542,6 +25606,7 @@
                 "payment_method": "enum('bank_transfer','direct_debit','card','cash','cash_on_delivery','offset','other') NOT NULL DEFAULT 'bank_transfer'",
                 "payment_method_source": "enum('default','vendor','ai','manual') NOT NULL DEFAULT 'default'",
                 "payment_ordered_at": "timestamp NULL DEFAULT NULL",
+                "payment_registry_check": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "payment_variable_symbol": "varchar(20) NULL DEFAULT NULL",
                 "payment_variable_symbol_match_key": "varchar(20) NULL DEFAULT NULL STORED GENERATED AS (nullif(trim(leading '0' from regexp_replace(`payment_variable_symbol`,'[^0-9]','')),''))",
                 "pdf_hash": "char(64) NULL DEFAULT NULL",
@@ -25607,6 +25672,8 @@
                 "idx_pi_supplier_approval": "BTREE (supplier_id, approval_status)",
                 "idx_pi_supplier_external_barcode": "BTREE (supplier_id, external_barcode)",
                 "idx_pi_supplier_issue": "BTREE (supplier_id, issue_date)",
+                "idx_pi_supplier_list_amount": "BTREE (supplier_id, total_with_vat)",
+                "idx_pi_supplier_list_tax_date": "BTREE (supplier_id, list_tax_date)",
                 "idx_pi_supplier_payment_vs_key": "BTREE (supplier_id, payment_variable_symbol_match_key)",
                 "idx_pi_supplier_pdf_issue": "BTREE (supplier_id, pdf_path, issue_date)",
                 "idx_pi_supplier_source_issue": "BTREE (supplier_id, source_format, source_path, issue_date)",
@@ -25640,6 +25707,7 @@
                 "chk_purchase_settled_outside": "`settled_outside_amount` >= 0",
                 "extraction_review": "json_valid(`extraction_review`)",
                 "own_snapshot": "json_valid(`own_snapshot`)",
+                "payment_registry_check": "json_valid(`payment_registry_check`)",
                 "vat_overrides": "json_valid(`vat_overrides`)",
                 "vendor_snapshot": "json_valid(`vendor_snapshot`)"
             }

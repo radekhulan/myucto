@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { accountingApi, type PairConversionRun } from '@/api/accounting'
@@ -33,7 +33,7 @@ const run = ref<PairConversionRun | null>(null)
 const starting = ref(false)
 const error = ref('')
 let timer: ReturnType<typeof setTimeout> | null = null
-let disposed = false
+let generation = 0
 
 const running = computed(() => starting.value || run.value?.status === 'queued' || run.value?.status === 'running')
 const counts = computed(() => run.value?.counts ?? null)
@@ -49,13 +49,23 @@ const sample = computed(() => run.value?.sample ?? [])
 function stopPolling() {
   if (timer) { clearTimeout(timer); timer = null }
 }
-onBeforeUnmount(() => { disposed = true; stopPolling() })
+function reset() {
+  generation++
+  stopPolling()
+  starting.value = false
+  error.value = ''
+  run.value = null
+  emit('reset')
+}
 
-async function poll(id: number) {
-  if (disposed) return
+watch([() => props.dateFrom, () => props.dateTo], reset)
+onBeforeUnmount(() => { generation++; stopPolling() })
+
+async function poll(id: number, request: number) {
+  if (request !== generation) return
   try {
     const next = await accountingApi.getPairConversion(id)
-    if (disposed) return
+    if (request !== generation) return
     run.value = next
     if (next.status === 'done') {
       emit('ready', next.id)
@@ -68,37 +78,37 @@ async function poll(id: number) {
       return
     }
   } catch (e) {
-    error.value = apiErrorText(e, t)
+    if (request === generation) error.value = apiErrorText(e, t)
     return
   }
-  timer = setTimeout(() => { void poll(id) }, POLL_MS)
+  timer = setTimeout(() => { void poll(id, request) }, POLL_MS)
 }
 
 async function start() {
-  stopPolling()
-  error.value = ''
-  run.value = null
-  emit('reset')
+  reset()
+  const request = generation
   starting.value = true
   try {
     const id = await accountingApi.previewPairConversion({
       date_from: props.dateFrom || undefined,
       date_to: props.dateTo || undefined,
     })
-    starting.value = false
-    await poll(id)
+    if (request !== generation) return
+    await poll(id, request)
   } catch (e) {
-    starting.value = false
-    error.value = apiErrorText(e, t)
+    if (request === generation) error.value = apiErrorText(e, t)
+  } finally {
+    if (request === generation) starting.value = false
   }
 }
 
 async function cancel() {
   if (!run.value) return
-  stopPolling()
-  try { await accountingApi.cancelPairConversion(run.value.id) } catch { /* běh mezitím skončil */ }
-  error.value = t('accounting.pairs.conversion.cancelled')
-  run.value = null
+  const id = run.value.id
+  reset()
+  const request = generation
+  try { await accountingApi.cancelPairConversion(id) } catch { /* běh mezitím skončil */ }
+  if (request === generation) error.value = t('accounting.pairs.conversion.cancelled')
 }
 
 function reasonLabel(reason: string): string {

@@ -30,13 +30,22 @@ export interface AgendaRenumberRow {
 
 export interface AgendaRenumberPlan {
   period: string
+  period_to?: string
+  plan_hash?: string
   changes: AgendaRenumberRow[]
   kept: AgendaRenumberRow[]
   blocked: AgendaRenumberRow[]
 }
 
-export interface AgendaRenumberScope {
+export interface RenumberSelection {
+  period_to?: string
+  number_series_id?: number
+  plan_hash?: string
+}
+
+export interface AgendaRenumberScope extends RenumberSelection {
   register_id?: number
+  internal_receipts?: 1
 }
 
 function target(agenda: RenumberAgenda, scope: AgendaRenumberScope): { url: string, params: Record<string, string | number> } {
@@ -55,11 +64,11 @@ function target(agenda: RenumberAgenda, scope: AgendaRenumberScope): { url: stri
 export const renumberApi = {
   preview: (agenda: RenumberAgenda, period: string, scope: AgendaRenumberScope = {}) => {
     const { url, params } = target(agenda, scope)
-    return api.get<AgendaRenumberPlan>(url, { params: { period, ...params } }).then(r => r.data)
+    return api.get<AgendaRenumberPlan>(url, { params: { ...scope, ...params, period } }).then(r => r.data)
   },
 
   renumber: (agenda: RenumberAgenda, period: string, scope: AgendaRenumberScope = {}) => {
     const { url, params } = target(agenda, scope)
-    return api.post<AgendaRenumberPlan & { renumbered: number }>(url, { period, ...params }).then(r => r.data)
+    return api.post<AgendaRenumberPlan & { renumbered: number }>(url, { ...scope, ...params, period }).then(r => r.data)
   },
 }

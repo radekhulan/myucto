@@ -16,6 +16,7 @@ function setup() {
     loadGeneration: 0, refreshing: ref(false), pendingLoadMore: null,
     statement: ref({ transactions: [{ id: 99 }], matched_count: 0 }),
     bankActions: { setSuggestions: vi.fn() },
+    refreshWorkMovement: vi.fn(),
     bankApi: { get: vi.fn(), matchSuggestions: vi.fn().mockResolvedValue({ suggestions: [] }) },
   }
   const functions = runInNewContext(`${code}\n({ refresh: refreshTransactions, load })`, context) as {
@@ -40,6 +41,7 @@ it('refreshes all loaded pages while keeping the list visible and server totals'
   expect(page.txTotal.value).toBe(119)
   expect(page.statement.value.matched_count).toBe(5)
   expect(page.txPage.value).toBe(3)
+  expect(page.refreshWorkMovement).toHaveBeenCalledOnce()
 })
 it('clamps loaded pages when ignoring removes the last page', async () => {
   const page = setup()
@@ -58,6 +60,7 @@ it('does not overwrite a different statement opened while refresh was pending', 
   complete({ transactions: [{ id: 1 }], transactions_meta: { total: 1, pages: 1 } })
   await pending
   expect(page.statement.value.transactions[0].id).toBe(99)
+  expect(page.refreshWorkMovement).not.toHaveBeenCalled()
 })
 it('does not append a stale load-more page after a mutation refresh included that page', async () => {
   const page = setup()

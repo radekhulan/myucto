@@ -5,7 +5,7 @@
  * jen role accountant/admin/readonly (nav gate v AppLayout, route RBAC v BE).
  * Každá firma má vlastní kartu: hlavička, co je potřeba udělat, objem dat.
  */
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { portfolioApi, type PortfolioCompany, type PortfolioCheckSummary } from '@/api/portfolio'
@@ -17,6 +17,7 @@ import { apiErrorMessage } from '@/api/errors'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PortfolioVolumeChips from './PortfolioVolumeChips.vue'
+import PortfolioAgendaBoard from './PortfolioAgendaBoard.vue'
 import { unreadCompanyMessagesPath } from '@/api/companyMessages'
 import { companyMessageWorkloadPath, type CompanyMessageWorkloadFilter } from '@/api/companyMessageWorkload'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -28,6 +29,10 @@ const workloadFilters: CompanyMessageWorkloadFilter[] = ['action_required', 'wai
 const workloadChips: CompanyMessageWorkloadFilter[] = ['action_required', 'overdue', 'waiting_client']
 const route = useRoute()
 const router = useRouter()
+const views = ['cards', 'agendas'] as const
+const agendasView = computed(() => route.query.view === 'agendas')
+const currentView = computed(() => agendasView.value ? 'agendas' : 'cards')
+const tabs = ref<HTMLElement | null>(null)
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
 const supplierSwitch = useSupplierSwitch()
@@ -46,19 +51,32 @@ async function load() {
     const res = await portfolioApi.overview()
     companies.value = res.companies
     generatedAt.value = res.generated_at
-    void loadChecks(companies.value)
+    if (!agendasView.value) void loadChecks(companies.value)
   } catch (e) {
     error.value = apiErrorMessage(e)
   } finally {
     loading.value = false
   }
 }
-onMounted(load)
+watch(agendasView, (showAgendas) => { if (!showAgendas) void load() }, { immediate: true })
 useWindowRefresh(async () => {
   const res = await portfolioApi.overview()
   companies.value = res.companies
   generatedAt.value = res.generated_at
-}, () => !loading.value)
+}, () => !agendasView.value && !loading.value)
+
+function showView(view: typeof views[number]) {
+  if (view === currentView.value) return
+  void router.replace({ query: { ...route.query, view: view === 'agendas' ? view : undefined } })
+}
+
+function navigateTabs(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const target = event.key === 'Home' ? 'cards' : event.key === 'End' ? 'agendas' : agendasView.value ? 'cards' : 'agendas'
+  showView(target)
+  tabs.value?.querySelector<HTMLElement>(`#portfolio-tab-${target}`)?.focus()
+}
 
 // Řazení a filtry žijí v URL, aby šel odkaz na konkrétní pohled sdílet.
 const listing = reactive<PortfolioListing>(listingFromQuery(route.query))
@@ -67,7 +85,9 @@ const visible = computed(() => applyListing(companies.value, listing))
 const hasActiveFilters = computed(() => !!(listing.q || listing.vat || listing.mode || listing.urgency || listing.messages || listing.collection))
 
 function applyFilters() {
-  void router.replace({ query: queryFromListing(listing) })
+  const { q: _q, vat: _vat, mode: _mode, urgency: _urgency, messages: _messages, collection: _collection,
+    sort: _sort, dir: _dir, ...other } = route.query
+  void router.replace({ query: { ...other, ...queryFromListing(listing) } })
 }
 
 function onSortChange() {
@@ -254,24 +274,40 @@ function periodBadgeClass(status: string): string {
 </script>
 
 <template>
-  <div class="max-w-7xl">
+  <div class="min-w-0 max-w-7xl">
     <div class="flex items-center justify-between mb-5 flex-wrap gap-2">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('portfolio.title') }}</h1>
-        <p class="text-sm text-neutral-500 mt-0.5">{{ t('portfolio.subtitle') }}</p>
+        <p v-if="!agendasView" class="text-sm text-neutral-500 mt-0.5">{{ t('portfolio.subtitle') }}</p>
       </div>
       <div class="flex items-center gap-2 flex-wrap">
-        <button type="button" @click="load" :class="btnOutline('neutral')" class="whitespace-nowrap">
+        <button v-if="!agendasView" type="button" @click="load" :class="btnOutline('neutral')" class="whitespace-nowrap">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.cycle" /></svg>
           {{ t('common.refresh') }}
         </button>
-        <router-link v-if="canManageCompanies" to="/admin/suppliers" :class="btnFilled('primary')" class="whitespace-nowrap" data-testid="portfolio-companies-link">
+        <router-link v-if="canManageCompanies && !agendasView" to="/admin/suppliers" :class="btnFilled('primary')" class="whitespace-nowrap" data-testid="portfolio-companies-link">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.factory" /></svg>
           {{ t('nav.suppliers') }}
         </router-link>
       </div>
     </div>
 
+    <nav ref="tabs" class="mb-4 flex gap-1 overflow-x-auto border-b border-neutral-200" role="tablist" :aria-label="t('portfolio.title')" @keydown="navigateTabs">
+      <button v-for="view in views" :id="`portfolio-tab-${view}`" :key="view" type="button" role="tab"
+        :aria-selected="currentView === view" :aria-controls="`portfolio-panel-${view}`" :tabindex="currentView === view ? 0 : -1"
+        :data-test="view === 'agendas' ? 'portfolio-agendas-view' : 'portfolio-cards-view'"
+        class="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm hover:bg-neutral-100 sm:px-4"
+        :class="currentView === view ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-700'" @click="showView(view)">
+        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="view === 'agendas' ? ICONS.calendar : ICONS.factory" /></svg>
+        {{ t(view === 'agendas' ? 'portfolio.agendas.title' : 'portfolio.agendas.cards') }}
+      </button>
+    </nav>
+
+    <div id="portfolio-panel-agendas" role="tabpanel" aria-labelledby="portfolio-tab-agendas" :hidden="!agendasView" tabindex="0">
+      <PortfolioAgendaBoard v-if="agendasView" @open="switchTo" />
+    </div>
+    <div id="portfolio-panel-cards" role="tabpanel" aria-labelledby="portfolio-tab-cards" :hidden="agendasView" tabindex="0">
+    <template v-if="!agendasView">
     <div v-if="loading" class="bg-surface border border-neutral-200 rounded-lg p-8 text-center text-sm text-neutral-400">{{ t('common.loading') }}…</div>
     <div v-else-if="error" class="bg-danger-50 border border-danger-500/40 text-danger-500 rounded-md p-3 text-sm">{{ error }}</div>
     <EmptyState v-else-if="companies.length === 0" boxed icon="chart" :title="t('portfolio.empty')" />
@@ -464,6 +500,8 @@ function periodBadgeClass(status: string): string {
 
       <p class="text-xs text-neutral-400 mt-4">{{ t('portfolio.generated_at') }}: {{ new Date(generatedAt).toLocaleString() }}</p>
     </template>
+    </template>
+    </div>
 
     <!-- Co v měsíční kontrole té firmy nesedí. Jen klíče a počty — na nálezy vede
          proklik do měsíční kontroly, kde je celý kontext i opravy. -->

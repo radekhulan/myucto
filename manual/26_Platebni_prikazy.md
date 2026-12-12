@@ -85,6 +85,18 @@ párování výpisů, jinak hrozí dvojí evidence.
 (bezpečné), **nezveřejněný** (zvažte ověření u dodavatele) nebo **nespolehlivý plátce**
 (riziko ručení za DPH).
 
+Při přípravě příkazu aplikace znovu ověří nespolehlivost a zveřejnění účtu.
+U rizikových dokladů se otevře dialog **Rizikové platby** s číslem dokladu,
+účtem a částkou. U každého dokladu zvolte postup a potvrďte. Dokud volby nepotvrdíte,
+příkaz se nevytvoří. Potvrzení se uloží k příkazu.
+Při zobrazení samostatného QR kódu si aplikace u rizikového dokladu také vyžádá
+potvrzení. Pokud už k dokladu existuje dělený příkaz, použijte jeho položky z historie.
+
+Volba **Rozdělit podle § 109a** zobrazí částku pro dodavatele a DPH pro finanční
+úřad dodavatele. Tato volba je dostupná u plně neuhrazené tuzemské faktury s DPH v Kč,
+se známým finančním úřadem, DIČ obou stran a DUZP. V příkazu jsou dvě položky. Po provedení
+obou plateb spárujte oba bankovní pohyby s fakturou podle skutečných částek.
+
 > [!TIP]
 > Ověřování účtu je prevencí ručení za nezaplacenou DPH dodavatele (§ 109 zákona o DPH).
 > U nových dodavatelů ho doporučujeme provést před první platbou.

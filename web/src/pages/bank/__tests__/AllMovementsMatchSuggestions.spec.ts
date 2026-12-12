@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 
 // Banka → Všechny pohyby: návrhy párování načte jeden dávkový požadavek za všechny
 // výpisy v seznamu. Dřív šel požadavek na každý výpis a po každém spárování znovu na
@@ -45,7 +46,7 @@ const page = (items: Tx[], total = items.length) => ({ items, total, per_page: 5
 const suggestion = (txId: number, id = txId * 10) => ({ id, bank_transaction_id: txId, status: 'pending', candidates: [] })
 
 async function open() {
-  const wrapper = mount({ ...UnpostedTransactions, render: () => null }, { props: { scope: 'all' } })
+  const wrapper = mount({ ...UnpostedTransactions, render: () => null }, { props: { scope: 'all' }, global: { provide: { [routeLocationKey]: START_LOCATION } } })
   await flushPromises()
   return wrapper
 }

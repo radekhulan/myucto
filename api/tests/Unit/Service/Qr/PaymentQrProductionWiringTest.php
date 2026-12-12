@@ -10,11 +10,13 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Repository\PaymentScheduleRepository;
+use MyInvoice\Repository\PaymentOrderRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\SupplierPaymentQrSettingsRepository;
 use MyInvoice\Repository\WorkReportRepository;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Ares\CrpDphClient;
 use MyInvoice\Service\Export\IsdocExporter;
 use MyInvoice\Service\Import\IsdocParser;
 use MyInvoice\Service\Import\LlmGatewayInterface;
@@ -24,6 +26,7 @@ use MyInvoice\Service\Invoice\SnapshotBuilder;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mail\InvoiceEmailVarsBuilder;
 use MyInvoice\Service\Payment\BankAccountParser;
+use MyInvoice\Service\Payment\VatRegistryAccountCheck;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Service\Pdf\PdfArchiveService;
 use MyInvoice\Service\Pdf\PdfImageExtractor;
@@ -49,7 +52,7 @@ final class PaymentQrProductionWiringTest extends TestCase
         yield 'missing settings fail closed' => [null, false];
     }
 
-    /** @return iterable<string,array{?array<string,bool>,bool}> */
+    /** @return iterable<string,array{?array<string,bool>,bool,2?:bool}> */
     public static function purchaseSettings(): iterable
     {
         yield 'independent purchase flag' => [[
@@ -57,6 +60,7 @@ final class PaymentQrProductionWiringTest extends TestCase
             SupplierPaymentQrSettingsRepository::PURCHASE_INVOICE_FIELD => true,
         ], true];
         yield 'missing settings fail closed' => [null, false];
+        yield 'stored VAT risk needs explicit confirmation' => [null, false, true];
     }
 
     /** @param ?array<string,bool> $stored */
@@ -109,6 +113,7 @@ final class PaymentQrProductionWiringTest extends TestCase
     public function testPurchasePaymentQrActionPassesPurchaseFlagAndActualDueDateToGenerator(
         ?array $stored,
         bool $expectedIncludeDueDate,
+        bool $needsVatConfirmation = false,
     ): void {
         $invoice = [
             'id' => 73,
@@ -126,12 +131,19 @@ final class PaymentQrProductionWiringTest extends TestCase
             'payment_bic' => null,
             'payment_variable_symbol' => '730026',
             'payment_account_source' => 'manual',
+            'payment_registry_check' => $needsVatConfirmation ? ['status' => 'not_listed'] : null,
         ];
         $repo = $this->createMock(PurchaseInvoiceRepository::class);
-        $repo->expects(self::once())->method('find')->with(73, 41)->willReturn($invoice);
+        $calls = $needsVatConfirmation ? 3 : 1;
+        $repo->expects(self::exactly($calls))->method('find')->with(73, 41)->willReturn($invoice);
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->exec('CREATE TABLE payment_orders (id INT, supplier_id INT, archived_at TEXT)');
+        $pdo->exec('CREATE TABLE payment_order_items (payment_order_id INT, purchase_invoice_id INT, vat_security_payment INT)');
+        $db = $this->withoutConstructor(Connection::class);
+        (new \ReflectionProperty(Connection::class, 'pdo'))->setValue($db, $pdo);
         $action = new PaymentQrAction(
             $repo,
-            $this->qrExpecting('2026-09-23', $expectedIncludeDueDate),
+            $this->qrExpecting('2026-09-23', $expectedIncludeDueDate, $calls),
             new BankAccountParser(),
             new Config([]),
             $this->withoutConstructor(PdfIsdocExtractor::class),
@@ -141,7 +153,9 @@ final class PaymentQrProductionWiringTest extends TestCase
             $this->withoutConstructor(DocumentLockService::class),
             $this->withoutConstructor(ActivityLogger::class),
             $this->withoutConstructor(IpMatcher::class),
-            $this->settings($stored),
+            $this->settings($stored, $calls),
+            new VatRegistryAccountCheck($this->withoutConstructor(CrpDphClient::class)),
+            new PaymentOrderRepository($db),
         );
         $request = (new ServerRequestFactory())
             ->createServerRequest('GET', '/api/purchase-invoices/73/payment-qr')
@@ -151,14 +165,22 @@ final class PaymentQrProductionWiringTest extends TestCase
         $body = json_decode((string) $response->getBody(), true);
 
         self::assertSame(200, $response->getStatusCode());
+        if ($needsVatConfirmation) {
+            self::assertNull($body['qr_data_uri']);
+            self::assertSame('not_listed', $body['vat_risk']['status']);
+            $stale = $action($request->withQueryParams(['vat_confirmation' => 'stale']), new Response(), ['id' => '73']);
+            self::assertNull(json_decode((string) $stale->getBody(), true)['qr_data_uri']);
+            $response = $action($request->withQueryParams(['vat_confirmation' => $body['vat_risk']['fingerprint']]), new Response(), ['id' => '73']);
+            $body = json_decode((string) $response->getBody(), true);
+        }
         self::assertSame('data:image/png;base64,dGVzdA==', $body['qr_data_uri'] ?? null);
     }
 
     /** @return QrPaymentGenerator&MockObject */
-    private function qrExpecting(string $dueDate, bool $includeDueDate): QrPaymentGenerator
+    private function qrExpecting(string $dueDate, bool $includeDueDate, int $calls = 1): QrPaymentGenerator
     {
         $qr = $this->createMock(QrPaymentGenerator::class);
-        $qr->expects(self::once())->method('generate')->willReturnCallback(
+        $qr->expects(self::exactly($calls))->method('generate')->willReturnCallback(
             static function (
                 string $currency,
                 float $amount,
@@ -183,10 +205,10 @@ final class PaymentQrProductionWiringTest extends TestCase
     }
 
     /** @param ?array<string,bool> $stored */
-    private function settings(?array $stored): SupplierPaymentQrSettingsRepository
+    private function settings(?array $stored, int $calls = 1): SupplierPaymentQrSettingsRepository
     {
         $settings = $this->createMock(SupplierPaymentQrSettingsRepository::class);
-        $settings->expects(self::once())->method('find')->with(41)->willReturn($stored);
+        $settings->expects(self::exactly($calls))->method('find')->with(41)->willReturn($stored);
         return $settings;
     }
 

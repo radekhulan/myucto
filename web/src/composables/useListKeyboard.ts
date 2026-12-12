@@ -15,6 +15,7 @@ import { usePaneDom } from '@/composables/usePaneDom'
  */
 
 interface Options {
+  enabled?: () => boolean
   /** Počet řádků; při změně se index ořízne, aby neukazoval mimo seznam. */
   count: () => number
   /** Otevřít aktuální řádek (Enter). */
@@ -64,7 +65,7 @@ export function useListKeyboard(opts: Options): { activeIndex: Ref<number> } {
   }
 
   function onKey(e: KeyboardEvent): void {
-    if (!paneActive.value || e.defaultPrevented) return
+    if (!paneActive.value || e.defaultPrevented || opts.enabled?.() === false) return
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (isTyping() || inDialog()) return
 

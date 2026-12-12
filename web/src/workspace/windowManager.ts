@@ -68,6 +68,7 @@ export interface WorkspaceWindowManager {
   /** Otevře odkaz jako novou záložku v daném panelu (Shift+klik). */
   openInTab: (to: RouteLocationRaw, paneId: PaneId) => Promise<void>
   select: (id: string) => Promise<void>
+  restoreLocation: (id: string, fullPath: string) => Promise<string | undefined>
   /** Zavře okno a zahodí jeho rozpracovaný obsah; viditelné okno v panelu nahradí poslední zaparkované okno téže firmy. */
   closeWindow: (id: string) => Promise<void>
   /** Zavře všechna okna záložky; viditelná až nakonec, aby je nenahradilo okno téže záložky. */
@@ -666,6 +667,13 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
     openRight: (to, sourcePaneId) => enqueue(() => openRight(to, sourcePaneId)),
     openInTab: (to, paneId) => enqueue(() => open(to, paneId, true, true, { tab: newUserTab() })),
     select: id => enqueue(() => select(id)),
+    restoreLocation: async (id, fullPath) => {
+      const runtime = runtimes.get(id)
+      if (!runtime || runtime.state.paneId !== 'primary') return undefined
+      if (runtime.surface) return runtime.surface.restore(fullPath)
+      await runtime.router.replace(fullPath)
+      return runtime.router.currentRoute.value.fullPath
+    },
     closeWindow: id => enqueue(() => closeWindow(id)),
     closeWindows: ids => enqueue(() => closeWindows(ids)),
     openTab: duplicateWindowId => enqueue(() => openTab(duplicateWindowId)),

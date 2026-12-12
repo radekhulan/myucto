@@ -13,6 +13,8 @@ use MyInvoice\Service\Bank\NonInvoiceBankTransactionScope;
 use MyInvoice\Service\Bank\OtherItemPaymentMatchReader;
 use MyInvoice\Service\Bank\PurchasePaymentMatchReader;
 use MyInvoice\Service\Bank\StatementAccountLabel;
+use MyInvoice\Service\DocumentList\DocumentListInsights;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use PDO;
 use PDOException;
 
@@ -734,8 +736,15 @@ final class BankPostingSuggestionRepository
         );
         $countStmt->execute($scopeParams);
         $total = (int) $countStmt->fetchColumn();
+        $insights = [];
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            $data = DocumentListInsights::read($pdo, $documentQuery,
+                'bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id', $scopeSql, $scopeParams);
+            if ($data !== []) $insights = ['insights' => $data];
+        }
         if ($limit === 0 || $total === 0) {
-            return ['items' => [], 'total' => $total];
+            return ['items' => [], 'total' => $total] + $insights;
         }
 
         // Spárovaná přijatá faktura = nejstarší párování pohybu. Korelované MIN jde po
@@ -765,7 +774,7 @@ final class BankPostingSuggestionRepository
         $pageStmt->execute($scopeParams);
         $pageIds = array_map('intval', $pageStmt->fetchAll(PDO::FETCH_COLUMN));
         if ($pageIds === []) {
-            return ['items' => [], 'total' => $total];
+            return ['items' => [], 'total' => $total] + $insights;
         }
         $pageIn = implode(',', $pageIds);
 
@@ -904,7 +913,7 @@ final class BankPostingSuggestionRepository
             ];
         }, $rows);
 
-        return ['items' => $items, 'total' => $total];
+        return ['items' => $items, 'total' => $total] + $insights;
     }
 
     /**
@@ -1039,6 +1048,14 @@ final class BankPostingSuggestionRepository
             array_push($scopeParams, $like, $like, $like, $like);
             if ($amount !== null) {
                 $scopeParams[] = $amount;
+            }
+        }
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            [$sql, $extra] = $documentQuery->predicate($supplierId);
+            if ($sql !== '') {
+                $scopeSql .= ' AND ' . $sql;
+                array_push($scopeParams, ...$extra);
             }
         }
         return [$scopeSql, $scopeParams];

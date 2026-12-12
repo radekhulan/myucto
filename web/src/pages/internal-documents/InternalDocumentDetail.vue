@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
@@ -229,10 +231,11 @@ const actions = computed<ActionItem[]>(() => {
 
 watch(id, () => void load())
 onMounted(load)
+const { control: densityControl, density: documentDensity } = useDocumentDensity('internal-detail')
 </script>
 
 <template>
-  <div>
+  <div :data-document-density="documentDensity">
     <div v-if="loading && !doc" class="py-12 text-center text-sm text-neutral-500">{{ t('common.loading') }}</div>
     <div v-else-if="!doc" class="py-12 text-center text-sm text-neutral-500">{{ t('internal_documents.not_found') }}</div>
     <template v-else>
@@ -240,35 +243,38 @@ onMounted(load)
         <div class="min-w-0">
           <RouterLink :to="{ name: 'accounting-internal-documents' }" class="text-sm text-primary-700 hover:underline">← {{ t('internal_documents.back') }}</RouterLink>
           <div class="mt-1 flex flex-wrap items-center gap-2">
-            <h1 class="text-2xl font-semibold">{{ doc.document_no || t('internal_documents.no_number') }}</h1>
+            <h1 data-density-title class="min-w-0 text-2xl font-semibold [overflow-wrap:anywhere]">{{ doc.document_no || t('internal_documents.no_number') }}</h1>
             <span class="rounded px-2 py-1 text-xs font-medium" :class="statusClass(doc.status)" data-test="status">{{ t(`internal_documents.status.${doc.status}`) }}</span>
           </div>
-          <p class="mt-0.5 text-sm text-neutral-500">{{ doc.title }} · {{ t(`internal_documents.kind.${doc.kind}`) }}<span v-if="doc.partner_name"> · {{ doc.partner_name }}</span></p>
+          <p class="mt-0.5 text-sm text-neutral-500 [overflow-wrap:anywhere]">{{ doc.title }} · {{ t(`internal_documents.kind.${doc.kind}`) }}<span v-if="doc.partner_name"> · {{ doc.partner_name }}</span></p>
         </div>
-        <ActionBar :actions="actions" />
+        <div class="flex flex-wrap items-center gap-2">
+          <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
+          <ActionBar :actions="actions" />
+        </div>
       </div>
 
       <div class="grid gap-4 lg:grid-cols-3">
-        <section class="rounded-lg border border-neutral-200 bg-surface p-4 lg:col-span-2">
+        <section data-density-card class="rounded-lg border border-neutral-200 bg-surface p-4 lg:col-span-2">
           <h2 class="mb-3 font-semibold">{{ t('internal_documents.details') }}</h2>
-          <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-            <div><dt class="text-neutral-500">{{ t('internal_documents.item') }}</dt><dd>{{ doc.title }}</dd></div>
-            <div><dt class="text-neutral-500">{{ t('internal_documents.kind_label') }}</dt><dd>{{ t(`internal_documents.kind.${doc.kind}`) }}</dd></div>
-            <div><dt class="text-neutral-500">{{ t('internal_documents.document_date') }}</dt><dd>{{ formatDate(doc.document_date) }}</dd></div>
-            <div><dt class="text-neutral-500">{{ t('internal_documents.entry_date') }}</dt><dd>{{ formatDate(doc.entry_date) }}</dd></div>
-            <div><dt class="text-neutral-500">{{ t('internal_documents.partner') }}</dt><dd>{{ doc.partner_name || '–' }}</dd></div>
-            <div v-if="doc.posted_at"><dt class="text-neutral-500">{{ t('internal_documents.posted_at') }}</dt><dd>{{ formatDate(doc.posted_at) }}</dd></div>
-            <div class="sm:col-span-2"><dt class="text-neutral-500">{{ t('internal_documents.note') }}</dt><dd class="whitespace-pre-wrap">{{ doc.note || '–' }}</dd></div>
+          <dl data-density-values class="grid gap-x-6 gap-y-3 text-sm [overflow-wrap:anywhere] sm:grid-cols-2">
+            <div data-density-value><dt class="text-neutral-500">{{ t('internal_documents.item') }}</dt><dd>{{ doc.title }}</dd></div>
+            <div data-density-value><dt class="text-neutral-500">{{ t('internal_documents.kind_label') }}</dt><dd>{{ t(`internal_documents.kind.${doc.kind}`) }}</dd></div>
+            <div data-density-value><dt class="text-neutral-500">{{ t('internal_documents.document_date') }}</dt><dd>{{ formatDate(doc.document_date) }}</dd></div>
+            <div data-density-value><dt class="text-neutral-500">{{ t('internal_documents.entry_date') }}</dt><dd>{{ formatDate(doc.entry_date) }}</dd></div>
+            <div data-density-value><dt class="text-neutral-500">{{ t('internal_documents.partner') }}</dt><dd>{{ doc.partner_name || '–' }}</dd></div>
+            <div data-density-value v-if="doc.posted_at"><dt class="text-neutral-500">{{ t('internal_documents.posted_at') }}</dt><dd>{{ formatDate(doc.posted_at) }}</dd></div>
+            <div data-density-value class="sm:col-span-2"><dt class="text-neutral-500">{{ t('internal_documents.note') }}</dt><dd class="whitespace-pre-wrap">{{ doc.note || '–' }}</dd></div>
             <div v-if="doc.status === 'reversed'" class="sm:col-span-2">
               <dt class="text-neutral-500">{{ t('internal_documents.reversal_reason') }}</dt>
               <dd class="whitespace-pre-wrap">{{ doc.reversal_reason || '–' }}<span v-if="doc.reversed_at" class="text-neutral-500"> · {{ formatDate(doc.reversed_at) }}</span></dd>
             </div>
           </dl>
         </section>
-        <section class="rounded-lg border border-neutral-200 bg-surface p-4">
+        <section data-density-card class="rounded-lg border border-neutral-200 bg-surface p-4">
           <h2 class="mb-3 font-semibold">{{ t('internal_documents.journal') }}</h2>
-          <dl class="space-y-3 text-sm">
-            <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('internal_documents.amount') }}</dt><dd class="font-semibold tabular-nums">{{ formatMoney(doc.amount) }}</dd></div>
+          <dl data-density-values class="space-y-3 text-sm">
+            <div data-density-value class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('internal_documents.amount') }}</dt><dd class="font-semibold tabular-nums">{{ formatMoney(doc.amount) }}</dd></div>
             <div class="flex justify-between gap-3">
               <dt class="text-neutral-500">{{ t('internal_documents.journal_entry') }}</dt>
               <dd>
@@ -286,10 +292,10 @@ onMounted(load)
         </section>
       </div>
 
-      <section class="mt-4 rounded-lg border border-neutral-200 bg-surface p-4">
+      <section data-density-card class="mt-4 rounded-lg border border-neutral-200 bg-surface p-4">
         <h2 class="mb-3 font-semibold">{{ t('internal_documents.lines') }}</h2>
         <div v-if="doc.lines?.length" class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table data-density-table class="w-full text-sm">
             <thead class="text-xs text-neutral-500">
               <tr>
                 <th scope="col" class="px-2 py-1 text-left font-medium">{{ t('internal_documents.account') }}</th>
@@ -319,7 +325,7 @@ onMounted(load)
         <p v-else class="text-sm text-neutral-500">{{ t('internal_documents.no_lines') }}</p>
       </section>
 
-      <section v-if="doc.document_links.length" class="mt-4 rounded-lg border border-neutral-200 bg-surface p-4">
+      <section v-if="doc.document_links.length" data-density-card class="mt-4 rounded-lg border border-neutral-200 bg-surface p-4">
         <h2 class="mb-3 font-semibold">{{ t('internal_documents.links_title') }}</h2>
         <ul class="divide-y divide-neutral-100 text-sm">
           <li v-for="link in doc.document_links" :key="`${link.doc_type}:${link.doc_id}`" class="flex flex-wrap items-center gap-2 py-2">

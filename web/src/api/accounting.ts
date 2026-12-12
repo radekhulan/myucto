@@ -4,6 +4,7 @@ import { api } from './client'
 import { POSTING_PERIOD_ERROR_KEYS } from './errors'
 import { journalListFilterParams } from './listQueries'
 import type { AutomationProvenance } from './automation'
+import type { DocumentListFilterParams, DocumentListInsights } from './documentList'
 import type { DimensionRuleWarning, DimensionSplits } from './dimensions'
 
 /**
@@ -300,6 +301,7 @@ export interface PostingPreviewLine {
   is_red_storno?: boolean
   amount: number
   cost_center?: string | null
+  line_text?: string | null
 }
 
 /**
@@ -312,8 +314,10 @@ export interface PostingPreview {
   source_type: 'invoice' | 'purchase_invoice'
   doc_id: number
   entry_date: string
+  entry_form?: EntryForm
   document_date: string
   lines: PostingPreviewLine[]
+  editable_lines?: PostingPreviewLine[]
   balanced: boolean
   /** Účet z AI klasifikace, pokud ji doklad má — návrh z ní vychází. */
   ai_override: string | null
@@ -597,6 +601,7 @@ export interface JournalListResponse {
   total: number
   page: number
   per_page: number
+  insights?: DocumentListInsights
 }
 
 // ── Historie zápisu — SYSTEM VERSIONING timeline (audit 2026-07) ───────────
@@ -671,7 +676,7 @@ export interface JournalHistoryResponse {
   activity: JournalHistoryActivityEntry[]
 }
 
-export interface JournalFilters {
+export interface JournalFilters extends DocumentListFilterParams {
   include_vat_breakdown?: boolean
   include_posting_accounts?: boolean
   include_dimensions?: boolean
@@ -739,12 +744,14 @@ export interface ManualPairPayload {
   dimension_splits?: DimensionSplits
 }
 
+export type EditedPostingLine = Pick<ManualLinePayload, 'account_code' | 'side' | 'amount' | 'is_red_storno' | 'pair_no' | 'cost_center' | 'line_text'>
+
 /** Tělo zaúčtování dokladu. `lines` = kontace upravená v popupu; bez nich staví server. */
 export interface PostDocumentPayload {
   entry_date?: string
   description?: string
   document_no?: string
-  lines?: { account_code: string; side: JournalSide; amount: number; is_red_storno?: boolean }[]
+  lines?: EditedPostingLine[]
 }
 
 /** Odpověď „Zeptat se AI na kontaci". Vrací JEN nákladový účet — protistrana je daná. */
@@ -2763,7 +2770,7 @@ export interface RepostResult {
 }
 
 export interface RepostPayload {
-  lines: Array<{ account_code: string; side: 'debit' | 'credit'; amount: number; is_red_storno?: boolean }>
+  lines: EditedPostingLine[]
   description?: string | null
   confirm_date_shift?: boolean
   expected_posting_entries?: Array<{ id: number; row_version: number }>

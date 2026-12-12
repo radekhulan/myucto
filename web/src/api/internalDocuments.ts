@@ -1,3 +1,4 @@
+import type { DocumentListFilterParams, DocumentListInsights } from './documentList'
 import { api } from './client'
 import type { JournalSide, LinkableDocType, PostedDeletion } from './accounting'
 import type { DimensionMap } from './dimensions'
@@ -68,7 +69,7 @@ export interface InternalDocumentPayload {
   document_links: InternalDocumentLink[]
 }
 
-export interface InternalDocumentFilters {
+export interface InternalDocumentFilters extends DocumentListFilterParams {
   status?: InternalDocumentStatus | 'all'
   kind?: InternalDocumentKind
   partner_id?: number
@@ -82,6 +83,7 @@ export interface InternalDocumentFilters {
 }
 
 export interface InternalDocumentList {
+  insights?: DocumentListInsights
   items: InternalDocument[]
   total: number
   page: number

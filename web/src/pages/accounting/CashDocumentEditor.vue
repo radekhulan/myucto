@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
+import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
+import DocumentTipDismiss from '@/components/documents/DocumentTipDismiss.vue'
+import { useDocumentWorkEditor } from '@/composables/useDocumentWorkEditor'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -739,6 +744,7 @@ const blockedReason = computed<string | null>(() => {
  * přestože je backend umí (POST … {post:false}, PUT {id}, POST {id}/post).
  */
 async function save(post = true, next = false) {
+  if (saving.value) return
   error.value = ''
   if (isEdit.value && !isDraft.value) { error.value = t('cash.error.doc_not_draft'); return }
   if (form.register_id === '') { error.value = t('cash.validation.register'); return }
@@ -788,6 +794,7 @@ async function save(post = true, next = false) {
   }
 
   saving.value = true
+  let savedId = editId.value
   try {
     if (isEdit.value) {
       await cashApi.updateDocument(editId.value, payload)
@@ -804,6 +811,7 @@ async function save(post = true, next = false) {
       }
     } else {
       const res = await cashApi.createDocument(payload)
+      savedId = res.id
       // Zaúčtovaný doklad dostane dimenze přerazítkováním (mění se jen analytika).
       await docDims.save(res.id)
       await attachPendingOriginal(res.id)
@@ -811,10 +819,12 @@ async function save(post = true, next = false) {
       for (const w of res.warnings) toast.warning(cashWarningMessage(w, t))
       if (next) {
         await startNextDocument()
+        workEditor.saved(savedId, false)
         return
       }
     }
-    router.push('/accounting/cash')
+    if (workEditor.saved(savedId)) return
+    router.push(workEditor.active ? { name: 'accounting-cash', query: { document_id: savedId } } : '/accounting/cash')
   } catch (e: any) {
     error.value = cashErrorMessage(e, t)
   } finally {
@@ -885,17 +895,29 @@ const phoneFooterActions = computed<RowAction[]>(() => [
   },
   { key: 'cancel', label: t('common.cancel'), icon: 'x', variant: 'neutral', to: '/accounting/cash' },
 ])
+const workEditor = useDocumentWorkEditor({
+  ready: () => dimsReady.value,
+  state: () => ({
+    form, series: numberSeriesId.value, vats: vatLines.value, header: docDims.header.value,
+    original: pendingOriginal.value && [pendingOriginal.value.name, pendingOriginal.value.size, pendingOriginal.value.lastModified],
+  }),
+  busy: () => saving.value,
+  saveAndNew: () => save(false),
+})
+const { control: densityControl, density: documentDensity, compact: compactDensity } = useDocumentDensity('cash-editor')
+const tipDismissed = ref(false)
 </script>
 
 <template>
   <DocumentPreviewSplit :ctrl="preview" :show="!!previewSource && preview.open.value"
-    :src="previewSource?.src ?? null" :file-name="previewSource?.name" :doc-type="previewSource?.docType">
+    :src="previewSource?.src ?? null" :file-name="previewSource?.name" :doc-type="previewSource?.docType" :form-density="documentDensity">
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ isEdit ? t('cash.edit_document') : t('cash.new_document') }}</h1>
         <p class="text-sm text-neutral-500 mt-0.5">{{ form.doc_type === 'in' ? t('cash.type.in') : t('cash.type.out') }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
+        <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
         <template v-if="!isEdit && canAttachOriginal">
           <input ref="originalInput" type="file" accept="application/pdf,image/*" class="hidden" data-test="cash-original-file" @change="onPickOriginal" />
           <span v-if="pendingOriginal" class="text-sm text-neutral-600 truncate max-w-[16rem]" :title="t('cash.original.pending_hint')" data-test="cash-original-name">{{ pendingOriginal.name }}</span>
@@ -924,9 +946,9 @@ const phoneFooterActions = computed<RowAction[]>(() => [
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <!-- Formulář -->
-      <div ref="formEl" :class="isTaxEvidence ? 'lg:col-span-3' : 'lg:col-span-2'" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-5 space-y-4 max-md:p-4 max-md:flex max-md:flex-col max-md:gap-4 max-md:space-y-0">
+      <div ref="formEl" :class="isTaxEvidence ? 'lg:col-span-3' : 'lg:col-span-2'" data-density-card class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-5 space-y-4 max-md:p-4 max-md:flex max-md:flex-col max-md:gap-4 max-md:space-y-0">
         <!-- Hlavička -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-md:-order-2">
+        <div data-density-grid class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-md:-order-2">
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.col.type') }}</label>
             <div class="inline-flex rounded-md border border-neutral-300 overflow-hidden w-full">
@@ -942,7 +964,7 @@ const phoneFooterActions = computed<RowAction[]>(() => [
               </button>
             </div>
           </div>
-          <div>
+          <div data-density-field>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.register') }}</label>
             <select v-model="form.register_id" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
               <!-- Bez prázdné položky vypadal select s nenačtenými pokladnami jako by
@@ -956,12 +978,12 @@ const phoneFooterActions = computed<RowAction[]>(() => [
           <NumberSeriesSelect v-if="form.register_id !== '' && loadedStatus !== 'posted' && loadedStatus !== 'reversed'"
             :scope="{ module: 'cash-documents', docType: form.doc_type, registerId: Number(form.register_id) }"
             v-model="numberSeriesId" @option="seriesOption = $event" />
-          <div>
+          <div data-density-field>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.col.date') }}</label>
-            <DateInput v-model="form.issue_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            <DateInput data-density-control v-model="form.issue_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
         </div>
-        <p class="text-xs text-neutral-400 -mt-2 max-md:-order-2" data-test="cash-number-hint">{{ seriesHintPrefix ? t('cash.form.number_hint_series', { series: seriesHintPrefix }) : t('cash.form.number_hint') }}</p>
+        <DocumentFieldHint class="text-xs text-neutral-400 -mt-2 max-md:-order-2" data-test="cash-number-hint">{{ seriesHintPrefix ? t('cash.form.number_hint_series', { series: seriesHintPrefix }) : t('cash.form.number_hint') }}</DocumentFieldHint>
 
         <!-- Účel -->
         <div>
@@ -1013,17 +1035,17 @@ const phoneFooterActions = computed<RowAction[]>(() => [
 
         <!-- Partner: (a) odběratel/dodavatel prodeje a nákupu, (b) plátce faktury (předvyplněný z faktury) -->
         <template v-if="hasPartner && showMoreDetails">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-md:order-1" data-test="cash-partner-fields">
-            <div class="sm:col-span-1">
+          <div data-density-grid class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-md:order-1" data-test="cash-partner-fields">
+            <div data-density-field class="sm:col-span-1">
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.form.partner') }}</label>
               <input v-model="form.partner_name" @input="onPartnerSearch" :list="`${pageId}-cash-partners`" type="text"
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             </div>
-            <div>
+            <div data-density-field>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.form.partner_ic') }}</label>
               <input v-model="form.partner_ic" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             </div>
-            <div>
+            <div data-density-field>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.form.partner_dic') }}</label>
               <input v-model="form.partner_dic" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             </div>
@@ -1045,7 +1067,8 @@ const phoneFooterActions = computed<RowAction[]>(() => [
         </template>
 
         <!-- (c) Převod -->
-        <p v-if="isTransfer" class="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2">
+        <p v-if="isTransfer && (!compactDensity || !tipDismissed)" class="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2">
+          <DocumentTipDismiss v-if="compactDensity" @dismiss="tipDismissed = true" />
           {{ t('cash.form.transfer_leg_hint') }}
         </p>
 
@@ -1075,7 +1098,7 @@ const phoneFooterActions = computed<RowAction[]>(() => [
         </template>
 
         <!-- Popis -->
-        <div>
+        <div data-density-field>
           <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.col.description') }}</label>
           <input v-model="form.description" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
         </div>
@@ -1087,8 +1110,8 @@ const phoneFooterActions = computed<RowAction[]>(() => [
         </div>
 
         <!-- Částka + DPH přepínač -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end max-md:-order-1">
-          <div>
+        <div data-density-grid class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end max-md:-order-1">
+          <div data-density-field>
             <label class="block text-sm font-medium text-neutral-700 mb-1">
               {{ t('cash.form.total_incl') }}
               <span v-if="isForeign" class="font-mono text-primary-600">({{ registerCurrency }})</span>
@@ -1170,7 +1193,7 @@ const phoneFooterActions = computed<RowAction[]>(() => [
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash.col.tax_date') }}</label>
-              <DateInput v-model="form.tax_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+              <DateInput data-density-control v-model="form.tax_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             </div>
           </div>
           <CashVatBreakdown v-model="vatLines" :total="Number(form.total_amount) || 0" :rates="availableRates"
@@ -1253,7 +1276,7 @@ const phoneFooterActions = computed<RowAction[]>(() => [
 
       <!-- Live náhled zaúčtování (jen podvojné účetnictví — v daňové evidenci není journal) -->
       <div v-if="!isTaxEvidence" class="lg:col-span-1">
-        <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-4 lg:sticky lg:top-20">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-4 lg:sticky lg:top-20">
           <button v-if="isPhone" type="button" data-test="cash-preview-posting-toggle" :aria-expanded="postingPreviewOpen"
             class="cursor-pointer w-full min-h-10 -my-2 flex items-center justify-between gap-2 text-sm font-semibold text-neutral-700"
             @click="postingPreviewOpen = !postingPreviewOpen">

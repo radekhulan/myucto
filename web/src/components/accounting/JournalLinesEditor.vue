@@ -3,7 +3,7 @@ import { journalAmount } from '@/utils/journalAmount'
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatMoney } from '@/composables/useFormat'
-import type { ChartAccount } from '@/api/accounting'
+import type { ChartAccount, EntryForm } from '@/api/accounting'
 
 /**
  * Editor řádků účetního zápisu — MD/D, účet z osnovy, částka, popis.
@@ -22,6 +22,9 @@ export interface EditorLine {
   side: 'debit' | 'credit'
   amount: number | null
   description?: string | null
+  pair_no?: number | null
+  cost_center?: string | null
+  line_text?: string | null
 }
 
 const props = withDefaults(defineProps<{
@@ -31,6 +34,7 @@ const props = withDefaults(defineProps<{
   minLines?: number
   /** Popisky řádků (rozúčtování na střediska apod.); u krátkých zápisů jen šum. */
   withDescription?: boolean
+  postingForm?: EntryForm
   disabled?: boolean
   /** Vlastní id datalistu — dvě instance na stránce si jinak přepíšou nabídku. */
   listId?: string
@@ -75,6 +79,13 @@ function removeLine(i: number) {
   update(next)
 }
 
+function updateLineText(i: number, event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  const pairNo = props.postingForm === 'single' ? props.modelValue[i]?.pair_no : null
+  update(props.modelValue.map((line, index) => index === i || (pairNo && line.pair_no === pairNo)
+    ? { ...line, line_text: value } : line))
+}
+
 const debitSum = computed(() =>
   props.modelValue.filter(l => l.side === 'debit').reduce((s, l) => s + journalAmount(l), 0))
 const creditSum = computed(() =>
@@ -92,7 +103,7 @@ defineExpose({ balanced, complete, valid: computed(() => balanced.value && compl
 
 <template>
   <div class="space-y-1.5">
-    <div v-for="(l, i) in modelValue" :key="i" class="flex items-start gap-1.5">
+    <div v-for="(l, i) in modelValue" :key="i" class="flex items-start gap-1.5" :class="{ 'flex-wrap rounded-md border border-neutral-200 p-2': postingForm }">
       <select v-model="l.side" :disabled="disabled"
         class="h-10 px-2 border border-neutral-300 rounded-md text-xs shrink-0">
         <option value="debit">{{ t('accounting.lines_editor.debit') }}</option>
@@ -101,7 +112,7 @@ defineExpose({ balanced, complete, valid: computed(() => balanced.value && compl
 
       <div class="flex-1 min-w-0">
         <input v-model="l.account_code" :list="accountListId" :disabled="disabled" type="text"
-          :placeholder="t('accounting.lines_editor.account')"
+          :placeholder="t('accounting.lines_editor.account')" :aria-label="t('accounting.lines_editor.account')"
           class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm font-mono" />
         <div v-if="l.account_code && accountByCode[l.account_code]" class="text-xs text-neutral-500 mt-0.5 truncate">
           {{ accountName(l.account_code) }}
@@ -117,10 +128,29 @@ defineExpose({ balanced, complete, valid: computed(() => balanced.value && compl
 
       <span v-if="l.is_red_storno" class="text-xs text-danger-600">{{ t('accounting.journal.red_storno') }}</span>
       <input v-model.number="l.amount" :disabled="disabled" type="number" step="0.01" min="0"
-        class="w-28 h-10 px-2 border border-neutral-300 rounded-md text-sm font-mono text-right shrink-0" />
+        class="w-28 h-10 px-2 border border-neutral-300 rounded-md text-sm font-mono text-right shrink-0"
+        :class="postingForm ? 'max-sm:w-18' : ''" :aria-label="t('accounting.manual.amount')" />
 
       <button type="button" class="h-10 px-2 text-neutral-400 hover:text-danger-500 shrink-0"
         :disabled="disabled || modelValue.length <= minLines" @click="removeLine(i)">×</button>
+
+      <div v-if="postingForm" class="grid w-full gap-1.5 sm:grid-cols-3 text-xs text-neutral-600">
+        <label v-if="postingForm === 'single'" class="min-w-0">
+          <span class="mb-1 block">{{ t('accounting.posting_preview.pair_number') }}</span>
+          <input v-model.number="l.pair_no" :disabled="disabled" type="number" min="1" max="65535" step="1"
+            class="h-9 w-full rounded-md border border-neutral-300 px-2 text-sm" data-test="posting-line-pair" />
+        </label>
+        <label class="min-w-0">
+          <span class="mb-1 block">{{ t('accounting.manual.cost_center') }}</span>
+          <input v-model="l.cost_center" :disabled="disabled" type="text" maxlength="50"
+            class="h-9 w-full rounded-md border border-neutral-300 px-2 text-sm" data-test="posting-line-cost-center" />
+        </label>
+        <label class="min-w-0">
+          <span class="mb-1 block">{{ t(postingForm === 'single' ? 'accounting.pairs.col_text' : 'accounting.lines_editor.line_description') }}</span>
+          <input :value="l.line_text" :disabled="disabled" type="text" maxlength="255"
+            class="h-9 w-full rounded-md border border-neutral-300 px-2 text-sm" data-test="posting-line-text" @input="updateLineText(i, $event)" />
+        </label>
+      </div>
     </div>
 
     <button v-if="!disabled" type="button" class="text-xs text-primary-600 hover:underline" @click="addLine">

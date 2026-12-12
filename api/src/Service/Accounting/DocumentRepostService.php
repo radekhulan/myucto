@@ -12,6 +12,7 @@ use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
+use MyInvoice\Service\Accounting\Pair\JournalPairInvariant;
 use MyInvoice\Service\ActivityLogger;
 
 /**
@@ -193,7 +194,14 @@ final class DocumentRepostService
             $lines = $this->bankPosting->prepareRepostLines($supplierId, $docId, $lines);
         }
 
-        return $this->plan($supplierId, $sourceType, $docId, $lines);
+        $plan = $this->plan($supplierId, $sourceType, $docId, $lines);
+        $targetDate = $plan['target_date'];
+        if ($targetDate !== null && array_filter($lines, static fn (array $line): bool => isset($line['pair_no'])) !== []
+            && !$this->entryForms->formAt($supplierId, $targetDate)->isSingle()
+        ) {
+            throw new PostingException(JournalPairInvariant::COMPOSITE_FORM, JournalPairInvariant::message(JournalPairInvariant::COMPOSITE_FORM));
+        }
+        return $plan;
     }
 
     /**

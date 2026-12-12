@@ -15,6 +15,8 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\CashDocumentPdfRenderer;
 use Psr\Http\Message\ResponseInterface as Response;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -48,6 +50,7 @@ final class CashDocumentAction
         private readonly CashDocumentDeletionGuard $deletionGuard,
         private readonly \MyInvoice\Service\Logbook\CashFuelingService $cashFuelings,
         private readonly \MyInvoice\Service\Document\AttachmentCheck\AttachmentCheckService $attachmentChecks,
+        private readonly DimensionService $dimensions,
     ) {}
 
     /**
@@ -90,6 +93,11 @@ final class CashDocumentAction
             if (isset($q[$key]) && $q[$key] !== '') {
                 $filters[$key] = $key === 'register_id' ? (int) $q[$key] : (string) $q[$key];
             }
+        }
+        try {
+            $filters['document_list_query'] = DocumentListQuery::fromRequest($request, DocumentListQuery::CASH, $this->dimensions);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
         }
         return Json::ok($response, $this->service->listDocuments($supplierId, $filters, $page, $perPage));
     }

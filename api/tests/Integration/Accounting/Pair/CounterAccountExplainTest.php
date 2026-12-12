@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Accounting\Pair;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\LedgerReportRepository;
+use MyInvoice\Service\Accounting\Reports\AccountStatementScope;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -95,11 +96,13 @@ final class CounterAccountExplainTest extends TestCase
         $counter = $accounts[$this->supplierId]['568'];
         $from = '2099-01-01';
         $to = '2099-12-31';
+        $scope = new AccountStatementScope(['vendor' => 'Dodavatel', 'item' => 'Položka'], $from);
         $queries = [
             'opis s filtrem'         => $this->ledger->accountLinesQuery($this->supplierId, $account, $from, $to, 50, 0, true, $counter, true),
             'opis bez filtru'        => $this->ledger->accountLinesQuery($this->supplierId, $account, $from, $to, 50, 0, true, null, true),
             'počet s filtrem'        => $this->ledger->accountLinesTotalQuery($this->supplierId, $account, $from, $to, true, $counter, true),
             'součty podle protiúčtu' => $this->ledger->accountCounterTotalsQuery($this->supplierId, $account, $from, $to, true, true),
+            'součty s dodavatelem a položkou' => $this->ledger->accountCounterTotalsQuery($this->supplierId, $account, $from, $to, true, true, $scope),
         ];
         $report = [];
         foreach ($queries as $name => [$sql, $params]) {

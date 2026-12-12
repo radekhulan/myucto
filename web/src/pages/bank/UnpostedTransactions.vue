@@ -1,6 +1,22 @@
 <script setup lang="ts">
+import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
+import { useSavedFilters } from '@/composables/useSavedFilters'
+import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
+import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
+import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
+import DocumentListFilterFooter from '@/components/document-list/DocumentListFilterFooter.vue'
+import DocumentListColumnFilter from '@/components/document-list/DocumentListColumnFilter.vue'
+import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
+import { useDocumentWorkRecord } from '@/composables/useDocumentWorkRecord'
+import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
+import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
+import BankMovementWorkForm from '@/components/bank/BankMovementWorkForm.vue'
+import { bankAppearanceKey } from '@/components/bank/bankAppearance'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
+import { formatDate, formatMoney } from '@/composables/useFormat'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatAccountNumber } from '@/utils/bankAccount'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
@@ -35,8 +51,18 @@ import BankTransactionSortSelect from '@/components/bank/BankTransactionSortSele
 const props = withDefaults(defineProps<{ scope?: 'unposted' | 'all' }>(), { scope: 'unposted' })
 const emit = defineEmits<{ 'counts-changed': [] }>()
 const { t } = useI18n()
+const { control: appearance } = useDocumentDensity('bank-movement')
+provide(bankAppearanceKey, appearance)
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
+const companyFilterOpen = ref(false)
+const documentFilters = useDocumentListFilters('bank')
+const summaryOpen = ref(false)
+const fetchDocumentInsights: FetchDocumentListInsights = options => {
+  const params = { ...listFilterParams(), page: 1, per_page: 1, ...options }
+  return (props.scope === 'all' ? bankPostingApi.listMovements(params) : bankPostingApi.listUnposted(params)).then(result => result.insights)
+}
+const documentInsightContext = computed(() => JSON.stringify([props.scope, listFilterParams()]))
 const toast = useToast()
 const listBox = ref<HTMLElement | null>(null)
 const loadMoreTarget = ref<HTMLElement | null>(null)
@@ -83,7 +109,7 @@ const sortKeys = computed(() => txSort.keys.filter(k =>
   && (k !== 'status' || !isDoubleEntry.value)))
 useBankFilterMemory(() => `${supplierStore.currentSupplierId}:movements:${props.scope}`, () => ({
   search: search.value, year: year.value, account: accountFilter.value, status: statusFilter.value,
-  posting: postingFilter.value, sort: txSort.selectValue.value,
+  posting: postingFilter.value, sort: txSort.selectValue.value, advanced_filter: documentFilters.serialized.value,
 }), value => {
   search.value = typeof value.search === 'string' ? value.search : ''
   year.value = typeof value.year === 'number' && Number.isInteger(value.year) ? value.year : null
@@ -91,6 +117,19 @@ useBankFilterMemory(() => `${supplierStore.currentSupplierId}:movements:${props.
   statusFilter.value = STATUS_OPTIONS.includes(value.status as never) ? value.status! : ''
   postingFilter.value = value.posting === 'unposted' || value.posting === 'posted' ? value.posting : ''
   txSort.selectValue.value = typeof value.sort === 'string' ? value.sort : ''
+  documentFilters.setFromQuery(value.advanced_filter)
+})
+const saved = useSavedFilters(props.scope === 'all' ? 'bank_movements_all' : 'bank_movements_unposted', {
+  getQuery: () => ({ ...Object.fromEntries(Object.entries({ q: search.value, year: year.value, account: accountFilter.value,
+    status: statusFilter.value, posting: postingFilter.value, sort: txSort.selectValue.value,
+    advanced_filter: documentFilters.serialized.value }).filter(([, value]) => value).map(([key, value]) => [key, String(value)])) }),
+  applyQuery: query => {
+    search.value = query.q ?? ''; year.value = Number(query.year) || null; accountFilter.value = query.account ?? ''
+    statusFilter.value = STATUS_OPTIONS.find(status => status === query.status) ?? ''
+    postingFilter.value = query.posting === 'unposted' || query.posting === 'posted' ? query.posting : ''
+    txSort.selectValue.value = query.sort ?? ''
+    documentFilters.setFromQuery(query.advanced_filter)
+  },
 })
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage.value)))
 useScrollLoadMore(loadMoreTarget, () => !loading.value && !loadingMore.value && page.value < totalPages.value, loadMore)
@@ -123,8 +162,8 @@ function isBatchMatchable(tx: UnpostedBankTransaction) {
     && !tx.resolution && !tx.matched_other_items?.length && !tx.matched_membership_claims?.length
     && tx.amount !== 0 && auth.canRead(tx.amount > 0 ? 'invoices' : 'purchase_invoices')
 }
-const selectableItems = computed(() => bulkAvailable.value ? items.value : items.value.filter(isBatchMatchable))
-const showSelection = computed(() => bulkAvailable.value || (canBatchMatch.value && selectableItems.value.length > 0))
+const selectableItems = computed(() => bulkAvailable.value || summaryOpen.value ? items.value : items.value.filter(isBatchMatchable))
+const showSelection = computed(() => summaryOpen.value || bulkAvailable.value || (canBatchMatch.value && selectableItems.value.length > 0))
 const batchSelectionError = computed(() => {
   const ids = new Set(selectedIds.value)
   const selected = items.value.filter(tx => ids.has(tx.id))
@@ -236,6 +275,7 @@ async function loadMatchSuggestions(previous: UnpostedBankTransaction[], current
 /** Filtr a řazení seznamu tak, jak jdou na server (bez stránkování). */
 function listFilterParams() {
   return {
+    ...documentFilters.queryParams(),
     ...(props.scope === 'all' && statusFilter.value ? { status: statusFilter.value } : {}),
     ...(year.value ? { year: year.value } : {}),
     ...(search.value.trim() ? { q: search.value.trim() } : {}),
@@ -302,11 +342,12 @@ async function load(silent = false, append = false) {
 async function changed(silent = false) {
   emit('counts-changed')
   await load(silent)
+  refreshWorkMovement()
 }
 
 // Změna filtru vždy zpět na první stranu — jinak by uživatel skončil na prázdné stránce.
 let searchTimer: ReturnType<typeof setTimeout> | undefined
-watch([search, year, accountFilter, statusFilter, postingFilter, isDoubleEntry, () => props.scope, () => supplierStore.currentSupplierId, txSort.sort], () => { loadGeneration++ }, { flush: 'sync' })
+watch([search, year, accountFilter, statusFilter, postingFilter, isDoubleEntry, () => props.scope, () => supplierStore.currentSupplierId, txSort.sort, documentFilters.requestKey], () => { loadGeneration++ }, { flush: 'sync' })
 watch(page, () => { if (!internalPageChange) loadGeneration++ }, { flush: 'sync' })
 function resetAndLoad() {
   if (page.value !== 1) { page.value = 1; return } // watch(page) načte sám
@@ -323,6 +364,7 @@ watch(postingFilter, resetAndLoad)
 watch(isDoubleEntry, resetAndLoad)
 watch(() => supplierStore.currentSupplierId, () => { items.value = []; resetAndLoad(); void loadBulkAvailability() })
 watch(txSort.sort, resetAndLoad)
+watch(documentFilters.requestKey, resetAndLoad)
 watch(() => props.scope, () => {
   if (props.scope !== 'all' && txSort.sort.value?.key === 'account') txSort.sort.value = null
   resetAndLoad()
@@ -343,6 +385,24 @@ watch(page, () => {
   void load(silent)
 }, { flush: 'sync' })
 useWindowRefresh(() => load(true))
+const activeFilterCount = computed(() => [year.value, accountFilter.value, statusFilter.value, postingFilter.value,
+  documentFilters.dimension.value?.ids.length].filter(Boolean).length + documentFilters.conditionCount.value)
+const workTable = ref(true)
+const workView = ref<InstanceType<typeof DocumentWorkView>>()
+const { record: linkedWorkMovement, pending: workMovementLoading, refresh: refreshWorkMovement } = useDocumentWorkRecord(
+  items,
+  async id => props.scope === 'all' ? bankPostingApi.getMovement(id)
+    : (await bankPostingApi.listUnposted({ id, per_page: 1 })).items[0] ?? null,
+  () => `${supplierStore.currentSupplierId}:${props.scope}`,
+)
+const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
+  id: tx.id,
+  number: tx.variable_symbol || tx.description || '#' + tx.id,
+  partner: tx.counterparty_name,
+  date: formatDate(tx.posted_at),
+  amount: formatMoney(tx.amount, tx.currency || 'CZK'),
+  status: statusLabel(tx.match_status),
+})))
 </script>
 
 <template>
@@ -351,36 +411,65 @@ useWindowRefresh(() => load(true))
       {{ scope !== 'all' ? t('bank.posting.unposted_hint') : isDoubleEntry ? t('bank.posting.all_hint') : t('bank.posting.all_hint_evidence') }}
     </p>
 
-    <div class="flex flex-wrap items-center gap-2 mb-3">
-      <input v-model="search" type="search" :placeholder="t('bank.posting.search_placeholder')"
-        class="h-9 px-3 border border-neutral-300 rounded-md text-sm flex-1 min-w-[16rem]" />
-      <select v-model="year" class="h-9 px-2 border border-neutral-300 rounded-md text-sm">
+    <FilterBar collapsible inline-mobile-actions :active-count="activeFilterCount" class="relative">
+      <template #primary>
+        <div class="flex min-w-48 flex-1 items-center gap-2 max-md:min-w-0 max-md:basis-full">
+          <div class="relative min-w-0 flex-1">
+            <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+              fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" />
+            </svg>
+            <input v-model="search" type="search" :placeholder="t('bank.posting.search_placeholder')"
+              :aria-label="t('bank.posting.search_placeholder')"
+              class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface pl-9 pr-3 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20" />
+          </div>
+          <span class="text-xs text-neutral-500 whitespace-nowrap md:hidden">{{ t('bank.posting.count_found', { n: total }) }}</span>
+        </div>
+      </template>
+      <select v-model="year" class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm">
         <option :value="null">{{ t('bank.posting.all_years') }}</option>
         <option v-for="y in years" :key="y" :value="y">{{ y }}</option>
       </select>
       <select v-if="accounts.length > 1" v-model="accountFilter"
-        class="h-9 px-2 border border-neutral-300 rounded-md text-sm min-w-0 max-w-full">
+        class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm min-w-0 max-w-full">
         <option value="">{{ t('bank.all_own_accounts') }}</option>
         <option v-for="a in accounts" :key="a.account_number" :value="a.account_number">{{ accountLabel(a) }}</option>
       </select>
       <select v-if="scope === 'all'" v-model="statusFilter" :aria-label="t('bank.filter_status')"
-        class="h-9 px-2 border border-neutral-300 rounded-md text-sm max-w-full">
+        class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm max-w-full">
         <option value="">{{ t('bank.filter_all') }}</option>
         <option v-for="status in STATUS_OPTIONS" :key="status" :value="status">{{ statusLabel(status) }}</option>
       </select>
       <select v-if="scope === 'all' && isDoubleEntry" v-model="postingFilter" :aria-label="t('bank.filter_posting')"
-        class="h-9 px-2 border border-neutral-300 rounded-md text-sm max-w-full">
+        class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm max-w-full">
         <option value="">{{ t('bank.filter_posting_all') }}</option>
         <option value="unposted">{{ t('bank.filter_posting_unposted') }}</option>
         <option value="posted">{{ t('bank.filter_posting_posted') }}</option>
       </select>
-      <ActionBar v-if="toolbarActions.some(a => a.show)" :actions="toolbarActions" data-test="bank-more-actions" />
-      <BankTransactionSortSelect v-model="txSort.selectValue.value" class="md:hidden" :keys="sortKeys" />
-      <span class="text-xs text-neutral-500 whitespace-nowrap">{{ t('bank.posting.count_found', { n: total }) }}</span>
-    </div>
-
+      <BankTransactionSortSelect v-model="txSort.selectValue.value" class="max-w-full" :class="{ 'md:hidden': workTable }" :keys="sortKeys" />
+      <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
+      <template #actions>
+        <SavedFiltersMenu :ctrl="saved" compact-mobile />
+        <DocumentWorkMenu :page="`bank-movements-${scope}`" compact-trigger :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+        <ActionBar v-if="toolbarActions.some(a => a.show)" :actions="toolbarActions" data-test="bank-more-actions" />
+        <span class="hidden whitespace-nowrap text-xs text-neutral-500 md:inline">{{ t('bank.posting.count_found', { n: total }) }}</span>
+      </template>
+      <template #below>
+        <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+          :show-actions="false" v-model:company-open="companyFilterOpen" />
+      </template>
+    </FilterBar>
+    <DocumentWorkView ref="workView" :page="`bank-movements-${scope}`" :loading="loading || workMovementLoading" :get-rows="() => workRows"
+      :next-page="page < totalPages ? loadMore : undefined" @table-mode="workTable = $event">
+    <template #form="{ id }">
+      <BankMovementWorkForm v-if="linkedWorkMovement?.id === id" :key="id" :transaction="linkedWorkMovement"
+        :actions="bankActions" :is-double-entry="isDoubleEntry" @changed="changed()" />
+      <p v-else role="status" class="text-sm text-neutral-500">{{ t(workMovementLoading ? 'common.loading' : 'common.document_work.empty_form') }}</p>
+    </template>
+    </DocumentWorkView>
+    <div v-show="workTable" class="contents">
     <div v-if="loading && !items.length" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
-    <EmptyState v-else-if="items.length === 0 && (search || year || accountFilter || (scope === 'all' && (statusFilter || (isDoubleEntry && postingFilter))))" boxed variant="filtered"
+    <EmptyState v-else-if="items.length === 0 && (search || year || accountFilter || documentFilters.serialized.value || documentFilters.dimension.value?.ids.length || (scope === 'all' && (statusFilter || (isDoubleEntry && postingFilter))))" boxed variant="filtered"
       :title="t('bank.posting.no_match')" />
     <EmptyState v-else-if="items.length === 0 && scope === 'all'" boxed :title="t('bank.posting.all_empty')" />
     <EmptyState v-else-if="items.length === 0" boxed icon="checkCircle" accent="success" :title="t('bank.posting.unposted_empty')" />
@@ -393,24 +482,34 @@ useWindowRefresh(() => load(true))
                 <input type="checkbox" class="h-4 w-4 cursor-pointer" :checked="allLoadedSelected"
                   :aria-label="t('common.select_all')" data-test="bank-select-all" @change="toggleAllLoaded" />
               </th>
-              <SortableTh :label="t('bank.date')" sort-key="posted_at" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-              <SortableTh :label="t('bank.amount')" sort-key="amount" :sort="txSort.sort.value" align="right" @toggle="txSort.toggle" />
+              <SortableTh :label="t('bank.date')" sort-key="posted_at" :sort="txSort.sort.value" @toggle="txSort.toggle" >
+                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="booked" /></template>
+              </SortableTh>
+              <SortableTh :label="t('bank.amount')" sort-key="amount" :sort="txSort.sort.value" align="right" @toggle="txSort.toggle" >
+                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="amount" /></template>
+              </SortableTh>
               <SortableTh v-if="scope === 'all'" :label="t('bank.posting.col_account')" sort-key="account" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-              <SortableTh :label="t('bank.vs_ks')" sort-key="variable_symbol" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-              <SortableTh :label="t('bank.counterparty')" sort-key="counterparty" :sort="txSort.sort.value" @toggle="txSort.toggle" />
+              <SortableTh :label="t('bank.vs_ks')" sort-key="variable_symbol" :sort="txSort.sort.value" @toggle="txSort.toggle" >
+                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="variable_symbol" /></template>
+              </SortableTh>
+              <SortableTh :label="t('bank.counterparty')" sort-key="counterparty" :sort="txSort.sort.value" @toggle="txSort.toggle" >
+                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="partner" /></template>
+              </SortableTh>
               <SortableTh :label="t('bank.invoice')" sort-key="invoice" :sort="txSort.sort.value" @toggle="txSort.toggle" />
               <SortableTh v-if="isDoubleEntry" :label="t('bank.posting_state')" sort-key="posting" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-              <SortableTh v-else :label="t('invoice.status_label')" sort-key="status" :sort="txSort.sort.value" @toggle="txSort.toggle" />
+              <SortableTh v-else :label="t('invoice.status_label')" sort-key="status" :sort="txSort.sort.value" @toggle="txSort.toggle" >
+                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="status" /></template>
+              </SortableTh>
               <th v-if="isDoubleEntry" class="px-3 py-2">{{ t('bank.counter_account') }}</th>
               <th class="px-3 py-2 w-32"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100">
-            <BankTransactionRow v-for="tx in items" :key="tx.id"
+            <BankTransactionRow v-for="tx in items" :key="tx.id" :filter-controller="documentFilters"
               layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry"
               fallback-currency="CZK" :show-account="scope === 'all'" :show-statement-link="true" :show-counter-account="isDoubleEntry"
               :colspan="colspan" :actions="bankActions"
-              :selectable="showSelection" :selection-disabled="!bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
+              :selectable="showSelection" :selection-disabled="!summaryOpen && !bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
               @changed="changed" @toggle-select="toggleSelected" />
           </tbody>
         </table>
@@ -421,7 +520,7 @@ useWindowRefresh(() => load(true))
           layout="mobile" :tx="tx" :is-double-entry="isDoubleEntry"
           fallback-currency="CZK" :show-account="scope === 'all'" :show-statement-link="true" :show-counter-account="isDoubleEntry"
           :actions="bankActions"
-          :selectable="showSelection" :selection-disabled="!bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
+          :selectable="showSelection" :selection-disabled="!summaryOpen && !bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
           @changed="changed" @toggle-select="toggleSelected" />
       </div>
     </div>
@@ -430,8 +529,13 @@ useWindowRefresh(() => load(true))
         {{ loadingMore ? t('common.loading_more') : t('common.load_more') }}
       </button>
     </div>
+    <DocumentListFilterFooter v-model:expanded="summaryOpen" :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+      :context-key="documentInsightContext" :selected-ids="selectedIds" />
+    <BankMatchModal v-if="workTable" :actions="bankActions" fallback-currency="CZK" />
+    </div>
 
-    <BulkActionBar v-if="showSelection" :count="selectedIds.length" @clear="selectedIds = []">
+
+    <BulkActionBar v-if="workTable && (bulkAvailable || canBatchMatch)" :count="selectedIds.length" @clear="selectedIds = []">
       <button v-if="canBatchMatch && selectedIds.length > 0" type="button" :class="btnOutline('primary')" class="whitespace-nowrap"
         data-test="bank-review-batch" :disabled="!!batchSelectionError" :title="batchSelectionError || undefined" @click="openBatchMatch">
         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
@@ -453,7 +557,6 @@ useWindowRefresh(() => load(true))
       @close="bulk.close" @changed="changed()" />
 
     <BankTransactionDialogs :actions="bankActions" fallback-currency="CZK" />
-    <BankMatchModal :actions="bankActions" fallback-currency="CZK" />
     <BankCreatePurchaseModal :actions="bankActions" />
     <BankRequestDocModal :actions="bankActions" />
   </div>

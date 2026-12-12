@@ -437,6 +437,7 @@ final class BankPaymentOrderSubmissionServiceTest extends TestCase
         $orders = $this->createMock(PaymentOrderRepository::class);
         $paymentOrders = $this->createMock(PaymentOrderService::class);
         $registry = $this->createMock(BankConnectorRegistry::class);
+        $paymentOrders->method('registryReviewStillValid')->willReturn(true);
         $calls = $this->createMock(BankConnectorCallGuard::class);
         $secrets = $this->createMock(SecretEncryption::class);
 

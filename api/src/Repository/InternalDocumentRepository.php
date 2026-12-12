@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\DocumentList\DocumentListInsights;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use PDO;
 
 /**
@@ -174,13 +176,19 @@ final class InternalDocumentRepository
             $item['document_count'] = $counts[(int) $item['id']] ?? 0;
         }
         unset($item);
-        return [
+        $result = [
             'items' => $items,
             'total' => (int) $summary['cnt'],
             'page' => $page,
             'per_page' => $perPage,
             'totals' => ['posted_amount' => round((float) $summary['posted_amount'], 2)],
         ];
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            $insights = DocumentListInsights::read($pdo, $documentQuery, 'internal_documents d', $whereSql, $params);
+            if ($insights !== []) $result['insights'] = $insights;
+        }
+        return $result;
     }
 
     /**
@@ -364,6 +372,14 @@ final class InternalDocumentRepository
             $where[] = '(d.document_no LIKE ? OR d.title LIKE ? OR d.partner_name LIKE ? OR d.note LIKE ?)';
             $term = '%' . addcslashes((string) $filters['q'], '%_\\') . '%';
             array_push($params, $term, $term, $term, $term);
+        }
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            [$sql, $extra] = $documentQuery->predicate($supplierId);
+            if ($sql !== '') {
+                $where[] = $sql;
+                array_push($params, ...$extra);
+            }
         }
         return [implode(' AND ', $where), $params];
     }

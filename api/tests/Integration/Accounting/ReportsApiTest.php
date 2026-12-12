@@ -210,7 +210,7 @@ final class ReportsApiTest extends TestCase
         foreach ([
             'neplatná dimenze' => ['dimension_value_id' => 'abc'],
             'pole místo textu' => ['vendor' => ['a', 'b']],
-            'protiúčet s filtrem' => ['vendor' => 'x', 'counter_account_id' => (string) $this->accountId('602')],
+            'pole místo ID protiúčtu' => ['counter_account_id' => ['1', '2']],
             'den PS po from' => ['opening_date' => self::YEAR . '-01-02'],
             'den PS není datum' => ['opening_date' => '2099-02-31'],
             'neplatný rozpad' => ['include_analytics' => '2'],
@@ -218,10 +218,12 @@ final class ReportsApiTest extends TestCase
             $res = $this->call($this->accountStatementAction, 'get', 'GET', 'readonly', $range + $query, $args);
             self::assertSame(422, $res['status'], $case);
         }
-        $ok = $this->call($this->accountStatementAction, 'get', 'GET', 'readonly', $range + ['vendor' => 'Neexistuje'], $args);
+        $ok = $this->call($this->accountStatementAction, 'get', 'GET', 'readonly',
+            $range + ['vendor' => 'Neexistuje', 'counter_account_id' => (string) $this->accountId('602')], $args);
         self::assertSame(200, $ok['status']);
         self::assertSame(0, $ok['body']['total']);
         self::assertSame('Neexistuje', $ok['body']['vendor']);
+        self::assertSame($this->accountId('602'), $ok['body']['counter_filter']['account_id']);
         // Prázdná hodnota a „0" filtr nezapnou stejně jako v hlavní knize.
         $off = $this->call($this->accountStatementAction, 'get', 'GET', 'readonly',
             $range + ['vendor' => '0', 'client' => ' ', 'counter_account_id' => (string) $this->accountId('602')], $args);

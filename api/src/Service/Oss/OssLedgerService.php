@@ -738,7 +738,7 @@ final class OssLedgerService
         }
     }
 
-    private static function deadline(int $year, int $quarter): string
+    public static function deadline(int $year, int $quarter): string
     {
         [$start] = OssPeriod::range($year, $quarter);
         return (new \DateTimeImmutable($start))->modify('+4 months -1 day')->format('Y-m-d');

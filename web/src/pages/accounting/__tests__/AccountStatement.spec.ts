@@ -131,18 +131,22 @@ describe('AccountStatement.vue', () => {
     expect(m.getAccountStatement.mock.calls.at(-1)?.[1]).not.toHaveProperty('counter_account_id')
   })
 
-  it('export nese filtr protiúčtu', async () => {
-    m.query.counter = '21'
+  it('export nese protiúčet i technický kontext rozbaleného měsíce knihy', async () => {
+    Object.assign(m.query, { counter: '21', opening_date: '2026-01-01', include_analytics: '0', client: 'Kupující', item: 'Konzultace' })
     m.exportReport.mockResolvedValue({ data: new Blob() })
     URL.createObjectURL = vi.fn(() => 'blob:x')
     URL.revokeObjectURL = vi.fn()
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.findAll('button').find(b => b.text() === 'accounting.account_statement.export_xlsx')!.trigger('click')
+    const exportButton = wrapper.findAll('button').find(b => b.text() === 'accounting.account_statement.export_xlsx')!
+    expect(exportButton.attributes('disabled')).toBeUndefined()
+    await exportButton.trigger('click')
     await flushPromises()
 
-    expect(m.exportReport.mock.calls[0][1].counter_account_id).toBe(21)
+    expect(m.exportReport.mock.calls[0][1]).toMatchObject({
+      counter_account_id: 21, opening_date: '2026-01-01', include_analytics: 0, client: 'Kupující', item: 'Konzultace',
+    })
   })
 
   it('sdíleným filtrem vybere více hodnot a vypne podřízené hodnoty', async () => {

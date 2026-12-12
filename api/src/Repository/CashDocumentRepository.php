@@ -6,6 +6,8 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\JournalLineAmount;
+use MyInvoice\Service\DocumentList\DocumentListInsights;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use PDO;
 
 /**
@@ -339,6 +341,14 @@ final class CashDocumentRepository
             $params[] = '%' . $q . '%';
             $params[] = '%' . $q . '%';
         }
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            [$sql, $extra] = $documentQuery->predicate($supplierId);
+            if ($sql !== '') {
+                $where[] = $sql;
+                array_push($params, ...$extra);
+            }
+        }
         $whereSql = implode(' AND ', $where);
 
         // COLUMNS kvalifikované aliasem cd. — join má překrývající se názvy (id, created_at…).
@@ -351,7 +361,7 @@ final class CashDocumentRepository
                        inv.varsymbol AS invoice_number, pin.vendor_invoice_number AS purchase_invoice_number,
                        u.name AS created_by_name
                   FROM cash_documents cd
-                  JOIN cash_registers r ON r.id = cd.register_id
+                  JOIN cash_registers r ON r.id = cd.register_id AND r.supplier_id = cd.supplier_id
              LEFT JOIN invoices inv ON inv.id = cd.invoice_id AND inv.supplier_id = cd.supplier_id
              LEFT JOIN purchase_invoices pin ON pin.id = cd.purchase_invoice_id AND pin.supplier_id = cd.supplier_id
              LEFT JOIN users u ON u.id = cd.created_by
@@ -394,7 +404,13 @@ final class CashDocumentRepository
             $doc['created_by_name'] = $createdByName !== null ? (string) $createdByName : null;
             $items[] = $doc;
         }
-        return ['items' => $items, 'total' => $total];
+        $result = ['items' => $items, 'total' => $total];
+        if ($documentQuery instanceof DocumentListQuery) {
+            $insights = DocumentListInsights::read($this->db->pdo(), $documentQuery,
+                'cash_documents cd JOIN cash_registers r ON r.id = cd.register_id AND r.supplier_id = cd.supplier_id', $whereSql, $params);
+            if ($insights !== []) $result['insights'] = $insights;
+        }
+        return $result;
     }
 
     /**

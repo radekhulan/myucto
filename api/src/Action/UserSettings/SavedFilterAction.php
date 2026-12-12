@@ -44,7 +44,7 @@ final class SavedFilterAction
      */
     public const PAGE_KEYS = ['invoices', 'purchase_invoices', 'journal', 'general_ledger', 'accruals',
         'trial_balance', 'financial_statements', 'clients', 'assets', 'bank_statements', 'projects', 'recurring', 'documents',
-        'cash_documents', 'cash_book', 'cash_journal', 'receivables_payables', 'saldo',
+        'cash_documents', 'internal_documents', 'bank_movements_all', 'bank_movements_unposted', 'cash_book', 'cash_journal', 'receivables_payables', 'saldo',
         'bank_posting_suggestions', 'bank_posting_rules', 'automation_feed', 'automation_rules',
         'stock-items', 'stock-documents', 'stock-purchase-orders', 'stock-report-status',
         'payroll-documents', 'payroll-payments', 'payroll-quick-inputs',

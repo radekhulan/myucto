@@ -1,3 +1,4 @@
+import type { DocumentListFilterParams, DocumentListInsights } from './documentList'
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
 
@@ -118,12 +119,13 @@ export interface CashDocumentDeleteResult {
   deleted_entry_ids?: number[]
 }
 
-export interface CashDocumentFilters {
+export interface CashDocumentFilters extends DocumentListFilterParams {
   register_id?: number; doc_type?: CashDocType; purpose?: CashPurpose
   status?: CashDocumentStatus; from?: string; to?: string; q?: string
   page?: number; per_page?: number
 }
 export interface CashDocumentListResponse {
+  insights?: DocumentListInsights
   items: CashDocument[]; total: number; page: number; per_page: number
 }
 

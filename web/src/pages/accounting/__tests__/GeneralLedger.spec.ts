@@ -520,6 +520,8 @@ describe('GeneralLedger period navigation', () => {
       from: '2026-09-10', to: '2026-09-30', page: 1, opening_date: '2026-09-10', include_analytics: 0,
       dimension_value_id: '9', dimension_descendants: 1, vendor: 'Dodavatel A', after_closing: 1,
     }))
+    expect(wrapper.find('[data-test="month-counter-filter"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="month-counter-blocked"]').exists()).toBe(true)
     // Odkaz „Opis účtu" v hlavičce měsíce nese totéž zúžení, jinak by opis ukázal víc řádků.
     const link = wrapper.findAllComponents({ name: 'RouterLink' })
       .find(l => l.text() === 'accounting.account_statement.title')!
@@ -531,6 +533,59 @@ describe('GeneralLedger period navigation', () => {
       },
     })
     expect(link.props('to').query).not.toHaveProperty('client')
+    wrapper.unmount()
+  })
+
+  it('filtruje protiúčet na serveru, drží součty a přenese výběr do opisu', async () => {
+    routeQuery.vendor = 'Dodavatel A'
+    routeQuery.item = 'Pronájem'
+    m.getGeneralLedger.mockResolvedValue({
+      ...report(3),
+      months: ['2026-09'],
+      accounts: [{ ...report(3).accounts[0], months: { '2026-09': { md: 100, d: 0 } } }],
+    })
+    const statement = vi.mocked(accountingApi.getAccountStatement)
+    const counter = { account_id: 21, account_code: '321', name: 'Dodavatelé', parent_id: null, md: 80, d: 0 }
+    const ambiguous = { account_id: null, account_code: null, name: null, parent_id: null, md: 20, d: 0 }
+    const line = (id: number) => ({
+      entry_id: id, entry_date: '2026-09-01', side: 'debit', amount: 1, account_code: '221.400', counter_accounts: '321',
+    })
+    statement.mockReset()
+    statement.mockResolvedValueOnce({ items: [line(1)], total: 225, counter_totals: [counter, ambiguous] } as never)
+    statement.mockResolvedValueOnce({
+      items: Array.from({ length: 205 }, (_, i) => line(i + 1)), total: 201,
+      counter_totals: [counter, ambiguous], counter_filter: counter,
+    } as never)
+    statement.mockResolvedValueOnce({ items: [line(206)], total: 201 } as never)
+    statement.mockResolvedValueOnce({ items: [line(1)], total: 225, counter_totals: [counter, ambiguous] } as never)
+    const wrapper = mount(GeneralLedger, {
+      global: { stubs: { ActivationBanner: true, SavedFiltersMenu: true, ColumnPicker: true, DensityToggle: true, EmptyState: true } },
+    })
+    await flushPromises()
+    await wrapper.get('[data-test="ledger-month-2026-09"]').trigger('click')
+    await flushPromises()
+    const filter = wrapper.get('[data-test="month-counter-filter"]')
+    expect(filter.findAll('option')).toHaveLength(2)
+    const monthTurnover = wrapper.get('[data-test="ledger-month-2026-09"]').text()
+    await filter.setValue('21')
+    await flushPromises()
+    expect(statement).toHaveBeenLastCalledWith(3138611, expect.objectContaining({
+      page: 1, per_page: 200, counter_account_id: 21, opening_date: '2026-01-01', include_analytics: 0, vendor: 'Dodavatel A', item: 'Pronájem',
+    }))
+    expect(wrapper.get('[data-test="ledger-month-2026-09"]').text()).toBe(monthTurnover)
+    expect(wrapper.get('[data-test="month-counter-totals"]').exists()).toBe(true)
+    const link = wrapper.findAllComponents({ name: 'RouterLink' }).find(l => l.text() === 'accounting.account_statement.title')!
+    expect(link.props('to').query).toMatchObject({ counter: '21', opening_date: '2026-01-01', include_analytics: '0', vendor: 'Dodavatel A', item: 'Pronájem' })
+    await wrapper.findAll('button').find(b => b.text() === 'accounting.general_ledger.month_load_more')!.trigger('click')
+    await flushPromises()
+    expect(statement).toHaveBeenLastCalledWith(3138611, expect.objectContaining({ page: 2, counter_account_id: 21 }))
+    expect(wrapper.get('[data-test="month-counter-totals"]').exists()).toBe(true)
+    expect(wrapper.findAll('button').some(b => b.text() === 'accounting.general_ledger.month_load_more')).toBe(false)
+    await filter.setValue('')
+    await flushPromises()
+    expect(statement.mock.calls.at(-1)?.[1]).toMatchObject({ page: 1 })
+    expect(statement.mock.calls.at(-1)?.[1]).not.toHaveProperty('counter_account_id')
+    expect(link.props('to').query).not.toHaveProperty('counter')
     wrapper.unmount()
   })
 

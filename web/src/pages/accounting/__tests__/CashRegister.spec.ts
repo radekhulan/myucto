@@ -70,8 +70,10 @@ vi.mock('@/components/ui/buttonStyles', () => ({
   btnOutline: () => 'btn-outline',
   btnFilled: () => 'btn-filled',
   btnIconSm: () => 'btn-icon-sm',
+  btnOutlineSm: () => 'btn-outline-sm',
 }))
-vi.mock('vue-i18n', () => ({
+vi.mock('vue-i18n', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string, p?: Record<string, unknown>) => (p ? `${key}:${JSON.stringify(p)}` : key) }),
 }))
 vi.mock('vue-router', async () => {
@@ -80,6 +82,7 @@ vi.mock('vue-router', async () => {
   return {
     RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
     useRoute: () => m.route,
+    useRouter: () => ({}),
   }
 })
 // Sdílené UI komponenty čtou preferences API / plný tvar composable ctrl — pro tenhle

@@ -7,6 +7,8 @@ namespace MyInvoice\Service\Renumber;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\NumberSeries\NumberSeriesTemplate;
+use MyInvoice\Service\PurchaseInvoice\PurchaseNumberSeries;
 use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
 use PDO;
 
@@ -94,6 +96,15 @@ abstract class AgendaRenumberService
     {
     }
 
+    protected function legacySelectionPrefix(string $legacyKey): string
+    {
+        return str_starts_with($legacyKey, 'doc:') ? 'legacy:' . substr($legacyKey, 4) . ':' : 'unused:';
+    }
+
+    protected function legacyKeepNumberShape(): bool { return false; }
+
+    protected function suitableLegacyPattern(string $key, array $row): bool { return true; }
+
     /**
      * Náhled přečíslování (nic nezapisuje).
      *
@@ -124,8 +135,14 @@ abstract class AgendaRenumberService
         }
         try {
             $plan = $this->plan($supplierId, $period, $scope, true);
+            if (!empty($plan['scope']['internal_receipts']) && !isset($scope['plan_hash'])) {
+                throw new \DomainException('Přečíslování interních příjmů vyžaduje potvrzený náhled.');
+            }
+            if (isset($scope['plan_hash']) && $scope['plan_hash'] !== $plan['plan_hash']) {
+                throw new \DomainException('Náhled přečíslování se změnil. Před potvrzením jej načtěte znovu.');
+            }
             if ($plan['blocked'] !== []) {
-                throw new \DomainException('Měsíc je po uzávěrce nebo uzamčený k datu, přečíslovat ho nelze.');
+                throw new \DomainException('Období obsahuje uzavřený nebo uzamčený doklad a nelze je přečíslovat.');
             }
             $moves = array_values(array_filter($plan['changes'], static fn (array $c): bool => $c['changed']));
 
@@ -174,45 +191,53 @@ abstract class AgendaRenumberService
     private function plan(int $supplierId, string $period, array $scope, bool $forUpdate): array
     {
         $period = self::normalizePeriod($period);
+        $lastPeriod = isset($scope['period_to']) && $scope['period_to'] !== '' ? self::normalizePeriod((string) $scope['period_to']) : $period;
+        if ($lastPeriod < $period) {
+            throw new \InvalidArgumentException('Konec období nesmí být před začátkem.');
+        }
+        $seriesId = self::seriesId($scope['number_series_id'] ?? null);
         $scope = $this->normalizeScope($supplierId, $scope);
+        $scope['period_to'] = $lastPeriod;
+        $scope['number_series_id'] = $seriesId;
         $from = substr($period, 0, 4) . '-' . substr($period, 4, 2) . '-01';
-        $to = date('Y-m-t', (int) strtotime($from));
+        $to = (new \DateTimeImmutable(substr($lastPeriod, 0, 4) . '-' . substr($lastPeriod, 4, 2) . '-01'))->format('Y-m-t');
+        $scope['date_from'] = $from;
+        $scope['date_to'] = $to;
 
         $patterns = $this->seriesPatterns($supplierId, $scope);
+        $selection = $seriesId === null ? null : $this->selectedSeries($supplierId, $seriesId, $patterns);
+        $scope['series_storage'] = $selection['storage'] ?? null;
         $rows = $this->monthRows($supplierId, $from, $to, $scope, $forUpdate);
         $entries = $this->journalEntries($supplierId, $rows);
+        $native = $this->nativeSeries($supplierId, $patterns);
 
         /** @var array<string, list<array<string,mixed>>> $groups */
         $groups = [];
         $kept = [];
         foreach ($rows as $row) {
-            $number = (string) $row['number'];
-            $series = null;
-            $counter = 0;
-            if ($row['keep_reason'] === null) {
-                foreach ($patterns as $key => $regex) {
-                    if (preg_match($regex, $number, $m) === 1) {
-                        $series = $key;
-                        $counter = (int) ($m[1] ?? 0);
-                        break;
-                    }
+            $match = $this->matchSeries($row, $patterns, $native);
+            if ($selection !== null && ($match === null || !str_starts_with($match['key'], $selection['key']))) {
+                if ($selection['storage'] !== 'native' || (int) ($row['number_series_id'] ?? 0) !== $seriesId) {
+                    continue;
                 }
             }
-            if ($series === null) {
-                $kept[] = $this->describe($row) + ['reason' => $row['keep_reason'] ?? 'manual_number'];
+            if ($match === null || $row['keep_reason'] !== null) {
+                $kept[] = $this->describe($row) + ['reason' => $row['keep_reason'] ?? (!empty($row['number_series_id']) ? 'number_outside_period' : 'manual_number')];
                 continue;
             }
-            $groups[$series][] = $row + ['counter' => $counter];
+            $groups[$match['key']][] = $row + ['counter' => $match['counter']];
         }
 
         // Po uzávěrce (i rozpracované) se čísla nemění: podvojné účetnictví podle stavu
         // účetního období dokladu i jeho zápisů, daňová evidence podle roční uzávěrky.
-        $yearClosed = TaxEvidenceYearLock::isFinal($this->db, $supplierId, (int) substr($period, 0, 4));
+        $yearClosed = [];
         $blocked = [];
         foreach ($groups as $members) {
             foreach ($members as $row) {
                 $dates = [(string) $row['doc_date'], ...$row['ref_dates'], ...array_values($entries[(int) $row['id']] ?? [])];
-                $reason = $yearClosed ? 'year_closed' : $this->lockReason($supplierId, $dates);
+                $year = (int) substr((string) $row['doc_date'], 0, 4);
+                $yearClosed[$year] ??= TaxEvidenceYearLock::isFinal($this->db, $supplierId, $year);
+                $reason = $yearClosed[$year] ? 'year_closed' : $this->lockReason($supplierId, $dates);
                 if ($reason !== null) {
                     $blocked[] = $this->describe($row) + ['reason' => $reason];
                 }
@@ -224,6 +249,8 @@ abstract class AgendaRenumberService
             $numbers = $members;
             usort($numbers, static fn (array $a, array $b): int
                 => [$a['counter'], (string) $a['number']] <=> [$b['counter'], (string) $b['number']]);
+            usort($members, static fn (array $a, array $b): int
+                => [$a['doc_date'], $a['counter'], $a['id']] <=> [$b['doc_date'], $b['counter'], $b['id']]);
             foreach ($members as $i => $row) {
                 $new = (string) $numbers[$i]['number'];
                 $changes[] = $this->describe($row) + [
@@ -242,12 +269,96 @@ abstract class AgendaRenumberService
 
         return [
             'period'  => $period,
+            'period_to' => $lastPeriod,
             'scope'   => $scope,
             'changes' => $changes,
             'kept'    => $kept,
             'blocked' => $blocked,
             'entries' => $entries,
+            'plan_hash' => hash('sha256', json_encode([$supplierId, $scope, $changes, $kept, $blocked], JSON_THROW_ON_ERROR)),
         ];
+    }
+
+    public static function seriesId(mixed $raw): ?int
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        $id = filter_var($raw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            throw new \InvalidArgumentException('Vyberte platnou číselnou řadu.');
+        }
+        return $id;
+    }
+
+    private function selectedSeries(int $supplierId, int $id, array $patterns): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT storage, legacy_key FROM number_series WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([$supplierId, $id]);
+        $series = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($series !== false) {
+            if ($series['storage'] === 'native' && isset($patterns['native:' . $id])) {
+                return ['storage' => 'native', 'key' => 'native:' . $id . ':'];
+            }
+            if ($series['storage'] === 'legacy' && !empty($series['legacy_key'])) {
+                $prefix = $this->legacySelectionPrefix($series['legacy_key']);
+                if (array_any(array_keys($patterns), static fn (string $key): bool => str_starts_with($key, $prefix))) {
+                    return ['storage' => 'legacy', 'key' => $prefix];
+                }
+            }
+        }
+        throw new \InvalidArgumentException('Vybraná řada nepatří k této agendě nebo pokladně.');
+    }
+
+    private function nativeSeries(int $supplierId, array $patterns): array
+    {
+        $ids = [];
+        foreach (array_keys($patterns) as $key) {
+            if (str_starts_with($key, 'native:')) {
+                $ids[] = (int) substr($key, 7);
+            }
+        }
+        if ($ids === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT id, template, prefix, period FROM number_series WHERE supplier_id = ? AND id IN ($marks)");
+        $stmt->execute([$supplierId, ...$ids]);
+        return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+    }
+
+    private function matchSeries(array $row, array $patterns, array $native): ?array
+    {
+        $id = (int) ($row['number_series_id'] ?? 0);
+        $number = (string) $row['number'];
+        if ($id > 0) {
+            $series = $native[$id] ?? null;
+            if ($series === null || preg_match($patterns['native:' . $id], $number, $parts) !== 1) {
+                return null;
+            }
+            $date = new \DateTimeImmutable($row['doc_date']);
+            $year = isset($row['series_year']) ? (int) $row['series_year'] : null;
+            $counter = (int) $parts[1];
+            $prefixes = str_contains($series['template'], '{PP}') ? PurchaseNumberSeries::TAX_PREFIXES : ['PF'];
+            foreach ($prefixes as $prefix) {
+                if (NumberSeriesTemplate::render($series['template'], $series['prefix'], $date, $counter, $prefix, $year) === $number) {
+                    $bucket = NumberSeriesTemplate::periodKey($series['period'], $date, $year);
+                    $shape = NumberSeriesTemplate::render($series['template'], $series['prefix'], $date, 0, $prefix, $year);
+                    return ['key' => 'native:' . $id . ':' . $bucket . ':' . $shape, 'counter' => $counter];
+                }
+            }
+            return null;
+        }
+
+        foreach ($patterns as $key => $regex) {
+            if (!str_starts_with($key, 'native:') && $this->suitableLegacyPattern($key, $row)
+                && preg_match($regex, $number, $parts, PREG_OFFSET_CAPTURE) === 1) {
+                [$counter, $position] = $parts[1] ?? ['0', 0];
+                $shape = $this->legacyKeepNumberShape() ? ':' . substr_replace($number, '<číslo>', $position, strlen($counter)) : '';
+                return ['key' => $key . $shape, 'counter' => (int) $counter];
+            }
+        }
+        return null;
     }
 
     /** @param list<string> $dates */

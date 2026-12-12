@@ -15,6 +15,7 @@ import { authorizationGuard, applyAuthorizationMeta } from '@/router'
 import { createPaneRouter } from '@/router/createPaneRouter'
 import { getPaneRuntime } from '@/workspace/runtimeRegistry'
 import { createWindowManager } from '@/workspace/windowManager'
+import { documentWorkQuery } from '@/composables/documentAppearancePreferences'
 import { mirrorWindowLocation } from '@/workspace/windowHistory'
 import { resizePaneFractions } from '@/workspace/panelSizing'
 import { paneCountFromShortcut, panelIndexFromShortcut } from '@/workspace/panelShortcuts'
@@ -104,20 +105,45 @@ const removeShiftClick = installShiftClickNavigation(primaryRouter,
 let syncingUrl = false
 let mirrorTask = Promise.resolve()
 let stopped = false
-const removeGlobalAfterEach = primaryRouter.afterEach((to, _from, failure) => {
-  if (!failure && !syncingUrl && to.matched.some(record => record.meta.requiresAuth)) {
-    const id = primaryRouter.options.history.state.workspaceWindowId
-    const existing = typeof id === 'string' ? workspace.windows.find(window => window.id === id && window.fullPath === to.fullPath) : undefined
-    if (existing) void windows.select(existing.id)
-    else void windows.open(to.fullPath, 'primary')
-  }
-})
 const primaryWindow = computed(() => workspace.windows.find(window => window.paneId === 'primary'))
+let historyPosition = Number(primaryRouter.options.history.state.position)
+let restoringWorkLocation: { id: string; fullPath: string } | undefined
+const removeGlobalAfterEach = primaryRouter.afterEach((to, from, failure) => {
+  if (failure) return
+  const state = primaryRouter.options.history.state
+  const previousPosition = historyPosition
+  historyPosition = Number(state.position)
+  if (syncingUrl || !to.matched.some(record => record.meta.requiresAuth)) return
+  const id = typeof state.workspaceWindowId === 'string' ? state.workspaceWindowId : undefined
+  const current = primaryWindow.value
+  if (id && current?.id === id && current.fullPath !== to.fullPath && to.path === from.path
+    && primaryRouter.resolve(current.fullPath).path === to.path
+    && to.query.tab === from.query.tab && (documentWorkQuery(to.query).work_view || documentWorkQuery(from.query).work_view)) {
+    const delta = previousPosition - historyPosition
+    const restoration = { id, fullPath: to.fullPath }
+    restoringWorkLocation = restoration
+    void windows.restoreLocation(id, to.fullPath).then(actual => {
+      if (restoringWorkLocation !== restoration) return
+      restoringWorkLocation = undefined
+      if (stopped || primaryRouter.currentRoute.value.fullPath !== to.fullPath || primaryWindow.value?.id !== id) return
+      if (actual === undefined) void windows.open(to.fullPath, 'primary')
+      else if (actual !== to.fullPath && delta) primaryRouter.go(delta)
+    }).catch(() => {
+      if (restoringWorkLocation === restoration) restoringWorkLocation = undefined
+      toast.error(t('workspace.load_error'))
+    })
+    return
+  }
+  const existing = id ? workspace.windows.find(window => window.id === id && window.fullPath === to.fullPath) : undefined
+  if (existing) void windows.select(existing.id)
+  else void windows.open(to.fullPath, 'primary')
+})
 watch([() => workspace.panes[0]?.fullPath, () => workspace.companySwitching, () => primaryWindow.value?.id], ([fullPath, switching, id]) => {
   if (switching) return
   const target = fullPath ?? '/'
   mirrorTask = mirrorTask.then(async () => {
     if (stopped || target !== (workspace.panes[0]?.fullPath ?? '/') || id !== primaryWindow.value?.id) return
+    if (restoringWorkLocation && restoringWorkLocation.id === id && restoringWorkLocation.fullPath !== target) return
     syncingUrl = true
     try { await mirrorWindowLocation(primaryRouter, target, id, primaryWindow.value?.supplierId) }
     finally { syncingUrl = false }

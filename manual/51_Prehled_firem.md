@@ -136,6 +136,16 @@ Přehled neověřuje věcnou správnost kontace, úplnost všech účetních pod
 - termín DPH neznamená, že je přiznání připravené nebo podané,
 - stav **uzavřené** neprokazuje, že proběhly všechny odborné kontroly.
 
+### 51.7.5 Agendy klientů
+
+1. Přepněte z **Karet firem** na **Agendy klientů**. V měsíční matici jsou firmy na řádcích a aktivní agendy ve sloupcích. Na úzké obrazovce má každá firma vlastní kartu.
+2. Agendy se navrhují podle profilu firmy, historie registrace a doložených období. Důvod návrhu najdete v detailu období. Pokud evidence nedokládá stav nebo termín, příslušný údaj zůstává prázdný.
+3. Přes **Nastavit agendy** vyberte firmu, agendu, periodicitu a datum účinnosti. Uložením vytvoříte vlastní nastavení, které má od zvoleného data přednost i při vypnutí. Změnu periodicity založte na společném začátku původního i nového období. U agend bez termínu z evidence můžete nastavit vlastní počet dní po skončení období.
+4. Otevřete buňku. Zobrazí se automatický stav, ruční stav, termín a odkaz na zdroj, je-li k dispozici. Ručně můžete například evidovat **Čeká na podklady** nebo **Připraveno**. Pro prodloužení či jinou výjimku zadejte konkrétní datum a důvod. Nastavený počet dní určuje, kdy se v přehledu zobrazí upozornění před termínem.
+5. V pohledu **Rok** uvidíte počet hotových období. Kliknutím otevřete rozpad dané agendy. Čtvrtletní a roční agenda se v ročním součtu za každé své období započte jednou, i když je vidět ve více měsících.
+
+Archiv rozlišuje prokazatelně odevzdané podání od staženého souboru. Ruční označení **Podáno ručně** zůstává viditelné jako stav práce účetní. U účetnictví přítomnost zápisů ukazuje aktivitu. Dokončení práce potvrdí účetní. U uzávěrky se stav přebírá z účetního období nebo roční uzávěrky daňové evidence. U mzdového běhu se kontroluje zaúčtování a u JMHZ splnění povinností v produkční evidenci. V přehledu jsou pouze firmy a zdroje, k nimž máte přístup.
+
 ## 51.8 Související kapitoly
 
 - [Průvodce účetního](50_Pruvodce_ucetniho.md) - denní, měsíční a roční postup

@@ -17,7 +17,7 @@ final class BankPaymentOrderPayableTest extends TestCase
         $pdo->createFunction('GREATEST', static fn (...$values) => max($values));
         $pdo->exec('CREATE TABLE currencies (id INTEGER, supplier_id INTEGER, code TEXT)');
         $pdo->exec('CREATE TABLE purchase_invoices (id INTEGER, supplier_id INTEGER, currency_id INTEGER, status TEXT, document_kind TEXT, payment_method TEXT, amount_to_pay NUMERIC, rounding NUMERIC, exchange_rate NUMERIC, settled_outside_amount NUMERIC DEFAULT 0)');
-        $pdo->exec('CREATE TABLE payment_order_items (payment_order_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, invoice_id INTEGER, tax_submission_id INTEGER, tax_advance_schedule_id INTEGER, other_item_id INTEGER, other_item_installment_id INTEGER)');
+        $pdo->exec('CREATE TABLE payment_order_items (payment_order_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, invoice_id INTEGER, tax_submission_id INTEGER, tax_advance_schedule_id INTEGER, other_item_id INTEGER, other_item_installment_id INTEGER, vat_security_payment INTEGER NOT NULL DEFAULT 0)');
         $pdo->exec('CREATE TABLE other_items (id INTEGER, supplier_id INTEGER, side TEXT, status TEXT, currency TEXT, amount NUMERIC, settled_outside_amount NUMERIC DEFAULT 0, deleted_at TEXT)');
         $pdo->exec('CREATE TABLE other_item_allocations (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, installment_id INTEGER, amount NUMERIC, payment_on TEXT, reversed_on TEXT, interest_amount NUMERIC NOT NULL DEFAULT 0, fee_amount NUMERIC NOT NULL DEFAULT 0)');
         $pdo->exec('CREATE TABLE other_item_installments (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, position INTEGER, due_on TEXT, amount NUMERIC, principal_amount NUMERIC NULL, interest_amount NUMERIC NULL, fee_amount NUMERIC NULL)');
@@ -64,7 +64,7 @@ final class BankPaymentOrderPayableTest extends TestCase
         $pdo->createFunction('GREATEST', static fn (...$values) => max($values));
         $pdo->exec('CREATE TABLE currencies (id INTEGER, supplier_id INTEGER, code TEXT)');
         $pdo->exec('CREATE TABLE purchase_invoices (id INTEGER, supplier_id INTEGER, currency_id INTEGER, status TEXT, document_kind TEXT, payment_method TEXT, amount_to_pay NUMERIC, rounding NUMERIC, exchange_rate NUMERIC, settled_outside_amount NUMERIC DEFAULT 0)');
-        $pdo->exec('CREATE TABLE payment_order_items (payment_order_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, invoice_id INTEGER, tax_submission_id INTEGER, tax_advance_schedule_id INTEGER, other_item_id INTEGER, other_item_installment_id INTEGER)');
+        $pdo->exec('CREATE TABLE payment_order_items (payment_order_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, invoice_id INTEGER, tax_submission_id INTEGER, tax_advance_schedule_id INTEGER, other_item_id INTEGER, other_item_installment_id INTEGER, vat_security_payment INTEGER NOT NULL DEFAULT 0)');
         $pdo->exec('CREATE TABLE other_items (id INTEGER, supplier_id INTEGER, side TEXT, status TEXT, currency TEXT, amount NUMERIC, settled_outside_amount NUMERIC DEFAULT 0, deleted_at TEXT)');
         $pdo->exec('CREATE TABLE other_item_allocations (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, installment_id INTEGER, amount NUMERIC, payment_on TEXT, reversed_on TEXT, interest_amount NUMERIC NOT NULL DEFAULT 0, fee_amount NUMERIC NOT NULL DEFAULT 0)');
         $pdo->exec('CREATE TABLE other_item_installments (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, position INTEGER, due_on TEXT, amount NUMERIC, principal_amount NUMERIC NULL, interest_amount NUMERIC NULL, fee_amount NUMERIC NULL)');
@@ -110,7 +110,7 @@ final class BankPaymentOrderPayableTest extends TestCase
         foreach ([
             'currencies (id INTEGER, supplier_id INTEGER, code TEXT)',
             'purchase_invoices (id INTEGER, supplier_id INTEGER, currency_id INTEGER, status TEXT, document_kind TEXT, payment_method TEXT, amount_to_pay NUMERIC, rounding NUMERIC, exchange_rate NUMERIC, settled_outside_amount NUMERIC DEFAULT 0)',
-            'payment_order_items (payment_order_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, invoice_id INTEGER, tax_submission_id INTEGER, tax_advance_schedule_id INTEGER, other_item_id INTEGER, other_item_installment_id INTEGER)',
+            'payment_order_items (payment_order_id INTEGER, purchase_invoice_id INTEGER, amount NUMERIC, invoice_id INTEGER, tax_submission_id INTEGER, tax_advance_schedule_id INTEGER, other_item_id INTEGER, other_item_installment_id INTEGER, vat_security_payment INTEGER NOT NULL DEFAULT 0)',
             'other_items (id INTEGER, supplier_id INTEGER, side TEXT, status TEXT, currency TEXT, amount NUMERIC, settled_outside_amount NUMERIC DEFAULT 0, deleted_at TEXT)',
             'other_item_allocations (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, installment_id INTEGER, amount NUMERIC, payment_on TEXT, reversed_on TEXT, interest_amount NUMERIC NOT NULL DEFAULT 0, fee_amount NUMERIC NOT NULL DEFAULT 0)',
             'other_item_installments (id INTEGER, supplier_id INTEGER, other_item_id INTEGER, position INTEGER, due_on TEXT, amount NUMERIC, principal_amount NUMERIC NULL, interest_amount NUMERIC NULL, fee_amount NUMERIC NULL)',

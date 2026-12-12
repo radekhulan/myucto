@@ -33,6 +33,8 @@ use MyInvoice\Support\PublicAuthorityFeeText;
 use MyInvoice\Support\Sql\PayablePredicate;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use MyInvoice\Support\Sql\PurchaseCostSql;
+use MyInvoice\Service\DocumentList\DocumentListInsights;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use PDO;
 use MyInvoice\Support\Sql\AdvanceSettledSql;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
@@ -64,6 +66,7 @@ final class PurchaseInvoiceRepository
         private readonly OverduePolicy $overduePolicy,
         private readonly \MyInvoice\Service\Invoice\NumberSeriesGapGuard $gapGuard,
         private readonly CommercialFeatureAccess $commercialFeatures,
+        private readonly \MyInvoice\Service\Payment\VatRegistryAccountCheck $vatRegistry,
     ) {}
 
     /** @var array<int,bool> currency_id → je to CZK; viz isCzkCurrency() */
@@ -129,6 +132,7 @@ final class PurchaseInvoiceRepository
         unset($row['vendor_current_is_vat_payer']);
 
         $row = $this->castInvoice($row);
+        $row['payment_registry_check'] = $this->currentRegistryCheck($row);
         $row['vendor_is_vat_payer'] = $snapshot !== null
             ? (bool) (int) $snapshot
             : ($vendorCurrent !== null ? (bool) (int) $vendorCurrent : true);
@@ -1279,6 +1283,14 @@ final class PurchaseInvoiceRepository
             $params[] = '%' . $q . '%';
         }
 
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            [$sql, $extra] = $documentQuery->predicate($supplierId);
+            if ($sql !== '') {
+                $where[] = $sql;
+                array_push($params, ...$extra);
+            }
+        }
         return [implode(' AND ', $where), $params];
     }
 
@@ -1379,6 +1391,7 @@ final class PurchaseInvoiceRepository
                        (" . PurchaseSettledExpr::remainingAmount('pi') . ") AS remaining_amount,
                        " . PurchaseSettledExpr::paidShortfallCondition('pi', 'cur.code') . " AS paid_shortfall,
                        pi.payment_ordered_at,
+                       pi.payment_registry_check, pi.payment_account_number, pi.payment_bank_code, pi.payment_iban,
                        pi.status, pi.booked_at, pi.paid_at, pi.cancelled_at, pi.approval_status,
                        pi.extraction_warning, pi.vat_deduction, pi.vat_deduction_percent, pi.tax_deductible,
                        pi.reverse_charge, pi.prices_include_vat,
@@ -1418,6 +1431,8 @@ final class PurchaseInvoiceRepository
         foreach ($rows as $row) {
             unset($row['total_rows']); // metadata, nepatří do invoice payloadu
             $row = $this->castInvoice($row);
+            $row['payment_registry_check'] = $this->currentRegistryCheck($row);
+            unset($row['payment_account_number'], $row['payment_bank_code'], $row['payment_iban']);
             $month = $groupByMonth ? (string) $row['month_bucket'] : '';
             if (!isset($grouped[$month])) {
                 $grouped[$month] = [
@@ -1455,7 +1470,13 @@ final class PurchaseInvoiceRepository
             $meta['pages']    = (int) ceil(($total ?? 0) / max(1, $perPage));
         }
 
-        return ['data' => array_values($grouped), 'meta' => $meta];
+        $result = ['data' => array_values($grouped), 'meta' => $meta];
+        $documentQuery = $filters['document_list_query'] ?? null;
+        if ($documentQuery instanceof DocumentListQuery) {
+            $insights = DocumentListInsights::read($this->db->pdo(), $documentQuery, "purchase_invoices pi $joins", $whereSql, $params);
+            if ($insights !== []) $result['insights'] = $insights;
+        }
+        return $result;
     }
 
     /**
@@ -2031,6 +2052,7 @@ final class PurchaseInvoiceRepository
                  payment_variable_symbol = ?, payment_account_source = ?, payment_account_checked_at = ?
                WHERE id = ? AND supplier_id = ?'
         )->execute([$account, $bank, $iban, $bic, $vs, $source, $checkedAt, $id, $supplierId]);
+        $this->refreshPaymentRegistryCheck($id, $supplierId);
     }
 
     /** Lazy extrakce účtu proběhla bez výsledku — zapíše jen otisk, údaje účtu nechá být. */
@@ -2039,6 +2061,53 @@ final class PurchaseInvoiceRepository
         $this->db->pdo()->prepare(
             'UPDATE purchase_invoices SET payment_account_checked_at = NOW() WHERE id = ? AND supplier_id = ?'
         )->execute([$id, $supplierId]);
+    }
+
+    public function refreshPaymentRegistryCheck(int $id, int $supplierId): void
+    {
+        $dicExpr = \MyInvoice\Service\Report\VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
+        $query = $this->db->pdo()->prepare(
+            "SELECT pi.vendor_id, ($dicExpr) AS vendor_dic,
+                    pi.payment_account_number, pi.payment_bank_code, pi.payment_iban
+               FROM purchase_invoices pi JOIN clients c ON c.id = pi.vendor_id AND c.supplier_id = pi.supplier_id
+              WHERE pi.supplier_id = ? AND pi.id = ?"
+        );
+        $query->execute([$supplierId, $id]);
+        $row = $query->fetch(PDO::FETCH_ASSOC);
+        if ($row === false || $this->vatRegistry::dicDigits($row['vendor_dic']) === null) {
+            return;
+        }
+
+        $payee = $this->vatRegistry::invoicePayee($row);
+        $check = $this->vatRegistry->check($row['vendor_dic'], $payee);
+        if ($check['checked_at'] === null) {
+            return;
+        }
+
+        $snapshot = [
+            'vendor_id' => (int) $row['vendor_id'],
+            'dic' => $check['dic'],
+            'payee' => $payee,
+            'status' => $check['account_verified'],
+            'checked_at' => $check['checked_at'],
+        ];
+        $this->db->pdo()->prepare(
+            'UPDATE purchase_invoices SET payment_registry_check = ?
+              WHERE supplier_id = ? AND id = ? AND vendor_id = ?
+                AND payment_account_number <=> ? AND payment_bank_code <=> ? AND payment_iban <=> ?'
+        )->execute([json_encode($snapshot, JSON_THROW_ON_ERROR), $supplierId, $id, $row['vendor_id'], ...array_values($payee)]);
+    }
+
+    private function currentRegistryCheck(array $invoice): ?array
+    {
+        $snapshot = json_decode((string) ($invoice['payment_registry_check'] ?? ''), true);
+        if (!is_array($snapshot) || (int) $invoice['vendor_id'] !== $snapshot['vendor_id']
+            || $this->vatRegistry::dicDigits($invoice['vendor_dic'] ?? null) !== $this->vatRegistry::dicDigits($snapshot['dic'])
+            || $this->vatRegistry::invoicePayee($invoice) !== $snapshot['payee']) {
+            return null;
+        }
+
+        return ['status' => $snapshot['status'], 'checked_at' => $snapshot['checked_at']];
     }
 
     /**

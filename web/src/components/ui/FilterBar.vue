@@ -28,6 +28,8 @@ export interface FilterChip {
 defineProps<{
   activeCount?: number
   collapsible?: boolean
+  inlineMobileActions?: boolean
+  embedded?: boolean
   chips?: FilterChip[]
 }>()
 
@@ -43,8 +45,8 @@ const open = ref(false)
 <template>
   <!-- data-print-hide: filtry na papíře nemají obsluhu, tisková šablona je podle
        tohohle atributu skryje (viz styles/print.css). -->
-  <div data-print-hide class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4 p-3">
-    <div class="flex flex-wrap items-center gap-2">
+  <div data-print-hide :class="embedded ? 'min-w-0' : 'bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4 p-3'">
+    <div class="flex flex-wrap items-center gap-2" :class="{ 'max-[375px]:gap-1.5': inlineMobileActions }">
       <slot name="primary" />
 
       <button
@@ -52,10 +54,11 @@ const open = ref(false)
         type="button"
         @click="open = !open"
         class="cursor-pointer h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm inline-flex items-center gap-1.5 text-neutral-700 hover:bg-neutral-50 transition-colors"
-        :class="[collapsible ? '' : 'md:hidden', open ? 'bg-neutral-50 border-neutral-400' : '']"
+        :class="[collapsible ? '' : 'md:hidden', open ? 'bg-neutral-50 border-neutral-400' : '', inlineMobileActions ? 'max-[375px]:px-2' : '']"
         :aria-expanded="open"
       >
-        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <svg class="w-4 h-4" :class="{ 'max-[375px]:hidden': inlineMobileActions }"
+          fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 4h18M6 12h12M10 20h4" />
         </svg>
         {{ t('common.filters') }}
@@ -78,7 +81,7 @@ const open = ref(false)
         <slot />
       </div>
 
-      <div v-if="$slots.actions" class="ml-auto flex flex-wrap items-center gap-2">
+      <div v-if="$slots.actions" class="ml-auto flex flex-wrap items-center gap-2" :class="{ 'max-md:contents': inlineMobileActions }">
         <slot name="actions" />
       </div>
     </div>
@@ -107,5 +110,6 @@ const open = ref(false)
         @click="emit('clear-all')"
       >{{ t('common.filter_clear_all') }}</button>
     </div>
+    <slot name="below" />
   </div>
 </template>

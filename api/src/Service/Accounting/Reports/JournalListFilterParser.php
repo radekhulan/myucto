@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Reports;
 
+use InvalidArgumentException;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Service\Accounting\AccountCodeRange;
@@ -13,6 +14,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilterQuery;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\JournalIntegrityService;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 
 /**
  * Filtr seznamu Deníku z query parametrů. Jediné místo, kde se parametry seznamu převádějí
@@ -37,6 +39,7 @@ final class JournalListFilterParser
         'integrity', 'document_no', 'period_id', 'date_from', 'date_to', 'source_type', 'source_id', 'entry_id',
         'posted', 'automation', 'reversal', 'pair_status', 'account_from', 'account_to', 'q', 'amount_from', 'amount_to',
         'dimension_value_id', 'dimension_descendants', 'line_account_from', 'line_account_to',
+        'advanced_filter', 'global_dimension_value_id', 'global_dimension_descendants',
     ];
 
     public function __construct(
@@ -49,12 +52,19 @@ final class JournalListFilterParser
      * Filtr seznamu bez dimenze (tu přidá {@see dimension()}).
      *
      * @param array<string,mixed> $q query params (Request::getQueryParams())
-     * @throws AccountCodeRangeException neplatný rozsah účtů (akce vrací 422)
-     * @return array{document_no?:string, period_id?:int, date_from?:string, date_to?:string, source_type?:string, source_id?:int, entry_id?:int, entry_ids?:list<int>, posted?:bool, automation?:string, q?:string, account_from?:string, account_to?:string, amount_from?:float, amount_to?:float}
+     * @throws InvalidArgumentException|DimensionException
+     * @return array<string,mixed>
      */
-    public function parse(array $q, int $supplierId): array
+    public function parse(array $q, int $supplierId, bool $insights = false): array
     {
         $filters = [];
+        $globalDimension = DimensionFilterQuery::parse($this->dimensions, $supplierId,
+            $q['global_dimension_value_id'] ?? null, $q['global_dimension_descendants'] ?? null);
+        $advancedParams = $insights ? $q : ['advanced_filter' => $q['advanced_filter'] ?? ''];
+        $advanced = DocumentListQuery::parse($advancedParams, DocumentListQuery::JOURNAL, $globalDimension);
+        if ($advanced !== null) {
+            $filters['document_list'] = $advanced;
+        }
         // „Jen nálezy kontroly integrity deníku" — dashboard akce journal_integrity
         // umí prokliknout jen JEDEN zápis, takže u víc nálezů uživatel skončil na
         // nefiltrovaném deníku a neměl jak zjistit, co vlastně nesedí. Seznam se
@@ -160,11 +170,9 @@ final class JournalListFilterParser
         try {
             $lineRange = AccountCodeRange::parse($lineFrom, $lineTo);
             $filters = $this->parse($q, $supplierId);
-        } catch (AccountCodeRangeException $e) {
-            throw new ReportException('validation_failed', $e->getMessage(), 422);
-        }
-        try {
             $dimension = $this->dimension($q, $supplierId);
+        } catch (InvalidArgumentException $e) {
+            throw new ReportException('validation_failed', $e->getMessage(), 422);
         } catch (DimensionException $e) {
             throw new ReportException($e->errorCode, $e->getMessage(), $e->httpStatus);
         }

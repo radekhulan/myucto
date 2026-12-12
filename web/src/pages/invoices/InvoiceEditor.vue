@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import InfoToggle from '@/components/ui/InfoToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
+import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
+import DocumentTipDismiss from '@/components/documents/DocumentTipDismiss.vue'
+import { useDocumentWorkEditor } from '@/composables/useDocumentWorkEditor'
 import TagInput from '@/components/documents/TagInput.vue'
 import { billingSaveNeedsConfirmation } from '@/components/work-reports/billingSaveConfirmation'
 import BillingRecap from '@/components/work-reports/BillingRecap.vue'
@@ -1347,6 +1353,7 @@ const retentionServerErr = ref<Partial<Record<RetentionField, string>>>({})
 const retentionAvailable = computed(() => retentionAllowed(form.value.invoice_type))
 const retentionVisible = computed(() => retentionAvailable.value && retention.value.enabled)
 const retentionOptionRevealed = ref(false)
+const retentionToggle = ref<HTMLInputElement | null>(null)
 const retentionOptionShown = computed(() => retentionAvailable.value && (retention.value.enabled || retentionOptionRevealed.value))
 const retentionPreview = computed(() => retentionAmount(retention.value, computed_totals.value.with_vat))
 const retentionAmountNow = computed(() => Math.round((computed_totals.value.amount_to_pay - retentionPreview.value) * 100) / 100)
@@ -2609,6 +2616,16 @@ const hasRefs = computed(() => paymentVsInvalid.value
   || [form.value.varsymbol, form.value.payment_variable_symbol, form.value.supplier_order_number].some(v => v.trim() !== ''))
 const showRefs = computed(() => !isPhone.value || refsOpen.value || hasRefs.value)
 const docOptionsOpen = ref(false)
+const documentOptionActions = computed<RowAction[]>(() => [{
+  key: 'retention',
+  label: t('invoice.retention.title'),
+  icon: 'clock',
+  run: () => {
+    retentionOptionRevealed.value = true
+    docOptionsOpen.value = true
+    void nextTick(() => retentionToggle.value?.focus())
+  },
+}])
 const nonVatWalkInOption = computed(() =>
   !supplierIsVatPayer.value && !auth.isClientRole && form.value.invoice_type === 'invoice')
 const activeDocFlags = computed(() => [
@@ -3425,7 +3442,9 @@ async function saveDocument(payload: InvoicePayload): Promise<void> {
       }
     }
     if (postAfterSave) await postSavedInvoice(saved)
-    if (eetChoiceVisible.value && eetOnSave.value !== 'none') {
+    const eetContinuation = eetChoiceVisible.value && eetOnSave.value !== 'none'
+    if (workEditor.saved(saved.id, !eetContinuation)) return
+    if (eetContinuation) {
       router.push({ path: `/invoices/${saved.id}`, query: { eet: eetOnSave.value } })
     } else {
       router.push(`/invoices/${saved.id}`)
@@ -3505,13 +3524,30 @@ useWindowTitle(
   () => [editorTitle.value, form.value.varsymbol.trim() || editedVarsymbol.value].filter(Boolean).join(' '),
   () => selectedClient.value?.company_name ?? selectedClientOption.value?.label ?? null,
 )
+const workEditor = useDocumentWorkEditor({
+  ready: () => loaded.value,
+  state: () => ({
+    form: form.value, tags: tagNames.value, numberSeries: numberSeriesId.value, retention: retention.value,
+    work: wrItems.value, materials: matItems.value, header: docDims.header.value,
+    dimensions: docDims.snapshot(form.value.items),
+    discounts: form.value.items.map(item => lineDiscountDrafts.get(item)),
+    attachments: pendingAttachments.value.map(file => [file.name, file.size, file.lastModified]),
+  }),
+  busy: () => submitting.value,
+  saveAndNew: submit,
+})
+const { control: densityControl, density: documentDensity, compact: compactDensity } = useDocumentDensity('sales-editor')
+const compactPaymentMethod = ref<HTMLElement | null>(null)
+const compactRounding = ref<HTMLElement | null>(null)
+const pricesIncludeVatHintOpen = ref(false)
+const tipDismissed = ref(false)
 </script>
 
 <template>
   <div v-if="!loaded" class="text-center text-neutral-500 py-12">{{ t('common.loading') }}</div>
 
-  <div v-else class="max-w-5xl">
-    <div class="flex items-center justify-between mb-4">
+  <div v-else class="max-w-5xl" :data-document-density="documentDensity">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
       <div>
         <RouterLink to="/invoices" class="text-sm text-neutral-600 hover:text-neutral-900">{{ t('invoice.back_to_list') }}</RouterLink>
         <h1 class="text-2xl font-semibold mt-1">
@@ -3524,9 +3560,12 @@ useWindowTitle(
           </span>
         </h1>
       </div>
-      <button v-if="isEdit && editedStatus === 'draft' && auth.canWrite('invoices.delete')" @click="deleteDraft" class="text-sm text-danger-500 hover:text-danger-600 cursor-pointer">
-        {{ t('invoice.delete_draft_btn') }}
-      </button>
+      <div class="flex flex-wrap items-center gap-3">
+        <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
+        <button v-if="isEdit && editedStatus === 'draft' && auth.canWrite('invoices.delete')" @click="deleteDraft" class="text-sm text-danger-500 hover:text-danger-600 cursor-pointer">
+          {{ t('invoice.delete_draft_btn') }}
+        </button>
+      </div>
     </div>
 
     <!-- Banner pro úpravu vystavené faktury (force=1, správce nebo právo invoices.edit_issued) -->
@@ -3540,7 +3579,7 @@ useWindowTitle(
       </div>
     </div>
 
-    <div v-if="form.is_simplified && (supplierIsVatPayer || nonVatWalkInOption) && (receiptPreset || isPhone)"
+    <div v-if="form.is_simplified && (supplierIsVatPayer || nonVatWalkInOption) && (receiptPreset || isPhone) && (!compactDensity || !tipDismissed)"
       class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary-200 bg-primary-50 px-4 py-2.5 text-sm text-primary-800"
       data-test="receipt-banner">
       <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -3555,15 +3594,20 @@ useWindowTitle(
       <button v-if="editedStatus === 'draft'" type="button" class="cursor-pointer whitespace-nowrap font-medium underline" @click="switchReceiptToInvoice">
         {{ t('invoice.receipt_switch') }}
       </button>
+      <DocumentTipDismiss v-if="compactDensity" @dismiss="tipDismissed = true" />
     </div>
 
     <form ref="editorForm" @submit.prevent="submit" class="space-y-4">
       <!-- Klient + zakázka + datumy -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
-          <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('invoice.client') }} &amp; {{ t('invoice.project') }}</h3>
-          <div class="space-y-3">
-            <div>
+      <div data-density-grid class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2" :class="compactDensity ? 'mb-2' : 'mb-3'">
+            <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('invoice.client') }} &amp; {{ t('invoice.project') }}</h3>
+            <RowActionsMenu v-if="retentionAvailable" :actions="documentOptionActions" :inline-count="0"
+              :menu-label="t('invoice.doc_options_more')" data-test="doc-options-more" />
+          </div>
+          <div data-density-flow :class="compactDensity ? 'flex flex-col' : 'space-y-3'">
+            <div data-density-field>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.doc_type') }} *</label>
               <select v-model="form.invoice_type" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
                 <option value="invoice">{{ t('invoice.doc_invoice') }}</option>
@@ -3591,16 +3635,16 @@ useWindowTitle(
                 {{ t('invoice.type_change_renumber', { varsymbol: editedVarsymbol ?? '' }) }}
               </p>
             </div>
-            <div v-if="isRentCalendar">
+            <div data-density-field v-if="isRentCalendar">
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.calendar_contract_ref') }} *</label>
               <input v-model="form.calendar_contract_ref" type="text" maxlength="190"
                 :placeholder="t('invoice.calendar_contract_ref_placeholder')"
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
-              <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.calendar_contract_ref_hint') }}</p>
+              <DocumentFieldHint class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.calendar_contract_ref_hint') }}</DocumentFieldHint>
             </div>
-            <div>
+            <div data-density-field data-density-wide-control>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.client') }}{{ form.is_simplified ? '' : ' *' }}</label>
-              <div class="flex gap-2">
+              <div data-density-control class="flex gap-2">
                 <div class="flex-1 min-w-0">
                   <SearchableSelect
                     :model-value="form.client_id"
@@ -3696,9 +3740,11 @@ useWindowTitle(
                 </select>
               </div>
             </div>
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('payment_method.label') }}</label>
-              <select v-model="form.payment_method" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
+            <Teleport :to="compactPaymentMethod" :disabled="!compactDensity || !compactPaymentMethod">
+            <div data-density-field data-density-wide-control>
+              <label :for="`${pageId}-payment-method`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('payment_method.label') }}</label>
+              <select :id="`${pageId}-payment-method`" v-model="form.payment_method" data-density-control
+                class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
                 <!-- Stejná sada jako u přijatých faktur (a jako ENUM v DB). Kdyby tu chyběly,
                      doklad s nově povolenou hodnotou by vykreslil PRÁZDNÝ select. -->
                 <option value="bank_transfer">{{ t('payment_method.bank_transfer') }}</option>
@@ -3715,9 +3761,10 @@ useWindowTitle(
             </div>
             <!-- Hotovostní vyrovnání (migrace 1327): pokladna k formě úhrady „Hotově".
                  Nepovinné — bez pokladny se nic nezaúčtuje a faktura zůstane pohledávkou. -->
-            <div v-if="showCashSettlement">
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash_settlement.register_label') }}</label>
-              <select v-model="form.cash_register_id" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
+            <div v-if="showCashSettlement" data-density-field data-density-wide-control>
+              <label :for="`${pageId}-cash-register`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('cash_settlement.register_label') }}</label>
+              <select :id="`${pageId}-cash-register`" v-model="form.cash_register_id" data-density-control
+                class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
                 <option :value="null">{{ t('cash_settlement.none') }}</option>
                 <option v-for="r in cashRegisters" :key="r.id" :value="r.id">
                   {{ r.name }} ({{ r.account_code }})
@@ -3730,7 +3777,8 @@ useWindowTitle(
                 {{ t('cash_settlement.invoice_hint') }}
               </p>
             </div>
-            <!-- Telefon: zaokrouhlení a příznaky dokladu pod jedním řádkem. Zapnuté
+            </Teleport>
+            <!-- Telefon: příznaky dokladu pod jedním řádkem. Zapnuté
                  příznaky jsou vidět jako štítky i sbalené, varování sekci otevře. -->
             <button v-if="isPhone" type="button"
               class="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 text-left text-sm text-neutral-700"
@@ -3744,10 +3792,12 @@ useWindowTitle(
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
               </svg>
             </button>
-            <div v-show="showDocOptions" class="space-y-3">
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.rounding.label') }}</label>
-              <select v-model="form.rounding_mode" :disabled="!roundingAvailable" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface disabled:opacity-50">
+            <div v-show="showDocOptions" data-density-flow :class="compactDensity ? 'flex flex-col' : 'space-y-3'">
+            <Teleport :to="compactRounding" :disabled="!compactDensity || !compactRounding">
+            <div data-density-field data-density-wide-control>
+              <label :for="`${pageId}-rounding`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.rounding.label') }}</label>
+              <select :id="`${pageId}-rounding`" v-model="form.rounding_mode" :disabled="!roundingAvailable" data-density-control
+                class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface disabled:opacity-50">
                 <option value="auto">{{ t('invoice.rounding.auto') }}</option>
                 <option value="none">{{ t('invoice.rounding.none') }}</option>
                 <option value="whole_czk">{{ t('invoice.rounding.whole_czk') }}</option>
@@ -3755,6 +3805,7 @@ useWindowTitle(
               </select>
               <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
             </div>
+            </Teleport>
             <div v-if="showReverseChargeUI">
               <label class="flex items-center gap-2 text-sm text-neutral-700">
                 <input v-model="form.reverse_charge" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
@@ -3801,11 +3852,15 @@ useWindowTitle(
               </p>
             </div>
             <div v-if="showPricesIncludeVatUI">
-              <label class="flex items-center gap-2 text-sm text-neutral-700">
-                <input v-model="form.prices_include_vat" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
-                <span>{{ t('invoice.prices_include_vat') }}</span>
-              </label>
-              <p class="max-md:hidden text-xs text-neutral-500 mt-1 ml-6">{{ t('invoice.prices_include_vat_hint') }}</p>
+              <div class="flex items-center gap-1">
+                <label class="flex min-w-0 items-center gap-2 text-sm text-neutral-700">
+                  <input v-model="form.prices_include_vat" type="checkbox" class="shrink-0 rounded border-neutral-300 text-primary-600" />
+                  <span>{{ t('invoice.prices_include_vat') }}</span>
+                </label>
+                <InfoToggle v-if="compactDensity" v-model="pricesIncludeVatHintOpen" :controls="`${pageId}-prices-include-vat-hint`" class="shrink-0" />
+              </div>
+              <p v-show="!compactDensity || pricesIncludeVatHintOpen" :id="`${pageId}-prices-include-vat-hint`"
+                class="mt-1 ml-6 text-xs text-neutral-500" :class="{ 'max-md:hidden': !compactDensity }">{{ t('invoice.prices_include_vat_hint') }}</p>
             </div>
             <div v-if="showIncomeTaxExemptUI">
               <label class="flex items-center gap-2 text-sm text-neutral-700">
@@ -3826,7 +3881,7 @@ useWindowTitle(
             <!-- Pozastávka (zádržné): výjimečná volba, bez zapnutí editor vypadá jako dřív. -->
             <div v-if="retentionOptionShown" data-test="retention-option">
               <label class="flex items-center gap-2 text-sm text-neutral-700">
-                <input :checked="retention.enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600"
+                <input ref="retentionToggle" :checked="retention.enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600"
                   data-test="retention-toggle" @change="toggleRetention(($event.target as HTMLInputElement).checked)" />
                 <span>{{ t('invoice.retention.title') }}</span>
               </label>
@@ -3878,20 +3933,18 @@ useWindowTitle(
                 </div>
               </div>
             </div>
-            <button v-else-if="retentionAvailable" type="button" data-test="doc-options-more"
-              class="cursor-pointer self-start rounded px-2 py-0.5 text-sm leading-none text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
-              :title="t('invoice.doc_options_more')" :aria-label="t('invoice.doc_options_more')"
-              @click="retentionOptionRevealed = true">…</button>
             </div>
           </div>
         </div>
 
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
-          <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('invoice.dates_section') }}</h3>
-          <div class="flex flex-col gap-3">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
+          <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500" :class="compactDensity ? 'mb-2' : 'mb-3'">
+            {{ t(compactDensity ? 'invoice.dates_and_payment_section' : 'invoice.dates_section') }}
+          </h3>
+          <div data-density-flow class="flex flex-col gap-3">
             <!-- Telefon: data dokladu jdou první, čísla a reference až za nimi a sbalené,
                  dokud nic neobsahují (číslo i VS se jinak doplní samy). -->
-            <div class="flex flex-col gap-3 max-md:order-last">
+            <div data-density-flow class="flex flex-col gap-3 max-md:order-last">
             <button v-if="isPhone && !hasRefs" type="button"
               class="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 text-left text-sm text-neutral-700"
               :aria-expanded="showRefs" data-test="refs-toggle"
@@ -3902,13 +3955,13 @@ useWindowTitle(
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
               </svg>
             </button>
-            <div v-show="showRefs" class="flex flex-col gap-3">
+            <div v-show="showRefs" data-density-flow class="flex flex-col gap-3">
             <!-- Ruční override čísla faktury — jen u draftu; prázdné = vygeneruje se při Vystavení.
                  Placeholder ukazuje, jaké číslo dostane fakturu při Issue (z preview API).
                  Když není žádný template (ani per-supplier ani v cfg), ukáže warning. -->
             <NumberSeriesSelect v-if="editedStatus === 'draft' && !form.varsymbol.trim()"
               :scope="{ module: 'invoices', type: numberSeriesType }" v-model="numberSeriesId" />
-            <div v-if="editedStatus === 'draft'">
+            <div v-if="editedStatus === 'draft'" data-density-field>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t(varsymbolLabelKey) }}</label>
               <input v-model="form.varsymbol" type="text" maxlength="20"
                 :placeholder="varsymbolAutoPreview || t('invoice.varsymbol_placeholder')"
@@ -3919,52 +3972,56 @@ useWindowTitle(
               <p v-else-if="form.varsymbol.trim()" class="text-xs text-warning-600 mt-1">
                 {{ t('invoice.varsymbol_manual_warning') }}
               </p>
-              <p v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.varsymbol_hint') }}</p>
+              <DocumentFieldHint v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.varsymbol_hint') }}</DocumentFieldHint>
             </div>
             <div v-else-if="editedVarsymbol" class="rounded-md bg-neutral-50 border border-neutral-200 p-3 text-sm">
               <span class="text-neutral-500">{{ t(varsymbolLabelKey) }}:</span>
               <code class="ml-2 font-mono font-semibold">{{ editedVarsymbol }}</code>
             </div>
             <!-- Platební VS (#249) — prázdné = odvodí se z čísla dokladu; nemusí být unikátní. -->
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.payment_variable_symbol') }}</label>
-              <input v-model="form.payment_variable_symbol" type="text" inputmode="numeric" maxlength="10"
+            <div data-density-field>
+              <label :for="`${pageId}-payment-vs`" class="block text-sm font-medium text-neutral-700 mb-1">
+                {{ t(compactDensity ? 'invoice.payment_variable_symbol_short' : 'invoice.payment_variable_symbol') }}
+              </label>
+              <input :id="`${pageId}-payment-vs`" v-model="form.payment_variable_symbol" type="text" inputmode="numeric" maxlength="10"
                 :placeholder="derivedPaymentVs || t('invoice.payment_variable_symbol_placeholder')"
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono" />
               <p v-if="paymentVsInvalid" class="text-xs text-danger-600 mt-1">{{ t('invoice.payment_variable_symbol_invalid') }}</p>
-              <p v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.payment_variable_symbol_hint') }}</p>
+              <DocumentFieldHint v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.payment_variable_symbol_hint') }}</DocumentFieldHint>
               <p v-if="advancePairingSymbol" class="text-xs text-neutral-600 mt-1" data-test="advance-pairing-symbol"
                 :title="t('invoice.advance_pairing_symbol_hint')">
                 {{ t('invoice.advance_pairing_symbol') }}: <code class="font-mono">{{ advancePairingSymbol }}</code>
               </p>
             </div>
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.supplier_order_number') }}</label>
-              <input v-model="form.supplier_order_number" type="text" maxlength="80"
+            <div data-density-field>
+              <label :for="`${pageId}-order-reference`" class="block text-sm font-medium text-neutral-700 mb-1">
+                {{ t(compactDensity ? 'invoice.supplier_order_number_short' : 'invoice.supplier_order_number') }}
+              </label>
+              <input :id="`${pageId}-order-reference`" v-model="form.supplier_order_number" type="text" maxlength="80"
                 :placeholder="t('invoice.supplier_order_number_placeholder')"
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono" />
-              <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.supplier_order_number_hint') }}</p>
+              <DocumentFieldHint class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.supplier_order_number_hint') }}</DocumentFieldHint>
             </div>
             </div>
             </div>
-            <div class="grid grid-cols-1 gap-3 max-md:grid-cols-2">
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.issue_date') }} *</label>
-              <DateInput v-model="form.issue_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
+            <div data-invoice-compact-dates class="grid grid-cols-1 gap-3 max-md:grid-cols-2">
+            <div data-density-field data-invoice-compact-date>
+              <label :for="`${pageId}-issue-date`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t(compactDensity ? 'common.document_dates.issue' : 'invoice.issue_date') }} *</label>
+              <DateInput data-density-control :input-id="`${pageId}-issue-date`" v-model="form.issue_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
             </div>
-            <div v-if="isInstalmentCalendar" class="max-md:col-span-2 rounded-md bg-accent-50 border border-accent-100 p-3 text-sm text-accent-600">
+            <div v-if="isInstalmentCalendar" data-invoice-compact-date-note class="max-md:col-span-2 rounded-md bg-accent-50 border border-accent-100 p-3 text-sm text-accent-600">
               {{ isRentCalendar ? t('invoice.calendar_tax_date_rent') : t('invoice.calendar_tax_date_advance') }}
             </div>
-            <div v-else-if="form.invoice_type !== 'proforma'">
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.tax_date') }} *</label>
-              <DateInput v-model="form.tax_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
+            <div v-else-if="form.invoice_type !== 'proforma'" data-density-field data-invoice-compact-date>
+              <label :for="`${pageId}-tax-date`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t(compactDensity ? 'common.document_dates.tax' : 'invoice.tax_date') }} *</label>
+              <DateInput data-density-control :input-id="`${pageId}-tax-date`" v-model="form.tax_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
             </div>
-            <div v-else class="max-md:col-span-2 rounded-md bg-accent-50 border border-accent-100 p-3 text-sm text-accent-600">
+            <div v-else data-invoice-compact-date-note class="max-md:col-span-2 rounded-md bg-accent-50 border border-accent-100 p-3 text-sm text-accent-600">
               {{ t('invoice.proforma_no_tax_point') }}
             </div>
-            <div>
-              <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.due_date') }} *</label>
-              <DateInput v-model="form.due_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
+            <div data-density-field data-invoice-compact-date>
+              <label :for="`${pageId}-due-date`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t(compactDensity ? 'common.document_dates.due' : 'invoice.due_date') }} *</label>
+              <DateInput data-density-control :input-id="`${pageId}-due-date`" v-model="form.due_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
             </div>
             </div>
             <div v-if="form.invoice_type !== 'credit_note' && remindersAvailable">
@@ -3985,6 +4042,11 @@ useWindowTitle(
               <p class="max-md:hidden text-xs text-neutral-500 mt-1">
                 {{ t('invoice.exchange_rate_hint') }}
               </p>
+            </div>
+            <div v-show="compactDensity" data-density-flow data-test="invoice-payment-settings"
+              class="flex flex-col gap-3 border-t border-neutral-200 pt-2">
+              <div ref="compactPaymentMethod" class="contents"></div>
+              <div ref="compactRounding" class="contents"></div>
             </div>
           </div>
         </div>
@@ -4635,7 +4697,7 @@ useWindowTitle(
       </button>
 
       <!-- Klasifikace (VAT pro DPH přiznání + volitelný revenue tag) -->
-      <div v-show="showSecondary" class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
+      <div v-show="showSecondary" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
         <h2 class="text-sm font-medium text-neutral-700 mb-3">{{ t('invoice.classification.title') }}</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -4673,17 +4735,17 @@ useWindowTitle(
       <!-- Sumace + poznámky -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="md:col-span-2 space-y-4">
-          <div v-show="showSecondary || form.note_above_items.trim() !== ''" class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
+          <div data-density-field v-show="showSecondary || form.note_above_items.trim() !== ''" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.note_above') }}</label>
             <textarea v-model="form.note_above_items" rows="2" class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"></textarea>
           </div>
-          <div v-show="showSecondary || form.note_below_items.trim() !== ''" class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
+          <div data-density-field v-show="showSecondary || form.note_below_items.trim() !== ''" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.note_below') }}</label>
             <textarea v-model="form.note_below_items" rows="2" class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"></textarea>
           </div>
         </div>
 
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('invoice.summary') }}</h3>
           <div class="flex items-center justify-between gap-3 mb-3 pb-3 border-b border-neutral-100">
             <label :for="`${pageId}-discount-percent`" class="text-sm text-neutral-700">{{ t('invoice.discount.label') }}</label>
@@ -5289,7 +5351,7 @@ useWindowTitle(
       </fieldset>
 
       <!-- Action bar -->
-      <div class="bg-surface border border-neutral-200 rounded-lg p-4 flex flex-wrap justify-between items-center gap-2 shadow-sm max-md:sticky max-md:bottom-[calc(var(--app-footer-height,0px)+0.5rem)] max-md:z-10 max-md:p-3 max-md:shadow-lg">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 flex flex-wrap justify-between items-center gap-2 shadow-sm max-md:sticky max-md:bottom-[calc(var(--app-footer-height,0px)+0.5rem)] max-md:z-10 max-md:p-3 max-md:shadow-lg">
         <RouterLink to="/invoices" data-test="editor-bar-back" class="px-4 py-2 text-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors max-md:hidden">{{ t('common.back') }}</RouterLink>
         <div class="flex flex-wrap items-center gap-2 max-md:w-full">
           <button v-if="canSaveAndPost" type="button" :disabled="submitting" data-test="save-and-post"

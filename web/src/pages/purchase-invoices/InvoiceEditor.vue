@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
+import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
+import DocumentTipDismiss from '@/components/documents/DocumentTipDismiss.vue'
+import { useDocumentWorkEditor } from '@/composables/useDocumentWorkEditor'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import { ref, reactive, computed, toRaw, onMounted, onBeforeUnmount, nextTick, watch, useId, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -46,7 +51,8 @@ import { settingsApi } from '@/api/settings'
 import { usePaneDom } from '@/composables/usePaneDom'
 import AutomationBadge from '@/components/automation/AutomationBadge.vue'
 import ConfidenceLabel from '@/components/automation/ConfidenceLabel.vue'
-import { formatDate, formatMoney } from '@/composables/useFormat'
+import { formatDate, formatDateTime, formatMoney } from '@/composables/useFormat'
+import { usePurchasePaymentRegistryCheck } from '@/composables/usePurchasePaymentRegistryCheck'
 import { evalMath } from '@/directives/vMath'
 import { focusLastRow } from '@/composables/useRowFocus'
 import { useToast } from '@/composables/useToast'
@@ -1001,7 +1007,9 @@ function applyLoadedInvoice(id: number, inv: PurchaseInvoice) {
     aiPostingSuggestion.value = inv.ai_posting_suggestion ?? null
     vendorDicCheck.value = inv.vendor_dic_check ?? null
     populate(inv)
-    void verifyPaymentAccount()
+    paymentRegistry.applySaved(inv.payment_registry_check)
+    accountVerification.value = null
+    if (!inv.payment_registry_check) void verifyPaymentAccount()
     void docDims.load(id, form.value.items)
     void loadExpenseSuggestions(id).then(() => loadAutoAiSuggestion(id, inv))
   } catch (e) {
@@ -1385,7 +1393,14 @@ async function onVendorTakenFromCard(): Promise<void> {
  */
 const vendorResolvedFor = ref<number | null | undefined>(undefined)
 const registryCheckClientId = computed(() => (vendorResolvedFor.value === form.value.vendor_id ? form.value.vendor_id : null))
-const accountVerification = ref<{ key: string; status: PaymentAccountVerified } | null>(null)
+const paymentRegistry = usePurchasePaymentRegistryCheck(() => ({
+  vendor_id: form.value.vendor_id,
+  invoice_id: invoiceId.value,
+  account_number: form.value.payment_account_number,
+  bank_code: form.value.payment_bank_code,
+  iban: form.value.payment_iban,
+}))
+const accountVerification = ref<{ key: string; status: PaymentAccountVerified; checkedAt: string | null } | null>(null)
 let accountVerifyVersion = 0
 function paymentAccountKey(): string {
   const f = form.value
@@ -1402,21 +1417,18 @@ async function verifyPaymentAccount() {
   const key = paymentAccountKey()
   try {
     const r = await paymentOrdersApi.verifyAccount(id)
-    if (version === accountVerifyVersion) accountVerification.value = { key, status: r.account_verified }
+    if (version === accountVerifyVersion) accountVerification.value = { key, status: r.account_verified, checkedAt: r.checked_at ?? null }
   } catch {
     if (version === accountVerifyVersion) accountVerification.value = null
   }
 }
 const vendorAccountParts = computed<PartnerIdentityPart[]>(() => {
-  const v = accountVerification.value
-  if (!v || v.key !== paymentAccountKey()) return []
-  if (v.status === 'verified') {
-    return [{ key: 'account', text: t('purchase_invoice.account_registry.verified'), title: t('purchase_invoice.account_registry.verified_title') }]
-  }
-  if (v.status === 'not_listed' || v.status === 'unreliable') {
-    return [{ key: 'account', text: t(`purchase_invoice.account_registry.${v.status}`), warn: true, title: t(`purchase_invoice.account_registry.${v.status}_title`) }]
-  }
-  return []
+  const saved = accountVerification.value
+  const v = paymentRegistry.result.value ?? (saved?.key === paymentAccountKey() ? saved : null)
+  if (!v || v.status === 'na') return []
+  const status = `purchase_invoice.account_registry.${v.status}`
+  const title = t(`${status}_title`) + (v.checkedAt ? ` ${t('purchase_invoice.account_registry.checked_at', { time: formatDateTime(v.checkedAt) })}` : '')
+  return [{ key: 'account', text: t(status), warn: v.status !== 'verified', title }]
 })
 /**
  * Závazek, který platí bez volby na řádku — nápověda v poli protiúčtu: účet z karty
@@ -2025,7 +2037,8 @@ async function submit() {
     if (!posted) toast.success(isEdit.value ? t('common.saved') : t('common.created'))
     afterSaveWarnings(inv)
     // Nezdařené zaúčtování nechá uživatele u uloženého dokladu, ať chybu vyřeší.
-    if (!(postAfterSave && !posted) && await openNextAfterSaveIfWanted()) return
+    if (workEditor.saved(inv.id, !(postAfterSave && !posted))) return
+    if (!workEditor.active && !(postAfterSave && !posted) && await openNextAfterSaveIfWanted()) return
     router.push(`/purchase-invoices/${inv.id}`)
   } catch (e: any) {
     await handleSubmitError(e)
@@ -2278,18 +2291,33 @@ useWindowTitle(
   () => windowVendor.value?.id === form.value.vendor_id ? windowVendor.value?.name ?? null : null,
 )
 
+const workEditor = useDocumentWorkEditor({
+  ready: () => loaded.value,
+  state: () => ({
+    form: form.value, overrides: vatOverrides.value, allocations: vatAllocations.value, series: numberSeriesId.value,
+    header: docDims.header.value, dimensions: docDims.snapshot(form.value.items),
+    pdf: pendingPdfFile.value && [pendingPdfFile.value.name, pendingPdfFile.value.size, pendingPdfFile.value.lastModified],
+  }),
+  busy: () => submitting.value,
+  saveAndNew: submit,
+})
+const { control: densityControl, density: documentDensity, compact: compactDensity } = useDocumentDensity('purchase-editor')
+const tipDismissed = ref(false)
 </script>
 
 <template>
   <DocumentPreviewSplit :ctrl="pdfPreview" :show="!!originalPreview && pdfPreviewOpen" :src="originalPreview?.src ?? null"
-    :file-name="originalPreview?.name" :doc-type="originalPreview?.docType" form-class="space-y-4" narrow-class="max-w-5xl">
-    <header class="flex items-center justify-between">
+    :file-name="originalPreview?.name" :doc-type="originalPreview?.docType" form-class="space-y-4" narrow-class="max-w-5xl" :form-density="documentDensity">
+    <header class="flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-xl font-semibold">
         {{ isEdit ? t('purchase_invoice.title_edit') : t('purchase_invoice.title_new') }}
       </h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
       <RouterLink :to="listPath" data-test="purchase-editor-back-to-list" class="text-sm text-neutral-600 hover:text-primary-700">
         {{ t('purchase_invoice.back_to_list') }}
       </RouterLink>
+      </div>
     </header>
 
     <div v-if="error" data-error-banner class="p-3 bg-danger-50 border border-danger-500/40 text-danger-600 rounded-md text-sm">
@@ -2363,7 +2391,7 @@ useWindowTitle(
       </section>
 
       <!-- DRAG & DROP PDF (jen nahoře u nové faktury, schovaný po prvním interaction) -->
-      <div v-if="!isEdit && !submissionId && dropzoneVisible" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm max-md:p-4">
+      <div v-if="!isEdit && !submissionId && dropzoneVisible" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm max-md:p-4">
         <PdfDropzone ref="newPdfDropzone" accept-structured crop-photos :uploading="pdfUploading" :class="isPhone ? 'hidden' : ''" @file-dropped="onPdfDropped" @error="onPdfError" />
         <div v-if="isPhone" data-test="phone-upload-buttons" class="grid grid-cols-2 gap-2 [&_button]:h-12 [&_button]:w-full [&_button]:justify-center">
           <CapturePhotoButton filled :disabled="pdfUploading" @captured="onPdfDropped" />
@@ -2505,7 +2533,7 @@ useWindowTitle(
       </div>
 
       <!-- Replace dropzone když user vybere replace -->
-      <div v-else-if="isEdit && dropzoneVisible" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm max-md:p-4">
+      <div v-else-if="isEdit && dropzoneVisible" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm max-md:p-4">
         <PdfDropzone ref="replacePdfDropzone" crop-photos :uploading="pdfUploading" :class="isPhone ? 'hidden' : ''" @file-dropped="onPdfDropped" @error="onPdfError" />
         <div v-if="isPhone" data-test="phone-upload-buttons" class="grid grid-cols-2 gap-2 [&_button]:h-12 [&_button]:w-full [&_button]:justify-center">
           <CapturePhotoButton filled :disabled="pdfUploading" @captured="onPdfDropped" />
@@ -2519,7 +2547,8 @@ useWindowTitle(
       </div>
 
       <!-- Box 1: Hlavička — vendor + typ + čísla + datumy + měna -->
-      <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm space-y-4">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm"
+        :class="compactDensity ? 'space-y-3' : 'space-y-4'">
         <h2 class="text-sm font-medium text-neutral-700 pb-2 border-b border-neutral-100">
           {{ t('purchase_invoice.fields.vendor') }} & {{ t('purchase_invoice.fields.document_kind') }}
         </h2>
@@ -2667,17 +2696,20 @@ useWindowTitle(
           @pick="pickAdvance" @close="advancePickerOpen = false" />
 
         <!-- Vendor invoice number + our varsymbol -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.vendor_invoice_number') }} <span class="text-danger-500">*</span></label>
-            <input v-model="form.vendor_invoice_number" type="text" maxlength="50" required
+        <div data-invoice-compact-numbers class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div data-density-field>
+            <label :for="`${fieldHintId}-vendor-number`" class="block text-sm text-neutral-700 mb-1">
+              {{ t(compactDensity ? 'purchase_invoice.fields.vendor_invoice_number_short' : 'purchase_invoice.fields.vendor_invoice_number') }}
+              <span class="text-danger-500">*</span>
+            </label>
+            <input :id="`${fieldHintId}-vendor-number`" v-model="form.vendor_invoice_number" type="text" maxlength="50" required
                    class="w-full h-10 px-3 border rounded-md text-sm font-mono"
                    :class="fieldErr('vendor_invoice_number') ? 'border-danger-500/40' : 'border-neutral-300'" />
-            <p class="text-xs text-neutral-500 mt-1 max-md:hidden">{{ t('purchase_invoice.fields.vendor_invoice_number_hint') }}</p>
+            <DocumentFieldHint class="text-xs text-neutral-500 mt-1 max-md:hidden">{{ t('purchase_invoice.fields.vendor_invoice_number_hint') }}</DocumentFieldHint>
             <p v-if="fieldErr('vendor_invoice_number')" class="text-xs text-danger-600 mt-1">{{ fieldErr('vendor_invoice_number') }}</p>
           </div>
-          <div>
-            <div class="flex items-center gap-1 mb-1">
+          <div data-density-field>
+            <div data-density-label class="flex items-center gap-1 mb-1">
               <label :for="`${fieldHintId}-varsymbol-input`" class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.varsymbol') }}</label>
               <InfoToggle v-model="fieldHintOpen.varsymbol" :controls="`${fieldHintId}-varsymbol`" />
             </div>
@@ -2686,36 +2718,48 @@ useWindowTitle(
                    placeholder="PF2605001" />
             <p v-show="fieldHintOpen.varsymbol" :id="`${fieldHintId}-varsymbol`" data-test="hint-varsymbol" class="text-xs text-neutral-500 mt-1">{{ t('purchase_invoice.fields.varsymbol_hint') }}</p>
           </div>
-          <NumberSeriesSelect v-if="!form.varsymbol" class="sm:col-span-2"
+          <NumberSeriesSelect v-if="!form.varsymbol" class="sm:col-span-2" data-invoice-compact-number-series
             :scope="{ module: 'purchase-invoices' }" v-model="numberSeriesId" />
         </div>
 
         <!-- Dates -->
-        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-          <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.issue_date') }} <span class="text-danger-500">*</span></label>
-            <DateInput v-model="form.issue_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+        <div data-invoice-compact-dates class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+          <div data-density-field data-invoice-compact-date>
+            <label :for="`${fieldHintId}-issue-date`" class="block text-sm text-neutral-700 mb-1">
+              {{ t(compactDensity ? 'common.document_dates.issue' : 'purchase_invoice.fields.issue_date') }}
+              <span class="text-danger-500">*</span>
+            </label>
+            <DateInput :input-id="`${fieldHintId}-issue-date`" data-density-control v-model="form.issue_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
-          <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.tax_date') }}</label>
-            <DateInput v-model="form.tax_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+          <div data-density-field data-invoice-compact-date>
+            <label :for="`${fieldHintId}-tax-date`" class="block text-sm text-neutral-700 mb-1">
+              {{ t(compactDensity ? 'common.document_dates.tax' : 'purchase_invoice.fields.tax_date') }}
+            </label>
+            <DateInput :input-id="`${fieldHintId}-tax-date`" data-density-control v-model="form.tax_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
-          <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.due_date') }} <span class="text-danger-500">*</span></label>
-            <DateInput v-model="form.due_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+          <div data-density-field data-invoice-compact-date>
+            <label :for="`${fieldHintId}-due-date`" class="block text-sm text-neutral-700 mb-1">
+              {{ t(compactDensity ? 'common.document_dates.due' : 'purchase_invoice.fields.due_date') }}
+              <span class="text-danger-500">*</span>
+            </label>
+            <DateInput :input-id="`${fieldHintId}-due-date`" data-density-control v-model="form.due_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
-          <div>
-            <label class="block text-sm text-neutral-700 mb-1">{{ t('purchase_invoice.fields.received_at') }}</label>
-            <DateInput v-model="form.received_at" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+          <div data-density-field data-invoice-compact-date>
+            <label :for="`${fieldHintId}-received-at`" class="block text-sm text-neutral-700 mb-1">
+              {{ t(compactDensity ? 'common.document_dates.receipt' : 'purchase_invoice.fields.received_at') }}
+            </label>
+            <DateInput :input-id="`${fieldHintId}-received-at`" data-density-control v-model="form.received_at" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
           <!-- Datum dodání je EVIDENČNÍ vstup § 25 (DUZP zůstává v tax_date), proto až
                za povinnými daty a jen s vysvětlením, k čemu slouží. -->
-          <div>
-            <div class="flex items-center gap-1 mb-1">
-              <label class="text-sm text-neutral-700">{{ t('purchase_invoice.fields.delivery_date') }}</label>
+          <div data-density-field data-invoice-compact-date>
+            <div data-density-label class="flex items-center gap-1 mb-1">
+              <label :for="`${fieldHintId}-delivery-date`" class="text-sm text-neutral-700">
+                {{ t(compactDensity ? 'common.document_dates.delivery' : 'purchase_invoice.fields.delivery_date') }}
+              </label>
               <InfoToggle v-model="fieldHintOpen.delivery" :controls="`${fieldHintId}-delivery`" />
             </div>
-            <DateInput v-model="form.delivery_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            <DateInput :input-id="`${fieldHintId}-delivery-date`" data-density-control v-model="form.delivery_date" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
           </div>
         </div>
         <p v-show="fieldHintOpen.delivery" :id="`${fieldHintId}-delivery`" data-test="hint-delivery-date" class="text-xs text-neutral-500 -mt-2">{{ t('purchase_invoice.fields.delivery_date_hint') }}</p>
@@ -2729,7 +2773,7 @@ useWindowTitle(
         </div>
         <!-- Období odpočtu (§ 73/1/a) — issue #9: uživatel musí z formuláře poznat, do
              kterého období DPH doklad půjde a proč, ne to zjišťovat až z Knihy DPH. -->
-        <div v-else-if="vatClaim" class="-mt-2 text-xs rounded-md px-3 py-2"
+        <div v-else-if="vatClaim && (vatClaim.basis === 'received_at' || !compactDensity || !tipDismissed)" class="-mt-2 text-xs rounded-md px-3 py-2"
              :class="vatClaim.basis === 'received_at'
                ? 'bg-warning-50 text-warning-700 border border-warning-500/30'
                : 'bg-neutral-50 text-neutral-600 border border-neutral-200 max-md:hidden'">
@@ -2740,6 +2784,7 @@ useWindowTitle(
             }) }}
             <InfoToggle v-model="fieldHintOpen.vatClaim" variant="link" :controls="`${fieldHintId}-vat-claim`" />
           </p>
+          <DocumentTipDismiss v-if="compactDensity && vatClaim.basis !== 'received_at'" @dismiss="tipDismissed = true" />
           <p v-show="fieldHintOpen.vatClaim" :id="`${fieldHintId}-vat-claim`" class="mt-1">{{ t('purchase_invoice.fields.vat_claim_hint_more') }}</p>
           <p v-if="vatClaim.basis === 'received_at'" class="mt-1">
             {{ t('purchase_invoice.fields.vat_claim_received_note') }}
@@ -3560,7 +3605,7 @@ useWindowTitle(
       </div>
 
       <!-- Box: Klasifikace (kategorie nákladů + VAT klasifikace pro DPHDP3) -->
-      <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h2 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.classification.title') }}</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -3674,14 +3719,14 @@ useWindowTitle(
       </div>
 
       <!-- Box 4: Poznámky -->
-      <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h2 class="text-sm font-medium text-neutral-700 mb-3">{{ t('purchase_invoice.fields.note_above_items') }} / {{ t('purchase_invoice.fields.note_below_items') }}</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
+          <div data-density-field>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.fields.note_above_items') }}</label>
             <textarea v-model="form.note_above_items" rows="3" class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm resize-y"></textarea>
           </div>
-          <div>
+          <div data-density-field>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.fields.note_below_items') }}</label>
             <textarea v-model="form.note_below_items" rows="3" class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm resize-y"></textarea>
           </div>
@@ -3689,11 +3734,11 @@ useWindowTitle(
       </div>
 
       <!-- Box 5: Platební účet dodavatele (pro „Zaplatit pomocí QR") -->
-      <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h2 class="text-sm font-medium text-neutral-700 mb-1">{{ t('purchase_invoice.qr.account_section') }}</h2>
-        <p class="text-xs text-neutral-500 mb-3">{{ t('purchase_invoice.qr.account_section_hint') }}</p>
+        <DocumentFieldHint class="text-xs text-neutral-500 mb-3">{{ t('purchase_invoice.qr.account_section_hint') }}</DocumentFieldHint>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
+          <div data-density-field>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.qr.account') }}</label>
             <input v-model="form.payment_account_number" type="text" placeholder="19-2000145399"
               class="w-full px-3 h-9 border border-neutral-300 rounded-md text-sm font-mono" />
@@ -3754,7 +3799,7 @@ useWindowTitle(
       </div>
 
       <!-- Submit bar — sticky bottom -->
-      <div data-test="purchase-editor-submit-bar" class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm flex flex-wrap items-center justify-between gap-2 max-md:sticky max-md:bottom-[calc(var(--app-footer-height,0px)+0.5rem)] max-md:z-10 max-md:p-2 max-md:shadow-lg">
+      <div data-test="purchase-editor-submit-bar" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm flex flex-wrap items-center justify-between gap-2 max-md:sticky max-md:bottom-[calc(var(--app-footer-height,0px)+0.5rem)] max-md:z-10 max-md:p-2 max-md:shadow-lg">
         <RouterLink :to="listPath" data-test="purchase-editor-back" class="px-4 h-10 inline-flex items-center text-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors max-md:hidden">
           ← {{ t('purchase_invoice.actions.back') }}
         </RouterLink>
@@ -3780,7 +3825,7 @@ useWindowTitle(
 
     <!-- Quick-add currency modal -->
     <div v-if="showAddCurrency" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="showAddCurrency = false">
-      <div class="bg-surface rounded-lg shadow-xl max-w-sm w-full p-5 space-y-3">
+      <div data-density-card class="bg-surface rounded-lg shadow-xl max-w-sm w-full p-5 space-y-3">
         <h3 class="font-medium">{{ t('purchase_invoice.fields.currency_add_title') }}</h3>
         <p class="text-xs text-neutral-500">{{ t('purchase_invoice.fields.currency_add_iso_hint') }}</p>
         <input

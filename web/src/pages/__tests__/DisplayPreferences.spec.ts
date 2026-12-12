@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import type { TablePrefs } from '@/api/preferences'
 
 const m = vi.hoisted(() => ({
-  pages: {} as Record<string, { flags?: Record<string, boolean>; options?: Record<string, unknown> }>,
+  pages: {} as Record<string, TablePrefs>,
   patchPagePrefs: vi.fn(),
   patchDisplayPrefs: vi.fn(),
   resetDisplayPrefs: vi.fn(() => Promise.resolve()),
@@ -19,6 +20,7 @@ vi.mock('@/composables/useUserPrefs', () => ({
 }))
 
 import DisplayPreferences from '@/pages/DisplayPreferences.vue'
+import { DOCUMENT_APPEARANCE_AGENDAS } from '@/composables/documentAppearancePreferences'
 import { setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
 
 async function mountPage() {
@@ -29,11 +31,19 @@ async function mountPage() {
   return wrapper
 }
 
+function appearanceControl(field: 'work' | 'editor' | 'detail' | 'shared', pageKey: string): string {
+  const [agenda] = DOCUMENT_APPEARANCE_AGENDAS.filter((row: Partial<Record<typeof field, string>>) => row[field] === pageKey)
+  expect(agenda).toBeDefined()
+  return `[data-test="document-appearance-${agenda!.key}-${field}"]`
+}
+
 describe('Předvolby zobrazení', () => {
   beforeEach(() => {
     setLoadedDisplayPrefs({})
-    m.pages = {}
-    m.patchPagePrefs.mockReset()
+    m.pages = reactive({})
+    m.patchPagePrefs.mockReset().mockImplementation((key: string, patch: TablePrefs) => {
+      m.pages[key] = { ...m.pages[key], ...patch }
+    })
     m.patchDisplayPrefs.mockReset()
     m.resetDisplayPrefs.mockClear()
   })
@@ -52,6 +62,46 @@ describe('Předvolby zobrazení', () => {
     const unit = wrapper.get('[data-test="display-prefs-statement_unit"]')
     expect(unit.find('[aria-checked="true"]').text()).toBe('reports.unit_czk')
     expect(wrapper.get('[data-test="display-prefs-reset"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('napojí pracovní zobrazení a vzhled na nastavení stejné agendy', async () => {
+    m.pages['document-work.invoices'] = { options: { mode: 'form', previewWidth: 42 }, hidden: ['status'] }
+    m.pages['document-density.sales-detail'] = { density: 'compact' }
+    const wrapper = await mountPage()
+    const work = wrapper.get<HTMLSelectElement>(appearanceControl('work', 'invoices'))
+    const editor = wrapper.get<HTMLSelectElement>(appearanceControl('editor', 'sales-editor'))
+    const detail = wrapper.get<HTMLSelectElement>(appearanceControl('detail', 'sales-detail'))
+    expect(work.element.value).toBe('form')
+    expect(editor.element.value).toBe('comfortable')
+    expect(detail.element.value).toBe('compact')
+
+    await work.setValue('split')
+    await editor.setValue('compact')
+    expect(m.patchPagePrefs).toHaveBeenNthCalledWith(1, 'document-work.invoices', { options: { mode: 'split', previewWidth: 42 } })
+    expect(m.patchPagePrefs).toHaveBeenNthCalledWith(2, 'document-density.sales-editor', { density: 'compact' })
+    expect(m.pages['document-work.invoices']?.hidden).toEqual(['status'])
+    expect(detail.element.value).toBe('compact')
+    expect(m.patchDisplayPrefs).not.toHaveBeenCalled()
+  })
+
+  it('obnoví jen výchozí režim a hustotu dokladů, včetně společné volby skladové karty', async () => {
+    m.pages['document-work.invoices'] = { options: { mode: 'form', previewWidth: 42 }, hidden: ['status'] }
+    m.pages['document-density.stock-item'] = { density: 'compact', options: { previewWidth: 35 } }
+    m.pages.invoices = { density: 'compact', options: { mode: 'table' } }
+    const wrapper = await mountPage()
+    const stockSelector = appearanceControl('shared', 'stock-item')
+    expect(wrapper.findAll(stockSelector)).toHaveLength(1)
+    const stock = wrapper.get<HTMLSelectElement>(stockSelector)
+    expect(stock.element.value).toBe('compact')
+
+    await wrapper.get('[data-test="document-appearance-reset"]').trigger('click')
+
+    expect(m.pages['document-work.invoices']).toEqual({ options: { previewWidth: 42 }, hidden: ['status'] })
+    expect(m.pages['document-density.stock-item']).toEqual({ density: undefined, options: { previewWidth: 35 } })
+    expect(m.pages.invoices).toEqual({ density: 'compact', options: { mode: 'table' } })
+    expect(stock.element.value).toBe('comfortable')
+    expect(wrapper.get('[data-test="document-appearance-reset"]').attributes('disabled')).toBeDefined()
+    expect(m.resetDisplayPrefs).not.toHaveBeenCalled()
   })
 
   it('přepínač rozbalení Zaúčtování a Dimenzí uloží předvolbu', async () => {
@@ -92,11 +142,13 @@ describe('Předvolby zobrazení', () => {
 
   it('uložená předvolba je vidět a jde vrátit na výchozí', async () => {
     setLoadedDisplayPrefs({ posting_open: true, statement_unit: 'thousands' })
+    m.pages['document-work.purchase-invoices'] = { options: { mode: 'split' } }
     const wrapper = await mountPage()
     expect(wrapper.get('[data-test="display-prefs-posting_open"]').attributes('aria-checked')).toBe('true')
     const reset = wrapper.get('[data-test="display-prefs-reset"]')
     expect(reset.attributes('disabled')).toBeUndefined()
     await reset.trigger('click')
     expect(m.resetDisplayPrefs).toHaveBeenCalled()
+    expect(wrapper.get<HTMLSelectElement>(appearanceControl('work', 'purchase-invoices')).element.value).toBe('table')
   })
 })

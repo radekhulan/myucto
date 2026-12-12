@@ -16,6 +16,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\AccountStatementScope;
 use MyInvoice\Service\Accounting\Reports\AccountStatementService;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -387,9 +388,78 @@ final class AccountStatementReportTest extends TestCase
         self::assertSame([$value, null], array_column($breakdown['rows'], 'value_id'));
         self::assertSame(12, $breakdown['totals']['turnover_md']);
 
+        $combined = $action->get($request->withQueryParams($query + [
+            'dimension_value_id' => (string) $value,
+            'counter_account_id' => (string) $this->accountId('602'),
+        ]), new Response(), $args);
+        self::assertSame(422, $combined->getStatusCode());
+
         $export = $action->export($request->withQueryParams($grouped + ['format' => 'xlsx', 'dimension_value_id' => (string) $value]), new Response(), $args);
         self::assertSame(200, $export->getStatusCode(), $export->getStatusCode() === 200 ? '' : (string) $export->getBody());
         self::assertStringStartsWith('PK', (string) $export->getBody());
+    }
+
+    public function testCounterAccountApiAndExportsPreserveTechnicalScopeAndAccountingTotals(): void
+    {
+        $this->manual([self::l('211', 'debit', 50.00), self::l('602', 'credit', 50.00)], '2099-01-02');
+        $selected = $this->manual([self::l('211', 'debit', 100.00), self::l('602', 'credit', 100.00)], '2099-02-05');
+        $this->manual([self::l('518', 'debit', 40.00), self::l('211', 'credit', 40.00)], '2099-02-06');
+
+        $action = $this->container->get(AccountStatementAction::class);
+        $args = ['accountId' => (string) $this->accountId('211')];
+        $base = ['from' => '2099-02-01', 'to' => '2099-02-28', 'opening_date' => '2099-01-01', 'include_analytics' => '0'];
+        $counterId = $this->accountId('602');
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/accounting/reports/account-statement/' . $args['accountId'])
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant']);
+        $get = fn (array $params): Response => $action->get($request->withQueryParams($base + $params), new Response(), $args);
+        $export = fn (array $params): Response => $action->export($request->withQueryParams($base + $params), new Response(), $args);
+
+        foreach ([['1'], '0', '-1', '99999999999999999999999999'] as $invalid) {
+            self::assertSame(422, $get(['counter_account_id' => $invalid])->getStatusCode());
+        }
+        $foreign = $this->newSupplier('Cizí účtová osnova');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($foreign);
+        $find = $this->db->pdo()->prepare("SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '602'");
+        $find->execute([$foreign]);
+        self::assertSame(404, $get(['counter_account_id' => (string) $find->fetchColumn()])->getStatusCode());
+
+        $filter = ['counter_account_id' => '00' . $counterId];
+        foreach (['vendor', 'client', 'item'] as $sourceFilter) {
+            $scoped = $get($filter + [$sourceFilter => 'Název']);
+            self::assertSame(200, $scoped->getStatusCode(), (string) $scoped->getBody());
+            $scopedPayload = json_decode((string) $scoped->getBody(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(0, ($scopedPayload['data'] ?? $scopedPayload)['total']);
+        }
+        $result = $get($filter);
+        self::assertSame(200, $result->getStatusCode(), (string) $result->getBody());
+        $payload = json_decode((string) $result->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $data = $payload['data'] ?? $payload;
+        self::assertSame([$selected], array_column($data['items'], 'entry_id'));
+        self::assertSame(1, $data['total']);
+        self::assertSame($counterId, $data['counter_filter']['account_id']);
+        self::assertSame([100, 0], [$data['counter_filter']['md'], $data['counter_filter']['d']]);
+        self::assertSame([50, 100, 40, 110], [$data['opening_balance'], $data['turnover_md'], $data['turnover_d'], $data['closing_balance']]);
+
+        self::assertSame(422, $export(['format' => 'pdf'])->getStatusCode());
+        $pdf = $export($filter + ['format' => 'pdf']);
+        self::assertSame(200, $pdf->getStatusCode());
+        self::assertStringStartsWith('%PDF', (string) $pdf->getBody());
+        $xlsx = $export($filter + ['format' => 'xlsx']);
+        self::assertSame(200, $xlsx->getStatusCode());
+        $fixture = tempnam(sys_get_temp_dir(), 'ledger-counter-');
+        try {
+            file_put_contents($fixture, (string) $xlsx->getBody());
+            $sheet = IOFactory::load($fixture)->getActiveSheet();
+            $notes = (string) $sheet->getCell('A4')->getValue();
+            self::assertStringContainsString('Den otevíracího zápisu v počátečním stavu: 2099-01-01', $notes);
+            self::assertStringContainsString('Pouze vlastní pohyby účtu bez analytik', $notes);
+            self::assertStringContainsString('Filtr protiúčtu: 602', $notes);
+            self::assertSame('602', $sheet->getCell('F6')->getValue());
+            self::assertEquals(100, $sheet->getCell('G6')->getValue());
+        } finally {
+            unlink($fixture);
+        }
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

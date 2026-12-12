@@ -2,6 +2,8 @@
   "core": [
     "accounting",
     "auth",
+    "bank",
+    "cash",
     "client",
     "codebooks",
     "command",
@@ -57,13 +59,11 @@
     "attachment_check",
     "automation",
     "backups",
-    "bank",
     "bank_accounts",
     "bank_connection",
     "bank_template_admin",
     "bulk_actions",
     "capture_photo",
-    "cash",
     "cash_settlement",
     "checks",
     "client_mcp",
@@ -83,6 +83,7 @@
     "dimensions",
     "documentCompleteness",
     "document_collections",
+    "document_list_filter",
     "document_requests",
     "documents",
     "domain_login",
@@ -265,7 +266,6 @@
     "home": [
       "activation",
       "automation",
-      "bank",
       "dashboard",
       "errors",
       "taxReturn",
@@ -356,6 +356,7 @@
     "invoices": [
       "bulk_actions",
       "dimensions",
+      "document_list_filter",
       "documents",
       "entity_tags",
       "linked_documents",
@@ -390,7 +391,6 @@
       "accounting_view",
       "accrual_period",
       "accrual_suggest",
-      "cash",
       "cash_settlement",
       "dimensions",
       "documents",
@@ -416,9 +416,7 @@
       "accruals",
       "activation",
       "automation",
-      "bank",
       "bank_connection",
-      "cash",
       "cash_settlement",
       "company_message_context",
       "credit_note_offset",
@@ -445,7 +443,6 @@
       "accounting_view",
       "accrual_period",
       "accrual_suggest",
-      "cash",
       "cash_settlement",
       "dimensions",
       "documents",
@@ -486,6 +483,7 @@
     "purchase-invoices": [
       "bulk_actions",
       "dimensions",
+      "document_list_filter",
       "documents",
       "linked_documents",
       "lock",
@@ -596,7 +594,7 @@
       "purchase_invoice"
     ],
     "purchase-invoices-renumber": [
-      "cash",
+      "number_series",
       "purchase_invoice"
     ],
     "purchase-invoice-ai-import": [
@@ -611,7 +609,6 @@
       "accrual_suggest",
       "automation",
       "capture_photo",
-      "cash",
       "cash_settlement",
       "dimensions",
       "errors",
@@ -630,9 +627,7 @@
       "activation",
       "attachment_check",
       "automation",
-      "bank",
       "capture_photo",
-      "cash",
       "cash_settlement",
       "company_message_context",
       "credit_note_offset",
@@ -643,6 +638,7 @@
       "lock",
       "other_items",
       "payment_method",
+      "payment_order",
       "purchase_invoice",
       "stock",
       "vendor"
@@ -652,7 +648,6 @@
       "accrual_suggest",
       "automation",
       "capture_photo",
-      "cash",
       "cash_settlement",
       "dimensions",
       "errors",
@@ -837,6 +832,7 @@
       "automation",
       "bulk_actions",
       "dimensions",
+      "document_list_filter",
       "documents",
       "internal_documents",
       "linked_documents",
@@ -846,6 +842,8 @@
       "dimensions"
     ],
     "accounting-internal-documents": [
+      "dimensions",
+      "document_list_filter",
       "internal_documents"
     ],
     "accounting-internal-document-new": [
@@ -952,7 +950,6 @@
       "settings"
     ],
     "accounting-saldo": [
-      "cash",
       "other_items",
       "purchase_invoice"
     ],
@@ -1011,14 +1008,13 @@
     ],
     "accounting-cash": [
       "attachment_check",
-      "cash",
       "dimensions",
+      "document_list_filter",
       "documents",
       "linked_documents"
     ],
     "accounting-cash-new": [
       "capture_photo",
-      "cash",
       "dimensions",
       "documents",
       "linked_documents",
@@ -1027,15 +1023,11 @@
     ],
     "accounting-cash-edit": [
       "capture_photo",
-      "cash",
       "dimensions",
       "documents",
       "linked_documents",
       "number_series",
       "purchase_invoice"
-    ],
-    "accounting-cash-book": [
-      "cash"
     ],
     "tax-evidence-cash-journal": [
       "documents",
@@ -1191,7 +1183,6 @@
       "stock"
     ],
     "logbook": [
-      "cash",
       "logbook",
       "logbook_fuel"
     ],
@@ -1264,14 +1255,13 @@
     "bank-statements": [
       "activation",
       "automation",
-      "bank",
       "bank_accounts",
       "bank_connection",
       "bulk_actions",
-      "cash",
       "company_message_context",
       "creditas_bank",
       "dimensions",
+      "document_list_filter",
       "document_requests",
       "documents",
       "email_oversized",
@@ -1291,10 +1281,9 @@
     "bank-detail": [
       "activation",
       "automation",
-      "bank",
-      "cash",
       "company_message_context",
       "dimensions",
+      "document_list_filter",
       "document_requests",
       "documents",
       "errors",
@@ -1334,7 +1323,6 @@
     "admin-settings": [
       "activation",
       "automation",
-      "cash",
       "company_email_templates",
       "company_profile",
       "dimensions",
@@ -1363,21 +1351,14 @@
     ],
     "payment-cards": [
       "automation",
-      "bank",
-      "cash",
       "other_items",
       "purchase_invoice"
-    ],
-    "eet-settings": [
-      "cash"
     ],
     "credit-cards": [
       "credit_cards"
     ],
     "credit-card-detail": [
       "automation",
-      "bank",
-      "cash",
       "credit_cards",
       "other_items",
       "purchase_invoice"
@@ -1424,13 +1405,11 @@
       "databox"
     ],
     "admin-bank-rule-templates": [
-      "bank",
       "bank_template_admin"
     ],
     "templates": [
       "activation",
       "automation",
-      "bank",
       "bank_template_admin",
       "dimensions",
       "purchase_invoice",
@@ -1438,7 +1417,6 @@
       "vendor"
     ],
     "tools": [
-      "cash",
       "codebookTransfer",
       "other_items"
     ],
@@ -1459,7 +1437,6 @@
     "automation-cockpit": [
       "activation",
       "automation",
-      "bank",
       "dimensions",
       "imports",
       "purchase_invoice",

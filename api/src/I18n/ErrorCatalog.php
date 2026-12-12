@@ -18,6 +18,8 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Zkontrolujte rizikové platby a potvrďte postup u každého dokladu.' => 'Review the at-risk payments and confirm how to pay each document.',
+        'Dělenou úhradu označí jako zaplacenou až kontrola obou skutečných plateb.' => 'A split payment can be marked as paid after both actual payments are verified.',
         'Neplatný požadavek.' => 'Invalid request.',
         'Měníte server, port, šifrování, přihlašovací jméno nebo typ ověření SMTP. Uložené heslo proto nelze použít, vyplňte znovu SMTP heslo.' => 'You are changing the SMTP server, port, encryption, username or authentication type. The saved password cannot be used, enter the SMTP password again.',
         'Vypínáte ověření certifikátu SMTP serveru. Uložené heslo proto nelze použít, vyplňte znovu SMTP heslo.' => 'You are turning off SMTP server certificate verification. The saved password cannot be used, enter the SMTP password again.',

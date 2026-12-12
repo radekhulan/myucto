@@ -428,6 +428,27 @@ Všechny tři volby (sloupce, hustota, řazení) se ukládají **automaticky**, 
 > k zaúčtování za tento měsíc". Místo ručního nastavování filtrů pokaždé znovu si pohled uložte jednou a příště jen
 > klikněte na jeho název (nebo si ho nastavte jako výchozí).
 
+Výchozí pracovní zobrazení a vzhled formuláře nebo detailu nastavíte v **Profil → Zobrazení → Vzhled a práce s doklady**. Na stejnou stránku se dostanete přes volbu **Předvolby zobrazení** v nabídce **Zobrazení**. Změny se ukládají do účtu po jednotlivých agendách. Tlačítko **Obnovit vzhled dokladů** vrátí pracovní zobrazení a vzhled na výchozí hodnoty a ponechá nastavení sloupců.
+
+### 96.8.1 Pokročilé podmínky a souhrny dokladů
+
+Pokročilé filtry jsou v seznamech vydaných a přijatých faktur, pokladních a interních dokladů, bankovních pohybů a v účetním deníku.
+Běžné filtry v horní liště můžete používat současně.
+
+1. V liště filtrů najděte **Pokročilé filtry**. Ve sbalené liště nejdřív otevřete **Filtry**. Pokročilou podmínku lze otevřít také ikonou filtru u záhlaví sloupce. Vyberte sloupec, operátor a hodnotu.
+   Pro výběr více hodnot zvolte **je jedna z hodnot** a načtěte nabídku. U dlouhé nabídky nejdřív napište začátek hledané hodnoty.
+2. Přidejte další podmínky a zvolte, jestli se mají splnit všechny (**A**), nebo alespoň jedna (**NEBO**).
+   Přepínač **Porovnat s jiným sloupcem** umožní například vybrat doklady se splatností pozdější než datum vystavení.
+3. Klikněte na **Použít filtr**. Podmínky vidíte nad tabulkou a můžete je postupně odebrat. U buňky s ikonou
+   filtru otevřete nabídku **Filtrovat na tuto hodnotu** nebo **Vyloučit tuto hodnotu**. Filtr z buňky musí platit navíc k podmínkám ze skládače.
+4. **Souhrny** pod tabulkou ukážou počet, součet, průměr, minimum a maximum za celý filtrovaný výsledek
+   včetně dalších stránek. Při zaškrtnutí řádků uvidíte také souhrn výběru. Částky se zobrazují po měnách.
+   V deníku se pokročilá podmínka částky a souhrny počítají ze součtu MD každého zápisu. Při omezení na rozsah
+   účtů ukazuje sloupec **Částka** v tabulce část zápisu připadající na zvolené účty.
+
+**Filtr firmy** slouží k výběru dimenze, například střediska. Platí v podporovaných seznamech právě otevřené firmy
+a uloží se pro uživatele v tomto prohlížeči. V interních dokladech a deníku vychází z dimenzí řádků účetního zápisu.
+
 ## 96.9 Krok za krokem: automatické účtování
 
 V sekci **Daňové nastavení** (jen u firem v režimu podvojné účetnictví; u daňové evidence se doklady neúčtují a blok se

@@ -197,6 +197,10 @@ Stránka `Peníze → Pokladna` zobrazuje:
 
 #### 32.11.2.1 Filtry a sloupce seznamu
 
+V liště filtrů otevřete **Zobrazení**. V režimu **Tabulka s formulářem** uvidíte vedle seznamu formulář rozpracovaného
+dokladu nebo detail již vystaveného dokladu. **Formulář** zobrazí vybraný doklad
+přes celou šířku. **Uložit a nový** ukládá koncept a otevře další prázdný doklad.
+
 Nad tabulkou dokladů jsou filtry: rozsah data (**Datum od**, **Datum do**, výchozí je aktuální kalendářní rok), typ dokladu (příjem/výdej), stav (**Rozpracován**, **Vystaven**, **Stornován**) a fulltextové hledání v popisu. Filtry lze uložit jako uložený pohled; zobrazené sloupce a hustotu řádků lze upravit tlačítky Sloupce a Hustota (stejný mechanismus jako v ostatních tabulkových přehledech).
 
 Dostupné sloupce: číslo dokladu, datum, typ (P/V), partner, popis, částka, vazba (odkaz na navázanou fakturu nebo účel dokladu), stav, DUZP, vytvořeno a kdo doklad vytvořil (poslední tři jsou ve výchozím zobrazení skryté).

@@ -263,6 +263,7 @@ final class GlobalSeedTables
         // období by firma po resetu neměla kam účtovat. Hraniční: kategorie účetní
         // jednotky je zmrazená k období, které zůstává, proto zůstává s ním.
         'supplier_accounting_modes', 'supplier_accounting_frameworks',
+        'portfolio_agenda_rules',
         'accounting_periods', 'entity_category_history',
         'accounting_account_definition_history', 'chart_of_accounts', 'accounting_supplier_settings', 'accounting_document_series',
         // Vlastní druhy ostatních položek nesou vlastní číselné řady, které reset ponechává.
@@ -560,6 +561,7 @@ final class GlobalSeedTables
         'pohoda_import_map', 'pohoda_imports',
         'premier_import_map', 'premier_imports',
         'price_list_customer_overrides', 'price_list_item_prices', 'price_list_items',
+        'portfolio_agenda_periods',
         'product_assemblies', 'product_master_axes', 'product_master_i18n', 'product_masters',
         'product_set_revisions', 'product_sets', 'product_variant_i18n_inheritance',
         'product_variant_options', 'product_variants',

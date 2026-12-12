@@ -12,6 +12,8 @@ import { useToast } from '@/composables/useToast'
 import { formatMoney, formatDate, formatUnitPrice } from '@/composables/useFormat'
 import { hasSubCentPrice, roundUnitPrice } from '@/utils/unitPrice'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
@@ -28,6 +30,7 @@ const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 const supplier = useSupplierStore()
+const { control: densityControl, density: documentDensity } = useDocumentDensity('stock-item')
 
 const id = computed(() => Number(route.params.id))
 type DetailTab = 'overview' | 'intrastat'
@@ -381,12 +384,12 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
 
 <template>
   <ClientItems v-if="auth.isClientRole" mode="detail" />
-  <div v-else>
+  <div v-else :data-document-density="documentDensity">
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
     <template v-else-if="item">
       <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
-        <div>
-          <div class="flex items-center gap-2">
+        <div class="stock-item-heading">
+          <div class="flex items-center gap-2 stock-item-title" data-density-title>
             <h1 class="text-2xl font-semibold">{{ item.name }}</h1>
             <span class="text-xs px-2 py-0.5 rounded font-medium bg-neutral-100 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-200">{{ t(`stock.lifecycle.status.${item.lifecycle_status ?? 'ready'}`) }}</span>
             <span v-if="!item.is_active" class="text-xs px-2 py-0.5 rounded font-medium bg-neutral-100 text-neutral-500">{{ t('common.no') }}</span>
@@ -395,7 +398,10 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
             <span class="font-mono">{{ item.sku }}</span> · {{ t(`stock.item_type.${item.item_type}`) }} · {{ item.unit }}
           </p>
         </div>
-        <ActionBar :actions="actions" :desktop-inline="4" />
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
+          <ActionBar :actions="actions" :desktop-inline="4" />
+        </div>
       </div>
       <div ref="detailTabList" role="tablist" :aria-label="t('stock.item_detail.tabs_label')" class="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-neutral-200">
         <button type="button" role="tab" :aria-selected="detailTab === 'overview'" :tabindex="detailTab === 'overview' ? 0 : -1" class="cursor-pointer whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="detailTab === 'overview' ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="detailTab = 'overview'" @keydown="onDetailTabKey($event, 'overview')">{{ t('stock.item_detail.tab_overview') }}</button>
@@ -410,7 +416,8 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
 
       <!-- Odvozené kvantity (Epic SKLAD, fáze 4) — musí vykreslit 0, i když karta
            nemá jediný pohyb ani objednávku (BE vrací nulový řádek, ne prázdno). -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+      <div class="stock-item-metrics">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3 stock-item-metric-group">
         <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3">
           <div class="text-xs text-neutral-500">{{ t('stock.quantities.on_hand') }}</div>
           <div class="text-lg font-semibold font-mono">{{ quantities?.on_hand ?? '0' }}</div>
@@ -434,7 +441,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
         </div>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5 stock-item-metric-group">
         <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3">
           <div class="text-xs text-neutral-500">{{ t('stock.item_detail.opening_balance') }}</div>
           <div class="text-lg font-semibold font-mono">{{ openingBalanceNum }}</div>
@@ -463,14 +470,16 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
         </div>
       </div>
 
+      </div>
+
       <!-- Stav a skladová cena po skladech -->
       <div v-if="warehouseLevels.length" data-test="warehouse-levels" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
-        <div class="px-5 py-3 border-b border-neutral-200">
+        <div data-density-card class="px-5 py-3 border-b border-neutral-200">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.item_detail.levels_title') }}</h3>
           <p class="text-xs text-neutral-500 mt-0.5">{{ t('stock.item_detail.levels_hint') }}</p>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table class="w-full text-sm" data-density-table>
             <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
               <tr>
                 <th class="px-3 py-2 text-left font-medium">{{ t('stock.item_detail.col_warehouse') }}</th>
@@ -501,7 +510,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
 
       <div v-if="parameterRows.length || item.note" class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
         <div v-if="parameterRows.length" data-test="item-parameters" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
-          <div class="px-5 py-3 border-b border-neutral-200">
+          <div data-density-card class="px-5 py-3 border-b border-neutral-200">
             <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.item_detail.parameters_title') }}</h3>
           </div>
           <dl class="divide-y divide-neutral-100">
@@ -512,10 +521,10 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
           </dl>
         </div>
         <div v-if="item.note" data-test="item-note" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
-          <div class="px-5 py-3 border-b border-neutral-200">
+          <div data-density-card class="px-5 py-3 border-b border-neutral-200">
             <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.item_detail.note_title') }}</h3>
           </div>
-          <p class="px-5 py-3 text-sm text-neutral-800 whitespace-pre-line">{{ item.note }}</p>
+          <p data-density-card class="px-5 py-3 text-sm text-neutral-800 whitespace-pre-line stock-item-note">{{ item.note }}</p>
         </div>
       </div>
 
@@ -525,7 +534,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
 
       <!-- Balení (issue #17): přehled, úpravy v editoru karty -->
       <div v-if="packaging" data-test="packaging-overview" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
-        <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
+        <div data-density-card class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
             <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.packaging.title') }}</h3>
             <p class="text-xs text-neutral-500 mt-0.5">{{ t('stock.packaging.overview_hint', { unit: packaging.base_unit }) }}</p>
@@ -537,7 +546,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
         </div>
         <p v-if="packaging.units.length === 0" class="px-5 py-4 text-sm text-neutral-500">{{ t('stock.packaging.empty') }}</p>
         <div v-else class="divide-y divide-neutral-100">
-          <div v-for="unit in packaging.units" :key="unit.unit_code" class="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <div v-for="unit in packaging.units" :key="unit.unit_code" data-density-card class="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-sm stock-item-inventory-row">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-mono font-medium">{{ t('stock.packaging.ratio', { code: unit.unit_code, factor: unit.factor, unit: packaging.base_unit }) }}</span>
               <span v-if="unit.name" class="text-neutral-500">{{ unit.name }}</span>
@@ -549,15 +558,15 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
         </div>
       </div>
 
-      <div v-if="tracking" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-5 py-3">
+      <div v-if="tracking" data-test="stock-item-tracking" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
+        <div data-density-card class="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-5 py-3">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">
             {{ t(tracking.tracking_mode === 'serial' ? 'stock.tracking.mode_serial' : 'stock.tracking.mode_lot') }}
           </h3>
           <div v-if="tracking.inventory.length || serialAssignmentWarehouses.length" class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <input v-if="tracking.inventory.length" v-model="trackingSearch" type="search"
               :aria-label="t('stock.tracking.inventory_search')" :placeholder="t('stock.tracking.inventory_search')"
-              class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm sm:w-80" />
+              class="h-9 w-full max-w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm sm:w-80" />
             <button v-if="serialAssignmentWarehouses.length" type="button" :class="btnOutline('primary')" class="whitespace-nowrap"
               data-test="open-serial-assignment" @click="serialAssignmentOpen = true">
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -570,7 +579,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
         <div v-if="tracking.inventory.length === 0" class="px-5 py-6 text-sm text-neutral-500">{{ t('stock.tracking.empty') }}</div>
         <div v-else-if="filteredTracking.length === 0" class="px-5 py-6 text-sm text-neutral-500" role="status">{{ t('stock.tracking.inventory_no_matches') }}</div>
         <div v-else class="divide-y divide-neutral-100">
-          <div v-for="row in visibleTracking" :key="`${row.stock_tracking_unit_id}-${row.warehouse_id}-${row.location_id ?? 0}`" class="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <div v-for="row in visibleTracking" :key="`${row.stock_tracking_unit_id}-${row.warehouse_id}-${row.location_id ?? 0}`" data-density-card class="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-sm stock-item-inventory-row">
             <div class="min-w-0">
               <span class="break-all font-mono font-medium">{{ row.serial_number ?? row.lot_code }}</span>
               <span v-if="row.expires_on" class="ml-2 text-neutral-500">{{ t('stock.tracking.expires') }} {{ formatDate(row.expires_on) }}</span>
@@ -589,14 +598,14 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
 
       <!-- Tab Pohyby -->
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
-        <div class="px-5 py-3 border-b border-neutral-200">
+        <div data-density-card class="px-5 py-3 border-b border-neutral-200">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.item_detail.tab_movements') }}</h3>
         </div>
         <EmptyState v-if="movements.length === 0 && !movLoading" dense accent="neutral" icon="swap"
           :title="t('stock.item_detail.empty_movements')"
           :message="t('stock.item_detail.empty_movements_hint')" />
         <div v-else class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table class="w-full text-sm" data-density-table>
             <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
               <tr>
                 <th class="px-3 py-2 text-left font-medium">{{ t('stock.item_detail.col_date') }}</th>
@@ -662,7 +671,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
         </div>
       </div>
       </div>
-      <div v-show="detailTab === 'intrastat'" role="tabpanel" class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
+      <div v-show="detailTab === 'intrastat'" role="tabpanel" data-density-card class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
         <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="text-base font-semibold text-neutral-900">{{ t('stock.items.intrastat.title') }}</h2>
@@ -673,15 +682,72 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
             {{ t('stock.item_detail.edit') }}
           </RouterLink>
         </div>
-        <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.cn8_code') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_cn8_code || '-' }}</dd></div>
-          <div><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.country_of_origin') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_country_of_origin || '-' }}</dd></div>
-          <div><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.net_mass_kg') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_net_mass_kg ?? '-' }}</dd></div>
-          <div><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.supplementary_unit') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_supplementary_unit || '-' }}</dd></div>
-          <div><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.coefficient') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_supplementary_unit_coefficient ?? '-' }}</dd></div>
+        <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" data-density-values>
+          <div data-density-value><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.cn8_code') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_cn8_code || '-' }}</dd></div>
+          <div data-density-value><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.country_of_origin') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_country_of_origin || '-' }}</dd></div>
+          <div data-density-value><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.net_mass_kg') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_net_mass_kg ?? '-' }}</dd></div>
+          <div data-density-value><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.supplementary_unit') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_supplementary_unit || '-' }}</dd></div>
+          <div data-density-value><dt class="text-xs font-medium text-neutral-500">{{ t('stock.items.intrastat.coefficient') }}</dt><dd class="mt-1 font-mono text-sm text-neutral-900">{{ item.intrastat_supplementary_unit_coefficient ?? '-' }}</dd></div>
         </dl>
       </div>
     </template>
     <ItemDuplicateDialog v-if="duplicateOpen && item" :item="item" @close="duplicateOpen = false" @created="duplicated" />
   </div>
 </template>
+
+
+<style scoped>
+.stock-item-metrics {
+  display: contents;
+}
+
+.stock-item-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stock-item-title {
+  flex-wrap: wrap;
+  row-gap: .25rem;
+}
+
+[data-document-density="compact"] .stock-item-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--document-field-gap);
+  margin-block-end: .75rem;
+}
+
+[data-document-density="compact"] .stock-item-metric-group {
+  display: contents;
+}
+
+.stock-item-metric-group > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-document-density="compact"] .stock-item-metric-group > * {
+  padding: .5rem .625rem;
+}
+
+[data-document-density="compact"] .stock-item-metric-group .text-lg {
+  font-size: 1rem;
+}
+
+:is(.stock-item-inventory-row, .stock-item-note) {
+  overflow-wrap: anywhere;
+}
+
+@container workspace (min-width: 38rem) {
+  [data-document-density="compact"] .stock-item-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container workspace (min-width: 78rem) {
+  [data-document-density="compact"] .stock-item-metrics {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+</style>

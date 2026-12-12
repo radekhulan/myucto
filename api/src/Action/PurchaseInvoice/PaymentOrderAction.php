@@ -12,6 +12,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Payment\PaymentOrderService;
+use MyInvoice\Service\Payment\VatPaymentReviewRequired;
 use MyInvoice\Support\Pagination;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -137,7 +138,10 @@ final class PaymentOrderAction
                 'constant_symbol'    => $body['constant_symbol'] ?? null,
                 'note'               => $body['note'] ?? null,
                 'mark_paid'          => (bool) ($body['mark_paid'] ?? false),
+                'vat_risk_decisions' => $body['vat_risk_decisions'] ?? [],
             ], $userId);
+        } catch (VatPaymentReviewRequired $e) {
+            return Json::error($response, 'payment_order_vat_review_required', $e->getMessage(), 409, ['rows' => $e->rows]);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
         }
@@ -149,6 +153,7 @@ final class PaymentOrderAction
             'currency'   => $result['view']['currency'] ?? null,
             'mark_paid'  => $result['view']['mark_paid'] ?? false,
             'skipped'    => count($result['skipped']),
+            'vat_risk_decisions' => $result['vat_risk_decisions'],
         ], $ip, $request->getHeaderLine('User-Agent'), $supplierId);
 
         return Json::ok($response, $result, 201);

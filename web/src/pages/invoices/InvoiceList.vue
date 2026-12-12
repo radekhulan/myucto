@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
+import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
+import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
+import DocumentListFilterFooter from '@/components/document-list/DocumentListFilterFooter.vue'
+import DocumentListColumnFilter from '@/components/document-list/DocumentListColumnFilter.vue'
+import DocumentListCellFilter from '@/components/document-list/DocumentListCellFilter.vue'
+import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
+import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import { documentWorkQuery, withoutDocumentWorkQuery } from '@/composables/documentAppearancePreferences'
+import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
@@ -74,6 +84,12 @@ import { useIsPhone } from '@/composables/useIsPhone'
 const { t, tm, rt } = useI18n()
 const toast = useToast()
 const auth = useAuthStore()
+const companyFilterOpen = ref(false)
+const documentFilters = useDocumentListFilters('issued')
+const filterColumn: Record<string, string> = { client: 'partner', vendor: 'partner', type: 'kind', issue_date: 'issued', tax_date: 'tax',
+  received_at: 'received', due_date: 'due', payment_vs: 'variable_symbol', balance: 'payable', paid_amount: 'paid' }
+const fetchDocumentInsights: FetchDocumentListInsights = options => invoicesApi.listGrouped({ ...listParams(), page: 1, per_page: 5, ...options }).then(result => result.insights)
+const documentInsightContext = computed(() => JSON.stringify(listParams()))
 const supplierStore = useSupplierStore()
 const dimensions = useDimensions()
 const thanksEnabled = computed(() => supplierStore.currentSupplier?.payment_thanks_enabled ?? false)
@@ -319,8 +335,10 @@ function clearAllFilters() {
 
 // Prázdný seznam po filtrování je jiný stav než prázdná agenda — nabídka
 // „vystav první fakturu" by tu lhala, faktury existují, jen je schoval filtr.
-const hasActiveFilters = computed(() => activeFilterCount.value > 0 || !!search.value)
+const hasActiveFilters = computed(() => activeFilterCount.value > 0 || !!search.value || !!documentFilters.serialized.value || !!documentFilters.dimension.value?.ids.length)
 function clearFiltersAndSearch() {
+  documentFilters.setFromQuery('')
+  documentFilters.setDimension([], true)
   clearAllFilters()
   search.value = ''
 }
@@ -337,6 +355,7 @@ const rowIndexById = computed(() => {
 })
 
 const { activeIndex } = useListKeyboard({
+  enabled: () => workTable.value,
   count: () => flatRows.value.length,
   open: (i) => { const inv = flatRows.value[i]; if (inv) openInvoice(inv) },
   toggle: (i) => { const inv = flatRows.value[i]; if (inv) toggleSelected(inv.id) },
@@ -1045,6 +1064,7 @@ type InvoiceListParams = NonNullable<Parameters<typeof invoicesApi.listGrouped>[
 let loadedParams: InvoiceListParams = {}
 function listParams(): InvoiceListParams {
   return {
+    ...documentFilters.queryParams(),
     q: search.value || undefined,
     status: statusFilter.value || undefined,
     type: typeFilter.value || undefined,
@@ -1301,11 +1321,12 @@ onMounted(async () => {
   revenueCategoriesApi.list(true).then(r => { revenueCategories.value = r }).catch(() => {})
   // Číselník dimenzí pro popisek chipu filtru; při vypnutých dimenzích nic nenačte.
   dimensions.load().catch(() => { /* chip ukáže #id */ })
-  if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
+  if (Object.keys(withoutDocumentWorkQuery(route.query)).length === 0 && await saved.applyDefaultIfAny()) return
   await hydrateFilters(route.query)
 })
 
 function loadFiltersFromQuery(q: typeof route.query) {
+  documentFilters.setFromQuery(q.advanced_filter)
   restoreTags(q.tag_ids)
   statusFilter.value = typeof q.status === 'string' ? q.status : ''
   typeFilter.value   = typeof q.type === 'string' ? q.type : ''
@@ -1347,6 +1368,7 @@ function loadFiltersFromQuery(q: typeof route.query) {
 
 function buildQuery(): Record<string, string> {
   const q: Record<string, string> = {}
+  if (documentFilters.serialized.value) q.advanced_filter = documentFilters.serialized.value
   if (activeTagIds.value) q.tag_ids = activeTagIds.value
   if (statusFilter.value) q.status = statusFilter.value
   if (typeFilter.value) q.type = typeFilter.value
@@ -1378,7 +1400,7 @@ function buildQuery(): Record<string, string> {
 let suppressUrlSync = false
 function syncFiltersToUrl() {
   if (suppressUrlSync) return
-  router.replace({ query: buildQuery() })
+  router.replace({ query: { ...buildQuery(), ...documentWorkQuery(route.query) } })
 }
 
 async function hydrateFilters(q: typeof route.query, updateUrl = false) {
@@ -1389,7 +1411,7 @@ async function hydrateFilters(q: typeof route.query, updateUrl = false) {
     loadFiltersFromQuery(q)
     if (yearFilter.value === '' || dateFrom.value || dateTo.value) monthFilter.value = ''
     await nextTick()
-    if (updateUrl) await router.replace({ query: q })
+    if (updateUrl) await router.replace({ query: { ...q, ...documentWorkQuery(route.query) } })
   } finally {
     suppressUrlSync = false
   }
@@ -1402,7 +1424,7 @@ function applyQueryToPage(q: Record<string, string>) {
 
 watch([statusFilter, typeFilter, clientFilter, yearFilter, monthFilter, dateFrom, dateTo,
        cashflowDraftUnscheduled, overdueOnly, retentionOpenOnly, unpaidOnly, unpaidAsOf, bookedFilter, ossReviewFilter, currencyFilter,
-       tagIds, revenueCategoryIds, revenueCategoryMode, dimensionValueIds, dimensionDescendants], () => {
+       tagIds, revenueCategoryIds, revenueCategoryMode, dimensionValueIds, dimensionDescendants, documentFilters.requestKey], () => {
   if (suppressUrlSync) return
   syncFiltersToUrl()
   load(true)
@@ -1447,6 +1469,17 @@ const yearOptions = useYearOptions('invoices', yearFilter)
 const monthOptions = computed(() => (tm('common.months_short') as unknown as string[]).map(m => rt(m)))
 useWindowRefresh(refreshLoadedPages,
   () => !loading.value && !loadingMore.value && !bulkBusy.value && !bulkPdfOpen.value && !ossBulkOpen.value && advanceVsBulkIds.value === null && !wrModalOpen.value && !originalPdfBulkOpen.value && selectedIds.value.length === 0)
+const workTable = ref(true)
+const workView = ref<InstanceType<typeof DocumentWorkView>>()
+const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
+  id: inv.id,
+  number: inv.varsymbol || '#' + inv.id,
+  partner: inv.client_company_name,
+  date: formatDate(inv.tax_date || inv.issue_date),
+  amount: formatMoney(inv.total_with_vat, inv.currency),
+  status: statusLabel(inv.status),
+  to: { name: auth.canWrite('invoices') && inv.status === 'draft' && !inv.locked?.is_locked ? 'invoice-edit' : 'invoice-detail', params: { id: inv.id } },
+})))
 </script>
 
 <template>
@@ -1475,7 +1508,7 @@ useWindowRefresh(refreshLoadedPages,
         </template>
         <ActionBar v-if="bulk.canUse.value || canUploadOriginals || auth.canRead('invoices')" :actions="headerActions" data-test="invoice-more-actions" />
         <RouterLink
-          v-if="auth.canWrite('invoices.create') || auth.isDemo"
+          v-if="workTable && (auth.canWrite('invoices.create') || auth.isDemo)"
           to="/invoices/new"
           :class="[btnFilled('primary'), 'max-md:order-first max-md:flex-1 max-md:justify-center max-md:h-10']"
         >
@@ -1525,7 +1558,7 @@ useWindowRefresh(refreshLoadedPages,
     <!-- Hromadné akce jedou v plovoucí liště u spodní hrany: uživatel zaškrtává
          řádky dole v tabulce, kdežto v hlavičce byly akce mimo zorné pole a
          navíc při každém výběru odsouvaly tlačítko „Nová faktura". -->
-    <BulkActionBar :count="selectedIds.length" @clear="selectedIds = []">
+    <BulkActionBar v-if="workTable" :count="selectedIds.length" @clear="selectedIds = []">
         <button v-if="(issuableSelected.length > 0) && auth.canWrite('invoices.issue')"
           @click="bulkIssue"
           :disabled="bulkBusy"
@@ -1611,8 +1644,10 @@ useWindowRefresh(refreshLoadedPages,
 
     <!-- Filtry -->
     <FilterBar
-      :active-count="activeFilterCount"
+      :active-count="activeFilterCount + documentFilters.conditionCount.value + Number(Boolean(documentFilters.dimension.value?.ids.length))"
       collapsible
+      inline-mobile-actions
+      class="relative"
       :chips="filterChips"
       @clear="clearFilter"
       @clear-all="clearAllFilters"
@@ -1743,18 +1778,30 @@ useWindowRefresh(refreshLoadedPages,
             @update:value-ids="dimensionValueIds = $event" @update:descendants="dimensionDescendants = $event" />
           <p class="text-xs text-neutral-500">{{ t('dimensions.document_filter_hint') }}</p>
         </div>
+        <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
-        <SavedFiltersMenu :ctrl="saved" />
-        <button type="button" :class="btnOutline('neutral')" :title="groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly')" @click="toggleGrouping">
+        <SavedFiltersMenu :ctrl="saved" compact-mobile />
+        <button v-if="workTable" type="button" :class="btnOutline('neutral')" :title="groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly')" @click="toggleGrouping">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           <span class="max-md:hidden">{{ groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly') }}</span><span class="hidden max-md:inline">{{ groupByMonth ? t('invoice.view_continuous_short') : t('invoice.view_monthly') }}</span>
         </button>
-        <ColumnPicker :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
-        <TableColorsMenu :ctrl="tbl" :colors="colors" />
-        <DensityToggle class="hidden md:block" :ctrl="tbl" />
+        <ColumnPicker v-if="workTable" :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
+        <TableColorsMenu v-if="workTable" :ctrl="tbl" :colors="colors" />
+        <DensityToggle v-if="workTable" class="hidden md:block" :ctrl="tbl" />
+        <DocumentWorkMenu page="invoices" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+      </template>
+      <template #below>
+        <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+          :show-actions="false" v-model:company-open="companyFilterOpen" />
       </template>
     </FilterBar>
 
+    <DocumentWorkView ref="workView" page="invoices" :loading="loading" :get-rows="() => workRows"
+      :route-names="['invoice-new', 'invoice-edit', 'invoice-detail']"
+      :new-to="auth.canWrite('invoices.create') || auth.isDemo ? { name: 'invoice-new' } : undefined"
+      :next-page="page < pages ? () => load(false) : undefined" @saved="refreshLoadedPages().catch(() => undefined)"
+      @table-mode="workTable = $event" />
+    <div v-show="workTable" class="contents">
     <div v-if="loading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
       <TableSkeleton :rows="8" :cols="7" />
     </div>
@@ -1818,7 +1865,9 @@ useWindowRefresh(refreshLoadedPages,
                   <th v-if="['kh', 'dimensions', 'vat_classification', 'vat_return_lines', 'document_tags', 'tags'].includes(c.key)" scope="col" class="py-2 px-3 text-xs uppercase tracking-wide font-medium text-neutral-500 text-left" v-bind="columnDrag.headerAttrs(c.key)"><ColumnDragHandle /> {{ t(c.labelKey) }}</th>
                   <SortableTh v-else v-bind="columnDrag.headerAttrs(c.key)" reorderable :label="t(c.labelKey)" :sort-key="c.key" :sort="tbl.sort.value"
                     :align="['amount', 'amount_czk', 'exchange_rate', 'base', 'vat', 'total', 'paid_total', 'remaining_amount'].includes(c.key) ? 'right' : 'left'"
-                    @toggle="onSortToggle" />
+                    @toggle="onSortToggle" >
+                    <template #trailing><DocumentListColumnFilter :controller="documentFilters" :field="filterColumn[c.key] ?? c.key" /></template>
+                  </SortableTh>
                 </template>
                 <th class="px-1 py-2 w-8">
                   <button v-if="tbl.sort.value" type="button" class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-200 hover:text-neutral-800"
@@ -1870,8 +1919,10 @@ useWindowRefresh(refreshLoadedPages,
                     :title="retentionRowTitle(inv)">{{ t('invoice.retention.title') }}</span>
                 </td>
                 <td v-else-if="c.key === 'client'" :data-custom-color="!!colors.color('client')" :style="colors.cellStyle('client')" class="px-3 py-2.5">
+                  <DocumentListCellFilter :controller="documentFilters" field="partner" :value="inv.client_company_name">
                   <div class="font-medium text-neutral-900 truncate max-w-[15rem]" :title="inv.client_company_name">{{ inv.client_company_name }}</div>
                   <div v-if="inv.project_name" class="text-xs text-neutral-500 truncate max-w-md">{{ inv.project_name }}</div>
+                </DocumentListCellFilter>
                 </td>
                 <td v-else-if="c.key === 'client_ic'" :data-custom-color="!!colors.color('client_ic')" :style="colors.cellStyle('client_ic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.client_ic || '—' }}</td>
                 <td v-else-if="c.key === 'client_dic'" :data-custom-color="!!colors.color('client_dic')" :style="colors.cellStyle('client_dic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.client_dic || '—' }}</td>
@@ -2138,6 +2189,9 @@ useWindowRefresh(refreshLoadedPages,
       </div>
     </div>
     <ListLoadingSpinner :show="loading || loadingMore" />
+    <DocumentListFilterFooter :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+      :context-key="documentInsightContext" :selected-ids="selectedIds" />
+    </div>
 
     <div v-if="bulkPdfOpen" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" @click.self="bulkPdfOpen = false">
       <div class="bg-surface rounded-lg shadow-xl w-full max-w-md p-5 space-y-4">

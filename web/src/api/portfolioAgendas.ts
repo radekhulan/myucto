@@ -1,0 +1,79 @@
+import { api } from './client'
+
+export type AgendaCadence = 'monthly' | 'quarterly' | 'yearly'
+export type AgendaManualStatus = 'waiting' | 'in_progress' | 'ready' | 'submitted' | 'done'
+export type AgendaSourceStatus = 'submitted' | 'accepted' | 'closed' | 'posted' | 'paid' | 'in_progress' | 'bookings_exist'
+export type AgendaDefaultReason = 'saved_period' | 'filing' | 'accounting' | 'payroll' | 'jmhz' | 'tax_advances'
+  | 'closing' | 'corporate_tax' | 'personal_tax' | 'double_entry' | 'oss' | 'corporate_vat' | 'vat'
+
+export interface AgendaRule {
+  effective_from: string
+  enabled: boolean
+  cadence: AgendaCadence
+  reminder_days: number
+  default_deadline_days: number | null
+  row_version: number
+  default_reason?: AgendaDefaultReason
+}
+
+export interface AgendaPeriodUpdate {
+  period_start: string
+  cadence: AgendaCadence
+  manual_status: AgendaManualStatus | null
+  deadline_override: string | null
+  deadline_reason: string | null
+  note: string | null
+  row_version: number
+}
+
+export interface AgendaPeriod extends Omit<AgendaPeriodUpdate, 'period_start'> {
+  start: string
+  end: string
+  source_status: AgendaSourceStatus | null
+  source_at: string | null
+  source_count: number | null
+  source_link: string | null
+  default_reason: AgendaDefaultReason | null
+  completed: boolean
+  attention: 'overdue' | 'upcoming' | null
+  computed_deadline: string | null
+  deadline: string | null
+  days_until_deadline: number | null
+}
+
+export interface CompanyAgenda {
+  periods: AgendaPeriod[]
+  rule: AgendaRule | null
+  total: number
+  completed: number
+}
+
+export interface AgendaDefinition {
+  code: string
+  cadences: AgendaCadence[]
+}
+
+export interface AgendaCompany {
+  id: number
+  name: string
+  ic: string | null
+  can_edit: boolean
+  agendas: Record<string, CompanyAgenda>
+}
+
+export interface AgendaBoard {
+  companies: AgendaCompany[]
+  catalog: AgendaDefinition[]
+  year: number
+  month: number | null
+  today: string
+}
+
+export const portfolioAgendasApi = {
+  overview: (year: number, month: number | null) =>
+    api.get<AgendaBoard>('/portfolio/agendas', { params: { year, ...(month !== null ? { month } : {}) } }).then(r => r.data),
+  saveRule: (companyId: number, agendaCode: string, input: AgendaRule) =>
+    api.put(`/portfolio/agendas/${companyId}/${agendaCode}/rule`, input),
+  savePeriod: (companyId: number, agendaCode: string, input: AgendaPeriodUpdate) =>
+    api.put(`/portfolio/agendas/${companyId}/${agendaCode}/period`, input),
+}

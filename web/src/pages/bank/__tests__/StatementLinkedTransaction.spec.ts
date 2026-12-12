@@ -16,7 +16,7 @@ function setup(query: Record<string, string> = { tx: '42', detail: '1' }) {
   const mounted: (() => void)[] = []
   const unmounted: (() => void)[] = []
   const watchers: (() => void)[] = []
-  const row = { scrollIntoView: vi.fn(), classList: { add: vi.fn(), remove: vi.fn() } }
+  const row = { getClientRects: vi.fn(() => [{}]), scrollIntoView: vi.fn(), classList: { add: vi.fn(), remove: vi.fn() } }
   const context = {
     route: { params: { id: '7' }, query }, supplierStore: { currentSupplierId: 1 },
     statusFilter: ref(''), postingFilter: ref(''), txSort: { sort: ref(null), params: ref({}) },
@@ -25,7 +25,7 @@ function setup(query: Record<string, string> = { tx: '42', detail: '1' }) {
     statement: ref<{ transactions: { id: number }[] } | null>(null),
     bankActions: { setSuggestions: vi.fn(), textDetail: ref<{ id: number } | null>(null) },
     bankApi: { get: vi.fn(), matchSuggestions: vi.fn().mockResolvedValue({ suggestions: [] }) },
-    paneDom: { querySelector: vi.fn(() => row) }, toast: { error: vi.fn() },
+    paneDom: { querySelectorAll: vi.fn(() => [row]) }, toast: { error: vi.fn() },
     apiErrorMessage: (error: Error) => error.message, nextTick, setTimeout: vi.fn(),
     onMounted: (callback: () => void) => mounted.push(callback),
     onUnmounted: (callback: () => void) => unmounted.push(callback),
@@ -62,11 +62,21 @@ describe('statement transaction deep link', () => {
     expect(page.bankActions.textDetail.value).toBeNull()
     expect(page.row.scrollIntoView).toHaveBeenCalled()
   })
+  it('reveals the visible work or phone row when the classic table copy is hidden', async () => {
+    const page = setup({ tx: '42' })
+    const hidden = { ...page.row, getClientRects: vi.fn(() => []), scrollIntoView: vi.fn() }
+    page.paneDom.querySelectorAll.mockReturnValue([hidden, page.row])
+    page.mount()
+    await settle()
+    expect(page.paneDom.querySelectorAll).toHaveBeenCalledWith('[data-work-row="42"], [data-tx-id="42"]')
+    expect(hidden.scrollIntoView).not.toHaveBeenCalled()
+    expect(page.row.scrollIntoView).toHaveBeenCalled()
+  })
   it('finds later pages even if the transaction row is not rendered yet', async () => {
     const page = setup()
     page.bankApi.get.mockImplementation((_id, params) => Promise.resolve(
       page.respond(params.page === 1 ? [1] : [42], 2)))
-    page.paneDom.querySelector.mockReturnValue(null as never)
+    page.paneDom.querySelectorAll.mockReturnValue([])
     page.mount()
     await settle()
     expect(page.bankApi.get).toHaveBeenCalledTimes(2)

@@ -1,3 +1,4 @@
+import type { DocumentListFilterParams, DocumentListInsights } from './documentList'
 import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
 import { purchaseListFilterParams } from './listQueries'
@@ -8,6 +9,13 @@ import type { DocItem } from './documents'
 import type { CashSettlementResult, CnbRateDeviationMeta, OpeningBalanceState, PaymentMethod, PaymentMethodSource } from './invoices'
 import { appIsoDate } from '@/utils/date'
 import type { PurchaseApprovalRow, PurchaseApprovalStatus } from './purchaseApprovals'
+import type { PaymentAccountVerified } from './paymentOrders'
+import type { RenumberSelection } from './renumber'
+
+export interface PurchasePaymentRegistryCheck {
+  status: PaymentAccountVerified
+  checked_at: string
+}
 
 export type PurchaseInvoiceStatus = 'draft' | 'received' | 'booked' | 'paid' | 'cancelled'
 export type PurchaseDocumentKind = 'invoice' | 'receipt' | 'credit_note' | 'advance' | 'tax_document'
@@ -157,6 +165,11 @@ export interface PaymentQrResponse {
   needs_account: boolean
   /** true → účet ještě nikdo nezkusil doplnit, frontend smí spustit extract-account. */
   can_extract?: boolean
+  vat_split_ordered?: boolean
+  vat_risk?: {
+    status: 'unreliable' | 'not_listed'
+    fingerprint: string
+  }
 }
 
 export interface PurchaseInvoiceItem {
@@ -405,6 +418,7 @@ export interface PurchaseInvoiceReview {
 }
 
 export interface PurchaseInvoice {
+  payment_registry_check?: PurchasePaymentRegistryCheck | null
   id: number
   supplier_id: number
   vendor_id: number
@@ -657,6 +671,7 @@ export interface PurchaseInvoice {
 }
 
 export interface PurchaseInvoiceListItem {
+  payment_registry_check?: PurchasePaymentRegistryCheck | null
   country?: string | null
   note_above_items?: string | null
   note_below_items?: string | null
@@ -840,7 +855,7 @@ export interface PurchaseAdvanceDeductionLine {
   gross: number
 }
 
-export interface PurchaseListFilters {
+export interface PurchaseListFilters extends DocumentListFilterParams {
   has_visual_document?: '0' | '1'
   has_structured_source?: '0' | '1'
   include_vat_classification?: boolean
@@ -935,6 +950,8 @@ export interface InboxScanResult {
 }
 
 export interface PurchaseRenumberRow {
+  filed_kh_section?: string
+  filed_kh_aggregate_period?: boolean
   id: number
   varsymbol: string
   vendor_invoice_number: string
@@ -960,6 +977,7 @@ export interface PurchaseRenumberRow {
 export type PurchaseRenumberBasis = 'issue' | 'received' | 'tax'
 
 export interface PurchaseRenumberPlan {
+  plan_hash?: string
   period: string
   date_basis: PurchaseRenumberBasis
   changes: PurchaseRenumberRow[]
@@ -969,6 +987,10 @@ export interface PurchaseRenumberPlan {
 
 
 export const purchaseInvoicesApi = {
+  previewPaymentRegistry: (input: { vendor_id: number; invoice_id?: number | null; account_number: string; bank_code: string; iban: string }) =>
+    api.post<{ account_verified: PaymentAccountVerified; checked_at: string | null; unreliable: boolean | null }>(
+      '/purchase-invoices/payment-registry/preview', input,
+    ).then(r => r.data),
   listGrouped: (filters: PurchaseListFilters = {}) => {
     const params = purchaseListFilterParams(filters)
     if (filters.page)        params.page                   = filters.page
@@ -984,7 +1006,7 @@ export const purchaseInvoicesApi = {
     if (filters.include_posting_accounts) params['filter[include_posting_accounts]'] = 1
     if (filters.include_dimensions) params['filter[include_dimensions]'] = 1
     if (filters.include_review) params['filter[include_review]'] = 1
-    return api.get<{ data: PurchaseMonthGroup[]; meta: PurchaseListMeta }>(
+    return api.get<{ data: PurchaseMonthGroup[]; meta: PurchaseListMeta; insights?: DocumentListInsights }>(
       '/purchase-invoices',
       { params },
     ).then(r => r.data)
@@ -1089,12 +1111,12 @@ export const purchaseInvoicesApi = {
    * Náhled přečíslování měsíce (period = 'RRRR-MM') podle zvoleného data. Bez volby
    * platí volba uložená při posledním přečíslování (vrací se v date_basis).
    */
-  renumberPreview: (period: string, dateBasis?: PurchaseRenumberBasis) =>
-    api.get<PurchaseRenumberPlan>('/purchase-invoices/renumber', { params: { period, date_basis: dateBasis } }).then(r => r.data),
+  renumberPreview: (period: string, dateBasis?: PurchaseRenumberBasis, selection?: RenumberSelection) =>
+    api.get<PurchaseRenumberPlan>('/purchase-invoices/renumber', { params: { ...selection, period, date_basis: dateBasis } }).then(r => r.data),
 
   /** Přečíslování měsíce podle zvoleného data; volba se uloží firmě. */
-  renumber: (period: string, dateBasis?: PurchaseRenumberBasis) =>
-    api.post<PurchaseRenumberPlan & { renumbered: number }>('/purchase-invoices/renumber', { period, date_basis: dateBasis }).then(r => r.data),
+  renumber: (period: string, dateBasis?: PurchaseRenumberBasis, selection?: RenumberSelection) =>
+    api.post<PurchaseRenumberPlan & { renumbered: number }>('/purchase-invoices/renumber', { ...selection, period, date_basis: dateBasis }).then(r => r.data),
 
   /** Rychlá změna typu dokladu (#232) — oprava AI klasifikace po importu. */
   setDocumentKind: (id: number, documentKind: PurchaseDocumentKind) =>
@@ -1118,8 +1140,10 @@ export const purchaseInvoicesApi = {
 
   // „Zaplatit pomocí QR" — QR z uloženého účtu (GET), jednorázové lazy doplnění
   // účtu z ISDOC/AI (POST), ruční editace účtu (PUT).
-  paymentQr: (id: number) =>
-    api.get<PaymentQrResponse>(`/purchase-invoices/${id}/payment-qr`).then(r => r.data),
+  paymentQr: (id: number, confirmation?: string) =>
+    api.get<PaymentQrResponse>(`/purchase-invoices/${id}/payment-qr`, {
+      params: { vat_confirmation: confirmation },
+    }).then(r => r.data),
   extractPaymentAccount: (id: number) =>
     api.post<PaymentQrResponse>(`/purchase-invoices/${id}/payment-qr/extract-account`).then(r => r.data),
   updatePaymentAccount: (id: number, payload: Partial<PaymentQrAccount>) =>

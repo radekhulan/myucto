@@ -28,6 +28,30 @@ final class UserPreferenceAction
 {
     private const PREFIX = 'table.';
 
+    private const DOCUMENT_VIEW_KEYS = [
+        'table.document-work.invoices',
+        'table.document-work.purchase-invoices',
+        'table.document-work.cash',
+        'table.document-work.internal-documents',
+        'table.document-work.bank-movements-all',
+        'table.document-work.bank-movements-unposted',
+        'table.document-work.bank-statement',
+        'table.document-work.journal',
+        'table.document-density.sales-editor',
+        'table.document-density.sales-detail',
+        'table.document-density.purchase-editor',
+        'table.document-density.purchase-detail',
+        'table.document-density.cash-editor',
+        'table.document-density.cash-detail',
+        'table.document-density.internal-editor',
+        'table.document-density.internal-detail',
+        'table.document-density.bank-statement',
+        'table.document-density.bank-movement',
+        'table.document-density.journal-editor',
+        'table.document-density.journal-detail',
+        'table.document-density.stock-item',
+    ];
+
     /** §10: pořadí sidebar menu — globální per user, mimo table.* whitelist. */
     private const NAV_ORDER_KEY = 'nav.order';
 
@@ -73,7 +97,7 @@ final class UserPreferenceAction
             $valid[] = self::ONBOARDING_KEY;
             $valid[] = self::PAYROLL_GUIDE_KEY;
             $valid[] = self::DISPLAY_DEFAULTS_KEY;
-            $keys = array_values(array_unique(array_intersect($keys, $valid)));
+            $keys = array_values(array_unique(array_intersect($keys, [...$valid, ...self::DOCUMENT_VIEW_KEYS])));
             if ($keys === []) {
                 return Json::ok($response, (object) []);
             }
@@ -168,6 +192,7 @@ final class UserPreferenceAction
             || $key === self::PAYROLL_GUIDE_KEY
             || $key === self::DISPLAY_DEFAULTS_KEY
             || $key === CompanyMessageEmailNotifications::PREFERENCE_KEY
+            || in_array($key, self::DOCUMENT_VIEW_KEYS, true)
         ) {
             return true;
         }

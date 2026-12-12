@@ -167,7 +167,7 @@ async function savePending(): Promise<void> {
   if (draft.value.trim() !== '') await addNote()
 }
 
-defineExpose({ hasPending, savePending })
+defineExpose({ hasPending, savePending, isSaving: saving })
 
 function metaLine(n: JournalNote): string {
   const who = n.created_by_name || t('accounting.journal.notes.unknown_user')

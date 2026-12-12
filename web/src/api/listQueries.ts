@@ -1,3 +1,4 @@
+import type { DocumentListFilterParams } from './documentList'
 import type { ListFilters } from './invoices'
 import type { PurchaseListFilters } from './purchaseInvoices'
 import type { JournalFilters } from './accounting'
@@ -10,7 +11,7 @@ import type { JournalFilters } from './accounting'
 export type ListQuery = Record<string, string | number>
 
 export function invoiceListFilterParams(filters: ListFilters): ListQuery {
-  const params: ListQuery = {}
+  const params: ListQuery = documentListFilterParams(filters)
   if (filters.tag_ids) params['filter[tag_ids]'] = filters.tag_ids
   if (filters.q) params.q = filters.q
   if (filters.status) {
@@ -43,6 +44,18 @@ export function invoiceListFilterParams(filters: ListFilters): ListQuery {
   return params
 }
 
+const documentListFilterKeys = ['advanced_filter', 'global_dimension_value_id', 'global_dimension_descendants',
+  'summary_field', 'summary_selection', 'filter_options', 'filter_option_search'] as const
+
+function documentListFilterParams(filters: DocumentListFilterParams): ListQuery {
+  const params: ListQuery = {}
+  for (const key of documentListFilterKeys) {
+    const value = filters[key]
+    if (value) params[key] = value
+  }
+  return params
+}
+
 /** Filtr dimenze seznamů faktur: stejný tvar jako v účetním deníku, jen v `filter[...]`. */
 function dimensionFilterParams(params: ListQuery, filters: { dimension_value_id?: string, dimension_descendants?: boolean }) {
   if (!filters.dimension_value_id) return
@@ -51,7 +64,7 @@ function dimensionFilterParams(params: ListQuery, filters: { dimension_value_id?
 }
 
 export function purchaseListFilterParams(filters: PurchaseListFilters): ListQuery {
-  const params: ListQuery = {}
+  const params: ListQuery = documentListFilterParams(filters)
   if (filters.q) params.q = filters.q
   if (filters.status) {
     params['filter[status]'] = Array.isArray(filters.status) ? filters.status.join(',') : filters.status
@@ -89,7 +102,7 @@ export function purchaseListFilterParams(filters: PurchaseListFilters): ListQuer
 }
 
 export function journalListFilterParams(filters?: JournalFilters): ListQuery {
-  const params: ListQuery = {}
+  const params: ListQuery = filters ? documentListFilterParams(filters) : {}
   if (filters?.document_no) params.document_no = filters.document_no
   if (filters?.period_id) params.period_id = filters.period_id
   if (filters?.date_from) params.date_from = filters.date_from

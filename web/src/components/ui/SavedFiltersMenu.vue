@@ -5,7 +5,7 @@ import { onClickOutside } from '@vueuse/core'
 import type { SavedFilter } from '@/api/preferences'
 import type { SavedFiltersCtrl } from '@/composables/useSavedFilters'
 
-const props = defineProps<{ ctrl: SavedFiltersCtrl }>()
+const props = defineProps<{ ctrl: SavedFiltersCtrl; compactMobile?: boolean }>()
 const { t } = useI18n()
 
 const root = ref<HTMLElement | null>(null)
@@ -71,22 +71,29 @@ async function onOverwrite() {
 </script>
 
 <template>
-  <div ref="root" class="relative">
+  <div ref="root" class="relative" :class="{ 'max-md:static': compactMobile }">
     <button
       type="button"
       @click="open = !open"
       :aria-expanded="open"
+      :aria-label="compactMobile ? [t('common.saved_filters'), activeFilter?.name].filter(Boolean).join(' · ') : undefined"
       :title="t('common.saved_filters')"
       class="cursor-pointer shrink-0 whitespace-nowrap h-9 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-surface text-sm text-neutral-700 hover:bg-neutral-50 transition-colors"
-      :class="open ? 'bg-neutral-50' : ''"
+      :class="[
+        open ? 'bg-neutral-50' : '',
+        compactMobile ? 'max-md:w-9 max-md:justify-center max-md:px-0' : '',
+        compactMobile && activeFilter ? 'max-md:border-primary-400 max-md:bg-primary-50 max-md:text-primary-700' : '',
+      ]"
     >
-      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4-7 4V5z" />
       </svg>
-      <span class="max-md:hidden">{{ t('common.saved_filters') }}</span><span class="hidden max-md:inline">{{ t('common.saved_filters_short') }}</span>
+      <span class="max-md:hidden">{{ t('common.saved_filters') }}</span>
+      <span v-if="!compactMobile" class="hidden max-md:inline">{{ t('common.saved_filters_short') }}</span>
       <span
         v-if="activeFilter"
         class="max-w-28 truncate inline-flex items-center px-1.5 h-5 rounded bg-primary-100 text-primary-700 text-xs font-medium"
+        :class="{ 'max-md:hidden': compactMobile }"
       >{{ activeFilter.name }}</span>
     </button>
 
@@ -99,6 +106,8 @@ async function onOverwrite() {
       <div
         v-if="open"
         class="absolute right-0 mt-1 w-72 bg-surface border border-neutral-200 rounded-lg shadow-lg py-1 z-40 max-h-96 overflow-y-auto"
+        :class="{ 'max-md:inset-x-3 max-md:w-auto': compactMobile }"
+        data-test="saved-filters-popover"
       >
         <!-- Seznam uložených filtrů -->
         <div v-if="ctrl.filters.value.length === 0" class="px-3 py-3 text-sm text-neutral-500">

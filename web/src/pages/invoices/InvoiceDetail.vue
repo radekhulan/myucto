@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import { eshopApi } from '@/api/eshop'
@@ -2726,6 +2728,7 @@ useWindowRefresh(async () => {
   && !markPaidOpen.value && !advanceModalOpen.value && !drawdownOpen.value && !penaltyOpen.value
   && !approvalStatusOpen.value && !wrModalOpen.value && !refundDialogOpen.value && !bankMatchTarget.value
   && !openingBalance.confirming.value && !openingBalance.busy.value)
+const { control: densityControl, density: documentDensity } = useDocumentDensity('sales-detail')
 </script>
 
 <template>
@@ -2736,16 +2739,23 @@ useWindowRefresh(async () => {
 
   <div v-else-if="invoice">
     <DocumentPreviewSplit :ctrl="importedPdfPreview" :show="!!invoice.imported_pdf_path && importedPdfPreviewOpen"
-      :src="importedPdfInlineUrl" :file-name="invoice.imported_pdf_original_name" form-class="space-y-4" narrow-class="max-w-5xl">
-      <div class="flex items-center gap-2">
-        <ListNavArrows v-if="listNav.active.value" :has-previous="listNav.hasPrevious.value" :has-next="listNav.hasNext.value"
-          :busy="listNav.busy.value" @previous="listNav.previous" @next="listNav.next" />
-        <RouterLink :to="listNav.listPath.value ?? '/invoices'" class="text-sm text-neutral-600 hover:text-neutral-900">{{ t('invoice.back_to_list') }}</RouterLink>
+      :src="importedPdfInlineUrl" :file-name="invoice.imported_pdf_original_name" form-class="space-y-4" narrow-class="max-w-5xl" :form-density="documentDensity">
+      <div class="flex flex-wrap items-center gap-2" data-test="document-detail-navigation">
+        <RouterLink :to="listNav.listPath.value ?? '/invoices'" :aria-label="t('invoice.back_to_list')" :title="t('invoice.back_to_list')"
+          class="document-detail-back whitespace-nowrap text-sm text-neutral-600 hover:text-neutral-900">
+          <span>{{ t('invoice.back_to_list') }}</span>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronLeft" /></svg>
+        </RouterLink>
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <ListNavArrows v-if="listNav.active.value" :has-previous="listNav.hasPrevious.value" :has-next="listNav.hasNext.value"
+            :busy="listNav.busy.value" @previous="listNav.previous" @next="listNav.next" />
+          <DensityToggle :ctrl="densityControl" document-appearance compact-trigger data-test="document-density-toggle" />
+        </div>
       </div>
       <!-- Hlavička se zalamuje podle místa, ne podle breakpointu: ve sloupci vedle náhledu PDF
            by štítky vedle akcí dostaly tak úzký pruh, že by šel každý na vlastní řádek. -->
       <div class="flex flex-wrap items-start justify-between gap-3 md:gap-4" data-test="detail-header">
-        <h1 class="text-2xl font-semibold flex items-center gap-x-3 gap-y-2 flex-wrap min-w-0 flex-[1_1_20rem] *:whitespace-nowrap *:max-w-full">
+        <h1 data-density-title class="text-2xl font-semibold flex items-center gap-x-3 gap-y-2 flex-wrap min-w-0 flex-[1_1_20rem] *:whitespace-nowrap *:max-w-full">
           <span v-if="invoice.varsymbol" class="font-mono">{{ invoice.varsymbol }}</span>
           <span v-else class="text-neutral-400 font-mono">{{ t('invoice.draft_id', { id: invoice.id }) }}</span>
           <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status))">
@@ -2850,7 +2860,7 @@ useWindowRefresh(async () => {
 
       <!-- Telefon: částka, splatnost a stav úhrady hned pod nadpisem (sumace je jinak
            několik obrazovek dolů) a PDF po ruce. -->
-      <div v-if="isPhone" class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm space-y-3" data-test="invoice-phone-summary">
+      <div v-if="isPhone" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-4 shadow-sm space-y-3" data-test="invoice-phone-summary">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">{{ phoneSummaryLabel }}</div>
@@ -2905,7 +2915,7 @@ useWindowRefresh(async () => {
 
       <!-- Modal web faktury (trvalý veřejný odkaz) -->
       <div v-if="publicLinkOpen" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5">
+        <div data-density-card class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5">
           <h3 class="text-lg font-semibold mb-1">{{ t('invoice.public_link.modal_title') }}</h3>
           <p class="text-xs text-neutral-500 mb-4">{{ t('invoice.public_link.modal_hint') }}</p>
 
@@ -2962,7 +2972,7 @@ useWindowRefresh(async () => {
 
       <!-- Modal částečné úhrady (#89) -->
       <div v-if="partialOpen" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-surface rounded-xl shadow-lg max-w-sm w-full p-5">
+        <div data-density-card class="bg-surface rounded-xl shadow-lg max-w-sm w-full p-5">
           <h3 class="text-lg font-semibold mb-1">{{ t('invoice.modals.partial_payment_title') }}</h3>
           <p class="text-xs text-neutral-500 mb-3">
             {{ t('invoice.modals.partial_payment_remaining', { remaining: formatMoney(remainingToPay, invoice.currency) }) }}
@@ -3003,7 +3013,7 @@ useWindowRefresh(async () => {
 
       <!-- Cancel modal -->
       <div v-if="cancelOpen" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
+        <div data-density-card class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
           <h3 class="text-lg font-semibold mb-3">{{ isCreditNoteSource ? t('invoice.modals.cancel_title_cn') : t('invoice.modals.cancel_title') }}</h3>
           <p v-if="isCalendar" class="text-sm text-neutral-600 mb-3">{{ t('invoice.calendar.cancel_hint') }}</p>
           <p v-else class="text-sm text-neutral-600 mb-3">{{ t('invoice.modals.cancel_choose') }}</p>
@@ -3056,7 +3066,7 @@ useWindowRefresh(async () => {
 
       <!-- Send modal -->
       <div v-if="sendOpen" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
+        <div data-density-card class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
           <h3 class="text-lg font-semibold mb-3">{{ t('invoice.modals.send_title') }}</h3>
           <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.modals.send_recipients') }}</label>
           <input v-model="sendTo" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md mb-2 text-sm" />
@@ -3104,7 +3114,7 @@ useWindowRefresh(async () => {
 
       <!-- Reminder modal -->
       <div v-if="reminderOpen" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
+        <div data-density-card class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
           <h3 class="text-lg font-semibold mb-1">{{ t('invoice.modals.reminder_title') }}</h3>
           <p class="text-sm text-warning-600 font-medium mb-3">{{ t('invoice.modals.reminder_overdue', { days: daysOverdue }) }}</p>
           <p class="text-sm text-neutral-600 mb-3">{{ t('invoice.modals.reminder_body') }}</p>
@@ -3148,19 +3158,19 @@ useWindowRefresh(async () => {
 
       <!-- Penalizace — úrok z prodlení (NV 351/2013) -->
       <div v-if="penaltyOpen && penaltyPreview" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5">
+        <div data-density-card class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5">
           <h3 class="text-lg font-semibold mb-1">{{ t('invoice.penalty.modal_title') }}</h3>
           <p class="text-sm text-neutral-600 mb-3">{{ t('invoice.penalty.modal_body') }}</p>
           <p v-if="penaltyPreview.previously_covered_through" class="text-xs text-primary-600 bg-primary-50 border border-primary-200 rounded-md px-3 py-2 mb-3">
             {{ t('invoice.penalty.continues_from', { date: formatDate(penaltyPreview.previously_covered_through) }) }}
           </p>
 
-          <dl class="text-sm bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2 mb-3 space-y-1">
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.penalty.principal') }}</dt>
+          <dl data-density-values class="text-sm bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2 mb-3 space-y-1">
+            <div data-density-value class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.penalty.principal') }}</dt>
               <dd class="font-mono">{{ formatMoney(penaltyPreview.principal, penaltyPreview.currency) }}</dd></div>
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.penalty.days') }}</dt>
+            <div data-density-value class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.penalty.days') }}</dt>
               <dd class="font-mono">{{ penaltyPreview.total_days }}</dd></div>
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.penalty.due_date') }}</dt>
+            <div data-density-value class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.penalty.due_date') }}</dt>
               <dd class="font-mono">{{ formatDate(penaltyPreview.due_date) }}</dd></div>
           </dl>
 
@@ -3526,13 +3536,13 @@ useWindowRefresh(async () => {
                   <RouterLink v-if="isDraft" :to="`/invoices/${invoice.id}/edit`" class="underline">{{ t('invoice.advance_drawdown.header_edit') }}</RouterLink>
                 </p>
               </div>
-              <dl class="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm space-y-1" data-test="drawdown-whole-summary">
-                <div class="flex justify-between gap-2"><dt>{{ t('invoice.advance_drawdown.supply') }}</dt><dd>{{ formatMoney(wholePreview.supply, invoice.currency) }}</dd></div>
-                <div class="flex justify-between gap-2"><dt>{{ t('invoice.advance_drawdown.deductions') }}</dt><dd>−{{ formatMoney(wholePreview.deductions, invoice.currency) }}</dd></div>
+              <dl data-density-values class="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm space-y-1" data-test="drawdown-whole-summary">
+                <div data-density-value class="flex justify-between gap-2"><dt>{{ t('invoice.advance_drawdown.supply') }}</dt><dd>{{ formatMoney(wholePreview.supply, invoice.currency) }}</dd></div>
+                <div data-density-value class="flex justify-between gap-2"><dt>{{ t('invoice.advance_drawdown.deductions') }}</dt><dd>−{{ formatMoney(wholePreview.deductions, invoice.currency) }}</dd></div>
                 <div v-if="wholePreview.overpayment > 0" class="flex justify-between gap-2 font-medium text-primary-700" data-test="drawdown-overpayment">
                   <dt>{{ t('invoice.advance_drawdown.overpayment', { amount: formatMoney(wholePreview.overpayment, invoice.currency) }) }}</dt>
                 </div>
-                <div v-else class="flex justify-between gap-2 font-medium"><dt>{{ t('invoice.advance_drawdown.to_pay') }}</dt><dd>{{ formatMoney(wholePreview.result, invoice.currency) }}</dd></div>
+                <div data-density-value v-else class="flex justify-between gap-2 font-medium"><dt>{{ t('invoice.advance_drawdown.to_pay') }}</dt><dd>{{ formatMoney(wholePreview.result, invoice.currency) }}</dd></div>
                 <p v-if="wholePreview.overpayment > 0 && !wholeRefundBlocked" class="text-xs text-neutral-600">{{ t('invoice.advance_drawdown.overpayment_hint') }}</p>
               </dl>
               <div v-if="wholeRefundBlocked" class="rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700 space-y-1" data-test="drawdown-refund-blocked">
@@ -3626,13 +3636,13 @@ useWindowRefresh(async () => {
         <svg class="h-4 w-4 transition-transform" :class="phoneDetailsOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="ICONS.chevron" /></svg>
       </button>
       <div v-show="!isPhone || phoneDetailsOpen" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-4" data-test="invoice-detail-cards">
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">
             {{ t('invoice.issue_date') }}
             <template v-if="!isProforma && !isCalendar"> / {{ t('invoice.tax_date') }}</template>
             / {{ t('invoice.due_date') }}
           </h3>
-          <dl class="space-y-1.5 text-sm">
+          <dl data-density-values class="space-y-1.5 text-sm">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.issue_date') }}</dt><dd>{{ formatDate(invoice.issue_date) }}</dd></div>
             <div v-if="invoice.tax_date && !isProforma" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.tax_date') }}</dt><dd>{{ formatDate(invoice.tax_date) }}</dd></div>
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.due_date') }}</dt><dd>{{ formatDate(invoice.due_date) }}</dd></div>
@@ -3661,9 +3671,9 @@ useWindowRefresh(async () => {
           </dl>
         </div>
 
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('common.currency') }} &amp; {{ t('invoice.totals.vat') }}</h3>
-          <dl class="space-y-1.5 text-sm">
+          <dl data-density-values class="space-y-1.5 text-sm">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('common.currency') }}</dt><dd class="font-mono">{{ invoice.currency }}</dd></div>
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right"><dt class="text-neutral-500">{{ t('invoice.language') }}</dt><dd>{{ invoice.language.toUpperCase() }}</dd></div>
             <!-- Reverse charge se ukazuje v kartě „Daňové zařazení" níž (jeden domov
@@ -3682,9 +3692,9 @@ useWindowRefresh(async () => {
           </dl>
         </div>
 
-        <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+        <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('settings.account_cz') }}</h3>
-          <dl v-if="(invoice.payment_method ?? 'bank_transfer') === 'bank_transfer'" class="space-y-1 text-sm">
+          <dl data-density-values v-if="(invoice.payment_method ?? 'bank_transfer') === 'bank_transfer'" class="space-y-1 text-sm">
             <div v-if="invoice.bank_account_number" class="font-mono text-xs">
               {{ invoice.bank_account_number }} / {{ invoice.bank_code }}
             </div>
@@ -3701,7 +3711,7 @@ useWindowRefresh(async () => {
       </div>
 
       <!-- Poznámka nad položkami -->
-      <div v-if="invoice.note_above_items" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div v-if="invoice.note_above_items" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-2">{{ t('invoice.note') }}</h3>
         <p class="text-sm text-neutral-700 whitespace-pre-wrap">{{ invoice.note_above_items }}</p>
       </div>
@@ -3835,10 +3845,10 @@ useWindowRefresh(async () => {
       </div>
 
       <!-- Sumace -->
-      <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('invoice.summary') }}</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <dl class="space-y-1 text-sm">
+          <dl data-density-values class="space-y-1 text-sm">
             <template v-if="supplierIsVatPayer">
               <div v-for="b in invoice.vat_breakdown" :key="b.rate" class="flex justify-between">
                 <dt class="text-neutral-500">{{ t('invoice.totals.base') }} {{ formatPercent(b.rate) }}</dt>
@@ -3850,7 +3860,7 @@ useWindowRefresh(async () => {
               </div>
             </template>
           </dl>
-          <dl class="space-y-1 text-sm">
+          <dl data-density-values class="space-y-1 text-sm">
             <div v-if="supplierIsVatPayer" class="flex justify-between font-semibold">
               <dt>{{ t('invoice.totals.without_vat') }}</dt>
               <dd class="font-mono">{{ formatMoney(invoice.totals.without_vat, invoice.currency) }}</dd>
@@ -3906,12 +3916,12 @@ useWindowRefresh(async () => {
       </div>
 
       <!-- Pozastávka (zádržné): jen u faktury, která ji má -->
-      <div v-if="retentionState" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm" data-test="retention-block">
+      <div v-if="retentionState" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm" data-test="retention-block">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('invoice.retention.title') }}</h3>
           <span v-if="retentionStatus" class="text-xs px-2 py-0.5 rounded" :class="retentionStatus.cls" data-test="retention-status">{{ retentionStatus.label }}</span>
         </div>
-        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+        <dl data-density-values class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
           <div class="flex justify-between gap-3">
             <dt class="text-neutral-500">{{ invoice.retention_mode === 'percent' && invoice.retention_percent
               ? t('invoice.retention.summary_percent', { percent: formatPercent(invoice.retention_percent) })
@@ -4150,7 +4160,7 @@ useWindowRefresh(async () => {
       </div>
 
       <!-- CZK přepočet pro faktury v cizí měně -->
-      <div v-if="invoice.czk_recap" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div v-if="invoice.czk_recap" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">
           {{ t('invoice.czk_recap.title') }}
         </h3>
@@ -4165,7 +4175,7 @@ useWindowRefresh(async () => {
           </span>
         </p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <dl class="space-y-1 text-sm">
+          <dl data-density-values class="space-y-1 text-sm">
             <div v-for="b in invoice.czk_recap.breakdown" :key="'cb'+b.rate" class="flex justify-between">
               <dt class="text-neutral-500">{{ t('invoice.totals.base') }} {{ formatPercent(b.rate) }}</dt>
               <dd class="font-mono">{{ formatMoney(b.base_czk, 'CZK') }}</dd>
@@ -4175,7 +4185,7 @@ useWindowRefresh(async () => {
               <dd class="font-mono">{{ formatMoney(b.vat_czk, 'CZK') }}</dd>
             </div>
           </dl>
-          <dl class="space-y-1 text-sm">
+          <dl data-density-values class="space-y-1 text-sm">
             <div class="flex justify-between font-semibold">
               <dt>{{ t('invoice.totals.without_vat') }}</dt>
               <dd class="font-mono">{{ formatMoney(invoice.czk_recap.total_without_vat_czk, 'CZK') }}</dd>
@@ -4192,7 +4202,7 @@ useWindowRefresh(async () => {
         </div>
       </div>
 
-      <div v-if="invoice.note_below_items" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div v-if="invoice.note_below_items" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-2">{{ t('invoice.note') }}</h3>
         <p class="text-sm text-neutral-700 whitespace-pre-wrap">{{ invoice.note_below_items }}</p>
       </div>
@@ -4201,9 +4211,9 @@ useWindowRefresh(async () => {
            Dřív tu byl jen proužek s kategorií výnosu a zbytek (klasifikace plnění,
            zjednodušený doklad § 30, ceny včetně DPH, osvobození od daně z příjmů)
            nešlo bez otevření editoru zkontrolovat. -->
-      <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <div data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('invoice.classification.section') }}</h3>
-        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-sm">
+        <dl data-density-values class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-sm">
           <div class="flex justify-between gap-3">
             <dt class="text-neutral-500">{{ t('invoice.reverse_charge') }}</dt>
             <dd class="font-medium text-right" :class="invoice.reverse_charge ? 'text-warning-600' : 'text-neutral-700'">
@@ -4377,7 +4387,7 @@ useWindowRefresh(async () => {
         </header>
         <div class="px-5 py-4">
           <div class="flex flex-wrap items-start justify-between gap-4">
-            <dl class="space-y-1.5 text-sm flex-1 min-w-[260px]">
+            <dl data-density-values class="space-y-1.5 text-sm flex-1 min-w-[260px]">
               <div class="flex items-baseline gap-3">
                 <dt class="text-neutral-500 w-32">{{ t('invoice.approval.current_status') }}</dt>
                 <dd>
@@ -4437,7 +4447,7 @@ useWindowRefresh(async () => {
 
       <!-- Approval status modal (admin) -->
       <div v-if="approvalStatusOpen" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
+        <div data-density-card class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5">
           <h3 class="text-lg font-semibold mb-3">{{ t('invoice.approval.modal_title') }}</h3>
           <p class="text-sm text-neutral-600 mb-3">{{ t('invoice.approval.modal_hint') }}</p>
           <div class="space-y-2 mb-4">

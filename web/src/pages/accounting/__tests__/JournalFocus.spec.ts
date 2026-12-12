@@ -51,7 +51,7 @@ vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, format
 vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: m.ensurePrefsLoaded, getPagePrefs: () => ref({}) }))
 vi.mock('@/composables/useTablePrefs', () => ({
   useTablePrefs: (_key: string, columns: unknown[]) => ({
-    columns, orderedColumns: ref(columns), ready: ref(true), isVisible: () => true, densityClass: ref(''), setFlag: vi.fn(), flag: () => false,
+    columns, orderedColumns: ref(columns), ready: ref(true), isVisible: () => true, densityClass: ref(''), density: ref('comfortable'), setDensity: vi.fn(), setFlag: vi.fn(), flag: () => false,
     sort: ref(null), toggleSort: vi.fn(),
   }),
 }))

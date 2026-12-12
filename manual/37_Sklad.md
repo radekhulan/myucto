@@ -108,6 +108,8 @@ hodnota** zásob. Výchozí sklad se předvyplňuje do nových skladových dokla
 5. Chcete-li kartu prodávat v e-shopu, zapněte **Exportovat do e-shopu**.
 6. Uložte.
 
+V detailu i editoru skladové karty přepnete tlačítkem **Změnit vzhled** mezi klasickým a kompaktním zobrazením. Volba se přenáší mezi detailem a editací.
+
 **Jak poznáte, že je hotovo:** karta je v seznamu a jde otevřít její detail.
 Po prvním uložení se v editoru zpřístupní další záložky (překlady, kategorie,
 parametry, ceny, dodavatelé, přílohy), které popisuje kapitola [E-shop](38_Eshop.md).

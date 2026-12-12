@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { accountingApi, postingErrorMessage, type DraftPostingPreview } from '@/api/accounting'
 import { formatMoney } from '@/composables/useFormat'
 import { ICONS, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { useSupplierStore } from '@/stores/supplier'
 
 /**
  * Náhled zápisu pod položkami editoru faktury. Server doklad uloží akcí Uložit
@@ -24,20 +25,32 @@ const props = defineProps<{
 const emit = defineEmits<{ loaded: [preview: DraftPostingPreview | null] }>()
 
 const { t } = useI18n()
+const supplier = useSupplierStore()
 
 const preview = ref<DraftPostingPreview | null>(null)
 const error = ref('')
 const invalid = ref(false)
 const invalidMessage = ref('')
 const loading = ref(false)
+const waiting = ref(false)
 let timer: ReturnType<typeof setTimeout> | null = null
 let controller: AbortController | null = null
 
-const key = computed(() => props.payload === null ? null : JSON.stringify([props.docId, props.payload]))
+const key = computed(() => props.payload === null ? null
+  : JSON.stringify([supplier.currentSupplierId, props.source, props.docId, props.payload]))
+
+function stopPending() {
+  if (timer !== null) clearTimeout(timer)
+  timer = null
+  waiting.value = false
+  const previous = controller
+  controller = null
+  previous?.abort()
+}
 
 async function load(): Promise<void> {
+  stopPending()
   if (props.payload === null) return
-  controller?.abort()
   const current = new AbortController()
   controller = current
   loading.value = true
@@ -68,28 +81,26 @@ async function load(): Promise<void> {
 }
 
 watch(key, (value) => {
-  if (timer) clearTimeout(timer)
-  if (value === null) {
-    controller?.abort()
-    preview.value = null
-    error.value = ''
-    invalid.value = false
-    loading.value = false
-    emit('loaded', null)
-    return
+  stopPending()
+  preview.value = null
+  error.value = ''
+  invalid.value = false
+  invalidMessage.value = ''
+  loading.value = false
+  emit('loaded', null)
+  if (value !== null) {
+    waiting.value = true
+    timer = setTimeout(() => { void load() }, 700)
   }
-  timer = setTimeout(() => { void load() }, 700)
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 
-onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer)
-  controller?.abort()
-})
+onBeforeUnmount(stopPending)
 
 const missingText = computed(() => (props.missing ?? []).length
   ? t('accounting.editor_posting.missing', { fields: (props.missing ?? []).map(k => t(`accounting.editor_posting.missing_${k}`)).join(', ') })
   : t('accounting.editor_posting.incomplete'))
 const lines = computed(() => preview.value?.lines ?? [])
+const showPairs = computed(() => lines.value.some(line => line.pair_no != null))
 const totals = computed(() => lines.value.reduce((acc, l) => {
   if (l.side === 'debit') acc.debit += l.amount
   else acc.credit += l.amount
@@ -110,7 +121,7 @@ defineExpose({ refresh: load })
           data-test="draft-posting-balanced">
           {{ preview.balanced ? t('accounting.editor_posting.balanced') : t('accounting.editor_posting.unbalanced') }}
         </span>
-        <span v-if="loading" class="text-xs text-neutral-400">{{ t('accounting.editor_posting.loading') }}</span>
+        <span v-if="loading || waiting" class="text-xs text-neutral-400" role="status">{{ t('accounting.editor_posting.loading') }}</span>
       </div>
       <button type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" :disabled="loading || payload === null"
         data-test="draft-posting-refresh" @click="load()">
@@ -133,6 +144,9 @@ defineExpose({ refresh: load })
         <table class="hidden sm:table w-full text-sm">
           <thead>
             <tr class="text-xs text-neutral-500">
+              <th v-if="showPairs" scope="col" class="w-12 py-1 pr-2 text-left font-normal">
+                {{ t('accounting.journal.history.col_pair') }}
+              </th>
               <th class="text-left font-normal py-1 pr-2 w-28">{{ t('accounting.editor_posting.account') }}</th>
               <th class="text-left font-normal py-1 pr-2">{{ t('accounting.editor_posting.account_name') }}</th>
               <th class="text-right font-normal py-1 px-2 w-36">{{ t('accounting.editor_posting.debit') }}</th>
@@ -141,13 +155,14 @@ defineExpose({ refresh: load })
           </thead>
           <tbody>
             <tr v-for="(l, i) in lines" :key="i" class="border-t border-neutral-100">
+              <td v-if="showPairs" class="py-1 pr-2 font-mono">{{ l.pair_no ?? '' }}</td>
               <td class="py-1 pr-2 font-mono">{{ l.account_code }}</td>
               <td class="py-1 pr-2 text-neutral-600 truncate max-w-0">{{ l.account_name ?? '' }}</td>
               <td class="py-1 px-2 text-right font-mono">{{ l.side === 'debit' ? formatMoney(l.amount, 'CZK') : '' }}</td>
               <td class="py-1 pl-2 text-right font-mono">{{ l.side === 'credit' ? formatMoney(l.amount, 'CZK') : '' }}</td>
             </tr>
             <tr class="border-t border-neutral-200 font-semibold">
-              <td class="py-1 pr-2" colspan="2">{{ t('accounting.editor_posting.total') }}</td>
+              <td class="py-1 pr-2" :colspan="showPairs ? 3 : 2">{{ t('accounting.editor_posting.total') }}</td>
               <td class="py-1 px-2 text-right font-mono">{{ formatMoney(totals.debit, 'CZK') }}</td>
               <td class="py-1 pl-2 text-right font-mono">{{ formatMoney(totals.credit, 'CZK') }}</td>
             </tr>
@@ -159,9 +174,12 @@ defineExpose({ refresh: load })
             <span class="min-w-0">
               <span class="font-mono">{{ l.account_code }}</span>
               <span class="ml-1 text-xs text-neutral-500">{{ l.side === 'debit' ? t('accounting.editor_posting.debit') : t('accounting.editor_posting.credit') }}</span>
+              <span v-if="l.pair_no != null" class="ml-1 inline-block whitespace-nowrap rounded bg-neutral-100 px-1 text-xs text-neutral-700">
+                {{ t('accounting.pairs.pair_label', { n: l.pair_no }) }}
+              </span>
               <span class="block text-xs text-neutral-500 truncate">{{ l.account_name ?? '' }}</span>
             </span>
-            <span class="font-mono whitespace-nowrap">{{ formatMoney(l.amount, 'CZK') }}</span>
+            <span class="shrink-0 font-mono whitespace-nowrap">{{ formatMoney(l.amount, 'CZK') }}</span>
           </li>
         </ul>
         <p class="mt-2 text-xs text-neutral-500">
@@ -169,7 +187,7 @@ defineExpose({ refresh: load })
           <span v-if="preview?.entry_date">{{ t('accounting.editor_posting.entry_date', { date: preview.entry_date }) }}</span>
         </p>
       </template>
-      <p v-else-if="!loading" class="text-xs text-neutral-500">{{ t('accounting.editor_posting.empty') }}</p>
+      <p v-else-if="!loading && !waiting" class="text-xs text-neutral-500">{{ t('accounting.editor_posting.empty') }}</p>
     </div>
   </section>
 </template>

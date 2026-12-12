@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting;
 
+use MyInvoice\Action\Accounting\JournalAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\DimensionAssignmentRepository;
@@ -95,6 +100,49 @@ final class DimensionAccountMapPostingTest extends TestCase
             }
             $this->db->close();
         }
+    }
+
+    public function testEditableSinglePreviewDoesNotRouteTwice(): void
+    {
+        $this->enableDriving(false);
+        $this->map->saveForValue($this->supplierId, $this->fve, [['synthetic_code' => '518', 'analytic_code' => '518.100']], $this->userId);
+        $this->db->pdo()->prepare("INSERT INTO accounting_entry_form_history (supplier_id, valid_from, entry_form, created_by) VALUES (?, ?, 'single', ?)")
+            ->execute([$this->supplierId, self::YEAR . '-01-01', $this->userId]);
+        $purchase = $this->purchase('F2-PREVIEW-REPLAY', [[1000.00, 210.00]]);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $purchase, [], [], false, [0 => [$this->centerType => [
+            ['value_id' => $this->fve, 'share' => 0.6],
+            ['value_id' => $this->office, 'share' => 0.4],
+        ]]]);
+        $date = self::YEAR . '-06-15';
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $action = $container->get(JournalAction::class);
+        $requests = new ServerRequestFactory();
+        $args = ['source' => 'purchase-invoices', 'id' => (string) $purchase];
+        $previewRequest = $requests->createServerRequest('GET', '/api/accounting/journal/posting-preview/purchase-invoices/' . $purchase)
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+            ->withQueryParams(['entry_date' => $date]);
+        $preview = $action->postingPreview($previewRequest, new Response(), $args);
+        self::assertSame(200, $preview->getStatusCode(), (string) $preview->getBody());
+        $data = json_decode((string) $preview->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('single', $data['entry_form']);
+        self::assertSame([1, 1, 2, 2, 3, 3], array_column($data['lines'], 'pair_no'));
+        $editable = $data['editable_lines'];
+        self::assertSame(['518', '343.100', '321'], array_column($editable, 'account_code'));
+        self::assertSame([], array_column($editable, 'pair_no'));
+
+        $editable[0]['line_text'] = 'Úprava popisu';
+        $postRequest = $requests->createServerRequest('POST', '/api/accounting/journal/post-purchase/' . $purchase)
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+            ->withParsedBody(['entry_date' => $date, 'lines' => $editable]);
+        $posted = $action->postPurchase($postRequest, new Response(), $args);
+        self::assertSame(200, $posted->getStatusCode(), (string) $posted->getBody());
+        $entry = json_decode((string) $posted->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['518' => 40_000, '518.100' => 60_000], $this->expenseCents((int) $entry['id']));
+        $expenses = array_filter($entry['lines'], fn (array $line): bool => str_starts_with($this->code((int) $line['account_id']), '518'));
+        self::assertSame(['Úprava popisu', 'Úprava popisu'], array_column($expenses, 'line_text'));
     }
 
     public function testWithoutDrivingTypeExpenseStaysOnSynthetic(): void
