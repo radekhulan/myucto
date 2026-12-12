@@ -100,9 +100,12 @@ describe('J6DecisionEditor', () => {
     await field(wrapper, 'decision-save').trigger('click')
     await flushPromises()
     expect(mocks.patchDecisions).toHaveBeenCalledWith(22, 7, 11, { expected_revision: 4, deletes: [], upserts: [{ source_id: 'line:5', payload: {
-      title: 'gift', evidence: 'Synthetic deed of gift', final_regime: '', final_method: '', cohort: 'members',
+      title: 'gift', evidence: 'Synthetic deed of gift', cohort: 'members',
       facts: { claim_exemption: false, income_treatment: 'separate_taxable_income', income_attribution_evidence: 'Synthetic attribution' } } }] })
     expect(wrapper.emitted('saved')).toHaveLength(1)
+    // Pole, která schéma titulu nenabízí, se neposílají ani prázdná: server by prázdný řetězec četl jako uvedenou hodnotu.
+    expect(savedPayload()).not.toHaveProperty('final_regime')
+    expect(savedPayload()).not.toHaveProperty('final_method')
   })
 
   it('says which required field is missing next to the field and clears the message once the field changes', async () => {
@@ -520,10 +523,92 @@ describe('J6DecisionEditor fund rows', () => {
     expect(options(release, 'decision-final_method')).toEqual(['', 'return', 'final_withholding', 'none'])
   })
 
+  it('sends no final regime or method for a fund decrease and a capital gift release, even when the stored decision had them blank', async () => {
+    const decrease = renderKind('fund_decrease', sourceRow({ id: 'line:45', account_code: '911', kind: 'fund_decrease' as J6SourceRow['kind'] }),
+      { title: 'other_use', evidence: 'Synthetic use', final_regime: '', final_method: '', facts: {} })
+    await flushPromises()
+    await field(decrease, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toEqual({ title: 'other_use', evidence: 'Synthetic use', facts: {} })
+    const release = renderKind('fund_release', capitalRelease(), { title: 'gift', evidence: 'Synthetic release', final_regime: '', final_method: '',
+      facts: { claim_exemption: true, receipt: { line_id: 40 } } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    await field(release, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload(1)).not.toHaveProperty('final_regime')
+    expect(savedPayload(1)).not.toHaveProperty('final_method')
+  })
+
+  it('fills the only allowed final regime of a stored decision whose regime was saved blank', async () => {
+    const receipt = sourceRow({ id: 'line:40', account_code: '911', kind: 'receipt' as J6SourceRow['kind'] })
+    const wrapper = renderKind('receipt', receipt, { title: 'not_income', evidence: 'Stored evidence', legal_basis: '§ 18', final_regime: '', final_method: 'none' },
+      { schema: manualSchema })
+    await flushPromises()
+    expect((field(wrapper, 'decision-final_regime').element as HTMLSelectElement).value).toBe('out_of_scope')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toMatchObject({ final_regime: 'out_of_scope', final_method: 'none' })
+  })
+
+  it('does not save a stored receipt line the offer no longer lists, because its evidence duty is unknown', async () => {
+    mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(77)], after: null })
+    const payload = { title: 'gift', evidence: 'Stored evidence', facts: { claim_exemption: true, receipt: { line_id: 40 } } }
+    const wrapper = renderKind('fund_release', manualRelease(false, 'line:81'), payload)
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(field(wrapper, 'receipt-line-unlisted-hint').exists()).toBe(true)
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptUnlisted')
+    await chooseReceipt(wrapper, 77)
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload().facts.receipt).toEqual({ line_id: 77 })
+  })
+
+  it('offers only the final methods the schema allows for the chosen final regime', async () => {
+    const byRegime = { subject: ['return', 'final_withholding'], exempt: ['none'], out_of_scope: ['none'] }
+    const top = documented(['return', 'final_withholding', 'none'])
+    const pairSchema = { ...manualSchema, fund_release: kindSchema(['other_taxable'], { other_taxable: { facts: [receiptRef(true, { 'source.fund_release.mode': 'manual' })],
+      top: { ...top, final_method: { ...top.final_method, values_by: { final_regime: byRegime } } } } }) } as J6DecisionSchema
+    const wrapper = renderKind('fund_release', manualRelease(false), null, { schema: pairSchema })
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('other_taxable')
+    await flushPromises()
+    // Bez konečného režimu se způsob nenabízí.
+    expect(options(wrapper, 'decision-final_method')).toEqual([''])
+    await field(wrapper, 'decision-final_regime').setValue('subject')
+    expect(options(wrapper, 'decision-final_method')).toEqual(['', 'return', 'final_withholding'])
+    await field(wrapper, 'decision-final_method').setValue('return')
+    // Osvobozený výnos má jediný způsob: doplní se sám a nejde změnit.
+    await field(wrapper, 'decision-final_regime').setValue('exempt')
+    const method = field(wrapper, 'decision-final_method').element as HTMLSelectElement
+    expect([method.value, method.disabled]).toEqual(['none', true])
+    // Způsob, který nový režim nepřipouští, se vyprázdní a chybí jako povinný.
+    await field(wrapper, 'decision-final_regime').setValue('subject')
+    expect((field(wrapper, 'decision-final_method').element as HTMLSelectElement).value).toBe('')
+    await field(wrapper, 'decision-legal-basis').setValue('§ 18')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    await chooseReceipt(wrapper, 40)
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(note(wrapper, 'decision-final_method')).toBe('nonprofitTaxJ6.fieldRequired')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await field(wrapper, 'decision-final_regime').setValue('out_of_scope')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toMatchObject({ final_regime: 'out_of_scope', final_method: 'none' })
+  })
+
   it('restores a stored receipt reference with documented treatment and keeps other facts flat', async () => {
-    const payload = { title: 'gift', evidence: 'Stored evidence', final_regime: '', final_method: '',
+    const payload = { title: 'gift', evidence: 'Stored evidence',
       facts: { claim_exemption: false, asset_purpose: true, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in receipt year', regime: 'out_of_scope' } } }
     const wrapper = renderKind('fund_release', manualRelease(false, 'line:81'), payload)
+    await flushPromises()
+    // Nabídka řádků přijetí se po naplnění formuláře načte znovu podle fakt; do té doby uložení čeká.
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeDefined()
+    await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
     expect((field(wrapper, 'receipt-evidence').element as HTMLTextAreaElement).value).toBe('Synthetic taxed in receipt year')
     expect((field(wrapper, 'receipt-regime').element as HTMLSelectElement).value).toBe('out_of_scope')
@@ -542,9 +627,10 @@ describe('J6DecisionEditor row outside the loaded source page', () => {
     decision_kinds: Object.fromEntries(rows.map(row => [row.id, { decision_kind: row.fund_release ? 'fund_release' : row.kind }])) })
 
   it('loads the source row of a decision and keeps its fund line for another title', async () => {
-    const payload = { title: 'other_taxable', evidence: 'Stored evidence', final_regime: '', final_method: '', facts: { receipt: { line_id: 77 } } }
+    const payload = { title: 'other_taxable', evidence: 'Stored evidence', facts: { receipt: { line_id: 77 } } }
     mocks.draftSource.mockResolvedValue(page([manualRelease(false, 'line:81')]))
-    const wrapper = renderKind('fund_release', null, payload)
+    // Starší editor ukládal prázdný konečný režim a způsob; schéma titulu je nenabízí, takže se znovu neodešlou.
+    const wrapper = renderKind('fund_release', null, { ...payload, final_regime: '', final_method: '' })
     await flushPromises()
     expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 1, { source_id: 'line:81' })
     expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:81', 'other_taxable', {}, null)

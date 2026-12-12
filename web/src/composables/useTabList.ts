@@ -1,12 +1,12 @@
 import { nextTick, useId } from 'vue'
 
 /**
- * Přístupné záložky ploch J6 (vzor MembershipWorkspace, GroupStats): záložka odkazuje na svůj panel (`aria-controls`),
+ * Přístupné záložky (vzor MembershipWorkspace, GroupStats, plochy J6): záložka odkazuje na svůj panel (`aria-controls`),
  * panel na záložku (`aria-labelledby`), do seznamu se vstupuje jen aktivní záložkou (roving `tabindex`) a šipky
  * vlevo/vpravo, Home a End přepnou a zaměří sousední, první a poslední záložku. Id jsou unikátní i při více panelech
- * plochy otevřených najednou.
+ * stránky otevřených najednou.
  */
-export function useJ6Tabs<T extends string>(name: string, tabs: () => readonly T[], active: () => T, select: (tab: T) => void) {
+export function useTabList<T extends string>(name: string, tabs: () => readonly T[], active: () => T, select: (tab: T) => void) {
   const prefix = `${useId()}-${name}`
   const tabId = (tab: T) => `${prefix}-tab-${tab}`
   const panelId = (tab: T) => `${prefix}-panel-${tab}`

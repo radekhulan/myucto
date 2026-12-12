@@ -77,6 +77,11 @@ export interface J6DecisionTopField {
   required_when_declared?: boolean
   /** Uznatelná část: musí být 0, když pole rozhodnutí (klíč) má jednu z hodnot; víc klíčů = stačí kterýkoli. */
   zero_when?: Record<string, (string | number | boolean)[]>
+  /**
+   * Přípustné hodnoty podle jiného pole rozhodnutí (`final_method` podle `final_regime`): {pole: {hodnota pole: [hodnoty]}}.
+   * Dokud pole není vyplněné, platí `values`; jinou dvojici pravidla odmítnou.
+   */
+  values_by?: Record<string, Record<string, (string | number | boolean)[]>>
 }
 export type J6DecisionTopKey = 'evidence' | 'legal_basis' | 'cohort' | 'deductible_cents' | 'final_regime' | 'final_method'
 export interface J6DecisionTitleFields { facts: J6DecisionFactField[]; top: Record<J6DecisionTopKey, J6DecisionTopField> }

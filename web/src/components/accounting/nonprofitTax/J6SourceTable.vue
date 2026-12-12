@@ -131,6 +131,15 @@ async function next() {
   back.value.push(cursor.value)
   await load(after.value)
 }
+/**
+ * Znovu načte zobrazenou stránku týmž kurzorem (po uložení rozhodnutí): kurzor podkladů konceptu je vázaný na snímek
+ * podkladu, ne na revizi konceptu, takže uživatel zůstane na stejné stránce a uvidí nové rozhodnutí. Kurzor změněného
+ * snímku server odmítne (`nonprofit_tax_cursor_stale`) a plocha nabídne obnovu jako u jiného zastarání.
+ */
+async function reload() {
+  await load(cursor.value)
+}
+defineExpose({ reload })
 async function previous() {
   const position = back.value.pop()
   if (position === undefined) return
@@ -323,7 +332,7 @@ onMounted(() => {
       </table>
     </div>
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading || !back.length" @click="previous"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button>
+      <button type="button" data-test="source-previous" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading || !back.length" @click="previous"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button>
       <button type="button" data-test="source-next" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading || !after" @click="next"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button>
     </div>
   </section>

@@ -57,10 +57,19 @@ export function topField(fields: J6DecisionTitleFields | null, key: J6DecisionTo
   return field && field.allowed && conditionsHold(field.requires, values, row) ? field : null
 }
 
-/** Hodnoty pole, které připouští schéma (u ano/ne jako 'true' | 'false'). */
-export function allowedValues(field: { type: string; values?: (string | number | boolean)[] }, all: string[] = []): string[] {
-  if (field.values?.length) return field.values.map(value => String(value))
-  return field.type === 'boolean' ? ['true', 'false'] : all
+type J6ValuesField = { type: string; values?: (string | number | boolean)[]; values_by?: J6DecisionTopField['values_by'] }
+
+/**
+ * Hodnoty pole, které připouští schéma (u ano/ne jako 'true' | 'false'). S formulářem i podle `values_by` (způsob zdanění
+ * podle konečného režimu): bez vyplněného pole, na kterém hodnoty závisí, se nenabízí nic, jinak jen hodnoty z mapy.
+ */
+export function allowedValues(field: J6ValuesField, all: string[] = [], values?: J6FormValues): string[] {
+  let list = field.values?.length ? field.values.map(value => String(value)) : field.type === 'boolean' ? ['true', 'false'] : all
+  for (const [key, map] of Object.entries((values && field.values_by) ?? {})) {
+    const allowed = (map[values![key] ?? ''] ?? []).map(value => String(value))
+    list = list.filter(value => allowed.includes(value))
+  }
+  return list
 }
 
 /** Uložená fakta rozhodnutí jako hodnoty formuláře (bez odkazu na přijetí, ten má vlastní ovládání). */
@@ -97,7 +106,7 @@ export function missingRequired(fields: J6DecisionTitleFields | null, values: J6
   }
   for (const key of ['evidence', 'legal_basis', 'deductible_cents', 'final_regime', 'final_method'] as const) {
     const field = topField(fields, key, values, row)
-    if (field?.required && !(field.values?.length === 1) && (values[key] ?? '').trim() === '') missing.push(key)
+    if (field?.required && !(allowedValues(field, [], values).length === 1) && (values[key] ?? '').trim() === '') missing.push(key)
   }
   return missing
 }

@@ -48203,6 +48203,7 @@
     "decisionSvjUnassessable": "Platbu vlastníka jednotky z modulu nemovitostí nelze pro zvolené postavení poplatníka posoudit. Přípustný titul určuje právní podklad platby (§ 18 odst. 2 písm. f) ZDP) a ten musí odpovídat postavení společenství vlastníků jednotek. Zkontrolujte postavení konceptu nebo právní podklad platby v modulu nemovitostí.",
     "decisionNeedsProfile": "Nejdřív zvolte postavení poplatníka: podle něj aplikace nabídne přípustné právní tituly a rozhodné skutečnosti.",
     "fieldRequired": "Vyplňte toto pole.",
+    "receiptUnlisted": "Uložený řádek přijetí už nabídka neuvádí, takže by ho potvrzení odmítlo a nejde poznat, zda dar potřebuje doložení. Vyberte řádek z nabídky.",
     "legalBasisPlaceholder": "Např. § 25 odst. 1 písm. i) ZDP",
     "evidencePlaceholder": "Např. smlouva o dotaci č. …, usnesení výboru ze dne …",
     "evidenceHint": "Důkaz popisuje, čím je rozhodnutí doložené (smlouva, rozhodnutí, stanovy). Zůstane v důkazu posouzení.",

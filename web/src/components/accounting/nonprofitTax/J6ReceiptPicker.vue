@@ -33,6 +33,11 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]; failed: [error: unknown]
   /** Vybraný řádek přijetí nemá potvrzené zacházení: rozhodnutí musí doložit zacházení v roce přijetí. */
   'update:needsEvidence': [value: boolean]
+  /**
+   * Stav vybraného odkazu v nabídce: `pending` = nabídka se načítá nebo dočítá, není známé, zda řádek potřebuje doložení;
+   * `unlisted` = ani po dočtení všech stránek ho nabídka neuvádí, potvrzení by ho odmítlo. Editor takový odkaz neuloží.
+   */
+  'update:listing': [value: 'listed' | 'pending' | 'unlisted']
 }>()
 const { t, locale } = useI18n()
 
@@ -46,6 +51,8 @@ const selected = computed(() => candidates.value.find(row => String(row.line_id)
 /** Uložený odkaz, který nabídka (zatím) nemá: buď je na další stránce, nebo už pravidlu nevyhovuje. */
 watch(() => selected.value?.needs_treatment_evidence === true, value => emit('update:needsEvidence', value), { immediate: true })
 const unlisted = computed(() => props.modelValue !== '' && !selected.value)
+const listing = computed(() => !unlisted.value ? 'listed' : loaded.value && !after.value && !loading.value ? 'unlisted' : 'pending')
+watch(listing, value => emit('update:listing', value), { immediate: true })
 
 /** Hlavní řádek nabídky: doklad a popis; druhý řádek: datum, účet a zbývající částka. Hledá se i podle partnera. */
 function rowLabel(row: J6ReceiptCandidate): string {

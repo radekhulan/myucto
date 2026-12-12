@@ -22,7 +22,7 @@ import J6DecisionEditor from './J6DecisionEditor.vue'
 import J6DraftRestorePanel from './J6DraftRestorePanel.vue'
 import J6FundingPanel from './J6FundingPanel.vue'
 import J6HistoryPanel from './J6HistoryPanel.vue'
-import { useJ6Tabs } from './useJ6Tabs'
+import { useTabList } from '@/composables/useTabList'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
 import J6SourceTable from './J6SourceTable.vue'
@@ -68,6 +68,7 @@ const noDraftActions = ref<J6CurrentDraft['actions'] | null>(null)
 const sourceViewList = ref<J6SourceView[]>([])
 /** Změna klíče tabulku podkladů znovu připojí: nová stránka od začátku se stejným filtrem z URL. */
 const sourceKey = ref(0)
+const sourceTable = ref<InstanceType<typeof J6SourceTable> | null>(null)
 const decisions = ref<J6DecisionRow[]>([])
 /** Doklad a popis řádků seznamu rozhodnutí podle současného deníku (ze stránky rozhodnutí). */
 const decisionLines = ref<Record<string, J6LineContext>>({})
@@ -97,8 +98,8 @@ const heading = computed(() => {
     ? t('nonprofitTaxJ6.workspaceTitlePeriod', { from: dateLabel(locale.value, period.starts_on), to: dateLabel(locale.value, period.ends_on) })
     : t('nonprofitTaxJ6.workspaceTitle')
 })
-const mainTabs = useJ6Tabs('j6-tabs', () => TABS, () => active.value, tab => { void selectTab(tab) })
-const previewTabs = useJ6Tabs('j6-preview', () => PREVIEW_KINDS, () => previewKind.value, selectPreviewKind)
+const mainTabs = useTabList('j6-tabs', () => TABS, () => active.value, tab => { void selectTab(tab) })
+const previewTabs = useTabList('j6-preview', () => PREVIEW_KINDS, () => previewKind.value, selectPreviewKind)
 /** Záložky stejným stylem jako sousední obrazovky (podtržená aktivní záložka, vzor Časové rozlišení). */
 function tabClass(selected: boolean): string {
   return selected ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'
@@ -321,9 +322,12 @@ async function refreshLegalProfile(): Promise<'ok' | 'failed' | 'discarded' | 's
     return changed() ? 'discarded' : 'failed'
   }
 }
-function invalidatePages() {
-  sourceKey.value++
-  sourceViewList.value = []
+/** `keepSource`: tabulku podkladů neremountovat (po uložení rozhodnutí si stránku znovu načte sama týmž kurzorem). */
+function invalidatePages(keepSource = false) {
+  if (!keepSource) {
+    sourceKey.value++
+    sourceViewList.value = []
+  }
   decisions.value = []
   collectionAfter.value = null
   collectionCursor.value = null
@@ -333,14 +337,14 @@ function invalidatePages() {
   previewPageNo.value = 0
   acknowledged.value = false
 }
-function adopt(next: J6DraftEnvelope) {
+function adopt(next: J6DraftEnvelope, keepSource = false) {
   // Odpověď úpravy nezjišťuje zastarání podkladů ani změnu pravidel; u téhož snímku platí dříve zjištěný stav.
   envelope.value = mergeJ6Envelope(envelope.value, next)
   legalProfile.value = next.legal_profile
   legalKnown.value = true
   stale.value = false
   confirmRetry.value = null
-  invalidatePages()
+  invalidatePages(keepSource)
 }
 /** Hláška panelu historie (kurzor zastaral); listování historií nemění koncept, obnovený stav profilu dál platí. */
 function historyNotice(message: string) {
@@ -525,11 +529,13 @@ function assessSource(view: J6SourceView) {
 /** Uložené rozhodnutí: převzít koncept, zavřít editor a obnovit seznam, ze kterého se otevřel. */
 async function decisionSaved(next: J6DraftEnvelope) {
   clearError()
-  adopt(next)
+  // Podklady zůstanou na stejné stránce: řádky snímku se uložením nemění, tabulka znovu načte stránku týmž kurzorem.
+  const table = active.value === 'source' ? sourceTable.value : null
+  adopt(next, !!table)
   editorTarget.value = null
   toast.success(t('nonprofitTaxJ6.decisionSaved'))
   if (active.value === 'decisions') await loadCollection('decisions', collectionCursor.value)
-  else sourceKey.value++
+  else if (table) await table.reload()
 }
 /** @returns true, když změna proběhla */
 async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
@@ -741,7 +747,7 @@ onMounted(() => {
       </div>
 
       <div v-if="active !== 'history'" v-bind="mainTabs.panel(active)">
-      <J6SourceTable v-if="active === 'source' && !stale" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
+      <J6SourceTable v-if="active === 'source' && !stale" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
       <section v-else-if="active === 'decisions'" class="space-y-4">

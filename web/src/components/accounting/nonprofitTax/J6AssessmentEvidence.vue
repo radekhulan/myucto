@@ -9,7 +9,7 @@ import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { loadActivityKinds } from './j6Labels'
 import { contextMap } from './j6SourceView'
-import { useJ6Tabs } from './useJ6Tabs'
+import { useTabList } from '@/composables/useTabList'
 
 /**
  * Důkaz potvrzeného posouzení: souhrn a jeho neměnné stránky (podklad s kontextem dokladů přes
@@ -48,7 +48,7 @@ async function loadPage(position: string | null) {
     cursor.value = position
   } catch (value) { if (current === ticket) emit('failed', value) }
 }
-const tabs = useJ6Tabs('j6-evidence', () => SECTIONS, () => section.value, next => { void select(next) })
+const tabs = useTabList('j6-evidence', () => SECTIONS, () => section.value, next => { void select(next) })
 async function select(next: Section) {
   section.value = next
   back.value = []

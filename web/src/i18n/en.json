@@ -45476,6 +45476,7 @@
     "decisionSvjUnassessable": "This unit owner payment from the property module cannot be assessed for the chosen taxpayer posture. Its admissible title follows from the legal basis of the payment (Section 18(2)(f) of the Income Tax Act), which must match the posture of an association of unit owners. Check the draft posture or the legal basis of the payment in the property module.",
     "decisionNeedsProfile": "First choose the taxpayer posture: the application then offers the admissible legal titles and decisive facts.",
     "fieldRequired": "Fill in this field.",
+    "receiptUnlisted": "The saved receipt line is no longer offered, so confirmation would reject it and it cannot be told whether the gift needs evidence. Choose a line from the list.",
     "legalBasisPlaceholder": "E.g. Section 25(1)(i) of the Income Taxes Act",
     "evidencePlaceholder": "E.g. grant agreement no. …, board resolution of …",
     "evidenceHint": "Evidence describes what supports the decision (contract, ruling, statutes). It stays in the assessment evidence.",

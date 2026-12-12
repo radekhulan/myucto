@@ -262,6 +262,36 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
+  it('keeps the source on the same page after saving a decision and shows the saved decision there', async () => {
+    const first = { ...sourcePage.rows[0], kind: 'expense', amount_cents: -10000 }
+    const second = { ...first, id: 'line:2', line_id: 2 }
+    const saved = { title: 'cost', evidence: 'Synthetic evidence', legal_basis: '§ 24', deductible_cents: -2500 }
+    let decided = false
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, after: string | null) => Promise.resolve(after === 'opaque-next-source'
+      ? { ...sourcePage, rows: [second], after: null, decision_kinds: { 'line:2': { decision_kind: 'expense' } }, decisions: decided ? { 'line:2': saved } : {} }
+      : { ...sourcePage, rows: [first], decision_kinds: { 'line:1': { decision_kind: 'expense' } }, decisions: {} }))
+    mocks.patchDecisions.mockImplementationOnce(() => { decided = true; return Promise.resolve({ ...envelope, draft: { ...draft, revision_no: 2 } }) })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await wrapper.get('[data-test="source-next"]').trigger('click')
+    await flushPromises()
+    await assessFirstSource(wrapper, 'cost')
+    await wrapper.get('[data-test="decision-legal-basis"]').setValue('§ 24')
+    await wrapper.get('[data-test="decision-deductible"]').setValue('-25')
+    const sourceLoads = mocks.draftSource.mock.calls.length
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].source_id).toBe('line:2')
+    // Týž kurzor druhé stránky, žádné načtení od začátku.
+    expect(mocks.draftSource.mock.calls.slice(sourceLoads).map(call => call[3])).toEqual(['opaque-next-source'])
+    expect(wrapper.findAll('[data-test="source-row"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="source-row"]').get('[data-test="source-decision"]').text()).not.toBe('nonprofitTaxJ6.source.notDecided')
+    // Zpět na první stránku vede dál tlačítko Předchozí.
+    expect(wrapper.get('[data-test="source-previous"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('edits a stored decision from the decision list in the side editor, also for a row outside the loaded source page', async () => {
     const row = { source_id: 'line:81', payload: { title: 'cost', evidence: 'Stored evidence', legal_basis: '§ 24', deductible_cents: -150 }, record_hash: 'a'.repeat(64) }
     const expense = { ...sourcePage.rows[0], id: 'line:81', line_id: 81, kind: 'expense', amount_cents: -1000 }
@@ -283,7 +313,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await wrapper.get('[data-test="decision-save"]').trigger('click')
     await flushPromises()
     expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81',
-      payload: { ...row.payload, final_regime: '', final_method: '', facts: {} } })
+      payload: { ...row.payload, facts: {} } })
     expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(false)
     expect(toastTexts()).toEqual(['nonprofitTaxJ6.decisionSaved'])
     // Seznam rozhodnutí, ze kterého se editor otevřel, se obnoví.

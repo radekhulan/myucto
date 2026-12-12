@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type {
-  J6ActivityRow, J6DecisionFactField, J6DecisionSchema, J6DecisionTopKey, J6Draft, J6DraftEnvelope, J6SourceRow, J6TaxDecision,
+  J6ActivityRow, J6DecisionFactField, J6DecisionSchema, J6DecisionTopField, J6DecisionTopKey, J6Draft, J6DraftEnvelope, J6SourceRow, J6TaxDecision,
 } from '@/api/nonprofitTaxJ6Types'
 import Drawer from '@/components/ui/Drawer.vue'
 import FieldNote from '@/components/ui/FieldNote.vue'
@@ -54,6 +54,11 @@ const receiptLine = ref('')
 const receiptEvidence = ref('')
 /** Vybraný řádek přijetí nemá potvrzené zacházení (nabídka přijetí): doložení je pak u zúčtování daru povinné. */
 const receiptNeedsEvidence = ref(false)
+/**
+ * Vybraný řádek přijetí v nabídce: dokud se nabídka načítá (`pending`), není známé, zda dar potřebuje doložení, a uložení
+ * počká; řádek, který nabídka po dočtení neuvádí (`unlisted`), potvrzení odmítne.
+ */
+const receiptListing = ref<'listed' | 'pending' | 'unlisted'>('listed')
 /** Výsledek ročního testu činnosti v roce přijetí neosvobozeného daru (úzký VPP); prázdné = přičten (zdanitelný). */
 const receiptRegime = ref<'' | 'subject' | 'out_of_scope'>('')
 const problems = ref<Record<string, string>>({})
@@ -101,6 +106,8 @@ const cohorts = computed(() => {
 /** Výpočet čte skupinu u činnosti s doloženými skupinami: pak je povinná a musí to být jedna z nich. */
 const cohortRequired = computed(() => cohortField.value?.required_when_declared === true && declaredCohorts.value.length > 0)
 const giftRelease = computed(() => kind.value === 'fund_release' && title.value === 'gift')
+/** Řádek přijetí určil modul fondů (zúčtování kapitálového fondu): výběr je zamčený. */
+const receiptLocked = computed(() => row.value?.fund_release?.mode === 'capital' && !row.value.fund_release.receipt_carried && receiptLine.value !== '')
 /**
  * Storno ručního zúčtování daru na majetek z dřívějšího roku: výsledek ročního testu se uvádí za rok stornovaného
  * zúčtování (u daru mimo majetek dál za rok přijetí) a volba „zdaněno“ se posílá výslovně.
@@ -126,7 +133,9 @@ const receiptFacts = computed(() => {
 const svjUnassessable = computed(() => kind.value === 'svj_owner' && !!props.schema && titles.value.length === 0)
 /** Činnosti se ještě načítají: bez nich nejde poznat povinnost cenové skupiny, uložení počká (server ji kontroluje až v náhledu). */
 const activitiesLoading = ref(true)
-const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !activitiesLoading.value && !!row.value && !!props.schema && !svjUnassessable.value)
+const receiptPending = computed(() => !!receiptField.value && receiptLine.value !== '' && receiptListing.value === 'pending')
+const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !activitiesLoading.value && !receiptPending.value
+  && !!row.value && !!props.schema && !svjUnassessable.value)
 const heading = computed(() => {
   const current = view.value
   if (!current) return t('nonprofitTaxJ6.decisionEditor')
@@ -148,9 +157,9 @@ function valueLabel(field: J6DecisionFactField | { type: string }, key: string, 
   if (key === 'final_method') return methodLabel(t, te, value)
   return value
 }
-function options(field: J6DecisionFactField | { type: string; values?: (string | number | boolean)[] }, key: string): string[] {
+function options(field: J6DecisionFactField | J6DecisionTopField, key: string): string[] {
   const all = key === 'income_treatment' ? INCOME_TREATMENTS : key === 'final_regime' ? REGIMES : key === 'final_method' ? METHODS : []
-  return allowedValues(field, all)
+  return allowedValues(field, all, values.value)
 }
 
 /** Formulář podle uloženého rozhodnutí (úprava) nebo prázdný (nové posouzení). */
@@ -225,6 +234,7 @@ function start() {
   fill(props.target.payload)
   presetReceipt()
   presetTitle()
+  presetFixedTop()
   if (!view.value) void loadSource(props.target.source_id)
 }
 watch(() => props.target, start)
@@ -238,11 +248,19 @@ function presetTitle() {
   if (list.length === 1 && title.value !== list[0]) title.value = list[0]!
 }
 watch(titles, presetTitle)
-watch([finalRegime, finalMethod], () => {
+/**
+ * Jediná přípustná hodnota konečného režimu nebo způsobu se doplní sama, i u otevřeného rozhodnutí s uloženou prázdnou
+ * hodnotou. Způsob, který po změně režimu schéma nepřipouští (`values_by`), se vyprázdní, ať se neodešle skrytě.
+ */
+function presetFixedTop() {
   for (const [key, field] of [['final_regime', finalRegime.value], ['final_method', finalMethod.value]] as const) {
-    if (field?.values?.length === 1) values.value[key] = String(field.values[0])
+    if (!field) continue
+    const list = options(field, key)
+    if (list.length === 1) values.value[key] = list[0]!
+    else if (values.value[key] && !list.includes(values.value[key]!)) values.value[key] = ''
   }
-})
+}
+watch([finalRegime, finalMethod, () => values.value.final_regime], presetFixedTop)
 // Nově zobrazené pole začíná prázdnou volbou „Vyberte“, ne prázdným výběrem bez textu.
 watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
@@ -262,13 +280,15 @@ function save() {
   }
   const receipt = receiptField.value
   if (receipt?.required && !receiptLine.value) found.receipt = t('nonprofitTaxJ6.fieldRequired')
+  // Řádek přijetí, který nabídka neuvádí, potvrzení odmítne a nejde u něj poznat, zda dar potřebuje doložení: uložit jiný.
+  // Zamčený řádek z modulu fondů uživatel změnit nemůže, ten posoudí server.
+  else if (receipt && receiptLine.value && receiptListing.value === 'unlisted' && !receiptLocked.value) found.receipt = t('nonprofitTaxJ6.receiptUnlisted')
   if (giftRelease.value && receiptLine.value && receiptNeedsEvidence.value && !receiptEvidence.value.trim()) found.receipt_evidence = t('nonprofitTaxJ6.fieldRequired')
   if (cohortRequired.value && !declaredCohorts.value.includes(values.value.cohort ?? '')) found.cohort = t('nonprofitTaxJ6.fieldRequired')
-  const payload: J6TaxDecision = {
-    title: title.value, evidence: (values.value.evidence ?? '').trim(),
-    final_regime: (finalRegime.value ? values.value.final_regime ?? '' : '') as J6TaxDecision['final_regime'],
-    final_method: (finalMethod.value ? values.value.final_method ?? '' : '') as J6TaxDecision['final_method'],
-  }
+  const payload: J6TaxDecision = { title: title.value, evidence: (values.value.evidence ?? '').trim() }
+  // Konečný režim a způsob jen u pole, které schéma nabízí, a jen vyplněný: prázdný řetězec by server četl jako uvedenou hodnotu.
+  if (finalRegime.value && values.value.final_regime) payload.final_regime = values.value.final_regime as J6TaxDecision['final_regime']
+  if (finalMethod.value && values.value.final_method) payload.final_method = values.value.final_method as J6TaxDecision['final_method']
   if (legalBasis.value && values.value.legal_basis?.trim()) payload.legal_basis = values.value.legal_basis.trim()
   // Činnost bez doložených skupin skupinu neuvádí (pravidla by ji odmítla), i když ji starší rozhodnutí neslo.
   if (cohortField.value && values.value.cohort && (!cohortField.value.required_when_declared || declaredCohorts.value.length > 0)) payload.cohort = values.value.cohort
@@ -350,8 +370,9 @@ function save() {
           <div v-if="receiptField" class="space-y-3">
             <J6ReceiptPicker v-model="receiptLine" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :source-id="target.source_id"
               :draft-revision="draft.revision_no" :title="title" :facts="receiptFacts" @update:needs-evidence="value => { receiptNeedsEvidence = value }"
+              @update:listing="value => { receiptListing = value }"
               :label="t(title === 'gift' || kind === 'fund_decrease' ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine')"
-              :locked="row.fund_release?.mode === 'capital' && !row.fund_release.receipt_carried && receiptLine !== ''"
+              :locked="receiptLocked"
               :disabled="!editable" @failed="value => emit('failed', value)" />
             <FieldNote :error="problems.receipt" />
             <template v-if="giftRelease">
@@ -384,7 +405,7 @@ function save() {
           <div v-if="finalRegime || finalMethod" class="grid gap-3 md:grid-cols-2">
             <label v-for="[key, field] in ([['final_regime', finalRegime], ['final_method', finalMethod]] as const).filter(([, item]) => item)" :key="key" :class="formLabel">
               <span>{{ t(key === 'final_regime' ? 'nonprofitTaxJ6.regime' : 'nonprofitTaxJ6.finalMethod') }}<RequiredMark v-if="field!.required" /></span>
-              <select v-model="values[key]" :data-test="'decision-' + key" :class="formInput" class="mt-1" :disabled="!editable || field!.values?.length === 1"
+              <select v-model="values[key]" :data-test="'decision-' + key" :class="formInput" class="mt-1" :disabled="!editable || options(field!, key).length === 1"
                 :aria-invalid="problems[key] ? 'true' : undefined">
                 <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
                 <option v-for="value in options(field!, key)" :key="value" :value="value">{{ valueLabel(field!, key, value) }}</option>
