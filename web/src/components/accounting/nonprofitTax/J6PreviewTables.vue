@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import type {
-  J6ActivityGroupRow, J6CoverageRow, J6LineContext, J6DecisionRecordRow, J6FrozenKind, J6FundingHistoryRow, J6FundingReferenceRow, J6PreviewKind, J6ResultRow, J6UsageRow,
+  J6ActivityGroupRow, J6AssessmentRef, J6CoverageRow, J6LineContext, J6DecisionRecordRow, J6FrozenKind, J6FundingHistoryRow, J6FundingReferenceRow, J6PreviewKind, J6ResultRow, J6UsageRow,
 } from '@/api/nonprofitTaxJ6Types'
 import { activityKindLabel, dateLabel, journalLineLabel, methodLabel, money, regimeLabel, titleLabel } from './j6Labels'
 
@@ -19,18 +19,27 @@ const props = defineProps<{
   activityKinds?: DimensionValue[]
   /** Doklad, popis a datum řádků, na které stránka odkazuje (mapa `lines` stránky podle současného deníku). */
   lines?: Record<string, J6LineContext>
+  /** Rok a revize posouzení, na která stránka odkazuje (mapa `assessments` stránky). */
+  assessments?: Record<string, J6AssessmentRef>
   /** Jen dlaždice souhrnu, bez tabulky řádků. */
   summaryOnly?: boolean
 }>()
 const { t, te, locale } = useI18n()
 
-interface Column { key: string; label: string; value: (row: Record<string, unknown>) => string; amount?: boolean }
+interface Column { key: string; label: string; value: (row: Record<string, unknown>) => string; amount?: boolean; hint?: (row: Record<string, unknown>) => string }
 
 const kinds = computed(() => new Map((props.activityKinds ?? []).map(kind => [String(kind.id), kind])))
 const amount = (value: unknown) => money(locale.value, typeof value === 'number' ? value : null)
 const kindName = (id: unknown) => id === null || id === undefined || id === '' ? '' : activityKindLabel(t, kinds.value.get(String(id)), String(id))
 const lineLabel = (id: unknown) => typeof id === 'string' ? journalLineLabel(t, locale.value, id, props.lines?.[id]) : String(id ?? '')
-const shortHash = (value: unknown) => typeof value === 'string' ? value.slice(0, 12) : ''
+/** Otisk důkazu pokrytí: v buňce jen stav, celý otisk v nápovědě (pro kontrolu proti exportu důkazu). */
+const proof = (value: unknown) => typeof value === 'string' && value !== '' ? t('nonprofitTaxJ6.previewColumns.proven') : t('nonprofitTaxJ6.previewColumns.notProven')
+const proofHint = (value: unknown) => typeof value === 'string' ? value : ''
+/** Posouzení jiného roku podle mapy `assessments` stránky: rok a revize místo interního id. */
+const assessmentLabel = (id: unknown) => {
+  const ref = props.assessments?.[String(id)]
+  return ref ? t('nonprofitTaxJ6.previewColumns.assessmentRef', { year: ref.fiscal_year, revision: ref.revision_no }) : t('nonprofitTaxJ6.previewColumns.assessmentUnknown')
+}
 const yesNo = (value: unknown) => t(value ? 'nonprofitTaxJ6.yes' : 'nonprofitTaxJ6.no')
 const col = (key: string, label: string, value: Column['value'], money = false): Column => ({ key, label: t('nonprofitTaxJ6.previewColumns.' + label), value, amount: money })
 
@@ -54,7 +63,7 @@ const columns = computed<Column[]>(() => {
     case 'result': return resultColumns()
     case 'funding_reference': return [
       ...resultColumns().filter(column => !['deductible', 'adjustment', 'funded'].includes(column.key)),
-      col('assessment', 'assessment', r => '#' + (r as unknown as J6FundingReferenceRow).reference_assessment_id),
+      col('assessment', 'assessment', r => assessmentLabel((r as unknown as J6FundingReferenceRow).reference_assessment_id)),
       col('current', 'current', r => yesNo((r as unknown as J6FundingReferenceRow).reference_current)),
     ]
     case 'activity': {
@@ -79,15 +88,15 @@ const columns = computed<Column[]>(() => {
         col('drawdown', 'drawdown', r => amount(row(r).drawdown_cents), true),
         col('remaining', 'remaining', r => amount((r as unknown as J6UsageRow).remaining_cents), true),
       ]
-      return props.kind === 'usage' ? base : [...base, col('assessment', 'assessment', r => '#' + row(r).assessment_id), col('current', 'current', r => yesNo(row(r).current))]
+      return props.kind === 'usage' ? base : [...base, col('assessment', 'assessment', r => assessmentLabel(row(r).assessment_id)), col('current', 'current', r => yesNo(row(r).current))]
     }
     case 'coverage': {
       const row = (r: Record<string, unknown>) => r as unknown as J6CoverageRow
       return [
         col('source', 'source', r => lineLabel(row(r).source_id)),
-        col('result', 'resultHash', r => shortHash(row(r).result_row_hash)),
-        col('decision', 'decisionHash', r => shortHash(row(r).decision_record_hash)),
-        col('coverage', 'coverageHash', r => shortHash(row(r).coverage_record_hash)),
+        { ...col('result', 'resultHash', r => proof(row(r).result_row_hash)), hint: r => proofHint(row(r).result_row_hash) },
+        { ...col('decision', 'decisionHash', r => proof(row(r).decision_record_hash)), hint: r => proofHint(row(r).decision_record_hash) },
+        { ...col('coverage', 'coverageHash', r => proof(row(r).coverage_record_hash)), hint: r => proofHint(row(r).coverage_record_hash) },
       ]
     }
     default: {
@@ -141,7 +150,7 @@ const counts = computed(() => {
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <template v-for="column in columns" :key="column.key">
             <dt class="text-xs text-neutral-500">{{ column.label }}</dt>
-            <dd :class="column.amount ? 'text-right font-mono' : ''">{{ column.value(row) || '—' }}</dd>
+            <dd :class="column.amount ? 'text-right font-mono' : ''" :title="column.hint?.(row) || undefined">{{ column.value(row) || '—' }}</dd>
           </template>
         </dl>
       </article>
@@ -153,7 +162,7 @@ const counts = computed(() => {
         </thead>
         <tbody class="divide-y divide-neutral-100">
           <tr v-for="(row, index) in rows" :key="index" :data-test="'preview-row-' + kind" class="hover:bg-neutral-50">
-            <td v-for="column in columns" :key="column.key" class="px-3 py-2" :class="column.amount ? 'text-right font-mono whitespace-nowrap' : ''">{{ column.value(row) || '—' }}</td>
+            <td v-for="column in columns" :key="column.key" class="px-3 py-2" :title="column.hint?.(row) || undefined" :class="column.amount ? 'text-right font-mono whitespace-nowrap' : ''">{{ column.value(row) || '—' }}</td>
           </tr>
         </tbody>
       </table>

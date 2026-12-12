@@ -87,6 +87,31 @@ final readonly class J6SourcePageContext
     }
 
     /**
+     * Posouzení zmíněná na stránce reference a historie financování (dřívější období): období, rok, revize a stav,
+     * aby plocha neukazovala holé id. Jedním dotazem po klíči (supplier_id, id); posouzení jiné firmy v mapě chybí.
+     *
+     * @param list<int> $ids id posouzení ze stránky, nejvýše MAX_ROWS
+     * @return array<int,array{period_id:int, fiscal_year:int, revision_no:int, status:string}>
+     */
+    public function forAssessments(int $supplierId, array $ids): array
+    {
+        if ($supplierId <= 0) throw new \InvalidArgumentException('Source page context identity is invalid.');
+        $ids = array_values(array_unique(array_filter($ids, static fn (mixed $id): bool => is_int($id) && $id > 0)));
+        if (count($ids) > self::MAX_ROWS) throw new \InvalidArgumentException('Source page context accepts at most 100 assessments.');
+        if ($ids === []) return [];
+        $stmt = $this->db->pdo()->prepare('SELECT a.id, a.period_id, p.fiscal_year, a.revision_no, a.status FROM nonprofit_tax_assessments a
+            JOIN accounting_periods p ON p.supplier_id=a.supplier_id AND p.id=a.period_id
+            WHERE a.supplier_id=? AND a.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY a.id');
+        $stmt->execute([$supplierId, ...$ids]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[(int) $row['id']] = ['period_id' => (int) $row['period_id'], 'fiscal_year' => (int) $row['fiscal_year'],
+                'revision_no' => (int) $row['revision_no'], 'status' => (string) $row['status']];
+        }
+        return $out;
+    }
+
+    /**
      * Údaje zápisu přímo ze seznamu deníku ({@see JournalEntryRepository::paginate()} s filtrem entry_ids),
      * aby proklik vedl na tentýž prvotní doklad jako v deníku; stejně jako {@see J6SourceFindingService}.
      *

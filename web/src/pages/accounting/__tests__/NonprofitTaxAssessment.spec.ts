@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   patchFundingMembers: vi.fn(), preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), history: vi.fn(),
   assessment: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), export: vi.fn(), can: vi.fn(),
   periodSummary: vi.fn(), currentDraft: vi.fn(), withdraw: vi.fn(), convert: vi.fn(), document: vi.fn(),
+  receiptCandidates: vi.fn(),
 }))
 
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
@@ -36,6 +37,11 @@ const sourcePage = { draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line
   activity_kind_id: null, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [],
   provenance: {}, origin: { line_id: 1, type: 'journal', id: 2 }, source_type: 'journal', source_id: 2,
   allocation: null, module_facts: [] }], findings: [], after: 'opaque-next-source' }
+function candidate(line: number, extra: Record<string, unknown> = {}) {
+  return { id: `line:${line}`, line_id: line, date: '2026-03-01', entry_id: 900 + line, document_no: `PD-${line}`, description: 'Synthetic gift',
+    partner: null, account_id: 91, account_code: '911100', account_name: 'Fond darů', amount_cents: 50000, period_id: 6, fiscal_year: 2026,
+    confirmed: true, from_profit: false, remaining_cents: 40000, ...extra }
+}
 const emptyHead = { assessment_id: null, revision_no: 0, status: null }
 const pagedRevision = {
   id: 9, supplier_id: 22, period_id: 7, revision_no: 1, previous_id: null, status: 'confirmed',
@@ -56,6 +62,7 @@ beforeEach(() => {
   mocks.history.mockResolvedValue({ head: emptyHead, rows: [], after: null })
   mocks.openDraft.mockResolvedValue(envelope)
   mocks.draftSource.mockResolvedValue(sourcePage)
+  mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40), candidate(77)], after: null })
   mocks.decisions.mockResolvedValue({ draft, rows: [], after: null })
   mocks.preview.mockResolvedValue({
     header: {}, root_hashes: { decision: 'a', result: 'b', coverage: 'c', usage: 'd' },
@@ -228,7 +235,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
     expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: { ...row.payload, facts: {} } })
-    expect(mocks.draftSource).toHaveBeenCalledTimes(1)
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 1, { source_id: 'line:81' })
     wrapper.unmount()
   })
 
@@ -244,8 +251,10 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReleaseCapital')
     expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReceiptRow')
     await assessFirstSource(wrapper, 'gift')
-    const line = wrapper.get('[data-test="receipt-line"]').element as HTMLInputElement
-    expect([line.value, line.readOnly]).toEqual(['40', true])
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:1', 'gift', null)
+    const line = wrapper.get('[data-test="receipt-line"]').element as HTMLSelectElement
+    expect([line.value, line.disabled]).toEqual(['40', true])
     expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value')))
       .toEqual(['', 'return', 'none', 'final_withholding'])
     await button(wrapper, 'save').trigger('click')
@@ -265,6 +274,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReleaseManual')
     expect(wrapper.text()).toContain('nonprofitTaxJ6.fundPriorPeriodReversal')
     await assessFirstSource(wrapper, 'other_taxable')
+    await flushPromises()
     await wrapper.get('[data-test="receipt-line"]').setValue('40')
     expect(wrapper.text()).toContain('nonprofitTaxJ6.fundLine')
     expect(wrapper.find('[data-test="receipt-regime"]').exists()).toBe(false)
@@ -278,6 +288,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await flushPromises()
     await openNewDraft(gift)
     await assessFirstSource(gift, 'gift')
+    await flushPromises()
     await gift.get('[data-test="receipt-line"]').setValue('40')
     // Storno daru mimo majetek: výsledek testu dál za rok přijetí.
     expect(gift.text()).toMatch(/nonprofitTaxJ6\.receiptRegime(?!Subject|OutOfScope)/)
@@ -325,6 +336,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     expect(wrapper.find('[data-test="receipt-hint"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptLine')
     expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'none'])
+    await flushPromises()
     await wrapper.get('[data-test="receipt-line"]').setValue('40')
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
@@ -361,6 +373,70 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
     expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: row.payload })
+    wrapper.unmount()
+  })
+
+  it('loads the source row of a decision outside the loaded page and keeps its fund line for another title', async () => {
+    const row = { source_id: 'line:81', payload: { title: 'other_taxable', evidence: 'Stored evidence', facts: { receipt: { line_id: 77 } } }, record_hash: 'a'.repeat(64) }
+    const release = { ...sourcePage.rows[0], id: 'line:81', line_id: 81, account_code: '648',
+      fund_release: { mode: 'manual', fund_line_id: 77, prior_period_reversal: false } }
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, _a: unknown, _l: number, filter: { source_id?: string } = {}) =>
+      Promise.resolve(filter.source_id === 'line:81' ? { ...sourcePage, rows: [release], after: null } : sourcePage))
+    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
+    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await button(wrapper, 'tabs.decisions').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'edit').trigger('click')
+    await flushPromises()
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 1, { source_id: 'line:81' })
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:81', undefined, null)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundLine')
+    expect((wrapper.get('[data-test="receipt-line"]').element as HTMLSelectElement).value).toBe('77')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: row.payload })
+    wrapper.unmount()
+  })
+
+  it('checks the deductible range against the loaded row of a decision outside the page', async () => {
+    const row = { source_id: 'line:81', payload: { title: 'cost', evidence: 'Stored evidence', deductible_cents: -150 }, record_hash: 'a'.repeat(64) }
+    const expense = { ...sourcePage.rows[0], id: 'line:81', line_id: 81, kind: 'expense', amount_cents: -100 }
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, after: unknown, _l: number, filter: { source_id?: string } = {}) =>
+      Promise.resolve(!filter.source_id ? sourcePage : after === 'scan-on' ? { ...sourcePage, rows: [expense], after: null } : { ...sourcePage, rows: [], after: 'scan-on' }))
+    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await button(wrapper, 'tabs.decisions').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'edit').trigger('click')
+    await flushPromises()
+    // Prázdná stránka s kurzorem: hledání pokračuje, dokud řádek nenajde.
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, 'scan-on', 1, { source_id: 'line:81' })
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.deductibleRange')
+    wrapper.unmount()
+  })
+
+  it('tells the decision row is missing from the draft source', async () => {
+    const row = { source_id: 'line:81', payload: { title: 'cost', evidence: 'Stored evidence', deductible_cents: -150 }, record_hash: 'a'.repeat(64) }
+    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, _a: unknown, _l: number, filter: { source_id?: string } = {}) =>
+      Promise.resolve(filter.source_id ? { ...sourcePage, rows: [], after: null } : sourcePage))
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await button(wrapper, 'tabs.decisions').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="decision-source-missing"]').exists()).toBe(false)
+    await button(wrapper, 'edit').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="decision-source-missing"]').text()).toBe('nonprofitTaxJ6.decisionSourceMissing')
     wrapper.unmount()
   })
 

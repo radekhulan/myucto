@@ -14,7 +14,8 @@ use PDO;
  * a vrátí kurzor, od kterého se pokračuje; stránka proto může mít méně řádků než limit i s dalším kurzorem.
  * Bez filtru jde touž cestou stránka pracovní plochy: každý řádek nese na stránce všechna svá zjištění.
  * Zjištění bez vlastního řádku v chunku (např. nejednoznačný zápis fondu, který řádkem podkladu není) patří
- * k období, ne k řádku: filtr je nezahodí a vrátí je jednou, na stránce, která chunk dočte.
+ * k období, ne k řádku: filtr je nezahodí a vrátí je právě jednou, za řádky svého chunku. Počítají se do limitu
+ * stránky stejně jako řádky, takže řídký filtr přes mnoho chunků nevrátí neomezeně mnoho zjištění.
  */
 final readonly class J6SourceFilterScan
 {
@@ -41,13 +42,11 @@ final readonly class J6SourceFilterScan
         $after = $position['after_ordinal'];
         $offset = $position['row_offset'];
         $rows = $findings = [];
-        $read = 0;
+        $read = $items = 0;
         while (true) {
             $page = $chunk($after);
             ++$read;
             $pageRows = $page['rows'];
-            if ($offset > count($pageRows)) throw new \InvalidArgumentException('Page offset is invalid.');
-            $decided = $filter->decided === null ? [] : $this->decided($supplierId, (int) $draftId, array_slice($pageRows, $offset));
             $rowLines = [];
             foreach ($pageRows as $row) if ($row['line_id'] !== null) $rowLines[$row['line_id']] = true;
             $lineFindings = $periodFindings = [];
@@ -56,20 +55,27 @@ final readonly class J6SourceFilterScan
                 if ($line !== null && isset($rowLines[$line])) $lineFindings[$line][] = $finding;
                 else $periodFindings[] = $finding;
             }
-            for ($index = $offset, $count = count($pageRows); $index < $count; ++$index) {
-                $row = $pageRows[$index];
-                if (!$filter->matches($row, isset($decided[$row['id']]))) continue;
-                $rows[] = $row;
-                foreach ($lineFindings[$row['line_id']] ?? [] as $finding) $findings[] = $finding;
-                if (count($rows) < $limit) continue;
+            // Pozice v chunku: nejdřív řádky, za nimi zjištění bez řádku. Obojí je položka stránky (do limitu),
+            // zjištění řádku jdou s ním navíc. Kurzor tak umí skončit i uprostřed zjištění bez řádku.
+            $rowCount = count($pageRows);
+            $total = $rowCount + count($periodFindings);
+            if ($offset > $total) throw new \InvalidArgumentException('Page offset is invalid.');
+            $decided = $filter->decided === null || $offset >= $rowCount ? [] : $this->decided($supplierId, (int) $draftId, array_slice($pageRows, $offset));
+            for ($index = $offset; $index < $total; ++$index) {
+                if ($index < $rowCount) {
+                    $row = $pageRows[$index];
+                    if (!$filter->matches($row, isset($decided[$row['id']]))) continue;
+                    $rows[] = $row;
+                    foreach ($lineFindings[$row['line_id']] ?? [] as $finding) $findings[] = $finding;
+                } else {
+                    $findings[] = $periodFindings[$index - $rowCount];
+                }
+                if (++$items < $limit) continue;
                 // Plná stránka končí hned: kurzor ukazuje na další nepřečtenou pozici (následná stránka může být prázdná).
-                if ($index + 1 < $count) return ['rows' => $rows, 'findings' => $findings, 'next' => ['after_ordinal' => $after, 'row_offset' => $index + 1]];
-                array_push($findings, ...$periodFindings);
+                if ($index + 1 < $total) return ['rows' => $rows, 'findings' => $findings, 'next' => ['after_ordinal' => $after, 'row_offset' => $index + 1]];
                 return ['rows' => $rows, 'findings' => $findings,
                     'next' => $page['next_cursor'] === null ? null : ['after_ordinal' => $page['next_cursor'], 'row_offset' => 0]];
             }
-            // Chunk je dočtený (na této stránce, ne na předchozí přerušené limitem): jeho zjištění bez řádku jednou.
-            array_push($findings, ...$periodFindings);
             if ($page['next_cursor'] === null) return ['rows' => $rows, 'findings' => $findings, 'next' => null];
             $after = $page['next_cursor'];
             $offset = 0;
@@ -81,6 +87,11 @@ final readonly class J6SourceFilterScan
      * Zvolený účet a všechny jeho analytiky podle stromu účtového rozvrhu firmy (`parent_id`). Kód analytiky
      * není vázaný na kód syntetiky (501.100 i 501100), proto rozhoduje vazba na nadřazený účet, ne prefix kódu.
      * Zvolený účet patří do výběru vždy, i když v rozvrhu už není (řádky snímku ho nesou dál).
+     * `parent_id` plní všechny cesty, které analytiku zakládají: ruční založení (parent povinný), import osnovy CSV
+     * (sloupec nadřízeného účtu), převody MoneyS3/Pohoda/Premier/STEREO přes ChartAccountCreator::createAnalytic,
+     * ABRA (bez syntetiky analytiku odmítne), převod MyÚčta (přemapuje FK fk_coa_parent) i automatické analytiky
+     * banky, pokladny a karet. Náhradní shoda podle prefixu kódu proto není potřeba a byla by nejednoznačná
+     * (501 vs. 5011 jiné syntetiky).
      *
      * @return list<int>
      */

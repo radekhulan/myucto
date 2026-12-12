@@ -80,11 +80,14 @@ final class J6SourceFilterScanTest extends TestCase
         $scan = new J6SourceFilterScan($this->db);
         $page = $scan->scan($reader, $filter, self::NO_SUPPLIER, null, ['after_ordinal' => -1, 'row_offset' => 0], 1);
         self::assertSame([['line:1'], 1, ['after_ordinal' => -1, 'row_offset' => 1], []], [array_column($page['rows'], 'id'), $reads, $page['next'], $page['findings']]);
-        // Zbytek prvního chunku nic nemá: stránka dočte chunk (jeho zjištění období) a pokračuje k další shodě.
+        // Zbytek prvního chunku nemá shodu, za jeho řádky je zjištění období: to je položka stránky a plní limit.
         $reads = 0;
         $page = $scan->scan($reader, $filter, self::NO_SUPPLIER, null, $page['next'], 1);
-        self::assertSame([['line:11'], 4, ['after_ordinal' => 2, 'row_offset' => 2]], [array_column($page['rows'], 'id'), $reads, $page['next']]);
-        self::assertSame([['line_id' => null, 'code' => 'period_level']], $page['findings']);
+        self::assertSame([[], 1, ['after_ordinal' => 0, 'row_offset' => 0], [['line_id' => null, 'code' => 'period_level']]],
+            [$page['rows'], $reads, $page['next'], $page['findings']]);
+        $reads = 0;
+        $page = $scan->scan($reader, $filter, self::NO_SUPPLIER, null, $page['next'], 1);
+        self::assertSame([['line:11'], 3, ['after_ordinal' => 2, 'row_offset' => 2], []], [array_column($page['rows'], 'id'), $reads, $page['next'], $page['findings']]);
         // Shoda na posledním řádku chunku: kurzor ukazuje na začátek dalšího chunku, poslední chunk vrací null.
         $last = $this->chunks(2, 3, [[0, 2]]);
         $reads = 0;
@@ -93,6 +96,38 @@ final class J6SourceFilterScanTest extends TestCase
         self::assertSame([['line:3'], 1, ['after_ordinal' => 0, 'row_offset' => 0]], [array_column($page['rows'], 'id'), $reads, $page['next']]);
         $page = $scan->scan($this->reader($last), $filter, self::NO_SUPPLIER, null, $page['next'], 1);
         self::assertSame([[], null], [$page['rows'], $page['next']]);
+    }
+
+    /**
+     * Zjištění bez řádku jsou položky stránky: řídký filtr přes víc chunků s mnoha zjištěními období nevrátí
+     * stránku větší než limit (řádky + zjištění bez řádku) a průchod vrátí každé právě jednou, v pořadí.
+     */
+    public function testRowlessFindingsCountTowardsThePageLimit(): void
+    {
+        $chunks = $this->chunks(4, 3, [[2, 1]]);
+        $expected = [];
+        foreach ($chunks as $ordinal => &$chunk) {
+            for ($n = 0; $n < 5; ++$n) $chunk['findings'][] = $expected[] = ['line_id' => $n % 2 === 0 ? null : 900 + $n, 'code' => 'period_' . $ordinal . '_' . $n];
+        }
+        unset($chunk);
+        $scan = new J6SourceFilterScan($this->db);
+        foreach ([['account_id' => '8'], ['account_id' => '7']] as $query) {
+            $filter = J6SourceFilter::fromQuery($query, false);
+            $position = ['after_ordinal' => -1, 'row_offset' => 0];
+            $rows = $findings = [];
+            $calls = 0;
+            do {
+                $page = $scan->scan($this->reader($chunks), $filter, self::NO_SUPPLIER, null, $position, 3);
+                self::assertLessThanOrEqual(3, count($page['rows']) + count($page['findings']), json_encode($query));
+                array_push($rows, ...$page['rows']);
+                array_push($findings, ...$page['findings']);
+                $position = $page['next'];
+                self::assertLessThan(50, ++$calls);
+            } while ($position !== null);
+            self::assertSame($expected, $findings, 'Každé zjištění bez řádku právě jednou: ' . json_encode($query));
+            self::assertSame($query['account_id'] === '7' ? ['line:8'] : [], array_column($rows, 'id'));
+            self::assertGreaterThanOrEqual(7, $calls);
+        }
     }
 
     /** Účet vybírá i své analytiky (rodinu dosadí průchod); bez rodiny jen přesné id. */

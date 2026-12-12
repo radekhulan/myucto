@@ -23,6 +23,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
@@ -46,10 +47,17 @@ final class J6NonprofitTaxAction
         'funding-pools' => 'patchFundingPools', 'funding-links' => 'patchFundingLinks'];
     /** Sloupce stránky kolekce s identifikátory řádků deníku, ke kterým odpověď přidá mapu `lines`. */
     private const COLLECTION_LINES = ['decisions' => ['source_id'], 'funding-pools' => ['anchor'], 'funding-links' => ['source_id', 'cost_id']];
-    /** Stránky náhledu, ke kterým odpověď přidá mapu `lines` (sloupce LINE_COLUMNS). */
-    private const PREVIEW_LINE_KINDS = ['decision', 'usage', 'funding_reference', 'funding_history'];
-    /** Sloupce stránek náhledu a zmrazeného posouzení s identifikátory řádků deníku. */
-    private const LINE_COLUMNS = ['anchor', 'member_id', 'source_id', 'cost_id'];
+    /**
+     * Stránky náhledu a zmrazeného posouzení s mapou `lines` a jejich sloupce s identifikátory řádků deníku:
+     * rozhodnutí (zdroj, fond, člen, vazba), pokrytí (zdroj), čerpání a historie fondu (kotva, člen) a reference
+     * financování (řádek podkladu dřívějšího období, `id`).
+     */
+    private const LINE_COLUMNS = ['decision' => ['source_id', 'anchor', 'member_id', 'cost_id'], 'coverage' => ['source_id'],
+        'usage' => ['anchor', 'member_id'], 'funding_history' => ['anchor', 'member_id'], 'funding_reference' => ['id']];
+    /** Stránky náhledu s mapou `assessments` a sloupec s id posouzení dřívějšího období (zmrazené stránky tyto druhy nevystavují). */
+    private const ASSESSMENT_COLUMNS = ['funding_reference' => 'reference_assessment_id', 'funding_history' => 'assessment_id'];
+    /** Zmrazené stránky s mapou `lines` (jen relace). */
+    private const FROZEN_LINE_KINDS = ['decision', 'coverage', 'usage'];
     private const PREVIEW_KINDS = ['decision', 'result', 'coverage', 'usage', 'funding_reference', 'funding_history', 'activity'];
 
     public function __construct(
@@ -70,6 +78,7 @@ final class J6NonprofitTaxAction
         private readonly J6CurrentProviderFactory $current,
         private readonly J6SourcePageContext $sourceContext,
         private readonly J6SourceFilterScan $filterScan,
+        private readonly J6ReceiptCandidates $receiptCandidates,
     ) {}
 
     public function source(Request $request, Response $response, array $args): Response
@@ -245,6 +254,29 @@ final class J6NonprofitTaxAction
         });
     }
 
+    /**
+     * Řádky deníku, které server přijme jako `facts.receipt.line_id` u řádku podkladu `source_id` (zúčtování z fondu,
+     * úbytek fondu): výběr místo číselného pole v editoru rozhodnutí. Pravidlo je strážce volby daru (jako při
+     * potvrzení); volitelný `title` je titul rozhodnutí (u daru se vyřadí příděl ze zisku). Kurzor je vázaný na řádek,
+     * titul i velikost stránky.
+     */
+    public function receiptCandidates(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $draft = $this->draft($request, $supplier, $args);
+            $query = $request->getQueryParams();
+            $sourceId = $query['source_id'] ?? null;
+            if (!is_string($sourceId) || preg_match('/^line:[1-9][0-9]{0,18}$/D', $sourceId) !== 1) throw new \InvalidArgumentException('Source id is invalid.');
+            $title = $this->filter($query, 'title', '/^[a-z_]{1,64}$/D');
+            $limit = $this->limit($request, 100);
+            $binding = $this->binding($request, $draft, 'draft', 'receipt_candidates', $limit) + ['source_id' => $sourceId, 'title' => $title];
+            $position = $this->after($request, $binding) ?? 0;
+            if (!is_int($position) || $position < 0) throw new \InvalidArgumentException('Receipt candidate cursor is invalid.');
+            $page = $this->receiptCandidates->page($this->context($request, $draft), $sourceId, $title, $position, $limit);
+            return ['rows' => $page['rows'], 'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
+        });
+    }
+
     public function collection(Request $request, Response $response, array $args): Response
     {
         return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
@@ -325,7 +357,9 @@ final class J6NonprofitTaxAction
             return ['kind' => $kind, 'rows' => $rows,
                 'next_page' => count($page['rows']) > $offset + 100 ? $pageNo + 1
                     : ($page['next_page'] === null ? null : $page['next_page'] * 5)]
-                + (in_array($kind, self::PREVIEW_LINE_KINDS, true) ? ['lines' => $this->lines($supplier, $rows, self::LINE_COLUMNS)] : []);
+                + (isset(self::LINE_COLUMNS[$kind]) ? ['lines' => $this->lines($supplier, $rows, self::LINE_COLUMNS[$kind])] : [])
+                + (isset(self::ASSESSMENT_COLUMNS[$kind]) ? ['assessments' => $this->sourceContext->forAssessments($supplier,
+                    array_map(static fn (array $row): mixed => $row[self::ASSESSMENT_COLUMNS[$kind]] ?? null, $rows))] : []);
         });
     }
 
@@ -438,8 +472,11 @@ final class J6NonprofitTaxAction
             $out = $this->sourceSlice($page, $position, $limit, $binding);
             if ($kind !== 'source') unset($out['findings']);
             // Ověřená zmrazená stránka zůstává beze změny; mapa řádků deníku jde vedle ní ze současného deníku.
-            // Jen relaci (plocha J6) a tokenu, který jedná jako relace: veřejné API deník nevystavuje a rozšíření kontraktu tokenu rozhoduje maintainer.
-            if (RequestAuthorization::actsAsSession($request) && in_array($kind, ['decision', 'usage'], true)) $out['lines'] = $this->lines($supplier, $out['rows'], self::LINE_COLUMNS);
+            // Jen přihlášené relaci (plocha J6), žádnému tokenu ani se system_write: veřejné API deník nevystavuje
+            // a rozšíření kontraktu tokenu rozhoduje maintainer.
+            if (RequestAuthorization::actsAsSession($request) && !RequestAuthorization::isBearerAuth($request) && in_array($kind, self::FROZEN_LINE_KINDS, true)) {
+                $out['lines'] = $this->lines($supplier, $out['rows'], self::LINE_COLUMNS[$kind]);
+            }
             return ($kind === 'source' ? [] : ['kind' => $kind]) + $out;
         });
     }

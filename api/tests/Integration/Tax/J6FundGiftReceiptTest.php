@@ -1490,6 +1490,71 @@ final class J6FundGiftReceiptTest extends TestCase
             [$this->releaseDecision($release, $allocation, true, [], 'Syntetické tvrzení o daru')]));
     }
 
+    /**
+     * Výběr řádku přijetí v editoru rozhodnutí (J6ReceiptCandidates) nabídne přesně řádky, které potvrzení přijme:
+     * přijetí téže analytiky fondu nejpozději v den zúčtování, ze kterého zbývá aspoň částka zúčtování, ne jinou analytiku,
+     * pozdější období, stornované přijetí, cizí firmu ani (u daru) příděl ze zisku. Zbývající částka odečte čerpání potvrzených ostatních období.
+     */
+    public function testReceiptCandidatesAreExactlyTheReceiptsConfirmationAccepts(): void
+    {
+        foreach (['911100' => 'Syntetický fond A', '911200' => 'Syntetický fond B'] as $code => $name) {
+            $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,'equity')")
+                ->execute([$this->supplier, $code, $name]);
+        }
+        $own = $this->post('2025-02-01', [['221', 'debit', '1000.00'], ['911100', 'credit', '1000.00']]);
+        $other = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911200', 'credit', '500.00']]);
+        $profit = $this->post('2025-04-01', [['931', 'debit', '400.00'], ['911100', 'credit', '400.00']]);
+        $small = $this->fundLineOf($this->entryOf($this->post('2025-04-02', [['221', 'debit', '100.00'], ['911100', 'credit', '100.00']])), 'credit');
+        $voided = $this->fundLineOf($this->entryOf($this->post('2025-04-03', [['221', 'debit', '900.00'], ['911100', 'credit', '900.00']])), 'credit');
+        $reversal = $this->fundLineOf($this->entryOf($this->post('2025-04-04', [['221', 'credit', '900.00'], ['911100', 'debit', '900.00']])), 'debit');
+        $this->reverse($voided, $reversal);
+        $own = $this->fundLineOf($this->entryOf($own), 'credit');
+        $other = $this->fundLineOf($this->entryOf($other), 'credit');
+        $profit = $this->fundLineOf($this->entryOf($profit), 'credit');
+        $earlier = $this->lineOf($this->entryOf($this->post('2025-06-01', [['911100', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($own, false), $this->receiptDecision($other, false), $this->receiptDecision($small, false),
+            $this->receiptDecision($voided, false), $this->receiptDecision($reversal, false), $this->releaseDecision($earlier, $own, false)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911100', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $later = $this->fundLineOf($this->entryOf($this->post('2026-06-01', [['221', 'debit', '500.00'], ['911100', 'credit', '500.00']])), 'credit');
+        $foreign = $this->createIsolatedSupplier($this->pdo, $this->supplier);
+        $foreignPeriod = $this->container->get(AccountingPeriodRepository::class)->create($foreign, 2026, '2026-01-01', '2026-12-31');
+        $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,'911100','Cizí fond','equity')")->execute([$foreign]);
+        $foreignAccount = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,description,posted_at) VALUES(?,?,'2026-01-10','CIZI-F','manual','Cizí dar',NOW())")
+            ->execute([$foreign, $foreignPeriod]);
+        $this->pdo->prepare("INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES(?,?,1,?,'credit','900.00')")
+            ->execute([$foreign, (int) $this->pdo->lastInsertId(), $foreignAccount]);
+        $foreignLine = (int) $this->pdo->lastInsertId();
+
+        $ids = fn (array $page): array => array_column($page['rows'], 'line_id');
+        $gift = $this->receiptCandidates(2026, $release, 'gift');
+        self::assertSame([$own], $ids($gift), 'Dar čerpá jen přijetí téže analytiky do dne zúčtování, ne příděl ze zisku.');
+        self::assertSame(['id' => 'line:' . $own, 'line_id' => $own, 'date' => '2025-02-01', 'account_code' => '911100', 'amount_cents' => 100000,
+            'period_id' => $this->periods[2025], 'fiscal_year' => 2025, 'confirmed' => true, 'from_profit' => false, 'remaining_cents' => 80000],
+            array_intersect_key($gift['rows'][0], array_flip(['id', 'line_id', 'date', 'account_code', 'amount_cents', 'period_id', 'fiscal_year',
+                'confirmed', 'from_profit', 'remaining_cents'])));
+        self::assertNull($gift['next']);
+        self::assertSame([$own, $profit], $ids($this->receiptCandidates(2026, $release, null)), 'Bez titulu daru je příděl ze zisku přijatelný.');
+        self::assertTrue($this->receiptCandidates(2026, $release, null)['rows'][1]['from_profit']);
+
+        // Potvrzení přijme právě nabídnuté řádky a ostatní odmítne.
+        foreach ([[$other, 'stejného analytického účtu fondu'], [$later, 'nejpozději v den zúčtování'], [$profit, 'přídělem ze zisku'], [$small, 'přesahují částku přijetí'], [$voided, 'Stornované přijetí'],
+            [$foreignLine, 'kreditní řádek fondu']] as $index => [$line, $message]) {
+            $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp',
+                [$this->releaseDecision($release, $line, false), $this->receiptDecision($later, false)], 'candidate-' . $index), $message);
+        }
+        $this->confirm(2026, 'broad_vpp', [$this->releaseDecision($release, $own, false), $this->receiptDecision($later, false)], 'candidate-own');
+
+        // Úbytek fondu: přijetí téže analytiky do dne úbytku (i pozdější přijetí roku 2026), bez přídělu ze zisku.
+        $decrease = $this->fundLineOf($this->entryOf($this->post('2026-07-01', [['911100', 'debit', '100.00'], ['221', 'credit', '100.00']])), 'debit');
+        $returned = $this->receiptCandidates(2026, $decrease, 'gift_returned');
+        self::assertSame([$own, $small, $later], $ids($returned));
+        self::assertSame([80000, 10000, 50000], array_column($returned['rows'], 'remaining_cents'), 'Zbývá přijetí bez čerpání potvrzených ostatních období.');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->receiptCandidates(2026, $later, null),
+            'patří jen k zúčtování fondu');
+        $this->expectFailure('nonprofit_tax_source_not_found', fn () => $this->receiptCandidates(2026, $foreignLine, null));
+    }
+
     public function testManualReleaseCannotReferenceAFutureReceipt(): void
     {
         $receipt = $this->receive('2026-03-01', '1000.00');
@@ -3051,6 +3116,17 @@ final class J6FundGiftReceiptTest extends TestCase
         $container->set(J6RevisionRules::class, new J6RevisionRules($this->db, $container->get(NonprofitTaxSnapshotBatchReader::class),
             $container->get(NonprofitTaxSnapshotManifestRepository::class), J6SourceRules::BASE));
         return $container;
+    }
+
+    /** @return array{rows: list<array<string,mixed>>, next: ?int} kandidáti na řádek přijetí pro řádek podkladu konceptu roku */
+    private function receiptCandidates(int $year, int $line, ?string $title): array
+    {
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $header = ['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE];
+        $draft = $drafts->openCurrent($this->supplier, $this->periods[$year], $header, null, $this->actor);
+        $draft = $drafts->resetCurrent($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $header, null, $this->actor);
+        return $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class)->page(new J6DraftContext($this->supplier,
+            $this->periods[$year], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']), 'line:' . $line, $title, 0, 100);
     }
 
     private function receive(string $date, string $amount): int

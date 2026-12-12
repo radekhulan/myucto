@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6AssessmentSummary, J6FrozenKind, J6LineContext } from '@/api/nonprofitTaxJ6Types'
+import type { J6AssessmentSummary, J6AssessmentRef, J6FrozenKind, J6LineContext } from '@/api/nonprofitTaxJ6Types'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceTable from './J6SourceTable.vue'
@@ -25,6 +25,7 @@ const section = ref<Section>('source')
 const rows = ref<Record<string, unknown>[]>([])
 /** Kontext řádků deníku zmrazené stránky (jen pro přihlášenou relaci; veřejné API ho neposílá). */
 const lines = ref<Record<string, J6LineContext>>({})
+const assessments = ref<Record<string, J6AssessmentRef>>({})
 const after = ref<string | null>(null)
 const cursor = ref<string | null>(null)
 const back = ref<(string | null)[]>([])
@@ -40,6 +41,7 @@ async function loadPage(position: string | null) {
     if (current !== ticket) return
     rows.value = page.rows
     lines.value = contextMap(page.lines)
+    assessments.value = contextMap(page.assessments)
     after.value = page.after
     cursor.value = position
   } catch (value) { if (current === ticket) emit('failed', value) }
@@ -89,7 +91,7 @@ onMounted(() => {
     </nav>
     <J6SourceTable v-if="section === 'source'" :supplier-id="supplierId" :period-id="periodId" :assessment-id="assessmentId" :as-of="asOf" @failed="(value: unknown) => emit('failed', value)" />
     <template v-else>
-      <J6PreviewTables :kind="section" :rows="rows" :activity-kinds="activityKinds" :lines="lines" />
+      <J6PreviewTables :kind="section" :rows="rows" :activity-kinds="activityKinds" :lines="lines" :assessments="assessments" />
       <div class="flex flex-wrap gap-2">
         <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!back.length" @click="previousPage"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button>
         <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!after" @click="nextPage"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button>

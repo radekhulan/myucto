@@ -125,7 +125,33 @@ export interface J6SourceFilter {
   kind?: J6SourceRow['kind']
   activity_kind_id?: number
   decided?: 'yes' | 'no'
+  /** Jeden řádek podkladu podle `id` (`line:<id>`); hledá se průchodem celého snímku jako ostatní filtry. */
+  source_id?: string
 }
+/** Řádek deníku, na který se smí odkazovat `facts.receipt.line_id`; nabízí ho server stejným pravidlem, jakým ho potvrzení ověří. */
+export interface J6ReceiptCandidate {
+  id: string
+  line_id: number
+  date: string
+  entry_id: number
+  document_no: string | null
+  description: string | null
+  partner: string | null
+  account_id: number
+  account_code: string
+  account_name: string
+  amount_cents: number
+  period_id: number
+  fiscal_year: number
+  /** false u daru = přijetí neposoudila potvrzená revize; rozhodnutí pak potřebuje doložení `treatment_evidence`. */
+  confirmed: boolean
+  /** Řádek vznikl přídělem ze zisku (u daru a úbytku fondu se nenabízí). */
+  from_profit: boolean
+  /** Částka přijetí bez čerpání a úbytků platných revizí ostatních období. */
+  remaining_cents: number
+}
+/** Stránka může mít méně řádků než limit a přesto neprázdné `after`. */
+export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */
 export interface J6SourceFindingGroup { account_id: number; account_code: string; account_name: string | null; code: J6FindingCode; line_count: number }
 export interface J6SourceFindingSummary { source: J6CurrentSourceHeader; line_count: number; groups: J6SourceFindingGroup[] }
@@ -213,7 +239,7 @@ export interface J6MemberRow { member_id: string }
 /** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
 export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null }
 /** Stránka kolekce konceptu; `lines` popisuje řádky deníku zmíněné na stránce (PHP prázdnou mapu posílá jako []). */
-export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; lines?: Record<string, J6LineContext> | [] }
+export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 
 export interface J6PatchRequest<TUpsert, TDelete> { expected_revision: number; upserts: TUpsert[]; deletes: TDelete[] }
 export interface J6PreviewReceipt {
@@ -226,7 +252,9 @@ export interface J6PreviewReceipt {
   preview_token: string
   expires_in: 900
 }
-export interface J6PreviewPage { kind: J6PreviewKind; rows: Record<string, unknown>[]; next_page: number | null; lines?: Record<string, J6LineContext> | [] }
+/** Posouzení jiného roku, na které odkazuje stránka financování (mapa `assessments` vedle řádků). */
+export interface J6AssessmentRef { period_id: number; fiscal_year: number; revision_no: number; status: string }
+export interface J6PreviewPage { kind: J6PreviewKind; rows: Record<string, unknown>[]; next_page: number | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 /** Řádek výsledku (J6AuthoritativeCalculator::finishRow): řádek podkladu s rozhodnutím a dopadem do základu daně. */
 export interface J6ResultRow extends J6SourceRow {
   decision: J6TaxDecision
@@ -349,7 +377,7 @@ export type J6DocumentFormat = 'pdf' | 'xlsx'
 export interface J6FrozenSourcePage { rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
 /** Podklad potvrzeného posouzení pro pracovní plochu: tytéž řádky jako veřejná stránka a k nim kontext. */
 export interface J6AssessmentSourcePage extends J6FrozenSourcePage, J6SourcePageContext {}
-export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<string, unknown>[]; after: string | null; lines?: Record<string, J6LineContext> | [] }
+export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<string, unknown>[]; after: string | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 
 /** Postavení vynechte, je-li potvrzený právní profil DPPO: server ho převezme a připne revizi. */
 export interface J6DraftOpenRequest { profile?: J6Profile; method?: J6Method }

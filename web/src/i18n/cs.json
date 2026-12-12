@@ -48099,7 +48099,8 @@
       "addCohort": "Přidat skupinu činnosti",
       "removeCohort": "Odebrat skupinu činnosti",
       "cohortKeyMissing": "Skupina činnosti s doložením musí mít klíč.",
-      "cohortKeyDuplicate": "Dvě skupiny činnosti mají stejný klíč; každá skupina musí mít vlastní."
+      "cohortKeyDuplicate": "Dvě skupiny činnosti mají stejný klíč; každá skupina musí mít vlastní.",
+      "cohortEvidenceMissing": "Skupina činnosti musí mít doložení (např. ceník nebo usnesení)."
     },
     "previewColumns": {
       "date": "Datum",
@@ -48129,6 +48130,10 @@
       "resultHash": "Otisk výsledku",
       "decisionHash": "Otisk rozhodnutí",
       "coverageHash": "Otisk pokrytí",
+      "proven": "doloženo",
+      "notProven": "chybí",
+      "assessmentRef": "{year}, revize {revision}",
+      "assessmentUnknown": "posouzení jiného roku",
       "record": "Záznam",
       "subject": "Předmět",
       "evidence": "Důkaz",
@@ -48150,6 +48155,16 @@
       "decision_record_count": "žádné rozhodnutí | 1 rozhodnutí | {count} rozhodnutí | {count} rozhodnutí",
       "activity_group_count": "žádná skupina činností | 1 skupina činností | {count} skupiny činností | {count} skupin činností",
       "funding_usage_count": "žádné čerpání zdrojů | 1 čerpání zdrojů | {count} čerpání zdrojů | {count} čerpání zdrojů"
+    },
+    "decisionSourceMissing": "Řádek rozhodnutí v podkladech konceptu není. Rozhodnutí odstraňte, nebo koncept obnovte z aktuálního deníku.",
+    "receiptPicker": {
+      "remaining": "zbývá {amount}",
+      "more": "Načíst další řádky",
+      "empty": "Žádný řádek deníku tomuto zúčtování nevyhovuje. Zkontrolujte titul rozhodnutí a zaúčtování přijetí na fond.",
+      "unlisted": "Uložený řádek (už nevyhovuje)",
+      "unlistedHint": "Uložený řádek přijetí už nevyhovuje pravidlům potvrzení (jiný účet fondu, pozdější datum, vyčerpaná částka nebo storno). Vyberte jiný řádek.",
+      "unconfirmed": "Přijetí neposoudila potvrzená revize. Doložte, jak se s darem v roce přijetí naložilo.",
+      "fromProfit": "Řádek vznikl přídělem ze zisku, nejde o dar."
     }
   },
   "propertyServiceLifecycle": {

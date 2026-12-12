@@ -96,6 +96,23 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
 })
 
 describe('J6 preview tables', () => {
+  it('shows coverage proof as a state with the full fingerprint as a hint and earlier assessments by year and revision', () => {
+    const hash = 'c'.repeat(64)
+    const coverage = mount(J6PreviewTables, { props: { kind: 'coverage', rows: [{ source_id: 'line:31', source_line_id: 31, source_row_hash: hash, decision_record_hash: hash, result_row_hash: hash, coverage_record_hash: '' }] as never,
+      lines: { 'line:31': { entry_id: 5, date: '2026-04-02', document_no: 'DOT-2026-7', description: 'Synthetic grant', partner: null } } } })
+    const cells = coverage.get('[data-test=preview-row-coverage]').findAll('td')
+    expect(cells[0]!.text()).toContain('DOT-2026-7 · Synthetic grant')
+    expect(cells[1]!.text()).toBe('nonprofitTaxJ6.previewColumns.proven')
+    expect(cells[1]!.attributes('title')).toBe(hash)
+    expect(cells[3]!.text()).toBe('nonprofitTaxJ6.previewColumns.notProven')
+    expect(coverage.text()).not.toContain('c'.repeat(12))
+    const history = mount(J6PreviewTables, { props: { kind: 'funding_history', rows: [{ anchor: 'line:31', member_id: 'line:31', assessment_id: 41, period_id: 6, current: true }] as never,
+      assessments: { 41: { period_id: 6, fiscal_year: 2025, revision_no: 2, status: 'confirmed' } } } })
+    const text = history.get('[data-test=preview-row-funding_history]').text()
+    expect(text).toContain('nonprofitTaxJ6.previewColumns.assessmentRef {"year":2025,"revision":2}')
+    expect(text).not.toContain('#41')
+  })
+
   it('translates the result row and shows its tax effect in CZK', () => {
     const w = mount(J6PreviewTables, { props: { kind: 'result', rows: [{ id: 'line:1', date: '2026-02-03', account_code: '604', kind: 'revenue',
       activity_kind_id: 77, amount_cents: 10000, decision: { title: 'business' }, classification: { regime: 'subject', method: 'return', legal_basis: 'zdp_18' },

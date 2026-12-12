@@ -69,6 +69,9 @@ const priorPeriods = computed(() => {
   const current = periods.value.find(period => period.id === props.periodId)
   return current ? periods.value.filter(period => period.ends_on < current.starts_on).sort((a, b) => b.starts_on.localeCompare(a.starts_on)) : []
 })
+// Příjem minulého roku mohl jít přes fond (druh přijetí), proto výběr z dřívějšího období druh nepředvyplňuje; platnost ověří náhled.
+const priorPick = computed(() => pickSpec.value ? { label: pickSpec.value.label, kind: null } : null)
+const priorEnd = computed(() => periods.value.find(period => period.id === pickPeriod.value)?.ends_on ?? null)
 async function choosePeriod(id: number | null) {
   const current = ++priorTicket
   pickPeriod.value = id
@@ -263,7 +266,7 @@ onMounted(() => { void load(null) })
       <J6SourceTable v-if="pickPeriod === null" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :pick="pickSpec" :url-sync="false" :as-of="asOf"
         @pick="picked" @cancel-pick="picking = null" @failed="(value: unknown) => emit('failed', value)" />
       <J6SourceTable v-else-if="priorAssessment" :key="'prior:' + priorAssessment" :supplier-id="supplierId" :period-id="pickPeriod" :assessment-id="priorAssessment"
-        :pick="pickSpec" :url-sync="false" @pick="picked" @cancel-pick="picking = null" @failed="(value: unknown) => emit('failed', value)" />
+        :pick="priorPick" :url-sync="false" :as-of="priorEnd" @pick="picked" @cancel-pick="picking = null" @failed="(value: unknown) => emit('failed', value)" />
       <div v-else-if="priorMissing" data-test="pick-prior-missing" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-600">
         <span>{{ t('nonprofitTaxJ6.funding.priorMissing') }}</span>
         <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="picking = null">

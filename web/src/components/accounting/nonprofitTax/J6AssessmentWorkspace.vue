@@ -19,11 +19,12 @@ import J6CarryProposals from './J6CarryProposals.vue'
 import J6DraftRestorePanel from './J6DraftRestorePanel.vue'
 import J6FundingPanel from './J6FundingPanel.vue'
 import J6PreviewTables from './J6PreviewTables.vue'
+import J6ReceiptPicker from './J6ReceiptPicker.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
 import { dateLabel, journalLineLabel, loadActivityKinds, methodLabel, regimeLabel, titleLabel } from './j6Labels'
-import { contextMap, type J6SourceView } from './j6SourceView'
+import { contextMap, sourceViews, type J6SourceView } from './j6SourceView'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
 const { t, te, locale } = useI18n()
@@ -88,6 +89,8 @@ const receiptRegime = ref<'' | 'subject' | 'out_of_scope'>('')
 const decisionSource = ref<J6SourceRow | null>(null)
 /** Řádek podkladu s kontextem dokladu, ke kterému se rozhodnutí píše (popis místo identifikátoru). */
 const decisionView = ref<J6SourceView | null>(null)
+/** Řádek rozhodnutí se hledal ve snímku konceptu a není v něm. */
+const decisionSourceMissing = ref(false)
 const deductibleAmount = ref('')
 const deductibleError = ref('')
 const deductibleErrorId = useId()
@@ -541,14 +544,43 @@ async function collectionPrevious() {
   if (cursor === undefined) return
   await loadCollection(active.value, cursor)
 }
+let decisionSourceTicket = 0
+/**
+ * Řádek podkladu rozhodnutí, který není na načtené stránce podkladů: načte ho filtr `source_id` (průchod snímku po dávkách).
+ * Bez něj by editor nevěděl o zúčtování fondu, úbytku ani rozsahu uznatelné části.
+ */
+async function loadDecisionSource(id: string, ticket: number) {
+  if (!draft.value) return
+  try {
+    let after: string | null = null
+    do {
+      const page = await nonprofitTaxJ6Api.draftSource(props.supplierId, props.periodId, draft.value.id, after, 1, { source_id: id })
+      if (ticket !== decisionSourceTicket || decision.value.source_id !== id) return
+      const view = sourceViews(page).find(candidate => candidate.row.id === id)
+      if (view) {
+        decisionSource.value = view.row
+        decisionView.value = view
+        if (receiptLine.value === '' && view.row.fund_release?.mode === 'capital') receiptLine.value = String(view.row.fund_release.receipt_line_id)
+        return
+      }
+      // Stejný kurzor znovu by znamenal zacyklení; řádek pak považovat za nenalezený.
+      after = page.after !== after ? page.after : null
+    } while (after)
+    decisionSourceMissing.value = true
+  } catch (value) { if (ticket === decisionSourceTicket) report(value) }
+}
 function editDecision(row: J6DecisionRow) {
   decision.value = { source_id: row.source_id, payload: { ...row.payload } }
   deductibleAmount.value = Number.isSafeInteger(row.payload.deductible_cents) ? centsText(row.payload.deductible_cents) : ''
   deductibleError.value = ''
   const { receipt, ...facts } = row.payload.facts ?? {}
   const reference = receipt !== null && typeof receipt === 'object' ? receipt : null
-  const source = sourceRows.value.find(candidate => candidate.id === row.source_id)
-  decisionView.value = sourceViewList.value.find(view => view.row.id === row.source_id) ?? null
+  const ticket = ++decisionSourceTicket
+  decisionSourceMissing.value = false
+  const view = sourceViewList.value.find(candidate => candidate.row.id === row.source_id) ?? null
+  const source = view?.row
+  decisionSource.value = source ?? null
+  decisionView.value = view
   receiptLine.value = reference?.line_id !== undefined ? String(reference.line_id)
     : source?.fund_release?.mode === 'capital' ? String(source.fund_release.receipt_line_id) : ''
   receiptEvidence.value = reference?.treatment_evidence ?? ''
@@ -558,6 +590,7 @@ function editDecision(row: J6DecisionRow) {
     type: typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string',
     value: String(value),
   }))
+  if (!source) void loadDecisionSource(row.source_id, ticket)
 }
 function assessSource(view: J6SourceView) {
   // Řádek už rozhodnutí má: otevřít ho k úpravě, ne prázdný formulář, který by uložením přepsal fakta a uznatelnou část.
@@ -568,6 +601,8 @@ function assessSource(view: J6SourceView) {
     return
   }
   const row = view.row
+  decisionSourceTicket++
+  decisionSourceMissing.value = false
   decisionSource.value = row
   decisionView.value = view
   decision.value = { source_id: row.id, payload: { title: '', evidence: '', final_regime: '', final_method: '' } }
@@ -621,11 +656,9 @@ function saveDecision() {
   // Odkaz na řádek fondu nese každé zúčtování fondu (i příděl ze zisku) a úbytek fondu z daru; doložení roku přijetí a test jen dar.
   const gift = payload.title.trim() === 'gift'
   const decrease = decisionSourceRow.value?.kind === 'fund_decrease'
-  if ((gift || decrease || decisionSourceRow.value?.fund_release) && (receiptLine.value.trim() || receiptEvidence.value.trim())) {
-    const match = /^(?:line:)?(\d+)$/.exec(receiptLine.value.trim())
-    const line = match ? Number(match[1]) : 0
+  if ((gift || decrease || decisionSourceRow.value?.fund_release) && (receiptLine.value || receiptEvidence.value.trim())) {
     payload.facts.receipt = {
-      ...(receiptLine.value.trim() ? { line_id: Number.isSafeInteger(line) ? line : 0 } : {}),
+      ...(receiptLine.value ? { line_id: Number(receiptLine.value) } : {}),
       ...(gift && receiptEvidence.value.trim() ? { treatment_evidence: receiptEvidence.value.trim() } : {}),
       ...(gift && receiptRegime.value ? { regime: receiptRegime.value } : {}),
     }
@@ -915,13 +948,19 @@ onMounted(() => {
           <div class="grid gap-3 md:grid-cols-2">
             <div :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.decisionSource') }}
               <p data-test="decision-source" class="mt-1 text-sm text-neutral-800">{{ decision.source_id ? sourceLabel(decision.source_id) : t('nonprofitTaxJ6.decisionSourceHint') }}</p>
+              <p v-if="decisionSourceMissing" data-test="decision-source-missing" class="mt-1 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionSourceMissing') }}</p>
             </div>
             <label :class="formLabel">{{ t('nonprofitTaxJ6.titleField') }}<input v-model="decision.payload.title" data-test="decision-title" :class="formInput" class="mt-1" /></label>
             <label :class="formLabel">{{ t('nonprofitTaxJ6.regime') }}<select v-model="decision.payload.final_regime" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.choose') }}</option><option v-for="value in ['subject','exempt','out_of_scope']" :key="value" :value="value">{{ regimeLabel(t, te, value) }}</option></select></label>
             <label :class="formLabel">{{ t('nonprofitTaxJ6.finalMethod') }}<select v-model="decision.payload.final_method" :class="formInput" class="mt-1"><option value="">{{ t('nonprofitTaxJ6.choose') }}</option><option v-for="value in finalMethods" :key="value" :value="value">{{ methodLabel(t, te, value) }}</option></select></label>
             <label :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<input v-model="decision.payload.legal_basis" maxlength="2000" :class="formInput" class="mt-1" /></label>
             <template v-if="decisionSourceRow?.fund_release || decisionSourceRow?.kind === 'fund_decrease' || receiptLine || receiptEvidence">
-              <label :class="formLabel">{{ t(decision.payload.title.trim() === 'gift' || !decisionSourceRow?.fund_release ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine') }}<input v-model="receiptLine" inputmode="numeric" data-test="receipt-line" :readonly="decisionSourceRow?.fund_release?.mode === 'capital' && !decisionSourceRow.fund_release.receipt_carried && receiptLine !== ''" :class="formInput" class="mt-1" /></label>
+              <J6ReceiptPicker v-if="draft && (decisionSourceRow?.fund_release || decisionSourceRow?.kind === 'fund_decrease')" v-model="receiptLine"
+                :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id" :source-id="decision.source_id" :title="decision.payload.title"
+                :label="t(decision.payload.title.trim() === 'gift' || !decisionSourceRow?.fund_release ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine')"
+                :locked="decisionSourceRow?.fund_release?.mode === 'capital' && !decisionSourceRow.fund_release.receipt_carried && receiptLine !== ''"
+                :disabled="!editable" @failed="report" />
+              <p v-else-if="!decisionSourceRow && !decisionSourceMissing" data-test="receipt-source-loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
               <label v-if="decision.payload.title.trim() === 'gift'" :class="formLabel">{{ t(reversalRow ? 'nonprofitTaxJ6.reversedReleaseRegime' : 'nonprofitTaxJ6.receiptRegime') }}<select v-model="receiptRegime" data-test="receipt-regime" :class="formInput" class="mt-1"><option v-if="reversalRow" value="" disabled>{{ t('nonprofitTaxJ6.choose') }}</option><option :value="reversalRow ? 'subject' : ''">{{ t(reversalRow ? 'nonprofitTaxJ6.reversedReleaseRegimeSubject' : 'nonprofitTaxJ6.receiptRegimeSubject') }}</option><option value="out_of_scope">{{ t('nonprofitTaxJ6.receiptRegimeOutOfScope') }}</option></select></label>
               <label v-if="decision.payload.title.trim() === 'gift'" :class="formLabel">{{ t('nonprofitTaxJ6.receiptTreatmentEvidence') }}<textarea v-model="receiptEvidence" rows="2" maxlength="2000" data-test="receipt-evidence" :class="formTextarea" class="mt-1" /></label>
               <p v-if="decisionSourceRow?.kind !== 'fund_decrease'" data-test="receipt-hint" class="text-sm text-neutral-600 md:col-span-2">{{ t('nonprofitTaxJ6.receiptHint') }}</p>
@@ -976,7 +1015,7 @@ onMounted(() => {
             <button v-for="kind in PREVIEW_KINDS" :key="kind" type="button" :data-test="'preview-kind-' + kind" :aria-current="previewKind === kind ? 'page' : undefined"
               class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm" :class="tabClass(previewKind === kind)" @click="selectPreviewKind(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
           </nav>
-          <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" :lines="contextMap(previewPage?.lines)" />
+          <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" :lines="contextMap(previewPage?.lines)" :assessments="contextMap(previewPage?.assessments)" />
           <div class="flex flex-wrap gap-2"><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPageNo === 0" @click="previewPageNo--; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPage?.next_page == null" @click="previewPageNo = previewPage?.next_page ?? previewPageNo; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
           <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || busy || sourceStale || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div></div>
         </template>

@@ -45378,7 +45378,8 @@
       "addCohort": "Add activity group",
       "removeCohort": "Remove activity group",
       "cohortKeyMissing": "An activity group with evidence needs a key.",
-      "cohortKeyDuplicate": "Two activity groups share a key; each group needs its own."
+      "cohortKeyDuplicate": "Two activity groups share a key; each group needs its own.",
+      "cohortEvidenceMissing": "An activity group needs evidence (for example a price list or a resolution)."
     },
     "previewColumns": {
       "date": "Date",
@@ -45408,6 +45409,10 @@
       "resultHash": "Result hash",
       "decisionHash": "Decision hash",
       "coverageHash": "Coverage hash",
+      "proven": "proven",
+      "notProven": "missing",
+      "assessmentRef": "{year}, revision {revision}",
+      "assessmentUnknown": "assessment of another year",
       "record": "Record",
       "subject": "Subject",
       "evidence": "Evidence",
@@ -45429,6 +45434,16 @@
       "decision_record_count": "no decisions | 1 decision | {count} decisions",
       "activity_group_count": "no activity groups | 1 activity group | {count} activity groups",
       "funding_usage_count": "no source drawdowns | 1 source drawdown | {count} source drawdowns"
+    },
+    "decisionSourceMissing": "The decision's row is not in the draft source. Remove the decision or restore the draft from the current journal.",
+    "receiptPicker": {
+      "remaining": "{amount} remaining",
+      "more": "Load more rows",
+      "empty": "No journal line fits this release. Check the decision title and the posting of the receipt to the fund.",
+      "unlisted": "Saved line (no longer valid)",
+      "unlistedHint": "The saved receipt line no longer meets the confirmation rules (different fund account, later date, used-up amount or reversal). Choose another line.",
+      "unconfirmed": "No confirmed revision assessed this receipt. Document how the gift was treated in the year of receipt.",
+      "fromProfit": "The line comes from a profit allocation, not a gift."
     }
   },
   "propertyPayments": {

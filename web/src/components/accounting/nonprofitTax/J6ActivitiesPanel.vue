@@ -15,7 +15,8 @@ import { activeKinds, activityKindLabel, loadActivityKinds } from './j6Labels'
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean }>()
 const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
 const { t } = useI18n()
-const PAGE_LIMIT = 100
+// Druhů činnosti má firma jednotky; strop serveru (500) načte všechny, aby výběr druhu znal uložený stav každého z nich.
+const PAGE_LIMIT = 500
 
 const rows = ref<J6ActivityRow[]>([])
 const after = ref<string | null>(null)
@@ -39,12 +40,16 @@ const choices = computed(() => {
 const cohortProblem = computed(() => {
   const keys = form.value.cohorts.filter(cohort => cohort.key.trim() || cohort.evidence.trim()).map(cohort => cohort.key.trim())
   if (keys.some(key => !key)) return 'cohortKeyMissing'
-  return new Set(keys).size !== keys.length ? 'cohortKeyDuplicate' : null
+  if (new Set(keys).size !== keys.length) return 'cohortKeyDuplicate'
+  // Kohorta bez doložení neprojde náhledem (NonprofitTaxRules::evidence); hlášku ukáže už formulář.
+  return form.value.cohorts.some(cohort => cohort.key.trim() && !cohort.evidence.trim()) ? 'cohortEvidenceMissing' : null
 })
 /** Výběr už doloženého druhu načte jeho uložený stav: uložení nahrazuje celý záznam, takže by jinak smazalo jeho skupiny. */
 function chooseKind(id: string) {
   const stored = rows.value.find(row => row.activity_kind_id === id)
   if (stored) edit(stored)
+  // Doložení a skupiny jiného, už uloženého druhu se na nový druh nepřenesou.
+  else if (rows.value.some(row => row.activity_kind_id === form.value.activity_kind_id)) form.value = { activity_kind_id: id, evidence: '', cohorts: [] }
   else form.value.activity_kind_id = id
 }
 function kindLabel(id: string): string {

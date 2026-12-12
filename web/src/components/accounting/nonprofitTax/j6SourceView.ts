@@ -62,7 +62,7 @@ export function sourceFilterFromQuery(query: LocationQuery, allowDecided: boolea
 /** URL s filtrem podkladů; ostatní parametry stránky zůstanou. */
 export function sourceFilterToQuery(query: LocationQuery, filter: J6SourceFilter): LocationQueryRaw {
   const next: LocationQueryRaw = { ...query }
-  for (const key of Object.keys(SOURCE_FILTER_QUERY) as (keyof J6SourceFilter)[]) {
+  for (const key of Object.keys(SOURCE_FILTER_QUERY) as (keyof typeof SOURCE_FILTER_QUERY)[]) {
     const value = filter[key]
     if (value === undefined || value === null) delete next[SOURCE_FILTER_QUERY[key]]
     else next[SOURCE_FILTER_QUERY[key]] = String(value)
@@ -71,5 +71,5 @@ export function sourceFilterToQuery(query: LocationQuery, filter: J6SourceFilter
 }
 
 export function sameSourceFilter(a: J6SourceFilter, b: J6SourceFilter): boolean {
-  return (Object.keys(SOURCE_FILTER_QUERY) as (keyof J6SourceFilter)[]).every(key => (a[key] ?? null) === (b[key] ?? null))
+  return (Object.keys(SOURCE_FILTER_QUERY) as (keyof typeof SOURCE_FILTER_QUERY)[]).every(key => (a[key] ?? null) === (b[key] ?? null))
 }
