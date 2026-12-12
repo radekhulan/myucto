@@ -20,6 +20,7 @@ const m = vi.hoisted(() => ({
   brandingWrite: true,
   invoiceDefaultsWrite: true,
   payrollModuleDisabled: false,
+  stockModuleDisabled: false,
 }))
 
 vi.mock('vue-router', () => ({
@@ -63,6 +64,7 @@ vi.mock('@/stores/auth', () => ({
     domainsFeatureEnabled: false,
     hasCommercialFeatures: true,
     get payrollModuleDisabled() { return m.payrollModuleDisabled },
+    get stockModuleDisabled() { return m.stockModuleDisabled },
     license: null,
     canRead: () => true,
     canWrite: (permission: string) => (permission !== 'settings.branding' || m.brandingWrite) && (permission !== 'settings.invoice_defaults' || m.invoiceDefaultsWrite),
@@ -100,6 +102,7 @@ beforeEach(() => {
   m.brandingWrite = true
   m.invoiceDefaultsWrite = true
   m.payrollModuleDisabled = false
+  m.stockModuleDisabled = false
   m.getSupplier.mockResolvedValue({ ...SUPPLIER })
   m.updateSupplier.mockImplementation(async payload => ({ ...SUPPLIER, ...payload }))
 })
@@ -113,6 +116,7 @@ describe('Nastavení — adresovatelné záložky', () => {
     const wrapper = await mountSettings('accounting')
     expect(activeTabLabel(wrapper)).toBe('settings.tab_accounting')
     expect(wrapper.text()).toContain('settings.payroll_enabled.label')
+    expect(wrapper.find('[data-test="settings-stock"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -128,6 +132,22 @@ describe('Nastavení — adresovatelné záložky', () => {
       await flushPromises()
       expect(m.updateSupplier).toHaveBeenCalledOnce()
       expect(m.updateSupplier.mock.calls[0]?.[0]).not.toHaveProperty('payroll_enabled')
+    } finally { wrapper.unmount() }
+  })
+
+  it('skryje sklad celé instance a při uložení vynechá skladová pole i ze staršího profilu', async () => {
+    m.stockModuleDisabled = true
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, stock_enabled: true, stock_auto_issue: true })
+    const wrapper = await mountSettings('accounting')
+    try {
+      expect(wrapper.find('[data-test="settings-stock"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('settings.accounting_enabled.label')
+      await wrapper.findAll('button').find(button => button.text() === 'settings.save_supplier')!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledOnce()
+      for (const field of ['stock_enabled', 'stock_auto_issue', 'stock_in_transit_from']) {
+        expect(m.updateSupplier.mock.calls[0]?.[0]).not.toHaveProperty(field)
+      }
     } finally { wrapper.unmount() }
   })
 

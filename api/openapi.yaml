@@ -338,11 +338,13 @@ tags:
     description: |
       Sklad (Epic Stock) — sklady, skladové karty, pohyby a stavy, skladové
       doklady (příjem/výdej/převod), inventury a skladové reporty. Tenant-scoped,
-      vyžaduje zapnutý skladový modul u dodavatele.
+      vyžaduje zapnutý skladový modul u dodavatele. Na instanci MyEET jsou
+      skladové endpointy nedostupné (404).
   - name: Eshop
     description: |
       E-shop / katalog zboží — číselníky (výrobci, štítky, poplatky, parametry),
       strom kategorií (i18n) a karta zboží (média, cenotvorba, dodavatelé, import).
+      Na instanci MyEET jsou endpointy skladového katalogu nedostupné (404).
   - name: PriceList
     description: |
       Ceník položek (služby, paušály) pro firmy bez skladového modulu — ceny po měnách

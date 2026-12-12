@@ -7,6 +7,7 @@ namespace MyInvoice\Action\PriceList;
 use DateTimeImmutable;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\PriceListItemRepository;
@@ -18,6 +19,7 @@ use MyInvoice\Service\Invoice\PriceListResolutionException;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\License\CommercialFeatureAccess;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -30,6 +32,7 @@ final class PriceListItemAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly CommercialFeatureAccess $commercialFeatures,
+        private readonly Config $config,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -461,7 +464,7 @@ final class PriceListItemAction
 
     private function unavailableForStock(int $supplierId, Response $response): ?Response
     {
-        if (!$this->commercialFeatures->isAvailable()) return null;
+        if (!StockInstanceAvailability::allows($this->config) || !$this->commercialFeatures->isAvailable()) return null;
 
         $stmt = $this->db->pdo()->prepare('SELECT stock_enabled FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);

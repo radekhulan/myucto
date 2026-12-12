@@ -637,9 +637,11 @@ async function saveSupplier() {
       } : {}),
       invoice_number_period: supplier.value.invoice_number_period,
       // Sklad (Epic SKLAD) — nezávislé na accounting_mode.
-      stock_enabled: supplier.value.stock_enabled ?? false,
-      stock_auto_issue: supplier.value.stock_auto_issue ?? true,
-      stock_in_transit_from: supplier.value.stock_in_transit_from ?? 'sent',
+      ...(!auth.stockModuleDisabled ? {
+        stock_enabled: supplier.value.stock_enabled ?? false,
+        stock_auto_issue: supplier.value.stock_auto_issue ?? true,
+        stock_in_transit_from: supplier.value.stock_in_transit_from ?? 'sent',
+      } : {}),
       ...(auth.canWrite('settings.branding') ? {
         invoice_pdf_monochrome: supplier.value.invoice_pdf_monochrome ?? false,
         invoice_pdf_show_issued_by: supplier.value.invoice_pdf_show_issued_by ?? false,
@@ -1690,7 +1692,7 @@ async function confirmTaxRepDelete() {
       <!-- Sklad (Epic SKLAD) — samostatný box, nezávislé na accounting_mode.
            Bez licence se NESKRÝVÁ, jen zamkne: schovaný přepínač vypadá jako
            chybějící funkce, ne jako funkce za licencí. -->
-      <section class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <section v-if="!auth.stockModuleDisabled" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm" data-test="settings-stock">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">
           {{ t('stock.settings.enable_label') }}
         </h2>

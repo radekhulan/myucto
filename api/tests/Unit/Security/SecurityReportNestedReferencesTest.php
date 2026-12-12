@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Security;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Repository\RecurringTemplateRepository;
@@ -49,7 +50,7 @@ final class SecurityReportNestedReferencesTest extends TestCase
         $db = $this->createStub(Connection::class);
         $db->method('pdo')->willReturn($pdo);
         $resolver = (new \ReflectionClass(PriceListItemResolver::class))->newInstanceWithoutConstructor();
-        $service = new RecurringPriceListService($resolver, $db);
+        $service = new RecurringPriceListService($resolver, $db, new Config([]));
         $this->expectException(PriceListResolutionException::class);
         $service->prepareForSave([
             ['price_list_item_id' => 2, 'catalog_policy' => 'fixed', 'catalog_price_source' => 'base'],

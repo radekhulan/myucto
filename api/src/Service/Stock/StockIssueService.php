@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Stock;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\StockDocumentRepository;
 use MyInvoice\Repository\WarehouseRepository;
@@ -42,6 +43,7 @@ final class StockIssueService
         private readonly StockCommitmentService $commitments,
         private readonly StockUnitConverter $units,
         private readonly \MyInvoice\Repository\StockTrackingRepository $tracking,
+        private readonly Config $config,
     ) {}
 
     /**
@@ -431,7 +433,7 @@ final class StockIssueService
     /** @return array{enabled:bool, autoIssue:bool} */
     private function supplierFlags(int $supplierId): array
     {
-        if (!$this->commercialFeatures->isAvailable()) {
+        if (!StockInstanceAvailability::allows($this->config) || !$this->commercialFeatures->isAvailable()) {
             return ['enabled' => false, 'autoIssue' => false];
         }
         $stmt = $this->db->pdo()->prepare(

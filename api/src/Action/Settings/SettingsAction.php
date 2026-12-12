@@ -49,6 +49,7 @@ use MyInvoice\Service\Supplier\SupplierResponseFields;
 use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -666,6 +667,12 @@ final class SettingsAction
                 return Json::error($response, 'payroll_module_unavailable', 'Modul Mzdy není na této instalaci dostupný.', 403);
             }
             unset($body['payroll_enabled']);
+        }
+        if (!StockInstanceAvailability::allows($this->config)) {
+            if (!empty($body['stock_enabled'])) {
+                return Json::error($response, 'stock_module_unavailable', 'Sklad není na této instalaci dostupný.', 403);
+            }
+            $body = array_diff_key($body, array_flip($stockOnlyFields));
         }
         $activatesPayroll = false;
         if (array_key_exists('payroll_enabled', $body) && (bool) $body['payroll_enabled']) {
@@ -1683,7 +1690,7 @@ final class SettingsAction
         $row['simplified_number_format'] = ($row['simplified_number_format'] ?? null) ?: null;
         $row['simplified_hide_customer_default'] = (bool) ($row['simplified_hide_customer_default'] ?? false);
         // Sklad (Epic SKLAD, migrace 1023) — opt-in modul; FE nav sekci gatuje MeAction.
-        $row['stock_enabled']            = (bool) ($row['stock_enabled'] ?? false);
+        $row['stock_enabled']            = StockInstanceAvailability::allows($this->config) && (bool) ($row['stock_enabled'] ?? false);
         $row['dimensions_enabled']       = (bool) ($row['dimensions_enabled'] ?? false);
         $row['stock_auto_issue']         = (bool) ($row['stock_auto_issue'] ?? true);
         // Od kterého stavu objednávky se zboží počítá „na cestě" (migrace 1331,

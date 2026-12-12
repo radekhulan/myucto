@@ -36,6 +36,7 @@ return [
         'use_sign_in_callbacks' => false,
         'sale_managed' => false,
         'payroll_disabled' => false,
+        'stock_disabled' => false,
         'license_sync_token' => '',
         'renewal_sandbox_origin' => '',
         'checkout_token' => '',

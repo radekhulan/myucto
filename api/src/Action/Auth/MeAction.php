@@ -33,6 +33,7 @@ use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\Submission\SubmissionEnvironmentPolicy;
 use Psr\Clock\ClockInterface;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -172,6 +173,7 @@ final class MeAction
             ->withQueryParams([])->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $currentSupplierId);
 
         $payrollAvailable = PayrollInstanceAvailability::allows($this->config);
+        $stockAvailable = StockInstanceAvailability::allows($this->config);
         $frameworks = new AccountingFrameworkService($this->db, new AccountingFrameworkRepository($this->db));
         $effectiveFrameworks = $frameworks->forDateForSuppliers(array_map(static fn (array $supplier): int => (int) $supplier['id'], $suppliers), date('Y-m-d'));
         foreach ($suppliers as &$s) {
@@ -205,7 +207,7 @@ final class MeAction
             $s['payroll_enabled']          = $payrollAvailable && (bool) ($s['payroll_enabled'] ?? false);
             // Sklad (Epic SKLAD, migrace 1023) — opt-in modul; nav sekce Sklad se řídí
             // touto hodnotou (stejný vzor jako accounting_mode výše).
-            $s['stock_enabled']            = (bool) ($s['stock_enabled'] ?? false);
+            $s['stock_enabled']            = $stockAvailable && (bool) ($s['stock_enabled'] ?? false);
             // Firma → Dimenze (migrace 1860) — opt-in; vypnuté schová sekci i výběr dimenzí na dokladech.
             $s['dimensions_enabled']       = (bool) ($s['dimensions_enabled'] ?? false);
             $s['oss_enabled']              = (bool) ($s['oss_enabled'] ?? false);
@@ -358,6 +360,7 @@ final class MeAction
             'current_supplier_id' => $currentSupplierId,
             'suppliers'           => $suppliers,
             'payroll_module_available' => $payrollAvailable,
+            'stock_module_available' => $stockAvailable,
             'myeet_company_blocked' => $blockedIds !== [],
             'myeet_renewal_available' => $blockedIds !== [] && $this->myeetRenewal?->order($request, $blockedIds) !== null,
             'domain_context'      => !$isInstanceAdmin && $domainContext instanceof TenantDomainContext

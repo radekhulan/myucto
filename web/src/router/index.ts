@@ -737,7 +737,8 @@ export async function authorizationGuard(
   // Sklad (Epic SKLAD) je dostupný jen firmám s zapnutou skladovou evidencí.
   // Nav sekci gatuje AppLayout; tady tvrdě blokujeme i přímý přístup přes URL.
   const requiresStock = to.matched.some((r) => r.meta.requiresStock)
-  if (requiresStock && !useSupplierStore().currentSupplier?.stock_enabled) {
+  const stockEnabled = !auth.stockModuleDisabled && useSupplierStore().currentSupplier?.stock_enabled
+  if (requiresStock && !stockEnabled) {
     return { name: 'home' }
   }
 
@@ -749,7 +750,7 @@ export async function authorizationGuard(
   // Upstreamový ceník je fallback pro firmy bez našeho skladu/e-shopu. Jakmile je
   // stock_enabled aktivní, zdrojem položek jsou výhradně skladové karty.
   const requiresNoStock = to.matched.some((r) => r.meta.requiresNoStock)
-  if (requiresNoStock && useSupplierStore().currentSupplier?.stock_enabled) {
+  if (requiresNoStock && stockEnabled) {
     return { name: 'home' }
   }
 

@@ -360,7 +360,7 @@ function sectionIcon(section: NavSection): string {
 }
 
 const navSections = computed<NavSection[]>(() => {
-  const isStockEnabled = auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled === true
+  const isStockEnabled = !auth.stockModuleDisabled && auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled === true
   // Klientská navigace zobrazuje jen agendy povolené pro aktuální firmu.
   if (clientExperience.value) {
     return filterNavigation([
@@ -1284,7 +1284,7 @@ const quickActions = computed(() => {
       { to: '/logbook?tab=trips&new=trip', label: t('nav.quick_trip'),    icon: ICONS.logbook },
       { to: '/logbook?tab=fuel&new=fuel',  label: t('nav.quick_fueling'), icon: ICONS.fuel },
     ]),
-    ...(!clientExperience.value && auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled ? [
+    ...(!clientExperience.value && !auth.stockModuleDisabled && auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled ? [
       { to: '/stock/documents/new?doc_type=receipt', label: t('nav.quick_stock_receipt'), icon: ICONS.stock_documents },
       { to: '/stock/documents/new?doc_type=issue',   label: t('nav.quick_stock_issue'),   icon: ICONS.stock_documents },
       { to: '/stock/items/new',                      label: t('nav.quick_stock_item'),    icon: ICONS.stock_items },

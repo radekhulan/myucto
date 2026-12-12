@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Invoice;
 
 use DateTimeImmutable;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 
 final class RecurringPriceListService
 {
@@ -15,6 +17,7 @@ final class RecurringPriceListService
     public function __construct(
         private readonly PriceListItemResolver $resolver,
         private readonly Connection $db,
+        private readonly Config $config,
     ) {}
 
     /**
@@ -220,6 +223,7 @@ final class RecurringPriceListService
 
     private function isAvailable(int $supplierId): bool
     {
+        if (!StockInstanceAvailability::allows($this->config)) return true;
         $stmt = $this->db->pdo()->prepare('SELECT stock_enabled FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $stockEnabled = $stmt->fetchColumn();
