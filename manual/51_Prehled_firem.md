@@ -144,6 +144,8 @@ Přehled neověřuje věcnou správnost kontace, úplnost všech účetních pod
 4. Otevřete buňku. Zobrazí se automatický stav, ruční stav, termín a odkaz na zdroj, je-li k dispozici. Ručně můžete například evidovat **Čeká na podklady** nebo **Připraveno**. Pro prodloužení či jinou výjimku zadejte konkrétní datum a důvod. Nastavený počet dní určuje, kdy se v přehledu zobrazí upozornění před termínem.
 5. V pohledu **Rok** uvidíte počet hotových období. Kliknutím otevřete rozpad dané agendy. Čtvrtletní a roční agenda se v ročním součtu za každé své období započte jednou, i když je vidět ve více měsících.
 
+Filtr agendy zobrazí jen firmy, které mají v daném měsíci nebo roce odpovídající období. Po výběru **DPFO** tak běžná s.r.o. z výsledků zmizí. Při hledání podle názvu nebo IČO se nabídka agend zúží na agendy nalezených firem. Zvolená agenda a stav se ukládají do adresy. Pokud po změně období nebo hledání výběru nic neodpovídá, aplikace zobrazí prázdný výsledek a umožní filtr zrušit.
+
 Archiv rozlišuje prokazatelně odevzdané podání od staženého souboru. Ruční označení **Podáno ručně** zůstává viditelné jako stav práce účetní. U účetnictví přítomnost zápisů ukazuje aktivitu. Dokončení práce potvrdí účetní. U uzávěrky se stav přebírá z účetního období nebo roční uzávěrky daňové evidence. U mzdového běhu se kontroluje zaúčtování a u JMHZ splnění povinností v produkční evidenci. V přehledu jsou pouze firmy a zdroje, k nimž máte přístup.
 
 ## 51.8 Související kapitoly

@@ -20,8 +20,6 @@ const board = ref<AgendaBoard | null>(null)
 const loading = ref(false)
 const error = ref('')
 const search = ref('')
-const status = ref<'all' | 'open' | 'attention'>('all')
-const selectedCode = ref('')
 const setup = ref(false)
 const selection = ref<{ company: AgendaCompany; code: string; period: AgendaPeriod } | null>(null)
 const yearSelection = ref<{ company: AgendaCompany; code: string; agenda: CompanyAgenda } | null>(null)
@@ -33,18 +31,21 @@ const monthOptions = computed(() => {
   return Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: format.format(Date.UTC(2024, i, 1)) }))
 })
 const companies = computed(() => board.value?.companies ?? [])
+const catalog = computed(() => board.value?.catalog ?? [])
 const editable = computed(() => companies.value.filter(company => company.can_edit && Object.keys(company.agendas).length > 0))
-const columns = computed(() => (board.value?.catalog ?? []).filter(({ code }) => companies.value.some(c => c.agendas[code]?.total)))
-const shownColumns = computed(() => columns.value.filter(({ code }) => selectedCode.value === '' || selectedCode.value === code))
-const matching = computed(() => {
+const columns = computed(() => catalog.value.filter(({ code }) => companies.value.some(c => c.agendas[code]?.total)))
+const searchedCompanies = computed(() => {
   const query = search.value.trim().toLocaleLowerCase(locale.value)
-  return companies.value.filter(c => {
-    if (query && !c.name.toLocaleLowerCase(locale.value).includes(query) && !c.ic?.includes(query)) return false
-    if (status.value === 'all') return true
-    return shownColumns.value.some(({ code }) => c.agendas[code]?.periods.some(p =>
-      status.value === 'attention' ? p.attention !== null : !p.completed))
-  })
+  return query ? companies.value.filter(c => c.name.toLocaleLowerCase(locale.value).includes(query) || c.ic?.includes(query)) : companies.value
 })
+const availableColumns = computed(() => columns.value.filter(({ code }) => searchedCompanies.value.some(c => c.agendas[code]?.total)))
+const selectedCode = computed(() => catalog.value.find(({ code }) => code === route.query.agendaCode)?.code ?? '')
+const status = computed(() => route.query.agendaStatus === 'open' || route.query.agendaStatus === 'attention' ? route.query.agendaStatus : 'all')
+const agendaChoices = computed(() => catalog.value.filter(column => column.code === selectedCode.value || availableColumns.value.includes(column)))
+const shownColumns = computed(() => selectedCode.value ? catalog.value.filter(({ code }) => code === selectedCode.value) : availableColumns.value)
+const matching = computed(() => searchedCompanies.value.filter(company =>
+  shownColumns.value.some(({ code }) => company.agendas[code]?.periods.some(period =>
+    status.value === 'all' || (status.value === 'attention' ? period.attention !== null : !period.completed)))))
 const button = 'flex min-h-11 w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md p-1.5 text-left hover:bg-neutral-50 focus-visible:outline focus-visible:outline-primary-500'
 let generation = 0
 
@@ -62,7 +63,6 @@ async function load() {
     const data = await portfolioAgendasApi.overview(year.value, annual.value ? null : month.value)
     if (request !== generation) return
     board.value = data
-    if (selectedCode.value && !columns.value.some(column => column.code === selectedCode.value)) selectedCode.value = ''
   } catch (e) {
     if (request === generation) error.value = apiErrorMessage(e)
   } finally {
@@ -71,6 +71,19 @@ async function load() {
 }
 
 watch([year, month, annual], () => { void load() }, { immediate: true })
+
+function updateFilters(code: string, nextStatus: string) {
+  void router.replace({ query: {
+    ...route.query,
+    agendaCode: code || undefined,
+    agendaStatus: nextStatus === 'all' ? undefined : nextStatus,
+  } })
+}
+
+function clearFilters() {
+  search.value = ''
+  updateFilters('', 'all')
+}
 
 function updateRange(nextYear = year.value, nextMonth = month.value, nextAnnual = annual.value) {
   if (!Number.isInteger(nextYear) || nextYear < 2000 || nextYear > 2199) return
@@ -166,23 +179,25 @@ function saved() {
 
     <p v-if="loading && !board" class="py-5 text-sm text-neutral-600" role="status">{{ t('common.loading') }}</p>
     <EmptyState v-else-if="error" variant="failed" boxed :title="error" @action="load" />
-    <EmptyState v-else-if="!columns.length" boxed icon="calendar" :title="t('portfolio.agendas.empty')" />
+    <EmptyState v-else-if="!columns.length && !selectedCode" boxed icon="calendar" :title="t('portfolio.agendas.empty')" />
     <template v-else>
       <div class="agenda-filters mb-3 grid min-w-0 grid-cols-[minmax(0,1.16fr)_minmax(0,1fr)] gap-2">
         <input v-model="search" type="search" :placeholder="t('portfolio.search_placeholder')" :aria-label="t('portfolio.search_placeholder')"
           class="col-span-2 h-9 min-w-0 w-full rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-test="agenda-search">
-        <select v-model="selectedCode" :aria-label="t('portfolio.agendas.agenda')" class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-2 text-sm">
+        <select :value="selectedCode" :aria-label="t('portfolio.agendas.agenda')" class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-2 text-sm"
+          data-test="agenda-filter-code" @change="updateFilters(($event.target as HTMLSelectElement).value, status)">
           <option value="">{{ t('portfolio.agendas.all') }}</option>
-          <option v-for="column in columns" :key="column.code" :value="column.code">{{ t(`portfolio.agendas.catalog.${column.code}`) }}</option>
+          <option v-for="column in agendaChoices" :key="column.code" :value="column.code">{{ t(`portfolio.agendas.catalog.${column.code}`) }}</option>
         </select>
-        <select v-model="status" :aria-label="t('portfolio.agendas.filter_status')" class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-test="agenda-filter-status">
+        <select :value="status" :aria-label="t('portfolio.agendas.filter_status')" class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-2 text-sm"
+          data-test="agenda-filter-status" @change="updateFilters(selectedCode, ($event.target as HTMLSelectElement).value)">
           <option value="all">{{ t('portfolio.agendas.all_statuses') }}</option>
           <option value="open">{{ t('portfolio.agendas.open_periods') }}</option>
           <option value="attention">{{ t('portfolio.agendas.attention') }}</option>
         </select>
       </div>
       <p v-if="loading" class="mb-2 text-sm" role="status">{{ t('common.loading') }}</p>
-      <EmptyState v-if="!matching.length" boxed variant="filtered" @action="search = ''; status = 'all'; selectedCode = ''" />
+      <EmptyState v-if="!matching.length" boxed variant="filtered" @action="clearFilters" />
       <template v-else>
         <div class="agenda-matrix max-w-full overflow-auto rounded-lg border border-neutral-200" :aria-busy="loading" data-test="agenda-matrix">
           <table class="w-full table-fixed border-separate border-spacing-0 text-sm" :style="{ minWidth: `${14 + shownColumns.length * 9}rem` }">
@@ -231,7 +246,6 @@ function saved() {
                 </button>
               </template>
             </div>
-            <p v-if="!shownColumns.some(column => company.agendas[column.code]?.total)" class="text-xs text-neutral-600">{{ t('portfolio.agendas.not_scheduled') }}</p>
           </article>
         </div>
       </template>
