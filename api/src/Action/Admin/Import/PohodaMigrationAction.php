@@ -7,6 +7,7 @@ namespace MyInvoice\Action\Admin\Import;
 use MyInvoice\Bootstrap;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Repository\PohodaImportRepository;
@@ -31,6 +32,7 @@ use MyInvoice\Service\Migration\Shared\NonprofitMigrationNotice;
 use MyInvoice\Service\Migration\Shared\PayrollMigrationNotice;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -103,6 +105,7 @@ final class PohodaMigrationAction extends AbstractMigrationAction
         private readonly PohodaPayrollImporter $payroll,
         private readonly PayrollModuleAccess $payrollAccess,
         private readonly CommercialFeatureAccess $commercial,
+        private readonly Config $config,
     ) {
         parent::__construct($jobs, $runs, $logger, $ipMatcher);
     }
@@ -353,6 +356,9 @@ final class PohodaMigrationAction extends AbstractMigrationAction
         if ($stock === false) {
             return Json::error($response, 'invalid_stock', 'Volba převodu skladu je neplatná.', 422);
         }
+        if ($stock !== null && !StockInstanceAvailability::allows($this->config)) {
+            return Json::error($response, 'stock_module_unavailable', 'Sklad není na této instalaci dostupný.', 403);
+        }
         if ($kind === 'payroll') {
             // Mzdy zakládají osoby, vztahy, vstupy a profil importu - i zkouška nanečisto jde celou cestou.
             $missing = self::missingPayrollRights($request);
@@ -563,15 +569,19 @@ final class PohodaMigrationAction extends AbstractMigrationAction
      * Modul Sklad firmy pro volbu převodu skladu: vypnutý sklad ostrý převod zapne sám
      * ({@see \MyInvoice\Service\Migration\Pohoda\StockImporter}), ale jen s licencí
      * komerčních modulů. Bez ní je API skladu zavřené a zapnutí by nic neodemklo.
+     * Instalace bez modulu Sklad ({@see StockInstanceAvailability}, MyEET) sklad nenabízí vůbec.
      *
-     * @return array{enabled:bool,can_enable:bool}
+     * @return array{available:bool,enabled:bool,can_enable:bool}
      */
     private function stockModule(int $supplierId): array
     {
+        if (!StockInstanceAvailability::allows($this->config)) {
+            return ['available' => false, 'enabled' => false, 'can_enable' => false];
+        }
         $stmt = $this->db->pdo()->prepare('SELECT stock_enabled FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $enabled = (int) $stmt->fetchColumn() === 1;
-        return ['enabled' => $enabled, 'can_enable' => $enabled || $this->commercial->isAvailable()];
+        return ['available' => true, 'enabled' => $enabled, 'can_enable' => $enabled || $this->commercial->isAvailable()];
     }
 
     private function supplierIco(int $supplierId): string

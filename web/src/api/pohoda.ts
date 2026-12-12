@@ -107,7 +107,7 @@ export interface PohodaUpload {
   /** Mzdy firmy v exportu, které nejde převzít (licence, modul Mzdy); chybí, když převzít jdou. */
   payroll_notice?: MigrationPayrollNotice
   /** Modul Sklad firmy: vypnutý sklad ostrý převod zapne sám, jde-li to (`can_enable`). */
-  stock_module?: { enabled: boolean; can_enable: boolean }
+  stock_module?: { available?: boolean; enabled: boolean; can_enable: boolean }
   token: string
   status: 'ready'
   file_name: string

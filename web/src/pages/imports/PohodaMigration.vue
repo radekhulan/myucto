@@ -270,6 +270,7 @@ const relinkAvailable = computed(() => !payrollWizard.value && upload.value?.poh
 const relinkSelected = computed(() => relinkAvailable.value && relinkOnly.value)
 const stockAgenda = computed(() => {
   if (payrollWizard.value || relinkSelected.value) return null
+  if (auth.stockModuleDisabled || upload.value?.stock_module?.available === false) return null
   const newest = ownAgendas.value.reduce<typeof ownAgendas.value[number] | null>((best, a) => (best === null || a.year > best.year ? a : best), null)
   return newest && newest.stock && runYears.value.includes(agendaKey(newest)) ? { year: agendaKey(newest), stock: newest.stock } : null
 })

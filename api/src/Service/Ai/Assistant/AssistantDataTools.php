@@ -13,6 +13,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mcp\ClientMcpToolPolicy;
 use MyInvoice\Service\Mcp\HostedMcp;
+use MyInvoice\Service\Mcp\McpInstanceToolFilter;
 use MyInvoice\Service\Mcp\StaffMcpToolPolicy;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -34,6 +35,7 @@ final class AssistantDataTools
         private readonly StaffMcpToolPolicy $staffTools,
         private readonly ClientMcpToolPolicy $clientTools,
         private readonly LoggerInterface $logger,
+        private readonly McpInstanceToolFilter $instanceTools,
         private readonly string $mcpDir = __DIR__ . '/../../../../../MCP',
     ) {}
 
@@ -61,9 +63,9 @@ final class AssistantDataTools
             return null;
         }
         $role = $this->roles->resolve($request);
-        $allowed = $role->isClientType()
+        $allowed = $this->instanceTools->restrict($role->isClientType()
             ? $this->clientTools->allowed($request)
-            : $this->staffTools->allowedForCurrentCompany($request);
+            : $this->staffTools->allowedForCurrentCompany($request), array_keys($manifest));
 
         $forwardedHeader = 'HTTP_' . str_replace('-', '_', strtoupper(
             (string) $this->config->get('ip_allowlist.header', 'X-Forwarded-For')

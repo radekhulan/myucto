@@ -102,7 +102,10 @@
     "checking": "Checking access…",
     "check_failed": "Access could not be checked. Try again.",
     "still_blocked": "The company is still unavailable. If you have already paid, check access again shortly.",
-    "continue": "Continue to the application"
+    "continue": "Continue to the application",
+    "readonly_title": "The company subscription has expired. Until {date} the company is available for reading and export only.",
+    "readonly_owner_message": "Renew the subscription to unlock the company for changes again.",
+    "readonly_member_message": "To make changes, ask the person who pays for the company subscription to renew it."
   },
   "mobile_authorize": {
     "title": "Connect the MyÚčto app",
@@ -26745,6 +26748,8 @@
     "status_active": "Active",
     "status_revoked": "Revoked",
     "status_expired": "Expired",
+    "status_supplier_blocked": "Company blocked",
+    "supplier_blocked_hint": "The company's subscription has ended, so the token does not work. You can revoke it.",
     "revoke": "Revoke",
     "confirm_revoke": "Really revoke the token \"{name}\"? Clients using it will stop working.",
     "revoked": "Token revoked.",
@@ -39001,6 +39006,7 @@
       "grant_owner": "User:",
       "grant_revoke_other_confirm": "Revoke access for “{name}” granted by {user}? The current token and its refresh will stop working.",
       "grant_revoked": "Access revoked.",
+      "grant_supplier_blocked": "The company's subscription has ended, so the connection does not work. You can revoke it.",
       "remote_title": "This installation's MCP server",
       "remote_intro": "Once enabled, the MCP server runs on this installation's domain. Add the address to your AI assistant as a custom remote connector. You do not need to download an .mjs file or install Node.js on your computer or phone; Node.js must be available on the MyÚčto server.",
       "remote_url_label": "Remote MCP server address",

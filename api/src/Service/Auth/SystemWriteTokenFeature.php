@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Auth;
 
 use MyInvoice\Infrastructure\Config\Config;
+use MyInvoice\Service\Tenant\MyeetInstance;
 
 /**
  * Plný zápis API tokenem (příznak `system_write`, issue #371) povoluje provozovatel
  * instalace přes `api.allow_system_write_tokens` v cfg.php (ENV
- * MYINVOICE_API_ALLOW_SYSTEM_WRITE_TOKENS). Výchozí je povolený, na MyEET vypnutý.
+ * MYINVOICE_API_ALLOW_SYSTEM_WRITE_TOKENS). Výchozí je povolený, na MyEET (podle
+ * konfigurace instance, {@see MyeetInstance}, tedy i na sandboxu) vypnutý.
  *
  * Vypnutí platí okamžitě i pro už vydané tokeny: token s příznakem se pak chová
  * jako běžný token ({@see \MyInvoice\Middleware\AuthMiddleware}), takže provozovatel
@@ -21,9 +23,7 @@ final class SystemWriteTokenFeature
 
     public function isEnabled(): bool
     {
-        $host = strtolower((string) parse_url((string) $this->config->get('app.url', ''), PHP_URL_HOST));
-
-        return rtrim($host, '.') !== 'eet.myucto.online' && filter_var(
+        return !MyeetInstance::is($this->config) && filter_var(
             $this->config->get('api.allow_system_write_tokens', true),
             FILTER_VALIDATE_BOOL,
             FILTER_NULL_ON_FAILURE,

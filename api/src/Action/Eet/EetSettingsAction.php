@@ -59,7 +59,7 @@ final class EetSettingsAction
         }
 
         try {
-            $saved = $this->settings->update($supplierId, $body, EetActionSupport::userId($request));
+            $saved = $this->settings->update($supplierId, $body, EetActionSupport::userId($request), requireVersion: true);
         } catch (EetException $exception) {
             return EetActionSupport::error($response, $exception);
         }

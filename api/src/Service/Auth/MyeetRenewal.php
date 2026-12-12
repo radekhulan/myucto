@@ -31,7 +31,8 @@ final class MyeetRenewal
             return null;
         }
         $supplierIds ??= $this->memberships->allowedSupplierIds($userId);
-        $supplierIds = $this->access->expiredMyeetSupplierIds($request, $supplierIds);
+        // Obnovit jde zablokovanou firmu i firmu v ochranné lhůtě jen pro čtení.
+        $supplierIds = $this->access->renewableMyeetSupplierIds($request, $supplierIds);
         if ($supplierIds === []) {
             return null;
         }

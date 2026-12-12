@@ -55,13 +55,18 @@ final class EetSettingsService
 
     /**
      * @param array<string,mixed> $patch
+     * @param bool $requireVersion změna přes API (web i token) musí nést `row_version`, jinak by
+     *        souběžná úprava z jiného zařízení tiše přepsala novější nastavení
      * @return array<string,mixed>
      */
-    public function update(int $supplierId, array $patch, ?int $userId): array
+    public function update(int $supplierId, array $patch, ?int $userId, bool $requireVersion = false): array
     {
         $unknown = array_diff(array_keys($patch), [...self::EDITABLE, 'row_version']);
         if ($unknown !== []) {
             throw EetException::validation('Nastavení EET nezná pole: ' . implode(', ', $unknown) . '.', ['fields' => array_values($unknown)]);
+        }
+        if ($requireVersion && ($patch['row_version'] ?? null) === null) {
+            throw EetException::validation('Chybí verze nastavení EET (row_version). Načtěte nastavení znovu a změnu zopakujte.', ['field' => 'row_version']);
         }
 
         $pdo = $this->db->pdo();

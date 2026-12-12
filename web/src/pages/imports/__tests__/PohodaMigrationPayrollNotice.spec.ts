@@ -160,6 +160,13 @@ describe('POHODA: sklad u firmy s vypnutým skladem', () => {
     expect(m.start.mock.calls[0][1]).not.toHaveProperty('stock')
   })
 
+  it('instalace bez modulu Sklad převod skladu nenabízí ani neposílá', async () => {
+    const wrapper = await mountPage({ stock_module: { available: false, enabled: false, can_enable: false } })
+    expect(wrapper.find('[data-testid="pohoda-stock"]').exists()).toBe(false)
+    await dryRun(wrapper)
+    expect(m.start.mock.calls[0][1]).not.toHaveProperty('stock')
+  })
+
   it('zapnutý sklad poznámku neukazuje', async () => {
     const wrapper = await mountPage({ stock_module: { enabled: true, can_enable: true } })
     expect(wrapper.find('[data-testid="pohoda-stock-will-enable"]').exists()).toBe(false)

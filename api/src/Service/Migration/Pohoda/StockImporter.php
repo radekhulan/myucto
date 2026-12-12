@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Pohoda;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PohodaImportRepository;
 use MyInvoice\Repository\StockCategoryRepository;
@@ -22,6 +23,7 @@ use MyInvoice\Service\Migration\Shared\MigratedInventoryWriter;
 use MyInvoice\Service\Migration\Shared\MigratedStockOpening;
 use MyInvoice\Service\Migration\Shared\MigrationVatRateLookup;
 use MyInvoice\Service\Stock\StockException;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 use MyInvoice\Service\Stock\StockItemPackagingService;
 
 /**
@@ -65,6 +67,7 @@ final class StockImporter
         private readonly Connection $db,
         private readonly ActivityLogger $logger,
         private readonly CommercialFeatureAccess $commercial,
+        private readonly Config $config,
     ) {}
 
     public function import(PohodaContext $ctx): void
@@ -77,6 +80,10 @@ final class StockImporter
         }
         if ($ctx->stock === null) {
             $p->info(self::STEP, 'stock_not_selected', 'Sklad se v tomto převodu nepřevádí. Převádí se jen z nejnovější agendy exportu a jen když ho v průvodci vyberete.');
+            return;
+        }
+        if (!StockInstanceAvailability::allows($this->config)) {
+            $p->warn(self::STEP, 'stock_module_unavailable', 'Sklad není na této instalaci dostupný, proto se nepřevedl.');
             return;
         }
         $stock = PohodaStock::read($path);

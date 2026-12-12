@@ -102,7 +102,10 @@
     "checking": "Kontroluji přístup…",
     "check_failed": "Stav přístupu se nepodařilo ověřit. Zkuste to znovu.",
     "still_blocked": "Firma zatím není dostupná. Pokud už jste zaplatili, zkuste přístup zkontrolovat za chvíli.",
-    "continue": "Pokračovat do aplikace"
+    "continue": "Pokračovat do aplikace",
+    "readonly_title": "Předplatné firmy skončilo. Do {date} je firma dostupná jen pro čtení a export.",
+    "readonly_owner_message": "Obnovením předplatného firmu znovu odemknete pro zápis.",
+    "readonly_member_message": "Pro zápis požádejte o obnovení předplatného osobu, která ho za firmu hradí."
   },
   "mobile_authorize": {
     "title": "Připojit aplikaci MyÚčto",
@@ -26745,6 +26748,8 @@
     "status_active": "Aktivní",
     "status_revoked": "Zrušen",
     "status_expired": "Expirovaný",
+    "status_supplier_blocked": "Firma zablokovaná",
+    "supplier_blocked_hint": "Předplatné firmy skončilo, token proto nefunguje. Můžete ho zrušit.",
     "revoke": "Zrušit",
     "confirm_revoke": "Opravdu zrušit token „{name}“? Klienti, kteří ho používají, přestanou fungovat.",
     "revoked": "Token zrušen.",
@@ -39001,6 +39006,7 @@
       "grant_owner": "Uživatel:",
       "grant_revoke_other_confirm": "Opravdu odvolat přístup aplikace „{name}“ uživateli {user}? Přestane fungovat i obnova tokenu.",
       "grant_revoked": "Přístup byl odvolán.",
+      "grant_supplier_blocked": "Předplatné firmy skončilo, připojení nefunguje. Můžete ho odvolat.",
       "remote_title": "MCP server této instalace",
       "remote_intro": "Po zapnutí běží MCP server na doméně této instalace. Adresu vložte do AI asistenta jako vlastní vzdálený konektor. Na počítači ani v telefonu nemusíte stahovat soubor .mjs nebo instalovat Node.js; ten musí být dostupný na serveru MyÚčta.",
       "remote_url_label": "Adresa vzdáleného MCP serveru",

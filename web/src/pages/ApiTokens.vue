@@ -369,14 +369,20 @@ function syncIpToken() {
 
 function badgeClass(tk: ApiToken): string {
   if (tk.is_revoked) return 'bg-neutral-100 text-neutral-500'
-  if (tk.is_expired) return 'bg-warning-50 text-warning-600'
+  if (tk.is_expired || tk.supplier_blocked) return 'bg-warning-50 text-warning-600'
   return 'bg-success-50 text-success-600'
 }
 
 function statusLabel(tk: ApiToken): string {
   if (tk.is_revoked) return t('api_tokens.status_revoked')
   if (tk.is_expired) return t('api_tokens.status_expired')
+  if (tk.supplier_blocked) return t('api_tokens.status_supplier_blocked')
   return t('api_tokens.status_active')
+}
+
+/** Token zablokované firmy MyEET jde zrušit i bez práva v jiné firmě (server to povolí). */
+function canRevoke(tk: ApiToken): boolean {
+  return !tk.is_revoked && (canManageTokens.value || tk.supplier_blocked === true)
 }
 
 function fmtTime(iso: string | null): string {
@@ -508,11 +514,13 @@ onMounted(() => {
             <td class="px-3 py-2 text-neutral-500">{{ fmtTime(tk.last_used_at) }}</td>
             <td class="px-3 py-2 text-neutral-500">{{ tk.expires_at ? fmtTime(tk.expires_at) : t('api_tokens.expires_never') }}</td>
             <td class="px-3 py-2">
-              <span class="px-2 py-0.5 rounded text-xs font-medium" :class="badgeClass(tk)">{{ statusLabel(tk) }}</span>
+              <span class="px-2 py-0.5 rounded text-xs font-medium" :class="badgeClass(tk)" data-token-status
+                :title="tk.supplier_blocked && !tk.is_revoked ? t('api_tokens.supplier_blocked_hint') : undefined">{{ statusLabel(tk) }}</span>
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               <button
-                v-if="canManageTokens && !tk.is_revoked"
+                v-if="canRevoke(tk)"
+                data-token-revoke
                 @click="revoke(tk.id, tk.name)"
                 class="cursor-pointer text-danger-500 hover:text-danger-600 text-sm"
               >

@@ -246,6 +246,11 @@ api.interceptors.response.use(
         }
       }
     }
+    // Firma v ochranné lhůtě MyEET jen pro čtení: čtení běží dál, zápis skončil 402.
+    // AppLayout podle události obnoví profil, aby se ukázalo upozornění s cestou k úhradě.
+    if (status === 402 && code === 'myeet_license_readonly') {
+      window.dispatchEvent(new CustomEvent('myinvoice:myeet-readonly'))
+    }
     if (status === 402 && code === 'myeet_license_expired'
         && !['/auth/mobile/authorize', '/auth/myeet/renew'].includes(error.config?.url ?? '')
         && (getWindowSupplierScope() ? parentAppPath()?.split('?')[0] : window.location.pathname) !== '/profile/subscription') {

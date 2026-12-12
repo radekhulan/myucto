@@ -36,9 +36,15 @@ final class ListTokensAction
         }
 
         $tokens = $this->tokens->listForUser($userId);
+        // Token firmy se skončenou licencí MyEET nefunguje, ale zůstává v seznamu, aby ho šlo
+        // zrušit; po obnově licence by jinak tiše začal znovu platit.
         $ids = $this->access->expiredMyeetSupplierIds($request, array_map('intval', array_column($tokens, 'supplier_id')));
+        foreach ($tokens as &$token) {
+            $token['supplier_blocked'] = $token['supplier_id'] !== null && in_array((int) $token['supplier_id'], $ids, true);
+        }
+        unset($token);
         return Json::ok($response, [
-            'tokens' => array_values(array_filter($tokens, static fn (array $token): bool => !in_array($token['supplier_id'], $ids, true))),
+            'tokens' => $tokens,
             'system_write_available' => $this->systemWrite->isEnabled(),
             'roles' => RequestAuthorization::allows($request, 'profile.tokens', AccessLevel::WRITE)
                 ? $this->tokens->assignableRoles() : [],

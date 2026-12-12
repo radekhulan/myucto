@@ -141,6 +141,88 @@ final class MyeetCompanyAccessTest extends TestCase
         self::assertSame('active', $bound['myeet_license']['state']);
     }
 
+    public function testBlockedCompanyTokensAndMcpGrantsStayListedForRevocation(): void
+    {
+        $tokens = $this->app()->getContainer()->get(ApiTokenService::class);
+        $ownerToken = $tokens->generateInTransaction($this->pdo, $this->owner, $this->company, 'MyEET synthetic owner', 'read', seatGate: false);
+        $memberToken = $tokens->generateInTransaction($this->pdo, $this->member, $this->company, 'MyEET synthetic member', 'read', seatGate: false);
+        $clientId = 'myeet-synthetic-' . bin2hex(random_bytes(4));
+        $this->pdo->prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris) VALUES (?, 'Synthetic MCP', '[]')")
+            ->execute([$clientId]);
+        $this->pdo->prepare(
+            "INSERT INTO mcp_oauth_grants (client_id, user_id, supplier_id, scope, resource, refresh_hash, access_token_id, expires_at)
+             VALUES (?, ?, ?, 'read', ?, ?, ?, FROM_UNIXTIME(?))"
+        )->execute([$clientId, $this->owner, $this->company, self::ORIGIN . '/mcp', hash('sha256', random_bytes(16)),
+            $ownerToken['id'], time() + 3600]);
+        $ownerSession = $this->session($this->owner);
+        $memberSession = $this->session($this->member);
+        $this->pdo->prepare('UPDATE myeet_checkouts SET license_valid_until = ? WHERE order_id = ?')
+            ->execute([time() - 1, $this->order]);
+        // Odebrání připojení MCP otevírá vlastní transakci, fixture proto musí být potvrzené.
+        $this->pdo->commit();
+        $this->committedFixtures = true;
+        try {
+            $this->assertBlockedCompanyTokens($ownerSession, $memberSession, $ownerToken, $memberToken);
+        } finally {
+            $this->pdo->prepare('DELETE FROM mcp_oauth_grants WHERE client_id = ?')->execute([$clientId]);
+            $this->pdo->prepare('DELETE FROM mcp_oauth_clients WHERE client_id = ?')->execute([$clientId]);
+            $this->pdo->prepare('DELETE FROM api_tokens WHERE user_id IN (?, ?)')->execute([$this->owner, $this->member]);
+        }
+    }
+
+    private function assertBlockedCompanyTokens(array $ownerSession, array $memberSession, array $ownerToken, array $memberToken): void
+    {
+        $this->body($this->request('GET', '/api/v1/suppliers', supplier: $this->company, token: $ownerToken['plaintext']), 402);
+        $owner = $this->body($this->request('GET', '/api/auth/tokens', $ownerSession), 200);
+        $listed = array_column($owner['tokens'], null, 'id');
+        self::assertTrue($listed[$ownerToken['id']]['supplier_blocked']);
+        $grants = $this->body($this->request('GET', '/api/mcp/grants', $ownerSession), 200)['grants'];
+        self::assertSame([true], array_column($grants, 'supplier_blocked'));
+
+        $member = $this->body($this->request('GET', '/api/auth/tokens', $memberSession), 200);
+        self::assertTrue(array_column($member['tokens'], null, 'id')[$memberToken['id']]['supplier_blocked']);
+
+        $this->body($this->request('DELETE', '/api/auth/tokens/' . $ownerToken['id'], $ownerSession), 200);
+        $this->body($this->request('DELETE', '/api/mcp/grants/' . $grants[0]['id'], $ownerSession), 200);
+        self::assertNotNull($this->pdo->query('SELECT revoked_at FROM api_tokens WHERE id = ' . (int) $ownerToken['id'])->fetchColumn());
+        // Mimo vlastní tokeny zůstává zablokovaný uživatel bez přístupu.
+        $this->body($this->request('POST', '/api/auth/tokens', $ownerSession, body: ['name' => 'x', 'scope' => 'read']), 402);
+        $this->body($this->request('GET', '/api/auth/tokens', token: $memberToken['plaintext']), 402);
+    }
+
+    public function testReadonlyGracePeriodOffersRenewalToPayerAndKeepsWritesBlocked(): void
+    {
+        $ownerSession = $this->session($this->owner);
+        $memberSession = $this->session($this->member);
+        $readonlyUntil = time() + 86400 * 20;
+        $this->pdo->prepare('UPDATE myeet_checkouts SET license_valid_until = ?, license_readonly_until = ? WHERE order_id = ?')
+            ->execute([time() - 1, $readonlyUntil, $this->order]);
+
+        $owner = $this->body($this->request('GET', '/api/auth/me', $ownerSession, $this->company), 200);
+        self::assertSame([$this->company], array_column($owner['suppliers'], 'id'));
+        self::assertSame($readonlyUntil, $owner['suppliers'][0]['myeet_readonly_until']);
+        self::assertFalse($owner['myeet_company_blocked']);
+        self::assertTrue($owner['myeet_renewal_available']);
+
+        $member = $this->body($this->request('GET', '/api/auth/me', $memberSession, $this->company), 200);
+        $bySupplier = array_column($member['suppliers'], null, 'id');
+        self::assertSame($readonlyUntil, $bySupplier[$this->company]['myeet_readonly_until']);
+        self::assertNull($bySupplier[$this->other]['myeet_readonly_until']);
+        self::assertFalse($member['myeet_renewal_available']);
+
+        $this->body($this->request('GET', '/api/v1/suppliers', $ownerSession, $this->company), 200);
+        $write = $this->body($this->request('POST', '/api/clients', $ownerSession, $this->company, body: []), 402);
+        self::assertSame('myeet_license_readonly', $write['error']['code']);
+        self::assertSame($readonlyUntil, $write['error']['readonly_until']);
+
+        $renewal = (new ServerRequestFactory())->createServerRequest('POST', self::ORIGIN . '/api/auth/myeet/renew')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->owner]);
+        self::assertSame(['order_id' => $this->order, 'user_id' => $this->owner, 'supplier_id' => $this->company, 'sandbox' => false],
+            $this->app()->getContainer()->get(MyeetRenewal::class)->order($renewal));
+        $denied = $this->body($this->request('POST', '/api/auth/myeet/renew', $memberSession, $this->company, body: []), 404);
+        self::assertSame('myeet_renewal_unavailable', $denied['error']['code']);
+    }
+
     public function testPayrollIsDisabledEvenWithLegacyCompanyFlagAndSuperadmin(): void
     {
         $this->pdo->prepare('UPDATE supplier SET payroll_enabled = 1 WHERE id = ?')->execute([$this->company]);
@@ -173,6 +255,15 @@ final class MyeetCompanyAccessTest extends TestCase
         self::assertSame(1, (int) $this->pdo->query('SELECT payroll_enabled FROM supplier WHERE id = ' . $this->company)->fetchColumn());
     }
 
+    public function testPohodaMigrationCannotEnableStockOnMyeet(): void
+    {
+        $session = $this->session($this->support);
+        $rejected = $this->body($this->request('POST', '/api/admin/imports/pohoda/uploads/' . str_repeat('a', 16) . '/start',
+            $session, $this->company, body: ['mode' => 'dry_run', 'years' => [2026], 'kind' => 'accounting',
+                'stock' => ['warehouses' => ['HL' => 'goods']]]), 403);
+        self::assertSame('stock_module_unavailable', $rejected['error']['code']);
+    }
+
     public function testMobileTokenCanConfigureEetWithoutFullWriteAndCannotUploadCertificates(): void
     {
         $tokens = $this->app()->getContainer()->get(ApiTokenService::class);
@@ -186,7 +277,12 @@ final class MyeetCompanyAccessTest extends TestCase
             'regime' => 'standard', 'active_from' => '2026-12-01'];
         $denied = $this->body($this->request('PUT', '/api/eet/settings', token: $read, body: $change), 403);
         self::assertSame('insufficient_scope', $denied['error']['code']);
-        $saved = $this->body($this->request('PUT', '/api/eet/settings', supplier: $this->other, token: $write, body: $change), 200);
+        $unversioned = $change;
+        unset($unversioned['row_version']);
+        $missing = $this->body($this->request('PUT', '/api/eet/settings', token: $write, body: $unversioned), 422);
+        self::assertSame('eet_validation', $missing['error']['code']);
+        self::assertSame('row_version', $missing['error']['field']);
+        $saved =$this->body($this->request('PUT', '/api/eet/settings', supplier: $this->other, token: $write, body: $change), 200);
         self::assertSame($change['eic'], $saved['settings']['eic']);
         $this->body($this->request('PUT', '/api/eet/settings', token: $write, body: $change), 409);
 

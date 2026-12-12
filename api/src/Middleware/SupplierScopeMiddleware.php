@@ -37,6 +37,7 @@ final class SupplierScopeMiddleware implements MiddlewareInterface
     public const ATTR_CURRENT_ID = 'supplier.current_id';
     public const ATTR_MYEET_READONLY_SUPPLIER_ID = 'myeet.readonly_supplier_id';
     public const ATTR_MYEET_LICENSE = 'myeet.license';
+    public const ATTR_MYEET_BLOCKED_SELF_SERVICE = 'myeet.blocked_self_service';
     public const HEADER_NAME     = 'X-Supplier-Id';
 
     public function __construct(
@@ -100,6 +101,12 @@ final class SupplierScopeMiddleware implements MiddlewareInterface
             ) {
                 return $handler->handle($request->withAttribute(self::ATTR_CURRENT_ID, 0));
             }
+            if (($license['state'] ?? null) === 'expired' && self::blockedCompanySelfService($request, $path)) {
+                // Uživatel bez jiné dostupné firmy musí umět své tokeny vypsat a zrušit;
+                // PermissionMiddleware podle atributu nevyžaduje roli ve firmě.
+                return $handler->handle($request->withAttribute(self::ATTR_CURRENT_ID, 0)
+                    ->withAttribute(self::ATTR_MYEET_BLOCKED_SELF_SERVICE, true));
+            }
             if (($license['state'] ?? null) === 'expired') {
                 return Json::error($this->responseFactory->createResponse(402),
                     'myeet_license_expired', 'Platnost licence MyEET pro tuto firmu skončila.', 402);
@@ -123,5 +130,20 @@ final class SupplierScopeMiddleware implements MiddlewareInterface
         return $handler->handle(
             $request->withAttribute(self::ATTR_CURRENT_ID, $access->supplierId),
         );
+    }
+
+    /**
+     * Správa vlastních API tokenů, když uživatel nemá žádnou dostupnou firmu jen kvůli skončené
+     * licenci MyEET: výpis a zrušení vlastního tokenu (akce pracují jen s tokeny uživatele).
+     * Jen relace webu, token sám sebe tudy nespravuje.
+     */
+    public static function blockedCompanySelfService(Request $request, string $path): bool
+    {
+        if (!RequestAuthorization::isSessionAuth($request)) {
+            return false;
+        }
+        $method = strtoupper($request->getMethod());
+        return (in_array($method, ['GET', 'HEAD'], true) && $path === '/api/auth/tokens')
+            || ($method === 'DELETE' && preg_match('#^/api/auth/tokens/[0-9]+$#D', $path) === 1);
     }
 }

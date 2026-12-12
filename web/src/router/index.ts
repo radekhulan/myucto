@@ -621,6 +621,7 @@ export async function authorizationGuard(
   }
   if (requiresAuth && auth.myeetCompanyBlocked && !useSupplierStore().hasSupplier && !mfaSetupRoute) {
     if (to.name === 'profile-password' || to.name === 'profile-display') return true
+    if (to.name === 'profile-api-tokens' || to.name === 'profile-mcp-server') return true
     if (to.name !== 'mcp-oauth-continue') return { name: 'profile-subscription' }
   }
 
