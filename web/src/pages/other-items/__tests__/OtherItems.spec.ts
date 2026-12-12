@@ -983,11 +983,20 @@ describe('OtherItems adresa pro návrat z detailu', () => {
     expect(m.download.mock.calls[0][0]).toBe('/api/accounting/other-items/book?format=pdf&status=open')
   })
 
-  it.each(['payroll', 'tax'])('kniha ručních položek chybí při zdroji %s', async (source) => {
+  it.each(['payroll', 'tax'])('kniha a akce ručních položek chybí při zdroji %s', async (source) => {
     m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
+    m.canWrite.mockReturnValue(true)
     const wrapper = mountList({ source })
     await flushPromises()
     expect(bookActions(wrapper)).toEqual([])
+    const actions = wrapper.findComponent({ name: 'ActionBar' }).props('actions') as ActionItem[]
+    const shown = (key: string) => actions.find(a => a.key === key)?.show !== false
+    expect(shown('loan-plan')).toBe(false)
+    expect(shown('renumber')).toBe(false)
+    const manual = mountList({ source: 'manual' })
+    await flushPromises()
+    const manualActions = manual.findComponent({ name: 'ActionBar' }).props('actions') as ActionItem[]
+    expect(manualActions.find(a => a.key === 'renumber')?.show).toBe(true)
   })
 
   it('kniha je i při zdroji Ručně a chybí bez práva číst ostatní položky', async () => {

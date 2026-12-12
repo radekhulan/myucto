@@ -1179,6 +1179,7 @@ final class RoutePermissionMap
         // akce podmiňuje `settings.company` READ k aktuální firmě (SettingsAction::getSupplierById).
         ['GET', '#^/api/(suppliers|search|slug|locate)(/|$)#', 'profile', AccessLevel::READ],
         ['GET', '#^/api/branding-profiles$#', 'profile', AccessLevel::READ],
+        ['GET', '#^/api/user/(filters|preferences|favorites)(/|$)#', 'profile', AccessLevel::READ],
         ['*', '#^/api/user/(filters|preferences|favorites)(/|$)#', 'profile', AccessLevel::WRITE],
         ['*', '#^/api/portal/purchase-invoice-submissions/cloud-settings(?:/|$)#', 'documents.submit', AccessLevel::WRITE],
         ['GET', '#^/api/portal/purchase-invoice-submissions(/|$)#', 'documents.submit', AccessLevel::WRITE],

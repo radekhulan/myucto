@@ -31,6 +31,16 @@ final class RoleMiddlewareUserRoutesTest extends TestCase
         self::assertTrue($this->allows('PUT', '/api/user/preferences/table.invoices', $role));
     }
 
+    public function testProfileReadLoadsOwnFiltersAndPreferencesButCannotChangeThem(): void
+    {
+        $role = new EffectiveRole(3, 'Pouze pro čtení', 'staff', true, ['profile' => 1]);
+        foreach (['/api/user/filters', '/api/user/preferences', '/api/user/favorites'] as $path) {
+            self::assertTrue($this->allows('GET', $path, $role), $path);
+        }
+        self::assertFalse($this->allows('PUT', '/api/user/preferences/table.invoices', $role));
+        self::assertFalse($this->allows('POST', '/api/user/filters', $role));
+    }
+
     public function testAccountingImportRequiresAccountingWrite(): void
     {
         $reader = new EffectiveRole(3, 'Pouze pro čtení', 'staff', true, ['accounting' => 1]);
