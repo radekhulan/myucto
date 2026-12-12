@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: MyÚčto – aplikační API EET 2.0
-  version: 2026-12.1
-  description: 'Aplikační API evidence tržeb EET 2.0 pro webové rozhraní a budoucí mobilní
+  version: 2026-12.2
+  description: 'Aplikační API evidence tržeb EET 2.0 pro webové rozhraní a mobilní
 
-    aplikaci. Není součástí veřejného read-only subsetu `/api/v1` (viz `openapi.yaml`).
+    aplikaci. Není součástí veřejného read-only subsetu popsaného v `openapi.yaml`.
+
+
+    Cesty jsou uvedené s prefixem `/api/`. Server přijímá i tvar `/api/v1/eet/...`
+    (a `/api/v1/invoices/{id}/eet`, `/api/v1/mobile/...`): před směrováním ho přepíše
+    na `/api/...`, takže obě cesty obsluhuje stejná operace se stejnými oprávněními
+    a odpovědí. Odpovědi na cesty pod `/api/` nesou hlavičku `X-API-Version: 1`.
 
 
     Firma se odvozuje z ověřeného scope požadavku (hlavička `X-Supplier-Id`
@@ -19,9 +25,29 @@ info:
     se scope `read_write` i přijmout platbu, QR záměr, opakování a opravu. Nastavení EET,
     jednotky, zařízení a metadata certifikátů lze číst tokenem s příslušným oprávněním.
     Úprava nastavení a založení či úprava jednotek a zařízení vyžaduje `read_write`
-    a zápisové oprávnění `eet.settings`. Správa soukromých klíčů, ukončení platnosti
-    jednotek, deaktivace zařízení, diagnostika a export vyžadují webovou relaci
-    (`security` u každé operace).
+    a zápisové oprávnění `eet.settings`. Takový token smí přes `PUT` také ukončit
+    účinnost jednotky (`valid_to`) a deaktivovat zařízení (`active=false`); výchozí
+    zařízení se nastavuje v `PUT /api/eet/settings` (`default_device_id`). Zkratky
+    `DELETE /api/eet/units/{id}` a `DELETE /api/eet/devices/{id}`, nahrání a deaktivace
+    certifikátu, diagnostika a export vyžadují webovou relaci (`security` u každé operace).
+
+    `PUT` jednotky a zařízení je částečná úprava: neuvedená pole zůstávají beze změny.
+    Jednotky ani zařízení nemají kontrolu souběžné úpravy (`row_version`), poslední
+    zápis vyhrává. `PUT /api/eet/settings` naopak vyžaduje `row_version` načtený
+    z `GET`; bez něj vrátí 422 `eet_validation` s `field = row_version`, při nesouladu
+    409 `eet_conflict`.
+
+
+    Na instanci MyEET se přístup řídí předplatným firmy. V ochranné lhůtě vrací
+    zápisové operace 402 `myeet_license_readonly` a čtení dál funguje. Po jejím
+    skončení vrací každá operace firmy 402 `myeet_license_expired`.
+
+
+    Změny kontraktu 2026-12.2: `row_version` je u `PUT /api/eet/settings` povinný.
+    `PUT` jednotky a zařízení popisují nová schémata `EetUnitUpdate` a `EetDeviceUpdate`
+    (částečná úprava), `unit_number` může být null a typ jednotky přijímá i `vending`
+    a `taxpayer`. Doplněny odpovědi 401 a 402 u operací dostupných tokenu a popis
+    přepisu cest `/api/v1/...`.
 
 
     Změny kontraktu 2026-10.7: stránkovaný seznam přijatých plateb a vratek na místě
@@ -73,6 +99,10 @@ paths:
                 $ref: '#/components/schemas/EetCapabilities'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
   /api/eet/settings:
     get:
       security:
@@ -107,6 +137,10 @@ paths:
                       $ref: '#/components/schemas/EetSettingsHistoryEntry'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
     put:
       security:
       - session: []
@@ -120,6 +154,10 @@ paths:
         komerční licenci a splněné podmínky: EIČ, účinnost, účinná jednotka, aktivní
 
         zařízení a platný certifikát pro prostředí se shodným EIČ.
+
+
+        Tělo musí obsahovat `row_version` z posledního `GET`. Chybějící verze vrátí
+        422 `eet_validation` s `field = row_version`, jiná verze 409 `eet_conflict`.
 
         '
       requestBody:
@@ -151,6 +189,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/units:
     get:
       security:
@@ -177,6 +219,10 @@ paths:
                       $ref: '#/components/schemas/EetUnit'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
     post:
       security:
       - session: []
@@ -205,6 +251,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/units/{id}:
     parameters:
     - $ref: '#/components/parameters/Id'
@@ -215,14 +265,19 @@ paths:
       tags:
       - EET – nastavení
       operationId: eetUnitsUpdate
-      summary: Úprava jednotky
-      description: Vyžaduje `eet.settings` (zápis).
+      summary: Částečná úprava jednotky, včetně ukončení účinnosti přes `valid_to`
+      description: 'Vyžaduje `eet.settings` (zápis), u tokenu scope `read_write`. Neuvedená pole
+
+        zůstávají beze změny. `unit_number` lze vynulovat (`null`) jen u jednotky bez zařízení.
+        Úprava nemá kontrolu souběžné změny.
+
+        '
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EetUnitInput'
+              $ref: '#/components/schemas/EetUnitUpdate'
       responses:
         '200':
           description: Jednotka
@@ -230,12 +285,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EetUnit'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
     delete:
       security:
       - session: []
@@ -289,6 +350,10 @@ paths:
                       $ref: '#/components/schemas/EetDevice'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
     post:
       security:
       - session: []
@@ -317,6 +382,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/devices/{id}:
     parameters:
     - $ref: '#/components/parameters/Id'
@@ -327,14 +396,20 @@ paths:
       tags:
       - EET – nastavení
       operationId: eetDevicesUpdate
-      summary: Úprava zařízení (kód nelze změnit po vydání první účtenky)
-      description: Vyžaduje `eet.settings` (zápis).
+      summary: Částečná úprava zařízení, včetně deaktivace přes `active` (kód nelze změnit po vydání první účtenky)
+      description: 'Vyžaduje `eet.settings` (zápis), u tokenu scope `read_write`. Neuvedená pole
+
+        zůstávají beze změny. `active=false` zařízení deaktivuje a zruší ho jako výchozí
+        zařízení firmy. Výchozí zařízení se nastavuje v `PUT /api/eet/settings`
+        (`default_device_id`). Úprava nemá kontrolu souběžné změny.
+
+        '
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EetDeviceInput'
+              $ref: '#/components/schemas/EetDeviceUpdate'
       responses:
         '200':
           description: Zařízení
@@ -342,12 +417,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EetDevice'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
     delete:
       security:
       - session: []
@@ -391,6 +472,10 @@ paths:
                       $ref: '#/components/schemas/EetCertificate'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
     post:
       security:
       - session: []
@@ -545,6 +630,10 @@ paths:
                 $ref: '#/components/schemas/EetPaymentPreview'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/payments:
     get:
       security:
@@ -589,6 +678,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
     post:
       security:
       - session: []
@@ -621,6 +714,10 @@ paths:
           $ref: '#/components/responses/EetError'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/payments/summary:
     get:
       security:
@@ -649,6 +746,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
   /api/eet/payments/{publicId}:
     get:
       security:
@@ -668,6 +769,10 @@ paths:
                 $ref: '#/components/schemas/EetPaymentEvent'
         '404':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
   /api/eet/payment-intents:
     post:
       security:
@@ -709,6 +814,10 @@ paths:
           $ref: '#/components/responses/EetError'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/payment-intents/{publicId}/confirm:
     post:
       security:
@@ -749,6 +858,10 @@ paths:
           $ref: '#/components/responses/EetError'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/payment-intents/{publicId}/cancel:
     post:
       security:
@@ -770,6 +883,10 @@ paths:
           $ref: '#/components/responses/EetError'
         '409':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/mobile/receipts/{id}/cancel:
     post:
       tags: [EET]
@@ -891,6 +1008,10 @@ paths:
                     nullable: true
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
   /api/eet/records/{id}:
     get:
       security:
@@ -911,6 +1032,10 @@ paths:
                 $ref: '#/components/schemas/EetRecordDetail'
         '404':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
   /api/eet/records/{id}/retry:
     post:
       security:
@@ -932,6 +1057,10 @@ paths:
           $ref: '#/components/responses/EetError'
         '409':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/records/{id}/corrections/preview:
     post:
       security:
@@ -959,6 +1088,10 @@ paths:
           $ref: '#/components/responses/EetError'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/records/{id}/corrections:
     post:
       security:
@@ -991,6 +1124,10 @@ paths:
           $ref: '#/components/responses/EetError'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicense'
   /api/eet/queue:
     get:
       security:
@@ -1006,6 +1143,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EetQueueSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
   /api/eet/summary:
     get:
       security:
@@ -1036,6 +1177,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/EetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
   /api/eet/export:
     get:
       security:
@@ -1138,6 +1283,10 @@ paths:
                             type:
                             - string
                             - 'null'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/MyeetLicenseExpired'
 components:
   securitySchemes:
     session:
@@ -1200,6 +1349,27 @@ components:
         type: integer
         minimum: 1
   responses:
+    Unauthorized:
+      description: Chybí přihlášení, nebo je API token neplatný, zrušený či expirovaný (kódy `unauthenticated`, `invalid_token`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MyeetLicenseExpired:
+      description: 'Jen na instanci MyEET: předplatné firmy skončilo i s ochrannou lhůtou (`myeet_license_expired`).
+        Firma je zablokovaná pro čtení i zápis, aplikace ji má skrýt.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MyeetLicense:
+      description: 'Jen na instanci MyEET: `myeet_license_expired` (předplatné skončilo i s ochrannou lhůtou,
+        firma je zablokovaná) nebo `myeet_license_readonly` (ochranná lhůta, firma je jen pro čtení a export;
+        čtení dál funguje, `error.readonly_until` je konec lhůty jako unixový čas v sekundách).'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Forbidden:
       description: Chybí oprávnění, relace nebo licence
       content:
@@ -1271,10 +1441,15 @@ components:
               - eet_conflict
               - eet_not_found
               - license_commercial_feature_unavailable
+              - myeet_license_expired
+              - myeet_license_readonly
             message:
               type: string
             field:
               type: string
+            readonly_until:
+              type: integer
+              description: Jen u `myeet_license_readonly`, konec ochranné lhůty (unixový čas v sekundách).
             obstacles:
               type: array
               items:
@@ -1538,6 +1713,8 @@ components:
     EetSettingsPatch:
       type: object
       additionalProperties: false
+      required:
+      - row_version
       properties:
         enabled:
           type: boolean
@@ -1579,7 +1756,8 @@ components:
           maximum: 10000
         row_version:
           type: integer
-          description: Očekávaná verze; při nesouladu 409 eet_conflict.
+          description: Očekávaná verze z `GET /api/eet/settings`; povinná. Bez ní 422 eet_validation
+            (`field = row_version`), při nesouladu 409 eet_conflict.
     EetActivationObstacle:
       type: object
       required:
@@ -1621,9 +1799,11 @@ components:
       type: string
       enum:
       - premises
+      - mobile
+      - vending
       - online
       - vehicle
-      - mobile
+      - taxpayer
       - other
     EetUnit:
       type: object
@@ -1641,10 +1821,12 @@ components:
         id:
           type: integer
         unit_number:
-          type: integer
+          type:
+          - integer
+          - 'null'
           minimum: 1
-          maximum: 999999
-          description: Číslo jednotky (id_provoz) z DIS+.
+          maximum: 999999999
+          description: Číslo jednotky (id_provoz) z DIS+; null u jednotky připravené k oznámení v DIS+.
         name:
           type: string
           maxLength: 120
@@ -1673,15 +1855,17 @@ components:
     EetUnitInput:
       type: object
       required:
-      - unit_number
       - name
       - kind
       - valid_from
       properties:
         unit_number:
-          type: integer
+          type:
+          - integer
+          - 'null'
           minimum: 1
-          maximum: 999999
+          maximum: 999999999
+          description: Číslo z DIS+. Bez něj (nebo s null) se jednotka uloží jako připravená k oznámení v DIS+.
         name:
           type: string
           minLength: 1
@@ -1699,6 +1883,35 @@ components:
         notified_to_fs:
           type: boolean
           default: true
+    EetUnitUpdate:
+      type: object
+      description: Částečná úprava jednotky. Neuvedená pole zůstávají beze změny; výsledek musí splnit
+        stejné podmínky jako založení. Přijímá i údaje pro import do DIS+ vracené v `EetUnit`.
+      properties:
+        unit_number:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          maximum: 999999999
+          description: Číslo z DIS+. Null jde nastavit jen u jednotky bez zařízení.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        kind:
+          $ref: '#/components/schemas/EetUnitKind'
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+          description: Poslední den účinnosti. Vyplněním se účinnost jednotky ukončí, null ji obnoví.
+        notified_to_fs:
+          type: boolean
     EetDelegationMode:
       type: string
       enum:
@@ -1818,6 +2031,37 @@ components:
         active:
           type: boolean
           default: true
+    EetDeviceUpdate:
+      type: object
+      description: Částečná úprava zařízení. Neuvedená pole zůstávají beze změny; výsledek musí splnit
+        stejné podmínky jako založení.
+      properties:
+        unit_id:
+          type: integer
+          minimum: 1
+        code:
+          type: string
+          pattern: ^[0-9a-zA-Z.,:;/#\-_ ]{1,20}$
+          description: Po vydání první účtenky ho nelze změnit (409 eet_conflict).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        cash_register_id:
+          type:
+          - integer
+          - 'null'
+        delegation:
+          $ref: '#/components/schemas/EetDelegationMode'
+        delegating_eic:
+          type:
+          - string
+          - 'null'
+          pattern: ^CZ[0-9]{8,10}$
+          description: EIČ pověřujícího poplatníka (`eic_poverujiciho`). Povinné u `single`, nepovinné u `multiple`, u `none` se neuvádí.
+        active:
+          type: boolean
+          description: false zařízení deaktivuje a zruší ho jako výchozí zařízení firmy.
     EetCertificate:
       type: object
       required:
