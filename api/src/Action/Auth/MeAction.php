@@ -34,6 +34,7 @@ use MyInvoice\Service\Submission\SubmissionEnvironmentPolicy;
 use Psr\Clock\ClockInterface;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Stock\StockInstanceAvailability;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -361,6 +362,7 @@ final class MeAction
             'suppliers'           => $suppliers,
             'payroll_module_available' => $payrollAvailable,
             'stock_module_available' => $stockAvailable,
+            'cross_supplier_copy_available' => CrossSupplierCopyPolicy::allows($this->config),
             'myeet_company_blocked' => $blockedIds !== [],
             'myeet_renewal_available' => $blockedIds !== [] && $this->myeetRenewal?->order($request, $blockedIds) !== null,
             'domain_context'      => !$isInstanceAdmin && $domainContext instanceof TenantDomainContext

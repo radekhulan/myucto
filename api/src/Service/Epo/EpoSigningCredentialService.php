@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Epo;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Repository\EpoSigningCredentialRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use PDOException;
 
 final class EpoSigningCredentialService
@@ -16,6 +18,7 @@ final class EpoSigningCredentialService
         private readonly EpoSigningCredentialRepository $credentials,
         private readonly SecretEncryption $crypto,
         private readonly EpoCertificateInspector $certificateInspector,
+        private readonly Config $config,
     ) {}
 
     /**
@@ -23,7 +26,12 @@ final class EpoSigningCredentialService
      */
     public function listOwnedForSupplier(int $ownerUserId, int $supplierId, bool $supplierScoped = false): array
     {
+        $isolated = !CrossSupplierCopyPolicy::allows($this->config);
+        $supplierScoped = $supplierScoped || $isolated;
         $items = $this->credentials->listOwnedForSupplier($ownerUserId, $supplierId, $supplierScoped);
+        if ($isolated) {
+            return array_values(array_filter($items, static fn (array $item): bool => $item['enabled_for_supplier']));
+        }
         // Klientské GET nesmí kvůli starším metadatům dešifrovat klíč ani zapisovat.
         if ($supplierScoped || $this->crypto->validateKey() !== null || !function_exists('openssl_pkcs12_read')) {
             return $items;
@@ -193,6 +201,7 @@ final class EpoSigningCredentialService
             }
             throw $e;
         }
+        $supplierScoped = $supplierScoped || !CrossSupplierCopyPolicy::allows($this->config);
         foreach ($this->credentials->listOwnedForSupplier($ownerUserId, $supplierId, $supplierScoped) as $item) {
             if ((int) $item['id'] === $credentialId) {
                 return $item;
@@ -217,9 +226,12 @@ final class EpoSigningCredentialService
      * @return array{payroll_selections_removed:list<array{supplier_id:int,environment:string}>}
      * @throws EpoSubmissionException
      */
-    public function deleteOwned(int $credentialId, int $ownerUserId): array
+    public function deleteOwned(int $credentialId, int $ownerUserId, int $supplierId): array
     {
-        $result = $this->credentials->deleteOwnedUnlessInUse($credentialId, $ownerUserId);
+        $result = !CrossSupplierCopyPolicy::allows($this->config)
+            && !$this->credentials->isEnabledForSupplier($credentialId, $supplierId)
+            ? ['status' => 'not_found']
+            : $this->credentials->deleteOwnedUnlessInUse($credentialId, $ownerUserId);
         if ($result['status'] === 'not_found') {
             throw new EpoSubmissionException(
                 'credential_not_found',

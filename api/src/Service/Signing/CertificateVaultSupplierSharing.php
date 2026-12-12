@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Signing;
 
+use MyInvoice\Http\SupplierGuard;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -13,6 +15,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\PermissionResolver;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -50,7 +53,13 @@ final class CertificateVaultSupplierSharing
         private readonly EpoSigningCredentialRepository $credentials,
         private readonly ActivityLogger $logger,
         private readonly PersonalCertificateVaultService $vault,
+        private readonly Config $config,
     ) {}
+
+    public function allowsCrossSupplierSharing(): bool
+    {
+        return CrossSupplierCopyPolicy::allows($this->config);
+    }
 
     /**
      * Nahradí starý certifikát novým ve všech firmách, kam hromadná akce dosáhne,
@@ -83,6 +92,9 @@ final class CertificateVaultSupplierSharing
         int $sourceSupplierId,
         ?string $ip = null,
     ): ?array {
+        if (!$this->allowsCrossSupplierSharing()) {
+            return [];
+        }
         if ($credentialId === $replacedCredentialId) {
             throw new \InvalidArgumentException('Certifikát nelze nahradit sám sebou.');
         }
@@ -306,6 +318,9 @@ final class CertificateVaultSupplierSharing
         bool $onlyWithoutValidCertificate,
         ?string $ip = null,
     ): ?array {
+        if (!$this->allowsCrossSupplierSharing()) {
+            return [];
+        }
         $credential = $this->credentials->findOwned($credentialId, $ownerUserId);
         if ($credential === null) {
             return null;
@@ -406,6 +421,9 @@ final class CertificateVaultSupplierSharing
         int $supplierId,
         ?string $ip = null,
     ): ?string {
+        if (!$this->allowsCrossSupplierSharing()) {
+            return self::STATUS_SKIPPED_NO_PERMISSION;
+        }
         $credential = $this->credentials->findOwned($credentialId, $ownerUserId);
         if ($credential === null) {
             return null;
@@ -445,6 +463,10 @@ final class CertificateVaultSupplierSharing
     public function permittedSuppliers(Request $request, int $ownerUserId, AccessLevel $level, bool $allForSuperadmin = false): array
     {
         $candidates = $this->candidateSuppliers($request, $ownerUserId, $allForSuperadmin);
+        if (!$this->allowsCrossSupplierSharing()) {
+            $currentId = SupplierGuard::currentId($request);
+            $candidates = array_values(array_filter($candidates, static fn (array $candidate): bool => $candidate['supplier_id'] === $currentId));
+        }
         $this->supplierAccess->preloadSupplierIds(array_column($candidates, 'supplier_id'));
 
         return array_values(array_filter(

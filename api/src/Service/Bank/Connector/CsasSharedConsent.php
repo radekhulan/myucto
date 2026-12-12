@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Bank\Connector;
 
 use MyInvoice\Infrastructure\Config\Config;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 
 /**
  * Souhlas České spořitelny sdílený mezi firmami instalace (`bank_connectors.csas.shared_consent`).
@@ -30,6 +31,7 @@ final class CsasSharedConsent
     /** Smí souhlas firmy napojovat účty ostatních firem? Chybná konfigurace sdílení vypne. */
     public function allows(int $ownerSupplierId): bool
     {
+        if (!CrossSupplierCopyPolicy::allows($this->config)) return false;
         $value = $this->config->get('bank_connectors.csas.shared_consent', true);
         if ($value === true || $value === null) return true;
         if (!is_array($value)) return false;
@@ -43,6 +45,7 @@ final class CsasSharedConsent
     public function disabled(): bool
     {
         $value = $this->config->get('bank_connectors.csas.shared_consent', true);
-        return !($value === true || $value === null || is_array($value));
+        return !CrossSupplierCopyPolicy::allows($this->config)
+            || !($value === true || $value === null || is_array($value));
     }
 }

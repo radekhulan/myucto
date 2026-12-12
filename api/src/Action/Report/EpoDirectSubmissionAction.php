@@ -7,6 +7,7 @@ namespace MyInvoice\Action\Report;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Repository\EpoSigningCredentialRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Security\AccessLevel;
@@ -17,6 +18,7 @@ use MyInvoice\Service\Epo\EpoSigningCredentialService;
 use MyInvoice\Service\Epo\EpoStepUpService;
 use MyInvoice\Service\Epo\EpoSubmissionException;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
@@ -31,6 +33,7 @@ final class EpoDirectSubmissionAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly TaxSubmissionRepository $submissionRepository,
+        private readonly Config $config,
     ) {}
 
     public function credentials(Request $request, Response $response): Response
@@ -116,13 +119,13 @@ final class EpoDirectSubmissionAction
                 ['fields' => ['enabled' => 'required']],
             );
         }
+        $enabled = filter_var($body['enabled'], FILTER_VALIDATE_BOOL);
+        $credentialId = (int) ($args['credentialId'] ?? 0);
+        if (!CrossSupplierCopyPolicy::allows($this->config)) {
+            return Json::error($response, 'forbidden', 'Certifikáty se na této instalaci ukládají přímo do jednotlivých firem.', 403);
+        }
         try {
             $this->stepUp->verify($request, $userId, $body, 'credential_supplier_access');
-            $enabled = filter_var(
-                $body['enabled'] ?? false,
-                FILTER_VALIDATE_BOOL,
-            );
-            $credentialId = (int) ($args['credentialId'] ?? 0);
             if (!$enabled && $this->credentials->linkedSupplierProfileCount(
                 $credentialId,
                 $userId,
@@ -185,7 +188,7 @@ final class EpoDirectSubmissionAction
         try {
             $this->stepUp->verify($request, $userId, $body, 'credential_delete');
             $credentialId = (int) ($args['credentialId'] ?? 0);
-            $deleted = $this->credentialService->deleteOwned($credentialId, $userId);
+            $deleted = $this->credentialService->deleteOwned($credentialId, $userId, $supplierId);
             $this->audit(
                 $request,
                 'report.epo_credential_deleted',

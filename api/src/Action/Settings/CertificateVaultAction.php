@@ -130,7 +130,7 @@ final class CertificateVaultAction
         );
 
         $replaceId = (int) ($body['replace_credential_id'] ?? 0);
-        if ($replaceId > 0) {
+        if ($replaceId > 0 && $this->sharing->allowsCrossSupplierSharing()) {
             // Certifikát už je uložený; nepovedená náhrada ho nesmí schovat
             // za chybovou odpověď, jen se ohlásí vedle něj.
             try {
@@ -149,7 +149,7 @@ final class CertificateVaultAction
             } catch (\InvalidArgumentException | EpoSubmissionException $exception) {
                 $result['supplier_sharing_error'] = $exception->getMessage();
             }
-        } elseif ($this->flag($body, 'share_with_other_suppliers')) {
+        } elseif ($this->sharing->allowsCrossSupplierSharing() && $this->flag($body, 'share_with_other_suppliers')) {
             $result['supplier_sharing'] = $this->sharing->shareWithOtherSuppliers(
                 $request,
                 (int) ($result['id'] ?? 0),
@@ -174,6 +174,9 @@ final class CertificateVaultAction
     {
         if (($denied = $this->guard($request, $response, AccessLevel::WRITE)) !== null) {
             return $denied;
+        }
+        if (!$this->sharing->allowsCrossSupplierSharing()) {
+            return Json::error($response, 'forbidden', 'Certifikáty se na této instalaci mezi firmami nesdílí.', 403);
         }
         $userId = $this->userId($request);
         $supplierId = SupplierGuard::currentId($request);
@@ -243,7 +246,7 @@ final class CertificateVaultAction
         $credentialId = (int) ($args['credentialId'] ?? 0);
         try {
             $this->stepUp->verify($request, $userId, $body, 'credential_delete');
-            $deleted = $this->credentials->deleteOwned($credentialId, $userId);
+            $deleted = $this->credentials->deleteOwned($credentialId, $userId, $supplierId);
         } catch (EpoSubmissionException $exception) {
             return Json::error(
                 $response,

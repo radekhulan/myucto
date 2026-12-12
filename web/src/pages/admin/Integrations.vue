@@ -617,6 +617,7 @@ async function saveAiCredentials() {
   credTestMsg.value = null
   bulkResult.value = null
   try {
+    const applyToCompanies = !auth.crossSupplierCopyDisabled && bulkApply.value
     const switching = !!aiCreds.value && aiCreds.value.ai_provider !== aiProvider.value
     const selection = {
       ai_provider: aiProvider.value,
@@ -625,7 +626,7 @@ async function saveAiCredentials() {
     }
     // Server kopiuje region a EU rezidenci z uloženého stavu této firmy, takže
     // při rozkopírování musí být volba brány uložená dřív než klíč.
-    if (bulkApply.value) await settingsApi.updateSupplier(selection)
+    if (applyToCompanies) await settingsApi.updateSupplier(selection)
     const payload: AiCredentialsPayload = { provider: aiProvider.value }
     if (credForm.api_key) payload.api_key = credForm.api_key
     if (credForm.default_model) payload.default_model = credForm.default_model
@@ -637,7 +638,7 @@ async function saveAiCredentials() {
     if (aiProvider.value === 'openai' || aiProvider.value === 'ollama') payload.base_url = credForm.base_url
     if (aiProvider.value === 'anthropic') payload.workspace_id = credForm.workspace_id.trim()
     if (aiProvider.value === 'ollama' && credForm.clear_api_key) payload.clear_api_key = true
-    if (bulkApply.value) {
+    if (applyToCompanies) {
       payload.apply_to_all_companies = true
       payload.only_unconfigured = bulkOnlyUnconfigured.value
     }
@@ -654,7 +655,7 @@ async function saveAiCredentials() {
     // Jinak by uživatel uložil klíč a extrakce by dál běžela přes jiného poskytovatele
     // (typicky bez klíče). Výsledek testu se jen ohlásí, volbu nepodmiňuje.
     if (switching) {
-      if (!bulkApply.value) await settingsApi.updateSupplier(selection)
+      if (!applyToCompanies) await settingsApi.updateSupplier(selection)
       await loadAiAssist()
       toast.success(t('aiGateway.switched_active', { provider: providerLabel(aiProvider.value) }))
     }
@@ -1442,7 +1443,7 @@ onMounted(() => {
           </div>
 
           <!-- Rozkopírování klíče do dalších firem (cílové firmy určuje server) -->
-          <div class="mt-4 pt-4 border-t border-neutral-100 space-y-2">
+          <div v-if="!auth.crossSupplierCopyDisabled" class="mt-4 pt-4 border-t border-neutral-100 space-y-2">
             <label class="flex items-start gap-2 text-sm text-neutral-700 cursor-pointer">
               <input v-model="bulkApply" type="checkbox" data-test="bulk-apply" class="mt-0.5 rounded border-neutral-300 text-primary-600" />
               <span>{{ t('aiGateway.bulk_apply') }}</span>

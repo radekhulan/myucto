@@ -265,6 +265,7 @@ export interface MeResponse extends AuthSessionContract {
   myeet_renewal_available?: boolean
   payroll_module_available?: boolean
   stock_module_available?: boolean
+  cross_supplier_copy_available?: boolean
 }
 
 export interface DomainLoginStart {

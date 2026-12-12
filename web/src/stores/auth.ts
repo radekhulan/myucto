@@ -39,6 +39,7 @@ export const useAuthStore = defineStore('auth', () => {
   const myeetRenewalAvailable = ref(false)
   const profilePayrollModuleDisabled = ref(false)
   const stockModuleDisabled = ref(false)
+  const crossSupplierCopyDisabled = ref(false)
   const lockedSession = ref<SessionState | null>(null)
   const profileHydrated = ref(false)
   const domainContext = ref<DomainContext | null>(null)
@@ -196,6 +197,7 @@ export const useAuthStore = defineStore('auth', () => {
       myeetRenewalAvailable.value = data.myeet_renewal_available === true
       profilePayrollModuleDisabled.value = data.payroll_module_available === false
       stockModuleDisabled.value = data.stock_module_available === false
+      crossSupplierCopyDisabled.value = data.cross_supplier_copy_available === false
       lockedSession.value = null
       profileHydrated.value = true
       domainContext.value = data.domain_context && domainContext.value
@@ -381,6 +383,7 @@ export const useAuthStore = defineStore('auth', () => {
     hasCommercialFeatures,
     payrollModuleDisabled,
     stockModuleDisabled,
+    crossSupplierCopyDisabled,
     hasPayrollFeatures,
     tierUnlocksCommercial,
     newUserBlocked,

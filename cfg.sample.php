@@ -37,6 +37,7 @@ return [
         'sale_managed' => false,
         'payroll_disabled' => false,
         'stock_disabled' => false,
+        'isolate_companies' => false,
         'license_sync_token' => '',
         'renewal_sandbox_origin' => '',
         'checkout_token' => '',

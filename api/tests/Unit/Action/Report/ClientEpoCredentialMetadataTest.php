@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Action\Report;
 
 use MyInvoice\Action\Report\EpoDirectSubmissionAction;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -43,6 +44,7 @@ final class ClientEpoCredentialMetadataTest extends TestCase
     {
         $service = (new \ReflectionClass(EpoSigningCredentialService::class))->newInstanceWithoutConstructor();
         (new \ReflectionProperty(EpoSigningCredentialService::class, 'credentials'))->setValue($service, $this->repository(true));
+        (new \ReflectionProperty(EpoSigningCredentialService::class, 'config'))->setValue($service, new Config([]));
         $action = (new \ReflectionClass(EpoDirectSubmissionAction::class))->newInstanceWithoutConstructor();
         (new \ReflectionProperty(EpoDirectSubmissionAction::class, 'credentialService'))->setValue($action, $service);
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/reports/submissions/epo-credentials')
@@ -69,6 +71,7 @@ final class ClientEpoCredentialMetadataTest extends TestCase
     {
         $service = (new \ReflectionClass(EpoSigningCredentialService::class))->newInstanceWithoutConstructor();
         (new \ReflectionProperty(EpoSigningCredentialService::class, 'credentials'))->setValue($service, $this->repository(true));
+        (new \ReflectionProperty(EpoSigningCredentialService::class, 'config'))->setValue($service, new Config([]));
         // Crypto a inspektor schválně nejsou inicializované: GET je nesmí potřebovat.
         $items = $service->listOwnedForSupplier(4, 9, true);
         self::assertSame(1, $items[0]['linked_profiles_count']);

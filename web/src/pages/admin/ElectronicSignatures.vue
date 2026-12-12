@@ -558,9 +558,9 @@ async function uploadCertificate() {
       label: certificateLabel.value.trim(),
       password: certificatePassword.value,
       proof: await certificateStepUpProof(),
-      shareWithOtherSuppliers: certificateShareWithOthers.value,
-      shareOnlyWithoutValid: certificateShareWithOthers.value && certificateShareOnlyWithoutValid.value,
-      replaceCredentialId: certificateReplaceId.value,
+      shareWithOtherSuppliers: !auth.crossSupplierCopyDisabled && certificateShareWithOthers.value,
+      shareOnlyWithoutValid: !auth.crossSupplierCopyDisabled && certificateShareWithOthers.value && certificateShareOnlyWithoutValid.value,
+      replaceCredentialId: auth.crossSupplierCopyDisabled ? null : certificateReplaceId.value,
     })
     certificateFile.value = null
     certificateLabel.value = ''
@@ -1264,7 +1264,7 @@ async function testPdfOutputSetting(setting: PdfSignatureOutputSetting) {
                 <span v-if="certificate.linked_profiles_count > 0" class="rounded-full border border-primary-500/30 bg-primary-50 px-2 py-0.5 text-[11px] text-primary-700">
                   {{ t('settings.certificate_vault_linked_profiles', { count: certificate.linked_profiles_count }) }}
                 </span>
-                <button v-if="certificate.valid_now" type="button" :class="[btnOutline('primary'), 'whitespace-nowrap']"
+                <button v-if="certificate.valid_now && !auth.crossSupplierCopyDisabled" type="button" :class="[btnOutline('primary'), 'whitespace-nowrap']"
                   :data-testid="`certificate-share-${certificate.id}`"
                   :disabled="certificateSharingId !== null || certificateBusy"
                   @click="shareCertificateWithOtherSuppliers(certificate)">
@@ -1321,7 +1321,7 @@ async function testPdfOutputSetting(setting: PdfSignatureOutputSetting) {
                 class="mt-1 h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm" />
             </label>
           </div>
-          <div class="mt-3 space-y-2">
+          <div v-if="!auth.crossSupplierCopyDisabled" class="mt-3 space-y-2">
             <label class="flex items-start gap-2 text-sm">
               <input v-model="certificateShareWithOthers" type="checkbox" data-testid="certificate-share-others"
                 class="mt-0.5 h-4 w-4 accent-primary-600" />

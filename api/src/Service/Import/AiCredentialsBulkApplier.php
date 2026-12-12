@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
@@ -11,6 +12,7 @@ use MyInvoice\Security\CrossSupplierAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Ai\AiDpaGate;
 use MyInvoice\Service\Ai\AiJobService;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -52,6 +54,7 @@ final class AiCredentialsBulkApplier
         private readonly CrossSupplierAuthorization $authorization,
         private readonly AiDpaGate $dpa,
         private readonly AiJobService $jobs,
+        private readonly Config $config,
     ) {}
 
     /**
@@ -171,7 +174,8 @@ final class AiCredentialsBulkApplier
      */
     public function sourceAllowed(Request $request, int $supplierId): bool
     {
-        return $this->authorization->allowsIn($request, $supplierId, [self::PERMISSION], AccessLevel::WRITE);
+        return CrossSupplierCopyPolicy::allows($this->config)
+            && $this->authorization->allowsIn($request, $supplierId, [self::PERMISSION], AccessLevel::WRITE);
     }
 
     /**

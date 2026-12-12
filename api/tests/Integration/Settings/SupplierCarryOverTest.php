@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Settings;
 use MyInvoice\Action\Settings\SettingsAction;
 use MyInvoice\Action\Settings\SupplierCarryOverAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -16,8 +17,13 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Auth\PasswordHasher;
 use MyInvoice\Service\Auth\SecretEncryption;
+use MyInvoice\Service\Bank\Connector\CsasSharedConsent;
+use MyInvoice\Service\Epo\EpoSigningCredentialService;
+use MyInvoice\Service\Import\AiCredentialsBulkApplier;
 use MyInvoice\Service\Import\AnthropicClient;
 use MyInvoice\Service\Import\LlmProviderCapabilities;
+use MyInvoice\Service\Signing\CertificateVaultSupplierSharing;
+use MyInvoice\Service\Submission\IsdsAccessService;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -278,6 +284,48 @@ final class SupplierCarryOverTest extends TestCase
         self::assertSame(201, $status);
         self::assertSame(['id'], array_keys($body), 'odpověď bez carry_over beze změny');
         self::assertNull($this->rawKey((int) $body['id']));
+    }
+
+    public function testMyEetCompanyCreationIgnoresCarryOverAndKeepsSettingsIndependent(): void
+    {
+        $config = $this->container->get(Config::class);
+        $data = $config->all();
+        $data['app']['url'] = 'https://eet.myucto.online';
+        $this->container->set(Config::class, new Config($data, $config->dataDir()));
+        $certificate = $this->certificate([$this->a]);
+
+        $preview = $this->preview();
+        self::assertFalse($preview['ai']['available']);
+        self::assertSame([], $preview['ai']['companies']);
+        self::assertSame([], $preview['certificates']);
+
+        [$status, $body] = $this->create(['carry_over' => ['ai' => true, 'certificate_ids' => [$certificate]]]);
+        self::assertSame(201, $status, json_encode($body));
+        self::assertSame(['id'], array_keys($body));
+        $id = (int) $body['id'];
+        self::assertNull($this->rawKey($id));
+        self::assertSame('0', $this->column($id, 'ai_assist_enabled'));
+        self::assertNull($this->column($id, 'ai_dpa_confirmations'));
+        self::assertSame(0, $this->auditCount('supplier.carry_over', $id));
+        self::assertFalse($this->vault->isEnabledForSupplier($certificate, $id));
+        self::assertTrue($this->vault->isEnabledForSupplier($certificate, $this->a));
+        self::assertTrue($this->rawKey($this->a) !== null);
+
+        $source = $this->request('GET', '/api/suppliers/carry-over');
+        $bulk = $this->container->get(AiCredentialsBulkApplier::class);
+        self::assertSame([], $bulk->apply($source, $this->a, 'anthropic', false)['updated']);
+        self::assertSame(AiCredentialsBulkApplier::STATUS_FORBIDDEN, $bulk->applyToSupplier($source, $this->a, 'anthropic', $id));
+        self::assertNull($this->rawKey($id));
+
+        $sharing = $this->container->get(CertificateVaultSupplierSharing::class);
+        self::assertSame([$this->a], array_column($sharing->permittedSuppliers($source, $this->userId, AccessLevel::WRITE), 'supplier_id'));
+        $vault = $this->container->get(EpoSigningCredentialService::class);
+        self::assertSame([$certificate], array_column($vault->listOwnedForSupplier($this->userId, $this->a), 'id'));
+        self::assertSame([], $vault->listOwnedForSupplier($this->userId, $id));
+        self::assertSame([], $this->container->get(IsdsAccessService::class)->certificates($this->userId, $id));
+        $consent = $this->container->get(CsasSharedConsent::class);
+        self::assertTrue($consent->disabled());
+        self::assertFalse($consent->allows($this->a));
     }
 
     public function testAiIsCarriedIntoNewCompany(): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Repository\EpoSigningCredentialRepository;
 use MyInvoice\Repository\Submission\IsdsAccessProfileRepository;
 use MyInvoice\Security\RequestAuthorization;
@@ -14,6 +15,7 @@ use MyInvoice\Service\Submission\Channel\ChannelCredentials;
 use MyInvoice\Service\Submission\Channel\Isds\DirectIsdsInboxTransport;
 use MyInvoice\Service\Submission\Channel\SensitiveValue;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use SensitiveParameter;
 
@@ -26,6 +28,7 @@ final readonly class IsdsAccessService
         private SecretEncryption $crypto,
         private DirectIsdsInboxTransport $transport,
         private ActivityLogger $logger,
+        private Config $config,
     ) {}
 
     public static function environment(mixed $value): string
@@ -53,7 +56,7 @@ final readonly class IsdsAccessService
     {
         $rows = $this->profiles->summaries($owner);
         $byProfile = $this->profiles->grantsByProfile(array_column($rows, 'id'));
-        return array_map(
+        $items = array_map(
             static fn (array $row): array => self::summary($row) + [
                 'grants' => array_values(array_filter(
                     $byProfile[(int) $row['id']] ?? [],
@@ -62,10 +65,14 @@ final readonly class IsdsAccessService
             ],
             $rows,
         );
+        return CrossSupplierCopyPolicy::allows($this->config)
+            ? $items
+            : array_values(array_filter($items, static fn (array $item): bool => $item['grants'] !== []));
     }
 
     public function certificates(int $owner, int $currentSupplier): array
     {
+        $isolated = !CrossSupplierCopyPolicy::allows($this->config);
         return array_values(array_map(
             static fn (array $row): array => [
                 'id' => (int) $row['id'],
@@ -73,8 +80,8 @@ final readonly class IsdsAccessService
                 'valid_to' => $row['valid_to'],
             ],
             array_filter(
-                $this->vault->listOwnedForSupplier($owner, $currentSupplier),
-                static fn (array $row): bool => ($row['valid_now'] ?? false) === true,
+                $this->vault->listOwnedForSupplier($owner, $currentSupplier, $isolated),
+                static fn (array $row): bool => $row['valid_now'] && (!$isolated || $row['enabled_for_supplier']),
             ),
         ));
     }
@@ -124,6 +131,10 @@ final readonly class IsdsAccessService
         $certificateId = $method === 'password' ? null : self::positiveId($body['certificate_id'] ?? $existing['certificate_id'] ?? null);
         if ($method !== 'password' && ($certificateId === null || $this->vault->findOwned($certificateId, $actor) === null)) {
             throw new SubmissionChannelException('isds_access_invalid_certificate', 'Vyberte vlastní certifikát z trezoru.', 422);
+        }
+        if ($certificateId !== null && !CrossSupplierCopyPolicy::allows($this->config)
+            && !$this->vault->isEnabledForSupplier($certificateId, $currentSupplier)) {
+            throw new SubmissionChannelException('isds_access_invalid_certificate', 'Vyberte certifikát této firmy.', 422);
         }
 
         $requiresPassword = $method !== 'certificate';

@@ -50,6 +50,7 @@ use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Stock\StockInstanceAvailability;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -418,7 +419,9 @@ final class SettingsAction
 
         $b = (array) ($request->getParsedBody() ?? []);
         try {
-            $carryOver = SupplierCarryOver::parse($b['carry_over'] ?? null);
+            $carryOver = CrossSupplierCopyPolicy::allows($this->config)
+                ? SupplierCarryOver::parse($b['carry_over'] ?? null)
+                : null;
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
         }

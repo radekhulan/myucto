@@ -1276,7 +1276,7 @@ function requireCredentialStepUp(): boolean {
 }
 
 async function toggleCredential(credential: EpoSigningCredential) {
-  if (credentialBusy.value) return
+  if (auth.crossSupplierCopyDisabled || credentialBusy.value) return
   if (credential.enabled_for_supplier && credential.linked_supplier_profiles_count > 0) {
     toast.error(t('reports.submissions.credential_used_by_company_profiles'))
     return
@@ -2892,7 +2892,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
                   {{ t('reports.submissions.ik_mpsv_warning') }}
                 </div>
                 <div class="mt-3 flex flex-wrap gap-2">
-                  <button type="button" :class="btnOutlineSm(credential.enabled_for_supplier ? 'warning' : 'success')"
+                  <button v-if="!auth.crossSupplierCopyDisabled" type="button" :class="btnOutlineSm(credential.enabled_for_supplier ? 'warning' : 'success')"
                     :disabled="credentialBusy || (credential.enabled_for_supplier && credential.linked_supplier_profiles_count > 0)"
                     @click="toggleCredential(credential)">
                     {{ credential.enabled_for_supplier ? t('reports.submissions.disable_for_company') : t('reports.submissions.enable_for_company') }}

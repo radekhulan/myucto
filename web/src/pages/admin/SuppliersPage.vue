@@ -288,6 +288,7 @@ function resetCarryOver() {
 async function loadCarryOver() {
   const run = ++carryOverRun
   resetCarryOver()
+  if (auth.crossSupplierCopyDisabled) return
   try {
     const preview = await suppliersApi.carryOverPreview()
     if (run !== carryOverRun) return
@@ -319,7 +320,7 @@ async function verifyCarryOverPasskey() {
 }
 
 async function carryOverPayload(): Promise<SupplierCreatePayload['carry_over']> {
-  if (carryOver.value === null || (!carryOverAi.value && carryOverCertificateIds.value.length === 0)) return undefined
+  if (auth.crossSupplierCopyDisabled || carryOver.value === null || (!carryOverAi.value && carryOverCertificateIds.value.length === 0)) return undefined
   return {
     ai: carryOverAi.value,
     certificate_ids: [...carryOverCertificateIds.value],

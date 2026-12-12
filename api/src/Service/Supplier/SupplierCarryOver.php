@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Supplier;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -13,6 +14,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Import\AiCredentialsBulkApplier;
 use MyInvoice\Service\Signing\CertificateVaultSupplierSharing;
+use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Log\LoggerInterface;
@@ -59,6 +61,7 @@ final class SupplierCarryOver
         private readonly EpoSigningCredentialRepository $credentials,
         private readonly ActivityLogger $logger,
         private readonly LoggerInterface $log,
+        private readonly Config $config,
     ) {}
 
     /**
@@ -111,6 +114,12 @@ final class SupplierCarryOver
      */
     public function preview(Request $request): array
     {
+        if (!CrossSupplierCopyPolicy::allows($this->config)) {
+            return ['ai' => [
+                'available' => false, 'reason' => self::ERROR_NOT_AVAILABLE, 'provider' => null,
+                'companies_count' => 0, 'companies' => [],
+            ], 'certificates' => []];
+        }
         $userId = $this->userId($request);
         $reachable = $this->reachableSuppliers($request, $userId, 0);
 
@@ -159,6 +168,16 @@ final class SupplierCarryOver
      */
     public function apply(Request $request, int $newSupplierId, array $carryOver, ?string $ip, string $userAgent): array
     {
+        if (!CrossSupplierCopyPolicy::allows($this->config)) {
+            $result = ['certificates' => array_map(
+                static fn (int $id): array => ['id' => $id, 'ok' => false, 'error' => self::ERROR_FORBIDDEN],
+                $carryOver['certificate_ids'],
+            )];
+            if ($carryOver['ai']) {
+                $result['ai'] = ['ok' => false, 'error' => self::ERROR_FORBIDDEN];
+            }
+            return $result;
+        }
         $userId = $this->userId($request);
         $result = ['certificates' => []];
         $reachable = null;
