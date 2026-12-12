@@ -32,6 +32,7 @@ final class HostedMcpEndpointAction
         private readonly ?\MyInvoice\Service\Mcp\ClientMcpToolPolicy $clientTools = null,
         private readonly ?\MyInvoice\Service\Mcp\StaffMcpToolPolicy $staffTools = null,
         private readonly ?SupplierAccessResolver $supplierAccess = null,
+        private readonly ?\MyInvoice\Service\Mcp\McpInstanceToolFilter $instanceTools = null,
     ) {}
 
     public function handle(Request $request, Response $response): Response
@@ -133,6 +134,10 @@ final class HostedMcpEndpointAction
         if (!isset($result['tools']) || !is_array($result['tools'])) {
             throw new \InvalidArgumentException('Neplatný kurzor seznamu nástrojů.');
         }
+        if ($this->instanceTools !== null && $this->instanceTools->unavailable() !== []) {
+            $result['tools'] = array_values(array_filter($result['tools'],
+                fn (mixed $tool): bool => $this->instanceTools->allows((string) (is_array($tool) ? ($tool['name'] ?? '') : ($tool->name ?? '')))));
+        }
         return $result;
     }
 
@@ -146,8 +151,9 @@ final class HostedMcpEndpointAction
             throw new \InvalidArgumentException('Neplatné argumenty nástroje.');
         }
         // Lokální obsluha list_suppliers musí projít stejnou politikou jako nástroje volané přes Node.
-        if ($input['allowedTools'] !== null ? !in_array($params['name'], $input['allowedTools'], true)
-            : $this->staffTools !== null && !$this->staffTools->allows($request, $params['name'])) {
+        if (($this->instanceTools !== null && !$this->instanceTools->allows($params['name']))
+            || ($input['allowedTools'] !== null ? !in_array($params['name'], $input['allowedTools'], true)
+                : $this->staffTools !== null && !$this->staffTools->allows($request, $params['name']))) {
             return ['content' => [['type' => 'text', 'text' => 'Pro tento nástroj nemáte oprávnění.']], 'isError' => true];
         }
         if ($params['name'] === 'list_suppliers') {

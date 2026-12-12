@@ -1009,6 +1009,8 @@ final class Bootstrap
                 'staffTools', \DI\get(\MyInvoice\Service\Mcp\StaffMcpToolPolicy::class),
             )->constructorParameter(
                 'supplierAccess', \DI\get(\MyInvoice\Service\Tenant\SupplierAccessResolver::class),
+            )->constructorParameter(
+                'instanceTools', \DI\get(\MyInvoice\Service\Mcp\McpInstanceToolFilter::class),
             ),
             \MyInvoice\Action\Auth\Tokens\CreateTokenAction::class => \DI\autowire()->constructorParameter(
                 'supplierAccess', \DI\get(\MyInvoice\Service\Tenant\SupplierAccessResolver::class),

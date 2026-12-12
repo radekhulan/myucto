@@ -22,7 +22,7 @@ final class StockInstanceMiddleware implements MiddlewareInterface
     {
         if ($request->getMethod() !== 'OPTIONS' && !StockInstanceAvailability::allows($this->config)) {
             $path = RequestPath::normalize($request->getUri()->getPath());
-            if (preg_match('#^/api/(?:stock|eshop|catalog|public/shoptet/feed|invoices/[0-9]+/(?:stock-documents|source-receipts)|purchase-invoices/[0-9]+/stock-receipts?)(?:/|$)#D', $path) === 1) {
+            if (StockInstanceAvailability::isModulePath($path)) {
                 return Json::error($this->responses->createResponse(404), 'not_found', 'Endpoint nenalezen.', 404);
             }
         }

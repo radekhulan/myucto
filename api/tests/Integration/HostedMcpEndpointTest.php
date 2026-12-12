@@ -13,6 +13,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\SupplierDomainRepository;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Service\Mcp\HostedMcp;
+use MyInvoice\Service\Mcp\McpInstanceToolFilter;
 use MyInvoice\Service\Mcp\NodeBridge;
 use MyInvoice\Service\System\ManagedModeGuard;
 use MyInvoice\Service\Tenant\TenantUrlResolver;
@@ -83,6 +84,34 @@ final class HostedMcpEndpointTest extends TestCase
             'name' => 'create_client', 'arguments' => [],
         ]);
         self::assertTrue($call['result']['isError']);
+    }
+
+    public function testInstallationWithoutStockAndPayrollHidesTheirTools(): void
+    {
+        $config = Config::load(dirname(__DIR__, 3));
+        $db = new Connection($config);
+        $hosted = new HostedMcp(
+            $db,
+            new TenantUrlResolver($config, new SupplierDomainRepository($db, EntityCache::disabled())),
+            new ManagedModeGuard($config),
+        );
+        $myeet = new Config(['app' => ['url' => 'https://eet-sandbox.example.test'],
+            'myeet' => ['stock_disabled' => true, 'payroll_disabled' => true]]);
+        $action = new HostedMcpEndpointAction($hosted, new NodeBridge($hosted, $config),
+            new VersionService($db, new NativeUpdateService()), new NullLogger(),
+            $db, new UserSupplierRepository($db), instanceTools: new McpInstanceToolFilter($myeet));
+        $factory = new ResponseFactory();
+
+        $names = array_column($this->send($action, $factory, 'tools/list')['result']['tools'], 'name');
+        self::assertContains('list_invoices', $names);
+        self::assertNotContains('stock_levels', $names);
+        self::assertNotContains('list_payroll_people', $names);
+        $call = $this->send($action, $factory, 'tools/call', ['name' => 'stock_levels', 'arguments' => ['supplier_id' => 1]]);
+        self::assertTrue($call['result']['isError']);
+        self::assertSame('Pro tento nástroj nemáte oprávnění.', $call['result']['content'][0]['text']);
+
+        $standard = new McpInstanceToolFilter(new Config(['app' => ['url' => 'https://ucto.example.test']]));
+        self::assertSame([], $standard->unavailable());
     }
 
     public function testManagedInstallationKeepsServerDisabledEvenWithEnvironmentOverride(): void
