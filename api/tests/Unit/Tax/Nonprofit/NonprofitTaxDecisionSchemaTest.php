@@ -20,7 +20,9 @@ use PHPUnit\Framework\TestCase;
  * - vynechání kteréhokoli povinného pole z přijatého rozhodnutí skončí `nonprofit_tax_facts_incomplete`, nepovinného projde,
  * - pole mimo schéma pravidla odmítnou, nebo nezmění výsledek,
  * - hodnota mimo `values` (boolean, částka, konečný režim a způsob) skončí odmítnutím.
- * Cenovou kohortu (`cohort`) kontroluje skupina činnosti (activityGroup) podle doložených kohort činnosti, ne titul.
+ * - kohorta je povinná právě tehdy, když druh činnosti má doložené kohorty, a jen tam, kde ji výpočet čte,
+ * - nenulová uznatelná část projde právě tehdy, když ji `zero_when` ani nula daná řádkem nezakazuje.
+ * Řádek se počítá jako ve výpočtu (J6AuthoritativeCalculator::classifyRow, včetně skupiny činnosti).
  */
 final class NonprofitTaxDecisionSchemaTest extends TestCase
 {
@@ -40,7 +42,7 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
     public function testSchemaMatchesTheRules(string $profile, bool $manual, string $asserted): void
     {
         $schema = NonprofitTaxDecisionSchema::forPosture($profile, $manual, $asserted);
-        $base = ['id' => 'line:1', 'line_id' => 1, 'amount_cents' => self::AMOUNT];
+        $base = ['id' => 'line:1', 'line_id' => 1, 'amount_cents' => self::AMOUNT, 'activity_kind_id' => '5'];
         // Větev schématu pro řádek určí táž funkce jako validace (NonprofitTaxRules::decisionBranch, decision_kinds v odpovědích).
         $sources = [$base + ['kind' => 'revenue'], $base + ['kind' => 'expense'], $base + ['kind' => 'receipt'], $base + ['kind' => 'fund_decrease'],
             $base + ['kind' => 'revenue', 'fund_release' => ['mode' => 'manual']],
@@ -48,6 +50,12 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         foreach (array_keys(NonprofitTaxRules::SVJ_OWNER_TITLES) as $legal) {
             $sources[] = $base + ['kind' => 'revenue', 'svj_owner_facts' => ['kind' => 'revenue', 'legal_basis' => $legal]];
         }
+        // Náklad s nulovou uznatelnou částí danou řádkem: neuznatelný zdrojový náklad a náklad SVJ s nativním podkladem.
+        $sources[] = $base + ['kind' => 'expense', 'mandatory_non_deductible' => true];
+        $svjCost = $base + ['kind' => 'expense', 'svj_owner_facts' => ['kind' => 'expense', 'legal_basis' => 'zdp_18_2f_2']];
+        if ($asserted === 'svj') $sources[] = $svjCost;
+        else self::assertNull(self::classify($svjCost, ['title' => 'cost', 'evidence' => self::EVIDENCE, 'legal_basis' => self::EVIDENCE,
+            'deductible_cents' => 0, 'final_regime' => 'out_of_scope', 'facts' => []], $profile, $manual, $asserted), 'Náklad SVJ mimo SVJ pravidla odmítnou.');
         $cases = [];
         foreach ($sources as $source) {
             $branch = NonprofitTaxRules::decisionBranch($source);
@@ -64,7 +72,11 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                 $cases[] = [$kind, $title, $fields[$title], $source];
                 continue;
             }
-            foreach ($schema[$kind]['title_fields'] as $title => $fields) $cases[] = [$kind, $title, $fields, $source];
+            foreach ($schema[$kind]['title_fields'] as $title => $fields) {
+                // Nula daná řádkem (decision_kinds[*].deductible_fixed_zero): uznatelná část jen 0.
+                if ($branch['deductible_fixed_zero'] ?? false) $fields['top']['deductible_cents']['values'] = [0];
+                $cases[] = [$kind, $title, $fields, $source];
+            }
         }
         self::assertNotEmpty($cases);
         foreach ($cases as [$kind, $title, $fields, $source]) {
@@ -91,6 +103,7 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         $schemaFields = [];
         foreach ($fields['facts'] as $fact) $schemaFields['facts.' . $fact['key']] = $fact;
         foreach ($fields['top'] as $key => $top) if ($top['allowed'] && $key !== 'cohort') $schemaFields['top.' . $key] = ['key' => $key] + $top;
+        $cohort = $fields['top']['cohort'];
         // Výběrová pole: boolean, enum a uznatelná část nákladu (nula, nebo celá částka).
         $choices = array_filter($schemaFields, static fn (array $field): bool => in_array($field['type'], ['boolean', 'enum'], true)
             || $field['key'] === 'deductible_cents');
@@ -146,6 +159,25 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                     self::assertNull(self::classify($source, self::with($decision, $path, $value), $profile, $manual, $asserted),
                         "{$label}: hodnotu {$path} = " . json_encode($value) . ' mimo schéma pravidla přijmou.');
                 }
+            }
+            // Kohorta: povinná právě tehdy, když druh činnosti má doložené kohorty (jen kde ji výpočet čte), jinak zakázaná.
+            $reads = $cohort['allowed'] && self::active($cohort, $decision, $source);
+            $withCohort = ['cohort' => 'member'] + $decision;
+            if ($reads) {
+                self::assertSame('nonprofit_tax_facts_incomplete', self::error($source, $decision, $profile, $manual, $asserted, true), "{$label}: bez kohorty u činnosti s kohortami projde.");
+                self::assertNull(self::error($source, $withCohort, $profile, $manual, $asserted, true), "{$label}: s doloženou kohortou neprojde.");
+                self::assertNotNull(self::error($source, $withCohort, $profile, $manual, $asserted), "{$label}: kohorta u činnosti bez kohort projde.");
+            } else {
+                self::assertNull(self::error($source, $decision, $profile, $manual, $asserted, true), "{$label}: kohortu výpočet čte, schéma ji nenabízí.");
+            }
+            // Nulová uznatelná část podle konečného režimu (zero_when).
+            $deductible = $fields['top']['deductible_cents'];
+            if ($deductible['allowed'] && !isset($deductible['values'])) {
+                $zero = false;
+                foreach ($deductible['zero_when'] ?? [] as $key => $values) $zero = $zero || in_array($decision[$key] ?? null, $values, true);
+                $error = self::error($source, ['deductible_cents' => self::AMOUNT] + $decision, $profile, $manual, $asserted);
+                if ($zero) self::assertNotNull($error, "{$label}: nenulová uznatelná část projde, ač ji zero_when zakazuje.");
+                else self::assertNull($error, "{$label}: nenulovou uznatelnou část pravidla odmítnou, schéma ji nezakazuje.");
             }
         }
     }
@@ -264,19 +296,29 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
 
     private static function classify(array $source, array $decision, string $profile, bool $manual, string $asserted): ?array
     {
-        return self::error($source, $decision, $profile, $manual, $asserted) === null
-            ? J6AuthoritativeCalculator::classifyDecision($source, $decision, $profile, $manual, $asserted) : null;
+        try {
+            // Výsledek bez opsaného rozhodnutí: zařazení, uznatelná část a skupina činnosti.
+            $row = J6AuthoritativeCalculator::classifyRow($source, $decision, $profile, $manual, $asserted, self::activity(false));
+            unset($row['decision']);
+            return $row;
+        } catch (NonprofitTaxAssessmentException) {
+            return null;
+        }
     }
 
-    /** Kód chyby pravidel, null = přijato. Doložení `evidence` kontroluje classifySource (u přijetí a úbytku fondu pravidla sama). */
-    private static function error(array $source, array $decision, string $profile, bool $manual, string $asserted): ?string
+    /** Kód chyby výpočtu řádku (J6AuthoritativeCalculator::classifyRow), null = přijato; $cohorts = druh činnosti s kohortami. */
+    private static function error(array $source, array $decision, string $profile, bool $manual, string $asserted, bool $cohorts = false): ?string
     {
         try {
-            NonprofitTaxRules::evidence($decision['evidence'] ?? null);
-            J6AuthoritativeCalculator::classifyDecision($source, $decision, $profile, $manual, $asserted);
+            J6AuthoritativeCalculator::classifyRow($source, $decision, $profile, $manual, $asserted, self::activity($cohorts));
             return null;
         } catch (NonprofitTaxAssessmentException $error) {
             return $error->errorCode;
         }
+    }
+
+    private static function activity(bool $cohorts): callable
+    {
+        return static fn (string $kind): array => ['evidence' => self::EVIDENCE] + ($cohorts ? ['cohorts' => ['member' => self::EVIDENCE]] : []);
     }
 }

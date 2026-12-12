@@ -62,16 +62,32 @@ final class NonprofitTaxRules
      * `expense`, `receipt`, `fund_decrease`; null = neznámý druh (pravidla řádek odmítnou). Klíče odpovídají větvím
      * {@see NonprofitTaxDecisionSchema}.
      *
-     * @return array{decision_kind: ?string, decision_title_fixed?: ?string}
+     * U nákladu `deductible_fixed_zero`: uznatelná část musí být nula bez ohledu na rozhodnutí ({@see deductibleZeroReason()}).
+     *
+     * @return array{decision_kind: ?string, decision_title_fixed?: ?string, deductible_fixed_zero?: bool}
      */
     public static function decisionBranch(array $source): array
     {
         $kind = $source['kind'] ?? null;
+        if ($kind === 'expense') return ['decision_kind' => 'expense', 'deductible_fixed_zero' => self::deductibleZeroReason($source) !== null];
         if ($kind === 'revenue' && is_array($source['fund_release'] ?? null)) return ['decision_kind' => 'fund_release'];
         if ($kind === 'revenue' && ($source['svj_owner_facts'] ?? null) !== null) {
             return ['decision_kind' => 'svj_owner', 'decision_title_fixed' => self::svjOwnerTitle($source['svj_owner_facts'])];
         }
         return ['decision_kind' => in_array($kind, ['revenue', 'expense', 'receipt', 'fund_decrease'], true) ? $kind : null];
+    }
+
+    /**
+     * Proč musí být uznatelná část nákladu nula bez ohledu na rozhodnutí (null = rozhoduje účetní): daňově neuznatelný
+     * zdrojový náklad, nebo náklad správy či služby SVJ s nativním podkladem mimo předmět daně ({@see svjClassification()}).
+     * Kontroluje J6AuthoritativeCalculator::classifyDecision, editor to čte z {@see decisionBranch()}.
+     */
+    public static function deductibleZeroReason(array $source): ?string
+    {
+        if (($source['kind'] ?? null) !== 'expense') return null;
+        if (!empty($source['mandatory_non_deductible'])) return 'Daňově neuznatelný zdrojový náklad nelze potvrdit jako uznatelný.';
+        if (($source['svj_owner_facts'] ?? null) !== null) return 'Celý doložený náklad správy nebo služby mimo předmět daně je daňově neuznatelný bez ohledu na čerpání záloh.';
+        return null;
     }
 
     /** Jediný titul platby SVJ podle nativního právního podkladu řádku; null = podklad bez podporovaného titulu. */
@@ -459,7 +475,8 @@ final class NonprofitTaxRules
             return['regime'=>'out_of_scope','method'=>'none','legal_basis'=>$legal];
         }
         $related=$owner['related_out_of_scope_cents']??abs($source['amount_cents']);
-        if(!is_int($related)||$related!==abs($source['amount_cents'])||($decision['deductible_cents']??null)!==0)self::invalid('Celý doložený náklad správy nebo služby mimo předmět daně je daňově neuznatelný bez ohledu na čerpání záloh.');
+        // Nulovou uznatelnou část hlídá J6AuthoritativeCalculator::classifyDecision (deductibleZeroReason).
+        if(!is_int($related)||$related!==abs($source['amount_cents']))self::invalid('Celý doložený náklad správy nebo služby mimo předmět daně je daňově neuznatelný bez ohledu na čerpání záloh.');
         return$classification;
     }
 

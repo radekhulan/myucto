@@ -68,7 +68,7 @@ final readonly class J6DraftRestorePlanner
             // profilem zámek nezavazuje, volba z jiného období s postavením, které volbu nese, nebo rozpor závazných voleb ano.
             $locked = [];
             if ($postureChanged && !in_array($new['asserted'], NonprofitTaxRules::PUBLIC_BENEFIT_PROFILES, true)) {
-                $binding = $this->gifts->lockedElections($supplierId, (int) $draft['period_id'], $new['profile']);
+                $binding = $this->gifts->lockedElections($supplierId, (int) $draft['period_id'], NonprofitGiftElectionGuard::electionProfile($targetHeader));
                 $exempt = static fn (mixed $choice): bool => $choice === true;
                 // Volba osvobození závazná z historie nebo převzatá platným zúčtováním jiného roku: cílové postavení ji nepřipouští.
                 $locked = array_filter($binding['elections'], $exempt) + array_filter($binding['released'], $exempt) + $binding['conflicts'];

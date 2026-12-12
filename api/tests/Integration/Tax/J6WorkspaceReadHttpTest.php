@@ -444,7 +444,9 @@ final class J6WorkspaceReadHttpTest extends TestCase
             array_column($page['rows'], null, 'id'));
         self::assertSame($kinds, $page['decision_kinds']);
         $byEntry = array_column($page['rows'], 'id', 'entry_id');
-        self::assertSame([['decision_kind' => 'expense'], ['decision_kind' => 'receipt'], ['decision_kind' => 'fund_release']],
+        // Nula uznatelné části daná řádkem (deductible_fixed_zero) sleduje příznak neuznatelného zdrojového nákladu řádku.
+        $costRow = array_column($page['rows'], null, 'id')[$byEntry[$cost]];
+        self::assertSame([['decision_kind' => 'expense', 'deductible_fixed_zero' => $costRow['mandatory_non_deductible']], ['decision_kind' => 'receipt'], ['decision_kind' => 'fund_release']],
             [$page['decision_kinds'][$byEntry[$cost]], $page['decision_kinds']['line:' . $line], $page['decision_kinds'][$byEntry[$release]]]);
         foreach ([['activity_kind_id' => (string) $fundKind], ['kind' => 'receipt']] as $query) {
             [$status, $filtered] = $this->http('GET', $path . '/source', query: $query);
@@ -579,6 +581,46 @@ final class J6WorkspaceReadHttpTest extends TestCase
         [$status, $page] = $this->http('GET', $assessmentPath, query: ['account_id' => (string) $this->accounts['518']]);
         self::assertSame(200, $status, json_encode($page));
         self::assertEqualsCanonicalizing([$synthetic, $child], array_column($page['rows'], 'entry_id'));
+    }
+
+    /**
+     * Filtr `source_id` vrací řádek zmrazeného snímku i poté, co se deník změnil: zápis smazaný nebo s jiným datem
+     * (klíč řádku podle dnešního deníku míří do jiného chunku nebo nikam) se dohledá průchodem snímkem.
+     * Platí pro koncept (více chunků, řádek posledního chunku) i pro potvrzené posouzení.
+     */
+    public function testSourceIdFilterFindsFrozenRowAfterTheJournalChanged(): void
+    {
+        $this->bulk(1300, fn (int $index): array => [$index % 2 === 0 ? '602' : '518', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/source';
+        $all = $this->walk($path, []);
+        [$moved, $deleted] = [$all[array_key_last($all)], $all[700]];
+        $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-01-01' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $moved['entry_id']]);
+        $this->deleteLine((int) $deleted['line_id']);
+        foreach ([$moved, $deleted] as $row) {
+            [$status, $page] = $this->http('GET', $path, query: ['source_id' => $row['id']]);
+            self::assertSame([200, [$row]], [$status, $page['rows']], 'Řádek snímku konceptu ' . $row['id']);
+        }
+        self::assertSame([], $this->walk($path, ['source_id' => 'line:' . PHP_INT_MAX]), 'Řádek mimo podklad nic nevybere.');
+    }
+
+    public function testSourceIdFilterOfAssessmentFindsRowOfDeletedEntry(): void
+    {
+        $this->entry('2026-04-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-ID-5', 'Syntetický náklad');
+        $assessment = $this->confirmed();
+        $path = $this->base() . '/assessments/' . $assessment . '/source';
+        [, $page] = $this->http('GET', $path);
+        $row = $page['rows'][0];
+        $this->deleteLine((int) $row['line_id']);
+        [$status, $page] = $this->http('GET', $path, query: ['source_id' => $row['id']]);
+        self::assertSame([200, [$row]], [$status, $page['rows']], 'Řádek potvrzeného posouzení bez řádku deníku.');
+    }
+
+    /** Smaže řádek deníku i s jeho dimenzemi (stav po odúčtování zápisu, který snímek dál nese). */
+    private function deleteLine(int $line): void
+    {
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $line]);
+        $this->pdo->prepare('DELETE FROM journal_entry_lines WHERE supplier_id=? AND id=?')->execute([$this->supplier, $line]);
     }
 
     /**

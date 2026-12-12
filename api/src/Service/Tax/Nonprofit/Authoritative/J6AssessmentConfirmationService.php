@@ -113,7 +113,7 @@ final readonly class J6AssessmentConfirmationService
                     if ($row['returned'] || ($row['release'] && $row['fund_line'] !== null)) $decreases[] = $row;
                     yield $row;
                 }
-            })());
+            })(), $draft['header']);
             $this->fundDecreases->record($context->supplierId, $assessment, $decreases);
             $this->fundingCapacity->assertRevisionCoverage($context->supplierId, $assessment);
             $this->fundingEligibility->assertRevision($context->supplierId, $assessment, true);

@@ -62,8 +62,9 @@ final readonly class NonprofitGiftElectionGuard
         private NonprofitFundDecreases $decreases,
         private NonprofitTaxSnapshotManifestRepository $manifests,
         private NonprofitLegalProfileService $legalProfiles,
+        // Mezipaměť z kontejneru (bez výchozí hodnoty: kontejner ji jinak nevloží a test by psal do skutečného úložiště).
+        private J6HistoryProjectionCache $historyCache,
         private GiftElectionReadMemo $memo = new GiftElectionReadMemo(),
-        private J6HistoryProjectionCache $historyCache = new J6HistoryProjectionCache(),
     ) {}
 
     /** Zařazení výnosu, které most DPPO vyloučí z výsledku (ř. 109, 110, 101, 100, 120, 140): storno s ním základ nesnižuje. */
@@ -899,9 +900,26 @@ final readonly class NonprofitGiftElectionGuard
     }
 
     /** Uložená (stránkovaná) revize: řádky i postavení z jejího výsledku. */
-    public function assertRevision(int $supplierId, array $revision, iterable $rows): void
+    /**
+     * Potvrzení stránkované revize konceptu s hlavičkou `$header`: postavení z {@see electionProfile()}, tedy stejné jako
+     * u nabídky přijetí a náhledu obnovy. Musí souhlasit se souhrnem právě spočítaného výsledku (stejný výpočet postavení).
+     */
+    public function assertRevision(int $supplierId, array $revision, iterable $rows, array $header): void
     {
-        $this->assert($supplierId, (int) $revision['period_id'], $rows, $this->funding->profile($revision), (int) $revision['id']);
+        $profile = self::electionProfile($header);
+        if ($profile !== $this->funding->profile($revision)) throw new \LogicException('J6 election profile differs from the calculated summary.');
+        $this->assert($supplierId, (int) $revision['period_id'], $rows, $profile, (int) $revision['id']);
+    }
+
+    /**
+     * Postavení, se kterým strážce posuzuje volby daru konceptu s hlavičkou `$header`: totéž, co výpočet uloží do souhrnu
+     * výsledku (J6AuthoritativeCalculator `profile`): u ruční metody `documented`, jinak postavení pravidel. Jediný zdroj pro
+     * potvrzení ({@see assertRevision()}), nabídku přijetí (J6ReceiptCandidates) i náhled obnovy (J6DraftRestorePlanner).
+     */
+    public static function electionProfile(array $header): ?string
+    {
+        $profile = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture($header)['profile'];
+        return $profile === '' ? null : $profile;
     }
 
     /** Postavení revize (uložené nebo právě spočítané `['result' => …]`) pro `assert()`. */

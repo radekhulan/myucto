@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
+
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo;
+use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use PDO;
+
+/**
+ * Řádky konceptu, které rozhodují o přijetích na fond, pro jednu nabídku přijetí (J6ReceiptCandidates). Strážce
+ * je chce po dávkách kandidátů (až NonprofitGiftElectionGuard::CANDIDATE_BATCHES na požadavek); řádky deníku, rozhodnutí
+ * konceptu i řádky snímku se proto pamatují pro celý požadavek ({@see GiftElectionReadMemo}) a každý chunk snímku se
+ * přečte a ověří nejvýš jednou ({@see chunk()}). Čtení běží uvnitř `GiftElectionReadMemo::run()` volajícího.
+ */
+final class J6DraftElectionRows
+{
+    /**
+     * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $readChunk
+     *        ověřené čtení stránky snímku konceptu za pořadím chunku
+     * @param array{profile:string, manual:bool, asserted:string} $posture postavení konceptu (J6DraftRestorePlanner::posture)
+     */
+    public function __construct(
+        private readonly Connection $db,
+        private readonly J6SourceFilterScan $scan,
+        private readonly GiftElectionReadMemo $memo,
+        private readonly J6DraftContext $context,
+        private readonly int $manifest,
+        private readonly mixed $readChunk,
+        private readonly array $posture,
+        private readonly int $exclude,
+    ) {}
+
+    /** Stránka snímku za pořadím chunku, v rámci požadavku přečtená jednou. */
+    public function chunk(int $afterOrdinal): array
+    {
+        return $this->memo->once('chunk:' . $afterOrdinal, fn (): array => ($this->readChunk)($afterOrdinal));
+    }
+
+    /**
+     * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine) zapamatované pro požadavek.
+     *
+     * @param list<int> $lines
+     * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
+     */
+    public function rowsByLine(array $lines): array
+    {
+        return $this->memo->byId('source_row', $lines,
+            fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing));
+    }
+
+    /**
+     * Řádky konceptu podle přijetí ({@see NonprofitGiftElectionGuard::electionRow()}): rozhodnutí řádků zápisů období,
+     * které debetují účet fondu některého z přijetí, a řádků událostí zdroje modulu fondů, zařazená pravidly výpočtu.
+     * Bez řádku editoru (`exclude`, ten nese rozhodnutí z požadavku).
+     *
+     * @param list<int> $origins
+     * @return array<int,list<array<string,mixed>>>
+     */
+    public function forOrigins(array $origins): array
+    {
+        if ($origins === []) return [];
+        $ids = array_fill_keys($origins, true);
+        $accounts = array_values(array_unique($this->memo->byId('origin_account', $origins, fn (array $missing): array => $this->originAccounts($missing))));
+        foreach ($this->memo->byId('fund_debit_lines', $accounts, fn (array $missing): array => $this->fundDebitLines($missing)) as $lines) {
+            foreach ($lines as $id) $ids[$id] = true;
+        }
+        foreach ($this->memo->byId('capital_lines', $origins, fn (array $missing): array => $this->capitalLines($missing)) as $lines) {
+            foreach ($lines as $id) $ids[$id] = true;
+        }
+        unset($ids[$this->exclude]);
+        $decisions = $this->memo->byId('draft_decision', array_keys($ids), fn (array $missing): array => $this->decisions($missing));
+        if ($decisions === []) return [];
+        $wanted = array_fill_keys($origins, true);
+        $out = [];
+        foreach ($this->rowsByLine(array_keys($decisions)) as $line => $found) {
+            $row = $found['row'];
+            $decision = $decisions[$line];
+            try {
+                $classified = J6AuthoritativeCalculator::classifyDecision($row, $decision, $this->posture['profile'], $this->posture['manual'], $this->posture['asserted']);
+            } catch (NonprofitTaxAssessmentException) {
+                continue;
+            }
+            $election = NonprofitGiftElectionGuard::electionRow($row + ['decision' => $decision, 'classification' => $classified['classification']]);
+            if ($election !== null && isset($wanted[$election['origin']])) $out[$election['origin']][] = $election;
+        }
+        return $out;
+    }
+
+    /** @param list<int> $origins @return array<int,int> přijetí => účet fondu (řádky po primárním klíči) */
+    private function originAccounts(array $origins): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id, account_id FROM journal_entry_lines WHERE supplier_id=? AND id IN (' . self::marks($origins) . ')');
+        $stmt->execute([$this->context->supplierId, ...$origins]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    /**
+     * Řádky zápisů období s debetem účtu fondu: debety po indexu (firma, účet), zápis období po primárním klíči,
+     * řádky zápisu po indexu (firma, zápis).
+     *
+     * @param list<int> $accounts
+     * @return array<int,list<int>> účet => řádky zápisů
+     */
+    private function fundDebitLines(array $accounts): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT DISTINCT f.account_id, o.id FROM journal_entry_lines f
+            JOIN journal_entries e ON e.supplier_id=f.supplier_id AND e.id=f.entry_id AND e.period_id=?
+            JOIN journal_entry_lines o ON o.supplier_id=f.supplier_id AND o.entry_id=f.entry_id
+            WHERE f.supplier_id=? AND f.account_id IN (' . self::marks($accounts) . ') AND f.side=\'debit\'');
+        $stmt->execute([$this->context->periodId, $this->context->supplierId, ...$accounts]);
+        $out = array_fill_keys($accounts, []);
+        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$account, $id]) $out[(int) $account][] = (int) $id;
+        return $out;
+    }
+
+    /** @param list<int> $origins @return array<int,list<int>> přijetí => řádky zápisů událostí zdroje modulu fondů */
+    private function capitalLines(array $origins): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT s.source_line_id, l.id FROM nonprofit_capital_sources s
+            JOIN nonprofit_capital_events ev ON ev.supplier_id=s.supplier_id AND ev.source_id=s.id
+            JOIN journal_entry_lines l ON l.supplier_id=ev.supplier_id AND l.entry_id=ev.entry_id
+            WHERE s.supplier_id=? AND s.source_line_id IN (' . self::marks($origins) . ')');
+        $stmt->execute([$this->context->supplierId, ...$origins]);
+        $out = array_fill_keys($origins, []);
+        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$origin, $id]) $out[(int) $origin][] = (int) $id;
+        return $out;
+    }
+
+    /** @param list<int> $lines @return array<int,array<string,mixed>> řádek => rozhodnutí konceptu (po klíči, dávky 500) */
+    private function decisions(array $lines): array
+    {
+        $out = [];
+        foreach (array_chunk($lines, 500) as $batch) {
+            $sources = array_map(static fn (int $id): string => 'line:' . $id, $batch);
+            $stmt = $this->db->pdo()->prepare('SELECT source_id, payload_json FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? AND source_id IN (' . self::marks($sources) . ')');
+            $stmt->execute([$this->context->supplierId, $this->context->draftId, ...$sources]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $decision = json_decode((string) $row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+                if (is_array($decision)) $out[(int) substr((string) $row['source_id'], 5)] = $decision;
+            }
+        }
+        return $out;
+    }
+
+    private static function marks(array $values): string
+    {
+        return implode(',', array_fill(0, count($values), '?'));
+    }
+}

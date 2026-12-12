@@ -105,6 +105,10 @@ final readonly class J6SourceFilterScan
 
     /**
      * Řádky podkladu podle řádků deníku: z každého chunku, jehož rozsah kurzorů řádek obsahuje, jeden ověřený průchod.
+     * Klíč řádku (datum, zápis) se bere z dnešního deníku. Řádek, který snímek nese, ale deník ho už nemá nebo má jinak
+     * (smazaný nebo odúčtovaný zápis, změněné datum), se v nalezených chunkách neobjeví: pak se dohledá průchodem
+     * zbylými chunky snímku (ohraničený velikostí snímku, skončí, jakmile jsou nalezené všechny řádky). Řádek mimo
+     * snímek tak projde snímek celý; volající, který se ptá opakovaně, si stránky pamatuje (J6DraftElectionRows).
      *
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $chunk
      * @param list<int> $lineIds
@@ -114,8 +118,8 @@ final readonly class J6SourceFilterScan
     {
         $wanted = array_fill_keys($lineIds, true);
         $out = [];
-        foreach ($this->chunkOrdinals($supplierId, $manifestId, array_keys($wanted)) as $ordinal => $_) {
-            $page = $chunk($ordinal - 1);
+        $read = [];
+        $take = static function (array $page) use (&$out, $wanted): void {
             foreach ($page['rows'] as $row) {
                 if (isset($wanted[$row['line_id']]) && !isset($out[$row['line_id']])) $out[$row['line_id']] = ['row' => $row, 'findings' => []];
             }
@@ -123,6 +127,17 @@ final readonly class J6SourceFilterScan
                 $line = $finding['line_id'] ?? null;
                 if ($line !== null && isset($out[$line])) $out[$line]['findings'][] = $finding;
             }
+        };
+        foreach ($this->chunkOrdinals($supplierId, $manifestId, array_keys($wanted)) as $ordinal => $_) {
+            $read[$ordinal - 1] = true;
+            $take($chunk($ordinal - 1));
+        }
+        $after = -1;
+        while (count($out) < count($wanted)) {
+            $page = $chunk($after);
+            if (!isset($read[$after])) $take($page);
+            if ($page['next_cursor'] === null) break;
+            $after = $page['next_cursor'];
         }
         return $out;
     }

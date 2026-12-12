@@ -63,10 +63,15 @@ final class J6FundGiftReceiptTest extends TestCase
     private int $kind;
     private array $dimensions;
     private int $lastEvent = 0;
+    /** Dočasný adresář mezipaměti historie nabídky přijetí (J6HistoryProjectionCache), ne skutečné úložiště. */
+    private string $historyDirectory;
 
     protected function setUp(): void
     {
         $this->container = Bootstrap::buildContainer();
+        $this->historyDirectory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'j6-history-' . bin2hex(random_bytes(6));
+        $this->container->set(\MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache::class,
+            new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache($this->historyDirectory));
         $this->db = $this->container->get(Connection::class);
         $this->pdo = $this->db->pdo();
         self::assertSame((string) getenv('MYINVOICE_DB_NAME'), (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn());
@@ -97,11 +102,11 @@ final class J6FundGiftReceiptTest extends TestCase
     protected function tearDown(): void
     {
         if (isset($this->pdo) && $this->pdo->inTransaction()) $this->pdo->rollBack();
-        // Mezipaměť historie nabídky přijetí (soubory firmy testu).
-        if (isset($this->supplier)) {
-            $directory = (new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache())->supplierDirectory($this->supplier);
-            foreach (glob($directory . DIRECTORY_SEPARATOR . '*') ?: [] as $file) @unlink($file);
-            @rmdir($directory);
+        // Dočasný adresář mezipaměti historie nabídky přijetí.
+        if (isset($this->historyDirectory)) {
+            foreach (glob($this->historyDirectory . DIRECTORY_SEPARATOR . '*' . DIRECTORY_SEPARATOR . '*') ?: [] as $file) @unlink($file);
+            foreach (glob($this->historyDirectory . DIRECTORY_SEPARATOR . '*') ?: [] as $directory) @rmdir($directory);
+            @rmdir($this->historyDirectory);
         }
     }
 
@@ -287,6 +292,35 @@ final class J6FundGiftReceiptTest extends TestCase
         $fundLine = $this->post('2026-04-01', [['911', 'debit', '300.00'], ['649', 'credit', '300.00']]);
         $release = $this->lineOf($this->entryOf($fundLine), '649');
         $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, false)]));
+    }
+
+    /**
+     * Ruční metoda s doloženým postavením non_vpp (právní profil období ho potvrzuje): nabídka přijetí i potvrzení posuzují
+     * volbu daru se stejným postavením (`documented`, NonprofitGiftElectionGuard::electionProfile; že ho obě cesty volají,
+     * hlídá J6GiftElectionProfileGuardTest). Volba přijetí `false` z dřívější revize téhož období proto váže i koncept,
+     * který přijetí přehodnotí na osvobozené: nabídka s osvobozením je prázdná a potvrzení skončí zámkem volby.
+     */
+    public function testManualMethodOfferUsesTheConfirmationProfile(): void
+    {
+        $method = ['mode' => 'documented_manual', 'valid_from' => '2027-01-01', 'valid_to' => '2027-12-31',
+            'evidence' => self::EVIDENCE, 'legal_basis' => 'Syntetický doložený postup'];
+        $this->legalProfile(2027, 'non_vpp');
+        $receipt = $this->receive('2027-02-01', '1000.00');
+        $first = $this->lineOf($this->entryOf($this->post('2027-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $gift = static fn (bool $exempt): array => ['source_id' => 'line:' . $receipt, 'payload' => ['title' => 'gift', 'evidence' => self::EVIDENCE,
+            'legal_basis' => 'Syntetické posouzení daru', 'final_regime' => $exempt ? 'exempt' : 'subject', 'final_method' => $exempt ? 'none' : 'unbooked_addition',
+            'facts' => ['claim_exemption' => $exempt] + ($exempt ? ['election_evidence' => self::EVIDENCE] : [])]];
+        $this->confirm(2027, 'non_vpp', [$gift(false), $this->releaseDecision($first, $receipt, false)], 'manual-first', $method);
+        $second = $this->lineOf($this->entryOf($this->post('2027-06-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $header = ['kind' => 'documented', 'entity_kind' => 'non_vpp', 'evidence' => self::EVIDENCE];
+        self::assertSame([$receipt], array_column($this->receiptCandidates(2027, $second, 'gift', ['claim_exemption' => false],
+            [$gift(false), $this->releaseDecision($first, $receipt, false)], $header, $method)['rows'], 'line_id'));
+        // Koncept přehodnocuje přijetí i první zúčtování na osvobozené (bez rozporu uvnitř konceptu).
+        $exempt = [$gift(true), $this->releaseDecision($first, $receipt, true)];
+        self::assertSame([], $this->receiptCandidates(2027, $second, 'gift', ['claim_exemption' => true], $exempt, $header, $method)['rows'],
+            'Osvobození proti volbě potvrzené v témže období nabídka nenabízí.');
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2027, 'non_vpp',
+            [...$exempt, $this->releaseDecision($second, $receipt, true)], 'manual-locked', $method));
     }
 
     public function testDocumentedManualMethodAssessesReceiptAndTakesItOverOnRelease(): void
@@ -1542,6 +1576,48 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
+     * Řádky konceptu pro nabídku přijetí chce strážce po dávkách kandidátů (až 10 na požadavek). V rámci požadavku
+     * (GiftElectionReadMemo::run) se každý chunk snímku přečte a ověří nejvýš jednou, i když se další dávka nebo
+     * hledání řádku editoru ptá na jiné řádky téhož chunku.
+     */
+    public function testDraftElectionRowsReadEachChunkOncePerRequest(): void
+    {
+        $receipt = $this->receive('2025-02-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
+        $first = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $second = $this->lineOf($this->entryOf($this->post('2026-06-01', [['911', 'debit', '50.00'], ['648', 'credit', '50.00']])), '648');
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $header = ['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE];
+        $draft = $drafts->openCurrent($this->supplier, $this->periods[2026], $header, null, $this->actor);
+        $draft = $drafts->resetCurrent($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], $header, null, $this->actor);
+        $draft = $drafts->patchDecisions($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'],
+            [$this->releaseDecision($first, $receipt, false), $this->releaseDecision($second, $receipt, false)], [], $this->actor);
+        $context = new J6DraftContext($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
+        $queries = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService::class);
+        $reads = [];
+        $memo = new \MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo();
+        $found = $memo->run(function () use ($memo, $context, $draft, $header, $queries, &$reads, $receipt, $first, $second): array {
+            $rows = new \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftElectionRows($this->db,
+                $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan::class), $memo, $context,
+                (int) $draft['source_manifest_id'], function (int $after) use ($queries, $context, &$reads): array {
+                    $reads[] = $after;
+                    return $queries->sourcePage($context, $after);
+                }, \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture($header), $second);
+            // Řádek editoru, pak dvě dávky strážce a znovu jiný řádek téhož chunku.
+            $source = $rows->rowsByLine([$second]);
+            $batches = [$rows->forOrigins([$receipt]), $rows->forOrigins([$receipt])];
+            return [$source, $batches, $rows->rowsByLine([$first])];
+        });
+        [$source, [$batch, $again], $other] = $found;
+        self::assertSame([$second], array_keys($source));
+        self::assertSame([$first], array_keys($other));
+        self::assertSame([$receipt], array_keys($batch), 'Čerpání druhého řádku konceptu (řádek editoru se vynechá).');
+        self::assertSame($batch, $again);
+        self::assertNotSame([], $reads);
+        self::assertSame(array_values(array_unique($reads)), $reads, 'Každý chunk snímku se v požadavku čte nejvýš jednou.');
+    }
+
+    /**
      * Nabídka čte potvrzené revize přes mezipaměť ověřeného čtení (klíč id revize a kořenový otisk výsledku): nová
      * revize téhož období ani odvolání nikdy nevrátí stará čerpání.
      */
@@ -1553,7 +1629,9 @@ final class J6FundGiftReceiptTest extends TestCase
         $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '50.00'], ['648', 'credit', '50.00']])), '648');
         $remaining = fn (): array => array_column($this->receiptCandidates(2026, $release, 'gift')['rows'], 'remaining_cents', 'line_id');
         self::assertSame([$receipt => 70000], $remaining());
-        $cached = glob((new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache())->supplierDirectory($this->supplier) . DIRECTORY_SEPARATOR . 'rev-' . $revision['id'] . '-*.json') ?: [];
+        $cache = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache::class);
+        self::assertStringStartsWith($this->historyDirectory, $cache->supplierDirectory($this->supplier), 'Test nepíše do skutečného úložiště.');
+        $cached = glob($cache->supplierDirectory($this->supplier) . DIRECTORY_SEPARATOR . 'rev-' . $revision['id'] . '-*.json') ?: [];
         self::assertCount(1, $cached, 'Revize je v mezipaměti nabídky.');
         $history = array_values(array_filter($this->container->get(\MyInvoice\Repository\NonprofitTaxAssessmentRepository::class)->confirmedHistory($this->supplier, false),
             static fn (array $row): bool => (int) $row['id'] === (int) $revision['id']));
@@ -3296,12 +3374,12 @@ final class J6FundGiftReceiptTest extends TestCase
      * Nabídka přijetí pro řádek podkladu `$line` v konceptu roku `$year`; `$decisions` jsou rozhodnutí konceptu
      * (stejně jako u potvrzení), `$facts` fakta editoru u posuzovaného řádku.
      */
-    private function receiptCandidates(int $year, int $line, ?string $title, array $facts = [], array $decisions = []): array
+    private function receiptCandidates(int $year, int $line, ?string $title, array $facts = [], array $decisions = [], ?array $header = null, ?array $method = null): array
     {
         $drafts = $this->container->get(J6AssessmentDraftService::class);
-        $header = ['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE];
-        $draft = $drafts->openCurrent($this->supplier, $this->periods[$year], $header, null, $this->actor);
-        $draft = $drafts->resetCurrent($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $header, null, $this->actor);
+        $header ??= ['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE];
+        $draft = $drafts->openCurrent($this->supplier, $this->periods[$year], $header, $method, $this->actor);
+        $draft = $drafts->resetCurrent($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $header, $method, $this->actor);
         if ($decisions !== []) $draft = $drafts->patchDecisions($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $decisions, [], $this->actor);
         return $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class)->page(new J6DraftContext($this->supplier,
             $this->periods[$year], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']), 'line:' . $line,

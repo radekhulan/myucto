@@ -18,6 +18,10 @@ namespace MyInvoice\Service\Tax\Nonprofit;
  * `required`, volitelně `requires` (pole je povinné, jen když ostatní pole mají uvedené hodnoty; více klíčů = všechny),
  * `values` (jediné hodnoty, které pravidla přijmou) a `control` (`receipt`, `cohort`: vlastní ovládací prvek editoru).
  * Klíč `requires` začínající `source.` je vlastnost řádku podkladu (např. `source.fund_release.mode`).
+ * Pole nejvyšší úrovně navíc: `zero_when` (`deductible_cents` musí být 0, když pole má jednu z uvedených hodnot)
+ * a u `cohort` `required_when_declared` (povinná právě tehdy, když druh činnosti řádku má doložené kohorty, jinak
+ * se neuvádí; `allowed: false` = výpočet kohortu u řádku nečte). Nulu uznatelné části danou řádkem podkladu
+ * (neuznatelný zdrojový náklad, náklad SVJ s nativním podkladem) nese `decision_kinds[*].deductible_fixed_zero`.
  */
 final class NonprofitTaxDecisionSchema
 {
@@ -51,8 +55,10 @@ final class NonprofitTaxDecisionSchema
     {
         $publicBenefit = in_array($profile, NonprofitTaxRules::PUBLIC_BENEFIT_PROFILES, true);
         $top = ['evidence' => self::top(true, 'text'), 'legal_basis' => self::top(false, 'text', false),
-            'cohort' => self::top(false, 'text', $kind === 'revenue' || $kind === 'expense' || $kind === 'svj_owner'
-                || ($kind === 'receipt' && $title === 'gift' && !$manual && $profile === 'narrow_vpp'), control: 'cohort'),
+            // Kohortu čte skupina činnosti (J6AuthoritativeCalculator::classifyRow → activityGroup): povinná právě tehdy, když
+            // druh činnosti řádku má doložené kohorty, jinak zakázaná. Výnos (i zúčtování fondu a platba SVJ) a náklad vždy.
+            'cohort' => in_array($kind, ['revenue', 'fund_release', 'svj_owner', 'expense'], true) ? self::cohort()
+                : self::top(false, 'text', false, control: 'cohort'),
             'deductible_cents' => self::top(false, 'cents', false),
             'final_regime' => self::top(false, 'enum', false), 'final_method' => self::top(false, 'enum', false)];
         $facts = [];
@@ -64,7 +70,11 @@ final class NonprofitTaxDecisionSchema
         if ($kind === 'expense') {
             $top['legal_basis'] = self::top(true, 'text');
             $top['deductible_cents'] = self::top(true, 'cents', values: $title === 'excluded_cost' ? [0] : null);
-            if ($manual) $top['final_regime'] = self::top(true, 'enum', values: self::REGIMES);
+            if ($manual) {
+                $top['final_regime'] = self::top(true, 'enum', values: self::REGIMES);
+                // Náklad mimo zdanitelný režim nemá uznatelnou část (NonprofitTaxRules::documentedClassification).
+                $top['deductible_cents']['zero_when'] = ['final_regime' => array_values(array_diff(self::REGIMES, ['subject']))];
+            }
         } elseif ($kind === 'fund_decrease') {
             // Režim úbytku určují pravidla (mimo předmět daně), konečný režim se neuvádí.
             $facts[] = self::fact('receipt', 'receipt', $title === 'gift_returned', control: 'receipt');
@@ -81,6 +91,9 @@ final class NonprofitTaxDecisionSchema
                     $facts[] = self::fact('income_treatment', 'enum', true, ['claim_exemption' => false, 'final_regime' => 'out_of_scope'], ['nonbusiness_activity']);
                 }
             } elseif ($title === 'gift') {
+                // Dar úzkého VPP v nepodnikatelské činnosti jde do ročního testu činnosti (`pending`): jen tehdy čte kohortu.
+                if ($profile === 'narrow_vpp') $top['cohort'] = self::cohort(['claim_exemption' => false, 'asset_purpose' => false,
+                    'income_treatment' => 'nonbusiness_activity']);
                 array_push($facts, ...self::giftElection($publicBenefit));
                 $facts[] = self::fact('asset_purpose', 'boolean', true, ['claim_exemption' => false]);
                 $facts[] = self::fact('income_treatment', 'enum', true, ['claim_exemption' => false, 'asset_purpose' => false], self::INCOME_TREATMENTS);
@@ -142,6 +155,16 @@ final class NonprofitTaxDecisionSchema
         return [self::fact('claim_exemption', 'boolean', true),
             self::fact('qualifying_purpose', 'boolean', true, ['claim_exemption' => true], [true]),
             self::fact('election_evidence', 'text', true, ['claim_exemption' => true])];
+    }
+
+    /**
+     * Kohorta ročního testu činnosti: `required_when_declared` = povinná právě tehdy, když druh činnosti řádku má doložené
+     * kohorty (hodnota je klíč jedné z nich), jinak se neuvádí. `requires` = jen při těchto hodnotách polí.
+     */
+    private static function cohort(?array $requires = null): array
+    {
+        return ['required' => false, 'allowed' => true, 'type' => 'text', 'control' => 'cohort', 'required_when_declared' => true]
+            + ($requires !== null ? ['requires' => $requires] : []);
     }
 
     private static function fact(string $key, string $type, bool $required, ?array $requires = null, ?array $values = null, ?string $control = null): array
