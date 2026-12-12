@@ -15,6 +15,11 @@ use MyInvoice\Repository\NumberSeriesRepository;
  * přidělí dosavadní generátor druhu beze změny; volající proto pracuje jen s výsledkem
  * {@see self::nativeFor()}.
  *
+ * Výchozí řadu uživatele bere v úvahu jen výběr v editoru ({@see NumberSeriesService::options()}),
+ * který ji pošle na doklad výslovně. Přidělení čísla uživatele nepředává: doklady z API,
+ * mobilní aplikace, MCP a automatů se tak číslují výchozí řadou pokladny nebo druhu
+ * bez ohledu na to, čí token je založil.
+ *
  * Výdej ({@see self::allocate()}) běží v transakci volajícího, která číslo zapíše na
  * doklad: `INSERT … ON DUPLICATE KEY UPDATE` zamkne řádek počítadla do commitu (dvě
  * vystavení téže řady jdou za sebou) a rollback číslo vrátí, takže v řadě nevznikne díra.

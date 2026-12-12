@@ -364,7 +364,8 @@ function vatLinesInDocumentCurrency(doc: CashDocument): CashVatLine[] {
  * na fakturu, kontaci i protiúčet, které se právě načetly.
  */
 // Řada z číselníku (víc řad v jedné pokladně, např. hotovostní účtenky vedle PPD).
-// undefined = beze změny, null = výchozí řada pokladny / uživatele.
+// undefined = beze změny, null = výchozí řada pokladny nebo druhu. Výchozí řadu uživatele
+// zapíše výběr řady do dokladu výslovně.
 const numberSeriesId = ref<number | null | undefined>(undefined)
 const seriesOption = ref<{ prefix: string | null; name: string } | null>(null)
 // Nápověda pod datem ukazuje vybranou řadu, ne napevno PPD.

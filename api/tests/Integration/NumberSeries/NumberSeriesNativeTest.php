@@ -298,6 +298,33 @@ final class NumberSeriesNativeTest extends TestCase
         self::assertSame($legacy, $this->service->options($this->supplierId, 'invoice', 0, null)['default_id']);
     }
 
+    /**
+     * Výchozí řadu uživatele předvybírá jen editor (`user_default_id`) a posílá ji na doklad
+     * výslovně. Přidělení čísla bez volby (API, mobil, MCP, automaty) jde výchozí řadou druhu,
+     * takže editor, náhled i vystavení konceptu z editoru dají číslo z téže řady.
+     */
+    public function testUserDefaultIsSentByEditorExplicitly(): void
+    {
+        $series = $this->service->create($this->supplierId, ['doc_kind' => 'invoice', 'name' => 'Moje', 'prefix' => 'MJ'], $this->userId);
+        $legacy = (int) $this->repo->findByLegacyKey($this->supplierId, 'issued:invoice')['id'];
+        self::assertNull($this->service->options($this->supplierId, 'invoice', 0, $this->userId)['user_default_id'],
+            'Bez vlastní výchozí řady editor nic nezapisuje.');
+
+        $this->service->setUserDefault($this->supplierId, $this->userId, 'invoice', 0, $series['id']);
+        $options = $this->service->options($this->supplierId, 'invoice', 0, $this->userId);
+        self::assertSame($series['id'], $options['user_default_id']);
+        self::assertNull($this->service->options($this->supplierId, 'invoice', 0, null)['user_default_id']);
+
+        $draft = ['invoice_type' => 'invoice', 'number_series_id' => $options['user_default_id']];
+        $preview = $this->varsymbol->previewForInvoice($this->supplierId, $draft, $this->today);
+        self::assertSame('MJ' . $this->yy . '0001', $preview);
+        self::assertSame($preview, $this->issue('invoice', $options['user_default_id']));
+
+        // Doklad bez volby (token, mobil) dostane výchozí řadu druhu, ne řadu uživatele.
+        self::assertSame($this->today->format('Y') . '0001', $this->issue('invoice'));
+        self::assertNotSame($legacy, $series['id']);
+    }
+
     // ── fixtury ──────────────────────────────────────────────────────────────
 
     /** Vystaví doklad tak jako IssueInvoiceAction: číslo + zápis řady v téže transakci. */

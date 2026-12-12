@@ -71,6 +71,8 @@ export interface NumberSeriesOptions {
   kind: NumberSeriesKind
   multiple: boolean
   default_id: number | null
+  /** Výchozí řada uživatele (liší-li se od výchozí řady druhu); editor ji pošle na doklad výslovně. */
+  user_default_id?: number | null
   series: NumberSeriesOption[]
 }
 

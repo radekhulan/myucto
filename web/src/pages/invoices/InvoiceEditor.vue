@@ -3960,7 +3960,8 @@ const tipDismissed = ref(false)
                  Placeholder ukazuje, jaké číslo dostane fakturu při Issue (z preview API).
                  Když není žádný template (ani per-supplier ani v cfg), ukáže warning. -->
             <NumberSeriesSelect v-if="editedStatus === 'draft' && !form.varsymbol.trim()"
-              :scope="{ module: 'invoices', type: numberSeriesType }" v-model="numberSeriesId" />
+              :scope="{ module: 'invoices', type: numberSeriesType }" :apply-user-default="!form.is_simplified"
+              v-model="numberSeriesId" />
             <div v-if="editedStatus === 'draft'" data-density-field>
               <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t(varsymbolLabelKey) }}</label>
               <input v-model="form.varsymbol" type="text" maxlength="20"

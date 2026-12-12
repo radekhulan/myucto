@@ -7,14 +7,20 @@ import { numberSeriesLabel } from '@/utils/numberSeries'
 /**
  * Výběr číselné řady v hlavičce dokladu. Ukáže se jen tehdy, když má druh dokladu
  * víc řad; firma s jedinou řadou editor nevidí změněný. `modelValue` null = bez volby
- * (při vystavení výchozí řada druhu, pokladny nebo uživatele) — výchozí řadu ukazuje
- * jako předvybranou, ale do dokladu ji nezapisuje, dokud ji uživatel nezmění.
+ * (při vystavení výchozí řada pokladny nebo druhu) — tu ukazuje jako předvybranou, ale
+ * do dokladu ji nezapisuje, dokud ji uživatel nezmění.
+ *
+ * Výchozí řadu uživatele (`user_default_id`) server při přidělení čísla nezná (doklady
+ * z API, mobilu a automatů ji nedostanou), proto ji editor zapíše do dokladu výslovně.
+ * Náhled čísla i vystavení pak jdou stejnou řadou, jakou uživatel vidí. Vypnuté
+ * `applyUserDefault` (např. zjednodušený doklad s vlastní řadou) předvolbu vrátí.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   scope: NumberSeriesScope
   modelValue: number | null | undefined
   disabled?: boolean
-}>()
+  applyUserDefault?: boolean
+}>(), { applyUserDefault: true })
 const emit = defineEmits<{
   (e: 'update:modelValue', v: number | null): void
   /** Právě vybraná řada (i předvybraná výchozí); null, když druh dokladu má jedinou řadu. */
@@ -23,15 +29,24 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const options = ref<NumberSeriesOptions | null>(null)
+/** Rozsah, ke kterému patří načtené `options` (po změně druhu platí staré až do načtení). */
+const optionsScope = ref<string | null>(null)
+/** Řada, kterou editor zapsal sám jako výchozí řadu uživatele. */
+const autoApplied = ref<number | null>(null)
 
 const scopeKey = computed(() => JSON.stringify(props.scope))
 
 async function load() {
+  const key = scopeKey.value
+  let loadedOptions: NumberSeriesOptions | null
   try {
-    options.value = await numberSeriesApi.options(props.scope)
+    loadedOptions = await numberSeriesApi.options(props.scope)
   } catch {
-    options.value = null
+    loadedOptions = null
   }
+  if (key !== scopeKey.value) return
+  options.value = loadedOptions
+  optionsScope.value = key
 }
 watch(scopeKey, load, { immediate: true })
 
@@ -41,8 +56,25 @@ watch([selected, options], () => {
   emit('option', options.value?.multiple ? options.value.series.find(x => x.id === selected.value) ?? null : null)
 }, { immediate: true })
 
+watch([() => props.modelValue, options, optionsScope, () => props.applyUserDefault, () => props.disabled], () => {
+  if (props.disabled || optionsScope.value !== scopeKey.value) return
+  if (!props.applyUserDefault) {
+    if (autoApplied.value !== null && props.modelValue === autoApplied.value) {
+      autoApplied.value = null
+      emit('update:modelValue', null)
+    }
+    return
+  }
+  const userDefault = options.value?.multiple ? options.value.user_default_id ?? null : null
+  if (props.modelValue == null && userDefault !== null) {
+    autoApplied.value = userDefault
+    emit('update:modelValue', userDefault)
+  }
+}, { immediate: true })
+
 function onChange(e: Event) {
   const v = Number((e.target as HTMLSelectElement).value)
+  autoApplied.value = null
   emit('update:modelValue', v > 0 ? v : null)
 }
 </script>

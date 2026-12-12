@@ -159,8 +159,11 @@ má doklady vystavovat nebo evidovat, a vyberte nastavení podle situace.
 | Pokladna, interní doklady a další účetní doklady | Řady eviduje **Firma → Nastavení → Číselník řad**. Přidat lze vlastní příjmovou nebo výdajovou řadu pro konkrétní pokladnu nebo interní doklady. Tvar dosavadních účetních řad upravíte v **Nástroje → Číselné řady**. |
 
 **Která řada má přednost.** Ručně zadané číslo se použije přímo. Pro automatické
-číslování rozhoduje řada zvolená na dokladu, potom vaše výchozí řada, výchozí
-řada pokladny a výchozí řada druhu. U běžné vydané faktury v dosavadní řadě
+číslování rozhoduje řada zvolená na dokladu, potom výchozí řada pokladny a výchozí
+řada druhu. Vaši výchozí řadu editor dokladu předvybere a uloží ji na doklad jako
+zvolenou, takže náhled čísla i vystavení použijí tutéž řadu. Doklady založené přes
+API, mobilní aplikaci, MCP nebo automaticky (opakované faktury, import) vaši výchozí
+řadu neznají a dostanou výchozí řadu pokladny nebo druhu. U běžné vydané faktury v dosavadní řadě
 aplikace použije první vyplněnou šablonu v pořadí **odběratel → kategorie tržby → firma**.
 Vlastní řada zjednodušených dokladů má při automatickém výběru přednost. Podrobnosti
 jsou v [pravidlech výběru řady](#95133-ciselne-rady-faktur).
@@ -566,7 +569,7 @@ ani kategorie, které ještě nebyly uložené.
 
 **Výběr řady v editoru.** Pole **Číselná řada** se v hlavičce dokladu ukáže jen tehdy, když má druh dokladu víc než jednu řadu. Firma, která si v číselníku žádnou řadu nepřidá, editory vidí beze změny. Předvybraná je výchozí řada a doklad dostane číslo z vybrané řady až při vystavení (pokladní a interní doklad při zaúčtování, přijatý doklad při přijetí). Ruční číslo dokladu má přednost a výběr řady pak skryje. U pokladních dokladů se nabízejí řady zvolené pokladny a řady pro všechny pokladny; víc řad v jedné pokladně sdílí jednu pokladní knihu i zůstatek, liší se jen číslem dokladu.
 
-**Výchozí řada.** Platí v tomto pořadí: řada vybraná na dokladu, **moje výchozí** řada uživatele (nabídka řádku *Nastavit jako moji výchozí*, u pokladních dokladů pro danou pokladnu), výchozí řada pokladny a výchozí řada druhu dokladu. Převedená řada faktur zůstává výchozí, dokud výchozí nenastavíte jinou řadu. Když se doklad čísluje převedenou řadou faktur, platí dál řady zákazníků a kategorií tržby (tabulka výše). Řada založená v číselníku má přednost před řadou zákazníka i kategorie, pokud ji na dokladu vyberete nebo je výchozí. Zjednodušený daňový doklad bez výběru řady zůstává ve vlastní řadě firmy, má-li ji.
+**Výchozí řada.** Platí v tomto pořadí: řada vybraná na dokladu, výchozí řada pokladny a výchozí řada druhu dokladu. **Moji výchozí** řadu (nabídka řádku *Nastavit jako moji výchozí*, u pokladních dokladů pro danou pokladnu) editor dokladu předvybere a uloží na doklad jako vybranou řadu, náhled čísla i vystavení pak jdou touž řadou. Doklady z API, mobilní aplikace, MCP a automatů (opakované faktury, import) ji neznají a dostanou výchozí řadu pokladny nebo druhu. U zjednodušeného daňového dokladu editor moji výchozí řadu faktur nepředvybírá. Převedená řada faktur zůstává výchozí, dokud výchozí nenastavíte jinou řadu. Když se doklad čísluje převedenou řadou faktur, platí dál řady zákazníků a kategorií tržby (tabulka výše). Řada založená v číselníku má přednost před řadou zákazníka i kategorie, pokud ji na dokladu vyberete nebo je výchozí. Zjednodušený daňový doklad bez výběru řady zůstává ve vlastní řadě firmy, má-li ji.
 
 **Tvar čísla nové řady.** Placeholdery `{PREFIX}`, `{YYYY}`, `{YY}`, `{MM}` (i s posunem), `{C…}` a u přijatých dokladů `{PP}` (daňový prefix). Řada se resetem nesmí opakovat, proto roční řada musí mít v čísle rok a měsíční rok i měsíc; jinak je pole červené a řadu nejde uložit. U tvarů čísel vydaných dokladů v nastavení firmy, klienta a kategorie chybějící rok či měsíc k zvolenému období jen varuje (období se může dědit). Čísla nové řady se nesmí plést s jinou řadou téhož druhu dokladů (vydané faktury, zálohy a dobropisy jsou jeden prostor čísel), takovou šablonu číselník odmítne. Liší-li se řady vydaných dokladů jen písmenem, číselník na to upozorní, protože bankovní párování bere z variabilního symbolu jen číslice. Tvar čísla a prefix jde měnit, dokud z řady nevzniklo žádné číslo. Tvar převedené řady se mění tam, kde dosud (záložka Číslování faktur, karta zákazníka, kategorie tržby, **Nástroje → Účetní nastavení → Číselné řady**, bankovní účet); příští číslo převedené řady vydaných dokladů a řad účetních dokladů jde nastavit i v číselníku.
 

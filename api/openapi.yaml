@@ -51421,6 +51421,12 @@ components:
         kind: { type: string, enum: [invoice, proforma, credit_note, purchase, cash_in, cash_out, manual] }
         multiple: { type: boolean, description: Druh má víc řad na výběr }
         default_id: { type: [integer, "null"], description: Řada předvybraná pro nový doklad }
+        user_default_id:
+          type: [integer, "null"]
+          description: >-
+            Výchozí řada přihlášeného uživatele, liší-li se od výchozí řady pokladny nebo druhu.
+            Platí jen jako předvolba editoru, který ji pošle výslovně jako `number_series_id`.
+            Doklad bez `number_series_id` dostane číslo z výchozí řady pokladny nebo druhu.
         series:
           type: array
           items:

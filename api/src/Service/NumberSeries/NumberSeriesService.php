@@ -79,7 +79,7 @@ final class NumberSeriesService
     /**
      * Řady, ze kterých jde vybrat při zakládání dokladu druhu (a pokladny).
      *
-     * @return array{kind:string, multiple:bool, default_id:?int, series:list<array<string,mixed>>}
+     * @return array{kind:string, multiple:bool, default_id:?int, user_default_id:?int, series:list<array<string,mixed>>}
      */
     public function options(int $supplierId, string $kind, int $registerId = 0, ?int $userId = null, bool $forRenumber = false): array
     {
@@ -110,8 +110,10 @@ final class NumberSeriesService
         }
         try {
             $default = $this->allocator->resolve($supplierId, $kind, null, $registerId, $userId);
+            $common = $userId !== null ? $this->allocator->resolve($supplierId, $kind, null, $registerId) : $default;
         } catch (NumberSeriesException) {
             $default = null;
+            $common = null;
         }
         $series = [];
         foreach ($usable as $row) {
@@ -128,11 +130,16 @@ final class NumberSeriesService
             ];
         }
         $defaultId = $default !== null && in_array($default['id'], array_column($series, 'id'), true) ? $default['id'] : null;
+        // Výchozí řada uživatele platí jen v editoru: editor ji předvybere a pošle na doklad
+        // výslovně jako `number_series_id`. Přidělení čísla bez volby (API, mobil, MCP,
+        // automaty) uživatele nezná a jde výchozí řadou pokladny nebo druhu.
+        $userDefaultId = $defaultId !== null && ($common === null || $common['id'] !== $defaultId) ? $defaultId : null;
         return [
-            'kind'       => $kind,
-            'multiple'   => count($series) > 1,
-            'default_id' => $defaultId ?? ($series[0]['id'] ?? null),
-            'series'     => $series,
+            'kind'            => $kind,
+            'multiple'        => count($series) > 1,
+            'default_id'      => $defaultId ?? ($series[0]['id'] ?? null),
+            'user_default_id' => $userDefaultId,
+            'series'          => $series,
         ];
     }
 
