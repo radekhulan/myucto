@@ -289,6 +289,7 @@ const actions = computed<ActionItem[]>(() => [
   { key: 'kinds', label: t('other_items.kinds.title'), icon: 'tag', variant: 'neutral', run: () => { showKinds.value = true } },
   { key: 'documents', label: t('other_items.documents_settings.title'), icon: 'folderOpen', variant: 'neutral',
     show: auth.canRead('documents'), run: () => { showDocumentSettings.value = true } },
+  { key: 'book', label: t('other_items.book'), icon: 'book', tier: 'overflow', show: showsBook.value },
   { key: 'loan-plan', label: t('other_items.loan_plan.import'), icon: 'upload', tier: 'overflow', variant: 'neutral',
     show: side.value !== 'receivable' && auth.canWrite('other_items') && auth.canRead('documents'),
     run: () => { showLoanPlanImport.value = true } },
@@ -558,17 +559,21 @@ onMounted(async () => {
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 max-md:w-full">
-        <InvoiceBookMenu
-          v-if="showsBook"
-          :label="t('other_items.book')"
-          :url-for="bookUrl"
-          :failed-message="t('other_items.book_failed')"
-          :scope-text="t('other_items.book_scope')"
-          :hint="t('other_items.book_hint')"
-          fallback-filename="kniha-ostatnich-pohledavek-a-zavazku"
-          class="max-md:-order-1"
-        />
-        <ActionBar :actions="actions" />
+        <ActionBar :actions="actions">
+          <template #overflow-book="{ close, reposition }">
+            <InvoiceBookMenu
+              embedded
+              :label="t('other_items.book')"
+              :url-for="bookUrl"
+              :failed-message="t('other_items.book_failed')"
+              :scope-text="t('other_items.book_scope')"
+              :hint="t('other_items.book_hint')"
+              fallback-filename="kniha-ostatnich-pohledavek-a-zavazku"
+              @resize="reposition"
+              @downloaded="close"
+            />
+          </template>
+        </ActionBar>
         <RouterLink v-if="auth.canWrite('other_items')" :to="newItemRoute" data-test="other-items-new"
           :class="[btnFilled('primary'), 'whitespace-nowrap max-md:order-first max-md:h-10 max-md:flex-1 max-md:justify-center']">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>

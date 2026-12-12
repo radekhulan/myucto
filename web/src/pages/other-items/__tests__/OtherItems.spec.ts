@@ -136,6 +136,16 @@ function mountList(query: Record<string, string> = {}) {
   return shallowMount(OtherItems, { global: { stubs, directives: { 'column-labels': {} } } })
 }
 
+function mountBookList(query: Record<string, string> = {}) {
+  m.route = reactive({ name: 'other-items', query })
+  return shallowMount(OtherItems, {
+    global: {
+      stubs: { ...stubs, ActionBar: false, WorkspaceTeleport: { template: '<slot />' } },
+      directives: { 'column-labels': {} },
+    },
+  })
+}
+
 // Platí pro všechny bloky: předvolby a uložené pohledy začínají prázdné.
 beforeEach(() => {
   m.prefs = ref({})
@@ -893,23 +903,24 @@ describe('OtherItems adresa pro návrat z detailu', () => {
     expect(filters.find('[data-test="due-window-hint"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="due-window-hint"]').exists()).toBe(true)
   })
-  it('kniha je v záhlaví před lištou akcí a primárním tlačítkem a nese výběr i řazení výpisu bez stránkování', async () => {
+  it('kniha je jen v nabídce dalších akcí a nese výběr i řazení výpisu bez stránkování', async () => {
     m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
     m.prefs.value = { sort: { key: 'amount', dir: 'asc' } }
-    const wrapper = mountList({ status: 'all', kind: 'payable|custom:5', q: 'nájem', from: '2099-01-01', to: '2099-12-31' })
+    const wrapper = mountBookList({ status: 'all', kind: 'payable|custom:5', q: 'nájem', from: '2099-01-01', to: '2099-12-31' })
     await flushPromises()
 
-    const book = wrapper.findComponent({ name: 'InvoiceBookMenu' })
+    expect(wrapper.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(false)
+    await wrapper.get('button[title="common.more_actions"]').trigger('click')
+    const menu = wrapper.get('[data-test="action-bar-menu"]')
+    const book = menu.findComponent({ name: 'InvoiceBookMenu' })
     expect(book.exists()).toBe(true)
+    expect(book.props('embedded')).toBe(true)
     expect(book.props('label')).toBe('other_items.book')
     expect(book.props('fallbackFilename')).toBe('kniha-ostatnich-pohledavek-a-zavazku')
     expect(book.props('failedMessage')).toBe('other_items.book_failed')
     // Kniha nemá předpisy z mezd a daní: nabídka to musí říct, ne slibovat vše podle filtru jako u faktur.
     expect(book.props('scopeText')).toBe('other_items.book_scope')
     expect(book.props('hint')).toBe('other_items.book_hint')
-    const bar = wrapper.findComponent({ name: 'ActionBar' })
-    expect(book.element.compareDocumentPosition(bar.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(book.element.compareDocumentPosition(wrapper.get('[data-test="other-items-new"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     const url = new URL((book.props('urlFor') as (format: 'pdf' | 'xlsx') => string)('xlsx'), 'http://localhost')
     expect(url.pathname).toBe('/api/accounting/other-items/book')
@@ -927,23 +938,29 @@ describe('OtherItems adresa pro návrat z detailu', () => {
 
   it('výchozí výpis pošle knize stav Otevřené bez data a bez řazení (server: okno splatnosti, řazení podle čísla)', async () => {
     m.list.mockResolvedValue({ items: [], sources: [], total: 0, per_page: 50 })
-    const wrapper = mountList()
+    const wrapper = mountBookList()
     await flushPromises()
+    await wrapper.get('button[title="common.more_actions"]').trigger('click')
     const urlFor = wrapper.findComponent({ name: 'InvoiceBookMenu' }).props('urlFor') as (format: 'pdf' | 'xlsx') => string
     expect(urlFor('pdf')).toBe('/api/accounting/other-items/book?format=pdf&status=open')
   })
 
   it.each(['payroll', 'tax'])('kniha ručních položek chybí při zdroji %s', async (source) => {
     m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
-    const wrapper = mountList({ source })
+    const wrapper = mountBookList({ source })
     await flushPromises()
+    await wrapper.get('button[title="common.more_actions"]').trigger('click')
     expect(wrapper.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(false)
   })
 
   it('kniha je i při zdroji Ručně a chybí bez práva číst ostatní položky', async () => {
     m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
-    expect(mountList({ source: 'manual' }).findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(true)
+    const manual = mountBookList({ source: 'manual' })
+    await manual.get('button[title="common.more_actions"]').trigger('click')
+    expect(manual.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(true)
     m.canReadOtherItems = false
-    expect(mountList().findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(false)
+    const restricted = mountBookList()
+    await restricted.get('button[title="common.more_actions"]').trigger('click')
+    expect(restricted.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(false)
   })
 })
