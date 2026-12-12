@@ -12,7 +12,7 @@ vi.mock('@/api/invoices', () => ({ invoicesApi: { listGrouped: mocks.list } }))
 vi.mock('@/api/clients', () => ({ clientsApi: { list: async () => ({ data: [] }) } }))
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { currencies: async () => [] } }))
 vi.mock('@/api/revenueCategories', () => ({ revenueCategoriesApi: { list: async () => [] } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => false }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({}) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn() }) }))
 vi.mock('@/composables/useYearOptions', () => ({ useYearOptions: () => [] }))
@@ -115,6 +115,22 @@ describe('invoice list loading', () => {
     await flushPromises()
     await vi.advanceTimersByTimeAsync(350)
     expect(mocks.list).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
+  it('counts loaded rows, not the whole-month count of a partially loaded month', async () => {
+    const invoices = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, status: 'issued', invoice_type: 'invoice' }))
+    mocks.list.mockReset().mockResolvedValue({
+      data: [
+        { month: '2026-12', count: 30, totals_per_currency: [], invoices: invoices.slice(0, 30) },
+        { month: '2026-11', count: 24, totals_per_currency: [], invoices: invoices.slice(30) },
+      ],
+      meta: { total: 136, page: 1, pages: 3 },
+    })
+    const { wrapper } = await open()
+    const vm = wrapper.vm as unknown as { loadedCount: number; workRows: unknown[] }
+    expect(vm.workRows).toHaveLength(50)
+    expect(vm.loadedCount).toBe(50)
     wrapper.unmount()
   })
 

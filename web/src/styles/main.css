@@ -32,8 +32,10 @@ main.workspace-main-single:has(> .workspace-host:only-child) {
   padding-top: 0;
 }
 
+/* Host ruší přesně vodorovné odsazení `<main>` v AppLayout (`px-4 sm:px-8`),
+   jinak by rám přetekl okno a obsah v něm byl širší než telefon. */
 main.workspace-main-single > .workspace-host {
-  margin-inline: -1.25rem;
+  margin-inline: -1rem;
 }
 
 @container workspace (width >= 40rem) {
@@ -46,7 +48,7 @@ main.workspace-main-single > .workspace-host {
    v panelu. Okraje, které jednopanelový host ruší, mu proto vrací stejně
    jako `body.workspace-window-single #app` uvnitř rámu. */
 main.workspace-main-single .workspace-inline-window {
-  padding-inline: 1.25rem;
+  padding-inline: 1rem;
   padding-bottom: 1.5rem;
 }
 
@@ -506,7 +508,7 @@ body.workspace-window-frame #app {
 body.workspace-window-single #app {
   padding-top: 0;
   padding-bottom: 1.5rem;
-  padding-inline: 1.25rem;
+  padding-inline: 1rem;
 }
 
 @media (width >= 40rem) {
