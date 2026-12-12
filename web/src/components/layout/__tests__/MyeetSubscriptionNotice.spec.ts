@@ -13,6 +13,8 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => m.auth }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.supplier }))
 vi.mock('@/api/auth', () => ({ authApi: { renewMyeetSubscription: vi.fn() } }))
 
+const texts = (i18nMessages.cs as unknown as { myeet_subscription: Record<string, string> }).myeet_subscription
+
 function mountNotice() {
   const i18n = createI18n({ legacy: false, locale: 'cs', messages: { cs: i18nMessages.cs } })
   return mount(MyeetSubscriptionNotice, { props: { compact: true }, global: { plugins: [i18n], stubs: { RouterLink: true } } })
@@ -33,16 +35,16 @@ describe('MyeetSubscriptionNotice v ochranné lhůtě', () => {
     const text = wrapper.get('[data-myeet-subscription="readonly"]').text()
     expect(text).toContain('jen pro čtení')
     expect(text).toContain('2027')
-    expect(text).toContain(i18nMessages.cs.myeet_subscription.readonly_owner_message)
-    expect(wrapper.text()).toContain(i18nMessages.cs.myeet_subscription.renew)
+    expect(text).toContain(texts.readonly_owner_message)
+    expect(wrapper.text()).toContain(texts.renew)
   })
 
   it('ostatním členům vysvětlí, koho požádat, a obnovu nenabídne', () => {
     m.supplier.currentSupplier = { myeet_readonly_until: Date.UTC(2027, 0, 15, 12) / 1000 }
     const wrapper = mountNotice()
 
-    expect(wrapper.get('[data-myeet-subscription="readonly"]').text()).toContain(i18nMessages.cs.myeet_subscription.readonly_member_message)
-    expect(wrapper.text()).not.toContain(i18nMessages.cs.myeet_subscription.renew)
+    expect(wrapper.get('[data-myeet-subscription="readonly"]').text()).toContain(texts.readonly_member_message)
+    expect(wrapper.text()).not.toContain(texts.renew)
   })
 
   it('zablokovaná firma má přednost před lhůtou', () => {
@@ -51,6 +53,6 @@ describe('MyeetSubscriptionNotice v ochranné lhůtě', () => {
     const wrapper = mountNotice()
 
     expect(wrapper.find('[data-myeet-subscription="readonly"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain(i18nMessages.cs.myeet_subscription.title)
+    expect(wrapper.text()).toContain(texts.title)
   })
 })
