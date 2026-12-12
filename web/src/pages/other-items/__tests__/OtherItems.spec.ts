@@ -24,7 +24,10 @@ const m = vi.hoisted(() => ({
   applySaved: null as null | ((query: Record<string, string>) => void),
   savedQuery: null as null | (() => Record<string, string>),
   keyboard: null as null | { count: () => number; open: (index: number) => void },
+  download: vi.fn(),
 }))
+
+vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.download }))
 
 vi.mock('@/api/otherItems', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/otherItems')>()
@@ -112,6 +115,7 @@ import OtherItems from '../OtherItems.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PostingBadge from '@/components/ui/PostingBadge.vue'
+import type { ActionItem } from '@/components/ui/ActionBar.vue'
 
 const stubs = {
   RouterLink: { template: '<a><slot /></a>' },
@@ -903,64 +907,93 @@ describe('OtherItems adresa pro návrat z detailu', () => {
     expect(filters.find('[data-test="due-window-hint"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="due-window-hint"]').exists()).toBe(true)
   })
-  it('kniha je jen v nabídce dalších akcí a nese výběr i řazení výpisu bez stránkování', async () => {
+  function bookActions(wrapper: ReturnType<typeof mountList>) {
+    const actions = wrapper.findComponent({ name: 'ActionBar' }).props('actions') as ActionItem[]
+    return actions.filter(a => a.key.startsWith('book-') && a.show !== false)
+  }
+
+  it('kniha má v nabídce dalších akcí přímo PDF a XLSX pod nadpisem skupiny, bez vnořené nabídky', async () => {
     m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
-    m.prefs.value = { sort: { key: 'amount', dir: 'asc' } }
-    const wrapper = mountBookList({ status: 'all', kind: 'payable|custom:5', q: 'nájem', from: '2099-01-01', to: '2099-12-31' })
+    const wrapper = mountBookList()
     await flushPromises()
 
-    expect(wrapper.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(false)
     await wrapper.get('button[title="common.more_actions"]').trigger('click')
     const menu = wrapper.get('[data-test="action-bar-menu"]')
-    const book = menu.findComponent({ name: 'InvoiceBookMenu' })
-    expect(book.exists()).toBe(true)
-    expect(book.props('embedded')).toBe(true)
-    expect(book.props('label')).toBe('other_items.book')
-    expect(book.props('fallbackFilename')).toBe('kniha-ostatnich-pohledavek-a-zavazku')
-    expect(book.props('failedMessage')).toBe('other_items.book_failed')
-    // Kniha nemá předpisy z mezd a daní: nabídka to musí říct, ne slibovat vše podle filtru jako u faktur.
-    expect(book.props('scopeText')).toBe('other_items.book_scope')
-    expect(book.props('hint')).toBe('other_items.book_hint')
+    const group = menu.findAll('[data-test="action-bar-group-items"]').find(g => g.attributes('aria-label') === 'other_items.book')
+    expect(group).toBeTruthy()
+    expect(group!.get('[data-test="action-bar-group"]').text()).toBe('other_items.book')
+    const items = group!.findAll('button')
+    expect(items.map(b => b.text())).toEqual(['invoice.book_pdf', 'invoice.book_xlsx'])
+    // Kniha nemá předpisy z mezd a daní: nápověda to musí říct, ne slibovat vše podle filtru jako u faktur.
+    expect(items.every(b => b.attributes('title') === 'other_items.book_scope')).toBe(true)
+    expect(menu.find('[aria-expanded]').exists()).toBe(false)
+  })
 
-    const url = new URL((book.props('urlFor') as (format: 'pdf' | 'xlsx') => string)('xlsx'), 'http://localhost')
+  it('kniha stáhne výběr i řazení výpisu bez stránkování', async () => {
+    m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
+    m.prefs.value = { sort: { key: 'amount', dir: 'asc' } }
+    m.download.mockReset().mockResolvedValue(undefined)
+    const wrapper = mountList({ status: 'all', kind: 'payable|custom:5', q: 'nájem', from: '2099-01-01', to: '2099-12-31' })
+    await flushPromises()
+
+    const [pdf, xlsx] = bookActions(wrapper)
+    expect([pdf.key, xlsx.key]).toEqual(['book-pdf', 'book-xlsx'])
+    expect(pdf.group).toBe('other_items.book')
+    await xlsx.run!()
+    const [href, filename] = m.download.mock.calls[0]
+    const url = new URL(href, 'http://localhost')
     expect(url.pathname).toBe('/api/accounting/other-items/book')
     expect(Object.fromEntries(url.searchParams)).toEqual({
       format: 'xlsx', side: 'payable', status: 'all', kind_id: '5', q: 'nájem', from: '2099-01-01', to: '2099-12-31',
       sort_by: 'amount', sort_dir: 'asc',
     })
-    // Kniha jde z aktuálního filtru: po změně směru a stavu nese nový výběr.
+    expect(filename).toBe('kniha-ostatnich-pohledavek-a-zavazku.xlsx')
+    // Kniha jde z aktuálního filtru: po změně stavu nese nový výběr.
     await wrapper.find('[data-test="filter-status"]').setValue('open')
     await flushPromises()
-    const open = new URL((book.props('urlFor') as (format: 'pdf' | 'xlsx') => string)('pdf'), 'http://localhost')
+    await bookActions(wrapper)[0].run!()
+    const open = new URL(m.download.mock.calls[1][0], 'http://localhost')
     expect(open.searchParams.get('status')).toBe('open')
     expect(open.searchParams.get('format')).toBe('pdf')
   })
 
+  it('chyba stažení knihy ukáže hlášku a uvolní obě položky', async () => {
+    m.list.mockResolvedValue({ items: [], sources: [], total: 0, per_page: 50 })
+    m.toastError.mockReset()
+    let reject!: (e: unknown) => void
+    m.download.mockReset().mockReturnValue(new Promise((_, r) => { reject = r }))
+    const wrapper = mountList()
+    await flushPromises()
+    const pending = bookActions(wrapper)[0].run!()
+    await flushPromises()
+    expect(bookActions(wrapper).map(a => [a.disabled, a.loading])).toEqual([[true, true], [true, false]])
+    reject(new Error('x'))
+    await pending
+    await flushPromises()
+    expect(m.toastError).toHaveBeenCalledWith('other_items.book_failed')
+    expect(bookActions(wrapper).map(a => [a.disabled, a.loading])).toEqual([[false, false], [false, false]])
+  })
+
   it('výchozí výpis pošle knize stav Otevřené bez data a bez řazení (server: okno splatnosti, řazení podle čísla)', async () => {
     m.list.mockResolvedValue({ items: [], sources: [], total: 0, per_page: 50 })
-    const wrapper = mountBookList()
+    m.download.mockReset().mockResolvedValue(undefined)
+    const wrapper = mountList()
     await flushPromises()
-    await wrapper.get('button[title="common.more_actions"]').trigger('click')
-    const urlFor = wrapper.findComponent({ name: 'InvoiceBookMenu' }).props('urlFor') as (format: 'pdf' | 'xlsx') => string
-    expect(urlFor('pdf')).toBe('/api/accounting/other-items/book?format=pdf&status=open')
+    await bookActions(wrapper)[0].run!()
+    expect(m.download.mock.calls[0][0]).toBe('/api/accounting/other-items/book?format=pdf&status=open')
   })
 
   it.each(['payroll', 'tax'])('kniha ručních položek chybí při zdroji %s', async (source) => {
     m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
-    const wrapper = mountBookList({ source })
+    const wrapper = mountList({ source })
     await flushPromises()
-    await wrapper.get('button[title="common.more_actions"]').trigger('click')
-    expect(wrapper.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(false)
+    expect(bookActions(wrapper)).toEqual([])
   })
 
   it('kniha je i při zdroji Ručně a chybí bez práva číst ostatní položky', async () => {
     m.list.mockResolvedValue({ items: [item('posted')], sources: [], total: 1, per_page: 50 })
-    const manual = mountBookList({ source: 'manual' })
-    await manual.get('button[title="common.more_actions"]').trigger('click')
-    expect(manual.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(true)
+    expect(bookActions(mountList({ source: 'manual' }))).toHaveLength(2)
     m.canReadOtherItems = false
-    const restricted = mountBookList()
-    await restricted.get('button[title="common.more_actions"]').trigger('click')
-    expect(restricted.findComponent({ name: 'InvoiceBookMenu' }).exists()).toBe(false)
+    expect(bookActions(mountList())).toEqual([])
   })
 })

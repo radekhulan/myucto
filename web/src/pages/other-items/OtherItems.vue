@@ -14,7 +14,7 @@ import { useListNavigationSource } from '@/composables/useListNavigation'
 import { useSupplierStore } from '@/stores/supplier'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import InvoiceBookMenu from '@/components/invoices/InvoiceBookMenu.vue'
+import { downloadApiFile } from '@/utils/downloadFile'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.vue'
@@ -289,7 +289,12 @@ const actions = computed<ActionItem[]>(() => [
   { key: 'kinds', label: t('other_items.kinds.title'), icon: 'tag', variant: 'neutral', run: () => { showKinds.value = true } },
   { key: 'documents', label: t('other_items.documents_settings.title'), icon: 'folderOpen', variant: 'neutral',
     show: auth.canRead('documents'), run: () => { showDocumentSettings.value = true } },
-  { key: 'book', label: t('other_items.book'), icon: 'book', tier: 'overflow', show: showsBook.value },
+  ...(['pdf', 'xlsx'] as const).map((format): ActionItem => ({
+    key: `book-${format}`, label: t(`invoice.book_${format}`), icon: format === 'pdf' ? 'download' : 'table',
+    tier: 'overflow', group: t('other_items.book'), variant: 'neutral', title: t('other_items.book_scope'),
+    show: showsBook.value, disabled: bookBusy.value !== null, loading: bookBusy.value === format,
+    run: () => downloadBook(format),
+  })),
   { key: 'loan-plan', label: t('other_items.loan_plan.import'), icon: 'upload', tier: 'overflow', variant: 'neutral',
     show: side.value !== 'receivable' && auth.canWrite('other_items') && auth.canRead('documents'),
     run: () => { showLoanPlanImport.value = true } },
@@ -360,6 +365,18 @@ const bookUrl = (format: 'pdf' | 'xlsx') => otherItemsApi.bookUrl({
 }, format)
 /** Kniha obsahuje jen ruční položky; při zdroji Mzdy nebo Daně je výpis nemá, kniha by byla prázdná. */
 const showsBook = computed(() => auth.canRead('other_items') && source.value !== 'payroll' && source.value !== 'tax')
+const bookBusy = ref<'pdf' | 'xlsx' | null>(null)
+async function downloadBook(format: 'pdf' | 'xlsx') {
+  if (bookBusy.value) return
+  bookBusy.value = format
+  try {
+    await downloadApiFile(bookUrl(format), `kniha-ostatnich-pohledavek-a-zavazku.${format}`)
+  } catch (e: any) {
+    toast.error(e?.response?.data?.error?.message || t('other_items.book_failed'))
+  } finally {
+    bookBusy.value = null
+  }
+}
 
 function listParams(nextPage: number, pageSize?: number) {
   return {
@@ -559,21 +576,7 @@ onMounted(async () => {
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 max-md:w-full">
-        <ActionBar :actions="actions">
-          <template #overflow-book="{ close, reposition }">
-            <InvoiceBookMenu
-              embedded
-              :label="t('other_items.book')"
-              :url-for="bookUrl"
-              :failed-message="t('other_items.book_failed')"
-              :scope-text="t('other_items.book_scope')"
-              :hint="t('other_items.book_hint')"
-              fallback-filename="kniha-ostatnich-pohledavek-a-zavazku"
-              @resize="reposition"
-              @downloaded="close"
-            />
-          </template>
-        </ActionBar>
+        <ActionBar :actions="actions" />
         <RouterLink v-if="auth.canWrite('other_items')" :to="newItemRoute" data-test="other-items-new"
           :class="[btnFilled('primary'), 'whitespace-nowrap max-md:order-first max-md:h-10 max-md:flex-1 max-md:justify-center']">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>

@@ -211,10 +211,7 @@ async function toggle() {
 // Rozbalené „Pokročilé“ nabídku prodlouží: znovu ji umístit podle nové výšky.
 async function toggleAdvanced() {
   advancedOpen.value = !advancedOpen.value
-  await repositionExpandedMenu()
-}
-async function repositionExpandedMenu() {
-  if (isPhone.value || !open.value) return
+  if (isPhone.value) return
   await nextTick()
   reposition()
 }
@@ -399,22 +396,18 @@ onBeforeUnmount(() => {
               :data-test="segment.group ? 'action-bar-group-items' : undefined">
               <div v-if="segment.group" data-test="action-bar-group" aria-hidden="true"
                 class="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{{ segment.group }}</div>
-              <template v-for="a in segment.items" :key="a.key">
-                <slot :name="`overflow-${a.key}`" :close="close" :reposition="repositionExpandedMenu">
-                  <component :is="tagOf(a)" v-bind="attrsOf(a)"
-                    :class="['w-full flex items-center gap-2.5 px-3 py-2 cursor-pointer text-left',
-                             !segment.mobileOnly && mobileOnlyKeys.has(a.key) ? 'sm:hidden' : '',
-                             a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
-                             a.disabled ? 'opacity-50 pointer-events-none' : '']"
-                    :aria-disabled="a.disabled ? 'true' : undefined" :title="titleOf(a)" @click="runItem(a)">
-                    <svg v-if="a.icon" :class="['w-4 h-4 shrink-0', a.variant === 'danger' ? 'text-danger-600' : MENU_ICON[a.variant ?? 'neutral']]"
-                      fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                      <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[a.icon]" />
-                    </svg>
-                    <span class="min-w-0"><span class="block">{{ a.loading ? '…' : a.label }}</span><span v-if="reasonOf(a)" class="mt-0.5 block text-xs leading-snug text-warning-700">{{ reasonOf(a) }}</span></span>
-                  </component>
-                </slot>
-              </template>
+              <component :is="tagOf(a)" v-for="a in segment.items" :key="a.key" v-bind="attrsOf(a)"
+                :class="['w-full flex items-center gap-2.5 px-3 py-2 cursor-pointer text-left',
+                         !segment.mobileOnly && mobileOnlyKeys.has(a.key) ? 'sm:hidden' : '',
+                         a.variant === 'danger' ? 'text-danger-600 hover:bg-danger-50' : 'text-neutral-700 hover:bg-neutral-50',
+                         a.disabled ? 'opacity-50 pointer-events-none' : '']"
+                :aria-disabled="a.disabled ? 'true' : undefined" :title="titleOf(a)" @click="runItem(a)">
+                <svg v-if="a.icon" :class="['w-4 h-4 shrink-0', a.variant === 'danger' ? 'text-danger-600' : MENU_ICON[a.variant ?? 'neutral']]"
+                  fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                  <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[a.icon]" />
+                </svg>
+                <span class="min-w-0"><span class="block">{{ a.loading ? '…' : a.label }}</span><span v-if="reasonOf(a)" class="mt-0.5 block text-xs leading-snug text-warning-700">{{ reasonOf(a) }}</span></span>
+              </component>
             </div>
           </template>
 
