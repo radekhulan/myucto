@@ -15,6 +15,8 @@ const props = defineProps<{
   supplierId: number
   periodId: number
   draftId: number
+  /** Revize konceptu: kurzor nabídky je na ni vázaný, po uložení se nabídka načte znovu. */
+  draftRevision: number
   sourceId: string
   /** Titul rozhodnutí; `gift` omezí nabídku na přijetí daru. */
   title: string
@@ -71,7 +73,7 @@ async function load(cursor: string | null) {
   }
 }
 
-watch(() => [props.sourceId, giftTitle.value, props.draftId], () => {
+watch(() => [props.sourceId, giftTitle.value, props.draftId, props.draftRevision], () => {
   candidates.value = []
   after.value = null
   loaded.value = false

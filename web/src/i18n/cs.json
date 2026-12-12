@@ -47783,7 +47783,7 @@
     "openEvidence": "Otevřít důkaz",
     "downloadNdjson": "Stáhnout NDJSON",
     "noHistory": "Zatím není potvrzené žádné posouzení.",
-    "frozenAssessment": "Důkaz posouzení #{id}",
+    "frozenAssessment": "Důkaz posouzení – revize {revision}",
     "loading": "Načítám…",
     "profileRequired": "Vyberte právní profil a doložte jej.",
     "periodRequired": "Chybí účetní období.",

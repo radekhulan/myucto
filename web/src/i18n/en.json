@@ -45062,7 +45062,7 @@
     "openEvidence": "Open evidence",
     "downloadNdjson": "Download NDJSON",
     "noHistory": "No assessment has been confirmed yet.",
-    "frozenAssessment": "Assessment evidence #{id}",
+    "frozenAssessment": "Assessment evidence – revision {revision}",
     "loading": "Loading…",
     "profileRequired": "Select and document the legal profile.",
     "periodRequired": "The accounting period is missing.",

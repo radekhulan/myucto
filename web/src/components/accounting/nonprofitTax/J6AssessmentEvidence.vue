@@ -80,8 +80,8 @@ onMounted(() => {
 <template>
   <section v-if="summary" data-test="j6-evidence" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4">
     <div>
-      <h3 class="font-semibold">{{ t('nonprofitTaxJ6.frozenAssessment', { id: assessmentId }) }}</h3>
-      <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.revision', { revision: summary.revision_no }) }} · {{ t('nonprofitTaxJ6.status.' + summary.status) }} · {{ summary.reason }}</p>
+      <h3 class="font-semibold" data-test="j6-evidence-title">{{ t('nonprofitTaxJ6.frozenAssessment', { revision: summary.revision_no }) }}</h3>
+      <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.status.' + summary.status) }} · {{ summary.reason }}</p>
     </div>
     <J6PreviewTables v-if="summary.summary" kind="result" :rows="[]" :summary="summary.summary" summary-only />
     <nav class="flex overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">

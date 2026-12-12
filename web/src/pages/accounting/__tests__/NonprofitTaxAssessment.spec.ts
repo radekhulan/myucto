@@ -440,6 +440,34 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
+  it('waits with saving until the row of a decision outside the page is loaded and keeps its fund line when the row is missing', async () => {
+    const row = { source_id: 'line:81', payload: { title: 'other_taxable', evidence: 'Stored evidence', facts: { receipt: { line_id: 77 } } }, record_hash: 'a'.repeat(64) }
+    let finish: (page: unknown) => void = () => undefined
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, _a: unknown, _l: number, filter: { source_id?: string } = {}) =>
+      filter.source_id ? new Promise(resolve => { finish = resolve }) : Promise.resolve(sourcePage))
+    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
+    mocks.patchDecisions.mockResolvedValue(envelope)
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    await button(wrapper, 'tabs.decisions').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'edit').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="decision-save"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    finish({ ...sourcePage, rows: [], after: null })
+    await flushPromises()
+    expect(wrapper.find('[data-test="decision-source-missing"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="receipt-line-stored"]').text()).toContain('nonprofitTaxJ6.source.lineLabel')
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: row.payload })
+    wrapper.unmount()
+  })
+
   it('saves a revenue decision without an expense field and displays the specific preview error', async () => {
     mocks.patchDecisions.mockResolvedValueOnce(envelope)
     const message = 'Čistý bankovní úrok musí souhlasit s doloženým hrubým úrokem a sraženou daní.'

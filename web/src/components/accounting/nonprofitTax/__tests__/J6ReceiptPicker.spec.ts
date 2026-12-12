@@ -13,7 +13,7 @@ function candidate(line: number, extra: Record<string, unknown> = {}) {
     confirmed: true, from_profit: false, remaining_cents: 40000, ...extra }
 }
 function render(props: Record<string, unknown> = {}) {
-  return mount(J6ReceiptPicker, { props: { supplierId: 22, periodId: 7, draftId: 11, sourceId: 'line:5', title: 'gift', modelValue: '', label: 'Řádek', ...props } })
+  return mount(J6ReceiptPicker, { props: { supplierId: 22, periodId: 7, draftId: 11, draftRevision: 1, sourceId: 'line:5', title: 'gift', modelValue: '', label: 'Řádek', ...props } })
 }
 function options(wrapper: ReturnType<typeof render>) {
   return wrapper.findAll('[data-test="receipt-line"] option').map(option => [option.attributes('value'), option.text()])
@@ -73,6 +73,16 @@ describe('J6ReceiptPicker', () => {
     expect(options(wrapper).at(-1)).toEqual(['99', 'nonprofitTaxJ6.receiptPicker.unlisted'])
     expect((wrapper.get('[data-test="receipt-line"]').element as HTMLSelectElement).value).toBe('99')
     expect(wrapper.find('[data-test="receipt-line-unlisted-hint"]').exists()).toBe(true)
+  })
+
+  it('reloads from the start when the draft revision changes (the cursor is bound to it)', async () => {
+    mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40)], after: 'c1' })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.setProps({ draftRevision: 2 })
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', null)
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
   })
 
   it('marks an unconfirmed gift receipt and a profit allocation, and locks a module fund receipt', async () => {

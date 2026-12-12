@@ -88,6 +88,7 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(api.assessmentSource).toHaveBeenCalledWith(1, 7, 9, null, 100, {})
     expect(api.frozenSource).not.toHaveBeenCalled()
     expect(w.get('[data-test=j6-evidence]').text()).toContain('nonprofitTaxJ6.summary.assessed_result_cents')
+    expect(w.get('[data-test=j6-evidence-title]').text()).toMatch(/^nonprofitTaxJ6\.frozenAssessment \{"revision":\d+\}$/)
     await w.get('[data-test=evidence-tab-decision]').trigger('click')
     await flushPromises()
     expect(api.frozenPage).toHaveBeenCalledWith(1, 9, 'decision', null, 100)

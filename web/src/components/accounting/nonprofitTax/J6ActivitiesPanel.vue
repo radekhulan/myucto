@@ -48,8 +48,8 @@ const cohortProblem = computed(() => {
 function chooseKind(id: string) {
   const stored = rows.value.find(row => row.activity_kind_id === id)
   if (stored) edit(stored)
-  // Doložení a skupiny jiného, už uloženého druhu se na nový druh nepřenesou.
-  else if (rows.value.some(row => row.activity_kind_id === form.value.activity_kind_id)) form.value = { activity_kind_id: id, evidence: '', cohorts: [] }
+  // Doložení a skupiny jiného druhu (uloženého i rozepsaného) se na nový druh nepřenesou; zůstane jen to, co se psalo před výběrem druhu.
+  else if (form.value.activity_kind_id) form.value = { activity_kind_id: id, evidence: '', cohorts: [] }
   else form.value.activity_kind_id = id
 }
 function kindLabel(id: string): string {

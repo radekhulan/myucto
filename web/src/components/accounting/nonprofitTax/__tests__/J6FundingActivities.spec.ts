@@ -257,6 +257,19 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(w.findAll('[data-test=activity-cohort]')).toHaveLength(0)
   })
 
+  it('does not carry unsaved groups of one activity over to another, but keeps text written before any kind was chosen', async () => {
+    const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
+    await flushPromises()
+    await w.get('[data-test=activity-evidence]').setValue('Written first')
+    await w.get('[data-test=activity-kind]').setValue('77')
+    expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('Written first')
+    await w.get('[data-test=activity-cohort-add]').trigger('click')
+    await w.get('[data-test=activity-cohort]').setValue('members')
+    await w.get('[data-test=activity-kind]').setValue('79')
+    expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('')
+    expect(w.findAll('[data-test=activity-cohort]')).toHaveLength(0)
+  })
+
   it('refuses to save a price group without a key or two groups with the same key', async () => {
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
     await flushPromises()
