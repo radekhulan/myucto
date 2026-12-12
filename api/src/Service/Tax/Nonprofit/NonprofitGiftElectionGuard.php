@@ -899,7 +899,6 @@ final readonly class NonprofitGiftElectionGuard
         return [$binds, $historical];
     }
 
-    /** Uložená (stránkovaná) revize: řádky i postavení z jejího výsledku. */
     /**
      * Potvrzení stránkované revize konceptu s hlavičkou `$header`: postavení z {@see electionProfile()}, tedy stejné jako
      * u nabídky přijetí a náhledu obnovy. Musí souhlasit se souhrnem právě spočítaného výsledku (stejný výpočet postavení).
@@ -953,12 +952,6 @@ final readonly class NonprofitGiftElectionGuard
     }
 
     /**
-     * Řádky uložené revize (původní i stránkované) v jednotném tvaru.
-     *
-     * @param array<string,mixed> $revision
-     * @return \Generator<array{origin:int, title:string, claim_exemption:mixed}>
-     */
-    /**
      * Řádky potvrzené revize pro nabídku přijetí přes {@see J6HistoryProjectionCache} (klíč z id revize a kořenového
      * otisku jejího výsledku). Revize ve starším formátu (řádky v JSON) se čtou přímo.
      *
@@ -971,6 +964,12 @@ final readonly class NonprofitGiftElectionGuard
         return $this->historyCache->rows((int) $revision['supplier_id'], (int) $revision['id'], $identity, fn (): iterable => $this->rowsOf($revision));
     }
 
+    /**
+     * Řádky uložené revize (původní i stránkované) v jednotném tvaru.
+     *
+     * @param array<string,mixed> $revision
+     * @return \Generator<array{origin:int, title:string, claim_exemption:mixed}>
+     */
     public function rowsOf(array $revision): \Generator
     {
         // Stránkovaná revize nemá řádky v JSON; přečte je stejná projekce jako financování.

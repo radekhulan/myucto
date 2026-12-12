@@ -8,6 +8,7 @@ use MyInvoice\Repository\NonprofitTaxDraftRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionFields;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 
@@ -84,6 +85,10 @@ final readonly class J6AssessmentDraftService
     public function patchDecisions(int $supplierId, int $periodId, int $draftId, int $expectedRevision,
         array $upserts, array $deletes, int $actor): array
     {
+        // Prázdné pole nejvyšší úrovně se neukládá (NonprofitTaxDecisionFields::normalize): uložené rozhodnutí je neuvádí.
+        foreach ($upserts as $index => $item) {
+            if (is_array($item) && is_array($item['payload'] ?? null)) $upserts[$index]['payload'] = NonprofitTaxDecisionFields::normalize($item['payload']);
+        }
         return $this->patch($supplierId, $periodId, $draftId, $expectedRevision, 'decision', $upserts, $deletes, $actor);
     }
 

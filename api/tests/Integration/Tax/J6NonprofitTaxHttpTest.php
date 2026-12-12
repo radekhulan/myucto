@@ -173,7 +173,11 @@ final class J6NonprofitTaxHttpTest extends TestCase
         self::assertSame(0, (int) $query->fetchColumn());
     }
 
-    public function testSourceRowsAndFindingsAreBoundedCompleteReadonlyAndRevisionBound(): void
+    /**
+     * Kurzor podkladů konceptu je vázaný na snímek podkladu, ne na revizi konceptu: uložení rozhodnutí řádky nemění,
+     * takže týž kurzor po uložení načte stejnou stránku (pracovní plocha zůstane na místě). Nový snímek (reset) ho zneplatní.
+     */
+    public function testSourceRowsAndFindingsAreBoundedCompleteReadonlyAndSnapshotBound(): void
     {
         $query = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('501','602')");
         $query->execute([$this->supplier]);
@@ -196,6 +200,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
         $before = $this->dml();
         $cursor = null;
         $firstCursor = null;
+        $secondPage = null;
         $ids = [];
         $findingCount = 0;
         $pages = 0;
@@ -207,6 +212,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
             self::assertSame([], array_diff(array_unique(array_column($page['findings'], 'line_id')), array_column($page['rows'], 'line_id')));
             array_push($ids, ...array_column($page['rows'], 'line_id'));
             $findingCount += count($page['findings']);
+            if ($cursor !== null && $cursor === $firstCursor) $secondPage = array_column($page['rows'], 'id');
             $cursor = $page['after'];
             $firstCursor ??= $cursor;
             self::assertLessThan(20, ++$pages);
@@ -224,11 +230,21 @@ final class J6NonprofitTaxHttpTest extends TestCase
             'upserts' => [['source_id' => 'line:' . $ids[0], 'payload' => ['title' => 'review', 'evidence' => 'Synthetic pending decision']]], 'deletes' => []]);
         self::assertSame(200, $status, json_encode($changed));
         self::assertSame($draft['revision_no'] + 1, $changed['draft']['revision_no']);
-        [$status, $stale] = $this->http('GET', $path . '/source', query: ['after' => $firstCursor]);
-        self::assertSame(409, $status);
-        self::assertSame('nonprofit_tax_cursor_stale', $stale['error']['code']);
+        [$status, $same] = $this->http('GET', $path . '/source', query: ['after' => $firstCursor]);
+        self::assertSame(200, $status, 'Kurzor podkladů platí i po uložení rozhodnutí: ' . json_encode($same));
+        self::assertSame($secondPage, array_column($same['rows'], 'id'), 'Týž kurzor po uložení rozhodnutí načte stejnou stránku.');
+        self::assertSame($draft['revision_no'] + 1, $same['draft']['revision_no']);
         [$status] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'upserts' => [], 'deletes' => []]);
         self::assertSame(409, $status);
+        // Reset konceptu na nový snímek podkladu kurzor zneplatní.
+        $this->container->get(JournalEntryRepository::class)->insert(['supplier_id' => $this->supplier, 'period_id' => $this->period,
+            'entry_date' => '2026-06-02', 'source_type' => 'manual', 'description' => 'Synthetic HTTP source change',
+            'posted_at' => '2026-06-02 12:00:00', 'posted_by' => $this->actor], array_slice($lines, 0, 2));
+        [$status, $reset] = $this->http('POST', $path . '/reset', ['expected_revision' => $changed['draft']['revision_no'], 'profile' => $this->profile()]);
+        self::assertSame(200, $status, json_encode($reset));
+        self::assertNotSame($draft['source_manifest_id'], $reset['draft']['source_manifest_id']);
+        [$status, $stale] = $this->http('GET', $path . '/source', query: ['after' => $firstCursor]);
+        self::assertSame([409, 'nonprofit_tax_cursor_stale'], [$status, $stale['error']['code'] ?? null]);
     }
 
     public function testFreshConfirmationHeadCasReadonlyHistoryAndStreamingExport(): void

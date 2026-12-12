@@ -604,6 +604,49 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame([], $this->walk($path, ['source_id' => 'line:' . PHP_INT_MAX]), 'Řádek mimo podklad nic nevybere.');
     }
 
+    /**
+     * B4 (kolo 6): řádek posledního chunku přesunutý do zápisu uprostřed druhého chunku (klíč podle dnešního deníku míří
+     * do chunku, který ho nenese). Hledání řádku chunk podle rozsahu nečte podruhé (filtr `source_id`) a nabídka přijetí
+     * (J6DraftElectionRows) si ze záložního průchodu snímkem nepamatuje chunky, jen nalezený řádek.
+     */
+    public function testRowsByLineFallbackStreamsTheSnapshotAndReadsEachChunkOnce(): void
+    {
+        $this->bulk(1300, fn (int $index): array => [$index % 2 === 0 ? '602' : '518', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/source';
+        $all = $this->walk($path, []);
+        [$moved, $middle] = [$all[array_key_last($all)], $all[750]];
+        $this->pdo->prepare('UPDATE journal_entry_lines SET entry_id=? WHERE supplier_id=? AND id=?')
+            ->execute([$middle['entry_id'], $this->supplier, $moved['line_id']]);
+        $context = new J6DraftContext($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
+        $queries = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService::class);
+        $scan = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan::class);
+        $reads = [];
+        $alive = [];
+        $reader = function (int $after) use ($queries, $context, &$reads, &$alive): array {
+            $reads[] = $after;
+            $page = $queries->sourcePage($context, $after);
+            $page['marker'] = new \stdClass();
+            $alive[] = \WeakReference::create($page['marker']);
+            return $page;
+        };
+        $line = (int) $moved['line_id'];
+        self::assertSame($moved, $scan->rowsByLine($reader, $this->supplier, (int) $draft['source_manifest_id'], [$line])[$line]['row'] ?? null);
+        self::assertGreaterThanOrEqual(3, count($reads), 'Snímek má více chunků.');
+        self::assertSame(array_values(array_unique($reads)), $reads, 'Chunk přečtený podle rozsahu se při průchodu snímkem nečte znovu.');
+        [$reads, $alive] = [[], []];
+        $memo = new \MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo();
+        [$found, $retained] = $memo->run(function () use ($memo, $scan, $context, $draft, $reader, $line, &$alive): array {
+            $rows = new \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftElectionRows($this->db, $scan, $memo, $context,
+                (int) $draft['source_manifest_id'], $reader, \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture(
+                    ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']), 0);
+            $found = $rows->rowsByLine([$line]);
+            return [$found, count(array_filter($alive, static fn (\WeakReference $marker): bool => $marker->get() !== null))];
+        });
+        self::assertSame($moved, $found[$line]['row'] ?? null);
+        self::assertSame(1, $retained, 'Požadavek si pamatuje jen chunk podle rozsahu, záložní průchod snímkem chunky nedrží.');
+    }
+
     public function testSourceIdFilterOfAssessmentFindsRowOfDeletedEntry(): void
     {
         $this->entry('2026-04-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-ID-5', 'Syntetický náklad');
@@ -650,7 +693,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(400, $status, 'Kurzor bez filtru nelze použít s filtrem řádku.');
         // Kurzor filtru jednoho řádku neplatí pro jiný řádek (vazba nese hodnotu `source_id`).
         $binding = ['actor_id' => $this->actor, 'supplier_id' => $this->supplier, 'period_id' => $this->period, 'object_kind' => 'draft',
-            'object_id' => $draft['id'], 'revision' => $draft['revision_no'], 'kind' => 'source', 'source_input_hash' => $draft['source_input_hash'], 'limit' => 1,
+            'object_id' => $draft['id'], 'kind' => 'source', 'source_input_hash' => $draft['source_input_hash'], 'limit' => 1,
             'filter' => ['account_id' => null, 'kind' => null, 'activity_kind_id' => null, 'decided' => null, 'source_id' => $chunk['rows'][0]['id']]];
         $cursor = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class)->encode($binding, ['after_ordinal' => -1, 'row_offset' => 0]);
         [$status, $page] = $this->http('GET', $path, query: ['limit' => '1', 'after' => $cursor, 'source_id' => $chunk['rows'][0]['id']]);
@@ -1026,7 +1069,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
 
         $draft = $this->open()['draft'];
         $binding = ['actor_id' => $this->actor, 'supplier_id' => $this->supplier, 'period_id' => $this->period, 'object_kind' => 'draft',
-            'object_id' => $draft['id'], 'revision' => $draft['revision_no'], 'kind' => 'source', 'source_input_hash' => $draft['source_input_hash'], 'limit' => 1];
+            'object_id' => $draft['id'], 'kind' => 'source', 'source_input_hash' => $draft['source_input_hash'], 'limit' => 1];
         $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
         $path = $this->base() . '/drafts/' . $draft['id'] . '/source';
         [$status, $page] = $this->http('GET', $path, query: ['limit' => '1', 'after' => $cursors->encode($binding, ['after_ordinal' => -1, 'row_offset' => 1])]);

@@ -478,7 +478,9 @@ final class J6AuthoritativeCalculator
         if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
         NonprofitTaxRules::evidence($decision['evidence'] ?? null);
         if (isset($decision['facts']['receipt'])) NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování fondu.');
-        $classification = $manual ? NonprofitTaxRules::documentedReceipt($decision) : NonprofitTaxRules::receipt($profile, $decision);
+        // Pravidla čtou rozhodnutí bez prázdných polí (NonprofitTaxDecisionFields::normalize), řádek nese uložené rozhodnutí.
+        $rules = NonprofitTaxDecisionFields::normalize($decision);
+        $classification = $manual ? NonprofitTaxRules::documentedReceipt($rules) : NonprofitTaxRules::receipt($profile, $rules);
         // Storno přijetí z dřívějšího roku nevstupuje do ročního testu činnosti tohoto roku (zkreslilo by ho); do ř. 30
         // se nepromítá (most) a opravuje se posouzení roku přijetí.
         if (($source['prior_period_reversal'] ?? false) === true && $classification['regime'] === 'pending') {
@@ -667,7 +669,7 @@ final class J6AuthoritativeCalculator
             // Záporný úbytek by strop přijetí zvětšil; oprava zápisu fondu patří do storna.
             if ($source['amount_cents'] <= 0) NonprofitTaxRules::invalid('Úbytek fondu se zápornou částkou je opravou zápisu: zaúčtujte ji stornem původního zápisu.');
             return $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0,
-                'classification' => NonprofitTaxRules::fundDecrease($decision)];
+                'classification' => NonprofitTaxRules::fundDecrease(NonprofitTaxDecisionFields::normalize($decision))];
         }
         $activityKind = (string) ($source['activity_kind_id'] ?? '');
         return self::classifySource($source, $decision, [$activityKind => $activity($activityKind)], $profile, $manual, $assertedProfile);
@@ -696,6 +698,7 @@ final class J6AuthoritativeCalculator
     {
         $amount = $source['amount_cents'] ?? null;
         if (!is_int($amount)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
+        $decision = NonprofitTaxDecisionFields::normalize($decision);
         // Větev podle druhu řádku: tutéž funkci čte editor konceptu (decision_kinds, NonprofitTaxDecisionSchema).
         $branch = NonprofitTaxRules::decisionBranch($source)['decision_kind'];
         if ($branch === 'receipt') {

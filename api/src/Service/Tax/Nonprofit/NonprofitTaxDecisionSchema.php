@@ -18,7 +18,8 @@ namespace MyInvoice\Service\Tax\Nonprofit;
  * `required`, volitelně `requires` (pole je povinné, jen když ostatní pole mají uvedené hodnoty; více klíčů = všechny),
  * `values` (jediné hodnoty, které pravidla přijmou) a `control` (`receipt`, `cohort`: vlastní ovládací prvek editoru).
  * Klíč `requires` začínající `source.` je vlastnost řádku podkladu (např. `source.fund_release.mode`).
- * Pole nejvyšší úrovně navíc: `zero_when` (`deductible_cents` musí být 0, když pole má jednu z uvedených hodnot)
+ * Pole nejvyšší úrovně navíc: `values_by` u `final_method` (`{"final_regime": {režim: [způsoby]}}`: přípustné způsoby podle
+ * zvoleného konečného režimu, jiná dvojice pravidla odmítnou), `zero_when` (`deductible_cents` musí být 0, když pole má jednu z uvedených hodnot)
  * a u `cohort` `required_when_declared` (povinná právě tehdy, když druh činnosti řádku má doložené kohorty, jinak
  * se neuvádí; `allowed: false` = výpočet kohortu u řádku nečte). Nulu uznatelné části danou řádkem podkladu
  * (neuznatelný zdrojový náklad, náklad SVJ s nativním podkladem) nese `decision_kinds[*].deductible_fixed_zero`.
@@ -62,10 +63,12 @@ final class NonprofitTaxDecisionSchema
             'deductible_cents' => self::top(false, 'cents', false),
             'final_regime' => self::top(false, 'enum', false), 'final_method' => self::top(false, 'enum', false)];
         $facts = [];
-        $documentedFinal = static function (array $methods) use (&$top): void {
+        // Konečný režim a způsob ruční metody: způsob podle režimu (NonprofitTaxRules::documentedClassification, documentedReceipt).
+        $documentedFinal = static function (array $methodsByRegime) use (&$top): void {
             $top['legal_basis'] = self::top(true, 'text');
-            $top['final_regime'] = self::top(true, 'enum', values: self::REGIMES);
-            $top['final_method'] = self::top(true, 'enum', values: $methods);
+            $top['final_regime'] = self::top(true, 'enum', values: array_keys($methodsByRegime));
+            $top['final_method'] = self::top(true, 'enum', values: array_values(array_unique(array_merge(...array_values($methodsByRegime)))))
+                + ['values_by' => ['final_regime' => $methodsByRegime]];
         };
         if ($kind === 'expense') {
             $top['legal_basis'] = self::top(true, 'text');
@@ -80,11 +83,10 @@ final class NonprofitTaxDecisionSchema
             $facts[] = self::fact('receipt', 'receipt', $title === 'gift_returned', control: 'receipt');
         } elseif ($kind === 'receipt') {
             if ($manual) {
-                $documentedFinal(['none', 'unbooked_addition', 'deferred']);
                 if ($title === 'not_income') {
-                    $top['final_regime'] = self::top(true, 'enum', values: ['out_of_scope']);
-                    $top['final_method'] = self::top(true, 'enum', values: ['none']);
+                    $documentedFinal(['out_of_scope' => ['none']]);
                 } else {
+                    $documentedFinal(['subject' => ['unbooked_addition', 'deferred'], 'exempt' => ['none'], 'out_of_scope' => ['none']]);
                     $facts[] = self::fact('claim_exemption', 'boolean', true);
                     $facts[] = self::fact('election_evidence', 'text', true, ['claim_exemption' => true]);
                     // Mimo předmět daně je neosvobozený dar jen v nepodnikatelské činnosti (NonprofitTaxRules::documentedReceipt).
@@ -101,17 +103,20 @@ final class NonprofitTaxDecisionSchema
             }
         } elseif ($kind === 'fund_release' && $title === 'gift') {
             // Zúčtování daru z fondu přebírá rozhodnutí přijetí (NonprofitTaxRules::releasedGift); konečný režim určí pravidla
-            // i u ruční metody (uvedený by se musel shodovat s převzatým), editor ho proto nenabízí.
+            // i u ruční metody (uvedený se musí shodovat s převzatým). Výjimka: ruční zúčtování daru na majetek v nepodnikatelské
+            // činnosti, kde doložený režim mimo předmět daně výsledek mění (jinak zdaněný výnos); způsob plyne z režimu.
             $facts[] = self::fact('receipt', 'receipt', true, control: 'receipt');
             $facts[] = self::fact('claim_exemption', 'boolean', true);
             $facts[] = self::fact('asset_purpose', 'boolean', true, ['claim_exemption' => false]);
             $facts[] = self::fact('income_treatment', 'enum', false, ['claim_exemption' => false, 'asset_purpose' => true], self::INCOME_TREATMENTS);
+            if ($manual) $top['final_regime'] = self::top(false, 'enum', values: ['subject', 'out_of_scope'])
+                + ['requires' => ['claim_exemption' => false, 'asset_purpose' => true, 'income_treatment' => 'nonbusiness_activity']];
         } else {
             // Výnos (i zúčtování fondu s jiným titulem než dar a platba SVJ s nativním podkladem).
             if ($kind === 'fund_release') $facts[] = self::fact('receipt', 'receipt', true, ['source.fund_release.mode' => 'manual'], control: 'receipt');
             if ($manual) {
-                $documentedFinal($kind === 'svj_owner' ? ['none'] : ['return', 'final_withholding', 'none']);
-                if ($kind === 'svj_owner') $top['final_regime'] = self::top(true, 'enum', values: ['out_of_scope']);
+                $documentedFinal($kind === 'svj_owner' ? ['out_of_scope' => ['none']]
+                    : ['subject' => ['return', 'final_withholding'], 'exempt' => ['none'], 'out_of_scope' => ['none']]);
                 if ($title === 'gift') {
                     $facts[] = self::fact('claim_exemption', 'boolean', true);
                     $facts[] = self::fact('election_evidence', 'text', true, ['claim_exemption' => true]);

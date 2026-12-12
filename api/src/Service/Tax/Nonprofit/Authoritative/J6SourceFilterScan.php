@@ -106,18 +106,23 @@ final readonly class J6SourceFilterScan
     /**
      * Řádky podkladu podle řádků deníku: z každého chunku, jehož rozsah kurzorů řádek obsahuje, jeden ověřený průchod.
      * Klíč řádku (datum, zápis) se bere z dnešního deníku. Řádek, který snímek nese, ale deník ho už nemá nebo má jinak
-     * (smazaný nebo odúčtovaný zápis, změněné datum), se v nalezených chunkách neobjeví: pak se dohledá průchodem
-     * zbylými chunky snímku (ohraničený velikostí snímku, skončí, jakmile jsou nalezené všechny řádky). Řádek mimo
-     * snímek tak projde snímek celý; volající, který se ptá opakovaně, si stránky pamatuje (J6DraftElectionRows).
+     * (smazaný nebo odúčtovaný zápis, změněné datum či zápis), se v nalezených chunkách neobjeví: pak se dohledá průchodem
+     * zbylými chunky snímku (ohraničený velikostí snímku, skončí, jakmile jsou nalezené všechny řádky). Průchod si drží jen
+     * nalezené řádky; chunky čte přes `$stream` (bez paměti volajícího, jinak by v paměti skončil celý snímek) a chunk už
+     * přečtený podle rozsahu nečte znovu (pokračuje jeho kurzorem).
      *
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $chunk
+     *        čtení chunků podle rozsahu (volající si je smí pamatovat)
+     * @param ?callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $stream
+     *        čtení chunků při průchodu snímkem, které si nic nepamatuje; null = `$chunk`
      * @param list<int> $lineIds
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
      */
-    public function rowsByLine(callable $chunk, int $supplierId, int $manifestId, array $lineIds): array
+    public function rowsByLine(callable $chunk, int $supplierId, int $manifestId, array $lineIds, ?callable $stream = null): array
     {
         $wanted = array_fill_keys($lineIds, true);
         $out = [];
+        /** @var array<int,?int> $read pořadí před přečteným chunkem => jeho kurzor dalšího chunku */
         $read = [];
         $take = static function (array $page) use (&$out, $wanted): void {
             foreach ($page['rows'] as $row) {
@@ -129,15 +134,23 @@ final readonly class J6SourceFilterScan
             }
         };
         foreach ($this->chunkOrdinals($supplierId, $manifestId, array_keys($wanted)) as $ordinal => $_) {
-            $read[$ordinal - 1] = true;
-            $take($chunk($ordinal - 1));
+            $page = $chunk($ordinal - 1);
+            $take($page);
+            $read[$ordinal - 1] = $page['next_cursor'];
         }
+        $stream ??= $chunk;
         $after = -1;
         while (count($out) < count($wanted)) {
-            $page = $chunk($after);
-            if (!isset($read[$after])) $take($page);
-            if ($page['next_cursor'] === null) break;
-            $after = $page['next_cursor'];
+            if (array_key_exists($after, $read)) {
+                $next = $read[$after];
+            } else {
+                $page = $stream($after);
+                $take($page);
+                $next = $page['next_cursor'];
+                unset($page);
+            }
+            if ($next === null) break;
+            $after = $next;
         }
         return $out;
     }

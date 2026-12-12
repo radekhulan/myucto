@@ -109,6 +109,26 @@ final class ResetStorageScopeTest extends TestCase
         ], ResetStorageScope::supplierPaths($this->root, 1));
     }
 
+    /**
+     * Mezipaměť historie nabídky přijetí J6 (`storage/cache/j6-history/sup-N`, J6HistoryProjectionCache) patří firmě:
+     * smazání firmy s `--files` (CompanyPurgeService přes supplierPaths nad RuntimePaths::storage) ji musí najít.
+     */
+    public function testSupplierPathsFindJ6HistoryCacheOfTheCompany(): void
+    {
+        $previous = getenv('MYINVOICE_DATA_DIR');
+        putenv('MYINVOICE_DATA_DIR=' . $this->root);
+        try {
+            $cache = new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache();
+            foreach ([1, 12] as $supplier) mkdir($cache->supplierDirectory($supplier), 0777, true);
+            $normalize = static fn (string $path): string => str_replace('\\', '/', $path);
+            $paths = array_map($normalize, ResetStorageScope::supplierPaths(\MyInvoice\Infrastructure\Config\RuntimePaths::storage(''), 1));
+            self::assertContains($normalize($cache->supplierDirectory(1)), $paths);
+            self::assertNotContains($normalize($cache->supplierDirectory(12)), $paths);
+        } finally {
+            putenv($previous === false ? 'MYINVOICE_DATA_DIR' : 'MYINVOICE_DATA_DIR=' . $previous);
+        }
+    }
+
     public function testDeleteCompanyUsesTheScope(): void
     {
         $source = (string) file_get_contents(dirname(__DIR__, 4) . '/bin/delete-company.php');

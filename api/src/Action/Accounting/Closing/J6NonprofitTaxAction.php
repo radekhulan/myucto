@@ -242,7 +242,12 @@ final class J6NonprofitTaxAction
             $context = $this->context($request, $draft);
             $limit = $this->limit($request, 100);
             $filter = J6SourceFilter::fromQuery($request->getQueryParams(), true);
-            $binding = $this->sourceBinding($this->binding($request, $draft, 'draft', 'source', $limit), $filter);
+            // Řádky podkladu konceptu jsou neměnný snímek (otisk `source_input_hash` ve vazbě); uložení rozhodnutí mění revizi
+            // konceptu, ne řádky. Kurzor je proto vázaný na snímek, ne na revizi: po uložení rozhodnutí načte týž kurzor stejnou
+            // stránku (pozice je absolutní místo ve snímku i s filtrem `decided`). Jiný snímek (reset konceptu) ho zneplatní (409).
+            $binding = $this->binding($request, $draft, 'draft', 'source', $limit);
+            unset($binding['revision']);
+            $binding = $this->sourceBinding($binding, $filter);
             $position = $this->after($request, $binding);
             // I bez filtru přes průchod chunky: řádek nese na stránce všechna svá zjištění a zjištění bez řádku jdou
             // jednou (samostatné stránkování zjištění by je od řádků odtrhlo). Kontext až nad ověřenými řádky stránky,

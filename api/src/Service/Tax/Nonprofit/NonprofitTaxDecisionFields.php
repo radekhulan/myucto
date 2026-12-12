@@ -55,6 +55,24 @@ final class NonprofitTaxDecisionFields
         'income_attribution_evidence' => self::CHOICE,
     ];
 
+    /**
+     * Pole nejvyšší úrovně s prázdným řetězcem nebo null je neuvedené: pravidla část polí čtou přes `array_key_exists`
+     * (uvedený konečný režim úbytku fondu nebo zúčtování daru se musí shodovat s výsledkem), takže prázdná hodnota
+     * z formuláře by se jinak počítala jako uvedená. Jediné místo této normalizace: uložení rozhodnutí do konceptu
+     * (J6AssessmentDraftService::patchDecisions) i vstup pravidel (J6AuthoritativeCalculator::classifyRow
+     * a classifyDecision), protože uložené koncepty prázdné hodnoty obsahovat mohou.
+     *
+     * @param array<string,mixed> $decision
+     * @return array<string,mixed>
+     */
+    public static function normalize(array $decision): array
+    {
+        foreach (array_keys(self::TOP) as $field) {
+            if (array_key_exists($field, $decision) && ($decision[$field] === '' || $decision[$field] === null)) unset($decision[$field]);
+        }
+        return $decision;
+    }
+
     public static function classify(string $field, bool $inFacts = false): string
     {
         return ($inFacts ? self::FACTS : self::TOP)[$field] ?? self::CHOICE;

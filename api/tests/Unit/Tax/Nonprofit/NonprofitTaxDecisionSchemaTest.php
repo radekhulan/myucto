@@ -20,6 +20,9 @@ use PHPUnit\Framework\TestCase;
  * - vynechání kteréhokoli povinného pole z přijatého rozhodnutí skončí `nonprofit_tax_facts_incomplete`, nepovinného projde,
  * - pole mimo schéma pravidla odmítnou, nebo nezmění výsledek,
  * - hodnota mimo `values` (boolean, částka, konečný režim a způsob) skončí odmítnutím.
+ * - každá dvojice konečného režimu a způsobu, kterou schéma nabízí (`values_by`), jde vyplnit tak, aby prošla, a jiný
+ *   způsob ke zvolenému režimu pravidla odmítnou; dvojice polí mimo schéma výsledek nezmění,
+ * - prázdný řetězec nebo null u neuvedeného pole nejvyšší úrovně (tvar formuláře editoru) je totéž jako pole neuvedené,
  * - kohorta je povinná právě tehdy, když druh činnosti má doložené kohorty, a jen tam, kde ji výpočet čte,
  * - nenulová uznatelná část projde právě tehdy, když ji `zero_when` ani nula daná řádkem nezakazuje.
  * Řádek se počítá jako ve výpočtu (J6AuthoritativeCalculator::classifyRow, včetně skupiny činnosti).
@@ -118,6 +121,16 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
             foreach ($choice as $path => $value) $seen[$path][json_encode($value)] = true;
         }
         self::assertNotEmpty($accepted, "{$label}: žádné vyplnění podle schématu pravidla nepřijmou.");
+        // Každou dvojici režimu a způsobu, kterou schéma nabízí (způsoby podle `values_by`, bez něj všechny), jde vyplnit.
+        if (isset($schemaFields['top.final_regime']['values'], $schemaFields['top.final_method']['values'])) {
+            $pairs = [];
+            foreach ($accepted as [$decision]) if (isset($decision['final_regime'], $decision['final_method'])) $pairs[$decision['final_regime'] . '/' . $decision['final_method']] = true;
+            foreach ($schemaFields['top.final_regime']['values'] as $regime) {
+                foreach ($schemaFields['top.final_method']['values_by']['final_regime'][$regime] ?? $schemaFields['top.final_method']['values'] as $method) {
+                    self::assertArrayHasKey($regime . '/' . $method, $pairs, "{$label}: dvojici {$regime}/{$method} schéma nabízí, pravidla ji nepřijmou.");
+                }
+            }
+        }
         foreach ($choices as $path => $field) {
             foreach (self::domain($field) as $value) {
                 if ($value === null) continue;
@@ -131,10 +144,11 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                 $error = self::error($source, $without, $profile, $manual, $asserted);
                 self::assertSame('nonprofit_tax_facts_incomplete', $error, "{$label}: vynechání povinného {$path} pravidla nezastaví (" . json_encode($decision) . ').');
             }
-            // Nepovinné pole jde vynechat (jinak by schéma tajilo povinnost).
+            // Nepovinné pole jde vynechat (jinak by schéma tajilo povinnost); pole, která tím schéma přestane nabízet
+            // (`requires` na vynechané pole), editor neposílá.
             foreach ($schemaFields as $path => $field) {
                 if ($field['required'] && self::active($field, $decision, $source) || !self::has($decision, $path)) continue;
-                self::assertNull(self::error($source, self::without($decision, $path), $profile, $manual, $asserted),
+                self::assertNull(self::error($source, self::prune(self::without($decision, $path), $schemaFields, $source), $profile, $manual, $asserted),
                     "{$label}: nepovinné {$path} pravidla vyžadují (" . json_encode($decision) . ').');
             }
             foreach ([...array_keys(NonprofitTaxDecisionFields::FACTS)] as $key) {
@@ -151,6 +165,34 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                 foreach (self::topProbes($key) as $probe) {
                     $other = self::classify($source, [$key => $probe] + $decision, $profile, $manual, $asserted);
                     self::assertTrue($other === null || $other === $result, "{$label}: pole {$key} mimo schéma mění výsledek.");
+                }
+            }
+            // Dvojice konečného režimu a způsobu, z nichž schéma u tohoto rozhodnutí nenabízí ani jedno: pravidla ji odmítnou,
+            // nebo nezmění výsledek (jednotlivě uvedené pole by kombinaci nezachytilo).
+            $offered = static fn (string $key): bool => isset($schemaFields['top.' . $key]) && self::active($schemaFields['top.' . $key], $decision, $source);
+            if (!$offered('final_regime') && !$offered('final_method')) {
+                foreach (self::topProbes('final_regime') as $regime) {
+                    foreach (self::topProbes('final_method') as $method) {
+                        $other = self::classify($source, ['final_regime' => $regime, 'final_method' => $method] + $decision, $profile, $manual, $asserted);
+                        self::assertTrue($other === null || $other === $result, "{$label}: dvojice {$regime}/{$method} mimo schéma mění výsledek.");
+                    }
+                }
+            }
+            // Způsob ke zvolenému režimu mimo `values_by` pravidla odmítnou.
+            $byRegime = $schemaFields['top.final_method']['values_by']['final_regime'] ?? null;
+            if ($byRegime !== null && isset($decision['final_regime'], $decision['final_method'])) {
+                foreach (self::METHODS as $method) {
+                    if (in_array($method, $byRegime[$decision['final_regime']] ?? [], true)) continue;
+                    self::assertNull(self::classify($source, ['final_method' => $method] + $decision, $profile, $manual, $asserted),
+                        "{$label}: způsob {$method} k režimu {$decision['final_regime']} mimo values_by pravidla přijmou.");
+                }
+            }
+            // Prázdné pole nejvyšší úrovně (editor posílá '' u polí, která nevyplnil) je totéž jako neuvedené.
+            foreach (array_keys(NonprofitTaxDecisionFields::TOP) as $key) {
+                if (array_key_exists($key, $decision)) continue;
+                foreach (['', null] as $blank) {
+                    self::assertSame($result, self::classify($source, [$key => $blank] + $decision, $profile, $manual, $asserted),
+                        "{$label}: prázdné {$key} = " . json_encode($blank) . ' pravidla neberou jako neuvedené.');
                 }
             }
             foreach ($schemaFields as $path => $field) {
@@ -212,6 +254,21 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
             if ($actual !== $value) return false;
         }
         return true;
+    }
+
+    /** Rozhodnutí bez polí, která schéma při ostatních hodnotách nenabízí (`requires` nesplněné), až do ustálení. */
+    private static function prune(array $decision, array $fields, array $source): array
+    {
+        do {
+            $changed = false;
+            foreach ($fields as $path => $field) {
+                if (self::has($decision, $path) && !self::active($field, $decision, $source)) {
+                    $decision = self::without($decision, $path);
+                    $changed = true;
+                }
+            }
+        } while ($changed);
+        return $decision;
     }
 
     private static function dig(array $value, string $path): mixed

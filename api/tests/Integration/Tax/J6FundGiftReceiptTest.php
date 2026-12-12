@@ -1013,6 +1013,58 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame('zdp_23_4d', $this->rows($assessment)[$right['source_id']]['classification']['legal_basis']);
     }
 
+    /**
+     * B1 (kolo 6): editor posílá u polí, která nevyplnil, prázdný řetězec (`final_regime: ''`, `final_method: ''`). Prázdné
+     * pole nejvyšší úrovně je neuvedené: uložení ho odstraní a pravidla ho tak čtou i u dříve uložených konceptů. Úbytek
+     * fondu i ruční zúčtování daru z fondu (pravidla porovnávají uvedený konečný režim s výsledkem) proto projdou náhledem
+     * i potvrzením.
+     */
+    public function testBlankTopFieldsFromEditorAreNotStated(): void
+    {
+        $method = ['mode' => 'documented_manual', 'valid_from' => '2027-01-01', 'valid_to' => '2027-12-31',
+            'evidence' => self::EVIDENCE, 'legal_basis' => 'Syntetický doložený postup'];
+        $header = ['kind' => 'documented', 'entity_kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
+        $receipt = $this->receive('2027-02-01', '1000.00');
+        $release = $this->lineOf($this->entryOf($this->post('2027-05-01', [['911', 'debit', '400.00'], ['648', 'credit', '400.00']])), '648');
+        $returned = $this->post('2027-06-01', [['911', 'debit', '100.00'], ['221', 'credit', '100.00']]);
+        $blank = ['final_regime' => '', 'final_method' => '', 'cohort' => '', 'legal_basis' => '', 'deductible_cents' => ''];
+        $releaseDecision = $this->releaseDecision($release, $receipt, false);
+        $releaseDecision['payload'] += $blank;
+        $decisions = [
+            ['source_id' => 'line:' . $receipt, 'payload' => ['title' => 'gift', 'evidence' => self::EVIDENCE, 'legal_basis' => 'Syntetické přičtení daru',
+                'final_regime' => 'subject', 'final_method' => 'unbooked_addition', 'cohort' => '', 'deductible_cents' => '', 'facts' => ['claim_exemption' => false]]],
+            $releaseDecision,
+            ['source_id' => 'line:' . $returned, 'payload' => ['title' => 'gift_returned', 'evidence' => self::EVIDENCE,
+                'facts' => ['receipt' => ['line_id' => $receipt]]] + $blank],
+        ];
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $draft = $drafts->openCurrent($this->supplier, $this->periods[2027], $header, $method, $this->actor);
+        $draft = $drafts->resetCurrent($this->supplier, $this->periods[2027], $draft['id'], $draft['revision_no'], $header, $method, $this->actor);
+        $draft = $drafts->patchActivities($this->supplier, $this->periods[2027], $draft['id'], $draft['revision_no'],
+            [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
+        $stored = function (array $draft): array {
+            $stmt = $this->pdo->prepare('SELECT source_id, payload_json FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? ORDER BY source_id');
+            $stmt->execute([$this->supplier, $draft['id']]);
+            return array_map(static fn (string $json): array => json_decode($json, true, flags: JSON_THROW_ON_ERROR), $stmt->fetchAll(\PDO::FETCH_KEY_PAIR));
+        };
+        // Koncept uložený před opravou: prázdné hodnoty v uloženém rozhodnutí (zápis mimo službu konceptu).
+        $legacy = $this->container->get(\MyInvoice\Repository\NonprofitTaxDraftRepository::class)
+            ->patchRecords($this->supplier, $draft['id'], $draft['revision_no'], 'decision', $decisions, []);
+        self::assertSame('', $stored($legacy)['line:' . $returned]['final_regime']);
+        $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService::class)->prepare($this->contextOf($legacy, 2027));
+        // Uložení službou konceptu (cesta editoru) prázdná pole nejvyšší úrovně neuloží.
+        $draft = $drafts->patchDecisions($this->supplier, $this->periods[2027], $draft['id'], $legacy['revision_no'], $decisions, [], $this->actor);
+        foreach ($stored($draft) as $sourceId => $payload) {
+            self::assertSame([], array_keys(array_filter(array_intersect_key($payload, $blank), static fn (mixed $value): bool => $value === '')),
+                $sourceId . ': uložené prázdné pole.');
+        }
+        self::assertArrayNotHasKey('final_regime', $stored($draft)['line:' . $release]);
+        $rows = $this->rows(['id' => $this->confirmDraft($draft, 2027, 'blank')]);
+        self::assertSame(['subject', 'already_taxed'], [$rows['line:' . $release]['classification']['regime'], $rows['line:' . $release]['classification']['method']]);
+        $decrease = $rows['line:' . $returned]['classification'];
+        self::assertSame(['out_of_scope', 'none', 'fund_gift_returned'], [$decrease['regime'], $decrease['method'], $decrease['legal_basis']]);
+    }
+
     public function testChangedReceiptDecisionAfterConfirmedReleaseListsReleasePeriods(): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
@@ -1699,6 +1751,30 @@ final class J6FundGiftReceiptTest extends TestCase
         $decisions = [$this->receiptDecision($receipt, false), $this->releaseDecision($first, $receipt, false), $this->releaseDecision($release, $receipt, false)];
         self::assertSame([70000], array_column($this->receiptCandidates(2026, $release, 'gift', [], $decisions)['rows'], 'remaining_cents'));
         $this->confirm(2026, 'broad_vpp', $decisions, 'draft-draws');
+    }
+
+    /**
+     * B5 (kolo 6): úbytek fondu v konceptu, který pravidla odmítnou (tady bez doložení), potvrzení konceptu nepustí.
+     * Nabídka přijetí ho proto nesmí vynechat: nezapočtený by ukázal vyšší zbývající částku, než potvrzení dovolí.
+     * Počítá se do stropu přijetí jako čerpání (konzervativně), takže vyčerpané přijetí se s kladným zůstatkem nenabídne.
+     */
+    public function testReceiptCandidatesCountRejectedDraftDecreaseTowardsTheReceiptCap(): void
+    {
+        $receipt = $this->fundLineOf($this->entryOf($this->receive('2026-02-01', '1000.00')), 'credit');
+        $returned = $this->post('2026-03-01', [['911', 'debit', '1000.00'], ['221', 'credit', '1000.00']]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $valid = ['source_id' => 'line:' . $returned, 'payload' => ['title' => 'gift_returned', 'evidence' => self::EVIDENCE,
+            'facts' => ['receipt' => ['line_id' => $receipt]]]];
+        $rejected = $valid;
+        unset($rejected['payload']['evidence']);
+        $offered = fn (array $decrease): array => array_column($this->receiptCandidates(2026, $release, 'gift', [],
+            [$this->receiptDecision($receipt, false), $decrease])['rows'], 'remaining_cents', 'line_id');
+        self::assertSame([], $offered($valid), 'Vrácení celého daru přijetí vyčerpá.');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp',
+            [$this->receiptDecision($receipt, false), $rejected, $this->releaseDecision($release, $receipt, false)], 'rejected-decrease'));
+        $remaining = $offered($rejected);
+        self::assertTrue(!isset($remaining[$receipt]) || $remaining[$receipt] <= 0,
+            'Úbytek, který pravidla odmítnou, nesmí zvýšit nabízený zůstatek: ' . json_encode($remaining));
     }
 
     public function testReceiptCandidatesAreExactlyTheReceiptsConfirmationAccepts(): void

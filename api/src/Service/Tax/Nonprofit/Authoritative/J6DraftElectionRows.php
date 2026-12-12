@@ -42,7 +42,9 @@ final class J6DraftElectionRows
     }
 
     /**
-     * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine) zapamatované pro požadavek.
+     * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine) zapamatované pro požadavek. Chunky podle rozsahu
+     * se pamatují ({@see chunk()}), záložní průchod snímkem (řádek, který deník už nemá nebo má jinak) je čte bez paměti:
+     * jinak by v paměti požadavku skončil celý snímek. Pamatují se jen nalezené řádky.
      *
      * @param list<int> $lines
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
@@ -50,7 +52,7 @@ final class J6DraftElectionRows
     public function rowsByLine(array $lines): array
     {
         return $this->memo->byId('source_row', $lines,
-            fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing));
+            fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing, $this->readChunk));
     }
 
     /**
@@ -81,11 +83,16 @@ final class J6DraftElectionRows
             $row = $found['row'];
             $decision = $decisions[$line];
             try {
-                $classified = J6AuthoritativeCalculator::classifyDecision($row, $decision, $this->posture['profile'], $this->posture['manual'], $this->posture['asserted']);
+                $classification = J6AuthoritativeCalculator::classifyDecision($row, $decision, $this->posture['profile'], $this->posture['manual'],
+                    $this->posture['asserted'])['classification'];
             } catch (NonprofitTaxAssessmentException) {
-                continue;
+                // Rozhodnutí, které pravidla odmítnou, potvrzení konceptu nepustí. Čerpání a úbytek s odkazem na přijetí se
+                // přesto počítají do stropu přijetí (bez zařazení, jako kandidát nabídky): vynechané by ukázaly vyšší zůstatek,
+                // než potvrzení dovolí. Rozhodnutí přijetí bez zařazení se vynechá (volbu daru by zkreslilo).
+                if (($row['kind'] ?? null) === 'receipt') continue;
+                $classification = [];
             }
-            $election = NonprofitGiftElectionGuard::electionRow($row + ['decision' => $decision, 'classification' => $classified['classification']]);
+            $election = NonprofitGiftElectionGuard::electionRow($row + ['decision' => $decision, 'classification' => $classification]);
             if ($election !== null && isset($wanted[$election['origin']])) $out[$election['origin']][] = $election;
         }
         return $out;

@@ -183,10 +183,7 @@ final class NonprofitTaxRules
             self::invalid('Vrácení přijatého daru musí odkazovat na řádek přijetí na fond.');
         }
         $result = ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'fund_' . $title];
-        if ((array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))
-            && (($decision['final_regime'] ?? null) !== $result['regime'] || ($decision['final_method'] ?? null) !== $result['method'])) {
-            self::invalid('Úbytek fondu je mimo výsledek hospodaření a do přiznání se nepromítá.');
-        }
+        if (!self::matchesStatedFinal($decision, $result)) self::invalid('Úbytek fondu je mimo výsledek hospodaření a do přiznání se nepromítá.');
         return $result;
     }
 
@@ -401,11 +398,23 @@ final class NonprofitTaxRules
                 default => self::invalid('Výsledek ročního testu činnosti v roce stornovaného zúčtování musí být zdanitelný, nebo mimo předmět daně.'),
             };
         }
-        if ($manual && (array_key_exists('final_regime', $decision) || array_key_exists('final_method', $decision))
-            && (($decision['final_regime'] ?? null) !== $result['regime'] || ($decision['final_method'] ?? null) !== $result['method'])) {
+        if ($manual && !self::matchesStatedFinal($decision, $result)) {
             self::invalid('Doložený režim zúčtování daru z fondu musí souhlasit s rozhodnutím o daru v roce přijetí.');
         }
         return $result;
+    }
+
+    /**
+     * Konečný režim a způsob, které pravidla určí sama (úbytek fondu, zúčtování daru z fondu), smí rozhodnutí uvést jen
+     * shodné s výsledkem; každé uvedené pole zvlášť. Prázdné pole je neuvedené (NonprofitTaxDecisionFields::normalize
+     * na vstupu pravidel). Způsob je u těchto výsledků daný režimem, uvést lze jen režim.
+     *
+     * @param array{regime:string, method:string} $result
+     */
+    private static function matchesStatedFinal(array $decision, array $result): bool
+    {
+        return (!array_key_exists('final_regime', $decision) || $decision['final_regime'] === $result['regime'])
+            && (!array_key_exists('final_method', $decision) || $decision['final_method'] === $result['method']);
     }
 
     /**
