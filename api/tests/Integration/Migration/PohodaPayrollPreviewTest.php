@@ -235,7 +235,7 @@ final class PohodaPayrollPreviewTest extends TestCase
         self::assertSame(['employees' => 4, 'months' => 10, 'first' => '2026-01', 'last' => '2026-10'],
             array_intersect_key($notice['context'], array_flip(['employees', 'months', 'first', 'last'])));
         self::assertStringContainsString('mzdy 4 zaměstnanců za 01/2026 až 10/2026', $notice['message']);
-        self::assertSame(['enabled' => false, 'can_enable' => $this->container->get(CommercialFeatureAccess::class)->isAvailable()], $body['stock_module']);
+        self::assertSame(['available' => true, 'enabled' => false, 'can_enable' => $this->container->get(CommercialFeatureAccess::class)->isAvailable()], $body['stock_module']);
 
         if (!$licensed) {
             self::markTestIncomplete('Licence bez mzdového doplňku: firmu se zapnutými mzdami nejde ověřit.');
@@ -243,7 +243,7 @@ final class PohodaPayrollPreviewTest extends TestCase
         $this->db->pdo()->prepare('UPDATE supplier SET payroll_enabled = 1, stock_enabled = 1 WHERE id = ?')->execute([$this->supplierId]);
         $enabled = $this->show($token);
         self::assertArrayNotHasKey(PayrollMigrationNotice::RESPONSE_KEY, $enabled);
-        self::assertSame(['enabled' => true, 'can_enable' => true], $enabled['stock_module']);
+        self::assertSame(['available' => true, 'enabled' => true, 'can_enable' => true], $enabled['stock_module']);
     }
 
     /**

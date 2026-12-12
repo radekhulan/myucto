@@ -173,6 +173,15 @@ final class MyeetCompanyAccessTest extends TestCase
         self::assertSame(1, (int) $this->pdo->query('SELECT payroll_enabled FROM supplier WHERE id = ' . $this->company)->fetchColumn());
     }
 
+    public function testPohodaMigrationCannotEnableStockOnMyeet(): void
+    {
+        $session = $this->session($this->support);
+        $rejected = $this->body($this->request('POST', '/api/admin/imports/pohoda/uploads/' . str_repeat('a', 16) . '/start',
+            $session, $this->company, body: ['mode' => 'dry_run', 'years' => [2026], 'kind' => 'accounting',
+                'stock' => ['warehouses' => ['HL' => 'goods']]]), 403);
+        self::assertSame('stock_module_unavailable', $rejected['error']['code']);
+    }
+
     public function testMobileTokenCanConfigureEetWithoutFullWriteAndCannotUploadCertificates(): void
     {
         $tokens = $this->app()->getContainer()->get(ApiTokenService::class);
