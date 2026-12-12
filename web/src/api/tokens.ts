@@ -25,6 +25,8 @@ export interface ApiToken {
   created_at: string
   is_revoked: boolean
   is_expired: boolean
+  /** Firma tokenu má skončenou licenci MyEET: token nefunguje, ale jde zrušit. */
+  supplier_blocked?: boolean
   /** Počet pravidel IP allowlistu. 0 = token funguje z libovolné adresy. */
   ip_rule_count: number
 }

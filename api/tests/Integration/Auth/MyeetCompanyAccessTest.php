@@ -141,6 +141,55 @@ final class MyeetCompanyAccessTest extends TestCase
         self::assertSame('active', $bound['myeet_license']['state']);
     }
 
+    public function testBlockedCompanyTokensAndMcpGrantsStayListedForRevocation(): void
+    {
+        $tokens = $this->app()->getContainer()->get(ApiTokenService::class);
+        $ownerToken = $tokens->generateInTransaction($this->pdo, $this->owner, $this->company, 'MyEET synthetic owner', 'read', seatGate: false);
+        $memberToken = $tokens->generateInTransaction($this->pdo, $this->member, $this->company, 'MyEET synthetic member', 'read', seatGate: false);
+        $clientId = 'myeet-synthetic-' . bin2hex(random_bytes(4));
+        $this->pdo->prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris) VALUES (?, 'Synthetic MCP', '[]')")
+            ->execute([$clientId]);
+        $this->pdo->prepare(
+            "INSERT INTO mcp_oauth_grants (client_id, user_id, supplier_id, scope, resource, refresh_hash, access_token_id, expires_at)
+             VALUES (?, ?, ?, 'read', ?, ?, ?, FROM_UNIXTIME(?))"
+        )->execute([$clientId, $this->owner, $this->company, self::ORIGIN . '/mcp', hash('sha256', random_bytes(16)),
+            $ownerToken['id'], time() + 3600]);
+        $ownerSession = $this->session($this->owner);
+        $memberSession = $this->session($this->member);
+        $this->pdo->prepare('UPDATE myeet_checkouts SET license_valid_until = ? WHERE order_id = ?')
+            ->execute([time() - 1, $this->order]);
+        // Odebrání připojení MCP otevírá vlastní transakci, fixture proto musí být potvrzené.
+        $this->pdo->commit();
+        $this->committedFixtures = true;
+        try {
+            $this->assertBlockedCompanyTokens($ownerSession, $memberSession, $ownerToken, $memberToken);
+        } finally {
+            $this->pdo->prepare('DELETE FROM mcp_oauth_grants WHERE client_id = ?')->execute([$clientId]);
+            $this->pdo->prepare('DELETE FROM mcp_oauth_clients WHERE client_id = ?')->execute([$clientId]);
+            $this->pdo->prepare('DELETE FROM api_tokens WHERE user_id IN (?, ?)')->execute([$this->owner, $this->member]);
+        }
+    }
+
+    private function assertBlockedCompanyTokens(array $ownerSession, array $memberSession, array $ownerToken, array $memberToken): void
+    {
+        $this->body($this->request('GET', '/api/v1/suppliers', supplier: $this->company, token: $ownerToken['plaintext']), 402);
+        $owner = $this->body($this->request('GET', '/api/auth/tokens', $ownerSession), 200);
+        $listed = array_column($owner['tokens'], null, 'id');
+        self::assertTrue($listed[$ownerToken['id']]['supplier_blocked']);
+        $grants = $this->body($this->request('GET', '/api/mcp/grants', $ownerSession), 200)['grants'];
+        self::assertSame([true], array_column($grants, 'supplier_blocked'));
+
+        $member = $this->body($this->request('GET', '/api/auth/tokens', $memberSession), 200);
+        self::assertTrue(array_column($member['tokens'], null, 'id')[$memberToken['id']]['supplier_blocked']);
+
+        $this->body($this->request('DELETE', '/api/auth/tokens/' . $ownerToken['id'], $ownerSession), 200);
+        $this->body($this->request('DELETE', '/api/mcp/grants/' . $grants[0]['id'], $ownerSession), 200);
+        self::assertNotNull($this->pdo->query('SELECT revoked_at FROM api_tokens WHERE id = ' . (int) $ownerToken['id'])->fetchColumn());
+        // Mimo vlastní tokeny zůstává zablokovaný uživatel bez přístupu.
+        $this->body($this->request('POST', '/api/auth/tokens', $ownerSession, body: ['name' => 'x', 'scope' => 'read']), 402);
+        $this->body($this->request('GET', '/api/auth/tokens', token: $memberToken['plaintext']), 402);
+    }
+
     public function testReadonlyGracePeriodOffersRenewalToPayerAndKeepsWritesBlocked(): void
     {
         $ownerSession = $this->session($this->owner);

@@ -85,6 +85,12 @@ final class PermissionMiddleware implements MiddlewareInterface
         if ($route->kind === RoutePermissionMap::PUBLIC || $route->kind === RoutePermissionMap::SELF_SERVICE) {
             return $handler->handle($request);
         }
+        // Vlastní tokeny uživatele, jehož jediné firmy zablokovala skončená licence MyEET
+        // (rozhodl SupplierScopeMiddleware); role ve firmě tu neexistuje.
+        if ($request->getAttribute(SupplierScopeMiddleware::ATTR_MYEET_BLOCKED_SELF_SERVICE) === true
+            && SupplierScopeMiddleware::blockedCompanySelfService($request, $path)) {
+            return $handler->handle($request);
+        }
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         if ((int) ($user['id'] ?? 0) <= 0) {

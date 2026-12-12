@@ -57,6 +57,7 @@ interface RemoteGrant {
   revoked_at: string | null
   last_used_at: string | null
   is_active: boolean
+  supplier_blocked?: boolean
 }
 const grants = ref<RemoteGrant[]>([])
 const activeGrants = computed(() => grants.value.filter((grant) => grant.is_active))
@@ -1201,6 +1202,7 @@ npm install</pre>
               {{ t('mcp_server_page.connection.grant_owner') }} {{ grantOwner(grant) }}<span v-if="grant.user_name && grant.user_email" class="text-neutral-500"> · {{ grant.user_email }}</span>
             </div>
             <div class="text-xs text-neutral-500">{{ grant.supplier_id === null ? t('mcp_server_page.connection.all_accessible_companies') : (grant.supplier_name || grant.supplier_company) }} · {{ t(grant.scope === 'read' ? 'mcp_server_page.connection.scope_read' : 'mcp_server_page.connection.scope_write') }}</div>
+            <div v-if="grant.supplier_blocked" data-grant-supplier-blocked class="text-xs text-warning-600">{{ t('mcp_server_page.connection.grant_supplier_blocked') }}</div>
             <div class="text-xs text-neutral-500">{{ t('mcp_server_page.connection.grant_created') }} {{ fmtTime(grant.created_at) }} · {{ t('mcp_server_page.connection.grant_expires') }} {{ fmtTime(grant.expires_at) }}</div>
           </template>
         </McpGrantList>

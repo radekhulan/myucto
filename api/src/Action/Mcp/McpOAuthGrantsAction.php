@@ -43,8 +43,13 @@ final class McpOAuthGrantsAction
             return Json::error($response, 'forbidden', 'Připojení všech uživatelů vidí jen správce instance.', 403);
         }
         $grants = $all ? $this->oauth->listAll() : $this->oauth->listForUser($userId, $bound ? $domain->supplierId : null, $bound ? $this->domainResources($domain) : null);
+        // Připojení firmy se skončenou licencí MyEET nefunguje, ale zůstává v seznamu, aby ho
+        // šlo odebrat; po obnově licence by jinak tiše začalo znovu platit.
         $ids = $this->access->expiredMyeetSupplierIds($request, array_map('intval', array_column($grants, 'supplier_id')));
-        $grants = array_values(array_filter($grants, static fn (array $grant): bool => !in_array((int) $grant['supplier_id'], $ids, true)));
+        foreach ($grants as &$grant) {
+            $grant['supplier_blocked'] = ($grant['supplier_id'] ?? null) !== null && in_array((int) $grant['supplier_id'], $ids, true);
+        }
+        unset($grant);
         return Json::ok($response, ['grants' => $grants])
             ->withHeader('Cache-Control', 'no-store');
     }

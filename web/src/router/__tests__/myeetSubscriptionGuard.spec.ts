@@ -28,6 +28,11 @@ describe('MyEET subscription notice', () => {
     expect(await guard('/profile/display')).toBe(true)
   })
 
+  it('keeps tokens and MCP connections reachable so a blocked company can revoke them', async () => {
+    expect(await guard('/profile/api-tokens')).toBe(true)
+    expect(await guard('/profile/mcp-server')).toBe(true)
+  })
+
   it('keeps agendas of a usable company available', async () => {
     useAuthStore().permissions = { dashboard: 1, invoices: 1 }
     useSupplierStore().setAvailable([{ id: 12, company_name: 'Synthetic firm' } as never], 12)
