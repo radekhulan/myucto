@@ -1444,7 +1444,9 @@ watch(() => route.query, (newQ) => {
     void hydrateFilters(newQ)
   }
 })
-const loadedCount = computed(() => groups.value.reduce((s, g) => s + g.count, 0))
+// Načtené řádky, ne `g.count`: ten nese počet za celý měsíc z databáze (#392),
+// takže u rozdělaného měsíce by „načteno" ukazovalo víc, než je v seznamu.
+const loadedCount = computed(() => flatRows.value.length)
 
 const navigateRow = useRowLink()
 function openInvoice(inv: InvoiceListItem, e?: MouseEvent) {
