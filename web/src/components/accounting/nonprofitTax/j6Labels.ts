@@ -1,5 +1,5 @@
 import { dimensionsApi, type DimensionValue } from '@/api/dimensions'
-import type { J6ActivityKindRef } from '@/api/nonprofitTaxJ6Types'
+import type { J6ActivityKindRef, J6LineContext } from '@/api/nonprofitTaxJ6Types'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
 type Exists = (key: string) => boolean
@@ -38,4 +38,14 @@ export function money(locale: string, cents: number | null | undefined): string 
 export function dateLabel(locale: string, value: string | null | undefined): string {
   if (!value) return ''
   return new Intl.DateTimeFormat(locale).format(new Date(value + 'T00:00:00'))
+}
+
+/**
+ * Uložený odkaz na řádek deníku (`line:<id>`) jako doklad, popis a datum podle současného deníku (mapa `lines` stránky);
+ * bez kontextu (řádek už v deníku není) zůstane číslo řádku.
+ */
+export function journalLineLabel(t: Translate, locale: string, id: string, context: J6LineContext | null | undefined): string {
+  const match = /^line:(\d+)$/.exec(id)
+  const fallback = match ? t('nonprofitTaxJ6.source.lineLabel', { line: match[1] }) : id
+  return context ? [context.document_no || fallback, context.description, dateLabel(locale, context.date)].filter(Boolean).join(' · ') : fallback
 }

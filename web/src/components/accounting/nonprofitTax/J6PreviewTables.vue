@@ -3,9 +3,9 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import type {
-  J6ActivityGroupRow, J6CoverageRow, J6DecisionRecordRow, J6FrozenKind, J6FundingHistoryRow, J6FundingReferenceRow, J6PreviewKind, J6ResultRow, J6UsageRow,
+  J6ActivityGroupRow, J6CoverageRow, J6LineContext, J6DecisionRecordRow, J6FrozenKind, J6FundingHistoryRow, J6FundingReferenceRow, J6PreviewKind, J6ResultRow, J6UsageRow,
 } from '@/api/nonprofitTaxJ6Types'
-import { activityKindLabel, dateLabel, methodLabel, money, regimeLabel, titleLabel } from './j6Labels'
+import { activityKindLabel, dateLabel, journalLineLabel, methodLabel, money, regimeLabel, titleLabel } from './j6Labels'
 
 /**
  * Stránka náhledu nebo zmrazeného posouzení jako tabulka (na mobilu karty) s přeloženými sloupci
@@ -17,6 +17,8 @@ const props = defineProps<{
   /** Souhrn posouzení (J6AuthoritativeCalculator::summary); bez něj se dlaždice nevykreslí. */
   summary?: Record<string, unknown> | null
   activityKinds?: DimensionValue[]
+  /** Doklad, popis a datum řádků, na které stránka odkazuje (mapa `lines` stránky podle současného deníku). */
+  lines?: Record<string, J6LineContext>
   /** Jen dlaždice souhrnu, bez tabulky řádků. */
   summaryOnly?: boolean
 }>()
@@ -27,10 +29,7 @@ interface Column { key: string; label: string; value: (row: Record<string, unkno
 const kinds = computed(() => new Map((props.activityKinds ?? []).map(kind => [String(kind.id), kind])))
 const amount = (value: unknown) => money(locale.value, typeof value === 'number' ? value : null)
 const kindName = (id: unknown) => id === null || id === undefined || id === '' ? '' : activityKindLabel(t, kinds.value.get(String(id)), String(id))
-const lineLabel = (id: unknown) => {
-  const match = typeof id === 'string' ? /^line:(\d+)$/.exec(id) : null
-  return match ? t('nonprofitTaxJ6.source.lineLabel', { line: match[1] }) : String(id ?? '')
-}
+const lineLabel = (id: unknown) => typeof id === 'string' ? journalLineLabel(t, locale.value, id, props.lines?.[id]) : String(id ?? '')
 const shortHash = (value: unknown) => typeof value === 'string' ? value.slice(0, 12) : ''
 const yesNo = (value: unknown) => t(value ? 'nonprofitTaxJ6.yes' : 'nonprofitTaxJ6.no')
 const col = (key: string, label: string, value: Column['value'], money = false): Column => ({ key, label: t('nonprofitTaxJ6.previewColumns.' + label), value, amount: money })

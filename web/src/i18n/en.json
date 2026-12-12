@@ -45368,15 +45368,17 @@
       },
       "amount": "Amount drawn (CZK)",
       "deductibleFunded": "Tax deductible part of the drawdown (CZK)",
-      "priorLine": "Journal line from an earlier period",
-      "priorUse": "Use line",
-      "priorHint": "Revenue from a confirmed assessment of earlier years (for example a grant drawn this year) is not in this period's source table. Enter its journal line number; the preview verifies it."
+      "pickPeriod": "Pick from period",
+      "thisPeriod": "This period",
+      "priorMissing": "The selected period has no confirmed J6 assessment. Revenue from an earlier period can only be picked from the source of a confirmed assessment."
     },
     "activities": {
       "noKinds": "The company has no active activity type in dimensions. Add one in Dimensions.",
       "none": "The draft documents no activity type yet.",
       "addCohort": "Add activity group",
-      "removeCohort": "Remove activity group"
+      "removeCohort": "Remove activity group",
+      "cohortKeyMissing": "An activity group with evidence needs a key.",
+      "cohortKeyDuplicate": "Two activity groups share a key; each group needs its own."
     },
     "previewColumns": {
       "date": "Date",

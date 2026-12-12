@@ -47,12 +47,14 @@ final readonly class J6SourcePageContext
     }
 
     /**
-     * Řádky deníku zmíněné na stránce kolekce konceptu (rozhodnutí, fondy, vazby, členové fondu): datum, doklad,
+     * Řádky deníku zmíněné na stránce kolekce konceptu (rozhodnutí, fondy, vazby, členové fondu), náhledu nebo
+     * zmrazeného posouzení (rozhodnutí, čerpání, reference a historie financování): datum, doklad,
      * popis a protistrana zápisu, aby plocha neukazovala holé `line:<id>`. Řádek se čte jedním dotazem po
      * primárním klíči s omezením na firmu, údaje zápisu stejnou cestou jako kontext stránky podkladů. Id, které
      * není řádkem deníku firmy (smazaný zápis, cizí firma, jiný tvar identifikátoru), v mapě chybí.
      *
-     * @param list<string> $sourceIds identifikátory ze stránky (např. `line:123`), nejvýše 2 × MAX_ROWS
+     * @param list<string> $sourceIds identifikátory ze stránky (např. `line:123`), nejvýše 4 × MAX_ROWS (stránka náhledu
+     *        se čtyřmi sloupci identifikátorů)
      * @return array<string,array{entry_id:int, date:string, document_no:?string, description:?string, partner:?string}>
      */
     public function forLines(int $supplierId, array $sourceIds): array
@@ -65,7 +67,7 @@ final readonly class J6SourcePageContext
                 if (is_int($id)) $ids[$id] = $id;
             }
         }
-        if (count($ids) > 2 * self::MAX_ROWS) throw new \InvalidArgumentException('Source page context accepts at most 200 lines.');
+        if (count($ids) > 4 * self::MAX_ROWS) throw new \InvalidArgumentException('Source page context accepts at most 400 lines.');
         if ($ids === []) return [];
         $stmt = $this->db->pdo()->prepare('SELECT l.id, l.entry_id, e.entry_date FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id

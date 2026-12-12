@@ -10,7 +10,7 @@ import type {
   J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6SourceRow, J6TaxDecision, J6CurrentDraft, J6DraftAction,
 } from '@/api/nonprofitTaxJ6Types'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formTextarea, formLabel } from '@/components/ui/formStyles'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
 import J6ActivitiesPanel from './J6ActivitiesPanel.vue'
@@ -22,7 +22,7 @@ import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
-import { dateLabel, loadActivityKinds, methodLabel, regimeLabel, titleLabel } from './j6Labels'
+import { dateLabel, journalLineLabel, loadActivityKinds, methodLabel, regimeLabel, titleLabel } from './j6Labels'
 import { contextMap, type J6SourceView } from './j6SourceView'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
@@ -505,10 +505,7 @@ function sourceLoaded(views: J6SourceView[]) {
 function sourceLabel(id: string): string {
   const view = decisionView.value?.row.id === id ? decisionView.value : null
   if (view) return [view.entry?.document_no || view.row.account_code, view.entry?.description, dateLabel(locale.value, view.row.date)].filter(Boolean).join(' · ')
-  const context = decisionLines.value[id]
-  if (context) return [context.document_no || t('nonprofitTaxJ6.source.lineLabel', { line: id.replace(/^line:/, '') }), context.description, dateLabel(locale.value, context.date)].filter(Boolean).join(' · ')
-  const match = /^line:(\d+)$/.exec(id)
-  return match ? t('nonprofitTaxJ6.source.lineLabel', { line: match[1] }) : id
+  return journalLineLabel(t, locale.value, id, decisionLines.value[id])
 }
 /** Změna konceptu z panelu činností nebo financování: panel zůstane, jen znovu načte svůj seznam. */
 function adoptPanel(next: J6DraftEnvelope) {
@@ -774,7 +771,8 @@ const actions = computed<ActionItem[]>(() => [
   { key: 'open', label: t('nonprofitTaxJ6.openDraft'), icon: 'plus', tier: 'primary', variant: 'primary',
     show: !draft.value, disabled: !profileValid.value || busy.value || !props.canManage || legalUnavailable.value || !serverAllows('open') || openNeedsSvj.value,
     disabledReason: serverReason('open') ?? (openNeedsSvj.value ? t('nonprofitTaxJ6.restore.needsSvj') : undefined), run: openDraft },
-  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: 'primary', variant: 'primary',
+  // Po připraveném náhledu je hlavním krokem Potvrdit ve formuláři pod náhledem (důvod a zaškrtnutí), nový náhled je vedlejší.
+  { key: 'preview', label: t('nonprofitTaxJ6.preview'), icon: 'eye', tier: preview.value ? 'secondary' : 'primary', variant: 'primary',
     show: !!draft.value, disabled: !capabilities.value?.can_preview || sourceStale.value || stale.value || busy.value || legalState.value === 'conflict' || legalUnavailable.value,
     disabledReason: serverReason('preview'), run: createPreview },
   { key: 'restore', label: t('nonprofitTaxJ6.restore.open'), icon: 'uturn', tier: restoreRecommended.value ? 'secondary' : 'overflow', variant: 'warning',
@@ -978,9 +976,9 @@ onMounted(() => {
             <button v-for="kind in PREVIEW_KINDS" :key="kind" type="button" :data-test="'preview-kind-' + kind" :aria-current="previewKind === kind ? 'page' : undefined"
               class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm" :class="tabClass(previewKind === kind)" @click="selectPreviewKind(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
           </nav>
-          <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" />
+          <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" :lines="contextMap(previewPage?.lines)" />
           <div class="flex flex-wrap gap-2"><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPageNo === 0" @click="previewPageNo--; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPage?.next_page == null" @click="previewPageNo = previewPage?.next_page ?? previewPageNo; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
-          <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" :class="btnOutline('success')" :disabled="!reason.trim() || !acknowledged || busy || sourceStale || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div></div>
+          <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || busy || sourceStale || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div></div>
         </template>
       </section>
     </template>

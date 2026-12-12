@@ -141,6 +141,11 @@ function documentLink(view: J6SourceView): { to: RouteLocationRaw; document: boo
 function rowFindings(view: J6SourceView): string[] {
   return findings.value.filter(item => item.line_id === view.row.line_id).map(item => item.code)
 }
+/** Zjištění, jehož řádek na stránce není (např. nejednoznačný zápis fondu mimo podklad); server ho posílá jednou. */
+const pageFindings = computed(() => {
+  const lines = new Set(views.value.map(view => view.row.line_id))
+  return findings.value.filter(item => !lines.has(item.line_id))
+})
 function activityName(view: J6SourceView): string {
   return view.row.activity_kind_id === null ? '' : activityKindLabel(t, view.activityKind, view.row.activity_kind_id)
 }
@@ -227,6 +232,9 @@ onMounted(() => {
       </label>
     </FilterBar>
     <p class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.source.liveContext') }}</p>
+    <ul v-if="pageFindings.length" data-test="source-page-findings" class="space-y-1 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
+      <li v-for="item in pageFindings" :key="item.line_id + ':' + item.code">{{ t('nonprofitTax.findings.' + item.code) }} · {{ t('nonprofitTaxJ6.source.lineLabel', { line: item.line_id }) }}</li>
+    </ul>
 
     <div class="space-y-2 md:hidden">
       <article v-for="view in views" :key="'card:' + view.row.id" data-test="source-card" class="rounded-lg border border-neutral-200 bg-surface p-3 text-sm">

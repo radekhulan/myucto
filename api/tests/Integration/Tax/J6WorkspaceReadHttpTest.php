@@ -509,6 +509,161 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertLessThanOrEqual(3, $all - $none);
     }
 
+    /**
+     * Bez filtru nese stránka u každého řádku všechna jeho zjištění: chunk se 150 řádky bez os (každý má víc zjištění)
+     * a limit 100 nesmí zjištění stránkovat zvlášť, jinak řádky za první třetinou vypadají čistě.
+     */
+    public function testUnfilteredPageCarriesAllFindingsOfItsRows(): void
+    {
+        $this->bulkWithoutAxes(150);
+        $draft = $this->open()['draft'];
+        $chunk = $this->chunk($draft['source_manifest_id']);
+        self::assertCount(150, $chunk['rows']);
+        $expected = [];
+        foreach ($chunk['findings'] as $finding) $expected[$finding['line_id']][] = $finding;
+        self::assertGreaterThanOrEqual(300, count($chunk['findings']), 'Každý řádek má aspoň dvě zjištění.');
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/source';
+        $seen = [];
+        $after = null;
+        do {
+            [$status, $page] = $this->http('GET', $path, query: ['limit' => '100'] + ($after === null ? [] : ['after' => $after]));
+            self::assertSame(200, $status, json_encode($page));
+            $byLine = [];
+            foreach ($page['findings'] as $finding) $byLine[$finding['line_id']][] = $finding;
+            foreach ($page['rows'] as $row) {
+                self::assertSame($expected[$row['line_id']], $byLine[$row['line_id']] ?? [], 'Řádek ' . $row['id'] . ' má na stránce všechna svá zjištění.');
+                $seen[] = $row['id'];
+            }
+            $after = $page['after'];
+        } while ($after !== null);
+        self::assertSame(array_column($chunk['rows'], 'id'), $seen);
+    }
+
+    /** Filtr účtu vybere zvolený účet i jeho analytiky podle stromu účtového rozvrhu firmy. */
+    public function testAccountFilterIncludesAnalyticAccounts(): void
+    {
+        $analytic = (new \MyInvoice\Repository\ChartOfAccountsRepository($this->db))->insert($this->supplier, ['account_code' => '518100',
+            'name' => 'Syntetická analytika 518', 'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => false,
+            'parent_id' => $this->accounts['518']], '2026-01-01');
+        $this->accounts['518100'] = $analytic;
+        $synthetic = $this->entry('2026-02-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-S', 'Syntetický náklad');
+        $child = $this->entry('2026-02-02', [['518100', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-A', 'Syntetický náklad analytiky');
+        $other = $this->entry('2026-02-03', [['501', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-O', 'Jiný náklad');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/source';
+        $entries = fn (array $query): array => array_column($this->walk($path, $query), 'entry_id');
+        self::assertEqualsCanonicalizing([$synthetic, $child], $entries(['account_id' => (string) $this->accounts['518']]));
+        self::assertSame([$child], $entries(['account_id' => (string) $analytic]), 'Analytika nevybírá svou syntetiku.');
+        self::assertSame([$other], $entries(['account_id' => (string) $this->accounts['501']]));
+        $assessmentPath = $this->base() . '/assessments/' . $this->confirmed() . '/source';
+        [$status, $page] = $this->http('GET', $assessmentPath, query: ['account_id' => (string) $this->accounts['518']]);
+        self::assertSame(200, $status, json_encode($page));
+        self::assertEqualsCanonicalizing([$synthetic, $child], array_column($page['rows'], 'entry_id'));
+    }
+
+    /**
+     * Stránky náhledu (rozhodnutí, čerpání, reference a historie financování) a zmrazené stránky rozhodnutí a čerpání
+     * nesou mapu `lines` ze současného deníku; ověřené řádky stránky ani otisky náhledu se nemění.
+     */
+    public function testPreviewAndFrozenPagesCarryJournalLines(): void
+    {
+        $revenue = $this->entry('2026-07-10', [['602', 'credit', true], ['221', 'debit', false]], 'manual', null, 'SYN-V', 'Syntetický výnos', '500.00');
+        $this->pdo->prepare("UPDATE chart_of_accounts SET tax_deductibility='deductible' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->accounts['501']]);
+        $cost = $this->entry('2026-07-11', [['501', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-N', 'Syntetický náklad', '300.00');
+        $transaction = $this->bankTransaction('Syntetický dárce s.r.o.');
+        $gift = $this->entry('2026-07-12', [['682', 'credit', true], ['221', 'debit', false]], 'bank', $transaction, 'SYN-DAR', 'Syntetický dar', '200.00');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $path . '/source');
+        $ids = array_column($source['rows'], 'id', 'entry_id');
+        $decision = static fn (string $title): array => ['title' => $title, 'evidence' => 'Syntetický doklad', 'cohort' => 'member'];
+        [$status, $patched] = $this->http('PATCH', $path . '/activities', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost', 'cohorts' => ['member' => 'Syntetický ceník']]]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [], 'upserts' => [
+            ['source_id' => $ids[$revenue], 'payload' => $decision('nonbusiness')],
+            ['source_id' => $ids[$cost], 'payload' => $decision('nonbusiness_cost') + ['legal_basis' => 'zdp_24_1', 'deductible_cents' => 30000]],
+            ['source_id' => $ids[$gift], 'payload' => $decision('gift') + ['facts' => ['claim_exemption' => false,
+                'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení']]]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [, $patched] = $this->http('PATCH', $path . '/funding-pools', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => [['pool_kind' => 'revenue', 'anchor' => $ids[$gift], 'payload' => ['evidence' => 'Syntetický fond daru']]]]);
+        [, $patched] = $this->http('PATCH', $path . '/funding-pools/revenue/' . $ids[$gift] . '/members', ['expected_revision' => $patched['draft']['revision_no'],
+            'deletes' => [], 'upserts' => [$ids[$gift]]]);
+        [$status, $patched] = $this->http('PATCH', $path . '/funding-links', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $ids[$gift], 'cost_id' => $ids[$cost], 'payload' => ['amount_cents' => 10000, 'evidence' => 'Syntetická vazba']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        $draft = $patched['draft'];
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame(200, $status, json_encode($preview));
+        $this->previewTokens[] = $preview['preview_token'];
+
+        $line = function (int $entry, ?string $partner = null): array {
+            $stmt = $this->pdo->prepare('SELECT entry_date, document_no, description FROM journal_entries WHERE supplier_id=? AND id=?');
+            $stmt->execute([$this->supplier, $entry]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            return ['entry_id' => $entry, 'date' => $row['entry_date'], 'document_no' => $row['document_no'], 'description' => $row['description'],
+                'partner' => $partner];
+        };
+        $byLine = [$ids[$revenue] => $line($revenue), $ids[$cost] => $line($cost), $ids[$gift] => $line($gift, 'Syntetický dárce s.r.o.')];
+        $identity = new J6PreviewIdentity($this->actor, $this->supplier, $this->period, $draft['id'], $draft['revision_no'], $draft['source_input_hash']);
+        $mentioned = static function (array $rows): array {
+            $out = [];
+            foreach ($rows as $row) foreach (['anchor', 'member_id', 'source_id', 'cost_id'] as $column) if (is_string($row[$column] ?? null)) $out[$row[$column]] = true;
+            return array_keys($out);
+        };
+        $withLines = 0;
+        foreach (['decision', 'usage', 'funding_reference', 'funding_history'] as $kind) {
+            $pageNo = 0;
+            do {
+                [$status, $page] = $this->http('GET', $path . '/previews/' . $preview['preview_token'] . '/' . $kind, query: ['page' => (string) $pageNo]);
+                self::assertSame(200, $status, $kind . ' ' . json_encode($page));
+                $cached = $this->container->get(J6PreviewCache::class)->read($preview['preview_token'], $identity, $kind, intdiv($pageNo, 5));
+                self::assertSame(array_slice($cached['rows'], ($pageNo % 5) * 100, 100), $page['rows'], $kind . ': řádky stránky jsou beze změny řádky spoolu.');
+                $expected = array_intersect_key($byLine, array_flip($mentioned($page['rows'])));
+                ksort($expected, SORT_NATURAL);
+                self::assertSame($expected, $page['lines'], $kind);
+                $withLines += count($page['lines']);
+                $pageNo = $page['next_page'];
+            } while ($pageNo !== null);
+        }
+        self::assertGreaterThan(3, $withLines, 'Scénář zmiňuje řádky ve více stránkách náhledu.');
+        [, $usage] = $this->http('GET', $path . '/previews/' . $preview['preview_token'] . '/usage');
+        self::assertNotEmpty($usage['lines'], 'Čerpání fondu zmiňuje řádky deníku.');
+        [, $result] = $this->http('GET', $path . '/previews/' . $preview['preview_token'] . '/result');
+        self::assertArrayNotHasKey('lines', $result);
+
+        [$status, $confirmed] = $this->http('POST', $path . '/confirm', ['expected_revision' => $draft['revision_no'], 'expected_assessment_id' => null,
+            'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'synthetic-lines-confirm-' . $this->supplier]);
+        self::assertSame(200, $status, json_encode($confirmed));
+        $assessment = (int) $confirmed['assessment_id'];
+        foreach (['decision', 'usage'] as $kind) {
+            $after = null;
+            $mentions = 0;
+            do {
+                [$status, $page] = $this->http('GET', '/nonprofit-tax-assessments/' . $assessment . '/' . $kind, query: $after === null ? [] : ['after' => $after]);
+                self::assertSame(200, $status, json_encode($page));
+                $expected = array_intersect_key($byLine, array_flip($mentioned($page['rows'])));
+                ksort($expected, SORT_NATURAL);
+                self::assertSame($expected, $page['lines'], $kind);
+                $mentions += count($expected);
+                $after = $page['after'];
+            } while ($after !== null);
+            self::assertGreaterThan(0, $mentions, $kind);
+        }
+        [, $source] = $this->http('GET', '/nonprofit-tax-assessments/' . $assessment . '/source');
+        self::assertSame(['rows', 'findings', 'after'], array_keys($source), 'Veřejná stránka podkladu se nemění.');
+        [, $result] = $this->http('GET', '/nonprofit-tax-assessments/' . $assessment . '/result');
+        self::assertArrayNotHasKey('lines', $result);
+        // Veřejné API (token) dostává zmrazené stránky beze změny kontraktu: kontext deníku jen přihlášené relaci.
+        foreach (['decision', 'usage'] as $kind) {
+            [$status, $page] = $this->http('GET', '/nonprofit-tax-assessments/' . $assessment . '/' . $kind, auth: 'bearer');
+            self::assertSame(200, $status, json_encode($page));
+            self::assertNotSame([], $page['rows'], $kind);
+            self::assertArrayNotHasKey('lines', $page, $kind);
+        }
+    }
+
     /** @return list<array<string,mixed>> všechny řádky podkladů po stránkách s daným filtrem */
     private function walk(string $path, array $query): array
     {
@@ -642,6 +797,29 @@ final class J6WorkspaceReadHttpTest extends TestCase
             'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'synthetic-context-confirm-' . $this->supplier]);
         self::assertSame(200, $status, json_encode($confirmed));
         return (int) $confirmed['assessment_id'];
+    }
+
+    /** @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>} první chunk snímku konceptu přímo z úložiště */
+    private function chunk(int $manifestId): array
+    {
+        $chunks = $this->container->get(NonprofitTaxSnapshotManifestRepository::class)->chunkPage($this->supplier, $manifestId, -1, 1);
+        return json_decode($chunks[0]['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** Zápisy 518/221 bez dimenzí: každý výsledkový řádek nese zjištění chybějících os. */
+    private function bulkWithoutAxes(int $count): void
+    {
+        $this->pdo->prepare('INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,description,posted_at) VALUES '
+            . implode(',', array_fill(0, $count, "(?,?,'2026-05-01',?,'manual','Syntetická operace bez os',NOW())")))
+            ->execute(array_merge(...array_map(fn (int $index): array => [$this->supplier, $this->period, 'SYN-F-' . $index], range(0, $count - 1))));
+        $first = (int) $this->pdo->lastInsertId();
+        $lines = [];
+        for ($index = 0; $index < $count; ++$index) {
+            array_push($lines, $this->supplier, $first + $index, 1, $this->accounts['518'], 'debit', '10.00');
+            array_push($lines, $this->supplier, $first + $index, 2, $this->accounts['221'], 'credit', '10.00');
+        }
+        $this->pdo->prepare('INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES '
+            . implode(',', array_fill(0, $count * 2, '(?,?,?,?,?,?)')))->execute($lines);
     }
 
     /** @return list<array<string,mixed>> řádky prvního chunku snímku konceptu přímo z úložiště */

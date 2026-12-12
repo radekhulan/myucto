@@ -187,4 +187,15 @@ describe('J6 source table', () => {
     expect(w.findAll('[data-test=source-row]')).toHaveLength(1)
     expect(w.get('[data-test=source-row]').text()).toContain('nonprofitTaxJ6.source.kinds.expense')
   })
+
+  it('lists a finding of a line that is not on the page above the table, once, and keeps row findings on their rows', async () => {
+    api.draftSource.mockResolvedValue(page({ findings: [{ line_id: 1, code: 'missing_activity' }, { line_id: 912, code: 'fund_entry_ambiguous' }] }))
+    const w = render()
+    await flushPromises()
+    const block = w.get('[data-test=source-page-findings]')
+    expect(block.findAll('li')).toHaveLength(1)
+    expect(block.text()).toContain('nonprofitTax.findings.fund_entry_ambiguous')
+    expect(block.text()).toContain('{"line":912}')
+    expect(w.get('[data-test=source-row]').text()).toContain('nonprofitTax.findings.missing_activity')
+  })
 })

@@ -46,6 +46,10 @@ final class J6NonprofitTaxAction
         'funding-pools' => 'patchFundingPools', 'funding-links' => 'patchFundingLinks'];
     /** Sloupce stránky kolekce s identifikátory řádků deníku, ke kterým odpověď přidá mapu `lines`. */
     private const COLLECTION_LINES = ['decisions' => ['source_id'], 'funding-pools' => ['anchor'], 'funding-links' => ['source_id', 'cost_id']];
+    /** Stránky náhledu, ke kterým odpověď přidá mapu `lines` (sloupce LINE_COLUMNS). */
+    private const PREVIEW_LINE_KINDS = ['decision', 'usage', 'funding_reference', 'funding_history'];
+    /** Sloupce stránek náhledu a zmrazeného posouzení s identifikátory řádků deníku. */
+    private const LINE_COLUMNS = ['anchor', 'member_id', 'source_id', 'cost_id'];
     private const PREVIEW_KINDS = ['decision', 'result', 'coverage', 'usage', 'funding_reference', 'funding_history', 'activity'];
 
     public function __construct(
@@ -228,19 +232,16 @@ final class J6NonprofitTaxAction
             $filter = J6SourceFilter::fromQuery($request->getQueryParams(), true);
             $binding = $this->sourceBinding($this->binding($request, $draft, 'draft', 'source', $limit), $filter);
             $position = $this->after($request, $binding);
-            if (!$filter->isEmpty()) {
-                $view = null;
-                $slice = $this->filteredSlice(function (int $after) use ($context, &$view): array {
-                    $page = $this->queries->sourcePage($context, $after);
-                    $view ??= $page['draft'];
-                    return $page;
-                }, $filter, $supplier, $draft['id'], $position, $limit, $binding);
-                return ['draft' => $view] + $slice + $this->sourceContext->forRows($supplier, $slice['rows'], $draft['id']);
-            }
-            $page = $this->queries->sourcePage($context, $this->ordinal($position));
-            $slice = $this->sourceSlice($page, $position, $limit, $binding);
-            // Kontext až nad odříznutou stránkou ověřeného chunku: řádky zůstávají bajtově shodné se snímkem.
-            return ['draft' => $page['draft']] + $slice + $this->sourceContext->forRows($supplier, $slice['rows'], $draft['id']);
+            // I bez filtru přes průchod chunky: řádek nese na stránce všechna svá zjištění a zjištění bez řádku jdou
+            // jednou (samostatné stránkování zjištění by je od řádků odtrhlo). Kontext až nad ověřenými řádky stránky,
+            // které zůstávají bajtově shodné se snímkem.
+            $view = null;
+            $slice = $this->filteredSlice(function (int $after) use ($context, &$view): array {
+                $page = $this->queries->sourcePage($context, $after);
+                $view ??= $page['draft'];
+                return $page;
+            }, $filter, $supplier, $draft['id'], $position, $limit, $binding);
+            return ['draft' => $view] + $slice + $this->sourceContext->forRows($supplier, $slice['rows'], $draft['id']);
         });
     }
 
@@ -319,9 +320,12 @@ final class J6NonprofitTaxAction
             }
             $offset = ($pageNo % 5) * 100;
             if ($offset > count($page['rows'])) throw new \InvalidArgumentException('Preview page is invalid.');
-            return ['kind' => $kind, 'rows' => array_slice($page['rows'], $offset, 100),
+            $rows = array_slice($page['rows'], $offset, 100);
+            // Mapa řádků deníku jde vedle stránky ze současného deníku: do spoolu ani otisku náhledu nevstupuje.
+            return ['kind' => $kind, 'rows' => $rows,
                 'next_page' => count($page['rows']) > $offset + 100 ? $pageNo + 1
-                    : ($page['next_page'] === null ? null : $page['next_page'] * 5)];
+                    : ($page['next_page'] === null ? null : $page['next_page'] * 5)]
+                + (in_array($kind, self::PREVIEW_LINE_KINDS, true) ? ['lines' => $this->lines($supplier, $rows, self::LINE_COLUMNS)] : []);
         });
     }
 
@@ -433,6 +437,9 @@ final class J6NonprofitTaxAction
                 : $this->assessments->calculationPage($supplier, $assessment['period_id'], $assessment['id'], $kind, $this->ordinal($position));
             $out = $this->sourceSlice($page, $position, $limit, $binding);
             if ($kind !== 'source') unset($out['findings']);
+            // Ověřená zmrazená stránka zůstává beze změny; mapa řádků deníku jde vedle ní ze současného deníku.
+            // Jen relaci (plocha J6) a tokenu, který jedná jako relace: veřejné API deník nevystavuje a rozšíření kontraktu tokenu rozhoduje maintainer.
+            if (RequestAuthorization::actsAsSession($request) && in_array($kind, ['decision', 'usage'], true)) $out['lines'] = $this->lines($supplier, $out['rows'], self::LINE_COLUMNS);
             return ($kind === 'source' ? [] : ['kind' => $kind]) + $out;
         });
     }
@@ -452,13 +459,9 @@ final class J6NonprofitTaxAction
             $filter = J6SourceFilter::fromQuery($request->getQueryParams(), false);
             $binding = $this->sourceBinding($this->binding($request, $assessment, 'assessment', 'source', $limit), $filter);
             $position = $this->after($request, $binding);
-            if (!$filter->isEmpty()) {
-                $slice = $this->filteredSlice(fn (int $after): array => $this->assessments->sourcePage($supplier, $period, $assessment['id'], $after),
-                    $filter, $supplier, null, $position, $limit, $binding);
-                return $slice + $this->sourceContext->forRows($supplier, $slice['rows']);
-            }
-            $page = $this->assessments->sourcePage($supplier, $period, $assessment['id'], $this->ordinal($position));
-            $slice = $this->sourceSlice($page, $position, $limit, $binding);
+            // Stejně jako podklad konceptu: zjištění u svých řádků i bez filtru (veřejná stránka frozenPage se nemění).
+            $slice = $this->filteredSlice(fn (int $after): array => $this->assessments->sourcePage($supplier, $period, $assessment['id'], $after),
+                $filter, $supplier, null, $position, $limit, $binding);
             return $slice + $this->sourceContext->forRows($supplier, $slice['rows']);
         }, true);
     }

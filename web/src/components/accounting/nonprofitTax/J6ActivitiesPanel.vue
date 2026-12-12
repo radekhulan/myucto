@@ -35,6 +35,18 @@ const choices = computed(() => {
   const list = activeKinds(kinds.value).map(kind => ({ value: String(kind.id), label: activityKindLabel(t, kind, kind.id) }))
   return id && !list.some(choice => choice.value === id) ? [...list, { value: id, label: kindLabel(id) }] : list
 })
+/** Skupina s doložením bez klíče nebo dvě skupiny se stejným klíčem by se při uložení tiše ztratily, proto uložení blokují. */
+const cohortProblem = computed(() => {
+  const keys = form.value.cohorts.filter(cohort => cohort.key.trim() || cohort.evidence.trim()).map(cohort => cohort.key.trim())
+  if (keys.some(key => !key)) return 'cohortKeyMissing'
+  return new Set(keys).size !== keys.length ? 'cohortKeyDuplicate' : null
+})
+/** Výběr už doloženého druhu načte jeho uložený stav: uložení nahrazuje celý záznam, takže by jinak smazalo jeho skupiny. */
+function chooseKind(id: string) {
+  const stored = rows.value.find(row => row.activity_kind_id === id)
+  if (stored) edit(stored)
+  else form.value.activity_kind_id = id
+}
 function kindLabel(id: string): string {
   return activityKindLabel(t, kindById.value.get(id), id)
 }
@@ -68,7 +80,7 @@ async function mutate(run: () => Promise<J6DraftEnvelope>) {
   finally { emit('busy', false) }
 }
 function save() {
-  if (!props.editable || !form.value.activity_kind_id || !form.value.evidence.trim()) return
+  if (!props.editable || !form.value.activity_kind_id || !form.value.evidence.trim() || cohortProblem.value) return
   const cohorts = Object.fromEntries(form.value.cohorts.filter(cohort => cohort.key.trim()).map(cohort => [cohort.key.trim(), cohort.evidence.trim()]))
   const payload = { evidence: form.value.evidence.trim(), ...(Object.keys(cohorts).length ? { cohorts } : {}) }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ activity_kind_id: form.value.activity_kind_id, payload }], deletes: [] }
@@ -97,7 +109,7 @@ onMounted(() => {
   <section class="space-y-3" data-test="j6-activities">
     <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2">
       <label :class="formLabel">{{ t('nonprofitTaxJ6.activityKind') }}
-        <select v-model="form.activity_kind_id" data-test="activity-kind" :class="formInput" class="mt-1">
+        <select :value="form.activity_kind_id" data-test="activity-kind" :class="formInput" class="mt-1" @change="chooseKind(($event.target as HTMLSelectElement).value)">
           <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
           <option v-for="choice in choices" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
         </select>
@@ -118,8 +130,9 @@ onMounted(() => {
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('nonprofitTaxJ6.activities.addCohort') }}
         </button>
       </div>
+      <p v-if="cohortProblem" data-test="activity-cohort-problem" class="text-sm text-danger-700 md:col-span-2">{{ t('nonprofitTaxJ6.activities.' + cohortProblem) }}</p>
       <div class="md:col-span-2">
-        <button type="button" data-test="activity-save" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy || !form.activity_kind_id || !form.evidence.trim()" @click="save">
+        <button type="button" data-test="activity-save" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy || !form.activity_kind_id || !form.evidence.trim() || !!cohortProblem" @click="save">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}
         </button>
       </div>

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope, J6LineContext, J6LinkRow, J6MemberRow, J6PoolKind, J6PoolRow, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
 import J6SourceTable from './J6SourceTable.vue'
-import { dateLabel, money } from './j6Labels'
+import { journalLineLabel, money } from './j6Labels'
 import { contextMap, type J6SourceView } from './j6SourceView'
 
 /**
@@ -32,8 +33,15 @@ const known = ref<Record<string, J6SourceView>>({})
 /** Popisy uložených řádků (kotvy, členové, vazby) ze stránek kolekcí podle současného deníku. */
 const lineContext = ref<Record<string, J6LineContext>>({})
 const picking = ref<PickTarget | null>(null)
-/** Číslo řádku deníku z dřívějšího období: kotva, člen i zdroj vazby smějí být příjmem z potvrzeného posouzení minulých let. */
-const priorLine = ref('')
+/**
+ * Výnos z dřívějšího období (dotace čerpaná i letos): kotva a člen fondu výnosů i zdroj vazby smějí být řádkem
+ * podkladu potvrzeného posouzení minulého období. Vybírá se z jeho zmrazeného podkladu, ne zápisem čísla.
+ */
+const periods = ref<AccountingPeriod[]>([])
+const pickPeriod = ref<number | null>(null)
+const priorAssessment = ref<number | null>(null)
+const priorMissing = ref(false)
+let priorTicket = 0
 let ticket = 0
 let memberTicket = 0
 
@@ -53,8 +61,32 @@ const pickSpec = computed(() => {
     : target === 'anchor' ? poolDraft.value.pool_kind : memberPool.value?.pool_kind ?? null
   return { label: t('nonprofitTaxJ6.funding.pick.' + target), kind }
 })
-// Náklad vazby je vždy řádek tohoto období; ostatní cíle mohou ukazovat na příjem dřívějšího roku.
-const priorAllowed = computed(() => picking.value !== null && picking.value !== 'cost')
+// Náklad vazby a fondy nákladů berou jen řádky tohoto období; dřívější čerpání sleduje výpočet jen u fondů výnosů.
+const priorAllowed = computed(() => picking.value === 'source'
+  || (picking.value === 'anchor' && poolDraft.value.pool_kind === 'revenue')
+  || (picking.value === 'member' && memberPool.value?.pool_kind === 'revenue'))
+const priorPeriods = computed(() => {
+  const current = periods.value.find(period => period.id === props.periodId)
+  return current ? periods.value.filter(period => period.ends_on < current.starts_on).sort((a, b) => b.starts_on.localeCompare(a.starts_on)) : []
+})
+async function choosePeriod(id: number | null) {
+  const current = ++priorTicket
+  pickPeriod.value = id
+  priorAssessment.value = null
+  priorMissing.value = false
+  if (id === null) return
+  try {
+    const history = await nonprofitTaxJ6Api.history(props.supplierId, id, null, 1)
+    if (current !== priorTicket) return
+    if (history.head?.status === 'confirmed') priorAssessment.value = history.head.assessment_id
+    else priorMissing.value = true
+  } catch (value) { if (current === priorTicket) emit('failed', value) }
+}
+function startPick(target: PickTarget) {
+  void choosePeriod(null)
+  picking.value = target
+  if (!periods.value.length) void accountingApi.listPeriods().then(value => { periods.value = value }).catch(() => undefined)
+}
 
 function remember(page: { lines?: Record<string, J6LineContext> | [] }) {
   lineContext.value = { ...lineContext.value, ...contextMap(page.lines) }
@@ -68,24 +100,13 @@ function sourceLabel(id: string): string {
     const document = view.entry?.document_no || view.row.account_code
     return [document, view.entry?.description, money(locale.value, view.row.amount_cents)].filter(Boolean).join(' · ')
   }
-  const context = lineContext.value[id]
-  if (context) return [context.document_no || t('nonprofitTaxJ6.source.lineLabel', { line: id.replace(/^line:/, '') }), context.description, dateLabel(locale.value, context.date)].filter(Boolean).join(' · ')
-  const match = /^line:(\d+)$/.exec(id)
-  return match ? t('nonprofitTaxJ6.source.lineLabel', { line: match[1] }) : id
+  return journalLineLabel(t, locale.value, id, lineContext.value[id])
 }
 function assign(target: PickTarget | null, id: string) {
   if (target === 'anchor') poolDraft.value.anchor = id
   else if (target === 'source') linkDraft.value.source_id = id
   else if (target === 'cost') linkDraft.value.cost_id = id
   else if (target === 'member') void changeMember(id)
-}
-function pickPrior() {
-  const line = priorLine.value.trim()
-  if (!/^[1-9]\d{0,18}$/.test(line)) return
-  const target = picking.value
-  picking.value = null
-  priorLine.value = ''
-  assign(target, 'line:' + line)
 }
 function picked(view: J6SourceView) {
   known.value = { ...known.value, [view.row.id]: view }
@@ -232,17 +253,23 @@ onMounted(() => { void load(null) })
 <template>
   <section class="space-y-4" :data-test="'j6-funding-' + section">
     <template v-if="picking && pickSpec">
-      <J6SourceTable :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :pick="pickSpec" :url-sync="false" :as-of="asOf"
+      <label v-if="priorAllowed && priorPeriods.length" :class="formLabel" class="block max-w-xs">{{ t('nonprofitTaxJ6.funding.pickPeriod') }}
+        <select :value="pickPeriod ?? ''" data-test="pick-period" :class="formInput" class="mt-1"
+          @change="choosePeriod(Number(($event.target as HTMLSelectElement).value) || null)">
+          <option value="">{{ t('nonprofitTaxJ6.funding.thisPeriod') }}</option>
+          <option v-for="period in priorPeriods" :key="period.id" :value="period.id">{{ period.fiscal_year }}</option>
+        </select>
+      </label>
+      <J6SourceTable v-if="pickPeriod === null" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :pick="pickSpec" :url-sync="false" :as-of="asOf"
         @pick="picked" @cancel-pick="picking = null" @failed="(value: unknown) => emit('failed', value)" />
-      <form v-if="priorAllowed" data-test="pick-prior" class="flex flex-wrap items-end gap-2 rounded-lg border border-neutral-200 bg-surface p-3" @submit.prevent="pickPrior">
-        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.priorLine') }}
-          <input v-model="priorLine" data-test="pick-prior-line" inputmode="numeric" :class="formInput" class="mt-1 w-40" />
-        </label>
-        <button type="submit" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="!/^[1-9]\d*$/.test(priorLine.trim())">
-          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.funding.priorUse') }}
+      <J6SourceTable v-else-if="priorAssessment" :key="'prior:' + priorAssessment" :supplier-id="supplierId" :period-id="pickPeriod" :assessment-id="priorAssessment"
+        :pick="pickSpec" :url-sync="false" @pick="picked" @cancel-pick="picking = null" @failed="(value: unknown) => emit('failed', value)" />
+      <div v-else-if="priorMissing" data-test="pick-prior-missing" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-600">
+        <span>{{ t('nonprofitTaxJ6.funding.priorMissing') }}</span>
+        <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="picking = null">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('nonprofitTaxJ6.cancel') }}
         </button>
-        <p class="w-full text-xs text-neutral-500">{{ t('nonprofitTaxJ6.funding.priorHint') }}</p>
-      </form>
+      </div>
     </template>
 
     <template v-else-if="section === 'pools'">
@@ -255,7 +282,7 @@ onMounted(() => { void load(null) })
         <div :class="formLabel">{{ t('nonprofitTaxJ6.anchor') }}
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <span data-test="pool-anchor" class="text-sm text-neutral-800">{{ sourceLabel(poolDraft.anchor) || t('nonprofitTaxJ6.funding.notChosen') }}</span>
-            <button type="button" data-test="pick-anchor" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!editable" @click="picking = 'anchor'">
+            <button type="button" data-test="pick-anchor" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!editable" @click="startPick('anchor')">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.search" /></svg>{{ t('nonprofitTaxJ6.funding.choose') }}
             </button>
           </div>
@@ -292,7 +319,7 @@ onMounted(() => { void load(null) })
       <div v-if="memberPool" data-test="pool-member-list" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-semibold">{{ t('nonprofitTaxJ6.funding.membersOf', { pool: sourceLabel(memberPool.anchor) }) }}</h3>
-          <button type="button" data-test="pick-member" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy" @click="picking = 'member'">
+          <button type="button" data-test="pick-member" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy" @click="startPick('member')">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('nonprofitTaxJ6.addMember') }}
           </button>
         </div>
@@ -313,7 +340,7 @@ onMounted(() => { void load(null) })
         <div v-for="target in (['source', 'cost'] as const)" :key="target" :class="formLabel">{{ t('nonprofitTaxJ6.funding.link.' + target) }}
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <span :data-test="'link-' + target" class="text-sm text-neutral-800">{{ sourceLabel(target === 'source' ? linkDraft.source_id : linkDraft.cost_id) || t('nonprofitTaxJ6.funding.notChosen') }}</span>
-            <button type="button" :data-test="'pick-' + target" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!editable" @click="picking = target">
+            <button type="button" :data-test="'pick-' + target" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!editable" @click="startPick(target)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.search" /></svg>{{ t('nonprofitTaxJ6.funding.choose') }}
             </button>
           </div>

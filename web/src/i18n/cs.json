@@ -48089,15 +48089,17 @@
       },
       "amount": "Čerpaná částka (Kč)",
       "deductibleFunded": "Daňově uznatelná část čerpání (Kč)",
-      "priorLine": "Řádek deníku z dřívějšího období",
-      "priorUse": "Použít řádek",
-      "priorHint": "Příjem z potvrzeného posouzení minulých let (například dotace čerpaná letos) v tabulce podkladů tohoto období není. Zadejte číslo jeho řádku deníku; platnost ověří náhled."
+      "pickPeriod": "Vybrat z období",
+      "thisPeriod": "Toto období",
+      "priorMissing": "Zvolené období nemá potvrzené posouzení J6. Příjem z dřívějšího období lze vybrat jen z podkladu potvrzeného posouzení."
     },
     "activities": {
       "noKinds": "Firma nemá v dimenzích žádný aktivní druh činnosti. Doplňte ho v Dimenzích.",
       "none": "Koncept zatím nemá doložený žádný druh činnosti.",
       "addCohort": "Přidat skupinu činnosti",
-      "removeCohort": "Odebrat skupinu činnosti"
+      "removeCohort": "Odebrat skupinu činnosti",
+      "cohortKeyMissing": "Skupina činnosti s doložením musí mít klíč.",
+      "cohortKeyDuplicate": "Dvě skupiny činnosti mají stejný klíč; každá skupina musí mít vlastní."
     },
     "previewColumns": {
       "date": "Datum",

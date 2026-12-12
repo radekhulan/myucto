@@ -19,7 +19,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({
 }) }))
 
 const RouterLink = { props: ['to'], template: '<a><slot /></a>' }
-const ActionBar = { props: ['actions'], template: '<div><button v-for="a in actions.filter((x) => x.show !== false)" :key="a.key" type="button" :data-action="a.key" :disabled="a.disabled" @click="a.run()">{{ a.label }}</button></div>' }
+const ActionBar = { props: ['actions'], template: '<div><button v-for="a in actions.filter((x) => x.show !== false)" :key="a.key" type="button" :data-action="a.key" :data-tier="a.tier" :disabled="a.disabled" @click="a.run()">{{ a.label }}</button></div>' }
 const period = { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' }
 const draft = { id: 11, supplier_id: 1, period_id: 7, revision_no: 3, source_manifest_id: 5, source_input_hash: 'a'.repeat(64),
   header: { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } }, created_by: 1, created_at: '2026-12-01', updated_at: '2026-12-01' }
@@ -169,5 +169,38 @@ describe('J6 workspace after review', () => {
     await flushPromises()
     expect(w.findAll('[data-test=preview-row-result]')).toHaveLength(2)
     expect(w.find('[data-test=preview-row-decision]').exists()).toBe(false)
+  })
+
+  it('makes Confirm the main step once a preview is ready and the preview action secondary', async () => {
+    const w = render()
+    await flushPromises()
+    expect(w.get('[data-action=preview]').attributes('data-tier')).toBe('primary')
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-action=preview]').attributes('data-tier')).toBe('secondary')
+    expect(w.get('[data-test=confirm]').classes()).toContain('whitespace-nowrap')
+    expect(w.get('[data-test=confirm]').classes()).toContain('bg-success-600')
+  })
+
+  it('describes fund lines in the preview and in a confirmed assessment by the journal context the page sends', async () => {
+    const lines = { 'line:31': { entry_id: 5, date: '2026-04-02', document_no: 'DOT-2026-7', description: 'Synthetic grant', partner: null } }
+    api.previewPage.mockImplementation((_s: number, _p: number, _d: number, _t: string, kind: string) => Promise.resolve(kind === 'usage'
+      ? { kind, next_page: null, lines, rows: [{ pool_kind: 'revenue', anchor: 'line:31', source_id: 'line:31', cost_id: 'line:32' }] }
+      : { kind, rows: [], next_page: null }))
+    api.frozenPage.mockResolvedValue({ kind: 'decision', after: null, lines, rows: [{ record_kind: 'source', source_id: 'line:31', payload: {} }] })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test=preview-kind-usage]').trigger('click')
+    await flushPromises()
+    const usage = w.get('[data-test=preview-row-usage]').text()
+    expect(usage).toContain('DOT-2026-7 · Synthetic grant')
+    await w.get('[data-test=tab-history]').trigger('click')
+    await w.findAll('button').find(button => button.text() === 'nonprofitTaxJ6.openEvidence')!.trigger('click')
+    await flushPromises()
+    await w.get('[data-test=evidence-tab-decision]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=preview-row-decision]').text()).toContain('DOT-2026-7 · Synthetic grant')
   })
 })

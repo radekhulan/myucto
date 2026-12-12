@@ -5,11 +5,17 @@ import J6ActivitiesPanel from '../J6ActivitiesPanel.vue'
 import J6FundingPanel from '../J6FundingPanel.vue'
 
 const api = vi.hoisted(() => ({
-  draftSource: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn(), fundingMembers: vi.fn(), activities: vi.fn(),
+  draftSource: vi.fn(), assessmentSource: vi.fn(), history: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn(), fundingMembers: vi.fn(), activities: vi.fn(),
   patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(), patchFundingMembers: vi.fn(), patchActivities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
+const PERIODS = [
+  { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' },
+  { id: 6, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' },
+  { id: 5, fiscal_year: 2024, starts_on: '2024-01-01', ends_on: '2024-12-31' },
+  { id: 8, fiscal_year: 2027, starts_on: '2027-01-01', ends_on: '2027-12-31' },
+]
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]), listPeriods: () => Promise.resolve(PERIODS) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
   types: [{ id: 5, system_key: 'activity_kind' }, { id: 6, system_key: 'activity' }],
   values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }, { id: 78, type_id: 5, code: 'OLD', name: 'Zrušený', is_active: false },
@@ -143,18 +149,30 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(text).not.toContain('nonprofitTaxJ6.source.lineLabel')
   })
 
-  it('accepts a revenue line of an earlier period as the source of a link, but not as its cost', async () => {
+  it('picks a revenue line of an earlier period from its confirmed assessment, never the cost of a link', async () => {
+    api.history.mockImplementation((_s: number, period: number) => Promise.resolve(period === 6
+      ? { head: { assessment_id: 41, revision_no: 1, status: 'confirmed' }, rows: [], after: null }
+      : { head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null }))
+    api.assessmentSource.mockResolvedValue({ ...sourcePage, rows: [{ ...sourcePage.rows[0], id: 'line:4711' }] })
     const w = funding('links')
     await flushPromises()
     await w.get('[data-test=pick-source]').trigger('click')
     await flushPromises()
-    await w.get('[data-test=pick-prior-line]').setValue('4711')
-    await w.get('[data-test=pick-prior]').trigger('submit')
+    expect(w.findAll('[data-test=pick-period] option').map(o => o.text())).toEqual(['nonprofitTaxJ6.funding.thisPeriod', '2025', '2024'])
+    await w.get('[data-test=pick-period]').setValue('5')
     await flushPromises()
-    expect(w.get('[data-test=link-source]').text()).toContain('nonprofitTaxJ6.source.lineLabel {"line":"4711"}')
+    expect(w.find('[data-test=pick-prior-missing]').exists()).toBe(true)
+    expect(api.assessmentSource).not.toHaveBeenCalled()
+    await w.get('[data-test=pick-period]').setValue('6')
+    await flushPromises()
+    expect(api.history.mock.calls.at(-1)!.slice(0, 2)).toEqual([1, 6])
+    expect(api.assessmentSource.mock.calls[0]!.slice(0, 3)).toEqual([1, 6, 41])
+    await w.findAll('tr [data-test=source-pick-row]')[0]!.trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=link-source]').text()).not.toContain('lineLabel')
     await w.get('[data-test=pick-cost]').trigger('click')
     await flushPromises()
-    expect(w.find('[data-test=pick-prior]').exists()).toBe(false)
+    expect(w.find('[data-test=pick-period]').exists()).toBe(false)
     await w.findAll('tr [data-test=source-pick-row]')[1]!.trigger('click')
     await flushPromises()
     await w.get('[data-test=link-amount]').setValue('10')
@@ -162,6 +180,20 @@ describe('J6 funding and activities without typed identifiers', () => {
     await w.get('[data-test=link-save]').trigger('click')
     await flushPromises()
     expect(api.patchFundingLinks.mock.calls[0]![3].upserts[0]).toMatchObject({ source_id: 'line:4711', cost_id: 'line:2' })
+  })
+
+  it('offers an earlier period for a revenue fund anchor but not for an expense fund anchor', async () => {
+    const revenue = funding('pools')
+    await flushPromises()
+    await revenue.get('[data-test=pick-anchor]').trigger('click')
+    await flushPromises()
+    expect(revenue.find('[data-test=pick-period]').exists()).toBe(true)
+    const w = funding('pools')
+    await flushPromises()
+    await w.get('[data-test=pool-kind]').setValue('expense')
+    await w.get('[data-test=pick-anchor]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test=pick-period]').exists()).toBe(false)
   })
 
   it('closes the member list of a deleted fund instead of reloading a fund that no longer exists', async () => {
@@ -191,5 +223,37 @@ describe('J6 funding and activities without typed identifiers', () => {
     await flushPromises()
     expect(api.patchActivities.mock.calls[0]![3].upserts[0].payload).toEqual({ evidence: 'Synthetic camp programme 2026',
       cohorts: { members: 'Member prices', public: 'Public prices' } })
+  })
+
+  it('loads the stored price groups when an already documented activity is chosen in the select', async () => {
+    api.activities.mockResolvedValue({ draft, after: null,
+      rows: [{ activity_kind_id: '77', payload: { evidence: 'old', cohorts: { members: 'Member prices' } }, record_hash: 'h' }] })
+    const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
+    await flushPromises()
+    await w.get('[data-test=activity-kind]').setValue('77')
+    expect(w.findAll('[data-test=activity-cohort]').map(input => (input.element as HTMLInputElement).value)).toEqual(['members'])
+    await w.get('[data-test=activity-cohort-add]').trigger('click')
+    await w.findAll('[data-test=activity-cohort]')[1]!.setValue('public')
+    await w.get('[data-test=activity-save]').trigger('click')
+    await flushPromises()
+    expect(api.patchActivities.mock.calls[0]![3].upserts[0].payload.cohorts).toEqual({ members: 'Member prices', public: '' })
+  })
+
+  it('refuses to save a price group without a key or two groups with the same key', async () => {
+    const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
+    await flushPromises()
+    await w.get('[data-test=activity-kind]').setValue('77')
+    await w.get('[data-test=activity-evidence]').setValue('Synthetic camp programme')
+    await w.get('[data-test=activity-cohort-add]').trigger('click')
+    await w.get('[data-test=activity-cohort-evidence]').setValue('Prices without a key')
+    expect(w.get('[data-test=activity-cohort-problem]').text()).toBe('nonprofitTaxJ6.activities.cohortKeyMissing')
+    await w.get('[data-test=activity-cohort]').setValue('members')
+    await w.get('[data-test=activity-cohort-add]').trigger('click')
+    await w.findAll('[data-test=activity-cohort]')[1]!.setValue('members')
+    expect(w.get('[data-test=activity-cohort-problem]').text()).toBe('nonprofitTaxJ6.activities.cohortKeyDuplicate')
+    expect(w.get('[data-test=activity-save]').attributes('disabled')).toBeDefined()
+    await w.get('[data-test=activity-save]').trigger('click')
+    await flushPromises()
+    expect(api.patchActivities).not.toHaveBeenCalled()
   })
 })

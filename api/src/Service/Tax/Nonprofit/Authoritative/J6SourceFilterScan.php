@@ -12,6 +12,7 @@ use PDO;
  * volající (stejná stránka jako bez filtru, tedy i stejné ověření otisku); filtr jde jen přes řádky, ne do SQL,
  * protože podklad je uložený jako ověřované JSON chunky. Jedno volání přečte nejvýše SCAN_CHUNKS chunků
  * a vrátí kurzor, od kterého se pokračuje; stránka proto může mít méně řádků než limit i s dalším kurzorem.
+ * Bez filtru jde touž cestou stránka pracovní plochy: každý řádek nese na stránce všechna svá zjištění.
  * Zjištění bez vlastního řádku v chunku (např. nejednoznačný zápis fondu, který řádkem podkladu není) patří
  * k období, ne k řádku: filtr je nezahodí a vrátí je jednou, na stránce, která chunk dočte.
  */
@@ -36,6 +37,7 @@ final readonly class J6SourceFilterScan
     {
         if ($limit < 1 || $limit > J6SourcePageContext::MAX_ROWS) throw new \InvalidArgumentException('Source filter limit is invalid.');
         if ($filter->decided !== null && $draftId === null) throw new \InvalidArgumentException('Decision filter needs a draft.');
+        if ($filter->accountId !== null) $filter = $filter->withAccounts($this->accountFamily($supplierId, $filter->accountId));
         $after = $position['after_ordinal'];
         $offset = $position['row_offset'];
         $rows = $findings = [];
@@ -57,9 +59,14 @@ final readonly class J6SourceFilterScan
             for ($index = $offset, $count = count($pageRows); $index < $count; ++$index) {
                 $row = $pageRows[$index];
                 if (!$filter->matches($row, isset($decided[$row['id']]))) continue;
-                if (count($rows) === $limit) return ['rows' => $rows, 'findings' => $findings, 'next' => ['after_ordinal' => $after, 'row_offset' => $index]];
                 $rows[] = $row;
                 foreach ($lineFindings[$row['line_id']] ?? [] as $finding) $findings[] = $finding;
+                if (count($rows) < $limit) continue;
+                // Plná stránka končí hned: kurzor ukazuje na další nepřečtenou pozici (následná stránka může být prázdná).
+                if ($index + 1 < $count) return ['rows' => $rows, 'findings' => $findings, 'next' => ['after_ordinal' => $after, 'row_offset' => $index + 1]];
+                array_push($findings, ...$periodFindings);
+                return ['rows' => $rows, 'findings' => $findings,
+                    'next' => $page['next_cursor'] === null ? null : ['after_ordinal' => $page['next_cursor'], 'row_offset' => 0]];
             }
             // Chunk je dočtený (na této stránce, ne na předchozí přerušené limitem): jeho zjištění bez řádku jednou.
             array_push($findings, ...$periodFindings);
@@ -68,6 +75,23 @@ final readonly class J6SourceFilterScan
             $offset = 0;
             if ($read >= $this->scanChunks) return ['rows' => $rows, 'findings' => $findings, 'next' => ['after_ordinal' => $after, 'row_offset' => 0]];
         }
+    }
+
+    /**
+     * Zvolený účet a všechny jeho analytiky podle stromu účtového rozvrhu firmy (`parent_id`). Kód analytiky
+     * není vázaný na kód syntetiky (501.100 i 501100), proto rozhoduje vazba na nadřazený účet, ne prefix kódu.
+     * Zvolený účet patří do výběru vždy, i když v rozvrhu už není (řádky snímku ho nesou dál).
+     *
+     * @return list<int>
+     */
+    private function accountFamily(int $supplierId, int $accountId): array
+    {
+        $stmt = $this->db->pdo()->prepare('WITH RECURSIVE family AS (
+                SELECT id FROM chart_of_accounts WHERE supplier_id=? AND parent_id=?
+                UNION SELECT c.id FROM chart_of_accounts c JOIN family f ON c.parent_id=f.id WHERE c.supplier_id=?
+            ) SELECT id FROM family');
+        $stmt->execute([$supplierId, $accountId, $supplierId]);
+        return array_values(array_unique([$accountId, ...array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))]));
     }
 
     /**

@@ -16,6 +16,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class J6SourceFilterScanTest extends TestCase
 {
+    /** Firma bez účtového rozvrhu: rodina účtu je jen účet sám, syntetické id účtů se nepotkají s reálnými. */
+    private const int NO_SUPPLIER = 2147483647;
+
     private Connection $db;
 
     protected function setUp(): void
@@ -29,11 +32,11 @@ final class J6SourceFilterScanTest extends TestCase
         $chunks = $this->chunks(5, 3, [[1, 2], [3, 0], [4, 1]]);
         $filter = J6SourceFilter::fromQuery(['account_id' => '7'], false);
         $budgeted = new J6SourceFilterScan($this->db, 1);
-        $first = $budgeted->scan($this->reader($chunks), $filter, 1, null, ['after_ordinal' => -1, 'row_offset' => 0], 100);
+        $first = $budgeted->scan($this->reader($chunks), $filter, self::NO_SUPPLIER, null, ['after_ordinal' => -1, 'row_offset' => 0], 100);
         self::assertSame([], $first['rows'], 'První chunk nemá žádný řádek filtru.');
         self::assertNotNull($first['next'], 'Rozpočet vyčerpaný před koncem podkladů vrací kurzor.');
 
-        $all = (new J6SourceFilterScan($this->db))->scan($this->reader($chunks), $filter, 1, null, ['after_ordinal' => -1, 'row_offset' => 0], 100);
+        $all = (new J6SourceFilterScan($this->db))->scan($this->reader($chunks), $filter, self::NO_SUPPLIER, null, ['after_ordinal' => -1, 'row_offset' => 0], 100);
         self::assertNull($all['next']);
         self::assertSame(['line:6', 'line:10', 'line:14'], array_column($all['rows'], 'id'));
         foreach ([100, 1] as $limit) {
@@ -52,7 +55,7 @@ final class J6SourceFilterScanTest extends TestCase
         $periodFindings = [['line_id' => null, 'code' => 'period_level'], ['line_id' => 999, 'code' => 'fund_entry_ambiguous']];
 
         $none = J6SourceFilter::fromQuery(['account_id' => '8'], false);
-        $page = (new J6SourceFilterScan($this->db))->scan($this->reader($chunks), $none, 1, null, ['after_ordinal' => -1, 'row_offset' => 0], 100);
+        $page = (new J6SourceFilterScan($this->db))->scan($this->reader($chunks), $none, self::NO_SUPPLIER, null, ['after_ordinal' => -1, 'row_offset' => 0], 100);
         self::assertSame([[], $periodFindings, null], [$page['rows'], $page['findings'], $page['next']]);
 
         // Řádek filtru na začátku i na konci chunku a limit 1: chunk se čte přes dvě volání, zjištění období jen jednou.
@@ -64,6 +67,43 @@ final class J6SourceFilterScanTest extends TestCase
                 ['line_id' => 6, 'code' => 'missing_tax_regime']], $findings, 'Limit ' . $limit);
             self::assertCount(4, $findings);
         }
+    }
+
+    /** Plná stránka končí hned: další chunky se nečtou a kurzor ukazuje na další nepřečtenou pozici. */
+    public function testFullPageStopsReadingChunks(): void
+    {
+        $chunks = $this->chunks(5, 3, [[0, 0], [3, 1]]);
+        $chunks[0]['findings'] = [['line_id' => null, 'code' => 'period_level']];
+        $reads = 0;
+        $reader = function (int $after) use ($chunks, &$reads): array { ++$reads; return ($this->reader($chunks))($after); };
+        $filter = J6SourceFilter::fromQuery(['account_id' => '7'], false);
+        $scan = new J6SourceFilterScan($this->db);
+        $page = $scan->scan($reader, $filter, self::NO_SUPPLIER, null, ['after_ordinal' => -1, 'row_offset' => 0], 1);
+        self::assertSame([['line:1'], 1, ['after_ordinal' => -1, 'row_offset' => 1], []], [array_column($page['rows'], 'id'), $reads, $page['next'], $page['findings']]);
+        // Zbytek prvního chunku nic nemá: stránka dočte chunk (jeho zjištění období) a pokračuje k další shodě.
+        $reads = 0;
+        $page = $scan->scan($reader, $filter, self::NO_SUPPLIER, null, $page['next'], 1);
+        self::assertSame([['line:11'], 4, ['after_ordinal' => 2, 'row_offset' => 2]], [array_column($page['rows'], 'id'), $reads, $page['next']]);
+        self::assertSame([['line_id' => null, 'code' => 'period_level']], $page['findings']);
+        // Shoda na posledním řádku chunku: kurzor ukazuje na začátek dalšího chunku, poslední chunk vrací null.
+        $last = $this->chunks(2, 3, [[0, 2]]);
+        $reads = 0;
+        $page = $scan->scan(function (int $after) use ($last, &$reads): array { ++$reads; return ($this->reader($last))($after); }, $filter, self::NO_SUPPLIER, null,
+            ['after_ordinal' => -1, 'row_offset' => 0], 1);
+        self::assertSame([['line:3'], 1, ['after_ordinal' => 0, 'row_offset' => 0]], [array_column($page['rows'], 'id'), $reads, $page['next']]);
+        $page = $scan->scan($this->reader($last), $filter, self::NO_SUPPLIER, null, $page['next'], 1);
+        self::assertSame([[], null], [$page['rows'], $page['next']]);
+    }
+
+    /** Účet vybírá i své analytiky (rodinu dosadí průchod); bez rodiny jen přesné id. */
+    public function testAccountFilterMatchesTheAccountFamily(): void
+    {
+        $filter = J6SourceFilter::fromQuery(['account_id' => '7'], false);
+        self::assertFalse($filter->matches(['account_id' => 8], false));
+        self::assertTrue($filter->withAccounts([7, 8])->matches(['account_id' => 8], false));
+        self::assertFalse($filter->withAccounts([7, 8])->matches(['account_id' => 9], false));
+        $this->expectException(\InvalidArgumentException::class);
+        $filter->withAccounts([8]);
     }
 
     /**
@@ -101,7 +141,7 @@ final class J6SourceFilterScanTest extends TestCase
         $position = ['after_ordinal' => -1, 'row_offset' => 0];
         $calls = 0;
         do {
-            $page = $scan->scan($this->reader($chunks), $filter, 1, null, $position, $limit);
+            $page = $scan->scan($this->reader($chunks), $filter, self::NO_SUPPLIER, null, $position, $limit);
             array_push($rows, ...$page['rows']);
             array_push($findings, ...$page['findings']);
             $position = $page['next'];

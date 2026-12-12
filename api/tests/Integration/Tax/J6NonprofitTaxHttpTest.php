@@ -203,7 +203,8 @@ final class J6NonprofitTaxHttpTest extends TestCase
             [$status, $page] = $this->http('GET', $path . '/source', query: $cursor === null ? [] : ['after' => $cursor]);
             self::assertSame(200, $status, json_encode($page));
             self::assertLessThanOrEqual(100, count($page['rows']));
-            self::assertLessThanOrEqual(100, count($page['findings']));
+            // Zjištění jdou se svými řádky (pracovní plocha je páruje v rámci stránky): stránka je omezená řádky, ne počtem zjištění.
+            self::assertSame([], array_diff(array_unique(array_column($page['findings'], 'line_id')), array_column($page['rows'], 'line_id')));
             array_push($ids, ...array_column($page['rows'], 'line_id'));
             $findingCount += count($page['findings']);
             $cursor = $page['after'];

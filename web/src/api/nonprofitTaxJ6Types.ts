@@ -226,7 +226,7 @@ export interface J6PreviewReceipt {
   preview_token: string
   expires_in: 900
 }
-export interface J6PreviewPage { kind: J6PreviewKind; rows: Record<string, unknown>[]; next_page: number | null }
+export interface J6PreviewPage { kind: J6PreviewKind; rows: Record<string, unknown>[]; next_page: number | null; lines?: Record<string, J6LineContext> | [] }
 /** Řádek výsledku (J6AuthoritativeCalculator::finishRow): řádek podkladu s rozhodnutím a dopadem do základu daně. */
 export interface J6ResultRow extends J6SourceRow {
   decision: J6TaxDecision
@@ -349,7 +349,7 @@ export type J6DocumentFormat = 'pdf' | 'xlsx'
 export interface J6FrozenSourcePage { rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
 /** Podklad potvrzeného posouzení pro pracovní plochu: tytéž řádky jako veřejná stránka a k nim kontext. */
 export interface J6AssessmentSourcePage extends J6FrozenSourcePage, J6SourcePageContext {}
-export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<string, unknown>[]; after: string | null }
+export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<string, unknown>[]; after: string | null; lines?: Record<string, J6LineContext> | [] }
 
 /** Postavení vynechte, je-li potvrzený právní profil DPPO: server ho převezme a připne revizi. */
 export interface J6DraftOpenRequest { profile?: J6Profile; method?: J6Method }
