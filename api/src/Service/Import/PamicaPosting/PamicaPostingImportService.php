@@ -360,6 +360,16 @@ final class PamicaPostingImportService
         foreach ($accounts as $a) {
             $resolved[$a['source']] = (string) ($a['target'] ?? $a['proposed'] ?? $a['source']);
         }
+        // Pohledávka z mezd (daňový bonus) jde do deníku interním dokladem, ostatní pohledávka nevzniká.
+        foreach ($parsed['internal_documents'] as $doc) {
+            if (($doc['source'] ?? null) !== 'receivable') continue;
+            $pairs = array_values(array_unique(array_map(static fn (array $l): string => ($resolved[$l['debit']] ?? $l['debit']) . ' / ' . ($resolved[$l['credit']] ?? $l['credit']), $doc['lines'])));
+            $checks[] = self::check('receivable_internal_document', 'info',
+                'Pohledávka „' . $doc['title'] . '" (' . self::money($doc['amount']) . ' Kč) se zaúčtuje interním dokladem MD/Dal '
+                . implode(', ', $pairs) . '. Úhradu od finančního úřadu spárujte na tentýž účet.',
+                ['item_id' => $doc['item_id']]);
+        }
+
         foreach ($parsed['commitments'] as $c) {
             $credits = array_unique(array_column($c['lines'], 'credit'));
             $targets = array_unique(array_map(static fn (string $credit): string => $resolved[$credit], $credits));
@@ -401,7 +411,7 @@ final class PamicaPostingImportService
                 'document_date' => $parsed['document_date'],
             ],
             'internal_documents' => array_map(static fn (array $d): array => [
-                'item_id' => $d['item_id'], 'title' => $d['title'], 'document_date' => $d['document_date'],
+                'item_id' => $d['item_id'], 'source' => $d['source'] ?? 'internal', 'title' => $d['title'], 'document_date' => $d['document_date'],
                 'accounting_date' => $d['accounting_date'], 'lines' => $d['lines'], 'amount' => $d['amount'],
             ], $parsed['internal_documents']),
             'commitments' => $commitments,

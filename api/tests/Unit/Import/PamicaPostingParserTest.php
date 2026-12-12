@@ -189,6 +189,66 @@ final class PamicaPostingParserTest extends TestCase
         $parser->parse(self::pack(self::commitment(details: $postings)));
     }
 
+    public function testTaxBonusReceivableIsPostedAsInternalDocument(): void
+    {
+        // PAMICA vyveze daňový bonus převyšující zálohu jako pohledávku za finančním úřadem
+        // s deklarací předkontací v agendě pohledávek (MD 342 / Dal 331 a 366 u společníků).
+        $declaration = '<dat:dataPackItem id="003"><lst:createAccountingDoubleEntry>'
+            . '<lst:createAccounting code="342000/331000" accounting="342000/331000" agenda="claim" debit="342000" credit="331000"/>'
+            . '<lst:createAccounting code="342000/366000" accounting="342000/366000" agenda="claim" debit="342000" credit="366000"/>'
+            . '</lst:createAccountingDoubleEntry></dat:dataPackItem>';
+        $bonus = '<inv:invoiceItem><inv:text>Daňový bonus</inv:text><inv:homeCurrency><typ:unitPrice>177</typ:unitPrice></inv:homeCurrency>'
+            . self::accounting('inv', '342000/331000') . '</inv:invoiceItem>';
+        $receivable = self::commitment(header: self::accounting('inv', '342000/331000'), details: $bonus,
+            title: 'Daň z příjmů', type: 'receivable');
+        $parsed = (new PamicaPostingParser())->parse(self::pack(self::internal(self::accounting('int', '521000/331000')),
+            $declaration . $receivable));
+
+        self::assertSame([], $parsed['commitments']);
+        self::assertCount(2, $parsed['internal_documents']);
+        $doc = $parsed['internal_documents'][1];
+        self::assertSame('receivable', $doc['source']);
+        self::assertSame('Daňový bonus', $doc['title']);
+        self::assertSame(177.0, $doc['amount']);
+        self::assertSame(['342000', '331000'], [$doc['lines'][0]['debit'], $doc['lines'][0]['credit']]);
+    }
+
+    public function testReceivableCodeIsMappedLikeInternalDocument(): void
+    {
+        $receivable = self::commitment(header: self::accounting('inv', '1Pp'), amount: '177', type: 'receivable');
+        $parser = new PamicaPostingParser();
+        try {
+            $parser->parse(self::pack($receivable));
+            self::fail('Zkratku pohledávky musí průvodce nabídnout k přiřazení.');
+        } catch (PamicaPostingException $e) {
+            self::assertSame('unmapped_accounting_codes', $e->errorCode);
+            self::assertSame(['internal'], $e->context['unmapped_codes'][0]['usage']);
+        }
+        $doc = $parser->parse(self::pack($receivable), ['1PP' => ['debit' => '342.000', 'credit' => '331.000']])['internal_documents'][0];
+        self::assertSame(['342.000', '331.000', 177.0], [$doc['lines'][0]['debit'], $doc['lines'][0]['credit'], $doc['amount']]);
+    }
+
+    public function testReceivableNeedsPostingFromPamica(): void
+    {
+        foreach (['' => 'pohledávka nemá předkontaci', 'BEZ331000' => 'pohledávku bez zaúčtování (BEZ)'] as $code => $message) {
+            try {
+                (new PamicaPostingParser())->parse(self::pack(self::commitment(header: self::accounting('inv', $code), type: 'receivable')));
+                self::fail('Pohledávka bez účtů se nesmí načíst.');
+            } catch (PamicaPostingException $e) {
+                self::assertStringContainsString($message, $e->getMessage());
+            }
+        }
+    }
+
+    public function testUnknownAccountingDeclarationIsRejected(): void
+    {
+        $declaration = '<dat:dataPackItem id="003"><lst:createAccountingDoubleEntry>'
+            . '<lst:createAccounting agenda="claim" debit="342000" credit=""/>'
+            . '</lst:createAccountingDoubleEntry></dat:dataPackItem>';
+        $this->expectExceptionMessage('nepodporované založení předkontace');
+        (new PamicaPostingParser())->parse(self::pack(self::internal(self::accounting('int', '521000/331000')), $declaration));
+    }
+
     public function testDifferentAccountingMonthsRequireSeparateExports(): void
     {
         $xml = self::pack(
@@ -250,13 +310,13 @@ final class PamicaPostingParserTest extends TestCase
     }
 
     private static function commitment(string $header = '', string $details = '', string $title = 'Srážka ze mzdy',
-        string $amount = '580', string $date = '2099-03-31', string $symPar = 'MZ209903'): string
+        string $amount = '580', string $date = '2099-03-31', string $symPar = 'MZ209903', string $type = 'commitment'): string
     {
         $body = $details !== '' ? "<inv:invoiceDetail>{$details}</inv:invoiceDetail>"
             : "<inv:invoiceSummary><inv:homeCurrency><typ:priceNone>{$amount}</typ:priceNone></inv:homeCurrency></inv:invoiceSummary>";
         return <<<XML
             <dat:dataPackItem id="005"><inv:invoice>
-                <inv:invoiceHeader><inv:invoiceType>commitment</inv:invoiceType>
+                <inv:invoiceHeader><inv:invoiceType>{$type}</inv:invoiceType>
                     <inv:symPar>{$symPar}</inv:symPar><inv:date>{$date}</inv:date>
                     <inv:text>{$title}</inv:text>{$header}
                 </inv:invoiceHeader>

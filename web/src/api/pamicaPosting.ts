@@ -47,6 +47,8 @@ export const UNMAPPED_ACCOUNTING_CODES = 'unmapped_accounting_codes'
 
 export interface PayrollPostingInternalDocument {
   item_id: string
+  /** Zdroj v exportu PAMICY: interní doklad, nebo pohledávka z mezd (daňový bonus) zaúčtovaná interním dokladem. */
+  source?: 'internal' | 'receivable'
   title: string
   document_date: string
   accounting_date: string

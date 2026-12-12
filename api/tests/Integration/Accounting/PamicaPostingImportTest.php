@@ -242,6 +242,49 @@ final class PamicaPostingImportTest extends TestCase
     }
 
     /**
+     * Daňový bonus převyšující zálohu PAMICA vyveze jako pohledávku za finančním úřadem
+     * (MD 342 / Dal 331) s deklarací předkontací v agendě pohledávek. Načte se interním
+     * dokladem, ostatní pohledávka nevznikne a účet 331 zůstane vyrovnaný.
+     */
+    public function testTaxBonusReceivableIsPostedByInternalDocument(): void
+    {
+        $declaration = '<dat:dataPackItem id="098"><lst:createAccountingDoubleEntry>'
+            . '<lst:createAccounting code="342000/331000" accounting="342000/331000" agenda="claim" debit="342000" credit="331000"/>'
+            . '<lst:createAccounting code="342000/366000" accounting="342000/366000" agenda="claim" debit="342000" credit="366000"/>'
+            . '</lst:createAccountingDoubleEntry></dat:dataPackItem>';
+        $receivable = '<dat:dataPackItem id="099"><inv:invoice><inv:invoiceHeader><inv:invoiceType>receivable</inv:invoiceType>'
+            . '<inv:symPar>MZ209903</inv:symPar><inv:date>2099-04-10</inv:date><inv:dateAccounting>2099-03-31</inv:dateAccounting>'
+            . '<inv:accounting><typ:ids>342000/331000</typ:ids></inv:accounting><inv:text>Mzdy 2099/03, daň z příjmů</inv:text>'
+            . '</inv:invoiceHeader><inv:invoiceDetail><inv:invoiceItem><inv:text>Mzdy 2099/03, daňový bonus</inv:text>'
+            . '<inv:homeCurrency><typ:unitPrice>300</typ:unitPrice></inv:homeCurrency>'
+            . '<inv:accounting><typ:ids>342000/331000</typ:ids></inv:accounting></inv:invoiceItem></inv:invoiceDetail></inv:invoice></dat:dataPackItem>';
+        $receivable = (string) iconv('UTF-8', 'Windows-1250', $receivable);
+        $xml = str_replace(
+            ['xmlns:typ=', '</dat:dataPack>', '<typ:priceNone>12000</typ:priceNone>'],
+            ['xmlns:lst="http://www.stormware.cz/schema/version_2/list.xsd" xmlns:typ=', $declaration . $receivable . '</dat:dataPack>',
+                '<typ:priceNone>12300</typ:priceNone>'],
+            $this->xml,
+        );
+
+        $preview = $this->service->preview($this->supplierId, $xml);
+        self::assertSame(['internal', 'receivable'], array_column($preview['internal_documents'], 'source'));
+        self::assertSame('Mzdy 2099/03, daňový bonus', $preview['internal_documents'][1]['title']);
+        self::assertSame('info', array_column($preview['checks'], 'level', 'code')['receivable_internal_document']);
+        self::assertSame(0.0, $preview['totals']['clearing']['331000']['difference']);
+        self::assertCount(6, $preview['commitments']);
+
+        $result = $this->service->apply($this->supplierId, $xml, 'mzdy.xml', true, $this->audit());
+        self::assertCount(2, $result['internal_documents']);
+        $bonus = $this->row('SELECT * FROM internal_documents WHERE id = ? AND supplier_id = ?', [$result['internal_documents'][1]['id'], $this->supplierId]);
+        self::assertSame('posted', $bonus['status']);
+        self::assertSame(['331:credit:300.00', '342.000:debit:300.00'], $this->entryLines((int) $bonus['journal_entry_id']));
+        self::assertCount(6, $this->items());
+        self::assertSame([], array_values(array_filter(array_column($this->items(), 'side'), static fn (string $s): bool => $s === 'receivable')));
+        // Hrubé mzdy 30 000 + bonus 300 - srážky 6 480 = čisté mzdy k úhradě 23 820.
+        self::assertSame('23820.00', $this->balance('331'));
+    }
+
+    /**
      * Rámec 504 vyžaduje činnost na nákladech. PAMICA ji nezná: mzdové náklady interního
      * dokladu i závazků dostanou hlavní činnost, jinak by načtení skončilo na povinné dimenzi.
      */

@@ -10,8 +10,9 @@ namespace MyInvoice\Service\Import\PamicaPosting;
  * přijatých a vydaných faktur, který z něj nesmí založit přijaté faktury.
  *
  * PAMICA vyváží zaúčtování mezd pro POHODU jako STORMWARE dataPack s `application="PAMICA"`:
- * interní doklad (`int:intDoc`) s mzdovými náklady a ostatní závazky
- * (`inv:invoice` s typem `commitment`). Detektor čte jen hlavičku kořene a hledá tyto
+ * interní doklad (`int:intDoc`) s mzdovými náklady, ostatní závazky
+ * (`inv:invoice` s typem `commitment`) a případně pohledávky z mezd (`receivable`,
+ * typicky daňový bonus). Detektor čte jen hlavičku kořene a hledá tyto
  * elementy, soubor neparsuje; úplnou kontrolu dělá až {@see PamicaPostingParser}.
  */
 final class PamicaPostingFormat
@@ -31,14 +32,14 @@ final class PamicaPostingFormat
         return preg_match('/\bapplication\s*=\s*(["\'])\s*PAMICA\s*\1/i', $m[1]) === 1;
     }
 
-    /** dataPack z PAMICY s interním dokladem nebo ostatním závazkem = zaúčtování mezd. */
+    /** dataPack z PAMICY s interním dokladem, ostatním závazkem nebo pohledávkou = zaúčtování mezd. */
     public static function isPayrollPosting(string $bytes): bool
     {
         if (!self::isPamicaDataPack($bytes)) {
             return false;
         }
         return preg_match('/<(?:[A-Za-z_][\w.-]*:)?intDoc[\s>]/', $bytes) === 1
-            || preg_match('/<(?:[A-Za-z_][\w.-]*:)?invoiceType>\s*commitment\s*</', $bytes) === 1;
+            || preg_match('/<(?:[A-Za-z_][\w.-]*:)?invoiceType>\s*(?:commitment|receivable)\s*</', $bytes) === 1;
     }
 
     private static function withoutBom(string $bytes): string

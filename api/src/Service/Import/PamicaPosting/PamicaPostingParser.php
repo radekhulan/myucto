@@ -17,6 +17,15 @@ use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
  *    symboly, splatností a účtem pro platební příkaz. Předkontace `BEZ…` (např. BEZ331000)
  *    znamená „bez zaúčtování": závazek už vznikl interním dokladem (331 Dal) a eviduje se
  *    jen k úhradě; účet za předponou je účet, na kterém závazek leží.
+ *  - pohledávky (`inv:invoice` typu `receivable`) se zaúčtováním, typicky daňový bonus
+ *    převyšující zálohu na daň (MD 342 / Dal 331), se převedou na interní doklad se
+ *    zdrojem `receivable`. Účet 342 bývá v osnově pasivní a ostatní pohledávku nenese;
+ *    POHODA i převod z ní účtují bonus stejně, zápisem MD 342 / Dal 331.
+ *
+ * Položky `lst:createAccountingDoubleEntry` jen deklarují předkontace, které má POHODA
+ * založit (agenda závazků, pohledávek, interních dokladů). Účty dokladů nesou samotné doklady,
+ * deklarace se proto jen ověří; přeplatek daně (MD 342 = Dal 342 v agendě závazků) si parser
+ * zapamatuje, aby jeho zápornou položku závazku poznal.
  *
  * Předkontace je v exportu PAMICY buď přímo dvojice účtů „MD/Dal" ve tvaru STORMWARE
  * (šest číslic, např. 524000/336001), nebo zkratka předkontace POHODY (7Int, 4Oz), když
@@ -125,7 +134,7 @@ final class PamicaPostingParser
             }
             if ($doc === null) continue;
             if ($doc->namespaceURI === self::NS_LST && $doc->localName === 'createAccountingDoubleEntry') {
-                $this->readTaxOffsetAccounts($xp, $doc, $itemId);
+                $this->readAccountingDeclarations($xp, $doc, $itemId);
                 continue;
             }
             $documents[] = [$itemId, $doc];
@@ -139,6 +148,10 @@ final class PamicaPostingParser
         foreach ($documents as [$itemId, $doc]) {
             if ($doc->namespaceURI === self::NS_INT && $doc->localName === 'intDoc') {
                 $parsed = $this->internalDocument($xp, $doc, $itemId);
+                $internal[] = $parsed;
+            } elseif ($doc->namespaceURI === self::NS_INV && $doc->localName === 'invoice'
+                && $this->invoiceType($xp, $doc) === 'receivable') {
+                $parsed = $this->receivable($xp, $doc, $itemId);
                 $internal[] = $parsed;
             } elseif ($doc->namespaceURI === self::NS_INV && $doc->localName === 'invoice') {
                 $parsed = $this->commitment($xp, $doc, $itemId, $items->length === 1);
@@ -194,23 +207,31 @@ final class PamicaPostingParser
         ];
     }
 
-    private function readTaxOffsetAccounts(\DOMXPath $xp, \DOMElement $doc, string $itemId): void
+    /**
+     * Deklarace předkontací (`lst:createAccounting`), které PAMICA přikládá pro POHODU.
+     * Přijme každou deklaraci s účty MD a Dal bez ohledu na agendu (závazky, pohledávky,
+     * interní doklady); neznámý prvek nebo deklarace bez účtů export odmítne.
+     */
+    private function readAccountingDeclarations(\DOMXPath $xp, \DOMElement $doc, string $itemId): void
     {
         $declarations = $xp->query('*', $doc);
         if ($declarations === false || $declarations->length === 0) {
-            throw new PamicaPostingException('unsupported_document', "Položka {$itemId} neobsahuje předkontaci přeplatku daně.");
+            throw new PamicaPostingException('unsupported_document', "Položka {$itemId} neobsahuje žádnou předkontaci.");
         }
         foreach ($declarations as $declaration) {
             $debit = $declaration->getAttribute('debit');
+            $credit = $declaration->getAttribute('credit');
             if ($declaration->namespaceURI !== self::NS_LST || $declaration->localName !== 'createAccounting'
-                || $declaration->getAttribute('agenda') !== 'commitment'
-                || preg_match('/^342\d{0,6}$/D', $debit) !== 1
-                || $declaration->getAttribute('credit') !== $debit
-                || $declaration->getAttribute('code') !== $debit . '/' . $debit) {
+                || preg_match('/^\d{3,9}$/D', $debit) !== 1 || preg_match('/^\d{3,9}$/D', $credit) !== 1) {
                 throw new PamicaPostingException('unsupported_document',
                     "Položka {$itemId} obsahuje nepodporované založení předkontace.");
             }
-            $this->taxOffsetAccounts[$debit] = true;
+            // Přeplatek daně: předkontace se stejným účtem 342 na obou stranách v agendě závazků.
+            if ($declaration->getAttribute('agenda') === 'commitment' && $credit === $debit
+                && preg_match('/^342\d{0,6}$/D', $debit) === 1
+                && $declaration->getAttribute('code') === $debit . '/' . $debit) {
+                $this->taxOffsetAccounts[$debit] = true;
+            }
         }
     }
 
@@ -254,6 +275,70 @@ final class PamicaPostingParser
             'item_id' => $itemId,
             'sym_par' => $symPar,
             'title' => self::clip($title !== '' ? $title : 'Zaúčtování mezd ' . $symPar, 255),
+            'document_date' => $documentDate,
+            'accounting_date' => $accountingDate,
+            'lines' => $lines,
+            'amount' => self::sum($lines),
+        ];
+    }
+
+    private function invoiceType(\DOMXPath $xp, \DOMElement $doc): string
+    {
+        return $this->text($xp, 'inv:invoiceHeader/inv:invoiceType', $doc);
+    }
+
+    /**
+     * Pohledávka z mezd (typicky daňový bonus: MD 342 / Dal 331). Zaúčtuje se interním
+     * dokladem, protože účet pohledávky bývá pasivní účet daně, který ostatní pohledávku
+     * nenese, a úhradu od finančního úřadu stačí spárovat na tentýž účet. Položky bez
+     * zaúčtování (BEZ) ani bez předkontace pohledávka mít nesmí, účty musí být jednoznačné.
+     *
+     * @return array<string,mixed>
+     */
+    private function receivable(\DOMXPath $xp, \DOMElement $doc, string $itemId): array
+    {
+        $label = "Pohledávka {$itemId}";
+        $header = $this->first($xp, 'inv:invoiceHeader', $doc)
+            ?? throw new PamicaPostingException('invalid_document', "{$label} nemá hlavičku.");
+        [$symPar, $documentDate, $accountingDate] = $this->headerBasics($xp, $header, 'inv', $label);
+        $headerAccounting = $this->text($xp, 'inv:accounting/typ:ids', $header);
+        $title = $this->text($xp, 'inv:text', $header);
+        $lines = [];
+        foreach ($xp->query('inv:invoiceDetail/inv:invoiceItem', $doc) ?: [] as $row) {
+            if (!$row instanceof \DOMElement) continue;
+            $lines[] = $this->line($xp, $row, 'inv', $headerAccounting, $label, $title, 'receivable');
+        }
+        if ($lines === []) {
+            $amount = $this->summaryAmount($xp, $doc, 'inv:invoiceSummary')
+                ?? throw new PamicaPostingException('empty_document', "{$label} nemá položky ani částku.");
+            $lines[] = $this->accountLine($headerAccounting, $amount, $title, null, $label, 'receivable', $title);
+        }
+        $lines = array_values(array_filter($lines, static fn (array $l): bool => $l['amount'] !== 0.0));
+        foreach ($lines as $i => $line) {
+            if ($line['without_posting']) {
+                throw new PamicaPostingException('invalid_accounting',
+                    "{$label}, položka " . ($i + 1) . ': pohledávku bez zaúčtování (BEZ) import nepodporuje. Nastavte v PAMICE předkontaci MD/Dal a export zopakujte.');
+            }
+            if ($line['amount'] < 0) {
+                $lines[$i] = ['debit' => $line['credit'], 'credit' => $line['debit'], 'amount' => -$line['amount']] + $line;
+            }
+        }
+        if ($lines === []) {
+            throw new PamicaPostingException('empty_document', "{$label} nemá žádnou částku.");
+        }
+        if (count($lines) > self::MAX_LINES) {
+            throw new PamicaPostingException('too_many_lines', "{$label} má víc než " . self::MAX_LINES . ' položek.');
+        }
+        $details = array_values(array_unique(array_filter(array_column($lines, 'text'),
+            static fn (string $text): bool => $text !== '' && $text !== $title)));
+        // Jediná položka říká, co pohledávka je („Mzdy 2026/10, daňový bonus"), hlavička jen
+        // agendu („daň z příjmů"); interní doklad dostane přesnější text.
+        $documentTitle = count($details) === 1 ? $details[0] : ($title !== '' ? $title : 'Pohledávka z mezd ' . $symPar);
+        return [
+            'item_id' => $itemId,
+            'source' => 'receivable',
+            'sym_par' => $symPar,
+            'title' => self::clip($documentTitle, 255),
             'document_date' => $documentDate,
             'accounting_date' => $accountingDate,
             'lines' => $lines,
@@ -434,7 +519,7 @@ final class PamicaPostingParser
     }
 
     /** @return array<string,mixed> */
-    private function line(\DOMXPath $xp, \DOMElement $row, string $ns, string $headerAccounting, string $label, string $title = ''): array
+    private function line(\DOMXPath $xp, \DOMElement $row, string $ns, string $headerAccounting, string $label, string $title = '', ?string $usage = null): array
     {
         $quantity = $this->text($xp, $ns . ':quantity', $row);
         $qty = $quantity === '' ? 1.0 : self::number($quantity, $label);
@@ -446,7 +531,7 @@ final class PamicaPostingParser
         $accounting = $this->text($xp, $ns . ':accounting/typ:ids', $row);
         return $this->accountLine($accounting !== '' ? $accounting : $headerAccounting, $amount,
             $this->text($xp, $ns . ':text', $row), $this->text($xp, $ns . ':note', $row), $label,
-            $ns === 'int' ? 'internal' : 'commitment', $title);
+            $usage ?? ($ns === 'int' ? 'internal' : 'commitment'), $title);
     }
 
     /**
@@ -475,6 +560,12 @@ final class PamicaPostingParser
             }
             return $base + ['debit' => $m[1], 'credit' => $m[2], 'without_posting' => false, 'amount' => $amount];
         }
+        if ($accounting === '' && $usage === 'receivable') {
+            // Výchozí přiřazení prázdné předkontace platí pro interní doklady a závazky,
+            // pohledávce by dalo opačný smysl. Účty musí určit PAMICA.
+            throw new PamicaPostingException('invalid_accounting',
+                "{$label}: pohledávka nemá předkontaci. Nastavte ji v PAMICE (například 342000/331000 u daňového bonusu) a export zopakujte.");
+        }
         if ($accounting === '') {
             $code = $usage === 'internal' ? PamicaPostingCodeMap::EMPTY_INTERNAL : PamicaPostingCodeMap::EMPTY_COMMITMENT;
         } elseif (PamicaPostingCodeMap::isCode($accounting)) {
@@ -490,7 +581,8 @@ final class PamicaPostingParser
             return $base + ['debit' => $pair['debit'], 'credit' => $pair['credit'], 'without_posting' => false, 'amount' => $amount];
         }
         $entry = $this->unmapped[$key] ?? ['code' => $code, 'usage' => [], 'count' => 0, 'deduction' => true, 'samples' => []];
-        $entry['usage'][$usage] = true;
+        // Zkratka pohledávky se zaúčtuje interním dokladem, v přiřazení se tak i ukáže.
+        $entry['usage'][$usage === 'receivable' ? 'internal' : $usage] = true;
         $entry['count']++;
         $entry['deduction'] = $entry['deduction'] && $key === PamicaPostingCodeMap::EMPTY_COMMITMENT
             && preg_match('/\bsráž(?:ka|ky|ku|kou|ek)\b/iu', $text . ' ' . $title) === 1;

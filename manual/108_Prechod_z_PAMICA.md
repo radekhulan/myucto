@@ -1169,6 +1169,14 @@ vrátí vše zpět):
 - **Závazky bez zaúčtování** (čisté mzdy) se jen potvrdí, vlastní zápis
   v deníku nemají a leží na účtu 331. Výplata z banky je pak zaúčtuje
   `331 / 221` a účet 331 se vyrovná.
+- **Daňový bonus**, který převyšuje zálohu na daň, vyveze PAMICA jako
+  pohledávku za finančním úřadem (předkontace například `342000/331000`).
+  MyÚčto ji zaúčtuje **samostatným interním dokladem** MD 342 / Dal 331,
+  ostatní pohledávka nevzniká, protože účet 342 je v osnově účtem pasiv.
+  Náhled to u pohledávky oznámí. Úhradu bonusu od finančního úřadu spárujte
+  z bankovního výpisu na tentýž účet 342. Pohledávka musí mít v PAMICE
+  předkontaci MD/Dal nebo zkratku. Bez předkontace nebo s předkontací `BEZ`
+  se nenačte.
 
 **Firma podle vyhlášky 504.** Neziskové organizace musí mít u nákladů
 a výnosů vyplněnou dimenzi **Činnost**. PAMICA činnost nezná, proto řádky
