@@ -6,7 +6,7 @@ import type {
   J6ConvertRequest, J6CurrentDraft, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6PeriodSummary, J6WithdrawRequest, J6DraftCollectionPage, J6DraftEnvelope, J6DraftOpenRequest,
   J6DraftResetRequest, J6DraftSourcePage, J6SourceFilter, J6AssessmentSourcePage, J6PinLegalProfileRequest, J6FrozenCalculationPage, J6FrozenKind, J6FrozenSourcePage,
   J6LinkRow, J6MemberRow, J6PatchRequest, J6PoolKind, J6PoolRow, J6PreviewKind, J6PreviewPage,
-  J6PreviewReceipt, J6ReceiptCandidatePage, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary,
+  J6PreviewReceipt, J6ReceiptCandidateFacts, J6ReceiptCandidatePage, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary,
   J6TaxActivity, J6TaxDecision, J6TaxFundingLink, J6TaxPool, J6Proposal, J6ResolveProposalsRequest, J6RestoreKind, J6RestorePage, J6RestorePreview, J6RestorePreviewRequest, J6RestoreRequest,
 } from './nonprofitTaxJ6Types'
 
@@ -71,7 +71,11 @@ export const nonprofitTaxJ6Api = {
   draftSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT, filter: J6SourceFilter = {}) => api.get<J6DraftSourcePage>(`${draft(period, id)}/source`, { ...options(supplier), params: { ...sourceFilter(filter), ...params(after, limit) } }).then(r => r.data),
   /** Podklad potvrzeného posouzení s kontextem dokladů (interní routa plochy; veřejná `frozenSource` zůstává). */
   /** Řádky přijetí, které smí odkazovat rozhodnutí k řádku podkladu `sourceId`; `title` = titul rozhodnutí (`gift` zapne kontroly daru). */
-  receiptCandidates: (supplier: number, period: number, id: number, sourceId: string, title?: string, after?: string | null, limit = PAGE_LIMIT) => api.get<J6ReceiptCandidatePage>(`${draft(period, id)}/receipt-candidates`, { ...options(supplier), params: { source_id: sourceId, ...(title ? { title } : {}), ...params(after, limit) } }).then(r => r.data),
+  receiptCandidates: (supplier: number, period: number, id: number, sourceId: string, title?: string, facts: J6ReceiptCandidateFacts = {}, after?: string | null, limit = PAGE_LIMIT) => api.get<J6ReceiptCandidatePage>(`${draft(period, id)}/receipt-candidates`, { ...options(supplier), params: {
+    source_id: sourceId, ...(title ? { title } : {}),
+    ...(facts.claim_exemption !== undefined ? { claim_exemption: String(facts.claim_exemption) } : {}),
+    ...(facts.asset_purpose !== undefined ? { asset_purpose: String(facts.asset_purpose) } : {}),
+    ...params(after, limit) } }).then(r => r.data),
   assessmentSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT, filter: Omit<J6SourceFilter, 'decided'> = {}) => api.get<J6AssessmentSourcePage>(`${base(period)}/assessments/${id}/source`, { ...options(supplier), params: { ...sourceFilter(filter), ...params(after, limit) } }).then(r => r.data),
   decisions: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6DecisionRow>(supplier, period, id, 'decisions', after, limit),
   activities: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6ActivityRow>(supplier, period, id, 'activities', after, limit),

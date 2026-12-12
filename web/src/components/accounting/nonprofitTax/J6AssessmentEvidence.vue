@@ -84,11 +84,11 @@ onMounted(() => {
       <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.status.' + summary.status) }} · {{ summary.reason }}</p>
     </div>
     <J6PreviewTables v-if="summary.summary" kind="result" :rows="[]" :summary="summary.summary" summary-only />
-    <nav class="flex overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
-      <button v-for="kind in (['source', 'decision', 'result', 'coverage', 'usage'] as const)" :key="kind" type="button" :data-test="'evidence-tab-' + kind"
-        class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm" :class="section === kind ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-800'"
-        :aria-current="section === kind ? 'page' : undefined" @click="select(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
-    </nav>
+    <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
+      <button v-for="kind in (['source', 'decision', 'result', 'coverage', 'usage'] as const)" :key="kind" type="button" role="tab" :aria-selected="section === kind" :data-test="'evidence-tab-' + kind"
+        class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition"
+        :class="section === kind ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="select(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
+    </div>
     <J6SourceTable v-if="section === 'source'" :supplier-id="supplierId" :period-id="periodId" :assessment-id="assessmentId" :as-of="asOf" @failed="(value: unknown) => emit('failed', value)" />
     <template v-else>
       <J6PreviewTables :kind="section" :rows="rows" :activity-kinds="activityKinds" :lines="lines" :assessments="assessments" />

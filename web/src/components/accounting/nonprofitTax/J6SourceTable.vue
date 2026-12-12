@@ -6,7 +6,9 @@ import { accountingApi, type ChartAccount } from '@/api/accounting'
 import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6SourceFilter, J6SourceFinding, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { journalEntryLink, journalSourceLink } from '@/utils/journalSourceLink'
@@ -72,7 +74,8 @@ const accountCode = computed({
 })
 // Podklady J6 jsou výsledkové řádky (třídy 5 a 6) a fondy (účty 91x); řádek může nést i syntetický účet bez analytiky.
 const accountChoices = computed(() => accounts.value.filter(account => /^(5|6|91)/.test(account.account_code))
-  .sort((a, b) => a.account_code.localeCompare(b.account_code)))
+  .sort((a, b) => a.account_code.localeCompare(b.account_code))
+  .map(account => ({ value: account.account_code, label: `${account.account_code} ${account.name}` })))
 /** Nabídka filtru: aktivní druhy a právě filtrovaný, i když je mezitím vyřazený. */
 const activityChoices = computed(() => activityKinds.value.filter(kind => kind.is_active || kind.id === filter.value.activity_kind_id))
 const chips = computed<FilterChip[]>(() => {
@@ -176,6 +179,8 @@ function decisionText(view: J6SourceView): string {
   const regime = regimeLabel(t, te, view.decision.final_regime)
   return [titleLabel(t, te, view.decision.title), regime].filter(Boolean).join(' · ')
 }
+/** Prázdnou stránku způsobil filtr (a server už dál nehledá): nabídnout jeho zrušení. */
+const emptyFiltered = computed(() => chips.value.length > 0 && !after.value)
 const emptyText = computed(() => t(after.value ? 'nonprofitTaxJ6.source.continueSearch' : (chips.value.length ? 'nonprofitTaxJ6.source.noMatch' : 'nonprofitTaxJ6.empty')))
 
 // Filtr z URL (zpět v prohlížeči, odkaz): převzít, jen když se liší od zobrazeného.
@@ -206,10 +211,9 @@ onMounted(() => {
     </div>
     <FilterBar :active-count="chips.length" :chips="chips" @clear="clearFilter" @clear-all="setFilter({})">
       <label class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.source.account') }}
-        <select :value="accountCode" data-test="source-filter-account" :class="formInput" class="mt-1 h-9 min-w-[10rem]" @change="accountCode = ($event.target as HTMLSelectElement).value">
-          <option value="">{{ t('nonprofitTaxJ6.source.all') }}</option>
-          <option v-for="account in accountChoices" :key="account.id" :value="account.account_code">{{ account.account_code }} {{ account.name }}</option>
-        </select>
+        <SearchableSelect :model-value="accountCode || null" :options="accountChoices" data-test="source-filter-account" class="mt-1 min-w-[14rem]"
+          :placeholder="t('nonprofitTaxJ6.source.all')" :aria-label="t('nonprofitTaxJ6.source.account')" :no-results-label="t('common.no_results')"
+          :clear-label="t('nonprofitTaxJ6.clearChoice')" @update:model-value="value => { accountCode = value ?? '' }" />
       </label>
       <label class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.source.kind') }}
         <select :value="filter.kind ?? ''" data-test="source-filter-kind" :class="formInput" class="mt-1 h-9" @change="setFilter({ ...filter, kind: (($event.target as HTMLSelectElement).value || undefined) as J6SourceRow['kind'] | undefined })">
@@ -260,7 +264,8 @@ onMounted(() => {
           </RouterLink>
         </div>
       </article>
-      <p v-if="!views.length && !loading" class="text-sm text-neutral-600">{{ emptyText }}</p>
+      <EmptyState v-if="!views.length && !loading" data-test="source-empty" :variant="emptyFiltered ? 'filtered' : 'empty'" :icon="after ? 'search' : undefined" :title="emptyText"
+        :cta="emptyFiltered ? t('common.empty_state.clear_filters') : undefined" dense boxed @action="setFilter({})" />
     </div>
 
     <div class="hidden md:block overflow-x-auto rounded-lg border border-neutral-200 bg-surface shadow-sm">
@@ -312,9 +317,8 @@ onMounted(() => {
               </div>
             </td>
           </tr>
-          <tr v-if="!views.length && !loading">
-            <td class="px-3 py-3 text-sm text-neutral-600" colspan="7">{{ emptyText }}</td>
-          </tr>
+          <EmptyState v-if="!views.length && !loading" data-test="source-empty" :colspan="7" :variant="emptyFiltered ? 'filtered' : 'empty'" :icon="after ? 'search' : undefined" :title="emptyText"
+            :cta="emptyFiltered ? t('common.empty_state.clear_filters') : undefined" dense @action="setFilter({})" />
         </tbody>
       </table>
     </div>

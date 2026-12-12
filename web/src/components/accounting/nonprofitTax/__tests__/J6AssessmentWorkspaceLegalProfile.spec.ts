@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   restorePreview: vi.fn(), restorePreviewPage: vi.fn(), restore: vi.fn(), proposals: vi.fn(), resolveProposals: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
@@ -20,6 +22,18 @@ const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)">
 const ActionBar = {
   props: ['actions'],
   template: '<div><button v-for="a in actions.filter((x) => x.show !== false)" :key="a.key" type="button" :data-action="a.key" :disabled="a.disabled" @click="a.run()">{{ a.label }}</button></div>',
+}
+
+// Potvrzovací dialog aplikace (ConfirmDialog) bez Modalu: zpráva, varianta a obě tlačítka přímo ve stromu komponenty.
+const ConfirmDialog = {
+  props: ['title', 'message', 'confirmLabel', 'variant', 'busy'],
+  emits: ['confirm', 'cancel'],
+  template: '<div data-dialog :data-variant="variant" :data-title="title"><p data-test="confirm-message">{{ message }}</p>'
+    + '<button type="button" data-test="confirm-ok" :disabled="busy" @click="$emit(\'confirm\')">{{ confirmLabel }}</button>'
+    + '<button type="button" data-test="confirm-cancel" @click="$emit(\'cancel\')">cancel</button></div>',
+}
+async function approve(w: ReturnType<typeof render>) {
+  await w.get('[data-dialog] [data-test=confirm-ok]').trigger('click')
 }
 
 const period = { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' }
@@ -48,7 +62,7 @@ function restorePreview() {
 function render(canManage = true) {
   return mount(J6AssessmentWorkspace, {
     props: { supplierId: 1, periodId: 7, canManage, reloadKey: 0 },
-    global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } },
+    global: { stubs: { RouterLink, ActionBar, ConfirmDialog, J6SourceFindings: true } },
   })
 }
 
@@ -101,7 +115,6 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const none = restorePreview()
     none.counts = { ...none.counts, review: 0, proposals: 0 }
     api.restorePreview.mockResolvedValueOnce(none).mockResolvedValueOnce(restorePreview())
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const w = render()
     await flushPromises()
     await w.get('[data-test=legal-profile-restore]').trigger('click')
@@ -110,14 +123,17 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
 
     expect(w.get('[data-test=restore-proposals-note]').text()).toBe('nonprofitTaxJ6.restore.proposalsNone')
     await w.get('[data-test=restore-apply]').trigger('click')
-    expect(confirm).toHaveBeenLastCalledWith('nonprofitTaxJ6.restore.confirmAll')
+    expect(w.get('[data-dialog] [data-test=confirm-message]').text()).toBe('nonprofitTaxJ6.restore.confirmAll')
+    await w.get('[data-dialog] [data-test=confirm-cancel]').trigger('click')
+    expect(w.find('[data-dialog]').exists()).toBe(false)
     expect(api.restore).not.toHaveBeenCalled()
 
     await w.findAll('button').find(button => button.text() === 'nonprofitTaxJ6.restore.refresh')!.trigger('click')
     await flushPromises()
     expect(w.get('[data-test=restore-proposals-note]').text()).toBe('nonprofitTaxJ6.restore.proposalsNote {"count":1}')
     await w.get('[data-test=restore-apply]').trigger('click')
-    expect(confirm).toHaveBeenLastCalledWith('nonprofitTaxJ6.restore.confirm {"count":1}')
+    expect(w.get('[data-dialog] [data-test=confirm-message]').text()).toBe('nonprofitTaxJ6.restore.confirm {"count":1}')
+    expect(api.restore).not.toHaveBeenCalled()
   })
 
   it('warns about a different posture, blocks the preview and restores the draft without sending a posture', async () => {
@@ -125,7 +141,6 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.currentDraft.mockResolvedValue(envelope(conflict, 'broad_vpp'))
     api.restorePreview.mockResolvedValue(restorePreview())
     api.restore.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
 
@@ -142,8 +157,11 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect(w.findAll('[data-test=restore-class]').map(item => item.text())).toEqual([
       expect.stringContaining('nonprofitTaxJ6.restore.classes.carried'), expect.stringContaining('nonprofitTaxJ6.restore.classes.review')])
     await w.get('[data-test=restore-apply]').trigger('click')
+    expect(api.restore).not.toHaveBeenCalled()
+    await approve(w)
     await flushPromises()
     expect(api.restore).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, plan_hash: 'c'.repeat(64) })
+    expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.restore.done')
     expect(api.resetDraft).not.toHaveBeenCalled()
     expect(w.find('[data-test=restore-panel]').exists()).toBe(false)
     expect((w.get('[data-test=profile-kind]').element as HTMLSelectElement).value).toBe('narrow_vpp')
@@ -180,7 +198,12 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.openDraft.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } })))
     const w = render()
     await flushPromises()
-    await w.get('input[type=checkbox]').setValue(true)
+    // Ruční metoda je přepínač aplikace (ToggleSwitch), ne nativní checkbox.
+    const toggle = w.get('[data-test=manual-method]')
+    expect(toggle.attributes('role')).toBe('switch')
+    expect(toggle.attributes('aria-label')).toBe('nonprofitTaxJ6.manualMethod')
+    await toggle.trigger('click')
+    expect(w.get('[data-test=manual-method]').attributes('aria-checked')).toBe('true')
     expect((w.get('[data-test=profile-kind]').element as HTMLSelectElement).value).toBe('documented')
     expect((w.get('[data-test=entity-kind]').element as HTMLInputElement).value).toBe('nonprofitTaxJ6.profiles.narrow_vpp')
     const areas = w.findAll('textarea').filter(a => a.attributes('data-test') !== 'profile-evidence')
@@ -229,7 +252,6 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.proposals.mockResolvedValue({ draft: pending.draft, rows: [{ record_kind: 'decision', record_key: 'line:5', candidate_key: 'line:5',
       reason: 'changed', payload: { title: 'business' }, detail: { row: null, title: 'business' }, created_revision: 3 }], after: null })
     api.resolveProposals.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
 
@@ -237,7 +259,11 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect(w.get('[data-action=restore]').attributes('disabled')).toBeDefined()
     expect(w.findAll('[data-test=carry-proposal]')).toHaveLength(1)
     await w.get('[data-test=carry-proposal-apply]').trigger('click')
+    expect(w.get('[data-dialog]').attributes('data-variant')).toBe('success')
+    expect(api.resolveProposals).not.toHaveBeenCalled()
+    await approve(w)
     await flushPromises()
+    expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.proposals.applied {"count":1}')
     expect(api.resolveProposals).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, apply: [{ record_kind: 'decision', record_key: 'line:5' }], dismiss: [] })
     expect(w.find('[data-test=carry-proposals]').exists()).toBe(false)
     expect(w.get('[data-action=preview]').attributes('disabled')).toBeUndefined()
@@ -281,15 +307,16 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.currentDraft.mockResolvedValue(conflict)
     api.restorePreview.mockResolvedValue(restorePreview())
     api.restore.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_restore_plan_changed', message: 'Česká hláška serveru.' } } } })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     await w.get('[data-test=legal-profile-restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     await w.get('[data-test=restore-apply]').trigger('click')
+    await approve(w)
     await flushPromises()
     expect(w.get('[role=alert]').text()).toBe('nonprofitTaxJ6.errors.nonprofit_tax_restore_plan_changed')
+    expect(toast.success).not.toHaveBeenCalled()
     expect(w.find('[data-test=restore-apply]').exists()).toBe(false)
     expect(w.find('[data-test=restore-preview]').exists()).toBe(true)
   })
@@ -299,13 +326,13 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.restorePreview.mockResolvedValue(restorePreview())
     let finish: (value: J6DraftEnvelope) => void = () => {}
     api.restore.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     await w.get('[data-test=legal-profile-restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     await w.get('[data-test=restore-apply]').trigger('click')
+    await approve(w)
     expect(w.get('[data-action=reset]').attributes('disabled')).toBeDefined()
     finish(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
     await flushPromises()
@@ -381,11 +408,14 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     rows[0] = { record_kind: 'pool', record_key: 'revenue|line:9', candidate_key: 'revenue|line:9', reason: 'pool_member_changed', payload: {}, detail: { row: null }, created_revision: 3 }
     api.proposals.mockResolvedValue({ draft: pending.draft, rows, after: null })
     api.resolveProposals.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     expect(w.findAll('[data-test=carry-proposal-label]')[0]!.text()).toContain('nonprofitTaxJ6.restore.poolLabel')
     await w.get('[data-test=carry-proposal-dismiss-page]').trigger('click')
+    // Zahození je nevratné: dialog v nebezpečné barvě a s počtem zahazovaných návrhů.
+    expect(w.get('[data-dialog]').attributes('data-variant')).toBe('danger')
+    expect(w.get('[data-dialog] [data-test=confirm-message]').text()).toBe('nonprofitTaxJ6.proposals.dismissConfirm {"count":500}')
+    await approve(w)
     await flushPromises()
     expect(api.resolveProposals.mock.calls[0]![3].dismiss).toHaveLength(500)
   })
@@ -455,8 +485,9 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect((w.get('[data-test=profile-kind]').element as HTMLSelectElement).value).toBe('narrow_vpp')
     expect((w.get('[data-test=profile-evidence]').element as HTMLTextAreaElement).value).toBe('')
     // Přepnutí metody tam a zpět ani nové načtení téhož konceptu výběr nezmění.
-    await w.get('input[type=checkbox]').setValue(true)
-    await w.get('input[type=checkbox]').setValue(false)
+    await w.get('[data-test=manual-method]').trigger('click')
+    await w.get('[data-test=manual-method]').trigger('click')
+    expect(w.get('[data-test=manual-method]').attributes('aria-checked')).toBe('false')
     await w.setProps({ reloadKey: 1 })
     await flushPromises()
     expect((w.get('[data-test=profile-kind]').element as HTMLSelectElement).value).toBe('narrow_vpp')
@@ -466,11 +497,11 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.currentDraft.mockResolvedValueOnce(envelope(status({ state: 'none' })))
       .mockResolvedValueOnce(envelope(status({ state: 'conflict', current })))
     api.resetDraft.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_legal_profile_mismatch', message: 'x' } } } })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     await w.get('[data-test=profile-kind]').setValue('broad_vpp')
     await w.get('[data-action=reset]').trigger('click')
+    await approve(w)
     await flushPromises()
     expect(w.get('[data-test=profile-kind]').attributes('disabled')).toBeDefined()
     expect((w.get('[data-test=profile-kind]').element as HTMLSelectElement).value).toBe('narrow_vpp')
@@ -522,12 +553,12 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve }))
     api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_legal_profile_conflict', message: 'x' } } } })
     api.resetDraft.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     await w.get('[data-action=reset]').trigger('click')
+    await approve(w)
     await flushPromises()
     resolveRefresh(envelope(status({ state: 'conflict', current }), 'narrow_vpp', 3))
     await flushPromises()
@@ -555,11 +586,11 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.currentDraft.mockResolvedValueOnce(envelope(status({ state: 'none' })))
       .mockResolvedValueOnce(envelope(status({ state: 'conflict', current }), 'narrow_vpp', 4))
     api.resetDraft.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_legal_profile_mismatch', message: 'Synthetic mismatch.' } } } })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     await w.get('[data-test=profile-kind]').setValue('broad_vpp')
     await w.get('[data-action=reset]').trigger('click')
+    await approve(w)
     await flushPromises()
     expect(w.text()).toContain('nonprofitTaxJ6.stale')
     expect(w.find('[role=alert]').exists()).toBe(false)
@@ -658,11 +689,20 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     let resolveReset: (value: unknown) => void = () => {}
     api.currentDraft.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } })))
     api.resetDraft.mockImplementation(() => new Promise((resolve) => { resolveReset = resolve }))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     await w.get('[data-action=reset]').trigger('click')
+    // „Začít znovu“ zahodí rozpracovaná data: potvrzuje se nebezpečnou akcí v dialogu aplikace.
+    const dialog = w.get('[data-dialog]')
+    expect(dialog.attributes('data-variant')).toBe('danger')
+    expect(dialog.attributes('data-title')).toBe('nonprofitTaxJ6.resetTitle')
+    expect(dialog.get('[data-test=confirm-message]').text()).toBe('nonprofitTaxJ6.resetWarning')
+    expect(api.resetDraft).not.toHaveBeenCalled()
+    await approve(w)
     expect(w.get('[data-action=reset]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-dialog] [data-test=confirm-ok]').attributes('disabled')).toBeDefined()
+    // Druhé potvrzení během běžícího resetu nic neodešle (tlačítko i akce jsou zablokované).
+    await w.get('[data-dialog] [data-test=confirm-ok]').trigger('click')
     await w.get('[data-action=reset]').trigger('click')
     expect(api.resetDraft).toHaveBeenCalledTimes(1)
     resolveReset(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
@@ -674,13 +714,13 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
       .mockRejectedValueOnce({ response: { status: 503, data: { error: { code: 'unavailable', message: 'down' } } } })
     api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_legal_profile_conflict', message: 'x' } } } })
     api.resetDraft.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const w = render()
     await flushPromises()
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     expect(w.find('[role=alert]').exists()).toBe(true)
     await w.get('[data-action=reset]').trigger('click')
+    await approve(w)
     await flushPromises()
     expect(api.resetDraft).toHaveBeenCalled()
     expect(w.find('[role=alert]').exists()).toBe(false)
@@ -814,7 +854,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
       legal_profile: status({ svj_module: true }) })
     const w = render()
     await flushPromises()
-    await w.get('[data-test=manual-method]').setValue(true)
+    await w.get('[data-test=manual-method]').trigger('click')
     await w.get('[data-test=profile-kind]').setValue('')
     await w.setProps({ reloadKey: 1 })
     await flushPromises()

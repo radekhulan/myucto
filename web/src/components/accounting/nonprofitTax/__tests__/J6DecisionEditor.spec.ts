@@ -1,0 +1,535 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import type { J6DecisionSchema, J6DecisionTitleFields, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import J6DecisionEditor from '../J6DecisionEditor.vue'
+import J6ReceiptPicker from '../J6ReceiptPicker.vue'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+
+const mocks = vi.hoisted(() => ({ patchDecisions: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), receiptCandidates: vi.fn() }))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, te: () => false, locale: ref('cs') }) }))
+// Boční panel aplikace teleportuje obsah mimo komponentu; v testu stačí jeho sloty.
+vi.mock('@/components/ui/Drawer.vue', () => ({ default: defineComponent({
+  props: ['title', 'subtitle', 'widthClass'], emits: ['close'],
+  setup: (_, { slots }) => () => h('div', { 'data-test': 'drawer' }, [slots.default?.(), slots.footer?.()]),
+}) }))
+
+const text = { required: true, allowed: true, type: 'text' as const }
+const off = { required: false, allowed: false, type: 'text' as const }
+const revenueTop = { evidence: text, legal_basis: off, cohort: { required: false, allowed: true, type: 'text' as const, control: 'cohort' as const },
+  deductible_cents: { ...off, type: 'cents' as const }, final_regime: { ...off, type: 'enum' as const }, final_method: { ...off, type: 'enum' as const } }
+const gift: J6DecisionTitleFields = { top: revenueTop, facts: [
+  { key: 'claim_exemption', type: 'boolean', required: true },
+  { key: 'qualifying_purpose', type: 'boolean', required: true, requires: { claim_exemption: true }, values: [true] },
+  { key: 'election_evidence', type: 'text', required: true, requires: { claim_exemption: true } },
+  { key: 'income_treatment', type: 'enum', required: true, requires: { claim_exemption: false }, values: ['nonbusiness_activity', 'separate_taxable_income'] },
+  { key: 'income_attribution_evidence', type: 'text', required: true, requires: { claim_exemption: false } },
+] }
+const cost: J6DecisionTitleFields = { facts: [], top: { ...revenueTop, legal_basis: text, deductible_cents: { required: true, allowed: true, type: 'cents' } } }
+const kindSchema = (titles: string[], fields: Record<string, J6DecisionTitleFields>) => ({ titles, title_fields: fields })
+const schema = {
+  revenue: kindSchema(['membership', 'gift'], { gift, membership: { top: revenueTop, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true },
+    { key: 'public_budget', type: 'boolean', required: false }] } }),
+  fund_release: kindSchema([], {}), expense: kindSchema(['cost', 'excluded_cost'], { cost,
+    excluded_cost: { facts: [], top: { ...cost.top, deductible_cents: { required: true, allowed: true, type: 'cents', values: [0] } } } }),
+  receipt: kindSchema([], {}), fund_decrease: kindSchema([], {}),
+  svj_owner: { ...kindSchema([], {}), by_legal_basis: {} },
+} as J6DecisionSchema
+
+function sourceRow(extra: Partial<J6SourceRow> = {}): J6SourceRow {
+  return { id: 'line:5', account_code: '684100', date: '2026-03-01', kind: 'revenue', amount_cents: 120000, activity: null, activity_kind_id: 77,
+    tax_regime: null, mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: { line_id: 5, type: 'journal', id: null },
+    source_type: 'journal', source_id: null, allocation: null, module_facts: [], ...extra } as J6SourceRow
+}
+const draft = { id: 11, revision_no: 4 }
+function render(row: J6SourceRow | null = sourceRow(), payload: Record<string, unknown> | null = null, extra: Record<string, unknown> = {}) {
+  return mount(J6DecisionEditor, { props: { supplierId: 22, periodId: 7, draft, schema, editable: true, busy: false, error: '',
+    target: { source_id: row?.id ?? 'line:5', payload, view: row ? { row, entry: null, activityKind: null, decisionKind: { decision_kind: row.kind } } : null }, ...extra } as never })
+}
+const field = (wrapper: ReturnType<typeof render>, name: string) => wrapper.find(`[data-test="${name}"]`)
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  mocks.activities.mockResolvedValue({ rows: [{ activity_kind_id: '77', payload: { evidence: 'x', cohorts: { members: 'Member prices', public: 'List' } }, record_hash: 'h' }], after: null })
+  mocks.patchDecisions.mockResolvedValue({ draft: { ...draft, revision_no: 5 } })
+})
+
+describe('J6DecisionEditor', () => {
+  it('offers the server titles as a choice instead of a free code field', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const options = field(wrapper, 'decision-title').findAll('option').map(option => option.attributes('value'))
+    expect(options).toEqual(['', 'membership', 'gift'])
+  })
+
+  it('shows only the facts the chosen title and earlier answers require', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    expect(field(wrapper, 'fact-claim_exemption').exists()).toBe(true)
+    expect(field(wrapper, 'fact-election_evidence').exists()).toBe(false)
+    expect(field(wrapper, 'fact-income_treatment').exists()).toBe(false)
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    expect(field(wrapper, 'fact-election_evidence').exists()).toBe(true)
+    // Schéma připouští u zákonného účelu jen „ano“.
+    expect(field(wrapper, 'fact-qualifying_purpose').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'true'])
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    expect(field(wrapper, 'fact-election_evidence').exists()).toBe(false)
+    expect(field(wrapper, 'fact-income_treatment').exists()).toBe(true)
+  })
+
+  it('marks every missing required field instead of saving, then saves typed facts only for the active fields', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(field(wrapper, 'decision-title').element.closest('label')!.textContent).toContain('nonprofitTaxJ6.decisionNeedsTitle')
+    await field(wrapper, 'decision-title').setValue('gift')
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    for (const name of ['fact-income_treatment', 'fact-income_attribution_evidence', 'decision-evidence']) {
+      expect(field(wrapper, name).attributes('aria-invalid'), name).toBe('true')
+    }
+    await field(wrapper, 'fact-income_treatment').setValue('separate_taxable_income')
+    await field(wrapper, 'fact-income_attribution_evidence').setValue('Synthetic attribution')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic deed of gift')
+    await field(wrapper, 'decision-cohort').setValue('members')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).toHaveBeenCalledWith(22, 7, 11, { expected_revision: 4, deletes: [], upserts: [{ source_id: 'line:5', payload: {
+      title: 'gift', evidence: 'Synthetic deed of gift', final_regime: '', final_method: '', cohort: 'members',
+      facts: { claim_exemption: false, income_treatment: 'separate_taxable_income', income_attribution_evidence: 'Synthetic attribution' } } }] })
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+  })
+
+  it('says which required field is missing next to the field and clears the message once the field changes', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const note = (name: string) => field(wrapper, name).element.closest('label')!.querySelector('[data-test="field-note-error"]')?.textContent ?? ''
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(note('decision-title')).toBe('nonprofitTaxJ6.decisionNeedsTitle')
+    expect(field(wrapper, 'decision-title').attributes('aria-invalid')).toBe('true')
+    await field(wrapper, 'decision-title').setValue('membership')
+    expect(note('decision-title')).toBe('')
+    expect(field(wrapper, 'decision-title').attributes('aria-invalid')).toBeUndefined()
+    await field(wrapper, 'decision-save').trigger('click')
+    for (const name of ['decision-evidence', 'fact-qualifying_membership']) {
+      expect(note(name), name).toBe('nonprofitTaxJ6.fieldRequired')
+      expect(field(wrapper, name).attributes('aria-invalid'), name).toBe('true')
+    }
+    // Nepovinné pole hlášku nedostane.
+    expect(field(wrapper, 'decision-cohort').attributes('aria-invalid')).toBeUndefined()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await field(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+    expect(note('decision-evidence')).toBe('')
+    await field(wrapper, 'fact-qualifying_membership').setValue('true')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).toHaveBeenCalledTimes(1)
+    // Zaneprázdnění se uvolní dřív, než plocha po uložení editor zavře.
+    expect(wrapper.emitted('busy')).toEqual([[true], [false]])
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+  })
+
+  it('does not send an answer whose condition no longer holds', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    await field(wrapper, 'fact-election_evidence').setValue('Synthetic election')
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-income_treatment').setValue('nonbusiness_activity')
+    await field(wrapper, 'fact-income_attribution_evidence').setValue('Synthetic attribution')
+    await field(wrapper, 'decision-evidence').setValue('E')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload.facts).toEqual({
+      claim_exemption: false, income_treatment: 'nonbusiness_activity', income_attribution_evidence: 'Synthetic attribution' })
+  })
+
+  it('drops stored facts that the new title no longer reads', async () => {
+    const wrapper = render(sourceRow(), { title: 'gift', evidence: 'E', facts: { claim_exemption: true, qualifying_purpose: true, election_evidence: 'X' } })
+    await flushPromises()
+    expect((field(wrapper, 'fact-election_evidence').element as HTMLTextAreaElement).value).toBe('X')
+    await field(wrapper, 'decision-title').setValue('membership')
+    await field(wrapper, 'fact-qualifying_membership').setValue('true')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload.facts).toEqual({ qualifying_membership: true })
+    // Nevyplněné nepovinné pole se neposílá (prázdná volba ano/ne by se jinak uložila jako „ne“).
+    expect(field(wrapper, 'fact-public_budget').exists()).toBe(true)
+  })
+
+  it('requires the legal basis and deductible part of a cost and fixes it at zero where the schema allows only zero', async () => {
+    const wrapper = render(sourceRow({ kind: 'expense', amount_cents: -50000 }))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('cost')
+    await field(wrapper, 'decision-evidence').setValue('Invoice')
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(field(wrapper, 'decision-legal-basis').attributes('aria-invalid')).toBe('true')
+    expect(field(wrapper, 'decision-deductible').attributes('aria-invalid')).toBe('true')
+    await field(wrapper, 'decision-title').setValue('excluded_cost')
+    expect((field(wrapper, 'decision-deductible').element as HTMLInputElement).readOnly).toBe(true)
+    await field(wrapper, 'decision-legal-basis').setValue('§ 25')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload).toMatchObject({ title: 'excluded_cost', deductible_cents: 0, legal_basis: '§ 25' })
+  })
+
+  it('takes the decision branch from the server, not from the row kind', async () => {
+    const wrapper = mount(J6DecisionEditor, { props: { supplierId: 22, periodId: 7, draft, schema, editable: true, busy: false, error: '',
+      target: { source_id: 'line:5', payload: null, view: { row: sourceRow(), entry: null, activityKind: null, decisionKind: { decision_kind: 'expense' } } } } as never })
+    await flushPromises()
+    expect(field(wrapper, 'decision-title').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'cost', 'excluded_cost'])
+  })
+
+  it('offers only the title fixed by the legal basis of an owner payment and none for an unsupported basis', async () => {
+    const svj = { ...schema, svj_owner: { titles: ['svj_service_payment', 'svj_management_payment'], by_legal_basis: {},
+      title_fields: { svj_service_payment: { facts: [], top: revenueTop } } } } as J6DecisionSchema
+    const view = (fixed: string | null) => ({ row: sourceRow(), entry: null, activityKind: null, decisionKind: { decision_kind: 'svj_owner' as const, decision_title_fixed: fixed } })
+    const wrapper = mount(J6DecisionEditor, { props: { supplierId: 22, periodId: 7, draft, schema: svj, editable: true, busy: false, error: '',
+      target: { source_id: 'line:5', payload: null, view: view('svj_service_payment') } } as never })
+    await flushPromises()
+    expect((field(wrapper, 'decision-title').element as HTMLSelectElement).value).toBe('svj_service_payment')
+    expect(field(wrapper, 'decision-title').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ target: { source_id: 'line:5', payload: null, view: view(null) } } as never)
+    await flushPromises()
+    expect(field(wrapper, 'decision-title').findAll('option').map(option => option.attributes('value'))).toEqual([''])
+  })
+
+  it('asks for the taxpayer posture when the draft has no schema yet', async () => {
+    const wrapper = render(sourceRow(), null, { schema: null })
+    await flushPromises()
+    expect(field(wrapper, 'decision-schema-missing').exists()).toBe(true)
+    expect(field(wrapper, 'decision-title').exists()).toBe(false)
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeDefined()
+  })
+
+  it('loads a row outside the loaded source page before allowing save', async () => {
+    let resolve: (value: unknown) => void = () => {}
+    mocks.draftSource.mockReturnValueOnce(new Promise(done => { resolve = done }))
+    const wrapper = render(null, { title: 'membership', evidence: 'E', facts: { qualifying_membership: true } })
+    await flushPromises()
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 1, { source_id: 'line:5' })
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeDefined()
+    resolve({ rows: [sourceRow()], after: null, entries: {}, activity_kinds: {}, decision_kinds: { 'line:5': { decision_kind: 'revenue' } } })
+    await flushPromises()
+    expect((field(wrapper, 'decision-title').element as HTMLSelectElement).value).toBe('membership')
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeUndefined()
+  })
+})
+
+// Větve schématu zúčtování fondu, přijetí a úbytku fondu ve tvaru NonprofitTaxDecisionSchema::fields (úzký VPP, metoda pravidel).
+const noCohort = { ...revenueTop, cohort: { ...revenueTop.cohort, allowed: false } }
+const receiptRef = (required: boolean, requires?: Record<string, string>) =>
+  ({ key: 'receipt', type: 'receipt' as const, required, control: 'receipt' as const, ...(requires ? { requires } : {}) })
+const fundSchema = {
+  ...schema,
+  fund_release: kindSchema(['other_taxable', 'gift'], {
+    other_taxable: { top: noCohort, facts: [receiptRef(true, { 'source.fund_release.mode': 'manual' })] },
+    gift: { top: noCohort, facts: [receiptRef(true),
+      { key: 'claim_exemption', type: 'boolean', required: true },
+      { key: 'asset_purpose', type: 'boolean', required: true, requires: { claim_exemption: false } },
+      { key: 'income_treatment', type: 'enum', required: false, requires: { claim_exemption: false, asset_purpose: true }, values: ['nonbusiness_activity', 'separate_taxable_income'] }] },
+  }),
+  receipt: kindSchema(['gift', 'not_income'], { gift, not_income: { top: noCohort, facts: [] } }),
+  fund_decrease: kindSchema(['gift_given', 'gift_returned', 'other_use'], {
+    gift_given: { top: noCohort, facts: [receiptRef(false)] },
+    gift_returned: { top: noCohort, facts: [receiptRef(true)] },
+    other_use: { top: noCohort, facts: [receiptRef(false)] },
+  }),
+} as J6DecisionSchema
+// Ruční (doložená) metoda: konečný režim a způsob zdanění nabízí schéma podle větve řádku.
+const regimes = { required: true, allowed: true, type: 'enum' as const, values: ['subject', 'exempt', 'out_of_scope'] }
+const documented = (methods: string[]) => ({ ...noCohort, legal_basis: text, final_regime: regimes,
+  final_method: { required: true, allowed: true, type: 'enum' as const, values: methods } })
+const manualSchema = {
+  ...fundSchema,
+  fund_release: kindSchema(['other_taxable'], { other_taxable: { top: documented(['return', 'final_withholding', 'none']), facts: [
+    receiptRef(true, { 'source.fund_release.mode': 'manual' }),
+    { key: 'gross_interest_cents', type: 'cents', required: true, requires: { final_method: 'final_withholding' } },
+    { key: 'withholding_cents', type: 'cents', required: true, requires: { final_method: 'final_withholding' } }] } }),
+  receipt: kindSchema(['gift', 'not_income'], { gift: { top: documented(['none', 'unbooked_addition', 'deferred']), facts: [
+    { key: 'claim_exemption', type: 'boolean', required: true },
+    { key: 'election_evidence', type: 'text', required: true, requires: { claim_exemption: true } },
+    { key: 'income_treatment', type: 'enum', required: true, requires: { claim_exemption: false, final_regime: 'out_of_scope' }, values: ['nonbusiness_activity'] }] },
+  not_income: { top: { ...documented(['none']), final_regime: { ...regimes, values: ['out_of_scope'] } }, facts: [] } }),
+} as J6DecisionSchema
+
+const capitalRelease = () => sourceRow({ id: 'line:1', account_code: '648', fund_release: { mode: 'capital', capital_source_id: 5, event_id: 9,
+  operation: 'release', receipt_line_id: 40, cost_line_id: 41 } } as Partial<J6SourceRow>)
+const manualRelease = (reversal: boolean, id = 'line:1') => sourceRow({ id, account_code: '648',
+  fund_release: { mode: 'manual', fund_line_id: 77, prior_period_reversal: reversal } } as Partial<J6SourceRow>)
+type Kind = 'revenue' | 'fund_release' | 'expense' | 'receipt' | 'fund_decrease'
+function renderKind(kind: Kind, row: J6SourceRow | null, payload: Record<string, unknown> | null = null, extra: Record<string, unknown> = {}, sourceId?: string) {
+  return mount(J6DecisionEditor, { props: { supplierId: 22, periodId: 7, draft, schema: fundSchema, editable: true, busy: false, error: '',
+    target: { source_id: sourceId ?? row?.id ?? 'line:81', payload, view: row ? { row, entry: null, activityKind: null, decisionKind: { decision_kind: kind } } : null },
+    ...extra } as never, attachTo: document.body })
+}
+function candidate(line: number) {
+  return { id: `line:${line}`, line_id: line, date: '2026-03-01', entry_id: 900 + line, document_no: `PD-${line}`, description: 'Synthetic gift',
+    partner: null, account_id: 91, account_code: '911100', account_name: 'Fond darů', amount_cents: 50000, period_id: 6, fiscal_year: 2026,
+    confirmed: true, decided_in_draft: false, needs_treatment_evidence: false, receipt_title: 'gift', receipt_claim_exemption: false,
+    from_profit: false, remaining_cents: 40000 }
+}
+function receiptSelect(wrapper: ReturnType<typeof mount>) {
+  return wrapper.getComponent(J6ReceiptPicker).getComponent(SearchableSelect)
+}
+async function chooseReceipt(wrapper: ReturnType<typeof mount>, line: number) {
+  await wrapper.get('[data-test="receipt-line"] input').trigger('focus')
+  const option = wrapper.findAll('[data-test="receipt-line"] [role=option]').find(item => item.text().startsWith(`PD-${line} `))
+  expect(option, `PD-${line}`).toBeDefined()
+  await option!.trigger('click')
+}
+const savedPayload = (call = 0) => mocks.patchDecisions.mock.calls[call]![3].upserts[0].payload
+const options = (wrapper: ReturnType<typeof mount>, name: string) => wrapper.get(`[data-test="${name}"]`).findAll('option').map(option => option.attributes('value'))
+const note = (wrapper: ReturnType<typeof mount>, name: string) => wrapper.get(`[data-test="${name}"]`).element.closest('label')!.querySelector('[data-test="field-note-error"]')?.textContent ?? ''
+
+describe('J6DecisionEditor deductible part', () => {
+  it.each([
+    [10000, '37,25', 3725],
+    [-10000, '-37.25', -3725],
+    [10000, '0', 0],
+  ])('saves signed deductible cents for expense %s from %s', async (amount, input, expected) => {
+    const wrapper = renderKind('expense', sourceRow({ kind: 'expense', amount_cents: amount }))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('cost')
+    await field(wrapper, 'decision-legal-basis').setValue('§ 24')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic invoice')
+    await field(wrapper, 'decision-deductible').setValue(input)
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toMatchObject({ title: 'cost', deductible_cents: expected })
+  })
+
+  it('identifies the deductible field for blank, malformed, excessive and wrong-sign amounts', async () => {
+    const wrapper = renderKind('expense', sourceRow({ kind: 'expense', amount_cents: 10000 }))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('cost')
+    await field(wrapper, 'decision-legal-basis').setValue('§ 24')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic invoice')
+    for (const [value, error] of [['', 'deductibleRequired'], ['3,123', 'deductibleInvalid'], ['101', 'deductibleRange'], ['-10', 'deductibleRange']] as const) {
+      await field(wrapper, 'decision-deductible').setValue(value)
+      await field(wrapper, 'decision-save').trigger('click')
+      expect(note(wrapper, 'decision-deductible'), value).toBe(`nonprofitTaxJ6.${error}`)
+      expect(field(wrapper, 'decision-deductible').attributes('aria-invalid'), value).toBe('true')
+    }
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+  })
+
+  it.each([[true, 'cost'], [false, 'excluded_cost']])('saves explicit zero for an expense with mandatory exclusion %s and title %s', async (excluded, title) => {
+    const wrapper = renderKind('expense', sourceRow({ kind: 'expense', amount_cents: 10000, mandatory_non_deductible: excluded }))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue(title)
+    await field(wrapper, 'decision-legal-basis').setValue('§ 25')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic invoice')
+    const input = field(wrapper, 'decision-deductible').element as HTMLInputElement
+    expect([input.readOnly, input.value]).toEqual([true, '0.00'])
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload().deductible_cents).toBe(0)
+  })
+})
+
+describe('J6DecisionEditor fund rows', () => {
+  beforeEach(() => {
+    mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40), candidate(77)], after: null })
+  })
+
+  it('links a capital fund release to its receipt line from the fund module and locks it', async () => {
+    const wrapper = renderKind('fund_release', capitalRelease())
+    await flushPromises()
+    expect(field(wrapper, 'receipt-hint').exists()).toBe(true)
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:1', 'gift', {}, null)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptLine')
+    const line = receiptSelect(wrapper).props() as Record<string, unknown>
+    expect([line['modelValue'], line['disabled']]).toEqual(['40', true])
+    // Konečný režim zúčtování daru určí pravidla z přijetí; editor ho nenabízí.
+    expect(field(wrapper, 'decision-final_method').exists()).toBe(false)
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toMatchObject({ title: 'gift', facts: { claim_exemption: true, receipt: { line_id: 40 } } })
+  })
+
+  it('requires the fund line of a manual release for another title and sends no receipt-year test result for it', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(true))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('other_taxable')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    await flushPromises()
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundLine')
+    expect(field(wrapper, 'receipt-regime').exists()).toBe(false)
+    expect(field(wrapper, 'receipt-evidence').exists()).toBe(false)
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fieldRequired')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await chooseReceipt(wrapper, 40)
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload().facts).toEqual({ receipt: { line_id: 40 } })
+  })
+
+  it('asks for the receipt-year test of a gift release and for the reversed year when an asset gift release from an earlier year is reversed', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(true))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    await chooseReceipt(wrapper, 40)
+    // Storno daru mimo majetek: výsledek testu dál za rok přijetí.
+    expect(wrapper.text()).toMatch(/nonprofitTaxJ6\.receiptRegime(?!Subject|OutOfScope)/)
+    expect(wrapper.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
+    // Storno daru na majetek: pole i volba „zdaněno“ mluví o roce stornovaného zúčtování a „zdaněno“ se posílá výslovně.
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-asset_purpose').setValue('true')
+    // Nabídka řádků přijetí posoudí fakta rozhodnutí stejně jako potvrzení.
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { asset_purpose: true, claim_exemption: false }, null)
+    // Povinný výběr: zástupná volba bez hodnoty, kterou nejde vybrat.
+    expect(wrapper.get('[data-test="receipt-regime"] option[disabled]').attributes('value')).toBe('')
+    expect(options(wrapper, 'receipt-regime')).toEqual(['', 'subject', 'out_of_scope'])
+    expect(wrapper.text()).toMatch(/nonprofitTaxJ6\.reversedReleaseRegime(?!Subject)/)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.reversedReleaseRegimeSubject')
+    expect(wrapper.text()).not.toMatch(/nonprofitTaxJ6\.receiptRegime(?!OutOfScope)/)
+    await field(wrapper, 'receipt-regime').setValue('subject')
+    await field(wrapper, 'receipt-evidence').setValue('Synthetic taxed in release year')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload().facts).toEqual({ claim_exemption: false, asset_purpose: true,
+      receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in release year', regime: 'subject' } })
+    // Osvobozený dar: výsledek testu se neuvádí a dříve zvolené „zdaněno“ se vynuluje (neodešle se skrytě).
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    expect(wrapper.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
+    expect(wrapper.find('[data-test="receipt-regime"] option[disabled]').exists()).toBe(false)
+    expect((field(wrapper, 'receipt-regime').element as HTMLSelectElement).value).toBe('')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload(1).facts).toEqual({ claim_exemption: true, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in release year' } })
+  })
+
+  it('assesses a fund decrease with its own hint and a receipt reference required only for a returned gift', async () => {
+    const wrapper = renderKind('fund_decrease', sourceRow({ id: 'line:45', account_code: '911', kind: 'fund_decrease' as J6SourceRow['kind'] }))
+    await flushPromises()
+    expect(field(wrapper, 'fund-decrease-hint').exists()).toBe(true)
+    expect(field(wrapper, 'receipt-hint').exists()).toBe(false)
+    await field(wrapper, 'decision-title').setValue('other_use')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic use')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptLine')
+    // Režim úbytku určují pravidla; konečný režim ani způsob se neuvádí.
+    expect(field(wrapper, 'decision-final_method').exists()).toBe(false)
+    expect(field(wrapper, 'decision-final_regime').exists()).toBe(false)
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toMatchObject({ title: 'other_use' })
+    expect(savedPayload().facts).toEqual({})
+    await field(wrapper, 'decision-title').setValue('gift_returned')
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fieldRequired')
+    expect(mocks.patchDecisions).toHaveBeenCalledTimes(1)
+    await flushPromises()
+    await chooseReceipt(wrapper, 40)
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[1]![3].upserts[0]).toEqual({ source_id: 'line:45',
+      payload: expect.objectContaining({ title: 'gift_returned', facts: { receipt: { line_id: 40 } } }) })
+  })
+
+  it('offers no receipt line for a fund receipt and the final methods of its schema branch', async () => {
+    const receipt = sourceRow({ id: 'line:40', account_code: '911', kind: 'receipt' as J6SourceRow['kind'] })
+    const wrapper = renderKind('receipt', receipt, null, { schema: manualSchema })
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    expect(field(wrapper, 'receipt-line').exists()).toBe(false)
+    expect(options(wrapper, 'decision-final_method')).toEqual(['', 'none', 'unbooked_addition', 'deferred'])
+    const release = renderKind('fund_release', manualRelease(false), null, { schema: manualSchema })
+    await flushPromises()
+    await field(release, 'decision-title').setValue('other_taxable')
+    expect(options(release, 'decision-final_method')).toEqual(['', 'return', 'final_withholding', 'none'])
+  })
+
+  it('restores a stored receipt reference with documented treatment and keeps other facts flat', async () => {
+    const payload = { title: 'gift', evidence: 'Stored evidence', final_regime: '', final_method: '',
+      facts: { claim_exemption: false, asset_purpose: true, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in receipt year', regime: 'out_of_scope' } } }
+    const wrapper = renderKind('fund_release', manualRelease(false, 'line:81'), payload)
+    await flushPromises()
+    expect((field(wrapper, 'receipt-evidence').element as HTMLTextAreaElement).value).toBe('Synthetic taxed in receipt year')
+    expect((field(wrapper, 'receipt-regime').element as HTMLSelectElement).value).toBe('out_of_scope')
+    expect((receiptSelect(wrapper).props() as Record<string, unknown>)['modelValue']).toBe('40')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload })
+  })
+})
+
+describe('J6DecisionEditor row outside the loaded source page', () => {
+  beforeEach(() => {
+    mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40), candidate(77)], after: null })
+  })
+  const page = (rows: J6SourceRow[], after: string | null = null) => ({ rows, after, entries: {}, activity_kinds: {},
+    decision_kinds: Object.fromEntries(rows.map(row => [row.id, { decision_kind: row.fund_release ? 'fund_release' : row.kind }])) })
+
+  it('loads the source row of a decision and keeps its fund line for another title', async () => {
+    const payload = { title: 'other_taxable', evidence: 'Stored evidence', final_regime: '', final_method: '', facts: { receipt: { line_id: 77 } } }
+    mocks.draftSource.mockResolvedValue(page([manualRelease(false, 'line:81')]))
+    const wrapper = renderKind('fund_release', null, payload)
+    await flushPromises()
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 1, { source_id: 'line:81' })
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:81', 'other_taxable', {}, null)
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundLine')
+    expect((receiptSelect(wrapper).props() as Record<string, unknown>)['modelValue']).toBe('77')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload })
+  })
+
+  it('restores the stored deductible amount and checks its range against the loaded row', async () => {
+    const payload = { title: 'cost', evidence: 'Stored evidence', legal_basis: '§ 24', deductible_cents: -150 }
+    const expense = sourceRow({ id: 'line:81', kind: 'expense', amount_cents: -100 })
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, after: unknown) =>
+      Promise.resolve(after === 'scan-on' ? page([expense]) : page([], 'scan-on')))
+    const wrapper = renderKind('expense', null, payload)
+    await flushPromises()
+    // Prázdná stránka s kurzorem: hledání pokračuje, dokud řádek nenajde.
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, 'scan-on', 1, { source_id: 'line:81' })
+    expect((field(wrapper, 'decision-deductible').element as HTMLInputElement).value).toBe('-1.50')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    expect(note(wrapper, 'decision-deductible')).toBe('nonprofitTaxJ6.deductibleRange')
+  })
+
+  it('tells the decision row is missing from the draft source', async () => {
+    mocks.draftSource.mockResolvedValue(page([]))
+    const wrapper = renderKind('expense', null, { title: 'cost', evidence: 'Stored evidence', deductible_cents: -150 })
+    await flushPromises()
+    expect(field(wrapper, 'decision-source-missing').text()).toBe('nonprofitTaxJ6.decisionSourceMissing')
+  })
+
+  it('waits with saving until the row is loaded and keeps showing its stored fund line when the row is missing', async () => {
+    const payload = { title: 'other_taxable', evidence: 'Stored evidence', facts: { receipt: { line_id: 77 } } }
+    let finish: (value: unknown) => void = () => undefined
+    mocks.draftSource.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const wrapper = renderKind('fund_release', null, payload)
+    await flushPromises()
+    expect(field(wrapper, 'decision-source-loading').exists()).toBe(true)
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeDefined()
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    finish(page([]))
+    await flushPromises()
+    expect(field(wrapper, 'decision-source-missing').exists()).toBe(true)
+    expect(field(wrapper, 'receipt-line-stored').text()).toContain('nonprofitTaxJ6.source.lineLabel')
+    // Bez řádku podkladu editor nepozná větev schématu: uložení zůstane zakázané, uložené rozhodnutí se nepřepíše.
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeDefined()
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+  })
+})

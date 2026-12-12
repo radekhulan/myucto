@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import J6SourceTable from '../J6SourceTable.vue'
 
 const api = vi.hoisted(() => ({ draftSource: vi.fn(), assessmentSource: vi.fn() }))
@@ -9,6 +10,10 @@ const accounts = vi.hoisted(() => ({ listAccounts: vi.fn() }))
 const router = vi.hoisted(() => ({ replace: vi.fn(() => Promise.resolve()) }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
 vi.mock('@/api/accounting', () => ({ accountingApi: accounts }))
+/** SearchableSelect je generická komponenta: props('x') má v testu typ never, čte se proto přes objekt props(). */
+function selectProps(component: { props: () => unknown }): Record<string, unknown> {
+  return component.props() as Record<string, unknown>
+}
 const ACCOUNTS = [
   { id: 41, account_code: '602', name: 'Tržby z prodeje služeb', is_active: true, is_synthetic: false },
   { id: 42, account_code: '501', name: 'Spotřeba materiálu', is_active: true, is_synthetic: true },
@@ -99,9 +104,19 @@ describe('J6 source table', () => {
     await flushPromises()
     expect(router.replace).toHaveBeenLastCalledWith({ query: { period: '7', j6_kind: 'expense', j6_decided: 'no', j6_activity: '77' } })
     expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'expense', activity_kind_id: 77, decided: 'no' })
-    await w.get('[data-test=source-filter-account]').setValue('602')
+    // Účet se vybírá v našeptávači (SearchableSelect): hledání podle čísla i názvu, pak klik na položku.
+    const account = w.get('[data-test=source-filter-account] input')
+    await account.trigger('focus')
+    await account.setValue('602')
+    const options = w.findAll('[data-test=source-filter-account] [role=option]')
+    expect(options.map(option => option.text())).toHaveLength(1)
+    await options[0]!.trigger('click')
     await flushPromises()
     expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { account_id: 41, kind: 'expense', activity_kind_id: 77, decided: 'no' })
+    // Zrušení výběru účtu filtr účtu zruší.
+    w.getComponent(SearchableSelect).vm.$emit('update:modelValue', null)
+    await flushPromises()
+    expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'expense', activity_kind_id: 77, decided: 'no' })
   })
 
   it('continues an empty filtered page with the server cursor and restarts paging when the filter changes', async () => {
@@ -143,8 +158,8 @@ describe('J6 source table', () => {
     const w = render({ draftId: 11, editable: true, asOf: '2026-12-31' })
     await flushPromises()
     expect(accounts.listAccounts).toHaveBeenCalledWith({ asOf: '2026-12-31', supplierId: 1 })
-    const options = w.get('[data-test=source-filter-account]').findAll('option').map(option => option.attributes('value'))
-    expect(options).toEqual(['', '501', '602', '911'])
+    const options = (selectProps(w.getComponent(SearchableSelect))['options'] as { value: string }[]).map(option => option.value)
+    expect(options).toEqual(['501', '602', '911'])
   })
 
   it('ignores query changes of another route while kept alive in the background', async () => {

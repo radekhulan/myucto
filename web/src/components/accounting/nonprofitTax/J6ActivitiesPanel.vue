@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6ActivityRow, J6Draft, J6DraftEnvelope } from '@/api/nonprofitTaxJ6Types'
-import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import FieldNote from '@/components/ui/FieldNote.vue'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
+import { useToast } from '@/composables/useToast'
 import { activeKinds, activityKindLabel, loadActivityKinds } from './j6Labels'
 
 /**
@@ -15,10 +19,14 @@ import { activeKinds, activityKindLabel, loadActivityKinds } from './j6Labels'
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean }>()
 const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
 const { t } = useI18n()
+const toast = useToast()
+const cohortProblemId = useId()
 // Stránka nejvýš 100 (strop API); panel načte všechny stránky, aby výběr druhu znal uložený stav každého druhu.
 const PAGE_LIMIT = 100
 
 const rows = ref<J6ActivityRow[]>([])
+/** Seznam se aspoň jednou načetl: do té doby se prázdný stav neukazuje. */
+const loaded = ref(false)
 const kinds = ref<DimensionValue[]>([])
 const kindsLoaded = ref(false)
 /** Druh činnosti může mít víc cenových skupin (kohort); uložení posílá všechny, server celý záznam nahrazuje. */
@@ -43,6 +51,8 @@ const cohortProblem = computed(() => {
 })
 /** Výběr už doloženého druhu načte jeho uložený stav: uložení nahrazuje celý záznam, takže by jinak smazalo jeho skupiny. */
 function chooseKind(id: string) {
+  // Zrušený výběr druhu: formulář zůstane, jen bez druhu (uložení pak nejde).
+  if (!id) { form.value.activity_kind_id = ''; return }
   const stored = rows.value.find(row => row.activity_kind_id === id)
   if (stored) edit(stored)
   // Doložení a skupiny jiného druhu (uloženého i rozepsaného) se na nový druh nepřenesou; zůstane jen to, co se psalo před výběrem druhu.
@@ -67,13 +77,16 @@ async function load() {
       position = page.after !== position ? page.after : null
     } while (position)
     rows.value = all
+    loaded.value = true
   } catch (value) { if (current === ticket) emit('failed', value) }
 }
-async function mutate(run: () => Promise<J6DraftEnvelope>) {
+async function mutate(run: () => Promise<J6DraftEnvelope>, done?: string) {
   if (props.busy) return
   emit('busy', true)
   try {
-    emit('changed', await run())
+    const next = await run()
+    if (done) toast.success(done)
+    emit('changed', next)
   } catch (value) { emit('failed', value) }
   finally { emit('busy', false) }
 }
@@ -82,7 +95,7 @@ function save() {
   const cohorts = Object.fromEntries(form.value.cohorts.filter(cohort => cohort.key.trim()).map(cohort => [cohort.key.trim(), cohort.evidence.trim()]))
   const payload = { evidence: form.value.evidence.trim(), ...(Object.keys(cohorts).length ? { cohorts } : {}) }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ activity_kind_id: form.value.activity_kind_id, payload }], deletes: [] }
-  void mutate(() => nonprofitTaxJ6Api.patchActivities(props.supplierId, props.periodId, props.draft.id, body))
+  void mutate(() => nonprofitTaxJ6Api.patchActivities(props.supplierId, props.periodId, props.draft.id, body), t('nonprofitTaxJ6.activities.saved'))
 }
 function edit(row: J6ActivityRow) {
   form.value = { activity_kind_id: row.activity_kind_id, evidence: row.payload.evidence,
@@ -104,17 +117,18 @@ onMounted(() => {
   <section class="space-y-3" data-test="j6-activities">
     <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2">
       <label :class="formLabel">{{ t('nonprofitTaxJ6.activityKind') }}
-        <select :value="form.activity_kind_id" data-test="activity-kind" :class="formInput" class="mt-1" @change="chooseKind(($event.target as HTMLSelectElement).value)">
-          <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
-          <option v-for="choice in choices" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
-        </select>
+        <SearchableSelect :model-value="form.activity_kind_id || null" :options="choices" data-test="activity-kind" class="mt-1" :placeholder="t('nonprofitTaxJ6.choose')"
+          :aria-label="t('nonprofitTaxJ6.activityKind')" :no-results-label="t('common.no_results')" :clear-label="t('nonprofitTaxJ6.clearChoice')"
+          @update:model-value="value => chooseKind(value ?? '')" />
       </label>
       <p v-if="kindsLoaded && !activeKinds(kinds).length" data-test="activity-kinds-missing" class="text-sm text-warning-700 md:self-end">{{ t('nonprofitTaxJ6.activities.noKinds') }}</p>
       <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="form.evidence" data-test="activity-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
       <template v-for="(cohort, index) in form.cohorts" :key="index">
-        <label :class="formLabel">{{ t('nonprofitTaxJ6.cohort') }}<input v-model="cohort.key" data-test="activity-cohort" maxlength="64" :class="formInput" class="mt-1" /></label>
+        <label :class="formLabel">{{ t('nonprofitTaxJ6.cohort') }}<input v-model="cohort.key" data-test="activity-cohort" maxlength="64" :class="formInput" class="mt-1"
+          :aria-invalid="cohortProblem ? 'true' : undefined" :aria-describedby="cohortProblem ? cohortProblemId : undefined" /></label>
         <div class="flex items-end gap-2">
-          <label :class="formLabel" class="flex-1">{{ t('nonprofitTaxJ6.cohortEvidence') }}<textarea v-model="cohort.evidence" data-test="activity-cohort-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
+          <label :class="formLabel" class="flex-1">{{ t('nonprofitTaxJ6.cohortEvidence') }}<textarea v-model="cohort.evidence" data-test="activity-cohort-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1"
+            :aria-invalid="cohortProblem ? 'true' : undefined" :aria-describedby="cohortProblem ? cohortProblemId : undefined" /></label>
           <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :aria-label="t('nonprofitTaxJ6.activities.removeCohort')" data-test="activity-cohort-remove" @click="form.cohorts.splice(index, 1)">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>
           </button>
@@ -125,9 +139,9 @@ onMounted(() => {
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('nonprofitTaxJ6.activities.addCohort') }}
         </button>
       </div>
-      <p v-if="cohortProblem" data-test="activity-cohort-problem" class="text-sm text-danger-700 md:col-span-2">{{ t('nonprofitTaxJ6.activities.' + cohortProblem) }}</p>
+      <FieldNote :id="cohortProblemId" data-test="activity-cohort-problem" class="md:col-span-2" :error="cohortProblem ? t('nonprofitTaxJ6.activities.' + cohortProblem) : null" />
       <div class="md:col-span-2">
-        <button type="button" data-test="activity-save" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy || !form.activity_kind_id || !form.evidence.trim() || !!cohortProblem" @click="save">
+        <button type="button" data-test="activity-save" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || !form.activity_kind_id || !form.evidence.trim() || !!cohortProblem" @click="save">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}
         </button>
       </div>
@@ -145,6 +159,6 @@ onMounted(() => {
         </div>
       </div>
     </article>
-    <p v-if="!rows.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.activities.none') }}</p>
+    <EmptyState v-if="loaded && !rows.length" data-test="activities-empty" icon="tag" :title="t('nonprofitTaxJ6.activities.none')" :message="t('nonprofitTaxJ6.activities.noneHint')" dense boxed />
   </section>
 </template>

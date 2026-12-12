@@ -1,5 +1,5 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
-import type { J6ActivityKindRef, J6SourceEntryContext, J6SourceFilter, J6SourceRow, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
+import type { J6ActivityKindRef, J6DecisionKindRef, J6SourceEntryContext, J6SourceFilter, J6SourceRow, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
 
 /** Řádek podkladu s kontextem stránky, jak ho plocha ukazuje a předává výběrům (fond, vazba, rozhodnutí). */
 export interface J6SourceView {
@@ -9,6 +9,8 @@ export interface J6SourceView {
   activityKind: J6ActivityKindRef | null
   /** Rozhodnutí konceptu k řádku; undefined = stránka rozhodnutí nenese (zmrazený podklad). */
   decision?: J6TaxDecision | null
+  /** Větev schématu rozhodnutí podle serveru; undefined = stránka ji nenese. */
+  decisionKind?: J6DecisionKindRef
 }
 
 const SOURCE_KINDS: J6SourceRow['kind'][] = ['revenue', 'expense', 'receipt', 'fund_decrease']
@@ -25,7 +27,9 @@ export function sourceViews(page: {
   entries?: Record<string, J6SourceEntryContext> | []
   activity_kinds?: Record<string, J6ActivityKindRef> | []
   decisions?: Record<string, J6TaxDecision> | []
+  decision_kinds?: Record<string, J6DecisionKindRef> | []
 }): J6SourceView[] {
+  const decisionKinds = contextMap(page.decision_kinds)
   const entries = contextMap(page.entries)
   const kinds = contextMap(page.activity_kinds)
   const decisions = page.decisions === undefined ? null : contextMap(page.decisions)
@@ -34,6 +38,7 @@ export function sourceViews(page: {
     entry: entries[String(row.entry_id)] ?? null,
     activityKind: row.activity_kind_id !== null ? kinds[String(row.activity_kind_id)] ?? null : null,
     ...(decisions ? { decision: decisions[row.id] ?? null } : {}),
+    ...(decisionKinds[row.id] ? { decisionKind: decisionKinds[row.id] } : {}),
   }))
 }
 

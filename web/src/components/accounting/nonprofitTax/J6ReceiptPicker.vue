@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6ReceiptCandidate } from '@/api/nonprofitTaxJ6Types'
+import type { J6ReceiptCandidate, J6ReceiptCandidateFacts } from '@/api/nonprofitTaxJ6Types'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
-import { formInput, formLabel } from '@/components/ui/formStyles'
+import { formLabel } from '@/components/ui/formStyles'
 import { dateLabel, money } from './j6Labels'
 
 /**
@@ -20,6 +21,8 @@ const props = defineProps<{
   sourceId: string
   /** Titul rozhodnutí; `gift` omezí nabídku na přijetí daru. */
   title: string
+  /** Fakta rozhodnutí (volba osvobození, účel majetku): nabídka je posoudí stejně jako potvrzení. */
+  facts?: J6ReceiptCandidateFacts
   modelValue: string
   label: string
   /** Řádek přijetí určuje zdroj modulu fondů: výběr jen ukáže, který to je. */
@@ -35,20 +38,29 @@ const loading = ref(false)
 const loaded = ref(false)
 let ticket = 0
 
-const giftTitle = computed(() => props.title.trim() === 'gift' ? 'gift' : '')
 const selected = computed(() => candidates.value.find(row => String(row.line_id) === props.modelValue) ?? null)
 /** Uložený odkaz, který nabídka (zatím) nemá: buď je na další stránce, nebo už pravidlu nevyhovuje. */
 const unlisted = computed(() => props.modelValue !== '' && !selected.value)
 
+/** Hlavní řádek nabídky: doklad a popis; druhý řádek: datum, účet a zbývající částka. Hledá se i podle partnera. */
 function rowLabel(row: J6ReceiptCandidate): string {
+  return [row.document_no || row.account_code, row.description].filter(Boolean).join(' · ')
+}
+function rowSecondary(row: J6ReceiptCandidate): string {
   return [
-    row.document_no || row.account_code,
-    row.description,
     dateLabel(locale.value, row.date),
-    `${row.account_code} ${row.account_name}`,
+    [row.account_code, row.account_name].filter(Boolean).join(' '),
     t('nonprofitTaxJ6.receiptPicker.remaining', { amount: money(locale.value, row.remaining_cents) }),
   ].filter(Boolean).join(' · ')
 }
+/** Nabídka pro výběr; uložený řádek, který pravidlům už nevyhovuje, zůstane na konci, aby byl vidět. */
+const options = computed(() => {
+  const list = candidates.value.map(row => ({ value: String(row.line_id), label: rowLabel(row), secondary: rowSecondary(row),
+    keywords: [row.partner, row.account_code, row.account_name, String(row.line_id)].filter(Boolean).join(' ') }))
+  return unlisted.value && loaded.value && !after.value
+    ? [...list, { value: props.modelValue, label: t('nonprofitTaxJ6.receiptPicker.unlisted') }]
+    : list
+})
 
 async function load(cursor: string | null) {
   const mine = ++ticket
@@ -58,7 +70,7 @@ async function load(cursor: string | null) {
     const found: J6ReceiptCandidate[] = []
     // Stránka může přijít prázdná s neprázdným kurzorem (server posoudí omezený počet řádků deníku na volání).
     do {
-      const page = await nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId, giftTitle.value || undefined, next)
+      const page = await nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId, props.title.trim() || undefined, props.facts ?? {}, next)
       if (mine !== ticket) return
       found.push(...page.rows)
       next = page.after !== next ? page.after : null
@@ -73,12 +85,24 @@ async function load(cursor: string | null) {
   }
 }
 
-watch(() => [props.sourceId, giftTitle.value, props.draftId, props.draftRevision], () => {
+let typing: ReturnType<typeof setTimeout> | undefined
+function reload() {
   candidates.value = []
   after.value = null
   loaded.value = false
   void load(null)
+}
+// Titul a fakta se píšou do polí: nabídka se načte až po chvíli bez psaní, ne po každém znaku.
+watch(() => [props.title.trim(), JSON.stringify(props.facts ?? {})], () => {
+  clearTimeout(typing)
+  ticket++
+  typing = setTimeout(reload, 400)
+})
+watch(() => [props.sourceId, props.draftId, props.draftRevision], () => {
+  clearTimeout(typing)
+  reload()
 }, { immediate: true })
+onBeforeUnmount(() => clearTimeout(typing))
 // Uložený odkaz je na některé z dalších stránek: dočíst je, ať je vidět, který řádek to je.
 watch([unlisted, after, loading], () => {
   if (unlisted.value && after.value && !loading.value) void load(after.value)
@@ -88,16 +112,16 @@ watch([unlisted, after, loading], () => {
 <template>
   <div class="space-y-1">
     <label :class="formLabel">{{ label }}
-      <select :value="modelValue" data-test="receipt-line" :disabled="disabled || locked" :class="formInput" class="mt-1"
-        @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)">
-        <option value="">{{ t(loading && !loaded ? 'nonprofitTaxJ6.loading' : 'nonprofitTaxJ6.choose') }}</option>
-        <option v-for="row in candidates" :key="row.id" :value="String(row.line_id)">{{ rowLabel(row) }}</option>
-        <option v-if="unlisted && loaded && !after" :value="modelValue" data-test="receipt-line-unlisted">{{ t('nonprofitTaxJ6.receiptPicker.unlisted') }}</option>
-      </select>
+      <SearchableSelect :model-value="modelValue || null" :options="options" data-test="receipt-line" :disabled="disabled || locked" class="mt-1" wrap-options
+        :placeholder="t(loading && !loaded ? 'nonprofitTaxJ6.loading' : 'nonprofitTaxJ6.choose')" :aria-label="label"
+        :no-results-label="t('common.no_results')" :clear-label="t('nonprofitTaxJ6.clearChoice')"
+        :truncated="!!after" :truncated-label="t('nonprofitTaxJ6.receiptPicker.truncated')"
+        @update:model-value="value => emit('update:modelValue', value ?? '')" />
     </label>
     <p v-if="loaded && !candidates.length && !after" data-test="receipt-line-empty" class="text-sm text-warning-800">{{ t('nonprofitTaxJ6.receiptPicker.empty') }}</p>
     <p v-if="unlisted && loaded && !after" data-test="receipt-line-unlisted-hint" class="text-sm text-warning-800">{{ t('nonprofitTaxJ6.receiptPicker.unlistedHint') }}</p>
-    <p v-if="selected && giftTitle && !selected.confirmed" data-test="receipt-line-unconfirmed" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.receiptPicker.unconfirmed') }}</p>
+    <p v-if="selected?.needs_treatment_evidence" data-test="receipt-line-unconfirmed" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.receiptPicker.unconfirmed') }}</p>
+    <p v-if="selected?.decided_in_draft" data-test="receipt-line-draft" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.receiptPicker.decidedInDraft') }}</p>
     <p v-if="selected?.from_profit" data-test="receipt-line-profit" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.receiptPicker.fromProfit') }}</p>
     <button v-if="after && !locked" type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="receipt-line-more" :disabled="loading" @click="load(after)">
       <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.receiptPicker.more') }}

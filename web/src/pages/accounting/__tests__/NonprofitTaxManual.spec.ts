@@ -49,7 +49,7 @@ describe('documented manual J6 draft', () => {
     await flushPromises()
     await wrapper.get('[data-test="profile-kind"]').setValue('documented')
     await wrapper.get('[data-test="profile-evidence"]').setValue('Documented organization facts')
-    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-test="manual-method"]').trigger('click')
     const textareas = wrapper.findAll('textarea')
     await textareas[1]!.setValue('Applicable provisions')
     await textareas[2]!.setValue('Period-specific assessment')

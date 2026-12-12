@@ -4,8 +4,10 @@ import { useI18n } from 'vue-i18n'
 import { apiErrorCode } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6AssessmentHistoryPage, J6AssessmentSummary, J6DocumentFormat } from '@/api/nonprofitTaxJ6Types'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formLabel, formTextarea } from '@/components/ui/formStyles'
+import { useToast } from '@/composables/useToast'
 import J6AssessmentEvidence from './J6AssessmentEvidence.vue'
 import { money } from './j6Labels'
 
@@ -32,6 +34,7 @@ const emit = defineEmits<{
   failed: [error: unknown]
 }>()
 const { t, locale } = useI18n()
+const toast = useToast()
 const PAGE_LIMIT = 100
 
 const action = ref<{ kind: 'withdraw' | 'convert'; row: J6AssessmentSummary; key: string } | null>(null)
@@ -95,6 +98,7 @@ async function run() {
         expected_input_hash: current.row.source_input_hash ?? '', reason: reason.value.trim() })
     }
     action.value = null
+    toast.success(t(current.kind === 'withdraw' ? 'nonprofitTaxJ6.toast.withdrawn' : 'nonprofitTaxJ6.toast.converted'))
     emit('changed')
   } catch (value) { emit('failed', value) }
   finally { acting.value = false }
@@ -155,8 +159,8 @@ async function downloadExport(id: number) {
         </div>
       </div>
     </article>
-    <p v-if="!history.rows.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.noHistory') }}</p>
-    <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!back.length" @click="previous"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" data-test="history-next" :class="btnOutline('neutral')" :disabled="!history.after" @click="next"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
+    <EmptyState v-if="!history.rows.length" data-test="history-empty" icon="clock" :title="t('nonprofitTaxJ6.noHistory')" dense boxed />
+    <div class="flex flex-wrap gap-2"><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!back.length" @click="previous"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" data-test="history-next" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!history.after" @click="next"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
     <J6AssessmentEvidence v-if="selectedAssessment" :key="selectedAssessment" :supplier-id="supplierId" :period-id="periodId" :assessment-id="selectedAssessment" :as-of="asOf" @failed="value => emit('failed', value)" />
   </section>
 </template>

@@ -45019,11 +45019,11 @@
     "fundLine": "Fund line the release draws from",
     "receiptLine": "Fund receipt line of the gift",
     "receiptTreatmentEvidence": "Evidence of the gift treatment in the receipt year",
-    "receiptHint": "For a gift released from the fund enter title “gift” and the same facts claim_exemption and (for a non-exempt gift) asset_purpose as in the receipt year; other values are rejected. An exempt gift stays exempt, a gift taxed in the receipt year is not included again, and the release of a non-exempt asset gift is taxable revenue. The receipt line (or the opening balance line of the fund) is required; without a confirmed assessment of the receipt year, also document how the gift was treated then. Assess a fund that did not arise from a gift (profit allocation) with another title; for a manual 911/648 release still enter the fund line it is drawn from. If a gift of a narrow public benefit taxpayer was outside the scope of tax under the annual activity test in the year of receipt, choose that as the test result.",
-    "fundReceiptHint": "A fund receipt is assessed in the year of receipt. Title “gift” requires the fact claim_exemption (yes/no). An exempt gift also needs qualifying_purpose and election_evidence. A non-exempt gift needs asset_purpose (yes/no). A gift earmarked for acquiring tangible assets is not added in the receipt year and is taxed when released to revenue. Another non-exempt gift also needs income_treatment and income_attribution_evidence: separate_taxable_income is added to the accounting result (line 30), nonbusiness_activity (narrow public-benefit taxpayer, gift in non-business activity) enters the annual activity test by the activity kind on the fund line. Title “not_income” = an amount that is not income (e.g. a transfer of another own source).",
+    "receiptHint": "Assess a release of a gift from a fund with the title Gratuitous income (gift) and the same facts as in the year of receipt; other values are rejected. An exempt gift stays exempt, a gift taxed in the year of receipt is not included again and releasing a non-exempt gift for assets is taxable revenue. The receipt line (or opening fund balance) is required; without a confirmed assessment of the year of receipt, also document how the gift was treated then. Assess a fund not created from a gift (profit allocation) with another title and, for a manual release, state the fund line it draws from.",
+    "fundReceiptHint": "A receipt into a fund is assessed in the year of receipt. For a gift, decide whether to claim the exemption; an exempt gift requires a qualifying purpose and documentation of the election. A gift earmarked for tangible assets is not added in the year of receipt and is taxed when released to revenue; for another non-exempt gift decide whether it is separately taxable income or non-business income for the annual test. Use the title Not income for an amount that is not income (e.g. a transfer of another own resource).",
     "fundReceiptRow": "Fund receipt – assessed in the year of receipt, does not change the accounting result.",
     "fundDecreaseRow": "Fund decrease outside a release to revenue – assess what happened to the funds; it changes neither the accounting result nor the return.",
-    "fundDecreaseHint": "Assess the fund decrease with title “gift_given” (a gift given from the fund), “gift_returned” (a returned gift received) or “other_use” (other use – describe in the Evidence field what the fund was used for). For a return, enter the line of the gift received on the fund; for the other titles enter it if the fund came from a gift: the amount then reduces what can still be released from the receipt. Do not correct a wrongly posted receipt by a decrease; reverse the receipt instead.",
+    "fundDecreaseHint": "Assess a fund decrease with the title Gift given from the fund, Return of a received gift or Other use of the fund (describe the use in Evidence). For a return, state the gift receipt line; for other titles state it if the fund came from a gift: the amount then reduces what can still be drawn from the receipt. Do not correct a wrongly booked receipt with a decrease; reverse the receipt instead.",
     "fundReleaseCapital": "Fund release from the fund module, receipt on line {line}.",
     "fundReleaseCarried": "The fund module source is recorded on the fund opening balance, which only carries over a balance from an earlier period. Enter the original fund receipt of the same analytical account as the receipt line.",
     "fundReleaseManual": "Fund release by a manual entry, fund debit on line {line}.",
@@ -45282,7 +45282,8 @@
         "deferred": "taxation deferred to release",
         "unbooked_addition": "addition to the tax base outside the books"
       },
-      "needsSvj": "The enabled HOA module requires the HOA status: select it in the form (for the manual method as the organisation type)."
+      "needsSvj": "The enabled HOA module requires the HOA status: select it in the form (for the manual method as the organisation type).",
+      "done": "The draft is restored."
     },
     "proposals": {
       "title": "Carry-over proposals from restore ({count})",
@@ -45308,7 +45309,11 @@
         "pool_member_changed": "A pool member changed.",
         "link_endpoint_changed": "A side of the link changed."
       },
-      "applyShown": "Apply shown ({count})"
+      "applyShown": "Apply shown ({count})",
+      "applyTitle": "Apply carry-over proposals",
+      "dismissTitle": "Dismiss carry-over proposals",
+      "applied": "The proposal is applied. | {count} proposals are applied.",
+      "dismissed": "The proposal is dismissed. | {count} proposals are dismissed."
     },
     "workspaceTitle": "J6 tax assessment",
     "workspaceTitlePeriod": "J6 tax assessment – period {from} – {to}",
@@ -45370,7 +45375,13 @@
       "deductibleFunded": "Tax deductible part of the drawdown (CZK)",
       "pickPeriod": "Pick from period",
       "thisPeriod": "This period",
-      "priorMissing": "The selected period has no confirmed J6 assessment. Revenue from an earlier period can only be picked from the source of a confirmed assessment."
+      "priorMissing": "The selected period has no confirmed J6 assessment. Revenue from an earlier period can only be picked from the source of a confirmed assessment.",
+      "poolSaved": "The fund is saved.",
+      "linkSaved": "The use of funds is saved.",
+      "memberAdded": "The row is added to the fund.",
+      "noPoolsHint": "Create a fund by choosing its anchor, documenting it and saving.",
+      "noLinksHint": "Choose the revenue and the cost, enter the amount and the evidence.",
+      "noMembers": "The fund has no further rows yet."
     },
     "activities": {
       "noKinds": "The company has no active activity type in dimensions. Add one in Dimensions.",
@@ -45379,7 +45390,9 @@
       "removeCohort": "Remove activity group",
       "cohortKeyMissing": "An activity group with evidence needs a key.",
       "cohortKeyDuplicate": "Two activity groups share a key; each group needs its own.",
-      "cohortEvidenceMissing": "An activity group needs evidence (for example a price list or a resolution)."
+      "cohortEvidenceMissing": "An activity group needs evidence (for example a price list or a resolution).",
+      "saved": "The activity type is saved.",
+      "noneHint": "Choose an activity type, document it and save."
     },
     "previewColumns": {
       "date": "Date",
@@ -45443,7 +45456,36 @@
       "unlisted": "Saved line (no longer valid)",
       "unlistedHint": "The saved receipt line no longer meets the confirmation rules (different fund account, later date, used-up amount or reversal). Choose another line.",
       "unconfirmed": "No confirmed revision assessed this receipt. Document how the gift was treated in the year of receipt.",
-      "fromProfit": "The line comes from a profit allocation, not a gift."
+      "fromProfit": "The line comes from a profit allocation, not a gift.",
+      "decidedInDraft": "This draft assesses the receipt.",
+      "truncated": "Only some rows are shown. Load more with Load more rows."
+    },
+    "decisionNeedsSource": "First choose a source row with Assess on the Sources tab.",
+    "decisionNeedsTitle": "Fill in the legal title of the decision.",
+    "decisionNeedsEvidence": "Fill in the evidence supporting the decision.",
+    "decisionSaved": "Decision saved.",
+    "resetTitle": "Start the draft over",
+    "clearChoice": "Clear selection",
+    "noDecisions": "The draft has no decision yet.",
+    "noDecisionsHint": "Create a decision from a row on the Sources tab with Assess.",
+    "toast": {
+      "confirmed": "The assessment is confirmed.",
+      "withdrawn": "The assessment is withdrawn.",
+      "converted": "The assessment is converted to the new format."
+    },
+    "decisionNeedsProfile": "First choose the taxpayer posture: the application then offers the admissible legal titles and decisive facts.",
+    "fieldRequired": "Fill in this field.",
+    "legalBasisPlaceholder": "E.g. Section 25(1)(i) of the Income Taxes Act",
+    "evidencePlaceholder": "E.g. grant agreement no. …, board resolution of …",
+    "evidenceHint": "Evidence describes what supports the decision (contract, ruling, statutes). It stays in the assessment evidence.",
+    "cohortNone": "No price group",
+    "close": "Close",
+    "factFields": {
+      "asset_purpose": "Is the gift earmarked for acquiring tangible assets?"
+    },
+    "incomeTreatments": {
+      "nonbusiness_activity": "Non-business activity income (annual activity test)",
+      "separate_taxable_income": "Separately taxable income (added to the tax base)"
     }
   },
   "propertyPayments": {
@@ -47657,7 +47699,13 @@
       "public_investment_grant": "Public-budget investment grant",
       "public_operating_grant": "Public-budget operating grant",
       "rent": "Rent",
-      "withholding_interest_cost": "Public-benefit cost related to final-withholding interest"
+      "withholding_interest_cost": "Public-benefit cost related to final-withholding interest",
+      "gift_given": "Gift given from the fund",
+      "gift_returned": "Return of a received gift",
+      "other_use": "Other use of the fund",
+      "not_income": "Not income",
+      "svj_service_payment": "Owner payments for HOA services (Section 18(2)(f))",
+      "svj_management_payment": "Owner contributions to building and land management (Section 18(2)(f))"
     },
     "totals": {
       "accounting_result_cents": "Accounting result before tax",

@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope, J6DraftOpenRequest, J6RestoreKind, J6RestorePreview, J6RestoreRow } from '@/api/nonprofitTaxJ6Types'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { useToast } from '@/composables/useToast'
 import { j6FieldLabel, j6MethodLabel } from '@/utils/nonprofitTaxRestore'
 
 /**
@@ -16,6 +18,7 @@ import { j6FieldLabel, j6MethodLabel } from '@/utils/nonprofitTaxRestore'
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; body: () => J6DraftOpenRequest; disabled: boolean }>()
 const emit = defineEmits<{ restored: [envelope: J6DraftEnvelope]; close: []; failed: [error: unknown]; busy: [busy: boolean] }>()
 const { t, te, locale } = useI18n()
+const toast = useToast()
 
 const CLASSES: J6RestoreKind[] = ['blocking', 'carried', 'carried_result_changed', 'review', 'invalid', 'changed', 'vanished', 'unverified', 'new',
   'activity_carried', 'activity_vanished', 'pool_carried', 'pool_review', 'link_carried', 'link_review']
@@ -26,6 +29,8 @@ const expanded = ref<J6RestoreKind | null>(null)
 const rows = ref<J6RestoreRow[]>([])
 const nextPage = ref<number | null>(null)
 const loading = ref(false)
+/** Obnova čeká na potvrzení v dialogu. */
+const asking = ref(false)
 let ticket = 0
 
 const visible = computed(() => CLASSES.filter(kind => (preview.value?.counts[kind] ?? 0) > 0))
@@ -46,6 +51,7 @@ onBeforeUnmount(() => {
 function reset() {
   ++ticket
   loading.value = false
+  asking.value = false
   preview.value = null
   expanded.value = null
   rows.value = []
@@ -111,13 +117,19 @@ function page(kind: J6RestoreKind, pageNo: number) {
   })
 }
 function restore() {
+  if (!preview.value || props.disabled) return
+  asking.value = true
+}
+async function confirmRestore() {
   const plan = preview.value
-  if (!plan || props.disabled || !window.confirm(proposalCount.value > 0
-    ? t('nonprofitTaxJ6.restore.confirm', { count: proposalCount.value }) : t('nonprofitTaxJ6.restore.confirmAll'))) return
+  if (!plan || props.disabled || loading.value) return
   // Neúspěšná obnova starý náhled zneplatní (plán se změnil nebo koncept už je jiný).
-  return run(() => nonprofitTaxJ6Api.restore(props.supplierId, props.periodId, props.draft.id,
-    { expected_revision: props.draft.revision_no, plan_hash: plan.plan_hash, ...props.body() }), envelope => emit('restored', envelope),
-  () => { preview.value = null })
+  await run(() => nonprofitTaxJ6Api.restore(props.supplierId, props.periodId, props.draft.id,
+    { expected_revision: props.draft.revision_no, plan_hash: plan.plan_hash, ...props.body() }), (envelope) => {
+    toast.success(t('nonprofitTaxJ6.restore.done'))
+    emit('restored', envelope)
+  }, () => { preview.value = null })
+  asking.value = false
 }
 </script>
 
@@ -186,5 +198,8 @@ function restore() {
         </button>
       </div>
     </template>
+    <ConfirmDialog v-if="asking && preview" data-test="restore-dialog" :title="t('nonprofitTaxJ6.restore.title')"
+      :message="proposalCount > 0 ? t('nonprofitTaxJ6.restore.confirm', { count: proposalCount }) : t('nonprofitTaxJ6.restore.confirmAll')"
+      :confirm-label="t('nonprofitTaxJ6.restore.apply')" variant="warning" :busy="loading" @confirm="confirmRestore" @cancel="asking = false" />
   </section>
 </template>

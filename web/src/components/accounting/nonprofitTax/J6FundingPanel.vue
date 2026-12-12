@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope, J6LineContext, J6LinkRow, J6MemberRow, J6PoolKind, J6PoolRow, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
-import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import FieldNote from '@/components/ui/FieldNote.vue'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
+import { useToast } from '@/composables/useToast'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
 import J6SourceTable from './J6SourceTable.vue'
 import { journalLineLabel, money } from './j6Labels'
@@ -19,6 +22,8 @@ import { contextMap, type J6SourceView } from './j6SourceView'
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean; section: 'pools' | 'links'; asOf?: string | null }>()
 const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
 const { t, locale } = useI18n()
+const toast = useToast()
+const amountErrorId = useId()
 const lang = computed(() => locale.value)
 const PAGE_LIMIT = 100
 type PickTarget = 'anchor' | 'member' | 'source' | 'cost'
@@ -26,6 +31,8 @@ type PickTarget = 'anchor' | 'member' | 'source' | 'cost'
 const pools = ref<J6PoolRow[]>([])
 const links = ref<J6LinkRow[]>([])
 const after = ref<string | null>(null)
+/** Seznam fondů nebo vazeb se aspoň jednou načetl: do té doby se prázdný stav neukazuje. */
+const loaded = ref(false)
 const cursor = ref<string | null>(null)
 const back = ref<(string | null)[]>([])
 /** Řádky podkladu, které uživatel v této relaci vybral; z nich se skládá popis vybraného řádku. */
@@ -136,6 +143,7 @@ async function load(position: string | null) {
       after.value = page.after
     }
     cursor.value = position
+    loaded.value = true
   } catch (value) { if (current === ticket) emit('failed', value) }
 }
 async function next() {
@@ -148,12 +156,13 @@ async function previous() {
   if (position === undefined) return
   await load(position)
 }
-async function mutate(run: () => Promise<J6DraftEnvelope>, done?: () => void) {
+async function mutate(run: () => Promise<J6DraftEnvelope>, done?: () => void, notice?: string) {
   if (props.busy) return
   emit('busy', true)
   try {
     const next = await run()
     done?.()
+    if (notice) toast.success(notice)
     emit('changed', next)
   } catch (value) { emit('failed', value) }
   finally { emit('busy', false) }
@@ -176,7 +185,7 @@ function savePool() {
   }
   const payload = { evidence: poolDraft.value.evidence.trim(), ...(review ? { prior_period_review: review } : {}) }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ pool_kind: poolDraft.value.pool_kind, anchor: poolDraft.value.anchor, payload }], deletes: [] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingPools(props.supplierId, props.periodId, props.draft.id, body))
+  void mutate(() => nonprofitTaxJ6Api.patchFundingPools(props.supplierId, props.periodId, props.draft.id, body), undefined, t('nonprofitTaxJ6.funding.poolSaved'))
 }
 function editPool(row: J6PoolRow) {
   const review = row.payload.prior_period_review
@@ -199,7 +208,7 @@ function saveLink() {
   if (amount === null || deductible === null) { amountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
   const payload = { amount_cents: amount, evidence: linkDraft.value.evidence.trim(), deductible_funded_cents: deductible }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ source_id: linkDraft.value.source_id, cost_id: linkDraft.value.cost_id, payload }], deletes: [] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, props.draft.id, body))
+  void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, props.draft.id, body), undefined, t('nonprofitTaxJ6.funding.linkSaved'))
 }
 function deleteLink(row: J6LinkRow) {
   const body = { expected_revision: props.draft.revision_no, upserts: [], deletes: [{ source_id: row.source_id, cost_id: row.cost_id }] }
@@ -238,7 +247,8 @@ async function changeMember(id: string, remove = false) {
   const pool = memberPool.value
   if (!pool || !id || !props.editable) return
   await mutate(() => nonprofitTaxJ6Api.patchFundingMembers(props.supplierId, props.periodId, props.draft.id, pool.pool_kind, pool.anchor,
-    { expected_revision: props.draft.revision_no, upserts: remove ? [] : [id], deletes: remove ? [id] : [] }))
+    { expected_revision: props.draft.revision_no, upserts: remove ? [] : [id], deletes: remove ? [id] : [] }), undefined,
+  remove ? undefined : t('nonprofitTaxJ6.funding.memberAdded'))
 }
 
 // Nová revize konceptu (i po vlastní změně): seznamy znovu od začátku, vybrané řádky a jejich popisy zůstanou.
@@ -294,12 +304,13 @@ onMounted(() => { void load(null) })
         <label class="flex items-center gap-2 text-sm md:col-span-2"><input v-model="poolDraft.review" data-test="pool-review" type="checkbox" />{{ t('nonprofitTaxJ6.priorReview') }}</label>
         <template v-if="poolDraft.review">
           <label :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<input v-model="poolDraft.reviewBasis" maxlength="2000" :class="formInput" class="mt-1" /></label>
-          <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.adjustment') }}<input v-model="poolDraft.reviewAdjustment" data-test="pool-adjustment" inputmode="decimal" :class="formInput" class="mt-1" /></label>
+          <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.adjustment') }}<input v-model="poolDraft.reviewAdjustment" data-test="pool-adjustment" inputmode="decimal" :class="formInput" class="mt-1"
+            :aria-invalid="amountError ? 'true' : undefined" :aria-describedby="amountError ? amountErrorId : undefined" /></label>
           <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.reviewEvidence') }}<textarea v-model="poolDraft.reviewEvidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         </template>
-        <p v-if="amountError" role="alert" class="text-sm text-danger-700 md:col-span-2">{{ amountError }}</p>
+        <FieldNote :id="amountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="amountError" />
         <div class="md:col-span-2">
-          <button type="button" data-test="pool-save" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy || !poolDraft.anchor || !poolDraft.evidence.trim()" @click="savePool">
+          <button type="button" data-test="pool-save" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || !poolDraft.anchor || !poolDraft.evidence.trim()" @click="savePool">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}
           </button>
         </div>
@@ -318,7 +329,7 @@ onMounted(() => { void load(null) })
           </div>
         </div>
       </article>
-      <p v-if="!pools.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.funding.noPools') }}</p>
+      <EmptyState v-if="loaded && !pools.length && !back.length" data-test="pools-empty" icon="archive" :title="t('nonprofitTaxJ6.funding.noPools')" :message="t('nonprofitTaxJ6.funding.noPoolsHint')" dense boxed />
       <div v-if="memberPool" data-test="pool-member-list" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-semibold">{{ t('nonprofitTaxJ6.funding.membersOf', { pool: sourceLabel(memberPool.anchor) }) }}</h3>
@@ -330,7 +341,7 @@ onMounted(() => { void load(null) })
           <span class="text-sm">{{ sourceLabel(row.member_id) }}</span>
           <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="changeMember(row.member_id, true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
         </div>
-        <p v-if="!members.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.empty') }}</p>
+        <EmptyState v-if="!members.length" data-test="members-empty" icon="inbox" :title="t('nonprofitTaxJ6.funding.noMembers')" dense />
         <div class="flex flex-wrap gap-2">
           <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!memberBack.length" @click="membersPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button>
           <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!memberAfter" @click="membersNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button>
@@ -348,12 +359,14 @@ onMounted(() => { void load(null) })
             </button>
           </div>
         </div>
-        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.amount') }}<input v-model="linkDraft.amount" data-test="link-amount" inputmode="decimal" :class="formInput" class="mt-1" /></label>
-        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.deductibleFunded') }}<input v-model="linkDraft.deductible" data-test="link-deductible" inputmode="decimal" :class="formInput" class="mt-1" /></label>
+        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.amount') }}<input v-model="linkDraft.amount" data-test="link-amount" inputmode="decimal" :class="formInput" class="mt-1"
+          :aria-invalid="amountError ? 'true' : undefined" :aria-describedby="amountError ? amountErrorId : undefined" /></label>
+        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.deductibleFunded') }}<input v-model="linkDraft.deductible" data-test="link-deductible" inputmode="decimal" :class="formInput" class="mt-1"
+          :aria-invalid="amountError ? 'true' : undefined" :aria-describedby="amountError ? amountErrorId : undefined" /></label>
         <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="linkDraft.evidence" data-test="link-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
-        <p v-if="amountError" role="alert" class="text-sm text-danger-700 md:col-span-2">{{ amountError }}</p>
+        <FieldNote :id="amountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="amountError" />
         <div class="md:col-span-2">
-          <button type="button" data-test="link-save" class="whitespace-nowrap" :class="btnOutline('success')" :disabled="!editable || busy || !linkDraft.source_id || !linkDraft.cost_id || !linkDraft.evidence.trim()" @click="saveLink">
+          <button type="button" data-test="link-save" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || !linkDraft.source_id || !linkDraft.cost_id || !linkDraft.evidence.trim()" @click="saveLink">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}
           </button>
         </div>
@@ -367,7 +380,7 @@ onMounted(() => { void load(null) })
           <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="deleteLink(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
         </div>
       </article>
-      <p v-if="!links.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.funding.noLinks') }}</p>
+      <EmptyState v-if="loaded && !links.length && !back.length" data-test="links-empty" icon="link" :title="t('nonprofitTaxJ6.funding.noLinks')" :message="t('nonprofitTaxJ6.funding.noLinksHint')" dense boxed />
     </template>
 
     <div v-if="!picking" class="flex flex-wrap gap-2">

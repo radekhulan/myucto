@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import J6ReceiptPicker from '../J6ReceiptPicker.vue'
 
 const mocks = vi.hoisted(() => ({ receiptCandidates: vi.fn() }))
@@ -10,13 +11,23 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, values?: Record<
 function candidate(line: number, extra: Record<string, unknown> = {}) {
   return { id: `line:${line}`, line_id: line, date: '2026-03-01', entry_id: 900 + line, document_no: `PD-${line}`, description: 'Synthetic gift',
     partner: null, account_id: 91, account_code: '911100', account_name: 'Fond darů', amount_cents: 50000, period_id: 6, fiscal_year: 2026,
-    confirmed: true, from_profit: false, remaining_cents: 40000, ...extra }
+    confirmed: true, decided_in_draft: false, needs_treatment_evidence: false, receipt_title: 'gift', receipt_claim_exemption: false,
+    from_profit: false, remaining_cents: 40000, ...extra }
 }
 function render(props: Record<string, unknown> = {}) {
   return mount(J6ReceiptPicker, { props: { supplierId: 22, periodId: 7, draftId: 11, draftRevision: 1, sourceId: 'line:5', title: 'gift', modelValue: '', label: 'Řádek', ...props } })
 }
-function options(wrapper: ReturnType<typeof render>) {
-  return wrapper.findAll('[data-test="receipt-line"] option').map(option => [option.attributes('value'), option.text()])
+/** SearchableSelect je generická komponenta: props('x') má v testu typ never, čte se proto přes objekt props(). */
+function selectProps(component: { props: () => unknown }): Record<string, unknown> {
+  return component.props() as Record<string, unknown>
+}
+type Option = { value: string; label: string; secondary?: string; keywords?: string }
+/** Výběr řádku přijetí je sdílený SearchableSelect: nabídka jsou jeho options. */
+function select(wrapper: ReturnType<typeof render>) {
+  return wrapper.getComponent(SearchableSelect)
+}
+function options(wrapper: ReturnType<typeof render>): Option[] {
+  return selectProps(select(wrapper))['options'] as Option[]
 }
 
 beforeEach(() => { vi.resetAllMocks() })
@@ -26,26 +37,39 @@ describe('J6ReceiptPicker', () => {
     mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null })
     const wrapper = render()
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:5', 'gift', null)
-    const [, first] = options(wrapper)
-    expect(first![0]).toBe('40')
-    expect(first![1]).toContain('PD-40 · Synthetic gift · ')
-    expect(first![1]).toContain('911100 Fond darů')
-    expect(first![1]).toContain('nonprofitTaxJ6.receiptPicker.remaining')
-    expect(first![1]).not.toMatch(/line:|#40/)
-    await wrapper.get('[data-test="receipt-line"]').setValue('40')
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:5', 'gift', {}, null)
+    expect(select(wrapper).attributes('data-test')).toBe('receipt-line')
+    const [first] = options(wrapper)
+    expect(first!.value).toBe('40')
+    // Doklad a popis v hlavním řádku, datum, účet a zbývající částka ve druhém; hledat jde i podle účtu.
+    expect(first!.label).toBe('PD-40 · Synthetic gift')
+    expect(first!.secondary).toContain('911100 Fond darů')
+    expect(first!.secondary).toContain('nonprofitTaxJ6.receiptPicker.remaining')
+    expect(first!.keywords).toContain('911100')
+    expect([first!.label, first!.secondary].join(' ')).not.toMatch(/line:|#40/)
+    // Výběr ze seznamu (SearchableSelect) pošle číslo řádku, zrušení výběru prázdný odkaz.
+    await wrapper.get('[data-test="receipt-line"] input').trigger('focus')
+    await wrapper.get('[role=option]').trigger('click')
     expect(wrapper.emitted('update:modelValue')).toEqual([['40']])
+    select(wrapper).vm.$emit('update:modelValue', null)
+    expect(wrapper.emitted('update:modelValue')).toEqual([['40'], ['']])
   })
 
   it('asks without a title for another release title and reloads when the title becomes a gift', async () => {
     mocks.receiptCandidates.mockResolvedValue({ rows: [], after: null })
     const wrapper = render({ title: 'other_taxable' })
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', undefined, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'other_taxable', {}, null)
     expect(wrapper.find('[data-test="receipt-line-empty"]').exists()).toBe(true)
-    await wrapper.setProps({ title: 'gift' })
+    await wrapper.setProps({ title: 'gif' })
+    await wrapper.setProps({ title: 'gift', facts: { claim_exemption: false } })
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', null)
+    // Psaní titulu a faktů nenačítá nabídku po každém znaku.
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(1)
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null)
   })
 
   it('keeps reading past empty pages and loads more on request', async () => {
@@ -55,11 +79,14 @@ describe('J6ReceiptPicker', () => {
       .mockResolvedValueOnce({ rows: [candidate(41)], after: null })
     const wrapper = render()
     await flushPromises()
-    expect(options(wrapper).map(([value]) => value)).toEqual(['', '40'])
+    expect(options(wrapper).map(option => option.value)).toEqual(['40'])
+    // Další stránka ze serveru: nabídka přizná, že není úplná, a dočíst ji jde tlačítkem.
+    expect(selectProps(select(wrapper))['truncated']).toBe(true)
     await wrapper.get('[data-test="receipt-line-more"]').trigger('click')
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', 'c2')
-    expect(options(wrapper).map(([value]) => value)).toEqual(['', '40', '41'])
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, 'c2')
+    expect(options(wrapper).map(option => option.value)).toEqual(['40', '41'])
+    expect(selectProps(select(wrapper))['truncated']).toBe(false)
     expect(wrapper.find('[data-test="receipt-line-more"]').exists()).toBe(false)
   })
 
@@ -70,8 +97,9 @@ describe('J6ReceiptPicker', () => {
     const wrapper = render({ modelValue: '99' })
     await flushPromises()
     expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
-    expect(options(wrapper).at(-1)).toEqual(['99', 'nonprofitTaxJ6.receiptPicker.unlisted'])
-    expect((wrapper.get('[data-test="receipt-line"]').element as HTMLSelectElement).value).toBe('99')
+    expect(options(wrapper).at(-1)).toEqual({ value: '99', label: 'nonprofitTaxJ6.receiptPicker.unlisted' })
+    expect(selectProps(select(wrapper))['modelValue']).toBe('99')
+    expect((wrapper.get('[data-test="receipt-line"] input').element as HTMLInputElement).value).toBe('nonprofitTaxJ6.receiptPicker.unlisted')
     expect(wrapper.find('[data-test="receipt-line-unlisted-hint"]').exists()).toBe(true)
   })
 
@@ -81,20 +109,27 @@ describe('J6ReceiptPicker', () => {
     await flushPromises()
     await wrapper.setProps({ draftRevision: 2 })
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null)
     expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
   })
 
   it('marks an unconfirmed gift receipt and a profit allocation, and locks a module fund receipt', async () => {
-    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40, { confirmed: false })], after: null })
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40, { confirmed: false, needs_treatment_evidence: true })], after: null })
     const gift = render({ modelValue: '40' })
     await flushPromises()
     expect(gift.find('[data-test="receipt-line-unconfirmed"]').exists()).toBe(true)
+    expect(gift.find('[data-test="receipt-line-draft"]').exists()).toBe(false)
     mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40, { from_profit: true })], after: null })
     const other = render({ modelValue: '40', title: 'other_taxable', locked: true })
     await flushPromises()
     expect(other.find('[data-test="receipt-line-unconfirmed"]').exists()).toBe(false)
     expect(other.find('[data-test="receipt-line-profit"]').exists()).toBe(true)
-    expect((other.get('[data-test="receipt-line"]').element as HTMLSelectElement).disabled).toBe(true)
+    expect((other.get('[data-test="receipt-line"] input').element as HTMLInputElement).disabled).toBe(true)
+    // Přijetí rozhodnuté darem v tomto konceptu není potvrzené, ale doložení nepotřebuje (o hlášce rozhoduje server).
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40, { confirmed: false, decided_in_draft: true })], after: null })
+    const draftDecided = render({ modelValue: '40' })
+    await flushPromises()
+    expect(draftDecided.find('[data-test="receipt-line-unconfirmed"]').exists()).toBe(false)
+    expect(draftDecided.find('[data-test="receipt-line-draft"]').exists()).toBe(true)
   })
 })

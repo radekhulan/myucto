@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6Draft, J6DraftEnvelope, J6Proposal, J6ProposalIdentity } from '@/api/nonprofitTaxJ6Types'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import { useToast } from '@/composables/useToast'
 import { j6FieldLabel } from '@/utils/nonprofitTaxRestore'
 
 /**
@@ -15,11 +17,14 @@ import { j6FieldLabel } from '@/utils/nonprofitTaxRestore'
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; count: number; disabled: boolean; disabledReason?: string }>()
 const emit = defineEmits<{ resolved: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [busy: boolean] }>()
 const { t, te, locale } = useI18n()
+const toast = useToast()
 const MAX_BATCH = 500
 
 const rows = ref<J6Proposal[]>([])
 const after = ref<string | null>(null)
 const loading = ref(false)
+/** Návrhy čekající na potvrzení v dialogu (použít, nebo zahodit). */
+const pending = ref<{ apply: J6Proposal[]; dismiss: J6Proposal[] } | null>(null)
 let ticket = 0
 
 const applicableRows = computed(() => rows.value.filter(applicable).slice(0, MAX_BATCH))
@@ -67,20 +72,30 @@ async function load(cursor: string | null = null) {
     if (current === ticket) loading.value = false
   }
 }
-async function resolve(apply: J6Proposal[], dismiss: J6Proposal[]) {
+/** Vyřízení návrhů se nejdřív potvrdí v dialogu; zahození je nevratné. */
+function resolve(apply: J6Proposal[], dismiss: J6Proposal[]) {
   if (props.disabled || loading.value || apply.length + dismiss.length === 0) return
-  if (apply.length && !window.confirm(t('nonprofitTaxJ6.proposals.applyConfirm', { count: apply.length }, apply.length))) return
-  if (!apply.length && !window.confirm(t('nonprofitTaxJ6.proposals.dismissConfirm', { count: dismiss.length }, dismiss.length))) return
+  pending.value = { apply, dismiss }
+}
+const pendingCount = computed(() => pending.value ? pending.value.apply.length || pending.value.dismiss.length : 0)
+const pendingApply = computed(() => !!pending.value?.apply.length)
+async function confirmResolve() {
+  const plan = pending.value
+  if (!plan || props.disabled || loading.value) return
   const current = ++ticket
   loading.value = true
   try {
     const envelope = await nonprofitTaxJ6Api.resolveProposals(props.supplierId, props.periodId, props.draft.id,
-      { expected_revision: props.draft.revision_no, apply: apply.map(identity), dismiss: dismiss.map(identity) })
-    if (current === ticket) emit('resolved', envelope)
+      { expected_revision: props.draft.revision_no, apply: plan.apply.map(identity), dismiss: plan.dismiss.map(identity) })
+    if (current !== ticket) return
+    const count = plan.apply.length || plan.dismiss.length
+    toast.success(t(plan.apply.length ? 'nonprofitTaxJ6.proposals.applied' : 'nonprofitTaxJ6.proposals.dismissed', { count }, count))
+    emit('resolved', envelope)
   } catch (value) {
     if (current === ticket) emit('failed', value)
   } finally {
     if (current === ticket) loading.value = false
+    pending.value = null
   }
 }
 </script>
@@ -124,5 +139,10 @@ async function resolve(apply: J6Proposal[], dismiss: J6Proposal[]) {
       </button>
     </div>
     <p v-if="props.disabledReason" data-test="carry-proposals-reason" class="text-xs text-warning-700">{{ props.disabledReason }}</p>
+    <ConfirmDialog v-if="pending" data-test="carry-proposals-dialog"
+      :title="t(pendingApply ? 'nonprofitTaxJ6.proposals.applyTitle' : 'nonprofitTaxJ6.proposals.dismissTitle')"
+      :message="t(pendingApply ? 'nonprofitTaxJ6.proposals.applyConfirm' : 'nonprofitTaxJ6.proposals.dismissConfirm', { count: pendingCount }, pendingCount)"
+      :confirm-label="t(pendingApply ? 'nonprofitTaxJ6.proposals.apply' : 'nonprofitTaxJ6.proposals.dismiss')"
+      :variant="pendingApply ? 'success' : 'danger'" :busy="loading" @confirm="confirmResolve" @cancel="pending = null" />
   </section>
 </template>

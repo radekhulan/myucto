@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { J6Draft, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import J6ActivitiesPanel from '../J6ActivitiesPanel.vue'
 import J6FundingPanel from '../J6FundingPanel.vue'
 
@@ -9,6 +10,8 @@ const api = vi.hoisted(() => ({
   patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(), patchFundingMembers: vi.fn(), patchActivities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const PERIODS = [
   { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' },
   { id: 6, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' },
@@ -41,6 +44,17 @@ const sourcePage = { draft, rows: [row(1, 'revenue'), row(2, 'expense')], findin
 
 function funding(section: 'pools' | 'links') {
   return mount(J6FundingPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false, section }, global: { stubs: { RouterLink } } })
+}
+/** SearchableSelect je generická komponenta: props('x') má v testu typ never, čte se proto přes objekt props(). */
+function selectProps(component: { props: () => unknown }): Record<string, unknown> {
+  return component.props() as Record<string, unknown>
+}
+/** Druh činnosti se vybírá ve sdíleném SearchableSelect: otevřít nabídku a kliknout na položku. */
+async function chooseKind(w: ReturnType<typeof mount>, label: string) {
+  await w.get('[data-test=activity-kind] input').trigger('focus')
+  const option = w.findAll('[data-test=activity-kind] [role=option]').find(item => item.text() === label)
+  expect(option, label).toBeDefined()
+  await option!.trigger('click')
 }
 async function pick(w: ReturnType<typeof funding>, button: string, index: number) {
   await w.get(`[data-test=${button}]`).trigger('click')
@@ -75,6 +89,7 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(api.patchFundingPools).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, deletes: [], upserts: [{ pool_kind: 'revenue', anchor: 'line:1',
       payload: { evidence: 'Synthetic grant contract', prior_period_review: { evidence: '', legal_basis: '', adjustment_cents: -125050 } } }] })
     expect(w.emitted('changed')![0]![0]).toEqual(envelope)
+    expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.funding.poolSaved')
   })
 
   it('offers only cost lines for the expense fund anchor', async () => {
@@ -94,6 +109,7 @@ describe('J6 funding and activities without typed identifiers', () => {
     await flushPromises()
     await pick(w, 'pick-member', 0)
     expect(api.patchFundingMembers).toHaveBeenCalledWith(1, 7, 11, 'revenue', 'line:1', { expected_revision: 3, upserts: ['line:1'], deletes: [] })
+    expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.funding.memberAdded')
   })
 
   it('links a revenue to a cost chosen from the sources with amounts in CZK', async () => {
@@ -110,6 +126,7 @@ describe('J6 funding and activities without typed identifiers', () => {
     await flushPromises()
     expect(api.patchFundingLinks).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, deletes: [], upserts: [{ source_id: 'line:1', cost_id: 'line:2',
       payload: { amount_cents: 30025, evidence: 'Synthetic grant settlement', deductible_funded_cents: 0 } }] })
+    expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.funding.linkSaved')
   })
 
   it('refuses an amount that is not CZK with at most two decimals', async () => {
@@ -120,18 +137,25 @@ describe('J6 funding and activities without typed identifiers', () => {
     await w.get('[data-test=link-amount]').setValue('300,255')
     await w.get('[data-test=link-evidence]').setValue('Synthetic')
     await w.get('[data-test=link-save]').trigger('click')
-    expect(w.get('[role=alert]').text()).toBe('nonprofitTaxJ6.funding.amountInvalid')
+    const note = w.get('[role=alert]')
+    expect(note.text()).toBe('nonprofitTaxJ6.funding.amountInvalid')
+    // Chyba je sdílená poznámka pod polem (FieldNote) a pole na ni odkazuje.
+    expect(note.attributes('data-test')).toBe('amount-error')
+    expect(note.classes()).toContain('text-danger-600')
+    expect(w.get('[data-test=link-amount]').attributes('aria-describedby')).toBe(note.attributes('id'))
+    expect(w.get('[data-test=link-amount]').attributes('aria-invalid')).toBe('true')
     expect(api.patchFundingLinks).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it('documents an activity type chosen from the active dimension values and names a retired one', async () => {
     api.activities.mockResolvedValue({ draft, rows: [{ activity_kind_id: '78', payload: { evidence: 'old', cohorts: { members: 'list' } }, record_hash: 'h' }], after: null })
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
     await flushPromises()
-    const options = w.get('[data-test=activity-kind]').findAll('option').map(option => option.text())
-    expect(options).toEqual(['nonprofitTaxJ6.choose', 'TAB – Tábor', 'KLB – Klub'])
+    const options = (selectProps(w.getComponent(SearchableSelect))['options'] as { label: string }[]).map(option => option.label)
+    expect(options).toEqual(['TAB – Tábor', 'KLB – Klub'])
     expect(w.get('[data-test=activity-row]').text()).toContain('OLD – Zrušený')
-    await w.get('[data-test=activity-kind]').setValue('77')
+    await chooseKind(w, 'TAB – Tábor')
     await w.get('[data-test=activity-evidence]').setValue('Synthetic camp programme')
     await w.get('[data-test=activity-cohort-add]').trigger('click')
     await w.get('[data-test=activity-cohort]').setValue('members')
@@ -141,6 +165,7 @@ describe('J6 funding and activities without typed identifiers', () => {
     await flushPromises()
     expect(api.patchActivities).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, deletes: [],
       upserts: [{ activity_kind_id: '77', payload: { evidence: 'Synthetic camp programme', cohorts: { members: 'Synthetic member prices' } } }] })
+    expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.activities.saved')
   })
   it('describes a saved fund by the journal context the server sends, without picking it again', async () => {
     api.fundingPools.mockResolvedValue({ draft, after: null, rows: [{ pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'x' }, record_hash: 'h' }],
@@ -235,7 +260,7 @@ describe('J6 funding and activities without typed identifiers', () => {
       rows: [{ activity_kind_id: '77', payload: { evidence: 'old', cohorts: { members: 'Member prices' } }, record_hash: 'h' }] })
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
     await flushPromises()
-    await w.get('[data-test=activity-kind]').setValue('77')
+    await chooseKind(w, 'TAB – Tábor')
     expect(w.findAll('[data-test=activity-cohort]').map(input => (input.element as HTMLInputElement).value)).toEqual(['members'])
     await w.get('[data-test=activity-cohort-add]').trigger('click')
     await w.findAll('[data-test=activity-cohort]')[1]!.setValue('public')
@@ -252,7 +277,7 @@ describe('J6 funding and activities without typed identifiers', () => {
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
     await flushPromises()
     expect(api.activities.mock.calls.map(call => [call[3], call[4]])).toEqual([[null, 100], ['p2', 100]])
-    await w.get('[data-test=activity-kind]').setValue('77')
+    await chooseKind(w, 'TAB – Tábor')
     expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('second')
     expect(w.findAll('[data-test=activity-cohort]').map(input => (input.element as HTMLInputElement).value)).toEqual(['members'])
   })
@@ -264,8 +289,8 @@ describe('J6 funding and activities without typed identifiers', () => {
     await flushPromises()
     // Strop stránky API a serveru je 100 (větší limit odmítne klient i server).
     expect(api.activities.mock.calls[0]![4]).toBe(100)
-    await w.get('[data-test=activity-kind]').setValue('77')
-    await w.get('[data-test=activity-kind]').setValue('79')
+    await chooseKind(w, 'TAB – Tábor')
+    await chooseKind(w, 'KLB – Klub')
     expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('')
     expect(w.findAll('[data-test=activity-cohort]')).toHaveLength(0)
   })
@@ -274,11 +299,11 @@ describe('J6 funding and activities without typed identifiers', () => {
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
     await flushPromises()
     await w.get('[data-test=activity-evidence]').setValue('Written first')
-    await w.get('[data-test=activity-kind]').setValue('77')
+    await chooseKind(w, 'TAB – Tábor')
     expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('Written first')
     await w.get('[data-test=activity-cohort-add]').trigger('click')
     await w.get('[data-test=activity-cohort]').setValue('members')
-    await w.get('[data-test=activity-kind]').setValue('79')
+    await chooseKind(w, 'KLB – Klub')
     expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('')
     expect(w.findAll('[data-test=activity-cohort]')).toHaveLength(0)
   })
@@ -286,11 +311,13 @@ describe('J6 funding and activities without typed identifiers', () => {
   it('refuses to save a price group without a key or two groups with the same key', async () => {
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
     await flushPromises()
-    await w.get('[data-test=activity-kind]').setValue('77')
+    await chooseKind(w, 'TAB – Tábor')
     await w.get('[data-test=activity-evidence]').setValue('Synthetic camp programme')
     await w.get('[data-test=activity-cohort-add]').trigger('click')
     await w.get('[data-test=activity-cohort-evidence]').setValue('Prices without a key')
-    expect(w.get('[data-test=activity-cohort-problem]').text()).toBe('nonprofitTaxJ6.activities.cohortKeyMissing')
+    const problem = w.get('[data-test=activity-cohort-problem]')
+    expect(problem.text()).toBe('nonprofitTaxJ6.activities.cohortKeyMissing')
+    expect(w.get('[data-test=activity-cohort]').attributes('aria-describedby')).toBe(problem.attributes('id'))
     await w.get('[data-test=activity-cohort]').setValue('members')
     await w.get('[data-test=activity-cohort-add]').trigger('click')
     await w.findAll('[data-test=activity-cohort]')[1]!.setValue('members')

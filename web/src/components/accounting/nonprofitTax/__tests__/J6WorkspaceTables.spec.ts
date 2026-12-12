@@ -1,16 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
+import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 import J6PreviewTables from '../J6PreviewTables.vue'
 
 const api = vi.hoisted(() => ({
   periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), preview: vi.fn(), previewPage: vi.fn(),
-  assessment: vi.fn(), assessmentSource: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), decisions: vi.fn(),
+  assessment: vi.fn(), assessmentSource: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), decisions: vi.fn(), activities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
 vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null,
   types: [{ id: 5, system_key: 'activity_kind' }], values: [{ id: 77, type_id: 5, code: 'TAB', name: 'Tábor', is_active: true }, { id: 78, type_id: 5, code: 'OLD', name: 'Zrušený', is_active: false }] }) } }))
+// Boční panel editoru rozhodnutí teleportuje obsah mimo komponentu; v testu stačí titulek a sloty.
+vi.mock('@/components/ui/Drawer.vue', () => ({ default: defineComponent({
+  props: ['title', 'subtitle', 'widthClass'], emits: ['close'],
+  setup: (props, { slots }) => () => h('div', { 'data-test': 'drawer' }, [h('h2', { 'data-test': 'drawer-title' }, props.title), slots.default?.(), slots.footer?.()]),
+}) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({
   t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key,
@@ -23,6 +30,14 @@ const ActionBar = { props: ['actions'], template: '<div><button v-for="a in acti
 const period = { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' }
 const draft = { id: 11, supplier_id: 1, period_id: 7, revision_no: 3, source_manifest_id: 5, source_input_hash: 'a'.repeat(64),
   header: { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } }, created_by: 1, created_at: '2026-12-01', updated_at: '2026-12-01' }
+const revenueTop = { evidence: { required: true, allowed: true, type: 'text' }, legal_basis: { required: false, allowed: false, type: 'text' },
+  cohort: { required: false, allowed: true, type: 'text', control: 'cohort' }, deductible_cents: { required: false, allowed: false, type: 'cents' },
+  final_regime: { required: false, allowed: false, type: 'enum' }, final_method: { required: false, allowed: false, type: 'enum' } }
+const emptyKind = { titles: [], title_fields: {} }
+/** Výřez schématu rozhodnutí ve tvaru NonprofitTaxDecisionSchema::forPosture (úzký VPP). */
+const decisionSchema = { revenue: { titles: ['business', 'membership'], title_fields: { business: { top: revenueTop, facts: [] },
+  membership: { top: revenueTop, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true }] } } },
+  fund_release: emptyKind, expense: emptyKind, receipt: emptyKind, fund_decrease: emptyKind, svj_owner: { ...emptyKind, by_legal_basis: {} } } as J6DecisionSchema
 const capabilities = { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null }
 const legal = { state: 'manual', current: null, pinned: null, pinnable: false }
 const summary = { accounting_result_cents: 1500000, excluded_revenue_cents: 400000, cost_addbacks_cents: 25000, assessed_result_cents: 1125000,
@@ -43,7 +58,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 }, latest: null })
   api.history.mockResolvedValue({ head: { assessment_id: 9, revision_no: 1, status: 'confirmed' }, rows: [confirmed], after: null })
-  api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: legal })
+  api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: legal, decision_schema: decisionSchema })
+  api.activities.mockResolvedValue({ rows: [], after: null })
   api.draftSource.mockResolvedValue({ draft, rows: [], findings: [], after: null, entries: [], activity_kinds: [], decisions: [] })
   api.preview.mockResolvedValue({ header: {}, root_hashes: {}, counts: {}, evidence_root_hashes: {}, evidence_counts: {}, summary, preview_token: 'f'.repeat(64), expires_in: 900 })
   api.previewPage.mockImplementation((_s: number, _p: number, _d: number, _t: string, kind: string) => Promise.resolve({ kind, rows: kind === 'activity' ? groups : [], next_page: null }))
@@ -82,7 +98,13 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
   it('opens the frozen evidence with the source through the workspace route and calculation pages as tables', async () => {
     const w = render()
     await flushPromises()
+    // Záložky plochy jsou tablist jako na sousedních obrazovkách: vybraná nese aria-selected.
+    expect(w.get('[data-test=tab-history]').element.parentElement!.getAttribute('role')).toBe('tablist')
+    expect(w.get('[data-test=tab-history]').attributes('role')).toBe('tab')
+    expect(w.get('[data-test=tab-source]').attributes('aria-selected')).toBe('true')
     await w.get('[data-test=tab-history]').trigger('click')
+    expect(w.get('[data-test=tab-history]').attributes('aria-selected')).toBe('true')
+    expect(w.get('[data-test=tab-source]').attributes('aria-selected')).toBe('false')
     await w.findAll('button').find(button => button.text() === 'nonprofitTaxJ6.openEvidence')!.trigger('click')
     await flushPromises()
     expect(api.assessmentSource).toHaveBeenCalledWith(1, 7, 9, null, 100, {})
@@ -139,13 +161,18 @@ describe('J6 workspace after review', () => {
   it('opens the existing decision of a decided line instead of an empty form', async () => {
     api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [],
       entries: { 2: { document_no: 'ID-1', description: 'Synthetic fee', partner: null } },
-      decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } } })
+      decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } }, decision_kinds: { 'line:1': { decision_kind: 'revenue' } } })
     const w = render()
     await flushPromises()
     await w.get('[data-test=source-row]').findAll('button')[0]!.trigger('click')
     await flushPromises()
-    expect((w.get('[data-test=decision-title]').element as HTMLInputElement).value).toBe('business')
-    expect(w.get('[data-test=decision-source]').text()).toContain('ID-1')
+    expect(w.find('[data-test=decision-editor]').exists()).toBe(true)
+    expect((w.get('[data-test=decision-title]').element as HTMLSelectElement).value).toBe('business')
+    expect((w.get('[data-test=decision-evidence]').element as HTMLTextAreaElement).value).toBe('Synthetic invoice')
+    expect(w.get('[data-test=drawer-title]').text()).toContain('ID-1')
+    // Editor se otevře nad podklady, záložka se nepřepne.
+    expect(w.get('[data-test=tab-source]').attributes('aria-selected')).toBe('true')
+    expect(api.decisions).not.toHaveBeenCalled()
   })
 
   it('describes decisions in the list by the journal context of their lines', async () => {
