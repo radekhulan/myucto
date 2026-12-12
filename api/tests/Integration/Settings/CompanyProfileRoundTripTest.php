@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Settings;
 
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\StatementDefinitionRepository;
@@ -100,6 +101,28 @@ final class CompanyProfileRoundTripTest extends TestCase
             }
             $this->db->close();
         }
+    }
+
+    public function testProfileDoesNotEnableStockWhereStockModuleIsUnavailable(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $config = $container->get(Config::class);
+        $container->set(Config::class, new Config(array_replace_recursive($config->all(), ['myeet' => ['stock_disabled' => true]])));
+        $importer = $container->get(CompanyProfileImporter::class);
+        $pdo = $this->db->pdo();
+        $id = $this->createIsolatedSupplier($pdo, $this->sourceSupplierId);
+        $pdo->prepare("UPDATE supplier SET dimensions_enabled = 0, stock_enabled = 0, stock_auto_issue = 0, stock_in_transit_from = 'sent' WHERE id = ?")->execute([$id]);
+        $profile = ['format' => 'myucto.company-profile', 'version' => 1, 'sections' => ['company' => [
+            'stock_enabled' => true, 'stock_auto_issue' => true, 'stock_in_transit_from' => 'confirmed', 'dimensions_enabled' => true,
+        ]]];
+
+        $result = $importer->import($id, $profile, false, null, $this->userId);
+
+        $row = $pdo->query('SELECT stock_enabled, stock_auto_issue, stock_in_transit_from, dimensions_enabled FROM supplier WHERE id = ' . $id)->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame(['stock_enabled' => 0, 'stock_auto_issue' => 0, 'stock_in_transit_from' => 'sent', 'dimensions_enabled' => 1],
+            array_map(static fn ($v) => is_numeric($v) ? (int) $v : $v, $row), 'Bez modulu Sklad profil sklad nezapne, ostatní volby nahraje.');
+        self::assertNotEmpty($result['sections']['company']['warnings']);
     }
 
     public function testProfileRestoresStatementsOfReconvertedCompany(): void

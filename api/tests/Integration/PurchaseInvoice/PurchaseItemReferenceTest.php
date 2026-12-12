@@ -103,7 +103,8 @@ final class PurchaseItemReferenceTest extends StockTestCase
         $error = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)['error'];
         self::assertSame($post ? 'purchase_item_already_received' : 'purchase_item_on_draft_receipt', $error['code']);
         $saved = $this->savedInvoice();
-        self::assertNotSame('Změna, která se nesmí uložit při konfliktu', $saved['notes']);
+        self::assertArrayHasKey('note_below_items', $saved);
+        self::assertNotSame('Změna, která se nesmí uložit při konfliktu', $saved['note_below_items']);
         self::assertSame([$this->itemId], array_map('intval', array_column($saved['items'], 'id')));
         self::assertSame($this->itemId, $this->receiptItemId($receiptId));
 
@@ -216,7 +217,7 @@ final class PurchaseItemReferenceTest extends StockTestCase
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
             ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
-            ->withParsedBody(['items' => $items, 'notes' => 'Změna, která se nesmí uložit při konfliktu']);
+            ->withParsedBody(['items' => $items, 'note_below_items' => 'Změna, která se nesmí uložit při konfliktu']);
 
         return $action($request, new Response(), ['id' => (string) $this->invoiceId]);
     }

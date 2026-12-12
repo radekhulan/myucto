@@ -573,13 +573,13 @@ describe('GeneralLedger period navigation', () => {
       page: 1, per_page: 200, counter_account_id: 21, opening_date: '2026-01-01', include_analytics: 0, vendor: 'Dodavatel A', item: 'Pronájem',
     }))
     expect(wrapper.get('[data-test="ledger-month-2026-09"]').text()).toBe(monthTurnover)
-    expect(wrapper.get('[data-test="month-counter-totals"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="month-counter-totals"]').exists()).toBe(true)
     const link = wrapper.findAllComponents({ name: 'RouterLink' }).find(l => l.text() === 'accounting.account_statement.title')!
     expect(link.props('to').query).toMatchObject({ counter: '21', opening_date: '2026-01-01', include_analytics: '0', vendor: 'Dodavatel A', item: 'Pronájem' })
     await wrapper.findAll('button').find(b => b.text() === 'accounting.general_ledger.month_load_more')!.trigger('click')
     await flushPromises()
     expect(statement).toHaveBeenLastCalledWith(3138611, expect.objectContaining({ page: 2, counter_account_id: 21 }))
-    expect(wrapper.get('[data-test="month-counter-totals"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="month-counter-totals"]').exists()).toBe(true)
     expect(wrapper.findAll('button').some(b => b.text() === 'accounting.general_ledger.month_load_more')).toBe(false)
     await filter.setValue('')
     await flushPromises()

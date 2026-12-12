@@ -66,8 +66,14 @@ watch(list, measureWorkArea, { flush: 'post' })
 
 watch([list, current], ([scrollArea, id]) => {
   if (!scrollArea || id === null) return
-  const row = scrollArea.querySelector(`[data-work-row="${id}"]`)?.getBoundingClientRect()
-  if (!row) return
+  const button = scrollArea.querySelector<HTMLElement>(`[data-work-row="${id}"]`)
+  if (!button) return
+  // Po Zpět/Vpřed se mění zvýrazněný záznam bez kliknutí; fokus v seznamu ho musí následovat.
+  const focused = document.activeElement
+  if (focused !== button && focused instanceof HTMLElement && focused.matches('[data-work-row]') && scrollArea.contains(focused)) {
+    button.focus({ preventScroll: true })
+  }
+  const row = button.getBoundingClientRect()
   const bounds = scrollArea.getBoundingClientRect()
   if (row.top < bounds.top) scrollArea.scrollTop += row.top - bounds.top
   else if (row.bottom > bounds.bottom) scrollArea.scrollTop += row.bottom - bounds.bottom
@@ -400,7 +406,7 @@ function onListKey(event: KeyboardEvent) {
 <style scoped>
 .document-work-view { container-type: inline-size; container-name: document-work; }
 .document-work-layout { display: grid; min-width: 0; gap: 1rem; }
-.document-work-list { max-block-size: min(36dvh, 12rem); }
+.document-work-list { max-block-size: max(12rem, min(45dvh, 24rem)); }
 @container document-work (min-width: 58rem) {
   .document-work-layout--split { grid-template-columns: minmax(12rem, 24%) minmax(0, 1fr); align-items: start; }
   .document-work-list {

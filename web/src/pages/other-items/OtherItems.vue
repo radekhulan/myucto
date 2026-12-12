@@ -296,10 +296,10 @@ const actions = computed<ActionItem[]>(() => [
     run: () => downloadBook(format),
   })),
   { key: 'loan-plan', label: t('other_items.loan_plan.import'), icon: 'upload', tier: 'overflow', variant: 'neutral',
-    show: side.value !== 'receivable' && auth.canWrite('other_items') && auth.canRead('documents'),
+    show: manualSource.value && side.value !== 'receivable' && auth.canWrite('other_items') && auth.canRead('documents'),
     run: () => { showLoanPlanImport.value = true } },
   { key: 'renumber', label: t('common.renumber_by_date'), icon: 'cycle', tier: 'overflow', variant: 'warning',
-    show: auth.canWrite('other_items') && !auth.isClientRole,
+    show: manualSource.value && auth.canWrite('other_items') && !auth.isClientRole,
     to: { path: '/purchase-invoices/renumber', query: { agenda: side.value === 'payable' ? 'other_payable' : 'other_receivable' } } },
 ])
 
@@ -364,7 +364,9 @@ const bookUrl = (format: 'pdf' | 'xlsx') => otherItemsApi.bookUrl({
   ...(sort.value ? { sort_by: sort.value.key, sort_dir: sort.value.dir } : {}),
 }, format)
 /** Kniha obsahuje jen ruční položky; při zdroji Mzdy nebo Daně je výpis nemá, kniha by byla prázdná. */
-const showsBook = computed(() => auth.canRead('other_items') && source.value !== 'payroll' && source.value !== 'tax')
+/** Zdroje Mzdy a Daně ukazují jen předpisy z jiných agend; akce nad ručními položkami k nim nepatří. */
+const manualSource = computed(() => source.value !== 'payroll' && source.value !== 'tax')
+const showsBook = computed(() => auth.canRead('other_items') && manualSource.value)
 const bookBusy = ref<'pdf' | 'xlsx' | null>(null)
 async function downloadBook(format: 'pdf' | 'xlsx') {
   if (bookBusy.value) return

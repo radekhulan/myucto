@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Stock;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
@@ -55,6 +56,23 @@ final class StockClosingTest extends StockTestCase
             $totalCredit += self::cents($c['credit']);
         }
         self::assertSame($totalDebit, $totalCredit, 'Σ MD == Σ D uzávěrkového zápisu zásob.');
+    }
+
+    public function testStockStepIsSkippedWhereStockModuleIsUnavailable(): void
+    {
+        self::assertInstanceOf(\DI\Container::class, $this->container);
+        $config = $this->container->get(Config::class);
+        $this->container->set(Config::class, new Config(array_replace_recursive($config->all(), ['myeet' => ['stock_disabled' => true]])));
+        [$closing, $periods, $journal, $periodId, $supplierId, $whId] = $this->setUpDoubleEntryPeriod();
+        $goodsItem = $this->item($supplierId, 'GDS-EET', 'goods');
+        $this->receiveStock($supplierId, $whId, $goodsItem, '5.000', 20.0, self::YEAR . '-03-02');
+
+        $closing->start($supplierId, $periodId, $this->rv($periods, $supplierId, $periodId), $this->meta());
+        $result = $closing->runStockValuation($supplierId, $periodId, $this->rv($periods, $supplierId, $periodId), $this->meta());
+
+        self::assertSame('skipped', $result['status'], 'Bez modulu Sklad krok Zásoby uzávěrku neblokuje.');
+        self::assertSame('stock_not_applicable', $result['reason']);
+        self::assertNull($journal->findBySource($supplierId, 'closing', ClosingSourceId::stockClosing($periodId)));
     }
 
     public function testProductCardOnHandPostsClosingEntry(): void

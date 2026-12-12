@@ -272,7 +272,9 @@ final class AccountStatementService
     /**
      * Součty podle protiúčtu na haléře. Poměrné dělení složeného zápisu může po zaokrouhlení
      * řádků odskočit od obratu o haléř; zbytek se přičte k řádku s největší částkou, aby
-     * Σ protiúčtů == obrat účtu.
+     * Σ protiúčtů == obrat účtu. Dorovnává se jen zaokrouhlovací zbytek (nejvýš haléř na řádek,
+     * aspoň 5 haléřů na dělení s omezenou přesností v SQL). Větší rozdíl je skutečný nesoulad
+     * protiúčtů s obratem a musí zůstat vidět, proto se řádky nechají beze změny.
      *
      * @param list<array{account_id:?int, account_code:?string, name:?string, parent_id:?int, md:float, d:float}> $rows
      * @param array{md:float, d:float} $turnovers
@@ -291,7 +293,7 @@ final class AccountStatementService
                 }
             }
             $residue = (int) round($turnovers[$side] * 100) - $sum;
-            if ($residue !== 0 && $largest !== null) {
+            if ($residue !== 0 && $largest !== null && abs($residue) <= max(5, count($rows))) {
                 $rows[$largest][$side] = round($rows[$largest][$side] + $residue / 100, 2);
             }
         }

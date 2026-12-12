@@ -73,4 +73,16 @@ final class AccountBalanceSignTest extends TestCase
 
         self::assertSame(10000, array_sum(array_map(static fn (array $r): int => (int) round($r['md'] * 100), $out)));
     }
+
+    public function testCounterTotalsDoNotHideRealMismatchWithTheTurnover(): void
+    {
+        $row = static fn (string $code, float $md): array => ['account_id' => (int) $code, 'account_code' => $code, 'name' => $code, 'parent_id' => null, 'md' => $md, 'd' => 0.0];
+
+        $out = AccountStatementService::reconcileCounterTotals(
+            [$row('1', 60.0), $row('2', 30.0)],
+            ['md' => 100.0, 'd' => 0.0],
+        );
+
+        self::assertSame([60.0, 30.0], array_column($out, 'md'), 'Chybějících 10 Kč se nesmí schovat do největšího protiúčtu.');
+    }
 }

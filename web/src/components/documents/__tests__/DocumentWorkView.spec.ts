@@ -221,6 +221,38 @@ describe('seznam a formulář dokladů', () => {
     expect(scroller.contains(wrapper.get('[data-test="document-work-pagination"]').element)).toBe(false)
   })
 
+  it('po Zpět přesune fokus ze seznamu na zvýrazněný záznam', async () => {
+    const router = await setup()
+    await changeMode('split')
+    await wrapper.get('[data-work-row="2"]').trigger('click')
+    await flushPromises()
+    const first = wrapper.get<HTMLButtonElement>('[data-work-row="1"]').element
+    const second = wrapper.get<HTMLButtonElement>('[data-work-row="2"]').element
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(second)
+    const focus = vi.spyOn(first, 'focus')
+
+    router.back()
+    await flushPromises()
+
+    expect(first.getAttribute('aria-current')).toBe('true')
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('po Zpět nebere fokus mimo seznam', async () => {
+    const router = await setup()
+    await changeMode('split')
+    await wrapper.get('[data-work-row="2"]').trigger('click')
+    await flushPromises()
+    const first = wrapper.get<HTMLButtonElement>('[data-work-row="1"]').element
+    const focus = vi.spyOn(first, 'focus')
+
+    router.back()
+    await flushPromises()
+
+    expect(first.getAttribute('aria-current')).toBe('true')
+    expect(focus).not.toHaveBeenCalled()
+  })
+
   it('na hranici stránky načte další doklad a po uložení otevře nový ve stejném pohledu', async () => {
     const router = await setup({ first: rows.slice(0, 1), next: rows.slice(1) })
     await changeMode('split')

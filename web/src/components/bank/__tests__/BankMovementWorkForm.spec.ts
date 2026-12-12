@@ -44,7 +44,7 @@ describe('BankMovementWorkForm', () => {
     expect(row.props('fallbackCurrency')).toBe('CZK')
     expect(row.props('showStatementLink')).toBe(true)
     expect(row.props('showAccount')).toBe(true)
-    expect(form.get('[data-test="document-density-toggle"]').exists()).toBe(true)
+    expect(form.find('[data-test="document-density-toggle"]').exists()).toBe(true)
     form.unmount()
   })
 })
