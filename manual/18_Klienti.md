@@ -251,8 +251,9 @@ zakázky. Jinak by smazání skončilo chybou.
 | E-mail s fakturou | Volitelný předmět e-mailu, název přiloženého PDF a volba samostatného ISDOC pro klienta, viz [§ 18.4.1](#1841-predmet-e-mailu-a-nazev-prilozeneho-pdf) |
 
 Formulář obsahuje také blok **Vlastní číselná řada (volitelné)**: vyplníte-li
-formát, dostane klient vlastní řadu faktur, proformy a dobropisů s nezávislým
-počítadlem, jinak se použije řada z nastavení.
+formát příslušného typu dokladu, dostane klient pro tento typ vlastní počítadlo.
+V dosavadním číslování se použije před kategorií tržby a řadou firmy. Nastavení
+a pořadí výběru najdete v [návodu k číselným řadám](95_Multi_supplier.md#956-krok-za-krokem-cislovani-faktur).
 
 ### 18.7.3 Slovenský klient a národní daňová čísla
 

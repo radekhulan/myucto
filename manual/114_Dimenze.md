@@ -9,6 +9,9 @@ vozidlo, lokalita, obchodní případ nebo vlastní typ. Každý doklad i každ�
 deníku může nést hodnotu každého typu (nejvýš jednu za typ) a sestavy pak ukážou
 výnosy a náklady po hodnotách.
 
+Číslo dokladu se přiděluje z číselné řady podle druhu dokladu a nastavení firmy.
+Možnosti samostatných řad popisuje [návod k číselným řadám](95_Multi_supplier.md#956-krok-za-krokem-cislovani-faktur).
+
 Dimenze lze doplnit nebo změnit i u zaúčtovaného dokladu, dokud nejsou uzavřené
 účetní knihy. V uzavřeném, zkontrolovaném nebo schváleném období se nemění ani
 hodnoty dimenzí, jejich rozpady a podíly, ani zakázka či středisko na řádcích.

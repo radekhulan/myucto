@@ -512,7 +512,7 @@ Stránka `Firma → Kategorie` obsahuje číselníky platné jen pro aktuální 
 | Záložka | Použití |
 |---|---|
 | **Kategorie nákladů** | Člení přijaté faktury a další náklady. U kategorie se zadává kód, název, pořadí a druh **fixní / variabilní** pro nákladové přehledy. |
-| **Kategorie tržeb** | Člení tržby z vydaných faktur. Zadává se kód, název a pořadí. Volitelně i **vlastní číselná řada**: faktury s touto kategorií pak dostanou číslo z ní (vlastní řada zákazníka má přednost), viz [§ 95.13.3](95_Multi_supplier.md#95133-ciselne-rady-faktur). |
+| **Kategorie tržeb** | Člení tržby z vydaných faktur. Zadává se kód, název a pořadí. Volitelnou **vlastní číselnou řadu** a její prioritu popisuje [návod k číselným řadám](95_Multi_supplier.md#956-krok-za-krokem-cislovani-faktur). |
 
 1. Otevřete `Firma → Kategorie` a zvolte záložku.
 2. Přidejte kategorii, vyplňte kód, název a pořadí (u nákladů druh fixní / variabilní).

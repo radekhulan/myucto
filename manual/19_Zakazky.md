@@ -208,6 +208,9 @@ kalendářní měsíc. Zakázka přebíjí klienta i dodavatele.
 | Poznámka | Interní text |
 
 Číslo zakázky a smlouvy se na PDF zobrazí jen tehdy, když je vyplněné.
+Pro samostatnou řadu vydaných faktur nastavte na zakázce **Výchozí kategorii
+tržby** s vlastní řadou. Postup a pořadí výběru popisuje
+[návod k číselným řadám](95_Multi_supplier.md#956-krok-za-krokem-cislovani-faktur).
 
 ### 19.9.3 Fakturační e-maily
 

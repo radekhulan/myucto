@@ -143,6 +143,36 @@ a **Daně a účetnictví**. Změny ze všech záložek se ukládají společný
 
 ## 95.6 Krok za krokem: číslování faktur
 
+Tady najdete postup pro nastavení číselných řad dokladů. Otevřete firmu, která
+má doklady vystavovat nebo evidovat, a vyberte nastavení podle situace.
+
+<!-- cols: 32 68 -->
+| Co chcete nastavit | Kam jít a co vyplnit |
+|---|---|
+| Běžná řada firmy pro faktury, zálohové faktury, dobropisy nebo zjednodušené doklady | V **Firma → Nastavení → Číslování faktur** vyplňte tvar čísla příslušného druhu a zkontrolujte reset a počítadlo. |
+| Dvě či více řad stejného druhu, které si vybíráte na dokladu | V **Firma → Nastavení → Číselník řad** založte **Novou řadu**. Lze ji nastavit jako výchozí. Postup je v [§ 95.6.1](#9561-ciselnik-rad-vic-rad-pro-jeden-druh-dokladu). |
+| Automatická řada vydaných faktur podle odběratele | Na kartě odběratele v **Prodej → Klienti** vyplňte **Vlastní číselná řada** u příslušného druhu dokladu. |
+| Automatická řada vydaných faktur podle druhu tržby | V **Firma → Kategorie → Kategorie tržeb** upravte kategorii a vyplňte její **Vlastní číselnou řadu**. V editoru faktury musí být tato kategorie vybraná. |
+| Čísla vydaných faktur podle zakázky | Na zakázce nastavte **Výchozí kategorie tržby** a vlastní řadu nastavte u této kategorie. Výběr zakázky kategorii předvyplní na faktuře. Pokud má odběratel vlastní řadu nebo doklad používá novou řadu z číselníku, uplatní se jejich priorita popsaná níže. |
+| Členění podle střediska, projektu nebo jiné dimenze | Vyplňte [dimenze](114_Dimenze.md) pro sestavy a účtování. Pro samostatnou řadu zvolte **Číselnou řadu** v editoru nebo použijte kategorii tržby u vydané faktury. Dimenze ani kategorie nákladů číselnou řadu přímo neurčují. |
+| Interní čísla přijatých dokladů | V **Firma → Nastavení → Číslování faktur → Přijaté doklady** zvolte společnou řadu nebo samostatné řady podle typu a datum pro číslování. Další volitelnou řadu přidáte v **Číselníku řad**. Pole **Číslo dokladu dodavatele** eviduje původní číslo. |
+| Pokladna, interní doklady a další účetní doklady | Řady eviduje **Firma → Nastavení → Číselník řad**. Přidat lze vlastní příjmovou nebo výdajovou řadu pro konkrétní pokladnu nebo interní doklady. Tvar dosavadních účetních řad upravíte v **Nástroje → Číselné řady**. |
+
+**Která řada má přednost.** Ručně zadané číslo se použije přímo. Pro automatické
+číslování rozhoduje řada zvolená na dokladu, potom vaše výchozí řada, výchozí
+řada pokladny a výchozí řada druhu. U běžné vydané faktury v dosavadní řadě
+aplikace použije první vyplněnou šablonu v pořadí **odběratel → kategorie tržby → firma**.
+Vlastní řada zjednodušených dokladů má při automatickém výběru přednost. Podrobnosti
+jsou v [pravidlech výběru řady](#95133-ciselne-rady-faktur).
+
+**Příklad podle zakázky.** Vytvořte kategorii tržby *Servis* s tvarem čísla
+`2{YY}{MM}{CCC}`. Nastavte ji na zakázce jako výchozí kategorii tržby. Při
+výběru zakázky se kategorie předvyplní v editoru faktury. Pokud číslování
+nepřebije vlastní řada odběratele ani nová řada z číselníku, první faktura této
+kategorie v prosinci 2026 dostane číslo `22612001`.
+
+### Nastavení výchozího číslování firmy
+
 V nastavení firmy najdete záložku **Číslování faktur** se šablonami pro každý typ dokladu a volbou cyklu, kdy se
 pořadové číslo resetuje.
 
