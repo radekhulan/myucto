@@ -49,8 +49,10 @@ async function submit() {
     // podmínek je smyčka `/` ↔ `/login`.
     //
     // Běžná obnova hesla sezení nedostane, takže `isAuthenticated` zůstane
-    // false a chování je nezměněné — přesměrování na přihlášení.
-    await auth.refresh()
+    // false a chování je nezměněné — přesměrování na přihlášení. Odpověď 401 tu
+    // nesmí přesměrovat klient: poslal by uživatele na přihlášení s návratem na
+    // už použitý odkaz /reset?token=… dřív, než uvidí potvrzení.
+    await auth.refresh({ suppressLoginRedirect: true })
     if (auth.isAuthenticated) {
       // `shouldOfferMfa` posílá na tutéž obrazovku, jen s možností odejít bez
       // ověření. Právě po nastavení hesla je na nabídku nejlepší chvíle — jinak

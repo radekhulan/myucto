@@ -19,6 +19,7 @@ import ResetPassword from '../ResetPassword.vue'
 beforeEach(() => {
   vi.clearAllMocks()
   rememberTotpEnrollment(null)
+  m.auth.isAuthenticated = true
   m.auth.mustSetupMfa = true
   m.auth.shouldOfferMfa = false
   m.auth.setupStatus = null
@@ -33,6 +34,24 @@ describe('vynucené přihlášení přes organizaci', () => {
     expect(wrapper.find('[data-testid="password-login-disabled"]').text()).toContain('sso.password_login_disabled')
     expect(wrapper.find('input[type="password"]').exists()).toBe(false)
     expect(m.reset).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+describe('běžná obnova hesla', () => {
+  it('ověření relace po resetu nepřesměruje na přihlášení s návratem na použitý odkaz', async () => {
+    vi.useFakeTimers()
+    m.auth.isAuthenticated = false
+    m.reset.mockResolvedValue({ data: { ok: true } })
+    const wrapper = mount(ResetPassword)
+    await flushPromises()
+    for (const input of wrapper.findAll('input[type="password"]')) await input.setValue('Synthetic-password-42')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(m.refresh).toHaveBeenCalledWith({ suppressLoginRedirect: true })
+    vi.advanceTimersByTime(2000)
+    expect(m.push).toHaveBeenCalledWith('/login')
+    vi.useRealTimers()
     wrapper.unmount()
   })
 })
