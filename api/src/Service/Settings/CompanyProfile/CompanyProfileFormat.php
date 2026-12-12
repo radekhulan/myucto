@@ -16,7 +16,7 @@ namespace MyInvoice\Service\Settings\CompanyProfile;
  *     "format": "myucto.company-profile",
  *     "version": 1,
  *     "exported_at": "2026-01-31T12:00:00+01:00",
- *     "app_version": "6.x.y",
+ *     "app_version": "7.x.y",
  *     "company": {"name": "…", "ic": "…"},
  *     "sections": { "<sekce>": … }
  *   }

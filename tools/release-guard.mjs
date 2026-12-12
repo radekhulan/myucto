@@ -10,8 +10,8 @@ export function validateRelease(revision, master, tag, event = 'push', ref = '')
   git('merge-base', '--is-ancestor', commit, masterCommit);
   const version = git('show', `${commit}:VERSION`);
   const pkg = JSON.parse(git('show', `${commit}:web/package.json`));
-  if (pkg.name !== 'myucto-web' || !/^6\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
-    throw new Error('Release must contain MyUcto version 6.x.y.');
+  if (pkg.name !== 'myucto-web' || !/^7\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+    throw new Error('Release must contain MyUcto version 7.x.y.');
   }
   if (event === 'push') {
     if (tag !== `v${version}`) throw new Error('Tag does not match VERSION.');

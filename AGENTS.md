@@ -235,7 +235,7 @@ před odesláním PR.
 
 - Release tagy pushuj jednotlivě, nikdy přes `git push --tags` ani `--mirror`. Tag musí odpovídat `VERSION`, mít release notes a ukazovat do historie MyÚčto `master`.
 - V novém checkoutu aktivuj kontrolu tagů přes `git config core.hooksPath .githooks`. Hook kontroluje i atomický push `master` s tagem.
-- GitHub ruleset `MyUcto release series` povoluje vytváření a změny pouze tagů `v6.*.*`, bez bypassu. Před přechodem na další major verzi aktualizuj ruleset i `tools/release-guard.mjs`.
+- GitHub ruleset `MyUcto release series` povoluje vytváření a změny pouze tagů `v7.*.*`, bez bypassu. Před přechodem na další major verzi aktualizuj ruleset i `tools/release-guard.mjs`.
 - Ruční Docker build spouštěj z aktuálního `master` pouze s tagem `edge`, `test` nebo jejich prefixem (`edge-*`, `test-*`). Produkční tagy a `latest` vznikají vydáním.
 - Vydání = commit `release: …`, tag a GitHub release. Text release přebírá CI doslova z `.github/release-notes/vX.Y.Z.md`, takže tam patří jen obsah pro uživatele: žádné interní poznámky, HTML komentáře ani odkazy na lokální nástroje.
 - Docker tag `latest` dostane ta publikace, která doběhne poslední. Při vydání více verzí naráz pushuj nejvyšší verzi až jako poslední.
