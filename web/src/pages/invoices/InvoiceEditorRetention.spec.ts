@@ -234,13 +234,13 @@ describe('Datumy v editoru faktury', () => {
     expect(fields.map(field => field.get('label').text())).toEqual([
       'invoice.issue_date *', 'invoice.tax_date *', 'invoice.due_date *',
     ])
-    const inputs = dates.findAllComponents(DateInput).map(input => input.element)
+    const inputs = dates.findAllComponents(DateInput).map((input: { element: Element }) => input.element)
     wrapper.getComponent(DensityToggle).props('ctrl').setDensity('compact')
     await flushPromises()
     expect(dates.findAll('[data-invoice-compact-date]').map(field => field.get('label').text())).toEqual([
       'common.document_dates.issue *', 'common.document_dates.tax *', 'common.document_dates.due *',
     ])
-    expect(dates.findAllComponents(DateInput).map(input => input.element)).toEqual(inputs)
+    expect(dates.findAllComponents(DateInput).map((input: { element: Element }) => input.element)).toEqual(inputs)
     for (const field of fields) {
       expect(field.get('label').attributes('for')).toBe(field.getComponent(DateInput).props('inputId'))
     }
