@@ -97,6 +97,12 @@ final class J6FundGiftReceiptTest extends TestCase
     protected function tearDown(): void
     {
         if (isset($this->pdo) && $this->pdo->inTransaction()) $this->pdo->rollBack();
+        // Mezipaměť historie nabídky přijetí (soubory firmy testu).
+        if (isset($this->supplier)) {
+            $directory = (new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache())->supplierDirectory($this->supplier);
+            foreach (glob($directory . DIRECTORY_SEPARATOR . '*') ?: [] as $file) @unlink($file);
+            @rmdir($directory);
+        }
     }
 
     public function testNonExemptGiftReceivedOnFundIsAddedInReceiptYearAndNotTaxedAgainWhenReleased(): void
@@ -1497,12 +1503,124 @@ final class J6FundGiftReceiptTest extends TestCase
      */
     public function testReceiptCandidatesReadHistoryInTheirOwnTransaction(): void
     {
-        // Požadavek HTTP nemá otevřenou transakci; čtení potvrzené historie ji vyžaduje (dřív 500 „Current assessment reads require a transaction“).
+        // Požadavek HTTP nemá otevřenou transakci; nabídka si otevře vlastní (dřív 500 „Current assessment reads require a transaction“).
         $receipt = $this->fundLineOf($this->entryOf($this->receive('2026-02-01', '1000.00')), 'credit');
         $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
-        $page = $this->receiptCandidates(2026, $release, 'gift', true);
-        self::assertSame([$receipt], array_column($page['rows'], 'line_id'));
-        self::assertFalse($this->pdo->inTransaction(), 'Výběr transakci po sobě uzavře.');
+        $this->committed(function () use ($receipt, $release): void {
+            self::assertSame([$receipt], array_column($this->receiptCandidates(2026, $release, 'gift')['rows'], 'line_id'));
+            self::assertFalse($this->pdo->inTransaction(), 'Výběr transakci po sobě uzavře.');
+        });
+    }
+
+    /**
+     * Nabídka čte potvrzenou historii bez zámku: zámek potvrzování nebo odvolávání (FOR UPDATE nad posouzeními firmy)
+     * na jiném spojení ji nezdrží a nabídka sama potvrzování neblokuje.
+     */
+    public function testReceiptCandidatesDoNotWaitForAssessmentLocks(): void
+    {
+        $receipt = $this->receive('2025-02-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->committed(function () use ($receipt, $release): void {
+            $holder = $this->separateConnection();
+            try {
+                $holder->pdo()->beginTransaction();
+                $lock = $holder->pdo()->prepare('SELECT id FROM nonprofit_tax_assessments WHERE supplier_id=? FOR UPDATE');
+                $lock->execute([$this->supplier]);
+                self::assertNotSame([], $lock->fetchAll(), 'Zámek drží potvrzená posouzení firmy.');
+                $this->pdo->exec('SET SESSION innodb_lock_wait_timeout=1');
+                $started = microtime(true);
+                $rows = $this->receiptCandidates(2026, $release, 'gift')['rows'];
+                self::assertLessThan(1.0, microtime(true) - $started, 'Nabídka nečeká na zámek posouzení.');
+                self::assertSame([$receipt], array_column($rows, 'line_id'));
+            } finally {
+                if ($holder->pdo()->inTransaction()) $holder->pdo()->rollBack();
+                $holder->close();
+                $this->pdo->exec('SET SESSION innodb_lock_wait_timeout=DEFAULT');
+            }
+        });
+    }
+
+    /**
+     * Nabídka čte potvrzené revize přes mezipaměť ověřeného čtení (klíč id revize a kořenový otisk výsledku): nová
+     * revize téhož období ani odvolání nikdy nevrátí stará čerpání.
+     */
+    public function testReceiptCandidatesHistoryCacheFollowsRevisions(): void
+    {
+        $receipt = $this->receive('2025-02-01', '1000.00');
+        $first = $this->lineOf($this->entryOf($this->post('2025-06-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $revision = $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($first, $receipt, false)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '50.00'], ['648', 'credit', '50.00']])), '648');
+        $remaining = fn (): array => array_column($this->receiptCandidates(2026, $release, 'gift')['rows'], 'remaining_cents', 'line_id');
+        self::assertSame([$receipt => 70000], $remaining());
+        $cached = glob((new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache())->supplierDirectory($this->supplier) . DIRECTORY_SEPARATOR . 'rev-' . $revision['id'] . '-*.json') ?: [];
+        self::assertCount(1, $cached, 'Revize je v mezipaměti nabídky.');
+        $history = array_values(array_filter($this->container->get(\MyInvoice\Repository\NonprofitTaxAssessmentRepository::class)->confirmedHistory($this->supplier, false),
+            static fn (array $row): bool => (int) $row['id'] === (int) $revision['id']));
+        self::assertSame(iterator_to_array($this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard::class)->rowsOf($history[0]), false),
+            json_decode((string) file_get_contents($cached[0]), true, flags: JSON_THROW_ON_ERROR), 'Položka je beze ztráty tvar ověřeného čtení.');
+        self::assertSame([$receipt => 70000], $remaining(), 'Druhé čtení z mezipaměti.');
+
+        // Nová revize roku 2025 s dalším čerpáním: nový klíč, čerpání 300 + 100.
+        $second = $this->lineOf($this->entryOf($this->post('2025-07-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']])), '648');
+        $next = $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false), $this->releaseDecision($first, $receipt, false),
+            $this->releaseDecision($second, $receipt, false)], 'second');
+        self::assertSame([$receipt => 60000], $remaining());
+        // Odvolání: období 2025 nemá platnou revizi, nic nečerpá.
+        $this->container->get(J6AssessmentWithdrawalService::class)->withdraw($this->supplier, $this->periods[2025], $next['id'],
+            'Syntetické přehodnocení', 'withdraw-cache-' . $this->supplier, $this->actor);
+        self::assertSame([$receipt => 100000], $remaining());
+    }
+
+    /**
+     * Nabídka = potvrzení i v titulu: přijetí potvrzené jako „není příjmem“ se zúčtování daru nenabídne (potvrzení
+     * by skončilo 409 gift_election_locked) a naopak dar se nenabídne zúčtování s titulem, který darem není.
+     */
+    public function testReceiptCandidatesRespectTheConfirmedReceiptTitle(): void
+    {
+        $notIncome = $this->receive('2025-02-01', '1000.00');
+        $gift = $this->receive('2025-02-02', '800.00');
+        $this->confirm(2025, 'broad_vpp', [['source_id' => 'line:' . $notIncome, 'payload' => ['title' => 'not_income', 'evidence' => self::EVIDENCE]],
+            $this->receiptDecision($gift, false)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $ids = fn (?string $title): array => array_column($this->receiptCandidates(2026, $release, $title)['rows'], 'line_id');
+        self::assertSame([$gift], $ids('gift'));
+        self::assertSame([$notIncome], $ids('other_taxable'));
+        self::assertSame([$notIncome, $gift], $ids(null), 'Bez titulu se nabídne přijetí s titulem, se kterým ho potvrzení přijme.');
+        $taxable = fn (int $receipt): array => ['source_id' => 'line:' . $release, 'payload' => ['title' => 'other_taxable',
+            'evidence' => self::EVIDENCE, 'facts' => ['receipt' => ['line_id' => $receipt]]]];
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'broad_vpp',
+            [$this->releaseDecision($release, $notIncome, false)], 'gift-from-not-income'));
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'broad_vpp', [$taxable($gift)], 'taxable-from-gift'));
+        $this->confirm(2026, 'broad_vpp', [$this->releaseDecision($release, $gift, false)], 'gift-from-gift');
+        $this->confirm(2026, 'broad_vpp', [$taxable($notIncome)], 'taxable-from-not-income');
+    }
+
+    /**
+     * Nabídka hodnotí přijetí rozhodnuté v témž konceptu stejně jako potvrzení: přijetí „není příjmem“ se daru
+     * nenabídne, dar z konceptu je přijatelný bez dokladu o zdanění a čerpání ostatních řádků konceptu snižuje zbytek.
+     */
+    public function testReceiptCandidatesIncludeDecisionsOfTheSameDraft(): void
+    {
+        $receipt = $this->fundLineOf($this->entryOf($this->receive('2026-02-01', '1000.00')), 'credit');
+        $first = $this->lineOf($this->entryOf($this->post('2026-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $release = $this->lineOf($this->entryOf($this->post('2026-05-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $notIncome = ['source_id' => 'line:' . $receipt, 'payload' => ['title' => 'not_income', 'evidence' => self::EVIDENCE]];
+
+        self::assertSame([], $this->receiptCandidates(2026, $release, 'gift', [], [$notIncome])['rows'], 'Přijetí „není příjmem“ z konceptu dar nečerpá.');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'broad_vpp',
+            [$notIncome, $this->releaseDecision($release, $receipt, false)], 'draft-not-income'));
+
+        $rows = $this->receiptCandidates(2026, $release, 'gift', [], [$this->receiptDecision($receipt, false)])['rows'];
+        self::assertSame([$receipt], array_column($rows, 'line_id'));
+        self::assertSame(['confirmed' => false, 'decided_in_draft' => true, 'needs_treatment_evidence' => false, 'receipt_title' => 'gift',
+            'receipt_claim_exemption' => false, 'remaining_cents' => 100000],
+            array_intersect_key($rows[0], array_flip(['confirmed', 'decided_in_draft', 'needs_treatment_evidence', 'receipt_title', 'receipt_claim_exemption', 'remaining_cents'])));
+
+        // Čerpání jiného řádku téhož konceptu se odečte; vlastní rozhodnutí posuzovaného řádku nahrazuje editor.
+        $decisions = [$this->receiptDecision($receipt, false), $this->releaseDecision($first, $receipt, false), $this->releaseDecision($release, $receipt, false)];
+        self::assertSame([70000], array_column($this->receiptCandidates(2026, $release, 'gift', [], $decisions)['rows'], 'remaining_cents'));
+        $this->confirm(2026, 'broad_vpp', $decisions, 'draft-draws');
     }
 
     public function testReceiptCandidatesAreExactlyTheReceiptsConfirmationAccepts(): void
@@ -1571,6 +1689,42 @@ final class J6FundGiftReceiptTest extends TestCase
         $release = $this->lineOf($this->entryOf($this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
         $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2025, 'broad_vpp',
             [$this->releaseDecision($release, $receipt, true, [], self::EVIDENCE)]), 'nejpozději v den zúčtování');
+    }
+
+    /** Zúčtování z fondu odkazující na převedený počáteční stav zaúčtovaný po dni zúčtování: rozhoduje den (předchází kontrole převodu). */
+    public function testManualReleaseReferencingALaterCarriedOpeningFailsOnTheDate(): void
+    {
+        $receipt = $this->receive('2025-02-01', '500.00');
+        $opening = $this->post('2026-01-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00']], 'opening');
+        $release = $this->lineOf($this->entryOf($this->post('2025-05-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2025, 'broad_vpp',
+            [$this->receiptDecision($receipt, true), $this->releaseDecision($release, $opening, true, [], self::EVIDENCE)]), 'nejpozději v den zúčtování');
+    }
+
+    /** Čerpání zdroje modulu fondů (zdroj na řádku přijetí, ne na převodu) smí odkazovat jen na přijetí, ze kterého zdroj čerpá. */
+    public function testCapitalSourceReleaseMustReferenceItsOwnReceipt(): void
+    {
+        $other = $this->receive('2026-01-15', '500.00');
+        $receipt = $this->receive('2026-02-01', '500.00');
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $policy = ['kind' => 'fund', 'source_line_id' => $receipt, 'asset_id' => null, 'provider_id' => null,
+            'revenue_tax_regime_id' => $this->axes['tax_regime']['values']['subject'], 'title' => 'Syntetický dar',
+            'purpose' => 'Syntetický účel', 'evidence' => self::EVIDENCE, 'decision_authority' => 'Syntetický orgán',
+            'valid_from' => '2025-01-01', 'valid_to' => '2030-12-31', 'activity_kind_ids' => [$this->kind], 'account_prefixes' => ['518']];
+        $source = $capital->confirmSource($this->supplier, $policy, $capital->previewSource($this->supplier, $policy)['input_hash'],
+            self::EVIDENCE, 'own-source', $this->actor);
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $capital->confirmFund($this->supplier, $source['id'], $cost, 30000, '2026-06-01',
+            $capital->previewFund($this->supplier, $source['id'], $cost, 30000, '2026-06-01')['input_hash'], self::EVIDENCE, 'own-use', $this->actor);
+        $release = (int) $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            JOIN nonprofit_capital_events ev ON ev.supplier_id=l.supplier_id AND ev.entry_id=l.entry_id
+            WHERE l.supplier_id={$this->supplier} AND ev.source_id={$source['id']} AND a.account_code='648'")->fetchColumn();
+        $base = [$this->costDecision($cost, 0), $this->receiptDecision($receipt, false), $this->receiptDecision($other, false)];
+        // Nabídka = potvrzení: čerpání zdroje se nabídne jen jeho přijetí (pravidlo výpočtu i strážce).
+        self::assertSame([$receipt], array_column($this->receiptCandidates(2026, $release, null, [], $base)['rows'], 'line_id'));
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'non_vpp',
+            [...$base, $this->releaseDecision($release, $other, false)], 'other-receipt'), 'ze kterého modul fondů čerpá');
+        self::assertNotSame(0, $this->confirm(2026, 'non_vpp', [...$base, $this->releaseDecision($release, $receipt, false)], 'own')['id']);
     }
 
     public function testManualReleaseCannotUseANegativeFundCreditAsReceipt(): void
@@ -2077,6 +2231,10 @@ final class J6FundGiftReceiptTest extends TestCase
         $confirmed = $this->confirm(2026, 'non_vpp', [...$base, $this->releaseDecision($release, $receipt, true)], 'original');
         self::assertSame('zdp_19b_2b_1_3', $this->rows($confirmed)['line:' . $release]['classification']['legal_basis'],
             'Čerpání převzalo osvobození z původního přijetí.');
+        // Jiný fond a zároveň přijetí po počátečním stavu: rozhoduje analytika (kontrola účtu předchází kontrole dne).
+        $otherLater = $this->fundLineOf($this->entryOf($this->post('2026-02-01', [['221', 'debit', '500.00'], ['9112', 'credit', '500.00']])), 'credit');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'non_vpp',
+            [...$base, $this->receiptDecision($otherLater, false), $this->releaseDecision($release, $otherLater, false)], 'other-fund-later'), 'stejného analytického účtu');
     }
 
     /**
@@ -2212,6 +2370,8 @@ final class J6FundGiftReceiptTest extends TestCase
             'příděl ze zisku' => [$profit, 'ne na příděl ze zisku'],
             'není příjmem' => [$own, 'ne na příděl ze zisku'],
             'pozdější přijetí' => [$later, 'nejpozději v den úbytku'],
+            // Pozdější příděl ze zisku: kontrola dne předchází kontrole druhu přijetí.
+            'pozdější příděl ze zisku' => [$this->post('2025-05-02', [['931', 'debit', '500.00'], ['911', 'credit', '500.00']], 'profit_distribution'), 'nejpozději v den úbytku'],
         ] as $case => [$reference, $message]) {
             $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2025, 'broad_vpp',
                 [...$receipts, $decrease($returned, $reference), $given], 'bad-' . md5($case)), $message);
@@ -3132,15 +3292,50 @@ final class J6FundGiftReceiptTest extends TestCase
      * @param bool $outsideTransaction data testu se potvrdí a výběr běží bez otevřené transakce (jako požadavek HTTP)
      * @return array{rows: list<array<string,mixed>>, next: ?int} kandidáti na řádek přijetí pro řádek podkladu konceptu roku
      */
-    private function receiptCandidates(int $year, int $line, ?string $title, bool $outsideTransaction = false): array
+    /**
+     * Nabídka přijetí pro řádek podkladu `$line` v konceptu roku `$year`; `$decisions` jsou rozhodnutí konceptu
+     * (stejně jako u potvrzení), `$facts` fakta editoru u posuzovaného řádku.
+     */
+    private function receiptCandidates(int $year, int $line, ?string $title, array $facts = [], array $decisions = []): array
     {
         $drafts = $this->container->get(J6AssessmentDraftService::class);
         $header = ['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE];
         $draft = $drafts->openCurrent($this->supplier, $this->periods[$year], $header, null, $this->actor);
         $draft = $drafts->resetCurrent($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $header, null, $this->actor);
-        if ($outsideTransaction) $this->pdo->commit();
+        if ($decisions !== []) $draft = $drafts->patchDecisions($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $decisions, [], $this->actor);
         return $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class)->page(new J6DraftContext($this->supplier,
-            $this->periods[$year], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']), 'line:' . $line, $title, 0, 100);
+            $this->periods[$year], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']), 'line:' . $line,
+            ['title' => $title, 'facts' => $facts], 0, 100);
+    }
+
+    /** Vlastní spojení mimo sdílené testovací spojení (jiná relace databáze). */
+    private function separateConnection(): Connection
+    {
+        return Connection::withoutSharedTestConnection(fn (): Connection => new Connection($this->container->get(\MyInvoice\Infrastructure\Config\Config::class)));
+    }
+
+    /**
+     * Tělo nad potvrzenými daty bez otevřené transakce (jako požadavek HTTP). Firma testu se v `finally` smaže
+     * celá a počet firem v testovací DB je po testu stejný jako před ním (data jiných testů neovlivní).
+     *
+     * @template T
+     * @param callable(): T $body
+     * @return T
+     */
+    private function committed(callable $body): mixed
+    {
+        $count = static fn (PDO $pdo): int => (int) $pdo->query('SELECT COUNT(*) FROM supplier')->fetchColumn();
+        $observer = $this->separateConnection();
+        $before = $count($observer->pdo());
+        $this->pdo->commit();
+        try {
+            return $body();
+        } finally {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            (new \MyInvoice\Service\System\CompanyPurgeService($this->db))->purge($this->supplier, true, false);
+            self::assertSame($before, $count($observer->pdo()), 'Test po sobě v testovací DB nenechá žádnou firmu.');
+            $observer->close();
+        }
     }
 
     private function receive(string $date, string $amount): int

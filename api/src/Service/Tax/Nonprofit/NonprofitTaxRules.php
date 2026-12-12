@@ -25,6 +25,61 @@ final class NonprofitTaxRules
     /** Rozhodnutí o úbytku fondu (řádek `fund_decrease`), viz {@see fundDecrease()}. */
     public const FUND_DECREASE_TITLES = ['gift_given', 'gift_returned', 'other_use'];
     public const REVENUE_TITLES = ['business', 'other_taxable', 'nonbusiness', 'rent', 'advertising', 'membership', 'gift', 'public_operating_grant', 'public_investment_grant', 'bank_interest', 'svj_service_payment', 'svj_management_payment'];
+    /**
+     * Platby SVJ podle nativního právního podkladu řádku (`svj_owner_facts.legal_basis`, § 18 odst. 2 písm. f) ZDP):
+     * jen řádek s tímto podkladem a jen u SVJ smí nést titul platby SVJ, a to právě ten jeden ({@see svjClassification()}).
+     */
+    public const SVJ_OWNER_TITLES = ['zdp_18_2f_2' => 'svj_management_payment', 'zdp_18_2f_3' => 'svj_service_payment'];
+    /** Účel nákladu; `withholding_interest_cost` jen u veřejně prospěšného poplatníka ({@see decisionTitles()}). */
+    public const EXPENSE_TITLES = ['cost', 'nonbusiness_cost', 'excluded_cost', 'withholding_interest_cost'];
+    /** Přijetí na fond (řádek `receipt`): dar, nebo částka, která není příjmem ({@see receipt()}). */
+    public const RECEIPT_TITLES = ['gift', 'not_income'];
+
+    /**
+     * Právní tituly rozhodnutí podle druhu řádku podkladu, které pravidla pro postavení konceptu připouštějí
+     * (J6DraftRestorePlanner::posture: `profile` = postavení pravidel, u ruční metody `documented`; `asserted` = doložený
+     * druh organizace). Jediný zdroj pro výběr v konceptu i pro kontrolu titulu ve výpočtu (J6AuthoritativeCalculator::classifyDecision).
+     * `revenue` platí pro výnos bez právního podkladu SVJ, `fund_release` pro zúčtování fondu na 648; výnos s podkladem SVJ
+     * smí nést jen titul z `svj_owner` podle svého `svj_owner_facts.legal_basis` (mimo SVJ prázdné: takový řádek pravidla odmítnou).
+     *
+     * @return array{revenue: list<string>, fund_release: list<string>, expense: list<string>, receipt: list<string>,
+     *     fund_decrease: list<string>, svj_owner: array<string,string>}
+     */
+    public static function decisionTitles(string $profile, string $asserted): array
+    {
+        $revenue = array_values(array_diff(self::REVENUE_TITLES, self::SVJ_OWNER_TITLES));
+        return ['revenue' => $revenue, 'fund_release' => $revenue,
+            'expense' => array_values(array_filter(self::EXPENSE_TITLES, static fn (string $title): bool => $title !== 'withholding_interest_cost'
+                || in_array($profile, self::PUBLIC_BENEFIT_PROFILES, true))),
+            'receipt' => self::RECEIPT_TITLES, 'fund_decrease' => self::FUND_DECREASE_TITLES,
+            'svj_owner' => $asserted === 'svj' ? self::SVJ_OWNER_TITLES : []];
+    }
+
+    /**
+     * Větev pravidel pro řádek podkladu (J6AuthoritativeCalculator::classifyDecision se podle ní větví, {@see svjClassification()}
+     * bere titul platby SVJ z {@see svjOwnerTitle()}): `revenue`, `fund_release` (výnos zúčtování fondu), `svj_owner` (výnos
+     * s nativním podkladem SVJ, jediný přípustný titul v `decision_title_fixed`, null = podklad bez podporovaného titulu),
+     * `expense`, `receipt`, `fund_decrease`; null = neznámý druh (pravidla řádek odmítnou). Klíče odpovídají větvím
+     * {@see NonprofitTaxDecisionSchema}.
+     *
+     * @return array{decision_kind: ?string, decision_title_fixed?: ?string}
+     */
+    public static function decisionBranch(array $source): array
+    {
+        $kind = $source['kind'] ?? null;
+        if ($kind === 'revenue' && is_array($source['fund_release'] ?? null)) return ['decision_kind' => 'fund_release'];
+        if ($kind === 'revenue' && ($source['svj_owner_facts'] ?? null) !== null) {
+            return ['decision_kind' => 'svj_owner', 'decision_title_fixed' => self::svjOwnerTitle($source['svj_owner_facts'])];
+        }
+        return ['decision_kind' => in_array($kind, ['revenue', 'expense', 'receipt', 'fund_decrease'], true) ? $kind : null];
+    }
+
+    /** Jediný titul platby SVJ podle nativního právního podkladu řádku; null = podklad bez podporovaného titulu. */
+    public static function svjOwnerTitle(mixed $owner): ?string
+    {
+        $legal = is_array($owner) ? ($owner['legal_basis'] ?? null) : null;
+        return is_string($legal) ? (self::SVJ_OWNER_TITLES[$legal] ?? null) : null;
+    }
 
     public static function assessment(array $assessment): void
     {
@@ -180,6 +235,7 @@ final class NonprofitTaxRules
         $regime = $decision['final_regime'] ?? null;
         $method = $decision['final_method'] ?? null;
         $title = $decision['title'] ?? null;
+        if (!in_array($title, self::RECEIPT_TITLES, true)) self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.');
         if ($title === 'not_income') {
             if ($regime !== 'out_of_scope' || $method !== 'none') self::invalid('Částka, která není příjmem, je mimo předmět daně.');
         } elseif ($title === 'gift') {
@@ -191,8 +247,6 @@ final class NonprofitTaxRules
                 && !($regime === 'out_of_scope' && $method === 'none' && ($facts['income_treatment'] ?? null) === 'nonbusiness_activity')) {
                 self::invalid('Neosvobozený dar přijatý na fond se přičítá k výsledku hospodaření, dar na pořízení hmotného majetku se zdaní až jeho zúčtováním do výnosů; mimo předmět daně je jen dar nepodnikatelské činnosti podle ročního testu.');
             }
-        } else {
-            self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.');
         }
         return ['regime' => $regime, 'method' => $method, 'legal_basis' => $decision['legal_basis']];
     }
@@ -256,8 +310,8 @@ final class NonprofitTaxRules
         $facts = $decision['facts'] ?? [];
         if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.');
         $title = $decision['title'] ?? null;
+        if (!in_array($title, self::RECEIPT_TITLES, true)) self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.');
         if ($title === 'not_income') return ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'fund_not_income'];
-        if ($title !== 'gift') self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.');
         if (!array_key_exists('claim_exemption', $facts) || !is_bool($facts['claim_exemption'])) self::invalid('U daru chybí výslovná volba osvobození.');
         if ($facts['claim_exemption']) return self::gift($profile, $facts, []);
         if (!is_bool($facts['asset_purpose'] ?? null)) self::invalid('U neosvobozeného daru přijatého na fond chybí, zda je účelově určen na pořízení hmotného majetku.');
@@ -397,9 +451,9 @@ final class NonprofitTaxRules
     public static function svjClassification(array $source,array $decision,array $classification,string $profile):array
     {
         $owner=$source['svj_owner_facts']??null;$title=$decision['title']??'';
-        if($owner===null){if(in_array($title,['svj_service_payment','svj_management_payment'],true))self::invalid('Platba SVJ vyžaduje přesný nativní právní podklad.');return$classification;}
+        if($owner===null){if(in_array($title,self::SVJ_OWNER_TITLES,true))self::invalid('Platba SVJ vyžaduje přesný nativní právní podklad.');return$classification;}
         if($profile!=='svj'||($owner['kind']??null)!==$source['kind'])self::invalid('Právní podklad SVJ nesouhlasí s postavením nebo druhem zdroje.');
-        $legal=$owner['legal_basis']??null;$expected=match($legal){'zdp_18_2f_2'=>'svj_management_payment','zdp_18_2f_3'=>'svj_service_payment',default=>throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete','Právní podklad SVJ nemá podporovaný zákonný titul.')};
+        $legal=$owner['legal_basis']??null;$expected=self::svjOwnerTitle($owner)??throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete','Právní podklad SVJ nemá podporovaný zákonný titul.');
         if($source['kind']==='revenue'){
             if($title!==$expected||$classification['regime']!=='out_of_scope'||$classification['method']!=='none')self::invalid('Doloženou platbu správy nebo služby SVJ nelze posoudit jako zdanitelný příjem.');
             return['regime'=>'out_of_scope','method'=>'none','legal_basis'=>$legal];

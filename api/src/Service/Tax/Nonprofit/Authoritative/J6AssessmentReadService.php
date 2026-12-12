@@ -108,6 +108,12 @@ final readonly class J6AssessmentReadService
         return $this->historic->create($this->assessments->binding($assessment))->calculation->page($kind, $afterOrdinal);
     }
 
+    /** Manifest snímku podkladu posouzení (vyhledání řádku podkladu bez průchodu snímkem, J6SourceFilterScan). */
+    public function sourceManifestId(int $supplierId, int $periodId, int $assessmentId): int
+    {
+        return $this->owned($supplierId, $periodId, $assessmentId)['graph_receipt']->snapshotManifestId;
+    }
+
     public function sourcePage(int $supplierId, int $periodId, int $assessmentId, int $afterOrdinal = -1): array
     {
         $assessment = $this->owned($supplierId, $periodId, $assessmentId);

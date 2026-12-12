@@ -20,6 +20,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftAvailability;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
@@ -29,6 +30,8 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionSchema;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
@@ -109,7 +112,7 @@ final class J6NonprofitTaxAction
             $limit = $this->queryInt($request, 'limit', 50, 1, 200);
             // Kurzor patří k filtru: s jiným kódem, účtem nebo velikostí stránky by přeskočil řádky.
             $binding = ['actor_id' => $this->actor($request), 'supplier_id' => $supplier, 'period_id' => $period,
-                'kind' => 'source_findings', 'code' => $code, 'account' => $account, 'limit' => $limit];
+                'kind' => 'source_findings', 'filter' => ['code' => $code, 'account' => $account], 'limit' => $limit];
             $position = $this->after($request, $binding);
             if ($position !== null && !is_array($position)) throw new \InvalidArgumentException('Finding cursor is invalid.');
             $page = $this->findings->lines($supplier, $period, $code, $account, SnapshotCursor::fromArray($position), $limit);
@@ -136,7 +139,7 @@ final class J6NonprofitTaxAction
             $draft = $this->queries->current($supplier, $period, $this->actor($request));
             return $draft === null ? ['draft' => null, 'capabilities' => null,
                 'actions' => J6DraftAvailability::evaluate($this->gate->state($supplier, $period, null, $this->canEdit($request), false)),
-                'legal_profile' => $this->legalState(null, $supplier, $period)] : $this->envelope($request, $draft, $this->sourceStale($draft, $hint));
+                'legal_profile' => $this->legalState(null, $supplier, $period), 'decision_schema' => null] : $this->envelope($request, $draft, $this->sourceStale($draft, $hint));
         });
     }
 
@@ -249,16 +252,17 @@ final class J6NonprofitTaxAction
                 $page = $this->queries->sourcePage($context, $after);
                 $view ??= $page['draft'];
                 return $page;
-            }, $filter, $supplier, $draft['id'], $position, $limit, $binding);
-            return ['draft' => $view] + $slice + $this->sourceContext->forRows($supplier, $slice['rows'], $draft['id']);
+            }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
+            return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id']);
         });
     }
 
     /**
      * Řádky deníku, které server přijme jako `facts.receipt.line_id` u řádku podkladu `source_id` (zúčtování z fondu,
-     * úbytek fondu): výběr místo číselného pole v editoru rozhodnutí. Pravidlo je strážce volby daru (jako při
-     * potvrzení); volitelný `title` je titul rozhodnutí (u daru se vyřadí příděl ze zisku). Kurzor je vázaný na řádek,
-     * titul i velikost stránky.
+     * úbytek fondu): výběr místo číselného pole v editoru rozhodnutí. Rozhodují kontroly potvrzení (strážce volby
+     * daru) nad potvrzenou historií a řádky konceptu téhož přijetí. Volitelné `title`, `claim_exemption` a `asset_purpose`
+     * jsou rozhodnutí editoru; chybějící se převezmou z rozhodnutí přijetí. Kurzor je vázaný na koncept a jeho revizi
+     * (jiná revize 409) a na řádek s fakty (jiný filtr 400).
      */
     public function receiptCandidates(Request $request, Response $response, array $args): Response
     {
@@ -268,11 +272,19 @@ final class J6NonprofitTaxAction
             $sourceId = $query['source_id'] ?? null;
             if (!is_string($sourceId) || preg_match('/^line:[1-9][0-9]{0,18}$/D', $sourceId) !== 1) throw new \InvalidArgumentException('Source id is invalid.');
             $title = $this->filter($query, 'title', '/^[a-z_]{1,64}$/D');
+            // Fakta, která editor u řádku zná; chybějící převezme nabídka z rozhodnutí přijetí (jako čerpání).
+            $facts = [];
+            foreach (['claim_exemption', 'asset_purpose'] as $key) {
+                $value = $this->filter($query, $key, '/^(true|false)$/D');
+                if ($value !== null) $facts[$key] = $value === 'true';
+            }
             $limit = $this->limit($request, 100);
-            $binding = $this->binding($request, $draft, 'draft', 'receipt_candidates', $limit) + ['source_id' => $sourceId, 'title' => $title];
+            $binding = $this->binding($request, $draft, 'draft', 'receipt_candidates', $limit)
+                + ['filter' => ['source_id' => $sourceId, 'title' => $title, 'facts' => $facts]];
             $position = $this->after($request, $binding) ?? 0;
             if (!is_int($position) || $position < 0) throw new \InvalidArgumentException('Receipt candidate cursor is invalid.');
-            $page = $this->receiptCandidates->page($this->context($request, $draft), $sourceId, $title, $position, $limit);
+            $page = $this->receiptCandidates->page($this->context($request, $draft), $sourceId, ['title' => $title, 'facts' => $facts], $position, $limit,
+                self::journalContext($request));
             return ['rows' => $page['rows'], 'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
         });
     }
@@ -288,7 +300,7 @@ final class J6NonprofitTaxAction
             $limit = $this->limit($request, $lines === null ? 500 : J6SourcePageContext::MAX_ROWS);
             $binding = $this->binding($request, $draft, 'draft', $kind, $limit);
             $page = $this->queries->$method($this->context($request, $draft), $this->after($request, $binding), $limit);
-            return $lines === null ? $this->page($page, $binding) : $this->page($page, $binding) + ['lines' => $this->lines($supplier, $page['rows'], $lines)];
+            return $lines === null ? $this->page($page, $binding) : $this->page($page, $binding) + ['lines' => $this->lines($request, $supplier, $page['rows'], $lines)];
         });
     }
 
@@ -312,7 +324,7 @@ final class J6NonprofitTaxAction
                 + ['pool_kind' => (string) $args['poolKind'], 'anchor' => (string) $args['anchor']];
             $page = $this->queries->fundingMemberPoolPage($this->context($request, $draft),
                 (string) $args['poolKind'], (string) $args['anchor'], $this->after($request, $binding), $limit);
-            return $this->page($page, $binding) + ['lines' => $this->lines($supplier, $page['rows'], ['member_id'])];
+            return $this->page($page, $binding) + ['lines' => $this->lines($request, $supplier, $page['rows'], ['member_id'])];
         });
     }
 
@@ -357,7 +369,7 @@ final class J6NonprofitTaxAction
             return ['kind' => $kind, 'rows' => $rows,
                 'next_page' => count($page['rows']) > $offset + 100 ? $pageNo + 1
                     : ($page['next_page'] === null ? null : $page['next_page'] * 5)]
-                + (isset(self::LINE_COLUMNS[$kind]) ? ['lines' => $this->lines($supplier, $rows, self::LINE_COLUMNS[$kind])] : [])
+                + (isset(self::LINE_COLUMNS[$kind]) ? ['lines' => $this->lines($request, $supplier, $rows, self::LINE_COLUMNS[$kind])] : [])
                 + (isset(self::ASSESSMENT_COLUMNS[$kind]) ? ['assessments' => $this->sourceContext->forAssessments($supplier,
                     array_map(static fn (array $row): mixed => $row[self::ASSESSMENT_COLUMNS[$kind]] ?? null, $rows))] : []);
         });
@@ -475,7 +487,7 @@ final class J6NonprofitTaxAction
             // Jen přihlášené relaci (plocha J6), žádnému tokenu ani se system_write: veřejné API deník nevystavuje
             // a rozšíření kontraktu tokenu rozhoduje maintainer.
             if (RequestAuthorization::actsAsSession($request) && !RequestAuthorization::isBearerAuth($request) && in_array($kind, self::FROZEN_LINE_KINDS, true)) {
-                $out['lines'] = $this->lines($supplier, $out['rows'], self::LINE_COLUMNS[$kind]);
+                $out['lines'] = $this->lines($request, $supplier, $out['rows'], self::LINE_COLUMNS[$kind]);
             }
             return ($kind === 'source' ? [] : ['kind' => $kind]) + $out;
         });
@@ -498,8 +510,9 @@ final class J6NonprofitTaxAction
             $position = $this->after($request, $binding);
             // Stejně jako podklad konceptu: zjištění u svých řádků i bez filtru (veřejná stránka frozenPage se nemění).
             $slice = $this->filteredSlice(fn (int $after): array => $this->assessments->sourcePage($supplier, $period, $assessment['id'], $after),
-                $filter, $supplier, null, $position, $limit, $binding);
-            return $slice + $this->sourceContext->forRows($supplier, $slice['rows']);
+                $filter, $supplier, null, $position, $limit, $binding,
+                $filter->sourceId === null ? null : $this->assessments->sourceManifestId($supplier, $period, $assessment['id']));
+            return $slice + $this->rowContext($request, $supplier, $slice['rows']);
         }, true);
     }
 
@@ -563,7 +576,19 @@ final class J6NonprofitTaxAction
             'pending_proposals' => $state['pending_proposals'], 'actions' => $actions,
             'reason_code' => !$captured ? 'nonprofit_tax_draft_source_not_captured'
                 : ($state['rules_changed'] === true ? 'nonprofit_tax_draft_rules_changed' : ($complete ? null : 'nonprofit_tax_sources_incomplete'))],
-            'legal_profile' => $this->legalState($view['header'], $view['supplier_id'], $view['period_id'])];
+            'legal_profile' => $this->legalState($view['header'], $view['supplier_id'], $view['period_id']),
+            'decision_schema' => self::decisionSchema($view['header'])];
+    }
+
+    /**
+     * Tituly a pole rozhodnutí, která pravidla pro postavení konceptu čtou (NonprofitTaxDecisionSchema), pro editor
+     * rozhodnutí. Null = koncept bez zvoleného postavení (pravidla posouzení odmítnou).
+     */
+    private static function decisionSchema(array $header): ?array
+    {
+        $posture = J6DraftRestorePlanner::posture($header);
+        if (!$posture['manual'] && !in_array($posture['profile'], NonprofitTaxRules::PROFILES, true)) return null;
+        return NonprofitTaxDecisionSchema::forPosture($posture['profile'], $posture['manual'], $posture['asserted']);
     }
 
     /**
@@ -651,14 +676,14 @@ final class J6NonprofitTaxAction
 
     /** @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, after:?string} */
     private function filteredSlice(callable $chunk, J6SourceFilter $filter, int $supplier, ?int $draftId,
-        int|string|array|null $position, int $limit, array $binding): array
+        int|string|array|null $position, int $limit, array $binding, ?int $manifestId = null): array
     {
         $position ??= ['after_ordinal' => -1, 'row_offset' => 0];
         if (!is_array($position) || array_keys($position) !== ['after_ordinal', 'row_offset'] || !is_int($position['after_ordinal'])
             || $position['after_ordinal'] < -1 || !is_int($position['row_offset']) || $position['row_offset'] < 0) {
             throw new \InvalidArgumentException('Source cursor is invalid.');
         }
-        $page = $this->filterScan->scan($chunk, $filter, $supplier, $draftId, $position, $limit);
+        $page = $this->filterScan->scan($chunk, $filter, $supplier, $draftId, $position, $limit, $manifestId);
         return ['rows' => $page['rows'], 'findings' => $page['findings'],
             'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
     }
@@ -672,14 +697,47 @@ final class J6NonprofitTaxAction
     }
 
     /**
+     * Kontext řádků deníku (doklad, popis, protistrana zápisu) dostane jen přihlášená relace. Token (i se `system_write`,
+     * který jinak jedná jako relace) dostane na interních routách plochy stejné stránky s prázdnými mapami `entries`
+     * a `lines` a nabídku přijetí bez údajů zápisu: veřejné API deník nevystavuje.
+     */
+    private static function journalContext(Request $request): bool
+    {
+        return !RequestAuthorization::isBearerAuth($request);
+    }
+
+    /** Kontext stránky podkladů ({@see J6SourcePageContext::forRows()}); token dostane `entries` prázdné. */
+    private function rowContext(Request $request, int $supplier, array $rows, ?int $draftId = null): array
+    {
+        $context = $this->sourceContext->forRows($supplier, $rows, $draftId);
+        if (!self::journalContext($request)) $context['entries'] = [];
+        return $context + ['decision_kinds' => self::decisionKinds($rows)];
+    }
+
+    /**
+     * Mapa `id řádku` => větev `decision_schema`, podle které pravidla řádek posoudí (NonprofitTaxRules::decisionBranch):
+     * `decision_kind` a u platby SVJ s nativním podkladem `decision_title_fixed`. Řádky stránky zůstávají bajtově shodné
+     * s ověřeným snímkem, proto mapa vedle nich (jako `decisions` a `entries`). Prázdná mapa je v JSON `[]`.
+     *
+     * @param list<array<string,mixed>> $rows
+     */
+    private static function decisionKinds(array $rows): array
+    {
+        $kinds = [];
+        foreach ($rows as $row) $kinds[(string) $row['id']] = NonprofitTaxRules::decisionBranch($row);
+        return $kinds;
+    }
+
+    /**
      * Mapa `line:<id>` => datum, doklad, popis a protistrana zápisu pro řádky deníku zmíněné na stránce kolekce.
      * Prázdná mapa je v JSON `[]` stejně jako `entries` u stránky podkladů.
      *
      * @param list<array<string,mixed>> $rows
      * @param list<string> $columns
      */
-    private function lines(int $supplier, array $rows, array $columns): array
+    private function lines(Request $request, int $supplier, array $rows, array $columns): array
     {
+        if (!self::journalContext($request)) return [];
         $ids = [];
         foreach ($rows as $row) foreach ($columns as $column) if (is_string($row[$column] ?? null)) $ids[$row[$column]] = $row[$column];
         return $this->sourceContext->forLines($supplier, array_values($ids));

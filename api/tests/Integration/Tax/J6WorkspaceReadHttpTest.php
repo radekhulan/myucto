@@ -259,6 +259,16 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertGreaterThanOrEqual(3, $summary['chunk_count'], 'Scénář má podklad ve více chuncích.');
         $all = $this->walk($path . '/source', []);
         self::assertCount(1300, $all);
+        // Filtr jednoho řádku najde chunk podle rozsahu jeho kurzorů (dva dotazy navíc proti stránce jednoho chunku),
+        // bez průchodu ostatními chunky: stejně u řádku prvního i posledního chunku.
+        $lookup = function (string $id) use ($path): int {
+            return $this->selects(function () use ($id, $path): void {
+                [$status, $page] = $this->http('GET', $path . '/source', query: ['source_id' => $id]);
+                self::assertSame([200, [$id], null], [$status, array_column($page['rows'], 'id'), $page['after']]);
+            });
+        };
+        $page = $this->selects(fn () => $this->http('GET', $path . '/source', query: ['limit' => '1']));
+        self::assertSame([$page + 2, $page + 2], [$lookup($all[0]['id']), $lookup($all[array_key_last($all)]['id'])], 'Hledání řádku neprochází snímek.');
 
         $expected = array_values(array_filter($all, fn (array $row): bool => $row['activity_kind_id'] === $camp));
         self::assertCount(260, $expected, 'Každý pátý zápis je tábor.');
@@ -297,12 +307,13 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertArrayHasKey('entries', $first);
         foreach ([['activity_kind_id' => (string) $this->kind], [], ['activity_kind_id' => (string) $camp, 'decided' => 'no']] as $other) {
             [$status, $stale] = $this->http('GET', $path . '/source', query: $other + ['limit' => '10', 'after' => $first['after']]);
-            self::assertSame(409, $status, 'Kurzor patří ke svému filtru: ' . json_encode($other));
-            self::assertSame('nonprofit_tax_cursor_stale', $stale['error']['code']);
+            // Kurzor jiného filtru je chybný požadavek (400), zastaralá revize konceptu 409.
+            self::assertSame(400, $status, 'Kurzor patří ke svému filtru: ' . json_encode($other));
+            self::assertSame('invalid_input', $stale['error']['code']);
         }
         [, $unfiltered] = $this->http('GET', $path . '/source', query: ['limit' => '10']);
         [$status] = $this->http('GET', $path . '/source', query: ['limit' => '10', 'activity_kind_id' => (string) $camp, 'after' => $unfiltered['after']]);
-        self::assertSame(409, $status, 'Kurzor bez filtru nejde použít s filtrem.');
+        self::assertSame(400, $status, 'Kurzor bez filtru nejde použít s filtrem.');
         foreach ([['kind' => 'asset'], ['account_id' => '0'], ['account_id' => '-1'], ['account_id' => 'abc'], ['activity_kind_id' => '1.5'],
             ['decided' => 'maybe'], ['kind' => ['expense']]] as $invalid) {
             [$status, $body] = $this->http('GET', $path . '/source', query: $invalid);
@@ -411,8 +422,10 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
             ->execute([$this->catalog['activity_kind']['id'], $this->supplier, 'FOND', 'Syntetický druh fondu']);
         $fundKind = (int) $this->pdo->lastInsertId();
-        $this->entry('2026-02-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-N-1', 'Syntetický náklad');
+        $cost = $this->entry('2026-02-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-N-1', 'Syntetický náklad');
         $receipt = $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-1', 'Syntetický dar na fond');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT-1', 'Syntetické zúčtování fondu');
         $stmt = $this->pdo->prepare("SELECT id FROM journal_entry_lines WHERE supplier_id=? AND entry_id=? AND line_no=2");
         $stmt->execute([$this->supplier, $receipt]);
         $line = (int) $stmt->fetchColumn();
@@ -426,6 +439,13 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertNotNull($row, 'Kredit fondu je řádkem přijetí.');
         self::assertSame(['receipt', [], $fundKind], [$row['kind'], $row['axes'], $row['activity_kind_id']]);
         self::assertSame(['code' => 'FOND', 'name' => 'Syntetický druh fondu'], $page['activity_kinds'][$fundKind]);
+        // Větev decision_schema každého řádku je ta, podle které ho posoudí pravidla (NonprofitTaxRules::decisionBranch).
+        $kinds = array_map(static fn (array $row): array => \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules::decisionBranch($row),
+            array_column($page['rows'], null, 'id'));
+        self::assertSame($kinds, $page['decision_kinds']);
+        $byEntry = array_column($page['rows'], 'id', 'entry_id');
+        self::assertSame([['decision_kind' => 'expense'], ['decision_kind' => 'receipt'], ['decision_kind' => 'fund_release']],
+            [$page['decision_kinds'][$byEntry[$cost]], $page['decision_kinds']['line:' . $line], $page['decision_kinds'][$byEntry[$release]]]);
         foreach ([['activity_kind_id' => (string) $fundKind], ['kind' => 'receipt']] as $query) {
             [$status, $filtered] = $this->http('GET', $path . '/source', query: $query);
             self::assertSame(200, $status, json_encode($filtered));
@@ -585,7 +605,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
         [$status, $first] = $this->http('GET', $path, query: ['limit' => '1']);
         self::assertSame(200, $status, json_encode($first));
         [$status] = $this->http('GET', $path, query: ['limit' => '1', 'after' => $first['after'], 'source_id' => $target['id']]);
-        self::assertSame(409, $status, 'Kurzor bez filtru nelze použít s filtrem řádku.');
+        self::assertSame(400, $status, 'Kurzor bez filtru nelze použít s filtrem řádku.');
         // Kurzor filtru jednoho řádku neplatí pro jiný řádek (vazba nese hodnotu `source_id`).
         $binding = ['actor_id' => $this->actor, 'supplier_id' => $this->supplier, 'period_id' => $this->period, 'object_kind' => 'draft',
             'object_id' => $draft['id'], 'revision' => $draft['revision_no'], 'kind' => 'source', 'source_input_hash' => $draft['source_input_hash'], 'limit' => 1,
@@ -594,7 +614,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
         [$status, $page] = $this->http('GET', $path, query: ['limit' => '1', 'after' => $cursor, 'source_id' => $chunk['rows'][0]['id']]);
         self::assertSame(200, $status, 'Vazba kurzoru v testu odpovídá trase: ' . json_encode($page));
         [$status] = $this->http('GET', $path, query: ['limit' => '1', 'after' => $cursor, 'source_id' => $target['id']]);
-        self::assertSame(409, $status, 'Kurzor řádku nelze použít pro jiný řádek.');
+        self::assertSame(400, $status, 'Kurzor řádku nelze použít pro jiný řádek.');
         foreach (['line:0', 'line:abc', '42', 'line:1 ', 'line:01'] as $invalid) {
             [$status] = $this->http('GET', $path, query: ['source_id' => $invalid]);
             self::assertSame(400, $status, 'Neplatný source_id: ' . $invalid);
@@ -840,6 +860,115 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(['accounting', AccessLevel::READ], [$permission?->key, $permission?->minimum]);
     }
 
+    /**
+     * Výběr přijetí přes HTTP: stránka po jednom kandidátovi a pokračování kurzorem `after`. Kurzor jiného řádku nebo
+     * titulu je chybný požadavek (400), kurzor starší revize konceptu je zastaralý (409) a kurzor s neplatnou pozicí 400.
+     */
+    public function testReceiptCandidatesPageThroughTheirCursor(): void
+    {
+        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
+        $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
+        $draft = $this->open()['draft'];
+        [, $source] = $this->http('GET', $this->base() . '/drafts/' . $draft['id'] . '/source');
+        $releaseId = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $release))[0]['id'];
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/receipt-candidates';
+        $query = ['source_id' => $releaseId, 'title' => 'gift', 'limit' => '1'];
+        [$status, $first] = $this->http('GET', $path, query: $query);
+        self::assertSame(200, $status, json_encode($first));
+        self::assertSame(['SYN-FOND-A'], array_column($first['rows'], 'document_no'));
+        self::assertSame([false, false, true], [$first['rows'][0]['confirmed'], $first['rows'][0]['decided_in_draft'], $first['rows'][0]['needs_treatment_evidence']],
+            'Přijetí bez rozhodnutí dar čerpá jen s doložením zacházení.');
+        self::assertIsString($first['after']);
+        [$status, $second] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame(200, $status, json_encode($second));
+        self::assertSame(['SYN-FOND-B'], array_column($second['rows'], 'document_no'));
+        [$status, $third] = $this->http('GET', $path, query: $query + ['after' => $second['after']]);
+        self::assertSame([200, [], null], [$status, $third['rows'], $third['after']], 'Plná stránka vrací kurzor, další je prázdná a poslední.');
+
+        foreach ([['title' => 'other_taxable'], ['source_id' => 'line:' . PHP_INT_MAX], ['claim_exemption' => 'false']] as $other) {
+            [$status, $body] = $this->http('GET', $path, query: array_merge($query, $other, ['after' => $first['after']]));
+            self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], 'Kurzor jiného filtru: ' . json_encode($other));
+        }
+        $binding = ['actor_id' => $this->actor, 'supplier_id' => $this->supplier, 'period_id' => $this->period, 'object_kind' => 'draft',
+            'object_id' => $draft['id'], 'revision' => $draft['revision_no'], 'kind' => 'receipt_candidates', 'source_input_hash' => $draft['source_input_hash'],
+            'limit' => 1, 'filter' => ['source_id' => $releaseId, 'title' => 'gift', 'facts' => []]];
+        $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
+        [$status, $page] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, 0)]);
+        self::assertSame([200, ['SYN-FOND-A']], [$status, array_column($page['rows'] ?? [], 'document_no')], 'Vazba kurzoru v testu odpovídá trase.');
+        foreach ([-1, 'x', ['after_ordinal' => 0]] as $position) {
+            [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, $position)]);
+            self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], 'Neplatná pozice: ' . json_encode($position));
+        }
+        [$status] = $this->http('PATCH', $this->base() . '/drafts/' . $draft['id'] . '/decisions', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $releaseId, 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí']]]]);
+        self::assertSame(200, $status);
+        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame([409, 'nonprofit_tax_cursor_stale'], [$status, $body['error']['code'] ?? null], 'Kurzor starší revize konceptu.');
+    }
+
+    /**
+     * Token jedná na interních routách plochy jako relace jen se `system_write`; kontext deníku (doklad, popis,
+     * protistrana) ale nedostane: stránky podkladu mají `entries` prázdné, kolekce `lines` prázdné a nabídka přijetí
+     * údaje zápisu null. Řádky jsou stejné jako u relace. Strop stránky podkladu je 100 (101 je 400).
+     */
+    public function testSystemWriteTokenGetsWorkspacePagesWithoutJournalContext(): void
+    {
+        $cost = $this->entry('2026-01-20', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-N-T', 'Syntetický náklad tokenu');
+        $assessment = $this->confirmed();
+        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-T', 'Syntetický dar na fond');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT-T', 'Syntetické zúčtování fondu');
+        $draft = $this->open()['draft'];
+        $draftPath = $this->base() . '/drafts/' . $draft['id'];
+        // Koncept potvrzeného posouzení nese starý podklad; obnoví se na aktuální deník.
+        [$status, $reset] = $this->http('POST', $draftPath . '/reset', ['expected_revision' => $draft['revision_no'],
+            'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
+        self::assertSame(200, $status, json_encode($reset));
+        $draft = $reset['draft'];
+        [, $source] = $this->http('GET', $draftPath . '/source');
+        $ids = array_column($source['rows'], 'id', 'entry_id');
+        [$status, $patched] = $this->http('PATCH', $draftPath . '/decisions', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $ids[$cost], 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        $token = ['scope' => 'read_write', 'system_write' => true];
+        $routes = [
+            [$draftPath . '/source', [], 'entries'],
+            [$this->base() . '/assessments/' . $assessment . '/source', [], 'entries'],
+            [$draftPath . '/decisions', [], 'lines'],
+        ];
+        foreach ($routes as [$path, $query, $context]) {
+            [$status, $session] = $this->http('GET', $path, query: $query);
+            self::assertSame(200, $status, $path . ' ' . json_encode($session));
+            self::assertNotSame([], $session[$context], 'Relace dostane kontext deníku: ' . $path);
+            [$status, $bearer] = $this->http('GET', $path, query: $query, auth: 'bearer', token: $token);
+            self::assertSame(200, $status, $path . ' ' . json_encode($bearer));
+            self::assertSame([], $bearer[$context], 'Token kontext deníku nedostane: ' . $path);
+            self::assertSame($session['rows'], $bearer['rows'], $path);
+            [$status] = $this->http('GET', $path, query: $query, auth: 'bearer', token: ['scope' => 'read_write']);
+            self::assertSame(403, $status, 'Token bez system_write na interní routu nesmí: ' . $path);
+        }
+        $candidates = $draftPath . '/receipt-candidates';
+        $query = ['source_id' => $ids[$release], 'title' => 'gift'];
+        [$status, $session] = $this->http('GET', $candidates, query: $query);
+        self::assertSame(200, $status, json_encode($session));
+        self::assertSame(['SYN-FOND-T'], array_column($session['rows'], 'document_no'));
+        [$status, $bearer] = $this->http('GET', $candidates, query: $query, auth: 'bearer', token: $token);
+        self::assertSame(200, $status, json_encode($bearer));
+        $journal = ['entry_id', 'document_no', 'description', 'partner'];
+        self::assertSame([array_fill_keys($journal, null)], array_map(static fn (array $row): array => array_intersect_key($row, array_flip($journal)), $bearer['rows']));
+        self::assertSame(array_map(static fn (array $row): array => array_diff_key($row, array_flip($journal)), $session['rows']),
+            array_map(static fn (array $row): array => array_diff_key($row, array_flip($journal)), $bearer['rows']), 'Ostatní údaje kandidáta jsou stejné.');
+
+        foreach ([$draftPath . '/source', $this->base() . '/assessments/' . $assessment . '/source'] as $path) {
+            [$status] = $this->http('GET', $path, query: ['limit' => '100']);
+            self::assertSame(200, $status, $path);
+            [$status, $body] = $this->http('GET', $path, query: ['limit' => '101']);
+            self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], $path);
+        }
+    }
+
     /** Kurzor podkladu ve starém tvaru (samostatné stránkování zjištění, `finding_offset`) interní stránky odmítnou. */
     public function testLegacySourceCursorWithFindingOffsetIsRejected(): void
     {
@@ -962,6 +1091,15 @@ final class J6WorkspaceReadHttpTest extends TestCase
      *
      * @param list<array{0:string,1:string,2:bool}> $lines
      */
+    /** Účet 648 (zúčtování fondů) z účtového rozvrhu firmy pro řádek zúčtování z fondu. */
+    private function fundReleaseAccount(): void
+    {
+        $stmt = $this->pdo->prepare("SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='648'");
+        $stmt->execute([$this->supplier]);
+        $this->accounts['648'] = (int) $stmt->fetchColumn();
+        self::assertGreaterThan(0, $this->accounts['648']);
+    }
+
     private function entry(string $date, array $lines, string $sourceType, ?int $sourceId, string $documentNo, string $description, string $amount = '100.00', string $regime = 'out_of_scope'): int
     {
         $this->pdo->prepare('INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,source_id,description,posted_at) VALUES(?,?,?,?,?,?,?,NOW())')

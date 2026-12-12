@@ -41,6 +41,18 @@ final readonly class J6FundingProjection
             || NonprofitDppoAssessmentSource::pagedOnly($revision);
     }
 
+    /**
+     * Manifest výsledku stránkované revize z její vazby (graph receipt v DB): id a kořenový otisk. Klíč mezipaměti
+     * ověřeného čtení výsledku ({@see J6HistoryProjectionCache}).
+     *
+     * @return array{manifest_id:int, root_hash:string}
+     */
+    public function resultIdentity(array $revision): array
+    {
+        $binding = $this->paged->binding($this->pagedRow($revision));
+        return ['manifest_id' => $binding->manifestIds()['result'], 'root_hash' => $binding->rootHashes['result']];
+    }
+
     /** Řádek stránkovaného repozitáře s ověřitelným grafem k revizi. */
     public function pagedRow(array $revision): array
     {

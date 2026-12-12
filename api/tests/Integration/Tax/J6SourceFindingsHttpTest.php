@@ -238,11 +238,13 @@ final class J6SourceFindingsHttpTest extends TestCase
         $this->entries('2025-02-01', '602', 'credit', 3, null);
         [, $page] = $this->http('GET', '/source-findings/lines', ['limit' => '1', 'code' => 'missing_activity']);
         self::assertNotNull($page['after']);
-        foreach ([[['limit' => '1', 'code' => 'missing_tax_regime'], null], [['limit' => '2', 'code' => 'missing_activity'], null],
-            [['limit' => '1', 'code' => 'missing_activity', 'account' => '602'], null], [['limit' => '1', 'code' => 'missing_activity'], $this->actor + 1000]] as [$query, $actor]) {
+        // Jiný filtr (kód, účet) je chybný požadavek 400; jiná velikost stránky nebo uživatel znamenají zastaralý kurzor 409.
+        foreach ([[['limit' => '1', 'code' => 'missing_tax_regime'], null, 400, 'invalid_input'], [['limit' => '2', 'code' => 'missing_activity'], null, 409, 'nonprofit_tax_cursor_stale'],
+            [['limit' => '1', 'code' => 'missing_activity', 'account' => '602'], null, 400, 'invalid_input'],
+            [['limit' => '1', 'code' => 'missing_activity'], $this->actor + 1000, 409, 'nonprofit_tax_cursor_stale']] as [$query, $actor, $expected, $code]) {
             [$status, $body] = $this->http('GET', '/source-findings/lines', $query + ['after' => $page['after']], actor: $actor);
-            self::assertSame(409, $status, json_encode($query) . ' / ' . $actor);
-            self::assertSame('nonprofit_tax_cursor_stale', $body['error']['code']);
+            self::assertSame($expected, $status, json_encode($query) . ' / ' . $actor);
+            self::assertSame($code, $body['error']['code']);
         }
         foreach ([['code' => 'Missing'], ['account' => '5 18'], ['limit' => '0'], ['limit' => '201'], ['after' => 'x!']] as $invalid) {
             [$status, $body] = $this->http('GET', '/source-findings/lines', $invalid);

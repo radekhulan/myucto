@@ -34,11 +34,12 @@ final readonly class J6SourceFilterScan
      * @param array{after_ordinal:int, row_offset:int} $position
      * @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next:?array{after_ordinal:int, row_offset:int}}
      */
-    public function scan(callable $chunk, J6SourceFilter $filter, int $supplierId, ?int $draftId, array $position, int $limit): array
+    public function scan(callable $chunk, J6SourceFilter $filter, int $supplierId, ?int $draftId, array $position, int $limit, ?int $manifestId = null): array
     {
         if ($limit < 1 || $limit > J6SourcePageContext::MAX_ROWS) throw new \InvalidArgumentException('Source filter limit is invalid.');
         if ($filter->decided !== null && $draftId === null) throw new \InvalidArgumentException('Decision filter needs a draft.');
         if ($filter->accountId !== null) $filter = $filter->withAccounts($this->accountFamily($supplierId, $filter->accountId));
+        if ($filter->sourceId !== null && $manifestId !== null) return $this->single($chunk, $filter, $supplierId, $draftId, $manifestId, $position);
         $after = $position['after_ordinal'];
         $offset = $position['row_offset'];
         $rows = $findings = [];
@@ -81,6 +82,87 @@ final readonly class J6SourceFilterScan
             $offset = 0;
             if ($read >= $this->scanChunks) return ['rows' => $rows, 'findings' => $findings, 'next' => ['after_ordinal' => $after, 'row_offset' => 0]];
         }
+    }
+
+    /**
+     * Filtr jednoho řádku podkladu (`source_id`): chunk se najde podle rozsahu kurzorů ({@see chunkOrdinals()}), bez
+     * průchodu snímkem. Stránka nese řádek a jeho zjištění (zjištění bez řádku k jednomu řádku nepatří) a nemá
+     * pokračování; kurzor jiný než počáteční vrátí prázdnou stránku.
+     *
+     * @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next:null}
+     */
+    private function single(callable $chunk, J6SourceFilter $filter, int $supplierId, ?int $draftId, int $manifestId, array $position): array
+    {
+        $empty = ['rows' => [], 'findings' => [], 'next' => null];
+        if ($position !== ['after_ordinal' => -1, 'row_offset' => 0] || preg_match('/^line:([1-9][0-9]{0,18})$/D', (string) $filter->sourceId, $match) !== 1) return $empty;
+        $line = (int) $match[1];
+        $found = $this->rowsByLine($chunk, $supplierId, $manifestId, [$line])[$line] ?? null;
+        if ($found === null) return $empty;
+        $decided = $filter->decided === null ? [] : $this->decided($supplierId, (int) $draftId, [$found['row']]);
+        if (!$filter->matches($found['row'], isset($decided[$found['row']['id']]))) return $empty;
+        return ['rows' => [$found['row']], 'findings' => $found['findings'], 'next' => null];
+    }
+
+    /**
+     * Řádky podkladu podle řádků deníku: z každého chunku, jehož rozsah kurzorů řádek obsahuje, jeden ověřený průchod.
+     *
+     * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $chunk
+     * @param list<int> $lineIds
+     * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
+     */
+    public function rowsByLine(callable $chunk, int $supplierId, int $manifestId, array $lineIds): array
+    {
+        $wanted = array_fill_keys($lineIds, true);
+        $out = [];
+        foreach ($this->chunkOrdinals($supplierId, $manifestId, array_keys($wanted)) as $ordinal => $_) {
+            $page = $chunk($ordinal - 1);
+            foreach ($page['rows'] as $row) {
+                if (isset($wanted[$row['line_id']]) && !isset($out[$row['line_id']])) $out[$row['line_id']] = ['row' => $row, 'findings' => []];
+            }
+            foreach ($page['findings'] as $finding) {
+                $line = $finding['line_id'] ?? null;
+                if ($line !== null && isset($out[$line])) $out[$line]['findings'][] = $finding;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Pořadí chunků snímku, jejichž rozsah (první a poslední kurzor: datum, zápis, řádek) obsahuje některý z řádků
+     * deníku podle jeho data a zápisu. Snímek je řazený podle téhož klíče, takže řádek leží nejvýš v jednom chunku.
+     * Dva dotazy: řádky deníku po primárním klíči a kurzory chunků manifestu bez obsahu (index (firma, manifest, pořadí)).
+     *
+     * @param list<int> $lineIds
+     * @return array<int,true>
+     */
+    private function chunkOrdinals(int $supplierId, int $manifestId, array $lineIds): array
+    {
+        if ($lineIds === []) return [];
+        $stmt = $this->db->pdo()->prepare('SELECT l.id, e.entry_date, l.entry_id FROM journal_entry_lines l
+            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($lineIds), '?')) . ')');
+        $stmt->execute([$supplierId, ...$lineIds]);
+        $keys = array_map(static fn (array $row): array => [(string) $row['entry_date'], (int) $row['entry_id'], (int) $row['id']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        if ($keys === []) return [];
+        $stmt = $this->db->pdo()->prepare('SELECT mc.ordinal, c.first_cursor_json, c.last_cursor_json FROM nonprofit_tax_snapshot_manifest_chunks mc
+            JOIN nonprofit_tax_snapshot_chunks c ON c.supplier_id=mc.supplier_id AND c.id=mc.chunk_id
+            WHERE mc.supplier_id=? AND mc.manifest_id=? ORDER BY mc.ordinal');
+        $stmt->execute([$supplierId, $manifestId]);
+        $key = static function (?string $json): ?array {
+            if ($json === null) return null;
+            $cursor = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            return [(string) $cursor['entry_date'], (int) $cursor['entry_id'], (int) $cursor['line_id']];
+        };
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $chunk) {
+            $first = $key($chunk['first_cursor_json']);
+            $last = $key($chunk['last_cursor_json']);
+            foreach ($keys as $line) {
+                // Chunk bez kurzorů (prázdný průchod) řádek nenese; jinak rozhoduje rozsah klíče.
+                if ($first !== null && $last !== null && ($first <=> $line) <= 0 && ($line <=> $last) <= 0) $out[(int) $chunk['ordinal']] = true;
+            }
+        }
+        return $out;
     }
 
     /**

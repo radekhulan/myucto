@@ -297,6 +297,7 @@ if ($skipFiles) {
 $dirs = [
     RuntimePaths::storage('cache/mpdf'),
     RuntimePaths::storage('cache/twig'),
+    RuntimePaths::storage('cache/j6-history'),
 ];
 echo $dryRun ? "\n[reset] DRY-RUN — cache adresáře by se vyčistily:\n" : "\n[reset] Čistím cache adresáře…\n";
 foreach ($dirs as $d) {

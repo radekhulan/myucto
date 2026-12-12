@@ -39,6 +39,12 @@ final readonly class J6HttpCursor
             || (!is_int($payload['position']) && !is_string($payload['position']) && !is_array($payload['position']))
             || !hash_equals($plain, NonprofitTaxRules::canonicalJson($payload))) self::invalid();
         if (!hash_equals(NonprofitTaxRules::canonicalJson($context), NonprofitTaxRules::canonicalJson($payload['context']))) {
+            // Kurzor téhož vlastníka, revize a stránkování, jen s jiným filtrem (klíč `filter`), je chybný požadavek
+            // klienta (400); jiná firma, koncept, revize, druh nebo velikost stránky znamenají zastaralý kurzor (409).
+            $owner = static fn (array $value): string => NonprofitTaxRules::canonicalJson(array_diff_key($value, ['filter' => true]));
+            if (hash_equals($owner($context), $owner($payload['context']))) {
+                throw new NonprofitTaxAssessmentException('invalid_input', 'Kurzor patří k jinému filtru.', 400);
+            }
             throw new NonprofitTaxAssessmentException('nonprofit_tax_cursor_stale', 'Kurzor neodpovídá aktuální firmě, konceptu a jeho revizi.', 409);
         }
         return $payload['position'];

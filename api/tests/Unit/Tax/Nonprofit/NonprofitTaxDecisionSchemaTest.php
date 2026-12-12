@@ -1,0 +1,282 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Unit\Tax\Nonprofit;
+
+use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionFields;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionSchema;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Schéma polí rozhodnutí (NonprofitTaxDecisionSchema) proti pravidlům výpočtu (J6AuthoritativeCalculator::classifyDecision
+ * a doložení `evidence` jako classifySource) pro každé postavení, druh řádku a titul. Prochází všechny kombinace
+ * hodnot výběrových polí (boolean, enum, konečný režim a způsob), které schéma připouští, a ověřuje:
+ * - každá hodnota každého výběrového pole má aspoň jedno vyplnění povinných polí, které pravidla přijmou,
+ * - vynechání kteréhokoli povinného pole z přijatého rozhodnutí skončí `nonprofit_tax_facts_incomplete`, nepovinného projde,
+ * - pole mimo schéma pravidla odmítnou, nebo nezmění výsledek,
+ * - hodnota mimo `values` (boolean, částka, konečný režim a způsob) skončí odmítnutím.
+ * Cenovou kohortu (`cohort`) kontroluje skupina činnosti (activityGroup) podle doložených kohort činnosti, ne titul.
+ */
+final class NonprofitTaxDecisionSchemaTest extends TestCase
+{
+    private const EVIDENCE = 'Syntetický doklad';
+    private const AMOUNT = 10000;
+    private const REGIMES = ['subject', 'exempt', 'out_of_scope', 'pending'];
+    private const METHODS = ['return', 'final_withholding', 'none', 'unbooked_addition', 'deferred', 'already_taxed', 'annual_activity_test'];
+
+    /** @return iterable<string, array{string, bool, string}> */
+    public static function postures(): iterable
+    {
+        foreach (NonprofitTaxRules::PROFILES as $profile) yield 'pravidla ' . $profile => [$profile, false, $profile];
+        foreach ([...NonprofitTaxRules::PROFILES, 'documented'] as $asserted) yield 'ruční ' . $asserted => ['documented', true, $asserted];
+    }
+
+    #[DataProvider('postures')]
+    public function testSchemaMatchesTheRules(string $profile, bool $manual, string $asserted): void
+    {
+        $schema = NonprofitTaxDecisionSchema::forPosture($profile, $manual, $asserted);
+        $base = ['id' => 'line:1', 'line_id' => 1, 'amount_cents' => self::AMOUNT];
+        // Větev schématu pro řádek určí táž funkce jako validace (NonprofitTaxRules::decisionBranch, decision_kinds v odpovědích).
+        $sources = [$base + ['kind' => 'revenue'], $base + ['kind' => 'expense'], $base + ['kind' => 'receipt'], $base + ['kind' => 'fund_decrease'],
+            $base + ['kind' => 'revenue', 'fund_release' => ['mode' => 'manual']],
+            $base + ['kind' => 'revenue', 'fund_release' => ['mode' => 'capital', 'receipt_line_id' => 7]]];
+        foreach (array_keys(NonprofitTaxRules::SVJ_OWNER_TITLES) as $legal) {
+            $sources[] = $base + ['kind' => 'revenue', 'svj_owner_facts' => ['kind' => 'revenue', 'legal_basis' => $legal]];
+        }
+        $cases = [];
+        foreach ($sources as $source) {
+            $branch = NonprofitTaxRules::decisionBranch($source);
+            $kind = $branch['decision_kind'];
+            if ($kind === 'svj_owner') {
+                $title = $branch['decision_title_fixed'];
+                $fields = (array) $schema['svj_owner']['title_fields'];
+                // Mimo SVJ schéma platbu SVJ nenabízí a pravidla ji odmítnou.
+                if (!isset($fields[$title])) {
+                    self::assertNull(self::classify($source, ['title' => $title, 'evidence' => self::EVIDENCE, 'legal_basis' => self::EVIDENCE,
+                        'final_regime' => 'out_of_scope', 'final_method' => 'none', 'facts' => []], $profile, $manual, $asserted));
+                    continue;
+                }
+                $cases[] = [$kind, $title, $fields[$title], $source];
+                continue;
+            }
+            foreach ($schema[$kind]['title_fields'] as $title => $fields) $cases[] = [$kind, $title, $fields, $source];
+        }
+        self::assertNotEmpty($cases);
+        foreach ($cases as [$kind, $title, $fields, $source]) {
+            $this->checkTitle("{$profile}/{$asserted}/{$kind}/{$title}" . (isset($source['fund_release']) ? '/' . $source['fund_release']['mode'] : ''),
+                $source, $title, $fields, $profile, $manual, $asserted);
+        }
+    }
+
+    public function testSchemaUsesOnlyKnownDecisionFields(): void
+    {
+        foreach (self::postures() as [$profile, $manual, $asserted]) {
+            foreach (NonprofitTaxDecisionSchema::forPosture($profile, $manual, $asserted) as $kind) {
+                foreach ($kind['title_fields'] as $fields) {
+                    foreach ($fields['facts'] as $fact) self::assertArrayHasKey($fact['key'], NonprofitTaxDecisionFields::FACTS);
+                    foreach (array_keys($fields['top']) as $key) self::assertArrayHasKey($key, NonprofitTaxDecisionFields::TOP);
+                }
+            }
+        }
+    }
+
+    private function checkTitle(string $label, array $source, string $title, array $fields, string $profile, bool $manual, string $asserted): void
+    {
+        // Pole schématu: fakta pod `facts.`, pole nejvyšší úrovně pod `top.` (jen přípustná).
+        $schemaFields = [];
+        foreach ($fields['facts'] as $fact) $schemaFields['facts.' . $fact['key']] = $fact;
+        foreach ($fields['top'] as $key => $top) if ($top['allowed'] && $key !== 'cohort') $schemaFields['top.' . $key] = ['key' => $key] + $top;
+        // Výběrová pole: boolean, enum a uznatelná část nákladu (nula, nebo celá částka).
+        $choices = array_filter($schemaFields, static fn (array $field): bool => in_array($field['type'], ['boolean', 'enum'], true)
+            || $field['key'] === 'deductible_cents');
+        $accepted = [];
+        $seen = [];
+        foreach (self::combinations($choices) as $choice) {
+            $decision = $this->fill($title, $schemaFields, $choice, $source);
+            if ($decision === null) continue;
+            $result = self::classify($source, $decision, $profile, $manual, $asserted);
+            if ($result === null) continue;
+            $accepted[] = [$decision, $result];
+            foreach ($choice as $path => $value) $seen[$path][json_encode($value)] = true;
+        }
+        self::assertNotEmpty($accepted, "{$label}: žádné vyplnění podle schématu pravidla nepřijmou.");
+        foreach ($choices as $path => $field) {
+            foreach (self::domain($field) as $value) {
+                if ($value === null) continue;
+                self::assertArrayHasKey(json_encode($value), $seen[$path] ?? [], "{$label}: hodnotu {$path} = " . json_encode($value) . ' nejde podle schématu vyplnit tak, aby prošla.');
+            }
+        }
+        foreach ($accepted as [$decision, $result]) {
+            foreach ($schemaFields as $path => $field) {
+                if (!$field['required'] || !self::active($field, $decision, $source) || !self::has($decision, $path)) continue;
+                $without = self::without($decision, $path);
+                $error = self::error($source, $without, $profile, $manual, $asserted);
+                self::assertSame('nonprofit_tax_facts_incomplete', $error, "{$label}: vynechání povinného {$path} pravidla nezastaví (" . json_encode($decision) . ').');
+            }
+            // Nepovinné pole jde vynechat (jinak by schéma tajilo povinnost).
+            foreach ($schemaFields as $path => $field) {
+                if ($field['required'] && self::active($field, $decision, $source) || !self::has($decision, $path)) continue;
+                self::assertNull(self::error($source, self::without($decision, $path), $profile, $manual, $asserted),
+                    "{$label}: nepovinné {$path} pravidla vyžadují (" . json_encode($decision) . ').');
+            }
+            foreach ([...array_keys(NonprofitTaxDecisionFields::FACTS)] as $key) {
+                if (isset($schemaFields['facts.' . $key])) continue;
+                foreach (self::probes($key) as $probe) {
+                    $extra = $decision;
+                    $extra['facts'][$key] = $probe;
+                    $other = self::classify($source, $extra, $profile, $manual, $asserted);
+                    self::assertTrue($other === null || $other === $result, "{$label}: pole facts.{$key} mimo schéma mění výsledek.");
+                }
+            }
+            foreach (['legal_basis', 'deductible_cents', 'final_regime', 'final_method'] as $key) {
+                if (isset($schemaFields['top.' . $key])) continue;
+                foreach (self::topProbes($key) as $probe) {
+                    $other = self::classify($source, [$key => $probe] + $decision, $profile, $manual, $asserted);
+                    self::assertTrue($other === null || $other === $result, "{$label}: pole {$key} mimo schéma mění výsledek.");
+                }
+            }
+            foreach ($schemaFields as $path => $field) {
+                if (!isset($field['values']) || $field['type'] === 'enum' && !str_starts_with($path, 'top.') || !self::has($decision, $path)) continue;
+                foreach (self::outside($field) as $value) {
+                    self::assertNull(self::classify($source, self::with($decision, $path, $value), $profile, $manual, $asserted),
+                        "{$label}: hodnotu {$path} = " . json_encode($value) . ' mimo schéma pravidla přijmou.');
+                }
+            }
+        }
+    }
+
+    /** Rozhodnutí: zvolené hodnoty výběrových polí a hodnota každého jiného aktivního pole. Null = nekonzistentní kombinace. */
+    private function fill(string $title, array $fields, array $choice, array $source): ?array
+    {
+        $decision = ['title' => $title, 'facts' => []];
+        foreach ($choice as $path => $value) if ($value !== null) $decision = self::with($decision, $path, $value);
+        foreach ($fields as $path => $field) {
+            $active = self::active($field, $decision, $source);
+            if (array_key_exists($path, $choice)) {
+                if ($choice[$path] !== null && !$active) return null;
+                if ($choice[$path] === null && $active && $field['required']) return null;
+                continue;
+            }
+            if (!$active) continue;
+            $decision = self::with($decision, $path, match ($field['type']) {
+                'text' => self::EVIDENCE,
+                'cents' => $field['values'][0] ?? ($field['key'] === 'withholding_cents' ? 0 : ($field['key'] === 'deductible_cents' ? 0 : self::AMOUNT)),
+                'receipt' => ['line_id' => 7],
+            });
+        }
+        return $decision;
+    }
+
+    private static function active(array $field, array $decision, array $source): bool
+    {
+        foreach ($field['requires'] ?? [] as $key => $value) {
+            $actual = str_starts_with($key, 'source.') ? self::dig($source, substr($key, 7))
+                : (array_key_exists($key, $decision['facts']) ? $decision['facts'][$key] : ($decision[$key] ?? null));
+            if ($actual !== $value) return false;
+        }
+        return true;
+    }
+
+    private static function dig(array $value, string $path): mixed
+    {
+        foreach (explode('.', $path) as $key) {
+            if (!is_array($value) || !array_key_exists($key, $value)) return null;
+            $value = $value[$key];
+        }
+        return $value;
+    }
+
+    /** @return iterable<array<string,mixed>> */
+    private static function combinations(array $choices): iterable
+    {
+        $paths = array_keys($choices);
+        $walk = static function (int $i, array $chosen) use (&$walk, $paths, $choices): iterable {
+            if ($i === count($paths)) { yield $chosen; return; }
+            foreach (self::domain($choices[$paths[$i]]) as $value) yield from $walk($i + 1, $chosen + [$paths[$i] => $value]);
+        };
+        yield from $walk(0, []);
+    }
+
+    private static function domain(array $field): array
+    {
+        return [...($field['values'] ?? match ($field['type']) { 'boolean' => [true, false], 'cents' => [0, self::AMOUNT], default => [] }), null];
+    }
+
+    private static function outside(array $field): array
+    {
+        $universe = match ($field['type']) {
+            'boolean' => [true, false],
+            'cents' => [0, self::AMOUNT],
+            'enum' => $field['key'] === 'final_method' ? self::METHODS : self::REGIMES,
+            default => [],
+        };
+        return array_values(array_filter($universe, static fn (mixed $value): bool => !in_array($value, $field['values'], true)));
+    }
+
+    private static function probes(string $key): array
+    {
+        return match ($key) {
+            'receipt' => [['line_id' => 7]],
+            'gross_interest_cents' => [self::AMOUNT],
+            'withholding_cents' => [0],
+            'income_treatment' => ['nonbusiness_activity', 'separate_taxable_income'],
+            'election_evidence', 'income_attribution_evidence' => [self::EVIDENCE],
+            default => [true, false],
+        };
+    }
+
+    private static function topProbes(string $key): array
+    {
+        return match ($key) {
+            'legal_basis' => [self::EVIDENCE],
+            'deductible_cents' => [0, self::AMOUNT],
+            'final_regime' => self::REGIMES,
+            'final_method' => self::METHODS,
+        };
+    }
+
+    private static function has(array $decision, string $path): bool
+    {
+        [$where, $key] = explode('.', $path, 2);
+        return $where === 'facts' ? array_key_exists($key, $decision['facts']) : array_key_exists($key, $decision);
+    }
+
+    private static function with(array $decision, string $path, mixed $value): array
+    {
+        [$where, $key] = explode('.', $path, 2);
+        if ($where === 'facts') $decision['facts'][$key] = $value;
+        else $decision[$key] = $value;
+        return $decision;
+    }
+
+    private static function without(array $decision, string $path): array
+    {
+        [$where, $key] = explode('.', $path, 2);
+        if ($where === 'facts') unset($decision['facts'][$key]);
+        else unset($decision[$key]);
+        return $decision;
+    }
+
+    private static function classify(array $source, array $decision, string $profile, bool $manual, string $asserted): ?array
+    {
+        return self::error($source, $decision, $profile, $manual, $asserted) === null
+            ? J6AuthoritativeCalculator::classifyDecision($source, $decision, $profile, $manual, $asserted) : null;
+    }
+
+    /** Kód chyby pravidel, null = přijato. Doložení `evidence` kontroluje classifySource (u přijetí a úbytku fondu pravidla sama). */
+    private static function error(array $source, array $decision, string $profile, bool $manual, string $asserted): ?string
+    {
+        try {
+            NonprofitTaxRules::evidence($decision['evidence'] ?? null);
+            J6AuthoritativeCalculator::classifyDecision($source, $decision, $profile, $manual, $asserted);
+            return null;
+        } catch (NonprofitTaxAssessmentException $error) {
+            return $error->errorCode;
+        }
+    }
+}
