@@ -9,6 +9,7 @@ import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { loadActivityKinds } from './j6Labels'
 import { contextMap } from './j6SourceView'
+import { useJ6Tabs } from './useJ6Tabs'
 
 /**
  * Důkaz potvrzeného posouzení: souhrn a jeho neměnné stránky (podklad s kontextem dokladů přes
@@ -22,6 +23,7 @@ type Section = 'source' | J6FrozenKind
 
 const summary = ref<J6AssessmentSummary | null>(null)
 const section = ref<Section>('source')
+const SECTIONS = ['source', 'decision', 'result', 'coverage', 'usage'] as const satisfies readonly Section[]
 const rows = ref<Record<string, unknown>[]>([])
 /** Kontext řádků deníku zmrazené stránky (jen pro přihlášenou relaci; veřejné API ho neposílá). */
 const lines = ref<Record<string, J6LineContext>>({})
@@ -46,6 +48,7 @@ async function loadPage(position: string | null) {
     cursor.value = position
   } catch (value) { if (current === ticket) emit('failed', value) }
 }
+const tabs = useJ6Tabs('j6-evidence', () => SECTIONS, () => section.value, next => { void select(next) })
 async function select(next: Section) {
   section.value = next
   back.value = []
@@ -85,10 +88,11 @@ onMounted(() => {
     </div>
     <J6PreviewTables v-if="summary.summary" kind="result" :rows="[]" :summary="summary.summary" summary-only />
     <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
-      <button v-for="kind in (['source', 'decision', 'result', 'coverage', 'usage'] as const)" :key="kind" type="button" role="tab" :aria-selected="section === kind" :data-test="'evidence-tab-' + kind"
+      <button v-for="kind in SECTIONS" :key="kind" type="button" v-bind="tabs.tab(kind)" :data-test="'evidence-tab-' + kind"
         class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition"
-        :class="section === kind ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="select(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
+        :class="section === kind ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="select(kind)" @keydown="tabs.onKeydown">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
     </div>
+    <div v-bind="tabs.panel(section)" class="space-y-3">
     <J6SourceTable v-if="section === 'source'" :supplier-id="supplierId" :period-id="periodId" :assessment-id="assessmentId" :as-of="asOf" @failed="(value: unknown) => emit('failed', value)" />
     <template v-else>
       <J6PreviewTables :kind="section" :rows="rows" :activity-kinds="activityKinds" :lines="lines" :assessments="assessments" />
@@ -97,5 +101,6 @@ onMounted(() => {
         <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!after" @click="nextPage"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button>
       </div>
     </template>
+    </div>
   </section>
 </template>

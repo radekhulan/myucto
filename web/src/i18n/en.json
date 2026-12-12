@@ -45473,6 +45473,7 @@
       "withdrawn": "The assessment is withdrawn.",
       "converted": "The assessment is converted to the new format."
     },
+    "decisionSvjUnassessable": "This unit owner payment from the property module cannot be assessed for the chosen taxpayer posture. Its admissible title follows from the legal basis of the payment (Section 18(2)(f) of the Income Tax Act), which must match the posture of an association of unit owners. Check the draft posture or the legal basis of the payment in the property module.",
     "decisionNeedsProfile": "First choose the taxpayer posture: the application then offers the admissible legal titles and decisive facts.",
     "fieldRequired": "Fill in this field.",
     "legalBasisPlaceholder": "E.g. Section 25(1)(i) of the Income Taxes Act",

@@ -175,6 +175,63 @@ describe('J6 workspace after review', () => {
     expect(api.decisions).not.toHaveBeenCalled()
   })
 
+  it('moves between tabs with the arrow, Home and End keys and links every tab to its panel', async () => {
+    const w = mount(J6AssessmentWorkspace, { attachTo: document.body, props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
+      global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
+    await flushPromises()
+    const tab = (name: string) => w.get(`[data-test=${name}]`)
+    /** Vybraná záložka: jediná v pořadí Tab, zaměřená a její `aria-controls` míří na existující panel, který ji pojmenovává. */
+    const expectSelected = (name: string) => {
+      const selected = tab(name)
+      expect(selected.attributes('aria-selected'), name).toBe('true')
+      expect(selected.attributes('tabindex'), name).toBe('0')
+      expect(document.activeElement, name).toBe(selected.element)
+      const panel = document.getElementById(selected.attributes('aria-controls')!)
+      expect(panel?.getAttribute('role'), name).toBe('tabpanel')
+      expect(panel?.getAttribute('aria-labelledby'), name).toBe(selected.attributes('id'))
+      expect(w.findAll('[role=tablist]').at(0)!.findAll('[tabindex="0"]')).toHaveLength(1)
+    }
+    expect(tab('tab-decisions').attributes('tabindex')).toBe('-1')
+    await tab('tab-source').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expectSelected('tab-decisions')
+    expect(api.decisions).toHaveBeenCalledTimes(1)
+    await tab('tab-decisions').trigger('keydown', { key: 'End' })
+    await flushPromises()
+    expectSelected('tab-history')
+    await tab('tab-history').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expectSelected('tab-source')
+    await tab('tab-source').trigger('keydown', { key: 'ArrowLeft' })
+    await flushPromises()
+    expectSelected('tab-history')
+    await tab('tab-history').trigger('keydown', { key: 'Home' })
+    await flushPromises()
+    expectSelected('tab-source')
+
+    // Záložky náhledu: šipka načte sousední část náhledu.
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    await tab('preview-kind-result').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(api.previewPage).toHaveBeenLastCalledWith(1, 7, 11, 'f'.repeat(64), 'activity', 0)
+    expect(document.activeElement).toBe(tab('preview-kind-activity').element)
+    expect(document.getElementById(tab('preview-kind-activity').attributes('aria-controls')!)?.getAttribute('role')).toBe('tabpanel')
+
+    // Záložky důkazů potvrzeného posouzení.
+    await tab('tab-history').trigger('click')
+    await w.findAll('button').find(button => button.text() === 'nonprofitTaxJ6.openEvidence')!.trigger('click')
+    await flushPromises()
+    await tab('evidence-tab-source').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(api.frozenPage).toHaveBeenCalledWith(1, 9, 'decision', null, 100)
+    const evidence = tab('evidence-tab-decision')
+    expect([evidence.attributes('aria-selected'), evidence.attributes('tabindex')]).toEqual(['true', '0'])
+    expect(document.activeElement).toBe(evidence.element)
+    expect(document.getElementById(evidence.attributes('aria-controls')!)?.getAttribute('aria-labelledby')).toBe(evidence.attributes('id'))
+    w.unmount()
+  })
+
   it('describes decisions in the list by the journal context of their lines', async () => {
     api.decisions.mockResolvedValue({ draft, after: null, rows: [{ source_id: 'line:1', payload: { title: 'business', evidence: 'x' }, record_hash: 'h' }],
       lines: { 'line:1': { entry_id: 2, date: '2026-03-04', document_no: 'ID-1', description: 'Synthetic fee', partner: null } } })

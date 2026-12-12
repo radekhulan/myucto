@@ -148,6 +148,38 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
+  it('keeps the amount error of a link out of the fund form and gives each form its own error id', async () => {
+    const w = funding('links')
+    await flushPromises()
+    await pick(w, 'pick-source', 0)
+    await pick(w, 'pick-cost', 1)
+    await w.get('[data-test=link-amount]').setValue('300,255')
+    await w.get('[data-test=link-evidence]').setValue('Synthetic')
+    await w.get('[data-test=link-save]').trigger('click')
+    const linkId = w.get('[data-test=amount-error]').attributes('id')
+    expect(linkId).toBeTruthy()
+    await w.setProps({ section: 'pools' })
+    await flushPromises()
+    await pick(w, 'pick-anchor', 0)
+    await w.get('[data-test=pool-evidence]').setValue('Synthetic grant contract')
+    await w.get('[data-test=pool-review]').setValue(true)
+    // Chyba vazby se u fondu neukáže ani na ni pole fondu neodkazuje.
+    expect(w.find('[data-test=amount-error]').exists()).toBe(false)
+    expect(w.get('[data-test=pool-adjustment]').attributes('aria-invalid')).toBeUndefined()
+    await w.get('[data-test=pool-adjustment]').setValue('1,234')
+    await w.get('[data-test=pool-save]').trigger('click')
+    const poolId = w.get('[data-test=amount-error]').attributes('id')
+    expect(poolId).toBeTruthy()
+    expect(poolId).not.toBe(linkId)
+    expect(w.get('[data-test=pool-adjustment]').attributes('aria-describedby')).toBe(poolId)
+    // Zpět u vazby: její vlastní chyba zůstala u ní.
+    await w.setProps({ section: 'links' })
+    await flushPromises()
+    expect(w.get('[data-test=amount-error]').attributes('id')).toBe(linkId)
+    expect(api.patchFundingLinks).not.toHaveBeenCalled()
+    expect(api.patchFundingPools).not.toHaveBeenCalled()
+  })
+
   it('documents an activity type chosen from the active dimension values and names a retired one', async () => {
     api.activities.mockResolvedValue({ draft, rows: [{ activity_kind_id: '78', payload: { evidence: 'old', cohorts: { members: 'list' } }, record_hash: 'h' }], after: null })
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })

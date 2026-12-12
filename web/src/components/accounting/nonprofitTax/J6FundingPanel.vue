@@ -23,7 +23,9 @@ const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft
 const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
 const { t, locale } = useI18n()
 const toast = useToast()
-const amountErrorId = useId()
+// Fond a vazba mají vlastní chybu částky i její id: hláška jednoho formuláře se nesmí ukázat ani odkázat u druhého.
+const poolAmountErrorId = useId()
+const linkAmountErrorId = useId()
 const lang = computed(() => locale.value)
 const PAGE_LIMIT = 100
 type PickTarget = 'anchor' | 'member' | 'source' | 'cost'
@@ -54,7 +56,8 @@ let memberTicket = 0
 
 const poolDraft = ref({ pool_kind: 'revenue' as J6PoolKind, anchor: '', evidence: '', review: false, reviewEvidence: '', reviewBasis: '', reviewAdjustment: '' })
 const linkDraft = ref({ source_id: '', cost_id: '', amount: '', deductible: '', evidence: '' })
-const amountError = ref('')
+const poolAmountError = ref('')
+const linkAmountError = ref('')
 const memberPool = ref<J6PoolRow | null>(null)
 const members = ref<J6MemberRow[]>([])
 const memberAfter = ref<string | null>(null)
@@ -175,12 +178,12 @@ function cents(value: string, optional: boolean): number | null {
 }
 
 function savePool() {
-  amountError.value = ''
+  poolAmountError.value = ''
   if (!props.editable || !poolDraft.value.anchor || !poolDraft.value.evidence.trim()) return
   let review: { evidence: string; legal_basis: string; adjustment_cents: number } | undefined
   if (poolDraft.value.review) {
     const adjustment = cents(poolDraft.value.reviewAdjustment, false)
-    if (adjustment === null) { amountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
+    if (adjustment === null) { poolAmountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
     review = { evidence: poolDraft.value.reviewEvidence.trim(), legal_basis: poolDraft.value.reviewBasis.trim(), adjustment_cents: adjustment }
   }
   const payload = { evidence: poolDraft.value.evidence.trim(), ...(review ? { prior_period_review: review } : {}) }
@@ -201,11 +204,11 @@ function deletePool(row: J6PoolRow) {
   })
 }
 function saveLink() {
-  amountError.value = ''
+  linkAmountError.value = ''
   if (!props.editable || !linkDraft.value.source_id || !linkDraft.value.cost_id || !linkDraft.value.evidence.trim()) return
   const amount = cents(linkDraft.value.amount, false)
   const deductible = cents(linkDraft.value.deductible, true)
-  if (amount === null || deductible === null) { amountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
+  if (amount === null || deductible === null) { linkAmountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
   const payload = { amount_cents: amount, evidence: linkDraft.value.evidence.trim(), deductible_funded_cents: deductible }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ source_id: linkDraft.value.source_id, cost_id: linkDraft.value.cost_id, payload }], deletes: [] }
   void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, props.draft.id, body), undefined, t('nonprofitTaxJ6.funding.linkSaved'))
@@ -305,10 +308,10 @@ onMounted(() => { void load(null) })
         <template v-if="poolDraft.review">
           <label :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<input v-model="poolDraft.reviewBasis" maxlength="2000" :class="formInput" class="mt-1" /></label>
           <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.adjustment') }}<input v-model="poolDraft.reviewAdjustment" data-test="pool-adjustment" inputmode="decimal" :class="formInput" class="mt-1"
-            :aria-invalid="amountError ? 'true' : undefined" :aria-describedby="amountError ? amountErrorId : undefined" /></label>
+            :aria-invalid="poolAmountError ? 'true' : undefined" :aria-describedby="poolAmountError ? poolAmountErrorId : undefined" /></label>
           <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.reviewEvidence') }}<textarea v-model="poolDraft.reviewEvidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         </template>
-        <FieldNote :id="amountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="amountError" />
+        <FieldNote :id="poolAmountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="poolAmountError" />
         <div class="md:col-span-2">
           <button type="button" data-test="pool-save" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || !poolDraft.anchor || !poolDraft.evidence.trim()" @click="savePool">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}
@@ -360,11 +363,11 @@ onMounted(() => { void load(null) })
           </div>
         </div>
         <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.amount') }}<input v-model="linkDraft.amount" data-test="link-amount" inputmode="decimal" :class="formInput" class="mt-1"
-          :aria-invalid="amountError ? 'true' : undefined" :aria-describedby="amountError ? amountErrorId : undefined" /></label>
+          :aria-invalid="linkAmountError ? 'true' : undefined" :aria-describedby="linkAmountError ? linkAmountErrorId : undefined" /></label>
         <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.deductibleFunded') }}<input v-model="linkDraft.deductible" data-test="link-deductible" inputmode="decimal" :class="formInput" class="mt-1"
-          :aria-invalid="amountError ? 'true' : undefined" :aria-describedby="amountError ? amountErrorId : undefined" /></label>
+          :aria-invalid="linkAmountError ? 'true' : undefined" :aria-describedby="linkAmountError ? linkAmountErrorId : undefined" /></label>
         <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="linkDraft.evidence" data-test="link-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
-        <FieldNote :id="amountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="amountError" />
+        <FieldNote :id="linkAmountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="linkAmountError" />
         <div class="md:col-span-2">
           <button type="button" data-test="link-save" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || !linkDraft.source_id || !linkDraft.cost_id || !linkDraft.evidence.trim()" @click="saveLink">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}

@@ -57,8 +57,12 @@ export interface J6DraftEnvelope {
 }
 /** Větev schématu rozhodnutí, kterou pro řádek podkladu určí server (mapa `decision_kinds` vedle řádků stránky). */
 export type J6DecisionKind = 'revenue' | 'fund_release' | 'expense' | 'receipt' | 'fund_decrease' | 'svj_owner'
-/** Větev rozhodnutí řádku podle `NonprofitTaxRules::decisionBranch`; null = neznámý druh, pravidla ho odmítnou. */
-export interface J6DecisionKindRef { decision_kind: J6DecisionKind | null; decision_title_fixed?: string | null }
+/**
+ * Větev rozhodnutí řádku podle `NonprofitTaxRules::decisionBranch`; null = neznámý druh, pravidla ho odmítnou.
+ * `deductible_fixed_zero` (jen náklad): uznatelná část musí být 0 bez ohledu na rozhodnutí (neuznatelný zdrojový náklad,
+ * náklad SVJ s nativním podkladem).
+ */
+export interface J6DecisionKindRef { decision_kind: J6DecisionKind | null; decision_title_fixed?: string | null; deductible_fixed_zero?: boolean }
 export type J6DecisionFieldType = 'boolean' | 'cents' | 'text' | 'enum' | 'receipt'
 /** Podmínka pole: všechny klíče musí platit; `source.*` = vlastnost řádku podkladu, jinak fakt nebo pole rozhodnutí. */
 export type J6DecisionRequires = Record<string, string | number | boolean>
@@ -69,6 +73,10 @@ export interface J6DecisionFactField {
 export interface J6DecisionTopField {
   required: boolean; allowed: boolean; type: J6DecisionFieldType
   requires?: J6DecisionRequires; values?: (string | number | boolean)[]; control?: 'receipt' | 'cohort'
+  /** Kohorta: povinná, právě když druh činnosti řádku má doložené cenové skupiny; bez nich se neuvádí. */
+  required_when_declared?: boolean
+  /** Uznatelná část: musí být 0, když pole rozhodnutí (klíč) má jednu z hodnot; víc klíčů = stačí kterýkoli. */
+  zero_when?: Record<string, (string | number | boolean)[]>
 }
 export type J6DecisionTopKey = 'evidence' | 'legal_basis' | 'cohort' | 'deductible_cents' | 'final_regime' | 'final_method'
 export interface J6DecisionTitleFields { facts: J6DecisionFactField[]; top: Record<J6DecisionTopKey, J6DecisionTopField> }

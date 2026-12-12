@@ -52,6 +52,8 @@ const title = ref(props.target.payload?.title ?? '')
 const values = ref<J6FormValues>({})
 const receiptLine = ref('')
 const receiptEvidence = ref('')
+/** Vybraný řádek přijetí nemá potvrzené zacházení (nabídka přijetí): doložení je pak u zúčtování daru povinné. */
+const receiptNeedsEvidence = ref(false)
 /** Výsledek ročního testu činnosti v roce přijetí neosvobozeného daru (úzký VPP); prázdné = přičten (zdanitelný). */
 const receiptRegime = ref<'' | 'subject' | 'out_of_scope'>('')
 const problems = ref<Record<string, string>>({})
@@ -70,17 +72,34 @@ const deductible = computed(() => top('deductible_cents'))
 const finalRegime = computed(() => top('final_regime'))
 const finalMethod = computed(() => top('final_method'))
 const cohortField = computed(() => top('cohort'))
-/** Nevratná nula: zákonem vyloučený náklad nebo titul, u kterého schéma připouští jen 0. */
-const deductibleFixedZero = computed(() => !!deductible.value && (row.value?.mandatory_non_deductible === true
-  || (deductible.value.values?.length === 1 && Number(deductible.value.values[0]) === 0)))
-/** Cenové skupiny druhu činnosti řádku (záložka Činnosti); bez nich se skupina nevybírá. */
-const cohorts = computed(() => {
+/**
+ * Nevratná nula: zákonem vyloučený náklad, nula daná řádkem (`deductible_fixed_zero` z `decision_kinds`, např. náklad SVJ
+ * s nativním podkladem), titul, u kterého schéma připouští jen 0, nebo zvolený konečný režim ruční metody (`zero_when`).
+ */
+const deductibleFixedZero = computed(() => {
+  const field = deductible.value
+  if (!field) return false
+  if (row.value?.mandatory_non_deductible === true || view.value?.decisionKind?.deductible_fixed_zero === true) return true
+  if (field.values?.length === 1 && Number(field.values[0]) === 0) return true
+  return Object.entries(field.zero_when ?? {}).some(([key, list]) => {
+    const value = values.value[key] ?? ''
+    return value !== '' && list.map(String).includes(value)
+  })
+})
+/** Cenové skupiny, které má druh činnosti řádku doložené (záložka Činnosti). */
+const declaredCohorts = computed(() => {
   const id = row.value?.activity_kind_id
   const activity = activities.value.find(candidate => String(candidate.activity_kind_id) === String(id))
-  const keys = Object.keys(activity?.payload.cohorts ?? {})
+  return Object.keys(activity?.payload.cohorts ?? {})
+})
+/** Nabídka skupin: doložené a případně uložená skupina, kterou činnost už nemá; bez skupin se skupina nevybírá. */
+const cohorts = computed(() => {
+  const keys = declaredCohorts.value
   const stored = values.value.cohort
   return stored && !keys.includes(stored) ? [...keys, stored] : keys
 })
+/** Výpočet čte skupinu u činnosti s doloženými skupinami: pak je povinná a musí to být jedna z nich. */
+const cohortRequired = computed(() => cohortField.value?.required_when_declared === true && declaredCohorts.value.length > 0)
 const giftRelease = computed(() => kind.value === 'fund_release' && title.value === 'gift')
 /**
  * Storno ručního zúčtování daru na majetek z dřívějšího roku: výsledek ročního testu se uvádí za rok stornovaného
@@ -91,15 +110,23 @@ const reversal = computed(() => {
   return release?.mode === 'manual' && release.prior_period_reversal === true
     && values.value.asset_purpose === 'true' && values.value.claim_exemption === 'false'
 })
-/** Fakta, podle kterých nabídka řádků přijetí posoudí shodu s přijetím (jako potvrzení). */
+/**
+ * Fakta, podle kterých nabídka řádků přijetí posoudí shodu s přijetím (jako potvrzení). Jen aktivní pole schématu:
+ * skrytá odpověď (např. účel majetku po volbě osvobození, fakt jiného titulu) by nabídku zúžila podle něčeho, co se neuloží.
+ */
 const receiptFacts = computed(() => {
   const result: { claim_exemption?: boolean; asset_purpose?: boolean } = {}
+  const active = new Set(plainFacts.value.map(field => field.key))
   for (const key of ['claim_exemption', 'asset_purpose'] as const) {
-    if (values.value[key] === 'true' || values.value[key] === 'false') result[key] = values.value[key] === 'true'
+    if (active.has(key) && (values.value[key] === 'true' || values.value[key] === 'false')) result[key] = values.value[key] === 'true'
   }
   return result
 })
-const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !!row.value && !!props.schema)
+/** Platba vlastníka jednotky bez titulu přípustného pro postavení konceptu: řádek nejde posoudit, uložení by server odmítl. */
+const svjUnassessable = computed(() => kind.value === 'svj_owner' && !!props.schema && titles.value.length === 0)
+/** Činnosti se ještě načítají: bez nich nejde poznat povinnost cenové skupiny, uložení počká (server ji kontroluje až v náhledu). */
+const activitiesLoading = ref(true)
+const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !activitiesLoading.value && !!row.value && !!props.schema && !svjUnassessable.value)
 const heading = computed(() => {
   const current = view.value
   if (!current) return t('nonprofitTaxJ6.decisionEditor')
@@ -186,6 +213,7 @@ async function loadActivities() {
     } while (after)
     activities.value = rows
   } catch (value) { emit('failed', value) }
+  finally { activitiesLoading.value = false }
 }
 
 function start() {
@@ -215,6 +243,10 @@ watch([finalRegime, finalMethod], () => {
     if (field?.values?.length === 1) values.value[key] = String(field.values[0])
   }
 })
+// Nově zobrazené pole začíná prázdnou volbou „Vyberte“, ne prázdným výběrem bez textu.
+watch(facts, list => {
+  for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
+}, { immediate: true })
 watch(reversal, value => { if (!value && receiptRegime.value === 'subject') receiptRegime.value = '' })
 watch([title, values, receiptLine, receiptEvidence, receiptRegime], () => { problems.value = {} }, { deep: true })
 
@@ -230,13 +262,16 @@ function save() {
   }
   const receipt = receiptField.value
   if (receipt?.required && !receiptLine.value) found.receipt = t('nonprofitTaxJ6.fieldRequired')
+  if (giftRelease.value && receiptLine.value && receiptNeedsEvidence.value && !receiptEvidence.value.trim()) found.receipt_evidence = t('nonprofitTaxJ6.fieldRequired')
+  if (cohortRequired.value && !declaredCohorts.value.includes(values.value.cohort ?? '')) found.cohort = t('nonprofitTaxJ6.fieldRequired')
   const payload: J6TaxDecision = {
     title: title.value, evidence: (values.value.evidence ?? '').trim(),
     final_regime: (finalRegime.value ? values.value.final_regime ?? '' : '') as J6TaxDecision['final_regime'],
     final_method: (finalMethod.value ? values.value.final_method ?? '' : '') as J6TaxDecision['final_method'],
   }
   if (legalBasis.value && values.value.legal_basis?.trim()) payload.legal_basis = values.value.legal_basis.trim()
-  if (cohortField.value && values.value.cohort) payload.cohort = values.value.cohort
+  // Činnost bez doložených skupin skupinu neuvádí (pravidla by ji odmítla), i když ji starší rozhodnutí neslo.
+  if (cohortField.value && values.value.cohort && (!cohortField.value.required_when_declared || declaredCohorts.value.length > 0)) payload.cohort = values.value.cohort
   if (deductible.value) {
     if (deductibleFixedZero.value) payload.deductible_cents = 0
     else if (values.value.deductible_cents?.trim()) {
@@ -282,8 +317,9 @@ function save() {
       <p v-if="sourceLoading" data-test="decision-source-loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
       <p v-else-if="sourceMissing" data-test="decision-source-missing" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionSourceMissing') }}</p>
       <p v-else-if="!schema" data-test="decision-schema-missing" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionNeedsProfile') }}</p>
-      <template v-if="row && schema">
-        <label :class="formLabel">{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark />
+      <p v-else-if="row && svjUnassessable" data-test="decision-svj-unassessable" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionSvjUnassessable') }}</p>
+      <template v-if="row && schema && !svjUnassessable">
+        <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark /></span>
           <select v-model="title" data-test="decision-title" :class="formInput" class="mt-1" :disabled="!editable || titles.length === 1"
             :aria-invalid="problems.title ? 'true' : undefined">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
@@ -297,7 +333,7 @@ function save() {
 
         <template v-if="fields">
           <div v-for="field in plainFacts" :key="field.key">
-            <label :class="formLabel">{{ fieldLabel(field.key) }}<RequiredMark v-if="field.required" />
+            <label :class="formLabel"><span>{{ fieldLabel(field.key) }}<RequiredMark v-if="field.required" /></span>
               <select v-if="field.type === 'boolean' || field.type === 'enum'" v-model="values[field.key]" :data-test="'fact-' + field.key" :class="formInput" class="mt-1"
                 :disabled="!editable" :aria-invalid="problems[field.key] ? 'true' : undefined">
                 <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
@@ -313,7 +349,7 @@ function save() {
 
           <div v-if="receiptField" class="space-y-3">
             <J6ReceiptPicker v-model="receiptLine" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :source-id="target.source_id"
-              :draft-revision="draft.revision_no" :title="title" :facts="receiptFacts"
+              :draft-revision="draft.revision_no" :title="title" :facts="receiptFacts" @update:needs-evidence="value => { receiptNeedsEvidence = value }"
               :label="t(title === 'gift' || kind === 'fund_decrease' ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine')"
               :locked="row.fund_release?.mode === 'capital' && !row.fund_release.receipt_carried && receiptLine !== ''"
               :disabled="!editable" @failed="value => emit('failed', value)" />
@@ -326,26 +362,28 @@ function save() {
                   <option value="out_of_scope">{{ t('nonprofitTaxJ6.receiptRegimeOutOfScope') }}</option>
                 </select>
               </label>
-              <label :class="formLabel">{{ t('nonprofitTaxJ6.receiptTreatmentEvidence') }}
-                <textarea v-model="receiptEvidence" rows="2" maxlength="2000" data-test="receipt-evidence" :class="formTextarea" class="mt-1" :disabled="!editable" />
+              <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.receiptTreatmentEvidence') }}<RequiredMark v-if="receiptLine && receiptNeedsEvidence" /></span>
+                <textarea v-model="receiptEvidence" rows="2" maxlength="2000" data-test="receipt-evidence" :class="formTextarea" class="mt-1" :disabled="!editable"
+                  :aria-invalid="problems.receipt_evidence ? 'true' : undefined" />
+                <FieldNote :error="problems.receipt_evidence" />
               </label>
             </template>
           </div>
 
-          <label v-if="deductible" :class="formLabel">{{ t('nonprofitTaxJ6.deductibleBeforeFunding') }}<RequiredMark v-if="!deductibleFixedZero" />
+          <label v-if="deductible" :class="formLabel"><span>{{ t('nonprofitTaxJ6.deductibleBeforeFunding') }}<RequiredMark v-if="!deductibleFixedZero" /></span>
             <input :value="deductibleFixedZero ? '0.00' : values.deductible_cents" data-test="decision-deductible" inputmode="decimal" :class="formInput" class="mt-1"
               :readonly="deductibleFixedZero || !editable" :aria-invalid="problems.deductible_cents ? 'true' : undefined"
               @input="values.deductible_cents = ($event.target as HTMLInputElement).value" />
             <FieldNote :error="problems.deductible_cents" />
           </label>
-          <label v-if="legalBasis" :class="formLabel">{{ t('nonprofitTaxJ6.legalBasis') }}<RequiredMark v-if="legalBasis.required" />
+          <label v-if="legalBasis" :class="formLabel"><span>{{ t('nonprofitTaxJ6.legalBasis') }}<RequiredMark v-if="legalBasis.required" /></span>
             <input v-model="values.legal_basis" data-test="decision-legal-basis" maxlength="2000" :class="formInput" class="mt-1" :disabled="!editable"
               :placeholder="t('nonprofitTaxJ6.legalBasisPlaceholder')" :aria-invalid="problems.legal_basis ? 'true' : undefined" />
             <FieldNote :error="problems.legal_basis" />
           </label>
           <div v-if="finalRegime || finalMethod" class="grid gap-3 md:grid-cols-2">
             <label v-for="[key, field] in ([['final_regime', finalRegime], ['final_method', finalMethod]] as const).filter(([, item]) => item)" :key="key" :class="formLabel">
-              {{ t(key === 'final_regime' ? 'nonprofitTaxJ6.regime' : 'nonprofitTaxJ6.finalMethod') }}<RequiredMark v-if="field!.required" />
+              <span>{{ t(key === 'final_regime' ? 'nonprofitTaxJ6.regime' : 'nonprofitTaxJ6.finalMethod') }}<RequiredMark v-if="field!.required" /></span>
               <select v-model="values[key]" :data-test="'decision-' + key" :class="formInput" class="mt-1" :disabled="!editable || field!.values?.length === 1"
                 :aria-invalid="problems[key] ? 'true' : undefined">
                 <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
@@ -354,13 +392,15 @@ function save() {
               <FieldNote :error="problems[key]" />
             </label>
           </div>
-          <label v-if="cohortField && cohorts.length" :class="formLabel">{{ t('nonprofitTaxJ6.cohort') }}
-            <select v-model="values.cohort" data-test="decision-cohort" :class="formInput" class="mt-1" :disabled="!editable">
-              <option value="">{{ t('nonprofitTaxJ6.cohortNone') }}</option>
+          <label v-if="cohortField && cohorts.length" :class="formLabel"><span>{{ t('nonprofitTaxJ6.cohort') }}<RequiredMark v-if="cohortRequired" /></span>
+            <select v-model="values.cohort" data-test="decision-cohort" :class="formInput" class="mt-1" :disabled="!editable"
+              :aria-invalid="problems.cohort ? 'true' : undefined">
+              <option value="">{{ t(cohortRequired ? 'nonprofitTaxJ6.choose' : 'nonprofitTaxJ6.cohortNone') }}</option>
               <option v-for="key in cohorts" :key="key" :value="key">{{ key }}</option>
             </select>
+            <FieldNote :error="problems.cohort" />
           </label>
-          <label :class="formLabel">{{ t('nonprofitTaxJ6.evidence') }}<RequiredMark />
+          <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.evidence') }}<RequiredMark /></span>
             <textarea v-model="values.evidence" data-test="decision-evidence" rows="3" maxlength="2000" :class="formTextarea" class="mt-1" :disabled="!editable"
               :placeholder="t('nonprofitTaxJ6.evidencePlaceholder')" :aria-invalid="problems.evidence ? 'true' : undefined" :aria-describedby="fieldId" />
             <FieldNote :error="problems.evidence" />

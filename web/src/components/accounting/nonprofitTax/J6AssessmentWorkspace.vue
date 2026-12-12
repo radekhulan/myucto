@@ -22,6 +22,7 @@ import J6DecisionEditor from './J6DecisionEditor.vue'
 import J6DraftRestorePanel from './J6DraftRestorePanel.vue'
 import J6FundingPanel from './J6FundingPanel.vue'
 import J6HistoryPanel from './J6HistoryPanel.vue'
+import { useJ6Tabs } from './useJ6Tabs'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
 import J6SourceTable from './J6SourceTable.vue'
@@ -96,6 +97,8 @@ const heading = computed(() => {
     ? t('nonprofitTaxJ6.workspaceTitlePeriod', { from: dateLabel(locale.value, period.starts_on), to: dateLabel(locale.value, period.ends_on) })
     : t('nonprofitTaxJ6.workspaceTitle')
 })
+const mainTabs = useJ6Tabs('j6-tabs', () => TABS, () => active.value, tab => { void selectTab(tab) })
+const previewTabs = useJ6Tabs('j6-preview', () => PREVIEW_KINDS, () => previewKind.value, selectPreviewKind)
 /** Záložky stejným stylem jako sousední obrazovky (podtržená aktivní záložka, vzor Časové rozlišení). */
 function tabClass(selected: boolean): string {
   return selected ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'
@@ -731,12 +734,13 @@ onMounted(() => {
         </div>
       </section>
       <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.sections')">
-        <button v-for="tab in TABS" :key="tab" type="button" role="tab" :aria-selected="active === tab" :data-test="'tab-' + tab"
-          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tabClass(active === tab)" @click="selectTab(tab)">
+        <button v-for="tab in TABS" :key="tab" type="button" v-bind="mainTabs.tab(tab)" :data-test="'tab-' + tab"
+          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tabClass(active === tab)" @click="selectTab(tab)" @keydown="mainTabs.onKeydown">
           {{ t('nonprofitTaxJ6.tabs.' + tab) }}
         </button>
       </div>
 
+      <div v-if="active !== 'history'" v-bind="mainTabs.panel(active)">
       <J6SourceTable v-if="active === 'source' && !stale" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
@@ -761,19 +765,24 @@ onMounted(() => {
             <J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only />
           </div>
           <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.previewSections')">
-            <button v-for="kind in PREVIEW_KINDS" :key="kind" type="button" role="tab" :aria-selected="previewKind === kind" :data-test="'preview-kind-' + kind"
-              class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tabClass(previewKind === kind)" @click="selectPreviewKind(kind)">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
+            <button v-for="kind in PREVIEW_KINDS" :key="kind" type="button" v-bind="previewTabs.tab(kind)" :data-test="'preview-kind-' + kind"
+              class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tabClass(previewKind === kind)" @click="selectPreviewKind(kind)" @keydown="previewTabs.onKeydown">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>
           </div>
+          <div v-bind="previewTabs.panel(previewKind)" class="space-y-4">
           <J6PreviewTables :kind="previewKind" :rows="previewPage?.rows ?? []" :activity-kinds="activityKinds" :lines="contextMap(previewPage?.lines)" :assessments="contextMap(previewPage?.assessments)" />
           <div class="flex flex-wrap gap-2"><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPageNo === 0" @click="previewPageNo--; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="previewPage?.next_page == null" @click="previewPageNo = previewPage?.next_page ?? previewPageNo; loadPreviewPage()"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
+          </div>
           <div v-if="props.canManage" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-3"><p class="text-sm text-warning-700">{{ t('nonprofitTaxJ6.freshConfirm') }}</p><label :class="formLabel">{{ t('nonprofitTaxJ6.reason') }}<textarea v-model="reason" data-test="confirm-reason" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label><label class="flex items-start gap-2 text-sm"><input v-model="acknowledged" data-test="confirm-ack" type="checkbox" class="mt-1" /><span>{{ t('nonprofitTaxJ6.acknowledge') }}</span></label><div class="flex flex-wrap gap-2"><button type="button" data-test="confirm" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!reason.trim() || !acknowledged || busy || sourceStale || !serverAllows('confirm')" @click="confirmAssessment(false)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.confirm') }}</button><button v-if="confirmRetry" type="button" data-test="confirm-retry" class="whitespace-nowrap" :class="btnOutline('warning')" @click="confirmAssessment(true)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.retryExact') }}</button></div></div>
         </template>
       </section>
+      </div>
     </template>
 
-    <J6HistoryPanel v-if="active === 'history' || !draft" :key="historyKey" :supplier-id="props.supplierId" :period-id="props.periodId"
+    <div v-if="active === 'history' || !draft" v-bind="draft ? mainTabs.panel('history') : {}">
+    <J6HistoryPanel :key="historyKey" :supplier-id="props.supplierId" :period-id="props.periodId"
       :history="history" :can-manage="props.canManage" :busy="busy" :as-of="periodEnd"
       @update:history="value => { history = value }" @notice="historyNotice" @started="clearError" @changed="loadOverview" @failed="report" />
+    </div>
 
     <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
     <J6DecisionEditor v-if="draft && editorTarget" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"

@@ -19,8 +19,9 @@ export function decisionKindOf(view: J6SourceView | null | undefined): J6Decisio
 export function titlesFor(schema: J6DecisionSchema | null | undefined, kind: J6DecisionKind | null, view?: J6SourceView | null): string[] {
   if (!schema || !kind) return []
   if (kind === 'svj_owner') {
+    // Fixní titul platí, jen když ho postavení konceptu připouští (spolek s platbou z modulu nemovitostí ho nemá).
     const fixed = view?.decisionKind?.decision_title_fixed
-    return fixed ? [fixed] : []
+    return fixed && (schema.svj_owner?.titles ?? []).includes(fixed) ? [fixed] : []
   }
   return schema[kind]?.titles ?? []
 }
