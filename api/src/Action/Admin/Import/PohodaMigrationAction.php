@@ -29,6 +29,7 @@ use MyInvoice\Service\Migration\Shared\MigrationImportRights;
 use MyInvoice\Service\Migration\Shared\MigrationUploadLimits;
 use MyInvoice\Service\Migration\Shared\NonprofitMigrationNotice;
 use MyInvoice\Service\Migration\Shared\PayrollMigrationNotice;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -318,6 +319,9 @@ final class PohodaMigrationAction extends AbstractMigrationAction
         }
         $years = ImportYears::fromParams($body);
         $kind = (string) ($body['kind'] ?? 'accounting');
+        if ($kind === 'payroll' && !PayrollInstanceAvailability::allowsRequest($request)) {
+            return Json::error($response, 'payroll_module_unavailable', 'Modul Mzdy není na této instalaci dostupný.', 403);
+        }
         if (!in_array($kind, ['accounting', 'payroll'], true)) {
             return Json::error($response, 'invalid_kind', 'Neznámý druh převodu.', 422);
         }

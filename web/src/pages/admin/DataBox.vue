@@ -1264,7 +1264,7 @@ function canDeleteSubmission(row: OutboxSubmission): boolean {
 function sourceObligationLink(row: OutboxSubmission): string | null {
   if (row.source_obligation?.pending !== true) return null
   return row.source_obligation.kind === 'payroll_submission'
-    ? '/payroll/submissions/queue'
+    ? (!auth.payrollModuleDisabled ? '/payroll/submissions/queue' : null)
     : '/reports/submissions'
 }
 
@@ -1876,7 +1876,7 @@ async function handleGatewayReturn(): Promise<boolean> {
     } catch (exception) {
       // Mzdová role nespravuje globální certifikát brány. Vrací-li obecný
       // callback jen 403, dokončí vlastní relaci pod payroll.submissions.
-      if (!isAxiosError(exception) || exception.response?.status !== 403) throw exception
+      if (auth.payrollModuleDisabled || !isAxiosError(exception) || exception.response?.status !== 403) throw exception
       result = await dataBoxApi.gatewayCompletePayroll(appToken, sessionId)
     }
     if (result.redirect_url) {
@@ -3289,7 +3289,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                 <span v-if="m.sender_ident" class="break-all text-neutral-500">{{ t('databox.inboxBrowse.fileMark', { mark: m.sender_ident }) }}</span>
               </div>
 
-              <div v-if="m.matched_payroll_submission_id" class="mt-2 text-xs text-success-700" data-test="inbox-matched-jmhz">
+              <div v-if="!auth.payrollModuleDisabled && m.matched_payroll_submission_id" class="mt-2 text-xs text-success-700" data-test="inbox-matched-jmhz">
                 <RouterLink v-if="matchedJmhzLink(m)" :to="matchedJmhzLink(m)!" class="text-primary-700 hover:underline">
                   {{ t('databox.inbox.matchedJmhz') }}
                 </RouterLink>
@@ -3529,7 +3529,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                     >
                       {{ t(`databox.classification.${m.classification}`) }}
                     </span>
-                    <div v-if="m.matched_payroll_submission_id" class="mt-1 text-xs text-success-700" data-test="inbox-matched-jmhz">
+                    <div v-if="!auth.payrollModuleDisabled && m.matched_payroll_submission_id" class="mt-1 text-xs text-success-700" data-test="inbox-matched-jmhz">
                       <RouterLink v-if="matchedJmhzLink(m)" :to="matchedJmhzLink(m)!" class="text-primary-700 hover:underline">
                         {{ t('databox.inbox.matchedJmhz') }}
                       </RouterLink>

@@ -866,13 +866,22 @@ final class ApiScopeMiddlewareTest extends TestCase
             self::assertSame(204, $this->middleware()->process($this->bearer('POST', $path, 'read_write'), $this->okHandler())->getStatusCode(), $path);
         }
         foreach ([
-            ['GET', '/api/eet/certificates'], ['POST', '/api/eet/certificates'], ['POST', '/api/eet/certificates/3/deactivate'],
-            ['GET', '/api/eet/settings'], ['PUT', '/api/eet/settings'], ['GET', '/api/eet/units'], ['POST', '/api/eet/devices'],
+            ['POST', '/api/eet/certificates'], ['POST', '/api/eet/certificates/3/deactivate'],
+            ['DELETE', '/api/eet/units/1'], ['DELETE', '/api/eet/devices/1'], ['GET', '/api/eet/units/dis-import'],
             ['POST', '/api/eet/diagnostics'], ['GET', '/api/eet/export'],
         ] as [$method, $path]) {
             $denied = $this->middleware()->process($this->bearer($method, $path, 'read_write'), $this->okHandler());
             self::assertSame(403, $denied->getStatusCode(), $method . ' ' . $path);
             self::assertSame('token_endpoint_forbidden', $this->errorCode($denied), $method . ' ' . $path);
+        }
+        foreach (['/api/eet/settings', '/api/eet/units', '/api/eet/devices', '/api/eet/certificates'] as $path) {
+            self::assertSame(204, $this->middleware()->process($this->bearer('GET', $path, 'read'), $this->okHandler())->getStatusCode(), $path);
+        }
+        foreach ([['PUT', '/api/eet/settings'], ['POST', '/api/eet/units'], ['POST', '/api/eet/devices'],
+            ['PUT', '/api/eet/units/7'], ['PUT', '/api/eet/devices/7']] as [$method, $path]) {
+            $denied = $this->middleware()->process($this->bearer($method, $path, 'read'), $this->okHandler());
+            self::assertSame('insufficient_scope', $this->errorCode($denied), $path);
+            self::assertSame(204, $this->middleware()->process($this->bearer($method, $path, 'read_write'), $this->okHandler())->getStatusCode(), $path);
         }
         // Veřejná účtenka zákazníka: odkaz spravuje token jako ostatní zápisy faktur.
         self::assertSame(204, $this->middleware()->process($this->bearer('POST', '/api/invoices/7/receipt-link', 'read_write'), $this->okHandler())->getStatusCode());

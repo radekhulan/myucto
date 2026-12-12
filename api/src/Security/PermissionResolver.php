@@ -80,7 +80,8 @@ final class PermissionResolver
                 return EffectiveRole::denied();
             }
         }
-        if ($request->getAttribute(SupplierScopeMiddleware::ATTR_MYEET_READONLY_SUPPLIER_ID) === $access->supplierId) {
+        if (($access->myeetLicense['state'] ?? null) === 'readonly'
+            || $request->getAttribute(SupplierScopeMiddleware::ATTR_MYEET_READONLY_SUPPLIER_ID) === $access->supplierId) {
             return new EffectiveRole($resolved->id, 'Pouze čtení', $resolved->type, $resolved->isActive,
                 array_map(static fn (int $level): int => min($level, AccessLevel::READ->value), $resolved->permissions),
                 $resolved->type === 'staff' ? 'readonly' : null);

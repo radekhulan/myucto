@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Shared;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\AccessLevel;
@@ -12,7 +13,9 @@ use MyInvoice\Security\PermissionCatalog;
 use MyInvoice\Security\PermissionResolver;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Security\UserRoleProfile;
+use MyInvoice\Service\Tenant\MyeetCompanyAccess;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
+use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -36,6 +39,8 @@ final class MigrationTargetAuthorization
         private readonly Connection $db,
         private readonly UserSupplierRepository $memberships,
         private readonly PermissionCatalog $catalog,
+        private readonly Config $config,
+        private readonly ClockInterface $clock,
     ) {}
 
     /**
@@ -101,7 +106,8 @@ final class MigrationTargetAuthorization
      */
     private function fresh(): CrossSupplierAuthorization
     {
-        $access = new SupplierAccessResolver($this->db, $this->memberships);
+        $access = new SupplierAccessResolver($this->db, $this->memberships,
+            myeet: new MyeetCompanyAccess($this->db, $this->config, $this->clock));
         return new CrossSupplierAuthorization(
             $this->db,
             $this->memberships,

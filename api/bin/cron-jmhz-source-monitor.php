@@ -18,8 +18,10 @@ if (!defined('STDERR')) {
 
 use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Cron\CronRun;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Tooling\JmhzOfficialSourceMonitor;
 
 $dryRun = false;
@@ -30,6 +32,10 @@ foreach (array_slice($argv, 1) as $argument) {
     }
     fwrite(STDERR, "Unknown arg: {$argument}\n");
     exit(1);
+}
+
+if (!PayrollInstanceAvailability::allows(Config::load(Bootstrap::rootDir()))) {
+    return;
 }
 
 $container = Bootstrap::buildContainer();

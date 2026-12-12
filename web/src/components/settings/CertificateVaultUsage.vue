@@ -5,7 +5,7 @@ import { settingsApi, type CertificateVaultCompanyUsage } from '@/api/settings'
 import { apiErrorMessage } from '@/api/errors'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 
-const props = defineProps<{ certificateId: number }>()
+const props = withDefaults(defineProps<{ certificateId: number; payrollModuleAvailable?: boolean }>(), { payrollModuleAvailable: true })
 const { t } = useI18n()
 const contentId = useId()
 const expanded = ref(false)
@@ -57,7 +57,7 @@ async function toggleUsage() {
             <tr>
               <th scope="col" class="px-3 py-2 font-medium">{{ t('settings.certificate_vault_company_usage.company') }}</th>
               <th scope="col" class="px-3 py-2 font-medium">{{ t('settings.certificate_vault_company_usage.epo_title') }}</th>
-              <th scope="col" class="px-3 py-2 font-medium">{{ t('settings.certificate_vault_company_usage.payroll') }}</th>
+              <th v-if="payrollModuleAvailable" scope="col" class="px-3 py-2 font-medium">{{ t('settings.certificate_vault_company_usage.payroll') }}</th>
               <th scope="col" class="px-3 py-2 font-medium">{{ t('settings.certificate_vault_company_usage.databox') }}</th>
             </tr>
           </thead>
@@ -71,7 +71,7 @@ async function toggleUsage() {
               }">
                 {{ t(`settings.certificate_vault_company_usage.epo.${company.epo}`) }}
               </td>
-              <td class="px-3 py-2">
+              <td v-if="payrollModuleAvailable" class="px-3 py-2">
                 <span v-if="company.payroll.length === 0" class="text-neutral-500">{{ t('settings.certificate_vault_company_usage.payroll_unused') }}</span>
                 <ul v-else class="space-y-2">
                   <li v-for="profile in company.payroll" :key="profile.environment">

@@ -31,7 +31,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 final class MobileOidcAction
 {
     public const UNAVAILABLE = 'Mobilní přihlášení přes Apple a Google není dostupné.';
-    public const LICENSE_EXPIRED = 'Platnost licence MyEET pro firmu skončila. Obnovte ji podle odkazu z e-mailu o platbě nebo napište na info@myucto.cz.';
+    public const LICENSE_EXPIRED = 'Platnost licence MyEET pro firmu skončila. Předplatné lze obnovit po přihlášení do webového MyEET.';
     public const COMPANY_UNAVAILABLE = 'Účet nemá přístup k firmě, kterou lze připojit do mobilní aplikace.';
 
     public function __construct(
@@ -310,6 +310,9 @@ final class MobileOidcAction
             }
             if (!$this->access->grantRoleAllowed((int) $grant['effective_role'], (string) $grant['default_role_type'])) {
                 return $this->invalidGrant($response);
+            }
+            if ($grant['default_role_type'] !== 'superadmin' && $this->access->licenseEnded((int) $grant['supplier_id'])) {
+                return Json::error($response, 'myeet_license_expired', self::LICENSE_EXPIRED, 402);
             }
             $token = $this->access->issueToken($pdo, $grant, $device);
             $pdo->prepare('UPDATE mobile_oidc_codes SET used_at = UTC_TIMESTAMP(6) WHERE code_hash = ?')->execute([$hash]);

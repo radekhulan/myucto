@@ -123,6 +123,10 @@ final class PayrollImporter
         if ($ctx->payroll === null && !$ctx->backup->hasRows('PERSONAL') && !$ctx->backup->hasRows('MZDY')) {
             return;
         }
+        if (!$this->moduleSetup->isAvailable()) {
+            $p->info(self::STEP, 'payroll_instance_disabled', PayrollMigrationModuleSetup::DISABLED_MESSAGE);
+            return;
+        }
         $payroll = $ctx->payroll ?? PremierPayroll::fromBackup($ctx->backup);
         if (!$payroll->hasData()) {
             return;
@@ -622,6 +626,9 @@ final class PayrollImporter
      */
     public function prerequisite(int $supplierId): ?string
     {
+        if (!$this->moduleSetup->isAvailable()) {
+            return PayrollMigrationModuleSetup::DISABLED_MESSAGE;
+        }
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare('SELECT payroll_enabled FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);

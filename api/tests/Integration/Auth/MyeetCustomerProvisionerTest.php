@@ -21,7 +21,9 @@ use MyInvoice\Service\License\PayrollUsagePolicy;
 use MyInvoice\Service\License\SeatPolicy;
 use MyInvoice\Service\Setup\PasswordSetupLinkIssuer;
 use MyInvoice\Service\Supplier\SupplierCreator;
+use MyInvoice\Service\Tenant\MyeetCompanyAccess;
 use MyInvoice\Tests\Support\LicenseTokenTrait;
+use Symfony\Component\Clock\NativeClock;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -123,7 +125,8 @@ final class MyeetCustomerProvisionerTest extends TestCase
 
         $activation = $this->provisioner->provision($this->order(), null, true);
 
-        $access = $this->provisioner->licenseAccess((int) $activation['user_id'], (int) $activation['supplier_id']);
+        $access = (new MyeetCompanyAccess($this->db, new Config(['myeet' => ['sale_managed' => true]]), new NativeClock()))
+            ->license((int) $activation['supplier_id']);
         self::assertNotNull($access);
         self::assertEqualsWithDelta(time() + MyeetCustomerProvisioner::PROVISIONAL_LICENSE_SECONDS, $access['valid_until'], 60);
         self::assertSame(0, $access['readonly_until']);

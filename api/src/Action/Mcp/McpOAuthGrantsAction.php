@@ -12,6 +12,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mcp\McpOAuth;
 use MyInvoice\Service\Mcp\McpResourcePolicy;
+use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -28,6 +29,7 @@ final class McpOAuthGrantsAction
         private readonly IpMatcher $ipMatcher,
         private readonly PermissionResolver $roles,
         private readonly McpResourcePolicy $resources,
+        private readonly SupplierAccessResolver $access,
     ) {}
 
     public function listing(Request $request, Response $response): Response
@@ -40,7 +42,10 @@ final class McpOAuthGrantsAction
         if ($all && ($bound || !$this->isSuperadmin($request))) {
             return Json::error($response, 'forbidden', 'Připojení všech uživatelů vidí jen správce instance.', 403);
         }
-        return Json::ok($response, ['grants' => $all ? $this->oauth->listAll() : $this->oauth->listForUser($userId, $bound ? $domain->supplierId : null, $bound ? $this->domainResources($domain) : null)])
+        $grants = $all ? $this->oauth->listAll() : $this->oauth->listForUser($userId, $bound ? $domain->supplierId : null, $bound ? $this->domainResources($domain) : null);
+        $ids = $this->access->expiredMyeetSupplierIds($request, array_map('intval', array_column($grants, 'supplier_id')));
+        $grants = array_values(array_filter($grants, static fn (array $grant): bool => !in_array((int) $grant['supplier_id'], $ids, true)));
+        return Json::ok($response, ['grants' => $grants])
             ->withHeader('Cache-Control', 'no-store');
     }
 

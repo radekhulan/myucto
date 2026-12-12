@@ -6,7 +6,9 @@ namespace MyInvoice\Service\Sample;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Repository\Payroll\PayrollComponentRepository;
 use MyInvoice\Repository\Payroll\PayrollAbsenceRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
@@ -46,10 +48,14 @@ final class SamplePayrollGenerator
         private readonly PayrollAbsenceValidator $absenceValidator,
         private readonly PayrollWageProrationService $wageProration,
         private readonly PayrollPaydayResolver $paydays,
+        private readonly Config $config,
     ) {}
 
     public function generate(int $supplierId, int $userId, DateTimeImmutable $today, bool $advanced, callable $track): array
     {
+        if (!PayrollInstanceAvailability::allows($this->config)) {
+            return ['journal_entry_ids' => []];
+        }
         $pdo = $this->db->pdo();
         if (!$pdo->inTransaction()) {
             throw new \LogicException('Ukázkové mzdy vyžadují transakci generátoru.');

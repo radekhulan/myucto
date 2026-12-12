@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\People;
 use MyInvoice\Repository\Payroll\PayrollPeopleRepository;
 use MyInvoice\Security\CrossSupplierAuthorization;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Service\Search\CrossSupplierHits;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -39,7 +40,8 @@ final class PayrollPeopleGlobalSearch
      */
     public function search(Request $request, int $currentSupplierId, string $query, int $limit = 8): array
     {
-        if (!RequestAuthorization::actsAsSession($request) || !$this->access->isLicensed()) {
+        if (!PayrollInstanceAvailability::allowsRequest($request)
+            || !RequestAuthorization::actsAsSession($request) || !$this->access->isLicensed()) {
             return [];
         }
         $found = $this->people->searchAcrossSuppliers(

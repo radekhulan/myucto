@@ -129,6 +129,8 @@ final class CrossSupplierAuthorization
         }
         return $scoped
             ->withAttribute('auth.effective_role', $role)
+            ->withAttribute(SupplierScopeMiddleware::ATTR_MYEET_READONLY_SUPPLIER_ID,
+                ($access->myeetLicense['state'] ?? null) === 'readonly' ? $supplierId : null)
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $supplierId);
     }
 

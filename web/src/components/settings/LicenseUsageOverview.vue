@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { adminApi, type LicenseUsage } from '@/api/admin'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 
+const props = withDefaults(defineProps<{ payrollModuleAvailable?: boolean }>(), { payrollModuleAvailable: true })
 const { t } = useI18n()
 const usage = ref<LicenseUsage | null>(null)
 const loading = ref(false)
@@ -12,8 +13,10 @@ const error = ref(false)
 const tiles = computed(() => usage.value === null ? [] : [
   { key: 'seats', value: usage.value.seats, label: 'users.licence.seats', hint: 'users.licence.seats_hint' },
   { key: 'read_only', value: usage.value.read_only, label: 'users.licence.read_only', hint: 'users.licence.read_only_hint' },
-  { key: 'payroll_users', value: usage.value.payroll.users, label: 'users.licence.payroll_users', hint: 'users.licence.payroll_users_hint' },
-  { key: 'payroll_employees', value: usage.value.payroll.employees, label: 'users.licence.payroll_employees', hint: 'users.licence.payroll_employees_hint' },
+  ...(props.payrollModuleAvailable ? [
+    { key: 'payroll_users', value: usage.value.payroll.users, label: 'users.licence.payroll_users', hint: 'users.licence.payroll_users_hint' },
+    { key: 'payroll_employees', value: usage.value.payroll.employees, label: 'users.licence.payroll_employees', hint: 'users.licence.payroll_employees_hint' },
+  ] : []),
   { key: 'write_tokens', value: usage.value.write_tokens.seats, label: 'users.licence.write_tokens', hint: 'users.licence.write_tokens_hint' },
 ])
 
@@ -55,7 +58,7 @@ onMounted(load)
     <p v-if="error" role="alert" class="mb-4 rounded-lg border border-danger-200 bg-danger-50 p-3 text-danger-700">{{ t('users.licence.load_failed') }}</p>
     <p v-if="loading && usage === null" role="status" class="py-8 text-center text-neutral-500">{{ t('common.loading') }}</p>
     <div v-else-if="usage" class="space-y-4" :aria-busy="loading">
-      <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <dl class="grid gap-3 sm:grid-cols-2" :class="payrollModuleAvailable ? 'xl:grid-cols-5' : 'xl:grid-cols-3'">
         <div v-for="tile in tiles" :key="tile.key" class="rounded-lg border border-neutral-200 bg-surface p-4" :data-licence-tile="tile.key">
           <dt class="text-sm text-neutral-500">{{ t(tile.label) }}</dt>
           <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ tile.value }}</dd>
@@ -92,13 +95,13 @@ onMounted(load)
         <p v-if="!usage.write_tokens.companies.length && !usage.write_tokens.multi.length" class="p-3 text-sm text-neutral-500">{{ t('users.licence.write_tokens_empty') }}</p>
         <div v-for="company in usage.write_tokens.companies" :key="`c${company.supplier_id}`" class="flex flex-wrap items-center gap-3 border-b border-neutral-100 p-3 last:border-b-0" :data-licence-token-company="company.supplier_id">
           <div class="min-w-0 flex-1"><div class="truncate font-medium">{{ company.supplier_name ?? `#${company.supplier_id}` }}</div><div class="text-xs text-neutral-500">{{ t('users.licence.write_tokens_company') }}</div></div>
-          <span v-if="company.payroll" class="rounded bg-neutral-100 px-2 py-1 text-xs text-neutral-700">{{ t('users.licence.write_tokens_payroll') }}</span>
+          <span v-if="payrollModuleAvailable && company.payroll" class="rounded bg-neutral-100 px-2 py-1 text-xs text-neutral-700">{{ t('users.licence.write_tokens_payroll') }}</span>
           <span class="whitespace-nowrap text-xs text-neutral-500">{{ t('users.licence.write_tokens_total', { n: company.tokens }) }}</span>
         </div>
         <div v-for="token in usage.write_tokens.multi" :key="`${token.kind}${token.id}`" class="flex flex-wrap items-center gap-3 border-b border-neutral-100 p-3 last:border-b-0" :data-licence-token-multi="token.id">
           <div class="min-w-0 flex-1"><div class="truncate font-medium">{{ token.name }}</div><div class="truncate font-mono text-xs text-neutral-500">{{ token.user_name }} · {{ token.user_email }}</div></div>
           <span class="rounded bg-neutral-100 px-2 py-1 text-xs uppercase text-neutral-700">{{ token.kind }}</span>
-          <span v-if="token.payroll" class="rounded bg-neutral-100 px-2 py-1 text-xs text-neutral-700">{{ t('users.licence.write_tokens_payroll') }}</span>
+          <span v-if="payrollModuleAvailable && token.payroll" class="rounded bg-neutral-100 px-2 py-1 text-xs text-neutral-700">{{ t('users.licence.write_tokens_payroll') }}</span>
           <span class="whitespace-nowrap text-xs text-neutral-500">{{ token.companies > 0 ? t('users.licence.companies', { n: token.companies }) : t('users.licence.write_tokens_all_companies') }}</span>
         </div>
       </section>

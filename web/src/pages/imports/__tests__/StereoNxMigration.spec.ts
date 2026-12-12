@@ -34,6 +34,7 @@ vi.mock('@/stores/supplier', async () => {
   m.supplierStore = reactive({ currentSupplierId: 1 })
   return { useSupplierStore: () => m.supplierStore }
 })
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ payrollModuleDisabled: false }) }))
 vi.mock('@/i18n', () => ({ i18n: { global: { locale: m.locale } } }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError }) }))
 vi.mock('@/components/settings/CompanyProfileBox.vue', () => ({ default: { template: '<div />' } }))

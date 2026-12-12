@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   hasMultiple: true,
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ payrollModuleDisabled: false }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/search', () => ({ searchApi: { query: vi.fn(async (q: string) => ({ q, clients: [], invoices: [], purchase_invoices: [] })) } }))
 vi.mock('@/composables/useWorkspaceNavigation', () => ({ useWorkspaceNavigation: () => ({ navigate: vi.fn(), openExternal: vi.fn() }) }))

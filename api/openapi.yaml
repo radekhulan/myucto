@@ -146,9 +146,10 @@ info:
     agendou SVJ (`/property/**`). Funguje na `/api/v1/...` i na stejných cestách bez
     verze. Platí jen oprávnění uživatele tokenu a firma, na kterou je token vázaný
     (`403 forbidden_permission`). Zda příznak platí, vrací `GET /auth/api-me`
-    v `token.system_write`. Pokud `api.allow_system_write_tokens` chybí, instalace
-    plný zápis povoluje. Výslovné `false` přepne i už vydané tokeny s příznakem
-    do běžného režimu.
+    v `token.system_write`. Na `eet.myucto.online` je plný zápis vypnutý pro nové
+    i již vydané tokeny. Na ostatních instalacích je výchozí hodnotou
+    `api.allow_system_write_tokens` hodnota `true`. Hodnota `false` přepne i už
+    vydané tokeny s příznakem do běžného režimu.
 
     Operace, které běžný token nezavolá a token s plným zápisem ano, jsou ve spec
     zdokumentované s odpovědí 403 (`token_write_forbidden` u zápisu,
@@ -4542,6 +4543,8 @@ paths:
         tokenu na firmu. U tokenu bez vazby zůstává `null` i po výběru firmy
         hlavičkou `X-Supplier-Id`. Při přihlášení přes relaci je `token` vždy `null`.
         Volitelnou roli tokenu najdete v `token.role_id` a `token.role_name`.
+        Po skončení přístupu ke zvolené firmě MyEET je `supplier` `null`
+        a `myeet_license.state` je `expired`. Pevná vazba tokenu zůstává.
       responses:
         '200':
           description: OK
@@ -4683,6 +4686,7 @@ paths:
         '400': { description: Neplatný nebo použitý kód }
         '403': { description: Vydání tokenu nepovoluje licence }
         '404': { description: Mobilní OIDC přihlášení je vypnuté }
+        '402': { description: Přístup k vybrané firmě MyEET mezitím skončil (`myeet_license_expired`). }
   /api/public/mobile-auth/identity:
     post:
       tags: [Auth]
@@ -5142,6 +5146,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '402':
+          description: Přístup ke všem firmám účtu MyEET skončil (`myeet_license_expired`).
         '404':
           description: |
             `not_found`: vydávání tokenu heslem je v instalaci vypnuté
@@ -8078,6 +8084,8 @@ paths:
         Vyžaduje `invoices.create`, `invoices.issue`, `invoices.mark_paid`
         a `eet.accept_payment`. Token musí mít scope `read_write`. Podporu
         oznamuje `mobile_receipt_cancel` v `GET /api/eet/capabilities`.
+        Konfiguraci EET pro mobil a podmínky webové správy certifikátů popisuje
+        samostatný aplikační kontrakt `openapi-app-eet.yaml`.
       parameters:
         - in: header
           name: Idempotency-Key
@@ -11328,6 +11336,7 @@ paths:
         Token vázaný na jednu firmu vidí pouze ji. U tokenu bez vazby určuje
         hlavička `X-Supplier-Id` aktuální firmu požadavku. Požadavek na existující
         firmu mimo členství běžného uživatele vrátí `403 forbidden_supplier`.
+        Běžnému uživateli seznam vynechá firmy MyEET, kterým skončil přístup.
       responses:
         '200':
           description: OK
@@ -11340,6 +11349,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '402':
+          description: Zvolená nebo tokenem vázaná firma MyEET již není dostupná (`myeet_license_expired`).
 
   /api/v1/suppliers/{id}:
     parameters:
@@ -11352,7 +11363,8 @@ paths:
       summary: Detail konkrétního dodavatele
       description: |
         Membership (Epic F0): firma mimo `user_suppliers` přiřazení uživatele
-        vrací `404` (konvence pro cizí entity).
+        vrací `404` (konvence pro cizí entity). Stejnou odpověď vrátí detail jiné
+        firmy MyEET, které skončil přístup.
 
         Plný detail (`SupplierFull`) jen pro aktuální firmu požadavku
         (`X-Supplier-Id` nebo firma tokenu) s oprávněním `settings.company` READ,
@@ -57833,7 +57845,7 @@ components:
             is_superadmin: { type: boolean }
         supplier:
           type: [object, "null"]
-          description: Efektivní firma aktuálního požadavku.
+          description: Efektivní firma aktuálního požadavku. Pro expirovaný kontext MyEET je hodnota `null`.
           required: [id, company_name, display_name]
           properties:
             id: { type: integer }

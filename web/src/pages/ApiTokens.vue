@@ -189,7 +189,7 @@ async function submitCreate() {
         ? { role_id: form.value.role_id }
         : {
             scope: form.value.scope,
-            allow_payroll_submission_docs: form.value.allow_payroll_submission_docs,
+            ...(auth.payrollModuleDisabled ? {} : { allow_payroll_submission_docs: form.value.allow_payroll_submission_docs }),
             allow_issued_invoice_edit: issuedEditAvailable.value && form.value.allow_issued_invoice_edit,
             allow_system_write: systemWriteAvailable.value && form.value.allow_system_write,
           }),
@@ -460,12 +460,12 @@ onMounted(() => {
                 </span>
                 <!-- Bez tohohle štítku nešlo z ničeho poznat, jestli token schopnost
                      opravdu dostal — a step-up větev ji přitom tiše zahazovala. -->
-                <span v-if="tk.allow_payroll_submission_docs"
+                <span v-if="!auth.payrollModuleDisabled && tk.allow_payroll_submission_docs"
                   class="px-2 py-0.5 rounded text-xs font-medium bg-warning-50 text-warning-600"
                   :title="t('api_tokens.payroll_docs_desc')">
                   {{ t('api_tokens.payroll_docs_badge') }}
                 </span>
-                <span v-if="tk.allow_system_write" data-token-system-write-badge
+                <span v-if="systemWriteInstance && tk.allow_system_write" data-token-system-write-badge
                   class="px-2 py-0.5 rounded text-xs font-semibold bg-danger-50 text-danger-700 border border-danger-500/40 whitespace-nowrap"
                   :title="t('api_tokens.system_write_desc')">
                   {{ t('api_tokens.system_write_badge') }}
@@ -661,7 +661,7 @@ onMounted(() => {
           <!-- ⚠️ Jediná mzdová evidence, kterou jde tokenu odemknout. Zdravotní
                údaje, exekuce, insolvence a výplatní pásky zůstávají jen pro
                přihlášenou relaci a tímhle se odemknout nedají. -->
-          <label v-if="form.role_id === null" class="flex items-start gap-2 text-sm">
+          <label v-if="form.role_id === null && !auth.payrollModuleDisabled" class="flex items-start gap-2 text-sm">
             <input type="checkbox" v-model="form.allow_payroll_submission_docs" class="mt-0.5" data-token-payroll-docs />
             <span>
               <strong>{{ t('api_tokens.payroll_docs') }}</strong>

@@ -10,6 +10,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\PermissionChecker;
 use MyInvoice\Security\PermissionResolver;
 use MyInvoice\Service\Auth\Oidc\OidcProviderRegistry;
+use MyInvoice\Service\Tenant\MyeetCompanyAccess;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -36,7 +37,7 @@ final class MobileOidcAccess
         private readonly PermissionChecker $permissions,
         private readonly ApiTokenStepUpPolicy $verification,
         private readonly MfaPolicyService $mfaPolicy,
-        private readonly MyeetCustomerProvisioner $myeet,
+        private readonly MyeetCompanyAccess $myeet,
         private readonly ApiTokenService $tokens,
     ) {}
 
@@ -160,13 +161,16 @@ final class MobileOidcAccess
             $supplier = $company['supplier_id'];
             $scoped = $request->withoutHeader('X-Supplier-Id')->withQueryParams(['supplier_id' => $supplier]);
             $access = $this->supplierAccess->resolve($scoped);
+            if (($access->myeetLicense['state'] ?? null) === 'expired') {
+                $licenseEnded = true;
+                continue;
+            }
             $role = $this->roles->resolve($scoped);
+            if (($access->myeetLicense['state'] ?? null) === 'readonly') {
+                $role = $this->roles->forRoleId($role->id);
+            }
             if (!$access->denied && $access->supplierId === $supplier && !$role->isClientType()
                 && $this->permissions->allows($role, 'profile.tokens', AccessLevel::WRITE)) {
-                if ($this->licenseEnded($userId, $supplier)) {
-                    $licenseEnded = true;
-                    continue;
-                }
                 $choices[$supplier] = $company['name'];
             }
         }
@@ -248,10 +252,8 @@ final class MobileOidcAccess
         return $token['plaintext'];
     }
 
-    private function licenseEnded(int $userId, int $supplierId): bool
+    public function licenseEnded(int $supplierId): bool
     {
-        $license = $this->myeet->licenseAccess($userId, $supplierId);
-        $now = time();
-        return $license !== null && $license['valid_until'] <= $now && $license['readonly_until'] <= $now;
+        return ($this->myeet->license($supplierId)['state'] ?? null) === 'expired';
     }
 }

@@ -3,7 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 // Alt+Q najde zaměstnance i v jiné firmě uživatele; volba firmu přepne a otevře kartu osoby.
 
-const m = vi.hoisted(() => ({ switchTo: vi.fn(), navigate: vi.fn() }))
+const m = vi.hoisted(() => ({ switchTo: vi.fn(), navigate: vi.fn(), payrollModuleDisabled: false }))
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ payrollModuleDisabled: m.payrollModuleDisabled }) }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => (params?.code ? `${key}:${params.code}` : key) }) }))
 vi.mock('@/api/search', () => ({
@@ -33,6 +35,7 @@ import GlobalSearch from '../GlobalSearch.vue'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  m.payrollModuleDisabled = false
   vi.useFakeTimers()
 })
 afterEach(() => vi.useRealTimers())
@@ -46,6 +49,14 @@ async function search(q: string) {
 }
 
 describe('Alt+Q — zaměstnanci', () => {
+  it('vynechá i dříve vrácené zaměstnance na instanci bez mezd', async () => {
+    m.payrollModuleDisabled = true
+    const wrapper = await search('novák')
+    expect(wrapper.text()).not.toContain('search.group_employees')
+    expect(wrapper.text()).not.toContain('Petr Novák')
+    wrapper.unmount()
+  })
+
   it('ukáže skupinu zaměstnanců a u cizí firmy její název', async () => {
     const w = await search('novák')
     expect(w.text()).toContain('search.group_employees')

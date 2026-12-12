@@ -112,6 +112,25 @@ final class SystemWriteTokenTest extends TestCase
         self::assertFalse($me['body']['token']['system_write']);
     }
 
+    public function testMyEetExistingFullWriteTokenBehavesAsPlainToken(): void
+    {
+        $this->boot(true, 'https://eet.myucto.online');
+        $token = $this->token(true, payrollSubmissionDocs: true);
+        $purchase = $this->purchase('received');
+
+        $me = $this->call($token, 'GET', '/api/v1/auth/api-me');
+        self::assertSame(200, $me['status']);
+        self::assertSame('read_write', $me['body']['token']['scope']);
+        self::assertFalse($me['body']['token']['system_write']);
+        self::assertFalse($me['body']['token']['allow_payroll_submission_docs']);
+        self::assertSame(200, $this->call($token, 'GET', '/api/v1/invoices')['status']);
+
+        $result = $this->call($token, 'POST', '/api/v1/purchase-invoices/' . $purchase . '/transition', ['target' => 'booked']);
+        self::assertSame(403, $result['status']);
+        self::assertSame('token_write_forbidden', $result['body']['error']['code'] ?? null);
+        self::assertSame('received', $this->purchaseStatus($purchase));
+    }
+
     public function testSystemWriteTokenPostsLikeSession(): void
     {
         $this->boot(true);
@@ -727,13 +746,20 @@ final class SystemWriteTokenTest extends TestCase
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    private function boot(bool $instanceAllows): void
+    private function boot(bool $instanceAllows, ?string $appUrl = null): void
     {
         putenv('MYINVOICE_API_ALLOW_SYSTEM_WRITE_TOKENS=' . ($instanceAllows ? '1' : '0'));
+        $originalUrl = getenv('MYINVOICE_APP_URL');
+        if ($appUrl !== null) {
+            putenv('MYINVOICE_APP_URL=' . $appUrl);
+        }
         try {
             $this->container = Bootstrap::buildContainer();
         } finally {
             putenv('MYINVOICE_API_ALLOW_SYSTEM_WRITE_TOKENS');
+            if ($appUrl !== null) {
+                putenv($originalUrl === false ? 'MYINVOICE_APP_URL' : 'MYINVOICE_APP_URL=' . $originalUrl);
+            }
         }
         $this->db = $this->container->get(Connection::class);
         $pdo = $this->db->pdo();
@@ -788,7 +814,7 @@ final class SystemWriteTokenTest extends TestCase
     }
 
     /** @return array{plaintext:string, prefix:string, id:int, name:string} */
-    private function token(bool $systemWrite): array
+    private function token(bool $systemWrite, bool $payrollSubmissionDocs = false): array
     {
         $name = 'Plný zápis (PHPUnit) ' . bin2hex(random_bytes(3));
         $out = $this->container->get(ApiTokenService::class)->generateInTransaction(
@@ -798,6 +824,7 @@ final class SystemWriteTokenTest extends TestCase
             $name,
             'read_write',
             new \DateTimeImmutable('+1 day'),
+            allowPayrollSubmissionDocs: $payrollSubmissionDocs,
             seatGate: false,
             allowSystemWrite: $systemWrite,
         );

@@ -16,6 +16,7 @@ use MyInvoice\Service\Mcp\NodeBridge;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Service\Update\VersionService;
 use Psr\Log\LoggerInterface;
+use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -30,6 +31,7 @@ final class HostedMcpEndpointAction
         private readonly UserSupplierRepository $memberships,
         private readonly ?\MyInvoice\Service\Mcp\ClientMcpToolPolicy $clientTools = null,
         private readonly ?\MyInvoice\Service\Mcp\StaffMcpToolPolicy $staffTools = null,
+        private readonly ?SupplierAccessResolver $supplierAccess = null,
     ) {}
 
     public function handle(Request $request, Response $response): Response
@@ -200,7 +202,10 @@ final class HostedMcpEndpointAction
                 $companies[] = ['id' => (int) $row['supplier_id'], 'name' => (string) $row['name']];
             }
         }
-        return $companies;
+        $ids = $this->supplierAccess?->filterAllowedSupplierIds($request, array_column($companies, 'id'));
+        return $ids === null ? $companies : array_values(array_filter(
+            $companies, static fn (array $company): bool => in_array($company['id'], $ids, true),
+        ));
     }
 
     private function supplierListResult(array $companies): array

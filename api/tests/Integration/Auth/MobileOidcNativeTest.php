@@ -9,6 +9,10 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Cache\RedisFactory;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Security\PermissionResolver;
+use MyInvoice\Service\Tenant\MyeetCompanyAccess;
+use MyInvoice\Service\Tenant\SupplierAccessResolver;
+use Symfony\Component\Clock\NativeClock;
 use MyInvoice\Middleware\RateLimitMiddleware;
 use MyInvoice\Repository\RoleRepository;
 use MyInvoice\Service\Auth\ApiTokenService;
@@ -697,6 +701,7 @@ final class MobileOidcNativeTest extends TestCase
         $base = $this->container->get(Config::class);
         $data = array_replace_recursive($base->all(), [
             'app' => ['url' => self::ORIGIN],
+            'myeet' => ['sale_managed' => true],
             'auth' => [
                 'require_mfa' => false,
                 'mobile_oidc' => ['enabled' => true, 'require_password_without_mfa' => false, 'native' => [
@@ -728,7 +733,12 @@ final class MobileOidcNativeTest extends TestCase
         $config ??= $this->config();
         $registry = new OidcProviderRegistry($config);
         $mfa = new MfaPolicyService($config);
+        $db = $this->container->get(Connection::class);
+        $myeet = new MyeetCompanyAccess($db, $config, new NativeClock());
+        $suppliers = new SupplierAccessResolver($db, $this->container->get(\MyInvoice\Repository\UserSupplierRepository::class), myeet: $myeet);
         return $this->container->make(MobileOidcAccess::class, [
+            'myeet' => $myeet, 'supplierAccess' => $suppliers,
+            'roles' => $this->container->make(PermissionResolver::class, ['supplierAccess' => $suppliers]),
             'config' => $config, 'providers' => $registry, 'loginPolicy' => new LoginPolicyService($config, $registry),
             'mfaPolicy' => $mfa, 'verification' => $this->container->make(ApiTokenStepUpPolicy::class, ['policy' => $mfa]),
         ]);

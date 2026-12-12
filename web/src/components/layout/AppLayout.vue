@@ -37,6 +37,7 @@ const MobileMoneySummary = defineAsyncComponent(() => import('./MobileMoneySumma
 import StorageQuotaBanner from './StorageQuotaBanner.vue'
 import InstanceCriticalBar from './InstanceCriticalBar.vue'
 import MaintenanceNoticeBanner from './MaintenanceNoticeBanner.vue'
+import MyeetSubscriptionNotice from './MyeetSubscriptionNotice.vue'
 import MfaRecoveryBanner from '@/components/security/MfaRecoveryBanner.vue'
 import InstancePreviewBar from './InstancePreviewBar.vue'
 import { instanceStatus } from '@/api/instanceStatus'
@@ -732,7 +733,9 @@ const navSections = computed<NavSection[]>(() => {
         { to: '/accounting/parallel-run',     label: t('nav.accounting_parallel_run'),     icon: ICONS.approvals, permission: 'accounting' },
         // Mzdová rekapitulace zůstává ZDE záměrně: položky nejdou přetáhnout mezi
         // sekcemi (useNavOrder), takže přesun do Nástrojů by byl nevratný.
-        { to: '/accounting/payroll', label: t('nav.accounting_payroll'), icon: ICONS.users },
+        ...(!auth.payrollModuleDisabled ? [
+          { to: '/accounting/payroll', label: t('nav.accounting_payroll'), icon: ICONS.users },
+        ] : []),
         // Majetek a Drobný majetek se přesunuly do sekce Nákup (pořizují se přijatou
         // fakturou), pořád ale jen pro firmy s aktivním účetnictvím — viz tam.
       ],
@@ -1294,7 +1297,7 @@ const quickActions = computed(() => {
      * níž, takže bez něj položka ZMIZÍ, nešedne (jako ostatní podmíněné).
      * Zakládání nemá vlastní routu, otevírá ho povel `?new=1` na seznamu osob.
      */
-    ...(!clientExperience.value && auth.hasCommercialFeatures
+    ...(!clientExperience.value && auth.hasCommercialFeatures && !auth.payrollModuleDisabled
       && supplierStore.currentSupplier?.payroll_enabled === true ? [
       { to: '/payroll/people?new=1', label: t('nav.quick_employee'), icon: ICONS.users },
     ] : []),
@@ -2413,6 +2416,7 @@ onBeforeUnmount(() => {
                zatím NEZMĚŘENÁ spotřeba). -->
           <StorageQuotaBanner />
           <MaintenanceNoticeBanner poll />
+          <MyeetSubscriptionNotice v-if="auth.myeetCompanyBlocked && activeRoute.name !== 'profile-subscription'" compact />
           <!-- Přihlášení záložním kódem a docházející záložní kódy: navede
                k obnově přístupového klíče nebo TOTP. Data jen z auth store. -->
           <MfaRecoveryBanner />

@@ -63,7 +63,7 @@ function syncSupplierStore(s: Supplier) {
     payment_thanks_default_checked: s.payment_thanks_default_checked,
     stock_enabled: s.stock_enabled ?? false,
     accounting_enabled: s.accounting_enabled ?? true,
-    payroll_enabled: s.payroll_enabled ?? false,
+    payroll_enabled: !auth.payrollModuleDisabled && s.payroll_enabled === true,
     dimensions_enabled: s.dimensions_enabled ?? false,
     dashboard_work_reports: s.dashboard_work_reports ?? true,
     tags_enabled: s.tags_enabled ?? false,
@@ -256,7 +256,7 @@ function counterTemplate(type: InvoiceCounterType): string {
 // zapnutý. U vypnutých Mezd (i u OSVČ) zůstávají legacy pole na firmě jediným zdrojem —
 // čte je detekce odvodů v bance a šablony bankovních pravidel.
 const employerIdentifiersInPayroll = computed(() =>
-  supplier.value?.taxpayer_type === 'po' && supplier.value?.payroll_enabled === true)
+  !auth.payrollModuleDisabled && supplier.value?.taxpayer_type === 'po' && supplier.value?.payroll_enabled === true)
 
 // Featura G (private/REAL_data_followup_UX.md) — preventivní varování na kolizi VS
 // mezi číselnými řadami. Dva zdroje:
@@ -666,7 +666,7 @@ async function saveSupplier() {
       // „Vést účetnictví" (1179) — opt-out účetní nadstavby v menu; na licenci bez vlivu.
       accounting_enabled: supplier.value.accounting_enabled ?? true,
       // „Vést mzdy" (1187, opt-in od 1290) — výchozí vypnuto jako sklad; licence bez vlivu.
-      payroll_enabled: supplier.value.payroll_enabled ?? false,
+      ...(!auth.payrollModuleDisabled ? { payroll_enabled: supplier.value.payroll_enabled ?? false } : {}),
       // Firma → Dimenze (1860) — opt-in analytického členění dokladů a deníku.
       dimensions_enabled: supplier.value.dimensions_enabled ?? false,
       // Auto-post hook (A2) — auto-zaúčtování FV/PF; účinek jen v double_entry.
@@ -1592,7 +1592,7 @@ async function confirmTaxRepDelete() {
           <div>
             <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-700">{{ t('settings.licensed_modules.title') }}</h2>
             <p class="text-xs text-neutral-600 mt-1 max-w-3xl">
-              {{ t('settings.licensed_modules.hint') }}
+              {{ !auth.payrollModuleDisabled ? t('settings.licensed_modules.hint') : t('settings.licensed_modules.hint_without_payroll') }}
               <span v-if="licenseTrialDaysLeft !== null" class="font-medium">
                 {{ t('settings.licensed_modules.trial_left', { days: licenseTrialDaysLeft }) }}
               </span>
@@ -1656,7 +1656,7 @@ async function confirmTaxRepDelete() {
         @updated="updateAccountingFramework"
       />
 
-      <section class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <section v-if="!auth.payrollModuleDisabled" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">{{ t('settings.payroll_enabled.title') }}</h2>
         <label class="flex items-start gap-2" :class="auth.hasPayrollFeatures || supplier.payroll_enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
           <input v-model="supplier.payroll_enabled" type="checkbox" :disabled="!auth.hasPayrollFeatures && !supplier.payroll_enabled" class="mt-0.5 rounded border-neutral-300 text-payroll-600" />
@@ -2271,12 +2271,12 @@ async function confirmTaxRepDelete() {
                 <input v-model="supplier.health_insurance_number" type="text" maxlength="20"
                   class="w-full h-9 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
               </div>
-              <p v-if="supplier.taxpayer_type === 'po'"
+              <p v-if="!auth.payrollModuleDisabled && supplier.taxpayer_type === 'po'"
                 class="md:col-span-2 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
                 {{ t('settings.payroll_employer_identifiers_legacy_hint') }}
               </p>
             </template>
-            <p v-else class="md:col-span-2 rounded-md border border-payroll-500/30 bg-payroll-50 px-3 py-2 text-xs text-neutral-600">
+            <p v-else-if="!auth.payrollModuleDisabled" class="md:col-span-2 rounded-md border border-payroll-500/30 bg-payroll-50 px-3 py-2 text-xs text-neutral-600">
               {{ t('settings.payroll_employer_identifiers_hint') }}
             </p>
             <div>

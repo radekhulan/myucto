@@ -292,6 +292,11 @@ final class PohodaPayrollImporter
             self::STEP_DEDUCTIONS, self::STEP_SICKNESS, self::STEP_POSTING_MAP, self::STEP_INVARIANTS];
     }
 
+    public function isAvailable(): bool
+    {
+        return $this->moduleSetup->isAvailable();
+    }
+
     /**
      * Kontrola před převodem mezd - nic nezapisuje.
      *
@@ -311,6 +316,10 @@ final class PohodaPayrollImporter
      */
     public function preflight(int $supplierId, string $file, int $year, ?array $summary = null, ?string $jobLastPeriod = null, ?PohodaPayrollPeriodRange $range = null): array
     {
+        if (!$this->isAvailable()) {
+            return [['level' => 'error', 'code' => 'payroll_instance_disabled',
+                'message' => PayrollMigrationModuleSetup::DISABLED_MESSAGE, 'context' => []]];
+        }
         $range ??= PohodaPayrollPeriodRange::all();
         $out = [];
         $add = static function (string $level, string $code, string $message, array $context = []) use (&$out): void {

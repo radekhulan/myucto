@@ -10,11 +10,17 @@ use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Cron\CronPreflight;
 use MyInvoice\Service\Cron\CronRun;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\Export\PayrollPeriodExportQueueService;
 
 // Heartbeat a preflight brána patří jen cronovému běhu. Spawn z aplikace
 // (`--job-id=`) míří na konkrétní archiv, na který někdo kouká — ten se bránou
 // zdržovat nesmí a do provozního přehledu nepatří.
+$config = Config::load(Bootstrap::rootDir());
+if (!PayrollInstanceAvailability::allows($config)) {
+    return;
+}
+
 $cronScript = defined('MYINVOICE_CRON_SCRIPT') ? (string) MYINVOICE_CRON_SCRIPT : null;
 
 $limit = 1;
@@ -61,7 +67,7 @@ try {
     // Heartbeat se zapisuje i u prázdného ticku, aby úloha v přehledu nevypadala
     // jako nespuštěná.
     if ($cronScript !== null) {
-        $lightPdo = (new Connection(Config::load(Bootstrap::rootDir())))->pdo();
+        $lightPdo = (new Connection($config))->pdo();
         if (!CronPreflight::hasPayrollPeriodExportWork($lightPdo)) {
             $idle = ['processed' => 0, 'gate' => 'empty_queue'];
             CronRun::start($lightPdo, $cronScript)->finish('ok', $idle);

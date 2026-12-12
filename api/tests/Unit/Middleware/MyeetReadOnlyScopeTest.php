@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Middleware;
 
-use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
-use MyInvoice\Service\Auth\MyeetCustomerProvisioner;
 use MyInvoice\Service\Tenant\SupplierAccess;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use PHPUnit\Framework\TestCase;
@@ -34,19 +32,19 @@ final class MyeetReadOnlyScopeTest extends TestCase
         self::assertStringContainsString('myeet_license_readonly', (string) $blocked->getBody());
     }
 
-    public function testExpiredGraceBlocksCompanyButAllowsAccountAndLeavesOtherHostsAlone(): void
+    public function testExpiredGraceBlocksCompanyButAllowsAccountWithoutItsScope(): void
     {
         $now = time();
         $middleware = $this->middleware(['valid_until' => $now - 120, 'readonly_until' => $now - 60]);
         $handler = $this->createMock(RequestHandlerInterface::class);
-        $handler->expects($this->exactly(2))->method('handle')->willReturnCallback(static function ($request) {
+        $handler->expects($this->once())->method('handle')->willReturnCallback(static function ($request) {
+            self::assertSame(0, $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID));
             self::assertNull($request->getAttribute(SupplierScopeMiddleware::ATTR_MYEET_READONLY_SUPPLIER_ID));
             return (new ResponseFactory())->createResponse(200);
         });
 
         self::assertSame(402, $middleware->process($this->request('GET', 'eet.myucto.online', '/api/eet/export'), $handler)->getStatusCode());
         self::assertSame(200, $middleware->process($this->request('GET', 'eet.myucto.online', '/api/auth/me'), $handler)->getStatusCode());
-        self::assertSame(200, $middleware->process($this->request('POST', 'other.example.test', '/api/eet/payments'), $handler)->getStatusCode());
     }
 
     public function testApiMeSeesLicenceStateOfCurrentCompany(): void
@@ -76,16 +74,10 @@ final class MyeetReadOnlyScopeTest extends TestCase
     private function middleware(array $license): SupplierScopeMiddleware
     {
         $access = $this->createStub(SupplierAccessResolver::class);
-        $access->method('resolve')->willReturn(new SupplierAccess(11, false, null));
-        $myeet = $this->createStub(MyeetCustomerProvisioner::class);
-        $myeet->method('licenseAccess')->willReturn($license);
-
-        return new SupplierScopeMiddleware(
-            $access,
-            new ResponseFactory(),
-            new Config(['app' => ['url' => 'https://eet.myucto.online'], 'myeet' => ['sale_managed' => true]]),
-            $myeet,
-        );
+        $now = time();
+        $state = $license['valid_until'] > $now ? 'active' : ($license['readonly_until'] > $now ? 'readonly' : 'expired');
+        $access->method('resolve')->willReturn(new SupplierAccess(11, $state === 'expired', null, $license + ['state' => $state]));
+        return new SupplierScopeMiddleware($access, new ResponseFactory());
     }
 
     private function request(string $method, string $host, string $path): \Psr\Http\Message\ServerRequestInterface

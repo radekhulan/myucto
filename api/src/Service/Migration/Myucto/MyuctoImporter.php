@@ -17,6 +17,7 @@ use MyInvoice\Service\Accounting\UnusedAccountingPeriods;
 use MyInvoice\Repository\Payroll\JmhzSpecPackageRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\ActivityLogHashChain;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
 use MyInvoice\Service\System\ManagedModeGuard;
@@ -47,7 +48,8 @@ final class MyuctoImporter
         private readonly MyuctoImportFiles $files,
         ?UnusedAccountingPeriods $unusedPeriods = null,
         ?ActivityLogger $activity = null,
-        private readonly ?Config $config = null
+        private readonly ?Config $config = null,
+        private readonly ?Config $payrollAvailabilityConfig = null,
     )
     {
         $this->unusedPeriods = $unusedPeriods ?? new UnusedAccountingPeriods($db);
@@ -85,6 +87,11 @@ final class MyuctoImporter
         };
         // Importér balíček nemění: pracuje nad vlastní kopií indexu úložiště.
         $tables = $package['tables'] instanceof MyuctoRowStore ? $package['tables']->fork() : MyuctoRowStore::fromArrays($package['tables']);
+        if ($this->payrollAvailabilityConfig !== null && !PayrollInstanceAvailability::allows($this->payrollAvailabilityConfig)
+            && array_any($tables->tables(), static fn (string $table): bool => str_starts_with($table, 'payroll_')
+                && !isset(MyuctoImportProfile::GLOBAL_KEYS[$table]) && !$tables->isEmpty($table))) {
+            throw new RuntimeException('Záloha MyÚčta obsahuje data modulu Mzdy. Tuto zálohu nelze obnovit na instanci s vypnutým modulem Mzdy.');
+        }
         // Export bez formy zápisu (starší verze), bez dokumentů, dimenzí a dalších později
         // přidaných tabulek a export firmy, která je nemá vyplněné, mají stejný otisk dat.
         foreach ([MyuctoImportProfile::ENTRY_FORM_HISTORY_TABLE, ...MyuctoImportProfile::KEYLESS_JOURNAL_TABLES,

@@ -30,6 +30,7 @@ use MyInvoice\Service\Setup\SetupPasswordMode;
 use MyInvoice\Service\Setup\TermsOrigin;
 use MyInvoice\Service\Supplier\SupplierInitializer;
 use MyInvoice\Service\System\AppUrlConfiguration;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -126,6 +127,9 @@ final class SetupAction
      */
     private function enablePurchasedPayroll(int $supplierId, mixed $state): void
     {
+        if (!PayrollInstanceAvailability::allows($this->config)) {
+            return;
+        }
         try {
             if (!$state instanceof LicenseState) {
                 $state = $this->license->current();

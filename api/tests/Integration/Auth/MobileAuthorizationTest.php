@@ -9,6 +9,10 @@ use MyInvoice\Action\Auth\PasswordTokenAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Security\PermissionResolver;
+use MyInvoice\Service\Tenant\MyeetCompanyAccess;
+use MyInvoice\Service\Tenant\SupplierAccessResolver;
+use Symfony\Component\Clock\NativeClock;
 use MyInvoice\Middleware\AppDemoAccessMiddleware;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -154,7 +158,7 @@ final class MobileAuthorizationTest extends TestCase
         self::assertContains($this->other, $companyIds, 'Ve lhůtě jen pro čtení zůstává čtení a export z mobilu.');
 
         $this->pdo->prepare('DELETE FROM user_suppliers WHERE user_id = ? AND supplier_id = ?')->execute([$this->user, $this->other]);
-        $ended = $this->authorize($action, 'GET', $this->authorizationParams());
+        $ended = $this->authorize($this->action(), 'GET', $this->authorizationParams());
         self::assertSame(402, $ended->getStatusCode());
         self::assertSame('myeet_license_expired', $this->body($ended)['error']['code'] ?? null);
     }
@@ -181,7 +185,7 @@ final class MobileAuthorizationTest extends TestCase
         )->execute(['ME' . bin2hex(random_bytes(12)), (string) random_int(1000000000, 9999999999), str_repeat('c', 64),
             $this->user, $this->company, time() - 120, time() - 60]);
         $params['redirect_uri'] = 'myucto-dev://oauth/callback';
-        $expired = $this->authorize($action, 'GET', $params, 'text/html');
+        $expired = $this->authorize($this->action(), 'GET', $params, 'text/html');
         self::assertSame(303, $expired->getStatusCode());
         self::assertSame('myucto-dev://oauth/callback?state=' . $params['state'] . '&error=myeet_license_expired', $expired->getHeaderLine('Location'));
 
@@ -286,12 +290,18 @@ final class MobileAuthorizationTest extends TestCase
 
     private function action(bool $requirePassword = false): MobileOidcAction
     {
-        $config = new Config(['app' => ['url' => self::ORIGIN], 'auth' => [
+        $config = new Config(['app' => ['url' => self::ORIGIN], 'myeet' => ['sale_managed' => true], 'auth' => [
             'mobile_oidc' => ['enabled' => true, 'require_password_without_mfa' => $requirePassword], 'oidc' => ['enabled' => true, 'providers' => [
                 'google' => ['enabled' => true, 'client_id' => '123-synthetic.apps.googleusercontent.com', 'client_secret' => 'synthetic'],
             ]],
         ]]);
-        $access = $this->container->make(MobileOidcAccess::class, ['config' => $config, 'providers' => new OidcProviderRegistry($config)]);
+        $myeet = new MyeetCompanyAccess($this->db, $config, new NativeClock());
+        $suppliers = new SupplierAccessResolver($this->db, $this->container->get(\MyInvoice\Repository\UserSupplierRepository::class), myeet: $myeet);
+        $access = $this->container->make(MobileOidcAccess::class, [
+            'config' => $config, 'providers' => new OidcProviderRegistry($config),
+            'myeet' => $myeet, 'supplierAccess' => $suppliers,
+            'roles' => $this->container->make(PermissionResolver::class, ['supplierAccess' => $suppliers]),
+        ]);
         return $this->container->make(MobileOidcAction::class, ['access' => $access]);
     }
 

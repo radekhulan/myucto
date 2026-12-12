@@ -1330,7 +1330,8 @@
         "2424_purchase_vat_registry.sql",
         "2425_document_list_amount_indexes.sql",
         "2426_portfolio_agendas.sql",
-        "2427_scheduled_journal_pair_conversion.sql"
+        "2427_scheduled_journal_pair_conversion.sql",
+        "2428_myeet_company_license.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -9948,6 +9949,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (order_id)",
+                "ix_myeet_checkouts_company_license": "BTREE (supplier_id, sale_managed)",
                 "ix_myeet_checkouts_license": "BTREE (user_id, supplier_id, sale_managed)",
                 "uq_myeet_checkouts_payment": "UNIQUE BTREE (payment_id)"
             },

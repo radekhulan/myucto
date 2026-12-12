@@ -52,6 +52,7 @@ final class SupplierAccessResolver
         private readonly UserSupplierRepository $memberships,
         ?EntityCache $cache = null,
         private readonly ?DefaultSupplierService $defaultSupplier = null,
+        private readonly ?MyeetCompanyAccess $myeet = null,
     ) {
         $this->cache = $cache ?? EntityCache::disabled();
     }
@@ -60,7 +61,41 @@ final class SupplierAccessResolver
 
     public function resolve(Request $request): SupplierAccess
     {
-        return $this->resolveMembership($request);
+        $access = $this->resolveMembership($request);
+        if ($access->denied || $access->supplierId <= 0) {
+            return $access;
+        }
+        $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        if (self::isSuperadmin($user)) {
+            return $access;
+        }
+        $license = $this->myeet?->license($access->supplierId);
+        if ($license === null) {
+            return $access;
+        }
+        $blocked = $license['state'] === 'expired';
+        if ($blocked && $this->requestedId($request) === 0
+            && \MyInvoice\Security\RequestAuthorization::boundSupplierId($request) === null) {
+            $assignments = $this->assignmentsFor((int) $user['id']);
+            $ids = $this->filterAllowedSupplierIds($request, array_keys($assignments));
+            sort($ids);
+            if ($ids !== []) {
+                $id = $ids[0];
+                return new SupplierAccess($id, false, $assignments[$id], $this->myeet?->license($id));
+            }
+        }
+        return new SupplierAccess($access->supplierId, $blocked, $access->roleIdOverride, $license);
+    }
+
+    /** @param list<int> $supplierIds @return list<int> */
+    public function expiredMyeetSupplierIds(Request $request, array $supplierIds): array
+    {
+        $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        if ($this->myeet === null || self::isSuperadmin($user)) {
+            return [];
+        }
+        $this->myeet->preload($supplierIds);
+        return array_values(array_filter($supplierIds, fn (int $id): bool => ($this->myeet->license($id)['state'] ?? null) === 'expired'));
     }
 
     /**
@@ -78,12 +113,10 @@ final class SupplierAccessResolver
         $supplierIds = array_values(array_unique(array_filter(array_map('intval', $supplierIds), static fn (int $id): bool => $id > 0)));
         if ($supplierIds === []) return [];
         $boundSupplierId = \MyInvoice\Security\RequestAuthorization::boundSupplierId($request);
-        $allowed = [];
-        foreach ($supplierIds as $id) {
-            if ($boundSupplierId !== null && $id !== $boundSupplierId) continue;
-            $allowed[] = $id;
+        if ($boundSupplierId !== null) {
+            $supplierIds = in_array($boundSupplierId, $supplierIds, true) ? [$boundSupplierId] : [];
         }
-        return $allowed;
+        return array_values(array_diff($supplierIds, $this->expiredMyeetSupplierIds($request, $supplierIds)));
     }
 
     public function preloadSupplierIds(array $supplierIds): void
@@ -108,9 +141,7 @@ final class SupplierAccessResolver
         }
         $userId   = (int) ($user['id'] ?? 0);
         $roleId = (int) ($user['role_id'] ?? ($user['role_summary']['id'] ?? 0));
-        $isSuperadmin = (bool) ($user['is_superadmin'] ?? false)
-            || (($user['role_summary']['type'] ?? null) === 'superadmin')
-            || (($user['role_summary']['system_key'] ?? null) === 'superadmin');
+        $isSuperadmin = self::isSuperadmin($user);
 
         // Vlastní aktivní hostname je nejsilnější tenantová autorita. Ani PAT,
         // X-Supplier-Id ani query parametr nesmí request přesměrovat do jiné firmy.
@@ -206,6 +237,13 @@ final class SupplierAccessResolver
         sort($ids);
         $sid = $this->defaultSupplier?->resolve($userId, $ids) ?? (int) $ids[0];
         return new SupplierAccess($sid, false, $assignments[$sid]);
+    }
+
+    private static function isSuperadmin(array $user): bool
+    {
+        return (bool) ($user['is_superadmin'] ?? false)
+            || ($user['role_summary']['type'] ?? null) === 'superadmin'
+            || ($user['role_summary']['system_key'] ?? null) === 'superadmin';
     }
 
     /** Požadované supplier id z headeru X-Supplier-Id, fallback ?supplier_id (PDF/ZIP navigace). */

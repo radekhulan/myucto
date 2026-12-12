@@ -13,6 +13,7 @@ use MyInvoice\Service\Demo\AppDemoAccess;
 use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Service\System\MaintenanceNoticeService;
 use MyInvoice\Service\System\ManagedModeGuard;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -56,6 +57,7 @@ final class SetupStatusAction
             'needs_setup' => $this->lockProbe->needsSetup(),
             'version'     => '0.1.0',
             'managed'     => $this->managed->isManaged(),
+            'payroll_module_available' => PayrollInstanceAvailability::allows($this->config),
             'overdue_includes_today' => $this->overduePolicy->includesToday(),
             // Ohlášení plánované údržby. Je tady, protože ho musí vidět i
             // přihlašovací stránka; běžící aplikace si payload obnovuje sama.

@@ -17,6 +17,7 @@ const systems = [
   { key: 'abra', path: '/imports/abra-flexi', name: 'ABRA Flexi', category: 'accounting' },
   { key: 'pamica', path: '/imports/pamica', name: 'PAMICA', category: 'payroll' },
 ]
+const availableSystems = computed(() => systems.filter(system => !auth.payrollModuleDisabled || system.category !== 'payroll'))
 </script>
 
 <template>
@@ -34,7 +35,7 @@ const systems = [
 
     <section aria-labelledby="migration-systems-title">
       <h2 id="migration-systems-title" class="text-lg font-semibold text-neutral-900">{{ t('migration_overview.systems_title') }}</h2>
-      <p class="mt-1 text-sm text-neutral-500">{{ t('migration_overview.systems_hint') }}</p>
+      <p v-if="!auth.payrollModuleDisabled" class="mt-1 text-sm text-neutral-500">{{ t('migration_overview.systems_hint') }}</p>
       <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <div class="rounded-xl border border-warning-500/30 bg-warning-50 px-5 py-4 text-sm text-warning-700 sm:col-span-2 xl:col-span-3" data-testid="migration-overview-support-notice">
           <i18n-t keypath="migration_overview.support_notice" tag="p">
@@ -42,7 +43,7 @@ const systems = [
           </i18n-t>
           <RouterLink to="/admin/support" class="mt-1 inline-block font-medium underline hover:no-underline">{{ t('migration_overview.support_notice_link') }}</RouterLink>
         </div>
-        <RouterLink v-for="system in systems" :key="system.key" :to="system.path"
+        <RouterLink v-for="system in availableSystems" :key="system.key" :to="system.path"
           class="group flex min-h-52 flex-col rounded-xl border border-neutral-200 bg-surface p-5 shadow-sm transition-all hover:-translate-y-1 hover:border-primary-400 hover:bg-primary-50 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
           <div class="flex items-start justify-between gap-3">
             <span class="inline-flex h-11 w-11 items-center justify-center rounded-xl" :class="system.category === 'payroll' ? 'bg-accent-50 text-accent-600' : 'bg-primary-100 text-primary-700'">

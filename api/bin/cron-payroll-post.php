@@ -29,8 +29,10 @@ if (PHP_SAPI !== 'cli') exit("CLI only.\n");
 require __DIR__ . '/../vendor/autoload.php';
 
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Service\Accounting\Payroll\PayrollAutoPostService;
 use MyInvoice\Service\Cron\CronRun;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 
 $dryRun = false;
 $onlySupplier = null;
@@ -49,6 +51,10 @@ foreach (array_slice($argv, 1) as $arg) {
     }
     fwrite(STDERR, "Unknown arg: $arg\n");
     exit(1);
+}
+
+if (!PayrollInstanceAvailability::allows(Config::load(Bootstrap::rootDir()))) {
+    return;
 }
 
 $container = Bootstrap::buildContainer();

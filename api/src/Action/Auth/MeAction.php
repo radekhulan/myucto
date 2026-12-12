@@ -18,6 +18,7 @@ use MyInvoice\Middleware\TenantDomainMiddleware;
 use MyInvoice\Repository\PasskeyCredentialRepository;
 use MyInvoice\Security\PermissionCatalog;
 use MyInvoice\Security\PermissionResolver;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Security\InstanceAdminRoutePolicy;
 use MyInvoice\Service\Auth\MfaOfferService;
 use MyInvoice\Service\Invoice\DefaultInvoiceNote;
@@ -31,6 +32,7 @@ use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\Submission\SubmissionEnvironmentPolicy;
 use Psr\Clock\ClockInterface;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -53,6 +55,7 @@ final class MeAction
         ?EntityCache $cache = null,
         private readonly ?\MyInvoice\Service\Import\ClientAiExtractionPolicy $clientAi = null,
         private readonly ?\MyInvoice\Service\Auth\MfaRecoveryInsight $recoveryInsight = null,
+        private readonly ?\MyInvoice\Service\Auth\MyeetRenewal $myeetRenewal = null,
     ) {
         // Volitelná a na konci, ať se nerozbijí volající, kteří akci staví
         // pozičně (unit testy). Produkci ji předává explicitní bind v Bootstrapu —
@@ -155,13 +158,20 @@ final class MeAction
             ));
         }
 
-        $visibleIds = $this->supplierAccess->filterAllowedSupplierIds($request, array_column($suppliers, 'id'));
+        $candidateIds = array_map('intval', array_column($suppliers, 'id'));
+        $bound = RequestAuthorization::boundSupplierId($request);
+        if ($bound !== null) {
+            $candidateIds = in_array($bound, $candidateIds, true) ? [$bound] : [];
+        }
+        $blockedIds = $this->supplierAccess->expiredMyeetSupplierIds($request, $candidateIds);
+        $visibleIds = array_values(array_diff($candidateIds, $blockedIds));
         $visibleSet = array_fill_keys($visibleIds, true);
         $suppliers = array_values(array_filter($suppliers, static fn (array $s): bool => isset($visibleSet[(int) $s['id']])));
         if (!isset($visibleSet[$currentSupplierId])) $currentSupplierId = $visibleIds[0] ?? 0;
         $roleRequest = $request->withHeader(SupplierScopeMiddleware::HEADER_NAME, (string) $currentSupplierId)
             ->withQueryParams([])->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $currentSupplierId);
 
+        $payrollAvailable = PayrollInstanceAvailability::allows($this->config);
         $frameworks = new AccountingFrameworkService($this->db, new AccountingFrameworkRepository($this->db));
         $effectiveFrameworks = $frameworks->forDateForSuppliers(array_map(static fn (array $supplier): int => (int) $supplier['id'], $suppliers), date('Y-m-d'));
         foreach ($suppliers as &$s) {
@@ -192,7 +202,7 @@ final class MeAction
             $s['accounting_enabled']       = (bool) ($s['accounting_enabled'] ?? true);
             // „Vést mzdy" (migrace 1187, opt-in od 1290) — narozdíl od účetnictví výš je
             // to samostatná agenda, kterou většina firem nevede, takže se zapíná vědomě.
-            $s['payroll_enabled']          = (bool) ($s['payroll_enabled'] ?? false);
+            $s['payroll_enabled']          = $payrollAvailable && (bool) ($s['payroll_enabled'] ?? false);
             // Sklad (Epic SKLAD, migrace 1023) — opt-in modul; nav sekce Sklad se řídí
             // touto hodnotou (stejný vzor jako accounting_mode výše).
             $s['stock_enabled']            = (bool) ($s['stock_enabled'] ?? false);
@@ -347,7 +357,11 @@ final class MeAction
             'csrf_token'          => $session['csrf_token'] ?? '',
             'current_supplier_id' => $currentSupplierId,
             'suppliers'           => $suppliers,
+            'payroll_module_available' => $payrollAvailable,
+            'myeet_company_blocked' => $blockedIds !== [],
+            'myeet_renewal_available' => $blockedIds !== [] && $this->myeetRenewal?->order($request, $blockedIds) !== null,
             'domain_context'      => !$isInstanceAdmin && $domainContext instanceof TenantDomainContext
+                && !in_array($domainContext->supplierId, $blockedIds, true)
                 ? $domainContext->toArray()
                 : null,
             'permissions'         => $effectiveRole->isSuperadmin() ? [] : $effectiveRole->permissions,

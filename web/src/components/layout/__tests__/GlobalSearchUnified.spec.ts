@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 const m = vi.hoisted(() => ({ switchTo: vi.fn(), navigate: vi.fn() }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ payrollModuleDisabled: false }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/search', () => ({
   searchApi: {

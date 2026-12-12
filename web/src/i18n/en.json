@@ -90,6 +90,20 @@
       "description": "Description"
     }
   },
+  "myeet_subscription": {
+    "heading": "MyEET subscription",
+    "title": "A company subscription has expired",
+    "owner_message": "Renew your subscription on MyÚčto.cz. The company and its existing data will reappear once payment is confirmed.",
+    "member_message": "Ask the person who pays for the company subscription to renew it.",
+    "renew": "Renew subscription",
+    "opening_payment": "Opening payment…",
+    "renew_failed": "The payment page could not be opened. Try again.",
+    "check": "Check access",
+    "checking": "Checking access…",
+    "check_failed": "Access could not be checked. Try again.",
+    "still_blocked": "The company is still unavailable. If you have already paid, check access again shortly.",
+    "continue": "Continue to the application"
+  },
   "mobile_authorize": {
     "title": "Connect the MyÚčto app",
     "loading": "Loading available companies…",
@@ -32383,6 +32397,7 @@
     "licensed_modules": {
       "title": "Licensed modules",
       "hint": "Accounting, payroll, stock and OSS are paid MyÚčto modules. The first 60 days (two months) are free; after that a valid licence is required — invoicing, clients, bank, documents, VAT returns and control statements keep working for free.",
+      "hint_without_payroll": "Accounting, stock and OSS are paid modules. The first 60 days are free. Invoicing, clients, banking, documents, VAT returns and control statements remain free.",
       "trial_left": "The trial ends in {days} days.",
       "expired": "The trial has ended — the modules stay locked until you buy a licence."
     },
