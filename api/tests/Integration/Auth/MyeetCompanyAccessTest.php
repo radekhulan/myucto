@@ -195,7 +195,12 @@ final class MyeetCompanyAccessTest extends TestCase
             'regime' => 'standard', 'active_from' => '2026-12-01'];
         $denied = $this->body($this->request('PUT', '/api/eet/settings', token: $read, body: $change), 403);
         self::assertSame('insufficient_scope', $denied['error']['code']);
-        $saved = $this->body($this->request('PUT', '/api/eet/settings', supplier: $this->other, token: $write, body: $change), 200);
+        $unversioned = $change;
+        unset($unversioned['row_version']);
+        $missing = $this->body($this->request('PUT', '/api/eet/settings', token: $write, body: $unversioned), 422);
+        self::assertSame('eet_validation', $missing['error']['code']);
+        self::assertSame('row_version', $missing['error']['field']);
+        $saved =$this->body($this->request('PUT', '/api/eet/settings', supplier: $this->other, token: $write, body: $change), 200);
         self::assertSame($change['eic'], $saved['settings']['eic']);
         $this->body($this->request('PUT', '/api/eet/settings', token: $write, body: $change), 409);
 

@@ -251,6 +251,7 @@ final class EetSettingsActionsTest extends TestCase
             'eic' => 'CZ00000019',
             'active_from' => '2026-01-01',
             'enabled' => true,
+            'row_version' => 0,
         ]), new Psr7Response()));
 
         self::assertSame(422, $response['status']);
