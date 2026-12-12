@@ -18,10 +18,12 @@ import CompanyProfileBox from '@/components/settings/CompanyProfileBox.vue'
 import MigrationNonprofitNotice from '@/components/migration/MigrationNonprofitNotice.vue'
 import type { FileImportJob } from '@/api/imports'
 import { useSupplierStore } from '@/stores/supplier'
+import { useAuthStore } from '@/stores/auth'
 
 const { t, te, tm, rt, locale } = useI18n()
 const toast = useToast()
 const supplier = useSupplierStore()
+const auth = useAuthStore()
 const currentStep = ref(1)
 const file = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -858,7 +860,7 @@ const importProtocol = computed(() => importReport.value ? asProtocol(importRepo
           <template #steps="{ steps: protocolSteps }"><StereoNxSummary :steps="protocolSteps" /></template>
           <template #messages="{ messages: protocolMessages }"><StereoNxMessages :messages="protocolMessages" /></template>
         </MoneyS3Protocol>
-        <div v-if="importReport.ok && importReport.database_writes && ((importReport.written?.historical_payroll_created ?? 0) + (importReport.written?.historical_payroll_existing ?? 0) > 0)" class="mt-4 flex flex-wrap gap-2">
+        <div v-if="!auth.payrollModuleDisabled && importReport.ok && importReport.database_writes && ((importReport.written?.historical_payroll_created ?? 0) + (importReport.written?.historical_payroll_existing ?? 0) > 0)" class="mt-4 flex flex-wrap gap-2">
           <RouterLink to="/payroll/imports?tab=takeover" :class="btnOutline('neutral')" class="whitespace-nowrap" data-testid="stereo-payroll-link"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.eye" /></svg>{{ t('stereo_nx.open_payroll') }}</RouterLink>
         </div>
         <section v-if="reviewLinks.length" class="mt-5" data-testid="stereo-review-links">

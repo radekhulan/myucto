@@ -38,6 +38,10 @@ final class PayrollImporter
     public function run(ImportContext $ctx): void
     {
         $p = $ctx->protocol;
+        if (!$this->moduleSetup->isAvailable()) {
+            $p->info(self::STEP, 'payroll_instance_disabled', PayrollMigrationModuleSetup::DISABLED_MESSAGE);
+            return;
+        }
         $ledger = MoneyS3PayrollLedger::read($ctx->backup, $ctx->dirYears);
         $map = MoneyS3PayrollPostingMap::fromLedger($ledger);
         $last = self::lastPayrollPeriod($ledger);

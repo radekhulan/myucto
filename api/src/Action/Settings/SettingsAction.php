@@ -48,6 +48,7 @@ use MyInvoice\Service\Supplier\SupplierPersonTitle;
 use MyInvoice\Service\Supplier\SupplierResponseFields;
 use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -659,6 +660,13 @@ final class SettingsAction
             return Json::error($response, 'invalid_reference', 'Neplatná výchozí měna.', 400);
         }
 
+        $payrollAvailable = PayrollInstanceAvailability::allows($this->config);
+        if (!$payrollAvailable) {
+            if (!empty($body['payroll_enabled'])) {
+                return Json::error($response, 'payroll_module_unavailable', 'Modul Mzdy není na této instalaci dostupný.', 403);
+            }
+            unset($body['payroll_enabled']);
+        }
         $activatesPayroll = false;
         if (array_key_exists('payroll_enabled', $body) && (bool) $body['payroll_enabled']) {
             $currentPayroll = $this->db->pdo()->prepare('SELECT payroll_enabled FROM supplier WHERE id = ?');
@@ -1142,7 +1150,7 @@ final class SettingsAction
         // které Mzdy opravdu drží (viz PayrollEmployerLegacyIdentifierCarryOver::settle()).
         // Dřív se nulovaly vždy, takže zapnutí Mezd firmě bez nastavení zaměstnavatele
         // údaj nenávratně smazalo.
-        $settlesEmployerIdentifiers = array_intersect_key(
+        $settlesEmployerIdentifiers = $payrollAvailable && array_intersect_key(
             $body,
             array_flip(['taxpayer_type', 'payroll_enabled', ...PayrollEmployerLegacyIdentifierCarryOver::LEGACY_FIELDS]),
         ) !== [];
@@ -1657,7 +1665,7 @@ final class SettingsAction
         $row['accounting_enabled']       = (bool) ($row['accounting_enabled'] ?? true);
         // „Vést mzdy" (migrace 1187, opt-in od 1290) — stejný vzor jako sklad níž:
         // chybějící hodnota znamená vypnuto, ne zapnuto.
-        $row['payroll_enabled']          = (bool) ($row['payroll_enabled'] ?? false);
+        $row['payroll_enabled']          = PayrollInstanceAvailability::allows($this->config) && (bool) ($row['payroll_enabled'] ?? false);
         // Doklad po úhradě proformy (issue #39, migrace 1565 + 1567). Chybějící hodnota
         // = nedoběhlá migrace; fallback drží VÝCHOZÍ režim (daňový doklad k přijaté
         // platbě) a hlavně nenechá FE select bez vybrané položky — ten by se vykreslil

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Migration;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
@@ -17,6 +18,7 @@ use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Payroll\Calculation\PayrollWageRounding;
 use MyInvoice\Service\Payroll\PayrollEmployerLegacyIdentifierCarryOver;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Service\Payroll\SupportMatrix;
 use PDO;
@@ -72,6 +74,8 @@ final class PayrollMigrationModuleSetup
     public const OUTCOME_UNLICENSED = 'unlicensed';
     public const OUTCOME_LICENSE_LIMIT = 'license_limit';
     public const OUTCOME_UNAVAILABLE = 'unavailable';
+    public const OUTCOME_DISABLED = 'instance_disabled';
+    public const DISABLED_MESSAGE = 'Převod dat do modulu Mzdy není v této instalaci dostupný.';
 
     /** Údaje, které převod nevymýšlí a účetní je musí doplnit. */
     public const TODO_SOCIAL_SECURITY_SYMBOL = 'social_security_variable_symbol';
@@ -93,7 +97,13 @@ final class PayrollMigrationModuleSetup
         private readonly PayrollEmployerLegacyIdentifierCarryOver $identifiers,
         private readonly PayrollOfficeRegistrationRepository $registrations,
         private readonly PayrollEmployerPolicyRepository $policies,
+        private readonly Config $config,
     ) {}
+
+    public function isAvailable(): bool
+    {
+        return PayrollInstanceAvailability::allows($this->config);
+    }
 
     /**
      * Co by převod udělal - nic nezapisuje (kontrola před převodem).
@@ -114,6 +124,9 @@ final class PayrollMigrationModuleSetup
             'start_unsupported' => null,
             'last_period' => $last,
         ];
+        if (!$this->isAvailable()) {
+            return ['outcome' => self::OUTCOME_DISABLED] + $plan;
+        }
         if (!$this->schemaAvailable()) {
             return ['outcome' => self::OUTCOME_UNAVAILABLE] + $plan;
         }
@@ -238,6 +251,9 @@ final class PayrollMigrationModuleSetup
                 ));
                 return;
             case self::OUTCOME_UNAVAILABLE:
+                return;
+            case self::OUTCOME_DISABLED:
+                $protocol->info($step, 'payroll_instance_disabled', self::DISABLED_MESSAGE);
                 return;
         }
 

@@ -8,6 +8,7 @@ import { btnOutline } from '@/components/ui/buttonStyles'
 import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import { useRoute, useRouter } from 'vue-router'
 import { pageLocation, replacePageLocation } from '@/workspace/pageLocation'
+import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const loading = ref(true)
@@ -15,6 +16,7 @@ const error = ref('')
 const completed = ref<GatewayComplete | null>(null)
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 
 onMounted(async () => {
   const url = pageLocation(route)
@@ -36,7 +38,7 @@ onMounted(async () => {
   // mzdová podání, daňová podání. Dál se padá jen na 403, jiná chyba je odpověď.
   const completions = [
     dataBoxApi.gatewayComplete,
-    dataBoxApi.gatewayCompletePayroll,
+    ...(!auth.payrollModuleDisabled ? [dataBoxApi.gatewayCompletePayroll] : []),
     dataBoxApi.gatewayCompleteTax,
   ]
 
@@ -99,7 +101,7 @@ onMounted(async () => {
       </div>
 
       <div v-if="!loading" class="mt-5 flex flex-wrap gap-2">
-        <RouterLink to="/payroll/submissions" :class="btnOutline('neutral')">
+        <RouterLink v-if="!auth.payrollModuleDisabled" to="/payroll/submissions" :class="btnOutline('neutral')">
           {{ t('databox.gateway.callback.payroll') }}
         </RouterLink>
         <RouterLink to="/reports/submissions" :class="btnOutline('neutral')">

@@ -291,6 +291,9 @@ final class AuthMiddleware implements MiddlewareInterface
             // {@see \MyInvoice\Security\RequestAuthorization::isSystemWriteToken()}.
             $tokenRow['system_write'] = (new \MyInvoice\Service\Auth\SystemWriteTokenFeature($this->config))
                 ->appliesTo($tokenRow);
+            if (!\MyInvoice\Service\Payroll\PayrollInstanceAvailability::allows($this->config)) {
+                $tokenRow['allow_payroll_submission_docs'] = false;
+            }
 
             $request = $request
                 ->withAttribute(self::ATTR_USER, $user)

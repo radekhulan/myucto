@@ -77,7 +77,7 @@ const isDoubleEntry = computed(() => supplierStore.currentSupplier?.accounting_m
  * pojišťovny, JMHZ). S vypnutými mzdami nemá co odesílat, takže krok
  * nenabízíme — stejně jako mizí i z menu. Mzdy jsou opt-in, undefined = vypnuto.
  */
-const payrollEnabled = computed(() => supplierStore.currentSupplier?.payroll_enabled === true)
+const payrollEnabled = computed(() => !auth.payrollModuleDisabled && supplierStore.currentSupplier?.payroll_enabled === true)
 
 /**
  * Účtování dalších firem nabízíme jen tomu, kdo na ně má licenci a ještě mu

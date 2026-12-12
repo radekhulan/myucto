@@ -141,22 +141,6 @@ final class MyeetCustomerProvisioner
         );
     }
 
-    /** @return array{valid_until: int, readonly_until: int}|null */
-    public function licenseAccess(int $userId, int $supplierId): ?array
-    {
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT MAX(license_valid_until) AS valid_until, MAX(license_readonly_until) AS readonly_until
-             FROM myeet_checkouts WHERE user_id = ? AND supplier_id = ? AND sale_managed = 1
-             GROUP BY user_id, supplier_id'
-        );
-        $stmt->execute([$userId, $supplierId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $row === false ? null : [
-            'valid_until' => (int) $row['valid_until'],
-            'readonly_until' => (int) $row['readonly_until'],
-        ];
-    }
-
     public function recordInvoice(string $orderId, int $invoiceId): void
     {
         $this->db->pdo()->prepare('UPDATE myeet_checkouts SET invoice_id = ? WHERE order_id = ? AND invoice_id IS NULL')

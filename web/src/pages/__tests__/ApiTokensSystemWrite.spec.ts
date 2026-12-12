@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   tokens: [] as Array<Record<string, unknown>>,
   roles: [] as Array<{ id: number; name: string }>,
   available: true,
+  payrollDisabled: false,
 }))
 
 vi.mock('@/api/tokens', () => ({
@@ -31,6 +32,7 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     user: { id: 1, totp_enabled: false, is_superadmin: false, mfa_methods: [], passkey_count: 0 },
     setupStatus: null,
+    payrollModuleDisabled: m.payrollDisabled,
     canWrite: () => true,
   }),
 }))
@@ -77,6 +79,7 @@ beforeEach(() => {
   m.tokens = []
   m.roles = []
   m.available = true
+  m.payrollDisabled = false
   m.list.mockImplementation(async () => m.tokens)
   m.create.mockResolvedValue({ token: 'mi_pat_x', id: 1, prefix: 'mi_pat_x', warning: '' })
 })
@@ -101,11 +104,36 @@ describe('ApiTokens — plný zápis přes API', () => {
 
   it('bez povolení instance zaškrtávátko vůbec neukáže', async () => {
     m.available = false
+    m.tokens = [{ id: 1, name: 'Starší integrace', supplier_id: 7, scope: 'read_write', allow_system_write: true }]
     const wrapper = await openForm()
+    await wrapper.get('input[type="radio"][value="read_write"]').setValue(true)
     expect(wrapper.find('[data-token-system-write]').exists()).toBe(false)
+    expect(wrapper.find('[data-token-system-write-badge]').exists()).toBe(false)
     await wrapper.get('[data-token-submit]').trigger('click')
     await flushPromises()
-    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ allow_system_write: false }))
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ scope: 'read_write', allow_system_write: false }))
+    wrapper.unmount()
+  })
+
+  it('při vypnutých mzdách nenabízí oprávnění k podáním a neposílá ho', async () => {
+    m.payrollDisabled = true
+    m.tokens = [{ id: 1, name: 'Starší integrace', supplier_id: 7, scope: 'read_write', allow_payroll_submission_docs: true }]
+    const wrapper = await openForm()
+    expect(wrapper.find('[data-token-payroll-docs]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('api_tokens.payroll_docs_badge')
+    await wrapper.get('[data-token-submit]').trigger('click')
+    await flushPromises()
+    expect(m.create).toHaveBeenCalledOnce()
+    expect(m.create.mock.calls[0][0]).not.toHaveProperty('allow_payroll_submission_docs')
+    wrapper.unmount()
+  })
+
+  it('při dostupných mzdách lze oprávnění k podáním nastavit', async () => {
+    const wrapper = await openForm()
+    await wrapper.get('[data-token-payroll-docs]').setValue(true)
+    await wrapper.get('[data-token-submit]').trigger('click')
+    await flushPromises()
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ allow_payroll_submission_docs: true }))
     wrapper.unmount()
   })
 

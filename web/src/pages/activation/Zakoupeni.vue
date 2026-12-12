@@ -231,7 +231,7 @@ const companiesOverage = computed(() => {
 })
 const payrollOverage = computed(() => {
   const s = status.value
-  if (!s?.payroll_enabled) return false
+  if (auth.payrollModuleDisabled || !s?.payroll_enabled) return false
   return (s.payroll_max_employees !== null && s.payroll_employees_active > s.payroll_max_employees)
     || s.payroll_users_active > s.payroll_users_licensed
 })
@@ -713,7 +713,7 @@ function showPayrollPaymentFailure(retry: PayrollPaymentRetry | null): void {
 }
 
 async function restorePayrollCheckout(): Promise<void> {
-  if (!canUpgrade.value) return
+  if (auth.payrollModuleDisabled || !canUpgrade.value) return
   const retry = await licenseApi.payrollPaymentRetry().catch(() => null)
   if (retry && !payrollBusy.value && !payrollQuote.value && !payrollError.value && !payrollSuccess.value) {
     showPayrollPaymentFailure(retry)
@@ -1438,7 +1438,7 @@ onMounted(async () => {
            nebylo ani vidu. Bez předplatného se místo kalkulace nabídne
            objednávka na webu. Se SaaS to nesouvisí: rozhoduje aktivní placené
            předplatné, ne to, kdo instalaci provozuje. -->
-      <section id="payroll-addon" class="rounded-lg border border-payroll-200 bg-payroll-50/30 p-5">
+      <section v-if="!auth.payrollModuleDisabled" id="payroll-addon" class="rounded-lg border border-payroll-200 bg-payroll-50/30 p-5">
         <h2 class="text-lg font-semibold text-neutral-900">{{ t('license.payroll_title') }}</h2>
         <p class="mt-1 text-sm text-neutral-600">{{ t('license.payroll_desc') }}</p>
         <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">

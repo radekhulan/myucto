@@ -43,4 +43,17 @@ describe('router guard mezd v účetních režimech', () => {
       await expect(authorizationGuard(router.resolve({ name: 'payroll-dashboard' }) as never)).resolves.toBe(true)
     },
   )
+
+  it.each(['/payroll', '/payroll/people', '/payroll/rulesets', '/accounting/payroll', '/imports/pamica', `/payroll-document/${'a'.repeat(64)}`])(
+    'odmítne přímou cestu %s na instanci bez mezd i superadminovi', async (path) => {
+      const auth = useAuthStore()
+      auth.setupStatus = { needs_setup: false, payroll_module_available: false } as never
+      auth.user!.is_superadmin = true
+      useSupplierStore().setAvailable([{ id: 7, accounting_mode: 'double_entry', payroll_enabled: true }] as never, 7)
+
+      expect(auth.canRead('payroll')).toBe(false)
+      expect(auth.canRead('accounting')).toBe(true)
+      await expect(authorizationGuard(router.resolve(path) as never)).resolves.toEqual({ name: 'home' })
+    },
+  )
 })

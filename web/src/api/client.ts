@@ -8,6 +8,7 @@ import { postWindowFrameMessage } from '@/workspace/frameProtocol'
 import { ssoRequiredLoginPath } from '@/security/oidc'
 import { beginSsoRenewal } from '@/security/ssoRenewal'
 import { forgetSharedResource, recordSharedResponse, takeSharedSeed } from '@/api/sharedSeed'
+import { navigateFullPage } from '@/workspace/fullPageNavigation'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -244,6 +245,11 @@ api.interceptors.response.use(
             : `/login?return_to=${encodeURIComponent(safe)}`
         }
       }
+    }
+    if (status === 402 && code === 'myeet_license_expired'
+        && !['/auth/mobile/authorize', '/auth/myeet/renew'].includes(error.config?.url ?? '')
+        && (getWindowSupplierScope() ? parentAppPath()?.split('?')[0] : window.location.pathname) !== '/profile/subscription') {
+      navigateFullPage('/profile/subscription', 'replace')
     }
     if (status === 423 && code === 'session_locked') {
       const frame = getWindowSupplierScope()

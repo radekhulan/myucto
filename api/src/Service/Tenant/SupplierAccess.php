@@ -15,9 +15,11 @@ namespace MyInvoice\Service\Tenant;
  */
 final class SupplierAccess
 {
+    /** @param array{state: string, valid_until: int, readonly_until: int}|null $myeetLicense */
     public function __construct(
         public readonly int $supplierId,
         public readonly bool $denied,
         public readonly ?int $roleIdOverride,
+        public readonly ?array $myeetLicense = null,
     ) {}
 }

@@ -158,9 +158,13 @@ final class CreateTokenStepUpTest extends TestCase
             ]);
     }
 
-    private function invoke(array $body): ResponseInterface
+    private function invoke(array $body, bool $payrollAvailable = true): ResponseInterface
     {
-        return ($this->action())($this->request($body), (new ResponseFactory())->createResponse());
+        $request = $this->request($body);
+        if (!$payrollAvailable) {
+            $request = $request->withAttribute(\MyInvoice\Service\Payroll\PayrollInstanceAvailability::REQUEST_ATTRIBUTE, false);
+        }
+        return ($this->action())($request, (new ResponseFactory())->createResponse());
     }
 
     /** @return array<string,mixed> */
@@ -238,6 +242,23 @@ final class CreateTokenStepUpTest extends TestCase
         self::assertFalse((bool) $token['allow_payroll_submission_docs']);
         self::assertFalse($token['allow_issued_invoice_edit']);
         self::assertFalse($token['allow_system_write']);
+    }
+
+    public function testPayrollSubmissionFlagRequiresAvailablePayrollModule(): void
+    {
+        foreach ([false, true] as $available) {
+            $response = $this->invoke([
+                'name' => $available ? 'Test payroll capability' : 'Test disabled payroll',
+                'password' => self::PASSWORD,
+                'scope' => 'read',
+                'allow_payroll_submission_docs' => true,
+            ], payrollAvailable: $available);
+            self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+            $token = (new ApiTokenService($this->db, new RedisFactory($this->config)))
+                ->validate($this->decode($response)['token']);
+            self::assertIsArray($token);
+            self::assertSame($available, (bool) $token['allow_payroll_submission_docs']);
+        }
     }
 
     /** Věčný read_write token je privilegovaná volba, běžný uživatel na něj nemá. */

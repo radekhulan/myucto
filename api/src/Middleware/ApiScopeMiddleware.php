@@ -392,7 +392,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         // 1) Path allowlist — token mimo veřejný subset → 403 (vrací se 403, ne 404,
         //    aby integrátor dostal jasný signál; samotná existence interních cest
         //    není tajemství — jsou zdokumentované jako session-only).
-        if (!$this->isBearerAllowed($path)) {
+        if (!$this->isBearerAllowed($path) && !self::isEetSettingsBearerAllowed($method, $path)) {
             if (!in_array($method, self::READ_METHODS, true) && $this->isReadOnlyForBearer($path) && !$this->isSessionOnly($path)) {
                 return $this->writeForbidden();
             }
@@ -440,6 +440,16 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         }
 
         return $handler->handle($request);
+    }
+
+    private static function isEetSettingsBearerAllowed(string $method, string $path): bool
+    {
+        return match ($method) {
+            'GET', 'HEAD', 'OPTIONS' => in_array($path, ['/api/eet/settings', '/api/eet/units', '/api/eet/devices', '/api/eet/certificates'], true),
+            'POST' => in_array($path, ['/api/eet/units', '/api/eet/devices'], true),
+            'PUT' => $path === '/api/eet/settings' || preg_match('#^/api/eet/(?:units|devices)/[0-9]+$#D', $path) === 1,
+            default => false,
+        };
     }
 
     public static function isSystemWriteForbidden(string $path): bool

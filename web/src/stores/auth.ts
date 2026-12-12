@@ -35,6 +35,9 @@ export const useAuthStore = defineStore('auth', () => {
   const invoicePublicLinksEnabled = ref(true)
   const saveAndPostEnabled = ref(false)
   const scheduledPohodaExportEnabled = ref(false)
+  const myeetCompanyBlocked = ref(false)
+  const myeetRenewalAvailable = ref(false)
+  const profilePayrollModuleDisabled = ref(false)
   const lockedSession = ref<SessionState | null>(null)
   const profileHydrated = ref(false)
   const domainContext = ref<DomainContext | null>(null)
@@ -77,7 +80,9 @@ export const useAuthStore = defineStore('auth', () => {
   // Účet s MFA má nejvýš tři nepoužité záložní kódy (včetně žádného).
   const recoveryCodesLow = computed(() => localMfaApplies.value && user.value?.recovery_codes_low === true)
   const hasCommercialFeatures = computed(() => license.value?.commercial_features !== false)
-  const hasPayrollFeatures = computed(() => license.value?.payroll_features === true)
+  const payrollModuleDisabled = computed(() =>
+    setupStatus.value?.payroll_module_available === false || profilePayrollModuleDisabled.value)
+  const hasPayrollFeatures = computed(() => !payrollModuleDisabled.value && license.value?.payroll_features === true)
   // ⚠️ Odemyká placené moduly TARIF? Bez toho obrazovka nerozliší „licence
   // propadla, zaplaťte" od „tenhle tarif to nikdy neměl" — a bezplatnému
   // tarifu nabízí zaplatit něco, co má zaplacené. Fail-open na `true` je
@@ -106,6 +111,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function can(permission: PermissionKey, level: AccessLevel = 'read'): boolean {
     if (permissionsLoading.value && !profileHydrated.value) return false
+    if (payrollModuleDisabled.value && (permission === 'payroll' || permission.startsWith('payroll.'))) return false
     if (isSuperadmin.value) return true
     return (permissions.value[permission] ?? 0) >= accessLevelValue[level]
   }
@@ -185,6 +191,9 @@ export const useAuthStore = defineStore('auth', () => {
       invoicePublicLinksEnabled.value = data.invoice_public_links_enabled !== false
       saveAndPostEnabled.value = data.save_and_post_enabled === true
       scheduledPohodaExportEnabled.value = data.scheduled_pohoda_export_enabled === true
+      myeetCompanyBlocked.value = data.myeet_company_blocked === true
+      myeetRenewalAvailable.value = data.myeet_renewal_available === true
+      profilePayrollModuleDisabled.value = data.payroll_module_available === false
       lockedSession.value = null
       profileHydrated.value = true
       domainContext.value = data.domain_context && domainContext.value
@@ -223,6 +232,8 @@ export const useAuthStore = defineStore('auth', () => {
       setSessionCsrfToken('')
       setMfaPolicy(false, [])
       license.value = null
+      myeetCompanyBlocked.value = false
+      myeetRenewalAvailable.value = false
       lockedSession.value = null
       profileHydrated.value = false
       useSupplierStore().setAvailable([], 0, domainContext.value?.locked === true)
@@ -285,6 +296,8 @@ export const useAuthStore = defineStore('auth', () => {
     lockedSession.value = null
     profileHydrated.value = false
     license.value = null
+    myeetCompanyBlocked.value = false
+    myeetRenewalAvailable.value = false
     clearPermissions()
     useSupplierStore().setAvailable([], 0, domainContext.value?.locked === true)
   }
@@ -348,6 +361,8 @@ export const useAuthStore = defineStore('auth', () => {
     invoicePublicLinksEnabled,
     saveAndPostEnabled,
     scheduledPohodaExportEnabled,
+    myeetCompanyBlocked,
+    myeetRenewalAvailable,
     lockedSession,
     profileHydrated,
     domainContext,
@@ -362,6 +377,7 @@ export const useAuthStore = defineStore('auth', () => {
     recoveryLoginPending,
     recoveryCodesLow,
     hasCommercialFeatures,
+    payrollModuleDisabled,
     hasPayrollFeatures,
     tierUnlocksCommercial,
     newUserBlocked,

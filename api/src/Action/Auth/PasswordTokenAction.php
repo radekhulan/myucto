@@ -8,7 +8,9 @@ use MyInvoice\Action\Auth\Tokens\CreateTokenAction;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\DemoReadOnlyMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Middleware\RateLimitMiddleware;
 use MyInvoice\Repository\PasskeyCredentialRepository;
 use MyInvoice\Security\AccessLevel;
@@ -24,6 +26,7 @@ use MyInvoice\Service\Demo\AppDemoAccess;
 use MyInvoice\Service\Demo\DemoMode;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
+use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -81,6 +84,7 @@ final class PasswordTokenAction
         private readonly RateLimitMiddleware $rateLimit,
         private readonly PermissionResolver $permissions,
         private readonly AppDemoAccess $appDemo,
+        private readonly SupplierAccessResolver $supplierAccess,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -221,6 +225,15 @@ final class PasswordTokenAction
                 return Json::error($response, 'app_demo_unavailable', 'Mobilní ukázka teď není dostupná.', 403);
             }
             $limit = max(1, min(120, (int) $this->config->get('app_demo.token_create_per_hour', 60)));
+        }
+
+        if ($this->config->get('myeet.sale_managed', false) === true) {
+            $scopeRequest = $request->withAttribute(AuthMiddleware::ATTR_USER, $user + ['is_superadmin' => $role->isSuperadmin()])
+                ->withHeader(SupplierScopeMiddleware::HEADER_NAME, (string) ($demoSupplierId ?? 0))->withQueryParams([]);
+            $access = $this->supplierAccess->resolve($scopeRequest);
+            if (($access->myeetLicense['state'] ?? null) === 'expired') {
+                return Json::error($response, 'myeet_license_expired', MobileOidcAction::LICENSE_EXPIRED, 402);
+            }
         }
 
         $retryAfter = $this->rateLimit->consume(

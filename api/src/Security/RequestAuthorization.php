@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Security;
 
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 final class RequestAuthorization
@@ -829,6 +830,10 @@ final class RequestAuthorization
         string $permission,
         AccessLevel $minimum = AccessLevel::READ,
     ): bool {
+        if (!PayrollInstanceAvailability::allowsRequest($request)
+            && ($permission === 'payroll' || str_starts_with($permission, 'payroll.'))) {
+            return false;
+        }
         self::$catalog ??= new PermissionCatalog();
         self::$checker ??= new PermissionChecker(self::$catalog);
         if (in_array($permission, ['reports.submissions', 'reports.submit'], true)

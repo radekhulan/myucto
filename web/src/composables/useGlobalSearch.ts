@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { searchApi, type SearchResults } from '@/api/search'
 import { useWorkspaceNavigation } from '@/composables/useWorkspaceNavigation'
 import { useSupplierStore } from '@/stores/supplier'
+import { useAuthStore } from '@/stores/auth'
 import { matchSwitchableSuppliers, useSupplierSwitch } from '@/composables/useSupplierSwitch'
 
 /**
@@ -116,6 +117,7 @@ export function useGlobalSearch(source: {
   const { t } = useI18n()
   const workspaceNavigation = useWorkspaceNavigation()
   const supplierStore = useSupplierStore()
+  const auth = useAuthStore()
   const supplierSwitch = useSupplierSwitch()
 
   const q = ref('')
@@ -191,7 +193,7 @@ export function useGlobalSearch(source: {
         icon: ICON_USER, accent: 'success', run: () => open(`/clients/${c.id}`, c.supplier_id),
       })
     }
-    for (const e of results.value.employees ?? []) {
+    for (const e of !auth.payrollModuleDisabled ? results.value.employees ?? [] : []) {
       out.push({
         group: 'employee', label: e.full_name,
         sub: joinSub(

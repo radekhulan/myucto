@@ -1,4 +1,18 @@
 {
+  "myeet_subscription": {
+    "heading": "Předplatné MyEET",
+    "title": "Platnost předplatného firmy skončila",
+    "owner_message": "Obnovte předplatné na MyÚčto.cz. Jakmile se úhrada potvrdí, firma se znovu zobrazí s původními daty.",
+    "member_message": "Požádejte o obnovení předplatného osobu, která ho za firmu hradí.",
+    "renew": "Obnovit předplatné",
+    "opening_payment": "Otevírám platbu…",
+    "renew_failed": "Platbu se nepodařilo otevřít. Zkuste to znovu.",
+    "check": "Zkontrolovat přístup",
+    "checking": "Kontroluji přístup…",
+    "check_failed": "Stav přístupu se nepodařilo ověřit. Zkuste to znovu.",
+    "still_blocked": "Firma zatím není dostupná. Pokud už jste zaplatili, zkuste přístup zkontrolovat za chvíli.",
+    "continue": "Pokračovat do aplikace"
+  },
   "mobile_authorize": {
     "title": "Připojit aplikaci MyÚčto",
     "loading": "Načítám dostupné firmy…",
@@ -32103,6 +32117,7 @@
     "licensed_modules": {
       "title": "Licenční moduly",
       "hint": "Účetnictví, mzdy, sklad i OSS jsou placené moduly MyÚčto. Prvních 60 dní (dva měsíce) je máte zdarma, potom je bez platné licence aplikace nezpřístupní - fakturace, klienti, banka, dokumenty, DPH přiznání a kontrolní hlášení fungují dál zdarma.",
+      "hint_without_payroll": "Účetnictví, sklad a OSS jsou placené moduly. Prvních 60 dní je máte zdarma. Fakturace, klienti, banka, dokumenty, přiznání k DPH a kontrolní hlášení fungují dál zdarma.",
       "trial_left": "Zkušební období končí za {days} dní.",
       "expired": "Zkušební období skončilo - moduly jsou uzamčené, dokud licenci nezakoupíte."
     },

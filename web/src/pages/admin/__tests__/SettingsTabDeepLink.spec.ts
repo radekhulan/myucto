@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   updateSupplier: vi.fn(),
   brandingWrite: true,
   invoiceDefaultsWrite: true,
+  payrollModuleDisabled: false,
 }))
 
 vi.mock('vue-router', () => ({
@@ -61,6 +62,7 @@ vi.mock('@/stores/auth', () => ({
     isManagedInstallation: false,
     domainsFeatureEnabled: false,
     hasCommercialFeatures: true,
+    get payrollModuleDisabled() { return m.payrollModuleDisabled },
     license: null,
     canRead: () => true,
     canWrite: (permission: string) => (permission !== 'settings.branding' || m.brandingWrite) && (permission !== 'settings.invoice_defaults' || m.invoiceDefaultsWrite),
@@ -97,6 +99,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   m.brandingWrite = true
   m.invoiceDefaultsWrite = true
+  m.payrollModuleDisabled = false
   m.getSupplier.mockResolvedValue({ ...SUPPLIER })
   m.updateSupplier.mockImplementation(async payload => ({ ...SUPPLIER, ...payload }))
 })
@@ -107,7 +110,25 @@ describe('Nastavení — adresovatelné záložky', () => {
   })
 
   it('?tab=accounting otevře Daně a účetnictví', async () => {
-    expect(activeTabLabel(await mountSettings('accounting'))).toBe('settings.tab_accounting')
+    const wrapper = await mountSettings('accounting')
+    expect(activeTabLabel(wrapper)).toBe('settings.tab_accounting')
+    expect(wrapper.text()).toContain('settings.payroll_enabled.label')
+    wrapper.unmount()
+  })
+
+  it('skryje mzdy celé instance a uložení jiných nastavení nepošle starou hodnotu', async () => {
+    m.payrollModuleDisabled = true
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, payroll_enabled: true })
+    const wrapper = await mountSettings('accounting')
+    try {
+      expect(wrapper.text()).toContain('settings.accounting_enabled.label')
+      expect(wrapper.text()).not.toContain('settings.payroll_enabled.label')
+      expect(wrapper.text()).not.toContain('settings.payroll_enabled.buy')
+      await wrapper.findAll('button').find(button => button.text() === 'settings.save_supplier')!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledOnce()
+      expect(m.updateSupplier.mock.calls[0]?.[0]).not.toHaveProperty('payroll_enabled')
+    } finally { wrapper.unmount() }
   })
 
   it('neznámá hodnota spadne zpět na první záložku', async () => {

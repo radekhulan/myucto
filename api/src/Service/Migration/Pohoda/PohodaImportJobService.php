@@ -14,6 +14,7 @@ use MyInvoice\Service\Migration\Pohoda\Payroll\PohodaPayrollPeriodRange;
 use MyInvoice\Service\Migration\Shared\AbstractImportJobService;
 use MyInvoice\Service\Migration\Shared\ChunkedUploadStore;
 use MyInvoice\Service\Migration\Shared\ImportWorkerMemory;
+use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
 
 /**
  * Převod z POHODY na pozadí (`import_jobs.source = pohoda_import`, migrace 1844).
@@ -213,6 +214,10 @@ final class PohodaImportJobService extends AbstractImportJobService
         $dryRun = ($params['mode'] ?? '') !== 'import';
         // Mzdy jsou vlastní akce průvodce (i pro export, ve kterém jsou jen mzdy).
         $payroll = ($params['kind'] ?? '') === 'payroll';
+        if ($payroll && !$this->payroll->isAvailable()) {
+            $this->jobs->markFailed($jobId, PayrollMigrationModuleSetup::DISABLED_MESSAGE);
+            return;
+        }
         $ico = (string) ($params['ico'] ?? '');
         $lock = null;
         $purge = false;

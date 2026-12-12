@@ -12,7 +12,9 @@ import { btnFilledSm, ICONS } from '@/components/ui/buttonStyles'
  * vrací backend v náhledu převodu (`payroll_notice`); slot přidá akci průvodce (například
  * odkaz na převod mezd, který jde použít).
  */
-const props = defineProps<{ notice?: MigrationPayrollNotice | null }>()
+const props = withDefaults(defineProps<{ notice?: MigrationPayrollNotice | null; payrollModuleAvailable?: boolean }>(), {
+  payrollModuleAvailable: true,
+})
 const { t } = useI18n()
 
 function monthLabel(period: string | null): string {
@@ -33,13 +35,13 @@ const unlicensed = computed(() => props.notice?.reason === 'unlicensed')
     <div class="min-w-0">
       <p class="font-semibold">{{ t('migration_payroll_notice.title') }}</p>
       <p class="mt-1" data-testid="migration-payroll-notice-summary">{{ t('migration_payroll_notice.summary', { employees: notice.context.employees, months: notice.context.months, period }) }}</p>
-      <p v-if="notice.context.source === 'pohoda'" class="mt-1" data-testid="migration-payroll-notice-source">{{ t('migration_payroll_notice.source_pohoda') }}</p>
-      <p class="mt-1" :data-testid="`migration-payroll-notice-${notice.reason}`">
+      <p v-if="payrollModuleAvailable && notice.context.source === 'pohoda'" class="mt-1" data-testid="migration-payroll-notice-source">{{ t('migration_payroll_notice.source_pohoda') }}</p>
+      <p v-if="payrollModuleAvailable" class="mt-1" :data-testid="`migration-payroll-notice-${notice.reason}`">
         <strong>{{ t(`migration_payroll_notice.reason.${notice.reason}`) }}</strong>
         {{ t(`migration_payroll_notice.todo.${notice.reason}`) }}
       </p>
       <p class="mt-1">{{ t('migration_payroll_notice.accounting') }}</p>
-      <div class="mt-3 flex flex-wrap gap-2">
+      <div v-if="payrollModuleAvailable" class="mt-3 flex flex-wrap gap-2">
         <RouterLink v-if="unlicensed" :to="notice.context.buy_url || '/activation/purchase#payroll-addon'" :class="btnFilledSm('primary')" class="whitespace-nowrap" data-testid="migration-payroll-notice-buy">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
           {{ t('migration_payroll_notice.buy') }}

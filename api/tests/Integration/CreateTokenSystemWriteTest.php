@@ -65,6 +65,14 @@ final class CreateTokenSystemWriteTest extends TestCase
         self::assertSame([422, 'system_write_disabled'], $this->create([], $this->admin(), enabled: false));
     }
 
+    public function testMyEetRejectsFlagEvenWithOptIn(): void
+    {
+        self::assertSame([422, 'system_write_disabled'], $this->create([], $this->admin(), url: 'https://eet.myucto.online'));
+        self::assertSame([401, 'step_up_required'], $this->create(
+            ['allow_system_write' => false], $this->admin(), url: 'https://eet.myucto.online',
+        ));
+    }
+
     public function testReadOnlyTokenCannotGetFlag(): void
     {
         self::assertSame([422, 'system_write_not_allowed'], $this->create(['scope' => 'read'], $this->admin()));
@@ -96,7 +104,13 @@ final class CreateTokenSystemWriteTest extends TestCase
      * @param array<string,mixed> $override
      * @return array{0:int,1:?string}
      */
-    private function create(array $override, ?EffectiveRole $scopedRole, bool $enabled = true, bool $superadmin = true): array
+    private function create(
+        array $override,
+        ?EffectiveRole $scopedRole,
+        bool $enabled = true,
+        bool $superadmin = true,
+        string $url = 'https://ucto.example.test',
+    ): array
     {
         $cross = $this->createStub(CrossSupplierAuthorization::class);
         $cross->method('scopedRequest')->willReturnCallback(
@@ -122,7 +136,10 @@ final class CreateTokenSystemWriteTest extends TestCase
             $protected,
             $policy,
             $cross,
-            new SystemWriteTokenFeature(new Config(['api' => ['allow_system_write_tokens' => $enabled]])),
+            new SystemWriteTokenFeature(new Config([
+                'app' => ['url' => $url],
+                'api' => ['allow_system_write_tokens' => $enabled],
+            ])),
         );
         $request = (new ServerRequestFactory())
             ->createServerRequest('POST', '/api/auth/tokens', ['REMOTE_ADDR' => '203.0.113.93'])

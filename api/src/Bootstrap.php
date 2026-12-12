@@ -244,19 +244,6 @@ final class Bootstrap
             ),
             // PDF přijatého dokladu pro jeho schvalovatele (F6) — nepovinné kvůli
             // testům, které middleware staví ručně.
-            SupplierScopeMiddleware::class => \DI\factory(static function (ContainerInterface $c): SupplierScopeMiddleware {
-                $config = $c->get(Config::class);
-                $myeet = $config->get('myeet.sale_managed', false) === true
-                    && $config->get('app.url') === 'https://eet.myucto.online'
-                    ? $c->get(\MyInvoice\Service\Auth\MyeetCustomerProvisioner::class) : null;
-
-                return new SupplierScopeMiddleware(
-                    $c->get(\MyInvoice\Service\Tenant\SupplierAccessResolver::class),
-                    $c->get(\Slim\Psr7\Factory\ResponseFactory::class),
-                    $config,
-                    $myeet,
-                );
-            }),
             \MyInvoice\Middleware\PermissionMiddleware::class =>
                 \DI\autowire()->constructorParameter(
                     'purchaseApprovals',
@@ -637,6 +624,9 @@ final class Bootstrap
                     is_array($testFingerprints) ? array_values($testFingerprints) : [],
                 );
             },
+            \MyInvoice\Service\Migration\Myucto\MyuctoImporter::class => \DI\autowire()->constructorParameter(
+                'payrollAvailabilityConfig', \DI\get(Config::class),
+            ),
             \MyInvoice\Service\Migration\Myucto\MyuctoImportJobService::class => \DI\autowire()
                 ->constructorParameter('legacy', \DI\get(\MyInvoice\Service\Migration\MyInvoice\MyInvoiceBackupImportBridge::class))
                 // Průběh obnovy po tabulkách se zapisuje vlastním spojením (obnova běží v jedné transakci).
@@ -985,6 +975,7 @@ final class Bootstrap
                 $c->get(\MyInvoice\Repository\UserSupplierRepository::class),
                 $c->get(\MyInvoice\Infrastructure\Cache\EntityCache::class),
                 $c->get(\MyInvoice\Service\Tenant\DefaultSupplierService::class),
+                $c->get(\MyInvoice\Service\Tenant\MyeetCompanyAccess::class),
             ),
             \MyInvoice\Service\Invoice\InvoicePublicLinkService::class => fn (ContainerInterface $c) => new \MyInvoice\Service\Invoice\InvoicePublicLinkService(
                 $c->get(Config::class),
@@ -1016,6 +1007,11 @@ final class Bootstrap
                 'clientTools', \DI\get(\MyInvoice\Service\Mcp\ClientMcpToolPolicy::class),
             )->constructorParameter(
                 'staffTools', \DI\get(\MyInvoice\Service\Mcp\StaffMcpToolPolicy::class),
+            )->constructorParameter(
+                'supplierAccess', \DI\get(\MyInvoice\Service\Tenant\SupplierAccessResolver::class),
+            ),
+            \MyInvoice\Action\Auth\Tokens\CreateTokenAction::class => \DI\autowire()->constructorParameter(
+                'supplierAccess', \DI\get(\MyInvoice\Service\Tenant\SupplierAccessResolver::class),
             ),
             AuthMiddleware::class => \DI\autowire()->constructorParameter(
                 'mcpResources', \DI\get(\MyInvoice\Service\Mcp\McpResourcePolicy::class),
@@ -1050,6 +1046,7 @@ final class Bootstrap
                 $c->get(\MyInvoice\Infrastructure\Cache\EntityCache::class),
                 $c->get(\MyInvoice\Service\Import\ClientAiExtractionPolicy::class),
                 $c->get(\MyInvoice\Service\Auth\MfaRecoveryInsight::class),
+                $c->get(\MyInvoice\Service\Auth\MyeetRenewal::class),
             ),
 
             // ⚠️ `?InstanceHealthProbe $probe = null` v HealthAction je test seam
@@ -1484,6 +1481,7 @@ final class Bootstrap
         // konfigurační no-op — self-hosted instalace se nikdy nezamkne sama.
         $app->add(StorageQuotaReadOnlyMiddleware::class);            // 507 + X-Storage-Quota-* hlavičky
         $app->add(LicenseMiddleware::class);                         // E4: denní obnova tokenu + blokace komerčních modulů po expiraci
+        $app->add(\MyInvoice\Middleware\PayrollInstanceMiddleware::class);
         $app->add(RequireMfaMiddleware::class);                      // assurance + povinný MFA setup (bearer skip)
         $app->add(SessionLockMiddleware::class);                     // autoritativní idle/manual lock browser session
         $app->add(ApiRequestLogMiddleware::class);                   // bearer-only: per-request log do api_request_log (nad scope/právy, ať jsou vidět i zamítnutá volání)

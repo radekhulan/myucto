@@ -1326,7 +1326,8 @@
         "2420_invoice_import_pairing_symbol.sql",
         "2421_property_group_kind_marital_foreign.sql",
         "2422_nonprofit_tax_draft_carry_proposals.sql",
-        "2423_mobile_oidc_unlinked_identities.sql"
+        "2423_mobile_oidc_unlinked_identities.sql",
+        "2424_myeet_company_license.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -9936,6 +9937,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (order_id)",
+                "ix_myeet_checkouts_company_license": "BTREE (supplier_id, sale_managed)",
                 "ix_myeet_checkouts_license": "BTREE (user_id, supplier_id, sale_managed)",
                 "uq_myeet_checkouts_payment": "UNIQUE BTREE (payment_id)"
             },

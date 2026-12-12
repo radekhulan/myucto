@@ -20,6 +20,7 @@ use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\License\LicenseSeatLimitExceeded;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -60,6 +61,7 @@ final class CreateTokenAction
         private readonly \MyInvoice\Service\Auth\LoginPolicyService $loginPolicy,
         private readonly \MyInvoice\Security\CrossSupplierAuthorization $crossSupplier,
         private readonly \MyInvoice\Service\Auth\SystemWriteTokenFeature $systemWrite,
+        private readonly ?SupplierAccessResolver $supplierAccess = null,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -93,7 +95,8 @@ final class CreateTokenAction
         // ⚠️ Také least-privilege: mzdovou evidenci podání token nedostane, dokud
         // ji člověk výslovně nezaškrtne. Zbytek mzdové evidence nejde odemknout
         // vůbec — viz RequestAuthorization::tokenAllowsPayrollSubmissionDocs().
-        $allowPayrollSubmissionDocs = !empty($body['allow_payroll_submission_docs']);
+        $allowPayrollSubmissionDocs = \MyInvoice\Service\Payroll\PayrollInstanceAvailability::allowsRequest($request)
+            && !empty($body['allow_payroll_submission_docs']);
         $allowIssuedInvoiceEdit = !empty($body['allow_issued_invoice_edit']);
         $allowSystemWrite = !empty($body['allow_system_write']);
         $roleId = null;
@@ -134,7 +137,8 @@ final class CreateTokenAction
             // na firmu mimo své přiřazení — jinak by tím obešel supplier scope
             // (bound PAT jinak firmu forcuje). Bez membershipu = BC (bez omezení).
             $allowed = $this->memberships->allowedSupplierIds($userId);
-            if (($user['is_superadmin'] ?? false) !== true && !in_array($supplierId, $allowed, true)) {
+            if ((($user['is_superadmin'] ?? false) !== true && !in_array($supplierId, $allowed, true))
+                || $this->supplierAccess?->filterAllowedSupplierIds($request, [$supplierId]) === []) {
                 return Json::error($response, 'forbidden_supplier', 'K této firmě nemáte oprávnění.', 403);
             }
         }
@@ -169,7 +173,7 @@ final class CreateTokenAction
                 return Json::error(
                     $response,
                     'system_write_disabled',
-                    'Plný zápis přes API token tato instalace nepovoluje (api.allow_system_write_tokens).',
+                    'Plný zápis přes API token tato instalace nepovoluje.',
                     422,
                 );
             }

@@ -288,7 +288,7 @@ const stockSelected = computed(() => stockEnabled.value && !stockBlocked.value)
 const payrollNotice = computed(() => props.system === 'pohoda' ? upload.value?.payroll_notice ?? null : null)
 const ownPayroll = computed(() => !payrollWizard.value
   && (upload.value?.agendas ?? []).some(a => a.ico === upload.value?.supplier_ico && a.has_payroll))
-const payrollWizardAvailable = computed(() => ownPayroll.value && payrollNotice.value === null)
+const payrollWizardAvailable = computed(() => !auth.payrollModuleDisabled && ownPayroll.value && payrollNotice.value === null)
 watch(stockAgenda, agenda => {
   stockChoices.value = Object.fromEntries((agenda?.stock.warehouses ?? []).map(w => [w.code, stockChoices.value[w.code] ?? w.suggested]))
 }, { immediate: true })
@@ -748,7 +748,7 @@ const actions = computed<ActionItem[]>(() => {
         </div>
         <p class="mb-5 text-sm text-neutral-500">{{ tt('supplier_ico', { ico: upload.supplier_ico || '—' }) }}</p>
 
-        <MigrationPayrollNotice v-if="payrollNotice" :notice="payrollNotice" class="mb-5" />
+        <MigrationPayrollNotice v-if="payrollNotice" :notice="payrollNotice" :payroll-module-available="!auth.payrollModuleDisabled" class="mb-5" />
         <div v-else-if="payrollWizardAvailable && skipped === 0" class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary-500/30 bg-primary-50 px-3 py-2 text-sm text-primary-700" data-testid="pohoda-payroll-wizard-hint">
           <span>{{ tt('payroll_wizard_hint') }}</span>
           <RouterLink :to="{ name: 'imports-pamica' }" :class="btnOutlineSm('primary')" class="whitespace-nowrap" data-testid="pohoda-payroll-wizard-open">

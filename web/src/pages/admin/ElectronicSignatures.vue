@@ -1284,7 +1284,7 @@ async function testPdfOutputSetting(setting: PdfSignatureOutputSetting) {
                 </p>
               </div>
             </div>
-            <CertificateVaultUsage :certificate-id="certificate.id" />
+            <CertificateVaultUsage :certificate-id="certificate.id" :payroll-module-available="!auth.payrollModuleDisabled" />
           </div>
           <p class="text-xs text-neutral-500">
             {{ t('settings.certificate_vault_grant_hint') }}

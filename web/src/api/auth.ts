@@ -129,6 +129,7 @@ export interface SsoProvider {
 export interface SetupStatus {
   needs_setup: boolean
   version: string
+  payroll_module_available?: boolean
   overdue_includes_today?: boolean
   /**
    * Spravovaná instalace — konfiguraci drží provozovatel, ne uživatel. Zamyká
@@ -260,6 +261,9 @@ export interface MeResponse extends AuthSessionContract {
   save_and_post_enabled?: boolean
   /** Je na instalaci zapnutý automatický export do Pohody e-mailem účetní? */
   scheduled_pohoda_export_enabled?: boolean
+  myeet_company_blocked?: boolean
+  myeet_renewal_available?: boolean
+  payroll_module_available?: boolean
 }
 
 export interface DomainLoginStart {
@@ -528,6 +532,8 @@ export const authApi = {
     setCsrfToken(r.data.csrf_token)
     return r.data
   }),
+
+  renewMyeetSubscription: () => api.post<{ data: { url: string } }>('/auth/myeet/renew').then(r => r.data.data.url),
 
   changePassword: (current: string, next: string) =>
     api.post('/auth/change-password', {

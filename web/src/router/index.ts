@@ -53,6 +53,7 @@ declare module 'vue-router' {
     requiresAccountingMode?: boolean
     requiresStock?: boolean
     requiresPayroll?: boolean
+    requiresPayrollModule?: boolean
     commercialOnly?: boolean
     requiresNoStock?: boolean
     requiresOss?: boolean
@@ -96,7 +97,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/work-report/:token([a-f0-9]{32,128})', name: 'work-report-tracking',
     component: () => import('@/pages/WorkReportTrackingPublic.vue'), meta: { public: true } },
   { path: '/payroll-document/:token([a-f0-9]{64})', name: 'payroll-document-access',
-    component: () => import('@/pages/PayrollDocumentAccessPublic.vue'), meta: { public: true } },
+    component: () => import('@/pages/PayrollDocumentAccessPublic.vue'), meta: { public: true, requiresPayrollModule: true } },
   // Web faktura — veřejný náhled vystavené faktury (singular /invoice/…, interní UI je /invoices/…)
   { path: '/invoice/:token([a-f0-9]{32,128})', name: 'invoice-public',
     component: () => import('@/pages/InvoicePublic.vue'), meta: { public: true } },
@@ -252,6 +253,7 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   'reports-oss-threshold': ['reports'],
   'reports-income-tax': ['reports'], 'reports-cnb-rate-audit': ['reports'], 'reports-invoice-series-completeness': ['reports'], 'reports-foreign-income': ['reports'], 'reports-submissions': [['reports', 'reports.submissions']], 'reports-submissions-kh-evidence': ['reports'],'reports-monthly-export': ['reports.export'], 'tax-optimizer': ['reports'], recurring: ['recurring'], 'recurring-new': ['recurring.create', 'write'],
   'recurring-detail': ['recurring'], 'recurring-edit': ['recurring', 'write'], 'profile-api-tokens': ['profile.tokens'], 'profile-mcp-server': ['profile.tokens'], 'mcp-oauth-continue': ['profile'], 'profile-shortcuts': ['profile', 'write'], 'profile-display': ['profile'],
+  'profile-subscription': ['profile'],
 }
 
 const superadminRouteNames = new Set([
@@ -609,6 +611,18 @@ export async function authorizationGuard(
 
   if (instanceAdminOnly) return true
   if (auth.isInstanceAdmin && mfaSetupRoute) return true
+
+  if (auth.payrollModuleDisabled && to.matched.some(r => r.meta.requiresPayroll || r.meta.requiresPayrollModule)) {
+    return { name: 'home' }
+  }
+
+  if (to.name === 'profile-subscription') {
+    return auth.myeetCompanyBlocked ? true : { name: 'home' }
+  }
+  if (requiresAuth && auth.myeetCompanyBlocked && !useSupplierStore().hasSupplier && !mfaSetupRoute) {
+    if (to.name === 'profile-password' || to.name === 'profile-display') return true
+    if (to.name !== 'mcp-oauth-continue') return { name: 'profile-subscription' }
+  }
 
   // Odkaz na doklad jiné firmy, do které uživatel smí: přepnout firmu dřív, než
   // kontroly níž (režim účetnictví, sklad…) posoudí cíl podle špatné firmy.

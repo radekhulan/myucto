@@ -121,7 +121,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       // (Mzdy*.mdb) a převádí se z něj jen personalistika a mzdy, ne účetnictví.
       {
         path: 'imports/pamica', name: 'imports-pamica',
-        component: () => import('@/pages/imports/PohodaMigration.vue'), props: { system: 'pamica' }, meta: { requiresSupplier: true },
+        component: () => import('@/pages/imports/PohodaMigration.vue'), props: { system: 'pamica' }, meta: { requiresSupplier: true, requiresPayrollModule: true },
         beforeEnter: () => {
           const auth = useAuthStore()
           return !auth.isClientRole && auth.canWrite('utilities.import') ? true : { path: '/' }
@@ -250,7 +250,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       { path: 'payroll/erasure', name: 'payroll-erasure', component: () => import('@/pages/payroll/PayrollErasure.vue'), meta: { requiresSupplier: true, requiresPayroll: true } },
       // Legislativní rulesety jsou GLOBÁLNÍ číselník (národní sazby a lhůty), ne
       // nastavení firmy — proto bez `requiresPayroll`, stejně jako daňové konstanty.
-      { path: 'payroll/rulesets', name: 'payroll-rulesets', component: () => import('@/pages/payroll/PayrollRulesets.vue'), meta: { requiresSupplier: true } },
+      { path: 'payroll/rulesets', name: 'payroll-rulesets', component: () => import('@/pages/payroll/PayrollRulesets.vue'), meta: { requiresSupplier: true, requiresPayrollModule: true } },
       // Účetnictví (Epic F1 — podvojné účetnictví; jen supplier.accounting_mode === 'double_entry')
       { path: 'accounting/accounts',      name: 'accounting-accounts',      component: () => import('@/pages/accounting/ChartOfAccounts.vue'), meta: { requiresDoubleEntry: true } },
       // Karta účtu — rozcestník drill-through (osnova → účet → analytiky → opis/kniha/deník).
@@ -275,7 +275,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       { path: 'accounting/accruals/:id(\\d+)/edit', name: 'accounting-accrual-edit', component: () => import('@/pages/accounting/AccrualEditor.vue'), meta: { requiresDoubleEntry: true, requiresSupplier: true } },
       // AI asistent k účtování — chat s přílohami, návrhy zápisů a zařazení do Dokumentů.
       { path: 'accounting/ai-assistant', name: 'accounting-ai-assistant', component: () => import('@/pages/accounting/AiAssistant.vue'), meta: { requiresDoubleEntry: true, requiresSupplier: true } },
-      { path: 'accounting/payroll',       name: 'accounting-payroll',       component: () => import('@/pages/accounting/PayrollRecap.vue'),    meta: { requiresDoubleEntry: true, requiresSupplier: true } },
+      { path: 'accounting/payroll',       name: 'accounting-payroll',       component: () => import('@/pages/accounting/PayrollRecap.vue'),    meta: { requiresDoubleEntry: true, requiresSupplier: true, requiresPayrollModule: true } },
       // Doúčtování nezaúčtovaných dokladů. Automatika účtování je háček na VZNIK dokladu,
       // takže doklady, které v systému už leží (typicky naimportované), jí neprojdou —
       // a schopnost je projít žila do teď jen uvnitř průvodce aktivací.
@@ -614,6 +614,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       // ale UI ho merge-uje do /profile/password (tabs). Redirect zachovává query stringy.
       { path: 'profile/totp',           name: 'profile-totp',          redirect: (to) => ({ path: '/profile/password', query: { ...to.query, tab: 'totp' } }) },
       { path: 'profile/password',       name: 'profile-password',      component: () => import('@/pages/PasswordChange.vue'), meta: {  } },
+      { path: 'profile/subscription',   name: 'profile-subscription',  component: () => import('@/components/layout/MyeetSubscriptionNotice.vue'), meta: { canonicalOnly: true } },
       { path: 'profile/shortcuts',      name: 'profile-shortcuts',     redirect: (to) => ({ path: '/profile/password', query: { ...to.query, tab: 'shortcuts' } }) },
       { path: 'profile/display',        name: 'profile-display',       component: () => import('@/pages/DisplayPreferences.vue') },
       { path: 'profile/api-tokens',     name: 'profile-api-tokens',    component: () => import('@/pages/ApiTokens.vue') },

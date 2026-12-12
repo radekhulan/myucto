@@ -444,6 +444,7 @@ final class PasswordTokenTest extends TestCase
                 new PermissionCatalog(),
             ),
             new \MyInvoice\Service\Demo\AppDemoAccess($cfg, $this->db, new MfaPolicyService($cfg), $loginPolicy),
+            new SupplierAccessResolver($this->db, new UserSupplierRepository($this->db)),
         );
     }
 

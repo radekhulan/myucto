@@ -58,19 +58,35 @@ final class StereoNxAccountingImporter
                 }
             }
             $partnerCountries = StereoNxPartnerCountries::configuration($partnerCountries);
-            $payrollMonths = iterator_to_array($backup->rows('MMzdy'), false);
+            $payrollAvailable = $this->payrollSetup->isAvailable();
+            $payrollPlans = [];
+            if ($payrollAvailable) {
+                $payrollMonths = iterator_to_array($backup->rows('MMzdy'), false);
+                $payrollPlans = [
+                    'employees' => $this->employees->prepare($backup),
+                    'payroll' => StereoNxPayrollMonths::fromTables([
+                        'MZAMEST' => iterator_to_array($backup->rows('MZAMEST'), false),
+                        'MMzdy' => $payrollMonths,
+                        'Gparrok' => $payrollMonths === [] ? [] : $backup->payrollRates(),
+                        'MOdvPar' => in_array('MOdvPar', $backup->tableNames(), true)
+                            ? iterator_to_array($backup->rows('MOdvPar'), false) : [],
+                    ], $backup->companyIdentity(), $backup->companyIndex()),
+                ];
+                // Samostatný převod osob stále hlásí mzdy jako nepřevzaté. V účetním
+                // převodu už měsíce posoudí a spočítá modul historických mezd.
+                $payrollPlans['employees']['warnings'] = array_values(array_filter(
+                    $payrollPlans['employees']['warnings'],
+                    static fn (array $warning): bool => $warning['code'] !== 'historical_payroll_skipped',
+                ));
+            } elseif (($inventory['MZAMEST']['decoded_rows'] ?? 0) > 0 || ($inventory['MMzdy']['decoded_rows'] ?? 0) > 0) {
+                $report['warnings'][] = ['level' => 'info', 'code' => 'payroll_instance_disabled',
+                    'message' => PayrollMigrationModuleSetup::DISABLED_MESSAGE];
+            }
             $calendar = $this->journal->calendar($supplierId);
             $plans = [
                 'journal' => $this->journal->prepare($backup, $calendar),
                 'assets' => $this->assets->prepare($backup, $calendar),
-                'employees' => $this->employees->prepare($backup),
-                'payroll' => StereoNxPayrollMonths::fromTables([
-                    'MZAMEST' => iterator_to_array($backup->rows('MZAMEST'), false),
-                    'MMzdy' => $payrollMonths,
-                    'Gparrok' => $payrollMonths === [] ? [] : $backup->payrollRates(),
-                    'MOdvPar' => in_array('MOdvPar', $backup->tableNames(), true)
-                        ? iterator_to_array($backup->rows('MOdvPar'), false) : [],
-                ], $backup->companyIdentity(), $backup->companyIndex()),
+                ...$payrollPlans,
                 'inventory' => $this->inventoryWriter->prepare($backup),
                 'documents' => $this->accountingDocuments->prepare($backup, $blankCountryIsCz, $calendar, $partnerCountries),
                 'payments' => $this->accountingPayments->prepare($backup, $calendar),
@@ -88,12 +104,6 @@ final class StereoNxAccountingImporter
                 $plans['documents'] = StereoNxAccountingDocuments::withAccountMapping($plans['documents'], $plans['journal']);
                 $report['account_mapping'] = $accountMapping;
             }
-            // Samostatný převod osob stále hlásí mzdy jako nepřevzaté. V účetním
-            // převodu už měsíce posoudí a spočítá modul historických mezd.
-            $plans['employees']['warnings'] = array_values(array_filter(
-                $plans['employees']['warnings'],
-                static fn (array $warning): bool => $warning['code'] !== 'historical_payroll_skipped',
-            ));
             $plans['payments'] = StereoNxBankOpeningPlan::resolve($plans['payments'], $plans['journal']);
             $plans['payments'] = StereoNxCashOpeningPlan::resolve($plans['payments'], $plans['journal']);
             $plans['payments'] = $this->accountingPayments->resolveNonVatCash($plans['payments'], $plans['journal']);
@@ -225,6 +235,9 @@ final class StereoNxAccountingImporter
                     'payroll' => $this->payroll,
                     'inventory' => $this->inventoryWriter, 'documents' => $this->accountingDocuments,
                     'payments' => $this->accountingPayments] as $key => $module) {
+                    if (!isset($plans[$key])) {
+                        continue;
+                    }
                     $result = $module->write($plans[$key], $supplierId, $userId);
                     if ($key === 'journal' && $accountMapping !== null) {
                         $this->accountMapping->applySettings($accountMapping, $supplierId, $identity['ico'], $backup->companyIndex(), $plans['journal']);
@@ -237,7 +250,7 @@ final class StereoNxAccountingImporter
                     array_push($report['review_movements'], ...($result['review_movements'] ?? []));
                 }
                 $report['written'] += $this->journalLinks->write($plans['journal'], $plans['documents'], $supplierId, $userId);
-                $proposal = $this->payroll->refreshPostingProposal($backup, $supplierId, $userId);
+                $proposal = $payrollAvailable ? $this->payroll->refreshPostingProposal($backup, $supplierId, $userId) : null;
                 if ($proposal !== null) {
                     $report['written']['payroll_posting_proposals'] = 1;
                     if ($proposal['applied'] !== []) {

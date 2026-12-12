@@ -9,6 +9,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\UserSupplierRepository;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Tenant\DefaultSupplierService;
+use MyInvoice\Service\Tenant\SupplierAccessResolver;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -27,6 +28,7 @@ final class DefaultSupplierAction
     public function __construct(
         private readonly DefaultSupplierService $defaults,
         private readonly UserSupplierRepository $memberships,
+        private readonly SupplierAccessResolver $access,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -48,7 +50,8 @@ final class DefaultSupplierAction
 
         $isSuperadmin = (bool) ($user['is_superadmin'] ?? false);
         $membershipIds = $isSuperadmin ? [] : $this->memberships->allowedSupplierIds($userId);
-        if (!$this->defaults->isAccessible($supplierId, $isSuperadmin, $membershipIds)) {
+        if (!$this->defaults->isAccessible($supplierId, $isSuperadmin, $membershipIds)
+            || $this->access->filterAllowedSupplierIds($request, [$supplierId]) === []) {
             return Json::error($response, 'forbidden_supplier', 'K této firmě nemáte oprávnění.', 403);
         }
 

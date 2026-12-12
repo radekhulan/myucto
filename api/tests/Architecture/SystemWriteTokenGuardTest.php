@@ -78,6 +78,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Security/RequestAuthorization.php' => 'helpery samotné',
         'Service/Ai/Assistant/AssistantDataTools.php' => 'AI asistent čte data relací přihlášeného uživatele, token ji nemá',
         'Service/Auth/LoginPolicyService.php' => 'politika přihlášení',
+        'Service/Auth/MyeetRenewal.php' => 'platební odkaz k vlastnímu předplatnému v přihlášeném webu',
         'Service/Auth/SensitiveOperationReauth.php' => 'opětovné ověření',
         'Service/Bank/Connector/BankOAuthCallbackHandler.php' => 'napojení banky',
         'Service/Epo/EpoStepUpService.php' => 'MFA step-up podání',

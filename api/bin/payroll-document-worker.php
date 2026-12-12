@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Cron\CronPreflight;
 use MyInvoice\Service\Cron\CronRun;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\Document\Delivery\PayrollSecureDeliveryService;
 use MyInvoice\Service\Payroll\Document\PayrollAnnualDocumentBatchQueueService;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentBatchQueueService;
@@ -17,6 +18,11 @@ use MyInvoice\Service\Payroll\Document\PayrollDocumentBatchQueueService;
 // Spuštěno cronem, nebo ručně/z aplikace? Heartbeat i preflight brána patří
 // jen cronovému běhu: ruční spuštění nemá co posouvat provozní přehled a
 // cílený běh se nesmí dát umlčet bránou.
+$config = Config::load(Bootstrap::rootDir());
+if (!PayrollInstanceAvailability::allows($config)) {
+    return;
+}
+
 $cronScript = defined('MYINVOICE_CRON_SCRIPT') ? (string) MYINVOICE_CRON_SCRIPT : null;
 
 $limit = 25;
@@ -47,7 +53,7 @@ try {
     // jen aby zjistil, že fronta je prázdná. Heartbeat se zapíše i tak — tichý
     // tick musí být v přehledu rozeznatelný od nespuštěné úlohy.
     if ($cronScript !== null) {
-        $lightPdo = (new Connection(Config::load(Bootstrap::rootDir())))->pdo();
+        $lightPdo = (new Connection($config))->pdo();
         if (!CronPreflight::hasPayrollDocumentWork($lightPdo)) {
             $idle = ['processed' => 0, 'gate' => 'empty_queue'];
             CronRun::start($lightPdo, $cronScript)->finish('ok', $idle);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Cron;
 
 use MyInvoice\Infrastructure\Config\Config;
+use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\System\ManagedModeGuard;
 use PDO;
 use Throwable;
@@ -235,6 +236,12 @@ final class CronJobGate
      */
     public function schedulableBlockReason(array $job): ?string
     {
+        $script = (string) ($job['script'] ?? '');
+        if (!PayrollInstanceAvailability::allows($this->config)
+            && (($job['requires_feature'] ?? null) === self::FEATURE_PAYROLL
+                || str_starts_with($script, 'cron-payroll-') || str_starts_with($script, 'cron-jmhz-'))) {
+            return self::INACTIVE_FEATURE_OFF;
+        }
         if (($job['requires_managed'] ?? false) === true && !$this->isManagedInstallation()) {
             return self::INACTIVE_MANAGED_ONLY;
         }

@@ -5,7 +5,10 @@ const m = vi.hoisted(() => ({
   complete: vi.fn(),
   completePayroll: vi.fn(),
   completeTax: vi.fn(),
+  payrollModuleDisabled: false,
 }))
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ payrollModuleDisabled: m.payrollModuleDisabled }) }))
 
 vi.mock('@/api/dataBox', () => ({
   dataBoxApi: {
@@ -26,10 +29,27 @@ import IsdsGatewayCallback from '../IsdsGatewayCallback.vue'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  m.payrollModuleDisabled = false
   window.history.replaceState({}, '', '/isds-gateway/callback')
 })
 
 describe('ISDS gateway callback', () => {
+  it('přeskočí mzdovou bránu a dokončí daňové podání na instanci bez mezd', async () => {
+    m.payrollModuleDisabled = true
+    window.history.replaceState({}, '', '/isds-gateway/callback?appToken=app-4&sessionId=session-4')
+    m.complete.mockRejectedValue({ isAxiosError: true, response: { status: 403 } })
+    m.completeTax.mockResolvedValue({ state: 'approved', external_message_id: 'DM-789', redirect_url: null })
+    const wrapper = mount(IsdsGatewayCallback, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    expect(m.completeTax).toHaveBeenCalledWith('app-4', 'session-4')
+    expect(m.completePayroll).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('databox.gateway.callback.payroll')
+    wrapper.unmount()
+  })
+
   it('dokončí mzdovou relaci po zamítnutí obecného oprávnění a odstraní tokeny z URL', async () => {
     window.history.replaceState({}, '', '/isds-gateway/callback?appToken=app-1&sessionId=session-1')
     m.complete.mockRejectedValue({ isAxiosError: true, response: { status: 403 } })

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace MyInvoice\Middleware;
 
 use MyInvoice\Http\Json;
-use MyInvoice\Infrastructure\Config\Config;
-use MyInvoice\Service\Auth\MyeetCustomerProvisioner;
 use MyInvoice\Infrastructure\Cache\SupplierWriteGenerations;
 use MyInvoice\Http\RequestPath;
 use MyInvoice\Service\Tenant\SupplierAccessResolver;
@@ -44,8 +42,6 @@ final class SupplierScopeMiddleware implements MiddlewareInterface
     public function __construct(
         private readonly SupplierAccessResolver $resolver,
         private readonly ResponseFactory $responseFactory,
-        private readonly ?Config $config = null,
-        private readonly ?MyeetCustomerProvisioner $myeet = null,
     ) {}
 
     public function process(Request $request, Handler $handler): Response
@@ -88,48 +84,37 @@ final class SupplierScopeMiddleware implements MiddlewareInterface
         }
 
         $access = $this->resolver->resolve($request);
+        $selfService = in_array($path, PermissionMiddleware::PUBLIC_OR_SELF, true);
+        $license = $access->myeetLicense;
+        if ($license !== null) {
+            $request = $request->withAttribute(self::ATTR_MYEET_LICENSE, $license);
+        }
 
         if ($access->denied) {
             // Self-service cesty (me/logout/change-password/totp…) nesmí denied
             // membership zablokovat — klient bez membershipu (Epic F6, fail-closed)
             // musí umět načíst vlastní účet a odhlásit se. Scope se nepropíše (0).
-            if (in_array($path, PermissionMiddleware::PUBLIC_OR_SELF, true)
+            if ($selfService
                 || preg_match('#^/api/mcp/grants/[0-9]+$#', $path) === 1
                 || str_starts_with($path, '/api/public/')
             ) {
                 return $handler->handle($request->withAttribute(self::ATTR_CURRENT_ID, 0));
             }
+            if (($license['state'] ?? null) === 'expired') {
+                return Json::error($this->responseFactory->createResponse(402),
+                    'myeet_license_expired', 'Platnost licence MyEET pro tuto firmu skončila.', 402);
+            }
             $response = $this->responseFactory->createResponse(403);
             return Json::error($response, 'forbidden_supplier', 'K této firmě nemáte oprávnění.', 403);
         }
 
-        $selfService = in_array($path, PermissionMiddleware::PUBLIC_OR_SELF, true);
-        if ($access->supplierId > 0 && (int) ($user['id'] ?? 0) > 0
-            && !($user['is_superadmin'] ?? false)
-            && $this->config?->get('myeet.sale_managed', false) === true
-            && $this->config->get('app.url') === 'https://eet.myucto.online'
-            && $request->getUri()->getHost() === 'eet.myucto.online'
-            && (!$selfService || $path === '/api/auth/me' || $path === '/api/auth/api-me')
-            && !str_starts_with($path, '/api/public/')) {
-            $license = $this->myeet?->licenseAccess((int) $user['id'], $access->supplierId);
-            $now = time();
-            if ($license !== null) {
-                $request = $request->withAttribute(self::ATTR_MYEET_LICENSE, $license + [
-                    'state' => $license['valid_until'] > $now ? 'active' : ($license['readonly_until'] > $now ? 'readonly' : 'expired'),
-                ]);
-            }
-            if ($license !== null && $license['valid_until'] <= $now) {
-                if ($license['readonly_until'] > $now) {
-                    $request = $request->withAttribute(self::ATTR_MYEET_READONLY_SUPPLIER_ID, $access->supplierId);
-                    if (!$selfService && !in_array($request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true)) {
-                        return Json::error($this->responseFactory->createResponse(402),
-                            'myeet_license_readonly', 'Firma je dočasně dostupná jen pro čtení a export.', 402,
-                            ['readonly_until' => $license['readonly_until']]);
-                    }
-                } elseif (!$selfService) {
-                    return Json::error($this->responseFactory->createResponse(402),
-                        'myeet_license_expired', 'Platnost licence MyEET pro tuto firmu skončila.', 402);
-                }
+        if (($license['state'] ?? null) === 'readonly') {
+            $request = $request->withAttribute(self::ATTR_MYEET_READONLY_SUPPLIER_ID, $access->supplierId);
+            if (!$selfService && !str_starts_with($path, '/api/public/')
+                && !in_array($request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true)) {
+                return Json::error($this->responseFactory->createResponse(402),
+                    'myeet_license_readonly', 'Firma je dočasně dostupná jen pro čtení a export.', 402,
+                    ['readonly_until' => $license['readonly_until']]);
             }
         }
 
