@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Renumber\PaymentLineTexts;
 use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
 use PDO;
 
@@ -37,8 +38,8 @@ use PDO;
  *
  * U přijatých dokladů se souvislá řada nevyžaduje a do kontrolního hlášení jde
  * číslo dodavatele, takže přečíslování daňově nic nemění. Kopie interního čísla
- * v deníku (číslo dokladu a popis zápisu, včetně storna) a v popisu příjemky se
- * přepíší. Měsíc, jehož doklad je po uzávěrce (uzavřené i uzavírané účetní období,
+ * v deníku (číslo dokladu a popis zápisu, včetně storna, text řádků úhrad) a v popisu
+ * příjemky se přepíší. Měsíc, jehož doklad je po uzávěrce (uzavřené i uzavírané účetní období,
  * dokončená roční uzávěrka daňové evidence) nebo uzamčený k datu, se nepřečísluje vůbec.
  */
 final class PurchaseInvoiceRenumberService
@@ -48,6 +49,7 @@ final class PurchaseInvoiceRenumberService
         private readonly PurchaseInvoiceRepository $repo,
         private readonly DocumentLockService $locks,
         private readonly ActivityLogger $activity,
+        private readonly PaymentLineTexts $paymentTexts,
     ) {}
 
     /** Datum pro výběr měsíce a pořadí, viz {@see PurchaseNumberingDate::BASES}. */
@@ -285,6 +287,9 @@ final class PurchaseInvoiceRenumberService
                 $tmp->execute([$m['new_varsymbol'], $m['id'], $supplierId]);
                 $this->rewriteCopies($supplierId, (int) $m['id'], (string) $m['varsymbol'], (string) $m['new_varsymbol']);
             }
+            $this->rewritePaymentTexts($supplierId, array_map(static fn (array $m): array => [
+                'id' => (int) $m['id'], 'old' => (string) $m['varsymbol'], 'new' => (string) $m['new_varsymbol'],
+            ], $moves));
 
             $settings = $this->repo->purchaseSeriesSettings($supplierId);
             foreach (PurchaseNumberSeries::all($settings) as $key => $s) {
@@ -374,6 +379,18 @@ final class PurchaseInvoiceRenumberService
                 SET d.description = REGEXP_REPLACE(d.description, ?, ?)
               WHERE d.purchase_invoice_id = ? AND d.description REGEXP ?"
         )->execute([$supplierId, $pattern, $new, $id, $pattern]);
+    }
+
+    /**
+     * Přepíše čísla v textech řádků úhrad („Úhrada FP …"). Volá se pro všechny přesuny
+     * měsíce naráz, ne po jednom dokladu: jeden bankovní zápis hradí víc dokladů a čísla
+     * se mezi nimi vyměňují.
+     *
+     * @param list<array{id:int, old:string, new:string}> $moves
+     */
+    public function rewritePaymentTexts(int $supplierId, array $moves): void
+    {
+        $this->paymentTexts->rewrite($supplierId, 'purchase_invoice', $moves);
     }
 
     /** @param array<string,mixed> $row */

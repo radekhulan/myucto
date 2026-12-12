@@ -94,6 +94,7 @@ final class UpdateInvoiceAction
         private readonly \MyInvoice\Service\Accounting\DocumentPaymentLinks $paymentLinks,
         private readonly \MyInvoice\Service\Invoice\CreditNoteLimit $creditNoteLimit,
         private readonly \MyInvoice\Service\Invoice\RecyclingFeeLines $recyclingFees,
+        private readonly \MyInvoice\Service\Renumber\PaymentLineTexts $paymentTexts,
     ) {}
 
     /**
@@ -761,6 +762,12 @@ final class UpdateInvoiceAction
                     isset($existing['number_series_id']) ? (int) $existing['number_series_id'] : null);
             }
             $this->varsymbol->recordSeries($id, $existing, $newSeriesId);
+            // Uhrazená záloha převedená na fakturu: text řádků hromadné úhrady nese staré číslo.
+            if ($renumberScope['supplier_id'] > 0) {
+                $this->paymentTexts->rewrite($renumberScope['supplier_id'], 'invoice', [
+                    ['id' => $id, 'old' => (string) $renumber['from'], 'new' => (string) $renumber['to']],
+                ]);
+            }
             if ($renumberTx) $pdo->commit();
         }
         if (!$isIssued) {

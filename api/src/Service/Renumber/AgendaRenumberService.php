@@ -30,7 +30,8 @@ use PDO;
  * s dokončenou roční uzávěrkou daňové evidence, se nepřečísluje vůbec.
  *
  * Kopie čísla v deníku (číslo dokladu a popis zápisu, storno i přeúčtování) se přepíší
- * ve stejné transakci jako číslo dokladu; popis jen v celém slově.
+ * ve stejné transakci jako číslo dokladu; popis jen v celém slově. Text řádků hromadné
+ * úhrady přepíše agenda, jejíž číslo ho nese ({@see rewriteSharedCopies()}).
  */
 abstract class AgendaRenumberService
 {
@@ -93,6 +94,18 @@ abstract class AgendaRenumberService
 
     /** Kopie čísla mimo deník, kterou agenda drží navíc (v transakci přečíslování). */
     protected function rewriteOtherCopies(int $supplierId, int $id, string $old, string $new): void
+    {
+    }
+
+    /**
+     * Kopie čísla, kterou sdílí víc dokladů (text řádků hromadné úhrady). Dostane všechny
+     * přesuny naráz, aby prohození čísel dvou dokladů nepřepsalo jedno druhým.
+     * Agendy, jejichž číslo se do textu úhrad nepíše (pokladna, interní doklady,
+     * ostatní položky, viz {@see PaymentLineTexts}), nic nepřepisují.
+     *
+     * @param list<array{id:int, old:string, new:string}> $moves
+     */
+    protected function rewriteSharedCopies(int $supplierId, array $moves): void
     {
     }
 
@@ -160,6 +173,9 @@ abstract class AgendaRenumberService
                 $this->rewriteJournal($supplierId, array_keys($plan['entries'][$m['id']] ?? []), (string) $m['number'], (string) $m['new_number']);
                 $this->rewriteOtherCopies($supplierId, (int) $m['id'], (string) $m['number'], (string) $m['new_number']);
             }
+            $this->rewriteSharedCopies($supplierId, array_map(static fn (array $m): array => [
+                'id' => (int) $m['id'], 'old' => (string) $m['number'], 'new' => (string) $m['new_number'],
+            ], $moves));
 
             if ($moves !== []) {
                 $this->activity->log($this->auditAction(), $userId, 'supplier', $supplierId, [

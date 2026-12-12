@@ -136,4 +136,9 @@ final class PurchaseDocumentSeriesRenumberService extends AgendaRenumberService
     {
         $this->legacy->rewriteCopies($supplierId, $id, $old, $new);
     }
+
+    protected function rewriteSharedCopies(int $supplierId, array $moves): void
+    {
+        $this->legacy->rewritePaymentTexts($supplierId, $moves);
+    }
 }
