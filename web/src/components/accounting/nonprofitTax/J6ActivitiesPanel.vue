@@ -15,13 +15,10 @@ import { activeKinds, activityKindLabel, loadActivityKinds } from './j6Labels'
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; editable: boolean; busy: boolean }>()
 const emit = defineEmits<{ changed: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean] }>()
 const { t } = useI18n()
-// Druhů činnosti má firma jednotky; strop serveru (500) načte všechny, aby výběr druhu znal uložený stav každého z nich.
-const PAGE_LIMIT = 500
+// Stránka nejvýš 100 (strop API); panel načte všechny stránky, aby výběr druhu znal uložený stav každého druhu.
+const PAGE_LIMIT = 100
 
 const rows = ref<J6ActivityRow[]>([])
-const after = ref<string | null>(null)
-const cursor = ref<string | null>(null)
-const back = ref<(string | null)[]>([])
 const kinds = ref<DimensionValue[]>([])
 const kindsLoaded = ref(false)
 /** Druh činnosti může mít víc cenových skupin (kohort); uložení posílá všechny, server celý záznam nahrazuje. */
@@ -56,25 +53,21 @@ function kindLabel(id: string): string {
   return activityKindLabel(t, kindById.value.get(id), id)
 }
 
-async function load(position: string | null) {
+/** Všechny uložené druhy: druhů činnosti má firma jednotky, stránky se načtou za sebou. */
+async function load() {
   const current = ++ticket
   try {
-    const page = await nonprofitTaxJ6Api.activities(props.supplierId, props.periodId, props.draft.id, position, PAGE_LIMIT)
-    if (current !== ticket) return
-    rows.value = page.rows
-    after.value = page.after
-    cursor.value = position
+    const all: J6ActivityRow[] = []
+    let position: string | null = null
+    do {
+      const page = await nonprofitTaxJ6Api.activities(props.supplierId, props.periodId, props.draft.id, position, PAGE_LIMIT)
+      if (current !== ticket) return
+      all.push(...page.rows)
+      // Stejný kurzor znovu by znamenal zacyklení.
+      position = page.after !== position ? page.after : null
+    } while (position)
+    rows.value = all
   } catch (value) { if (current === ticket) emit('failed', value) }
-}
-async function next() {
-  if (!after.value) return
-  back.value.push(cursor.value)
-  await load(after.value)
-}
-async function previous() {
-  const position = back.value.pop()
-  if (position === undefined) return
-  await load(position)
 }
 async function mutate(run: () => Promise<J6DraftEnvelope>) {
   if (props.busy) return
@@ -100,12 +93,9 @@ function remove(id: string) {
   void mutate(() => nonprofitTaxJ6Api.patchActivities(props.supplierId, props.periodId, props.draft.id, body))
 }
 
-watch(() => props.draft.revision_no, () => {
-  back.value = []
-  void load(null)
-})
+watch(() => props.draft.revision_no, () => { void load() })
 onMounted(() => {
-  void load(null)
+  void load()
   void loadActivityKinds().then(value => { kinds.value = value }).catch(() => undefined).finally(() => { kindsLoaded.value = true })
 })
 </script>
@@ -156,9 +146,5 @@ onMounted(() => {
       </div>
     </article>
     <p v-if="!rows.length" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.activities.none') }}</p>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!back.length" @click="previous"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button>
-      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!after" @click="next"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button>
-    </div>
   </section>
 </template>

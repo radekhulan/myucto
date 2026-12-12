@@ -245,12 +245,25 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(api.patchActivities.mock.calls[0]![3].upserts[0].payload.cohorts).toEqual({ members: 'Member prices', public: 'Public prices' })
   })
 
+  it('loads every page of stored activities, so a kind stored on a later page opens with its groups', async () => {
+    api.activities
+      .mockResolvedValueOnce({ draft, after: 'p2', rows: [{ activity_kind_id: '78', payload: { evidence: 'first' }, record_hash: 'h1' }] })
+      .mockResolvedValueOnce({ draft, after: null, rows: [{ activity_kind_id: '77', payload: { evidence: 'second', cohorts: { members: 'Member prices' } }, record_hash: 'h2' }] })
+    const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
+    await flushPromises()
+    expect(api.activities.mock.calls.map(call => [call[3], call[4]])).toEqual([[null, 100], ['p2', 100]])
+    await w.get('[data-test=activity-kind]').setValue('77')
+    expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('second')
+    expect(w.findAll('[data-test=activity-cohort]').map(input => (input.element as HTMLInputElement).value)).toEqual(['members'])
+  })
+
   it('does not carry the evidence and groups of a documented activity over to a newly chosen one', async () => {
     api.activities.mockResolvedValue({ draft, after: null,
       rows: [{ activity_kind_id: '77', payload: { evidence: 'old', cohorts: { members: 'Member prices' } }, record_hash: 'h' }] })
     const w = mount(J6ActivitiesPanel, { props: { supplierId: 1, periodId: 7, draft, editable: true, busy: false } })
     await flushPromises()
-    expect(api.activities.mock.calls[0]![4]).toBe(500)
+    // Strop stránky API a serveru je 100 (větší limit odmítne klient i server).
+    expect(api.activities.mock.calls[0]![4]).toBe(100)
     await w.get('[data-test=activity-kind]').setValue('77')
     await w.get('[data-test=activity-kind]').setValue('79')
     expect((w.get('[data-test=activity-evidence]').element as HTMLTextAreaElement).value).toBe('')
