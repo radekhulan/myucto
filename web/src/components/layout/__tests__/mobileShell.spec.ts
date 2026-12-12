@@ -76,6 +76,25 @@ describe('mobilní rám aplikace', () => {
     expect(main.indexOf('installPhoneViewport()')).toBeLessThan(main.indexOf('parseWindowFrameBootstrap(window.location.search'))
   })
 
+  it('rám jednoho okna ruší přesně odsazení <main> a vrací ho uvnitř, nepřetéká telefon', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8')
+    const mainClass = appLayout.match(/<main\s+class="([^"]+)"/)?.[1] ?? ''
+    const phonePad = Number(mainClass.match(/(?:^|\s)px-(\d+)(?:\s|$)/)?.[1]) / 4
+    const widePad = Number(mainClass.match(/(?:^|\s)sm:px-(\d+)(?:\s|$)/)?.[1]) / 4
+    expect(phonePad).toBeGreaterThan(0)
+    expect(widePad).toBeGreaterThan(0)
+    const rule = (selector: string, prop: string, wide: boolean): number => {
+      const blocks = [...css.matchAll(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'g'))]
+      const block = blocks[wide ? 1 : 0]?.[1] ?? ''
+      return Number(block.match(new RegExp(`${prop}:\\s*(-?[\\d.]+)rem`))?.[1])
+    }
+    expect(rule('main.workspace-main-single > .workspace-host', 'margin-inline', false)).toBe(-phonePad)
+    expect(rule('main.workspace-main-single > .workspace-host', 'margin-inline', true)).toBe(-widePad)
+    expect(rule('body.workspace-window-single #app', 'padding-inline', false)).toBe(phonePad)
+    expect(rule('body.workspace-window-single #app', 'padding-inline', true)).toBe(widePad)
+    expect(rule('main.workspace-main-single .workspace-inline-window', 'padding-inline', false)).toBe(phonePad)
+  })
+
   it('každá dlaždice nabídky má popisek i podtitulek, ať mají jednotný vzhled', () => {
     const tiles = [...appLayout.matchAll(/actions\.push\(\{ key: '(\w+)'[^\n]*/g)]
     expect(tiles.length).toBeGreaterThan(10)
