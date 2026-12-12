@@ -9,6 +9,7 @@ use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Renumber\PaymentLineTexts;
+use MyInvoice\Service\Renumber\RenumberPlanStaleException;
 use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
 use PDO;
 
@@ -33,8 +34,9 @@ use PDO;
  * měsíce, jehož datum pro číslování leží jinde, si číslo nechá (`date_other_month`),
  * přesune ho přečíslování jeho měsíce.
  *
- * Mimo přečíslování zůstávají ručně zadaná a cizí čísla (neodpovídají šabloně).
- * Jejich čísla se při přidělování přeskočí.
+ * Mimo přečíslování zůstávají ručně zadaná a cizí čísla (neodpovídají šabloně) a doklady
+ * nových řad z číselníku (`native_series`, přečísluje je režim řad). Jejich čísla se při
+ * přidělování přeskočí.
  *
  * U přijatých dokladů se souvislá řada nevyžaduje a do kontrolního hlášení jde
  * číslo dodavatele, takže přečíslování daňově nic nemění. Kopie interního čísla
@@ -112,13 +114,18 @@ final class PurchaseInvoiceRenumberService
         $monthLocked = null;
         while (($row = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
             $vs = (string) $row['varsymbol'];
-            if (!empty($row['number_series_id'])) {
-                $occupied[$vs] = true;
-                continue;
-            }
             $row['date_fallback'] = PurchaseNumberingDate::usesFallback($row, $basis);
             $row['basis_date'] = PurchaseNumberingDate::of($row, $basis);
             $inMonth = $row['basis_date'] >= $from && $row['basis_date'] <= $to;
+            if (!empty($row['number_series_id'])) {
+                // Doklad nové řady z číselníku čísluje jen přečíslování podle řad
+                // ({@see \MyInvoice\Service\Renumber\PurchaseDocumentSeriesRenumberService}).
+                $occupied[$vs] = true;
+                if ($inMonth) {
+                    $kept[] = self::describe($row) + ['reason' => 'native_series'];
+                }
+                continue;
+            }
             $auto = false;
             $monthNumber = false;
             foreach ($regexes as $key => $regex) {
@@ -271,7 +278,7 @@ final class PurchaseInvoiceRenumberService
 
             $plan = $this->preview($supplierId, $period, $basis);
             if ($previewHash !== null && $previewHash !== $plan['plan_hash']) {
-                throw new \DomainException('Náhled přečíslování se změnil. Před potvrzením jej načtěte znovu.');
+                throw new RenumberPlanStaleException();
             }
             if ($plan['blocked'] !== []) {
                 throw new \DomainException('Měsíc je po uzávěrce nebo uzamčený k datu, přečíslovat ho nelze.');

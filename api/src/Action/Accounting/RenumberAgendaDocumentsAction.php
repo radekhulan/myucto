@@ -12,6 +12,7 @@ use MyInvoice\Service\Renumber\AgendaRenumberService;
 use MyInvoice\Service\Renumber\CashDocumentRenumberService;
 use MyInvoice\Service\Renumber\InternalDocumentRenumberService;
 use MyInvoice\Service\Renumber\OtherItemRenumberService;
+use MyInvoice\Service\Renumber\RenumberPlanStaleException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -22,7 +23,9 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   /api/accounting/other-items/renumber?period=2026-10&side=payable        OP / OZ
  *   /api/accounting/internal-documents/renumber?period=2026-10              interní doklady
  *
- * POST nese tatáž pole v těle. Právo zápisu agendy hlídá RoutePermissionMap. Interní
+ * POST nese tatáž pole v těle. Nesouhlasí-li `plan_hash` z náhledu se stavem dat, odpověď
+ * je 409 `renumber_plan_stale` (načíst nový náhled), uzavřené období 409 `period_locked`.
+ * Bez `plan_hash` se přečísluje bez kontroly náhledu. Právo zápisu agendy hlídá RoutePermissionMap. Interní
  * plumbing (není ve veřejném API), klient přečíslovat nesmí — čísla spravuje účetní.
  */
 final class RenumberAgendaDocumentsAction
@@ -98,6 +101,8 @@ final class RenumberAgendaDocumentsAction
             ));
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
+        } catch (RenumberPlanStaleException $e) {
+            return Json::error($response, RenumberPlanStaleException::CODE, $e->getMessage(), 409);
         } catch (\DomainException $e) {
             return Json::error($response, 'period_locked', $e->getMessage(), 409);
         }

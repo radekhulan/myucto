@@ -11,6 +11,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceRenumberService;
 use MyInvoice\Service\Renumber\PurchaseDocumentSeriesRenumberService;
 use MyInvoice\Service\Renumber\PurchaseRenumberKhWarnings;
+use MyInvoice\Service\Renumber\RenumberPlanStaleException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -19,8 +20,21 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * POST /api/purchase-invoices/renumber {period, date_basis}                 přečíslování měsíce
  *
  * date_basis = issue (datum vystavení) | received (datum přijetí) | tax (DUZP). Bez něj
- * platí nastavení firmy „Číslovat přijaté doklady podle data“, provedené přečíslování
- * zvolené datum do nastavení uloží.
+ * platí nastavení firmy „Číslovat přijaté doklady podle data“.
+ *
+ * Dva algoritmy, záměrně oddělené (UI popisuje každý zvlášť):
+ *  - výchozí režim (bez `period_to` i `number_series_id`, {@see PurchaseInvoiceRenumberService}):
+ *    jeden měsíc dosavadních řad, čísluje od 1 a zavírá mezery, doklad s číslem jiného
+ *    měsíce přenese do tohoto, doklady nových řad nechá (`native_series`) a zvolené datum
+ *    uloží do nastavení firmy;
+ *  - režim řad (`period_to` nebo `number_series_id`, {@see PurchaseDocumentSeriesRenumberService}):
+ *    rozsah měsíců i nové řady, přerozdělí čísla, která doklady v řadě už mají, mezery
+ *    i čísla jiných měsíců nechá a datum do nastavení neukládá.
+ *
+ * `plan_hash` z náhledu potvrdí, že se přečísluje přesně zobrazený náhled; nesouhlasí-li,
+ * odpověď je 409 `renumber_plan_stale` (načíst nový náhled). Bez `plan_hash` se přečísluje
+ * podle aktuálního stavu bez kontroly náhledu (zpětná kompatibilita). Měsíc po uzávěrce
+ * nebo uzamčený k datu vrací 409 `period_locked`.
  *
  * Interní plumbing (není ve veřejném API). Klient přečíslovat nesmí, interní čísla
  * spravuje účetní.
@@ -68,6 +82,8 @@ final class RenumberPurchaseInvoicesAction
             return Json::ok($response, $this->khWarnings->annotate($supplierId, $plan));
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
+        } catch (RenumberPlanStaleException $e) {
+            return Json::error($response, RenumberPlanStaleException::CODE, $e->getMessage(), 409);
         } catch (\DomainException $e) {
             return Json::error($response, 'period_locked', $e->getMessage(), 409);
         }

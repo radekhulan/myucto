@@ -25696,11 +25696,12 @@
       "in_order": "The numbers already follow the chosen date.",
       "changes_count": "Numbers of {count} documents will change.",
       "kept_title": "Numbers kept ({count})",
-      "kept_hint": "Manually entered and foreign numbers, numbers of this month on documents dated in another month, and documents the move would take into a period after closing or locked to date.",
+      "kept_hint": "Manually entered and foreign numbers, numbers of this month on documents dated in another month, and documents the move would take into a period after closing or locked to date. Documents from their own number series are renumbered by the number series mode.",
       "blocked_title": "This month cannot be renumbered",
       "blocked_hint": "Document numbers do not change after closing. These documents are in a closed or locked period:",
       "reason": {
         "number_outside_period": "The number is outside the series period for the chosen date.",
+        "native_series": "number from its own number series, renumbered by the number series mode",
         "year_closed": "year-end closing finished",
         "period_closing": "closing in progress",
         "period_closed": "closed period",
@@ -25755,7 +25756,14 @@
       "col_note": "Note",
       "moved_from": "number from {period}, moves to this month",
       "in_order_agenda": "The numbers already follow the dates.",
-      "kept_hint_agenda": "Manually entered, taken over or handed-out numbers are not renumbered."
+      "kept_hint_agenda": "Manually entered, taken over or handed-out numbers are not renumbered.",
+      "intro_series": "Renumbering by number series takes the numbers the documents of the chosen period hold in each number series and hands them out again by the chosen date (issue, receipt or tax point). Gaps in the series stay and the series counter does not change. Numbers from another month and manually entered numbers stay unchanged.",
+      "basis_hint_series": "The number series mode does not save the chosen date to the company settings, new documents keep being numbered by the setting “Number received documents by date”.",
+      "kept_hint_series": "Manually entered and external numbers, numbers from another month and documents in a closed or locked period.",
+      "native_series_hint": "Some documents have a number from their own number series. The default renumbering keeps them unchanged, you can renumber them in the number series mode.",
+      "switch_to_series": "Switch to number series",
+      "stale_plan": "The documents changed since the preview was loaded, so nothing was renumbered. Load a new preview and check it.",
+      "stale_reload": "Load new preview"
     },
     "extraction_review": {
       "title": "Review extracted documents",

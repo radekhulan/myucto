@@ -10,6 +10,8 @@ const m = vi.hoisted(() => ({
   listRegisters: vi.fn(),
   numberSeriesOptions: vi.fn(),
   replace: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
   writable: new Set<string>(),
   query: {} as Record<string, string>,
   mode: 'double_entry',
@@ -23,8 +25,11 @@ vi.mock('@/api/renumber', () => ({
 }))
 vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: m.listRegisters } }))
 vi.mock('@/api/numberSeries', () => ({ numberSeriesApi: { options: m.numberSeriesOptions } }))
-vi.mock('@/api/errors', () => ({ apiErrorMessage: () => 'chyba' }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/api/errors', () => ({
+  apiErrorMessage: () => 'chyba',
+  apiErrorCode: (e: any) => e?.response?.data?.error?.code ?? '',
+}))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.toastSuccess, error: m.toastError }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
@@ -241,5 +246,77 @@ describe('Renumber', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="renumber-col-note"]').exists()).toBe(false)
+  })
+
+  it('texty úvodu, data a ponechaných čísel odpovídají režimu podle číselných řad', async () => {
+    m.writable = new Set(['purchase_invoices'])
+    m.purchasePreview.mockResolvedValue(receivedPlan())
+    const wrapper = mount(Renumber)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="renumber-intro"]').text()).toBe('purchase_invoice.renumber.intro')
+    expect(wrapper.find('[data-test="renumber-kept"]').text()).toContain('purchase_invoice.renumber.kept_hint')
+    expect(wrapper.find('[data-test="renumber-kept"]').text()).not.toContain('kept_hint_series')
+
+    await wrapper.get('[data-test="renumber-series"]').setValue('all')
+    await flushPromises()
+    expect(wrapper.find('[data-test="renumber-intro"]').text()).toBe('purchase_invoice.renumber.intro_series')
+    expect(wrapper.find('[data-test="renumber-basis-hint"]').text()).toBe('purchase_invoice.renumber.basis_hint_series')
+    expect(wrapper.find('[data-test="renumber-kept"]').text()).toContain('purchase_invoice.renumber.kept_hint_series')
+  })
+
+  it('výchozí režim vysvětlí ponechané doklady vlastních řad a nabídne přepnutí na číselné řady', async () => {
+    m.writable = new Set(['purchase_invoices'])
+    const plan = receivedPlan()
+    plan.kept = [purchaseRow(5, 'D-99-001', { reason: 'native_series' })]
+    m.purchasePreview.mockResolvedValue(plan)
+    const wrapper = mount(Renumber)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="renumber-native-hint"]').text()).toContain('purchase_invoice.renumber.native_series_hint')
+    await wrapper.find('[data-test="renumber-kept"] button').trigger('click')
+    expect(wrapper.find('[data-test="renumber-kept-reason-5"]').text()).toBe('purchase_invoice.renumber.reason.native_series')
+
+    await wrapper.get('[data-test="renumber-switch-series"]').trigger('click')
+    await flushPromises()
+    expect(m.purchasePreview).toHaveBeenLastCalledWith(expect.any(String), 'received', {
+      period_to: expect.any(String), number_series_id: undefined,
+    })
+    expect(wrapper.find('[data-test="renumber-native-hint"]').exists()).toBe(false)
+  })
+
+  it('zastaralý náhled nehlásí jako chybu, zablokuje přečíslování a nabídne nový náhled', async () => {
+    m.writable = new Set(['purchase_invoices'])
+    m.purchasePreview.mockResolvedValue({ ...receivedPlan(), hash: 'h1' })
+    m.purchaseRenumber.mockRejectedValue({ response: { status: 409, data: { error: { code: 'renumber_plan_stale' } } } })
+    const wrapper = mount(Renumber)
+    await flushPromises()
+    const calls = m.purchasePreview.mock.calls.length
+
+    await wrapper.find('[data-test="renumber-run"]').trigger('click')
+    await flushPromises()
+    expect(m.toastError).not.toHaveBeenCalled()
+    expect(m.purchasePreview).toHaveBeenCalledTimes(calls)
+    expect(wrapper.find('[data-test="renumber-stale"]').text()).toContain('purchase_invoice.renumber.stale_plan')
+    expect(wrapper.find('[data-test="renumber-run"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-test="renumber-stale-reload"]').trigger('click')
+    await flushPromises()
+    expect(m.purchasePreview).toHaveBeenCalledTimes(calls + 1)
+    expect(wrapper.find('[data-test="renumber-stale"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="renumber-run"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('jiná chyba přečíslování zůstane chybou a náhled se načte znovu', async () => {
+    m.writable = new Set(['purchase_invoices'])
+    m.purchasePreview.mockResolvedValue({ ...receivedPlan(), hash: 'h1' })
+    m.purchaseRenumber.mockRejectedValue({ response: { status: 409, data: { error: { code: 'period_locked' } } } })
+    const wrapper = mount(Renumber)
+    await flushPromises()
+
+    await wrapper.find('[data-test="renumber-run"]').trigger('click')
+    await flushPromises()
+    expect(m.toastError).toHaveBeenCalledWith('chyba')
+    expect(wrapper.find('[data-test="renumber-stale"]').exists()).toBe(false)
   })
 })

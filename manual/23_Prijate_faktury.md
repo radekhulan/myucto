@@ -892,7 +892,18 @@ doklady v pořadí podle data vystavení. Doklady očíslované v jiném pořad�
    současným a novým číslem každého dokladu.
 3. Klikněte na **Přečíslovat** a potvrďte. Ve výchozím měsíčním režimu se zvolené datum uloží do nastavení firmy, takže podle něj dostávají číslo i nově přijaté doklady.
 
-Při výběru řady nebo rozsahu se mezi doklady přerozdělí jejich stávající čísla uvnitř období, ve kterém má řada vlastní počítadlo. Doklady se stejným datem drží své dosavadní pořadí podle čísla. Pokud se doklady od načtení náhledu změnily, aplikace načte nový náhled k potvrzení.
+Stránka má dva režimy a úvodní text nad náhledem vždy popisuje ten, který je zvolený:
+
+- **Výchozí režim** (pole **Číselná řada** na výchozí volbě a bez **Do měsíce**) čísluje automaticky očíslované
+  doklady měsíce v převzatých měsíčních řadách znovu od 1 a zvolené datum uloží do nastavení firmy. Doklady
+  s číslem z vlastní číselné řady (založené v `Nastavení → Číselné řady`) nemění. Náhled je uvede mezi ponechanými
+  čísly s důvodem „číslo z vlastní číselné řady“ a nabídne tlačítko **Přepnout na číselné řady**.
+- **Režim podle číselných řad** (vybraná řada, volba všech řad nebo rozsah měsíců) přerozdělí mezi doklady jejich
+  stávající čísla uvnitř období, ve kterém má řada vlastní počítadlo. Mezery v řadě zůstanou a počítadlo řady se
+  nemění. Doklady se stejným datem drží své dosavadní pořadí podle čísla. Zvolené datum se do nastavení firmy neukládá.
+
+Pokud se doklady od načtení náhledu změnily, přečíslování neproběhne. Aplikace to oznámí nad náhledem
+a tlačítkem **Načíst nový náhled** načte aktuální stav ke kontrole a novému potvrzení.
 
 Ve sloupci **Poznámka** uvidíte také shodu čísla dodavatele, DIČ a DUZP s archivovaným podaným kontrolním hlášením. U souhrnného oddílu aplikace upozorní na podané hlášení za dané období. Přepisuje se interní číslo, číslo dodavatele v podání zůstává stejné.
 
@@ -911,7 +922,8 @@ si číslo nechá („číslo tohoto měsíce, zvolené datum leží v jiném m�
 přesune přečíslování toho měsíce.
 
 Ručně zadaná a cizí čísla zůstanou beze změny a nová čísla je přeskočí. Interní číslo se přepíše i
-v účetním deníku (číslo dokladu a popis zápisu, včetně storna) a v popisu příjemky. Do kontrolního hlášení jde číslo
+v účetním deníku (číslo dokladu a popis zápisu, včetně storna, a text řádku bankovní úhrady, například „Úhrada FP …“)
+a v popisu příjemky. Do kontrolního hlášení jde číslo
 dodavatele, takže přečíslování na daně vliv nemá. Po uzávěrce se čísla nemění: měsíc v uzavřeném nebo právě
 uzavíraném účetním období, v roce s dokončenou roční uzávěrkou daňové evidence nebo v období uzamčeném k datu
 přečíslovat nejde. Přečíslování je vyhrazené účetní, klient ho nevidí.

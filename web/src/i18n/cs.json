@@ -25696,11 +25696,12 @@
       "in_order": "Čísla už odpovídají pořadí podle zvoleného data.",
       "changes_count": "Změní se čísla {count} dokladů.",
       "kept_title": "Ponechaná čísla ({count})",
-      "kept_hint": "Ručně zadaná a cizí čísla, čísla tohoto měsíce u dokladů s datem v jiném měsíci a doklady, které by přesun dostal do období po uzávěrce nebo uzamčeného.",
+      "kept_hint": "Ručně zadaná a cizí čísla, čísla tohoto měsíce u dokladů s datem v jiném měsíci a doklady, které by přesun dostal do období po uzávěrce nebo uzamčeného. Doklady z vlastní číselné řady přečísluje režim podle číselných řad.",
       "blocked_title": "Měsíc nelze přečíslovat",
       "blocked_hint": "Po uzávěrce se čísla dokladů nemění. Tyto doklady leží v uzavřeném nebo uzamčeném období:",
       "reason": {
         "number_outside_period": "Číslo je mimo období řady podle zvoleného data.",
+        "native_series": "číslo z vlastní číselné řady, přečísluje ho režim podle číselných řad",
         "year_closed": "roční uzávěrka dokončena",
         "period_closing": "probíhá uzávěrka",
         "period_closed": "uzavřené období",
@@ -25755,7 +25756,14 @@
       "col_note": "Poznámka",
       "moved_from": "číslo z {period}, přesune se do tohoto měsíce",
       "in_order_agenda": "Čísla už odpovídají pořadí podle data.",
-      "kept_hint_agenda": "Ručně zadaná, převzatá nebo předaná čísla, přečíslování se jich netýká."
+      "kept_hint_agenda": "Ručně zadaná, převzatá nebo předaná čísla, přečíslování se jich netýká.",
+      "intro_series": "Přečíslování podle číselných řad vezme čísla, která doklady zvoleného období v každé číselné řadě mají, a rozdá je znovu podle zvoleného data (vystavení, přijetí nebo DUZP). Mezery v řadě zůstanou, počítadlo řady se nemění. Čísla z jiného měsíce a ručně zadaná čísla zůstanou beze změny.",
+      "basis_hint_series": "Režim podle číselných řad zvolené datum do nastavení firmy neukládá, nové doklady se dál číslují podle nastavení „Číslovat přijaté doklady podle data“.",
+      "kept_hint_series": "Ručně zadaná a cizí čísla, čísla z jiného měsíce a doklady v období po uzávěrce nebo uzamčeném.",
+      "native_series_hint": "Některé doklady mají číslo z vlastní číselné řady. Výchozí přečíslování je ponechá beze změny, přečíslovat je můžete v režimu podle číselných řad.",
+      "switch_to_series": "Přepnout na číselné řady",
+      "stale_plan": "Od načtení náhledu se doklady změnily, takže přečíslování neproběhlo. Načtěte nový náhled a zkontrolujte ho.",
+      "stale_reload": "Načíst nový náhled"
     },
     "extraction_review": {
       "title": "Kontrola vytěžených dokladů",

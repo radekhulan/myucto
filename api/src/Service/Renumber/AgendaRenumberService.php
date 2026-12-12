@@ -149,10 +149,10 @@ abstract class AgendaRenumberService
         try {
             $plan = $this->plan($supplierId, $period, $scope, true);
             if (!empty($plan['scope']['internal_receipts']) && !isset($scope['plan_hash'])) {
-                throw new \DomainException('Přečíslování interních příjmů vyžaduje potvrzený náhled.');
+                throw new RenumberPlanStaleException('Přečíslování interních příjmů vyžaduje potvrzený náhled.');
             }
             if (isset($scope['plan_hash']) && $scope['plan_hash'] !== $plan['plan_hash']) {
-                throw new \DomainException('Náhled přečíslování se změnil. Před potvrzením jej načtěte znovu.');
+                throw new RenumberPlanStaleException();
             }
             if ($plan['blocked'] !== []) {
                 throw new \DomainException('Období obsahuje uzavřený nebo uzamčený doklad a nelze je přečíslovat.');

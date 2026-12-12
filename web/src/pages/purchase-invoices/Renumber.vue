@@ -6,12 +6,12 @@ import { purchaseInvoicesApi, type PurchaseRenumberBasis, type PurchaseRenumberP
 import { renumberApi, type AgendaRenumberPlan, type RenumberAgenda, type RenumberSelection } from '@/api/renumber'
 import { numberSeriesApi, type NumberSeriesKind, type NumberSeriesOption, type NumberSeriesScope } from '@/api/numberSeries'
 import { cashApi, type CashRegister } from '@/api/cash'
-import { apiErrorMessage } from '@/api/errors'
+import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { formatDate } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
-import { ICONS, btnFilled, disabledTitle } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline, disabledTitle } from '@/components/ui/buttonStyles'
 import { numberSeriesLabel } from '@/utils/numberSeries'
 
 /**
@@ -120,9 +120,19 @@ const registers = ref<CashRegister[]>([])
 const registerId = ref<number | null>(null)
 const registersLoaded = ref(false)
 
+/** Server odmítl potvrzení, protože se náhled mezitím změnil; přečíslovat jde až po novém náhledu. */
+const stalePlan = ref(false)
 const moves = computed(() => (plan.value?.changes ?? []).filter(c => c.changed))
-const canRun = computed(() => !!plan.value && moves.value.length > 0 && plan.value.blocked.length === 0 && !auth.isClientRole)
+const canRun = computed(() => !!plan.value && !stalePlan.value && moves.value.length > 0 && plan.value.blocked.length === 0 && !auth.isClientRole)
 const isPurchase = computed(() => agenda.value === 'purchase')
+/**
+ * Přijaté doklady mají dva algoritmy (viz RenumberPurchaseInvoicesAction): výchozí přečíslování
+ * jednoho měsíce a přečíslování podle řad, které server zvolí, jakmile je zadaný konec období
+ * nebo číselná řada (stejná podmínka jako `selection()`). Texty pravidel se řídí aktivním režimem.
+ */
+const purchaseSeriesMode = computed(() => isPurchase.value && (!!periodTo.value || seriesSelection.value !== null))
+const hasNativeKept = computed(() => isPurchase.value && !purchaseSeriesMode.value
+  && (plan.value?.kept ?? []).some(k => k.reason === 'native_series'))
 const showKind = computed(() => agenda.value === 'purchase' || agenda.value === 'cash')
 const agendaGroup = computed(() => agenda.value === 'other_receivable' || agenda.value === 'other_payable' ? 'other' : agenda.value)
 const canSelectSeries = computed(() => isPurchase.value || agenda.value === 'cash' || agenda.value === 'internal')
@@ -241,6 +251,7 @@ async function fetchPlan(): Promise<ViewPlan | null> {
 let seq = 0
 async function load(): Promise<void> {
   const mine = ++seq
+  stalePlan.value = false
   plan.value = null
   loading.value = false
   if (!validRange.value || !tabs.value.length) return
@@ -274,6 +285,10 @@ async function run(): Promise<void> {
     toast.success(t('purchase_invoice.renumber.done', { count: result.renumbered }))
     plan.value = await fetchPlan()
   } catch (e) {
+    if (apiErrorCode(e) === 'renumber_plan_stale') {
+      stalePlan.value = true
+      return
+    }
     toast.error(apiErrorMessage(e))
     void load()
   } finally {
@@ -372,8 +387,9 @@ watch([period, periodTo, agenda, registerId, seriesSelection, internalReceipts],
       <details class="border-t border-neutral-200 pt-2 text-sm text-neutral-600">
         <summary class="w-fit cursor-pointer py-1 font-medium">{{ t('purchase_invoice.renumber.rules') }}</summary>
         <div class="mt-1 max-w-prose space-y-2">
-          <p data-test="renumber-intro">{{ isPurchase ? t('purchase_invoice.renumber.intro') : t(`purchase_invoice.renumber.agenda_intro.${agenda}`) }}</p>
-          <p v-if="isPurchase" data-test="renumber-basis-hint">{{ t('purchase_invoice.renumber.basis_hint') }}</p>
+          <p data-test="renumber-intro">{{ purchaseSeriesMode ? t('purchase_invoice.renumber.intro_series')
+            : isPurchase ? t('purchase_invoice.renumber.intro') : t(`purchase_invoice.renumber.agenda_intro.${agenda}`) }}</p>
+          <p v-if="isPurchase" data-test="renumber-basis-hint">{{ purchaseSeriesMode ? t('purchase_invoice.renumber.basis_hint_series') : t('purchase_invoice.renumber.basis_hint') }}</p>
           <p>{{ isPurchase ? t('purchase_invoice.renumber.tax_note') : t(`purchase_invoice.renumber.agenda_note.${agendaGroup}`) }}</p>
           <p>{{ t('purchase_invoice.renumber.not_offered') }}</p>
         </div>
@@ -387,6 +403,25 @@ watch([period, periodTo, agenda, registerId, seriesSelection, internalReceipts],
     <div v-if="loading && !plan" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
     <template v-else-if="plan">
+      <div v-if="stalePlan" class="mb-4 p-3 rounded-md border border-warning-500/40 bg-warning-50 text-sm text-warning-700 flex flex-wrap items-center justify-between gap-3"
+        role="status" data-test="renumber-stale">
+        <p class="max-w-prose">{{ t('purchase_invoice.renumber.stale_plan') }}</p>
+        <button type="button" :class="btnOutline('warning')" class="whitespace-nowrap" data-test="renumber-stale-reload" @click="load()">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
+          {{ t('purchase_invoice.renumber.stale_reload') }}
+        </button>
+      </div>
+
+      <div v-if="hasNativeKept" class="mb-4 p-3 rounded-md border border-neutral-200 bg-neutral-50 text-sm text-neutral-700 flex flex-wrap items-center justify-between gap-3"
+        data-test="renumber-native-hint">
+        <p class="max-w-prose">{{ t('purchase_invoice.renumber.native_series_hint') }}</p>
+        <button type="button" :class="btnOutline('primary')" class="whitespace-nowrap" data-test="renumber-switch-series"
+          :disabled="running" @click="seriesSelection = 'all'">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.swap" /></svg>
+          {{ t('purchase_invoice.renumber.switch_to_series') }}
+        </button>
+      </div>
+
       <div v-if="plan.blocked.length" class="mb-4 p-3 rounded-md border border-danger-500/40 bg-danger-50 text-sm text-danger-700" data-test="renumber-blocked">
         <p class="font-medium">{{ t('purchase_invoice.renumber.blocked_title') }}</p>
         <p class="mt-1">{{ t('purchase_invoice.renumber.blocked_hint') }}</p>
@@ -466,7 +501,8 @@ watch([period, periodTo, agenda, registerId, seriesSelection, internalReceipts],
           :aria-expanded="keptOpen" @click="keptOpen = !keptOpen">
           <span>
             <span class="block text-sm font-medium text-neutral-700">{{ t('purchase_invoice.renumber.kept_title', { count: plan.kept.length }) }}</span>
-            <span class="block text-xs text-neutral-500">{{ isPurchase ? t('purchase_invoice.renumber.kept_hint') : t('purchase_invoice.renumber.kept_hint_agenda') }}</span>
+            <span class="block text-xs text-neutral-500">{{ purchaseSeriesMode ? t('purchase_invoice.renumber.kept_hint_series')
+              : isPurchase ? t('purchase_invoice.renumber.kept_hint') : t('purchase_invoice.renumber.kept_hint_agenda') }}</span>
           </span>
           <svg class="w-4 h-4 text-neutral-400 transition-transform shrink-0" :class="keptOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
         </button>

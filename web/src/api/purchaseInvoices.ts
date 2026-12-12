@@ -970,7 +970,7 @@ export interface PurchaseRenumberRow {
   /** Období (YYYYMM, u roční řady YYYY) automatického čísla jiného měsíce, které doklad opouští. */
   from_period?: string | null
   reason?: 'year_closed' | 'period_closed' | 'period_closing' | 'date_locked' | 'manual_number' | 'date_other_month'
-    | 'document_locked' | 'number_month_locked' | 'month_locked'
+    | 'document_locked' | 'number_month_locked' | 'month_locked' | 'native_series' | 'number_outside_period'
 }
 
 /** Datum pro číslování přijatých dokladů (nastavení firmy i přečíslování): vystavení, přijetí, DUZP. */
