@@ -265,8 +265,9 @@ final class J6NonprofitTaxAction
     /**
      * Řádky deníku, které server přijme jako `facts.receipt.line_id` u řádku podkladu `source_id` (zúčtování z fondu,
      * úbytek fondu): výběr místo číselného pole v editoru rozhodnutí. Rozhodují kontroly potvrzení (strážce volby
-     * daru) nad potvrzenou historií a řádky konceptu téhož přijetí. Volitelné `title`, `claim_exemption` a `asset_purpose`
-     * jsou rozhodnutí editoru; chybějící se převezmou z rozhodnutí přijetí. Kurzor je vázaný na koncept a jeho revizi
+     * daru) nad potvrzenou historií a řádky konceptu téhož přijetí. Volitelné `title`, `claim_exemption`, `asset_purpose`
+     * a `receipt_regime` (`facts.receipt.regime`, {@see NonprofitTaxRules::RECEIPT_TEST_REGIMES}) jsou rozhodnutí editoru;
+     * chybějící titul a fakta se převezmou z rozhodnutí přijetí. Kurzor je vázaný na koncept a jeho revizi
      * (jiná revize 409) a na řádek s fakty (jiný filtr 400).
      */
     public function receiptCandidates(Request $request, Response $response, array $args): Response
@@ -282,6 +283,12 @@ final class J6NonprofitTaxAction
             foreach (['claim_exemption', 'asset_purpose'] as $key) {
                 $value = $this->filter($query, $key, '/^(true|false)$/D');
                 if ($value !== null) $facts[$key] = $value === 'true';
+            }
+            // Výsledek ročního testu roku přijetí (`facts.receipt.regime`): strážce ho porovná jako při potvrzení.
+            $regime = $this->filter($query, 'receipt_regime', '/^[a-z_]{1,32}$/D');
+            if ($regime !== null) {
+                if (!in_array($regime, NonprofitTaxRules::RECEIPT_TEST_REGIMES, true)) throw new \InvalidArgumentException('Filter is invalid.');
+                $facts['receipt'] = ['regime' => $regime];
             }
             $limit = $this->limit($request, 100);
             $binding = $this->binding($request, $draft, 'draft', 'receipt_candidates', $limit)

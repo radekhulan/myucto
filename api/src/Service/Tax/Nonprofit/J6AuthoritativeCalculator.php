@@ -257,6 +257,13 @@ final class J6AuthoritativeCalculator
 
             // Zúčtování, jehož přijetí je v tomto posouzení v ročním testu: výsledek se převezme po testu a krácení nákladu
             // (pokud test vyjde mimo předmět daně) se uplatní až potom jako u čerpání v testu, test tedy neovlivní.
+            // Jedno pravidlo pro oba roky přijetí: roční test (§ 18a odst. 1 písm. a), odst. 3 ZDP) porovnává příjmy činnosti
+            // s výdaji vynaloženými „podle tohoto zákona“, takže náklad hrazený darem mimo předmět daně se krátí před testem
+            // vždy, když je režim daru známý nezávisle na tomto testu (přijetí v potvrzeném dřívějším roce, osvobozený dar).
+            // Režim přijetí v tomto posouzení je teprve výsledkem testu: test nemůže záviset na vlastním výsledku (krácení
+            // předem nemusí mít řešení, J6FundGiftReceiptTest::testFundedCostOfSameYearGiftIsReducedAfterTheAnnualTest…),
+            // proto se krácení uplatní po testu. Uvedený `receipt.regime` je jen tvrzení o výsledku testu, ověří se proti
+            // němu (takeOverReceiptTest) a pořadí nemění, takže uvedený i neuvedený dávají týž výsledek.
             foreach ($releaseTests as $releaseId => $test) {
                 if (!isset($pendingReceipts[$test['receipt']])) {
                     unset($releaseTests[$releaseId]);
@@ -529,16 +536,12 @@ final class J6AuthoritativeCalculator
     }
 
     /**
-     * Uznatelná část nákladu hrazeného z osvobozeného daru čerpaného z fondu (§ 25 odst. 1 písm. i)):
-     * nejvýše částka nákladu bez čerpání, rozhodnutí účetního se jen zmenší.
-     */
-    /**
      * Odkaz zúčtování neosvobozeného daru mimo majetek na přijetí (výsledek ročního testu roku přijetí, `receipt.regime`):
      * přijetí a uvedený výsledek, nebo null u jiného řádku. Storno zúčtování z dřívějšího roku přebírá výsledek roku zúčtování.
      *
      * @return ?array{receipt:string, declared:?string}
      */
-    private static function receiptTestReference(array $source, array $decision): ?array
+    public static function receiptTestReference(array $source, array $decision): ?array
     {
         $facts = NonprofitTaxDecisionFields::normalize($decision)['facts'] ?? null;
         $release = $source['fund_release'] ?? null;
@@ -611,6 +614,10 @@ final class J6AuthoritativeCalculator
         }
     }
 
+    /**
+     * Uznatelná část nákladu hrazeného z osvobozeného daru čerpaného z fondu (§ 25 odst. 1 písm. i)):
+     * nejvýše částka nákladu bez čerpání, rozhodnutí účetního se jen zmenší.
+     */
     private static function exemptFundedCost(array $row, int $funded): array
     {
         $amount = $row['amount_cents'];
@@ -770,6 +777,28 @@ final class J6AuthoritativeCalculator
      *
      * @return array{classification: array, deductible_cents: int}
      */
+    /**
+     * Zařazení řádku před ročním testem činnosti, jak ho vidí výpočet ({@see calculate()}): zúčtování neosvobozeného daru
+     * mimo majetek ({@see receiptTestReference()}), jehož přijetí je v tomtéž posouzení v ročním testu (`pending`), převezme
+     * výsledek testu ({@see takeOverReceiptTest()}), před testem je tedy také v testu, ať výsledek uvádí, nebo ne.
+     * Pro náhled obnovy konceptu (J6DraftRestorePlanner), který test nepočítá.
+     *
+     * @param ?array{0: array<string,mixed>, 1: array<string,mixed>} $receipt řádek podkladu a rozhodnutí přijetí v tomtéž konceptu
+     */
+    public static function classifyDecisionBeforeTest(array $source, array $decision, string $profile, bool $manual, string $assertedProfile, ?array $receipt): array
+    {
+        $classified = self::classifyDecision($source, $decision, $profile, $manual, $assertedProfile);
+        if ($receipt === null || self::receiptTestReference($source, $decision) === null) return $classified;
+        try {
+            $regime = self::classifyDecision($receipt[0], $receipt[1], $profile, $manual, $assertedProfile)['classification']['regime'];
+        } catch (NonprofitTaxAssessmentException) {
+            return $classified;
+        }
+        if ($regime !== 'pending') return $classified;
+        $classified['classification'] = ['regime' => 'pending', 'method' => 'annual_activity_test', 'legal_basis' => 'zdp_18a_1a_3_19b_3'];
+        return $classified;
+    }
+
     public static function classifyDecision(array $source, array $decision, string $profile, bool $manual, string $assertedProfile): array
     {
         $amount = $source['amount_cents'] ?? null;

@@ -161,13 +161,16 @@ final readonly class J6DraftRestorePlanner
                 LEFT JOIN {new_rows} n ON n.source_id=d.source_id
                 WHERE d.supplier_id=? AND d.draft_id=? AND d.source_id>? ORDER BY d.source_id LIMIT 500", [$supplierId, $draftId, $after]);
             $classes = $proposals = $blocking = [];
+            $receipts = $this->receipts($store, $supplierId, $draftId, $rows);
             foreach ($rows as $row) {
                 $after = (string) $row['source_id'];
                 $payload = json_decode((string) $row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
                 $current = $row['new_row'] === null ? null : json_decode((string) $row['new_row'], true, flags: JSON_THROW_ON_ERROR);
                 $previous = $row['old_row'] === null ? null : json_decode((string) $row['old_row'], true, flags: JSON_THROW_ON_ERROR);
                 $summary = self::summary($current ?? $previous);
-                [$class, $carry, $detail] = $this->classify($row, $payload, $current, $oldKnown, $postureChanged, $old, $new);
+                $reference = $current === null ? null : J6AuthoritativeCalculator::receiptTestReference($current, $payload);
+                $receipt = $reference === null ? null : ($receipts[$reference['receipt']] ?? null);
+                [$class, $carry, $detail] = $this->classify($row, $payload, $current, $oldKnown, $postureChanged, $old, $new, $receipt);
                 $detail['row'] = $summary;
                 $detail['title'] = $payload['title'] ?? null;
                 $carryJson = $carry === null ? null : NonprofitTaxRules::canonicalJson($carry);
@@ -190,7 +193,8 @@ final readonly class J6DraftRestorePlanner
     }
 
     /** @return array{0: string, 1: ?array, 2: array} třída, přenášený payload (null = odebrat), podrobnosti */
-    private function classify(array $row, array $payload, ?array $current, bool $oldKnown, bool $postureChanged, array $old, array $new): array
+    private function classify(array $row, array $payload, ?array $current, bool $oldKnown, bool $postureChanged, array $old, array $new,
+        ?array $receipt = null): array
     {
         if ($current === null) return ['vanished', null, []];
         if (!$oldKnown || $row['old_hash'] === null) return ['unverified', null, []];
@@ -201,25 +205,63 @@ final readonly class J6DraftRestorePlanner
             // Volby se nepřenesou samy; náhled obnovy ale ukáže, zda by původní rozhodnutí cílové postavení
             // připustilo a s jakým výsledkem (např. titul SVJ po změně postavení).
             return ['review', $split['facts'] === [] ? null : $split['facts'], ['review_fields' => $split['review'],
-                'before' => self::result($current, $payload, $old), 'after' => self::result($current, $payload, $new)]];
+                'before' => self::result($current, $payload, $old, $receipt), 'after' => self::result($current, $payload, $new, $receipt)]];
         }
-        $before = self::result($current, $payload, $old);
-        $after = self::result($current, $payload, $new);
+        $before = self::result($current, $payload, $old, $receipt);
+        $after = self::result($current, $payload, $new, $receipt);
         if (isset($after['error'])) return ['invalid', null, ['message' => $after['error']]];
         $detail = ['before' => $before, 'after' => $after];
         return [$before === $after ? 'carried' : 'carried_result_changed', $payload, $before === $after ? [] : $detail];
     }
 
-    /** Výsledek řádku podle pravidel výpočtu (SSOT), nebo chyba pravidel. */
-    private static function result(array $source, array $decision, array $posture): array
+    /**
+     * Výsledek řádku podle pravidel výpočtu (SSOT), nebo chyba pravidel. Zúčtování daru převezme výsledek ročního testu
+     * přijetí v témže konceptu jako výpočet ({@see J6AuthoritativeCalculator::classifyDecisionBeforeTest()}).
+     *
+     * @param ?array{0: array<string,mixed>, 1: array<string,mixed>} $receipt řádek podkladu a rozhodnutí přijetí v konceptu
+     */
+    private static function result(array $source, array $decision, array $posture, ?array $receipt = null): array
     {
         try {
-            $classified = J6AuthoritativeCalculator::classifyDecision($source, $decision, $posture['profile'], $posture['manual'], $posture['asserted']);
+            $classified = J6AuthoritativeCalculator::classifyDecisionBeforeTest($source, $decision, $posture['profile'], $posture['manual'],
+                $posture['asserted'], $receipt);
             return ['regime' => $classified['classification']['regime'], 'method' => $classified['classification']['method'],
                 'deductible_cents' => $classified['deductible_cents']];
         } catch (NonprofitTaxAssessmentException $error) {
             return ['error' => $error->getMessage()];
         }
+    }
+
+    /**
+     * Přijetí, na která odkazují zúčtování dávky rozhodnutí ({@see J6AuthoritativeCalculator::receiptTestReference()}):
+     * řádek podkladu (nový, jinak ze starého snímku) a rozhodnutí v konceptu, jedním dotazem pro dávku.
+     *
+     * @param list<array<string,mixed>> $rows dávka rozhodnutí (nejvýše 500)
+     * @return array<string, array{0: array<string,mixed>, 1: array<string,mixed>}> `line:<id>` => [řádek, rozhodnutí]
+     */
+    private function receipts(J6RestoreStore $store, int $supplierId, int $draftId, array $rows): array
+    {
+        $ids = [];
+        foreach ($rows as $row) {
+            if ($row['new_row'] === null) continue;
+            $reference = J6AuthoritativeCalculator::receiptTestReference(json_decode((string) $row['new_row'], true, flags: JSON_THROW_ON_ERROR),
+                json_decode((string) $row['payload_json'], true, flags: JSON_THROW_ON_ERROR));
+            if ($reference !== null) $ids[$reference['receipt']] = true;
+        }
+        if ($ids === []) return [];
+        $found = $store->rows("SELECT d.source_id,d.payload_json,COALESCE(n.row_json,o.row_json) AS row_json
+            FROM nonprofit_tax_draft_decisions d
+            LEFT JOIN {old_rows} o ON o.source_id=d.source_id
+            LEFT JOIN {new_rows} n ON n.source_id=d.source_id
+            WHERE d.supplier_id=? AND d.draft_id=? AND d.source_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')',
+            [$supplierId, $draftId, ...array_map('strval', array_keys($ids))]);
+        $out = [];
+        foreach ($found as $receipt) {
+            if ($receipt['row_json'] === null) continue;
+            $out[(string) $receipt['source_id']] = [json_decode((string) $receipt['row_json'], true, flags: JSON_THROW_ON_ERROR),
+                json_decode((string) $receipt['payload_json'], true, flags: JSON_THROW_ON_ERROR)];
+        }
+        return $out;
     }
 
     private static function summary(?array $row): ?array

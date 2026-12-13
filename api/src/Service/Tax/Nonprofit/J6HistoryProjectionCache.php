@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit;
 
 use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationPageHasher;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 
 /**
  * Řádky potvrzené revize ve tvaru strážce volby daru ({@see NonprofitGiftElectionGuard::rowsOf()}) pro nabídku
@@ -61,12 +62,30 @@ final class J6HistoryProjectionCache
             throw new \InvalidArgumentException('J6 history projection identity is invalid.');
         }
         // Otisk kódu převodu řádků (strážce a projekce): nové vydání s jiným převodem starou položku nečte.
-        $this->codeHash ??= hash('sha256', (string) @file_get_contents((new \ReflectionClass(NonprofitGiftElectionGuard::class))->getFileName())
-            . (string) @file_get_contents((new \ReflectionClass(J6FundingProjection::class))->getFileName()));
+        if ($this->codeHash === null) {
+            $dependencies = self::codeIdentity();
+            $code = '';
+            foreach ($dependencies['classes'] as $class) $code .= (string) @file_get_contents((string) (new \ReflectionClass($class))->getFileName());
+            $this->codeHash = hash('sha256', $code . NonprofitTaxRules::canonicalJson($dependencies['constants']));
+        }
         $key = hash('sha256', NonprofitTaxRules::canonicalJson(['supplier_id' => $supplierId, 'revision_id' => $revisionId,
             'manifest_id' => (int) $identity['manifest_id'], 'root_hash' => $identity['root_hash'],
             'schema' => J6CalculationPageHasher::SCHEMA, 'code' => $this->codeHash]));
         return $this->supplierDirectory($supplierId) . DIRECTORY_SEPARATOR . 'rev-' . $revisionId . '-' . $key . '.json';
+    }
+
+    /**
+     * Na čem závisí převod řádků historie ({@see NonprofitGiftElectionGuard::rowsOf()}, electionRow a čtení stránek
+     * výsledku J6FundingProjection): soubory tříd a hodnoty cizích konstant, které převod čte. Převod čte uložené
+     * řádky výsledku, pravidla výpočtu (NonprofitTaxRules, NonprofitTaxDecisionFields) znovu nevolá. Úplnost hlídá
+     * J6HistoryProjectionCacheTest (cizí třídy volané v kódu převodu).
+     *
+     * @return array{classes: list<class-string>, constants: array<string,mixed>}
+     */
+    public static function codeIdentity(): array
+    {
+        return ['classes' => [NonprofitGiftElectionGuard::class, J6FundingProjection::class],
+            'constants' => [NonprofitTaxSnapshotBatchReader::class . '::FUND_RELEASE_ACCOUNT' => NonprofitTaxSnapshotBatchReader::FUND_RELEASE_ACCOUNT]];
     }
 
     /** @return ?list<array<string,mixed>> */

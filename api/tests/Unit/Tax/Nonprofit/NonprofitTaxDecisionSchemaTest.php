@@ -24,6 +24,8 @@ use PHPUnit\Framework\TestCase;
  * - každá dvojice konečného režimu a způsobu, kterou schéma nabízí (`values_by`), jde vyplnit tak, aby prošla, a hodnotu
  *   mimo `values_by` ke zvolené hodnotě řídicího pole pravidla odmítnou; dvojice polí mimo schéma výsledek nezmění,
  * - prázdný řetězec nebo null u neuvedeného pole nejvyšší úrovně (tvar formuláře editoru) je totéž jako pole neuvedené,
+ * - pole s alternativami `when` (výsledek testu roku přijetí `facts.receipt.regime`) je povinné jen v alternativě
+ *   s `required: true` a mimo všechny alternativy pravidla odmítnou, nebo nezmění výsledek,
  * - kohorta je povinná právě tehdy, když druh činnosti má doložené kohorty, a jen tam, kde ji výpočet čte,
  * - nenulová uznatelná část projde právě tehdy, když ji `zero_when` ani nula daná řádkem nezakazuje.
  * Řádek se počítá jako ve výpočtu (J6AuthoritativeCalculator::classifyRow, včetně skupiny činnosti).
@@ -50,7 +52,9 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         // Větev schématu pro řádek určí táž funkce jako validace (NonprofitTaxRules::decisionBranch, decision_kinds v odpovědích).
         $sources = [$base + ['kind' => 'revenue'], $base + ['kind' => 'expense'], $base + ['kind' => 'receipt'], $base + ['kind' => 'fund_decrease'],
             $base + ['kind' => 'revenue', 'fund_release' => ['mode' => 'manual']],
-            $base + ['kind' => 'revenue', 'fund_release' => ['mode' => 'capital', 'receipt_line_id' => 7]]];
+            $base + ['kind' => 'revenue', 'fund_release' => ['mode' => 'capital', 'receipt_line_id' => 7]],
+            // Storno zúčtování z dřívějšího roku: výsledek testu roku zúčtování (`receipt.regime`) povinný u daru na majetek.
+            $base + ['kind' => 'revenue', 'amount_cents' => -self::AMOUNT, 'fund_release' => ['mode' => 'capital', 'receipt_line_id' => 7, 'prior_period_reversal' => true]]];
         foreach (array_keys(NonprofitTaxRules::SVJ_OWNER_TITLES) as $legal) {
             $sources[] = $base + ['kind' => 'revenue', 'svj_owner_facts' => ['kind' => 'revenue', 'legal_basis' => $legal]];
         }
@@ -84,7 +88,8 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         }
         self::assertNotEmpty($cases);
         foreach ($cases as [$kind, $title, $fields, $source]) {
-            $this->checkTitle("{$profile}/{$asserted}/{$kind}/{$title}" . (isset($source['fund_release']) ? '/' . $source['fund_release']['mode'] : ''),
+            $this->checkTitle("{$profile}/{$asserted}/{$kind}/{$title}" . (isset($source['fund_release']) ? '/' . $source['fund_release']['mode']
+                . (($source['fund_release']['prior_period_reversal'] ?? false) ? '/storno' : '') : ''),
                 $source, $title, $fields, $profile, $manual, $asserted);
         }
     }
@@ -94,7 +99,8 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         foreach (self::postures() as [$profile, $manual, $asserted]) {
             foreach (NonprofitTaxDecisionSchema::forPosture($profile, $manual, $asserted) as $kind) {
                 foreach ($kind['title_fields'] as $fields) {
-                    foreach ($fields['facts'] as $fact) self::assertArrayHasKey($fact['key'], NonprofitTaxDecisionFields::FACTS);
+                    // Vnořené pole (`receipt.regime`) patří pod fakt `receipt`.
+                    foreach ($fields['facts'] as $fact) self::assertArrayHasKey(explode('.', $fact['key'])[0], NonprofitTaxDecisionFields::FACTS);
                     foreach (array_keys($fields['top']) as $key) self::assertArrayHasKey($key, NonprofitTaxDecisionFields::TOP);
                 }
             }
@@ -144,7 +150,7 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         }
         foreach ($accepted as [$decision, $result]) {
             foreach ($schemaFields as $path => $field) {
-                if (!$field['required'] || !self::active($field, $decision, $source) || !self::has($decision, $path)) continue;
+                if (!self::required($field, $decision, $source) || !self::has($decision, $path)) continue;
                 $without = self::without($decision, $path);
                 $error = self::error($source, $without, $profile, $manual, $asserted);
                 self::assertSame('nonprofit_tax_facts_incomplete', $error, "{$label}: vynechání povinného {$path} pravidla nezastaví (" . json_encode($decision) . ').');
@@ -152,7 +158,7 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
             // Nepovinné pole jde vynechat (jinak by schéma tajilo povinnost); pole, která tím schéma přestane nabízet
             // (`requires` na vynechané pole), editor neposílá.
             foreach ($schemaFields as $path => $field) {
-                if ($field['required'] && self::active($field, $decision, $source) || !self::has($decision, $path)) continue;
+                if (self::required($field, $decision, $source) || !self::has($decision, $path)) continue;
                 self::assertNull(self::error($source, self::prune(self::without($decision, $path), $schemaFields, $source), $profile, $manual, $asserted),
                     "{$label}: nepovinné {$path} pravidla vyžadují (" . json_encode($decision) . ').');
             }
@@ -163,6 +169,15 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                     $extra['facts'][$key] = $probe;
                     $other = self::classify($source, $extra, $profile, $manual, $asserted);
                     self::assertTrue($other === null || $other === $result, "{$label}: pole facts.{$key} mimo schéma mění výsledek.");
+                }
+            }
+            // Výsledek testu roku přijetí tam, kde ho schéma nenabízí (`when` nesplněné nebo jiný řádek): pravidla ho odmítnou,
+            // nebo nezmění výsledek.
+            $regimeField = $schemaFields['facts.receipt.regime'] ?? null;
+            if (self::has($decision, 'facts.receipt') && ($regimeField === null || !self::active($regimeField, $decision, $source))) {
+                foreach (NonprofitTaxRules::RECEIPT_TEST_REGIMES as $probe) {
+                    $other = self::classify($source, self::with($decision, 'facts.receipt.regime', $probe), $profile, $manual, $asserted);
+                    self::assertTrue($other === null || $other === $result, "{$label}: facts.receipt.regime mimo schéma mění výsledek.");
                 }
             }
             foreach (['legal_basis', 'deductible_cents', 'final_regime', 'final_method'] as $key) {
@@ -205,7 +220,8 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                 }
             }
             foreach ($schemaFields as $path => $field) {
-                if (!isset($field['values']) || $field['type'] === 'enum' && !str_starts_with($path, 'top.') || !self::has($decision, $path)) continue;
+                if (!isset($field['values']) || $field['type'] === 'enum' && !str_starts_with($path, 'top.') && $path !== 'facts.receipt.regime'
+                    || !self::has($decision, $path)) continue;
                 foreach (self::outside($field) as $value) {
                     self::assertNull(self::classify($source, self::with($decision, $path, $value), $profile, $manual, $asserted),
                         "{$label}: hodnotu {$path} = " . json_encode($value) . ' mimo schéma pravidla přijmou.');
@@ -242,14 +258,15 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
             $active = self::active($field, $decision, $source);
             if (array_key_exists($path, $choice)) {
                 if ($choice[$path] !== null && !$active) return null;
-                if ($choice[$path] === null && $active && $field['required']) return null;
+                if ($choice[$path] === null && self::required($field, $decision, $source)) return null;
                 continue;
             }
             if (!$active) continue;
             $decision = self::with($decision, $path, match ($field['type']) {
                 'text' => self::EVIDENCE,
                 'cents' => $field['values'][0] ?? ($field['key'] === 'withholding_cents' ? 0 : ($field['key'] === 'deductible_cents' ? 0 : self::AMOUNT)),
-                'receipt' => ['line_id' => 7],
+                // Odkaz na přijetí doplní vnořený výsledek testu, zvolený dřív (`facts.receipt.regime`).
+                'receipt' => ['line_id' => 7] + (self::dig($decision['facts'], 'receipt') ?? []),
             });
         }
         return $decision;
@@ -284,9 +301,30 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         return is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
     }
 
+    /** Pole schéma nabízí: splněné `requires`, u pole s `when` aspoň jedna alternativa. */
     private static function active(array $field, array $decision, array $source): bool
     {
-        foreach ($field['requires'] ?? [] as $key => $value) {
+        if (isset($field['when'])) return self::alternative($field, $decision, $source) !== null;
+        return self::met($field['requires'] ?? [], $decision, $source);
+    }
+
+    /** Pole je povinné: nabízené a `required`, u pole s `when` podle splněné alternativy. */
+    private static function required(array $field, array $decision, array $source): bool
+    {
+        if (isset($field['when'])) return self::alternative($field, $decision, $source)['required'] ?? false;
+        return $field['required'] && self::active($field, $decision, $source);
+    }
+
+    /** První splněná alternativa `when` (alternativy se vzájemně vylučují). */
+    private static function alternative(array $field, array $decision, array $source): ?array
+    {
+        foreach ($field['when'] as $alternative) if (self::met($alternative['requires'], $decision, $source)) return $alternative;
+        return null;
+    }
+
+    private static function met(array $requires, array $decision, array $source): bool
+    {
+        foreach ($requires as $key => $value) {
             $actual = str_starts_with($key, 'source.') ? self::dig($source, substr($key, 7))
                 : (array_key_exists($key, $decision['facts']) ? $decision['facts'][$key] : ($decision[$key] ?? null));
             if ($actual !== $value) return false;
@@ -367,25 +405,39 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
         };
     }
 
+    /** Cesty `facts.<fakt>`, `facts.<fakt>.<vnořené pole>` (`facts.receipt.regime`) a `top.<pole>`. */
     private static function has(array $decision, string $path): bool
     {
         [$where, $key] = explode('.', $path, 2);
-        return $where === 'facts' ? array_key_exists($key, $decision['facts']) : array_key_exists($key, $decision);
+        if ($where !== 'facts') return array_key_exists($key, $decision);
+        [$fact, $nested] = explode('.', $key, 2) + [1 => null];
+        if ($nested === null) return array_key_exists($fact, $decision['facts']);
+        return is_array($decision['facts'][$fact] ?? null) && array_key_exists($nested, $decision['facts'][$fact]);
     }
 
     private static function with(array $decision, string $path, mixed $value): array
     {
         [$where, $key] = explode('.', $path, 2);
-        if ($where === 'facts') $decision['facts'][$key] = $value;
-        else $decision[$key] = $value;
+        if ($where !== 'facts') {
+            $decision[$key] = $value;
+            return $decision;
+        }
+        [$fact, $nested] = explode('.', $key, 2) + [1 => null];
+        if ($nested === null) $decision['facts'][$fact] = $value;
+        else $decision['facts'][$fact] = [$nested => $value] + (is_array($decision['facts'][$fact] ?? null) ? $decision['facts'][$fact] : []);
         return $decision;
     }
 
     private static function without(array $decision, string $path): array
     {
         [$where, $key] = explode('.', $path, 2);
-        if ($where === 'facts') unset($decision['facts'][$key]);
-        else unset($decision[$key]);
+        if ($where !== 'facts') {
+            unset($decision[$key]);
+            return $decision;
+        }
+        [$fact, $nested] = explode('.', $key, 2) + [1 => null];
+        if ($nested === null) unset($decision['facts'][$fact]);
+        elseif (is_array($decision['facts'][$fact] ?? null)) unset($decision['facts'][$fact][$nested]);
         return $decision;
     }
 

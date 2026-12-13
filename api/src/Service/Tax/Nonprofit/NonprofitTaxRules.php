@@ -18,6 +18,11 @@ final class NonprofitTaxRules
      */
     public const COST_RESTRICTING_REGIMES = ['exempt', 'out_of_scope'];
     /**
+     * Výsledek ročního testu činnosti roku přijetí daru uvedený u zúčtování (`facts.receipt.regime`, {@see releasedGift()}):
+     * zdaněno, nebo mimo předmět daně. Čte ho schéma editoru, nabídka přijetí i výpočet.
+     */
+    public const RECEIPT_TEST_REGIMES = ['subject', 'out_of_scope'];
+    /**
      * Tituly výnosů, které jsou příjmem poskytnutým na úhradu nákladů (dar, veřejná dotace): jen ony mohou být zdrojem
      * financování nákladů a jen jejich čerpání z fondu krátí náklad podle § 25 odst. 1 písm. i) ZDP.
      */

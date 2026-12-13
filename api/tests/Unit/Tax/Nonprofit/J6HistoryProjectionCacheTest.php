@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Tax\Nonprofit;
 
 use MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard;
 use PHPUnit\Framework\TestCase;
 
 /** Mezipaměť ověřeného čtení potvrzené revize: jiná revize nebo jiný kořenový otisk výsledku nikdy nečte starou položku. */
@@ -22,6 +23,44 @@ final class J6HistoryProjectionCacheTest extends TestCase
         foreach (glob($this->directory . DIRECTORY_SEPARATOR . '*' . DIRECTORY_SEPARATOR . '*') ?: [] as $file) @unlink($file);
         foreach (glob($this->directory . DIRECTORY_SEPARATOR . '*') ?: [] as $dir) @rmdir($dir);
         @rmdir($this->directory);
+    }
+
+    /**
+     * Otisk kódu v klíči pokrývá vše, co převod řádků historie volá mimo vlastní třídy (NonprofitGiftElectionGuard::rowsOf
+     * a electionRow): každá cizí třída volaná v jejich kódu (mimo komentáře) je v otisku souborem, nebo její konstanta hodnotou.
+     */
+    public function testCodeIdentityCoversEverythingTheProjectionCalls(): void
+    {
+        $identity = J6HistoryProjectionCache::codeIdentity();
+        $guard = new \ReflectionClass(NonprofitGiftElectionGuard::class);
+        $file = (string) $guard->getFileName();
+        $source = (string) file_get_contents($file);
+        $uses = [];
+        preg_match_all('/^use\s+([A-Za-z0-9_\\\\]+)(?:\s+as\s+(\w+))?;/m', $source, $matches, PREG_SET_ORDER);
+        foreach ($matches as $match) $uses[$match[2] ?? '' ?: substr((string) strrchr('\\' . $match[1], '\\'), 1)] = $match[1];
+        $lines = explode("\n", $source);
+        $references = [];
+        foreach (['rowsOf', 'electionRow'] as $method) {
+            $reflection = $guard->getMethod($method);
+            $body = implode("\n", array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1));
+            $tokens = array_values(array_filter(token_get_all('<?php ' . $body), static fn ($token): bool => !is_array($token)
+                || !in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)));
+            foreach ($tokens as $i => $token) {
+                if (!is_array($token) || !in_array($token[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)) continue;
+                if (!is_array($tokens[$i + 1] ?? null) || $tokens[$i + 1][0] !== T_DOUBLE_COLON || !is_array($tokens[$i + 2] ?? null)) continue;
+                if (in_array(strtolower($token[1]), ['self', 'static', 'parent'], true)) continue;
+                $class = ltrim($uses[$token[1]] ?? $guard->getNamespaceName() . '\\' . $token[1], '\\');
+                $references[$class . '::' . $tokens[$i + 2][1]] = $class;
+            }
+        }
+        self::assertNotEmpty($references, 'Kód převodu nečte žádnou cizí třídu: test nic nekontroluje.');
+        foreach ($references as $reference => $class) {
+            [, $member] = explode('::', $reference);
+            $covered = in_array($class, $identity['classes'], true)
+                || ((new \ReflectionClass($class))->hasConstant($member) && array_key_exists($reference, $identity['constants'])
+                    && $identity['constants'][$reference] === constant($reference));
+            self::assertTrue($covered, "Převod řádků historie čte {$reference}, otisk kódu mezipaměti ho nepokrývá.");
+        }
     }
 
     public function testEntryIsBoundToRevisionAndResultRoot(): void

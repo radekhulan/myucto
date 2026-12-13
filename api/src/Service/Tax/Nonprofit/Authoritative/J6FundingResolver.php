@@ -167,22 +167,28 @@ final readonly class J6FundingResolver
         }
     }
 
+    /** Nejvýše tolik id v jednom dotazu {@see resolvedRegimes()} (zúčtování a čerpání posouzení může být hodně). */
+    public const int REGIME_BATCH = 1000;
+
     /**
-     * Konečný režim vybraných zdrojových řádků po ročním testu činnosti (čerpání fondu, které krátí náklad až podle testu).
+     * Konečný režim vybraných zdrojových řádků po ročním testu činnosti (čerpání fondu, které krátí náklad až podle testu,
+     * a přijetí, jehož výsledek testu převezme zúčtování). Po dávkách `$batch` id.
      *
      * @param list<string> $sourceIds
      * @return array<string,string>
      */
-    public function resolvedRegimes(array $sourceIds): array
+    public function resolvedRegimes(array $sourceIds, int $batch = self::REGIME_BATCH): array
     {
-        if ($sourceIds === []) return [];
-        $marks = implode(',', array_fill(0, count($sourceIds), '?'));
+        if ($batch < 1) throw new \InvalidArgumentException('J6 regime batch is invalid.');
         $out = [];
-        foreach ($this->store->stream("SELECT s.source_id, CASE WHEN s.regime='pending' THEN g.regime ELSE s.regime END AS regime
-            FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
-            WHERE s.current_row=1 AND s.source_id IN ($marks)", array_values($sourceIds), 'source_id') as $row) {
-            if (!is_string($row['regime'])) throw new \UnexpectedValueException('J6 activity result is missing.');
-            $out[(string) $row['source_id']] = $row['regime'];
+        foreach (array_chunk(array_values($sourceIds), $batch) as $ids) {
+            $marks = implode(',', array_fill(0, count($ids), '?'));
+            foreach ($this->store->stream("SELECT s.source_id, CASE WHEN s.regime='pending' THEN g.regime ELSE s.regime END AS regime
+                FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
+                WHERE s.current_row=1 AND s.source_id IN ($marks)", $ids, 'source_id') as $row) {
+                if (!is_string($row['regime'])) throw new \UnexpectedValueException('J6 activity result is missing.');
+                $out[(string) $row['source_id']] = $row['regime'];
+            }
         }
         return $out;
     }

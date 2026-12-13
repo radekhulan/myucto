@@ -87,6 +87,9 @@ final class J6DraftElectionRows
         foreach ($this->rowsByLine(array_keys($decisions)) as $line => $found) {
             $row = $found['row'];
             $decision = $decisions[$line];
+            // Výsledek ročního testu přijetí v témže konceptu se nepřebírá (classifyDecisionBeforeTest): strážce zúčtování
+            // s přijetím v testu neporovnává (electionRow: přijetí `pending` výsledek nemá) a zúčtování bez uvedeného výsledku
+            // i v testu (`pending`) vychází jako zdaněné, takže by se výsledek strážce nezměnil.
             try {
                 $classification = J6AuthoritativeCalculator::classifyDecision($row, $decision, $this->posture['profile'], $this->posture['manual'],
                     $this->posture['asserted'])['classification'];

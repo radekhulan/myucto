@@ -732,7 +732,8 @@ final class J6FundGiftReceiptTest extends TestCase
     /**
      * Nabídka přijetí porovná odkaz s výsledkem ročního testu roku přijetí (`receipt.regime`) z editoru stejně jako potvrzení:
      * dar úzkého VPP mimo majetek, jehož přijetí vyšlo v potvrzeném roce mimo předmět daně, nabídka u zúčtování s převzatým
-     * `out_of_scope` nabídne a bez něj (zdaněný výnos) ne; potvrzení se stejně rozhodne.
+     * `out_of_scope` nabídne a bez něj (zdaněný výnos) ne; potvrzení se stejně rozhodne. Přes routu (query `receipt_regime`),
+     * kterou editor volá: hodnota mimo výsledky testu je chybný požadavek a kurzor je vázaný i na ni.
      */
     public function testOfferComparesReceiptRegimeOfEditorWithConfirmedAnnualTest(): void
     {
@@ -743,11 +744,23 @@ final class J6FundGiftReceiptTest extends TestCase
         $outside = array_replace_recursive($this->releaseDecision($release, $receipt, false),
             ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
         $taxed = $this->releaseDecision($release, $receipt, false);
-        $header = ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
-        self::assertSame([$receipt], array_column($this->receiptCandidates(2026, $release, 'gift', $outside['payload']['facts'], [], $header)['rows'], 'line_id'),
-            'Odkaz s výsledkem testu roku přijetí potvrzení přijme, nabídka ho musí nabídnout.');
-        self::assertSame([], $this->receiptCandidates(2026, $release, 'gift', $taxed['payload']['facts'], [], $header)['rows'],
-            'Odkaz bez výsledku testu (zdaněný) potvrzení odmítne, nabídka ho nenabízí.');
+        $draft = $this->openDraft(2026, 'narrow_vpp', []);
+        $query = ['source_id' => 'line:' . $release, 'title' => 'gift', 'claim_exemption' => 'false', 'asset_purpose' => 'false'];
+        $path = '/periods/' . $this->periods[2026] . '/nonprofit-tax/drafts/' . $draft['id'] . '/receipt-candidates';
+        [$status, $body] = $this->http($path, $query + ['receipt_regime' => 'out_of_scope']);
+        self::assertSame([200, [$receipt]], [$status, array_column($body['rows'] ?? [], 'line_id')],
+            'Odkaz s výsledkem testu roku přijetí potvrzení přijme, nabídka ho musí nabídnout: ' . json_encode($body));
+        [$status, $body] = $this->http($path, $query);
+        self::assertSame([200, []], [$status, $body['rows'] ?? null], 'Odkaz bez výsledku testu (zdaněný) potvrzení odmítne, nabídka ho nenabízí.');
+        [$status, $body] = $this->http($path, $query + ['receipt_regime' => 'exempt']);
+        self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], 'Hodnota mimo výsledky ročního testu.');
+        [$status, $first] = $this->http($path, $query + ['receipt_regime' => 'out_of_scope', 'limit' => '1']);
+        self::assertSame(200, $status);
+        self::assertIsString($first['after']);
+        foreach (['subject' => ['receipt_regime' => 'subject'], 'bez' => []] as $key => $other) {
+            [$status, $body] = $this->http($path, $query + $other + ['limit' => '1', 'after' => $first['after']]);
+            self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], 'Kurzor jiného výsledku testu: ' . $key);
+        }
         $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'narrow_vpp', [$taxed], 'taxed'));
         $assessment = $this->confirm(2026, 'narrow_vpp', [$outside], 'outside');
         self::assertSame('out_of_scope', $this->rows($assessment)['line:' . $release]['classification']['regime']);
@@ -801,6 +814,54 @@ final class J6FundGiftReceiptTest extends TestCase
                 $rows['line:' . $release]['classification']['regime'], $rows['line:' . $release]['classification']['method']], $key);
             self::assertSame(0, $rows['line:' . $cost]['deductible_cents'], $key . ': náklad činnosti, jejíž test vyšel mimo předmět daně, není uznatelný.');
         }
+    }
+
+    /**
+     * § 18a odst. 1 písm. a) a odst. 3 ZDP: roční test porovnává příjmy činnosti s výdaji vynaloženými „podle tohoto
+     * zákona“. Náklad hrazený čerpáním daru, jehož přijetí vyšlo v potvrzeném dřívějším roce mimo předmět daně, daňovým
+     * výdajem v rozsahu čerpání není a výsledek roku přijetí je známý předem: test tohoto roku vidí náklad už krácený.
+     * Výnos 600, náklad 800 krácený o čerpání 300 → 600 > 500, činnost je zdaněná (bez krácení předem by vyšla mimo předmět).
+     */
+    public function testFundedCostOfPriorYearOutOfScopeGiftIsReducedBeforeTheAnnualTest(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        $spent = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($spent, 80000)]);
+        $revenue = $this->lineOf($this->entryOf($this->post('2026-02-01', [['221', 'debit', '600.00'], ['602', 'credit', '600.00']])), '602');
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '800.00', 30000);
+        $outside = array_replace_recursive($this->releaseDecision($release, $receipt, false), ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
+        $income = ['source_id' => 'line:' . $revenue, 'payload' => ['title' => 'nonbusiness', 'evidence' => self::EVIDENCE]];
+        foreach (['memory' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]] as $key => $pools) {
+            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$income, $this->nonbusinessCost($cost, 80000), $outside], 'prior-' . $key, null, $pools));
+            self::assertSame(['out_of_scope', 'subject', 'subject'], [$rows['line:' . $release]['classification']['regime'],
+                $rows['line:' . $revenue]['classification']['regime'], $rows['line:' . $cost]['classification']['regime']], $key);
+            self::assertSame([50000, 30000], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? null], $key);
+        }
+    }
+
+    /**
+     * Protějšek předchozího testu s přijetím v témže roce: výsledek přijetí je teprve výsledkem tohoto testu, proto
+     * krácení nákladu podle něj test neovlivní a uplatní se po něm (jako u čerpání v testu). Krácení předem by tu nemělo
+     * řešení: přijetí 500, náklad 800, čerpání 300 – mimo předmět by krácením dalo 500 ≤ 500, tedy zdanění, a zdanění bez
+     * krácení 500 < 800, tedy mimo předmět. Uvedený shodný výsledek (`receipt.regime`) dává totéž co neuvedený (změna proti
+     * stavu před převzetím výsledku testu, kdy uvedený výsledek krátil náklad předem a test přijetí tím obrátil), neshodný se
+     * odmítne.
+     */
+    public function testFundedCostOfSameYearGiftIsReducedAfterTheAnnualTestWhetherOrNotTheResultIsDeclared(): void
+    {
+        $receipt = $this->post('2026-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '800.00', 30000);
+        $declared = fn (string $regime): array => array_replace_recursive($this->releaseDecision($release, $receipt, false),
+            ['payload' => ['facts' => ['receipt' => ['regime' => $regime]]]]);
+        $others = [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000)];
+        foreach (['plain' => $this->releaseDecision($release, $receipt, false), 'declared' => $declared('out_of_scope')] as $key => $decision) {
+            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [...$others, $decision], 'same-' . $key));
+            self::assertSame(['out_of_scope', 'out_of_scope', 'out_of_scope'], [$rows['line:' . $receipt]['classification']['regime'],
+                $rows['line:' . $release]['classification']['regime'], $rows['line:' . $cost]['classification']['regime']], $key);
+            self::assertSame([0, 30000], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? null], $key);
+        }
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [...$others, $declared('subject')], 'same-subject'),
+            'souhlasit s výsledkem testu jeho přijetí');
     }
 
     /**
@@ -1279,6 +1340,34 @@ final class J6FundGiftReceiptTest extends TestCase
         $draft = $this->container->get(\MyInvoice\Repository\NonprofitTaxDraftRepository::class)->ownedByActor($this->supplier, $this->periods[2025], $this->actor);
         $plan = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
         self::assertSame(1, $plan['counts']['blocking'], 'Blokuje jen dar se závaznou volbou osvobození.');
+    }
+
+    /**
+     * Náhled obnovy po změně postavení počítá výsledek zúčtování daru jako výpočet: přijetí v témže konceptu v ročním
+     * testu (úzký VPP) zúčtování převezme výsledek testu (`pending`), mimo VPP je přijetí přičtené a zúčtování
+     * zdaněné. Náhled proto výsledek zúčtování ukáže jako změněný, ne „beze změny“.
+     */
+    public function testRestorePreviewShowsReleaseTakingOverAnnualTestOfReceiptInTheSameDraft(): void
+    {
+        $this->legalProfile(2025, 'narrow_vpp');
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $release = $this->lineOf($this->entryOf($this->post('2025-05-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $draft = $this->openDraft(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'),
+            $this->nonbusinessCost($cost, 80000), $this->releaseDecision($release, $receipt, false)]);
+        $this->legalProfile(2025, 'non_vpp');
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $plan = $drafts->restorePreview($this->supplier, $this->periods[2025], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        self::assertTrue($plan['posture_changed']);
+        $rows = [];
+        foreach (['carried', 'carried_result_changed', 'review'] as $kind) {
+            foreach ($drafts->restorePreviewPage($this->supplier, $this->periods[2025], $draft['id'], $this->actor, $plan['preview_token'], $kind, 0)['rows'] as $row) {
+                $rows[$row['source_id']] = $row;
+            }
+        }
+        $row = $rows['line:' . $release] ?? self::fail('Zúčtování v náhledu obnovy chybí.');
+        self::assertSame(['pending', 'annual_activity_test', 'subject', 'already_taxed'], [$row['before']['regime'] ?? null, $row['before']['method'] ?? null,
+            $row['after']['regime'] ?? null, $row['after']['method'] ?? null], json_encode($row));
     }
 
     /**
@@ -2209,7 +2298,7 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * B2: krácení nákladu podle čerpání, jehož režim určil až roční test činnosti, se sčítá s překryvem financování
+     * Krácení nákladu podle čerpání, jehož režim určil až roční test činnosti, se sčítá s překryvem financování
      * nákladu (dotace): uznatelná část = náklad − čerpání − financování, ne jen náklad − čerpání.
      */
     public function testLateCapitalReleaseReductionAddsToFundingOverlap(): void
@@ -3536,6 +3625,20 @@ final class J6FundGiftReceiptTest extends TestCase
             ['title' => $title, 'facts' => $facts], 0, 100);
     }
 
+    /** GET na routu `/api/accounting{$path}` přihlášenou relací se čtením účetnictví; vrací stav a tělo odpovědi. */
+    private function http(string $path, array $query): array
+    {
+        $app = \Slim\Factory\AppFactory::create(new \Slim\Psr7\Factory\ResponseFactory(), $this->container);
+        \MyInvoice\Routes::register($app);
+        $request = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET', '/api/accounting' . $path)->withQueryParams($query)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
+            ->withAttribute('auth.effective_role', new \MyInvoice\Security\EffectiveRole(126, 'Synthetic J6 context', 'staff', true, ['accounting' => 1]))
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier);
+        $response = $app->handle($request);
+        return [$response->getStatusCode(), json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR)];
+    }
+
     /** Vlastní spojení mimo sdílené testovací spojení (jiná relace databáze). */
     private function separateConnection(): Connection
     {
@@ -3792,7 +3895,7 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * B4: otevření s 961 se rozpozná podle celého zápisu, ne podle stránky: při stránkování po jednom i dvou řádcích
+     * Otevření s 961 se rozpozná podle celého zápisu, ne podle stránky: při stránkování po jednom i dvou řádcích
      * čtečka vrátí stejná zjištění fondu a stejné řádky jako bez stránkování (otevření není přijetím ani zjištěním).
      */
     public function testManualOpeningAcrossPageBoundaryIsATransfer(): void

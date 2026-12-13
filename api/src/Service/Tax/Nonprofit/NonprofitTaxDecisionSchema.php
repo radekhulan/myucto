@@ -18,6 +18,9 @@ namespace MyInvoice\Service\Tax\Nonprofit;
  * `required`, volitelně `requires` (pole je povinné, jen když ostatní pole mají uvedené hodnoty; více klíčů = všechny),
  * `values` (jediné hodnoty, které pravidla přijmou) a `control` (`receipt`, `cohort`: vlastní ovládací prvek editoru).
  * Klíč `requires` začínající `source.` je vlastnost řádku podkladu (např. `source.fund_release.mode`).
+ * Klíč faktu s tečkou je vnořené pole (`receipt.regime` = `facts.receipt.regime`). `when` = seznam alternativ
+ * `{requires, required}`: pole se nabízí, když platí aspoň jedna, a je povinné, když platí alternativa s `required: true`;
+ * jinak se neuvádí (místo `requires`).
  * Pole nejvyšší úrovně navíc: `values_by` (`{"pole": {hodnota pole: [přípustné hodnoty]}}`, hodnota pole jako v JSON,
  * boolean `true`/`false`; jinou dvojici pravidla odmítnou) u `final_method` podle `final_regime` a u `final_regime` ručně
  * doloženého daru podle faktu `claim_exemption`, `zero_when` (`deductible_cents` musí být 0, když pole má jednu z uvedených hodnot)
@@ -108,6 +111,7 @@ final class NonprofitTaxDecisionSchema
             // i u ruční metody (uvedený se musí shodovat s převzatým). Výjimka: ruční zúčtování daru na majetek v nepodnikatelské
             // činnosti, kde doložený režim mimo předmět daně výsledek mění (jinak zdaněný výnos); způsob plyne z režimu.
             $facts[] = self::fact('receipt', 'receipt', true, control: 'receipt');
+            $facts[] = self::receiptRegime($manual);
             $facts[] = self::fact('claim_exemption', 'boolean', true);
             $facts[] = self::fact('asset_purpose', 'boolean', true, ['claim_exemption' => false]);
             $facts[] = self::fact('income_treatment', 'enum', false, ['claim_exemption' => false, 'asset_purpose' => true], self::INCOME_TREATMENTS);
@@ -163,6 +167,20 @@ final class NonprofitTaxDecisionSchema
     private static function regimeByExemption(): array
     {
         return ['values_by' => ['claim_exemption' => ['true' => ['exempt'], 'false' => ['subject', 'out_of_scope']]]];
+    }
+
+    /**
+     * Výsledek ročního testu činnosti roku přijetí u zúčtování daru (`facts.receipt.regime`, NonprofitTaxRules::releasedGift).
+     * Neosvobozený dar mimo majetek ho čte: nepovinný (přijetí v témže posouzení výsledek převezme z testu, přijetí
+     * z dřívějšího roku bez něj = zdaněno). Storno zúčtování daru na majetek z dřívějšího roku (jen metoda pravidel) ho
+     * vyžaduje. Při volbě osvobození a u daru na majetek mimo storno se nečte.
+     */
+    private static function receiptRegime(bool $manual): array
+    {
+        $when = [['requires' => ['claim_exemption' => false, 'asset_purpose' => false], 'required' => false]];
+        if (!$manual) $when[] = ['requires' => ['claim_exemption' => false, 'asset_purpose' => true,
+            'source.fund_release.prior_period_reversal' => true], 'required' => true];
+        return self::fact('receipt.regime', 'enum', false, values: NonprofitTaxRules::RECEIPT_TEST_REGIMES) + ['when' => $when];
     }
 
     /** Volba osvobození daru: osvobodit smí jen veřejně prospěšný poplatník s doloženým zákonným účelem. */
