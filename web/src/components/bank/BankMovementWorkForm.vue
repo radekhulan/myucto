@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { inject, onBeforeUnmount } from 'vue'
 import type { BankTransaction } from '@/api/bank'
 import type { PostResult } from '@/api/bankPosting'
@@ -34,9 +33,6 @@ const appearance = inject(bankAppearanceKey, null)
 
 <template>
   <div class="min-w-0" data-test="bank-movement-work-form" :data-document-density="appearance?.density.value">
-    <div v-if="appearance && !inStatement" class="mb-2 flex justify-end">
-      <DensityToggle :ctrl="appearance" document-appearance data-test="document-density-toggle" />
-    </div>
     <BankTransactionRow layout="mobile" :tx="transaction" :is-double-entry="isDoubleEntry" :fallback-currency="fallbackCurrency"
       :show-account="!inStatement" :show-statement-link="!inStatement" :show-counter-account="isDoubleEntry" :actions="actions"
       @posted="(payload, tx) => emit('posted', payload, tx)" @changed="emit('changed')" />

@@ -450,7 +450,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
       <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <DocumentWorkMenu :page="`bank-movements-${scope}`" compact-trigger :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+        <DocumentWorkMenu :page="`bank-movements-${scope}`" compact-trigger :appearance="appearance" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
         <ActionBar v-if="toolbarActions.some(a => a.show)" :actions="toolbarActions" data-test="bank-more-actions" />
         <span class="hidden whitespace-nowrap text-xs text-neutral-500 md:inline">{{ t('bank.posting.count_found', { n: total }) }}</span>
       </template>

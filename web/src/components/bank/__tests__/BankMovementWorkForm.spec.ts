@@ -38,13 +38,13 @@ describe('BankMovementWorkForm', () => {
     form.unmount()
   })
 
-  it('ve všech pohybech zachová účet, odkaz na výpis a vlastní přepínač hustoty', () => {
+  it('ve všech pohybech zachová účet a odkaz na výpis, vzhled je v menu Zobrazení', () => {
     const form = mountForm()
     const row = form.getComponent(BankTransactionRow)
     expect(row.props('fallbackCurrency')).toBe('CZK')
     expect(row.props('showStatementLink')).toBe(true)
     expect(row.props('showAccount')).toBe(true)
-    expect(form.find('[data-test="document-density-toggle"]').exists()).toBe(true)
+    expect(form.find('[data-test="document-density-toggle"]').exists()).toBe(false)
     form.unmount()
   })
 })

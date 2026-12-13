@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DensityToggle from '@/components/ui/DensityToggle.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -777,8 +776,7 @@ provide(bankAppearanceKey, densityControl)
           <!-- Mobilní karty nemají hlavičku tabulky — řazení přes výběr. -->
           <BankTransactionSortSelect v-model="txSort.selectValue.value" class="max-w-full" :class="{ 'md:hidden': workTable }" :keys="txSort.keys" />
           <template #actions>
-            <DensityToggle :ctrl="densityControl" document-appearance compact-trigger data-test="document-density-toggle" />
-            <DocumentWorkMenu page="bank-statement" compact-trigger :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+            <DocumentWorkMenu page="bank-statement" compact-trigger :appearance="densityControl" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
             <ActionBar :actions="statementActions" />
             <input ref="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" @change="onPdfSelected" />
           </template>
