@@ -78,8 +78,9 @@ export interface J6DecisionTopField {
   /** Uznatelná část: musí být 0, když pole rozhodnutí (klíč) má jednu z hodnot; víc klíčů = stačí kterýkoli. */
   zero_when?: Record<string, (string | number | boolean)[]>
   /**
-   * Přípustné hodnoty podle jiného pole rozhodnutí (`final_method` podle `final_regime`): {pole: {hodnota pole: [hodnoty]}}.
-   * Dokud pole není vyplněné, platí `values`; jinou dvojici pravidla odmítnou.
+   * Přípustné hodnoty podle jiného pole nebo faktu rozhodnutí (`final_method` podle `final_regime`, `final_regime` ručně
+   * doloženého daru podle `claim_exemption`): {pole: {hodnota pole jako v JSON: [hodnoty]}}. Dokud pole není vyplněné,
+   * editor nenabízí nic; jinou dvojici pravidla odmítnou.
    */
   values_by?: Record<string, Record<string, (string | number | boolean)[]>>
 }

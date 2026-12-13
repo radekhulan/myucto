@@ -48175,6 +48175,8 @@
       "activity_group_count": "žádná skupina činností | 1 skupina činností | {count} skupiny činností | {count} skupin činností",
       "funding_usage_count": "žádné čerpání zdrojů | 1 čerpání zdrojů | {count} čerpání zdrojů | {count} čerpání zdrojů"
     },
+    "decisionActivitiesFailed": "Nepodařilo se načíst činnosti a jejich cenové skupiny. Bez nich nejde poznat, zda je cenová skupina povinná, proto uložení počká na jejich načtení.",
+    "tryAgain": "Zkusit znovu",
     "decisionSourceMissing": "Řádek rozhodnutí v podkladech konceptu není. Rozhodnutí odstraňte, nebo koncept obnovte z aktuálního deníku.",
     "receiptPicker": {
       "remaining": "zbývá {amount}",
@@ -48185,6 +48187,7 @@
       "unconfirmed": "Přijetí neposoudila potvrzená revize. Doložte, jak se s darem v roce přijetí naložilo.",
       "fromProfit": "Řádek vznikl přídělem ze zisku, nejde o dar.",
       "decidedInDraft": "Přijetí posuzuje tento koncept.",
+      "failed": "Nepodařilo se načíst řádky přijetí. Bez nich nejde ověřit vybraný řádek, uložení počká na jejich načtení.",
       "truncated": "Zobrazena jen část řádků. Další načtete tlačítkem Načíst další řádky."
     },
     "decisionNeedsSource": "Nejdřív vyberte řádek podkladu tlačítkem Posoudit v záložce Podklady.",

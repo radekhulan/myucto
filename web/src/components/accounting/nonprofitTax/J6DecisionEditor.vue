@@ -133,8 +133,13 @@ const receiptFacts = computed(() => {
 const svjUnassessable = computed(() => kind.value === 'svj_owner' && !!props.schema && titles.value.length === 0)
 /** Činnosti se ještě načítají: bez nich nejde poznat povinnost cenové skupiny, uložení počká (server ji kontroluje až v náhledu). */
 const activitiesLoading = ref(true)
+/**
+ * Činnosti se nepodařilo načíst: bez nich nejde poznat, zda je skupina povinná, a uložení by uloženou skupinu tiše vypustilo
+ * (činnost bez doložených skupin ji neposílá). Uložení proto počká na úspěšné načtení (tlačítko Zkusit znovu).
+ */
+const activitiesFailed = ref(false)
 const receiptPending = computed(() => !!receiptField.value && receiptLine.value !== '' && receiptListing.value === 'pending')
-const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !activitiesLoading.value && !receiptPending.value
+const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !activitiesLoading.value && !activitiesFailed.value && !receiptPending.value
   && !!row.value && !!props.schema && !svjUnassessable.value)
 const heading = computed(() => {
   const current = view.value
@@ -212,6 +217,8 @@ async function loadSource(id: string) {
 }
 /** Uložené druhy činnosti s cenovými skupinami (stránky po 100, druhů má firma jednotky). */
 async function loadActivities() {
+  activitiesLoading.value = true
+  activitiesFailed.value = false
   try {
     const rows: J6ActivityRow[] = []
     let after: string | null = null
@@ -221,7 +228,10 @@ async function loadActivities() {
       after = page.after !== after ? page.after : null
     } while (after)
     activities.value = rows
-  } catch (value) { emit('failed', value) }
+  } catch (value) {
+    activitiesFailed.value = true
+    emit('failed', value)
+  }
   finally { activitiesLoading.value = false }
 }
 
@@ -250,7 +260,8 @@ function presetTitle() {
 watch(titles, presetTitle)
 /**
  * Jediná přípustná hodnota konečného režimu nebo způsobu se doplní sama, i u otevřeného rozhodnutí s uloženou prázdnou
- * hodnotou. Způsob, který po změně režimu schéma nepřipouští (`values_by`), se vyprázdní, ať se neodešle skrytě.
+ * hodnotou. Hodnota, kterou po změně pole, na kterém závisí (`values_by`: režim podle volby osvobození daru, způsob podle
+ * režimu), schéma nepřipouští, se vyprázdní, ať se neodešle skrytě.
  */
 function presetFixedTop() {
   for (const [key, field] of [['final_regime', finalRegime.value], ['final_method', finalMethod.value]] as const) {
@@ -260,7 +271,9 @@ function presetFixedTop() {
     else if (values.value[key] && !list.includes(values.value[key]!)) values.value[key] = ''
   }
 }
-watch([finalRegime, finalMethod, () => values.value.final_regime], presetFixedTop)
+// Hlídá přípustné hodnoty, ne jednotlivá pole: `values_by` může záviset na kterémkoli faktu formuláře.
+watch(() => [finalRegime.value, finalMethod.value].map((field, index) => field ? options(field, index ? 'final_method' : 'final_regime').join() : null).join('|'),
+  presetFixedTop)
 // Nově zobrazené pole začíná prázdnou volbou „Vyberte“, ne prázdným výběrem bez textu.
 watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
@@ -338,6 +351,12 @@ function save() {
       <p v-else-if="sourceMissing" data-test="decision-source-missing" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionSourceMissing') }}</p>
       <p v-else-if="!schema" data-test="decision-schema-missing" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionNeedsProfile') }}</p>
       <p v-else-if="row && svjUnassessable" data-test="decision-svj-unassessable" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionSvjUnassessable') }}</p>
+      <div v-if="activitiesFailed" data-test="decision-activities-failed" class="flex flex-wrap items-center gap-2 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
+        <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.decisionActivitiesFailed') }}</span>
+        <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="decision-activities-retry" :disabled="activitiesLoading" @click="loadActivities">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.tryAgain') }}
+        </button>
+      </div>
       <template v-if="row && schema && !svjUnassessable">
         <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark /></span>
           <select v-model="title" data-test="decision-title" :class="formInput" class="mt-1" :disabled="!editable || titles.length === 1"

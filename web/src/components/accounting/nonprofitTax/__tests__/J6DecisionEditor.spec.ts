@@ -770,3 +770,61 @@ describe('J6DecisionEditor cohort and fixed zero from the schema', () => {
     expect(savedPayload()).toMatchObject({ final_regime: regime, deductible_cents: zero ? 0 : 3700 })
   })
 })
+
+describe('J6DecisionEditor activities and final regime', () => {
+  it('blocks saving after the activities fail to load and keeps the stored cohort once a retry succeeds', async () => {
+    const activities = { rows: [{ activity_kind_id: '77', payload: { evidence: 'x', cohorts: { members: 'Member prices' } }, record_hash: 'h' }], after: null }
+    mocks.activities.mockReset()
+    mocks.activities.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(activities)
+    const wrapper = render(sourceRow(), { title: 'membership', evidence: 'Stored evidence', cohort: 'members', facts: { qualifying_membership: true } })
+    await flushPromises()
+    expect(wrapper.emitted('failed')).toHaveLength(1)
+    expect(field(wrapper, 'decision-activities-failed').text()).toContain('nonprofitTaxJ6.decisionActivitiesFailed')
+    // Bez činností nejde poznat povinnost skupiny: uložení by uloženou skupinu tiše vypustilo.
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeDefined()
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await field(wrapper, 'decision-activities-retry').trigger('click')
+    await flushPromises()
+    expect(field(wrapper, 'decision-activities-failed').exists()).toBe(false)
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toMatchObject({ title: 'membership', cohort: 'members' })
+  })
+
+  it('offers the final regime of a documented gift by the exemption choice, fills the only one and clears a disallowed one', async () => {
+    const top = documented(['none', 'unbooked_addition', 'deferred'])
+    const byMethod = { subject: ['unbooked_addition', 'deferred'], exempt: ['none'], out_of_scope: ['none'] }
+    const giftSchema = { ...manualSchema, receipt: kindSchema(['gift'], { gift: { facts: [{ key: 'claim_exemption', type: 'boolean', required: true }],
+      top: { ...top, final_regime: { ...top.final_regime, values_by: { claim_exemption: { true: ['exempt'], false: ['subject', 'out_of_scope'] } } },
+        final_method: { ...top.final_method, values_by: { final_regime: byMethod } } } } }) } as J6DecisionSchema
+    const receipt = sourceRow({ id: 'line:40', account_code: '911', kind: 'receipt' as J6SourceRow['kind'] })
+    const wrapper = renderKind('receipt', receipt, null, { schema: giftSchema })
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    // Bez volby osvobození se konečný režim nenabízí.
+    expect(options(wrapper, 'decision-final_regime')).toEqual([''])
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    expect(options(wrapper, 'decision-final_regime')).toEqual(['', 'subject', 'out_of_scope'])
+    await field(wrapper, 'decision-final_regime').setValue('subject')
+    await field(wrapper, 'decision-final_method').setValue('deferred')
+    // Osvobozený dar má jediný režim i způsob: doplní se samy a nejdou změnit.
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    const regime = field(wrapper, 'decision-final_regime').element as HTMLSelectElement
+    const method = field(wrapper, 'decision-final_method').element as HTMLSelectElement
+    expect([regime.value, regime.disabled, method.value]).toEqual(['exempt', true, 'none'])
+    // Režim, který volba bez osvobození nepřipouští, se vyprázdní a chybí jako povinný.
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    expect([regime.value, method.value]).toEqual(['', ''])
+    await field(wrapper, 'decision-legal-basis').setValue('§ 18')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic deed of gift')
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(note(wrapper, 'decision-final_regime')).toBe('nonprofitTaxJ6.fieldRequired')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload()).toMatchObject({ final_regime: 'exempt', final_method: 'none', facts: { claim_exemption: true } })
+  })
+})

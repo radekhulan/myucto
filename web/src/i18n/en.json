@@ -45448,6 +45448,8 @@
       "activity_group_count": "no activity groups | 1 activity group | {count} activity groups",
       "funding_usage_count": "no source drawdowns | 1 source drawdown | {count} source drawdowns"
     },
+    "decisionActivitiesFailed": "The activities and their price groups could not be loaded. Without them it cannot be told whether a price group is required, so saving waits until they load.",
+    "tryAgain": "Try again",
     "decisionSourceMissing": "The decision's row is not in the draft source. Remove the decision or restore the draft from the current journal.",
     "receiptPicker": {
       "remaining": "{amount} remaining",
@@ -45458,6 +45460,7 @@
       "unconfirmed": "No confirmed revision assessed this receipt. Document how the gift was treated in the year of receipt.",
       "fromProfit": "The line comes from a profit allocation, not a gift.",
       "decidedInDraft": "This draft assesses the receipt.",
+      "failed": "The receipt lines could not be loaded. Without them the chosen line cannot be checked, so saving waits until they load.",
       "truncated": "Only some rows are shown. Load more with Load more rows."
     },
     "decisionNeedsSource": "First choose a source row with Assess on the Sources tab.",

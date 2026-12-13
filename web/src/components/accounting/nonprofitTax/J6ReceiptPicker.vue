@@ -45,6 +45,11 @@ const candidates = ref<J6ReceiptCandidate[]>([])
 const after = ref<string | null>(null)
 const loading = ref(false)
 const loaded = ref(false)
+/**
+ * Načtení nabídky selhalo: kurzor stránky, kterou zopakuje tlačítko Zkusit znovu (null = od začátku). Uložený odkaz zatím
+ * zůstává `pending` (nejde poznat, zda ho nabídka uvádí), proto chybu ukazuje přímo u pole, ať je zřejmé, proč uložení čeká.
+ */
+const failed = ref<{ cursor: string | null } | null>(null)
 let ticket = 0
 
 const selected = computed(() => candidates.value.find(row => String(row.line_id) === props.modelValue) ?? null)
@@ -77,6 +82,7 @@ const options = computed(() => {
 async function load(cursor: string | null) {
   const mine = ++ticket
   loading.value = true
+  failed.value = null
   try {
     let next = cursor
     const found: J6ReceiptCandidate[] = []
@@ -91,13 +97,21 @@ async function load(cursor: string | null) {
     after.value = next
     loaded.value = true
   } catch (error) {
-    if (mine === ticket) emit('failed', error)
+    if (mine === ticket) {
+      failed.value = { cursor }
+      emit('failed', error)
+    }
   } finally {
     if (mine === ticket) loading.value = false
   }
 }
 
 let typing: ReturnType<typeof setTimeout> | undefined
+function retry() {
+  const cursor = failed.value?.cursor ?? null
+  if (cursor) void load(cursor)
+  else reload()
+}
 function reload() {
   candidates.value = []
   after.value = null
@@ -117,7 +131,7 @@ watch(() => [props.sourceId, props.draftId, props.draftRevision], () => {
 onBeforeUnmount(() => clearTimeout(typing))
 // Uložený odkaz je na některé z dalších stránek: dočíst je, ať je vidět, který řádek to je.
 watch([unlisted, after, loading], () => {
-  if (unlisted.value && after.value && !loading.value) void load(after.value)
+  if (unlisted.value && after.value && !loading.value && !failed.value) void load(after.value)
 })
 </script>
 
@@ -130,6 +144,12 @@ watch([unlisted, after, loading], () => {
         :truncated="!!after" :truncated-label="t('nonprofitTaxJ6.receiptPicker.truncated')"
         @update:model-value="value => emit('update:modelValue', value ?? '')" />
     </label>
+    <div v-if="failed" role="alert" data-test="receipt-line-failed" class="flex flex-wrap items-center gap-2 text-sm text-danger-700">
+      <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.receiptPicker.failed') }}</span>
+      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="receipt-line-retry" :disabled="loading" @click="retry">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.tryAgain') }}
+      </button>
+    </div>
     <p v-if="loaded && !candidates.length && !after" data-test="receipt-line-empty" class="text-sm text-warning-800">{{ t('nonprofitTaxJ6.receiptPicker.empty') }}</p>
     <p v-if="unlisted && loaded && !after" data-test="receipt-line-unlisted-hint" class="text-sm text-warning-800">{{ t('nonprofitTaxJ6.receiptPicker.unlistedHint') }}</p>
     <p v-if="selected?.needs_treatment_evidence" data-test="receipt-line-unconfirmed" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.receiptPicker.unconfirmed') }}</p>
