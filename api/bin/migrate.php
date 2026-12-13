@@ -7,14 +7,15 @@ declare(strict_types=1);
  * a sleduje, co už proběhlo, v tabulce `migrations`.
  *
  * Po migracích automaticky detekuje "stale" data (chybějící exchange_rate
- * nebo varsymbol) a spustí příslušné backfill skripty
- * s --apply. Detekční queries jsou rychlé (COUNT s indexem), reálný backfill
- * se rozjede jen pokud něco chybí. Idempotentní — opakovaný běh = no-op.
+ * nebo varsymbol) a spustí příslušné backfill skripty s --apply. Jednorázové
+ * backfilly se kontrolují jen po změně migrací nebo seznamu backfillů, viz
+ * runAutoBackfills(); opravné vydání bez migrací je přeskočí.
  *
  * Použití:
  *   php api/bin/migrate.php                # migrace + auto-backfill
  *   php api/bin/migrate.php --status       # jen stav, žádná akce
  *   php api/bin/migrate.php --no-backfills # migrace BEZ auto-backfillu
+ *   php api/bin/migrate.php --backfills    # všechny kontroly auto-backfillu i beze změny migrací
  *   php api/bin/migrate.php --no-analyze   # bez přepočtu statistik optimizeru
  *   php api/bin/migrate.php --until=1073_x.sql # aplikovat nejvýše zadanou migraci
  *   php api/bin/migrate.php --below=1000       # jen migrace s číselnou předponou < 1000
@@ -255,7 +256,7 @@ if (!in_array('--no-analyze', $argv, true)) {
 // Auto-backfill po migracích — detekuje stale data a spouští příslušné skripty
 // s --apply. Skip pokud user dal --no-backfills (CI / read-only deploy).
 if (!in_array('--no-backfills', $argv, true)) {
-    runAutoBackfills($db, __DIR__, $connection);
+    runAutoBackfills($db, __DIR__, $connection, in_array('--backfills', $argv, true));
 }
 
 /**
@@ -263,7 +264,7 @@ if (!in_array('--no-backfills', $argv, true)) {
  * Idempotentní: prázdné COUNT → skip skript. Výstup skriptu se streamuje na
  * stdout/stderr (passthru), aby uživatel viděl pokrok per řádek.
  */
-function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): void
+function runAutoBackfills(\PDO $db, string $binDir, Connection $connection, bool $force = false): void
 {
     $checks = [
         [
@@ -310,6 +311,7 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): voi
             // kde si někdo po ztrátě založil vlastní sazbu (`is_custom = 1`), by jinak
             // vypadala zdravě a seed by se nedotáhl.
             'name'    => 'oss-member-state-rates',
+            'always'  => true,
             'reason'  => 'chybějící legislativní číselník sazeb členských států',
             'count'   => "SELECT CASE WHEN EXISTS (
                               SELECT 1 FROM oss_member_state_rates WHERE is_custom = 0
@@ -321,6 +323,7 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): voi
             // příjemci podání, značky převodů) — stejný důvod jako u sazeb výše.
             // Náhled běží v transakci, která se vždy vrátí, viz GlobalSeedRestorer.
             'name'    => 'global-seeds',
+            'always'  => true,
             'reason'  => 'chybějících řádků globálních číselníků',
             'count'   => static fn (): int => (int) array_sum(
                 (new \MyInvoice\Service\System\GlobalSeedRestorer($db, \MyInvoice\Bootstrap::rootDir() . '/db/migrations'))->pending()
@@ -434,14 +437,39 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): voi
     ];
 
     echo "\n=== Auto-backfill check ===\n";
+
+    // Jednorázové backfilly dohánějí data k určité migraci nebo opravě kódu. Kontrola
+    // stojí na velké DB sekundy a nedokončitelný zbytek by skript pouštěl při každém
+    // nasazení i startu kontejneru. Proto běží, jen když se od posledního úspěšného
+    // běhu změnila poslední migrace nebo seznam backfillů (opravné vydání bez migrací
+    // je přeskočí). Samoopravy číselníků ('always') běží vždy: po obnově dumpu na ně
+    // odkazují chybové hlášky, a `--backfills` vynutí všechny kontroly.
+    $fingerprint = autoBackfillFingerprint($db, $checks);
+    $stored = null;
+    try {
+        $stmt = $db->prepare('SELECT v FROM app_meta WHERE k = ?');
+        $stmt->execute(['auto_backfill_fingerprint']);
+        $stored = $stmt->fetchColumn();
+    } catch (\Throwable) {
+    }
+    $runOneOff = $force || $stored !== $fingerprint;
+    if (!$runOneOff) {
+        echo "  Migrace ani seznam backfillů se od posledního běhu nezměnily, jednorázové backfilly přeskočeny (vynutí --backfills).\n";
+    }
+
     $ranAny = false;
+    $clean = true;
     foreach ($checks as $c) {
+        if (!$runOneOff && empty($c['always'])) {
+            continue;
+        }
         try {
             $count = is_callable($c['count']) ? $c['count']() : (int) $db->query($c['count'])->fetchColumn();
         } catch (\Throwable $e) {
             // Tabulka může chybět na čerstvé instalaci před prvními migracemi —
             // tolerance: skip, neházet fatal.
             echo "  [{$c['name']}] skip (DB query failed: " . $e->getMessage() . ")\n";
+            $clean = false;
             continue;
         }
         if ($count === 0) {
@@ -455,11 +483,35 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection): voi
         passthru($cmd, $exitCode);
         if ($exitCode !== 0) {
             fwrite(STDERR, "  ✗ {$c['script']} skončil s exit code {$exitCode}\n");
+            $clean = false;
         }
     }
     if (!$ranAny) {
         echo "Vše OK, žádný backfill nepotřeba.\n";
     }
+    // Otisk se zapíše jen po úplném běhu bez chyby, jinak se kontroly zopakují příště.
+    if ($runOneOff && $clean) {
+        try {
+            $db->prepare('INSERT INTO app_meta (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
+                ->execute(['auto_backfill_fingerprint', $fingerprint]);
+        } catch (\Throwable $e) {
+            fwrite(STDERR, '  VAROVÁNÍ: stav auto-backfillu se nepodařilo uložit: ' . $e->getMessage() . "\n");
+        }
+    }
+}
+
+/**
+ * Otisk stavu, při kterém jednorázové backfilly naposledy proběhly: poslední
+ * aplikovaná migrace a názvy kontrol. Nová migrace i nově přidaný backfill otisk změní.
+ *
+ * @param list<array<string,mixed>> $checks
+ */
+function autoBackfillFingerprint(\PDO $db, array $checks): string
+{
+    $last = (string) $db->query("SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(filename), '')) FROM migrations")->fetchColumn();
+    $names = array_map(static fn (array $c): string => (string) $c['name'], $checks);
+    sort($names, SORT_STRING);
+    return $last . '|' . sha1(implode(',', $names));
 }
 
 /**
