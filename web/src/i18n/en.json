@@ -27779,6 +27779,7 @@
     "document_work": {
       "mode": "View",
       "settings": "Display preferences",
+      "list": "List",
       "table": "Table",
       "split": "Table and form",
       "split_short": "Split",

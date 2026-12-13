@@ -7,7 +7,7 @@ import type { TableColorsCtrl } from '@/composables/useTableColors'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: { column: string }) => params ? `${key}: ${params.column}` : key }) }))
 
-function setup(ready = true) {
+function setup(ready = true, hideTrigger = false) {
   const ctrl = {
     ready: ref(ready),
     columns: [
@@ -21,7 +21,7 @@ function setup(ready = true) {
     cellStyle: (key: string) => key === 'amount' ? { '--cell-bg': '#123456', '--cell-fg': '#ffffff' } : undefined,
     setColor: vi.fn(), reset: vi.fn(), hasColors: computed(() => true),
   } as TableColorsCtrl
-  return { wrapper: mount(TableColorsMenu, { props: { ctrl, colors } }), colors }
+  return { wrapper: mount(TableColorsMenu, { props: { ctrl, colors, hideTrigger } }), colors }
 }
 
 describe('TableColorsMenu', () => {
@@ -47,5 +47,19 @@ describe('TableColorsMenu', () => {
     const { wrapper } = setup(false)
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
     wrapper.unmount()
+  })
+
+  it('opens from an outside menu without its own trigger once preferences are ready', async () => {
+    const { wrapper } = setup(true, true)
+    expect(wrapper.find('button[title="common.item_colors"]').exists()).toBe(false)
+    ;(wrapper.vm as unknown as { openPopup: () => void }).openPopup()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('input[type=color]')).toHaveLength(2)
+    wrapper.unmount()
+    const blocked = setup(false, true)
+    ;(blocked.wrapper.vm as unknown as { openPopup: () => void }).openPopup()
+    await blocked.wrapper.vm.$nextTick()
+    expect(blocked.wrapper.find('input[type=color]').exists()).toBe(false)
+    blocked.wrapper.unmount()
   })
 })

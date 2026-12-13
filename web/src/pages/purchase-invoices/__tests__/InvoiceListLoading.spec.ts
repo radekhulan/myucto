@@ -52,7 +52,7 @@ async function open(query: Record<string, string> = {}, renderUi = false) {
     directives: { 'column-labels': {} },
     stubs: renderUi ? {
       SavedFiltersMenu: true, ColumnPicker: true, DensityToggle: true,
-      TableColorsMenu: true, SearchableSelect: true, DateInput: true,
+      TableColorsMenu: true, DocumentListViewMenu: true, SearchableSelect: true, DateInput: true,
       BulkActionBar: true, InvoiceCalendar: true,
     } : {},
   } })
