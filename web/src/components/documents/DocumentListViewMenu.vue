@@ -18,7 +18,8 @@ const props = defineProps<{
   ctrl: TablePrefsCtrl
   colors: TableColorsCtrl
   presets?: ColumnPreset[]
-  groupByMonth: boolean
+  /** Seskupení po měsících; seznam bez seskupení (deník) prop nepošle a skupina Seznam chybí. */
+  groupByMonth?: boolean
 }>()
 const emit = defineEmits<{ change: [mode: DocumentWorkMode]; 'toggle-grouping': [] }>()
 const { t } = useI18n()
@@ -46,9 +47,11 @@ const actions = computed<RowAction[]>(() => {
       checked: mode.value === key,
       run: () => emit('change', key),
     })),
-    ...(props.tableMode ? [
+    ...(props.tableMode && props.groupByMonth !== undefined ? [
       { key: 'list-view-monthly', label: t('invoice.view_monthly'), icon: 'calendar', group: listGroup, checked: props.groupByMonth, run: () => setGrouping(true) },
       { key: 'list-view-continuous', label: t('invoice.view_continuous'), icon: 'list', group: listGroup, checked: !props.groupByMonth, run: () => setGrouping(false) },
+    ] satisfies RowAction[] : []),
+    ...(props.tableMode ? [
       ...(desktop.value ? [
         { key: 'list-density-comfortable', label: t('common.density_comfortable'), icon: 'list', group: t('common.density'),
           checked: props.ctrl.density.value !== 'compact', run: () => props.ctrl.setDensity('comfortable') },

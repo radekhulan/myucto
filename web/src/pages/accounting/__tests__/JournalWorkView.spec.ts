@@ -94,7 +94,7 @@ async function setup(query: string) {
   return router
 }
 async function setMode(mode: 'table' | 'split' | 'form') {
-  await wrapper.get('[data-test="document-view-menu"] button').trigger('click')
+  await wrapper.get('[data-test="document-list-view-menu"] button[aria-haspopup="menu"]').trigger('click')
   await wrapper.get(`[data-action="document-view-${mode}"]`).trigger('click')
   await flushPromises()
 }

@@ -2,7 +2,7 @@
 import { ref, onMounted, reactive, computed, provide, watch, useId, nextTick, onBeforeUnmount } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
 import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
-import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import DocumentListViewMenu from '@/components/documents/DocumentListViewMenu.vue'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import { documentWorkId, documentWorkQuery } from '@/composables/documentAppearancePreferences'
 import { useDocumentWorkRecord } from '@/composables/useDocumentWorkRecord'
@@ -38,8 +38,6 @@ import { useToast } from '@/composables/useToast'
 import { formatDate, formatDateTime, formatMoney } from '@/composables/useFormat'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
-import ColumnPicker from '@/components/ui/ColumnPicker.vue'
-import TableColorsMenu from '@/components/ui/TableColorsMenu.vue'
 import { useTableColors } from '@/composables/useTableColors'
 import { useColumnDrag } from '@/composables/useColumnDrag'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
@@ -1534,12 +1532,8 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
       <template #actions>
         <button @click="resetFilters" class="cursor-pointer text-xs text-neutral-500 hover:text-neutral-700">{{ t('accounting.journal.reset_filters') }}</button>
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <template v-if="workTable">
-          <ColumnPicker :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
-          <TableColorsMenu :ctrl="tbl" :colors="colors" />
-          <DensityToggle class="hidden md:block" :ctrl="tbl" />
-        </template>
-        <DocumentWorkMenu page="journal" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+        <DocumentListViewMenu page="journal" :current-mode="workView?.mode" :table-mode="workTable" :ctrl="tbl" :colors="colors"
+          :presets="COLUMN_PRESETS" @change="workView?.changeMode($event)" />
       </template>
       <template #below>
         <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"

@@ -132,4 +132,12 @@ describe('DocumentListViewMenu', () => {
     expect(item('list-density-compact')).toBeNull()
     expect(item('list-view-columns')).not.toBeNull()
   })
+
+  it('seznam bez seskupení (deník) nemá skupinu Seznam', async () => {
+    await openMenu({ groupByMonth: undefined })
+    expect(item('list-view-monthly')).toBeNull()
+    expect(item('list-view-continuous')).toBeNull()
+    expect(item('list-density-compact')).not.toBeNull()
+    expect(item('list-view-columns')).not.toBeNull()
+  })
 })
