@@ -30,6 +30,7 @@
 
 <div class="header-title">Ocenění zásob k {{ date|cz_date }}</div>
 {% if category is defined %}<div class="header-sub">Kategorie: {{ category.name }} (včetně podkategorií)</div>{% endif %}
+{% if valuation_label|default(null) %}<div class="header-sub">{{ valuation_label }}</div>{% endif %}
 
 {% if category_groups is defined and category_groups is not null %}
 {# Souhrn podle kategorií (StockValuationCategoryGroups); popisky a poznámku dodává renderer. #}

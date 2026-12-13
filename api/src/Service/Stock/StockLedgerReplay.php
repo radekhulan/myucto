@@ -12,6 +12,10 @@ final class StockLedgerReplay
         if ($quantity <= 0) {
             throw new StockException('invalid_document', 'Skladová kniha obsahuje neplatné množství.', 422);
         }
+        $usesBookFifo = !empty($line['uses_book_fifo']);
+        if ($usesBookFifo && (!empty($line['is_reversal']) || $line['status'] === 'reversed')) {
+            return ['qtyT' => $qtyT, 'valueC' => $valueC, 'lineValueC' => 0, 'lineUnitCostMicro' => 0];
+        }
         $lineValue = StockValuation::valueToC((string) $line['value_total']);
         if ((int) $line['direction'] === 1) {
             return StockValuation::receipt($qtyT, $valueC, $quantity, $lineValue);
@@ -19,9 +23,12 @@ final class StockLedgerReplay
         if ($quantity > $qtyT) {
             throw new StockException('insufficient_stock', 'Přepočet by vytvořil záporný stav zásob.', 409);
         }
-        if (!empty($line['is_reversal']) || $line['status'] === 'reversed') {
+        if ($usesBookFifo || !empty($line['is_reversal']) || $line['status'] === 'reversed') {
             if ($lineValue > $valueC) {
                 throw new StockException('insufficient_stock', 'Přepočet by vytvořil zápornou hodnotu zásob.', 409);
+            }
+            if ($usesBookFifo && ($lineValue < 0 || ($quantity === $qtyT && $lineValue !== $valueC))) {
+                throw new StockException('fifo_accounting_ledger_mismatch', 'Účetní hodnota výdeje nesouhlasí s FIFO zůstatkem.', 409);
             }
             return ['qtyT' => $qtyT - $quantity, 'valueC' => $valueC - $lineValue, 'lineValueC' => $lineValue,
                 'lineUnitCostMicro' => StockValuation::avgUnitCostMicro($quantity, $lineValue)];

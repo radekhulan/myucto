@@ -100,6 +100,9 @@ final class StockDocumentAction
                 RequestAuthorization::allows($request, 'invoices', AccessLevel::READ),
             );
             $doc['landed_costs'] = $this->landedCosts->listForDocument($supplierId, (int) $args['id']);
+            $doc['landed_costs_revision'] = (int) $doc['landed_costs_revision'];
+            $doc['can_update_landed_costs'] = $this->allowsLandedCostUpdate($request)
+                && $this->service->canUpdateBookLandedCosts($supplierId, $doc);
         }
         return Json::ok($response, $doc);
     }
@@ -144,6 +147,39 @@ final class StockDocumentAction
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);
         }
+    }
+
+    public function updateLandedCosts(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->allowsLandedCostUpdate($request)) {
+            return Json::error($response, 'fifo_landed_costs_forbidden', 'K úpravě vedlejších nákladů je potřeba plný zápis a oprávnění ke skladovým dokladům i účetnictví.', 403);
+        }
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->guardStockEnabled($this->db, $supplierId, $response, $err)) {
+            return $err;
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        $costs = $body['landed_costs'] ?? null;
+        if (!is_array($costs) || !array_is_list($costs)) {
+            return Json::error($response, 'fifo_landed_costs_invalid', 'Zadejte seznam vedlejších nákladů.', 422);
+        }
+        $expectedRevision = $body['expected_revision'] ?? null;
+        if (!is_int($expectedRevision) || $expectedRevision < 0) {
+            return Json::error($response, 'fifo_landed_costs_version_required', 'Načtěte aktuální doklad před uložením nákladů.', 422);
+        }
+        try {
+            $doc = $this->service->updateBookLandedCosts($supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision);
+            return Json::ok($response, $doc);
+        } catch (\Throwable $e) {
+            return $this->mapStockError($response, $e);
+        }
+    }
+
+    private function allowsLandedCostUpdate(Request $request): bool
+    {
+        return RequestAuthorization::actsAsSession($request)
+            && RequestAuthorization::allows($request, 'stock.documents.write', AccessLevel::WRITE)
+            && RequestAuthorization::allows($request, 'accounting', AccessLevel::WRITE);
     }
 
     public function delete(Request $request, Response $response, array $args): Response

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Pdf;
 
 use MyInvoice\Service\Stock\StockStatusColumns;
+use MyInvoice\Service\Stock\StockValuationMethod;
 
 /**
  * Renderer PDF sestavy „Stav zásob" (Epic SKLAD) — A4 landscape, vzor
@@ -32,6 +33,7 @@ final class StockStatusPdfRenderer extends ReportPdfRendererBase
         return $this->renderTemplate('stock_status.twig', ['items' => StockStatusColumns::exportItems($data)] + $data + [
             'layout' => $layout,
             'name_chars' => max(20, (int) round(55 * $nameWidth / 35)),
+            'valuation_label' => StockValuationMethod::exportLabel($data['valuation_method'] ?? null),
         ]);
     }
 }

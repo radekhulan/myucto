@@ -28426,7 +28426,7 @@ paths:
       description: |
         Vyžaduje relaci nebo token s plným zápisem a oprávnění k zápisu do nastavení firmy i skladu.
         Datum a způsob převzetí počátečních zásob se nastavují jednorázově.
-        Výpočet slouží pro analýzu marže; účetní oceňování zásob se řídí klouzavým průměrem.
+        Výpočet slouží pro analýzu marže. Účetní metoda se nastavuje samostatně.
       requestBody:
         required: true
         content:
@@ -28458,6 +28458,70 @@ paths:
           description: Datum bylo nastaveno, existují zaúčtované pohyby od navrženého data, probíhá převzetí historie skladu, sklad je vypnutý nebo se změnila aktivní firma.
         '422':
           description: Datum není platné, je v minulosti nebo nebyl zvolen platný způsob převzetí počátečních zásob.
+  /api/v1/stock/fifo-accounting:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Ověřit přechod na účetní metodu FIFO
+      description: Vyžaduje relaci nebo token s plným zápisem a oprávnění k zápisu do skladu, účetnictví i nastavení firmy.
+      parameters:
+        - in: query
+          name: effective_from
+          required: true
+          schema: { type: string, format: date }
+          description: První den otevřeného účetního období.
+        - in: query
+          name: supplier_id
+          schema: { type: integer, minimum: 1 }
+          description: Očekávaná aktivní firma.
+      responses:
+        '200':
+          description: Účetní počáteční stav a případné překážky přechodu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockFifoAccountingPreview'
+        '400':
+          description: Nebyla vybrána firma.
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Aktivní firma se změnila.
+        '422':
+          description: Neplatné datum přechodu.
+    put:
+      tags: [Stock]
+      summary: Zapnout účetní oceňování zásob metodou FIFO
+      description: |
+        Vyžaduje relaci nebo token s plným zápisem a oprávnění k zápisu do skladu, účetnictví i nastavení firmy.
+        Datum musí být prvním dnem otevřeného účetního období. Podmínky přechodu se při potvrzení ověří znovu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [effective_from]
+              properties:
+                effective_from: { type: string, format: date }
+                supplier_id: { type: integer, minimum: 1, description: Očekávaná aktivní firma. }
+      responses:
+        '200':
+          description: Datum přechodu na účetní FIFO.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stock_fifo_accounting_from]
+                properties:
+                  stock_fifo_accounting_from: { type: string, format: date }
+        '400':
+          description: Nebyla vybrána firma.
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Přechodu brání stav zásob nebo období, účetní FIFO už je nastavené nebo se změnila aktivní firma.
+        '422':
+          description: Neplatné datum přechodu.
   /api/v1/stock/intrastat/preview:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -31306,7 +31370,9 @@ paths:
       tags:
       - Stock
       summary: Detail skladového dokladu
-      description: Vč. řádků. U příjemky i `landed_costs`, uložené vedlejší náklady.
+      description: |
+        Vč. řádků. U příjemky vrací uložené vedlejší náklady v `landed_costs` a dostupnost
+        jejich dodatečné úpravy v `can_update_landed_costs`. Hodnota `landed_costs_revision` je celé nezáporné číslo pro kontrolu verze rozpisu.
       responses:
         '200':
           description: OK
@@ -31419,6 +31485,55 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           description: Doklad není draft.
+  /api/v1/stock/documents/{id}/landed-costs:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [Stock]
+      summary: Dodatečná úprava vedlejších nákladů zaúčtované příjemky
+      description: |
+        Pouze zaúčtovaná běžná příjemka s účetním FIFO v otevřeném období.
+        Vyžaduje relaci nebo token s plným zápisem a práva zápisu ke skladovým dokladům i do účetnictví.
+        Nahradí uložený rozpis a přepočítá účetní cenu navazujících skladových pohybů.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_revision, landed_costs]
+              properties:
+                expected_revision:
+                  type: integer
+                  minimum: 0
+                  description: Hodnota landed_costs_revision převzatá z detailu příjemky.
+                landed_costs:
+                  type: array
+                  description: Nový kompletní rozpis, prázdný seznam odstraní uložené položky rozpisu.
+                  items:
+                    type: object
+                    required: [amount]
+                    properties:
+                      purchase_invoice_id: { type: integer, format: int64 }
+                      purchase_invoice_item_id: { type: integer, format: int64 }
+                      description: { type: string, maxLength: 255 }
+                      amount: { type: number, minimum: 0.01, maximum: 999999999999.99 }
+                      allocation: { type: string, enum: [by_value, by_qty], default: by_value }
+      responses:
+        '200':
+          description: Aktualizovaná příjemka včetně řádků, uloženého rozpisu a nové verze.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Doklad se změnil, náklad nelze upravit nebo navazující pohyby zasahují do uzavřeného období.
+        '422':
+          description: Neplatný token verze nebo rozpis vedlejších nákladů.
   /api/v1/stock/documents/{id}/post:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -31827,8 +31942,8 @@ paths:
       tags: [Stock]
       summary: Sestava — stav zásob
       description: |
-        Aktuální stav zásob po kartách a skladech. Bez `columns` a `attribute_id`
-        má odpověď jen `items` a `totals` jako dřív. S nimi navíc `columns`
+        Aktuální stav zásob po kartách a skladech s údaji o účetní metodě ocenění
+        v `valuation_method`. Při použití `columns` nebo `attribute_id` vrací také `columns`
         (zobrazené volitelné sloupce, vybraný parametr jako `attribute`) a `attribute`
         (id, code, name, unit, data_type), řádky pak nesou jen vyžádané údaje karty:
         `sale_price` (prodejní cena bez DPH), `note` a `attribute_value` (hodnoty
@@ -31866,8 +31981,17 @@ paths:
           schema: { type: integer, minimum: 1 }
           description: Přidá sloupec s hodnotami vybraného parametru karty. Bez práva číst e-shop (parametry spravuje e-shop) se ignoruje.
       responses:
-        '200': { description: OK }
-        '422': { description: Neplatný filtr, sloupec nebo parametr. }
+        '200':
+          description: Stav zásob a jeho metoda ocenění.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+                  totals: { type: object }
+                  valuation_method: { $ref: '#/components/schemas/StockValuationMethod' }
+        '422': { description: 'Neplatný filtr, sloupec nebo parametr.' }
   /api/v1/stock/reports/valuation:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -31943,14 +32067,22 @@ paths:
       summary: Sestava vývoje hodnoty zásob — výsledek
       description: |
         Dokončený výsledek je snímek (`computed_at`), zůstává čitelný i po dalších
-        pohybech skladu: `dates`, `groups` (hodnoty po datech) a `totals`. Bez práva
+        pohybech skladu. Obsahuje `dates`, `groups` (hodnoty po datech), `totals` a
+        `valuation_method`. Bez práva
         číst katalog je `groups` prázdné. Před dokončením 409. Přibude-li nebo se změní
         doklad s datem do posledního data sestavy (u filtru skladu v něm), úloha se
         sama dvakrát začne od začátku, pak selže s kódem `stock_value_trend_stale`;
         opakování (retry) začne znovu s nulovým počtem restartů. Stejné zadání nad
         stejným stavem skladu vrátí už existující úlohu.
       responses:
-        '200': { description: OK }
+        '200':
+          description: Vývoj hodnoty zásob a jeho metoda ocenění.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valuation_method: { $ref: '#/components/schemas/StockValuationMethod' }
         '404': { description: Výpočet nenalezen }
         '409': { description: Výpočet ještě není dokončen }
   /api/v1/stock/reports/value-trend-jobs/{id}/status:
@@ -50006,6 +50138,13 @@ components:
           type: array
           items:
             type: object
+            properties:
+              payload:
+                type: [object, "null"]
+                properties:
+                  valuation_method:
+                    description: Metoda ocenění zásob v kroku stock.
+                    $ref: '#/components/schemas/StockValuationMethod'
         can_start:
           type: boolean
         precheck_stale:
@@ -52164,6 +52303,27 @@ components:
             type: object
             properties:
               fifo_summary: { $ref: '#/components/schemas/StockFifoSummary' }
+    StockFifoAccountingPreview:
+      type: object
+      required: [stock_fifo_accounting_from, effective_from, can_activate, blockers, opening_value_czk, opening_items]
+      properties:
+        stock_fifo_accounting_from: { type: [string, "null"], format: date }
+        effective_from: { type: string, format: date }
+        can_activate: { type: boolean }
+        blockers:
+          type: array
+          items:
+            type: object
+            required: [code, count]
+            properties:
+              code: { type: string }
+              count: { type: integer, minimum: 0 }
+        opening_value_czk: { type: [string, "null"], description: Účetní hodnota počátečních zásob v Kč. }
+        opening_items: { type: integer, minimum: 0, description: Počet skladových karet s počátečním stavem. }
+        valuation_before_czk: { type: [string, "null"], description: Aktuální účetní hodnota zásob v Kč před přechodem. }
+        valuation_after_czk: { type: [string, "null"], description: Aktuální účetní hodnota zásob v Kč z náhledu přepočtu. }
+        valuation_difference_czk: { type: [string, "null"], description: Rozdíl aktuální hodnoty po přechodu a před ním v Kč. }
+        affected_lines: { type: [integer, "null"], minimum: 0, description: Počet skladových řádků se změnou ocenění. }
     StockFifoSummary:
       type: object
       properties:
@@ -52199,9 +52359,19 @@ components:
               base_unit: { type: string }
               quantity: { type: string }
               cost_czk: { type: string }
+    StockValuationMethod:
+      type: object
+      required: [method, fifo_from]
+      properties:
+        method:
+          type: string
+          enum: [weighted_average, fifo, mixed]
+          description: Hodnota mixed označuje sestavu zasahující do obou metod.
+        fifo_from: { type: [string, "null"], format: date }
     StockValuationResult:
       type: object
       properties:
+        valuation_method: { $ref: '#/components/schemas/StockValuationMethod' }
         date:
           type: string
           format: date
@@ -58230,6 +58400,7 @@ components:
       type: object
       properties:
         stock_fifo_from: { type: [string, "null"], format: date, readOnly: true, description: Datum zahájení skladové analýzy FIFO v session endpointu /api/auth/me. }
+        stock_fifo_accounting_from: { type: [string, "null"], format: date, readOnly: true, description: Datum přechodu na účetní ocenění FIFO v session endpointu /api/auth/me. }
         default_hourly_rate: { type: number, minimum: 0, readOnly: true, description: "Výchozí hodinová sazba firmy v přehledu firem session endpointu /api/auth/me." }
         work_report_display_options: { $ref: '#/components/schemas/WorkReportDisplayOptions' }
         id: { type: integer }
@@ -61870,6 +62041,7 @@ components:
           description: "Od kterého stavu objednávky se zboží počítá „na cestě\" (rozhodnutí #2). 'sent' = odeslaná objednávka je závazek; 'confirmed' = počítat až od potvrzení dodavatelem."
         stock_fifo_from: { type: [string, "null"], format: date, readOnly: true, description: Datum zahájení skladové analýzy FIFO. Nastavuje se samostatnou skladovou operací. }
         stock_fifo_opening_basis: { type: [string, "null"], enum: [book, history, null], readOnly: true, description: Způsob převzetí počátečních zásob do skladové analýzy FIFO. }
+        stock_fifo_accounting_from: { type: [string, "null"], format: date, readOnly: true, description: Datum přechodu na účetní ocenění FIFO. Nastavuje se samostatnou skladovou operací. }
         invoice_pdf_show_base_qty: { type: boolean, default: true, description: "Na PDF faktury doplnit k řádku v balení množství v základní jednotce karty („celkem 80 ks\"). Platí jen se zapnutým skladem (migrace 1832)." }
         invoice_pdf_show_issued_by: { type: boolean, default: false, description: "Tisknout na PDF faktury řádek „Vystavil\" se jménem uživatele, který doklad vystavil; starší doklady bez zápisu tisknou autora dokladu (migrace 2032)." }
         invoice_pdf_show_line_discount: { type: boolean, default: false, description: "Na PDF faktury rozepsat slevu z ceníkové ceny: sloupce „Cena/j před slevou | Sleva | Cena/j po slevě\". Jen když má aspoň jeden řádek slevu; přirážka se nerozepisuje (migrace 2035)." }

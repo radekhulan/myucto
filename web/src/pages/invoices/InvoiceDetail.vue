@@ -494,7 +494,7 @@ const stockFifoInvoiceId = computed(() => {
   const supplier = supplierStore.currentSupplier
   const doc = invoice.value
   if (!stockIntegrationVisible.value || auth.isClientRole || !auth.canRead('invoices') || !auth.canRead('accounting')
-    || !supplier || !('stock_fifo_from' in supplier) || !supplier.stock_fifo_from
+    || !supplier || (!supplier.stock_fifo_from && !supplier.stock_fifo_accounting_from)
     || !doc || !['invoice', 'credit_note'].includes(doc.invoice_type)
     || doc.status === 'draft' || doc.status === 'cancelled'
     || !doc.items?.some(item => item.stock_item_id != null)) return null

@@ -1,5 +1,6 @@
 import { api } from './client'
 import type { AccountingPeriod, ReportingSettings } from './accounting'
+import type { StockValuationMethod } from './stock'
 
 export interface DeferredTax504Method {
   enabled: true
@@ -236,6 +237,7 @@ export interface ClosingStepPayload {
   totals?: StockTotals
   entry_ids?: Record<string, number>
   warnings?: StockWarning[]
+  valuation_method?: StockValuationMethod
   reason?: string
   // Krok open_next: odkud jsou počáteční stavy dalšího roku (vypočtené / převzaté / nahrazené).
   opening_source?: 'computed' | 'taken_over' | 'replaced'

@@ -1002,7 +1002,8 @@
       "dimensions",
       "fx504",
       "nonprofitTax",
-      "securities504"
+      "securities504",
+      "stock"
     ],
     "accounting-closing-package": [
       "reports"

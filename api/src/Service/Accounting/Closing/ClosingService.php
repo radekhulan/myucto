@@ -61,6 +61,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Bank\Match\PaymentMatchAuditChecker;
 use MyInvoice\Service\Currency\CnbRateDeviationChecker;
 use MyInvoice\Service\Report\VatCrossCheckService;
+use MyInvoice\Service\Stock\StockValuationMethod;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
 use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
@@ -1446,6 +1447,7 @@ final class ClosingService
             $fiscalYear = (int) $period['fiscal_year'];
 
             $totals = $this->stockValuation->totals($supplierId, $startsOn, $endsOn);
+            $valuationMethod = StockValuationMethod::forSupplier($this->db->pdo(), $supplierId, $endsOn);
 
             $slots = [
                 'closing' => [
@@ -1511,11 +1513,12 @@ final class ClosingService
                 'entry_ids' => $entryIds,
                 'warnings' => $warnings,
                 'ran_at' => date('Y-m-d H:i:s'),
-            ];
+            ] + StockValuationMethod::field($valuationMethod);
             $this->closing->upsertStep($supplierId, $periodId, 'stock', 'done', $payload, null, $meta['user_id'] ?? null);
             $this->bumpVersion($supplierId, $periodId, $rowVersion);
             $this->audit($supplierId, 'accounting.closing_step_done', $periodId, ['step' => 'stock', 'status' => 'done'], $meta);
-            return ['entry_ids' => $entryIds, 'deleted' => $deleted, 'totals' => $totals, 'warnings' => $warnings];
+            return ['entry_ids' => $entryIds, 'deleted' => $deleted, 'totals' => $totals, 'warnings' => $warnings]
+                + StockValuationMethod::field($valuationMethod);
         });
     }
 

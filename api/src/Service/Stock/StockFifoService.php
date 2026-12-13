@@ -94,7 +94,12 @@ final class StockFifoService
 
     public function guardHistoryImport(int $supplierId): void
     {
-        if ($this->lockStartDate($supplierId) !== null) {
+        if (!$this->db->pdo()->inTransaction()) {
+            throw new StockException('no_transaction', 'Převzetí skladové historie vyžaduje otevřenou transakci.', 500);
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT COALESCE(stock_fifo_from, stock_fifo_accounting_from) FROM supplier WHERE id = ? LOCK IN SHARE MODE');
+        $stmt->execute([$supplierId]);
+        if (is_string($stmt->fetchColumn())) {
             throw new StockException('fifo_history_import_configured', 'Převzetí a vrácení skladové historie je potřeba dokončit před naplánováním FIFO.', 409);
         }
     }

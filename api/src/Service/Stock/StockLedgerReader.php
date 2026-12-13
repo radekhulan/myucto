@@ -52,6 +52,7 @@ final class StockLedgerReader
     {
         return "l.id AS line_id, l.document_id, d.doc_type, d.status, l.doc_date,
             l.ledger_booked_at AS booked_at, l.line_no, l.qty, l.unit_cost, l.value_total, l.extra_cost,
+            COALESCE(l.doc_date >= s.stock_fifo_accounting_from, 0) AS uses_book_fifo,
             CASE WHEN d.doc_type = 'receipt' THEN 1 WHEN d.doc_type = 'issue' THEN -1 WHEN d.warehouse_id = {$warehouseExpr} THEN -1 ELSE 1 END AS direction,
             EXISTS(SELECT 1 FROM stock_documents o WHERE o.supplier_id = d.supplier_id AND o.reversal_document_id = d.id) AS is_reversal";
     }
@@ -84,11 +85,13 @@ final class StockLedgerReader
         $stmt = $this->db->pdo()->prepare("SELECT * FROM (
             SELECT l.stock_item_id AS item_id, d.warehouse_id AS wh, " . self::lineColumns('d.warehouse_id') . "
             FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+            JOIN supplier s ON s.id = l.supplier_id
             WHERE l.supplier_id = ? AND l.doc_date <= ? AND d.status IN ('posted','reversed') AND l.stock_item_id IN ({$in}){$legA}
               AND {$warehouseMovement}
             UNION ALL
             SELECT l.stock_item_id, d.warehouse_to_id, " . self::lineColumns('d.warehouse_to_id') . "
             FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+            JOIN supplier s ON s.id = l.supplier_id
             WHERE l.supplier_id = ? AND l.doc_date <= ? AND d.status IN ('posted','reversed') AND d.doc_type = 'transfer' AND l.stock_item_id IN ({$in}){$legB}
               AND {$warehouseMovement}
         ) x ORDER BY item_id, wh, doc_date, booked_at, document_id, line_no, line_id");
@@ -126,6 +129,7 @@ final class StockLedgerReader
             FROM stock_document_lines l FORCE INDEX (idx_sdl_valuation_cursor)
             STRAIGHT_JOIN stock_documents d FORCE INDEX (PRIMARY) ON d.id = l.document_id AND d.supplier_id = l.supplier_id
             STRAIGHT_JOIN stock_items si ON si.id = l.stock_item_id AND si.supplier_id = l.supplier_id
+            STRAIGHT_JOIN supplier s ON s.id = l.supplier_id
             WHERE l.supplier_id = ? AND l.stock_item_id = ? AND l.doc_date <= ? AND d.status IN ('posted','reversed')
             AND (d.warehouse_id = ? OR (d.doc_type = 'transfer' AND d.warehouse_to_id = ?))
             AND {$warehouseMovement}

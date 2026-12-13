@@ -57,9 +57,19 @@ describe('Reports – ocenění podle kategorií', () => {
 
   it('loads the page without grouping by default', async () => {
     m.getValuation.mockResolvedValue(result)
-    mount(Reports, { global: { stubs } })
+    const wrapper = mount(Reports, { global: { stubs } })
     await flushPromises()
     expect(m.getValuation).toHaveBeenCalledWith(5, { page: 1, limit: 50 })
+    expect(wrapper.find('[data-test="stock-accounting-valuation-method"]').exists()).toBe(false)
+  })
+
+  it('labels the valuation as accounting FIFO with the effective date supplied by the job', async () => {
+    m.getValuation.mockResolvedValue({ ...result, valuation_method: { method: 'fifo', fifo_from: '2026-01-01' } })
+    const wrapper = mount(Reports, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="stock-accounting-valuation-method"]').text())
+      .toBe('stock.reports.stock_valuation_method.fifo:{"date":"2026-01-01"}')
   })
 
   it('reloads the finished job with category groups and exports them', async () => {

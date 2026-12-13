@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Eshop\EshopException;
 use MyInvoice\Service\Stock\StockDocumentService;
 use MyInvoice\Service\Stock\StockLevelService;
+use MyInvoice\Service\Stock\StockFifoAccountingService;
 use PDO;
 
 final class ProductAssemblyService
@@ -18,6 +19,7 @@ final class ProductAssemblyService
         private readonly ProductSetGraph $graph,
         private readonly StockDocumentService $documents,
         private readonly StockLevelService $levels,
+        private readonly StockFifoAccountingService $fifoAccounting,
     ) {}
 
     public function get(int $supplierId, int $id): ?array
@@ -71,6 +73,7 @@ final class ProductAssemblyService
             $pdo->beginTransaction();
         }
         try {
+            $this->fifoAccounting->lockBookPeriods($supplierId, $body['doc_date']);
             $tenant = $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
             $tenant->execute([$supplierId]);
             if (!$tenant->fetchColumn()) throw new EshopException('not_found', 'Firma nenalezena.', 404);
@@ -142,6 +145,11 @@ final class ProductAssemblyService
             $pdo->beginTransaction();
         }
         try {
+            $date = $pdo->prepare('SELECT d.doc_date FROM product_assemblies a JOIN stock_documents d
+                ON d.id = a.receipt_document_id AND d.supplier_id = a.supplier_id WHERE a.supplier_id = ? AND a.id = ?');
+            $date->execute([$supplierId, $id]);
+            $docDate = $date->fetchColumn();
+            if (is_string($docDate)) $this->fifoAccounting->lockForMovement($supplierId, $docDate);
             $query = $pdo->prepare('SELECT * FROM product_assemblies WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $query->execute([$supplierId, $id]);
             $row = $query->fetch(PDO::FETCH_ASSOC);

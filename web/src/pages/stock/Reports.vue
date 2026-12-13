@@ -21,6 +21,7 @@ import { catalogJobsApi, type CatalogJob, type ValuationJobResult, type Valuatio
 import CatalogJobProgress from '@/components/stock/CatalogJobProgress.vue'
 import FifoMarginLine from '@/components/stock/FifoMarginLine.vue'
 import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
+import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -439,12 +440,22 @@ onMounted(async () => {
   await load()
 })
 onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void abandonTrend(); if (salesSearchTimer) clearTimeout(salesSearchTimer) })
+
+const valuationMethod = computed(() => {
+  switch (tab.value) {
+    case 'status': return statusReport.value?.valuation_method
+    case 'valuation': return (valuationResult.value ?? valuationReport.value)?.valuation_method
+    case 'trend': return trendReport.value?.valuation_method
+    case 'sales': return undefined
+  }
+})
 </script>
 
 <template>
   <div>
-    <div class="mb-4">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-2xl font-semibold">{{ t('stock.reports.title') }}</h1>
+      <StockValuationMethodBadge v-if="valuationMethod && !loading" :valuation-method="valuationMethod" />
     </div>
 
     <!-- Taby -->

@@ -18,7 +18,8 @@ final class StockFifoSalesReader
 
     public function startDate(int $supplierId): ?string
     {
-        $stmt = $this->db->pdo()->prepare('SELECT stock_fifo_from FROM supplier WHERE id = ?');
+        $stmt = $this->db->pdo()->prepare('SELECT COALESCE(LEAST(stock_fifo_from, stock_fifo_accounting_from),
+            stock_fifo_from, stock_fifo_accounting_from) FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $date = $stmt->fetchColumn();
         return is_string($date) && $date !== '' ? $date : null;
@@ -159,7 +160,7 @@ final class StockFifoSalesReader
             SELECT id, component_no, expected_t FROM order_components
         ), movement_lines AS (
             SELECT s.id, 0 AS component_no, s.cost_sign, l.id AS line_id, ROUND(l.qty * 1000) AS moved_t,
-                   l.stock_item_id, s.supplier_id
+                   l.stock_item_id, s.supplier_id, l.doc_date
               FROM sale_lines s
               JOIN stock_document_lines l FORCE INDEX (fk_sdl_ii) ON l.invoice_item_id = s.id AND l.supplier_id = s.supplier_id
                    AND l.stock_item_id = s.stock_item_id
@@ -168,7 +169,7 @@ final class StockFifoSalesReader
              WHERE s.sales_order_line_uuid IS NULL
             UNION ALL
             SELECT oc.id, oc.component_no, 1 AS cost_sign, l.id AS line_id, ROUND(l.qty * 1000) AS moved_t,
-                   l.stock_item_id, oc.supplier_id
+                   l.stock_item_id, oc.supplier_id, l.doc_date
               FROM order_components oc
               JOIN sales_order_fulfillment_links f ON f.supplier_id = oc.supplier_id AND f.order_id = oc.order_id
               JOIN fulfillment_shipment_items shipped ON shipped.supplier_id = oc.supplier_id
@@ -200,10 +201,19 @@ final class StockFifoSalesReader
             SELECT ml.id, ml.component_no, ml.line_id, ml.supplier_id, ml.stock_item_id, ml.cost_sign,
                    fifo.source_line_id, fifo.basis, fifo.quantity_t, fifo.value_c
               FROM movement_lines ml
+              JOIN supplier company ON company.id = ml.supplier_id
               STRAIGHT_JOIN stock_fifo_movements fifo FORCE INDEX (ix_fifo_movement_line) ON fifo.supplier_id = ml.supplier_id
                    AND fifo.stock_document_line_id = ml.line_id
                    AND fifo.movement_kind = IF(ml.cost_sign = -1, 'return', 'issue')
                    AND fifo.basis IN ('receipt', 'opening')
+             WHERE company.stock_fifo_accounting_from IS NULL OR ml.doc_date < company.stock_fifo_accounting_from
+            UNION ALL
+            SELECT ml.id, ml.component_no, ml.line_id, ml.supplier_id, ml.stock_item_id, ml.cost_sign,
+                   fifo.source_line_id, fifo.basis, fifo.quantity_t, fifo.value_c
+              FROM movement_lines ml
+              JOIN supplier company ON company.id = ml.supplier_id AND ml.doc_date >= company.stock_fifo_accounting_from
+              STRAIGHT_JOIN stock_fifo_book_allocations fifo ON fifo.supplier_id = ml.supplier_id
+                   AND fifo.stock_document_line_id = ml.line_id AND fifo.basis IN ('receipt', 'opening')
         ), confirmed_by_line AS (
             SELECT id, component_no, line_id, SUM(quantity_t) AS confirmed_t, SUM(value_c) AS value_c
               FROM confirmed_movements GROUP BY id, component_no, line_id

@@ -356,6 +356,7 @@ export interface Supplier {
   stock_auto_issue?: boolean
   stock_fifo_from?: string | null
   stock_fifo_opening_basis?: StockFifoOpeningBasis | null
+  stock_fifo_accounting_from?: string | null
   /** Od kterého stavu objednávky se zboží počítá „na cestě" (migrace 1331, rozhodnutí #2). */
   stock_in_transit_from?: 'sent' | 'confirmed'
   /** Na PDF faktury doplnit u balení celkové množství v základní jednotce (issue #17). */
@@ -1204,6 +1205,23 @@ export interface StockFifoSetting {
   stock_fifo_opening_basis: StockFifoOpeningBasis
 }
 
+export interface StockFifoAccountingSetting {
+  stock_fifo_accounting_from: string
+}
+
+export interface StockFifoAccountingPreview {
+  stock_fifo_accounting_from: string | null
+  effective_from: string
+  can_activate: boolean
+  blockers: { code: string; count: number }[]
+  opening_value_czk: string | null
+  opening_items: number
+  valuation_before_czk?: string | null
+  valuation_after_czk?: string | null
+  valuation_difference_czk?: string | null
+  affected_lines?: number | null
+}
+
 export const settingsApi = {
   getSupplier: () => api.get<Supplier>('/settings/supplier').then(r => r.data),
   taxOffices: () => api.get<TaxOfficeCatalog>('/settings/tax-offices').then(r => r.data),
@@ -1211,6 +1229,15 @@ export const settingsApi = {
   activateStockFifo: (supplierId: number, effectiveFrom: string, openingBasis: StockFifoOpeningBasis) =>
     api.put<StockFifoSetting>('/stock/fifo-settings', {
       supplier_id: supplierId, effective_from: effectiveFrom, opening_basis: openingBasis,
+    }, { headers: { 'X-Supplier-Id': String(supplierId) } }).then(r => r.data),
+  previewStockFifoAccounting: (supplierId: number, effectiveFrom: string) =>
+    api.get<StockFifoAccountingPreview>('/stock/fifo-accounting', {
+      params: { supplier_id: supplierId, effective_from: effectiveFrom },
+      headers: { 'X-Supplier-Id': String(supplierId) },
+    }).then(r => r.data),
+  activateStockFifoAccounting: (supplierId: number, effectiveFrom: string) =>
+    api.put<StockFifoAccountingSetting>('/stock/fifo-accounting', {
+      supplier_id: supplierId, effective_from: effectiveFrom,
     }, { headers: { 'X-Supplier-Id': String(supplierId) } }).then(r => r.data),
   updateAccountingFramework: (id: number, framework: AccountingFramework, effectiveFrom: string) =>
     api.put<Supplier>(`/suppliers/${id}`, {

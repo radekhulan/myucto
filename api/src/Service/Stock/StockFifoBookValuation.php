@@ -1,0 +1,345 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Stock;
+
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\StockValuationSnapshotRepository;
+use PDO;
+
+final class StockFifoBookValuation
+{
+    public function __construct(
+        private readonly Connection $db,
+        private readonly StockLevelService $levels,
+        private readonly StockValuationSnapshotRepository $snapshots,
+    ) {}
+
+    /** @param list<int> $items */
+    public function opening(int $supplierId, string $start, array $items = []): array
+    {
+        $filter = $items === [] ? '' : ' AND l.stock_item_id IN (' . self::placeholders($items) . ')';
+        $statement = $this->db->pdo()->prepare("WITH legs AS (
+            SELECT d.warehouse_id, d.warehouse_to_id, d.doc_type, l.stock_item_id, l.qty, l.value_total
+              FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+             WHERE l.supplier_id = ? AND l.doc_date < ? AND d.status IN ('posted','reversed')
+               AND NOT (d.doc_type = 'transfer' AND d.warehouse_id = d.warehouse_to_id) $filter
+        ), changes AS (
+            SELECT warehouse_id, stock_item_id, IF(doc_type = 'receipt', qty, -qty) AS qty,
+                   IF(doc_type = 'receipt', value_total, -value_total) AS value_czk FROM legs
+            UNION ALL
+            SELECT warehouse_to_id, stock_item_id, qty, value_total FROM legs WHERE doc_type = 'transfer'
+        )
+        SELECT warehouse_id, stock_item_id, SUM(qty) AS qty, SUM(value_czk) AS value_czk FROM changes
+         GROUP BY warehouse_id, stock_item_id HAVING qty <> 0 OR value_czk <> 0");
+        $statement->execute([$supplierId, $start, ...$items]);
+        return array_map(static fn (array $row): array => [
+            'warehouse_id' => (int) $row['warehouse_id'], 'stock_item_id' => (int) $row['stock_item_id'],
+            'quantity_t' => StockValuation::qtyToT((string) $row['qty']),
+            'value_c' => StockValuation::valueToC((string) $row['value_czk']),
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function hasMovementsFrom(int $supplierId, string $start): bool
+    {
+        $statement = $this->db->pdo()->prepare("SELECT 1 FROM stock_documents
+            WHERE supplier_id = ? AND status IN ('posted','reversed') AND doc_date >= ?
+              AND NOT (doc_type = 'transfer' AND warehouse_id = warehouse_to_id) LIMIT 1");
+        $statement->execute([$supplierId, $start]);
+        return $statement->fetchColumn() !== false;
+    }
+
+    /** @param array<int,int> $returnSources */
+    public function rememberSources(int $supplierId, int $documentId, array $returnSources, ?int $assemblyIssueId): void
+    {
+        $pdo = $this->db->pdo();
+        if ($returnSources !== []) {
+            $links = [];
+            foreach ($returnSources as $lineId => $sourceId) {
+                $links[] = ['line_id' => $lineId, 'source_id' => $sourceId];
+            }
+            $stmt = $pdo->prepare("UPDATE stock_document_lines l
+                JOIN JSON_TABLE(?, '$[*]' COLUMNS(line_id BIGINT PATH '$.line_id', source_id BIGINT PATH '$.source_id')) j ON j.line_id = l.id
+                SET l.fifo_return_issue_line_id = j.source_id WHERE l.supplier_id = ? AND l.document_id = ?");
+            $stmt->execute([json_encode($links, JSON_THROW_ON_ERROR), $supplierId, $documentId]);
+        }
+        if ($assemblyIssueId !== null) {
+            $stmt = $pdo->prepare('UPDATE stock_documents SET fifo_assembly_issue_document_id = ? WHERE supplier_id = ? AND id = ?');
+            $stmt->execute([$assemblyIssueId, $supplierId, $documentId]);
+        }
+    }
+
+    /** @param list<int> $items */
+    public function revalue(int $supplierId, string $start, string $changedOn, array $items = []): void
+    {
+        if (!$this->db->pdo()->inTransaction()) {
+            throw new \LogicException('Účetní přepočet FIFO vyžaduje transakci.');
+        }
+        $plan = $this->calculate($supplierId, $start, $changedOn, $items, true);
+        $this->persist($supplierId, $start, $changedOn, $plan['items'], $plan['locked'], $plan['changes'],
+            $plan['allocations'], $plan['balances'], $plan['pairs']);
+    }
+
+    public function comparison(int $supplierId, string $start): array
+    {
+        $plan = $this->calculate($supplierId, $start, $start, [], false);
+        $stmt = $this->db->pdo()->prepare('SELECT COALESCE(SUM(value_total), 0) FROM stock_levels WHERE supplier_id = ?');
+        $stmt->execute([$supplierId]);
+        $before = StockValuation::valueToC((string) $stmt->fetchColumn());
+        $after = array_sum(array_column($plan['balances'], 'value_c'));
+        return [
+            'valuation_before_czk' => StockValuation::cToDecimal($before),
+            'valuation_after_czk' => StockValuation::cToDecimal($after),
+            'valuation_difference_czk' => StockValuation::cToDecimal($after - $before),
+            'affected_lines' => $plan['affectedLines'],
+        ];
+    }
+
+    private function calculate(int $supplierId, string $start, string $changedOn, array $items, bool $write): array
+    {
+        $pdo = $this->db->pdo();
+        $items = $this->relatedItems($supplierId, $start, $items);
+        $opening = $this->opening($supplierId, $start, $items);
+        $movementRows = $this->movements($supplierId, $start, $items);
+        $historicalReturnSources = $this->fulfillmentSources($supplierId, $start, $items);
+        $lockedPeriods = $pdo->prepare("SELECT starts_on, ends_on FROM accounting_periods
+            WHERE supplier_id = ? AND ends_on >= ? AND (status <> 'open' OR approved_at IS NOT NULL)
+            ORDER BY starts_on" . ($write ? ' LOCK IN SHARE MODE' : ''));
+        $lockedPeriods->execute([$supplierId, $changedOn]);
+        $locked = $lockedPeriods->fetchAll(PDO::FETCH_ASSOC);
+        $issueSources = [];
+        $changes = [];
+        $allocations = [];
+        $pairs = [];
+        $affectedLines = 0;
+        $replay = new StockFifoAccountingReplay($opening);
+        foreach ($movementRows as $row) {
+            $lineId = (int) $row['id'];
+            $itemId = (int) $row['stock_item_id'];
+            $warehouse = (int) $row['warehouse_id'];
+            $date = (string) $row['doc_date'];
+            $type = (string) $row['doc_type'];
+            $oldValue = StockValuation::valueToC((string) $row['value_total']);
+            $receipt = $type === 'receipt';
+            $source = $row['fifo_return_issue_line_id'] ?? $historicalReturnSources[(int) $row['document_id']][(int) $row['line_no']] ?? null;
+            $returnSources = null;
+            if ($receipt && $source !== null) {
+                $returnSources = (int) $source > 0 ? [(int) $source] : [];
+            } elseif ($receipt && in_array($row['origin'], ['invoice', 'credit_note'], true)) {
+                $parent = (int) ($row['parent_invoice_id'] ?? 0);
+                $returnSources = $issueSources[$parent][$itemId][$warehouse] ?? [];
+            }
+            $assemblyIssue = $row['assembly_issue'];
+            $inputValue = $receipt && $row['fifo_book_receipt_cost'] !== null
+                ? StockValuation::valueToC((string) $row['fifo_book_receipt_cost']) : $oldValue;
+            $physicalQty = StockValuation::qtyToT((string) $row['qty']);
+            $value = $replay->apply([
+                'id' => $lineId, 'document_id' => (int) $row['document_id'], 'doc_type' => $type,
+                'warehouse_id' => $warehouse, 'warehouse_to_id' => $row['warehouse_to_id'] === null ? null : (int) $row['warehouse_to_id'],
+                'stock_item_id' => $itemId, 'quantity_t' => $physicalQty, 'value_c' => $inputValue,
+                'original_line_id' => null, 'return_issue_line_ids' => $returnSources,
+                'assembly_issue_document_id' => $assemblyIssue === null ? null : (int) $assemblyIssue,
+            ]);
+            if ($type === 'issue' && $row['invoice_id'] !== null) {
+                $issueSources[(int) $row['invoice_id']][$itemId][$warehouse][] = $lineId;
+            }
+            if ($value !== $oldValue) {
+                self::guardChangeDate($date, $changedOn, $locked);
+                $affectedLines++;
+            }
+            if (!$write || $date < $changedOn || self::dateLocked($date, $locked)) continue;
+            $parts = $replay->allocations($lineId);
+            if ($type !== 'receipt' || $returnSources !== null) {
+                $allocations[$lineId] = $parts;
+            }
+            if ($value !== $oldValue || ($returnSources !== null && $row['fifo_book_receipt_cost'] === null)) {
+                $extra = $receipt ? StockValuation::valueToC((string) $row['extra_cost']) : 0;
+                $changes[$lineId] = [
+                    'value' => StockValuation::cToDecimal($value),
+                    'unit' => $receipt && $returnSources === null && $assemblyIssue === null ? $row['unit_cost']
+                        : StockValuation::microToDecimal(StockValuation::avgUnitCostMicro($physicalQty, $value - $extra)),
+                    'receipt_cost' => $returnSources === null ? null : StockValuation::cToDecimal($inputValue),
+                ];
+            }
+            $pairs[$warehouse . ':' . $itemId] = ['warehouse_id' => $warehouse, 'stock_item_id' => $itemId];
+            if ($row['warehouse_to_id'] !== null && $type === 'transfer') {
+                $target = (int) $row['warehouse_to_id'];
+                $pairs[$target . ':' . $itemId] = ['warehouse_id' => $target, 'stock_item_id' => $itemId];
+            }
+        }
+        return compact('items', 'locked', 'changes', 'allocations', 'pairs', 'affectedLines') + ['balances' => $replay->balances()];
+    }
+
+    private static function guardChangeDate(string $date, string $changedOn, array $locked): void
+    {
+        if ($date < $changedOn) {
+            throw new StockException('fifo_book_earlier_drift', 'Přepočet by změnil již oceněný starší pohyb.', 409, ['date' => $date]);
+        }
+        if (self::dateLocked($date, $locked)) {
+            throw new StockException('stock_recompute_locked_period', 'Přepočet FIFO by změnil ocenění v uzavřeném období.', 409, ['date' => $date]);
+        }
+    }
+
+    private static function dateLocked(string $date, array $locked): bool
+    {
+        foreach ($locked as $period) {
+            if ($date >= $period['starts_on'] && $date <= $period['ends_on']) return true;
+        }
+        return false;
+    }
+
+    /** @param list<int> $items */
+    private function relatedItems(int $supplierId, string $start, array $items): array
+    {
+        $seen = array_fill_keys($items, true);
+        $frontier = array_keys($seen);
+        while ($frontier !== []) {
+            $in = self::placeholders($frontier);
+            $statement = $this->db->pdo()->prepare("WITH assemblies AS (
+                SELECT a.supplier_id, a.stock_item_id AS product_id, a.issue_document_id
+                  FROM product_assemblies a JOIN stock_documents receipt
+                    ON receipt.supplier_id = a.supplier_id AND receipt.id = a.receipt_document_id
+                 WHERE a.supplier_id = ? AND receipt.doc_date >= ?
+                UNION DISTINCT
+                SELECT receipt.supplier_id, product.stock_item_id, receipt.fifo_assembly_issue_document_id
+                  FROM stock_documents receipt FORCE INDEX (ix_sd_fifo_assembly_issue)
+                  JOIN stock_document_lines product ON product.supplier_id = receipt.supplier_id AND product.document_id = receipt.id
+                 WHERE receipt.supplier_id = ? AND receipt.fifo_assembly_issue_document_id IS NOT NULL AND receipt.doc_date >= ?
+            )
+            SELECT DISTINCT a.product_id, component.stock_item_id AS component_id FROM assemblies a
+              JOIN stock_document_lines component ON component.supplier_id = a.supplier_id AND component.document_id = a.issue_document_id
+             WHERE a.product_id IN ($in) OR component.stock_item_id IN ($in)");
+            $statement->execute([$supplierId, $start, $supplierId, $start, ...$frontier, ...$frontier]);
+            $frontier = [];
+            foreach ($statement->fetchAll(PDO::FETCH_NUM) as $edge) {
+                foreach ($edge as $item) {
+                    $item = (int) $item;
+                    if (!isset($seen[$item])) {
+                        $seen[$item] = true;
+                        $frontier[] = $item;
+                    }
+                }
+            }
+        }
+        return array_keys($seen);
+    }
+
+    /** @param list<int> $items */
+    private function movements(int $supplierId, string $start, array $items): iterable
+    {
+        $filter = $items === [] ? '' : ' AND l.stock_item_id IN (' . self::placeholders($items) . ')';
+        $statement = $this->db->pdo()->prepare("SELECT l.id, l.document_id, l.doc_date, l.line_no, l.stock_item_id, l.qty,
+            l.unit_cost, l.value_total, l.extra_cost, l.fifo_return_issue_line_id, l.fifo_book_receipt_cost,
+            d.warehouse_id, d.warehouse_to_id, d.doc_type, d.origin, d.invoice_id, i.parent_invoice_id,
+            COALESCE(d.fifo_assembly_issue_document_id, a.issue_document_id) AS assembly_issue
+           FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+           LEFT JOIN invoices i ON d.invoice_id = i.id AND i.supplier_id = l.supplier_id
+           LEFT JOIN product_assemblies a ON a.receipt_document_id = d.id AND a.supplier_id = l.supplier_id
+          WHERE l.supplier_id = ? AND l.doc_date >= ? AND d.status = 'posted'
+            AND NOT (d.doc_type = 'transfer' AND d.warehouse_id = d.warehouse_to_id)
+            AND NOT EXISTS (SELECT 1 FROM stock_documents original FORCE INDEX (idx_sd_reversal)
+                             WHERE original.supplier_id = d.supplier_id AND original.reversal_document_id = d.id) $filter
+          ORDER BY l.doc_date, l.ledger_booked_at, l.document_id, l.line_no, l.id");
+        $statement->execute([$supplierId, $start, ...$items]);
+        while ($row = $statement->fetch(PDO::FETCH_ASSOC)) yield $row;
+    }
+
+    private function fulfillmentSources(int $supplierId, string $start, array $items): array
+    {
+        $filter = $items === [] ? '' : ' AND EXISTS (SELECT 1 FROM stock_document_lines l
+            WHERE l.supplier_id = r.supplier_id AND l.document_id = r.receipt_document_id
+            AND l.stock_item_id IN (' . self::placeholders($items) . '))';
+        $stmt = $this->db->pdo()->prepare("SELECT r.receipt_document_id, s.issue_document_line_id,
+            ROW_NUMBER() OVER (PARTITION BY r.receipt_document_id ORDER BY ri.id) AS line_no
+            FROM fulfillment_returns r
+            JOIN stock_documents d ON d.id = r.receipt_document_id AND d.supplier_id = r.supplier_id
+            JOIN fulfillment_return_items ri ON ri.return_id = r.id AND ri.supplier_id = r.supplier_id
+            JOIN fulfillment_shipment_items s ON s.id = ri.shipment_item_id AND s.supplier_id = r.supplier_id
+           WHERE r.supplier_id = ? AND d.doc_date >= ? AND d.status = 'posted' $filter");
+        $stmt->execute([$supplierId, $start, ...$items]);
+        $sources = [];
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $sources[(int) $row['receipt_document_id']][(int) $row['line_no']] = (int) $row['issue_document_line_id'];
+        }
+        return $sources;
+    }
+
+    private function persist(int $supplierId, string $start, string $changedOn, array $items, array $locked,
+                             array $changes, array $allocations, array $balances, array $pairs): void
+    {
+        $pdo = $this->db->pdo();
+        $lockedSql = '';
+        $lockedDates = [];
+        foreach ($locked as $period) {
+            $lockedSql .= ' AND l.doc_date NOT BETWEEN ? AND ?';
+            array_push($lockedDates, $period['starts_on'], $period['ends_on']);
+        }
+        $filter = $items === [] ? '' : ' AND l.stock_item_id IN (' . self::placeholders($items) . ')';
+        $stmt = $pdo->prepare("DELETE a FROM stock_fifo_book_allocations a
+            JOIN stock_document_lines l ON l.supplier_id = a.supplier_id AND l.id = a.stock_document_line_id
+            WHERE a.supplier_id = ? AND l.doc_date >= ? $lockedSql $filter");
+        $stmt->execute([$supplierId, $changedOn, ...$lockedDates, ...$items]);
+        foreach (array_chunk($changes, 500, true) as $batch) {
+            $payload = [];
+            foreach ($batch as $id => $change) $payload[] = ['line_id' => $id] + $change;
+            $write = $pdo->prepare("UPDATE stock_document_lines l JOIN JSON_TABLE(?, '$[*]' COLUMNS(
+              line_id BIGINT PATH '$.line_id', value_czk DECIMAL(15,2) PATH '$.value',
+              unit_cost DECIMAL(15,6) PATH '$.unit', receipt_cost DECIMAL(15,2) PATH '$.receipt_cost')) j ON j.line_id = l.id
+              SET l.value_total = j.value_czk, l.unit_cost = j.unit_cost,
+                  l.fifo_book_receipt_cost = COALESCE(l.fifo_book_receipt_cost, j.receipt_cost) WHERE l.supplier_id = ?");
+            $write->execute([json_encode($payload, JSON_THROW_ON_ERROR), $supplierId]);
+            $lineIds = array_keys($batch);
+            $ids = self::placeholders($lineIds);
+            $touch = $pdo->prepare("UPDATE stock_documents d JOIN stock_document_lines l ON l.document_id = d.id
+                AND l.supplier_id = d.supplier_id SET d.updated_at = CURRENT_TIMESTAMP(6)
+                WHERE d.supplier_id = ? AND l.id IN ($ids)");
+            $touch->execute([$supplierId, ...$lineIds]);
+        }
+        $allocationRows = [];
+        foreach ($allocations as $id => $pieces) {
+            foreach ($pieces as $index => $piece) {
+                $allocationRows[] = [$supplierId, $id, $index, $piece['source_line_id'], $piece['basis'], $piece['quantity_t'], $piece['value_c']];
+            }
+        }
+        foreach (array_chunk($allocationRows, 180) as $chunk) {
+            $values = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?)'));
+            $insert = $pdo->prepare('INSERT INTO stock_fifo_book_allocations
+                (supplier_id, stock_document_line_id, allocation_no, source_line_id, basis, quantity_t, value_c) VALUES ' . $values);
+            $insert->execute(array_merge(...$chunk));
+        }
+        $scope = $items === [] ? '' : ' AND stock_item_id IN (' . self::placeholders($items) . ')';
+        $known = $pdo->prepare("SELECT warehouse_id, stock_item_id FROM stock_levels WHERE supplier_id = ? $scope
+            ORDER BY warehouse_id, stock_item_id");
+        $known->execute([$supplierId, ...$items]);
+        foreach (array_chunk($known->fetchAll(PDO::FETCH_ASSOC), 250) as $batch) {
+            $lockedBalances = $this->levels->lockLevels($supplierId, $batch);
+            foreach ($batch as $pair) {
+                $key = $pair['warehouse_id'] . ':' . $pair['stock_item_id'];
+                $balance = $balances[$key] ?? ['quantity_t' => 0, 'value_c' => 0];
+                $current = $lockedBalances[$key];
+                if ($current['qtyT'] !== $balance['quantity_t'] || $current['valueC'] !== $balance['value_c']) {
+                    $this->levels->setLevel($supplierId, (int) $pair['warehouse_id'], (int) $pair['stock_item_id'], $balance['quantity_t'], $balance['value_c']);
+                    $pairs[$key] = $pair;
+                }
+            }
+        }
+        $this->snapshots->invalidate($supplierId, array_values($pairs), $changedOn);
+        $this->updateAssemblyValues($supplierId, $start, $changedOn);
+    }
+
+    private function updateAssemblyValues(int $supplierId, string $start, string $changedOn): void
+    {
+        $stmt = $this->db->pdo()->prepare("UPDATE product_assemblies a
+            JOIN stock_documents d ON d.id = a.receipt_document_id AND d.supplier_id = a.supplier_id
+            JOIN stock_document_lines l ON l.supplier_id = d.supplier_id AND l.document_id = d.id
+            SET a.value_total = l.value_total
+            WHERE a.supplier_id = ? AND d.doc_date >= ? AND d.status = 'posted' AND a.value_total <> l.value_total");
+        $stmt->execute([$supplierId, max($start, $changedOn)]);
+    }
+
+    private static function placeholders(array $values): string
+    {
+        return implode(',', array_fill(0, count($values), '?'));
+    }
+}
