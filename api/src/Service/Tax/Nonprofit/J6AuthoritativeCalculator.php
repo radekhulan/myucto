@@ -262,10 +262,11 @@ final class J6AuthoritativeCalculator
             // vždy, když je režim daru známý nezávisle na tomto testu (přijetí v potvrzeném dřívějším roce, osvobozený dar).
             // Režim přijetí v tomto posouzení je teprve výsledkem testu: test nemůže záviset na vlastním výsledku (krácení
             // předem nemusí mít řešení, J6FundGiftReceiptTest::testFundedCostOfSameYearGiftIsReducedAfterTheAnnualTest…),
-            // proto se krácení uplatní po testu. Zúčtování jako zdroj financování nákladu (vazba financování) se chová jako přímý
-            // dar v testu: resolver mu převezme režim přijetí po vyřešení činnosti přijetí a náklad jiné činnosti krátí před jejím
-            // testem, náklad téže činnosti jako přijetí až po testu (J6FundingResolver::deferReceiptTests()). Čerpání modulu fondů
-            // krátí náklad po testu vždy, u přímého daru v testu i u zúčtování s přijetím v testu.
+            // proto se krácení uplatní po testu. Zúčtování jako zdroj financování nákladu (vazba financování) se chová přesně jako
+            // přímý dar v testu (sdílený kód J6FundingResolver::testDependentLinksSql()): náklad jiné činnosti krátí před jejím
+            // testem podle převzatého režimu přijetí, náklad téže činnosti v testu přes podmíněné řešení kruhové závislosti
+            // (J6FundingResolver::deferReceiptTests()). Čerpání modulu fondů krátí náklad po testu vždy, u čerpání v testu
+            // i u zúčtování s přijetím v testu (obojí $pendingFunded níže).
             // Uvedený `receipt.regime` je jen tvrzení o výsledku testu, ověří se proti němu (takeOverReceiptTest) a pořadí
             // nemění, takže uvedený i neuvedený dávají týž výsledek.
             foreach ($releaseTests as $releaseId => $test) {

@@ -680,6 +680,49 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertLessThanOrEqual(1, $retained, 'Paměť požadavku nedrží chunky záložního průchodu.');
     }
 
+    /**
+     * Filtr jednoho řádku, jehož klíč podle dnešního deníku míří do chunku, který ho nenese: chunk přečtený podle rozsahu
+     * se při průchodu snímkem nečte podruhé a počítá se do rozpočtu chunků na volání.
+     */
+    public function testSourceIdFilterReadsRangeChunkOnceAndCountsItIntoTheBudget(): void
+    {
+        $this->bulk(1300, fn (int $index): array => [$index % 2 === 0 ? '602' : '518', $this->kind]);
+        $draft = $this->open()['draft'];
+        $all = $this->walk($this->base() . '/drafts/' . $draft['id'] . '/source', []);
+        [$moved, $middle] = [$all[array_key_last($all)], $all[750]];
+        $this->pdo->prepare('UPDATE journal_entry_lines SET entry_id=? WHERE supplier_id=? AND id=?')
+            ->execute([$middle['entry_id'], $this->supplier, $moved['line_id']]);
+        $context = new J6DraftContext($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
+        $queries = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService::class);
+        $reads = [];
+        $reader = function (int $after) use ($queries, $context, &$reads): array {
+            $reads[] = $after;
+            return $queries->sourcePage($context, $after);
+        };
+        $filter = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter::fromQuery(['source_id' => $moved['id']], false);
+        $manifest = (int) $draft['source_manifest_id'];
+        $start = ['after_ordinal' => -1, 'row_offset' => 0];
+        $page = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan::class)
+            ->scan($reader, $filter, $this->supplier, $draft['id'], $start, 100, $manifest);
+        self::assertSame([[$moved], null], [$page['rows'], $page['next']]);
+        self::assertGreaterThanOrEqual(3, count($reads), 'Snímek má více chunků.');
+        self::assertSame(array_values(array_unique($reads)), $reads, 'Chunk přečtený podle rozsahu se při průchodu nečte znovu.');
+
+        $budgeted = new \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan($this->db, 2);
+        $position = $start;
+        $rows = [];
+        $calls = 0;
+        do {
+            $reads = [];
+            $page = $budgeted->scan($reader, $filter, $this->supplier, $draft['id'], $position, 100, $manifest);
+            self::assertLessThanOrEqual(2, count($reads), 'Čtení podle rozsahu patří do rozpočtu volání.');
+            array_push($rows, ...$page['rows']);
+            $position = $page['next'];
+            self::assertLessThan(10, ++$calls);
+        } while ($position !== null);
+        self::assertSame([$moved], $rows);
+    }
+
     public function testSourceIdFilterOfAssessmentFindsRowOfDeletedEntry(): void
     {
         $this->entry('2026-04-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-ID-5', 'Syntetický náklad');

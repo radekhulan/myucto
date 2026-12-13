@@ -94,7 +94,7 @@ final readonly class J6SourceFilterScan
      * nebo řádek v podkladu vůbec není), se dohledá průchodem snímkem se stejným rozpočtem chunků na volání jako
      * {@see scan()}: po vyčerpání rozpočtu vrátí prázdnou stránku s kurzorem, od kterého se pokračuje. Stránka nese řádek
      * a jeho zjištění (zjištění bez řádku k jednomu řádku nepatří); nalezením řádku průchod končí (řádek je ve snímku
-     * nejvýš jednou).
+     * nejvýš jednou). Chunk přečtený podle rozsahu se počítá do rozpočtu a průchod ho podruhé nečte (pokračuje jeho kurzorem).
      *
      * @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next:?array{after_ordinal:int, row_offset:int}}
      */
@@ -105,26 +105,54 @@ final readonly class J6SourceFilterScan
         $line = (int) $match[1];
         $after = $position['after_ordinal'];
         $found = null;
-        // Kurzor pokračování ukazuje vždy za přečtený chunk (pořadí ≥ 0), hledání podle rozsahu je jen na začátku.
-        if ($after === -1) $found = $this->rowsByLine($chunk, $supplierId, $manifestId, [$line], moved: static fn (): array => [])[$line] ?? null;
         $read = 0;
-        while ($found === null) {
-            $page = $chunk($after);
-            ++$read;
-            foreach ($page['rows'] as $row) {
-                if ($row['line_id'] !== $line) continue;
-                $found = ['row' => $row, 'findings' => array_values(array_filter($page['findings'],
-                    static fn (array $finding): bool => ($finding['line_id'] ?? null) === $line))];
-                break;
+        /** @var array<int,?int> $known pořadí před chunkem přečteným podle rozsahu => jeho kurzor dalšího chunku */
+        $known = [];
+        // Kurzor pokračování ukazuje vždy za přečtený chunk (pořadí ≥ 0), hledání podle rozsahu je jen na začátku.
+        if ($after === -1) {
+            foreach ($this->chunkOrdinals($supplierId, $manifestId, [$line]) as $ordinal => $_) {
+                $page = $chunk($ordinal - 1);
+                ++$read;
+                $found = self::lineOf($page, $line);
+                if ($found !== null) break;
+                $known[$ordinal - 1] = $page['next_cursor'];
             }
-            if ($found !== null) break;
-            if ($page['next_cursor'] === null) return $empty;
-            $after = $page['next_cursor'];
-            if ($read >= $this->scanChunks) return ['rows' => [], 'findings' => [], 'next' => ['after_ordinal' => $after, 'row_offset' => 0]];
+        }
+        while ($found === null) {
+            if (array_key_exists($after, $known)) {
+                $next = $known[$after];
+            } else {
+                // Kurzor pokračování musí ukazovat za přečtený chunk (jinak by další volání hledalo podle rozsahu znovu),
+                // proto se první chunk snímku čte i po vyčerpání rozpočtu hledáním podle rozsahu.
+                if ($read >= $this->scanChunks && $after !== -1) return ['rows' => [], 'findings' => [], 'next' => ['after_ordinal' => $after, 'row_offset' => 0]];
+                $page = $chunk($after);
+                ++$read;
+                $found = self::lineOf($page, $line);
+                if ($found !== null) break;
+                $next = $page['next_cursor'];
+            }
+            if ($next === null) return $empty;
+            $after = $next;
         }
         $decided = $filter->decided === null ? [] : $this->decided($supplierId, (int) $draftId, [$found['row']]);
         if (!$filter->matches($found['row'], isset($decided[$found['row']['id']]))) return $empty;
         return ['rows' => [$found['row']], 'findings' => $found['findings'], 'next' => null];
+    }
+
+    /**
+     * Řádek deníku v chunku i s jeho zjištěními, nebo null.
+     *
+     * @param array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>} $page
+     * @return ?array{row:array<string,mixed>, findings:list<array<string,mixed>>}
+     */
+    private static function lineOf(array $page, int $line): ?array
+    {
+        foreach ($page['rows'] as $row) {
+            if ($row['line_id'] !== $line) continue;
+            return ['row' => $row, 'findings' => array_values(array_filter($page['findings'],
+                static fn (array $finding): bool => ($finding['line_id'] ?? null) === $line))];
+        }
+        return null;
     }
 
     /**

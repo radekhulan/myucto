@@ -88,6 +88,155 @@ final class J6FundingResolverTest extends TestCase
         self::assertSame(1000, J6FundingResolver::REGIME_BATCH);
     }
 
+    /**
+     * Zúčtování s přijetím v ročním testu (911/648) financující náklad TÉŽE činnosti se chová přesně jako dar zaúčtovaný
+     * přímo do výnosů (682) v testu: smyčka činnosti do sebe a podmíněné řešení s krácením v testu. Stejný ekonomický
+     * stav (dar 200 na fond a zúčtovaný vs. dar 200 přímo) dává tentýž výsledek skupiny, uznatelnou i financovanou část.
+     * Činnost: výnos 500, dar 200, náklad 1 000 financovaný 200. Mimo předmět daně: 700 < 800, předmět daně: 700 < 1 000
+     * (spor) → jediné řešení mimo předmět daně s náklady testu 800.
+     */
+    public function testReleaseFundingCostOfReceiptActivityMatchesDirectGiftInTest(): void
+    {
+        $outcomes = [];
+        foreach (['direct', 'release'] as $variant) {
+            $this->restart();
+            $this->row('revenue', 'revenue', 50000, 0, 'nonbusiness', 'pending', 'A');
+            $this->row('cost', 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', 'A');
+            $source = $this->gift($variant, 'gift', 20000, 'A');
+            $this->link($source, 'cost', 20000);
+            $outcomes[$variant] = $this->resolve($variant === 'release' ? ['gift' => 'gift-receipt'] : []);
+        }
+        self::assertSame(['regime' => 'out_of_scope', 'cost_cents' => 80000, 'deductible' => 0, 'funded_excluded' => 20000],
+            $outcomes['direct']['A'] + $outcomes['direct']['rows']['cost']);
+        self::assertSame(['out_of_scope', 'out_of_scope'], [$outcomes['direct']['regimes']['gift'], $outcomes['release']['regimes']['gift']]);
+        self::assertSame(array_diff_key($outcomes['direct'], ['regimes' => 0]), array_diff_key($outcomes['release'], ['regimes' => 0]));
+    }
+
+    /**
+     * Přímý dar G v testu financuje 50 nákladu 1 a dar R (přímo, nebo přijetí na fond a ruční zúčtování) 200 nákladu 2
+     * téže činnosti; obě varianty mají týž výsledek. Při nákladech 700 (příjmy 600) test nemá řešení ani u přímého daru
+     * (mimo předmět daně 600 ≥ 450, předmět daně 600 < 700) → samostatné posouzení u obou; při nákladech 900 jediné řešení
+     * mimo předmět daně (600 < 650).
+     */
+    public function testReleaseAndDirectGiftInTestShareTheConditionalCycleWithAnotherGift(): void
+    {
+        foreach ([[30000, 40000], [30000, 60000]] as [$first, $second]) {
+            $outcomes = [];
+            foreach (['direct', 'release'] as $variant) {
+                $this->restart();
+                $this->row('receipt', 'receipt', 30000, 0, 'gift', 'pending', 'A');
+                $this->row('g', 'revenue', 10000, 0, 'gift', 'pending', 'A');
+                $this->row('cost-1', 'expense', $first, $first, 'nonbusiness_cost', 'pending', 'A');
+                $this->row('cost-2', 'expense', $second, $second, 'nonbusiness_cost', 'pending', 'A');
+                $source = $this->gift($variant, 'r', 20000, 'A');
+                $this->link('g', 'cost-1', 5000);
+                $this->link($source, 'cost-2', 20000);
+                try {
+                    $outcomes[$variant] = array_diff_key($this->resolve($variant === 'release' ? ['r' => 'r-receipt'] : []), ['regimes' => 0]);
+                } catch (NonprofitTaxAssessmentException $failure) {
+                    $outcomes[$variant] = $failure->errorCode;
+                }
+            }
+            self::assertSame($outcomes['direct'], $outcomes['release'], 'náklady ' . ($first + $second));
+            self::assertSame($first + $second === 70000 ? 'nonprofit_tax_review_required' : 'out_of_scope',
+                is_string($outcomes['direct']) ? $outcomes['direct'] : $outcomes['direct']['A']['regime']);
+        }
+    }
+
+    /**
+     * Kruhová závislost B↔C (dar každé činnosti financuje náklad druhé) a činnost D pod ní (dar z B financuje náklad D):
+     * po vyřešení kruhu se vyřeší i D, s nákladem kráceným o dar z B mimo předmět daně (500 ≥ 520 − 50 → předmět daně).
+     */
+    public function testActivityDependingOnResolvedCycleIsResolvedToo(): void
+    {
+        foreach (['B', 'C'] as $activity) {
+            $this->row('gift-' . $activity, 'revenue', 10000, 0, 'gift', 'pending', $activity);
+            $this->row('cost-' . $activity, 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', $activity);
+        }
+        // Výnos s pevným zařazením ve skupině kruhu: do testu nevstupuje a předpoklad kruhu ho nepřepíše.
+        $this->row('taxable-B', 'revenue', 100000, 0, 'nonbusiness', 'subject', 'B');
+        $this->row('revenue-D', 'revenue', 50000, 0, 'nonbusiness', 'pending', 'D');
+        $this->row('cost-D', 'expense', 52000, 52000, 'nonbusiness_cost', 'pending', 'D');
+        $this->link('gift-B', 'cost-C', 5000);
+        $this->link('gift-C', 'cost-B', 5000);
+        $this->link('gift-B', 'cost-D', 5000);
+        $outcome = $this->resolve([]);
+        self::assertSame('subject', $outcome['regimes']['taxable-B']);
+        self::assertSame(['out_of_scope', 'out_of_scope', 'subject'], [$outcome['B']['regime'], $outcome['C']['regime'], $outcome['D']['regime']]);
+        self::assertSame(47000, $outcome['D']['cost_cents']);
+        self::assertSame(['deductible' => 47000, 'funded_excluded' => 5000], $outcome['rows']['cost-D']);
+    }
+
+    /** Kohorta činnosti v kruhové závislosti bez vlastního zdroje financování nemá řešení testu: samostatné posouzení, ne chyba 500. */
+    public function testCycleGroupWithoutFundingSourceRequiresReview(): void
+    {
+        foreach (['B', 'C'] as $activity) {
+            $this->row('gift-' . $activity, 'revenue', 10000, 0, 'gift', 'pending', $activity);
+            $this->row('cost-' . $activity, 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', $activity);
+        }
+        $this->row('cohort-B', 'revenue', 50000, 0, 'nonbusiness', 'pending', 'B', 'y');
+        $this->link('gift-B', 'cost-C', 5000);
+        $this->link('gift-C', 'cost-B', 5000);
+        $this->expectException(NonprofitTaxAssessmentException::class);
+        $this->expectExceptionMessage('Kruhová závislost');
+        $this->resolve([]);
+    }
+
+    private function restart(): void
+    {
+        $this->store->closeAndDelete();
+        $this->store = new J6WorkingStore(J6CalculatorFactory::connection()->pdo());
+    }
+
+    /** Dar činnosti v testu: přímo ve výnosech, nebo přijetí na fond (`<id>-receipt`) a zúčtování `<id>`. Vrací zdroj financování. */
+    private function gift(string $variant, string $id, int $amount, string $activity): string
+    {
+        if ($variant === 'release') {
+            $this->row($id . '-receipt', 'receipt', $amount, 0, 'gift', 'pending', $activity);
+            $this->row($id, 'revenue', $amount, 0, 'gift', 'out_of_scope', $activity);
+        } else {
+            $this->row($id, 'revenue', $amount, 0, 'gift', 'pending', $activity);
+        }
+        return $id;
+    }
+
+    private function link(string $source, string $cost, int $amount): void
+    {
+        $this->store->appendLink($source, $cost, ['amount_cents' => $amount, 'evidence' => 'Synthetic link'], hash('sha256', $source . $cost));
+    }
+
+    /**
+     * Celé vyhodnocení financování: výsledek skupin podle činnosti a uznatelná a financovaná část nákladů.
+     *
+     * @param array<string,string> $releases zúčtování => přijetí v testu
+     * @return array<string,mixed>
+     */
+    private function resolve(array $releases): array
+    {
+        $resolver = new J6FundingResolver($this->store);
+        $resolver->deferReceiptTests($releases);
+        $resolver->prepare(true);
+        $resolver->resolveActivities();
+        $out = [];
+        foreach ($resolver->activityRows() as $group) {
+            $out[$group['activity_kind_id']] = ['regime' => $group['regime'], 'cost_cents' => $group['cost_cents']];
+        }
+        foreach ($resolver->finalRows() as $row) {
+            $out['regimes'][$row['id']] = $row['classification']['regime'];
+            if ($row['kind'] === 'expense') $out['rows'][$row['id']] = ['deductible' => $row['deductible_cents'], 'funded_excluded' => $row['funded_excluded_cents']];
+        }
+        ksort($out);
+        return $out;
+    }
+
+    private function row(string $id, string $kind, int $amount, int $deductible, string $title, string $regime, string $activity, string $cohort = ''): void
+    {
+        $this->store->appendSource(['id' => $id, 'kind' => $kind, 'amount_cents' => $amount,
+            'deductible_cents' => $deductible, 'activity_kind_id' => $activity, 'group' => $activity . ':' . $cohort,
+            'classification' => ['regime' => $regime, 'method' => $kind === 'expense' ? 'cost' : 'none'],
+            'decision' => ['title' => $title, 'cohort' => $cohort]], true);
+    }
+
     private function source(string $id, string $kind, int $amount, int $deductible, string $title, string $regime): void
     {
         $this->store->appendSource(['id' => $id, 'kind' => $kind, 'amount_cents' => $amount,

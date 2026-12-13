@@ -27,10 +27,11 @@ final readonly class J6FundingResolver
     /**
      * Zúčtování daru, která převezmou výsledek ročního testu přijetí v tomtéž posouzení (zúčtování => přijetí,
      * J6AuthoritativeCalculator::receiptTestReference()). Jako zdroj financování se chovají stejně jako přímý dar v testu
-     * (`pending`): činnost přijetí je rodičem činnosti financovaného nákladu ({@see resolveActivities()}), zúčtování
-     * převezme režim přijetí hned po vyřešení jeho činnosti ({@see takeOverReceiptRegimes()}) a náklad jiné činnosti se
-     * podle něj krátí před jejím testem. Náklad téže činnosti jako přijetí se krátí až po testu (test nemůže záviset
-     * na vlastním výsledku). Uvedený výsledek testu u zúčtování (`receipt.regime`) proto dává totéž co neuvedený.
+     * (`pending`), za který rozhoduje činnost a skupina přijetí ({@see testDependentLinksSql()}): činnost přijetí je rodičem
+     * činnosti financovaného nákladu, u nákladu téže činnosti včetně smyčky do sebe, která vede na podmíněné řešení
+     * kruhové závislosti s krácením v testu ({@see resolveConditionalCycle()}). Zúčtování převezme režim přijetí hned po
+     * jeho vyřešení ({@see takeOverReceiptRegimes()}). Uvedený výsledek testu u zúčtování (`receipt.regime`) proto dává
+     * totéž co neuvedený.
      * Volá se před {@see prepare()}; bez volání žádné zúčtování výsledek testu nepřebírá.
      *
      * @param array<string,string> $releases zúčtování => přijetí
@@ -112,20 +113,9 @@ final readonly class J6FundingResolver
             KEY ix_j6_edges_child(child_activity,parent_activity)
         ) ENGINE=InnoDB");
         $this->store->exec("INSERT IGNORE INTO {activity_edges}(parent_activity,child_activity)
-            SELECT src.activity_kind_id,cost.activity_kind_id
-            FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
-            JOIN {sources} cost ON cost.source_id=e.cost_id
-            WHERE src.regime='pending' AND cost.regime='pending' AND cost.deductible_cents<>0");
-        // Zúčtování s přijetím v testu: rodičem je činnost přijetí, jehož režim převezme ({@see deferReceiptTests()}).
-        // Náklad téže činnosti jako přijetí hranu nemá: krátí se až po testu.
-        $this->store->exec("INSERT IGNORE INTO {activity_edges}(parent_activity,child_activity)
-            SELECT r.activity_kind_id,cost.activity_kind_id
-            FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
-            JOIN {receipt_takeover} t ON t.release_id=src.source_id
-            JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
-            JOIN {sources} cost ON cost.source_id=e.cost_id
-            WHERE src.regime='" . self::RECEIPT_TEST . "' AND r.regime='pending' AND cost.regime='pending' AND cost.deductible_cents<>0
-                AND r.activity_kind_id<>cost.activity_kind_id");
+            SELECT d.activity_kind_id,cost.activity_kind_id
+            FROM (" . $this->testDependentLinksSql() . ") d JOIN {sources} cost ON cost.source_id=d.cost_id
+            WHERE cost.regime='pending' AND cost.deductible_cents<>0");
         $this->store->exec("CREATE TEMPORARY TABLE {activity_group_results} (
             group_id {$this->label()} PRIMARY KEY,
             activity_kind_id $id,
@@ -137,26 +127,52 @@ final readonly class J6FundingResolver
         ) ENGINE=InnoDB");
         $groups = 0;
         $markResolved = $this->store->prepare('UPDATE {activity_nodes} SET resolved=1 WHERE activity_kind_id=?');
-        while ((int) $this->store->scalar('SELECT COUNT(*) FROM {activity_nodes} WHERE resolved=0') > 0) {
+        while (($unresolved = (int) $this->store->scalar('SELECT COUNT(*) FROM {activity_nodes} WHERE resolved=0')) > 0) {
             $activity = $this->store->scalar("SELECT n.activity_kind_id FROM {activity_nodes} n WHERE n.resolved=0
                 AND NOT EXISTS(SELECT 1 FROM {activity_edges} e JOIN {activity_nodes} p ON p.activity_kind_id=e.parent_activity
                     WHERE e.child_activity=n.activity_kind_id AND p.resolved=0)
                 ORDER BY n.activity_kind_id LIMIT 1");
             if (!is_string($activity)) {
+                // Po vyřešení kruhové závislosti se pokračuje činnostmi, které na ní závisejí; kruh bez postupu = posouzení.
                 $groups += $this->resolveConditionalCycle();
-                break;
+                if ((int) $this->store->scalar('SELECT COUNT(*) FROM {activity_nodes} WHERE resolved=0') >= $unresolved) $this->cycleReview();
+                continue;
             }
             $groups += $this->resolveActivity($activity);
             $markResolved->execute([$activity]);
             $this->takeOverReceiptRegimes();
         }
         $this->takeOverReceiptRegimes();
+        // Skupina v testu, kterou žádné řešení nepokrylo (například kohorta činnosti v kruhové závislosti bez vlastního
+        // zdroje financování), nemá výsledek testu: samostatné posouzení, ne chybějící výsledek při sestavení řádků.
+        if ($this->store->scalar("SELECT 1 FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
+            WHERE s.current_row=1 AND s.regime='pending' AND g.group_id IS NULL LIMIT 1") !== false) {
+            $this->cycleReview();
+        }
         if ($this->store->scalar("SELECT 1 FROM {sources} WHERE current_row=1 AND regime='" . self::RECEIPT_TEST . "' LIMIT 1") !== false) {
             throw new \UnexpectedValueException('J6 activity result of fund receipt is missing.');
         }
         $this->assertRevenuePoolRegimes();
         $this->resolvedFunding();
         return $groups;
+    }
+
+    /**
+     * Vazby financování ze zdrojů, jejichž režim určí teprve roční test tohoto posouzení: přímý dar v testu (`pending`)
+     * a zúčtování s přijetím v testu ({@see deferReceiptTests()}), za které rozhoduje činnost a skupina přijetí. Jediné
+     * místo pro závislosti činností i pro skupiny kruhové závislosti, aby se obojí chovalo stejně (včetně nákladu téže
+     * činnosti). Sloupce: cost_id, activity_kind_id a group_id rozhodující činnosti.
+     */
+    private function testDependentLinksSql(): string
+    {
+        return "SELECT e.cost_id,src.activity_kind_id,src.group_id
+                FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
+                WHERE src.current_row=1 AND src.kind='revenue' AND src.regime='pending'
+            UNION ALL
+            SELECT e.cost_id,r.activity_kind_id,r.group_id
+                FROM {funding_link_eval} e JOIN {receipt_takeover} t ON t.release_id=e.source_anchor
+                JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
+                WHERE r.regime='pending'";
     }
 
     /**
@@ -498,6 +514,7 @@ final readonly class J6FundingResolver
     private function resolveConditionalCycle(): int
     {
         $id = self::ID;
+        foreach (['cycle_groups', 'cycle_revenues', 'cycle_solution'] as $table) $this->store->dropTable($table);
         $this->store->exec("CREATE TEMPORARY TABLE {cycle_groups} (
             group_id {$this->label()} PRIMARY KEY,
             bit INT NOT NULL CHECK(bit>=0),
@@ -505,14 +522,7 @@ final readonly class J6FundingResolver
         ) ENGINE=InnoDB");
         $this->store->exec("INSERT INTO {cycle_groups}(group_id,bit)
             SELECT d.group_id,ROW_NUMBER() OVER(ORDER BY d.group_id)-1 FROM (
-                SELECT src.group_id FROM {funding_link_eval} e
-                JOIN {sources} src ON src.source_id=e.source_anchor
-                WHERE src.current_row=1 AND src.kind='revenue' AND src.regime='pending'
-                UNION
-                SELECT r.group_id FROM {funding_link_eval} e
-                JOIN {receipt_takeover} t ON t.release_id=e.source_anchor
-                JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
-                WHERE r.regime='pending'
+                SELECT DISTINCT f.group_id FROM (" . $this->testDependentLinksSql() . ") f
             ) d");
         $this->store->exec("CREATE TEMPORARY TABLE {cycle_revenues} (source_id $id PRIMARY KEY, group_id {$this->label()}) ENGINE=InnoDB");
         $this->store->exec("INSERT INTO {cycle_revenues}(source_id,group_id)
@@ -528,7 +538,10 @@ final readonly class J6FundingResolver
         $groups->closeCursor();
         $reset = $this->store->prepare("UPDATE {sources} s JOIN {cycle_revenues} c ON c.source_id=s.source_id
             SET s.regime='pending',s.method='return'");
-        $assume = $this->store->prepare("UPDATE {sources} SET regime=?,method=? WHERE current_row=1 AND kind IN ('revenue','receipt') AND group_id=?");
+        // Předpoklad i návrat platí jen pro výnosy skupiny v testu; výnos s pevným zařazením (i zúčtování, které režim
+        // převezme až od přijetí) se nepřepisuje.
+        $assume = $this->store->prepare("UPDATE {sources} s JOIN {cycle_revenues} c ON c.source_id=s.source_id
+            SET s.regime=?,s.method=? WHERE c.group_id=?");
         $solution = false;
         $uncertain = false;
         for ($state = 0; $state < (1 << $count); ++$state) {
@@ -606,12 +619,15 @@ final readonly class J6FundingResolver
             cost_cents BIGINT NOT NULL,
             KEY ix_j6_candidate_activity(activity_kind_id)
         ) ENGINE=InnoDB");
+        // Tytéž řádky jako v testu činnosti ({@see resolveActivity()}): řádky v testu a výnosy s předpokládaným režimem.
         $this->store->exec("INSERT INTO {candidate_group_totals}(group_id,activity_kind_id,cohort,revenue_cents,cost_cents)
             SELECT s.group_id,s.activity_kind_id,s.cohort,
                 SUM(CASE WHEN s.kind IN ('revenue','receipt') THEN s.amount_cents ELSE 0 END),
                 SUM(CASE WHEN s.kind='expense' THEN s.deductible_cents-COALESCE(x.excluded_cents,0) ELSE 0 END)
             FROM {sources} s LEFT JOIN {candidate_exclusions} x ON x.cost_id=s.source_id
+            LEFT JOIN {cycle_revenues} r ON r.source_id=s.source_id
             WHERE s.current_row=1 AND EXISTS(SELECT 1 FROM {cycle_groups} c WHERE c.group_id=s.group_id)
+                AND (s.regime='pending' OR r.source_id IS NOT NULL)
             GROUP BY s.group_id,s.activity_kind_id,s.cohort");
         $this->store->exec("CREATE TEMPORARY TABLE {candidate_activity_mix} (
             activity_kind_id $id PRIMARY KEY,
