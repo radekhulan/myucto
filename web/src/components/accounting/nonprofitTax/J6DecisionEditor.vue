@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type {
-  J6ActivityRow, J6DecisionFactField, J6DecisionSchema, J6DecisionTopField, J6DecisionTopKey, J6Draft, J6DraftEnvelope, J6SourceRow, J6TaxDecision,
+  J6ActivityRow, J6DecisionFactField, J6DecisionSchema, J6DecisionTopField, J6DecisionTopKey, J6Draft, J6DraftEnvelope, J6ReceiptCandidateFacts, J6SourceRow, J6TaxDecision,
 } from '@/api/nonprofitTaxJ6Types'
 import Drawer from '@/components/ui/Drawer.vue'
 import FieldNote from '@/components/ui/FieldNote.vue'
@@ -13,7 +13,7 @@ import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
 import J6ReceiptPicker from './J6ReceiptPicker.vue'
 import {
-  activeFacts, allowedValues, decisionKindOf, factValues, factsPayload, fieldsFor, missingRequired, titlesFor, topField, type J6FormValues,
+  activeFacts, allowedValues, decisionKindOf, factValues, factsPayload, fieldsFor, missingRequired, ownControl, titlesFor, topField, type J6FormValues,
 } from './j6DecisionForm'
 import { dateLabel, journalLineLabel, methodLabel, money, regimeLabel, titleLabel } from './j6Labels'
 import { sourceViews, type J6SourceView } from './j6SourceView'
@@ -59,7 +59,11 @@ const receiptNeedsEvidence = ref(false)
  * počká; řádek, který nabídka po dočtení neuvádí (`unlisted`), potvrzení odmítne.
  */
 const receiptListing = ref<'listed' | 'pending' | 'unlisted'>('listed')
-/** Výsledek ročního testu činnosti v roce přijetí neosvobozeného daru (úzký VPP); prázdné = přičten (zdanitelný). */
+/**
+ * Výsledek ročního testu činnosti (`facts.receipt.regime`, úzký VPP): u neosvobozeného daru mimo majetek v roce přijetí,
+ * u storna zúčtování daru na majetek v roce stornovaného zúčtování. Prázdné = neuvedeno: přijetí ve stejném posouzení
+ * převezme výsledek testu, přijetí z dřívějšího roku se posoudí jako přičtené.
+ */
 const receiptRegime = ref<'' | 'subject' | 'out_of_scope'>('')
 const problems = ref<Record<string, string>>({})
 const activities = ref<J6ActivityRow[]>([])
@@ -69,7 +73,10 @@ const kind = computed(() => decisionKindOf(view.value))
 const titles = computed(() => titlesFor(props.schema, kind.value, view.value))
 const fields = computed(() => fieldsFor(props.schema, kind.value, title.value))
 const facts = computed(() => activeFacts(fields.value, values.value, row.value))
-const plainFacts = computed(() => facts.value.filter(field => !field.control))
+const plainFacts = computed(() => facts.value.filter(field => !ownControl(field)))
+/** Výsledek ročního testu nabízí jen schéma (alternativy `when`); skryté pole se neposílá ani nezužuje nabídku přijetí. */
+const regimeField = computed(() => facts.value.find(field => field.key === 'receipt.regime') ?? null)
+const regimeOptions = computed(() => regimeField.value ? allowedValues(regimeField.value) : [])
 const receiptField = computed(() => facts.value.find(field => field.control === 'receipt') ?? null)
 const top = (key: J6DecisionTopKey) => topField(fields.value, key, values.value, row.value)
 const legalBasis = computed(() => top('legal_basis'))
@@ -109,24 +116,22 @@ const giftRelease = computed(() => kind.value === 'fund_release' && title.value 
 /** Řádek přijetí určil modul fondů (zúčtování kapitálového fondu): výběr je zamčený. */
 const receiptLocked = computed(() => row.value?.fund_release?.mode === 'capital' && !row.value.fund_release.receipt_carried && receiptLine.value !== '')
 /**
- * Storno ručního zúčtování daru na majetek z dřívějšího roku: výsledek ročního testu se uvádí za rok stornovaného
+ * Povinný výsledek testu má jen storno zúčtování daru na majetek z dřívějšího roku: uvádí se za rok stornovaného
  * zúčtování (u daru mimo majetek dál za rok přijetí) a volba „zdaněno“ se posílá výslovně.
  */
-const reversal = computed(() => {
-  const release = row.value?.fund_release
-  return release?.mode === 'manual' && release.prior_period_reversal === true
-    && values.value.asset_purpose === 'true' && values.value.claim_exemption === 'false'
-})
+const reversal = computed(() => regimeField.value?.required === true)
 /**
  * Fakta, podle kterých nabídka řádků přijetí posoudí shodu s přijetím (jako potvrzení). Jen aktivní pole schématu:
  * skrytá odpověď (např. účel majetku po volbě osvobození, fakt jiného titulu) by nabídku zúžila podle něčeho, co se neuloží.
  */
 const receiptFacts = computed(() => {
-  const result: { claim_exemption?: boolean; asset_purpose?: boolean } = {}
+  const result: J6ReceiptCandidateFacts = {}
   const active = new Set(plainFacts.value.map(field => field.key))
   for (const key of ['claim_exemption', 'asset_purpose'] as const) {
     if (active.has(key) && (values.value[key] === 'true' || values.value[key] === 'false')) result[key] = values.value[key] === 'true'
   }
+  // Přijetí s výsledkem testu mimo předmět daně nabídka bez uvedeného výsledku nevrátí (posoudí ho jako přičtené).
+  if (regimeField.value && receiptRegime.value) result.receipt_regime = receiptRegime.value
   return result
 })
 /** Platba vlastníka jednotky bez titulu přípustného pro postavení konceptu: řádek nejde posoudit, uložení by server odmítl. */
@@ -278,7 +283,8 @@ watch(() => [finalRegime.value, finalMethod.value].map((field, index) => field ?
 watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
 }, { immediate: true })
-watch(reversal, value => { if (!value && receiptRegime.value === 'subject') receiptRegime.value = '' })
+// Výsledek, který schéma po změně odpovědí nenabízí, se vyprázdní, ať se neodešle skrytě.
+watch(regimeOptions, list => { if (receiptRegime.value && !list.includes(receiptRegime.value)) receiptRegime.value = '' })
 watch([title, values, receiptLine, receiptEvidence, receiptRegime], () => { problems.value = {} }, { deep: true })
 
 function save() {
@@ -296,6 +302,7 @@ function save() {
   // Řádek přijetí, který nabídka neuvádí, potvrzení odmítne a nejde u něj poznat, zda dar potřebuje doložení: uložit jiný.
   // Zamčený řádek z modulu fondů uživatel změnit nemůže, ten posoudí server.
   else if (receipt && receiptLine.value && receiptListing.value === 'unlisted' && !receiptLocked.value) found.receipt = t('nonprofitTaxJ6.receiptUnlisted')
+  if (regimeField.value?.required && !receiptRegime.value) found.receipt_regime = t('nonprofitTaxJ6.fieldRequired')
   if (giftRelease.value && receiptLine.value && receiptNeedsEvidence.value && !receiptEvidence.value.trim()) found.receipt_evidence = t('nonprofitTaxJ6.fieldRequired')
   if (cohortRequired.value && !declaredCohorts.value.includes(values.value.cohort ?? '')) found.cohort = t('nonprofitTaxJ6.fieldRequired')
   const payload: J6TaxDecision = { title: title.value, evidence: (values.value.evidence ?? '').trim() }
@@ -332,7 +339,7 @@ function save() {
     payload.facts!.receipt = {
       ...(receiptLine.value ? { line_id: Number(receiptLine.value) } : {}),
       ...(giftRelease.value && receiptEvidence.value.trim() ? { treatment_evidence: receiptEvidence.value.trim() } : {}),
-      ...(giftRelease.value && receiptRegime.value ? { regime: receiptRegime.value } : {}),
+      ...(regimeField.value && receiptRegime.value ? { regime: receiptRegime.value } : {}),
     }
   }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ source_id: props.target.source_id, payload }], deletes: [] }
@@ -395,12 +402,14 @@ function save() {
               :disabled="!editable" @failed="value => emit('failed', value)" />
             <FieldNote :error="problems.receipt" />
             <template v-if="giftRelease">
-              <label :class="formLabel">{{ t(reversal ? 'nonprofitTaxJ6.reversedReleaseRegime' : 'nonprofitTaxJ6.receiptRegime') }}
-                <select v-model="receiptRegime" data-test="receipt-regime" :class="formInput" class="mt-1" :disabled="!editable">
-                  <option v-if="reversal" value="" disabled>{{ t('nonprofitTaxJ6.choose') }}</option>
-                  <option :value="reversal ? 'subject' : ''">{{ t(reversal ? 'nonprofitTaxJ6.reversedReleaseRegimeSubject' : 'nonprofitTaxJ6.receiptRegimeSubject') }}</option>
-                  <option value="out_of_scope">{{ t('nonprofitTaxJ6.receiptRegimeOutOfScope') }}</option>
+              <label v-if="regimeField" :class="formLabel"><span>{{ t(reversal ? 'nonprofitTaxJ6.reversedReleaseRegime' : 'nonprofitTaxJ6.receiptRegime') }}<RequiredMark v-if="reversal" /></span>
+                <select v-model="receiptRegime" data-test="receipt-regime" :class="formInput" class="mt-1" :disabled="!editable"
+                  :aria-invalid="problems.receipt_regime ? 'true' : undefined">
+                  <option value="" :disabled="reversal">{{ t(reversal ? 'nonprofitTaxJ6.choose' : 'nonprofitTaxJ6.receiptRegimeUnstated') }}</option>
+                  <option v-for="value in regimeOptions" :key="value" :value="value">{{ t(value === 'out_of_scope' ? 'nonprofitTaxJ6.receiptRegimeOutOfScope'
+                    : reversal ? 'nonprofitTaxJ6.reversedReleaseRegimeSubject' : 'nonprofitTaxJ6.receiptRegimeSubject') }}</option>
                 </select>
+                <FieldNote :error="problems.receipt_regime" />
               </label>
               <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.receiptTreatmentEvidence') }}<RequiredMark v-if="receiptLine && receiptNeedsEvidence" /></span>
                 <textarea v-model="receiptEvidence" rows="2" maxlength="2000" data-test="receipt-evidence" :class="formTextarea" class="mt-1" :disabled="!editable"

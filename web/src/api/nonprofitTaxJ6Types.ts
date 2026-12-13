@@ -66,9 +66,16 @@ export interface J6DecisionKindRef { decision_kind: J6DecisionKind | null; decis
 export type J6DecisionFieldType = 'boolean' | 'cents' | 'text' | 'enum' | 'receipt'
 /** Podmínka pole: všechny klíče musí platit; `source.*` = vlastnost řádku podkladu, jinak fakt nebo pole rozhodnutí. */
 export type J6DecisionRequires = Record<string, string | number | boolean>
+/** Alternativa nabídky pole (`when`): pole se nabízí, když platí její `requires`; povinné, když má `required: true`. */
+export interface J6DecisionFieldWhen { requires?: J6DecisionRequires; required: boolean }
+/**
+ * Fakt rozhodnutí. Klíč s tečkou je vnořené pole (`receipt.regime` → `facts.receipt.regime`), ovládá ho editor zvlášť.
+ * `when`: pole se nabízí, jen když platí aspoň jedna alternativa (vedle `requires`); povinnost určí splněná alternativa.
+ */
 export interface J6DecisionFactField {
   key: string; type: J6DecisionFieldType; required: boolean
   requires?: J6DecisionRequires; values?: (string | number | boolean)[]; control?: 'receipt' | 'cohort'
+  when?: J6DecisionFieldWhen[]
 }
 export interface J6DecisionTopField {
   required: boolean; allowed: boolean; type: J6DecisionFieldType
@@ -201,7 +208,7 @@ export interface J6ReceiptCandidate {
 /** Stránka může mít méně řádků než limit a přesto neprázdné `after`. */
 export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null }
 /** Fakta rozhodnutí, která nabídka zohlední; chybějící převezme z rozhodnutí přijetí. */
-export interface J6ReceiptCandidateFacts { claim_exemption?: boolean; asset_purpose?: boolean }
+export interface J6ReceiptCandidateFacts { claim_exemption?: boolean; asset_purpose?: boolean; receipt_regime?: 'subject' | 'out_of_scope' }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */
 export interface J6SourceFindingGroup { account_id: number; account_code: string; account_name: string | null; code: J6FindingCode; line_count: number }
 export interface J6SourceFindingSummary { source: J6CurrentSourceHeader; line_count: number; groups: J6SourceFindingGroup[] }

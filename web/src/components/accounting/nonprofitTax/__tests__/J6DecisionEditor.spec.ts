@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
-import type { J6DecisionSchema, J6DecisionTitleFields, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
+import type { J6DecisionFactField, J6DecisionSchema, J6DecisionTitleFields, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
 import J6DecisionEditor from '../J6DecisionEditor.vue'
 import J6ReceiptPicker from '../J6ReceiptPicker.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
@@ -252,11 +252,15 @@ describe('J6DecisionEditor', () => {
 const noCohort = { ...revenueTop, cohort: { ...revenueTop.cohort, allowed: false } }
 const receiptRef = (required: boolean, requires?: Record<string, string>) =>
   ({ key: 'receipt', type: 'receipt' as const, required, control: 'receipt' as const, ...(requires ? { requires } : {}) })
+// Výsledek ročního testu: nepovinný u neosvobozeného daru mimo majetek, povinný u storna daru na majetek.
+const receiptRegime: J6DecisionFactField = { key: 'receipt.regime', type: 'enum', required: false, values: ['subject', 'out_of_scope'],
+  when: [{ requires: { claim_exemption: false, asset_purpose: false }, required: false },
+    { requires: { claim_exemption: false, asset_purpose: true, 'source.fund_release.prior_period_reversal': true }, required: true }] }
 const fundSchema = {
   ...schema,
   fund_release: kindSchema(['other_taxable', 'gift'], {
     other_taxable: { top: noCohort, facts: [receiptRef(true, { 'source.fund_release.mode': 'manual' })] },
-    gift: { top: noCohort, facts: [receiptRef(true),
+    gift: { top: noCohort, facts: [receiptRef(true), receiptRegime,
       { key: 'claim_exemption', type: 'boolean', required: true },
       { key: 'asset_purpose', type: 'boolean', required: true, requires: { claim_exemption: false } },
       { key: 'income_treatment', type: 'enum', required: false, requires: { claim_exemption: false, asset_purpose: true }, values: ['nonbusiness_activity', 'separate_taxable_income'] }] },
@@ -408,11 +412,14 @@ describe('J6DecisionEditor fund rows', () => {
     await field(wrapper, 'decision-title').setValue('gift')
     await flushPromises()
     await chooseReceipt(wrapper, 40)
-    // Storno daru mimo majetek: výsledek testu dál za rok přijetí.
-    expect(wrapper.text()).toMatch(/nonprofitTaxJ6\.receiptRegime(?!Subject|OutOfScope)/)
+    // Bez odpovědí schéma výsledek testu nenabízí.
+    expect(field(wrapper, 'receipt-regime').exists()).toBe(false)
+    // Storno daru mimo majetek: výsledek testu dál za rok přijetí, nepovinný.
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-asset_purpose').setValue('false')
+    expect(wrapper.text()).toMatch(/nonprofitTaxJ6\.receiptRegime(?!Unstated|Subject|OutOfScope)/)
     expect(wrapper.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
     // Storno daru na majetek: pole i volba „zdaněno“ mluví o roce stornovaného zúčtování a „zdaněno“ se posílá výslovně.
-    await field(wrapper, 'fact-claim_exemption').setValue('false')
     await field(wrapper, 'fact-asset_purpose').setValue('true')
     // Nabídka řádků přijetí posoudí fakta rozhodnutí stejně jako potvrzení.
     await new Promise(resolve => setTimeout(resolve, 450))
@@ -424,21 +431,74 @@ describe('J6DecisionEditor fund rows', () => {
     expect(wrapper.text()).toMatch(/nonprofitTaxJ6\.reversedReleaseRegime(?!Subject)/)
     expect(wrapper.text()).toContain('nonprofitTaxJ6.reversedReleaseRegimeSubject')
     expect(wrapper.text()).not.toMatch(/nonprofitTaxJ6\.receiptRegime(?!OutOfScope)/)
-    await field(wrapper, 'receipt-regime').setValue('subject')
     await field(wrapper, 'receipt-evidence').setValue('Synthetic taxed in release year')
     await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    // Povinný výsledek bez hodnoty: chyba u pole, nic se neuloží.
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(note(wrapper, 'receipt-regime')).toBe('nonprofitTaxJ6.fieldRequired')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await field(wrapper, 'receipt-regime').setValue('subject')
     await field(wrapper, 'decision-save').trigger('click')
     await flushPromises()
     expect(savedPayload().facts).toEqual({ claim_exemption: false, asset_purpose: true,
       receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in release year', regime: 'subject' } })
-    // Osvobozený dar: výsledek testu se neuvádí a dříve zvolené „zdaněno“ se vynuluje (neodešle se skrytě).
+    // Osvobozený dar: výsledek testu se neuvádí a dříve zvolené „zdaněno“ se neodešle skrytě.
     await field(wrapper, 'fact-claim_exemption').setValue('true')
-    expect(wrapper.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
-    expect(wrapper.find('[data-test="receipt-regime"] option[disabled]').exists()).toBe(false)
-    expect((field(wrapper, 'receipt-regime').element as HTMLSelectElement).value).toBe('')
+    expect(field(wrapper, 'receipt-regime').exists()).toBe(false)
     await field(wrapper, 'decision-save').trigger('click')
     await flushPromises()
     expect(savedPayload(1).facts).toEqual({ claim_exemption: true, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in release year' } })
+  })
+
+  it('shows the receipt-year test only where the schema offers it and never sends a hidden one', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(false))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await chooseReceipt(wrapper, 40)
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-asset_purpose').setValue('false')
+    expect(options(wrapper, 'receipt-regime')).toEqual(['', 'subject', 'out_of_scope'])
+    expect(wrapper.find('[data-test="receipt-regime"] option[disabled]').exists()).toBe(false)
+    await field(wrapper, 'receipt-regime').setValue('out_of_scope')
+    // Dar na majetek mimo storno: pravidla výsledek testu nečtou, pole zmizí a uložená volba se neodešle.
+    await field(wrapper, 'fact-asset_purpose').setValue('true')
+    expect(field(wrapper, 'receipt-regime').exists()).toBe(false)
+    await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    await field(wrapper, 'decision-save').trigger('click')
+    await flushPromises()
+    expect(savedPayload().facts).toEqual({ claim_exemption: false, asset_purpose: true, receipt: { line_id: 40 } })
+  })
+
+  it('reloads the receipt offer with the stated receipt-year test result and without it once cleared', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(false))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-asset_purpose').setValue('false')
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: false }, null)
+    await field(wrapper, 'receipt-regime').setValue('out_of_scope')
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    // Nabídka se načte znovu od začátku (bez kurzoru) s uvedeným výsledkem testu.
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift',
+      { claim_exemption: false, asset_purpose: false, receipt_regime: 'out_of_scope' }, null)
+    await field(wrapper, 'receipt-regime').setValue('')
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: false }, null)
+  })
+
+  it('labels the blank receipt-year test result as not stated instead of claiming the gift was taxed', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(false))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-asset_purpose').setValue('false')
+    const blank = wrapper.get('[data-test="receipt-regime"] option[value=""]')
+    // Ve stejném posouzení prázdná volba znamená převzetí výsledku testu, ne „zdanitelný“.
+    expect(blank.text()).toBe('nonprofitTaxJ6.receiptRegimeUnstated')
   })
 
   it('narrows the receipt lines only by the answers the schema still shows', async () => {
@@ -603,7 +663,7 @@ describe('J6DecisionEditor fund rows', () => {
 
   it('restores a stored receipt reference with documented treatment and keeps other facts flat', async () => {
     const payload = { title: 'gift', evidence: 'Stored evidence',
-      facts: { claim_exemption: false, asset_purpose: true, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in receipt year', regime: 'out_of_scope' } } }
+      facts: { claim_exemption: false, asset_purpose: false, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in receipt year', regime: 'out_of_scope' } } }
     const wrapper = renderKind('fund_release', manualRelease(false, 'line:81'), payload)
     await flushPromises()
     // Nabídka řádků přijetí se po naplnění formuláře načte znovu podle fakt; do té doby uložení čeká.

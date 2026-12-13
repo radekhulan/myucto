@@ -48,8 +48,27 @@ export function conditionsHold(requires: J6DecisionRequires | undefined, values:
   return Object.entries(requires ?? {}).every(([key, expected]) => conditionValue(key, values, row) === expected)
 }
 
+/** Pole s vlastním ovládáním v editoru: odkaz na přijetí, skupina a vnořené pole (`receipt.regime`). */
+export function ownControl(field: J6DecisionFactField): boolean {
+  return !!field.control || field.key.includes('.')
+}
+
+/**
+ * Aktivní fakta titulu. Pole s alternativami `when` je aktivní, když platí aspoň jedna z nich, a povinné, když je povinná
+ * některá splněná; jinak se nenabízí ani neposílá.
+ */
 export function activeFacts(fields: J6DecisionTitleFields | null, values: J6FormValues, row: J6SourceRow | null | undefined): J6DecisionFactField[] {
-  return (fields?.facts ?? []).filter(field => conditionsHold(field.requires, values, row))
+  const active: J6DecisionFactField[] = []
+  for (const field of fields?.facts ?? []) {
+    if (!conditionsHold(field.requires, values, row)) continue
+    if (!field.when) {
+      active.push(field)
+      continue
+    }
+    const held = field.when.filter(option => conditionsHold(option.requires, values, row))
+    if (held.length) active.push({ ...field, required: held.some(option => option.required) })
+  }
+  return active
 }
 
 export function topField(fields: J6DecisionTitleFields | null, key: J6DecisionTopKey, values: J6FormValues, row: J6SourceRow | null | undefined): J6DecisionTopField | null {
@@ -90,7 +109,7 @@ export function factValues(facts: J6TaxDecision['facts'], centsText: (cents: num
 export function factsPayload(active: J6DecisionFactField[], values: J6FormValues, parseCents: (text: string) => number): Record<string, string | number | boolean> {
   const facts: Record<string, string | number | boolean> = {}
   for (const field of active) {
-    if (field.control) continue
+    if (ownControl(field)) continue
     const raw = (values[field.key] ?? '').trim()
     if (raw === '') continue
     facts[field.key] = field.type === 'boolean' ? raw === 'true' : field.type === 'cents' ? parseCents(raw) : raw
@@ -98,11 +117,11 @@ export function factsPayload(active: J6DecisionFactField[], values: J6FormValues
   return facts
 }
 
-/** Povinná aktivní pole bez hodnoty (fakta i pole rozhodnutí); ovládání `receipt` a `cohort` hlídá editor zvlášť. */
+/** Povinná aktivní pole bez hodnoty (fakta i pole rozhodnutí); pole s vlastním ovládáním (`ownControl`) hlídá editor zvlášť. */
 export function missingRequired(fields: J6DecisionTitleFields | null, values: J6FormValues, row: J6SourceRow | null | undefined): string[] {
   const missing: string[] = []
   for (const field of activeFacts(fields, values, row)) {
-    if (field.required && !field.control && (values[field.key] ?? '').trim() === '') missing.push(field.key)
+    if (field.required && !ownControl(field) && (values[field.key] ?? '').trim() === '') missing.push(field.key)
   }
   for (const key of ['evidence', 'legal_basis', 'deductible_cents', 'final_regime', 'final_method'] as const) {
     const field = topField(fields, key, values, row)

@@ -107,4 +107,14 @@ describe('bounded nonprofit J6 HTTP v2 client', () => {
       ['/accounting/periods/7/nonprofit-tax/assessments/13/source', { activity_kind_id: '77', after: 'opaque-assessment', limit: 100 }],
     ])
   })
+
+  it('sends the stated receipt-year test result to the receipt offer only when it is set', async () => {
+    calls.get.mockClear()
+    await nonprofitTaxJ6Api.receiptCandidates(4, 7, 11, 'line:42', 'gift', { claim_exemption: false, asset_purpose: false, receipt_regime: 'out_of_scope' })
+    await nonprofitTaxJ6Api.receiptCandidates(4, 7, 11, 'line:42', 'gift', { claim_exemption: false, asset_purpose: false })
+    expect(calls.get.mock.calls.map(call => call[1]?.params)).toEqual([
+      { source_id: 'line:42', title: 'gift', claim_exemption: 'false', asset_purpose: 'false', receipt_regime: 'out_of_scope', limit: 100 },
+      { source_id: 'line:42', title: 'gift', claim_exemption: 'false', asset_purpose: 'false', limit: 100 },
+    ])
+  })
 })

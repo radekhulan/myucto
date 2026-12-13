@@ -75,6 +75,7 @@ export const nonprofitTaxJ6Api = {
     source_id: sourceId, ...(title ? { title } : {}),
     ...(facts.claim_exemption !== undefined ? { claim_exemption: String(facts.claim_exemption) } : {}),
     ...(facts.asset_purpose !== undefined ? { asset_purpose: String(facts.asset_purpose) } : {}),
+    ...(facts.receipt_regime ? { receipt_regime: facts.receipt_regime } : {}),
     ...params(after, limit) } }).then(r => r.data),
   assessmentSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT, filter: Omit<J6SourceFilter, 'decided'> = {}) => api.get<J6AssessmentSourcePage>(`${base(period)}/assessments/${id}/source`, { ...options(supplier), params: { ...sourceFilter(filter), ...params(after, limit) } }).then(r => r.data),
   decisions: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6DecisionRow>(supplier, period, id, 'decisions', after, limit),
