@@ -27371,7 +27371,8 @@
     "shared_account_hint": "Používáte účet na více počítačích? Přidejte přístupový klíč na každém z nich, nebo zapněte autentikátor (TOTP), který funguje všude.",
     "never_used": "zatím nepoužit",
     "stale_hint": "Tento klíč se nepoužil od {date}, zatímco se přihlašujete záložními kódy. Zřejmě nefunguje, můžete ho odebrat.",
-    "recovery_login_code_used": "Kód, kterým jste se přihlásili, už je spotřebovaný. Zadejte další kód ze sady (zbývající kódy: {remaining})."
+    "recovery_login_code_used": "Kód, kterým jste se přihlásili, už je spotřebovaný. Zadejte další kód ze sady (zbývající kódy: {remaining}).",
+    "confirmation_insufficient": "Další přístupový klíč potvrďte stávajícím přístupovým klíčem nebo kódem z ověřovací aplikace. Heslo ani záložní kód na to nestačí, platí jen pro první klíč účtu."
   },
   "recovery_codes": {
     "title": "Záložní kódy",

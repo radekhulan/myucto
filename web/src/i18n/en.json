@@ -27371,7 +27371,8 @@
     "shared_account_hint": "Do you use this account on several computers? Add a passkey on each of them, or turn on an authenticator app (TOTP), which works everywhere.",
     "never_used": "not used yet",
     "stale_hint": "This passkey has not been used since {date} while you sign in with recovery codes. It is probably not working, you can remove it.",
-    "recovery_login_code_used": "The code you signed in with has been used up. Enter another code from your set (codes left: {remaining})."
+    "recovery_login_code_used": "The code you signed in with has been used up. Enter another code from your set (codes left: {remaining}).",
+    "confirmation_insufficient": "Confirm an additional passkey with an existing passkey or a code from your authenticator app. A password or recovery code is only enough for the first passkey on the account."
   },
   "recovery_codes": {
     "title": "Backup codes",

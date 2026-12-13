@@ -80,6 +80,14 @@ describe('registrace klíče před návratem do portálu', () => {
     wrapper.unmount()
   })
 
+  it('vysvětlí, čím potvrdit další klíč, místo technické hlášky serveru', async () => {
+    m.register.mockRejectedValueOnce({ response: { data: { error: { code: 'passkey_confirmation_insufficient', message: 'server text' } } } })
+    const wrapper = await register()
+    expect(wrapper.text()).toContain('passkeys.confirmation_insufficient')
+    expect(wrapper.text()).not.toContain('server text')
+    wrapper.unmount()
+  })
+
   it('dokončí návrat i při selhání načtení seznamu po úspěšné registraci', async () => {
     m.load.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('offline'))
     const wrapper = await register()

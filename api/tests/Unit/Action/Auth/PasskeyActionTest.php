@@ -181,6 +181,34 @@ final class PasskeyActionTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
     }
 
+    public function testFirstPasskeyOnlyProofIsRefusedBeforeCeremonyWhenPasskeyExists(): void
+    {
+        $this->policy->method('isMethodAllowed')->willReturnMap([
+            ['passkey', true],
+            ['recovery', false],
+        ]);
+        $this->mockFreshUser(['totp_enabled' => 0]);
+        $this->credentials->method('countActiveForUser')->willReturn(1);
+        $this->stepUp->method('consume')->willReturn(new MfaStepUpProof(
+            17,
+            MfaStepUpService::OPERATION_PASSKEY_REGISTER,
+            'recovery',
+            null,
+        ));
+        $this->ceremonies->expects(self::never())->method('create');
+        $this->passkeys->expects(self::never())->method('registrationOptions');
+
+        $response = $this->action()->registerOptions(
+            $this->sessionRequest('POST', '/api/auth/webauthn/register/options')
+                ->withParsedBody(['step_up_token' => 'recovery-proof']),
+            (new ResponseFactory())->createResponse(),
+        );
+
+        self::assertSame(409, $response->getStatusCode());
+        $body = json_decode((string) $response->getBody(), true);
+        self::assertSame('passkey_confirmation_insufficient', $body['error']['code']);
+    }
+
     public function testCurrentlyAllowedStrongFactorCreatesUnconstrainedRegistrationFlow(): void
     {
         $this->policy->method('isMethodAllowed')->willReturnMap([

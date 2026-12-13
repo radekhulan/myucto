@@ -89,9 +89,7 @@ final class PasskeyCredentialRepository
             $count->execute([$userId]);
             $activeCount = (int) $count->fetchColumn();
             if ($requireNoActivePasskey && $activeCount !== 0) {
-                throw new \DomainException(
-                    'Registrační flow je platné pouze pro první passkey uživatele.',
-                );
+                throw new \MyInvoice\Service\Auth\PasskeyFirstOnlyException();
             }
             if ($activeCount >= 10) {
                 throw new \DomainException('Uživatel může mít nejvýše 10 aktivních passkeys.');

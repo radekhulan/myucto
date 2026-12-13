@@ -19,6 +19,7 @@ use MyInvoice\Service\Auth\MfaRecoveryCodeService;
 use MyInvoice\Service\Auth\MfaStepUpService;
 use MyInvoice\Service\Auth\OneTimeTokenException;
 use MyInvoice\Service\Auth\PasskeyCounterAnomalyException;
+use MyInvoice\Service\Auth\PasskeyFirstOnlyException;
 use MyInvoice\Service\Auth\PasskeyService;
 use MyInvoice\Service\Auth\PasskeySessionTransitionService;
 use MyInvoice\Service\Auth\PasskeyVerificationException;
@@ -105,8 +106,9 @@ final class PasskeyAction
         }
 
         $ip = $this->clientIp($request);
+        $activePasskeys = null;
         $hasStrongFactor = (int) $user['totp_enabled'] === 1
-            || $this->credentials->countActiveForUser($context['user_id']) > 0;
+            || ($activePasskeys = $this->credentials->countActiveForUser($context['user_id'])) > 0;
         $requireNoActivePasskey = false;
         // Účet bez silného faktoru se prokazuje heslem, nebo proofem z přihlášení
         // u poskytovatele identity (uživatel přihlášený přes Entra heslo nemá).
@@ -162,6 +164,12 @@ final class PasskeyAction
                 );
             }
             $requireNoActivePasskey = true;
+        }
+
+        // Potvrzení platné jen pro první klíč odmítnout hned, ne až po vytvoření klíče:
+        // telefon by si jinak uložil klíč, který aplikace nepřijme.
+        if ($requireNoActivePasskey && ($activePasskeys ??= $this->credentials->countActiveForUser($context['user_id'])) > 0) {
+            return Json::error($response, PasskeyFirstOnlyException::CODE, PasskeyFirstOnlyException::MESSAGE, 409);
         }
 
         $stored = $this->credentials->findAllForUser($context['user_id']);
@@ -243,6 +251,8 @@ final class PasskeyAction
                 'Registraci passkey se nepodařilo ověřit.',
                 400,
             );
+        } catch (PasskeyFirstOnlyException $e) {
+            return Json::error($response, PasskeyFirstOnlyException::CODE, $e->getMessage(), 409);
         } catch (\InvalidArgumentException|\DomainException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
         }

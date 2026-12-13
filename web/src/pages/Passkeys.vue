@@ -214,6 +214,8 @@ async function add() {
       ? t('auth.recovery_hint')
       : e?.message === 'totp_code_required' || code === 'passkey_unavailable'
       ? t('passkeys.totp_required_error')
+      : code === 'passkey_confirmation_insufficient'
+      ? t('passkeys.confirmation_insufficient')
       : ceremonyError !== null
         ? t(ceremonyError)
         : e?.response?.data?.error?.message || t('passkeys.operation_failed')
