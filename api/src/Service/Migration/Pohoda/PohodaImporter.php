@@ -78,6 +78,7 @@ final class PohodaImporter
         private readonly ImportedTaxDocumentSettlement $taxDocumentSettlement,
         private readonly InvoicePdfRenderer $pdf,
         private readonly MigrationExchangeRates $fxRates,
+        private readonly PohodaCreditNoteParents $creditNoteParents,
     ) {}
 
     /**
@@ -694,6 +695,9 @@ final class PohodaImporter
                     $this->unbooked->supersede($ctx);
                 }
                 $this->linker->link($ctx);
+                foreach ($this->creditNoteParents->run($ctx->supplierId, true) as $row) {
+                    $ctx->protocol->count(DocumentLinker::STEP_LINK, 'credit_note_parent_' . $row['status']);
+                }
             },
             DocumentLinker::STEP_PAYMENTS => function () use ($ctx): void {
                 $matchesBefore = $this->foreignBank->lastMatchId($ctx->supplierId);
