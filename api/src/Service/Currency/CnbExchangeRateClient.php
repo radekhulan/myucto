@@ -34,12 +34,15 @@ final class CnbExchangeRateClient
     private const FEED_BASE = 'https://www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt';
     private const FALLBACK_DAYS = 7;     // kolik dní zpět hledat při 404 / chybějícím dni
     private const TIMEOUT_SEC = 5;
+    // Spojení s ČNB se buď naváže hned, nebo je ČNB mimo provoz: viz CnbOutage.
+    private const CONNECT_TIMEOUT_SEC = 2;
 
     public function __construct(
         private readonly Connection $db,
         private readonly LoggerInterface $logger,
         private readonly Config $config,
         private readonly \MyInvoice\Service\Eshop\Pricing\CatalogExchangeRateStore $rateStore,
+        private readonly CnbOutage $outage,
     ) {}
 
     /**
@@ -224,16 +227,27 @@ final class CnbExchangeRateClient
     {
         $url = self::FEED_BASE . '?date=' . $date->format('d.m.Y');
 
+        // Při výpadku ČNB se nečeká na timeout znovu a znovu (zpětné dohledání dne
+        // by jinak zkoušelo až osm dní po sobě) ani v dalších procesech instance.
+        if ($this->outage->active()) {
+            return null;
+        }
+
         try {
             $client = new Client([
                 'timeout'         => self::TIMEOUT_SEC,
-                'connect_timeout' => self::TIMEOUT_SEC,
+                'connect_timeout' => self::CONNECT_TIMEOUT_SEC,
             ]);
             $resp = $client->get($url, [
                 'http_errors' => false,
                 'headers'     => ['Accept' => 'text/plain'],
             ]);
             $status = $resp->getStatusCode();
+            if ($status >= 500) {
+                $this->outage->trip('HTTP ' . $status);
+            } else {
+                $this->outage->clear();
+            }
             if ($status !== 200) {
                 if ($status !== 404) {
                     $this->logger->warning('CNB feed neočekávaný status', ['date' => $date->format('Y-m-d'), 'status' => $status]);
@@ -243,6 +257,7 @@ final class CnbExchangeRateClient
             $body = (string) $resp->getBody();
             return self::parse($body, $date->format('Y-m-d'));
         } catch (GuzzleException $e) {
+            $this->outage->trip($e->getMessage());
             $this->logger->warning('CNB feed nedostupný: ' . $e->getMessage(), ['date' => $date->format('Y-m-d')]);
             return null;
         }
