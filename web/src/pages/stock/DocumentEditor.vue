@@ -8,6 +8,7 @@ import {
   type TrackingAllocationInput, type WarehouseLocation,
 } from '@/api/stock'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { formatMoney, formatUnitPrice, statusBadgeClass, statusLabel } from '@/composables/useFormat'
@@ -28,6 +29,7 @@ import {
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const supplierStore = useSupplierStore()
 const toast = useToast()
 const { blockDemoMutation } = useDemoMode()
 const route = useRoute()
@@ -51,6 +53,8 @@ interface LineRow {
   qty: string
   unit_cost: string
   extra_cost: string
+  /** Skutečná hodnota řádku zaúčtovaného dokladu (výdej a převod ji mají z ocenění skladu). */
+  value_total: string
   note: string
   /** Základní jednotka karty, v ní je `qty`. */
   unit: string
@@ -70,7 +74,7 @@ interface LineRow {
 }
 function blankLine(): LineRow {
   return {
-    stock_item_id: null, qty: '1', unit_cost: '', extra_cost: '', note: '', unit: '', option: null,
+    stock_item_id: null, qty: '1', unit_cost: '', extra_cost: '', value_total: '', note: '', unit: '', option: null,
     purchase_invoice_item_id: null, remember_seller_code: false, fill_intrastat: false, source_description: null, source_qty: null,
     location_id: null, location_to_id: null, tracking_mode: 'none', tracking_allocations: [], tracking_units: [],
   }
@@ -149,7 +153,23 @@ const isTransfer = computed(() => form.doc_type === 'transfer')
 const isReceipt = computed(() => form.doc_type === 'receipt')
 const canEditPostedCosts = computed(() => isPosted.value && doc.value?.id === docId.value
   && doc.value?.can_update_landed_costs === true && typeof doc.value.landed_costs_revision === 'number' && auth.canWrite('stock.documents.write') && auth.canWrite('accounting'))
+/** Proč u zaúčtované příjemky chybí úprava nákladů (jen uživatel, který by ji jinak směl). */
+const postedCostsLockedReason = computed(() => isPosted.value && isReceipt.value && !canEditPostedCosts.value
+  && doc.value?.landed_costs_locked_reason === 'period_closed'
+  && auth.canWrite('stock.documents.write') && auth.canWrite('accounting')
+  ? t('stock.documents.landed_costs_locked_period_closed') : '')
 const landedCostFieldsEditable = computed(() => !readOnly.value || (editingPostedCosts.value && canEditPostedCosts.value))
+/** Koncept výdeje a převodu ocení server metodou firmy platnou k datu dokladu. */
+const draftValuationHint = computed(() => {
+  const fifoFrom = supplierStore.currentSupplier?.stock_fifo_accounting_from
+  return fifoFrom && form.doc_date >= fifoFrom.slice(0, 10)
+    ? t('stock.documents.price_computed_hint_fifo')
+    : t('stock.documents.price_computed_hint')
+})
+function postedUnitCost(row: LineRow): number | null {
+  const qty = Number(row.qty)
+  return qty > 0 && row.value_total !== '' ? Number(row.value_total) / qty : null
+}
 const isLocationTransfer = computed(() => isTransfer.value && form.warehouse_id !== null && form.warehouse_id === form.warehouse_to_id)
 const locationById = computed(() => new Map(locations.value.map(location => [location.id, {
   value: location.id, label: `${location.code} - ${location.name}`, warehouseId: location.warehouse_id, active: location.is_active,
@@ -478,6 +498,7 @@ async function loadDocument() {
         qty: String(l.qty),
         unit_cost: l.unit_cost != null ? String(l.unit_cost) : '',
         extra_cost: l.extra_cost != null ? String(l.extra_cost) : '',
+        value_total: l.value_total != null ? String(l.value_total) : '',
         note: l.note ?? '',
         unit: l.unit ?? '',
         option: l.sku ? { value: l.stock_item_id, label: `${l.sku} - ${l.name}`, secondary: l.unit } : null,
@@ -929,7 +950,14 @@ onMounted(async () => {
               <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_unit_cost') }}</label>
               <input v-if="isReceipt" v-model="row.unit_cost" v-select-on-focus type="number" step="0.000001" min="0" :readonly="readOnly"
                 class="w-full h-10 px-2 border border-neutral-300 rounded-md text-right font-mono text-sm disabled:bg-neutral-50" :disabled="readOnly" />
-              <div v-else class="h-10 flex items-center justify-end text-xs text-neutral-400 italic">{{ isLocationTransfer ? t('stock.documents.location_transfer_valuation') : t('stock.documents.price_computed_hint') }}</div>
+              <div v-else-if="readOnly && !isLocationTransfer && row.value_total !== ''" data-test="stock-line-posted-value"
+                class="min-h-10 flex flex-col items-end justify-center text-right">
+                <span class="font-mono text-sm whitespace-nowrap">{{ formatMoney(row.value_total) }}</span>
+                <span v-if="postedUnitCost(row) !== null" class="text-xs text-neutral-500 whitespace-nowrap">
+                  {{ t('stock.documents.posted_unit_cost', { price: formatUnitPrice(postedUnitCost(row)), unit: row.unit || t('stock.documents.posted_unit_fallback') }) }}
+                </span>
+              </div>
+              <div v-else class="h-10 flex items-center justify-end text-xs text-neutral-400 italic" data-test="stock-line-valuation-hint">{{ isLocationTransfer ? t('stock.documents.location_transfer_valuation') : draftValuationHint }}</div>
               <!-- Rozpuštěné vedlejší náklady jsou na řádku už uložené, ale sekce
                    níž se při načtení dokladu neplní. Bez tohohle řádku uživatel
                    nevidí, že tam nějaká částka je, a další náklad přičte navrch. -->
@@ -997,7 +1025,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <section v-if="isReceipt && (!readOnly || canEditPostedCosts || hasStoredLandedCosts)"
+      <section v-if="isReceipt && (!readOnly || canEditPostedCosts || hasStoredLandedCosts || postedCostsLockedReason)"
         class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4" data-test="stock-landed-costs">
         <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
@@ -1014,6 +1042,10 @@ onMounted(async () => {
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
             {{ t('stock.documents.edit_landed_costs') }}
           </button>
+          <p v-else-if="postedCostsLockedReason" data-test="stock-landed-costs-locked" class="flex items-center gap-1.5 text-xs text-neutral-500">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.lock" /></svg>
+            {{ postedCostsLockedReason }}
+          </p>
         </div>
         <div v-if="landedCostFieldsEditable && landedCosts.length" class="divide-y divide-neutral-100">
           <div v-for="(c, i) in landedCosts" :key="i"
@@ -1039,7 +1071,7 @@ onMounted(async () => {
             <div class="min-w-0">
               <p class="break-words font-medium">{{ cost.description }}</p>
               <p class="text-xs text-neutral-500">
-                {{ t(cost.allocation === 'by_value' ? 'stock.documents.allocation_by_value' : 'stock.documents.allocation_by_qty') }}
+                {{ t(cost.allocation === 'by_value' ? 'stock.documents.landed_cost_allocated_by_value' : 'stock.documents.landed_cost_allocated_by_qty') }}
               </p>
             </div>
             <span class="max-w-full break-words font-mono">{{ formatMoney(cost.amount) }}</span>

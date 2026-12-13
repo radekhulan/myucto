@@ -40,6 +40,34 @@ beforeEach(() => {
 })
 
 describe('StockFifoAccountingSettings', () => {
+  it('confirmation states the locks and repeats the valuation impact', async () => {
+    mocks.preview.mockResolvedValue({
+      ...allowed, valuation_before_czk: '1100.00', valuation_after_czk: '1080.00',
+      valuation_difference_czk: '-20.00', affected_lines: 4,
+    })
+    const wrapper = mount(StockFifoAccountingSettings, {
+      props: { supplierId: 42, effectiveFrom: null, canActivate: true, stockSaved: true, fiscalYearStartMonth: 7 },
+      global: { stubs: { ConfirmDialog: { props: ['message'], template: '<div data-test="confirm">{{ message }}<slot /></div>' } } },
+    })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('[data-test="stock-fifo-accounting-activate"]').trigger('click')
+    const dialog = wrapper.get('[data-test="confirm"]')
+    expect(dialog.text()).toContain('stock.settings.fifo_accounting.confirm')
+    const values = dialog.get('[data-test="stock-fifo-accounting-confirm-impact"]').findAll('dd').map(node => node.text())
+    expect(values).toEqual(['1100.00', '1080.00', '-20.00'])
+  })
+
+  it('explains an invalid date under the field', async () => {
+    const wrapper = render()
+    expect(wrapper.find('[data-test="stock-fifo-accounting-date-error"]').exists()).toBe(false)
+    await wrapper.get('[data-test="stock-fifo-accounting-date"]').setValue('')
+    const error = wrapper.get('[data-test="stock-fifo-accounting-date-error"]')
+    expect(error.text()).toBe('stock.settings.fifo_accounting.blockers.fifo_invalid_date')
+    expect(wrapper.get('[data-test="stock-fifo-accounting-date"]').attributes('aria-describedby')).toContain(error.attributes('id'))
+    expect(wrapper.get('[data-test="stock-fifo-accounting-preview"]').attributes('disabled')).toBeDefined()
+  })
+
   it('uses the standard labelled date field and proposes the first day of the next fiscal year', async () => {
     const wrapper = render()
     const date = wrapper.get('[data-test="stock-fifo-accounting-date"]')

@@ -14,7 +14,7 @@ const totalLines = computed(() => props.summary.complete_lines + props.summary.p
     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <h4 class="text-sm font-semibold text-neutral-800">{{ t('stock.reports.fifo.title') }}</h4>
       <p class="text-xs" :class="summary.complete_lines < totalLines ? 'text-warning-700' : 'text-neutral-600'">
-        {{ t('stock.reports.fifo.coverage', { complete: summary.complete_lines, total: totalLines }) }}
+        {{ t('stock.reports.fifo.coverage', { complete: summary.complete_lines, total: totalLines }, totalLines) }}
       </p>
     </div>
     <dl v-if="summary.complete_lines > 0" class="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">

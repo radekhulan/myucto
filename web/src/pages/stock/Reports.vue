@@ -732,11 +732,19 @@ const valuationMethod = computed(() => {
                   </td>
                   <td v-if="fifoVisible" class="px-3 py-2 text-right text-xs">
                     <template v-if="g.fifo_summary && g.fifo_summary.complete_lines > 0">
-                      <div class="whitespace-nowrap font-mono">
-                        {{ formatMoney(g.fifo_summary.gross_profit_czk, 'CZK') }}
-                        <span class="text-neutral-500">{{ formatPercent(g.fifo_summary.margin_percent == null ? null : Number(g.fifo_summary.margin_percent)) }}</span>
-                      </div>
-                      <div class="text-neutral-600">{{ t('stock.reports.fifo.coverage', { complete: g.fifo_summary.complete_lines, total: g.lines }) }}</div>
+                      <dl class="flex flex-wrap justify-end gap-x-3 gap-y-0.5" data-test="fifo-group-summary">
+                        <div class="flex flex-wrap gap-x-1">
+                          <dt class="text-neutral-600">{{ t('stock.reports.fifo.profit') }}</dt>
+                          <dd class="whitespace-nowrap font-mono font-medium" :class="Number(g.fifo_summary.gross_profit_czk) < 0 ? 'text-danger-600' : ''">
+                            {{ formatMoney(g.fifo_summary.gross_profit_czk, 'CZK') }}
+                          </dd>
+                        </div>
+                        <div class="flex flex-wrap gap-x-1">
+                          <dt class="text-neutral-600">{{ t('stock.reports.fifo.margin') }}</dt>
+                          <dd class="whitespace-nowrap font-mono">{{ formatPercent(g.fifo_summary.margin_percent == null ? null : Number(g.fifo_summary.margin_percent)) }}</dd>
+                        </div>
+                      </dl>
+                      <div class="text-neutral-600">{{ t('stock.reports.fifo.coverage', { complete: g.fifo_summary.complete_lines, total: g.lines }, g.lines) }}</div>
                     </template>
                     <span v-else class="text-neutral-500">{{ t('stock.reports.fifo.unavailable') }}</span>
                   </td>
@@ -775,7 +783,7 @@ const valuationMethod = computed(() => {
                       <RouterLink v-if="r.client_id" :to="`/clients/${r.client_id}`" class="hover:text-primary-700">{{ r.client_name || `#${r.client_id}` }}</RouterLink>
                       <span v-else class="text-neutral-400">{{ t('stock.reports.sales.no_client') }}</span>
                     </td>
-                    <td class="px-3 py-2">
+                    <td class="min-w-48 px-3 py-2">
                       <RouterLink :to="`/stock/items/${r.stock_item_id}`" class="font-mono text-xs text-primary-600 hover:text-primary-700 mr-1">{{ r.sku }}</RouterLink>
                       <span>{{ r.name }}</span>
                       <div v-if="r.identifiers.length" class="mt-0.5 font-mono text-xs text-neutral-600 break-all">{{ r.identifiers.join(', ') }}</div>
@@ -785,7 +793,7 @@ const valuationMethod = computed(() => {
                     <td class="px-3 py-2 text-right font-mono whitespace-nowrap" :class="Number(r.total_without_vat) < 0 ? 'text-danger-500' : ''">
                       {{ formatMoney(Number(r.total_without_vat), r.currency) }}
                     </td>
-                    <td v-if="fifoVisible" class="w-48 min-w-40 px-3 py-2">
+                    <td v-if="fifoVisible" class="w-40 min-w-36 px-3 py-2">
                       <FifoMarginLine :fifo="r.fifo ?? null" :label="r.name" />
                     </td>
                   </tr>

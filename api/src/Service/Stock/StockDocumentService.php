@@ -258,6 +258,23 @@ final class StockDocumentService
         return $stmt->fetchColumn() !== false;
     }
 
+    /**
+     * Důvod, proč u zaúčtované příjemky oceněné účetním FIFO nejde upravit vedlejší
+     * náklady, aby ho UI ukázalo místo zmizelého tlačítka. Zatím jen uzávěrka období.
+     */
+    public function bookLandedCostsLockedReason(int $supplierId, array $document): ?string
+    {
+        if ($document['status'] !== 'posted' || $document['doc_type'] !== 'receipt'
+            || !in_array($document['origin'], ['manual', 'purchase_invoice', 'purchase_order'], true)) return null;
+        $stmt = $this->db->pdo()->prepare('SELECT stock_fifo_accounting_from FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $from = $stmt->fetchColumn();
+        $date = (string) $document['doc_date'];
+        if (!is_string($from) || $from === '' || $date < $from) return null;
+        $period = $this->periods->findForDate($supplierId, $date);
+        return $period !== null && ($period['status'] !== 'open' || $period['approved_at'] !== null) ? 'period_closed' : null;
+    }
+
     public function updateBookLandedCosts(int $supplierId, int $documentId, array $costs, ?int $actorId, ?int $expectedRevision = null): array
     {
         return $this->runInTransaction(function () use ($supplierId, $documentId, $costs, $actorId, $expectedRevision): array {

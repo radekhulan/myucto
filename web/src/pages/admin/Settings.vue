@@ -1752,7 +1752,12 @@ async function confirmTaxRepDelete() {
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('stock.settings.in_transit_from_hint') }}</p>
           </div>
-          <StockFifoSettings v-if="supplier.stock_enabled" :key="supplier.id" class="sm:ml-6"
+          <div v-if="supplier.stock_enabled && supplier.stock_fifo_accounting_from && !supplier.stock_fifo_from"
+            class="sm:ml-6 space-y-2 border-t border-neutral-200 pt-3" data-test="stock-fifo-covered-by-accounting">
+            <h3 class="text-sm font-medium text-neutral-800">{{ t('stock.settings.fifo.title') }}</h3>
+            <p class="text-xs text-neutral-500">{{ t('stock.settings.fifo.covered_by_accounting') }}</p>
+          </div>
+          <StockFifoSettings v-else-if="supplier.stock_enabled" :key="supplier.id" class="sm:ml-6"
             :supplier-id="supplier.id" :effective-from="supplier.stock_fifo_from ?? null"
             :saved-opening-basis="supplier.stock_fifo_opening_basis ?? null" :stock-saved="savedStockEnabled"
             :can-activate="auth.hasCommercialFeatures && !auth.isClientRole && auth.canWrite('stock') && auth.canWrite('settings.company.write')"

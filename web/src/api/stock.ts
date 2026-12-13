@@ -807,6 +807,8 @@ export interface StockDocument {
   /** Jen příjemka: uložené vedlejší náklady. Dokud nějaké jsou, řídí extra_cost řádků. */
   landed_costs?: Array<Required<Pick<StockReceiptLandedCost, 'description' | 'allocation'>> & { id: number; amount: string; purchase_invoice_id: number | null; purchase_invoice_item_id: number | null }>
   can_update_landed_costs?: boolean
+  /** Proč úprava nákladů zaúčtované příjemky není dostupná (`period_closed` = uzavřené období). */
+  landed_costs_locked_reason?: 'period_closed' | null
   landed_costs_revision?: number
   warnings?: string[]
 }

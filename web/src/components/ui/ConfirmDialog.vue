@@ -23,6 +23,7 @@ const { t } = useI18n()
 <template>
   <Modal :title="title" width-class="max-w-md" @close="$emit('cancel')">
     <p class="text-sm text-neutral-700" data-test="confirm-message">{{ message }}</p>
+    <slot />
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
         <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="confirm-cancel" @click="$emit('cancel')">
