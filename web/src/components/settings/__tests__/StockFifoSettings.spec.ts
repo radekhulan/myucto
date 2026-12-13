@@ -28,6 +28,15 @@ beforeEach(() => {
 })
 
 describe('StockFifoSettings', () => {
+  it('explains a past date under the field', async () => {
+    const wrapper = render()
+    expect(wrapper.find('[data-test="stock-fifo-date-error"]').exists()).toBe(false)
+    await wrapper.get('[data-test="stock-fifo-date"]').setValue('12. 12. 2026')
+    const error = wrapper.get('[data-test="stock-fifo-date-error"]')
+    expect(error.text()).toBe('stock.settings.fifo.errors.fifo_invalid_date')
+    expect(wrapper.get('[data-test="stock-fifo-date"]').attributes('aria-describedby')).toBe(error.attributes('id'))
+  })
+
   it('uses the standard styled and labelled date and select fields', () => {
     const wrapper = render()
     const date = wrapper.get('[data-test="stock-fifo-date"]')

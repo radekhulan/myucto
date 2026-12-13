@@ -103,6 +103,9 @@ final class StockDocumentAction
             $doc['landed_costs_revision'] = (int) $doc['landed_costs_revision'];
             $doc['can_update_landed_costs'] = $this->allowsLandedCostUpdate($request)
                 && $this->service->canUpdateBookLandedCosts($supplierId, $doc);
+            $doc['landed_costs_locked_reason'] = $doc['can_update_landed_costs']
+                ? null
+                : $this->service->bookLandedCostsLockedReason($supplierId, $doc);
         }
         return Json::ok($response, $doc);
     }

@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   updateDocumentLandedCosts: vi.fn(),
   postDocument: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  supplier: { currentSupplier: null as { stock_fifo_accounting_from?: string | null } | null },
 }))
 
 vi.mock('@/api/stock', async importOriginal => ({
@@ -21,6 +22,7 @@ vi.mock('@/api/stock', async importOriginal => ({
 }))
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { units: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.supplier }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
@@ -29,7 +31,7 @@ vi.mock('vue-i18n', async importOriginal => ({
 
 import DocumentEditor from '../DocumentEditor.vue'
 
-afterEach(() => { vi.clearAllMocks() })
+afterEach(() => { vi.clearAllMocks(); m.supplier.currentSupplier = null })
 
 describe('DocumentEditor: vedlejší náklady', () => {
   it('po uložení konceptu je zaúčtování nepřičte podruhé', async () => {
@@ -285,6 +287,76 @@ describe('DocumentEditor: následné náklady zaúčtované příjemky', () => {
     expect(section.text()).toContain('Clo')
     expect(section.find('[data-test="stock-edit-posted-landed-costs"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="stock-landed-costs"]').find('input').exists()).toBe(false)
+    wrapper.unmount()
+  })
+  it('v uzavřeném období místo tlačítka ukáže důvod a způsob rozpuštění', async () => {
+    m.getDocument.mockReset().mockResolvedValue({ ...receipt, can_update_landed_costs: false, landed_costs_locked_reason: 'period_closed' })
+    const wrapper = await mountPosted()
+    const section = wrapper.get('[data-test="stock-landed-costs"]')
+    expect(section.find('[data-test="stock-edit-posted-landed-costs"]').exists()).toBe(false)
+    expect(section.get('[data-test="stock-landed-costs-locked"]').text()).toBe('stock.documents.landed_costs_locked_period_closed')
+    expect(section.text()).toContain('stock.documents.landed_cost_allocated_by_qty')
+    wrapper.unmount()
+  })
+
+  it('zaúčtovaná příjemka bez rozpisu v uzavřeném období ukáže důvod', async () => {
+    m.getDocument.mockReset().mockResolvedValue({ ...receipt, landed_costs: [], can_update_landed_costs: false, landed_costs_locked_reason: 'period_closed' })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/stock/documents/:id', component: { render: () => null } }] })
+    await router.push('/stock/documents/8')
+    const wrapper = mount(DocumentEditor, { global: {
+      plugins: [router], stubs: { ActionBar: true, DateInput: true, SearchableSelect: true, RouterLink: true },
+      directives: { 'select-on-focus': {} },
+    } })
+    await flushPromises()
+    await vi.waitFor(() => expect(wrapper.find('[data-test="stock-landed-costs-locked"]').exists()).toBe(true))
+    wrapper.unmount()
+  })
+})
+
+describe('DocumentEditor: ocenění výdeje', () => {
+  const issue = {
+    id: 12, status: 'draft', doc_type: 'issue', warehouse_id: 3, warehouse_to_id: null,
+    doc_date: '2026-11-04', doc_number: null, description: 'Výdej', partner_name: null,
+    lines: [{ stock_item_id: 7, qty: '4', unit_cost: '0', value_total: '0', extra_cost: '0', sku: 'M1', name: 'Motorka', unit: 'ks', tracking_mode: 'none', tracking_allocations: [] }],
+  }
+  async function mountIssue() {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/stock/documents/:id', component: { render: () => null } }] })
+    await router.push('/stock/documents/12')
+    const wrapper = mount(DocumentEditor, { global: {
+      plugins: [router], stubs: { ActionBar: true, DateInput: true, SearchableSelect: true, RouterLink: true },
+      directives: { 'select-on-focus': {} },
+    } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('koncept u firmy bez účetního FIFO ukáže vážený průměr', async () => {
+    m.getDocument.mockReset().mockResolvedValue(issue)
+    const wrapper = await mountIssue()
+    expect(wrapper.get('[data-test="stock-line-valuation-hint"]').text()).toBe('stock.documents.price_computed_hint')
+    wrapper.unmount()
+  })
+
+  it('koncept od data účetního FIFO ukáže FIFO, dřívější datum vážený průměr', async () => {
+    m.supplier.currentSupplier = { stock_fifo_accounting_from: '2026-01-01' }
+    m.getDocument.mockReset().mockResolvedValue(issue)
+    const wrapper = await mountIssue()
+    expect(wrapper.get('[data-test="stock-line-valuation-hint"]').text()).toBe('stock.documents.price_computed_hint_fifo')
+    m.getDocument.mockReset().mockResolvedValue({ ...issue, doc_date: '2025-12-31' })
+    const older = await mountIssue()
+    expect(older.get('[data-test="stock-line-valuation-hint"]').text()).toBe('stock.documents.price_computed_hint')
+    wrapper.unmount()
+    older.unmount()
+  })
+
+  it('zaúčtovaný výdej ukáže skutečnou hodnotu místo nápovědy', async () => {
+    m.supplier.currentSupplier = { stock_fifo_accounting_from: '2026-01-01' }
+    m.getDocument.mockReset().mockResolvedValue({ ...issue, status: 'posted', lines: [{ ...issue.lines[0], unit_cost: '125.5', value_total: '502.00' }] })
+    const wrapper = await mountIssue()
+    expect(wrapper.find('[data-test="stock-line-valuation-hint"]').exists()).toBe(false)
+    const value = wrapper.get('[data-test="stock-line-posted-value"]')
+    expect(value.text()).toContain('502')
+    expect(value.text()).toContain('stock.documents.posted_unit_cost')
     wrapper.unmount()
   })
 })

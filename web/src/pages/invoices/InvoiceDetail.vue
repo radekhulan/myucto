@@ -3807,7 +3807,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           class="border-b border-neutral-200 bg-neutral-50" />
         <div v-else-if="stockFifoInvoiceId && fifoError" class="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-4 py-2 text-sm text-warning-700">
           {{ t('stock.reports.fifo.load_error') }}
-          <button type="button" :class="btnOutlineSm('neutral')" @click="loadFifoMargin(stockFifoInvoiceId)">
+          <button type="button" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" @click="loadFifoMargin(stockFifoInvoiceId)">
+            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.cycle" /></svg>
             {{ t('stock.invoice_card.retry') }}
           </button>
         </div>

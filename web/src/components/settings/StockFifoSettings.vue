@@ -98,8 +98,8 @@ async function activate() {
           <label :for="dateId" class="mb-1 block text-xs font-medium text-neutral-700">
             {{ t('stock.settings.fifo.date') }}
           </label>
-          <DateInput v-model="date" :input-id="dateId" :min="today" required
-            data-test="stock-fifo-date" class="form-input w-full pr-9!" />
+          <DateInput v-model="date" :input-id="dateId" :min="today" required :invalid="!dateValid"
+            :aria-describedby="dateValid ? undefined : `${dateId}-error`" data-test="stock-fifo-date" class="form-input w-full pr-9!" />
         </div>
         <div class="w-full min-w-0 sm:w-68">
           <label :for="openingId" class="mb-1 block text-xs font-medium text-neutral-700">
@@ -118,6 +118,9 @@ async function activate() {
           {{ t('stock.settings.fifo.enable') }}
         </button>
       </form>
+      <p v-if="!dateValid" :id="`${dateId}-error`" class="text-xs text-danger-700" data-test="stock-fifo-date-error">
+        {{ t('stock.settings.fifo.errors.fifo_invalid_date') }}
+      </p>
       <p :id="`${openingId}-hint`" class="text-xs text-neutral-500">{{ t(`stock.settings.fifo.opening_hints.${openingBasis}`) }}</p>
     </template>
     <p v-else-if="canActivate && !stockSaved" class="text-xs text-neutral-500">

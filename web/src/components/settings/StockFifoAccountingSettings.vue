@@ -143,7 +143,8 @@ async function activate() {
             {{ t('stock.settings.fifo_accounting.date') }}
           </label>
           <DateInput v-model="date" :input-id="dateId" :disabled="busy === 'activate' || confirming" required
-            :aria-describedby="`${dateId}-hint`" data-test="stock-fifo-accounting-date" class="form-input w-full pr-9!" />
+            :invalid="!dateValid" :aria-describedby="dateValid ? `${dateId}-hint` : `${dateId}-error ${dateId}-hint`"
+            data-test="stock-fifo-accounting-date" class="form-input w-full pr-9!" />
         </div>
         <button type="submit" :class="btnOutline('primary')" class="h-10!" :disabled="Boolean(busy) || !dateValid"
           data-test="stock-fifo-accounting-preview">
@@ -153,6 +154,9 @@ async function activate() {
           {{ t(busy === 'preview' ? 'stock.settings.fifo_accounting.loading' : 'stock.settings.fifo_accounting.preview') }}
         </button>
       </form>
+      <p v-if="!dateValid" :id="`${dateId}-error`" class="text-xs text-danger-700" data-test="stock-fifo-accounting-date-error">
+        {{ t('stock.settings.fifo_accounting.blockers.fifo_invalid_date') }}
+      </p>
       <p :id="`${dateId}-hint`" class="text-xs text-neutral-500">{{ t('stock.settings.fifo_accounting.date_hint') }}</p>
       <section v-if="preview" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-3" aria-live="polite">
         <h4 class="text-sm font-medium text-neutral-800">{{ t('stock.settings.fifo_accounting.preview_title') }}</h4>
@@ -213,6 +217,25 @@ async function activate() {
     <ConfirmDialog v-if="confirming" :title="t('stock.settings.fifo_accounting.activate')"
       :message="t('stock.settings.fifo_accounting.confirm', { date: formatDate(date) })"
       :confirm-label="t('stock.settings.fifo_accounting.activate')" :busy="busy === 'activate'" variant="warning"
-      @confirm="activate" @cancel="busy !== 'activate' && (confirming = false)" />
+      @confirm="activate" @cancel="busy !== 'activate' && (confirming = false)">
+      <dl v-if="preview && preview.valuation_before_czk != null && preview.valuation_after_czk != null && preview.valuation_difference_czk != null"
+        class="mt-3 grid grid-cols-1 gap-2 rounded-md border border-neutral-200 p-3 sm:grid-cols-3" data-test="stock-fifo-accounting-confirm-impact">
+        <div class="min-w-0">
+          <dt class="text-xs text-neutral-500">{{ t('stock.settings.fifo_accounting.valuation_before') }}</dt>
+          <dd class="break-words text-sm font-medium text-neutral-800">{{ formatMoney(preview.valuation_before_czk) }}</dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-xs text-neutral-500">{{ t('stock.settings.fifo_accounting.valuation_after') }}</dt>
+          <dd class="break-words text-sm font-medium text-neutral-800">{{ formatMoney(preview.valuation_after_czk) }}</dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-xs text-neutral-500">{{ t('stock.settings.fifo_accounting.valuation_difference') }}</dt>
+          <dd class="break-words text-sm font-medium text-neutral-800">{{ formatMoney(preview.valuation_difference_czk) }}</dd>
+        </div>
+      </dl>
+      <p v-else-if="preview && preview.opening_value_czk !== null" class="mt-3 text-xs text-neutral-600" data-test="stock-fifo-accounting-confirm-opening">
+        {{ t('stock.settings.fifo_accounting.confirm_opening', { value: formatMoney(preview.opening_value_czk) }) }}
+      </p>
+    </ConfirmDialog>
   </div>
 </template>

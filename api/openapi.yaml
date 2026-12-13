@@ -31372,7 +31372,8 @@ paths:
       summary: Detail skladového dokladu
       description: |
         Vč. řádků. U příjemky vrací uložené vedlejší náklady v `landed_costs` a dostupnost
-        jejich dodatečné úpravy v `can_update_landed_costs`. Hodnota `landed_costs_revision` je celé nezáporné číslo pro kontrolu verze rozpisu.
+        jejich dodatečné úpravy v `can_update_landed_costs`. Když úprava dostupná není, `landed_costs_locked_reason`
+        uvede důvod (`period_closed` = doklad spadá do uzavřeného účetního období), jinak je `null`. Hodnota `landed_costs_revision` je celé nezáporné číslo pro kontrolu verze rozpisu.
       responses:
         '200':
           description: OK
