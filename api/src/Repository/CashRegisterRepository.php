@@ -49,6 +49,13 @@ final class CashRegisterRepository
         return $row === false ? null : self::cast($row);
     }
 
+    public function existsForUpdate(int $supplierId, int $id): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM cash_registers WHERE supplier_id = ? AND id = ? FOR UPDATE');
+        $stmt->execute([$supplierId, $id]);
+        return $stmt->fetchColumn() !== false;
+    }
+
     public function findByAccountCode(int $supplierId, string $accountCode): ?array
     {
         $stmt = $this->db->pdo()->prepare(

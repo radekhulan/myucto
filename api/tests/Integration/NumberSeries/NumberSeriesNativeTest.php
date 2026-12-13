@@ -12,6 +12,8 @@ use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\Cash\CashException;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\Closing\ClosingException;
+use MyInvoice\Service\Accounting\Closing\DocumentSeriesService;
 use MyInvoice\Service\Invoice\InvoiceSeriesCompletenessService;
 use MyInvoice\Service\Invoice\VarsymbolGenerator;
 use MyInvoice\Service\NumberSeries\NumberSeriesAllocator;
@@ -42,6 +44,7 @@ final class NumberSeriesNativeTest extends TestCase
     private InvoiceSeriesCompletenessService $completeness;
     private CashDocumentService $cash;
     private CashRegisterService $registers;
+    private DocumentSeriesService $documentSeries;
     private bool $inTx = false;
 
     private int $supplierId = 0;
@@ -68,6 +71,7 @@ final class NumberSeriesNativeTest extends TestCase
             $this->completeness = $container->get(InvoiceSeriesCompletenessService::class);
             $this->cash = $container->get(CashDocumentService::class);
             $this->registers = $container->get(CashRegisterService::class);
+            $this->documentSeries = $container->get(DocumentSeriesService::class);
             $seeder = $container->get(ChartOfAccountsSeeder::class);
             $periods = $container->get(AccountingPeriodRepository::class);
         } catch (\Throwable $e) {
@@ -363,6 +367,62 @@ final class NumberSeriesNativeTest extends TestCase
         );
         $stmt->execute([$this->supplierId, $register]);
         self::assertSame([2, 1], array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
+    public function testCatalogOnlyOrphanIsListedAndCanBeDeleted(): void
+    {
+        $register = $this->registers->create($this->supplierId, [
+            'name' => 'Zkušební pokladna', 'account_code' => '211', 'own_series' => true,
+        ]);
+        $key = "doc:cash_in:$register";
+        $original = array_column($this->service->list($this->supplierId), null, 'legacy_key')[$key];
+        $id = $original['id'];
+
+        $this->registers->delete($this->supplierId, $register);
+        $this->documentSeries->deleteOwnSeries($this->supplierId, 'cash_in', $register);
+
+        $listed = array_column($this->service->list($this->supplierId), null, 'legacy_key');
+        self::assertArrayHasKey($key, $listed);
+        self::assertTrue($listed[$key]['can_delete']);
+        self::assertFalse($listed[$key]['can_set_next']);
+        self::assertSame($original['prefix'], $listed[$key]['prefix']);
+        self::assertNull($listed[$key]['next_preview']);
+
+        $this->service->delete($this->supplierId, $id, $this->userId);
+        self::assertNull($this->repo->find($this->supplierId, $id));
+        self::assertNotNull($this->repo->findByLegacyKey($this->supplierId, "doc:cash_out:$register"));
+    }
+
+    public function testLegacyCashSeriesWritersRejectDeletedRegister(): void
+    {
+        $register = $this->registers->create($this->supplierId, [
+            'name' => 'Zkušební pokladna', 'account_code' => '211', 'own_series' => true,
+        ]);
+        $id = array_column($this->service->list($this->supplierId), 'id', 'legacy_key')["doc:cash_in:$register"];
+        $year = (int) $this->today->format('Y');
+        $this->documentSeries->updateSeries($this->supplierId, 'cash_in', $year, ['prefix' => 'PPD9'], $register);
+
+        $this->registers->delete($this->supplierId, $register);
+        try {
+            $this->service->update($this->supplierId, $id, ['next_number' => 3], $this->userId);
+            self::fail('Číselník nesmí upravit čítač smazané pokladny.');
+        } catch (NumberSeriesException $e) {
+            self::assertSame('scope_invalid', $e->errorCode);
+        }
+
+        $this->service->delete($this->supplierId, $id, $this->userId);
+        try {
+            $this->documentSeries->updateSeries($this->supplierId, 'cash_in', $year, ['next_number' => 3], $register);
+            self::fail('Zápis z Nástrojů nesmí znovu založit řadu smazané pokladny.');
+        } catch (ClosingException $e) {
+            self::assertSame('validation_failed', $e->errorCode);
+        }
+
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT COUNT(*) FROM accounting_document_series WHERE supplier_id = ? AND series_code = 'cash_in' AND register_id = ?"
+        );
+        $stmt->execute([$this->supplierId, $register]);
+        self::assertSame(0, (int) $stmt->fetchColumn());
     }
 
     public function testUserDefaultPreselectsSeries(): void

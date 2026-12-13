@@ -205,6 +205,9 @@ final class CashRegisterService
                 $this->registers->update($supplierId, $id, $patch);
             }
             if (!empty($patch['own_series'])) {
+                if (!$this->registers->existsForUpdate($supplierId, $id)) {
+                    throw new CashException('register_not_found', 'Pokladna nenalezena.', 404);
+                }
                 $this->ensureOwnSeries($supplierId, $id, (int) date('Y'));
             }
             if ($ownTx) {

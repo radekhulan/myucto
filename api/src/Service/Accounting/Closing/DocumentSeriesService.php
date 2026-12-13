@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Closing;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\CashRegisterRepository;
 use MyInvoice\Repository\DocumentSeriesRepository;
 
 /**
@@ -88,6 +89,7 @@ final class DocumentSeriesService
     public function __construct(
         private readonly Connection $db,
         private readonly DocumentSeriesRepository $series,
+        private readonly CashRegisterRepository $registers,
     ) {}
 
     /**
@@ -249,22 +251,43 @@ final class DocumentSeriesService
             throw new ClosingException('validation_failed', 'Není co měnit — zadej prefix, number_format nebo next_number.');
         }
 
-        // Řady jedné skupiny (pokladní, ostatní položky) se potkávají v jedné tabulce
-        // dokladů: firemní řada a vlastní řada pokladny nebo druhu obě začínají od
-        // jedničky, takže shodný prefix = duplicitní číslo dokladu při ukládání. Ruční
-        // editaci prefixu v Nástrojích proto hlídáme tady, ne až v databázi.
-        if (isset($patch['prefix'])) {
-            $this->assertPrefixFree($supplierId, $patch['prefix'], $seriesCode, $fiscalYear, $registerId);
+        $scopedCash = $registerId > 0 && in_array($seriesCode, self::PREFIX_GROUPS['pokladní řada'], true);
+        $pdo = $this->db->pdo();
+        $ownTx = $scopedCash && !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
         }
+        try {
+            if ($scopedCash && !$this->registers->existsForUpdate($supplierId, $registerId)) {
+                throw new ClosingException('validation_failed', 'Pokladna register_id=' . $registerId . ' u této firmy neexistuje.');
+            }
 
-        return $this->series->upsert(
-            $supplierId,
-            $seriesCode,
-            $fiscalYear,
-            self::DEFAULT_PREFIXES[$seriesCode],
-            $patch,
-            $registerId,
-        );
+            // Řady jedné skupiny (pokladní, ostatní položky) se potkávají v jedné tabulce
+            // dokladů: firemní řada a vlastní řada pokladny nebo druhu obě začínají od
+            // jedničky, takže shodný prefix = duplicitní číslo dokladu při ukládání. Ruční
+            // editaci prefixu v Nástrojích proto hlídáme tady, ne až v databázi.
+            if (isset($patch['prefix'])) {
+                $this->assertPrefixFree($supplierId, $patch['prefix'], $seriesCode, $fiscalYear, $registerId);
+            }
+
+            $changed = $this->series->upsert(
+                $supplierId,
+                $seriesCode,
+                $fiscalYear,
+                self::DEFAULT_PREFIXES[$seriesCode],
+                $patch,
+                $registerId,
+            );
+            if ($ownTx) {
+                $pdo->commit();
+            }
+            return $changed;
+        } catch (\Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**

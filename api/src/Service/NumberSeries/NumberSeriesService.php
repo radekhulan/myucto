@@ -61,10 +61,11 @@ final class NumberSeriesService
 
         $out = [];
         foreach ($this->series->listForSupplier($supplierId) as $row) {
-            if ($row['storage'] === 'legacy' && !isset($live[(string) $row['legacy_key']])) {
+            $deletableOrphan = isset($deletableOrphans[$row['id']]);
+            if ($row['storage'] === 'legacy' && !isset($live[(string) $row['legacy_key']]) && !$deletableOrphan) {
                 continue;
             }
-            $out[] = $this->present($supplierId, $row, $scopeNames, $userDefaults, $documented, isset($deletableOrphans[$row['id']]));
+            $out[] = $this->present($supplierId, $row, $scopeNames, $userDefaults, $documented, $deletableOrphan);
         }
         return $out;
     }
@@ -463,9 +464,9 @@ final class NumberSeriesService
      */
     private function present(int $supplierId, array $row, array $scopeNames, array $userDefaults, array $documented, bool $deletableOrphan): array
     {
-        $d = $this->describe($supplierId, $row);
         $kind = (string) $row['doc_kind'];
         $orphanCashSeries = self::legacyCashRegisterSeries($row) && !isset($scopeNames['cash_register'][$row['scope_id']]);
+        $d = $this->describe($supplierId, $row, $orphanCashSeries);
         $selectableRow = !$orphanCashSeries && NumberSeriesKinds::isSelectable($kind)
             && in_array($row['scope_type'], ['company', 'cash_register'], true)
             && ($row['storage'] === 'native' || $this->isMainLegacy($row));
@@ -506,7 +507,7 @@ final class NumberSeriesService
      * @return array{template:string, prefix:?string, period:?string, preview:?string, next_number:?int,
      *               can_set_next:bool, edit_target:?string}
      */
-    private function describe(int $supplierId, array $row): array
+    private function describe(int $supplierId, array $row, bool $orphanCashSeries = false): array
     {
         $today = new \DateTimeImmutable('today');
         if ($row['storage'] === 'native') {
@@ -565,6 +566,9 @@ final class NumberSeriesService
             );
             $stmt->execute([$supplierId, $code, $register, $year]);
             $r = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            if ($r === null && $orphanCashSeries) {
+                return $none;
+            }
             $prefix = $r !== null ? (string) $r['prefix'] : (DocumentSeriesService::DEFAULT_PREFIXES[$code] ?? '');
             $template = ($r['number_format'] ?? null) ?: DocumentSeriesService::DEFAULT_TEMPLATE;
             $next = $r !== null && (int) $r['fiscal_year'] === $year ? (int) $r['next_number'] : 1;

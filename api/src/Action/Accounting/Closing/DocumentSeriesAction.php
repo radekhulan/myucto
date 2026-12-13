@@ -98,13 +98,6 @@ final class DocumentSeriesAction
             return Json::error($response, 'validation_failed',
                 'Vlastní řadu má jen pokladna nebo druh ostatní položky — register_id lze zadat u cash_in / cash_out / other_receivable / other_payable.', 422);
         }
-        // `accounting_document_series.register_id` nemá FK (0 = společná řada firmy),
-        // takže bez téhle kontroly vznikne osiřelý řádek řady na neexistující (nebo
-        // cizí) pokladnu či druh — v Nástrojích pak svítí řada, kterou nikdo nikdy nevydá.
-        if ($registerId > 0 && $isCash && !$this->registerExists($supplierId, $registerId)) {
-            return Json::error($response, 'validation_failed',
-                'Pokladna register_id=' . $registerId . ' u této firmy neexistuje.', 422);
-        }
         if ($registerId > 0 && !$isCash && !$this->kindSeriesExists($supplierId, $registerId, $code)) {
             return Json::error($response, 'validation_failed',
                 'Druh s vlastní řadou register_id=' . $registerId . ' u této firmy pro tuto řadu neexistuje.', 422);
@@ -141,13 +134,6 @@ final class DocumentSeriesAction
             $rows,
             fn(array $r): bool => !in_array((string) $r['series_code'], DocumentSeriesService::DOUBLE_ENTRY_ONLY_SERIES, true),
         ));
-    }
-
-    private function registerExists(int $supplierId, int $registerId): bool
-    {
-        $stmt = $this->db->pdo()->prepare('SELECT EXISTS (SELECT 1 FROM cash_registers WHERE id = ? AND supplier_id = ?)');
-        $stmt->execute([$registerId, $supplierId]);
-        return (bool) $stmt->fetchColumn();
     }
 
     /**
