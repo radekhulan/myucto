@@ -310,3 +310,32 @@ describe('Bank connection account', () => {
     }
   })
 })
+
+describe('Bank connection notice', () => {
+  it('ukáže upozornění na nepodporovaný formát ČSOB i dlouhé ticho po připojení', async () => {
+    const formats = mount(BankConnectionAccount, {
+      props: { account, connection: { ...connection, sync_notice: { code: 'csob_format_unsupported', detail: 'VYPIS MT940' } }, canWrite: true, providers: [provider] },
+      global: { stubs: { DateInput: true, RouterLink: true } },
+    })
+    expect(formats.get('[data-testid="sync-notice"]').text()).toBe('bank_connection.notice_csob_format_unsupported')
+    formats.unmount()
+
+    const silence = mount(BankConnectionAccount, {
+      props: { account, connection: { ...connection, sync_notice: { code: 'csob_no_files_since_connect', detail: '2026-12-13' } }, canWrite: true, providers: [provider] },
+      global: { stubs: { DateInput: true, RouterLink: true } },
+    })
+    expect(silence.get('[data-testid="sync-notice"]').text()).toBe('bank_connection.notice_csob_no_files_since_connect')
+    silence.unmount()
+  })
+
+  it('bez upozornění nebo s neznámým kódem nic neukáže', async () => {
+    for (const notice of [null, { code: 'unknown_notice', detail: null }]) {
+      const wrapper = mount(BankConnectionAccount, {
+        props: { account, connection: { ...connection, sync_notice: notice }, canWrite: true, providers: [provider] },
+        global: { stubs: { DateInput: true, RouterLink: true } },
+      })
+      expect(wrapper.find('[data-testid="sync-notice"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+})

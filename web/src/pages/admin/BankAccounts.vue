@@ -150,13 +150,18 @@ async function loadApiConnections() {
     apiConnections.value = new Map()
   }
 }
+/** Štítek napojení je žlutý při chybě i při upozornění, které uživatel napraví nastavením v bance. */
+function apiBadgeWarn(currencyId: number): boolean {
+  const connection = apiConnections.value.get(currencyId)?.connection
+  return connection?.last_sync_status === 'error' || !!connection?.sync_notice
+}
 function apiBadgeTitle(currencyId: number): string {
   const entry = apiConnections.value.get(currencyId)
   if (!entry) return ''
   const last = entry.connection.last_sync_at ? formatDateTime(entry.connection.last_sync_at) : t('bank_accounts.api_badge_never')
-  return entry.connection.last_sync_status === 'error'
-    ? t('bank_accounts.api_badge_error_title', { provider: entry.provider, last })
-    : t('bank_accounts.api_badge_title', { provider: entry.provider, last })
+  if (entry.connection.last_sync_status === 'error') return t('bank_accounts.api_badge_error_title', { provider: entry.provider, last })
+  if (entry.connection.sync_notice) return t('bank_accounts.api_badge_notice_title', { provider: entry.provider, last })
+  return t('bank_accounts.api_badge_title', { provider: entry.provider, last })
 }
 const mappings = ref<BankEmailAccountMapping[]>([])
 const providers = ref<BankEmailProvider[]>([])
@@ -1019,8 +1024,8 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
                 <td class="px-3 py-2">{{ c.label }}
                 <span v-if="apiConnections.get(c.id)" :title="apiBadgeTitle(c.id)" data-test="bank-api-badge"
                   class="ml-1.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap"
-                  :class="apiConnections.get(c.id)?.connection.last_sync_status === 'error' ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'">
-                  <span class="inline-block h-1.5 w-1.5 rounded-full" :class="apiConnections.get(c.id)?.connection.last_sync_status === 'error' ? 'bg-warning-500' : 'bg-success-500'" aria-hidden="true"></span>
+                  :class="apiBadgeWarn(c.id) ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'">
+                  <span class="inline-block h-1.5 w-1.5 rounded-full" :class="apiBadgeWarn(c.id) ? 'bg-warning-500' : 'bg-success-500'" aria-hidden="true"></span>
                   {{ t('bank_accounts.api_badge', { provider: apiConnections.get(c.id)?.provider }) }}
                 </span>
                 </td>
@@ -1059,8 +1064,8 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
               <span class="text-xs text-neutral-500 truncate">· {{ c.label }}</span>
               <span v-if="apiConnections.get(c.id)" :title="apiBadgeTitle(c.id)" data-test="bank-api-badge"
                   class="ml-1.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap"
-                  :class="apiConnections.get(c.id)?.connection.last_sync_status === 'error' ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'">
-                  <span class="inline-block h-1.5 w-1.5 rounded-full" :class="apiConnections.get(c.id)?.connection.last_sync_status === 'error' ? 'bg-warning-500' : 'bg-success-500'" aria-hidden="true"></span>
+                  :class="apiBadgeWarn(c.id) ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'">
+                  <span class="inline-block h-1.5 w-1.5 rounded-full" :class="apiBadgeWarn(c.id) ? 'bg-warning-500' : 'bg-success-500'" aria-hidden="true"></span>
                   {{ t('bank_accounts.api_badge', { provider: apiConnections.get(c.id)?.provider }) }}
                 </span>
             </div>

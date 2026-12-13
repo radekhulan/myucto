@@ -20,10 +20,17 @@ export interface BankConnection {
   last_sync_at: string | null
   last_sync_status: string | null
   last_sync_error_code: string | null
+  /** Upozornění k úspěšnému načtení, které uživatel napraví nastavením v bance (např. jiný formát souborů ČSOB). */
+  sync_notice?: BankSyncNotice | null
   next_sync_from: string | null
   created_at: string
   updated_at: string
   account: { id: number; code: string; label: string | null; account_number: string | null; bank_code: string | null; iban: string | null }
+}
+
+export interface BankSyncNotice {
+  code: string
+  detail: string | null
 }
 
 export interface BankSyncResult {

@@ -352,7 +352,7 @@ final class AnonymizationPolicy
         'automation_recommendation_items' => ['payload' => 'json', 'recommendation_id' => 'keep', 'recommendation_type' => 'keep'],
         'backup_schedule_contract' => ['cron_expr' => 'keep', 'script' => 'keep'],
         'bank_api_months' => ['account_key' => 'bank_account', 'currency' => 'keep'],
-        'bank_connections' => ['last_sync_error_code' => 'keep', 'provider' => 'keep', 'token_ciphertext' => 'wipe', 'verified_account_number' => 'bank_account', 'verified_bank_code' => 'keep', 'verified_currency' => 'keep'],
+        'bank_connections' => ['last_sync_error_code' => 'keep', 'last_sync_notice_code' => 'keep', 'last_sync_notice_detail' => 'keep', 'provider' => 'keep', 'token_ciphertext' => 'wipe', 'verified_account_number' => 'bank_account', 'verified_bank_code' => 'keep', 'verified_currency' => 'keep'],
         'bank_card_merchant_map' => ['merchant_key' => 'text'],
         'bank_counterparty_map' => ['counterparty_account' => 'account_key', 'counterparty_bank' => 'keep'],
         'bank_email_account_mappings' => ['provider_code' => 'keep'],

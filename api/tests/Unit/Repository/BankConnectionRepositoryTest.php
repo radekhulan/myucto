@@ -33,7 +33,7 @@ final class BankConnectionRepositoryTest extends TestCase
                 enabled INTEGER NOT NULL, verified_account_number TEXT,
                 verified_bank_code TEXT, verified_currency TEXT, validated_at TEXT,
                 sync_watermark_date TEXT, last_sync_at TEXT, last_sync_status TEXT,
-                last_sync_error_code TEXT, disconnected_at TEXT, created_at TEXT NOT NULL,
+                last_sync_error_code TEXT, last_sync_notice_code TEXT, last_sync_notice_detail TEXT, data_received_at TEXT, disconnected_at TEXT, created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL, UNIQUE (supplier_id, currency_id)
             )'
         );

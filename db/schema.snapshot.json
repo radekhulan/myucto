@@ -1335,7 +1335,8 @@
         "2429_ai_default_model_inheritance.sql",
         "2430_stock_fifo_margin.sql",
         "2431_stock_fifo_accounting.sql",
-        "2432_stock_fifo_book_landed_revision.sql"
+        "2432_stock_fifo_book_landed_revision.sql",
+        "2433_bank_connection_sync_notice.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -3260,11 +3261,14 @@
             "columns": {
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "currency_id": "int(10) unsigned NOT NULL",
+                "data_received_at": "datetime NULL DEFAULT NULL",
                 "disconnected_at": "datetime NULL DEFAULT NULL",
                 "enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "last_sync_at": "datetime NULL DEFAULT NULL",
                 "last_sync_error_code": "varchar(80) NULL DEFAULT NULL",
+                "last_sync_notice_code": "varchar(80) NULL DEFAULT NULL",
+                "last_sync_notice_detail": "varchar(255) NULL DEFAULT NULL",
                 "last_sync_status": "enum('success','error') NULL DEFAULT NULL",
                 "provider": "varchar(32) NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",

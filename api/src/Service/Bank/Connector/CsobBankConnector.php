@@ -6,10 +6,13 @@ namespace MyInvoice\Service\Bank\Connector;
 
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 
-final class CsobBankConnector implements MultiFileBankConnector
+final class CsobBankConnector implements MultiFileBankConnector, BankSyncNoticeProvider
 {
     private const MAX_FILES = 100;
     private const MAX_BYTES = 25 * 1024 * 1024;
+    /** Typ souboru Business Connectoru a jediný formát, který MyÚčto načítá. */
+    private const SUPPORTED_FORMATS = ['VYPIS' => 'BBGPC', 'AVIZO' => 'BBF'];
+    private const MAX_UNSUPPORTED = 10;
 
     public function __construct(
         private readonly CsobBusinessConnectorClient $client,
@@ -55,7 +58,7 @@ final class CsobBankConnector implements MultiFileBankConnector
     {
         $deadline = hrtime(true) + 120_000_000_000;
         $values = $this->decodeCredentials($token);
-        $listed = $this->list($values, $from, $to);
+        ['files' => $listed, 'unsupported' => $unsupported] = $this->list($values, $from, $to);
         foreach ($listed as $file) {
             if ($file['status'] !== 'D') {
                 throw new BankConnectorException(
@@ -77,7 +80,8 @@ final class CsobBankConnector implements MultiFileBankConnector
                 ];
             }
         }
-        return json_encode(['version' => 1, 'account' => $this->identity($values), 'files' => $files], JSON_THROW_ON_ERROR);
+        return json_encode(['version' => 1, 'account' => $this->identity($values), 'files' => $files, 'unsupported' => $unsupported],
+            JSON_THROW_ON_ERROR);
     }
 
     public function parseStatement(#[\SensitiveParameter] string $content): array
@@ -89,6 +93,17 @@ final class CsobBankConnector implements MultiFileBankConnector
     public function statementFiles(#[\SensitiveParameter] string $content): array
     {
         return $this->envelope($content)['files'];
+    }
+
+    /**
+     * Banka vytváří pro smlouvu soubory v jiném formátu než GPC/BBF a pro účet nepřišlo nic čitelného.
+     * Soubor jiného formátu může patřit i jinému účtu smlouvy, proto jde o upozornění, ne o chybu.
+     */
+    public function syncNotice(#[\SensitiveParameter] string $content): ?array
+    {
+        $envelope = $this->envelope($content);
+        if ($envelope['files'] !== [] || $envelope['unsupported'] === []) return null;
+        return ['code' => BankSyncNotice::CSOB_FORMAT_UNSUPPORTED, 'detail' => implode(', ', $envelope['unsupported'])];
     }
 
     public function statementFormat(): string
@@ -125,17 +140,33 @@ final class CsobBankConnector implements MultiFileBankConnector
         if ($start < $today->modify('-44 days')) {
             throw new BankConnectorException('history_gap', 'Požadované období přesahuje dostupnou historii ČSOB.');
         }
+        // Formát se nefiltruje už v bance: soubory v jiném formátu (MT940, PDF…) se nestahují,
+        // ale ohlásí se, aby uživatel věděl, co v CEB přenastavit.
         $result = $this->client->listFiles($this->clientCredentials($values), [
-            'file_types' => ['VYPIS', 'AVIZO'], 'file_formats' => ['BBGPC', 'BBF'],
+            'file_types' => array_keys(self::SUPPORTED_FORMATS),
             'created_after' => $start->format(\DateTimeInterface::ATOM),
             'created_before' => $end->modify('+1 day')->format(\DateTimeInterface::ATOM),
         ]);
-        if (count($result['files']) > self::MAX_FILES) throw $this->tooLarge();
+        $files = [];
+        $unsupported = [];
         foreach ($result['files'] as $file) {
-            if (!(($file['type'] === 'VYPIS' && $file['format'] === 'BBGPC')
-                || ($file['type'] === 'AVIZO' && $file['format'] === 'BBF'))) throw $this->invalid();
+            $supported = self::SUPPORTED_FORMATS[$file['type']] ?? null;
+            if ($supported === null) throw $this->invalid();
+            if ($file['format'] === $supported) {
+                $files[] = $file;
+                continue;
+            }
+            $unsupported[$file['type'] . ' ' . self::formatLabel($file['format'])] = true;
         }
-        return $result['files'];
+        if (count($files) > self::MAX_FILES) throw $this->tooLarge();
+        $unsupported = array_keys($unsupported);
+        sort($unsupported);
+        return ['files' => $files, 'unsupported' => array_slice($unsupported, 0, self::MAX_UNSUPPORTED)];
+    }
+
+    private static function formatLabel(?string $format): string
+    {
+        return $format !== null && preg_match('/^[A-Z0-9_]{1,35}$/D', $format) === 1 ? $format : '?';
     }
 
     private function download(#[\SensitiveParameter] array $values, #[\SensitiveParameter] array $file, int &$bytes, int $deadline): array
@@ -159,6 +190,11 @@ final class CsobBankConnector implements MultiFileBankConnector
         }
         if (!is_array($value) || ($value['version'] ?? null) !== 1 || !is_array($value['account'] ?? null)
             || !is_array($value['files'] ?? null) || !array_is_list($value['files']) || count($value['files']) > self::MAX_FILES) throw $this->invalid();
+        $unsupported = $value['unsupported'] ?? [];
+        if (!is_array($unsupported) || !array_is_list($unsupported) || count($unsupported) > self::MAX_UNSUPPORTED) throw $this->invalid();
+        foreach ($unsupported as $entry) {
+            if (!is_string($entry) || preg_match('/^(?:VYPIS|AVIZO) (?:[A-Z0-9_]{1,35}|\?)$/D', $entry) !== 1) throw $this->invalid();
+        }
         $account = $value['account'];
         if (!is_string($account['account_number'] ?? null) || preg_match('/^\d{16}$/D', $account['account_number']) !== 1
             || trim($account['account_number'], '0') === '' || ($account['bank_code'] ?? null) !== '0300'
@@ -191,7 +227,7 @@ final class CsobBankConnector implements MultiFileBankConnector
                 'parsed' => $blocks[0]['parsed'],
             ] : ['content' => $raw, 'filename' => $file['filename']];
         }
-        return ['account' => $account, 'files' => $files];
+        return ['account' => $account, 'files' => $files, 'unsupported' => $unsupported];
     }
 
     private function decodeCredentials(#[\SensitiveParameter] string $encoded): array

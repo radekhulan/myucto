@@ -272,6 +272,15 @@ Načítání pohybů podporuje Fio ČR (kód **2010**) i Fio SR (kód **8330**) 
 
 Datum při načítání určuje vytvoření souboru v bance. V CEB povolte vytváření a stahování výpisů ve formátu GPC a průběžných avíz ve formátu BBF. Oba formáty načítá tlačítko **Načíst výpisy a avíza** i pravidelná synchronizace. Avíza doplňují pohyby a průběžný zůstatek, denní výpis je následně potvrdí. Předané platební příkazy je nutné zkontrolovat a autorizovat v bankovnictví.
 
+Business Connector zpřístupní jen soubory vytvořené po aktivaci služby, starší pohyby nahrajte jednorázově ručně jako výpisy GPC z CEB. Denní výpis vzniká obvykle následující ráno a jen za den, kdy byl na účtu pohyb.
+
+Napojení u účtu hlásí dvě upozornění, která synchronizaci nezastaví a napravují se nastavením v CEB:
+
+- **Soubory v nepodporovaném formátu.** Banka pro smlouvu vytváří výpisy nebo avíza v jiném formátu než GPC a BBF (například MT940 nebo PDF) a pro účet nepřišlo nic čitelného. Upozornění uvádí nalezené formáty. Soubor jiného formátu může patřit i jinému účtu smlouvy, proto jde jen o upozornění. Pokud se pohyby účtu nenačítají, nastavte v CEB výpisy ve formátu GPC a avíza ve formátu BBF.
+- **Žádný soubor od připojení.** Od připojení uplynulo aspoň pět pracovních dní a banka pro účet nevytvořila žádný výpis ani avízo. Pokud na účtu byly pohyby, zkontrolujte v CEB formáty i oprávnění certifikátu k účtu. Jakmile banka první soubor dodá, upozornění zmizí.
+
+Štítek napojení v přehledu bankovních účtů je při upozornění žlutý.
+
 Při neočekávaném formátu odpovědi ČSOB zkuste znovu načíst výpisy a avíza. Pokud se chyba opakuje, předejte správci čas pokusu.
 
 #### 30.11.5.2 Česká spořitelna (0800)

@@ -201,9 +201,12 @@ final class BankConnectionService
 
                 $fileName = sprintf('%s-%d-%s-%s.%s', $connector->provider(), $connectionId, $periodFrom, $periodTo,
                     $connector instanceof StructuredBankConnector ? $connector->statementFormat() : 'gpc');
+                $dataReceived = true;
                 if ($connector instanceof MultiFileBankConnector) {
                     $result = ['statement_id' => null, 'statement_ids' => [], 'transactions' => 0, 'matched' => 0, 'skipped_duplicates' => 0];
-                    foreach ($connector->statementFiles($content) as $file) {
+                    $statementFiles = $connector->statementFiles($content);
+                    $dataReceived = $statementFiles !== [];
+                    foreach ($statementFiles as $file) {
                         $imported = isset($file['parsed']) ? $this->importer->importConnectedParsed(
                             $file['parsed'],
                             $file['content'],
@@ -246,10 +249,12 @@ final class BankConnectionService
                             $reconciliationConfirmations,
                         );
                 }
-                $this->connections->recordSyncSuccess($supplierId, $connectionId, $watermarkTo);
+                $notice = $connector instanceof BankSyncNoticeProvider ? $connector->syncNotice($content) : null;
+                $this->connections->recordSyncSuccess($supplierId, $connectionId, $watermarkTo, $notice, $dataReceived);
 
                 return [
                     'status' => 'success',
+                    'notice' => $notice,
                     'imported_statement_id' => $result['statement_id'] === null ? null : (int) $result['statement_id'],
                     'import_result' => $result,
                     'period' => ['from' => $periodFrom, 'to' => $periodTo],

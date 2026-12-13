@@ -52,6 +52,55 @@ final class BankConnectionServiceTest extends TestCase
         self::assertSame(4, $result['import_result']['transactions']);
     }
 
+    /** Upozornění konektoru (ČSOB v jiném formátu) se uloží k úspěšnému načtení; prázdná dávka není dodání dat. */
+    public function testEmptyBatchStoresConnectorNoticeWithoutMarkingDataReceived(): void
+    {
+        $notice = ['code' => 'csob_format_unsupported', 'detail' => 'VYPIS MT940'];
+        $connector = $this->createMockForIntersectionOfInterfaces([
+            \MyInvoice\Service\Bank\Connector\MultiFileBankConnector::class,
+            \MyInvoice\Service\Bank\Connector\BankSyncNoticeProvider::class,
+        ]);
+        $connector->method('provider')->willReturn('csob');
+        $connector->method('downloadStatement')->willReturn('synthetic-envelope');
+        $connector->method('parseStatement')->willReturn(['header' => ['account_number' => '1000000005'], 'transactions' => []]);
+        $connector->method('statementFormat')->willReturn('gpc');
+        $connector->method('statementFiles')->willReturn([]);
+        $connector->expects(self::once())->method('syncNotice')->with('synthetic-envelope')->willReturn($notice);
+        $importer = new RecordingStatementImporter(static fn (): array => self::fail('Prázdná dávka nic neimportuje.'));
+        $h = $this->harness($connector, $importer, array_replace($this->connection(), [
+            'provider' => 'csob', 'bank_code' => '0300', 'verified_bank_code' => '0300',
+        ]));
+        $h['connections']->expects(self::once())->method('recordSyncSuccess')
+            ->with(1, 101, self::anything(), $notice, false);
+
+        $result = $h['service']->sync(1, 11);
+
+        self::assertSame($notice, $result['notice']);
+        self::assertNull($result['imported_statement_id']);
+    }
+
+    public function testDeliveredBatchMarksDataReceivedAndClearsNotice(): void
+    {
+        $connector = $this->createMockForIntersectionOfInterfaces([
+            \MyInvoice\Service\Bank\Connector\MultiFileBankConnector::class,
+            \MyInvoice\Service\Bank\Connector\BankSyncNoticeProvider::class,
+        ]);
+        $connector->method('provider')->willReturn('csob');
+        $connector->method('downloadStatement')->willReturn('synthetic-envelope');
+        $connector->method('parseStatement')->willReturn(['header' => ['account_number' => '1000000005'], 'transactions' => []]);
+        $connector->method('statementFormat')->willReturn('gpc');
+        $connector->method('statementFiles')->willReturn([['content' => 'synthetic-gpc', 'filename' => 'statement.gpc']]);
+        $connector->method('syncNotice')->willReturn(null);
+        $importer = new RecordingStatementImporter(static fn (): array => self::importResult());
+        $h = $this->harness($connector, $importer, array_replace($this->connection(), [
+            'provider' => 'csob', 'bank_code' => '0300', 'verified_bank_code' => '0300',
+        ]));
+        $h['connections']->expects(self::once())->method('recordSyncSuccess')
+            ->with(1, 101, self::anything(), null, true);
+
+        $h['service']->sync(1, 11);
+    }
+
     /** Originál výpisu z vícesouborového konektoru (KB Basic) se eviduje jako gpc, ne jako data z API. */
     public function testMultiFileStatementKeepsDeclaredBankDocumentSource(): void
     {

@@ -100,7 +100,9 @@ final class CsobBankConnectorTest extends TestCase
         $body = (string) $history[0]['request']->getBody();
         self::assertStringNotContainsString('PrevQueryTimestamp', $body);
         self::assertStringContainsString('AVIZO', $body);
-        self::assertStringContainsString('BBF', $body);
+        // Formát se v bance nefiltruje, jiné formáty se musí dát ohlásit.
+        self::assertStringNotContainsString('FileFormats', $body);
+        self::assertNull($connector->syncNotice($envelope));
         self::assertStringContainsString('<b:CreatedAfter>' . $this->today()->format(\DateTimeInterface::ATOM), $body);
         self::assertStringContainsString('<b:CreatedBefore>' . $this->today()->modify('+1 day')->format(\DateTimeInterface::ATOM), $body);
         self::assertStringContainsString('010126', $files[0]['content']);
@@ -116,18 +118,79 @@ final class CsobBankConnectorTest extends TestCase
         self::assertSame('CZK', $connector->parseStatement($result)['header']['currency']);
     }
 
-    public function testUnexpectedAdviceFormatIsRejectedBeforeDownload(): void
+    public function testUnsupportedFormatsAreNotDownloadedButReportedAsNotice(): void
     {
         $history = [];
-        $connector = $this->connector([$this->listResponse([['type' => 'AVIZO', 'format' => 'MT942']])], $history);
+        $connector = $this->connector([$this->listResponse([
+            ['type' => 'AVIZO', 'format' => 'MT942'], ['type' => 'VYPIS', 'format' => 'MT940'],
+            ['type' => 'VYPIS', 'format' => 'MT940'], ['type' => 'VYPIS', 'format' => null],
+        ])], $history);
+        $today = $this->today()->format('Y-m-d');
+
+        $envelope = $connector->downloadStatement($this->credentials($connector), $today, $today);
+
+        self::assertCount(1, $history, 'Soubor nepodporovaného formátu se nestahuje.');
+        self::assertSame([], $connector->statementFiles($envelope));
+        self::assertSame(['code' => 'csob_format_unsupported', 'detail' => 'AVIZO MT942, VYPIS ?, VYPIS MT940'],
+            $connector->syncNotice($envelope));
+    }
+
+    public function testUnsupportedFormatOfAnotherAccountDoesNotWarnWhenAccountHasData(): void
+    {
+        $gpc = self::gpc();
+        $history = [];
+        $connector = $this->connector([
+            $this->listResponse([['type' => 'VYPIS', 'format' => 'MT940'], ['content' => $gpc]]),
+            new Response(200, [], $gpc),
+        ], $history);
+        $today = $this->today()->format('Y-m-d');
+
+        $envelope = $connector->downloadStatement($this->credentials($connector), $today, $today);
+
+        self::assertCount(2, $history);
+        self::assertCount(1, $connector->statementFiles($envelope));
+        self::assertNull($connector->syncNotice($envelope));
+    }
+
+    public function testPendingFileOfUnsupportedFormatDoesNotBlockSync(): void
+    {
+        $history = [];
+        $connector = $this->connector([$this->listResponse([['type' => 'VYPIS', 'format' => 'PDF', 'status' => 'R']])], $history);
+        $today = $this->today()->format('Y-m-d');
+
+        $envelope = $connector->downloadStatement($this->credentials($connector), $today, $today);
+
+        self::assertSame('csob_format_unsupported', $connector->syncNotice($envelope)['code'] ?? null);
+    }
+
+    public function testUnexpectedFileTypeIsRejectedBeforeDownload(): void
+    {
+        $history = [];
+        $connector = $this->connector([$this->listResponse([['type' => 'KURZY', 'format' => 'BBGPC']])], $history);
         $today = $this->today()->format('Y-m-d');
         try {
             $connector->downloadStatement($this->credentials($connector), $today, $today);
-            self::fail('Unsupported advice format accepted.');
+            self::fail('Unexpected file type accepted.');
         } catch (BankConnectorException $e) {
             self::assertSame('statement_invalid', $e->errorCode);
         }
         self::assertCount(1, $history);
+    }
+
+    public function testEnvelopeRejectsMalformedUnsupportedList(): void
+    {
+        $history = [];
+        $connector = $this->connector([], $history);
+        $account = ['account_number' => '0000001000000005', 'bank_code' => '0300', 'currency' => 'CZK'];
+        foreach ([['VYPIS <script>'], 'VYPIS MT940', array_fill(0, 11, 'VYPIS MT940')] as $unsupported) {
+            $envelope = json_encode(['version' => 1, 'account' => $account, 'files' => [], 'unsupported' => $unsupported], JSON_THROW_ON_ERROR);
+            try {
+                $connector->syncNotice($envelope);
+                self::fail('Malformed unsupported list accepted.');
+            } catch (BankConnectorException $e) {
+                self::assertSame('statement_invalid', $e->errorCode);
+            }
+        }
     }
 
     public function testAdvicePreservesOriginalEvidenceFiltersAccountsAndDoesNotClaimClosingBalance(): void
@@ -333,7 +396,7 @@ final class CsobBankConnectorTest extends TestCase
         foreach ($files as $index => $file) {
             $status = $file['status'] ?? 'D';
             $details .= '<b:FileDetail>' . ($status === 'D' ? '<b:Url>https://ceb-bc.csob.cz/ExtFileHubDown/v2/download?id=synthetic' . $index . '</b:Url>' : '')
-                . '<b:Filename>synthetic' . $index . '.gpc</b:Filename><b:Type>' . ($file['type'] ?? 'VYPIS') . '</b:Type><b:Format>' . ($file['format'] ?? 'BBGPC') . '</b:Format><b:CreationDateTime>'
+                . '<b:Filename>synthetic' . $index . '.gpc</b:Filename><b:Type>' . ($file['type'] ?? 'VYPIS') . '</b:Type>' . (array_key_exists('format', $file) && $file['format'] === null ? '' : '<b:Format>' . ($file['format'] ?? 'BBGPC') . '</b:Format>') . '<b:CreationDateTime>'
                 . $this->today()->format(\DateTimeInterface::ATOM) . '</b:CreationDateTime><b:Size>' . strlen($file['content'] ?? '')
                 . '</b:Size><b:Status>' . $status . '</b:Status></b:FileDetail>';
         }
