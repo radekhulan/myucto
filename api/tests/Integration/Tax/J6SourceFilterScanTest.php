@@ -46,6 +46,37 @@ final class J6SourceFilterScanTest extends TestCase
         }
     }
 
+    /**
+     * Filtr jednoho řádku (`source_id`), který rozsah chunků nenajde (deník řádek nemá), prochází snímek se stejným
+     * rozpočtem chunků na volání jako ostatní filtry a pokračuje kurzorem: řádek mimo podklad dá po průchodu prázdný
+     * výsledek, řádek posledního chunku se najde i se svým zjištěním.
+     */
+    public function testSourceIdWithoutRangeHitIsBudgetedAndContinuesByCursor(): void
+    {
+        $chunks = $this->chunks(5, 3, []);
+        $chunks[4]['findings'] = [['line_id' => 14, 'code' => 'synthetic'], ['line_id' => null, 'code' => 'period']];
+        $scan = new J6SourceFilterScan($this->db, 2);
+        foreach (['line:999' => [], 'line:14' => ['line:14']] as $source => $expected) {
+            $filter = J6SourceFilter::fromQuery(['source_id' => $source], false);
+            $position = ['after_ordinal' => -1, 'row_offset' => 0];
+            $rows = $findings = [];
+            $calls = 0;
+            do {
+                $reads = 0;
+                $reader = function (int $after) use ($chunks, &$reads): array { ++$reads; return ($this->reader($chunks))($after); };
+                $page = $scan->scan($reader, $filter, self::NO_SUPPLIER, null, $position, 100, 0);
+                self::assertLessThanOrEqual(2, $reads, $source . ': čtení chunků na volání.');
+                array_push($rows, ...$page['rows']);
+                array_push($findings, ...$page['findings']);
+                $position = $page['next'];
+                self::assertLessThan(10, ++$calls);
+            } while ($position !== null);
+            self::assertSame($expected, array_column($rows, 'id'), $source);
+            self::assertSame($expected === [] ? [] : [['line_id' => 14, 'code' => 'synthetic']], $findings, $source);
+            self::assertGreaterThanOrEqual(3, $calls, $source . ': průchod pokračuje kurzorem.');
+        }
+    }
+
     /** Zjištění bez vlastního řádku (patří k období) se filtrem neztratí a vrátí se jednou. */
     public function testFindingsWithoutOwnRowSurviveTheFilterExactlyOnce(): void
     {

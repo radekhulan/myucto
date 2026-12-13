@@ -262,8 +262,10 @@ final class J6AuthoritativeCalculator
             // vždy, když je režim daru známý nezávisle na tomto testu (přijetí v potvrzeném dřívějším roce, osvobozený dar).
             // Režim přijetí v tomto posouzení je teprve výsledkem testu: test nemůže záviset na vlastním výsledku (krácení
             // předem nemusí mít řešení, J6FundGiftReceiptTest::testFundedCostOfSameYearGiftIsReducedAfterTheAnnualTest…),
-            // proto se krácení uplatní po testu. Totéž platí pro zúčtování jako zdroj financování nákladu (vazba financování):
-            // resolver ho do testu pustí bez krácení a po testu mu dá převzatý režim (J6FundingResolver::deferReceiptTests()).
+            // proto se krácení uplatní po testu. Zúčtování jako zdroj financování nákladu (vazba financování) se chová jako přímý
+            // dar v testu: resolver mu převezme režim přijetí po vyřešení činnosti přijetí a náklad jiné činnosti krátí před jejím
+            // testem, náklad téže činnosti jako přijetí až po testu (J6FundingResolver::deferReceiptTests()). Čerpání modulu fondů
+            // krátí náklad po testu vždy, u přímého daru v testu i u zúčtování s přijetím v testu.
             // Uvedený `receipt.regime` je jen tvrzení o výsledku testu, ověří se proti němu (takeOverReceiptTest) a pořadí
             // nemění, takže uvedený i neuvedený dávají týž výsledek.
             foreach ($releaseTests as $releaseId => $test) {
@@ -526,9 +528,9 @@ final class J6AuthoritativeCalculator
     {
         if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
         NonprofitTaxRules::evidence($decision['evidence'] ?? null);
-        if (isset($decision['facts']['receipt'])) NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování fondu.');
         // Pravidla čtou rozhodnutí bez prázdných polí (NonprofitTaxDecisionFields::normalize), řádek nese uložené rozhodnutí.
         $rules = NonprofitTaxDecisionFields::normalize($decision);
+        if (isset($rules['facts']['receipt'])) NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování fondu.');
         $classification = $manual ? NonprofitTaxRules::documentedReceipt($rules) : NonprofitTaxRules::receipt($profile, $rules);
         // Storno přijetí z dřívějšího roku nevstupuje do ročního testu činnosti tohoto roku (zkreslilo by ho); do ř. 30
         // se nepromítá (most) a opravuje se posouzení roku přijetí.

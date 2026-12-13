@@ -5,7 +5,7 @@ use MyInvoice\Repository\Nonprofit\FundingRepository;
 use MyInvoice\Service\Tax\Nonprofit\J6FundingProjection;
 final class FundingEligibilityGuard
 {
-    private const array ROW_FIELDS = ['id', 'line_id', 'account_code', 'date', 'kind', 'amount_cents', 'activity_kind_id', 'decision', 'source_type', 'fund_release'];
+    private const array ROW_FIELDS = ['id', 'line_id', 'account_code', 'date', 'kind', 'amount_cents', 'activity_kind_id', 'decision'];
 
     public function __construct(private readonly FundingRepository $sources,private readonly J6FundingProjection $projection) {}
     public function assertAssessment(int $supplier,array $snapshot,array $assessment,array $result,bool $lock=false): void

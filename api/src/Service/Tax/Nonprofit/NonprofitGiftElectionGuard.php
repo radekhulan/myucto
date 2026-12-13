@@ -986,8 +986,10 @@ final readonly class NonprofitGiftElectionGuard
      */
     public static function electionRow(array $row): ?array
     {
-        // Řádek bez původu (starší revize, ne dar) se s žádným darem nepáruje.
-        $receipt = $row['decision']['facts']['receipt'] ?? null;
+        // Řádek bez původu (starší revize, ne dar) se s žádným darem nepáruje. Prázdná pole rozhodnutí jsou neuvedená
+        // (NonprofitTaxDecisionFields::normalize), stejně jako ve výpočtu.
+        $decision = NonprofitTaxDecisionFields::normalize(is_array($row['decision'] ?? null) ? $row['decision'] : []);
+        $receipt = $decision['facts']['receipt'] ?? null;
         $receiptLine = is_array($receipt) && is_int($receipt['line_id'] ?? null) ? $receipt['line_id'] : null;
         // Čerpání modulu fondů zná svůj řádek přijetí i pod jiným titulem než dar: s darem ho pak nelze obejít.
         $release = $row['fund_release'] ?? null;
@@ -998,10 +1000,10 @@ final readonly class NonprofitGiftElectionGuard
         // Úbytek fondu s odkazem na přijetí (vrácení daru, dar poskytnutý z fondu, jiné použití) snižuje, co lze
         // z přijetí čerpat: počítá se do stropu přijetí jako čerpání, titul ani volbu daru ale nepřebírá.
         $returned = ($row['kind'] ?? null) === 'fund_decrease' && $receiptLine !== null;
-        $title = (string) ($row['decision']['title'] ?? '');
-        $claim = $row['decision']['facts']['claim_exemption'] ?? null;
+        $title = (string) ($decision['title'] ?? '');
+        $claim = $decision['facts']['claim_exemption'] ?? null;
         $taxedGift = $title === 'gift' && $claim === false;
-        $asset = $row['decision']['facts']['asset_purpose'] ?? null;
+        $asset = $decision['facts']['asset_purpose'] ?? null;
         // Účelové určení na hmotný majetek: u přijetí podle konečného zacházení (i ruční metody), u čerpání z fakt.
         $asset = $isReceipt ? ($taxedGift ? ($row['classification']['method'] ?? null) === 'deferred' : null)
             : ($receiptLine !== null && is_bool($asset) ? $asset : null);

@@ -26,10 +26,11 @@ final readonly class J6FundingResolver
 
     /**
      * Zúčtování daru, která převezmou výsledek ročního testu přijetí v tomtéž posouzení (zúčtování => přijetí,
-     * J6AuthoritativeCalculator::receiptTestReference()). Jejich režim je teprve výsledkem testu, test na něm proto
-     * nesmí záviset: do testu vstupují jako zdroj financování bez krácení nákladu (stejně jako čerpání modulu fondů,
-     * které se krátí až po testu) a po testu převezmou režim přijetí ({@see resolveActivities()}), podle kterého se
-     * financovaný náklad krátí. Uvedený výsledek testu u zúčtování (`receipt.regime`) proto dává totéž co neuvedený.
+     * J6AuthoritativeCalculator::receiptTestReference()). Jako zdroj financování se chovají stejně jako přímý dar v testu
+     * (`pending`): činnost přijetí je rodičem činnosti financovaného nákladu ({@see resolveActivities()}), zúčtování
+     * převezme režim přijetí hned po vyřešení jeho činnosti ({@see takeOverReceiptRegimes()}) a náklad jiné činnosti se
+     * podle něj krátí před jejím testem. Náklad téže činnosti jako přijetí se krátí až po testu (test nemůže záviset
+     * na vlastním výsledku). Uvedený výsledek testu u zúčtování (`receipt.regime`) proto dává totéž co neuvedený.
      * Volá se před {@see prepare()}; bez volání žádné zúčtování výsledek testu nepřebírá.
      *
      * @param array<string,string> $releases zúčtování => přijetí
@@ -97,6 +98,7 @@ final readonly class J6FundingResolver
     public function resolveActivities(): int
     {
         $id = self::ID;
+        $this->receiptTakeoverTable();
         $this->store->exec("CREATE TEMPORARY TABLE {activity_nodes} (
             activity_kind_id $id PRIMARY KEY,
             resolved TINYINT NOT NULL DEFAULT 0 CHECK(resolved IN (0,1))
@@ -114,6 +116,16 @@ final readonly class J6FundingResolver
             FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
             JOIN {sources} cost ON cost.source_id=e.cost_id
             WHERE src.regime='pending' AND cost.regime='pending' AND cost.deductible_cents<>0");
+        // Zúčtování s přijetím v testu: rodičem je činnost přijetí, jehož režim převezme ({@see deferReceiptTests()}).
+        // Náklad téže činnosti jako přijetí hranu nemá: krátí se až po testu.
+        $this->store->exec("INSERT IGNORE INTO {activity_edges}(parent_activity,child_activity)
+            SELECT r.activity_kind_id,cost.activity_kind_id
+            FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
+            JOIN {receipt_takeover} t ON t.release_id=src.source_id
+            JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
+            JOIN {sources} cost ON cost.source_id=e.cost_id
+            WHERE src.regime='" . self::RECEIPT_TEST . "' AND r.regime='pending' AND cost.regime='pending' AND cost.deductible_cents<>0
+                AND r.activity_kind_id<>cost.activity_kind_id");
         $this->store->exec("CREATE TEMPORARY TABLE {activity_group_results} (
             group_id {$this->label()} PRIMARY KEY,
             activity_kind_id $id,
@@ -136,17 +148,26 @@ final readonly class J6FundingResolver
             }
             $groups += $this->resolveActivity($activity);
             $markResolved->execute([$activity]);
+            $this->takeOverReceiptRegimes();
         }
-        $this->receiptTakeoverTable();
-        $this->store->exec("UPDATE {sources} s JOIN {receipt_takeover} t ON t.release_id=s.source_id
-            JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
-            SET s.regime=r.regime WHERE s.current_row=1 AND r.regime IN ('subject','out_of_scope')");
+        $this->takeOverReceiptRegimes();
         if ($this->store->scalar("SELECT 1 FROM {sources} WHERE current_row=1 AND regime='" . self::RECEIPT_TEST . "' LIMIT 1") !== false) {
             throw new \UnexpectedValueException('J6 activity result of fund receipt is missing.');
         }
         $this->assertRevenuePoolRegimes();
         $this->resolvedFunding();
         return $groups;
+    }
+
+    /**
+     * Zúčtování s přijetím v testu ({@see deferReceiptTests()}) převezme režim přijetí, jakmile je přijetí vyřešené
+     * (po každé činnosti i po každém předpokladu kruhové závislosti), aby krátilo náklad činností řešených později.
+     */
+    private function takeOverReceiptRegimes(): void
+    {
+        $this->store->exec("UPDATE {sources} s JOIN {receipt_takeover} t ON t.release_id=s.source_id
+            JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
+            SET s.regime=r.regime WHERE s.current_row=1 AND r.regime IN ('subject','out_of_scope')");
     }
 
     public function activityRows(): iterable
@@ -484,9 +505,14 @@ final readonly class J6FundingResolver
         ) ENGINE=InnoDB");
         $this->store->exec("INSERT INTO {cycle_groups}(group_id,bit)
             SELECT d.group_id,ROW_NUMBER() OVER(ORDER BY d.group_id)-1 FROM (
-                SELECT DISTINCT src.group_id FROM {funding_link_eval} e
+                SELECT src.group_id FROM {funding_link_eval} e
                 JOIN {sources} src ON src.source_id=e.source_anchor
                 WHERE src.current_row=1 AND src.kind='revenue' AND src.regime='pending'
+                UNION
+                SELECT r.group_id FROM {funding_link_eval} e
+                JOIN {receipt_takeover} t ON t.release_id=e.source_anchor
+                JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
+                WHERE r.regime='pending'
             ) d");
         $this->store->exec("CREATE TEMPORARY TABLE {cycle_revenues} (source_id $id PRIMARY KEY, group_id {$this->label()}) ENGINE=InnoDB");
         $this->store->exec("INSERT INTO {cycle_revenues}(source_id,group_id)
@@ -513,6 +539,7 @@ final readonly class J6FundingResolver
                 $assume->execute([$regime, $regime === 'subject' ? 'return' : 'none', $groupId]);
                 $assumed[$groupId] = $regime;
             }
+            $this->takeOverReceiptRegimes();
             try {
                 $this->resolvedFunding();
             } catch (NonprofitTaxAssessmentException) {
@@ -543,6 +570,7 @@ final readonly class J6FundingResolver
         $this->store->exec("UPDATE {sources} s JOIN {cycle_solution} c ON c.group_id=s.group_id
             SET s.regime=c.regime,s.method=CASE c.regime WHEN 'subject' THEN 'return' ELSE 'none' END
             WHERE s.current_row=1 AND s.kind IN ('revenue','receipt') AND s.regime='pending'");
+        $this->takeOverReceiptRegimes();
         $this->store->exec('UPDATE {activity_nodes} n JOIN (SELECT DISTINCT activity_kind_id FROM {cycle_solution}) c
             ON c.activity_kind_id=n.activity_kind_id SET n.resolved=1');
         $this->resolvedFunding();

@@ -10,8 +10,8 @@ use PDO;
 /**
  * Filtrovaný průchod podklady pracovní plochy J6 po chunkech uloženého snímku. Každý chunk čte a ověřuje
  * volající (stejná stránka jako bez filtru, tedy i stejné ověření otisku); filtr jde jen přes řádky, ne do SQL,
- * protože podklad je uložený jako ověřované JSON chunky. Jedno volání přečte nejvýše SCAN_CHUNKS chunků
- * a vrátí kurzor, od kterého se pokračuje; stránka proto může mít méně řádků než limit i s dalším kurzorem.
+ * protože podklad je uložený jako ověřované JSON chunky. Jedno volání přečte nejvýše SCAN_CHUNKS chunků (filtr jednoho
+ * řádku navíc chunk podle rozsahu kurzorů) a vrátí kurzor, od kterého se pokračuje; stránka proto může mít méně řádků než limit i s dalším kurzorem.
  * Bez filtru jde touž cestou stránka pracovní plochy: každý řádek nese na stránce všechna svá zjištění.
  * Zjištění bez vlastního řádku v chunku (např. nejednoznačný zápis fondu, který řádkem podkladu není) patří
  * k období, ne k řádku: filtr je nezahodí a vrátí je právě jednou, za řádky svého chunku. Počítají se do limitu
@@ -89,19 +89,39 @@ final readonly class J6SourceFilterScan
     }
 
     /**
-     * Filtr jednoho řádku podkladu (`source_id`): chunk se najde podle rozsahu kurzorů ({@see chunkOrdinals()}), bez
-     * průchodu snímkem. Stránka nese řádek a jeho zjištění (zjištění bez řádku k jednomu řádku nepatří) a nemá
-     * pokračování; kurzor jiný než počáteční vrátí prázdnou stránku.
+     * Filtr jednoho řádku podkladu (`source_id`): nejdřív chunk podle rozsahu kurzorů ({@see chunkOrdinals()}), bez
+     * průchodu snímkem. Řádek, který rozsah nenajde (snímek ho nese, ale deník ho už nemá nebo má s jiným datem či zápisem,
+     * nebo řádek v podkladu vůbec není), se dohledá průchodem snímkem se stejným rozpočtem chunků na volání jako
+     * {@see scan()}: po vyčerpání rozpočtu vrátí prázdnou stránku s kurzorem, od kterého se pokračuje. Stránka nese řádek
+     * a jeho zjištění (zjištění bez řádku k jednomu řádku nepatří); nalezením řádku průchod končí (řádek je ve snímku
+     * nejvýš jednou).
      *
-     * @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next:null}
+     * @return array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next:?array{after_ordinal:int, row_offset:int}}
      */
     private function single(callable $chunk, J6SourceFilter $filter, int $supplierId, ?int $draftId, int $manifestId, array $position): array
     {
         $empty = ['rows' => [], 'findings' => [], 'next' => null];
-        if ($position !== ['after_ordinal' => -1, 'row_offset' => 0] || preg_match('/^line:([1-9][0-9]{0,18})$/D', (string) $filter->sourceId, $match) !== 1) return $empty;
+        if ($position['row_offset'] !== 0 || preg_match('/^line:([1-9][0-9]{0,18})$/D', (string) $filter->sourceId, $match) !== 1) return $empty;
         $line = (int) $match[1];
-        $found = $this->rowsByLine($chunk, $supplierId, $manifestId, [$line])[$line] ?? null;
-        if ($found === null) return $empty;
+        $after = $position['after_ordinal'];
+        $found = null;
+        // Kurzor pokračování ukazuje vždy za přečtený chunk (pořadí ≥ 0), hledání podle rozsahu je jen na začátku.
+        if ($after === -1) $found = $this->rowsByLine($chunk, $supplierId, $manifestId, [$line], moved: static fn (): array => [])[$line] ?? null;
+        $read = 0;
+        while ($found === null) {
+            $page = $chunk($after);
+            ++$read;
+            foreach ($page['rows'] as $row) {
+                if ($row['line_id'] !== $line) continue;
+                $found = ['row' => $row, 'findings' => array_values(array_filter($page['findings'],
+                    static fn (array $finding): bool => ($finding['line_id'] ?? null) === $line))];
+                break;
+            }
+            if ($found !== null) break;
+            if ($page['next_cursor'] === null) return $empty;
+            $after = $page['next_cursor'];
+            if ($read >= $this->scanChunks) return ['rows' => [], 'findings' => [], 'next' => ['after_ordinal' => $after, 'row_offset' => 0]];
+        }
         $decided = $filter->decided === null ? [] : $this->decided($supplierId, (int) $draftId, [$found['row']]);
         if (!$filter->matches($found['row'], isset($decided[$found['row']['id']]))) return $empty;
         return ['rows' => [$found['row']], 'findings' => $found['findings'], 'next' => null];

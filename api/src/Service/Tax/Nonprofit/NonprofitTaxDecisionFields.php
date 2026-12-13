@@ -56,11 +56,14 @@ final class NonprofitTaxDecisionFields
     ];
 
     /**
-     * Pole nejvyšší úrovně s prázdným řetězcem nebo null je neuvedené: pravidla část polí čtou přes `array_key_exists`
-     * (uvedený konečný režim úbytku fondu nebo zúčtování daru se musí shodovat s výsledkem), takže prázdná hodnota
-     * z formuláře by se jinak počítala jako uvedená. Jediné místo této normalizace: uložení rozhodnutí do konceptu
-     * (J6AssessmentDraftService::patchDecisions) i vstup pravidel (J6AuthoritativeCalculator::classifyRow
-     * a classifyDecision), protože uložené koncepty prázdné hodnoty obsahovat mohou.
+     * Pole s prázdným řetězcem nebo null je neuvedené, na nejvyšší úrovni i ve `facts` (včetně polí strukturovaného
+     * faktu, např. `facts.receipt.regime`): pravidla část polí čtou přes `array_key_exists` (uvedený konečný režim úbytku
+     * fondu nebo zúčtování daru se musí shodovat s výsledkem) a uvedený výsledek testu přijetí se s převzatým porovnává,
+     * takže prázdná hodnota z formuláře by se jinak počítala jako uvedená. Strukturovaný fakt, který po odebrání
+     * prázdných polí nic neobsahuje, je neuvedený celý. Jediné místo této normalizace: uložení rozhodnutí do konceptu
+     * (J6AssessmentDraftService::patchDecisions), vstup pravidel (J6AuthoritativeCalculator::classifyRow
+     * a classifyDecision) i řádek strážce volby daru (NonprofitGiftElectionGuard::electionRow), protože uložené
+     * koncepty prázdné hodnoty obsahovat mohou.
      *
      * @param array<string,mixed> $decision
      * @return array<string,mixed>
@@ -68,9 +71,28 @@ final class NonprofitTaxDecisionFields
     public static function normalize(array $decision): array
     {
         foreach (array_keys(self::TOP) as $field) {
-            if (array_key_exists($field, $decision) && ($decision[$field] === '' || $decision[$field] === null)) unset($decision[$field]);
+            if (array_key_exists($field, $decision) && self::blank($decision[$field])) unset($decision[$field]);
+        }
+        if (is_array($decision['facts'] ?? null) && !array_is_list($decision['facts'])) {
+            foreach ($decision['facts'] as $name => $value) {
+                if (is_array($value) && $value !== [] && !array_is_list($value)) {
+                    $value = array_filter($value, static fn (mixed $item): bool => !self::blank($item));
+                    if ($value === []) {
+                        unset($decision['facts'][$name]);
+                        continue;
+                    }
+                    $decision['facts'][$name] = $value;
+                } elseif (self::blank($value)) {
+                    unset($decision['facts'][$name]);
+                }
+            }
         }
         return $decision;
+    }
+
+    private static function blank(mixed $value): bool
+    {
+        return $value === '' || $value === null;
     }
 
     public static function classify(string $field, bool $inFacts = false): string

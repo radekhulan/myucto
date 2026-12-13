@@ -114,6 +114,25 @@ final class FundingPagedJ6Test extends TestCase
         }
     }
 
+    /**
+     * Pravidlo zdroje financování podle původu zápisu platí ve výpočtu a nabídce J6, ne v modulu účelových zdrojů:
+     * modul výnos rozpouštěný z časového rozlišení dál nabízí a revizi jeho politiky potvrdí.
+     */
+    public function testFundingModuleKeepsSourceWithoutEntryOwnerInChoicesAndRevision(): void
+    {
+        $this->accrualFundingSource();
+        $this->pagedFundingAssessment(0);
+        $service = $this->container->get(FundingService::class);
+
+        self::assertSame(['line:' . $this->income], array_column($service->choices($this->supplier, $this->period)['sources'], 'anchor'));
+        $policy = $this->fundingPolicy;
+        $policy['budget_cents'] = 75000;
+        $preview = $service->preview($this->supplier, $this->period, 'PRIVATE-SOURCE-KEY', $policy);
+        $revision = $service->confirm($this->supplier, $this->period, 'PRIVATE-SOURCE-KEY', $policy, $preview['input_hash'],
+            $preview['expected_revision'], self::PRIVATE_SENTINEL, 'accrual-budget', $this->actor);
+        self::assertSame(2, $revision['revision_no']);
+    }
+
     private function accrualFundingSource(): void
     {
         $this->fundingSource(false);

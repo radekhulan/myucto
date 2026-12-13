@@ -30,7 +30,7 @@ final readonly class FundingAssessmentEvidence
     private const int MAX_COLLECTED = 20000;
     private const array CHOICE_TITLES = ['gift', 'public_operating_grant'];
     private const array ROW_FIELDS = ['id', 'line_id', 'entry_id', 'account_id', 'account_code', 'date', 'kind',
-        'amount_cents', 'activity_kind_id', 'origin', 'decision', 'classification', 'reference_current', 'source_type', 'fund_release'];
+        'amount_cents', 'activity_kind_id', 'origin', 'decision', 'classification', 'reference_current'];
 
     public function __construct(
         private NonprofitTaxAssessmentRepository $legacy,
@@ -98,7 +98,7 @@ final readonly class FundingAssessmentEvidence
             }
         }
         $candidate = static fn (array $row): bool => ($row['kind'] ?? null) === 'revenue'
-            && in_array($row['decision']['title'] ?? null, self::CHOICE_TITLES, true) && NonprofitTaxRules::fundingSourceOwned($row);
+            && in_array($row['decision']['title'] ?? null, self::CHOICE_TITLES, true);
         $catalog = $this->rows($providers, $claimed, $candidate);
         return self::options($catalog, $pools);
     }
@@ -190,8 +190,7 @@ final readonly class FundingAssessmentEvidence
             if (!in_array($title, self::CHOICE_TITLES, true)) continue;
             $amount = 0;
             foreach ($members as $id) {
-                // Zdroj bez vlastníka účetního toku nabídka nenabídne (potvrzení by ho odmítlo).
-                if (!isset($catalog[$id]) || !NonprofitTaxRules::fundingSourceOwned($catalog[$id])) continue 2;
+                if (!isset($catalog[$id])) continue 2;
                 $amount += $catalog[$id]['amount_cents'];
             }
             if ($amount <= 0) continue;

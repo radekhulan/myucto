@@ -77,14 +77,15 @@ final class J6HistoryProjectionCache
     /**
      * Na čem závisí převod řádků historie ({@see NonprofitGiftElectionGuard::rowsOf()}, electionRow a čtení stránek
      * výsledku J6FundingProjection): soubory tříd a hodnoty cizích konstant, které převod čte. Převod čte uložené
-     * řádky výsledku, pravidla výpočtu (NonprofitTaxRules, NonprofitTaxDecisionFields) znovu nevolá. Úplnost hlídá
+     * řádky výsledku a pravidla výpočtu (NonprofitTaxRules) znovu nevolá; uložené rozhodnutí čte bez prázdných polí
+     * (NonprofitTaxDecisionFields::normalize), proto je její třída součástí otisku. Úplnost hlídá
      * J6HistoryProjectionCacheTest (cizí třídy volané v kódu převodu).
      *
      * @return array{classes: list<class-string>, constants: array<string,mixed>}
      */
     public static function codeIdentity(): array
     {
-        return ['classes' => [NonprofitGiftElectionGuard::class, J6FundingProjection::class],
+        return ['classes' => [NonprofitGiftElectionGuard::class, J6FundingProjection::class, NonprofitTaxDecisionFields::class],
             'constants' => [NonprofitTaxSnapshotBatchReader::class . '::FUND_RELEASE_ACCOUNT' => NonprofitTaxSnapshotBatchReader::FUND_RELEASE_ACCOUNT]];
     }
 

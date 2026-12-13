@@ -40,7 +40,6 @@ final class FundingPolicy
     {
         $expected = ['operating_grant'=>'public_operating_grant','investment_grant'=>'public_investment_grant','gift'=>'gift'][$policy['kind']];
         if (($source['kind'] ?? null) !== 'revenue' || ($source['decision']['title'] ?? null) !== $expected) self::invalid('Druh zdroje neodpovídá potvrzenému právnímu titulu.');
-        NonprofitTaxRules::assertFundingSourceOwned($source);
     }
     /** Členové fondu zdroje podle projekce posouzení (FundingAssessmentEvidence::project); bez fondu jen kotva. */
     public static function poolMembers(array $pools,string $anchor):array
