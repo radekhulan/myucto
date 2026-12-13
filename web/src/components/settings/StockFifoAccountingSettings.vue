@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { isAxiosError } from 'axios'
 import { apiErrorCode } from '@/api/errors'
 import { settingsApi, type StockFifoAccountingPreview, type StockFifoAccountingSetting } from '@/api/settings'
@@ -57,9 +58,25 @@ watch(() => [props.supplierId, props.fiscalYearStartMonth], () => {
 watch(date, invalidatePreview, { flush: 'sync' })
 onBeforeUnmount(() => { generation++ })
 
-function localizedBlocker(code: string, count?: number): string {
-  const key = `stock.settings.fifo_accounting.blockers.${code}`
-  return te(key) ? t(key, { count: count ?? 0 }) : t('stock.settings.fifo_accounting.blocked_unknown')
+type Blocker = StockFifoAccountingPreview['blockers'][number]
+
+function localizedBlocker(blocker: Blocker): string {
+  if (blocker.code === 'period_start_required' && blocker.reason) {
+    const key = `stock.settings.fifo_accounting.blockers.period_${blocker.reason}`
+    if (te(key)) return t(key, { year: blocker.fiscal_year ?? '', date: blocker.starts_on ? formatDate(blocker.starts_on) : '' })
+  }
+  const key = `stock.settings.fifo_accounting.blockers.${blocker.code}`
+  return te(key) ? t(key, { count: blocker.count ?? 0 }) : t('stock.settings.fifo_accounting.blocked_unknown')
+}
+
+/** Průchozí cesta k nápravě chybějícího, uzavřeného nebo jinak začínajícího období. */
+function periodLink(blocker: Blocker) {
+  if (blocker.code !== 'period_start_required' || (blocker.reason !== 'missing' && blocker.reason !== 'closed')) return null
+  return { name: 'accounting-periods', query: blocker.fiscal_year ? { fiscal_year: String(blocker.fiscal_year) } : {} }
+}
+
+function usePeriodStart(blocker: Blocker) {
+  if (blocker.starts_on) date.value = blocker.starts_on
 }
 
 function reportError(reason: unknown) {
@@ -194,7 +211,16 @@ async function activate() {
           </dl>
         </div>
         <ul v-if="preview.blockers.length" class="list-disc space-y-1 pl-4 text-xs text-warning-700" data-test="stock-fifo-accounting-blockers">
-          <li v-for="blocker in preview.blockers" :key="blocker.code">{{ localizedBlocker(blocker.code, blocker.count) }}</li>
+          <li v-for="blocker in preview.blockers" :key="blocker.code">
+            {{ localizedBlocker(blocker) }}
+            <RouterLink v-if="periodLink(blocker)" :to="periodLink(blocker)!" class="ml-1 font-medium underline" data-test="stock-fifo-accounting-period-link">
+              {{ blocker.reason === 'missing' ? t('stock.settings.fifo_accounting.create_period', { year: blocker.fiscal_year }) : t('stock.settings.fifo_accounting.open_periods') }}
+            </RouterLink>
+            <button v-else-if="blocker.code === 'period_start_required' && blocker.reason === 'not_start' && blocker.starts_on" type="button"
+              class="ml-1 cursor-pointer font-medium underline" data-test="stock-fifo-accounting-use-start" @click="usePeriodStart(blocker)">
+              {{ t('stock.settings.fifo_accounting.use_period_start', { date: formatDate(blocker.starts_on) }) }}
+            </button>
+          </li>
         </ul>
         <p v-else-if="!preview.can_activate" class="text-xs text-warning-700">{{ t('stock.settings.fifo_accounting.blocked_unknown') }}</p>
         <button v-if="preview.can_activate" type="button" :class="btnOutline('warning')" :disabled="Boolean(busy)"
@@ -212,7 +238,16 @@ async function activate() {
     <p v-if="error" role="alert" class="text-xs text-danger-700">{{ error }}</p>
     <ul v-if="activationBlockers.length" class="list-disc space-y-1 pl-4 text-xs text-warning-700"
       data-test="stock-fifo-accounting-activation-blockers" aria-live="polite">
-      <li v-for="blocker in activationBlockers" :key="blocker.code">{{ localizedBlocker(blocker.code, blocker.count) }}</li>
+      <li v-for="blocker in activationBlockers" :key="blocker.code">
+            {{ localizedBlocker(blocker) }}
+            <RouterLink v-if="periodLink(blocker)" :to="periodLink(blocker)!" class="ml-1 font-medium underline" data-test="stock-fifo-accounting-period-link">
+              {{ blocker.reason === 'missing' ? t('stock.settings.fifo_accounting.create_period', { year: blocker.fiscal_year }) : t('stock.settings.fifo_accounting.open_periods') }}
+            </RouterLink>
+            <button v-else-if="blocker.code === 'period_start_required' && blocker.reason === 'not_start' && blocker.starts_on" type="button"
+              class="ml-1 cursor-pointer font-medium underline" data-test="stock-fifo-accounting-use-start" @click="usePeriodStart(blocker)">
+              {{ t('stock.settings.fifo_accounting.use_period_start', { date: formatDate(blocker.starts_on) }) }}
+            </button>
+          </li>
     </ul>
     <ConfirmDialog v-if="confirming" :title="t('stock.settings.fifo_accounting.activate')"
       :message="t('stock.settings.fifo_accounting.confirm', { date: formatDate(date) })"

@@ -110,6 +110,32 @@ describe('StockFifoAccountingSettings', () => {
     expect(mocks.activate).not.toHaveBeenCalled()
   })
 
+  it('offers to create a missing period or to use the actual period start', async () => {
+    mocks.preview.mockResolvedValue({
+      ...allowed, can_activate: false,
+      blockers: [{ code: 'period_start_required', count: 1, reason: 'missing', fiscal_year: 2027 }],
+    })
+    const wrapper = mount(StockFifoAccountingSettings, {
+      props: { supplierId: 42, effectiveFrom: null, canActivate: true, stockSaved: true, fiscalYearStartMonth: 7 },
+      global: { stubs: { ConfirmDialog: true, RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const blockers = wrapper.get('[data-test="stock-fifo-accounting-blockers"]')
+    expect(blockers.text()).toContain('stock.settings.fifo_accounting.blockers.period_missing')
+    expect(JSON.parse(blockers.get('[data-test="stock-fifo-accounting-period-link"]').attributes('data-to')!))
+      .toEqual({ name: 'accounting-periods', query: { fiscal_year: '2027' } })
+
+    mocks.preview.mockResolvedValue({
+      ...allowed, can_activate: false,
+      blockers: [{ code: 'period_start_required', count: 1, reason: 'not_start', fiscal_year: 2026, starts_on: '2026-07-01' }],
+    })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('[data-test="stock-fifo-accounting-use-start"]').trigger('click')
+    expect(wrapper.getComponent({ name: 'DateInput' }).props('modelValue')).toBe('2026-07-01')
+  })
+
   it('displays the measured valuation impact without presenting it as an opening balance', async () => {
     mocks.preview.mockResolvedValue({
       ...allowed, valuation_before_czk: '1100.00', valuation_after_czk: '1080.00',

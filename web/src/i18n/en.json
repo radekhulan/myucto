@@ -18887,8 +18887,14 @@
           "stock_history_locked": "An inventory history lock or a running inventory history import blocks the transition.",
           "opening_inconsistent": "Opening stock has inconsistent quantities or values. Check the stock records.",
           "replay_conflict": "Stock movements from the proposed date cannot be recalculated reliably. Check the related movements.",
-          "fifo_accounting_blocked": "The transition conditions changed. Run the check again."
-        }
+          "fifo_accounting_blocked": "The transition conditions changed. Run the check again.",
+          "period_missing": "Accounting period {year} does not exist yet. Create it and run the check again.",
+          "period_not_start": "The transition must start on the first day of an accounting period. Period {year} starts on {date}.",
+          "period_closed": "The accounting period starting on this day is closed or approved."
+        },
+        "create_period": "Create period {year}",
+        "open_periods": "Open accounting periods",
+        "use_period_start": "Use {date}"
       },
       "pdf_base_qty_label": "Show packaging in base units on the invoice PDF",
       "pdf_base_qty_hint": "For a line sold in packaging, the invoice also shows the total quantity in the base unit, e.g. \"(total 80 pcs)\". Applies only when stock tracking is enabled."

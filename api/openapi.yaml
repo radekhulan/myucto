@@ -52319,6 +52319,9 @@ components:
             properties:
               code: { type: string }
               count: { type: integer, minimum: 0 }
+              reason: { type: string, description: "U period_start_required missing / not_start / closed (období chybí, datum není jeho první den, období je uzavřené), u replay_conflict kód chyby přepočtu." }
+              fiscal_year: { type: integer, description: "Jen u period_start_required (missing, not_start): účetní rok, který založit nebo jehož začátek použít." }
+              starts_on: { type: string, format: date, description: "Jen u period_start_required (not_start): první den období, které datum obsahuje." }
         opening_value_czk: { type: [string, "null"], description: Účetní hodnota počátečních zásob v Kč. }
         opening_items: { type: integer, minimum: 0, description: Počet skladových karet s počátečním stavem. }
         valuation_before_czk: { type: [string, "null"], description: Aktuální účetní hodnota zásob v Kč před přechodem. }

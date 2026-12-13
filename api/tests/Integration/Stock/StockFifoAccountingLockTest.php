@@ -92,6 +92,21 @@ final class StockFifoAccountingLockTest extends StockTestCase
         }
     }
 
+    public function testPreviewExplainsWhichPeriodToCreateOrUse(): void
+    {
+        $company = $this->createSupplier('double_entry');
+        $this->container->get(AccountingPeriodRepository::class)->create($company, 2099, '2099-01-01', '2099-12-31');
+        $accounting = $this->container->get(StockFifoAccountingService::class);
+        $hint = static fn (array $preview): array => array_values(array_filter($preview['blockers'],
+            static fn (array $blocker): bool => $blocker['code'] === 'period_start_required'))[0] ?? [];
+
+        self::assertSame(['code' => 'period_start_required', 'count' => 1, 'reason' => 'missing', 'fiscal_year' => 2100],
+            $hint($accounting->preview($company, '2100-01-01')));
+        self::assertSame(['code' => 'period_start_required', 'count' => 1, 'reason' => 'not_start', 'fiscal_year' => 2099, 'starts_on' => '2099-01-01'],
+            $hint($accounting->preview($company, '2099-03-01')));
+        self::assertSame([], $hint($accounting->preview($company, '2099-01-01')));
+    }
+
     private function otherSessionCanShareLock(int $supplierId): bool
     {
         $connection = Connection::withoutSharedTestConnection(static fn (): Connection => Bootstrap::buildContainer()->get(Connection::class));

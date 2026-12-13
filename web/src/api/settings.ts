@@ -1213,7 +1213,8 @@ export interface StockFifoAccountingPreview {
   stock_fifo_accounting_from: string | null
   effective_from: string
   can_activate: boolean
-  blockers: { code: string; count: number }[]
+  /** `reason` / `fiscal_year` / `starts_on` nese jen period_start_required (u replay_conflict je `reason` kód chyby). */
+  blockers: { code: string; count: number; reason?: string; fiscal_year?: number; starts_on?: string }[]
   opening_value_czk: string | null
   opening_items: number
   valuation_before_czk?: string | null

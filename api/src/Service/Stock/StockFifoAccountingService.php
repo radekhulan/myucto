@@ -172,7 +172,7 @@ final class StockFifoAccountingService
         $period->execute([$supplierId, $date]);
         $periodRow = $period->fetch(PDO::FETCH_ASSOC);
         if ($periodRow === false || $periodRow['status'] !== 'open' || $periodRow['approved_at'] !== null) {
-            $blockers[] = ['code' => 'period_start_required', 'count' => 1];
+            $blockers[] = ['code' => 'period_start_required', 'count' => 1] + $this->periodHint($supplierId, $date, $periodRow);
         }
         $closed = $pdo->prepare("SELECT COUNT(*) FROM accounting_periods
             WHERE supplier_id = ? AND ends_on >= ? AND (status <> 'open' OR approved_at IS NOT NULL)");
@@ -199,6 +199,29 @@ final class StockFifoAccountingService
             'opening_value_czk' => StockValuation::cToDecimal(array_sum(array_column($opening, 'value_c'))),
             'opening_items' => count(array_unique(array_column(array_filter($opening, static fn (array $row): bool => $row['quantity_t'] !== 0), 'stock_item_id'))),
         ];
+    }
+
+    /**
+     * Proč datum přechodu nesedí na začátek otevřeného období, aby UI nabídlo nápravu:
+     * založit chybějící rok, použít skutečný začátek období, nebo období znovu otevřít.
+     *
+     * @param array<string,mixed>|false $periodRow období začínající přesně k datu
+     * @return array{reason:string,fiscal_year?:int,starts_on?:string}
+     */
+    private function periodHint(int $supplierId, string $date, array|false $periodRow): array
+    {
+        if ($periodRow !== false) {
+            return ['reason' => 'closed'];
+        }
+        $covering = $this->db->pdo()->prepare('SELECT fiscal_year, starts_on FROM accounting_periods
+            WHERE supplier_id = ? AND ? BETWEEN starts_on AND ends_on ORDER BY starts_on LIMIT 1');
+        $covering->execute([$supplierId, $date]);
+        $row = $covering->fetch(PDO::FETCH_ASSOC);
+        if ($row !== false) {
+            return ['reason' => 'not_start', 'fiscal_year' => (int) $row['fiscal_year'], 'starts_on' => (string) $row['starts_on']];
+        }
+        $bounds = $this->provisioner->boundsForDate($supplierId, $date);
+        return ['reason' => 'missing', 'fiscal_year' => (int) ($bounds['fiscal_year'] ?? substr($date, 0, 4))];
     }
 
     public function lockBookPeriods(int $supplierId, string $from): void

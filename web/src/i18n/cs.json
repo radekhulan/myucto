@@ -18887,8 +18887,14 @@
           "stock_history_locked": "Přechod blokuje zámek skladové historie nebo probíhající převzetí historie.",
           "opening_inconsistent": "Počáteční stav skladu má nesoulad v množství nebo hodnotě. Ověřte skladovou evidenci.",
           "replay_conflict": "Skladové pohyby od navrženého data nelze spolehlivě přepočítat. Ověřte navazující pohyby.",
-          "fifo_accounting_blocked": "Podmínky přechodu se změnily. Spusťte ověření znovu."
-        }
+          "fifo_accounting_blocked": "Podmínky přechodu se změnily. Spusťte ověření znovu.",
+          "period_missing": "Účetní období {year} zatím neexistuje. Založte ho a přechod ověřte znovu.",
+          "period_not_start": "Přechod musí začít prvním dnem účetního období. Období {year} začíná {date}.",
+          "period_closed": "Účetní období začínající tímto dnem je uzavřené nebo schválené."
+        },
+        "create_period": "Založit období {year}",
+        "open_periods": "Otevřít účetní období",
+        "use_period_start": "Použít {date}"
       },
       "pdf_base_qty_label": "Na PDF faktury rozepsat balení na základní jednotky",
       "pdf_base_qty_hint": "U položky prodané v balení se na faktuře doplní i celkové množství v základní jednotce, například „(celkem 80 ks)“. Projeví se jen se zapnutou evidencí skladu."
