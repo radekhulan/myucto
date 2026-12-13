@@ -106,18 +106,22 @@ final class J6DraftElectionRows
         return $out;
     }
 
-    /** @param list<int> $origins @return array<int,int> přijetí => účet fondu (řádky po primárním klíči) */
+    /** @param list<int> $origins @return array<int,int> přijetí => účet fondu (řádky po primárním klíči, po dávkách {@see J6InBatch}) */
     private function originAccounts(array $origins): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT id, account_id FROM journal_entry_lines WHERE supplier_id=? AND id IN (' . self::marks($origins) . ')');
-        $stmt->execute([$this->context->supplierId, ...$origins]);
-        return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+        $out = [];
+        foreach (J6InBatch::chunks($origins) as $batch) {
+            $stmt = $this->db->pdo()->prepare('SELECT id, account_id FROM journal_entry_lines WHERE supplier_id=? AND id IN (' . J6InBatch::marks($batch) . ')');
+            $stmt->execute([$this->context->supplierId, ...$batch]);
+            foreach ($stmt->fetchAll(PDO::FETCH_KEY_PAIR) as $id => $account) $out[(int) $id] = (int) $account;
+        }
+        return $out;
     }
 
     /**
      * Řádky zápisů období s debetem účtu fondu. Debety jdou po indexu (firma, účet, zápis) jen v rozsahu id zápisů období
      * (první a poslední zápis období po indexu (firma, období), dvě čtení indexu), ne přes debety všech let; přesné období
-     * hlídá spojení se zápisem po primárním klíči, řádky zápisu jdou po indexu (firma, zápis).
+     * hlídá spojení se zápisem po primárním klíči, řádky zápisu jdou po indexu (firma, zápis). Účty po dávkách {@see J6InBatch}.
      *
      * @param list<int> $accounts
      * @return array<int,list<int>> účet => řádky zápisů
@@ -130,25 +134,29 @@ final class J6DraftElectionRows
         $bounds->execute([$this->context->supplierId, $this->context->periodId, $this->context->supplierId, $this->context->periodId]);
         [$first, $last] = $bounds->fetch(PDO::FETCH_NUM) ?: [null, null];
         if ($first === null || $last === null) return $out;
-        $stmt = $this->db->pdo()->prepare('SELECT STRAIGHT_JOIN DISTINCT f.account_id, o.id FROM journal_entry_lines f FORCE INDEX (ix_jel_closing_by_account)
-            JOIN journal_entries e ON e.supplier_id=f.supplier_id AND e.id=f.entry_id AND e.period_id=?
-            JOIN journal_entry_lines o ON o.supplier_id=f.supplier_id AND o.entry_id=f.entry_id
-            WHERE f.supplier_id=? AND f.account_id IN (' . self::marks($accounts) . ') AND f.entry_id BETWEEN ? AND ? AND f.side=\'debit\'');
-        $stmt->execute([$this->context->periodId, $this->context->supplierId, ...$accounts, (int) $first, (int) $last]);
-        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$account, $id]) $out[(int) $account][] = (int) $id;
+        foreach (J6InBatch::chunks($accounts) as $batch) {
+            $stmt = $this->db->pdo()->prepare('SELECT STRAIGHT_JOIN DISTINCT f.account_id, o.id FROM journal_entry_lines f FORCE INDEX (ix_jel_closing_by_account)
+                JOIN journal_entries e ON e.supplier_id=f.supplier_id AND e.id=f.entry_id AND e.period_id=?
+                JOIN journal_entry_lines o ON o.supplier_id=f.supplier_id AND o.entry_id=f.entry_id
+                WHERE f.supplier_id=? AND f.account_id IN (' . J6InBatch::marks($batch) . ') AND f.entry_id BETWEEN ? AND ? AND f.side=\'debit\'');
+            $stmt->execute([$this->context->periodId, $this->context->supplierId, ...$batch, (int) $first, (int) $last]);
+            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$account, $id]) $out[(int) $account][] = (int) $id;
+        }
         return $out;
     }
 
-    /** @param list<int> $origins @return array<int,list<int>> přijetí => řádky zápisů událostí zdroje modulu fondů */
+    /** @param list<int> $origins @return array<int,list<int>> přijetí => řádky zápisů událostí zdroje modulu fondů (po dávkách {@see J6InBatch}) */
     private function capitalLines(array $origins): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT s.source_line_id, l.id FROM nonprofit_capital_sources s
-            JOIN nonprofit_capital_events ev ON ev.supplier_id=s.supplier_id AND ev.source_id=s.id
-            JOIN journal_entry_lines l ON l.supplier_id=ev.supplier_id AND l.entry_id=ev.entry_id
-            WHERE s.supplier_id=? AND s.source_line_id IN (' . self::marks($origins) . ')');
-        $stmt->execute([$this->context->supplierId, ...$origins]);
         $out = array_fill_keys($origins, []);
-        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$origin, $id]) $out[(int) $origin][] = (int) $id;
+        foreach (J6InBatch::chunks($origins) as $batch) {
+            $stmt = $this->db->pdo()->prepare('SELECT s.source_line_id, l.id FROM nonprofit_capital_sources s
+                JOIN nonprofit_capital_events ev ON ev.supplier_id=s.supplier_id AND ev.source_id=s.id
+                JOIN journal_entry_lines l ON l.supplier_id=ev.supplier_id AND l.entry_id=ev.entry_id
+                WHERE s.supplier_id=? AND s.source_line_id IN (' . J6InBatch::marks($batch) . ')');
+            $stmt->execute([$this->context->supplierId, ...$batch]);
+            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$origin, $id]) $out[(int) $origin][] = (int) $id;
+        }
         return $out;
     }
 
@@ -156,9 +164,9 @@ final class J6DraftElectionRows
     private function decisions(array $lines): array
     {
         $out = [];
-        foreach (array_chunk($lines, 500) as $batch) {
+        foreach (J6InBatch::chunks($lines, 500) as $batch) {
             $sources = array_map(static fn (int $id): string => 'line:' . $id, $batch);
-            $stmt = $this->db->pdo()->prepare('SELECT source_id, payload_json FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? AND source_id IN (' . self::marks($sources) . ')');
+            $stmt = $this->db->pdo()->prepare('SELECT source_id, payload_json FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? AND source_id IN (' . J6InBatch::marks($sources) . ')');
             $stmt->execute([$this->context->supplierId, $this->context->draftId, ...$sources]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $decision = json_decode((string) $row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
@@ -166,10 +174,5 @@ final class J6DraftElectionRows
             }
         }
         return $out;
-    }
-
-    private static function marks(array $values): string
-    {
-        return implode(',', array_fill(0, count($values), '?'));
     }
 }

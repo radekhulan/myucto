@@ -234,7 +234,8 @@ final readonly class J6DraftRestorePlanner
 
     /**
      * Přijetí, na která odkazují zúčtování dávky rozhodnutí ({@see J6AuthoritativeCalculator::receiptTestReference()}):
-     * řádek podkladu (nový, jinak ze starého snímku) a rozhodnutí v konceptu, jedním dotazem pro dávku.
+     * řádek nového podkladu a rozhodnutí v konceptu, jedním dotazem pro dávku. Jen z nového podkladu jako výpočet: přijetí,
+     * které nový podklad nemá (např. odúčtované po vytvoření konceptu), výpočet mezi přijetími v ročním testu nenajde.
      *
      * @param list<array<string,mixed>> $rows dávka rozhodnutí (nejvýše 500)
      * @return array<string, array{0: array<string,mixed>, 1: array<string,mixed>}> `line:<id>` => [řádek, rozhodnutí]
@@ -249,15 +250,13 @@ final readonly class J6DraftRestorePlanner
             if ($reference !== null) $ids[$reference['receipt']] = true;
         }
         if ($ids === []) return [];
-        $found = $store->rows("SELECT d.source_id,d.payload_json,COALESCE(n.row_json,o.row_json) AS row_json
+        $found = $store->rows("SELECT d.source_id,d.payload_json,n.row_json
             FROM nonprofit_tax_draft_decisions d
-            LEFT JOIN {old_rows} o ON o.source_id=d.source_id
-            LEFT JOIN {new_rows} n ON n.source_id=d.source_id
+            JOIN {new_rows} n ON n.source_id=d.source_id
             WHERE d.supplier_id=? AND d.draft_id=? AND d.source_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')',
             [$supplierId, $draftId, ...array_map('strval', array_keys($ids))]);
         $out = [];
         foreach ($found as $receipt) {
-            if ($receipt['row_json'] === null) continue;
             $out[(string) $receipt['source_id']] = [json_decode((string) $receipt['row_json'], true, flags: JSON_THROW_ON_ERROR),
                 json_decode((string) $receipt['payload_json'], true, flags: JSON_THROW_ON_ERROR)];
         }

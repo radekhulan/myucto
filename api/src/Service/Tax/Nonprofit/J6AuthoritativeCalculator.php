@@ -262,8 +262,10 @@ final class J6AuthoritativeCalculator
             // vždy, když je režim daru známý nezávisle na tomto testu (přijetí v potvrzeném dřívějším roce, osvobozený dar).
             // Režim přijetí v tomto posouzení je teprve výsledkem testu: test nemůže záviset na vlastním výsledku (krácení
             // předem nemusí mít řešení, J6FundGiftReceiptTest::testFundedCostOfSameYearGiftIsReducedAfterTheAnnualTest…),
-            // proto se krácení uplatní po testu. Uvedený `receipt.regime` je jen tvrzení o výsledku testu, ověří se proti
-            // němu (takeOverReceiptTest) a pořadí nemění, takže uvedený i neuvedený dávají týž výsledek.
+            // proto se krácení uplatní po testu. Totéž platí pro zúčtování jako zdroj financování nákladu (vazba financování):
+            // resolver ho do testu pustí bez krácení a po testu mu dá převzatý režim (J6FundingResolver::deferReceiptTests()).
+            // Uvedený `receipt.regime` je jen tvrzení o výsledku testu, ověří se proti němu (takeOverReceiptTest) a pořadí
+            // nemění, takže uvedený i neuvedený dávají týž výsledek.
             foreach ($releaseTests as $releaseId => $test) {
                 if (!isset($pendingReceipts[$test['receipt']])) {
                     unset($releaseTests[$releaseId]);
@@ -272,7 +274,7 @@ final class J6AuthoritativeCalculator
                 $releaseTests[$releaseId]['group'] = $pendingReceipts[$test['receipt']];
                 if ($test['restricted']) $exemptFunded[$test['cost']] -= $test['amount'];
                 if ($test['cost'] !== null) $pendingFunded[$releaseId] = ['cost' => $test['cost'], 'amount' => $test['amount'],
-                    'group' => $pendingReceipts[$test['receipt']], 'via' => $test['receipt']];
+                    'group' => $pendingReceipts[$test['receipt']]];
             }
             unset($pendingReceipts);
 
@@ -302,14 +304,15 @@ final class J6AuthoritativeCalculator
                 if ($fundingDecisionPage !== []) $sink->appendDecisionPage($fundingDecisionPage);
 
                 $resolver = new J6FundingResolver($working);
+                // Zúčtování s přijetím v ročním testu: jako zdroj financování krátí náklad až podle převzatého výsledku.
+                $resolver->deferReceiptTests(array_map(static fn (array $test): string => $test['receipt'], $releaseTests));
                 $resolver->prepare(true);
                 $groupCount = $resolver->resolveActivities();
                 $lateFunded = [];
-                $receiptIds = array_column($releaseTests, 'receipt');
-                foreach ($pendingFunded as $pending) if (isset($pending['via'])) $receiptIds[] = $pending['via'];
-                $resolved = $resolver->resolvedRegimes(array_values(array_unique([...array_keys($pendingFunded), ...$receiptIds])));
+                // Zúčtování po testu nese převzatý režim přijetí (J6FundingResolver::deferReceiptTests()).
+                $resolved = $resolver->resolvedRegimes(array_values(array_unique([...array_keys($pendingFunded), ...array_column($releaseTests, 'receipt')])));
                 foreach ($pendingFunded as $releaseId => $pending) {
-                    $regime = $resolved[$pending['via'] ?? $releaseId] ?? throw new \UnexpectedValueException('J6 activity result is missing.');
+                    $regime = $resolved[$releaseId] ?? throw new \UnexpectedValueException('J6 activity result is missing.');
                     if (NonprofitTaxRules::restrictsFundedCost($regime)) self::addLateFunded($lateFunded, $pending);
                 }
                 if ($sink instanceof J6LegacyProjectionSink) {
@@ -770,18 +773,11 @@ final class J6AuthoritativeCalculator
     }
 
     /**
-     * Režim, způsob zdanění a uznatelná část řádku podle rozhodnutí a postavení, bez doložení činnosti
-     * a kohorty. Jediné místo pravidel pro výpočet i pro obnovu konceptu po změně postavení
-     * (J6DraftRestorePlanner porovná výsledek pro staré a cílové postavení). Přijetí na fond a úbytek fondu
-     * výpočet třídí ve vlastní větvi (mimo výsledek hospodaření); tady se klasifikují stejnými pravidly.
-     *
-     * @return array{classification: array, deductible_cents: int}
-     */
-    /**
-     * Zařazení řádku před ročním testem činnosti, jak ho vidí výpočet ({@see calculate()}): zúčtování neosvobozeného daru
-     * mimo majetek ({@see receiptTestReference()}), jehož přijetí je v tomtéž posouzení v ročním testu (`pending`), převezme
-     * výsledek testu ({@see takeOverReceiptTest()}), před testem je tedy také v testu, ať výsledek uvádí, nebo ne.
-     * Pro náhled obnovy konceptu (J6DraftRestorePlanner), který test nepočítá.
+     * Zařazení řádku před ročním testem činnosti pro náhled obnovy konceptu (J6DraftRestorePlanner), který test nepočítá.
+     * Zúčtování neosvobozeného daru mimo majetek ({@see receiptTestReference()}), jehož přijetí je v tomtéž posouzení
+     * v ročním testu (`pending`), náhled označí jako `pending`: jeho zařazení závisí na výsledku testu přijetí. Do agregátu
+     * testu zúčtování nevstupuje; výpočet ({@see calculate()}) převezme výsledek testu přijetí až po testu
+     * ({@see takeOverReceiptTest()}), ať ho rozhodnutí uvádí, nebo ne. `pending` je tu jen označení, ne účast v testu.
      *
      * @param ?array{0: array<string,mixed>, 1: array<string,mixed>} $receipt řádek podkladu a rozhodnutí přijetí v tomtéž konceptu
      */
@@ -799,6 +795,14 @@ final class J6AuthoritativeCalculator
         return $classified;
     }
 
+    /**
+     * Režim, způsob zdanění a uznatelná část řádku podle rozhodnutí a postavení, bez doložení činnosti
+     * a kohorty. Jediné místo pravidel pro výpočet i pro obnovu konceptu po změně postavení
+     * (J6DraftRestorePlanner porovná výsledek pro staré a cílové postavení). Přijetí na fond a úbytek fondu
+     * výpočet třídí ve vlastní větvi (mimo výsledek hospodaření); tady se klasifikují stejnými pravidly.
+     *
+     * @return array{classification: array, deductible_cents: int}
+     */
     public static function classifyDecision(array $source, array $decision, string $profile, bool $manual, string $assertedProfile): array
     {
         $amount = $source['amount_cents'] ?? null;
@@ -873,6 +877,7 @@ final class J6AuthoritativeCalculator
     {
         $eligible = static fn (array $row): bool => $row['kind'] === $kind && ($kind === 'expense'
             || in_array($row['decision']['title'] ?? '', NonprofitTaxRules::FUNDING_SOURCE_TITLES, true));
+        $owned = static fn (array $row): bool => $kind === 'expense' || NonprofitTaxRules::fundingSourceOwned($row);
         $pools = $claimed = [];
         foreach ($declared as $pool) {
             NonprofitTaxRules::evidence($pool['evidence'] ?? null);
@@ -885,6 +890,7 @@ final class J6AuthoritativeCalculator
             foreach ($members as $id) {
                 if (!is_string($id) || !isset($catalog[$id]) || isset($claimed[$id]) || !$eligible($catalog[$id])) NonprofitTaxRules::invalid('Člen financování chybí, patří k jinému druhu nebo je použit opakovaně.');
                 $row = $catalog[$id];
+                if (!$owned($row)) NonprofitTaxRules::fundingSourceNotOwned();
                 if (!isset($currentRows[$id]) && ($row['reference_current'] ?? false) !== true) $this->review('Historický zdroj financování nemá aktuálně ověřený účetní podklad.');
                 if ($row['activity_kind_id'] !== $base['activity_kind_id'] || ($kind === 'revenue'
                     && ($row['decision']['title'] !== $base['decision']['title'] || $row['classification']['regime'] !== $base['classification']['regime']))) {
@@ -899,7 +905,7 @@ final class J6AuthoritativeCalculator
                 'classification' => $base['classification'], 'prior_period_review' => $pool['prior_period_review'] ?? null];
         }
         foreach ($currentRows as $id => $row) {
-            if (!$eligible($row) || isset($claimed[$id])) continue;
+            if (!$eligible($row) || !$owned($row) || isset($claimed[$id])) continue;
             if ($row['amount_cents'] < 0 && ($hasFunding || $kind === 'revenue')) $this->review('Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování.');
             if ($row['amount_cents'] <= 0) continue;
             $pools[$id] = ['id' => $id, 'members' => [$id], 'amount_cents' => $row['amount_cents'],

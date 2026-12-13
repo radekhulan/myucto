@@ -130,6 +130,31 @@ final class J6SourceFilterScanTest extends TestCase
         }
     }
 
+    /**
+     * Dotazy po id řádků jdou po dávkách nejvýše 1000 id: hledání 2500 řádků deníku (rowsByLine) i průchod chunkem
+     * s 2500 řádky (movedRows) připraví po třech dotazech, žádný s víc než 1000 zástupnými znaky.
+     */
+    public function testLineQueriesAreBatchedByThousand(): void
+    {
+        $prepared = fn (): int => (int) $this->db->pdo()->query("SELECT VARIABLE_VALUE FROM information_schema.SESSION_STATUS WHERE VARIABLE_NAME='COM_STMT_PREPARE'")->fetchColumn();
+        $measure = static function (callable $action) use ($prepared): int {
+            $before = $prepared();
+            $action();
+            return $prepared() - $before;
+        };
+        $overhead = $measure(static function (): void {});
+        $scan = new J6SourceFilterScan($this->db);
+        $single = $this->reader($this->chunks(1, 1, []));
+        self::assertSame([], $scan->rowsByLine($single, self::NO_SUPPLIER, 0, range(1, 2500), moved: static fn (): array => []));
+        self::assertSame(3, $measure(static fn () => $scan->rowsByLine($single, self::NO_SUPPLIER, 0, range(1, 2500), moved: static fn (): array => [])) - $overhead,
+            'Hledání 2500 řádků deníku jsou tři dávky.');
+        $large = $this->reader($this->chunks(1, 2500, []));
+        self::assertCount(2500, $scan->movedRows($large, self::NO_SUPPLIER), 'Řádky, které deník nemá, průchod vrátí všechny.');
+        self::assertSame(3, $measure(static fn () => $scan->movedRows($large, self::NO_SUPPLIER)) - $overhead, 'Chunk s 2500 řádky jsou tři dávky.');
+        $this->expectException(\InvalidArgumentException::class);
+        new J6SourceFilterScan($this->db, inBatch: 1001);
+    }
+
     /** Účet vybírá i své analytiky (rodinu dosadí průchod); bez rodiny jen přesné id. */
     public function testAccountFilterMatchesTheAccountFamily(): void
     {

@@ -167,12 +167,13 @@ final class J6WorkingStore
         $decision = $row['decision'] ?? null;
         if (!is_array($decision)) throw new \InvalidArgumentException('J6 classified decision is invalid.');
         $stmt = $this->prepare('INSERT INTO {sources}
-            (source_id,current_row,row_json,kind,amount_cents,deductible_cents,activity_kind_id,group_id,cohort,regime,method,title,reference_current)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
+            (source_id,current_row,row_json,kind,amount_cents,deductible_cents,activity_kind_id,group_id,cohort,regime,method,title,reference_current,funding_owner)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
         $stmt->execute([$id, $current ? 1 : 0, NonprofitTaxRules::canonicalJson($row), $row['kind'] ?? null,
             $amount, $deductible, $activity, $group, $this->label((string) ($decision['cohort'] ?? ''), true),
             $classification['regime'], $classification['method'],
-            $decision['title'] ?? null, ($row['reference_current'] ?? $current) === true ? 1 : 0]);
+            $decision['title'] ?? null, ($row['reference_current'] ?? $current) === true ? 1 : 0,
+            NonprofitTaxRules::fundingSourceOwned($row) ? 1 : 0]);
     }
 
     /** @return array<string,mixed>|null zařazený řádek posuzovaného období */
@@ -326,6 +327,7 @@ final class J6WorkingStore
                 method $code,
                 title $code,
                 reference_current TINYINT NOT NULL CHECK(reference_current IN (0,1)),
+                funding_owner TINYINT NOT NULL CHECK(funding_owner IN (0,1)),
                 KEY ix_j6_sources_activity(activity_kind_id,group_id,source_id),
                 KEY ix_j6_sources_group(group_id,source_id)
             ) ENGINE=InnoDB",

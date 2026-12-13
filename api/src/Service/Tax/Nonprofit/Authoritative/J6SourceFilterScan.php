@@ -22,10 +22,14 @@ final readonly class J6SourceFilterScan
     /** Kolik chunků (po nejvýše 500 řádcích) jedno volání nejvýše přečte. */
     public const int SCAN_CHUNKS = 40;
 
-    /** @param int $scanChunks rozpočet chunků na jedno volání (testy ho zmenšují, aby prošly hranici rozpočtu) */
-    public function __construct(private Connection $db, private int $scanChunks = self::SCAN_CHUNKS)
+    /**
+     * @param int $scanChunks rozpočet chunků na jedno volání (testy ho zmenšují, aby prošly hranici rozpočtu)
+     * @param int $inBatch nejvýše tolik id v jednom dotazu `IN` ({@see J6InBatch}; testy ho zmenšují)
+     */
+    public function __construct(private Connection $db, private int $scanChunks = self::SCAN_CHUNKS, private int $inBatch = J6InBatch::SIZE)
     {
         if ($scanChunks < 1) throw new \InvalidArgumentException('Source filter scan budget is invalid.');
+        J6InBatch::chunks([], $inBatch);
     }
 
     /**
@@ -164,7 +168,7 @@ final readonly class J6SourceFilterScan
 
     /**
      * Řádky snímku, které {@see rowsByLine()} podle rozsahu nenajde: dnešní deník je nemá, nebo je má s jiným datem či zápisem
-     * (klíč chunku). Jeden průchod snímkem přes `$stream` a jeden dotaz po primárním klíči na chunk; drží jen tyto řádky,
+     * (klíč chunku). Jeden průchod snímkem přes `$stream` a dotaz po primárním klíči na chunk (po dávkách {@see J6InBatch}); drží jen tyto řádky,
      * ne chunky. Ostatní řádky snímku leží v chunku, jehož rozsah obsahuje jejich dnešní klíč.
      *
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $stream
@@ -178,13 +182,7 @@ final readonly class J6SourceFilterScan
             $page = $stream($after);
             $ids = array_map(static fn (array $row): int => (int) $row['line_id'], $page['rows']);
             $journal = [];
-            if ($ids !== []) {
-                $stmt = $this->db->pdo()->prepare('SELECT l.id, e.entry_date, l.entry_id FROM journal_entry_lines l
-                    JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-                    WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
-                $stmt->execute([$supplierId, ...$ids]);
-                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $line) $journal[(int) $line['id']] = [(string) $line['entry_date'], (int) $line['entry_id']];
-            }
+            foreach ($this->journalLines($supplierId, $ids) as $line) $journal[(int) $line['id']] = [(string) $line['entry_date'], (int) $line['entry_id']];
             foreach ($page['rows'] as $row) {
                 $line = (int) $row['line_id'];
                 if (!isset($out[$line]) && ($journal[$line] ?? null) !== [(string) ($row['date'] ?? ''), (int) ($row['entry_id'] ?? 0)]) $out[$line] = ['row' => $row, 'findings' => []];
@@ -202,7 +200,7 @@ final readonly class J6SourceFilterScan
     /**
      * Pořadí chunků snímku, jejichž rozsah (první a poslední kurzor: datum, zápis, řádek) obsahuje některý z řádků
      * deníku podle jeho data a zápisu. Snímek je řazený podle téhož klíče, takže řádek leží nejvýš v jednom chunku.
-     * Dva dotazy: řádky deníku po primárním klíči a kurzory chunků manifestu bez obsahu (index (firma, manifest, pořadí)).
+     * Řádky deníku po primárním klíči (po dávkách {@see J6InBatch}) a jeden dotaz na kurzory chunků manifestu bez obsahu (index (firma, manifest, pořadí)).
      *
      * @param list<int> $lineIds
      * @return array<int,true>
@@ -210,11 +208,8 @@ final readonly class J6SourceFilterScan
     private function chunkOrdinals(int $supplierId, int $manifestId, array $lineIds): array
     {
         if ($lineIds === []) return [];
-        $stmt = $this->db->pdo()->prepare('SELECT l.id, e.entry_date, l.entry_id FROM journal_entry_lines l
-            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($lineIds), '?')) . ')');
-        $stmt->execute([$supplierId, ...$lineIds]);
-        $keys = array_map(static fn (array $row): array => [(string) $row['entry_date'], (int) $row['entry_id'], (int) $row['id']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        $keys = array_map(static fn (array $row): array => [(string) $row['entry_date'], (int) $row['entry_id'], (int) $row['id']],
+            $this->journalLines($supplierId, $lineIds));
         if ($keys === []) return [];
         $stmt = $this->db->pdo()->prepare('SELECT mc.ordinal, c.first_cursor_json, c.last_cursor_json FROM nonprofit_tax_snapshot_manifest_chunks mc
             JOIN nonprofit_tax_snapshot_chunks c ON c.supplier_id=mc.supplier_id AND c.id=mc.chunk_id
@@ -233,6 +228,25 @@ final readonly class J6SourceFilterScan
                 // Chunk bez kurzorů (prázdný průchod) řádek nenese; jinak rozhoduje rozsah klíče.
                 if ($first !== null && $last !== null && ($first <=> $line) <= 0 && ($line <=> $last) <= 0) $out[(int) $chunk['ordinal']] = true;
             }
+        }
+        return $out;
+    }
+
+    /**
+     * Datum a zápis řádků deníku po primárním klíči, po dávkách {@see J6InBatch}.
+     *
+     * @param list<int> $lineIds
+     * @return list<array{id:int|string, entry_date:string, entry_id:int|string}>
+     */
+    private function journalLines(int $supplierId, array $lineIds): array
+    {
+        $out = [];
+        foreach (J6InBatch::chunks($lineIds, $this->inBatch) as $batch) {
+            $stmt = $this->db->pdo()->prepare('SELECT l.id, e.entry_date, l.entry_id FROM journal_entry_lines l
+                JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+                WHERE l.supplier_id=? AND l.id IN (' . J6InBatch::marks($batch) . ')');
+            $stmt->execute([$supplierId, ...$batch]);
+            array_push($out, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
         }
         return $out;
     }
@@ -260,18 +274,20 @@ final readonly class J6SourceFilterScan
     }
 
     /**
-     * Řádky chunku, ke kterým koncept má rozhodnutí; jeden dotaz po primárním klíči na chunk.
+     * Řádky chunku, ke kterým koncept má rozhodnutí; dotazy po primárním klíči po dávkách {@see J6InBatch}.
      *
      * @param list<array<string,mixed>> $rows
      * @return array<string,true>
      */
     private function decided(int $supplierId, int $draftId, array $rows): array
     {
-        $ids = array_values(array_unique(array_column($rows, 'id')));
-        if ($ids === []) return [];
-        $stmt = $this->db->pdo()->prepare('SELECT source_id FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? AND source_id IN ('
-            . implode(',', array_fill(0, count($ids), '?')) . ')');
-        $stmt->execute([$supplierId, $draftId, ...$ids]);
-        return array_fill_keys(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+        $out = [];
+        foreach (J6InBatch::chunks(array_values(array_unique(array_column($rows, 'id'))), $this->inBatch) as $ids) {
+            $stmt = $this->db->pdo()->prepare('SELECT source_id FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? AND source_id IN ('
+                . J6InBatch::marks($ids) . ')');
+            $stmt->execute([$supplierId, $draftId, ...$ids]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $out[(string) $id] = true;
+        }
+        return $out;
     }
 }

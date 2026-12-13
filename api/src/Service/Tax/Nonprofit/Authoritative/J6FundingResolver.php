@@ -18,7 +18,35 @@ final readonly class J6FundingResolver
     private const string JSON = 'LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL';
     private const string KIND = 'VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
 
+    /** Neutrální režim zúčtování, které převezme výsledek testu přijetí ({@see deferReceiptTests()}): krácení neomezuje. */
+    private const string RECEIPT_TEST = 'receipt_test';
+
     public function __construct(private J6WorkingStore $store) {}
+
+    /**
+     * Zúčtování daru, která převezmou výsledek ročního testu přijetí v tomtéž posouzení (zúčtování => přijetí,
+     * J6AuthoritativeCalculator::receiptTestReference()). Jejich režim je teprve výsledkem testu, test na něm proto
+     * nesmí záviset: do testu vstupují jako zdroj financování bez krácení nákladu (stejně jako čerpání modulu fondů,
+     * které se krátí až po testu) a po testu převezmou režim přijetí ({@see resolveActivities()}), podle kterého se
+     * financovaný náklad krátí. Uvedený výsledek testu u zúčtování (`receipt.regime`) proto dává totéž co neuvedený.
+     * Volá se před {@see prepare()}; bez volání žádné zúčtování výsledek testu nepřebírá.
+     *
+     * @param array<string,string> $releases zúčtování => přijetí
+     */
+    public function deferReceiptTests(array $releases): void
+    {
+        $this->receiptTakeoverTable();
+        $insert = $this->store->prepare('INSERT INTO {receipt_takeover}(release_id,receipt_id) VALUES(?,?)');
+        foreach ($releases as $release => $receipt) $insert->execute([(string) $release, $receipt]);
+        $this->store->exec("UPDATE {sources} s JOIN {receipt_takeover} t ON t.release_id=s.source_id
+            SET s.regime='" . self::RECEIPT_TEST . "' WHERE s.current_row=1");
+    }
+
+    private function receiptTakeoverTable(): void
+    {
+        $id = self::ID;
+        $this->store->exec("CREATE TEMPORARY TABLE IF NOT EXISTS {receipt_takeover} (release_id $id PRIMARY KEY, receipt_id $id) ENGINE=InnoDB");
+    }
 
     private function label(): string
     {
@@ -108,6 +136,13 @@ final readonly class J6FundingResolver
             $groups += $this->resolveActivity($activity);
             $markResolved->execute([$activity]);
         }
+        $this->receiptTakeoverTable();
+        $this->store->exec("UPDATE {sources} s JOIN {receipt_takeover} t ON t.release_id=s.source_id
+            JOIN {sources} r ON r.source_id=t.receipt_id AND r.current_row=1
+            SET s.regime=r.regime WHERE s.current_row=1 AND r.regime IN ('subject','out_of_scope')");
+        if ($this->store->scalar("SELECT 1 FROM {sources} WHERE current_row=1 AND regime='" . self::RECEIPT_TEST . "' LIMIT 1") !== false) {
+            throw new \UnexpectedValueException('J6 activity result of fund receipt is missing.');
+        }
         $this->resolvedFunding();
         return $groups;
     }
@@ -168,7 +203,7 @@ final readonly class J6FundingResolver
     }
 
     /** Nejvýše tolik id v jednom dotazu {@see resolvedRegimes()} (zúčtování a čerpání posouzení může být hodně). */
-    public const int REGIME_BATCH = 1000;
+    public const int REGIME_BATCH = J6InBatch::SIZE;
 
     /**
      * Konečný režim vybraných zdrojových řádků po ročním testu činnosti (čerpání fondu, které krátí náklad až podle testu,
@@ -179,10 +214,9 @@ final readonly class J6FundingResolver
      */
     public function resolvedRegimes(array $sourceIds, int $batch = self::REGIME_BATCH): array
     {
-        if ($batch < 1) throw new \InvalidArgumentException('J6 regime batch is invalid.');
         $out = [];
-        foreach (array_chunk(array_values($sourceIds), $batch) as $ids) {
-            $marks = implode(',', array_fill(0, count($ids), '?'));
+        foreach (J6InBatch::chunks($sourceIds, $batch) as $ids) {
+            $marks = J6InBatch::marks($ids);
             foreach ($this->store->stream("SELECT s.source_id, CASE WHEN s.regime='pending' THEN g.regime ELSE s.regime END AS regime
                 FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
                 WHERE s.current_row=1 AND s.source_id IN ($marks)", $ids, 'source_id') as $row) {
@@ -223,13 +257,14 @@ final readonly class J6FundingResolver
     private function declaredPools(): void
     {
         $rows = $this->store->stream("SELECT p.pool_kind,p.anchor,p.payload_json,a.member_count,a.source_count,a.anchor_count,
-                a.valid_anchor_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,a.regime_count,
+                a.valid_anchor_count,a.unowned_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,a.regime_count,
                 a.amount_cents,a.deductible_cents
             FROM {funding_pools} p JOIN (
                 SELECT p.pool_kind,p.anchor,
                     COUNT(m.member_id) AS member_count,
                     COALESCE(SUM(s.source_id IS NOT NULL),0) AS source_count,
                     COALESCE(SUM(m.member_id=p.anchor),0) AS anchor_count,
+                    COALESCE(SUM(p.pool_kind='revenue' AND s.funding_owner=0),0) AS unowned_count,
                     COALESCE(SUM(m.member_id=p.anchor AND s.source_id IS NOT NULL AND s.amount_cents>0),0) AS valid_anchor_count,
                     COALESCE(SUM(CASE WHEN p.pool_kind='expense' THEN s.kind='expense'
                         ELSE s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant') END),0) AS eligible_count,
@@ -249,6 +284,7 @@ final readonly class J6FundingResolver
             $payload = json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
             NonprofitTaxRules::evidence($payload['evidence'] ?? null);
             $count = (int) $row['member_count'];
+            if ((int) $row['unowned_count'] !== 0) NonprofitTaxRules::fundingSourceNotOwned();
             if ($count === 0 || (int) $row['anchor_count'] !== 1 || (int) $row['valid_anchor_count'] !== 1) {
                 $this->review('Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.');
             }
@@ -281,7 +317,7 @@ final readonly class J6FundingResolver
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'
             FROM {sources} s LEFT JOIN {funding_members} m ON m.pool_kind=s.kind AND m.member_id=s.source_id
             WHERE m.member_id IS NULL AND s.current_row=1 AND s.amount_cents>0
-                AND (s.kind='expense' OR s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant'))");
+                AND (s.kind='expense' OR s.kind='revenue' AND s.funding_owner=1 AND s.title IN ('gift','public_operating_grant','public_investment_grant'))");
         $this->store->exec('INSERT INTO {resolved_pool_members}(pool_kind,anchor,member_id)
             SELECT r.pool_kind,r.anchor,r.anchor FROM {resolved_pools} r
             WHERE NOT EXISTS(SELECT 1 FROM {funding_members} m WHERE m.pool_kind=r.pool_kind AND m.anchor=r.anchor)');
@@ -326,6 +362,11 @@ final readonly class J6FundingResolver
 
     private function links(): void
     {
+        // Zdroj bez vlastníka účetního toku (NonprofitTaxRules::fundingSourceOwned()) mezi fondy příjmů není; vazba na něj
+        // skončí touž chybou jako potvrzení krytí, ne obecnou chybou chybějícího zdroje.
+        if ($this->store->scalar('SELECT 1 FROM {funding_links} l JOIN {sources} s ON s.source_id=l.source_id WHERE s.funding_owner=0 LIMIT 1') !== false) {
+            NonprofitTaxRules::fundingSourceNotOwned();
+        }
         $rows = $this->store->stream("SELECT l.source_id,l.cost_id,l.payload_json,r.amount_cents AS source_amount,r.prior_drawdown_cents,
                 c.amount_cents AS cost_amount,c.deductible_cents,m.anchor AS cost_anchor
             FROM {funding_links} l

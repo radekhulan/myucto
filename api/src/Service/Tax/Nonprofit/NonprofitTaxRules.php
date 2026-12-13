@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit;
 
+use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
+
 final class NonprofitTaxRules
 {
     public const VERSION = 'cz-nonprofit-assessment-2024-2026-v2';
@@ -159,6 +161,31 @@ final class NonprofitTaxRules
     public static function fundReleaseSourceRestrictsCost(?string $title): bool
     {
         return in_array($title, self::FUNDING_SOURCE_TITLES, true);
+    }
+
+    /**
+     * Výnos smí být zdrojem financování nákladů podle původu svého zápisu: stejné pravidlo jako potvrzení krytí
+     * (NativeCostCoverage::ownsIncome()). Zúčtování modulu fondů (`fund_release.mode` = `capital`, zápis `nonprofit_capital`)
+     * zdrojem není: náklad, na který modul čerpá, krátí výpočet podle čerpání (`cost_line_id`), vazba financování by ho
+     * krátila podruhé. Řádek bez uloženého původu zápisu (starší revize) posoudí až potvrzení krytí.
+     */
+    public static function fundingSourceOwned(array $row): bool
+    {
+        $release = $row['fund_release'] ?? null;
+        if (is_array($release) && ($release['mode'] ?? null) === 'capital') return false;
+        $type = $row['source_type'] ?? null;
+        return !is_string($type) || NativeCostCoverage::ownsIncome($type);
+    }
+
+    /** Výnos zapojený do financování musí splnit {@see fundingSourceOwned()}; chyba je táž jako při potvrzení krytí. */
+    public static function assertFundingSourceOwned(array $row): void
+    {
+        if (!self::fundingSourceOwned($row)) self::fundingSourceNotOwned();
+    }
+
+    public static function fundingSourceNotOwned(): never
+    {
+        throw new NonprofitTaxAssessmentException(NativeCostCoverage::REJECT_CODE, NativeCostCoverage::INCOME_OWNER_MESSAGE, 409);
     }
 
     /** {@see COST_RESTRICTING_REGIMES} jako seznam SQL literálů pro pracovní dotazy výpočtu. */
