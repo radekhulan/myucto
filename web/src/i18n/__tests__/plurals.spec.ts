@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { i18n } from '@/i18n'
 import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
 
 /**
  * Česká čísla mají čtyři tvary a překlady je tak píšou. Vestavěné pravidlo
@@ -102,5 +103,25 @@ describe('plurálové zprávy', () => {
     const found: string[] = []
     emptyBranches(messages, '', found)
     expect(found).toEqual([])
+  })
+
+  // Marže FIFO psala „Doloženo 1 z 1 řádků".
+  it.each([
+    [1, 1, 'Doloženo 1 z 1 řádku'],
+    [1, 3, 'Doloženo 1 z 3 řádků'],
+    [4, 7, 'Doloženo 4 z 7 řádků'],
+  ])('pokrytí marže FIFO skloňuje podle počtu řádků (%i z %i)', (complete, total, expected) => {
+    const source = (cs as { stock: { reports: { fifo: { coverage: string } } } }).stock.reports.fifo.coverage
+    i18n.global.mergeLocaleMessage('cs', { __plural_probe: source })
+    expect(i18n.global.t('__plural_probe', { complete, total }, total)).toBe(expected)
+  })
+
+  it.each([
+    [1, 'Cost coverage: 1 of 1 line'],
+    [3, 'Cost coverage: 1 of 3 lines'],
+  ])('anglické pokrytí marže FIFO skloňuje podle počtu řádků %i', (total, expected) => {
+    const source = (en as { stock: { reports: { fifo: { coverage: string } } } }).stock.reports.fifo.coverage
+    i18n.global.mergeLocaleMessage('en', { __plural_probe: source })
+    expect(i18n.global.t('__plural_probe', { complete: 1, total }, { plural: total, locale: 'en' })).toBe(expected)
   })
 })

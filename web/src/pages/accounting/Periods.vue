@@ -127,12 +127,31 @@ function defaultBounds(year: number): { fiscal_year: number, starts_on: string, 
 // Označení období = účetní rok firmy, do kterého patří počátek (server to vyžaduje).
 // U zkráceného prvního období hospodářského roku (vznik 1. 3., rok od srpna) je to
 // předchozí kalendářní rok.
-watch(() => form.starts_on, (startsOn) => {
+function fiscalYearOfStart(startsOn: string | null | undefined): number | null {
   const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(startsOn ?? '')
-  if (!m) return
+  if (!m) return null
   const startMonth = supplierStore.currentSupplier?.fiscal_year_start_month ?? 1
   const year = Number(m[1])
-  form.fiscal_year = startMonth > 1 && Number(m[2]) < startMonth ? year - 1 : year
+  return startMonth > 1 && Number(m[2]) < startMonth ? year - 1 : year
+}
+
+watch(() => form.starts_on, (startsOn) => {
+  const year = fiscalYearOfStart(startsOn)
+  if (year !== null) form.fiscal_year = year
+})
+
+// Změna účetního roku posune začátek i konec o stejný počet let (tvar období zůstane).
+watch(() => form.fiscal_year, (year) => {
+  const current = fiscalYearOfStart(form.starts_on)
+  if (current === null || !Number.isInteger(year) || year < 2000 || year > 2200 || year === current) return
+  const shift = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00Z`)
+    if (Number.isNaN(d.getTime())) return iso
+    d.setUTCFullYear(d.getUTCFullYear() + year - current)
+    return d.toISOString().slice(0, 10)
+  }
+  form.starts_on = shift(form.starts_on)
+  form.ends_on = shift(form.ends_on)
 })
 
 async function save() {

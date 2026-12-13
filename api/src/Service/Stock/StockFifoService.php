@@ -33,7 +33,7 @@ final class StockFifoService
             $pdo->beginTransaction();
         }
         try {
-            $stmt = $pdo->prepare('SELECT stock_enabled, stock_fifo_from, stock_fifo_opening_basis FROM supplier WHERE id = ? FOR UPDATE');
+            $stmt = $pdo->prepare('SELECT stock_enabled, stock_fifo_from, stock_fifo_opening_basis, stock_fifo_accounting_from FROM supplier WHERE id = ? FOR UPDATE');
             $stmt->execute([$supplierId]);
             $company = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$company || !(bool) $company['stock_enabled']) {
@@ -42,6 +42,9 @@ final class StockFifoService
             if ($company['stock_fifo_from'] !== null
                 && ($company['stock_fifo_from'] !== $effectiveFrom || $company['stock_fifo_opening_basis'] !== $openingBasis)) {
                 throw new StockException('fifo_already_configured', 'Datum zahájení FIFO a ocenění počátečních zásob už byly nastaveny.', 409);
+            }
+            if ($company['stock_fifo_from'] === null && $company['stock_fifo_accounting_from'] !== null) {
+                throw new StockException('fifo_accounting_configured', 'Firma oceňuje sklad účetním FIFO, marže prodejů se počítá z něj.', 409);
             }
             if ($company['stock_fifo_from'] === null) {
                 if ($effectiveFrom < date('Y-m-d')) {
@@ -110,7 +113,6 @@ final class StockFifoService
         ?string $start,
         string $date,
         array $lockedLevels,
-        bool $reversal = false,
     ): bool {
         if ($start === null || $lockedLevels === []) {
             return false;
@@ -128,13 +130,10 @@ final class StockFifoService
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $existing[$row['warehouse_id'] . ':' . $row['stock_item_id']] = $row['last_date'];
         }
-        foreach ($existing as $lastDate) {
-            if ($date < $start || (!$reversal && $date < $lastDate)) {
-                throw new StockException('fifo_backdate_unsupported',
-                    'Zpětný pohyb by změnil už použité FIFO náklady. Použijte datum posledního pohybu nebo novější datum.', 409);
-            }
-        }
-        if ($date < $start) {
+        // Analytické FIFO nemění účetní ocenění: zpětný pohyb (i před zahájením, když už
+        // karta vrstvy má) se zařadí podle pořadí zaúčtování a už spočítané marže
+        // pozdějších prodejů zůstanou. Blokovat kvůli tomu faktury a storna nelze.
+        if ($date < $start && $existing === []) {
             return false;
         }
 
@@ -144,7 +143,7 @@ final class StockFifoService
         $useHistory = null;
         foreach ($pairs as $key => [$warehouseId, $itemId]) {
             if (isset($existing[$key])) {
-                if (!$reversal && $existing[$key] < $date) {
+                if ($existing[$key] < $date) {
                     $update->execute([$date, $supplierId, $warehouseId, $itemId, $date]);
                 }
                 continue;
@@ -259,13 +258,24 @@ final class StockFifoService
         $this->consume($supplierId, $warehouseId, $itemId, $date, $lineId, $quantityT, $targetWarehouseId);
     }
 
-    public function reverseLine(int $supplierId, int $originalLineId): void
+    public function reverseLine(int $supplierId, int $originalLineId, ?array $counterDoc = null, ?array $counterLine = null): void
     {
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare('SELECT id, initial_qty_t, initial_value_c, remaining_qty_t, remaining_value_c
             FROM stock_fifo_layers WHERE supplier_id = ? AND created_by_line_id = ? FOR UPDATE');
         $stmt->execute([$supplierId, $originalLineId]);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $layer) {
+        $layers = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $traced = $pdo->prepare("SELECT 1 FROM stock_fifo_movements WHERE supplier_id = ? AND stock_document_line_id = ? LIMIT 1");
+        $traced->execute([$supplierId, $originalLineId]);
+        if ($layers === [] && $traced->fetchColumn() === false) {
+            // Původní pohyb FIFO nezachytilo (byl před zahájením a vrstvy karty vznikly
+            // až po něm): storno se zapíše jako nový pohyb, aby vrstvy seděly se stavem.
+            if ($counterDoc !== null && $counterLine !== null) {
+                $this->recordUntracedReversal($supplierId, $counterDoc, $counterLine);
+            }
+            return;
+        }
+        foreach ($layers as $layer) {
             if ((int) $layer['initial_qty_t'] !== (int) $layer['remaining_qty_t']
                 || (int) $layer['initial_value_c'] !== (int) $layer['remaining_value_c']) {
                 throw new StockException('fifo_reversal_layer_consumed',
@@ -291,6 +301,21 @@ final class StockFifoService
             }
             $restore->execute([(int) $piece['quantity_t'], (int) $piece['value_c'], $supplierId, (int) $piece['layer_id']]);
         }
+    }
+
+    private function recordUntracedReversal(int $supplierId, array $doc, array $line): void
+    {
+        $warehouseId = (int) $doc['warehouse_id'];
+        $itemId = (int) $line['stock_item_id'];
+        $quantityT = StockValuation::qtyToT((string) $line['qty']);
+        $date = (string) $doc['doc_date'];
+        if ($doc['doc_type'] === 'receipt') {
+            $this->createLayer($supplierId, $warehouseId, $itemId, $date, (int) $line['id'], null, 'opening',
+                $quantityT, StockValuation::valueToC((string) $line['value_total']));
+            return;
+        }
+        $target = $doc['doc_type'] === 'transfer' ? (int) $doc['warehouse_to_id'] : null;
+        $this->consume($supplierId, $warehouseId, $itemId, $date, (int) $line['id'], $quantityT, $target);
     }
 
     private function consume(

@@ -258,6 +258,23 @@ final class StockDocumentService
         return $stmt->fetchColumn() !== false;
     }
 
+    /**
+     * Důvod, proč u zaúčtované příjemky oceněné účetním FIFO nejde upravit vedlejší
+     * náklady, aby ho UI ukázalo místo zmizelého tlačítka. Zatím jen uzávěrka období.
+     */
+    public function bookLandedCostsLockedReason(int $supplierId, array $document): ?string
+    {
+        if ($document['status'] !== 'posted' || $document['doc_type'] !== 'receipt'
+            || !in_array($document['origin'], ['manual', 'purchase_invoice', 'purchase_order'], true)) return null;
+        $stmt = $this->db->pdo()->prepare('SELECT stock_fifo_accounting_from FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $from = $stmt->fetchColumn();
+        $date = (string) $document['doc_date'];
+        if (!is_string($from) || $from === '' || $date < $from) return null;
+        $period = $this->periods->findForDate($supplierId, $date);
+        return $period !== null && ($period['status'] !== 'open' || $period['approved_at'] !== null) ? 'period_closed' : null;
+    }
+
     public function updateBookLandedCosts(int $supplierId, int $documentId, array $costs, ?int $actorId, ?int $expectedRevision = null): array
     {
         return $this->runInTransaction(function () use ($supplierId, $documentId, $costs, $actorId, $expectedRevision): array {
@@ -693,7 +710,7 @@ final class StockDocumentService
             // Zámky všech dotčených stavů (u převodky oba sklady dohromady).
             $pairs = $this->buildPairs($counterType, $counterWh, $counterWhTo, $origLines);
             $warehouseLevels = $this->levels->lockLevels($supplierId, $pairs);
-            $recordsFifo = $this->fifo->prepare($supplierId, $fifoStart, $docDate, $warehouseLevels, reversal: true);
+            $recordsFifo = $this->fifo->prepare($supplierId, $fifoStart, $docDate, $warehouseLevels);
             if ($orig['origin'] === 'serial_assignment'
                 && $this->trackingStock->serialAssignmentWasUsed($supplierId, (int) $origLines[0]['id'])) {
                 throw new StockException('serial_assignment_already_used', 'Přiřazení nelze stornovat, některé sériové číslo už bylo vydáno nebo převedeno.', 409);
@@ -759,7 +776,9 @@ final class StockDocumentService
                 $counterLines[] = ['id' => $counterLineId] + $counterLine;
                 $this->tracking->reverseLine($supplierId, (int) $line['id'], $counterLineId);
                 if ($recordsFifo) {
-                    $this->fifo->reverseLine($supplierId, (int) $line['id']);
+                    $this->fifo->reverseLine($supplierId, (int) $line['id'],
+                        ['doc_type' => $counterType, 'warehouse_id' => $counterWh, 'warehouse_to_id' => $counterWhTo, 'doc_date' => $docDate],
+                        ['id' => $counterLineId] + $counterLine);
                 }
             }
             if ($orig['origin'] === 'serial_assignment') {
@@ -1067,6 +1086,7 @@ final class StockDocumentService
      */
     private function guardHistoryUnlocked(int $supplierId, string $docDate): void
     {
+        StockFifoAccountingService::lockSupplierForStock($this->db->pdo(), $supplierId, $docDate);
         // Sdílený zámek: import historie mění hranici pod zámkem firmy, doklad ji tak nepřečte zastaralou.
         $stmt = $this->db->pdo()->prepare('SELECT stock_history_locked_until FROM supplier WHERE id = ? LOCK IN SHARE MODE');
         $stmt->execute([$supplierId]);

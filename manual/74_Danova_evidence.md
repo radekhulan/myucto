@@ -473,7 +473,7 @@ přílohy č. 2 ZDP. Ve směru zpět závazky základ daně zvyšují, pohledáv
 | `payables` | Totéž pro neuhrazené přijaté faktury. |
 | `totals.receivables_czk` / `totals.payables_czk` | Součty v Kč napříč měnami (přepočet kurzem zafixovaným na dokladu). |
 | `totals.net_adjustment_czk` | Čistý dopad na základ daně se znaménky podle zvoleného směru, včetně záloh a dostupného ocenění zásob. |
-| `inventory` | Pokud firma **nemá zapnutý modul Sklad**, obsahuje jen poznámku, že hodnotu zásob je nutné doplnit ručně. Pokud sklad zapnutý má, obsahuje automatické ocenění zásob k datu přechodu metodou váženého průměru, před použitím v přiznání ho porovnejte s fyzickou inventurou. |
+| `inventory` | Pokud firma **nemá zapnutý modul Sklad**, obsahuje jen poznámku, že hodnotu zásob je nutné doplnit ručně. Pokud sklad zapnutý má, obsahuje automatické ocenění zásob k datu přechodu metodou, kterou firma používá pro ocenění zásob (vážený průměr, nebo od data přechodu účetní FIFO), před použitím v přiznání ho porovnejte s fyzickou inventurou. |
 
 Při změně mezi skutečnými výdaji a výdajovým paušálem aplikace vytvoří blokující upozornění na úpravu podle § 23 odst. 8. Přechodová
 sestava připraví podklady, ale současná obrazovka neumí potvrdit, že byla právní úprava vyřešena, ani ji propsat do DPFO. V takovém

@@ -235,6 +235,26 @@ describe('Periods: proklik k počtu zaměstnanců', () => {
   })
 })
 
+describe('Periods: nové období', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('změna účetního roku posune začátek i konec', async () => {
+    m.listPeriods.mockResolvedValue([period(5, 'closed')])
+    const wrapper = await mountPage()
+    await wrapper.findAll('button').find(b => b.text().includes('accounting.periods.new'))!.trigger('click')
+    const dates = () => wrapper.findAllComponents({ name: 'DateInput' }).map(c => c.props('modelValue'))
+    expect(dates()).toEqual(['2026-01-01', '2026-12-31'])
+    await wrapper.get('input[type="number"]').setValue('2027')
+    await flushPromises()
+    expect(dates()).toEqual(['2027-01-01', '2027-12-31'])
+    await wrapper.get('input[type="number"]').setValue('202')
+    await flushPromises()
+    expect(dates()).toEqual(['2027-01-01', '2027-12-31'])
+  })
+})
+
 async function mountPage() {
   const wrapper = mount(Periods, {
     props: { embedded: true },

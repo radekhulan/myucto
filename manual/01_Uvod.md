@@ -339,7 +339,7 @@ zápis vznikají ze stejné události, takže se ta dvě čísla nemají jak roz
   životním cyklem a číslováním
 - **Automatický výdej při vystavení faktury** a **naskladnění z přijaté faktury**
 - **Vedlejší pořizovací náklady**: doprava a clo se rozpustí do ceny zásoby
-- **Oceňování klouzavým průměrem**, dohledatelné ve skladové knize karty
+- **Oceňování klouzavým průměrem** (volitelně FIFO), dohledatelné ve skladové knize karty
 - **Více skladů** a hlídání minimálních zásob
 - **Inventury** s rozdílovými doklady a zaúčtováním manka či přebytku
 - **Ocenění skladu k uzávěrce** vstupuje do závěrkových sestav

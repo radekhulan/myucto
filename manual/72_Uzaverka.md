@@ -450,6 +450,11 @@ a krok nemá co reklasifikovat.
 **Jak poznáte, že je hotovo:** Aplikace ohlásí **Uzávěrka zásob byla zaúčtována**, nebo u firmy bez skladu
 **Krok zásob byl přeskočen**.
 
+Má-li firma zapnuté [účetní FIFO](37_Sklad.md#371233-ucetni-oceneni-metodou-fifo) účinné k rozvahovému dni,
+ukazuje tabulka konečného stavu štítek **Účetní FIFO od {datum}** a konečný stav zásob (**112 / 501**,
+**132 / 504**, **123 / 583**) vychází z hodnoty zbylých vrstev FIFO. Jinak se štítek nezobrazí a stav je
+oceněn váženým průměrem.
+
 Backend podle skladové evidence k rozvahovému dni připraví samostatné idempotentní zápisy pro konečný stav
 materiálu **112/501**, zboží **132/504** a výrobků **123/583**, reklasifikaci inventurních mank na **549** a inventurní
 přebytky na **648**. Při otevření dalšího roku se konečný stav zrcadlově rozpustí. Výpočet vychází ze skladových

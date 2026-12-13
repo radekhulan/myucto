@@ -447,7 +447,7 @@ multi-jurisdikční podpora**, přiznání k DPH pro každou zemi řešte s mís
 - **AI extrakci přijatých dokladů** (Anthropic, Azure OpenAI, OpenAI, Google Gemini), vždy jen jako návrh k potvrzení člověkem.
 - Export pro účetní v šesti formátech: **PDF ZIP, ISDOC 6.0.2, Pohoda XML, Stereo XML, Money S3 XML, CSV**, plus hromadný měsíční ZIP.
 - **Podvojné účetnictví i daňovou evidenci**: účetní deník, hlavní knihu, předvahu, rozvahu, výsledovku, saldokonto, majetek a odpisy, uzávěrku, automat účtování.
-- **Sklad a e-shop**: skladové karty, příjemky/výdejky, inventury, oceňování klouzavým průměrem, katalog, cenotvorbu z nákupní ceny.
+- **Sklad a e-shop**: skladové karty, příjemky/výdejky, inventury, oceňování klouzavým průměrem (volitelně FIFO), katalog, cenotvorbu z nákupní ceny.
 - **Mzdy**: [úplný mzdový modul](75_Uplne_mzdy.md) (osobní karty, pracovní vztahy, docházka, absence a dovolená, mzdové složky, mzdový běh, srážky a exekuce, výplatní pásky, mzdový list, platby odvodů a účetní můstek) i jednodušší [Mzdovou rekapitulaci](64_Mzdy.md).
 - XML pro EPO portál MFČR: **přiznání k DPH (DPHDP3), kontrolní hlášení (DPHKH1), souhrnné hlášení (DPHSHV), daň z příjmů (DPFO/DPPO, řádné, opravné i dodatečné, včetně hospodářského roku)** a **OSS přiznání (OSSEI1)**.
 - **Podání na EPO** ve dvou režimech: **přímé podání se ZAREP** (uznávaný elektronický podpis kvalifikovaným certifikátem, test oficiální podatelny a po samostatném potvrzení skutečné odeslání) a **asistované podání** (odeslání snapshotu na oficiální endpoint a otevření předvyplněného formuláře), viz [Archiv podání](49_Archiv_podani_a_rekonciliace.md).

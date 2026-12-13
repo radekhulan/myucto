@@ -292,7 +292,7 @@ final class TransitionReportService
         return [
             'enabled'   => true,
             'value_czk' => (float) ($valuation['totals']['value_total'] ?? 0.0),
-            'note'      => 'Automatické ocenění skladu k datu přechodu metodou váženého průměru ('
+            'note'      => 'Automatické ocenění skladu k datu přechodu metodou ocenění firmy (vážený průměr, případně účetní FIFO; '
                 . ($direction === 'tax_to_accounting' ? 'příloha č. 3 ZDP' : 'příloha č. 2 ZDP')
                 . ') — porovnejte s fyzickou inventurou.',
         ];
