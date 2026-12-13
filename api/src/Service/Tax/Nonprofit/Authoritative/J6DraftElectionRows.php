@@ -42,9 +42,10 @@ final class J6DraftElectionRows
     }
 
     /**
-     * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine) zapamatované pro požadavek. Chunky podle rozsahu
-     * se pamatují ({@see chunk()}), záložní průchod snímkem (řádek, který deník už nemá nebo má jinak) je čte bez paměti:
-     * jinak by v paměti požadavku skončil celý snímek. Pamatují se jen nalezené řádky.
+     * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine) zapamatované pro požadavek (nalezené i nenalezené
+     * id). Chunky podle rozsahu se pamatují ({@see chunk()}). Řádky, které deník už nemá nebo má jinak, se dohledají jedním
+     * průchodem snímkem za požadavek (J6SourceFilterScan::movedRows, chunky bez paměti): požadavek si pamatuje jen tyto
+     * řádky, další dávky ani hledání jiných řádků snímek znovu neprocházejí.
      *
      * @param list<int> $lines
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
@@ -52,7 +53,11 @@ final class J6DraftElectionRows
     public function rowsByLine(array $lines): array
     {
         return $this->memo->byId('source_row', $lines,
-            fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing, $this->readChunk));
+            fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing,
+                moved: fn (): array => $this->memo->once('moved_rows', fn (): array => $this->scan->movedRows(
+                    // Chunk přečtený podle rozsahu se při průchodu nečte znovu, ostatní se čtou bez paměti.
+                    fn (int $after): array => $this->memo->has('chunk:' . $after) ? $this->chunk($after) : ($this->readChunk)($after),
+                    $this->context->supplierId))));
     }
 
     /**
@@ -107,20 +112,26 @@ final class J6DraftElectionRows
     }
 
     /**
-     * Řádky zápisů období s debetem účtu fondu: debety po indexu (firma, účet), zápis období po primárním klíči,
-     * řádky zápisu po indexu (firma, zápis).
+     * Řádky zápisů období s debetem účtu fondu. Debety jdou po indexu (firma, účet, zápis) jen v rozsahu id zápisů období
+     * (první a poslední zápis období po indexu (firma, období), dvě čtení indexu), ne přes debety všech let; přesné období
+     * hlídá spojení se zápisem po primárním klíči, řádky zápisu jdou po indexu (firma, zápis).
      *
      * @param list<int> $accounts
      * @return array<int,list<int>> účet => řádky zápisů
      */
     private function fundDebitLines(array $accounts): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT DISTINCT f.account_id, o.id FROM journal_entry_lines f
+        $out = array_fill_keys($accounts, []);
+        $bounds = $this->db->pdo()->prepare('SELECT (SELECT id FROM journal_entries WHERE supplier_id=? AND period_id=? ORDER BY id LIMIT 1),
+            (SELECT id FROM journal_entries WHERE supplier_id=? AND period_id=? ORDER BY id DESC LIMIT 1)');
+        $bounds->execute([$this->context->supplierId, $this->context->periodId, $this->context->supplierId, $this->context->periodId]);
+        [$first, $last] = $bounds->fetch(PDO::FETCH_NUM) ?: [null, null];
+        if ($first === null || $last === null) return $out;
+        $stmt = $this->db->pdo()->prepare('SELECT STRAIGHT_JOIN DISTINCT f.account_id, o.id FROM journal_entry_lines f FORCE INDEX (ix_jel_closing_by_account)
             JOIN journal_entries e ON e.supplier_id=f.supplier_id AND e.id=f.entry_id AND e.period_id=?
             JOIN journal_entry_lines o ON o.supplier_id=f.supplier_id AND o.entry_id=f.entry_id
-            WHERE f.supplier_id=? AND f.account_id IN (' . self::marks($accounts) . ') AND f.side=\'debit\'');
-        $stmt->execute([$this->context->periodId, $this->context->supplierId, ...$accounts]);
-        $out = array_fill_keys($accounts, []);
+            WHERE f.supplier_id=? AND f.account_id IN (' . self::marks($accounts) . ') AND f.entry_id BETWEEN ? AND ? AND f.side=\'debit\'');
+        $stmt->execute([$this->context->periodId, $this->context->supplierId, ...$accounts, (int) $first, (int) $last]);
         foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$account, $id]) $out[(int) $account][] = (int) $id;
         return $out;
     }

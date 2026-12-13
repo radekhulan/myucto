@@ -591,7 +591,9 @@ final readonly class NonprofitGiftElectionGuard
                 // Doložení zacházení se zkouší jen u daru, jehož přijetí rozhodnutí nemá (jinak ho potvrzení nežádá).
                 if ($documented && ($title !== 'gift' || $receipt !== null)) break;
                 foreach ($claims as $claim) {
-                    $reference = ['line_id' => $id] + ($documented ? ['treatment_evidence' => 'nabídka'] : []);
+                    // Výsledek ročního testu roku přijetí uvedený u odkazu v editoru porovná strážce stejně jako při potvrzení.
+                    $reference = ['line_id' => $id] + ($documented ? ['treatment_evidence' => 'nabídka'] : [])
+                        + (is_string($facts['receipt']['regime'] ?? null) ? ['regime' => $facts['receipt']['regime']] : []);
                     $candidate = self::electionRow($source + ['decision' => ['title' => $title,
                         'facts' => ['receipt' => $reference] + ($claim === null ? [] : ['claim_exemption' => $claim]) + $facts], 'classification' => []]);
                     if ($candidate === null) return null;
@@ -1010,9 +1012,14 @@ final readonly class NonprofitGiftElectionGuard
         $asset = $isReceipt ? ($taxedGift ? ($row['classification']['method'] ?? null) === 'deferred' : null)
             : ($receiptLine !== null && is_bool($asset) ? $asset : null);
         // Neosvobozený dar mimo majetek: přičtený v roce přijetí, nebo mimo předmět podle ročního testu činnosti (§ 18a).
+        // Přijetí konceptu v ročním testu (`pending`, nabídka přijetí před výpočtem roku) výsledek ještě nemá: null = neporovnává
+        // se. Potvrzení i historie dostávají řádky s vyřešeným testem (J6AuthoritativeCalculator), `pending` v nich není.
+        // Zúčtování: výsledek uvedený u odkazu, jinak zařazení řádku (výpočet převezme výsledek testu přijetí v tomtéž
+        // posouzení, J6AuthoritativeCalculator::takeOverReceiptTest); řádek bez zařazení (kandidát nabídky) = zdaněný.
         $settled = !$taxedGift || $asset !== false ? null
-            : ($isReceipt ? (($row['classification']['regime'] ?? null) === 'out_of_scope' ? 'out_of_scope' : 'subject')
-                : (is_string($receipt['regime'] ?? null) ? $receipt['regime'] : 'subject'));
+            : ($isReceipt ? match ($row['classification']['regime'] ?? null) { 'out_of_scope' => 'out_of_scope', 'pending' => null, default => 'subject' }
+                : (is_string($receipt['regime'] ?? null) ? $receipt['regime']
+                    : (($row['classification']['regime'] ?? null) === 'out_of_scope' ? 'out_of_scope' : 'subject')));
         return [
             'origin' => $origin,
             'own' => (int) ($row['origin']['line_id'] ?? 0),

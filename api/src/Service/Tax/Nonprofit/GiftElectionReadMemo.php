@@ -59,6 +59,12 @@ final class GiftElectionReadMemo
         return $out;
     }
 
+    /** Hodnotu {@see once()} už nabídka načetla. */
+    public function has(string $kind): bool
+    {
+        return $this->maps !== null && array_key_exists($kind, $this->maps['once'] ?? []);
+    }
+
     /**
      * Jedna hodnota (např. pravidla revize podkladu) načtená jednou za nabídku.
      *

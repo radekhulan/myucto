@@ -61,10 +61,15 @@ final class J6WorkspaceReadHttpTest extends TestCase
     private int $kind;
     private array $accounts;
     private array $previewTokens = [];
+    /** Dočasný adresář mezipaměti historie nabídky přijetí (J6HistoryProjectionCache), ne skutečné úložiště. */
+    private string $historyDirectory;
 
     protected function setUp(): void
     {
         $this->container = Bootstrap::buildContainer();
+        $this->historyDirectory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'j6-history-' . bin2hex(random_bytes(6));
+        $this->container->set(\MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache::class,
+            new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache($this->historyDirectory));
         $this->db = $this->container->get(Connection::class);
         $this->pdo = $this->db->pdo();
         self::assertStringEndsWith('_test', (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn());
@@ -83,6 +88,11 @@ final class J6WorkspaceReadHttpTest extends TestCase
             $cache->removeOwnedDirectory($cache->previewPath($token, true));
         }
         if (isset($this->pdo) && $this->pdo->inTransaction()) $this->pdo->rollBack();
+        if (isset($this->historyDirectory)) {
+            foreach (glob($this->historyDirectory . DIRECTORY_SEPARATOR . '*' . DIRECTORY_SEPARATOR . '*') ?: [] as $file) @unlink($file);
+            foreach (glob($this->historyDirectory . DIRECTORY_SEPARATOR . '*') ?: [] as $directory) @rmdir($directory);
+            @rmdir($this->historyDirectory);
+        }
     }
 
     public function testDraftSourcePageCarriesEntryKindAndDecisionContextBesideUnchangedRows(): void
@@ -645,6 +655,29 @@ final class J6WorkspaceReadHttpTest extends TestCase
         });
         self::assertSame($moved, $found[$line]['row'] ?? null);
         self::assertSame(1, $retained, 'Požadavek si pamatuje jen chunk podle rozsahu, záložní průchod snímkem chunky nedrží.');
+
+        // B4 (kolo 7): dvě dávky v jednom požadavku, každá s jiným přesunutým řádkem a s řádkem mimo snímek. Dohledání
+        // (nalezené i nenalezené id) se pamatuje: snímek se v požadavku prochází nejvýš jednou.
+        $other = $all[100];
+        $this->pdo->prepare('UPDATE journal_entry_lines SET entry_id=? WHERE supplier_id=? AND id=?')
+            ->execute([$middle['entry_id'], $this->supplier, $other['line_id']]);
+        $absent = PHP_INT_MAX;
+        [$reads, $alive] = [[], []];
+        $memo = new \MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo();
+        [$first, $second, $again, $retained] = $memo->run(function () use ($memo, $scan, $context, $draft, $reader, $line, $other, $absent, &$alive): array {
+            $rows = new \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftElectionRows($this->db, $scan, $memo, $context,
+                (int) $draft['source_manifest_id'], $reader, \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture(
+                    ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']), 0);
+            $first = $rows->rowsByLine([$line, $absent]);
+            $second = $rows->rowsByLine([(int) $other['line_id'], $absent]);
+            $again = $rows->rowsByLine([$line, (int) $other['line_id'], $absent]);
+            return [$first, $second, $again, count(array_filter($alive, static fn (\WeakReference $marker): bool => $marker->get() !== null))];
+        });
+        self::assertSame([$line], array_keys($first));
+        self::assertSame($other, $second[(int) $other['line_id']]['row'] ?? null);
+        self::assertSame([$line, (int) $other['line_id']], array_keys($again));
+        self::assertSame(array_values(array_unique($reads)), $reads, 'Každý chunk snímku se v požadavku čte nejvýš jednou (jediný průchod snímkem).');
+        self::assertLessThanOrEqual(1, $retained, 'Paměť požadavku nedrží chunky záložního průchodu.');
     }
 
     public function testSourceIdFilterOfAssessmentFindsRowOfDeletedEntry(): void

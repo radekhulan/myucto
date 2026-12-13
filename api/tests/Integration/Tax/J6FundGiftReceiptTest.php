@@ -730,6 +730,80 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
+     * Nabídka přijetí porovná odkaz s výsledkem ročního testu roku přijetí (`receipt.regime`) z editoru stejně jako potvrzení:
+     * dar úzkého VPP mimo majetek, jehož přijetí vyšlo v potvrzeném roce mimo předmět daně, nabídka u zúčtování s převzatým
+     * `out_of_scope` nabídne a bez něj (zdaněný výnos) ne; potvrzení se stejně rozhodne.
+     */
+    public function testOfferComparesReceiptRegimeOfEditorWithConfirmedAnnualTest(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000)]);
+        $release = $this->lineOf($this->entryOf($this->post('2026-03-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $outside = array_replace_recursive($this->releaseDecision($release, $receipt, false),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
+        $taxed = $this->releaseDecision($release, $receipt, false);
+        $header = ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
+        self::assertSame([$receipt], array_column($this->receiptCandidates(2026, $release, 'gift', $outside['payload']['facts'], [], $header)['rows'], 'line_id'),
+            'Odkaz s výsledkem testu roku přijetí potvrzení přijme, nabídka ho musí nabídnout.');
+        self::assertSame([], $this->receiptCandidates(2026, $release, 'gift', $taxed['payload']['facts'], [], $header)['rows'],
+            'Odkaz bez výsledku testu (zdaněný) potvrzení odmítne, nabídka ho nenabízí.');
+        $this->expectFailure('nonprofit_tax_gift_election_locked', fn () => $this->confirm(2026, 'narrow_vpp', [$taxed], 'taxed'));
+        $assessment = $this->confirm(2026, 'narrow_vpp', [$outside], 'outside');
+        self::assertSame('out_of_scope', $this->rows($assessment)['line:' . $release]['classification']['regime']);
+    }
+
+    /**
+     * Zúčtování neosvobozeného daru úzkého VPP mimo majetek v nepodnikatelské činnosti, přijatého v tomtéž posouzení:
+     * přijetí jde do ročního testu činnosti a výpočet převezme jeho vyřešený výsledek do zúčtování sám (uživatel ho nemusí
+     * uvádět). Uvedený shodný výsledek projde, neshodný se odmítne. Nabídka výsledek testu nezná a kvůli `receipt.regime`
+     * přijetí neodmítá. Ruční zúčtování (911/648).
+     */
+    public function testReleaseTakesOverAnnualTestResultOfReceiptInTheSameDraft(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $release = $this->lineOf($this->entryOf($this->post('2025-05-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']])), '648');
+        $others = [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000)];
+        $declared = fn (string $regime): array => array_replace_recursive($this->releaseDecision($release, $receipt, false),
+            ['payload' => ['facts' => ['receipt' => ['regime' => $regime]]]]);
+        $plain = $this->releaseDecision($release, $receipt, false);
+        $header = ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE];
+        foreach ([$plain, $declared('out_of_scope'), $declared('subject')] as $decision) {
+            self::assertSame([$receipt], array_column($this->receiptCandidates(2025, $release, 'gift', $decision['payload']['facts'],
+                [...$others, $decision], $header)['rows'], 'line_id'), 'Výsledek testu nabídka nezná: přijetí nabízí.');
+        }
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2025, 'narrow_vpp', [...$others, $declared('subject')], 'same-year-subject'),
+            'souhlasit s výsledkem testu jeho přijetí');
+        foreach (['plain' => $plain, 'declared' => $declared('out_of_scope')] as $key => $decision) {
+            $rows = $this->rows($this->confirm(2025, 'narrow_vpp', [...$others, $decision], 'same-year-' . $key));
+            self::assertSame(['out_of_scope', 'out_of_scope', 'none', 'zdp_18a_1a_3_19b_3'], [$rows['line:' . $receipt]['classification']['regime'],
+                $rows['line:' . $release]['classification']['regime'], $rows['line:' . $release]['classification']['method'],
+                $rows['line:' . $release]['classification']['legal_basis']], $key);
+            self::assertSame(-20000, $rows['line:' . $release]['adjustment_cents'], $key);
+        }
+    }
+
+    /**
+     * Totéž u čerpání modulu fondů na náklad: výsledek testu přijetí převezme zúčtování; krácení nákladu hrazeného z daru
+     * mimo předmět daně (§ 25 odst. 1 písm. i)) se uplatní až po testu, test proto neovlivní.
+     */
+    public function testCapitalReleaseTakesOverAnnualTestResultOfReceiptInTheSameDraft(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2025-04-01', '800.00', 20000);
+        $decisions = [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
+            $this->releaseDecision($release, $receipt, false)];
+        // Výpočet bez financování i s ním (J6FundingResolver).
+        foreach (['memory' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]] as $key => $pools) {
+            $rows = $this->rows($this->confirm(2025, 'narrow_vpp', $decisions, 'capital-same-year-' . $key, null, $pools));
+            self::assertSame(['out_of_scope', 'out_of_scope', 'none'], [$rows['line:' . $receipt]['classification']['regime'],
+                $rows['line:' . $release]['classification']['regime'], $rows['line:' . $release]['classification']['method']], $key);
+            self::assertSame(0, $rows['line:' . $cost]['deductible_cents'], $key . ': náklad činnosti, jejíž test vyšel mimo předmět daně, není uznatelný.');
+        }
+    }
+
+    /**
      * Storno výnosu z ročního testu (s upozorněním) patří jen k zúčtování daru na majetek: zúčtování výslovně mimo majetek,
      * které vyšlo mimo předmět daně, nelze stornovat jako výnos testu (snížilo by základ o nezdaněnou částku).
      */

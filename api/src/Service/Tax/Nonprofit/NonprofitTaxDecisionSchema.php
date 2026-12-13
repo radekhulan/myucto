@@ -18,8 +18,9 @@ namespace MyInvoice\Service\Tax\Nonprofit;
  * `required`, volitelně `requires` (pole je povinné, jen když ostatní pole mají uvedené hodnoty; více klíčů = všechny),
  * `values` (jediné hodnoty, které pravidla přijmou) a `control` (`receipt`, `cohort`: vlastní ovládací prvek editoru).
  * Klíč `requires` začínající `source.` je vlastnost řádku podkladu (např. `source.fund_release.mode`).
- * Pole nejvyšší úrovně navíc: `values_by` u `final_method` (`{"final_regime": {režim: [způsoby]}}`: přípustné způsoby podle
- * zvoleného konečného režimu, jiná dvojice pravidla odmítnou), `zero_when` (`deductible_cents` musí být 0, když pole má jednu z uvedených hodnot)
+ * Pole nejvyšší úrovně navíc: `values_by` (`{"pole": {hodnota pole: [přípustné hodnoty]}}`, hodnota pole jako v JSON,
+ * boolean `true`/`false`; jinou dvojici pravidla odmítnou) u `final_method` podle `final_regime` a u `final_regime` ručně
+ * doloženého daru podle faktu `claim_exemption`, `zero_when` (`deductible_cents` musí být 0, když pole má jednu z uvedených hodnot)
  * a u `cohort` `required_when_declared` (povinná právě tehdy, když druh činnosti řádku má doložené kohorty, jinak
  * se neuvádí; `allowed: false` = výpočet kohortu u řádku nečte). Nulu uznatelné části danou řádkem podkladu
  * (neuznatelný zdrojový náklad, náklad SVJ s nativním podkladem) nese `decision_kinds[*].deductible_fixed_zero`.
@@ -87,6 +88,7 @@ final class NonprofitTaxDecisionSchema
                     $documentedFinal(['out_of_scope' => ['none']]);
                 } else {
                     $documentedFinal(['subject' => ['unbooked_addition', 'deferred'], 'exempt' => ['none'], 'out_of_scope' => ['none']]);
+                    $top['final_regime'] += self::regimeByExemption();
                     $facts[] = self::fact('claim_exemption', 'boolean', true);
                     $facts[] = self::fact('election_evidence', 'text', true, ['claim_exemption' => true]);
                     // Mimo předmět daně je neosvobozený dar jen v nepodnikatelské činnosti (NonprofitTaxRules::documentedReceipt).
@@ -118,6 +120,7 @@ final class NonprofitTaxDecisionSchema
                 $documentedFinal($kind === 'svj_owner' ? ['out_of_scope' => ['none']]
                     : ['subject' => ['return', 'final_withholding'], 'exempt' => ['none'], 'out_of_scope' => ['none']]);
                 if ($title === 'gift') {
+                    $top['final_regime'] += self::regimeByExemption();
                     $facts[] = self::fact('claim_exemption', 'boolean', true);
                     $facts[] = self::fact('election_evidence', 'text', true, ['claim_exemption' => true]);
                 }
@@ -151,6 +154,15 @@ final class NonprofitTaxDecisionSchema
             }],
             default => [],
         };
+    }
+
+    /**
+     * Konečný režim ručně doloženého daru podle volby osvobození (NonprofitTaxRules::documentedClassification,
+     * documentedReceipt): osvobozený dar je právě režim `exempt`. Klíče mapy jsou hodnoty faktu v JSON (`true`, `false`).
+     */
+    private static function regimeByExemption(): array
+    {
+        return ['values_by' => ['claim_exemption' => ['true' => ['exempt'], 'false' => ['subject', 'out_of_scope']]]];
     }
 
     /** Volba osvobození daru: osvobodit smí jen veřejně prospěšný poplatník s doloženým zákonným účelem. */

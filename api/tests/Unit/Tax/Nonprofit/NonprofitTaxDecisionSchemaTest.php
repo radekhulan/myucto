@@ -16,12 +16,13 @@ use PHPUnit\Framework\TestCase;
  * Schéma polí rozhodnutí (NonprofitTaxDecisionSchema) proti pravidlům výpočtu (J6AuthoritativeCalculator::classifyDecision
  * a doložení `evidence` jako classifySource) pro každé postavení, druh řádku a titul. Prochází všechny kombinace
  * hodnot výběrových polí (boolean, enum, konečný režim a způsob), které schéma připouští, a ověřuje:
+ * - každá kombinace, kterou schéma nabízí (`requires`, `values`, `values_by`, `zero_when`), projde pravidly,
  * - každá hodnota každého výběrového pole má aspoň jedno vyplnění povinných polí, které pravidla přijmou,
  * - vynechání kteréhokoli povinného pole z přijatého rozhodnutí skončí `nonprofit_tax_facts_incomplete`, nepovinného projde,
  * - pole mimo schéma pravidla odmítnou, nebo nezmění výsledek,
  * - hodnota mimo `values` (boolean, částka, konečný režim a způsob) skončí odmítnutím.
- * - každá dvojice konečného režimu a způsobu, kterou schéma nabízí (`values_by`), jde vyplnit tak, aby prošla, a jiný
- *   způsob ke zvolenému režimu pravidla odmítnou; dvojice polí mimo schéma výsledek nezmění,
+ * - každá dvojice konečného režimu a způsobu, kterou schéma nabízí (`values_by`), jde vyplnit tak, aby prošla, a hodnotu
+ *   mimo `values_by` ke zvolené hodnotě řídicího pole pravidla odmítnou; dvojice polí mimo schéma výsledek nezmění,
  * - prázdný řetězec nebo null u neuvedeného pole nejvyšší úrovně (tvar formuláře editoru) je totéž jako pole neuvedené,
  * - kohorta je povinná právě tehdy, když druh činnosti má doložené kohorty, a jen tam, kde ji výpočet čte,
  * - nenulová uznatelná část projde právě tehdy, když ji `zero_when` ani nula daná řádkem nezakazuje.
@@ -116,6 +117,10 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
             $decision = $this->fill($title, $schemaFields, $choice, $source);
             if ($decision === null) continue;
             $result = self::classify($source, $decision, $profile, $manual, $asserted);
+            // Každou kombinaci, kterou schéma nabízí (requires, values, values_by, zero_when), pravidla přijmou.
+            if (self::admissible($schemaFields, $decision)) {
+                self::assertNotNull($result, "{$label}: kombinaci " . json_encode($decision) . ' schéma nabízí, pravidla ji nepřijmou.');
+            }
             if ($result === null) continue;
             $accepted[] = [$decision, $result];
             foreach ($choice as $path => $value) $seen[$path][json_encode($value)] = true;
@@ -178,13 +183,17 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                     }
                 }
             }
-            // Způsob ke zvolenému režimu mimo `values_by` pravidla odmítnou.
-            $byRegime = $schemaFields['top.final_method']['values_by']['final_regime'] ?? null;
-            if ($byRegime !== null && isset($decision['final_regime'], $decision['final_method'])) {
-                foreach (self::METHODS as $method) {
-                    if (in_array($method, $byRegime[$decision['final_regime']] ?? [], true)) continue;
-                    self::assertNull(self::classify($source, ['final_method' => $method] + $decision, $profile, $manual, $asserted),
-                        "{$label}: způsob {$method} k režimu {$decision['final_regime']} mimo values_by pravidla přijmou.");
+            // Hodnotu pole mimo `values_by` ke zvolené hodnotě řídicího pole (způsob k režimu, režim daru k volbě osvobození)
+            // pravidla odmítnou.
+            foreach ($schemaFields as $path => $field) {
+                if (!isset($field['values_by']) || !self::has($decision, $path)) continue;
+                foreach ($field['values_by'] as $control => $byValue) {
+                    $controlValue = self::value($decision, $control);
+                    if ($controlValue === null) continue;
+                    foreach (self::outside(['values' => $byValue[self::valueKey($controlValue)] ?? []] + $field) as $value) {
+                        self::assertNull(self::classify($source, self::with($decision, $path, $value), $profile, $manual, $asserted),
+                            "{$label}: {$path} = {$value} k {$control} = " . json_encode($controlValue) . ' mimo values_by pravidla přijmou.');
+                    }
                 }
             }
             // Prázdné pole nejvyšší úrovně (editor posílá '' u polí, která nevyplnil) je totéž jako neuvedené.
@@ -244,6 +253,35 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
             });
         }
         return $decision;
+    }
+
+    /** Rozhodnutí respektuje `values_by` (řídicí pole vyplněné a hodnota v jeho seznamu) a `zero_when` všech polí. */
+    private static function admissible(array $fields, array $decision): bool
+    {
+        foreach ($fields as $path => $field) {
+            if (!self::has($decision, $path)) continue;
+            $value = self::value($decision, $field['key']);
+            foreach ($field['values_by'] ?? [] as $control => $byValue) {
+                $controlValue = self::value($decision, $control);
+                if ($controlValue === null || !in_array($value, $byValue[self::valueKey($controlValue)] ?? [], true)) return false;
+            }
+            foreach ($field['zero_when'] ?? [] as $control => $values) {
+                if ($value !== 0 && in_array(self::value($decision, $control), $values, true)) return false;
+            }
+        }
+        return true;
+    }
+
+    /** Hodnota faktu, nebo pole nejvyšší úrovně (stejné jmenné prostory jako `requires`). */
+    private static function value(array $decision, string $key): mixed
+    {
+        return array_key_exists($key, $decision['facts']) ? $decision['facts'][$key] : ($decision[$key] ?? null);
+    }
+
+    /** Klíč mapy `values_by`: hodnota řídicího pole jako v JSON (boolean `true`/`false`). */
+    private static function valueKey(mixed $value): string
+    {
+        return is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
     }
 
     private static function active(array $field, array $decision, array $source): bool

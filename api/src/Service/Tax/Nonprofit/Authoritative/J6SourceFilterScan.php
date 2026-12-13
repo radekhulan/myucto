@@ -116,9 +116,11 @@ final readonly class J6SourceFilterScan
      * @param ?callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $stream
      *        čtení chunků při průchodu snímkem, které si nic nepamatuje; null = `$chunk`
      * @param list<int> $lineIds
+     * @param ?callable():array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}> $moved místo průchodu
+     *        snímkem řádky, které podle rozsahu najít nejde ({@see movedRows()}, volající si je smí pamatovat pro více hledání)
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
      */
-    public function rowsByLine(callable $chunk, int $supplierId, int $manifestId, array $lineIds, ?callable $stream = null): array
+    public function rowsByLine(callable $chunk, int $supplierId, int $manifestId, array $lineIds, ?callable $stream = null, ?callable $moved = null): array
     {
         $wanted = array_fill_keys($lineIds, true);
         $out = [];
@@ -138,6 +140,11 @@ final readonly class J6SourceFilterScan
             $take($page);
             $read[$ordinal - 1] = $page['next_cursor'];
         }
+        if ($moved !== null && count($out) < count($wanted)) {
+            $other = $moved();
+            foreach ($wanted as $line => $_) if (!isset($out[$line]) && isset($other[$line])) $out[$line] = $other[$line];
+            return $out;
+        }
         $stream ??= $chunk;
         $after = -1;
         while (count($out) < count($wanted)) {
@@ -152,6 +159,43 @@ final readonly class J6SourceFilterScan
             if ($next === null) break;
             $after = $next;
         }
+        return $out;
+    }
+
+    /**
+     * Řádky snímku, které {@see rowsByLine()} podle rozsahu nenajde: dnešní deník je nemá, nebo je má s jiným datem či zápisem
+     * (klíč chunku). Jeden průchod snímkem přes `$stream` a jeden dotaz po primárním klíči na chunk; drží jen tyto řádky,
+     * ne chunky. Ostatní řádky snímku leží v chunku, jehož rozsah obsahuje jejich dnešní klíč.
+     *
+     * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $stream
+     * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
+     */
+    public function movedRows(callable $stream, int $supplierId): array
+    {
+        $out = [];
+        $after = -1;
+        do {
+            $page = $stream($after);
+            $ids = array_map(static fn (array $row): int => (int) $row['line_id'], $page['rows']);
+            $journal = [];
+            if ($ids !== []) {
+                $stmt = $this->db->pdo()->prepare('SELECT l.id, e.entry_date, l.entry_id FROM journal_entry_lines l
+                    JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+                    WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+                $stmt->execute([$supplierId, ...$ids]);
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $line) $journal[(int) $line['id']] = [(string) $line['entry_date'], (int) $line['entry_id']];
+            }
+            foreach ($page['rows'] as $row) {
+                $line = (int) $row['line_id'];
+                if (!isset($out[$line]) && ($journal[$line] ?? null) !== [(string) ($row['date'] ?? ''), (int) ($row['entry_id'] ?? 0)]) $out[$line] = ['row' => $row, 'findings' => []];
+            }
+            foreach ($page['findings'] as $finding) {
+                $line = $finding['line_id'] ?? null;
+                if ($line !== null && isset($out[$line])) $out[$line]['findings'][] = $finding;
+            }
+            $after = $page['next_cursor'];
+            unset($page);
+        } while ($after !== null);
         return $out;
     }
 
