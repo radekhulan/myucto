@@ -1067,6 +1067,7 @@ final class StockDocumentService
      */
     private function guardHistoryUnlocked(int $supplierId, string $docDate): void
     {
+        StockFifoAccountingService::lockSupplierForStock($this->db->pdo(), $supplierId, $docDate);
         // Sdílený zámek: import historie mění hranici pod zámkem firmy, doklad ji tak nepřečte zastaralou.
         $stmt = $this->db->pdo()->prepare('SELECT stock_history_locked_until FROM supplier WHERE id = ? LOCK IN SHARE MODE');
         $stmt->execute([$supplierId]);

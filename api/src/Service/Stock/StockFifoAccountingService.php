@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Stock;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\AccountingPeriodProvisioner;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\ActivityLogger;
 use PDO;
 
@@ -14,7 +16,30 @@ final class StockFifoAccountingService
         private readonly Connection $db,
         private readonly StockFifoBookValuation $book,
         private readonly ActivityLogger $audit,
+        private readonly AccountingPeriodProvisioner $provisioner,
     ) {}
+
+    /**
+     * První zámek firmy u skladové operace. U firmy s účetním FIFO bere rovnou období
+     * (sdíleně) a firmu výhradně, aby se sdílený zámek firmy později nepovyšoval na
+     * výhradní a sklad se nezamykal před firmou (deadlock souběžných pohybů).
+     */
+    public static function lockSupplierForStock(PDO $pdo, int $supplierId, ?string $date = null): void
+    {
+        $stmt = $pdo->prepare('SELECT stock_fifo_accounting_from FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $start = $stmt->fetchColumn();
+        if (!is_string($start)) {
+            return;
+        }
+        $periods = $pdo->prepare('SELECT id FROM accounting_periods
+            WHERE supplier_id = ? AND ends_on >= ? ORDER BY starts_on, id LOCK IN SHARE MODE');
+        $periods->execute([$supplierId, $date !== null && $date < $start ? $date : $start]);
+        $periods->fetchAll(PDO::FETCH_COLUMN);
+        $supplier = $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
+        $supplier->execute([$supplierId]);
+        $supplier->fetchAll(PDO::FETCH_COLUMN);
+    }
 
     public function preview(int $supplierId, string $effectiveFrom): array
     {
@@ -116,7 +141,16 @@ final class StockFifoAccountingService
         $period = $this->db->pdo()->prepare("SELECT id FROM accounting_periods WHERE supplier_id = ?
             AND ? BETWEEN starts_on AND ends_on AND status = 'open' AND approved_at IS NULL LIMIT 1 LOCK IN SHARE MODE");
         $period->execute([$supplierId, $date]);
-        if ($period->fetchColumn() === false) {
+        $open = $period->fetchColumn();
+        if ($open === false) {
+            try {
+                $created = $this->provisioner->ensureOpenPeriodForDate($supplierId, $date, AccountingPeriodProvisioner::REASON_POSTING);
+            } catch (PostingException) {
+                $created = null;
+            }
+            $open = $created !== null && $created['status'] === 'open' && $created['approved_at'] === null;
+        }
+        if ($open === false) {
             throw new StockException('stock_recompute_locked_period', 'Pro pohyb oceněný účetním FIFO je potřeba otevřené účetní období.', 409);
         }
         return $start;

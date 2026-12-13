@@ -464,6 +464,7 @@ final class StockHistoryImportService
      */
     public static function assertNotRunning(PDO $pdo, int $supplierId, string $message): void
     {
+        StockFifoAccountingService::lockSupplierForStock($pdo, $supplierId);
         // Sdílený zámek: převzetí i vrácení nastavují zámek pod zámkem firmy.
         $stmt = $pdo->prepare('SELECT stock_history_locked_until FROM supplier WHERE id = ? LOCK IN SHARE MODE');
         $stmt->execute([$supplierId]);

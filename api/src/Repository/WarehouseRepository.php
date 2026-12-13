@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Stock\StockFifoAccountingService;
 use PDO;
 
 /**
@@ -52,6 +53,7 @@ final class WarehouseRepository
         if ($ids === []) {
             return;
         }
+        StockFifoAccountingService::lockSupplierForStock($this->db->pdo(), $supplierId);
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $stmt = $this->db->pdo()->prepare(
             "SELECT id FROM warehouses
