@@ -289,6 +289,82 @@ final class NumberSeriesNativeTest extends TestCase
         $this->cash->create($this->supplierId, $this->sale($other, 10.0, $hp['id']), $this->userId);
     }
 
+    public function testUnusedLegacySeriesCanBeDeletedAfterCashRegisterRemoval(): void
+    {
+        $register = $this->registers->create($this->supplierId, [
+            'name' => 'Zkušební pokladna', 'account_code' => '211', 'own_series' => true,
+        ]);
+        $series = array_column($this->service->list($this->supplierId), null, 'legacy_key');
+        $incoming = $series["doc:cash_in:$register"];
+        $outgoing = $series["doc:cash_out:$register"];
+        $shared = $series['doc:cash_in:0'];
+        self::assertTrue($incoming['is_default']);
+        self::assertFalse($incoming['can_delete']);
+        try {
+            $this->service->delete($this->supplierId, $incoming['id'], $this->userId);
+            self::fail('Převedenou řadu existující pokladny nelze smazat.');
+        } catch (NumberSeriesException $e) {
+            self::assertSame('legacy_delete', $e->errorCode);
+        }
+        $this->db->pdo()->prepare(
+            "INSERT INTO accounting_document_series (supplier_id, series_code, register_id, fiscal_year, prefix, next_number)
+             VALUES (?, 'cash_in', ?, ?, ?, 1)"
+        )->execute([$this->supplierId, $register, (int) $this->today->format('Y') - 1, $incoming['prefix']]);
+
+        $this->registers->delete($this->supplierId, $register);
+        $series = array_column($this->service->list($this->supplierId), null, 'legacy_key');
+        self::assertTrue($series["doc:cash_in:$register"]['can_delete']);
+        self::assertFalse($series["doc:cash_in:$register"]['can_set_next']);
+        self::assertTrue($series["doc:cash_out:$register"]['can_delete']);
+        self::assertFalse($series['doc:cash_in:0']['can_delete']);
+
+        $this->service->delete($this->supplierId, $incoming['id'], $this->userId);
+        self::assertNull($this->repo->find($this->supplierId, $incoming['id']));
+        $series = array_column($this->service->list($this->supplierId), null, 'legacy_key');
+        self::assertArrayNotHasKey("doc:cash_in:$register", $series);
+        self::assertSame($outgoing['id'], $series["doc:cash_out:$register"]['id']);
+        self::assertSame($shared['id'], $series['doc:cash_in:0']['id']);
+
+        $replacement = $this->registers->create($this->supplierId, [
+            'name' => 'Nová pokladna', 'account_code' => '211', 'own_series' => true,
+        ]);
+        $series = array_column($this->service->list($this->supplierId), null, 'legacy_key');
+        self::assertSame($incoming['prefix'], $series["doc:cash_in:$replacement"]['prefix']);
+        self::assertNotSame($outgoing['prefix'], $series["doc:cash_out:$replacement"]['prefix']);
+    }
+
+    public function testOrphanedLegacySeriesWithUsedCounterInEarlierYearCannotBeDeleted(): void
+    {
+        $register = $this->registers->create($this->supplierId, [
+            'name' => 'Zkušební pokladna', 'account_code' => '211', 'own_series' => true,
+        ]);
+        $year = (int) $this->today->format('Y');
+        $this->db->pdo()->prepare(
+            "INSERT INTO accounting_document_series (supplier_id, series_code, register_id, fiscal_year, prefix, next_number)
+             VALUES (?, 'cash_out', ?, ?, 'VPD2', 2)"
+        )->execute([$this->supplierId, $register, $year - 1]);
+        $this->registers->delete($this->supplierId, $register);
+        $series = array_column($this->service->list($this->supplierId), null, 'legacy_key');
+        $outgoing = $series["doc:cash_out:$register"];
+        self::assertFalse($outgoing['can_delete']);
+        self::assertTrue($series["doc:cash_in:$register"]['can_delete']);
+
+        try {
+            $this->service->delete($this->supplierId, $outgoing['id'], $this->userId);
+            self::fail('Řadu s použitým počítadlem nelze smazat.');
+        } catch (NumberSeriesException $e) {
+            self::assertSame('series_in_use', $e->errorCode);
+        }
+
+        self::assertNotNull($this->repo->find($this->supplierId, $outgoing['id']));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT next_number FROM accounting_document_series
+              WHERE supplier_id = ? AND series_code = 'cash_out' AND register_id = ? ORDER BY fiscal_year"
+        );
+        $stmt->execute([$this->supplierId, $register]);
+        self::assertSame([2, 1], array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
     public function testUserDefaultPreselectsSeries(): void
     {
         $series = $this->service->create($this->supplierId, ['doc_kind' => 'invoice', 'name' => 'Moje', 'prefix' => 'MJ'], $this->userId);

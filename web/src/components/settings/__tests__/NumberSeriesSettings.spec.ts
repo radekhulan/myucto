@@ -1,11 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const m = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), setDefault: vi.fn() }))
+const m = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), setDefault: vi.fn(), remove: vi.fn() }))
 
 vi.mock('@/api/numberSeries', () => ({
   SELECTABLE_KINDS: ['invoice'],
-  numberSeriesApi: { list: m.list, update: m.update, setDefault: m.setDefault, completeness: vi.fn() },
+  numberSeriesApi: { list: m.list, update: m.update, setDefault: m.setDefault, remove: m.remove, completeness: vi.fn() },
 }))
 vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: () => Promise.resolve([]) } }))
 vi.mock('vue-i18n', () => ({
@@ -61,6 +61,32 @@ describe('NumberSeriesSettings', () => {
     await flushPromises()
 
     expect(m.update).toHaveBeenCalledWith(5, { valid_to: date.value })
+  })
+
+  it('smazání řady po smazané pokladně ukáže její prefix a použije její ID', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    m.remove.mockResolvedValue({ deleted: true })
+    const wrapper = await mountSettings([series({
+      id: 8, group: 'cash', doc_kind: 'cash_in', scope_type: 'cash_register', scope_id: 3,
+      storage: 'legacy', name: '', prefix: 'PPD2', is_default: true, can_delete: true,
+    })])
+    try {
+      m.list.mockResolvedValue([])
+      await wrapper.get('[data-test="series-table"] button[aria-haspopup="menu"]').trigger('click')
+      await flushPromises()
+      const deleteItem = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+        .find(item => item.textContent?.trim() === 'common.delete')
+      expect(deleteItem).toBeDefined()
+      deleteItem?.click()
+      await flushPromises()
+
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('PPD2'))
+      expect(m.remove).toHaveBeenCalledWith(8)
+      expect(wrapper.find('[data-test="series-table"]').exists()).toBe(false)
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+    }
   })
 
   it('tvar čísla {YYx} hned ohlásí chybu a zablokuje Uložit, závorky převede na složené', async () => {

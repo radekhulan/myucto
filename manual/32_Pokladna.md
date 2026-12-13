@@ -53,6 +53,8 @@ Firma může mít libovolný počet pokladen, typicky jednu hlavní, případně
 
 Pokladnu s doklady nelze smazat. Dočasně ji vyřadíte odškrtnutím **Aktivní** a uložením. Neaktivní pokladna se v nabídkách pro nové doklady nenabízí, existující doklady zůstanou.
 
+Pokud po smazání pokladny zůstala v číselníku její nepoužitá převedená příjmová nebo výdajová řada, správce s právem zápisu do nastavení firmy ji může odstranit. Otevřete `Firma → Nastavení → Číselník řad` a v nabídce řádku zvolte **Smazat**. Podmínky smazání jsou v [§ 95.13.3](95_Multi_supplier.md#95133-ciselne-rady-faktur) v části *Číselník řad*.
+
 ## 32.4 Krok za krokem: příjem nebo výdej hotovosti
 
 Takto vystavíte prodej za hotové (PPD) nebo nákup za hotové (VPD).

@@ -22,7 +22,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   POST   /api/settings/number-series                 — nová řada
  *   PUT    /api/settings/number-series/{id}            — název, tvar, příští číslo, ukončení
  *   POST   /api/settings/number-series/{id}/default    — výchozí řada druhu (a pokladny)
- *   DELETE /api/settings/number-series/{id}            — smazání nové řady bez dokladů
+ *   DELETE /api/settings/number-series/{id}            — smazání nepoužité nové řady nebo řady smazané pokladny
  *
  * Čtení: `settings.company`, zápis: `settings.company.write` (mapa rout + kontrola tady).
  */

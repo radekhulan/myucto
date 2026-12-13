@@ -51,7 +51,11 @@ async function load() {
 onMounted(load)
 
 function label(s: NumberSeries): string {
-  return numberSeriesLabel(t, s)
+  const name = numberSeriesLabel(t, s)
+  if (s.storage === 'legacy' && s.scope_type === 'cash_register' && s.scope_name === null && s.prefix) {
+    return `${name} · ${s.prefix}`
+  }
+  return name
 }
 
 function templateShown(s: NumberSeries): string {

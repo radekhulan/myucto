@@ -209,7 +209,7 @@ Další řadu založíte pro vydané faktury, zálohové faktury, dobropisy, př
 
 **Jak poznáte, že je hotovo:** Řada je v číselníku ve skupině svého druhu a v editoru dokladu toho druhu se v hlavičce objeví pole **Číselná řada** s výběrem.
 
-Pravidla výběru, ukončení řady a kontroly úplnosti jsou v [§ 95.13.3](#95133-ciselne-rady-faktur) v části *Číselník řad*.
+Pravidla výběru, ukončení a smazání řady a kontroly úplnosti jsou v [§ 95.13.3](#95133-ciselne-rady-faktur) v části *Číselník řad*.
 
 ## 95.7 Krok za krokem: branding e-mailů a PDF
 
@@ -575,7 +575,9 @@ ani kategorie, které ještě nebyly uložené.
 
 **Výdej čísla.** Číslo nové řady se přiděluje ve stejném kroku, který ho zapíše na doklad. Když vystavení neprojde, číslo se vrátí do řady, a smazaný poslední doklad řady vrátí své číslo stejně jako u dosavadních řad. Dvě souběžná vystavení z jedné řady dostanou dvě po sobě jdoucí čísla.
 
-**Ukončení řady.** Nabídka řádku **Ukončit řadu** nastaví datum, po kterém řada žádné číslo nevydá; v editorech se pak nenabízí. Výchozí řadu ukončit nejde, nejdřív nastavte výchozí jinou řadu. Smazat jde jen nová řada, ze které ještě nevzniklo žádné číslo; převedenou řadu ani řadu s doklady smazat nejde.
+**Ukončení řady.** Nabídka řádku **Ukončit řadu** nastaví datum, po kterém řada žádné číslo nevydá; v editorech se pak nenabízí. Výchozí řadu ukončit nejde, nejdřív nastavte výchozí jinou řadu.
+
+**Smazání řady.** Správce s právem zápisu do nastavení firmy může v nabídce řádku zvolit **Smazat** u nepoužité nové řady, která není výchozí. Z převedených řad lze smazat pouze příjmovou nebo výdajovou řadu konkrétní pokladny, která už byla smazána. Řada musí být bez dokladů, všechna její počítadla za účetní roky musí být na počáteční hodnotě 1 a počítadla v číselníku nesmí evidovat použitá čísla.
 
 **Kontrola úplnosti po řadách.** Pod číselníkem je **Kontrola úplnosti po řadách**: pro zvolený rok ukáže u každé řady počet dokladů a chybějící čísla. Převedené řady vydaných daňových dokladů se kontrolují stejně jako v sestavě [Úplnost číselné řady](46_Ucetni_kontroly_a_inventarizace.md#466-krok-za-krokem-uplnost-ciselne-rady-vydanych-dokladu), nové řady podle dokladů, které z nich dostaly číslo, s ohledem na ručně nastavené příští číslo. Doklady nových řad faktur a dobropisů se v sestavě Úplnost číselné řady ukazují jako samostatná řada.
 

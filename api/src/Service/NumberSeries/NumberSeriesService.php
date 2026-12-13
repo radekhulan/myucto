@@ -57,13 +57,14 @@ final class NumberSeriesService
         $userDefaults = $userId !== null ? $this->series->userDefaults($supplierId, $userId) : [];
         $scopeNames = $this->scopeNames($supplierId);
         $documented = $this->seriesWithDocuments($supplierId);
+        $deletableOrphans = $this->series->deletableOrphanCashSeries($supplierId);
 
         $out = [];
         foreach ($this->series->listForSupplier($supplierId) as $row) {
             if ($row['storage'] === 'legacy' && !isset($live[(string) $row['legacy_key']])) {
                 continue;
             }
-            $out[] = $this->present($supplierId, $row, $scopeNames, $userDefaults, $documented);
+            $out[] = $this->present($supplierId, $row, $scopeNames, $userDefaults, $documented, isset($deletableOrphans[$row['id']]));
         }
         return $out;
     }
@@ -73,7 +74,9 @@ final class NumberSeriesService
     {
         $row = $this->require($supplierId, $id);
         $userDefaults = $userId !== null ? $this->series->userDefaults($supplierId, $userId) : [];
-        return $this->present($supplierId, $row, $this->scopeNames($supplierId), $userDefaults, $this->seriesWithDocuments($supplierId));
+        $deletableOrphan = self::legacyCashRegisterSeries($row)
+            && isset($this->series->deletableOrphanCashSeries($supplierId, $id)[$id]);
+        return $this->present($supplierId, $row, $this->scopeNames($supplierId), $userDefaults, $this->seriesWithDocuments($supplierId), $deletableOrphan);
     }
 
     /**
@@ -309,13 +312,22 @@ final class NumberSeriesService
         $this->series->setUserDefault($supplierId, $userId, $kind, $scopeId, $seriesId);
     }
 
-    /** Smaže novou řadu, ze které ještě nevznikl žádný doklad. Jinak ji jde jen ukončit. */
+    /** Smaže nepoužitou novou řadu nebo nepoužitou převedenou řadu smazané pokladny. */
     public function delete(int $supplierId, int $id, ?int $userId): void
     {
         $row = $this->require($supplierId, $id);
-        if ($row['storage'] !== 'native') {
-            throw new NumberSeriesException('legacy_delete', 'Převedenou řadu nejde smazat, jde ji jen ukončit.', 409);
+        if ($row['storage'] === 'native') {
+            $this->deleteNativeSeries($supplierId, $row);
+        } else {
+            $this->deleteOrphanCashSeries($supplierId, $id);
         }
+        $this->audit('number_series.deleted', $userId, $supplierId, $id, ['doc_kind' => $row['doc_kind'], 'name' => $row['name']]);
+    }
+
+    /** @param array<string,mixed> $row */
+    private function deleteNativeSeries(int $supplierId, array $row): void
+    {
+        $id = (int) $row['id'];
         if ($row['is_default']) {
             throw new NumberSeriesException('default_cannot_delete', 'Výchozí řadu nejde smazat. Nejdřív nastavte výchozí jinou řadu.', 409);
         }
@@ -330,7 +342,47 @@ final class NumberSeriesService
                 ->execute([$supplierId, $id]);
         }
         $this->series->delete($supplierId, $id);
-        $this->audit('number_series.deleted', $userId, $supplierId, $id, ['doc_kind' => $row['doc_kind'], 'name' => $row['name']]);
+    }
+
+    private function deleteOrphanCashSeries(int $supplierId, int $id): void
+    {
+        $pdo = $this->db->pdo();
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) $pdo->beginTransaction();
+        try {
+            $row = $this->require($supplierId, $id, true);
+            $registerId = (int) $row['scope_id'];
+            $kind = (string) $row['doc_kind'];
+            if (!self::legacyCashRegisterSeries($row)) {
+                throw new NumberSeriesException('legacy_delete', 'Převedenou řadu nejde smazat, jde ji jen ukončit.', 409);
+            }
+            $years = $pdo->prepare(
+                'SELECT next_number FROM accounting_document_series
+                  WHERE supplier_id = ? AND series_code = ? AND register_id = ? FOR UPDATE'
+            );
+            $years->execute([$supplierId, $kind, $registerId]);
+            $counters = array_map('intval', $years->fetchAll(PDO::FETCH_COLUMN));
+            if ($this->registerBelongs($supplierId, $registerId)) {
+                throw new NumberSeriesException('legacy_delete', 'Převedenou řadu existující pokladny nejde smazat.', 409);
+            }
+            if (array_diff($counters, [1]) !== [] || !isset($this->series->deletableOrphanCashSeries($supplierId, $id)[$id])) {
+                throw new NumberSeriesException('series_in_use', 'Řada má doklady nebo nastavené počítadlo. Nelze ji smazat.', 409);
+            }
+            $this->documentSeries->deleteOwnSeries($supplierId, $kind, $registerId);
+            $this->series->delete($supplierId, $id, 'legacy');
+            if ($ownTx) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function legacyCashRegisterSeries(array $row): bool
+    {
+        return $row['storage'] === 'legacy' && $row['scope_type'] === 'cash_register'
+            && $row['scope_id'] > 0 && NumberSeriesKinds::isRegisterScoped((string) $row['doc_kind'])
+            && $row['legacy_key'] === "doc:{$row['doc_kind']}:{$row['scope_id']}";
     }
 
     /**
@@ -386,9 +438,9 @@ final class NumberSeriesService
     // ── interní ──────────────────────────────────────────────────────────────
 
     /** @return array<string,mixed> */
-    private function require(int $supplierId, int $id): array
+    private function require(int $supplierId, int $id, bool $forUpdate = false): array
     {
-        return $this->series->find($supplierId, $id)
+        return $this->series->find($supplierId, $id, $forUpdate)
             ?? throw new NumberSeriesException('not_found', 'Číselná řada nenalezena.', 404);
     }
 
@@ -409,11 +461,12 @@ final class NumberSeriesService
      * @param array<int,true> $documented
      * @return array<string,mixed>
      */
-    private function present(int $supplierId, array $row, array $scopeNames, array $userDefaults, array $documented): array
+    private function present(int $supplierId, array $row, array $scopeNames, array $userDefaults, array $documented, bool $deletableOrphan): array
     {
         $d = $this->describe($supplierId, $row);
         $kind = (string) $row['doc_kind'];
-        $selectableRow = NumberSeriesKinds::isSelectable($kind)
+        $orphanCashSeries = self::legacyCashRegisterSeries($row) && !isset($scopeNames['cash_register'][$row['scope_id']]);
+        $selectableRow = !$orphanCashSeries && NumberSeriesKinds::isSelectable($kind)
             && in_array($row['scope_type'], ['company', 'cash_register'], true)
             && ($row['storage'] === 'native' || $this->isMainLegacy($row));
         $userKey = $kind . '|' . ($row['scope_type'] === 'cash_register' ? $row['scope_id'] : 0);
@@ -439,9 +492,9 @@ final class NumberSeriesService
             'sort_order'        => $row['sort_order'],
             'selectable'        => $selectableRow,
             'can_edit_template' => $row['storage'] === 'native' && !isset($documented[$row['id']]),
-            'can_set_next'      => $d['can_set_next'],
+            'can_set_next'      => $d['can_set_next'] && !$orphanCashSeries,
             'can_end'           => $selectableRow && !$row['is_default'],
-            'can_delete'        => $row['storage'] === 'native' && !$row['is_default'] && !isset($documented[$row['id']]),
+            'can_delete'        => $deletableOrphan || ($row['storage'] === 'native' && !$row['is_default'] && !isset($documented[$row['id']])),
             'edit_target'       => $d['edit_target'],
         ];
     }
@@ -535,6 +588,9 @@ final class NumberSeriesService
         if ($row['storage'] === 'native') {
             $this->allocator->setNextNumber($row, $next, $today);
             return;
+        }
+        if (self::legacyCashRegisterSeries($row) && !$this->registerBelongs($supplierId, (int) $row['scope_id'])) {
+            throw new NumberSeriesException('scope_invalid', 'U řady smazané pokladny nelze změnit příští číslo.', 409);
         }
         $parts = explode(':', (string) $row['legacy_key']);
         try {

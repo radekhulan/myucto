@@ -36,9 +36,10 @@ final class NumberSeriesRepository
     }
 
     /** @return array<string,mixed>|null */
-    public function find(int $supplierId, int $id): ?array
+    public function find(int $supplierId, int $id, bool $forUpdate = false): ?array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT * FROM number_series WHERE id = ? AND supplier_id = ?');
+        $sql = 'SELECT * FROM number_series WHERE id = ? AND supplier_id = ?';
+        $stmt = $this->db->pdo()->prepare($forUpdate ? $sql . ' FOR UPDATE' : $sql);
         $stmt->execute([$id, $supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : self::hydrate($row);
@@ -145,10 +146,34 @@ final class NumberSeriesRepository
         )->execute([(int) $series['id'], $supplierId, $series['doc_kind'], $series['scope_type'], (int) $series['scope_id']]);
     }
 
-    public function delete(int $supplierId, int $id): void
+    public function delete(int $supplierId, int $id, string $storage = 'native'): void
     {
-        $this->db->pdo()->prepare("DELETE FROM number_series WHERE id = ? AND supplier_id = ? AND storage = 'native'")
-            ->execute([$id, $supplierId]);
+        $this->db->pdo()->prepare('DELETE FROM number_series WHERE id = ? AND supplier_id = ? AND storage = ?')
+            ->execute([$id, $supplierId, $storage]);
+    }
+
+    /** @return array<int,true> */
+    public function deletableOrphanCashSeries(int $supplierId, ?int $id = null): array
+    {
+        $sql = "SELECT n.id FROM number_series n
+                 WHERE n.supplier_id = ? AND n.storage = 'legacy' AND n.scope_type = 'cash_register'
+                   AND n.doc_kind IN ('cash_in', 'cash_out') AND n.scope_id > 0
+                   AND n.legacy_key = CONCAT('doc:', n.doc_kind, ':', n.scope_id)
+                   AND NOT EXISTS (SELECT 1 FROM cash_registers r WHERE r.supplier_id = n.supplier_id AND r.id = n.scope_id)
+                   AND NOT EXISTS (SELECT 1 FROM accounting_document_series a
+                                    WHERE a.supplier_id = n.supplier_id AND a.series_code = n.doc_kind
+                                      AND a.register_id = n.scope_id AND a.next_number <> 1)
+                   AND NOT EXISTS (SELECT 1 FROM number_series_counters c WHERE c.series_id = n.id AND c.last_number > 0)
+                   AND NOT EXISTS (SELECT 1 FROM cash_documents d WHERE d.supplier_id = n.supplier_id AND d.register_id = n.scope_id)
+                   AND NOT EXISTS (SELECT 1 FROM cash_documents d WHERE d.supplier_id = n.supplier_id AND d.number_series_id = n.id)";
+        $params = [$supplierId];
+        if ($id !== null) {
+            $sql .= ' AND n.id = ?';
+            $params[] = $id;
+        }
+        $stmt = $this->db->pdo()->prepare($sql);
+        $stmt->execute($params);
+        return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
     }
 
     // ── počítadla nových řad ──────────────────────────────────────────────────
