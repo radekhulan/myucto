@@ -20,6 +20,7 @@ final readonly class J6FundingResolver
 
     /** Neutrální režim zúčtování, které převezme výsledek testu přijetí ({@see deferReceiptTests()}): krácení neomezuje. */
     private const string RECEIPT_TEST = 'receipt_test';
+    private const string MIXED_POOL = 'Spojení zdrojů s odlišnou činností nebo právním režimem vyžaduje samostatné posouzení.';
 
     public function __construct(private J6WorkingStore $store) {}
 
@@ -143,6 +144,7 @@ final readonly class J6FundingResolver
         if ($this->store->scalar("SELECT 1 FROM {sources} WHERE current_row=1 AND regime='" . self::RECEIPT_TEST . "' LIMIT 1") !== false) {
             throw new \UnexpectedValueException('J6 activity result of fund receipt is missing.');
         }
+        $this->assertRevenuePoolRegimes();
         $this->resolvedFunding();
         return $groups;
     }
@@ -257,7 +259,7 @@ final readonly class J6FundingResolver
     private function declaredPools(): void
     {
         $rows = $this->store->stream("SELECT p.pool_kind,p.anchor,p.payload_json,a.member_count,a.source_count,a.anchor_count,
-                a.valid_anchor_count,a.unowned_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,a.regime_count,
+                a.valid_anchor_count,a.unowned_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,
                 a.amount_cents,a.deductible_cents
             FROM {funding_pools} p JOIN (
                 SELECT p.pool_kind,p.anchor,
@@ -271,7 +273,6 @@ final readonly class J6FundingResolver
                     COALESCE(SUM(s.current_row=1 OR s.reference_current=1),0) AS current_count,
                     COUNT(DISTINCT s.activity_kind_id) AS activity_count,
                     COUNT(DISTINCT CASE WHEN p.pool_kind='revenue' THEN s.title END) AS title_count,
-                    COUNT(DISTINCT CASE WHEN p.pool_kind='revenue' THEN s.regime END) AS regime_count,
                     COALESCE(SUM(s.amount_cents),0) AS amount_cents,
                     COALESCE(SUM(s.deductible_cents),0) AS deductible_cents
                 FROM {funding_pools} p
@@ -294,15 +295,29 @@ final readonly class J6FundingResolver
             if ((int) $row['current_count'] !== $count) {
                 $this->review('Historický zdroj financování nemá aktuálně ověřený účetní podklad.');
             }
-            if ((int) $row['activity_count'] !== 1 || ($row['pool_kind'] === 'revenue'
-                && ((int) $row['title_count'] !== 1 || (int) $row['regime_count'] !== 1))) {
-                $this->review('Spojení zdrojů s odlišnou činností nebo právním režimem vyžaduje samostatné posouzení.');
+            if ((int) $row['activity_count'] !== 1 || ($row['pool_kind'] === 'revenue' && (int) $row['title_count'] !== 1)) {
+                $this->review(self::MIXED_POOL);
             }
             $insertPool->execute([$row['pool_kind'], $row['anchor'], (int) $row['amount_cents'],
                 (int) $row['deductible_cents'], $row['payload_json']]);
         }
+        $this->assertRevenuePoolRegimes();
         $this->store->exec('INSERT INTO {resolved_pool_members}(pool_kind,anchor,member_id)
             SELECT pool_kind,anchor,member_id FROM {funding_members}');
+    }
+
+    /**
+     * Členové fondu příjmů musí mít týž právní režim: fond krátí financované náklady podle režimu kotvy
+     * ({@see resolvedFunding()}). Zúčtování s přijetím v ročním testu ({@see deferReceiptTests()}) má před testem jen
+     * zástupný režim a porovná se až s převzatým výsledkem: kontrola běží při sestavení fondů a znovu po převzetí.
+     */
+    private function assertRevenuePoolRegimes(): void
+    {
+        if ($this->store->scalar("SELECT 1 FROM {funding_members} m JOIN {sources} s ON s.source_id=m.member_id
+            WHERE m.pool_kind='revenue' AND s.regime<>'" . self::RECEIPT_TEST . "'
+            GROUP BY m.anchor HAVING COUNT(DISTINCT s.regime)>1 LIMIT 1") !== false) {
+            $this->review(self::MIXED_POOL);
+        }
     }
 
     private function implicitPools(bool $hasFunding): void

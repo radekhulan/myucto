@@ -93,6 +93,34 @@ final class FundingPagedJ6Test extends TestCase
         }
     }
 
+    /**
+     * Potvrzený účelový zdroj, jehož výnos nemá vlastníka účetního toku (rozpuštění časového rozlišení): nové stránkované
+     * potvrzení bez čerpání projde, čerpání zdroje odmítne touž chybou jako potvrzení krytí.
+     */
+    public function testConfirmedSourceWithoutEntryOwnerKeepsAssessmentWithoutDrawdown(): void
+    {
+        $this->accrualFundingSource();
+        self::assertGreaterThan(0, $this->pagedFundingAssessment(0));
+    }
+
+    public function testConfirmedSourceWithoutEntryOwnerRejectsDrawdown(): void
+    {
+        $this->accrualFundingSource();
+        try {
+            $this->pagedFundingAssessment(60000);
+            self::fail('Drawdown of a source without an entry owner was accepted.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame(['accounting_cost_coverage_source_invalid', 409], [$failure->errorCode, $failure->httpStatus]);
+        }
+    }
+
+    private function accrualFundingSource(): void
+    {
+        $this->fundingSource(false);
+        $this->db->pdo()->prepare("UPDATE journal_entries e JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
+            SET e.source_type='accrual_release' WHERE l.supplier_id=? AND l.id=?")->execute([$this->supplier, $this->income]);
+    }
+
     public function testChoicesOfferGiftFromPagedAssessment(): void
     {
         $this->fundingSource(false);

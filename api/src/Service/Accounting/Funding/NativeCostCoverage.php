@@ -16,19 +16,6 @@ final class NativeCostCoverage
      */
     public const REVENUE_PREFIXES=['648','649','691'];
     public const EXCLUDED_INCOME_SOURCES=['closing','opening','property_funding','nonprofit_capital'];
-    /** Zápisy, jejichž výnos má vlastníka původního účetního toku a smí krýt náklad ({@see ownsIncome()}). */
-    public const INCOME_OWNER_SOURCES=['manual','bank','cash','invoice','purchase_invoice','other_item'];
-    public const REJECT_CODE='accounting_cost_coverage_source_invalid';
-    public const INCOME_OWNER_MESSAGE='Tento výnos vyžaduje vlastníka původního účetního toku.';
-    /**
-     * Výnos zápisu tohoto původu smí být zdrojem krytí nákladu. Zúčtování modulu fondů (`nonprofit_capital`) ne: náklad,
-     * na který modul čerpá, eviduje modul sám. Jediné pravidlo pro potvrzení krytí ({@see income()}) i pro výpočet,
-     * náhled a nabídku zdrojů J6 (NonprofitTaxRules::fundingSourceOwned()).
-     */
-    public static function ownsIncome(?string $sourceType):bool
-    {
-        return $sourceType!==null&&!in_array($sourceType,self::EXCLUDED_INCOME_SOURCES,true)&&in_array($sourceType,self::INCOME_OWNER_SOURCES,true);
-    }
     public function __construct(private readonly Connection $db) {}
     public function forCost(int $supplier,int $line,bool $lock=true):array
     {
@@ -69,7 +56,7 @@ final class NativeCostCoverage
         return $guard->transaction(function()use($guard,$supplier,$line,$prefixes,$signedContribution):array{
             $guard->lockPeriods($supplier);$native=$this->native($supplier,$line);$selected=null;
             foreach($native['lines']as$row){if($row['id']===$line)$selected=$row;if(str_starts_with($row['account_code'],'5'))self::reject('Výnos již přímo kryje náklad ve vlastním účetním zápisu.');}
-            if(!self::ownsIncome($native['entry']['source_type']))self::reject(self::INCOME_OWNER_MESSAGE);
+            if(in_array($native['entry']['source_type'],self::EXCLUDED_INCOME_SOURCES,true)||!in_array($native['entry']['source_type'],['manual','bank','cash','invoice','purchase_invoice','other_item'],true))self::reject('Tento výnos vyžaduje vlastníka původního účetního toku.');
             $matches=false;foreach($prefixes as$prefix)if($selected!==null&&str_starts_with($selected['account_code'],$prefix))$matches=true;
             $amount=$selected===null?0:JournalLineAmount::signedCents($selected)*($selected['side']==='credit'?1:-1);
             if(!$matches||($signedContribution?$amount===0:($selected['side']!=='credit'||$amount<=0)))self::reject('Výnos není způsobilým zdrojem krytí.');
@@ -113,5 +100,5 @@ final class NativeCostCoverage
         $proof=new PaymentJournalProof($this->db);
         return $lock?$proof->current($supplier,$entry):$proof->snapshot($supplier,$entry);
     }
-    private static function reject(string $message):never{throw new PostingException(self::REJECT_CODE,$message,409);}
+    private static function reject(string $message):never{throw new PostingException('accounting_cost_coverage_source_invalid',$message,409);}
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6InBatch;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
@@ -431,10 +432,10 @@ final readonly class NonprofitGiftElectionGuard
     {
         // Nabídka přijetí potřebuje jen výsledek kontroly, výpis období se čte jen u potvrzení.
         if ($this->memo->active()) self::locked();
-        $marks = implode(',', array_fill(0, count($periods), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id IN ({$marks}) ORDER BY starts_on");
-        $stmt->execute([$supplierId, ...$periods]);
-        $labels = implode(', ', array_map(static fn (array $bounds): string => $bounds['starts_on'] . ' – ' . $bounds['ends_on'], $stmt->fetchAll(PDO::FETCH_ASSOC)));
+        $bounds = J6InBatch::fetchAll($this->db->pdo(), 'SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id IN ({in})',
+            [$supplierId], $periods);
+        usort($bounds, static fn (array $a, array $b): int => $a['starts_on'] <=> $b['starts_on']);
+        $labels = implode(', ', array_map(static fn (array $row): string => $row['starts_on'] . ' – ' . $row['ends_on'], $bounds));
         throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked', match ($reason) {
             'revisable' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
                 . '. Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.',
@@ -800,12 +801,9 @@ final readonly class NonprofitGiftElectionGuard
 
     private function loadOpeningLines(int $supplierId, array $ids): array
     {
-        $marks = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
+        return array_fill_keys(array_map('intval', J6InBatch::fetchAll($this->db->pdo(), "SELECT l.id FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND " . NonprofitFundOpening::entrySql('e'));
-        $stmt->execute([$supplierId, ...$ids]);
-        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+            WHERE l.supplier_id=? AND l.id IN ({in}) AND " . NonprofitFundOpening::entrySql('e'), [$supplierId], $ids, [], PDO::FETCH_COLUMN)), true);
     }
 
     /** Částka přijetí, kterou lze čerpat: stornované přijetí (celý zápis i dvojice) nulu. */
@@ -829,8 +827,7 @@ final readonly class NonprofitGiftElectionGuard
 
     private function loadFundLines(int $supplierId, array $ids): array
     {
-        $marks = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, e.entry_date, a.account_code, l.side, l.signed_amount,
+        $rows = J6InBatch::fetchAll($this->db->pdo(), "SELECT l.id, e.entry_date, a.account_code, l.side, l.signed_amount,
                 (e.reversed_by IS NOT NULL OR pr.entry_id IS NOT NULL
                     OR EXISTS (SELECT 1 FROM journal_entries original WHERE original.supplier_id=e.supplier_id AND original.reversed_by=e.id)
                     OR EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id=l.supplier_id
@@ -844,9 +841,8 @@ final readonly class NonprofitGiftElectionGuard
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             LEFT JOIN journal_pair_reversals pr ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
             JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND e.posted_at IS NOT NULL ORDER BY l.id");
-        $stmt->execute([$supplierId, ...$ids]);
-        return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+            WHERE l.supplier_id=? AND l.id IN ({in}) AND e.posted_at IS NOT NULL ORDER BY l.id", [$supplierId], $ids);
+        return array_column($rows, null, 'id');
     }
 
     /**
@@ -864,15 +860,13 @@ final readonly class NonprofitGiftElectionGuard
 
     private function loadFundAccountCodes(int $supplierId, array $fundLines): array
     {
-        $marks = implode(',', array_fill(0, count($fundLines), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT f.id, a.account_code, a.id AS account_id FROM journal_entry_lines f
+        $rows = J6InBatch::fetchAll($this->db->pdo(), "SELECT f.id, a.account_code, a.id AS account_id FROM journal_entry_lines f
             JOIN journal_entry_lines o ON o.supplier_id=f.supplier_id AND o.entry_id=f.entry_id AND o.side=f.side
               AND (f.pair_no IS NULL OR o.pair_no=f.pair_no)
             JOIN chart_of_accounts a ON a.supplier_id=o.supplier_id AND a.id=o.account_id AND a.account_code LIKE '9%'
-            WHERE f.supplier_id=? AND f.id IN ({$marks}) ORDER BY f.id");
-        $stmt->execute([$supplierId, ...$fundLines]);
+            WHERE f.supplier_id=? AND f.id IN ({in}) ORDER BY f.id", [$supplierId], $fundLines);
         $codes = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $codes[(int) $row['id']][$row['account_code']] = (int) $row['account_id'];
+        foreach ($rows as $row) $codes[(int) $row['id']][$row['account_code']] = (int) $row['account_id'];
         return $codes;
     }
 
@@ -1107,10 +1101,9 @@ final readonly class NonprofitGiftElectionGuard
      */
     private function lockedPeriods(int $supplierId, array $periods): array
     {
-        $marks = implode(',', array_fill(0, count($periods), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT id FROM accounting_periods WHERE supplier_id=? AND id IN ({$marks}) AND status NOT IN ('open','closing')");
-        $stmt->execute([$supplierId, ...$periods]);
-        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+        return array_fill_keys(array_map('intval', J6InBatch::fetchAll($this->db->pdo(),
+            "SELECT id FROM accounting_periods WHERE supplier_id=? AND id IN ({in}) AND status NOT IN ('open','closing')",
+            [$supplierId], $periods, [], PDO::FETCH_COLUMN)), true);
     }
 
     /**

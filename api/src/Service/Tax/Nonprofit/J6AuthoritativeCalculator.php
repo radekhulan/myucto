@@ -905,9 +905,10 @@ final class J6AuthoritativeCalculator
                 'classification' => $base['classification'], 'prior_period_review' => $pool['prior_period_review'] ?? null];
         }
         foreach ($currentRows as $id => $row) {
-            if (!$eligible($row) || !$owned($row) || isset($claimed[$id])) continue;
+            if (!$eligible($row) || isset($claimed[$id])) continue;
+            // Vrácení zdroje vyžaduje posouzení bez ohledu na původ zápisu; zdrojem bez vlastníka účetního toku jen není.
             if ($row['amount_cents'] < 0 && ($hasFunding || $kind === 'revenue')) $this->review('Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování.');
-            if ($row['amount_cents'] <= 0) continue;
+            if ($row['amount_cents'] <= 0 || !$owned($row)) continue;
             $pools[$id] = ['id' => $id, 'members' => [$id], 'amount_cents' => $row['amount_cents'],
                 'deductible_cents' => $row['deductible_cents'] ?? 0, 'classification' => $row['classification']];
         }

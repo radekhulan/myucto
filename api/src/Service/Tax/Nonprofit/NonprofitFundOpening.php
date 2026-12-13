@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6InBatch;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\AccountingRoleProfile;
 use PDO;
@@ -83,12 +84,9 @@ final class NonprofitFundOpening
     public static function carriedLines(Connection $db, int $supplierId, array $lineIds, bool $lock = false): array
     {
         if ($lineIds === []) return [];
-        $marks = implode(',', array_fill(0, count($lineIds), '?'));
-        $stmt = $db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
+        return array_fill_keys(array_map('intval', J6InBatch::fetchAll($db->pdo(), "SELECT l.id FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND e.posted_at IS NOT NULL AND " . self::carriedSql('l', 'e')
-            . ' ORDER BY l.id' . ($lock ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, ...$lineIds]);
-        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+            WHERE l.supplier_id=? AND l.id IN ({in}) AND e.posted_at IS NOT NULL AND " . self::carriedSql('l', 'e')
+            . ' ORDER BY l.id' . ($lock ? ' FOR UPDATE' : ''), [$supplierId], $lineIds, [], PDO::FETCH_COLUMN)), true);
     }
 }

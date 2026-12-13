@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6InBatch;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use PDO;
 
@@ -70,15 +71,14 @@ final readonly class NonprofitFundDecreases
     {
         $receiptLineIds = array_values(array_unique(array_map('intval', $receiptLineIds)));
         if ($receiptLineIds === []) return [];
-        $marks = implode(',', array_fill(0, count($receiptLineIds), '?'));
-        $stmt = $this->db->pdo()->prepare('SELECT d.receipt_line_id, SUM(d.amount_cents) AS amount
+        $rows = J6InBatch::fetchAll($this->db->pdo(), 'SELECT d.receipt_line_id, SUM(d.amount_cents) AS amount
             FROM nonprofit_tax_fund_decreases d ' . self::validJoin() . "
-            WHERE d.supplier_id=? AND d.receipt_line_id IN ({$marks})" . ($exceptPeriod === null ? '' : ' AND d.period_id<>?')
+            WHERE d.supplier_id=? AND d.receipt_line_id IN ({in})" . ($exceptPeriod === null ? '' : ' AND d.period_id<>?')
             . ($withManualReleases ? '' : " AND d.kind='decrease'")
-            . ' AND ' . self::validWhere($supplierId) . ' GROUP BY d.receipt_line_id' . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, ...$receiptLineIds, ...($exceptPeriod === null ? [] : [$exceptPeriod])]);
+            . ' AND ' . self::validWhere($supplierId) . ' GROUP BY d.receipt_line_id' . ($currentRead ? ' FOR UPDATE' : ''),
+            [$supplierId], $receiptLineIds, $exceptPeriod === null ? [] : [$exceptPeriod]);
         $out = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['receipt_line_id']] = (int) $row['amount'];
+        foreach ($rows as $row) $out[(int) $row['receipt_line_id']] = (int) $row['amount'];
         return $out;
     }
 
@@ -103,20 +103,18 @@ final readonly class NonprofitFundDecreases
         $carried = array_keys(NonprofitFundOpening::carriedLines($this->db, $supplierId, $sourceLineIds, $currentRead));
         $out = $this->returned($supplierId, array_values(array_diff($sourceLineIds, $carried)), null, $currentRead, true);
         if ($carried === []) return $out;
-        $marks = implode(',', array_fill(0, count($carried), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT s.id, SUM(d.amount_cents) AS amount
+        $rows = J6InBatch::fetchAll($this->db->pdo(), "SELECT s.id, SUM(d.amount_cents) AS amount
             FROM journal_entry_lines s
             JOIN journal_entries se ON se.supplier_id=s.supplier_id AND se.id=s.entry_id
             JOIN nonprofit_tax_fund_decreases d ON d.supplier_id=s.supplier_id
             JOIN journal_entry_lines r ON r.supplier_id=d.supplier_id AND r.id=d.receipt_line_id AND r.account_id=s.account_id
             JOIN journal_entries re ON re.supplier_id=r.supplier_id AND re.id=r.entry_id AND (r.id=s.id OR re.entry_date<se.entry_date)
             " . self::validJoin() . "
-            WHERE s.supplier_id=? AND s.id IN ({$marks})
+            WHERE s.supplier_id=? AND s.id IN ({in})
                 AND COALESCE(e.entry_date, (SELECT dp.ends_on FROM accounting_periods dp WHERE dp.supplier_id=d.supplier_id AND dp.id=d.period_id))>=se.entry_date
                 AND " . self::validWhere($supplierId)
-            . ' GROUP BY s.id' . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, ...$carried]);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['id']] = (int) $row['amount'];
+            . ' GROUP BY s.id' . ($currentRead ? ' FOR UPDATE' : ''), [$supplierId], $carried);
+        foreach ($rows as $row) $out[(int) $row['id']] = (int) $row['amount'];
         return $out;
     }
 
@@ -148,11 +146,11 @@ final readonly class NonprofitFundDecreases
     {
         $sourceLineIds = array_values(array_unique(array_map('intval', $sourceLineIds)));
         if ($sourceLineIds === []) return [];
-        $marks = implode(',', array_fill(0, count($sourceLineIds), '?'));
-        $stmt = $this->db->pdo()->prepare("WITH src AS (
+        // Výsledek je po zdrojích (debety účtu od vzniku zdroje), dávky zdrojů ho proto nemění.
+        $rows = J6InBatch::fetchAll($this->db->pdo(), "WITH src AS (
                 SELECT s.id, s.account_id, se.entry_date FROM journal_entry_lines s
                 JOIN journal_entries se ON se.supplier_id=s.supplier_id AND se.id=s.entry_id
-                WHERE s.supplier_id=? AND s.id IN ({$marks})
+                WHERE s.supplier_id=? AND s.id IN ({in})
             ), debits AS (
                 SELECT l.account_id, e.entry_date, SUM(l.signed_amount) AS amount
                 FROM journal_entry_lines l
@@ -174,10 +172,9 @@ final readonly class NonprofitFundDecreases
             )
             SELECT src.id, SUM(d.amount) AS amount FROM src
             JOIN debits d ON d.account_id=src.account_id AND d.entry_date>=src.entry_date
-            GROUP BY src.id");
-        $stmt->execute([$supplierId, ...$sourceLineIds, $supplierId]);
+            GROUP BY src.id", [$supplierId], $sourceLineIds, [$supplierId]);
         $out = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        foreach ($rows as $row) {
             $cents = (int) bcmul((string) $row['amount'], '100', 0);
             if ($cents > 0) $out[(int) $row['id']] = $cents;
         }
@@ -195,12 +192,10 @@ final readonly class NonprofitFundDecreases
     {
         $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
         if ($lineIds === []) return [];
-        $marks = implode(',', array_fill(0, count($lineIds), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
+        return array_fill_keys(array_map('intval', J6InBatch::fetchAll($this->db->pdo(), "SELECT l.id FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND NOT (" . self::notReversed($supplierId) . ')' . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, ...$lineIds]);
-        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+            WHERE l.supplier_id=? AND l.id IN ({in}) AND NOT (" . self::notReversed($supplierId) . ')' . ($currentRead ? ' FOR UPDATE' : ''),
+            [$supplierId], $lineIds, [], PDO::FETCH_COLUMN)), true);
     }
 
     /**
@@ -227,12 +222,10 @@ final readonly class NonprofitFundDecreases
     {
         $fundLineIds = array_values(array_unique(array_map('intval', $fundLineIds)));
         if ($fundLineIds === []) return [];
-        $marks = implode(',', array_fill(0, count($fundLineIds), '?'));
-        $stmt = $this->db->pdo()->prepare('SELECT l.id FROM journal_entry_lines l
+        return array_fill_keys(array_map('intval', J6InBatch::fetchAll($this->db->pdo(), 'SELECT l.id FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN (' . $marks . ') AND NOT (' . self::notVoided($supplierId) . ')' . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, ...$fundLineIds]);
-        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+            WHERE l.supplier_id=? AND l.id IN ({in}) AND NOT (' . self::notVoided($supplierId) . ')' . ($currentRead ? ' FOR UPDATE' : ''),
+            [$supplierId], $fundLineIds, [], PDO::FETCH_COLUMN)), true);
     }
 
     /**

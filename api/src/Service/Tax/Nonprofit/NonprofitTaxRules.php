@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit;
 
-use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
-
 final class NonprofitTaxRules
 {
     public const VERSION = 'cz-nonprofit-assessment-2024-2026-v2';
@@ -29,6 +27,14 @@ final class NonprofitTaxRules
      * financování nákladů a jen jejich čerpání z fondu krátí náklad podle § 25 odst. 1 písm. i) ZDP.
      */
     public const FUNDING_SOURCE_TITLES = ['gift', 'public_operating_grant', 'public_investment_grant'];
+    /**
+     * Původ zápisu, jehož výnos má vlastníka původního účetního toku a smí být zdrojem financování nákladů
+     * ({@see fundingSourceOwned()}). Uzávěrkové, otevírací a modulové zápisy mezi nimi nejsou.
+     */
+    public const FUNDING_SOURCE_ENTRY_TYPES = ['manual', 'bank', 'cash', 'invoice', 'purchase_invoice', 'other_item'];
+    /** Chyba výnosu, který zdrojem financování být nesmí ({@see fundingSourceOwned()}); kód i text jsou tytéž jako u potvrzení krytí. */
+    public const FUNDING_SOURCE_INVALID_CODE = 'accounting_cost_coverage_source_invalid';
+    public const FUNDING_SOURCE_INVALID_MESSAGE = 'Tento výnos vyžaduje vlastníka původního účetního toku.';
     /** Rozhodnutí o úbytku fondu (řádek `fund_decrease`), viz {@see fundDecrease()}. */
     public const FUND_DECREASE_TITLES = ['gift_given', 'gift_returned', 'other_use'];
     public const REVENUE_TITLES = ['business', 'other_taxable', 'nonbusiness', 'rent', 'advertising', 'membership', 'gift', 'public_operating_grant', 'public_investment_grant', 'bank_interest', 'svj_service_payment', 'svj_management_payment'];
@@ -164,17 +170,21 @@ final class NonprofitTaxRules
     }
 
     /**
-     * Výnos smí být zdrojem financování nákladů podle původu svého zápisu: stejné pravidlo jako potvrzení krytí
-     * (NativeCostCoverage::ownsIncome()). Zúčtování modulu fondů (`fund_release.mode` = `capital`, zápis `nonprofit_capital`)
-     * zdrojem není: náklad, na který modul čerpá, krátí výpočet podle čerpání (`cost_line_id`), vazba financování by ho
-     * krátila podruhé. Řádek bez uloženého původu zápisu (starší revize) posoudí až potvrzení krytí.
+     * Výnos smí být zdrojem financování nákladů podle původu svého zápisu ({@see FUNDING_SOURCE_ENTRY_TYPES}), a to
+     * stejně jako při potvrzení krytí: potvrzení J6 ověří každého člena fondu příjmů přes NativeCostCoverage::income()
+     * (J6FundingCapacity::assertRevisionCoverage()), které výnos jiného původu odmítne touž chybou. Shodu s ním drží
+     * J6FundGiftReceiptTest::testFundingSourceRuleMatchesCostCoverageConfirmationForEveryEntryOrigin(). Zúčtování modulu
+     * fondů (`fund_release.mode` = `capital`, zápis `nonprofit_capital`) zdrojem není: náklad, na který modul čerpá,
+     * krátí výpočet podle čerpání (`cost_line_id`), vazba financování by ho krátila podruhé. Ruční zúčtování daru
+     * (911/648, zápis `manual`) zdrojem být smí. Řádky nestránkovaného posouzení původ zápisu nenesou a pravidlo je
+     * nekontroluje; i tam je ale vazbu financování odmítne potvrzení krytí.
      */
     public static function fundingSourceOwned(array $row): bool
     {
         $release = $row['fund_release'] ?? null;
         if (is_array($release) && ($release['mode'] ?? null) === 'capital') return false;
         $type = $row['source_type'] ?? null;
-        return !is_string($type) || NativeCostCoverage::ownsIncome($type);
+        return !is_string($type) || in_array($type, self::FUNDING_SOURCE_ENTRY_TYPES, true);
     }
 
     /** Výnos zapojený do financování musí splnit {@see fundingSourceOwned()}; chyba je táž jako při potvrzení krytí. */
@@ -185,7 +195,7 @@ final class NonprofitTaxRules
 
     public static function fundingSourceNotOwned(): never
     {
-        throw new NonprofitTaxAssessmentException(NativeCostCoverage::REJECT_CODE, NativeCostCoverage::INCOME_OWNER_MESSAGE, 409);
+        throw new NonprofitTaxAssessmentException(self::FUNDING_SOURCE_INVALID_CODE, self::FUNDING_SOURCE_INVALID_MESSAGE, 409);
     }
 
     /** {@see COST_RESTRICTING_REGIMES} jako seznam SQL literálů pro pracovní dotazy výpočtu. */
