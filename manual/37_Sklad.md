@@ -645,7 +645,7 @@ a InstatEvo soubor přijalo.
 | Historie vede k zápornému stavu zásob. | Ve starém programu chybí příjem | Doplňte příjem do souboru, nebo zapněte doplnění technických příjemek ([§ 37.4.4](#3744-prevzeti-historie-skladu-z-jineho-programu)) |
 | Pro tento den nebo později už existují zaúčtované skladové pohyby. Zvolte den po posledním takovém pohybu. | Analýzu FIFO nejde spustit k datu, kdy už skladové pohyby existují | Zvolte pozdější datum ([§ 37.12.3.2](#371232-analyza-marze-metodou-fifo)) |
 | Firma už má datum spuštění nastavené. Obnovte stránku. | Analýza FIFO už je zapnutá a její datum ani způsob nejdou měnit | Obnovte stránku, nastavení je platné |
-| Zpětný pohyb by změnil už použité FIFO náklady. Použijte datum posledního pohybu nebo novější datum. | Doklad s datem před zahájením analýzy nebo před posledním sledovaným pohybem karty na skladu | Dejte dokladu datum posledního pohybu nebo novější |
+| Firma oceňuje sklad účetním FIFO, marže prodejů se počítá z něj. | Analýzu marže nejde zapnout u firmy s účetním FIFO | Nic nenastavujte, marži ukazují sestavy z účetního FIFO ([§ 37.12.3.3](#371233-ucetni-oceneni-metodou-fifo)) |
 | Část zásoby z dokladu už byla vydána v režimu FIFO. Nejdřív opravte navazující pohyby. | Storno příjemky, z jejíž vrstvy už se vydávalo | Opravte nebo stornujte navazující výdeje a pak zopakujte storno |
 | Skladový stav nelze spárovat s nákladovými vrstvami FIFO. / Skladový pohyb by vytvořil záporný stav FIFO. | Výdej by převýšil zásobu ve vrstvách FIFO | Zkontrolujte datum a množství dokladu a navazující pohyby. Nesedí-li sklad se skutečností, srovnejte ho inventurou nebo opravnou příjemkou |
 | Doklad před začátkem účetního FIFO by změnil již převzatý počáteční stav. | Od přechodu na účetní FIFO už existují pohyby | Dejte dokladu datum od přechodu ([§ 37.12.3.3](#371233-ucetni-oceneni-metodou-fifo)) |
@@ -1056,9 +1056,12 @@ Pravidla analýzy:
   (převodky v rámci jednoho skladu se nepočítají), zvolte den po posledním takovém
   pohybu.
 - Jednotlivé nové příjmy se sledují od zvoleného data.
-- U karty a skladu, které už FIFO sleduje, aplikace odmítne doklad s datem před
-  zahájením analýzy nebo před datem posledního sledovaného pohybu. Hlásí „Zpětný pohyb by změnil
-  už použité FIFO náklady. Použijte datum posledního pohybu nebo novější datum.“
+- Doklad s datem před posledním sledovaným pohybem karty (i před zahájením analýzy,
+  když už karta vrstvy má) aplikace přijme, stejně jako fakturu se zpětným DUZP, storno
+  starší faktury nebo dobropis. V analýze ho zařadí podle pořadí zaúčtování: zpětný
+  příjem tvoří vrstvu se svým datem, zpětný výdej čerpá nejstarší vrstvy dostupné
+  v okamžiku zaúčtování. Marže dříve zaúčtovaných prodejů se nepřepočítají. Účetní
+  ocenění se tím nemění, vrstvy dál souhlasí se stavem skladu.
 - Storno příjemky, ze které už bylo něco vydáno, aplikace odmítne: „Část zásoby z dokladu
   už byla vydána v režimu FIFO. Nejdřív opravte navazující pohyby.“ Stejně nejde
   stornovat výdej, k němuž už existuje vratka.
@@ -1100,7 +1103,18 @@ metody. Zpětná oprava v otevřeném období přepočítá dotčené pohyby a j
 navazující ocenění.
 
 Účetní FIFO poskytuje náklady pro vyhodnocení prodejů od data přechodu.
-Samostatná analýza marže může pokrýt starší období podle vlastního data zahájení.
+Analýza marže spuštěná dřív zůstane pro období před přechodem. U firmy, která už
+účetní FIFO má, analýzu marže zapnout nejde.
+
+Vratka k dobropisu vrací na sklad nejstarší části původního výdeje (první vrstvy,
+ze kterých se k faktuře vydávalo), ne jeho průměrnou cenu. Stejně postupuje analýza
+marže. Náklad prodeje po dobropisu tak odpovídá novějším vrstvám, které zákazníkovi
+zůstaly. Vratka bez dohledatelného výdeje se ocení odhadem a v rozpisu FIFO je
+označená jako **Odhadovaný náklad**.
+
+U karty s velmi dlouhou historií (desítky tisíc pohybů od data přechodu) trvá
+zaúčtování zpětného dokladu déle, protože aplikace přepočítá celou frontu vrstev
+karty od přechodu.
 Firma s nastaveným účetním FIFO vede skladovou evidenci i podvojné účetnictví.
 
 **Co přechod blokuje.** Ověření vypíše všechny překážky najednou:
@@ -1310,7 +1324,8 @@ samotným vystavením faktury. Má-li faktura řádky z víc skladů, založí s
 výdejka pro každý sklad. Proforma a daňový doklad k platbě skladem nehýbou, čerpá se
 až finální faktura. Storno faktury (interní zrušení) automaticky stornuje i navázanou
 výdejku a **dobropis** zboží vrátí zpátky na sklad **v původní pořizovací ceně**
-výdeje k faktuře, ke které se dobropis vztahuje.
+výdeje k faktuře, ke které se dobropis vztahuje (u váženého průměru jeho cena, u FIFO
+nejstarší části výdeje, viz [§ 37.12.3.3](#371233-ucetni-oceneni-metodou-fifo)).
 
 Datum automatické výdejky nebo vratky odpovídá **DUZP faktury**. Datum vystavení se
 použije jen tehdy, když doklad DUZP nemá. Záporný skladový řádek na běžné faktuře se

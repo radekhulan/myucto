@@ -693,7 +693,7 @@ final class StockDocumentService
             // Zámky všech dotčených stavů (u převodky oba sklady dohromady).
             $pairs = $this->buildPairs($counterType, $counterWh, $counterWhTo, $origLines);
             $warehouseLevels = $this->levels->lockLevels($supplierId, $pairs);
-            $recordsFifo = $this->fifo->prepare($supplierId, $fifoStart, $docDate, $warehouseLevels, reversal: true);
+            $recordsFifo = $this->fifo->prepare($supplierId, $fifoStart, $docDate, $warehouseLevels);
             if ($orig['origin'] === 'serial_assignment'
                 && $this->trackingStock->serialAssignmentWasUsed($supplierId, (int) $origLines[0]['id'])) {
                 throw new StockException('serial_assignment_already_used', 'Přiřazení nelze stornovat, některé sériové číslo už bylo vydáno nebo převedeno.', 409);
@@ -759,7 +759,9 @@ final class StockDocumentService
                 $counterLines[] = ['id' => $counterLineId] + $counterLine;
                 $this->tracking->reverseLine($supplierId, (int) $line['id'], $counterLineId);
                 if ($recordsFifo) {
-                    $this->fifo->reverseLine($supplierId, (int) $line['id']);
+                    $this->fifo->reverseLine($supplierId, (int) $line['id'],
+                        ['doc_type' => $counterType, 'warehouse_id' => $counterWh, 'warehouse_to_id' => $counterWhTo, 'doc_date' => $docDate],
+                        ['id' => $counterLineId] + $counterLine);
                 }
             }
             if ($orig['origin'] === 'serial_assignment') {

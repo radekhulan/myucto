@@ -104,7 +104,7 @@ final class StockFifoServiceTest extends StockTestCase
         self::assertSame(['receipt', 'receipt', 'estimated'], array_column($this->pieces($supplier, $next), 2));
     }
 
-    public function testBackdatingAndConfigurationFailAtomically(): void
+    public function testBackdatingFollowsPostingOrderAndConfigurationFailsAtomically(): void
     {
         $supplier = $this->createSupplier();
         $warehouse = $this->warehouse($supplier);
@@ -115,13 +115,36 @@ final class StockFifoServiceTest extends StockTestCase
         $this->fifo()->configure($supplier, self::START);
         $this->assertStockError('fifo_already_configured', fn () => $this->fifo()->configure($supplier, self::START, openingBasis: 'history'));
         $this->move($supplier, $warehouse, $item, 'issue', '1', '2099-01-16');
-        $draft = $this->documents->create($supplier, [
-            'doc_type' => 'receipt', 'origin' => 'manual', 'warehouse_id' => $warehouse, 'doc_date' => self::START,
-            'description' => 'Zpětný příjem', 'lines' => [['stock_item_id' => $item, 'qty' => '1', 'unit_cost' => '25']],
-        ], $this->userId);
-        $this->assertStockError('fifo_backdate_unsupported', fn () => $this->documents->post($supplier, (int) $draft['id'], $this->userId));
-        self::assertSame('draft', $this->docsRepo->find($supplier, (int) $draft['id'])['status']);
-        self::assertSame(['qtyT' => 1000, 'valueC' => 5000], $this->level($supplier, $warehouse, $item));
+        $backdated = $this->move($supplier, $warehouse, $item, 'receipt', '1', self::START, unitCost: '25');
+        $sale = $this->move($supplier, $warehouse, $item, 'issue', '2', '2099-01-17');
+        self::assertSame([['1000', '5000', 'opening', null], ['1000', '2500', 'receipt', (string) $backdated['lines'][0]['id']]],
+            $this->pieces($supplier, $sale));
+    }
+
+    public function testMovementsBeforeStartKeepLayersInStepWithStock(): void
+    {
+        $supplier = $this->createSupplier();
+        $warehouse = $this->warehouse($supplier);
+        $item = $this->item($supplier, 'FIFO-BEFORE');
+        $this->receiveStock($supplier, $warehouse, $item, '4', 100, '2099-01-10');
+        $early = $this->move($supplier, $warehouse, $item, 'issue', '1', '2099-01-11');
+        $this->fifo()->configure($supplier, self::START);
+        $first = $this->move($supplier, $warehouse, $item, 'issue', '1', '2099-01-16');
+        self::assertSame([['1000', '10000', 'opening', null]], $this->pieces($supplier, $first));
+
+        $late = $this->move($supplier, $warehouse, $item, 'receipt', '2', '2099-01-12', unitCost: '70');
+        $this->documents->reverse($supplier, (int) $early['id'], [], $this->userId);
+        $sale = $this->move($supplier, $warehouse, $item, 'issue', '5', '2099-01-17');
+
+        self::assertSame([
+            ['1000', '10000', 'opening', null],
+            ['2000', '14000', 'receipt', (string) $late['lines'][0]['id']],
+            ['2000', '20000', 'opening', null],
+        ], $this->pieces($supplier, $sale));
+        $open = $this->db->pdo()->prepare('SELECT COALESCE(SUM(remaining_qty_t), 0) FROM stock_fifo_layers WHERE supplier_id = ? AND stock_item_id = ?');
+        $open->execute([$supplier, $item]);
+        self::assertSame(0, (int) $open->fetchColumn());
+        self::assertSame(0, $this->level($supplier, $warehouse, $item)['qtyT']);
     }
 
     public function testCentRemainderIsFullyConsumed(): void

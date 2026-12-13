@@ -8,7 +8,9 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\WarehouseRepository;
+use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockFifoAccountingService;
+use MyInvoice\Service\Stock\StockFifoService;
 use MyInvoice\Service\Stock\StockHistoryImportService;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -75,6 +77,19 @@ final class StockFifoAccountingLockTest extends StockTestCase
         }
 
         self::assertSame(['average' => '210.91', 'fifo' => '200.00'], $results);
+    }
+
+    public function testAnalyticFifoIsRefusedOverAccountingFifo(): void
+    {
+        $company = $this->createSupplier('double_entry');
+        $this->container->get(AccountingPeriodRepository::class)->create($company, 2099, '2099-01-01', '2099-12-31');
+        $this->container->get(StockFifoAccountingService::class)->configure($company, '2099-01-01', $this->userId);
+        try {
+            $this->container->get(StockFifoService::class)->configure($company, '2099-06-01', $this->userId);
+            self::fail('Analytické FIFO nad účetním FIFO se nemá zapnout.');
+        } catch (StockException $error) {
+            self::assertSame('fifo_accounting_configured', $error->errorCode);
+        }
     }
 
     private function otherSessionCanShareLock(int $supplierId): bool
