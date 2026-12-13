@@ -6,7 +6,6 @@ import DocumentListFilterFooter from '@/components/document-list/DocumentListFil
 import DocumentListColumnFilter from '@/components/document-list/DocumentListColumnFilter.vue'
 import DocumentListCellFilter from '@/components/document-list/DocumentListCellFilter.vue'
 import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
-import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
 import DocumentListViewMenu from '@/components/documents/DocumentListViewMenu.vue'
 import { documentWorkQuery, withoutDocumentWorkQuery } from '@/composables/documentAppearancePreferences'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
@@ -53,13 +52,10 @@ import { clientsApi, type Client } from '@/api/clients'
 import { projectsApi, type Project } from '@/api/projects'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import type { SavedFilter } from '@/api/preferences'
-import ColumnPicker from '@/components/ui/ColumnPicker.vue'
-import TableColorsMenu from '@/components/ui/TableColorsMenu.vue'
 import { useTableColors } from '@/composables/useTableColors'
 import { useColumnDrag } from '@/composables/useColumnDrag'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
-import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
 import { useDimensions } from '@/composables/useDimensions'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
@@ -1489,14 +1485,6 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
         <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <button v-if="workTable" type="button" class="max-md:hidden" :class="btnOutline('neutral')" :title="groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly')" @click="toggleGrouping">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-          <span class="max-md:hidden">{{ groupByMonth ? t('invoice.view_continuous') : t('invoice.view_monthly') }}</span><span class="hidden max-md:inline">{{ groupByMonth ? t('invoice.view_continuous_short') : t('invoice.view_monthly') }}</span>
-        </button>
-        <ColumnPicker v-if="workTable" class="max-md:hidden" :ctrl="tbl" :presets="COLUMN_PRESETS" reorderable />
-        <TableColorsMenu v-if="workTable" class="max-md:hidden" :ctrl="tbl" :colors="colors" />
-        <DensityToggle v-if="workTable" class="hidden md:block" :ctrl="tbl" />
-        <DocumentWorkMenu class="max-md:hidden" page="purchase-invoices" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
         <DocumentListViewMenu page="purchase-invoices" :current-mode="workView?.mode" :table-mode="workTable" :ctrl="tbl" :colors="colors"
           :presets="COLUMN_PRESETS" :group-by-month="groupByMonth" @change="workView?.changeMode($event)" @toggle-grouping="toggleGrouping" />
       </template>

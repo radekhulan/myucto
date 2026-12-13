@@ -11,8 +11,18 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }),
 }))
+const media = vi.hoisted(() => ({ desktop: { value: true } }))
+vi.mock('@vueuse/core', async (importOriginal) => {
+  const { ref } = await import('vue')
+  const desktop = ref(true)
+  media.desktop = desktop
+  return { ...(await importOriginal<typeof import('@vueuse/core')>()), useMediaQuery: () => desktop }
+})
 vi.mock('@/composables/useUserPrefs', () => ({ getPagePrefs: () => computed(() => ({ options: { mode: 'table' } })) }))
 
+const setDensity = vi.fn()
+const tableCtrl = (ready = true, density = 'comfortable') =>
+  ({ ready: ref(ready), density: ref(density), setDensity }) as unknown as TablePrefsCtrl
 const columnsOpen = vi.fn()
 const colorsOpen = vi.fn()
 vi.mock('@/components/ui/ColumnPicker.vue', () => ({
@@ -30,6 +40,7 @@ afterEach(() => {
   wrapper = undefined
   document.body.innerHTML = ''
   vi.clearAllMocks()
+  media.desktop.value = true
 })
 
 async function openMenu(props: Record<string, unknown> = {}) {
@@ -37,7 +48,7 @@ async function openMenu(props: Record<string, unknown> = {}) {
     attachTo: document.body,
     props: {
       page: 'invoices', currentMode: 'split', tableMode: true, groupByMonth: true,
-      ctrl: { ready: ref(true) } as unknown as TablePrefsCtrl,
+      ctrl: tableCtrl(),
       colors: {} as TableColorsCtrl,
       ...props,
     },
@@ -60,6 +71,7 @@ describe('DocumentListViewMenu', () => {
     expect(keys).toEqual([
       'document-view-table', 'document-view-split', 'document-view-form',
       'list-view-monthly', 'list-view-continuous',
+      'list-density-comfortable', 'list-density-compact',
       'list-view-columns', 'list-view-colors', 'document-view-settings',
     ])
     expect(item('document-view-split')?.getAttribute('role')).toBe('menuitemradio')
@@ -101,9 +113,23 @@ describe('DocumentListViewMenu', () => {
     wrapper!.unmount()
     wrapper = undefined
 
-    await openMenu({ ctrl: { ready: ref(false) } })
+    await openMenu({ ctrl: tableCtrl(false) })
     expect(item('list-view-colors')?.getAttribute('aria-disabled')).toBe('true')
     item('list-view-colors')!.click()
     expect(colorsOpen).not.toHaveBeenCalled()
+  })
+
+  it('na desktopu přepíná hustotu tabulky, na telefonu ji nenabízí', async () => {
+    await openMenu({ ctrl: tableCtrl(true, 'compact') })
+    expect(item('list-density-compact')?.getAttribute('aria-checked')).toBe('true')
+    item('list-density-comfortable')!.click()
+    expect(setDensity).toHaveBeenCalledWith('comfortable')
+    wrapper!.unmount()
+    wrapper = undefined
+
+    media.desktop.value = false
+    await openMenu()
+    expect(item('list-density-compact')).toBeNull()
+    expect(item('list-view-columns')).not.toBeNull()
   })
 })

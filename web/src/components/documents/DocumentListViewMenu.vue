@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useMediaQuery } from '@vueuse/core'
 import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import TableColorsMenu from '@/components/ui/TableColorsMenu.vue'
@@ -26,6 +27,8 @@ const mode = computed(() => props.currentMode ?? documentWorkMode(prefs.value.op
 const columnPicker = ref<InstanceType<typeof ColumnPicker> | null>(null)
 const colorsMenu = ref<InstanceType<typeof TableColorsMenu> | null>(null)
 const icons = { table: 'table', split: 'splitView', form: 'doc' } as const
+// Hustota mění jen tabulku; na telefonu je seznam v kartách, volba by nic neudělala.
+const desktop = useMediaQuery('(min-width: 768px)')
 
 function setGrouping(byMonth: boolean) {
   if (byMonth !== props.groupByMonth) emit('toggle-grouping')
@@ -46,6 +49,12 @@ const actions = computed<RowAction[]>(() => {
     ...(props.tableMode ? [
       { key: 'list-view-monthly', label: t('invoice.view_monthly'), icon: 'calendar', group: listGroup, checked: props.groupByMonth, run: () => setGrouping(true) },
       { key: 'list-view-continuous', label: t('invoice.view_continuous'), icon: 'list', group: listGroup, checked: !props.groupByMonth, run: () => setGrouping(false) },
+      ...(desktop.value ? [
+        { key: 'list-density-comfortable', label: t('common.density_comfortable'), icon: 'list', group: t('common.density'),
+          checked: props.ctrl.density.value !== 'compact', run: () => props.ctrl.setDensity('comfortable') },
+        { key: 'list-density-compact', label: t('common.density_compact'), icon: 'list', group: t('common.density'),
+          checked: props.ctrl.density.value === 'compact', run: () => props.ctrl.setDensity('compact') },
+      ] satisfies RowAction[] : []),
       { key: 'list-view-columns', label: t('common.columns'), icon: 'columns', run: () => columnPicker.value?.openPopup() },
       { key: 'list-view-colors', label: t('common.item_colors'), icon: 'colorSwatch', disabled: !props.ctrl.ready.value, run: () => colorsMenu.value?.openPopup() },
     ] satisfies RowAction[] : []),
@@ -55,7 +64,7 @@ const actions = computed<RowAction[]>(() => {
 </script>
 
 <template>
-  <div class="relative md:hidden" data-test="document-list-view-menu">
+  <div class="relative" data-test="document-list-view-menu">
     <RowActionsMenu :actions="actions" :inline-count="0" labeled-trigger="splitView" compact-labeled-trigger
       :menu-label="t('common.document_work.mode')" />
     <ColumnPicker v-if="tableMode" ref="columnPicker" :ctrl="ctrl" :presets="presets" reorderable hide-trigger />
