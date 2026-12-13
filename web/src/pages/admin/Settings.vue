@@ -29,7 +29,8 @@ import AccountingFrameworkSettings from '@/components/settings/AccountingFramewo
 import PurchaseApprovalWorkflowSettings from '@/components/settings/PurchaseApprovalWorkflowSettings.vue'
 import TaxOfficeFields from '@/components/settings/TaxOfficeFields.vue'
 import StockFifoSettings from '@/components/settings/StockFifoSettings.vue'
-import type { StockFifoSetting } from '@/api/settings'
+import StockFifoAccountingSettings from '@/components/settings/StockFifoAccountingSettings.vue'
+import type { StockFifoAccountingSetting, StockFifoSetting } from '@/api/settings'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
 
@@ -65,6 +66,7 @@ function syncSupplierStore(s: Supplier) {
     payment_thanks_default_checked: s.payment_thanks_default_checked,
     stock_enabled: s.stock_enabled ?? false,
     stock_fifo_from: s.stock_fifo_from ?? null,
+    stock_fifo_accounting_from: s.stock_fifo_accounting_from ?? null,
     accounting_enabled: s.accounting_enabled ?? true,
     payroll_enabled: !auth.payrollModuleDisabled && s.payroll_enabled === true,
     dimensions_enabled: s.dimensions_enabled ?? false,
@@ -81,6 +83,12 @@ function onStockFifoActivated(setting: StockFifoSetting) {
   if (!supplier.value) return
   Object.assign(supplier.value, setting)
   supplierStore.patchSupplier(supplier.value.id, { stock_fifo_from: setting.stock_fifo_from })
+}
+
+function onStockFifoAccountingActivated(setting: StockFifoAccountingSetting) {
+  if (!supplier.value) return
+  supplier.value.stock_fifo_accounting_from = setting.stock_fifo_accounting_from
+  supplierStore.patchSupplier(supplier.value.id, setting)
 }
 const isDecreeDerived = computed(() => {
   const s = supplier.value
@@ -759,6 +767,10 @@ async function saveSupplier() {
     if (e?.response?.status === 409 && e?.response?.data?.error?.code === 'backfill_required') {
       toast.info(t('activation.error.backfill_required'))
       await router.push({ name: 'accounting-activation' })
+      return
+    }
+    if (e?.response?.data?.error?.code === 'fifo_accounting_mode_locked') {
+      toast.error(t('stock.settings.fifo_accounting.mode_locked'))
       return
     }
     toast.error(e?.response?.data?.error?.message || t('common.error'))
@@ -1643,9 +1655,10 @@ async function confirmTaxRepDelete() {
              s vypnutou nadstavbou nemá co ovlivnit (a přepnutí na podvojné by jen
              tiše naseedovalo osnovu). Ukazuje se proto až po zapnutí. -->
         <div v-if="supplier.accounting_enabled !== false" class="mt-4 pt-4 border-t border-neutral-200 max-w-md">
-          <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.accounting_mode') }}</label>
-          <select v-model="supplier.accounting_mode" :disabled="!auth.hasCommercialFeatures"
-                  class="w-full h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm disabled:opacity-60">
+          <label for="setting-accounting-mode" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.accounting_mode') }}</label>
+          <select id="setting-accounting-mode" v-model="supplier.accounting_mode" :disabled="!auth.hasCommercialFeatures || !!supplier.stock_fifo_accounting_from"
+            :aria-describedby="supplier.stock_fifo_accounting_from ? 'setting-accounting-fifo-lock' : undefined"
+            class="form-select w-full disabled:opacity-60">
             <option value="tax_evidence">{{ t('settings.accounting_mode_tax_evidence') }}</option>
             <!-- Volba se bez licence nabízí zamčená, ne skrytá: právnická osoba
                  jinak nemá jak zjistit, že účetnictví aplikace umí a co pro ně
@@ -1656,6 +1669,9 @@ async function confirmTaxRepDelete() {
             >{{ t('settings.accounting_mode_double_entry') }}</option>
           </select>
           <p class="text-xs text-neutral-500 mt-1">{{ t('settings.accounting_mode_hint') }}</p>
+          <p v-if="supplier.stock_fifo_accounting_from" id="setting-accounting-fifo-lock" class="mt-1 text-xs text-neutral-500">
+            {{ t('stock.settings.fifo_accounting.accounting_lock_hint') }}
+          </p>
           <p v-if="originalAccountingMode === 'tax_evidence' && supplier.accounting_mode === 'double_entry'"
              class="text-xs text-warning-600 mt-1">
             {{ t('settings.accounting_mode_switch_backfill_hint') }}
@@ -1709,11 +1725,16 @@ async function confirmTaxRepDelete() {
           {{ t('stock.settings.enable_label') }}
         </h2>
         <div class="space-y-3" :class="auth.hasCommercialFeatures ? '' : 'opacity-60'">
-          <label class="flex items-start gap-2" :class="auth.hasCommercialFeatures ? 'cursor-pointer' : 'cursor-not-allowed'">
-            <input v-model="supplier.stock_enabled" type="checkbox" :disabled="!auth.hasCommercialFeatures" class="mt-0.5 rounded border-neutral-300 text-primary-600" />
+          <label class="flex items-start gap-2" :class="auth.hasCommercialFeatures && !supplier.stock_fifo_accounting_from ? 'cursor-pointer' : 'cursor-not-allowed'">
+            <input v-model="supplier.stock_enabled" type="checkbox" :disabled="!auth.hasCommercialFeatures || !!supplier.stock_fifo_accounting_from"
+              :aria-describedby="supplier.stock_fifo_accounting_from ? 'setting-stock-fifo-lock' : undefined"
+              class="mt-0.5 rounded border-neutral-300 text-primary-600" />
             <span>
               <span class="font-medium">{{ t('stock.settings.enable_label') }}</span>
               <p class="text-xs text-neutral-500 mt-0.5">{{ t('stock.settings.enable_hint') }}</p>
+              <p v-if="supplier.stock_fifo_accounting_from" id="setting-stock-fifo-lock" class="mt-0.5 text-xs text-neutral-500">
+                {{ t('stock.settings.fifo_accounting.stock_lock_hint') }}
+              </p>
             </span>
           </label>
           <label v-if="supplier.stock_enabled" class="flex items-start gap-2 cursor-pointer ml-6">
@@ -1736,6 +1757,13 @@ async function confirmTaxRepDelete() {
             :saved-opening-basis="supplier.stock_fifo_opening_basis ?? null" :stock-saved="savedStockEnabled"
             :can-activate="auth.hasCommercialFeatures && !auth.isClientRole && auth.canWrite('stock') && auth.canWrite('settings.company.write')"
             @activated="onStockFifoActivated" />
+          <StockFifoAccountingSettings
+            v-if="supplier.stock_enabled && (supplier.stock_fifo_accounting_from || (originalAccountingMode === 'double_entry' && supplier.accounting_enabled !== false))"
+            :key="`fifo-accounting-${supplier.id}`" class="sm:ml-6"
+            :supplier-id="supplier.id" :effective-from="supplier.stock_fifo_accounting_from ?? null" :stock-saved="savedStockEnabled"
+            :fiscal-year-start-month="supplier.fiscal_year_start_month"
+            :can-activate="auth.hasCommercialFeatures && !auth.isClientRole && auth.canWrite('stock') && auth.canWrite('accounting') && auth.canWrite('settings.company.write')"
+            @activated="onStockFifoAccountingActivated" />
         </div>
       </section>
 

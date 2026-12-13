@@ -56,6 +56,7 @@ import AssetReserve504 from '@/components/accounting/AssetReserve504.vue'
 import LegalProvisions504 from '@/components/accounting/LegalProvisions504.vue'
 import FxRevaluation504 from '@/components/accounting/FxRevaluation504.vue'
 import FxBalanceDayRateNotice from '@/components/accounting/FxBalanceDayRateNotice.vue'
+import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -1909,7 +1910,10 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
             <template v-if="stockTotals">
               <!-- Konečný stav zásob k rozvahovému dni -->
               <div class="overflow-x-auto">
-                <h3 class="text-sm font-medium text-neutral-700 mb-2">{{ t('accounting.closing.stock.closing_title') }}</h3>
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-medium text-neutral-700">{{ t('accounting.closing.stock.closing_title') }}</h3>
+                  <StockValuationMethodBadge v-if="stockPayload?.valuation_method" :valuation-method="stockPayload.valuation_method" />
+                </div>
                 <table class="w-full text-sm">
                   <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
                     <tr>

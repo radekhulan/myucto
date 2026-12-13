@@ -58,6 +58,7 @@ final class StockValuationJobService
             $versions = $this->snapshots->versions($supplierId, $warehouseId !== null ? [$warehouseId] : null);
             $this->warehouses->lockForStockOperation($supplierId, array_keys($versions));
             $versions = $this->snapshots->versions($supplierId, array_keys($versions));
+            $method = StockValuationMethod::forSupplier($pdo, $supplierId, $date);
             $takeId = (int) ($filters['stock_take_id'] ?? 0);
             $locationId = $takeId > 0 ? ($filters['location_id'] ?? null) : null;
             if ($takeId === 0) {
@@ -72,6 +73,7 @@ final class StockValuationJobService
                     if (($input['warehouse_id'] ?? null) === $warehouseId
                         && ($input['category'] ?? null) === $categoryInput
                         && ($input['stock_take_id'] ?? null) === null
+                        && ($input['valuation_method'] ?? StockValuationMethod::forDates(null, $date)) === $method
                         && ($input['source_versions'] ?? null) === $versions) {
                         $result = $this->jobs->find($supplierId, (int) $candidate['id']);
                         if ($own) {
@@ -84,7 +86,7 @@ final class StockValuationJobService
             $input = [
                 'date' => $date, 'warehouse_id' => $warehouseId, 'source_versions' => $versions,
                 'stock_take_id' => $takeId > 0 ? $takeId : null,
-            ];
+            ] + StockValuationMethod::field($method);
             if ($categoryInput !== null) {
                 $input['category'] = $categoryInput;
             }
@@ -320,7 +322,8 @@ final class StockValuationJobService
         }
         $out = ['job_id' => $jobId, 'date' => $job['input']['date'], 'items' => $items,
             'source_versions' => $versions, 'totals' => ['count' => (int) $totals['count'], 'value_total' => (string) $totals['value_total']],
-            'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $totals['count'], 'pages' => (int) ceil((int) $totals['count'] / $limit)]];
+            'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $totals['count'], 'pages' => (int) ceil((int) $totals['count'] / $limit)]]
+            + StockValuationMethod::field($job['input']['valuation_method'] ?? StockValuationMethod::forDates(null, $job['input']['date']));
         if (isset($job['input']['category'])) {
             $out['category'] = array_intersect_key($job['input']['category'], ['id' => true, 'code' => true, 'name' => true]);
         }
@@ -353,6 +356,11 @@ final class StockValuationJobService
             throw new StockException('stock_valuation_not_ready', 'Ocenění dosud není dokončeno.', 409);
         }
         $versions = $job['input']['source_versions'];
+        $date = $job['input']['date'];
+        $method = $job['input']['valuation_method'] ?? StockValuationMethod::forDates(null, $date);
+        if ($method !== StockValuationMethod::forSupplier($this->db->pdo(), $supplierId, $date)) {
+            throw new StockException('stock_valuation_stale', 'Ocenění vychází ze starší metody ocenění skladu.', 409);
+        }
         if ($this->snapshots->versions($supplierId, array_map('intval', array_keys($versions))) != $versions) {
             throw new StockException('stock_valuation_stale', 'Ocenění vychází ze staršího stavu skladu.', 409);
         }

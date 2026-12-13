@@ -8,16 +8,18 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 const m = vi.hoisted(() => ({
   getDocument: vi.fn(),
   updateDocument: vi.fn(),
+  updateDocumentLandedCosts: vi.fn(),
   postDocument: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
 vi.mock('@/api/stock', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/stock')>(),
-  stockApi: new Proxy({ getDocument: m.getDocument, updateDocument: m.updateDocument, postDocument: m.postDocument } as Record<string, unknown>, {
+  stockApi: new Proxy({ getDocument: m.getDocument, updateDocument: m.updateDocument, updateDocumentLandedCosts: m.updateDocumentLandedCosts, postDocument: m.postDocument } as Record<string, unknown>, {
     get: (target, key: string) => (key in target ? target[key] : vi.fn().mockResolvedValue([])),
   }),
 }))
+vi.mock('@/api/codebooks', () => ({ codebooksApi: { units: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
 vi.mock('vue-i18n', async importOriginal => ({
@@ -205,6 +207,84 @@ describe('DocumentEditor: vedlejší náklady', () => {
     const payload = m.updateDocument.mock.calls[0][1]
     expect(payload.landed_costs).toBeUndefined()
     expect(payload.lines[0].extra_cost).toBe('50.00')
+    wrapper.unmount()
+  })
+})
+
+describe('DocumentEditor: následné náklady zaúčtované příjemky', () => {
+  const stored = { id: 9, description: 'Clo', amount: '40.00', allocation: 'by_qty', purchase_invoice_id: 4, purchase_invoice_item_id: 41 }
+  const receipt = {
+    id: 8, status: 'posted', doc_type: 'receipt', warehouse_id: 3, warehouse_to_id: null,
+    doc_date: '2026-11-04', doc_number: 'PŘ-8', description: 'Ruční příjem', partner_name: null,
+    landed_costs_revision: 0, can_update_landed_costs: true, landed_costs: [stored],
+    lines: [{ stock_item_id: 7, qty: '1', unit_cost: '100', extra_cost: '40.00', sku: 'M1', name: 'Motorka', unit: 'ks', tracking_mode: 'none', tracking_allocations: [] }],
+  }
+  async function mountPosted() {
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/stock/documents/:id', component: { render: () => null } },
+      { path: '/stock/documents', component: { render: () => null } },
+      { path: '/stock/items/:id', component: { render: () => null } },
+      { path: '/purchase-invoices/:id', component: { render: () => null } },
+    ] })
+    await router.push('/stock/documents/8')
+    const wrapper = mount(DocumentEditor, { global: {
+      plugins: [router], stubs: { ActionBar: true, DateInput: true, SearchableSelect: true, RouterLink: false },
+      directives: { 'select-on-focus': {} },
+    } })
+    await flushPromises()
+    await vi.waitFor(() => expect(wrapper.get('[data-test="stock-landed-costs"]').text()).toContain('Clo'))
+    return wrapper
+  }
+
+  it('uloží pouze změnu rozpisu a předá přesnou revizi z detailu', async () => {
+    const updated = { ...receipt, landed_costs_revision: 1, landed_costs: [{ ...stored, amount: '55.00' }] }
+    m.getDocument.mockReset().mockResolvedValueOnce(receipt).mockResolvedValue(updated)
+    m.updateDocumentLandedCosts.mockResolvedValue(updated)
+    const wrapper = await mountPosted()
+    const section = wrapper.get('[data-test="stock-landed-costs"]')
+    expect(section.text()).toContain('Clo')
+    expect(section.find('input').exists()).toBe(false)
+    await section.get('[data-test="stock-edit-posted-landed-costs"]').trigger('click')
+    expect(section.get('select').classes()).toContain('form-select')
+    await section.get('input[type="number"]').setValue('55')
+    await section.get('[data-test="stock-save-posted-landed-costs"]').trigger('click')
+    await flushPromises()
+    expect(m.updateDocumentLandedCosts).toHaveBeenCalledExactlyOnceWith(8, [
+      { description: 'Clo', amount: 55, allocation: 'by_qty', purchase_invoice_id: 4, purchase_invoice_item_id: 41 },
+    ], 0)
+    expect(m.updateDocument).not.toHaveBeenCalled()
+    expect(m.postDocument).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="stock-landed-costs"]').find('input').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('konflikt revizí nechá rozepsanou změnu a po zrušení načte novou revizi', async () => {
+    m.getDocument.mockReset().mockResolvedValueOnce(receipt).mockResolvedValue({ ...receipt, landed_costs_revision: 1 })
+    m.updateDocumentLandedCosts.mockRejectedValue({
+      response: { data: { error: { code: 'stock.error.stock_document_changed', message: 'Doklad se mezitím změnil' } } },
+    })
+    const wrapper = await mountPosted()
+    const section = wrapper.get('[data-test="stock-landed-costs"]')
+    await section.get('[data-test="stock-edit-posted-landed-costs"]').trigger('click')
+    await section.get('input[type="number"]').setValue('55')
+    await section.get('[data-test="stock-save-posted-landed-costs"]').trigger('click')
+    await flushPromises()
+    expect(section.get('[role="alert"]').text()).toBe('Doklad se mezitím změnil')
+    expect(section.get<HTMLInputElement>('input[type="number"]').element.value).toBe('55')
+    await section.get('[data-test="stock-cancel-posted-landed-costs"]').trigger('click')
+    await flushPromises()
+    expect(m.getDocument).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-test="stock-landed-costs"]').find('input').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('bez oprávnění zobrazí rozpis pouze ke čtení', async () => {
+    m.getDocument.mockReset().mockResolvedValue({ ...receipt, can_update_landed_costs: false })
+    const wrapper = await mountPosted()
+    const section = wrapper.get('[data-test="stock-landed-costs"]')
+    expect(section.text()).toContain('Clo')
+    expect(section.find('[data-test="stock-edit-posted-landed-costs"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="stock-landed-costs"]').find('input').exists()).toBe(false)
     wrapper.unmount()
   })
 })

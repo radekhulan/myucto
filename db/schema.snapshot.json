@@ -1333,7 +1333,9 @@
         "2427_scheduled_journal_pair_conversion.sql",
         "2428_myeet_company_license.sql",
         "2429_ai_default_model_inheritance.sql",
-        "2430_stock_fifo_margin.sql"
+        "2430_stock_fifo_margin.sql",
+        "2431_stock_fifo_accounting.sql",
+        "2432_stock_fifo_book_landed_revision.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -27695,6 +27697,8 @@
                 "doc_date": "date NULL DEFAULT NULL",
                 "document_id": "bigint(20) unsigned NOT NULL",
                 "extra_cost": "decimal(15,2) NOT NULL DEFAULT 0.00",
+                "fifo_book_receipt_cost": "decimal(15,2) NULL DEFAULT NULL",
+                "fifo_return_issue_line_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "fill_intrastat": "tinyint(1) NOT NULL DEFAULT 0",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "invoice_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -27755,10 +27759,12 @@
                 "doc_date": "date NOT NULL",
                 "doc_number": "varchar(30) NULL DEFAULT NULL",
                 "doc_type": "enum('receipt','issue','transfer') NOT NULL",
+                "fifo_assembly_issue_document_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "history_import_job_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "landed_costs_revision": "int(10) unsigned NOT NULL DEFAULT 0",
                 "origin": "enum('manual','invoice','credit_note','purchase_invoice','inventory','purchase_order','serial_assignment') NOT NULL DEFAULT 'manual'",
                 "partner_name": "varchar(255) NULL DEFAULT NULL",
                 "purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -27783,6 +27789,7 @@
                 "idx_sd_supplier_status": "BTREE (supplier_id, status, doc_date)",
                 "idx_sd_supplier_updated": "BTREE (supplier_id, updated_at)",
                 "idx_sd_warehouse_date": "BTREE (warehouse_id, doc_date)",
+                "ix_sd_fifo_assembly_issue": "BTREE (supplier_id, fifo_assembly_issue_document_id)",
                 "uq_sd_supplier_id": "UNIQUE BTREE (supplier_id, id)",
                 "uq_sd_supplier_number": "UNIQUE BTREE (supplier_id, doc_number)"
             },
@@ -27823,6 +27830,29 @@
                 "fk_sft_vat": "(vat_rate_id) -> vat_rates (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
+        },
+        "stock_fifo_book_allocations": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "allocation_no": "int(10) unsigned NOT NULL",
+                "basis": "enum('receipt','opening','estimated') NOT NULL",
+                "quantity_t": "bigint(20) unsigned NOT NULL",
+                "source_line_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "stock_document_line_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "value_c": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, stock_document_line_id, allocation_no)"
+            },
+            "foreign_keys": {
+                "fk_fifo_book_alloc_line": "(supplier_id, stock_document_line_id) -> stock_document_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_fifo_book_alloc_qty": "`quantity_t` > 0"
+            }
         },
         "stock_fifo_layers": {
             "type": "BASE TABLE",
@@ -29648,6 +29678,7 @@
                 "simplified_number_format": "varchar(60) NULL DEFAULT NULL",
                 "stock_auto_issue": "tinyint(1) NOT NULL DEFAULT 1",
                 "stock_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "stock_fifo_accounting_from": "date NULL DEFAULT NULL",
                 "stock_fifo_from": "date NULL DEFAULT NULL",
                 "stock_fifo_opening_basis": "enum('book','history') NOT NULL DEFAULT 'book'",
                 "stock_history_locked_until": "date NULL DEFAULT NULL",

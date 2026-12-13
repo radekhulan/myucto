@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Stock;
+
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\ActivityLogger;
+use PDO;
+
+final class StockFifoAccountingService
+{
+    public function __construct(
+        private readonly Connection $db,
+        private readonly StockFifoBookValuation $book,
+        private readonly ActivityLogger $audit,
+    ) {}
+
+    public function preview(int $supplierId, string $effectiveFrom): array
+    {
+        self::assertDate($effectiveFrom);
+        $pdo = $this->db->pdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $pdo->beginTransaction();
+        }
+        try {
+            $result = $this->assess($supplierId, $effectiveFrom, $this->supplier($supplierId));
+            if ($result['can_activate']) {
+                try {
+                    $result += $this->book->comparison($supplierId, $effectiveFrom);
+                } catch (StockException $error) {
+                    if ($error->httpStatus >= 500) throw $error;
+                    $result['can_activate'] = false;
+                    $result['blockers'][] = ['code' => 'replay_conflict', 'count' => 1, 'reason' => $error->errorCode];
+                }
+            }
+            if ($own) $pdo->commit();
+            return $result;
+        } catch (\Throwable $error) {
+            if ($own && $pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+    }
+
+    public function configure(int $supplierId, string $effectiveFrom, ?int $actorId): array
+    {
+        self::assertDate($effectiveFrom);
+        $pdo = $this->db->pdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+            $pdo->beginTransaction();
+        }
+        try {
+            $this->lockBookPeriods($supplierId, $effectiveFrom);
+            $supplier = $this->supplier($supplierId, ' FOR UPDATE');
+            $assessment = $this->assess($supplierId, $effectiveFrom, $supplier);
+            if ($supplier['stock_fifo_accounting_from'] === $effectiveFrom) {
+                if ($own) $pdo->commit();
+                return $assessment;
+            }
+            if (!$assessment['can_activate']) {
+                throw new StockException('fifo_accounting_blocked', 'Účetní FIFO v tomto období nelze zapnout.', 409, ['blockers' => $assessment['blockers']]);
+            }
+            $this->book->revalue($supplierId, $effectiveFrom, $effectiveFrom);
+            $pdo->prepare('UPDATE supplier SET stock_fifo_accounting_from = ? WHERE id = ?')->execute([$effectiveFrom, $supplierId]);
+            if ($actorId !== null) {
+                $this->audit->log('stock.fifo_accounting_configured', $actorId, 'supplier', $supplierId, [
+                    'effective_from' => $effectiveFrom,
+                    'opening_value_czk' => $assessment['opening_value_czk'],
+                    'opening_items' => $assessment['opening_items'],
+                ], supplierId: $supplierId);
+            }
+            if ($own) $pdo->commit();
+            $assessment['stock_fifo_accounting_from'] = $effectiveFrom;
+            $assessment['can_activate'] = false;
+            return $assessment;
+        } catch (\Throwable $error) {
+            if ($own && $pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+    }
+
+    public function logLandedCostChange(int $supplierId, int $documentId, ?int $actorId, int $costCount): void
+    {
+        if ($actorId !== null) {
+            $this->audit->log('stock.fifo_landed_costs_updated', $actorId, 'stock_document', $documentId,
+                ['cost_count' => $costCount], supplierId: $supplierId);
+        }
+    }
+
+    /** @return ?string Start of the accounting valuation used by this movement. */
+    public function lockForMovement(int $supplierId, string $date): ?string
+    {
+        if (!$this->db->pdo()->inTransaction()) {
+            throw new \LogicException('Účetní ocenění vyžaduje transakci.');
+        }
+        $known = $this->supplier($supplierId)['stock_fifo_accounting_from'];
+        if ($known === null) {
+            $current = $this->supplier($supplierId, ' LOCK IN SHARE MODE')['stock_fifo_accounting_from'];
+            if ($current !== null) {
+                throw new StockException('fifo_accounting_retry', 'Během pohybu se změnila metoda ocenění. Zopakujte operaci.', 409);
+            }
+            return null;
+        }
+        $this->lockBookPeriods($supplierId, $date);
+        $start = $this->supplier($supplierId, ' FOR UPDATE')['stock_fifo_accounting_from'];
+        if ($date < $start) {
+            if ($this->book->hasMovementsFrom($supplierId, $start)) {
+                throw new StockException('fifo_accounting_opening_locked', 'Doklad před začátkem účetního FIFO by změnil již převzatý počáteční stav.', 409);
+            }
+            return null;
+        }
+        $period = $this->db->pdo()->prepare("SELECT id FROM accounting_periods WHERE supplier_id = ?
+            AND ? BETWEEN starts_on AND ends_on AND status = 'open' AND approved_at IS NULL LIMIT 1 LOCK IN SHARE MODE");
+        $period->execute([$supplierId, $date]);
+        if ($period->fetchColumn() === false) {
+            throw new StockException('stock_recompute_locked_period', 'Pro pohyb oceněný účetním FIFO je potřeba otevřené účetní období.', 409);
+        }
+        return $start;
+    }
+
+    private function assess(int $supplierId, string $date, array $supplier): array
+    {
+        $blockers = [];
+        $active = $supplier['stock_fifo_accounting_from'];
+        if ($active !== null && $active !== $date) {
+            $blockers[] = ['code' => 'already_configured', 'count' => 1];
+        }
+        if (empty($supplier['stock_enabled']) || empty($supplier['accounting_enabled'])
+            || $supplier['accounting_mode'] !== 'double_entry' || $supplier['stock_method'] !== 'B') {
+            $blockers[] = ['code' => 'stock_accounting_required', 'count' => 1];
+        }
+        $pdo = $this->db->pdo();
+        $period = $pdo->prepare('SELECT status, approved_at FROM accounting_periods WHERE supplier_id = ? AND starts_on = ?');
+        $period->execute([$supplierId, $date]);
+        $periodRow = $period->fetch(PDO::FETCH_ASSOC);
+        if ($periodRow === false || $periodRow['status'] !== 'open' || $periodRow['approved_at'] !== null) {
+            $blockers[] = ['code' => 'period_start_required', 'count' => 1];
+        }
+        $closed = $pdo->prepare("SELECT COUNT(*) FROM accounting_periods
+            WHERE supplier_id = ? AND ends_on >= ? AND (status <> 'open' OR approved_at IS NOT NULL)");
+        $closed->execute([$supplierId, $date]);
+        if ($count = (int) $closed->fetchColumn()) {
+            $blockers[] = ['code' => 'closed_periods', 'count' => $count];
+        }
+        $import = $pdo->prepare("SELECT COUNT(*) FROM catalog_jobs WHERE supplier_id = ? AND status IN ('queued','running') AND kind IN (?, ?)");
+        $import->execute([$supplierId, StockHistoryImportService::APPLY_KIND, StockHistoryImportService::ROLLBACK_KIND]);
+        if ($import->fetchColumn() || ($supplier['stock_history_locked_until'] !== null && $supplier['stock_history_locked_until'] >= $date)) {
+            $blockers[] = ['code' => 'stock_history_locked', 'count' => 1];
+        }
+        $opening = $this->book->opening($supplierId, $date);
+        $broken = array_filter($opening, static fn (array $row): bool => $row['quantity_t'] < 0 || $row['value_c'] < 0
+            || ($row['quantity_t'] === 0 && $row['value_c'] !== 0));
+        if ($broken !== []) {
+            $blockers[] = ['code' => 'opening_inconsistent', 'count' => count($broken)];
+        }
+        return [
+            'stock_fifo_accounting_from' => $active,
+            'effective_from' => $date,
+            'can_activate' => $active === null && $blockers === [],
+            'blockers' => $blockers,
+            'opening_value_czk' => StockValuation::cToDecimal(array_sum(array_column($opening, 'value_c'))),
+            'opening_items' => count(array_unique(array_column(array_filter($opening, static fn (array $row): bool => $row['quantity_t'] !== 0), 'stock_item_id'))),
+        ];
+    }
+
+    public function lockBookPeriods(int $supplierId, string $from): void
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id FROM accounting_periods
+            WHERE supplier_id = ? AND ends_on >= ? ORDER BY starts_on, id LOCK IN SHARE MODE');
+        $stmt->execute([$supplierId, $from]);
+        $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    private function supplier(int $supplierId, string $lock = ''): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT stock_fifo_accounting_from, stock_enabled, accounting_enabled, accounting_mode, stock_method,
+                stock_history_locked_until FROM supplier WHERE id = ?' . $lock);
+        $stmt->execute([$supplierId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: throw new StockException('supplier_not_found', 'Firma nenalezena.', 404);
+    }
+
+    private static function assertDate(string $date): void
+    {
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date || $date < '1900-01-01') {
+            throw new StockException('fifo_accounting_invalid_date', 'Zadejte platné datum zahájení účetního FIFO.', 422);
+        }
+    }
+}

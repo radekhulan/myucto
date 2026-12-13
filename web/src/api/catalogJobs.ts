@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { StockValueTrendReport } from './stock'
+import type { StockValuationMethod, StockValueTrendReport } from './stock'
 
 export type CatalogJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
 
@@ -52,6 +52,7 @@ export interface ValuationJobResult {
   totals: { value_total: string; count: number }
   pagination: { page: number; limit: number; total: number; pages: number }
   source_versions: Record<string, number>
+  valuation_method?: StockValuationMethod
   category_groups?: ValuationCategoryGroups
   /** Jen ocenění omezené na kategorii (včetně podkategorií), název z doby výpočtu. */
   category?: { id: number; code: string; name: string }

@@ -4,11 +4,12 @@ import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   stockApi, type StockDocument, type StockDocType, type StockDocumentPayload, type Warehouse,
-  type StockItemSearchResult, type LandedCostAllocation, type StockTrackingMode,
+  type StockItemSearchResult, type LandedCostAllocation, type StockTrackingMode, type StockReceiptLandedCost,
   type TrackingAllocationInput, type WarehouseLocation,
 } from '@/api/stock'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { useDemoMode } from '@/composables/useDemoMode'
 import { formatMoney, formatUnitPrice, statusBadgeClass, statusLabel } from '@/composables/useFormat'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -28,6 +29,7 @@ import {
 const { t } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
+const { blockDemoMutation } = useDemoMode()
 const route = useRoute()
 const router = useRouter()
 
@@ -89,6 +91,9 @@ const locations = ref<WarehouseLocation[]>([])
 interface LandedCostRow { description: string; amount: string | number; allocation: LandedCostAllocation; purchase_invoice_id?: number; purchase_invoice_item_id?: number }
 const maxLandedCostAmount = 999_999_999_999.99
 const landedCosts = ref<LandedCostRow[]>([])
+const editingPostedCosts = ref(false)
+const savingPostedCosts = ref(false)
+const postedCostsError = ref('')
 // Příjemka s uloženými náklady (z přijaté faktury nebo objednávky): server rozpouští jen je
 // a extra_cost z řádků nebere, proto se přidaný náklad posílá do jejich seznamu.
 const hasStoredLandedCosts = computed(() => (doc.value?.landed_costs?.length ?? 0) > 0)
@@ -142,6 +147,9 @@ const isImported = computed(() => !!doc.value?.history_import_job_id)
 const readOnly = computed(() => isPosted.value || isReversed.value)
 const isTransfer = computed(() => form.doc_type === 'transfer')
 const isReceipt = computed(() => form.doc_type === 'receipt')
+const canEditPostedCosts = computed(() => isPosted.value && doc.value?.id === docId.value
+  && doc.value?.can_update_landed_costs === true && typeof doc.value.landed_costs_revision === 'number' && auth.canWrite('stock.documents.write') && auth.canWrite('accounting'))
+const landedCostFieldsEditable = computed(() => !readOnly.value || (editingPostedCosts.value && canEditPostedCosts.value))
 const isLocationTransfer = computed(() => isTransfer.value && form.warehouse_id !== null && form.warehouse_id === form.warehouse_to_id)
 const locationById = computed(() => new Map(locations.value.map(location => [location.id, {
   value: location.id, label: `${location.code} - ${location.name}`, warehouseId: location.warehouse_id, active: location.is_active,
@@ -412,6 +420,46 @@ function landedCostRows(d: StockDocument): LandedCostRow[] {
   }))
 }
 
+function landedCostPayload(): StockReceiptLandedCost[] {
+  return landedCosts.value.map(cost => ({ ...cost, amount: Number(cost.amount) }))
+}
+
+function openPostedCosts() {
+  if (!canEditPostedCosts.value || !doc.value || blockDemoMutation()) return
+  landedCosts.value = landedCostRows(doc.value)
+  postedCostsError.value = ''
+  editingPostedCosts.value = true
+}
+
+async function closePostedCosts() {
+  if (savingPostedCosts.value || !doc.value) return
+  landedCosts.value = landedCostRows(doc.value)
+  postedCostsError.value = ''
+  editingPostedCosts.value = false
+  await loadDocument()
+}
+
+async function savePostedCosts() {
+  const receipt = doc.value
+  if (!receipt || receipt.landed_costs_revision === undefined || !canEditPostedCosts.value || !editingPostedCosts.value || savingPostedCosts.value || blockDemoMutation()) return
+  postedCostsError.value = landedCostValidationError()
+  if (postedCostsError.value) return
+  savingPostedCosts.value = true
+  try {
+    const saved = await stockApi.updateDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision)
+    if (docId.value !== receipt.id) return
+    doc.value = saved
+    landedCosts.value = landedCostRows(saved)
+    editingPostedCosts.value = false
+    await loadDocument()
+    toast.success(t('common.saved'))
+  } catch (reason) {
+    if (docId.value === receipt.id) postedCostsError.value = mapError(reason)
+  } finally {
+    savingPostedCosts.value = false
+  }
+}
+
 async function loadDocument() {
   if (!docId.value) return
   loading.value = true
@@ -501,7 +549,7 @@ function buildPayload(rows: LineRow[]): StockDocumentPayload {
     purchase_invoice_id: doc.value?.purchase_invoice_id ?? undefined,
     stock_take_id: doc.value?.stock_take_id ?? undefined,
     landed_costs: isReceipt.value && hasStoredLandedCosts.value
-      ? landedCosts.value.map(c => ({ ...c, amount: Number(c.amount) }))
+      ? landedCostPayload()
       : undefined,
     lines: rows.map((l, i) => {
       const manualExtraH = isReceipt.value && l.extra_cost ? Math.round(Number(l.extra_cost) * 100) : 0
@@ -550,20 +598,21 @@ function validate(): boolean {
   if (lines.value.some(l => l.stock_item_id != null && quantityTooPrecise(l.qty, l.unit))) {
     error.value = t('stock.error.quantity_decimals'); return false
   }
-  if (isReceipt.value) {
-    for (const [index, cost] of landedCosts.value.entries()) {
-      const amount = Number(cost.amount)
-      if (!(amount >= 0.01 && amount <= maxLandedCostAmount)) {
-        error.value = t('stock.documents.landed_cost_invalid_amount', { row: index + 1 })
-        return false
-      }
-      if ([...cost.description].length > 255) {
-        error.value = t('stock.documents.landed_cost_invalid_description', { row: index + 1 })
-        return false
-      }
+  if (isReceipt.value) error.value = landedCostValidationError()
+  return !error.value
+}
+
+function landedCostValidationError(): string {
+  for (const [index, cost] of landedCosts.value.entries()) {
+    const amount = Number(cost.amount)
+    if (!(amount >= 0.01 && amount <= maxLandedCostAmount)) {
+      return t('stock.documents.landed_cost_invalid_amount', { row: index + 1 })
+    }
+    if ([...cost.description].length > 255) {
+      return t('stock.documents.landed_cost_invalid_description', { row: index + 1 })
     }
   }
-  return true
+  return ''
 }
 
 async function saveDocument(): Promise<number> {
@@ -948,33 +997,71 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Vedlejší pořizovací náklady — jen příjemka, jen draft -->
-      <div v-if="isReceipt && !readOnly" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
-        <div class="px-5 py-3 border-b border-neutral-200 flex items-center justify-between">
-          <div>
+      <section v-if="isReceipt && (!readOnly || canEditPostedCosts || hasStoredLandedCosts)"
+        class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4" data-test="stock-landed-costs">
+        <div class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
             <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.documents.landed_costs_title') }}</h3>
-            <p class="text-xs text-neutral-400 mt-0.5">{{ t('stock.documents.landed_costs_hint') }}</p>
+            <p v-if="landedCostFieldsEditable" class="text-xs text-neutral-500 mt-0.5">
+              {{ t(readOnly ? 'stock.documents.posted_landed_costs_hint' : 'stock.documents.landed_costs_hint') }}
+            </p>
           </div>
-          <button type="button" @click="addLandedCost" :class="btnOutline('primary')">
+          <button v-if="landedCostFieldsEditable" type="button" @click="addLandedCost" :disabled="savingPostedCosts" :class="btnOutline('primary')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
             {{ t('stock.documents.add_landed_cost') }}
           </button>
+          <button v-else-if="canEditPostedCosts" type="button" @click="openPostedCosts" :class="btnOutline('neutral')" data-test="stock-edit-posted-landed-costs">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+            {{ t('stock.documents.edit_landed_costs') }}
+          </button>
         </div>
-        <div v-if="landedCosts.length" class="divide-y divide-neutral-100">
-          <div v-for="(c, i) in landedCosts" :key="i" class="p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <input v-model="c.description" type="text" :placeholder="t('stock.documents.field_description')" :aria-label="t('stock.documents.field_description')" class="sm:col-span-5 h-9 px-2 border border-neutral-300 rounded-md text-sm" />
-            <input v-model="c.amount" type="number" step="0.01" min="0.01" :max="maxLandedCostAmount" :aria-label="t('stock.documents.landed_cost_amount')" class="sm:col-span-3 h-9 px-2 border border-neutral-300 rounded-md text-right font-mono text-sm" />
-            <select v-model="c.allocation" class="sm:col-span-3 h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm">
+        <div v-if="landedCostFieldsEditable && landedCosts.length" class="divide-y divide-neutral-100">
+          <div v-for="(c, i) in landedCosts" :key="i"
+            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(7rem,.6fr)_minmax(9.75rem,.7fr)_auto]">
+            <input v-model="c.description" type="text" :placeholder="t('stock.documents.field_description')" :aria-label="t('stock.documents.field_description')"
+              :disabled="savingPostedCosts" class="form-input col-span-2 min-w-0 w-full lg:col-span-1" />
+            <input v-model="c.amount" type="number" inputmode="decimal" step="0.01" min="0.01" :max="maxLandedCostAmount"
+              :placeholder="t('common.amount')" :aria-label="t('stock.documents.landed_cost_amount')"
+              :disabled="savingPostedCosts" class="form-input col-span-2 min-w-0 w-full text-right font-mono lg:col-span-1" />
+            <select v-model="c.allocation" class="form-select min-w-0 w-full" :aria-label="t('stock.documents.landed_cost_allocation')" :disabled="savingPostedCosts">
               <option value="by_value">{{ t('stock.documents.allocation_by_value') }}</option>
               <option value="by_qty">{{ t('stock.documents.allocation_by_qty') }}</option>
             </select>
-            <button type="button" @click="removeLandedCost(i)" :title="t('common.delete')"
-              class="sm:col-span-1 justify-self-end cursor-pointer w-9 h-9 inline-flex items-center justify-center text-danger-500 hover:bg-danger-50 rounded-md">
+            <button type="button" @click="removeLandedCost(i)" :title="t('common.delete')" :aria-label="t('common.delete')"
+              :disabled="savingPostedCosts"
+              class="justify-self-end cursor-pointer w-9 h-9 inline-flex items-center justify-center text-danger-500 hover:bg-danger-50 rounded-md disabled:opacity-50">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
             </button>
           </div>
         </div>
-      </div>
+        <ul v-else-if="!landedCostFieldsEditable && landedCosts.length" class="divide-y divide-neutral-100 text-sm">
+          <li v-for="(cost, index) in landedCosts" :key="index" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-5 py-3">
+            <div class="min-w-0">
+              <p class="break-words font-medium">{{ cost.description }}</p>
+              <p class="text-xs text-neutral-500">
+                {{ t(cost.allocation === 'by_value' ? 'stock.documents.allocation_by_value' : 'stock.documents.allocation_by_qty') }}
+              </p>
+            </div>
+            <span class="max-w-full break-words font-mono">{{ formatMoney(cost.amount) }}</span>
+          </li>
+        </ul>
+        <p v-else-if="readOnly && !editingPostedCosts" class="px-5 py-3 text-xs text-neutral-500">{{ t('stock.documents.no_stored_landed_costs') }}</p>
+        <div v-if="editingPostedCosts" class="space-y-2 border-t border-neutral-200 px-5 py-3">
+          <p v-if="postedCostsError" role="alert" class="break-words text-xs text-danger-700">{{ postedCostsError }}</p>
+          <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" :class="btnOutline('neutral')" :disabled="savingPostedCosts"
+              data-test="stock-cancel-posted-landed-costs" @click="closePostedCosts">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+              {{ t('common.cancel') }}
+            </button>
+            <button type="button" :class="btnFilled('primary')" :disabled="savingPostedCosts"
+              data-test="stock-save-posted-landed-costs" @click="savePostedCosts">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+              {{ t(savingPostedCosts ? 'common.saving' : 'stock.documents.save_landed_costs') }}
+            </button>
+          </div>
+        </div>
+      </section>
 
       <div v-if="error" class="rounded-md bg-danger-50 border border-danger-500/40 px-3 py-2 text-sm text-danger-500 mb-4">{{ error }}</div>
 

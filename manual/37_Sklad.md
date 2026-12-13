@@ -656,6 +656,8 @@ vůbec nezobrazí a skladové funkce odmítnou i čtecí požadavky, aby se ven 
   zboží na cestě ([§ 37.12.9.3](#371293-na-ceste)).
 - **FIFO pro analýzu marže** umožňuje sledovat náklad podle nejstarších dostupných
   příjmů ([§ 37.12.3.2](#371232-analyza-marze-metodou-fifo)).
+- **FIFO pro ocenění zásob** nastavuje účetní ocenění výdejů, inventurních rozdílů
+  a konečného stavu ([§ 37.12.3.3](#371233-ucetni-oceneni-metodou-fifo)).
 
 Sklad účtuje **způsobem B** podle ČÚS 015 (bod 4.3). V průběhu roku se skladové
 pohyby neúčtují na účty, jen evidují. Do účetnictví se promítne až **uzávěrkový
@@ -928,11 +930,12 @@ Detail karty ukazuje balení jen jako přehled s odkazem do editoru.
 
 ### 37.12.3 Oceňování zásob
 
-Sklad oceňuje zásoby **váženým aritmetickým klouzavým průměrem** (§ 49 odst. 3
+Sklad ve výchozím nastavení oceňuje zásoby **váženým aritmetickým klouzavým průměrem** (§ 49 odst. 3
 vyhlášky 500/2002 Sb., ČÚS 015 bod 3.6). Při každém příjmu se dopočítá nová průměrná
 cena z dosavadní hodnoty skladu a hodnoty přijaté dávky. Výdej se vždy oceňuje
 aktuální průměrnou cenou v okamžiku zaúčtování dokladu, ne cenou z minulého příjmu.
 Pro sledování hrubé marže lze samostatně zapnout [analýzu FIFO](#371232-analyza-marze-metodou-fifo).
+V podvojném účetnictví je možné zvolit také [účetní ocenění FIFO](#371233-ucetni-oceneni-metodou-fifo).
 Průměrná cena se vede zvlášť pro každý sklad. Aktuální průměrnou cenu karty na
 jednotlivých skladech ukazuje tabulka **Stav po skladech** v detailu karty
 ([§ 37.12.2.3](#371223-detail-karty-a-skladova-kniha)).
@@ -991,8 +994,8 @@ Karta nemá zatím žádný pohyb (stav 0 ks, 0 Kč). Následují dva příjmy a
 
 FIFO přiřazuje k výdejům náklady nejstarších dosud dostupných příjmů na daném
 skladu. Hodí se pro srovnání hrubé marže, když se dodávky stejného zboží pořizují
-za různé ceny. Účetní hodnota skladu, způsob zaúčtování i uzávěrka nadále vycházejí
-z váženého klouzavého průměru.
+za různé ceny. Výsledek analýzy je v přehledu prodejů. Účetní ocenění má vlastní
+[nastavení](#371233-ucetni-oceneni-metodou-fifo).
 
 1. V nabídce **Firma → Nastavení** otevřete záložku **Daně a účetnictví** a blok **Vést skladovou evidenci**.
    Pokud evidenci zapínáte poprvé, nejprve ji uložte.
@@ -1011,6 +1014,32 @@ z váženého klouzavého průměru.
 Datum a způsob převzetí jsou po potvrzení pevné. Pokud už k vybranému datu nebo později existují zaúčtované
 skladové pohyby, zvolte pozdější den. U budoucího data aplikace zobrazí stav
 **Naplánováno od**. Jednotlivé nové příjmy se sledují od zvoleného data.
+
+#### 37.12.3.3 Účetní ocenění metodou FIFO
+
+V podvojném účetnictví při účtování zásob způsobem B lze pro firmu zvolit FIFO
+jako účetní metodu ocenění. Při výdeji se postupně spotřebují nejstarší
+dostupné vrstvy na daném skladu. Hodnota zbylých vrstev určuje účetní stav zásob
+k rozhodnému dni. Metoda se promítá i do inventurních rozdílů a uzávěrky.
+
+1. V **Nastavení firmy → Daně a účetnictví** najděte u skladu **FIFO pro ocenění zásob**.
+2. Zadejte první den existujícího otevřeného účetního období a klikněte na **Ověřit přechod**.
+   Náhled zobrazí účetní hodnotu počátečních zásob, počet karet s počátečním stavem
+   a případné překážky. Pokud přepočet projde, uvidíte také dopad na aktuální
+   hodnotu skladu a počet řádků se změnou ocenění. Ověření samo údaje nemění.
+3. Pokud ověření uspěje, zvolte **Zapnout účetní FIFO** a potvrďte datum. Metoda se
+   nastaví pro právě otevřenou firmu. Potřebujete právo zápisu do skladu,
+   účetnictví i nastavení firmy.
+
+Počáteční stav se pro každou kartu a sklad převezme v dosavadní účetní hodnotě
+jako jedna vrstva. Další příjmy tvoří samostatné vrstvy. Již existující pohyby
+od zvoleného data se přepočítají. Uzavřená období mají hodnoty podle původní
+metody. Zpětná oprava v otevřeném období přepočítá dotčené pohyby a jejich
+navazující ocenění.
+
+Účetní FIFO poskytuje náklady pro vyhodnocení prodejů od data přechodu.
+Samostatná analýza marže může pokrýt starší období podle vlastního data zahájení.
+Firma s nastaveným účetním FIFO vede skladovou evidenci i podvojné účetnictví.
 
 ### 37.12.4 Skladové doklady
 
@@ -1133,8 +1162,7 @@ s DataWedge, který za kód pošle Enter) do něj načte kód a karta se přidá
 
 #### 37.12.4.4 Vedlejší pořizovací náklady
 
-U příjemky ve stavu rozpracováno (jen tehdy, po zaúčtování už se položky nedají
-přidávat) můžete přidat libovolný počet položek **vedlejších pořizovacích nákladů**
+U příjemky ve stavu rozpracováno můžete přidat položky **vedlejších pořizovacích nákladů**
 (doprava, clo, provize apod. podle § 49 odst. 1 vyhlášky 500/2002 Sb.): popis, částka
 a způsob rozpuštění, buď **podle hodnoty** (výchozí), nebo **podle množství**
 přijímaných řádků.
@@ -1142,6 +1170,13 @@ přijímaných řádků.
 U konceptu z faktury nebo objednávky se načtou i uložené vedlejší náklady.
 Při uložení a zaúčtování musí mít každá položka částku aspoň 0,01 Kč a popis
 nejvýše 255 znaků. Položku odstraníte tlačítkem s košem v jejím řádku.
+
+U běžné zaúčtované příjemky s účetním FIFO můžete uložený rozpis dodatečně
+změnit v sekci **Vedlejší pořizovací náklady** přes **Upravit náklady**.
+Potřebujete právo zápisu ke skladovým dokladům i do účetnictví. **Uložit náklady**
+přepočítá ocenění navazujících pohybů. Původní ruční náklady zadané přímo do řádků
+příjemky se zachovají. Změnu lze provést, pokud jsou příjemka i dotčené pohyby
+v otevřeném období.
 
 Algoritmus rozpouštění je čistě celočíselný (v haléřích), aby součet rozpuštěných
 částí vždy přesně souhlasil se zadanou částkou nákladu:

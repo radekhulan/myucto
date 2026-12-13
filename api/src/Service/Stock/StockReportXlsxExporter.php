@@ -31,6 +31,7 @@ final class StockReportXlsxExporter
         $sheet->setTitle('Stav zásob');
         $sheet->setCellValue('A1', 'Stav zásob k ' . (new \DateTimeImmutable())->format('d.m.Y'));
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        $this->valuationCaption($sheet, $data);
 
         // Sloupce podle výběru v sestavě; bez výběru původních osm (StockStatusColumns).
         $layout = StockStatusColumns::layout($data);
@@ -81,10 +82,8 @@ final class StockReportXlsxExporter
         $sheet->setTitle('Ocenění zásob');
         $sheet->setCellValue('A1', 'Ocenění zásob k ' . $this->czDate($date));
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
-        if (is_array($data['category'] ?? null)) {
-            // Ocenění omezené na kategorii (název z doby výpočtu), stejný text jako v PDF.
-            $sheet->setCellValue('A2', 'Kategorie: ' . $data['category']['name'] . ' (včetně podkategorií)');
-        }
+        $category = is_array($data['category'] ?? null) ? 'Kategorie: ' . $data['category']['name'] . ' (včetně podkategorií)' : null;
+        $this->valuationCaption($sheet, $data, $category);
 
         $headers = ['Sklad', 'SKU', 'Název', 'MJ', 'Množství', 'Hodnota'];
         $cols = count($headers);
@@ -110,7 +109,7 @@ final class StockReportXlsxExporter
         $this->finishTable($sheet, $head, $r, $cols, 5);
 
         if (is_array($data['category_groups'] ?? null)) {
-            $this->valuationCategorySheet($ss, $data['category_groups'], $date);
+            $this->valuationCategorySheet($ss, $data['category_groups'], $date, $data);
             $ss->setActiveSheetIndex(0);
         }
 
@@ -130,6 +129,7 @@ final class StockReportXlsxExporter
         $parentName = $data['parent']['name'] ?? null;
         $sheet->setCellValue('A1', 'Vývoj hodnoty zásob' . ($parentName !== null ? ': ' . $parentName : ''));
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        $this->valuationCaption($sheet, $data);
         $cols = count($dates) + 1;
         $head = 3;
         $this->headerRow($sheet, $head, ['Kategorie', ...array_map(fn (string $d): string => $this->czDate($d), $dates)]);
@@ -199,7 +199,7 @@ final class StockReportXlsxExporter
      *
      * @param array<string,mixed> $grouping
      */
-    private function valuationCategorySheet(Spreadsheet $ss, array $grouping, string $date): void
+    private function valuationCategorySheet(Spreadsheet $ss, array $grouping, string $date, array $data): void
     {
         $sheet = $ss->createSheet();
         $sheet->setTitle('Podle kategorií');
@@ -207,6 +207,7 @@ final class StockReportXlsxExporter
         $sheet->setCellValue('A1', 'Ocenění zásob k ' . $this->czDate($date) . ' podle kategorií'
             . (is_array($parent) ? ': ' . $parent['name'] : ''));
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        $this->valuationCaption($sheet, $data);
 
         $head = 3;
         $this->headerRow($sheet, $head, ['Kategorie', 'Položek', 'Hodnota']);
@@ -223,6 +224,14 @@ final class StockReportXlsxExporter
         $this->boldRow($sheet, $r, 3);
         $this->finishTable($sheet, $head, $r, 3, 2);
         $sheet->setCellValue([1, $r + 2], self::VALUATION_GROUPS_NOTE);
+    }
+
+    private function valuationCaption(Worksheet $sheet, array $data, ?string $category = null): void
+    {
+        $parts = array_filter([$category, StockValuationMethod::exportLabel($data['valuation_method'] ?? null)]);
+        if ($parts !== []) {
+            $sheet->setCellValue('A2', implode(' · ', $parts));
+        }
     }
 
     /** Poznámka k seskupení ocenění (stejný text v PDF). */

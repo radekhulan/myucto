@@ -90,7 +90,7 @@ final class StockValueTrendService
         $input = [
             'dates' => $dates, 'warehouse_id' => $warehouseId, 'parent_id' => $parentId,
             'grouped' => $grouped, 'source_versions' => $versions,
-        ];
+        ] + StockValuationMethod::field(StockValuationMethod::forSupplier($this->db->pdo(), $supplierId, end($dates), $dates[0]));
         foreach ($this->jobs->history($supplierId, PHP_INT_MAX, 30, [self::KIND]) as $candidate) {
             if (in_array($candidate['status'], ['queued', 'running', 'completed'], true) && !$candidate['cancel_requested']
                 && $candidate['input'] == $input) {
@@ -185,6 +185,13 @@ final class StockValueTrendService
         $this->warehouses->lockForStockOperation($supplierId, $warehouseIds);
         $restarts = (int) $report['restarts'];
         $current = $this->snapshots->versions($supplierId, $warehouseIds);
+        $method = StockValuationMethod::forSupplier($pdo, $supplierId, $last, $dates[0]);
+        if (($input['valuation_method'] ?? StockValuationMethod::forDates(null, $last, $dates[0])) !== $method) {
+            if ($restarts >= self::MAX_RESTARTS) {
+                throw new StockException('stock_value_trend_stale', 'Během výpočtu se změnila metoda ocenění skladu, spusťte výpočet znovu.', 409);
+            }
+            return $this->restart($supplierId, $job, $restarts + 1, (int) $job['checkpoint']);
+        }
         if ($current != $input['source_versions']) {
             if (!isset($report['since']) || $this->fingerprint($supplierId, $last, $input['warehouse_id'], $report['since']) !== $report['fp']) {
                 if ($restarts >= self::MAX_RESTARTS) {
@@ -258,13 +265,15 @@ final class StockValueTrendService
     {
         $input = $job['input'];
         $pdo = $this->db->pdo();
+        $dates = $input['dates'];
+        unset($input['valuation_method']);
+        $input += StockValuationMethod::field(StockValuationMethod::forSupplier($pdo, $supplierId, end($dates), $dates[0]));
         $input['source_versions'] = $this->snapshots->versions($supplierId, array_map('intval', array_keys($input['source_versions'])));
         $pdo->prepare('UPDATE catalog_jobs SET input_json = ? WHERE supplier_id = ? AND id = ?')
             ->execute([json_encode($input, JSON_THROW_ON_ERROR), $supplierId, $job['id']]);
         $this->dropQueue($supplierId, $job['id']);
         $pdo->prepare('INSERT INTO stock_valuation_rows (job_id, supplier_id, warehouse_id, stock_item_id, started, completed) VALUES (?, ?, 0, 0, 1, 1)')
             ->execute([$job['id'], $supplierId]);
-        $dates = $input['dates'];
         $since = (string) $pdo->query('SELECT NOW()')->fetchColumn();
         $fp = $this->fingerprint($supplierId, end($dates), $input['warehouse_id'], $since);
         $n = count($dates);
@@ -473,6 +482,7 @@ final class StockValueTrendService
                 $groups[] = ['kind' => $g['kind'], 'category_id' => $g['category_id'], 'code' => $g['code'], 'name' => $g['name'], 'values' => $values];
             }
         }
-        return ['job_id' => $jobId, 'computed_at' => $job['finished_at'], 'dates' => $dates, 'parent' => $parent, 'groups' => $groups, 'totals' => $totals];
+        return ['job_id' => $jobId, 'computed_at' => $job['finished_at'], 'dates' => $dates, 'parent' => $parent, 'groups' => $groups, 'totals' => $totals]
+            + StockValuationMethod::field($input['valuation_method'] ?? StockValuationMethod::forDates(null, end($dates), $dates[0]));
     }
 }

@@ -130,7 +130,7 @@ final class StockReportService
                 'value_total' => StockValuation::cToDecimal($totalValueC),
                 'count'       => count($rows),
             ],
-        ];
+        ] + StockValuationMethod::field(StockValuationMethod::forSupplier($this->db->pdo(), $supplierId, date('Y-m-d')));
         if ($custom) {
             $out['columns'] = $attribute !== null ? [...$columns, 'attribute'] : $columns;
             $out['attribute'] = $attribute;
@@ -157,8 +157,8 @@ final class StockReportService
     }
 
     /**
-     * Ocenění zásob k historickému datu — replay average-cost sekvence každé
-     * dvojice (sklad, karta) od nuly do `$date` (§3.2 stejný algoritmus jako
+     * Ocenění zásob k historickému datu — replay skladové knihy každé dvojice
+     * (sklad, karta) do `$date` (§3.2 stejný algoritmus jako
      * {@see StockRecomputeService::replay()}, ale READ-ONLY — nic se nezapisuje).
      *
      * @param array{warehouse_id?:int,category_id?:int} $filters
@@ -180,6 +180,7 @@ final class StockReportService
             $warehouseId = !empty($filters['warehouse_id']) ? (int) $filters['warehouse_id'] : null;
             $categoryId = $filters['category_id'] ?? null;
             $category = $this->categories->resolve($supplierId, $categoryId);
+            $method = StockValuationMethod::forSupplier($pdo, $supplierId, $date);
             $this->snapshots->versions($supplierId, $warehouseId !== null ? [$warehouseId] : null);
             $itemsMeta = $this->itemsMetaMap($supplierId);
             $warehouses = $this->warehouseMetaMap($supplierId);
@@ -217,7 +218,7 @@ final class StockReportService
             }
             $result = ['date' => $date, 'items' => $out, 'totals' => [
                 'value_total' => StockValuation::cToDecimal($totalValueC), 'count' => count($out),
-            ]];
+            ]] + StockValuationMethod::field($method);
             if ($category !== null) {
                 $result['category'] = $category;
             }

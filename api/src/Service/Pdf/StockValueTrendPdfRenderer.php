@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Pdf;
 
 use MyInvoice\Service\Stock\StockReportXlsxExporter;
+use MyInvoice\Service\Stock\StockValuationMethod;
 
 /**
  * PDF sestavy „Vývoj hodnoty zásob“ (A4 na šířku). Částky v celých Kč (přesné jsou v XLSX);
@@ -38,6 +39,7 @@ final class StockValueTrendPdfRenderer extends ReportPdfRendererBase
         $body = $this->renderTemplate('stock_value_trend.twig', [
             'parent' => $parent, 'tables' => $tables, 'has_groups' => $data['groups'] !== [],
             'group_note' => StockReportXlsxExporter::VALUATION_GROUPS_NOTE, 'per_table' => self::PER_TABLE,
+            'valuation_label' => StockValuationMethod::exportLabel($data['valuation_method'] ?? null),
         ]);
         $mpdf = $this->mpdf();
         $mpdf->SetTitle('Vývoj hodnoty zásob');

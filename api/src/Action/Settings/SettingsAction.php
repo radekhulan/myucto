@@ -49,6 +49,7 @@ use MyInvoice\Service\Supplier\SupplierResponseFields;
 use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
+use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockInstanceAvailability;
 use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -1341,9 +1342,26 @@ final class SettingsAction
             }
             if (!empty($sets)) {
                 $params[] = $id;
-                $sql = 'UPDATE supplier SET ' . implode(', ', $sets) . ' WHERE id = ?';
+                $requireNoAccountingFifo = (array_key_exists('stock_enabled', $body) && !(bool) $body['stock_enabled'])
+                    || (array_key_exists('accounting_enabled', $body) && !(bool) $body['accounting_enabled'])
+                    || ($body['accounting_mode'] ?? null) === 'tax_evidence';
+                $sql = 'UPDATE supplier SET ' . implode(', ', $sets) . ' WHERE id = ?'
+                    . ($requireNoAccountingFifo ? ' AND stock_fifo_accounting_from IS NULL' : '');
                 $persist = fn (): bool => $this->brandingSettings->persist(
-                    $id, $body, fn (): bool => $this->db->pdo()->prepare($sql)->execute($params),
+                    $id, $body, function () use ($sql, $params, $id, $requireNoAccountingFifo): bool {
+                        $pdo = $this->db->pdo();
+                        $update = $pdo->prepare($sql);
+                        $updated = $update->execute($params);
+                        if ($requireNoAccountingFifo && $update->rowCount() === 0) {
+                            $guard = $pdo->prepare('SELECT stock_fifo_accounting_from FROM supplier WHERE id = ?'
+                                . ($pdo->inTransaction() ? ' FOR UPDATE' : ''));
+                            $guard->execute([$id]);
+                            if (is_string($guard->fetchColumn())) {
+                                throw new StockException('fifo_accounting_mode_locked', 'Firma s účetním FIFO musí mít zapnutý sklad a podvojné účetnictví.', 409);
+                            }
+                        }
+                        return $updated;
+                    },
                 );
                 try {
                     if (array_key_exists('payroll_enabled', $body)) {
@@ -1351,6 +1369,9 @@ final class SettingsAction
                     } else {
                         $persist();
                     }
+                } catch (StockException $e) {
+                    if ($frameworkTransactionActive) $this->rollbackFrameworkTransaction($frameworkTransactionOwner, $e);
+                    return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
                 } catch (LicensePayrollLimitExceeded) {
                     if ($frameworkTransactionActive) {
                         $this->rollbackFrameworkTransaction($frameworkTransactionOwner);
@@ -1696,6 +1717,7 @@ final class SettingsAction
         $row['stock_enabled']            = StockInstanceAvailability::allows($this->config) && (bool) ($row['stock_enabled'] ?? false);
         $row['stock_fifo_from']          = $row['stock_enabled'] ? ($row['stock_fifo_from'] ?? null) : null;
         $row['stock_fifo_opening_basis'] = $row['stock_fifo_from'] !== null ? ($row['stock_fifo_opening_basis'] ?? 'book') : null;
+        $row['stock_fifo_accounting_from'] = $row['stock_enabled'] ? ($row['stock_fifo_accounting_from'] ?? null) : null;
         $row['dimensions_enabled']       = (bool) ($row['dimensions_enabled'] ?? false);
         $row['stock_auto_issue']         = (bool) ($row['stock_auto_issue'] ?? true);
         // Od kterého stavu objednávky se zboží počítá „na cestě" (migrace 1331,

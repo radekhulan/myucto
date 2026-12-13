@@ -806,6 +806,8 @@ export interface StockDocument {
   sales_invoices?: ReceiptSalesInvoice[]
   /** Jen příjemka: uložené vedlejší náklady. Dokud nějaké jsou, řídí extra_cost řádků. */
   landed_costs?: Array<Required<Pick<StockReceiptLandedCost, 'description' | 'allocation'>> & { id: number; amount: string; purchase_invoice_id: number | null; purchase_invoice_item_id: number | null }>
+  can_update_landed_costs?: boolean
+  landed_costs_revision?: number
   warnings?: string[]
 }
 
@@ -935,6 +937,7 @@ export interface StockStatusRow extends StockLevelRow {
 export interface StockStatusReport {
   items: StockStatusRow[]
   totals: { value_total: string; count: number }
+  valuation_method?: StockValuationMethod
   /** Jen při výběru sloupců: zobrazené volitelné sloupce, parametr jako 'attribute'. */
   columns?: Array<StockStatusColumn | 'attribute'>
   attribute?: { id: number; code: string; name: string; unit: string | null; data_type: string } | null
@@ -1052,6 +1055,11 @@ export interface StockValuationRow {
   value_total: string
 }
 
+export interface StockValuationMethod {
+  method: 'weighted_average' | 'fifo' | 'mixed'
+  fifo_from: string | null
+}
+
 export interface StockValueTrendReport {
   job_id: number
   computed_at: string | null
@@ -1059,12 +1067,14 @@ export interface StockValueTrendReport {
   parent: { id: number; code: string; name: string } | null
   groups: Array<{ kind: 'category' | 'parent' | 'uncategorized'; category_id: number | null; code: string; name: string; values: Record<string, string> }>
   totals: Record<string, { value_total: string; count: number }>
+  valuation_method?: StockValuationMethod
 }
 
 export interface StockValuationReport {
   date: string
   items: StockValuationRow[]
   totals: { value_total: string; count: number }
+  valuation_method?: StockValuationMethod
 }
 
 interface StockReceiptProposalBase {
@@ -1409,6 +1419,11 @@ export const stockApi = {
   getDocument: (id: number) => api.get<StockDocument>(`/stock/documents/${id}`).then(r => r.data),
   createDocument: (payload: StockDocumentPayload) => api.post<StockDocument>('/stock/documents', payload).then(r => r.data),
   updateDocument: (id: number, payload: StockDocumentPayload) => api.put<StockDocument>(`/stock/documents/${id}`, payload).then(r => r.data),
+  updateDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number) =>
+    api.put<StockDocument>(`/stock/documents/${id}/landed-costs`, {
+      landed_costs: landedCosts,
+      expected_revision: expectedRevision,
+    }).then(r => r.data),
   deleteDocument: (id: number) => api.delete<{ deleted: true }>(`/stock/documents/${id}`).then(r => r.data),
   postDocument: (id: number) => api.post<StockDocument>(`/stock/documents/${id}/post`).then(r => r.data),
   reverseDocument: (id: number, reason?: string) =>

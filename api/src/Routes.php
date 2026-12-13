@@ -4857,6 +4857,8 @@ final class Routes
         // Specifické cesty PŘED generickými /{id}.
         $app->group('/api/stock', function ($g) {
             $g->put   ('/fifo-settings',                \MyInvoice\Action\Stock\StockFifoSettingsAction::class);
+            $g->get   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'preview']);
+            $g->put   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'activate']);
             $g->post  ('/intrastat/preview',            [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'preview']);
             $g->post  ('/intrastat/export',             [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'export']);
             $g->get   ('/warehouses',                   [\MyInvoice\Action\Stock\WarehouseAction::class, 'list']);
@@ -4972,6 +4974,7 @@ final class Routes
             $g->post  ('/documents',                    [\MyInvoice\Action\Stock\StockDocumentAction::class, 'create']);
             $g->get   ('/documents/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockDocumentAction::class, 'get']);
             $g->put   ('/documents/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockDocumentAction::class, 'update']);
+            $g->put   ('/documents/{id:[0-9]+}/landed-costs', [\MyInvoice\Action\Stock\StockDocumentAction::class, 'updateLandedCosts']);
             $g->delete('/documents/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockDocumentAction::class, 'delete']);
             $g->post  ('/documents/{id:[0-9]+}/post',   [\MyInvoice\Action\Stock\StockDocumentAction::class, 'post']);
             $g->post  ('/documents/{id:[0-9]+}/reverse',[\MyInvoice\Action\Stock\StockDocumentAction::class, 'reverse']);

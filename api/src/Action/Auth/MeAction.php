@@ -107,6 +107,8 @@ final class MeAction
                 ? 'tags_enabled' : '0 AS tags_enabled';
             $stockFifoSelect = $this->db->hasColumn('supplier', 'stock_fifo_from')
                 ? 'stock_fifo_from' : 'NULL AS stock_fifo_from';
+            $stockFifoAccountingSelect = $this->db->hasColumn('supplier', 'stock_fifo_accounting_from')
+                ? 'stock_fifo_accounting_from' : 'NULL AS stock_fifo_accounting_from';
             $where  = '';
             $params = [];
             if ($allowed !== []) {
@@ -126,11 +128,12 @@ final class MeAction
                 . ':dashboard-work-reports:' . $dashboardWorkReportsSelect
                 . ':tags:' . $tagsSelect
                 . ':stock-fifo:' . $stockFifoSelect
+                . ':stock-fifo-accounting:' . $stockFifoAccountingSelect
                 . ':' . ($lineDiscountSelect === 'invoice_pdf_show_line_discount' ? '1' : '0');
             $suppliers = (array) $this->cache->remember(
                 EntityCache::GROUP_SUPPLIER,
                 $cacheKey,
-                function () use ($where, $params, $ossSelect, $simplifiedSelect, $lineDiscountSelect, $workReportSelect, $hourlyRateSelect, $dashboardWorkReportsSelect, $tagsSelect, $stockFifoSelect): array {
+                function () use ($where, $params, $ossSelect, $simplifiedSelect, $lineDiscountSelect, $workReportSelect, $hourlyRateSelect, $dashboardWorkReportsSelect, $tagsSelect, $stockFifoSelect, $stockFifoAccountingSelect): array {
                     $stmt = $this->db->pdo()->prepare(
                         // dic + adresa: dashboard pod názvem firmy vypisuje identifikaci
                         // (IČ · DIČ · adresa) na jeden řádek — bez nich by musel dělat
@@ -141,7 +144,8 @@ final class MeAction
                                 allow_refund_invoices, auto_send_reminders, payment_thanks_enabled, payment_thanks_default_checked,
                                 ' . $lineDiscountSelect . ', ' . $workReportSelect . ', ' . $hourlyRateSelect . ', ' . $dashboardWorkReportsSelect . ', ' . $tagsSelect . ',
                                 ' . $simplifiedSelect . ',
-                                accounting_mode, accounting_enabled, payroll_enabled, stock_enabled, ' . $stockFifoSelect . ', dimensions_enabled, fiscal_year_start_month, ' . $ossSelect . ',
+                                accounting_mode, accounting_enabled, payroll_enabled, stock_enabled, ' . $stockFifoSelect . ', ' . $stockFifoAccountingSelect . ',
+                                dimensions_enabled, fiscal_year_start_month, ' . $ossSelect . ',
                                 ai_provider, ai_data_region, ai_eu_residency_required, client_ai_extraction_enabled, '
                         // Výchozí poznámka pod položkami (#79) — editor faktury ji
                         // předvyplní, a ten běží i pod rolí bez `settings.company.write`,
@@ -218,6 +222,7 @@ final class MeAction
             // touto hodnotou (stejný vzor jako accounting_mode výše).
             $s['stock_enabled']            = $stockAvailable && (bool) ($s['stock_enabled'] ?? false);
             $s['stock_fifo_from']          = $s['stock_enabled'] ? ($s['stock_fifo_from'] ?? null) : null;
+            $s['stock_fifo_accounting_from'] = $s['stock_enabled'] ? ($s['stock_fifo_accounting_from'] ?? null) : null;
             // Firma → Dimenze (migrace 1860) — opt-in; vypnuté schová sekci i výběr dimenzí na dokladech.
             $s['dimensions_enabled']       = (bool) ($s['dimensions_enabled'] ?? false);
             $s['oss_enabled']              = (bool) ($s['oss_enabled'] ?? false);

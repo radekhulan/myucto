@@ -137,6 +137,7 @@ final class ArchiveRestoreService
         'stock_levels',
         'stock_documents',
         'stock_document_lines',
+        'stock_fifo_book_allocations',
         'stock_fifo_pools',
         'stock_fifo_layers',
         'stock_fifo_movements',
@@ -192,7 +193,9 @@ final class ArchiveRestoreService
         'stock_documents' => [
             'stock_take_id' => 'stock_takes',
             'reversal_document_id' => 'stock_documents',
+            'fifo_assembly_issue_document_id' => 'stock_documents',
         ],
+        'stock_document_lines' => ['fifo_return_issue_line_id' => 'stock_document_lines'],
         'stock_takes' => [
             'receipt_document_id' => 'stock_documents',
             'issue_document_id' => 'stock_documents',
@@ -211,6 +214,7 @@ final class ArchiveRestoreService
         'stock_fifo_layers' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines'],
         'stock_fifo_pools' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items'],
         'stock_fifo_movements' => ['source_line_id' => 'stock_document_lines'],
+        'stock_fifo_book_allocations' => ['source_line_id' => 'stock_document_lines'],
     ];
 
     /** Tabulky bez sloupce `id` (PK = supplier_id / kompozit) — bez id-mapy. */
@@ -222,6 +226,7 @@ final class ArchiveRestoreService
         'accounting_supplier_settings',
         'stock_levels',
         'stock_fifo_pools',
+        'stock_fifo_book_allocations',
         'product_sets',
         'stock_cycle_count_documents',
         'stock_item_categories',

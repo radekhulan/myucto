@@ -10,7 +10,14 @@ use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Closing\ClosingService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\Stock\StockException;
+use MyInvoice\Service\Stock\StockFifoAccountingService;
+use MyInvoice\Service\Stock\StockReportService;
+use MyInvoice\Service\Stock\StockReportXlsxExporter;
+use MyInvoice\Service\Stock\StockValuationJobService;
+use MyInvoice\Service\Stock\StockValueTrendService;
 use PDO;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -73,6 +80,82 @@ final class StockClosingTest extends StockTestCase
         self::assertSame('skipped', $result['status'], 'Bez modulu Sklad krok Zásoby uzávěrku neblokuje.');
         self::assertSame('stock_not_applicable', $result['reason']);
         self::assertNull($journal->findBySource($supplierId, 'closing', ClosingSourceId::stockClosing($periodId)));
+    }
+
+    public function testAccountingFifoMatchesThePeriodClosingAndBothHistoricalStockReports(): void
+    {
+        [$closing, $periods, $journal, $periodId, $supplierId, $whId] = $this->setUpDoubleEntryPeriod();
+        $fifoFrom = self::YEAR . '-01-01';
+        $saleDate = self::YEAR . '-04-01';
+        $assessmentDate = self::YEAR . '-04-30';
+        $item = $this->item($supplierId, 'FIFO-CLOSING', 'goods');
+        $this->receiveStock($supplierId, $whId, $item, '10', 100.0, self::YEAR . '-03-01');
+        $this->receiveStock($supplierId, $whId, $item, '10', 140.0, self::YEAR . '-03-02');
+        $draft = $this->documents->create($supplierId, [
+            'origin' => 'manual', 'doc_type' => 'issue', 'warehouse_id' => $whId,
+            'doc_date' => $saleDate, 'description' => 'Výdej k ověření účetního FIFO',
+            'lines' => [['stock_item_id' => $item, 'qty' => '12']],
+        ], $this->userId);
+        $this->documents->post($supplierId, (int) $draft['id'], $this->userId);
+
+        $reports = $this->container->get(StockReportService::class);
+        $jobs = $this->container->get(StockValuationJobService::class);
+        $trends = $this->container->get(StockValueTrendService::class);
+        $previousTrend = $trends->enqueue($supplierId, [$assessmentDate], null, null, false);
+        self::assertSame('completed', $trends->tick($supplierId, 20)['status']);
+        $previousValuation = $jobs->enqueue($supplierId, $assessmentDate);
+        self::assertSame('completed', $jobs->tick($supplierId, 20)['status']);
+        self::assertSame('960.00', $jobs->result($supplierId, (int) $previousValuation['id'])['totals']['value_total']);
+
+        $settings = $this->container->get(StockFifoAccountingService::class);
+        self::assertTrue($settings->preview($supplierId, $fifoFrom)['can_activate']);
+        $settings->configure($supplierId, $fifoFrom, $this->userId);
+        try {
+            $jobs->result($supplierId, (int) $previousValuation['id']);
+            self::fail('Přechod na FIFO měl zneplatnit dřívější úlohu ocenění.');
+        } catch (StockException $error) {
+            self::assertSame('stock_valuation_stale', $error->errorCode);
+        }
+
+        $result = $reports->valuation($supplierId, $assessmentDate, []);
+        self::assertSame('1120.00', $result['totals']['value_total']);
+        self::assertSame(['method' => 'fifo', 'fifo_from' => $fifoFrom], $result['valuation_method']);
+        $valuation = $jobs->enqueue($supplierId, $assessmentDate);
+        self::assertSame('completed', $jobs->tick($supplierId, 20)['status']);
+        $jobResult = $jobs->result($supplierId, (int) $valuation['id']);
+        self::assertSame('1120.00', $jobResult['totals']['value_total']);
+        self::assertSame($result['valuation_method'], $jobResult['valuation_method']);
+
+        $trend = $trends->enqueue($supplierId, [(self::YEAR - 1) . '-12-31', $assessmentDate], null, null, false);
+        self::assertSame('completed', $trends->tick($supplierId, 20)['status']);
+        $newTrend = $trends->result($supplierId, (int) $trend['id'], false);
+        self::assertSame('1120.00', $newTrend['totals'][$assessmentDate]['value_total']);
+        self::assertSame(['method' => 'mixed', 'fifo_from' => $fifoFrom], $newTrend['valuation_method']);
+        $archived = $trends->result($supplierId, (int) $previousTrend['id'], false);
+        self::assertSame('960.00', $archived['totals'][$assessmentDate]['value_total']);
+        self::assertArrayNotHasKey('valuation_method', $archived);
+
+        $bookFile = tempnam(sys_get_temp_dir(), 'stock-fifo-period-');
+        self::assertIsString($bookFile);
+        try {
+            $exporter = $this->container->get(StockReportXlsxExporter::class);
+            file_put_contents($bookFile, $exporter->valuation($jobResult)['bytes']);
+            $sheet = IOFactory::createReader('Xlsx')->load($bookFile)->getActiveSheet();
+            self::assertSame('Účetní ocenění: FIFO od 01.01.' . self::YEAR, $sheet->getCell('A2')->getValue());
+            self::assertEquals(1120, $sheet->getCell('F4')->getValue());
+        } finally {
+            unlink($bookFile);
+        }
+
+        $closing->start($supplierId, $periodId, $this->rv($periods, $supplierId, $periodId), $this->meta());
+        $stock = $closing->runStockValuation($supplierId, $periodId, $this->rv($periods, $supplierId, $periodId), $this->meta());
+        self::assertSame(1120.0, $stock['totals']['closing']['goods']);
+        self::assertSame($result['valuation_method'], $stock['valuation_method']);
+        $entry = $journal->findBySource($supplierId, 'closing', ClosingSourceId::stockClosing($periodId));
+        self::assertNotNull($entry);
+        $accounts = $this->linesByAccountCode($supplierId, (int) $entry['id']);
+        self::assertSame(112_000, self::cents($accounts['132']['debit']));
+        self::assertSame(112_000, self::cents($accounts['504']['credit']));
     }
 
     public function testProductCardOnHandPostsClosingEntry(): void
