@@ -56,7 +56,7 @@ async function open() {
     directives: { 'column-labels': {} },
     stubs: {
       SavedFiltersMenu: true, ColumnPicker: true, DensityToggle: true,
-      TableColorsMenu: true, SearchableSelect: true, DateInput: true,
+      TableColorsMenu: true, DocumentListViewMenu: true, SearchableSelect: true, DateInput: true,
       BulkActionBar: true, InvoiceCalendar: true,
     },
   } })

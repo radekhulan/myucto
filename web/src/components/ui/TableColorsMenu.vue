@@ -5,7 +5,7 @@ import { onClickOutside } from '@vueuse/core'
 import type { TablePrefsCtrl } from '@/composables/useTablePrefs'
 import type { TableColorsCtrl } from '@/composables/useTableColors'
 
-const props = defineProps<{ ctrl: TablePrefsCtrl; colors: TableColorsCtrl }>()
+const props = defineProps<{ ctrl: TablePrefsCtrl; colors: TableColorsCtrl; hideTrigger?: boolean }>()
 const { t } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const open = ref(false)
@@ -32,14 +32,18 @@ async function toggleOpen() {
     ...(openAbove ? { bottom: `${trigger.height + 4}px`, marginTop: '0' } : {}),
   }
 }
+function openPopup() {
+  if (!open.value && props.ctrl.ready.value) void toggleOpen()
+}
+defineExpose({ openPopup })
 function changeColor(key: string, event: Event) {
   props.colors.setColor(key, (event.target as HTMLInputElement).value)
 }
 </script>
 
 <template>
-  <div ref="root" class="relative" @keydown.esc.stop="open = false">
-    <button type="button" :aria-expanded="open" :disabled="!ctrl.ready.value" :title="t('common.item_colors')" @click="toggleOpen"
+  <div ref="root" :class="hideTrigger ? 'absolute inset-x-0 top-full h-0' : 'relative'" @keydown.esc.stop="open = false">
+    <button v-if="!hideTrigger" type="button" :aria-expanded="open" :disabled="!ctrl.ready.value" :title="t('common.item_colors')" @click="toggleOpen"
       class="cursor-pointer shrink-0 whitespace-nowrap h-9 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-surface text-sm text-neutral-700 hover:bg-neutral-50 transition-colors disabled:opacity-50">
       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 1.8-4.2 1.5 1.5 0 0 1 1.1-2.6H18a3 3 0 0 0 3-3A8.2 8.2 0 0 0 12 3Z"/><circle cx="7.5" cy="10" r=".7"/><circle cx="11" cy="7" r=".7"/><circle cx="15.5" cy="8.5" r=".7"/></svg>
       <span class="max-md:hidden">{{ t('common.item_colors') }}</span><span class="hidden max-md:inline">{{ t('common.item_colors_short') }}</span>

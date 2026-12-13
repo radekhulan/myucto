@@ -5,7 +5,7 @@ import { onClickOutside, useEventListener } from '@vueuse/core'
 import type { TablePrefsCtrl } from '@/composables/useTablePrefs'
 
 type ColumnPreset = { key: string; labelKey: string; visibleKeys: string[] | null; columnLabels?: boolean }
-const props = defineProps<{ ctrl: TablePrefsCtrl; presets?: ColumnPreset[]; reorderable?: boolean }>()
+const props = defineProps<{ ctrl: TablePrefsCtrl; presets?: ColumnPreset[]; reorderable?: boolean; hideTrigger?: boolean }>()
 const { t } = useI18n()
 
 const root = ref<HTMLElement | null>(null)
@@ -21,6 +21,10 @@ async function toggleOpen() {
   positionMenu()
   void document.fonts?.ready.then(() => { if (open.value) positionMenu() })
 }
+function openPopup() {
+  if (!open.value) void toggleOpen()
+}
+defineExpose({ openPopup })
 function positionMenu() {
   if (!open.value || !root.value || !popup.value) return
   const trigger = root.value.getBoundingClientRect()
@@ -55,8 +59,9 @@ function isPresetActive(preset: ColumnPreset): boolean {
 </script>
 
 <template>
-  <div ref="root" class="relative">
+  <div ref="root" :class="hideTrigger ? 'absolute inset-x-0 top-full h-0' : 'relative'">
     <button
+      v-if="!hideTrigger"
       type="button"
       @click="toggleOpen"
       :aria-expanded="open"
