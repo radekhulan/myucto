@@ -80,6 +80,7 @@ final class StockDocumentService
         private readonly StockAcquisitionCostService $acquisitionCosts,
         private readonly StockLocationService $locations,
         private readonly StockTrackingRepository $trackingStock,
+        private readonly StockFifoService $fifo,
     ) {}
 
     // ── CRUD draftu ──────────────────────────────────────────────────────────────
@@ -263,11 +264,21 @@ final class StockDocumentService
      *
      * @return array<string,mixed> doklad vč. řádků + warnings
      */
-    public function post(int $supplierId, int $id, ?int $userId, bool $canWriteCards = true, ?string $ip = null, ?string $userAgent = null): array
+    public function post(
+        int $supplierId,
+        int $id,
+        ?int $userId,
+        bool $canWriteCards = true,
+        ?string $ip = null,
+        ?string $userAgent = null,
+        array $fifoReturnSources = [],
+        ?int $fifoAssemblyIssueId = null,
+    ): array
     {
         $justPosted = false;
-        $posted = $this->runInTransaction(function () use ($supplierId, $id, $userId, &$justPosted): array {
-            return $this->doPost($supplierId, $id, $userId, justPosted: $justPosted);
+        $posted = $this->runInTransaction(function () use ($supplierId, $id, $userId, &$justPosted, $fifoReturnSources, $fifoAssemblyIssueId): array {
+            return $this->doPost($supplierId, $id, $userId, justPosted: $justPosted,
+                fifoReturnSources: $fifoReturnSources, fifoAssemblyIssueId: $fifoAssemblyIssueId);
         });
         if ($justPosted) {
             $posted['warnings'] = [...$posted['warnings'], ...$this->applyCardUpdates($supplierId, $posted, $canWriteCards, $userId, $ip, $userAgent)];
@@ -384,7 +395,15 @@ final class StockDocumentService
     }
 
     /** @return array<string,mixed> */
-    private function doPost(int $supplierId, int $id, ?int $userId, array $shipmentAllowance = [], bool &$justPosted = false): array
+    private function doPost(
+        int $supplierId,
+        int $id,
+        ?int $userId,
+        array $shipmentAllowance = [],
+        bool &$justPosted = false,
+        array $fifoReturnSources = [],
+        ?int $fifoAssemblyIssueId = null,
+    ): array
     {
         $doc = $this->docs->lockForPost($supplierId, $id);
         if ($doc === null) {
@@ -436,6 +455,7 @@ final class StockDocumentService
         // 2b) Zámek účetního období (jen double_entry; tax_evidence řeší doc-lock jinde).
         $this->guardPeriodOpen($supplierId, $docDate);
         $this->guardHistoryUnlocked($supplierId, $docDate);
+        $fifoStart = $locationTransfer ? null : $this->fifo->lockStartDate($supplierId);
 
         // 2c) Otevřená inventura na dotčených skladech blokuje pohyby (A13).
         $this->warehouses->lockForStockOperation($supplierId, array_filter([$warehouseId, $warehouseToId]));
@@ -445,6 +465,7 @@ final class StockDocumentService
         // 3) Zámky VŠECH dotčených stavů jedním lockLevels (převodka: oba sklady).
         $pairs = $this->buildPairs($docType, $warehouseId, $warehouseToId, $lines);
         $warehouseLevels = $this->levels->lockLevels($supplierId, $pairs);
+        $recordsFifo = $this->fifo->prepare($supplierId, $fifoStart, $docDate, $warehouseLevels);
 
         // 4) Backdating (§3.2): starší doc_date než poslední pohyb karty → replay
         //    NEJDŘÍV (normalizace stavů + guard uzavřených období), pod drženými zámky.
@@ -472,7 +493,11 @@ final class StockDocumentService
                 $this->tracking->postLine($supplierId, $docType, $warehouseId, $warehouseToId, $line, $docDate);
             }
             foreach ($lines as $line) {
-                $this->applyLine($supplierId, $docType, $warehouseId, $warehouseToId, $docDate, $line);
+                $valueC = $this->applyLine($supplierId, $docType, $warehouseId, $warehouseToId, $docDate, $line);
+                if ($recordsFifo) {
+                    $this->fifo->recordLine($supplierId, $doc, $line, $valueC,
+                        $fifoReturnSources[(int) $line['id']] ?? null, $fifoAssemblyIssueId);
+                }
             }
         }
 
@@ -569,13 +594,15 @@ final class StockDocumentService
             // otevřená inventura na dotčených skladech.
             $this->guardPeriodOpen($supplierId, $docDate);
             $this->guardHistoryUnlocked($supplierId, $docDate);
+            $locationTransfer = $counterType === 'transfer' && $counterWh === $counterWhTo;
+            $fifoStart = $locationTransfer ? null : $this->fifo->lockStartDate($supplierId);
             $this->warehouses->lockForStockOperation($supplierId, array_filter([$counterWh, $counterWhTo]));
             $this->guardNoOpenStockTake($supplierId, $counterWh, $counterWhTo);
 
             // Zámky všech dotčených stavů (u převodky oba sklady dohromady).
             $pairs = $this->buildPairs($counterType, $counterWh, $counterWhTo, $origLines);
             $warehouseLevels = $this->levels->lockLevels($supplierId, $pairs);
-            $locationTransfer = $counterType === 'transfer' && $counterWh === $counterWhTo;
+            $recordsFifo = $this->fifo->prepare($supplierId, $fifoStart, $docDate, $warehouseLevels, reversal: true);
             if ($orig['origin'] === 'serial_assignment'
                 && $this->trackingStock->serialAssignmentWasUsed($supplierId, (int) $origLines[0]['id'])) {
                 throw new StockException('serial_assignment_already_used', 'Přiřazení nelze stornovat, některé sériové číslo už bylo vydáno nebo převedeno.', 409);
@@ -640,6 +667,9 @@ final class StockDocumentService
                 $counterLineId = $this->docs->insertLine($supplierId, $counterLine);
                 $counterLines[] = ['id' => $counterLineId] + $counterLine;
                 $this->tracking->reverseLine($supplierId, (int) $line['id'], $counterLineId);
+                if ($recordsFifo) {
+                    $this->fifo->reverseLine($supplierId, (int) $line['id']);
+                }
             }
             if ($orig['origin'] === 'serial_assignment') {
                 $this->requireSerialRemainder($supplierId, (int) $origLines[0]['stock_item_id'], $counterWh, 0);
@@ -825,7 +855,7 @@ final class StockDocumentService
      *
      * @param array<string,mixed> $line
      */
-    private function applyLine(int $supplierId, string $docType, int $warehouseId, ?int $warehouseToId, string $docDate, array $line): void
+    private function applyLine(int $supplierId, string $docType, int $warehouseId, ?int $warehouseToId, string $docDate, array $line): int
     {
         $itemId = (int) $line['stock_item_id'];
         $qtyT   = StockValuation::qtyToT((string) $line['qty']);
@@ -851,7 +881,7 @@ final class StockDocumentService
                 (string) $line['extra_cost'],
                 $docDate,
             );
-            return;
+            return $lineValueC;
         }
 
         if ($docType === 'issue') {
@@ -864,7 +894,7 @@ final class StockDocumentService
                 (string) $line['extra_cost'],
                 $docDate,
             );
-            return;
+            return $res['lineValueC'];
         }
 
         // transfer: výdej ze zdroje, příjem na cíl v hodnotě výdeje (neutralita).
@@ -881,6 +911,7 @@ final class StockDocumentService
             (string) $line['extra_cost'],
             $docDate,
         );
+        return $issueRes['lineValueC'];
     }
 
     /**

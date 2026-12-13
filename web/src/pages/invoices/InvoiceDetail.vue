@@ -38,7 +38,7 @@ import EetInvoiceSummary from '@/components/eet/EetInvoiceSummary.vue'
 import EetCreditNoteRefundDialog from '@/components/eet/EetCreditNoteRefundDialog.vue'
 import { eetApi, type EetCreditNoteRefundInfo, type EetInvoiceSummaryItem } from '@/api/eet'
 import { useEetCapabilities } from '@/composables/useEetCapabilities'
-import { stockApi, type StockDocument } from '@/api/stock'
+import { stockApi, type StockDocument, type StockFifoLine, type StockSalesReport } from '@/api/stock'
 import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, typeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
 import { durationTotal, formatDuration, isPreciseUnitPrice, isTimeItem, itemQuantity, workRowTotal } from '@/utils/timeBilling'
 import { invoiceIssuedBy } from '@/pages/invoices/invoiceIssuedBy'
@@ -48,6 +48,8 @@ import { pdfFileName, savePdfToCompanyFolder } from '@/composables/useCompanyPdf
 import { printPdf } from '@/composables/usePrintPdf'
 import InsufficientStockDialog from '@/components/stock/InsufficientStockDialog.vue'
 import InvoiceStockCard from '@/components/stock/InvoiceStockCard.vue'
+import FifoMarginLine from '@/components/stock/FifoMarginLine.vue'
+import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
 import { insufficientStockItems, type InsufficientStockItem } from '@/components/stock/insufficientStock'
 import { useHotkey } from '@/composables/useHotkey'
 import { useToast } from '@/composables/useToast'
@@ -488,6 +490,60 @@ const stockDocumentsError = ref('')
 const sourceReceipts = ref<StockDocument[]>([])
 const stockCardDocuments = computed(() => [...stockDocuments.value, ...sourceReceipts.value])
 const stockIntegrationVisible = computed(() => stockEnabled.value && auth.canRead('stock'))
+const stockFifoInvoiceId = computed(() => {
+  const supplier = supplierStore.currentSupplier
+  const doc = invoice.value
+  if (!stockIntegrationVisible.value || auth.isClientRole || !auth.canRead('invoices') || !auth.canRead('accounting')
+    || !supplier || !('stock_fifo_from' in supplier) || !supplier.stock_fifo_from
+    || !doc || !['invoice', 'credit_note'].includes(doc.invoice_type)
+    || doc.status === 'draft' || doc.status === 'cancelled'
+    || !doc.items?.some(item => item.stock_item_id != null)) return null
+  return doc.id
+})
+const fifoReport = ref<StockSalesReport | null>(null)
+const fifoError = ref(false)
+const fifoLines = computed(() => {
+  const lines = new Map<number, StockFifoLine>()
+  for (const row of fifoReport.value?.items ?? []) {
+    if (row.fifo) lines.set(row.invoice_item_id, row.fifo)
+  }
+  return lines
+})
+let fifoGeneration = 0
+
+async function loadFifoMargin(invoiceId: number) {
+  const generation = ++fifoGeneration
+  const invoiceGeneration = loadGeneration
+  const supplierId = supplierStore.currentSupplierId
+  const current = () => generation === fifoGeneration && invoiceGeneration === loadGeneration
+    && invoiceId === stockFifoInvoiceId.value && supplierId === supplierStore.currentSupplierId
+  fifoError.value = false
+  try {
+    const request = { invoice_id: invoiceId, include_fifo: true, per_page: 500 }
+    const first = await stockApi.reportSales(request)
+    if (!current()) return
+    if (!first.fifo_available) { fifoReport.value = null; return }
+    const items = [...first.items]
+    for (let page = 2; page <= first.pagination.pages; page++) {
+      const next = await stockApi.reportSales({ ...request, page })
+      if (!current()) return
+      items.push(...next.items)
+    }
+    fifoReport.value = { ...first, items }
+  } catch {
+    if (current()) {
+      fifoReport.value = null
+      fifoError.value = true
+    }
+  }
+}
+
+watch([stockFifoInvoiceId, () => supplierStore.currentSupplierId], ([id]) => {
+  ++fifoGeneration
+  fifoReport.value = null
+  fifoError.value = false
+  if (id !== null) void loadFifoMargin(id)
+})
 
 async function loadStockDocuments(invoiceId = Number(route.params.id), generation = loadGeneration, invoiceReady: Promise<boolean> = Promise.resolve(true)) {
   stockDocumentsLoading.value = true
@@ -2722,6 +2778,7 @@ useWindowRefresh(async () => {
   loadPayments(invoiceId, generation)
   void openingBalance.load(invoiceId)
   if (stockIntegrationVisible.value) void loadStockDocuments(invoiceId, generation)
+  if (stockFifoInvoiceId.value === invoiceId) void loadFifoMargin(invoiceId)
 }, () => !loading.value && !busy.value && !accrualEditing.value && !accrualSaving.value
   && !tagsEditing.value && !tagsSaving.value
   && !sendOpen.value && !reminderOpen.value && !cancelOpen.value && !partialOpen.value && !retentionDialogOpen.value
@@ -3746,6 +3803,14 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         </div>
         <p v-if="invoice.status === 'draft' && invoice.items.some(i => i.manual_price)" data-test="manual-price-warning"
           class="px-5 py-2 border-b border-warning-500/30 bg-warning-50 text-sm text-warning-700">{{ t('invoice.manual_price_warning') }}</p>
+        <FifoMarginSummary v-if="stockFifoInvoiceId && fifoReport?.fifo_summary" :summary="fifoReport.fifo_summary"
+          class="border-b border-neutral-200 bg-neutral-50" />
+        <div v-else-if="stockFifoInvoiceId && fifoError" class="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-4 py-2 text-sm text-warning-700">
+          {{ t('stock.reports.fifo.load_error') }}
+          <button type="button" :class="btnOutlineSm('neutral')" @click="loadFifoMargin(stockFifoInvoiceId)">
+            {{ t('stock.invoice_card.retry') }}
+          </button>
+        </div>
         <!-- Desktop: tabulka -->
         <div class="hidden md:block overflow-x-auto">
         <table class="w-full text-sm table-sticky-first">
@@ -3787,6 +3852,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
                 <div v-else-if="item.accrual_from && item.accrual_to" class="mt-0.5 text-xs text-neutral-500 whitespace-normal">
                   {{ t('accrual_period.badge', { from: formatDate(item.accrual_from), to: formatDate(item.accrual_to) }) }}
                 </div>
+                <FifoMarginLine v-if="stockFifoInvoiceId && fifoReport?.fifo_available && (item.stock_item_id != null || fifoLines.has(item.id ?? 0))"
+                  :fifo="fifoLines.get(item.id ?? 0) ?? null" :label="item.description" class="mt-1.5" />
               </td>
               <td class="px-4 py-2.5 text-right font-mono">{{ item.item_kind === 'discount' ? '' : (isTimeItem(item) && item.duration_minutes != null ? formatDuration(item.duration_minutes) : item.quantity) }}</td>
               <td class="px-4 py-2.5 text-neutral-600">{{ item.item_kind === 'discount' ? '' : unitLabel(item.unit) }}</td>
@@ -3839,6 +3906,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <span class="text-xs text-neutral-500">{{ supplierIsVatPayer ? t('invoice.items_table.with_vat') : t('invoice.totals.total') }}</span>
               <span class="font-mono font-semibold">{{ formatMoney(supplierIsVatPayer ? (item.total_with_vat ?? 0) : (item.total_without_vat ?? 0), invoice.currency) }}</span>
             </div>
+            <FifoMarginLine v-if="stockFifoInvoiceId && fifoReport?.fifo_available && (item.stock_item_id != null || fifoLines.has(item.id ?? 0))"
+              :fifo="fifoLines.get(item.id ?? 0) ?? null" :label="item.description" class="mt-2 border-t border-neutral-100 pt-2" />
             </template>
           </div>
         </div>

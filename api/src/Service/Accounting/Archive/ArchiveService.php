@@ -142,6 +142,9 @@ final class ArchiveService
         'stock_levels'                => 'warehouse_id, stock_item_id',
         'stock_documents'             => 'id',
         'stock_document_lines'        => 'id',
+        'stock_fifo_pools'            => 'warehouse_id, stock_item_id',
+        'stock_fifo_layers'           => 'id',
+        'stock_fifo_movements'        => 'id',
         'stock_location_levels'       => 'id',
         'stock_location_movements'    => 'id',
         'external_entity_map'         => 'id',
@@ -721,7 +724,7 @@ final class ArchiveService
     private function stockEnabled(int $supplierId): bool
     {
         try {
-            $stmt = $this->db->pdo()->prepare('SELECT stock_enabled FROM supplier WHERE id = ?');
+            $stmt = $this->db->pdo()->prepare('SELECT stock_enabled OR stock_fifo_from IS NOT NULL FROM supplier WHERE id = ?');
             $stmt->execute([$supplierId]);
             return (bool) $stmt->fetchColumn();
         } catch (\Throwable) {

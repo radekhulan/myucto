@@ -24,6 +24,7 @@ vi.mock('@/api/catalogJobs', () => ({
   catalogJobsApi: { createValueTrend: m.createValueTrend, getValueTrendStatus: m.getValueTrendStatus, getValueTrend: m.getValueTrend, cancelValueTrend: m.cancelValueTrend },
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 5 }, canRead: (key: string) => key === 'eshop', canWrite: () => m.canWriteStock }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError, warning: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({
   formatMoney: (value: number) => String(value), formatDate: (value: string) => value, formatNumber: (value: number) => String(value), formatDateTime: (value: string) => value,

@@ -121,7 +121,7 @@ final class ProductAssemblyService
                 'extra_cost' => $extraCost,
                 'tracking_allocations' => $productTracking,
             ]]], $userId);
-            $received = $this->documents->post($supplierId, (int) $receipt['id'], $userId);
+            $received = $this->documents->post($supplierId, (int) $receipt['id'], $userId, fifoAssemblyIssueId: (int) $issue['id']);
             if (bccomp((string) $received['lines'][0]['value_total'], $value, 2) !== 0) throw new EshopException('assembly_valuation_mismatch', 'Ocenění výrobku neodpovídá vydaným komponentám.', 409);
             $pdo->prepare('UPDATE product_assemblies SET issue_document_id = ?, receipt_document_id = ?, value_total = ? WHERE supplier_id = ? AND id = ?')->execute([$issue['id'], $receipt['id'], $value, $supplierId, $id]);
             $result = $this->get($supplierId, $id);

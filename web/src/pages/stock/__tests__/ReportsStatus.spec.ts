@@ -4,6 +4,7 @@ import { ref } from 'vue'
 
 const m = vi.hoisted(() => ({
   reportStatus: vi.fn(),
+  reportSales: vi.fn(),
   reportExportUrl: vi.fn(),
   listWarehouses: vi.fn(),
   listCategories: vi.fn(),
@@ -15,6 +16,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/api/stock', () => ({
   stockApi: {
     reportStatus: m.reportStatus,
+    reportSales: m.reportSales,
     reportExportUrl: m.reportExportUrl,
     listWarehouses: m.listWarehouses,
   },
@@ -22,9 +24,11 @@ vi.mock('@/api/stock', () => ({
 vi.mock('@/api/eshop', () => ({ eshopApi: { listCategories: m.listCategories, listAttributes: m.listAttributes } }))
 vi.mock('@/api/catalogJobs', () => ({ catalogJobsApi: {} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: (key: string) => m.readable.has(key), canWrite: () => true }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), warning: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({
   formatMoney: (value: number) => String(value), formatDate: (value: string) => value, formatNumber: (value: number) => String(value),
+  formatPercent: (value: number) => `${value} %`,
 }))
 vi.mock('@/composables/useTablePrefs', () => ({
   useTablePrefs: (_key: string, columns: Array<{ key: string; defaultHidden?: boolean }>) => ({
@@ -134,5 +138,41 @@ describe('Reports – stav zásob', () => {
     mount(Reports, { global: { stubs } })
     await flushPromises()
     expect(m.reportStatus.mock.calls[0][0].columns).toBe('none')
+  })
+
+  it('nabídne FIFO v prodejích, zobrazuje pouze doložený zisk a po vypnutí ho neposílá do exportu', async () => {
+    m.readable = new Set(['eshop', 'invoices', 'accounting'])
+    const item = { invoice_item_id: 1, invoice_id: 4, name: 'Skladová karta', qty: '1.000', unit: 'ks', unit_price: '20.00',
+      total_without_vat: '20.00', currency: 'CZK', identifiers: [] }
+    m.reportSales.mockImplementation(async ({ include_fifo }) => ({
+      fifo_available: true,
+      totals: { lines: 2, qty: '2.000', units: ['ks'], amounts: [{ currency: 'CZK', total_without_vat: '40.00' }] },
+      pagination: { pages: 1 },
+      groups: [],
+      items: include_fifo ? [
+        { ...item, fifo: { status: 'complete', allocated_qty: '1.000', cost_czk: '10.00', gross_profit_czk: '10.00', margin_percent: '50.00' } },
+        { ...item, invoice_item_id: 2, fifo: { status: 'unavailable', allocated_qty: '0.000', cost_czk: null, gross_profit_czk: null } },
+      ] : [item],
+      fifo_summary: include_fifo
+        ? { complete_lines: 1, unavailable_lines: 1, partial_lines: 0, cost_czk: '10.00', gross_profit_czk: '10.00', revenue_czk: '20.00', margin_percent: '50.00' }
+        : undefined,
+    }))
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = mount(Reports, { global: { stubs } })
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'stock.reports.tab_sales')!.trigger('click')
+    await flushPromises()
+    expect(m.reportSales).toHaveBeenLastCalledWith(expect.objectContaining({ include_fifo: true }))
+    expect(wrapper.find('[data-test="fifo-summary"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="fifo-unavailable"]').exists()).toBe(true)
+    expect(wrapper.get('#stock-sales-category').classes()).toContain('form-select')
+    expect(wrapper.get('#stock-report-warehouse').classes()).toContain('form-select')
+    await wrapper.get('[data-test="include-fifo"]').setValue(false)
+    await flushPromises()
+    expect(wrapper.find('[data-test="fifo-summary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="fifo-line"]').exists()).toBe(false)
+    await wrapper.findAll('button').find(b => b.text() === 'stock.reports.export_xlsx')!.trigger('click')
+    expect(m.reportExportUrl).toHaveBeenCalledWith('sales', 'xlsx', expect.objectContaining({ include_fifo: undefined }))
+    open.mockRestore()
   })
 })

@@ -254,7 +254,13 @@ final class StockReportXlsxExporter
     public function sales(array $data): array
     {
         $f = $data['filters'] ?? [];
-        $period = $this->czDate((string) ($f['date_from'] ?? '')) . ' – ' . $this->czDate((string) ($f['date_to'] ?? ''));
+        $dates = array_filter([$f['date_from'] ?? null, $f['date_to'] ?? null]);
+        $period = implode(' – ', array_map($this->czDate(...), $dates));
+        if (isset($f['invoice_id'])) {
+            $period = trim('· doklad #' . $f['invoice_id'] . ' ' . $period);
+        }
+        $fifo = $data['fifo_summary'] ?? null;
+        $fifoHeaders = ['Čistá tržba v Kč', 'Náklad FIFO v Kč', 'Hrubý zisk FIFO v Kč', 'Hrubá marže FIFO v %', 'Pokrytí FIFO'];
         $ss = new Spreadsheet();
         $sheet = $ss->getActiveSheet();
         $sheet->setTitle('Řádky');
@@ -262,6 +268,10 @@ final class StockReportXlsxExporter
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
 
         $headers = ['DUZP', 'Doklad', 'Typ', 'Odběratel', 'SKU', 'Název', 'Sériová čísla / šarže', 'Množství', 'MJ', 'Cena/MJ', 'Celkem bez DPH', 'Měna'];
+        $firstFifoCol = count($headers) + 1;
+        if ($fifo !== null) {
+            $headers = [...$headers, ...$fifoHeaders];
+        }
         $cols = count($headers);
         $head = 3;
         $this->headerRow($sheet, $head, $headers);
@@ -284,6 +294,15 @@ final class StockReportXlsxExporter
             $sheet->setCellValue([10, $r], (float) $row['unit_price']);
             $sheet->setCellValue([11, $r], (float) $row['total_without_vat']);
             $sheet->setCellValueExplicit([12, $r], (string) $row['currency'], DataType::TYPE_STRING);
+            if ($fifo !== null) {
+                $margin = $row['fifo'];
+                $coverage = match ($margin['status']) {
+                    'complete' => 'Úplné',
+                    'partial' => 'Částečné',
+                    default => 'Nedostupné',
+                };
+                $this->salesFifoCells($sheet, $r, $firstFifoCol, $margin, $coverage);
+            }
             $r++;
         }
         $t = $data['totals'] ?? [];
@@ -297,7 +316,13 @@ final class StockReportXlsxExporter
             $this->boldRow($sheet, $r, $cols);
             $r++;
         }
-        $this->finishTable($sheet, $head, $r - 1, $cols, 8);
+        if ($fifo !== null) {
+            $sheet->setCellValue([1, $r], 'FIFO · pouze úplné řádky');
+            $this->salesFifoCells($sheet, $r, $firstFifoCol, $fifo, $this->salesFifoCoverage($fifo));
+            $this->boldRow($sheet, $r, $cols);
+            $r++;
+        }
+        $this->finishTable($sheet, $head, $r - 1, $cols, 8, $fifo === null ? null : $cols - 1);
 
         if (($data['groups'] ?? []) !== []) {
             $byClient = ($f['group_by'] ?? '') === 'client';
@@ -308,6 +333,12 @@ final class StockReportXlsxExporter
             $groupHeaders = $byClient
                 ? ['Odběratel', 'Dokladů', 'Řádků', 'Množství', 'Celkem bez DPH', 'Měna']
                 : ['SKU', 'Název', 'Dokladů', 'Řádků', 'Množství', 'Celkem bez DPH', 'Měna'];
+            $firstGroupNum = count($groupHeaders) - 4;
+            $firstGroupFifoCol = count($groupHeaders) + 1;
+            if ($fifo !== null) {
+                $groupHeaders = [...$groupHeaders, ...$fifoHeaders];
+                $summary->setCellValue('A2', 'Součty FIFO zahrnují pouze úplné řádky.');
+            }
             $this->headerRow($summary, 3, $groupHeaders);
             $r = 4;
             foreach ($data['groups'] as $group) {
@@ -321,18 +352,40 @@ final class StockReportXlsxExporter
                         $summary->setCellValue([$c, $r], (int) $group['documents']);
                         $summary->setCellValue([$c + 1, $r], (int) $group['lines']);
                         $summary->setCellValue([$c + 2, $r], (float) $group['qty']);
+                        if (isset($group['fifo_summary'])) {
+                            $coverage = $group['fifo_summary'];
+                            $this->salesFifoCells($summary, $r, $firstGroupFifoCol, $coverage, $this->salesFifoCoverage($coverage));
+                        }
                     }
                     $summary->setCellValue([$c + 3, $r], (float) $amount['total_without_vat']);
                     $summary->setCellValueExplicit([$c + 4, $r], (string) $amount['currency'], DataType::TYPE_STRING);
                     $r++;
                 }
             }
-            $this->finishTable($summary, 3, $r - 1, count($groupHeaders), count($groupHeaders) - 4);
+            $groupCols = count($groupHeaders);
+            $this->finishTable($summary, 3, $r - 1, $groupCols, $firstGroupNum, $fifo === null ? null : $groupCols - 1);
             // Seskupení si uživatel vybral kvůli souhrnu, proto se sešit otevře na něm.
             $ss->setActiveSheetIndexByName('Souhrn');
         }
 
-        return $this->out($ss, 'prodeje-skladovych-karet-' . (string) ($f['date_from'] ?? '') . '-' . (string) ($f['date_to'] ?? '') . '.xlsx');
+        $filePeriod = isset($f['invoice_id']) ? 'doklad-' . $f['invoice_id'] : implode('-', $dates);
+        return $this->out($ss, 'prodeje-skladovych-karet-' . $filePeriod . '.xlsx');
+    }
+
+    private function salesFifoCells(Worksheet $sheet, int $row, int $firstCol, array $values, string $coverage): void
+    {
+        foreach (['revenue_czk', 'cost_czk', 'gross_profit_czk', 'margin_percent'] as $index => $key) {
+            if ($values[$key] !== null) {
+                $sheet->setCellValue([$firstCol + $index, $row], (float) $values[$key]);
+            }
+        }
+        $sheet->setCellValue([$firstCol + 4, $row], $coverage);
+    }
+
+    private function salesFifoCoverage(array $values): string
+    {
+        $total = $values['complete_lines'] + $values['partial_lines'] + $values['unavailable_lines'];
+        return $values['complete_lines'] . ' / ' . $total . ' úplných';
     }
 
     /**

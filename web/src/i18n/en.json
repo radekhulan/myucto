@@ -18626,6 +18626,26 @@
       "too_many_movements": "The warehouse has too many movements for an immediate historical recalculation — try a shorter period or today's date.",
       "valuation_running": "Preparing historical valuation",
       "valuation_failed": "Historical valuation could not be prepared.",
+      "fifo": {
+        "title": "FIFO margin",
+        "show": "Show FIFO margin",
+        "covered_revenue": "Revenue with confirmed cost",
+        "coverage": "Cost coverage: {complete} of {total} lines",
+        "cost": "FIFO cost",
+        "profit": "Gross profit",
+        "margin": "Margin",
+        "partial": "Incomplete margin data",
+        "unavailable": "Cost unavailable",
+        "unavailable_summary": "Complete cost and revenue data are unavailable for the selected sales.",
+        "breakdown": "FIFO breakdown",
+        "named_breakdown": "FIFO breakdown for {label}",
+        "load_error": "FIFO margin data could not be loaded.",
+        "basis": {
+          "receipt": "Stock receipt",
+          "opening": "Carried-forward opening stock",
+          "estimated": "Estimated cost"
+        }
+      },
       "sales": {
         "filter_from": "From (tax point)",
         "filter_to": "To (tax point)",
@@ -18783,6 +18803,36 @@
       "in_transit_from_hint": "A sent order is already a commitment for purchase planning. A company that only trusts the vendor's confirmation switches to \"confirmed\" — until then the ordered units are not counted as in transit and replenishment will suggest them again.",
       "in_transit_from_sent": "Sent order",
       "in_transit_from_confirmed": "Only once confirmed by the vendor",
+      "fifo": {
+        "title": "FIFO for margin analysis",
+        "hint": "Adds costs from the oldest available receipts and gross margin to the sales report. Accounting valuation and inventory closing continue to use weighted average.",
+        "date": "Calculate from",
+        "enable": "Enable FIFO analysis",
+        "active": "Active from {date}",
+        "planned": "Scheduled for {date}",
+        "inactive": "FIFO analysis is off.",
+        "save_stock_first": "Save the stock module setting first.",
+        "opening_label": "Opening stock",
+        "opening_options": {
+          "book": "Weighted-average balance",
+          "history": "Layers from stock history"
+        },
+        "opening_hints": {
+          "book": "Each stock item in each warehouse starts with one layer at its book value. New receipts are tracked individually.",
+          "history": "Opening layers are reconstructed where receipts and issues reliably support them. Other items and warehouses start with one layer at book value."
+        },
+        "confirm": "Start FIFO analysis from {date} with “{basis}”? The date and the opening stock method are fixed once confirmed.",
+        "error": "Could not save FIFO activation.",
+        "errors": {
+          "fifo_invalid_date": "Enter today’s date or a future date.",
+          "fifo_invalid_opening_basis": "Choose how to bring in opening stock.",
+          "fifo_already_configured": "The company already has an activation date. Reload the page.",
+          "fifo_existing_movements": "Stock movements have already been posted on or after this date. Choose a day after the last such movement.",
+          "fifo_history_import_active": "Finish the running stock history import first.",
+          "stock_disabled": "Enable and save the stock module first.",
+          "supplier_context_changed": "The active company changed. Open its settings again."
+        }
+      },
       "pdf_base_qty_label": "Show packaging in base units on the invoice PDF",
       "pdf_base_qty_hint": "For a line sold in packaging, the invoice also shows the total quantity in the base unit, e.g. \"(total 80 pcs)\". Applies only when stock tracking is enabled."
     },

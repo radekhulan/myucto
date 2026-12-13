@@ -471,7 +471,11 @@ final class FulfillmentService
                     'invoice_id' => $task['source_snapshot']['invoice_id'] ?? null,
                     'lines' => $docLines,
                 ], $userId, false);
-                $posted = $this->documents->post($supplierId, (int) $draft['id'], $userId);
+                $fifoSources = [];
+                foreach (array_values($draft['lines']) as $index => $line) {
+                    $fifoSources[(int) $line['id']] = (int) ($normalized[$index][0]['issue_document_line_id'] ?? 0);
+                }
+                $posted = $this->documents->post($supplierId, (int) $draft['id'], $userId, fifoReturnSources: $fifoSources);
                 $this->repo->attachReturnDocument($supplierId, $id, (int) $posted['id']);
             }
             foreach ($normalized as [$item, $qty]) {

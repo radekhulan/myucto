@@ -28,6 +28,8 @@ import NumberSeriesSettings from '@/components/settings/NumberSeriesSettings.vue
 import AccountingFrameworkSettings from '@/components/settings/AccountingFrameworkSettings.vue'
 import PurchaseApprovalWorkflowSettings from '@/components/settings/PurchaseApprovalWorkflowSettings.vue'
 import TaxOfficeFields from '@/components/settings/TaxOfficeFields.vue'
+import StockFifoSettings from '@/components/settings/StockFifoSettings.vue'
+import type { StockFifoSetting } from '@/api/settings'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
 
@@ -62,6 +64,7 @@ function syncSupplierStore(s: Supplier) {
     payment_thanks_enabled: s.payment_thanks_enabled,
     payment_thanks_default_checked: s.payment_thanks_default_checked,
     stock_enabled: s.stock_enabled ?? false,
+    stock_fifo_from: s.stock_fifo_from ?? null,
     accounting_enabled: s.accounting_enabled ?? true,
     payroll_enabled: !auth.payrollModuleDisabled && s.payroll_enabled === true,
     dimensions_enabled: s.dimensions_enabled ?? false,
@@ -71,7 +74,14 @@ function syncSupplierStore(s: Supplier) {
 }
 
 const supplier = ref<Supplier | null>(null)
+const savedStockEnabled = ref(false)
 const loading = ref(true)
+
+function onStockFifoActivated(setting: StockFifoSetting) {
+  if (!supplier.value) return
+  Object.assign(supplier.value, setting)
+  supplierStore.patchSupplier(supplier.value.id, { stock_fifo_from: setting.stock_fifo_from })
+}
 const isDecreeDerived = computed(() => {
   const s = supplier.value
   const mode = s?.accounting_mode ?? 'tax_evidence'
@@ -381,6 +391,7 @@ async function load() {
   loading.value = true
   try {
     supplier.value = await settingsApi.getSupplier()
+    savedStockEnabled.value = supplier.value.stock_enabled === true
     supplier.value.public_isdoc_enabled ??= false
     supplier.value.email_attach_isdoc ??= false
     // Stav uloženého CZ-NACE proti číselníku počítá backend — expirovaný kód je
@@ -731,6 +742,7 @@ async function saveSupplier() {
       tax_cooperating_person: (supplier.value as any).tax_cooperating_person ?? false,
       tax_foreign_income_credit: (supplier.value as any).tax_foreign_income_credit ?? false,
     })
+    savedStockEnabled.value = supplier.value.stock_enabled === true
     syncSupplierStore(supplier.value)
     await saveReporting()
     originalAccountingMode.value = supplier.value.accounting_mode ?? 'tax_evidence'
@@ -1711,14 +1723,19 @@ async function confirmTaxRepDelete() {
               <p class="text-xs text-neutral-500 mt-0.5">{{ t('stock.settings.auto_issue_hint') }}</p>
             </span>
           </label>
-          <div v-if="supplier.stock_enabled" class="ml-6">
-            <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('stock.settings.in_transit_from_label') }}</label>
-            <select v-model="supplier.stock_in_transit_from" class="w-full max-w-sm h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+          <div v-if="supplier.stock_enabled" class="sm:ml-6">
+            <label for="stock-in-transit-from" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('stock.settings.in_transit_from_label') }}</label>
+            <select id="stock-in-transit-from" v-model="supplier.stock_in_transit_from" class="form-select w-full max-w-sm">
               <option value="sent">{{ t('stock.settings.in_transit_from_sent') }}</option>
               <option value="confirmed">{{ t('stock.settings.in_transit_from_confirmed') }}</option>
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('stock.settings.in_transit_from_hint') }}</p>
           </div>
+          <StockFifoSettings v-if="supplier.stock_enabled" :key="supplier.id" class="sm:ml-6"
+            :supplier-id="supplier.id" :effective-from="supplier.stock_fifo_from ?? null"
+            :saved-opening-basis="supplier.stock_fifo_opening_basis ?? null" :stock-saved="savedStockEnabled"
+            :can-activate="auth.hasCommercialFeatures && !auth.isClientRole && auth.canWrite('stock') && auth.canWrite('settings.company.write')"
+            @activated="onStockFifoActivated" />
         </div>
       </section>
 

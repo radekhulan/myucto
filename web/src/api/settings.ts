@@ -354,6 +354,8 @@ export interface Supplier {
   // Smí přepínat i účetní (ne jen admin) — viz SettingsAction::$stockOnlyFields.
   stock_enabled?: boolean
   stock_auto_issue?: boolean
+  stock_fifo_from?: string | null
+  stock_fifo_opening_basis?: StockFifoOpeningBasis | null
   /** Od kterého stavu objednávky se zboží počítá „na cestě" (migrace 1331, rozhodnutí #2). */
   stock_in_transit_from?: 'sent' | 'confirmed'
   /** Na PDF faktury doplnit u balení celkové množství v základní jednotce (issue #17). */
@@ -1195,10 +1197,21 @@ export interface TaxOfficeCatalog {
   workplaces: TaxOfficeWorkplace[]
 }
 
+export type StockFifoOpeningBasis = 'book' | 'history'
+
+export interface StockFifoSetting {
+  stock_fifo_from: string
+  stock_fifo_opening_basis: StockFifoOpeningBasis
+}
+
 export const settingsApi = {
   getSupplier: () => api.get<Supplier>('/settings/supplier').then(r => r.data),
   taxOffices: () => api.get<TaxOfficeCatalog>('/settings/tax-offices').then(r => r.data),
   updateSupplier: (payload: Partial<Supplier>) => api.put<Supplier>('/settings/supplier', payload).then(r => r.data),
+  activateStockFifo: (supplierId: number, effectiveFrom: string, openingBasis: StockFifoOpeningBasis) =>
+    api.put<StockFifoSetting>('/stock/fifo-settings', {
+      supplier_id: supplierId, effective_from: effectiveFrom, opening_basis: openingBasis,
+    }, { headers: { 'X-Supplier-Id': String(supplierId) } }).then(r => r.data),
   updateAccountingFramework: (id: number, framework: AccountingFramework, effectiveFrom: string) =>
     api.put<Supplier>(`/suppliers/${id}`, {
       accounting_framework: framework,

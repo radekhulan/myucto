@@ -1694,6 +1694,8 @@ final class SettingsAction
         $row['simplified_hide_customer_default'] = (bool) ($row['simplified_hide_customer_default'] ?? false);
         // Sklad (Epic SKLAD, migrace 1023) — opt-in modul; FE nav sekci gatuje MeAction.
         $row['stock_enabled']            = StockInstanceAvailability::allows($this->config) && (bool) ($row['stock_enabled'] ?? false);
+        $row['stock_fifo_from']          = $row['stock_enabled'] ? ($row['stock_fifo_from'] ?? null) : null;
+        $row['stock_fifo_opening_basis'] = $row['stock_fifo_from'] !== null ? ($row['stock_fifo_opening_basis'] ?? 'book') : null;
         $row['dimensions_enabled']       = (bool) ($row['dimensions_enabled'] ?? false);
         $row['stock_auto_issue']         = (bool) ($row['stock_auto_issue'] ?? true);
         // Od kterého stavu objednávky se zboží počítá „na cestě" (migrace 1331,

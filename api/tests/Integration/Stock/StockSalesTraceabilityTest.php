@@ -9,6 +9,7 @@ use MyInvoice\Action\Stock\StockReportAction;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Stock\StockException;
+use MyInvoice\Service\Stock\StockFifoService;
 use MyInvoice\Service\Stock\StockSalesReportService;
 use PHPUnit\Framework\Attributes\Group;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -241,6 +242,87 @@ final class StockSalesTraceabilityTest extends StockTestCase
 
         $report = $this->sales($supplierId, ['date_from' => '2099-05-01', 'date_to' => '2099-05-31', 'category_id' => (string) $root]);
         self::assertSame(['SALE-BIKE'], array_column($report['items'], 'sku'));
+    }
+
+    public function testSalesFifoRetainsOpeningAndPurchaseSourcesAndDoesNotPriceHistory(): void
+    {
+        $supplierId = $this->createSupplier();
+        $whId = $this->warehouse($supplierId);
+        $itemId = $this->item($supplierId, 'SALE-FIFO');
+        $alpha = $this->client($supplierId, 'Starší odběratel');
+        $beta = $this->client($supplierId, 'Odběratel FIFO');
+        $this->receiveStock($supplierId, $whId, $itemId, '2.000', 10.0);
+        $historicId = $this->issuedInvoice($supplierId, $alpha, [[$itemId, $whId, '1.000', 50.0]], date: '2099-02-01');
+        $this->container->get(StockFifoService::class)->configure($supplierId, '2099-05-01');
+        $receipt = $this->receiveStock($supplierId, $whId, $itemId, '4.000', 30.0, '2099-05-10');
+        $saleId = $this->issuedInvoice($supplierId, $beta, [[$itemId, $whId, '3.000', 100.0]]);
+
+        $query = ['date_from' => '2099-01-01', 'date_to' => '2099-12-31', 'include_fifo' => '1', 'group_by' => 'client'];
+        $data = $this->callJson(StockReportAction::class, 'sales', $supplierId, $query);
+        self::assertTrue($data['fifo_available']);
+        $rows = array_column($data['items'], null, 'invoice_id');
+        self::assertSame('unavailable', $rows[$historicId]['fifo']['status']);
+        self::assertNull($rows[$historicId]['fifo']['cost_czk']);
+        $fifo = $rows[$saleId]['fifo'];
+        self::assertSame('complete', $fifo['status']);
+        self::assertSame('3.000', $fifo['allocated_qty']);
+        self::assertSame('300.00', $fifo['revenue_czk']);
+        self::assertSame('70.00', $fifo['cost_czk']);
+        self::assertSame('230.00', $fifo['gross_profit_czk']);
+        self::assertSame('76.67', $fifo['margin_percent']);
+        $sources = array_column($fifo['allocations'], null, 'basis');
+        self::assertSame('1.000', $sources['opening']['quantity']);
+        self::assertNull($sources['opening']['stock_document_id']);
+        self::assertSame('2.000', $sources['receipt']['quantity']);
+        self::assertSame((int) $receipt['id'], $sources['receipt']['stock_document_id']);
+
+        self::assertSame(1, $data['fifo_summary']['complete_lines']);
+        self::assertSame(1, $data['fifo_summary']['unavailable_lines']);
+        self::assertSame('300.00', $data['fifo_summary']['revenue_czk']);
+        $groups = array_column($data['groups'], 'fifo_summary', 'id');
+        self::assertSame('70.00', $groups[$beta]['cost_czk']);
+        self::assertNull($groups[$alpha]['cost_czk']);
+        $onePage = $this->callJson(StockReportAction::class, 'sales', $supplierId, $query + ['per_page' => '1']);
+        self::assertSame($data['fifo_summary'], $onePage['fifo_summary']);
+        self::assertCount(1, $onePage['items']);
+
+        $invoiceQuery = ['invoice_id' => (string) $saleId, 'include_fifo' => 'true'];
+        $onlyInvoice = $this->callJson(StockReportAction::class, 'sales', $supplierId, $invoiceQuery);
+        self::assertSame([$saleId], array_column($onlyInvoice['items'], 'invoice_id'));
+        $otherSupplier = $this->createSupplier();
+        $this->container->get(StockFifoService::class)->configure($otherSupplier, '2099-05-01');
+        $otherReport = $this->callJson(StockReportAction::class, 'sales', $otherSupplier, $invoiceQuery);
+        self::assertSame([], $otherReport['items']);
+        self::assertNull($otherReport['fifo_summary']['cost_czk']);
+
+        $staff = new EffectiveRole(10, 'Obchodník', 'staff', true, ['stock' => 1, 'invoices' => 1]);
+        $restricted = $this->callJson(StockReportAction::class, 'sales', $supplierId, $invoiceQuery, role: $staff);
+        self::assertFalse($restricted['fifo_available']);
+        self::assertArrayNotHasKey('fifo', $restricted['items'][0]);
+        self::assertArrayNotHasKey('fifo_summary', $restricted);
+        $standard = $this->callJson(StockReportAction::class, 'sales', $supplierId, ['invoice_id' => (string) $saleId]);
+        self::assertTrue($standard['fifo_available']);
+        self::assertArrayNotHasKey('fifo', $standard['items'][0]);
+
+        $export = $this->call(StockReportAction::class, 'export', $supplierId, $invoiceQuery + ['format' => 'xlsx'], ['name' => 'sales']);
+        self::assertSame(200, $export->getStatusCode());
+        $sheet = $this->xlsxRows($export, 'Řádky');
+        self::assertSame('Náklad FIFO v Kč', $sheet[2][13]);
+        self::assertEquals(70, $sheet[3][13]);
+        self::assertSame('1 / 1 úplných', $sheet[5][16]);
+        $restrictedExport = $this->call(
+            StockReportAction::class, 'export', $supplierId, $invoiceQuery + ['format' => 'xlsx'], ['name' => 'sales'], $staff,
+        );
+        self::assertCount(12, $this->xlsxRows($restrictedExport, 'Řádky')[2]);
+
+        $creditId = $this->invoiceDraft($supplierId, $beta, 'credit_note', [
+            'issue_date' => '2099-06-11', 'parent_invoice_id' => $saleId,
+        ]);
+        $this->invoiceItem($creditId, $itemId, $whId, '-1', 100);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$creditId]);
+        $credit = $this->callJson(StockReportAction::class, 'sales', $supplierId, ['invoice_id' => $creditId, 'include_fifo' => 'true']);
+        self::assertSame('unavailable', $credit['items'][0]['fifo']['status']);
+        self::assertNull($credit['items'][0]['fifo']['gross_profit_czk']);
     }
 
     public function testSalesReportFindsSoldSerialNumberAndListsIt(): void

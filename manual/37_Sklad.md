@@ -654,6 +654,8 @@ vůbec nezobrazí a skladové funkce odmítnou i čtecí požadavky, aby se ven 
   ([§ 37.12.5.1](#371251-automaticky-vydej-pri-vystaveni-faktury)).
 - **Zboží se počítá „na cestě“ od stavu** určuje, kdy se objednávka počítá jako
   zboží na cestě ([§ 37.12.9.3](#371293-na-ceste)).
+- **FIFO pro analýzu marže** umožňuje sledovat náklad podle nejstarších dostupných
+  příjmů ([§ 37.12.3.2](#371232-analyza-marze-metodou-fifo)).
 
 Sklad účtuje **způsobem B** podle ČÚS 015 (bod 4.3). V průběhu roku se skladové
 pohyby neúčtují na účty, jen evidují. Do účetnictví se promítne až **uzávěrkový
@@ -930,7 +932,7 @@ Sklad oceňuje zásoby **váženým aritmetickým klouzavým průměrem** (§ 49
 vyhlášky 500/2002 Sb., ČÚS 015 bod 3.6). Při každém příjmu se dopočítá nová průměrná
 cena z dosavadní hodnoty skladu a hodnoty přijaté dávky. Výdej se vždy oceňuje
 aktuální průměrnou cenou v okamžiku zaúčtování dokladu, ne cenou z minulého příjmu.
-Je to jediná podporovaná oceňovací metoda, FIFO ani LIFO modul nenabízí.
+Pro sledování hrubé marže lze samostatně zapnout [analýzu FIFO](#371232-analyza-marze-metodou-fifo).
 Průměrná cena se vede zvlášť pro každý sklad. Aktuální průměrnou cenu karty na
 jednotlivých skladech ukazuje tabulka **Stav po skladech** v detailu karty
 ([§ 37.12.2.3](#371223-detail-karty-a-skladova-kniha)).
@@ -984,6 +986,31 @@ Karta nemá zatím žádný pohyb (stav 0 ks, 0 Kč). Následují dva příjmy a
 - Kdyby se místo 80 ks vydalo **všech** zbývajících 70 ks (po předchozím výdeji),
   poslední výdej by se ocenil přesně zbývající hodnotou skladu bez zaokrouhlovacího
   zbytku a stav by klesl přesně na 0 ks a 0,00 Kč.
+
+#### 37.12.3.2 Analýza marže metodou FIFO
+
+FIFO přiřazuje k výdejům náklady nejstarších dosud dostupných příjmů na daném
+skladu. Hodí se pro srovnání hrubé marže, když se dodávky stejného zboží pořizují
+za různé ceny. Účetní hodnota skladu, způsob zaúčtování i uzávěrka nadále vycházejí
+z váženého klouzavého průměru.
+
+1. V nabídce **Firma → Nastavení** otevřete záložku **Daně a účetnictví** a blok **Vést skladovou evidenci**.
+   Pokud evidenci zapínáte poprvé, nejprve ji uložte.
+2. V části **FIFO pro analýzu marže** vyberte dnešní nebo budoucí datum, od
+   kterého chcete náklad touto metodou sledovat.
+3. U **Počátečních zásob** vyberte způsob převzetí.
+   - **Převzatý stav v průměrné ceně** vytvoří na každé kartě a skladu jednu
+     vrstvu v účetní hodnotě dosavadních zásob.
+   - **Vrstvy z doložené historie** rozliší dosavadní příjmy, kde se vrstvy
+     dají spolehlivě doložit. U neúplné historie, například po převodu, vratce
+     nebo stornu, se pro danou kartu a sklad použije jedna vrstva v účetní hodnotě.
+4. Klikněte na **Zapnout analýzu FIFO** a potvrďte datum i způsob převzetí. Nastavení se uloží
+   samostatně pro právě otevřenou firmu. Potřebujete právo měnit nastavení firmy
+   i zapisovat do skladu.
+
+Datum a způsob převzetí jsou po potvrzení pevné. Pokud už k vybranému datu nebo později existují zaúčtované
+skladové pohyby, zvolte pozdější den. U budoucího data aplikace zobrazí stav
+**Naplánováno od**. Jednotlivé nové příjmy se sledují od zvoleného data.
 
 ### 37.12.4 Skladové doklady
 

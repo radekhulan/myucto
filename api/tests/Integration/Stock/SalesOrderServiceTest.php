@@ -12,6 +12,8 @@ use MyInvoice\Service\Stock\SalesOrderInvoiceService;
 use MyInvoice\Service\Stock\SalesOrderService;
 use MyInvoice\Service\Stock\StockCommitmentService;
 use MyInvoice\Service\Stock\StockException;
+use MyInvoice\Service\Stock\StockFifoService;
+use MyInvoice\Service\Stock\StockSalesReportService;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('integration')]
@@ -480,6 +482,74 @@ final class SalesOrderServiceTest extends StockTestCase
         self::assertSame(1, (int) $this->db->pdo()->query(
             'SELECT COUNT(*) FROM sales_order_invoice_links WHERE order_id = ' . (int) $order['id']
         )->fetchColumn());
+    }
+
+    public function testFifoInvoiceMarginFollowsSplitOrderShipmentsAfterInvoiceEdit(): void
+    {
+        $supplierId = $this->createSupplier();
+        $warehouseId = $this->warehouse($supplierId);
+        $clientId = $this->client($supplierId);
+        $itemId = $this->item($supplierId, 'SO-FIFO-SPLIT');
+        $today = date('Y-m-d');
+        $this->container->get(StockFifoService::class)->configure($supplierId, $today);
+        $this->receiveStock($supplierId, $warehouseId, $itemId, '1.000', 15.0, $today);
+        $this->receiveStock($supplierId, $warehouseId, $itemId, '1.000', 25.0, $today);
+        $order = $this->orders->create(
+            $supplierId,
+            $this->draft($supplierId, $clientId, $warehouseId, $itemId, 'TEST-SO-FIFO-SPLIT', '2.000'),
+            $this->userId,
+        );
+        $this->orders->confirm($supplierId, $order['id'], 'fifo-confirm');
+        $invoice = $this->orderInvoices->createDraft($supplierId, $order['id'], $this->userId, 'fifo-invoice');
+        $invoiceId = (int) $invoice['id'];
+        $invoices = $this->container->get(\MyInvoice\Repository\InvoiceRepository::class);
+        $lines = $invoices->itemsFor($invoiceId);
+        $lines[0]['description'] = 'Zboží po úpravě popisu';
+        $invoices->replaceItems($invoiceId, $lines);
+        $this->container->get(\MyInvoice\Service\Invoice\InvoiceCalculator::class)->recompute($invoiceId);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$invoiceId]);
+        $task = $this->fulfillment->createTask($supplierId, 'sales_order', $order['order_uuid'], $this->userId);
+        $filters = StockSalesReportService::normalizeFilters(['invoice_id' => $invoiceId, 'include_fifo' => true]);
+        $report = $this->container->get(StockSalesReportService::class);
+        $pending = $report->report($supplierId, $filters, canReadMargin: true);
+        self::assertSame('unavailable', $pending['items'][0]['fifo']['status']);
+
+        for ($i = 1; $i <= 2; $i++) {
+            $this->fulfillment->scan($supplierId, $task['id'], [
+                'client_operation_id' => 'fifo-scan-' . $i, 'code' => 'SO-FIFO-SPLIT',
+            ], $this->userId, false);
+            $shipment = $this->fulfillment->createShipment($supplierId, $task['id'], [
+                'carrier' => 'Testovací dopravce',
+                'tracking_number' => 'FIFO-SHIP-' . $i,
+                'items' => [['task_line_id' => $task['lines'][0]['id'], 'quantity' => '1']],
+            ], $this->userId);
+            $this->fulfillment->dispatch($supplierId, (int) $shipment['id'], $this->userId);
+            $data = $report->report($supplierId, $filters, canReadMargin: true);
+            $fifo = $data['items'][0]['fifo'];
+            self::assertSame($i === 1 ? 'partial' : 'complete', $fifo['status']);
+            self::assertSame($i . '.000', $fifo['allocated_qty']);
+            self::assertSame('200.00', $fifo['revenue_czk']);
+            self::assertSame($i, $fifo['allocations_total']);
+        }
+        self::assertSame('40.00', $data['fifo_summary']['cost_czk']);
+        self::assertSame('160.00', $data['fifo_summary']['gross_profit_czk']);
+        self::assertSame([], $this->docsRepo->listByInvoice($supplierId, $invoiceId));
+        $return = $this->fulfillment->receiveReturn($supplierId, (int) $shipment['id'], [
+            'disposition' => 'sellable',
+            'warehouse_id' => $warehouseId,
+            'items' => [['shipment_item_id' => (int) $shipment['items'][0]['id'], 'quantity' => '1']],
+        ], $this->userId);
+        $returnedCost = $this->db->pdo()->prepare(
+            "SELECT m.value_c FROM stock_fifo_movements m JOIN stock_document_lines l
+                ON l.supplier_id = m.supplier_id AND l.id = m.stock_document_line_id
+             WHERE m.supplier_id = ? AND l.document_id = ? AND m.movement_kind = 'return'
+               AND m.return_of_movement_id IS NOT NULL"
+        );
+        $returnedCost->execute([$supplierId, $return['receipt_document_id']]);
+        self::assertSame(2500, $returnedCost->fetchColumn());
+        $afterReturn = $report->report($supplierId, $filters, canReadMargin: true);
+        self::assertSame('partial', $afterReturn['items'][0]['fifo']['status']);
+        self::assertNull($afterReturn['items'][0]['fifo']['gross_profit_czk']);
     }
 
     /** Faktura z objednávky dostane výchozí zaokrouhlení firmy (migrace 2031). */

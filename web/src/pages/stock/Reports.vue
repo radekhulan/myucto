@@ -10,24 +10,29 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { indentedCategoryLabel } from '@/utils/categoryLabel'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { useRoute, RouterLink } from 'vue-router'
-import { formatMoney, formatDate, formatDateTime, formatNumber } from '@/composables/useFormat'
+import { formatMoney, formatDate, formatDateTime, formatNumber, formatPercent } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
 import { catalogJobsApi, type CatalogJob, type ValuationJobResult, type ValuationGroupParams } from '@/api/catalogJobs'
 import CatalogJobProgress from '@/components/stock/CatalogJobProgress.vue'
+import FifoMarginLine from '@/components/stock/FifoMarginLine.vue'
+import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
 
 const { t } = useI18n()
 const toast = useToast()
 const auth = useAuthStore()
+const suppliers = useSupplierStore()
 const route = useRoute()
 
 type ReportTab = 'status' | 'valuation' | 'trend' | 'sales'
 const tab = ref<ReportTab>('status')
 // Prodeje ukazují odběratele a prodejní ceny, proto jen s právem číst vydané faktury (hlídá i API).
 const canSeeSales = computed(() => auth.canRead('invoices'))
+const canReadFifo = computed(() => canSeeSales.value && !auth.isClientRole && auth.canRead('accounting'))
 const warehouses = ref<Warehouse[]>([])
 const loading = ref(false)
 
@@ -98,8 +103,11 @@ const salesFilters = reactive({
   q: '',
   group_by: 'none' as 'none' | 'client' | 'item',
   include_imported: false,
+  include_fifo: true,
   page: 1,
 })
+const fifoAvailable = computed(() => canReadFifo.value && sales.value?.fifo_available === true)
+const fifoVisible = computed(() => fifoAvailable.value && salesFilters.include_fifo && !!sales.value?.fifo_summary)
 let salesSearchTimer: ReturnType<typeof setTimeout> | undefined
 
 function salesParams() {
@@ -113,6 +121,7 @@ function salesParams() {
     q: salesFilters.q.trim() || undefined,
     group_by: salesFilters.group_by,
     include_imported: salesFilters.include_imported || undefined,
+    include_fifo: canReadFifo.value && salesFilters.include_fifo || undefined,
   }
 }
 
@@ -120,9 +129,16 @@ function salesParams() {
 let salesGeneration = 0
 async function loadSales() {
   const generation = ++salesGeneration
+  const supplierId = suppliers.currentSupplierId
   const result = await stockApi.reportSales({ ...salesParams(), page: salesFilters.page, per_page: 50 })
-  if (generation === salesGeneration) sales.value = result
+  if (generation === salesGeneration && supplierId === suppliers.currentSupplierId) sales.value = result
 }
+
+watch(() => suppliers.currentSupplierId, () => {
+  ++salesGeneration
+  sales.value = null
+  if (tab.value === 'sales' && canSeeSales.value) reloadSales()
+})
 
 function onWarehouseChange() {
   if (tab.value === 'sales') reloadSales()
@@ -459,8 +475,9 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="flex flex-wrap items-end gap-3">
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('stock.reports.filter_warehouse') }}</label>
-          <select v-model="filters.warehouse_id" @change="onWarehouseChange" class="h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface min-w-[10rem]">
+          <label for="stock-report-warehouse" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('stock.reports.filter_warehouse') }}</label>
+          <select id="stock-report-warehouse" v-model="filters.warehouse_id" @change="onWarehouseChange"
+            class="form-select w-full min-w-40">
             <option value="">{{ t('common.all') }}</option>
             <option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }}</option>
           </select>
@@ -531,7 +548,7 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
             <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('stock.reports.sales.filter_to') }}</label>
             <DateInput v-model="salesFilters.date_to" @change="reloadSales()" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" />
           </div>
-          <div class="min-w-[14rem]">
+          <div class="w-56 max-w-full">
             <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('stock.reports.sales.filter_client') }}</label>
             <ClientSearchSelect :model-value="salesFilters.client_id" :selected-label="salesFilters.client_label"
               :placeholder="t('stock.reports.sales.all_clients')"
@@ -539,8 +556,8 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
               @selected="(client) => { salesFilters.client_label = client?.company_name ?? null }" />
           </div>
           <div>
-            <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('stock.reports.sales.filter_category') }}</label>
-            <select v-model="salesFilters.category_id" @change="reloadSales()" class="h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface min-w-[10rem]">
+            <label for="stock-sales-category" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('stock.reports.sales.filter_category') }}</label>
+            <select id="stock-sales-category" v-model="salesFilters.category_id" @change="reloadSales()" class="form-select w-full min-w-40">
               <option value="">{{ t('common.all') }}</option>
               <option v-for="c in categories" :key="c.id" :value="c.id">{{ indentedCategoryLabel(c) }}</option>
             </select>
@@ -582,6 +599,11 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
         <label class="inline-flex items-center gap-1.5 h-8 text-xs sm:text-sm text-neutral-600 cursor-pointer" :title="t('stock.reports.sales.include_imported_hint')">
           <input v-model="salesFilters.include_imported" type="checkbox" @change="reloadSales()" class="rounded border-neutral-300" />
           {{ t('stock.reports.sales.include_imported') }}
+        </label>
+        <label v-if="fifoAvailable" class="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs text-neutral-700 sm:text-sm">
+          <input v-model="salesFilters.include_fifo" data-test="include-fifo" type="checkbox" @change="reloadSales()"
+            class="h-4 w-4 rounded border-neutral-300 accent-primary-600" />
+          {{ t('stock.reports.fifo.show') }}
         </label>
         <p v-if="salesFilters.include_imported" class="basis-full text-xs text-neutral-500">{{ t('stock.reports.sales.include_imported_hint') }}</p>
         <button v-if="salesFilters.stock_item_id" type="button" @click="clearItemFilter"
@@ -664,6 +686,9 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
           </div>
         </div>
 
+        <FifoMarginSummary v-if="fifoVisible && sales.fifo_summary && sales.totals.lines > 0" :summary="sales.fifo_summary"
+          class="mb-4 rounded-lg border border-neutral-200 bg-surface shadow-sm" />
+
         <EmptyState v-if="sales.totals.lines === 0" boxed accent="neutral" icon="coin"
           :title="t('stock.reports.sales.empty_title')" :message="t('stock.reports.sales.empty_hint')" />
 
@@ -678,6 +703,7 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
                   <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_lines') }}</th>
                   <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.col_qty') }}</th>
                   <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_total') }}</th>
+                  <th v-if="fifoVisible" class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.fifo.title') }}</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-neutral-100">
@@ -692,6 +718,16 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
                   <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ qtyText(g.qty) }}</td>
                   <td class="px-3 py-2 text-right font-mono whitespace-nowrap">
                     <div v-for="line in amountText(g.amounts)" :key="line">{{ line }}</div>
+                  </td>
+                  <td v-if="fifoVisible" class="px-3 py-2 text-right text-xs">
+                    <template v-if="g.fifo_summary && g.fifo_summary.complete_lines > 0">
+                      <div class="whitespace-nowrap font-mono">
+                        {{ formatMoney(g.fifo_summary.gross_profit_czk, 'CZK') }}
+                        <span class="text-neutral-500">{{ formatPercent(g.fifo_summary.margin_percent == null ? null : Number(g.fifo_summary.margin_percent)) }}</span>
+                      </div>
+                      <div class="text-neutral-600">{{ t('stock.reports.fifo.coverage', { complete: g.fifo_summary.complete_lines, total: g.lines }) }}</div>
+                    </template>
+                    <span v-else class="text-neutral-500">{{ t('stock.reports.fifo.unavailable') }}</span>
                   </td>
                 </tr>
               </tbody>
@@ -713,6 +749,7 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
                     <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.col_qty') }}</th>
                     <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_unit_price') }}</th>
                     <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_total') }}</th>
+                    <th v-if="fifoVisible" class="px-3 py-2 text-left font-medium whitespace-nowrap">{{ t('stock.reports.fifo.title') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-neutral-100">
@@ -737,6 +774,9 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
                     <td class="px-3 py-2 text-right font-mono whitespace-nowrap" :class="Number(r.total_without_vat) < 0 ? 'text-danger-500' : ''">
                       {{ formatMoney(Number(r.total_without_vat), r.currency) }}
                     </td>
+                    <td v-if="fifoVisible" class="w-48 min-w-40 px-3 py-2">
+                      <FifoMarginLine :fifo="r.fifo ?? null" :label="r.name" />
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -746,7 +786,7 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
           <div class="md:hidden space-y-2">
             <div v-for="r in sales.items" :key="`m-${r.invoice_item_id}`" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3">
               <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="flex items-center gap-1">
+                <span class="flex min-w-0 flex-wrap items-center gap-1">
                   <RouterLink :to="`/invoices/${r.invoice_id}`" class="font-mono text-primary-600">{{ r.invoice_number || `#${r.invoice_id}` }}</RouterLink>
                   <span v-if="r.invoice_type === 'credit_note'" class="px-1.5 py-0.5 rounded bg-warning-50 text-warning-700">{{ t('stock.item_detail.credit_note') }}</span>
                   <span v-if="r.matched_by_code" class="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">{{ t('stock.reports.sales.matched_by_code') }}</span>
@@ -760,6 +800,7 @@ onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void aband
                 <span>{{ qtyText(r.qty) }} {{ r.unit }}</span>
                 <span>{{ formatMoney(Number(r.total_without_vat), r.currency) }}</span>
               </div>
+              <FifoMarginLine v-if="fifoVisible" :fifo="r.fifo ?? null" :label="r.name" class="mt-2 border-t border-neutral-100 pt-2" />
             </div>
           </div>
           <PaginationBar v-if="sales.pagination.pages > 1" class="mt-3" :page="salesFilters.page" :per-page="sales.pagination.per_page" :total="sales.pagination.total"

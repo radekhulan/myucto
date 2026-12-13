@@ -38,6 +38,7 @@ final class StockHistoryImportService
         private readonly Connection $db,
         private readonly CatalogJobService $jobs,
         private readonly CatalogImportSourceStore $sources,
+        private readonly StockFifoService $fifo,
     ) {}
 
     public function preview(int $supplierId, int $sourceId, array $config, ?int $createdBy): array
@@ -63,6 +64,7 @@ final class StockHistoryImportService
         try {
             // Zámek firmy serializuje souběžná spuštění (jeden aktivní import na firmu).
             $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE')->execute([$supplierId]);
+            $this->fifo->guardHistoryImport($supplierId);
             $stmt = $pdo->prepare('SELECT id FROM catalog_jobs WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $stmt->execute([$supplierId, $previewId]);
             $source = $stmt->fetchColumn() === false ? null : $this->jobs->find($supplierId, $previewId);
@@ -233,6 +235,7 @@ final class StockHistoryImportService
         $pdo->beginTransaction();
         try {
             $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE')->execute([$supplierId]);
+            $this->fifo->guardHistoryImport($supplierId);
             $active = $this->active($supplierId);
             $orphan = $active === null ? $this->orphan($supplierId) : null;
             if (($active === null || $active['id'] !== $applyId) && ($orphan === null || $orphan !== $applyId)) {

@@ -28417,6 +28417,47 @@ paths:
             `price_list_item_not_found`, `price_list_item_archived`, `price_mode_mismatch`,
             `base_price_unavailable`, `price_unavailable`, `exchange_rate_unavailable`;
             nebo ceník není dostupný kvůli skladovému modulu (`price_list_unavailable`).
+  /api/v1/stock/fifo-settings:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    put:
+      tags: [Stock]
+      summary: Nastavit datum zahájení skladové analýzy FIFO
+      description: |
+        Vyžaduje relaci nebo token s plným zápisem a oprávnění k zápisu do nastavení firmy i skladu.
+        Datum a způsob převzetí počátečních zásob se nastavují jednorázově.
+        Výpočet slouží pro analýzu marže; účetní oceňování zásob se řídí klouzavým průměrem.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [effective_from]
+              properties:
+                effective_from: { type: string, format: date, description: Dnešní nebo budoucí datum v časovém pásmu aplikace. }
+                opening_basis:
+                  type: string
+                  enum: [book, history]
+                  default: book
+                  description: Účetní počáteční stav nebo doložené vrstvy z historie s přechodem na účetní stav u neúplných dat.
+                supplier_id: { type: integer, minimum: 1, description: Volitelná kontrola aktivní firmy proti souběžnému přepnutí. }
+      responses:
+        '200':
+          description: Uložené datum zahájení analýzy FIFO.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stock_fifo_from, stock_fifo_opening_basis]
+                properties:
+                  stock_fifo_from: { type: string, format: date }
+                  stock_fifo_opening_basis: { type: string, enum: [book, history] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Datum bylo nastaveno, existují zaúčtované pohyby od navrženého data, probíhá převzetí historie skladu, sklad je vypnutý nebo se změnila aktivní firma.
+        '422':
+          description: Datum není platné, je v minulosti nebo nebyl zvolen platný způsob převzetí počátečních zásob.
   /api/v1/stock/intrastat/preview:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -31951,15 +31992,25 @@ paths:
         Řádek nese `identifiers` = sériová čísla a šarže vydané k řádku faktury
         (bez stornovaných výdejek).
         Vyžaduje právo ke skladu i ke čtení vydaných faktur.
+        `fifo_available` je pravda po nastavení FIFO pro firmu a s právem číst
+        účetnictví. S `include_fifo=true` potom každý řádek obsahuje `fifo`
+        s nákladem, čistou tržbou a hrubým ziskem v Kč, hrubou marží v procentech
+        a stavem pokrytí `complete`, `partial` nebo `unavailable`. Chybějící
+        částky jsou `null`. `fifo_summary` v sestavě a ve skupinách sčítá
+        částky jen za úplné řádky a uvádí počet řádků podle stavu.
       parameters:
         - in: query
           name: date_from
           schema: { type: string, format: date }
-          description: Výchozí 1. ledna aktuálního roku.
+          description: Výchozí 1. ledna aktuálního roku, pokud není zadané invoice_id.
         - in: query
           name: date_to
           schema: { type: string, format: date }
-          description: Výchozí dnešní datum.
+          description: Výchozí dnešní datum, pokud není zadané invoice_id.
+        - in: query
+          name: invoice_id
+          schema: { type: integer, minimum: 1 }
+          description: Zobrazí řádky jediného vydaného dokladu v aktuální firmě.
         - in: query
           name: client_id
           schema: { type: integer }
@@ -31986,15 +32037,24 @@ paths:
           schema: { type: boolean, default: false }
           description: Přidá řádky importovaných faktur a dobropisů k nim bez karty, jejichž kód položky (`seller_item_code`) se shoduje s kódem karty. Takový řádek má `matched_by_code`, dobropis odečítá množství z řádku a sklad se nemění. Uvolněné kódy se znovu nepárují. S filtrem konkrétního skladu se přidají jen převzaté řádky s uloženým skladem.
         - in: query
+          name: include_fifo
+          schema: { type: boolean, default: false }
+          description: Zahrne analytický náklad FIFO, hrubý zisk a pokrytí. Vyžaduje právo číst účetnictví a nastavené FIFO.
+        - in: query
           name: page
           schema: { type: integer, default: 1, minimum: 1 }
         - in: query
           name: per_page
           schema: { type: integer, default: 50, minimum: 1, maximum: 500 }
       responses:
-        '200': { description: OK }
+        '200':
+          description: Přehled prodejů s volitelnou analýzou FIFO.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockSalesReport'
         '403': { description: Chybí právo ke čtení vydaných faktur. }
-        '422': { description: Neplatný filtr (datum, identifikátor, seskupení). }
+        '422': { description: 'Neplatný filtr (datum, identifikátor, seskupení).' }
   /api/v1/stock/reports/{name}/export:
     parameters:
     - $ref: '#/components/parameters/SupplierIdHeader'
@@ -32097,6 +32157,14 @@ paths:
           type: integer
           minimum: 1
         description: Jen u sestavy valuation. Kategorie, jejíž přímé podkategorie tvoří skupiny.
+      - in: query
+        name: invoice_id
+        schema: { type: integer, minimum: 1 }
+        description: Jen u sestavy sales. Zobrazí řádky jediného vydaného dokladu v aktuální firmě.
+      - in: query
+        name: include_fifo
+        schema: { type: boolean, default: false }
+        description: Jen u sestavy sales. Vyžaduje právo číst účetnictví a nastavené FIFO.
       responses:
         '200':
           description: Soubor (PDF nebo XLSX dle `format`).
@@ -52073,6 +52141,64 @@ components:
               value_total: { type: string }
         count: { type: integer }
         value_total: { type: string }
+    StockSalesReport:
+      type: object
+      required: [items, groups, totals, pagination, fifo_available]
+      properties:
+        fifo_available: { type: boolean }
+        fifo_summary: { $ref: '#/components/schemas/StockFifoSummary' }
+        filters: { type: object }
+        totals: { type: object }
+        pagination: { type: object }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              invoice_id: { type: integer, minimum: 1 }
+              invoice_item_id: { type: integer, minimum: 1 }
+              fifo: { $ref: '#/components/schemas/StockFifoSale' }
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              fifo_summary: { $ref: '#/components/schemas/StockFifoSummary' }
+    StockFifoSummary:
+      type: object
+      properties:
+        complete_lines: { type: integer, minimum: 0 }
+        partial_lines: { type: integer, minimum: 0 }
+        unavailable_lines: { type: integer, minimum: 0 }
+        revenue_czk: { type: [string, 'null'] }
+        cost_czk: { type: [string, 'null'] }
+        gross_profit_czk: { type: [string, 'null'] }
+        margin_percent: { type: [string, 'null'] }
+    StockFifoSale:
+      type: object
+      properties:
+        status: { type: string, enum: [complete, partial, unavailable] }
+        allocated_qty: { type: string }
+        base_unit: { type: string }
+        revenue_czk: { type: [string, 'null'] }
+        cost_czk: { type: [string, 'null'] }
+        gross_profit_czk: { type: [string, 'null'] }
+        margin_percent: { type: [string, 'null'] }
+        allocations_total: { type: integer, minimum: 1 }
+        allocations:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              basis: { type: string, enum: [receipt, opening] }
+              stock_document_line_id: { type: [integer, 'null'] }
+              stock_document_id: { type: [integer, 'null'] }
+              stock_document_number: { type: [string, 'null'] }
+              stock_item_id: { type: integer }
+              base_unit: { type: string }
+              quantity: { type: string }
+              cost_czk: { type: string }
     StockValuationResult:
       type: object
       properties:
@@ -58103,6 +58229,7 @@ components:
     SupplierBrief:
       type: object
       properties:
+        stock_fifo_from: { type: [string, "null"], format: date, readOnly: true, description: Datum zahájení skladové analýzy FIFO v session endpointu /api/auth/me. }
         default_hourly_rate: { type: number, minimum: 0, readOnly: true, description: "Výchozí hodinová sazba firmy v přehledu firem session endpointu /api/auth/me." }
         work_report_display_options: { $ref: '#/components/schemas/WorkReportDisplayOptions' }
         id: { type: integer }
@@ -61741,6 +61868,8 @@ components:
           enum: [sent, confirmed]
           default: sent
           description: "Od kterého stavu objednávky se zboží počítá „na cestě\" (rozhodnutí #2). 'sent' = odeslaná objednávka je závazek; 'confirmed' = počítat až od potvrzení dodavatelem."
+        stock_fifo_from: { type: [string, "null"], format: date, readOnly: true, description: Datum zahájení skladové analýzy FIFO. Nastavuje se samostatnou skladovou operací. }
+        stock_fifo_opening_basis: { type: [string, "null"], enum: [book, history, null], readOnly: true, description: Způsob převzetí počátečních zásob do skladové analýzy FIFO. }
         invoice_pdf_show_base_qty: { type: boolean, default: true, description: "Na PDF faktury doplnit k řádku v balení množství v základní jednotce karty („celkem 80 ks\"). Platí jen se zapnutým skladem (migrace 1832)." }
         invoice_pdf_show_issued_by: { type: boolean, default: false, description: "Tisknout na PDF faktury řádek „Vystavil\" se jménem uživatele, který doklad vystavil; starší doklady bez zápisu tisknou autora dokladu (migrace 2032)." }
         invoice_pdf_show_line_discount: { type: boolean, default: false, description: "Na PDF faktury rozepsat slevu z ceníkové ceny: sloupce „Cena/j před slevou | Sleva | Cena/j po slevě\". Jen když má aspoň jeden řádek slevu; přirážka se nerozepisuje (migrace 2035)." }

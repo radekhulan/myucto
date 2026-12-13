@@ -589,6 +589,7 @@ final class GlobalSeedTables
         'stock_attribute_i18n', 'stock_attribute_options', 'stock_attributes', 'stock_categories',
         'stock_category_i18n', 'stock_currencies', 'stock_cycle_count_documents', 'stock_cycle_count_lines',
         'stock_cycle_counts', 'stock_document_lines', 'stock_documents', 'stock_fee_types',
+        'stock_fifo_layers', 'stock_fifo_movements', 'stock_fifo_pools',
         'stock_item_attribute_values', 'stock_item_categories', 'stock_item_customer_prices',
         'stock_item_fees', 'stock_item_i18n', 'stock_item_prices', 'stock_item_promo_prices',
         'stock_item_relations', 'stock_item_tags', 'stock_item_templates', 'stock_item_units',

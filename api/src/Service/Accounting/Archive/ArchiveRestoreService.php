@@ -137,6 +137,9 @@ final class ArchiveRestoreService
         'stock_levels',
         'stock_documents',
         'stock_document_lines',
+        'stock_fifo_pools',
+        'stock_fifo_layers',
+        'stock_fifo_movements',
         'stock_location_levels',
         'stock_location_movements',
         'external_entity_map',
@@ -205,6 +208,9 @@ final class ArchiveRestoreService
         'invoices' => ['price_level_id' => 'stock_price_levels'],
         // Řádek recyklačního příspěvku (2408): typ poplatku a řádek zboží téhož dokladu, bez FK.
         'invoice_items' => ['fee_type_id' => 'stock_fee_types', 'parent_item_id' => 'invoice_items'],
+        'stock_fifo_layers' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines'],
+        'stock_fifo_pools' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items'],
+        'stock_fifo_movements' => ['source_line_id' => 'stock_document_lines'],
     ];
 
     /** Tabulky bez sloupce `id` (PK = supplier_id / kompozit) — bez id-mapy. */
@@ -215,6 +221,7 @@ final class ArchiveRestoreService
         'sales_order_fulfillment_links',
         'accounting_supplier_settings',
         'stock_levels',
+        'stock_fifo_pools',
         'product_sets',
         'stock_cycle_count_documents',
         'stock_item_categories',

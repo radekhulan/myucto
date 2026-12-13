@@ -131,13 +131,14 @@ final class MeActionTest extends TestCase
                 self::stringContains('0 AS default_hourly_rate'),
                 self::stringContains('1 AS dashboard_work_reports'),
                 self::stringContains('0 AS tags_enabled'),
+                self::stringContains('NULL AS stock_fifo_from'),
             ))
             ->willReturn($supplierStatement);
         $db = $this->createMock(Connection::class);
         // Sloupce kontrolované kvůli instalacím pozadu s migrací: OSS, zjednodušený doklad (2037)
         // rozpis slevy na PDF (2035), zobrazení výkazu (2229) a výkazy práce na úvodní stránce
         // (2312) a interní štítky (2349, čtyři tady záměrně chybí).
-        $db->expects(self::exactly(7))->method('hasColumn')
+        $db->expects(self::exactly(8))->method('hasColumn')
             ->willReturnCallback(static fn (string $table, string $column): bool =>
                 $table === 'supplier' && in_array($column, ['oss_enabled', 'simplified_hide_customer_default'], true));
         $db->expects(self::once())->method('pdo')->willReturn($pdo);

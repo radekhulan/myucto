@@ -598,6 +598,8 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $sid = $this->supplierId;
         $pdo->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id = ?')->execute([$sid]);
         $container = Bootstrap::buildContainer();
+        $today = date('Y-m-d');
+        $container->get(\MyInvoice\Service\Stock\StockFifoService::class)->configure($sid, $today);
         $warehouse = $container->get(\MyInvoice\Repository\WarehouseRepository::class)->insert($sid, ['code' => 'ARCHIVE', 'name' => 'Archiv', 'is_active' => true, 'is_default' => true]);
         $items = [];
         foreach (['COMPONENT', 'PRODUCT', 'SET', 'TRACKED'] as $sku) {
@@ -607,18 +609,18 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $documents = $container->get(\MyInvoice\Service\Stock\StockDocumentService::class);
         $pdo->prepare("UPDATE stock_items SET tracking_mode = 'serial' WHERE id = ?")->execute([$items['TRACKED']]);
         $location = $container->get(\MyInvoice\Repository\StockTrackingRepository::class)->saveLocation($sid, $warehouse, null, 'A-01', 'Regál A', true);
-        $tracked = $documents->create($sid, ['doc_type' => 'receipt', 'origin' => 'manual', 'description' => 'Syntetická série', 'warehouse_id' => $warehouse, 'doc_date' => date('Y-m-d', strtotime('-2 days')),
+        $tracked = $documents->create($sid, ['doc_type' => 'receipt', 'origin' => 'manual', 'description' => 'Syntetická série', 'warehouse_id' => $warehouse, 'doc_date' => $today,
             'lines' => [['stock_item_id' => $items['TRACKED'], 'qty' => '1', 'unit_cost' => '7', 'tracking_allocations' => [['serial_number' => 'ARCHIVE-SN', 'quantity' => '1', 'location_id' => $location]]]]], $this->userId);
         $documents->post($sid, $tracked['id'], $this->userId);
         $documents->reverse($sid, $tracked['id'], [], $this->userId);
-        $receipt = $documents->create($sid, ['doc_type' => 'receipt', 'origin' => 'manual', 'description' => 'Syntetický archivní příjem', 'warehouse_id' => $warehouse, 'doc_date' => date('Y-m-d', strtotime('-2 days')),
+        $receipt = $documents->create($sid, ['doc_type' => 'receipt', 'origin' => 'manual', 'description' => 'Syntetický archivní příjem', 'warehouse_id' => $warehouse, 'doc_date' => $today,
             'lines' => [['stock_item_id' => $items['COMPONENT'], 'qty' => '10', 'unit_cost' => '5', 'location_id' => $location]]], $this->userId);
         $documents->post($sid, $receipt['id'], $this->userId);
         $definition = ['components' => [['item_id' => $items['COMPONENT'], 'quantity' => '2']]];
         $container->get(\MyInvoice\Service\Eshop\Sets\ProductSetService::class)->save($sid, $items['SET'], 0, $definition);
         $assembly = $container->get(\MyInvoice\Service\Eshop\Sets\ProductAssemblyService::class)->create($sid, [
             'operation_key' => 'archive-assembly-001', 'stock_item_id' => $items['PRODUCT'], 'warehouse_id' => $warehouse,
-            'quantity' => '1', 'doc_date' => date('Y-m-d', strtotime('-1 day')), 'definition' => $definition,
+            'quantity' => '1', 'doc_date' => $today, 'definition' => $definition,
         ], $this->userId);
         $pdo->prepare("INSERT INTO invoices (supplier_id, client_id, invoice_type, issue_date, due_date, currency_id, created_by, status) VALUES (?, ?, 'invoice', ?, ?, ?, ?, 'draft')")
             ->execute([$sid, $this->client(), date('Y-m-d'), date('Y-m-d'), $this->currencyId, $this->userId]);
@@ -651,6 +653,8 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $fulfillment->scan($sid, $orderTask['id'], ['client_operation_id' => 'archive-order-scan', 'code' => 'COMPONENT', 'quantity' => '2'], $this->userId, false);
         $orderShipment = $fulfillment->createShipment($sid, $orderTask['id'], ['carrier' => 'Synthetic', 'tracking_number' => 'TEST-ORDER', 'items' => [['task_line_id' => $orderTask['lines'][0]['id'], 'quantity' => '2']]], $this->userId);
         $fulfillment->dispatch($sid, $orderShipment['id'], $this->userId);
+        $fulfillment->receiveReturn($sid, $orderShipment['id'], ['disposition' => 'sellable', 'warehouse_id' => $warehouse,
+            'items' => [['shipment_item_id' => $orderShipment['items'][0]['id'], 'quantity' => '1']]], $this->userId);
         $returnUuid = '30000000-0000-4000-8000-000000000001';
         $pdo->prepare('INSERT INTO sales_order_returns (supplier_id, return_uuid, order_id, lines_json) VALUES (?, ?, ?, ?)')
             ->execute([$sid, $returnUuid, $orderId, json_encode([['line_uuid' => $lineUuid, 'quantity' => '1']])]);
@@ -661,6 +665,18 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $newSid = (int) $report['new_supplier_id'];
         $this->cleanupSuppliers[] = $newSid;
         $restoredItems = $pdo->query('SELECT sku, id FROM stock_items WHERE supplier_id = ' . $newSid)->fetchAll(PDO::FETCH_KEY_PAIR);
+        self::assertSame($today, $pdo->query('SELECT stock_fifo_from FROM supplier WHERE id = ' . $newSid)->fetchColumn());
+        $fifoReturn = $pdo->prepare("SELECT r.value_c, r.source_line_id FROM stock_fifo_movements r
+            JOIN stock_fifo_movements original ON original.supplier_id = r.supplier_id AND original.id = r.return_of_movement_id
+            JOIN stock_fifo_layers layer ON layer.supplier_id = r.supplier_id AND layer.id = r.layer_id
+            JOIN stock_fifo_pools pool ON pool.supplier_id = layer.supplier_id AND pool.stock_item_id = layer.stock_item_id AND pool.warehouse_id = layer.warehouse_id
+            JOIN stock_document_lines source ON source.supplier_id = r.supplier_id AND source.id = r.source_line_id
+            WHERE r.supplier_id = ? AND pool.stock_item_id = ? AND r.movement_kind = 'return'");
+        $fifoReturn->execute([$newSid, $restoredItems['COMPONENT']]);
+        $restoredReturn = $fifoReturn->fetch(PDO::FETCH_ASSOC);
+        self::assertIsArray($restoredReturn);
+        self::assertSame(500, (int) $restoredReturn['value_c']);
+        self::assertNotSame((int) $receipt['lines'][0]['id'], (int) $restoredReturn['source_line_id']);
         $locationBalances = $container->get(\MyInvoice\Repository\StockLocationRepository::class);
         $located = $locationBalances->balances($newSid, null, (int) $restoredItems['COMPONENT'], null, 5, 0)['rows'];
         self::assertCount(1, $located);

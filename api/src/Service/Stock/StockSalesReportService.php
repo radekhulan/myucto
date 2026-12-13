@@ -83,7 +83,10 @@ final class StockSalesReportService
                       WHERE rl.supplier_id = i.supplier_id AND rl.invoice_item_id = ii.id)
         THEN -ABS(ii.quantity) ELSE 0 END";
 
-    public function __construct(private readonly Connection $db) {}
+    public function __construct(
+        private readonly Connection $db,
+        private readonly StockFifoSalesReader $fifo,
+    ) {}
 
     /**
      * @param array<string,mixed> $input query parametry požadavku
@@ -92,21 +95,27 @@ final class StockSalesReportService
     public static function normalizeFilters(array $input, ?\DateTimeImmutable $today = null): array
     {
         $today ??= new \DateTimeImmutable('today');
+        $specificInvoice = isset($input['invoice_id']) && $input['invoice_id'] !== '';
         $from = trim((string) ($input['date_from'] ?? ''));
         $to = trim((string) ($input['date_to'] ?? ''));
-        $from = $from === '' ? $today->format('Y') . '-01-01' : $from;
-        $to = $to === '' ? $today->format('Y-m-d') : $to;
+        if (!$specificInvoice) {
+            $from = $from === '' ? $today->format('Y') . '-01-01' : $from;
+            $to = $to === '' ? $today->format('Y-m-d') : $to;
+        }
         foreach (['date_from' => $from, 'date_to' => $to] as $field => $value) {
+            if ($value === '') {
+                continue;
+            }
             $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
             if ($d === false || $d->format('Y-m-d') !== $value) {
                 throw new StockException('validation_failed', 'Neplatné datum (formát RRRR-MM-DD).', 422, ['field' => $field]);
             }
         }
-        if ($from > $to) {
+        if ($from !== '' && $to !== '' && $from > $to) {
             throw new StockException('validation_failed', 'Začátek období je po jeho konci.', 422, ['field' => 'date_from']);
         }
-        $filters = ['date_from' => $from, 'date_to' => $to];
-        foreach (['client_id', 'category_id', 'warehouse_id', 'stock_item_id'] as $key) {
+        $filters = array_filter(['date_from' => $from, 'date_to' => $to], static fn (string $date): bool => $date !== '');
+        foreach (['client_id', 'category_id', 'warehouse_id', 'stock_item_id', 'invoice_id'] as $key) {
             if (!isset($input[$key]) || $input[$key] === '' || $input[$key] === null) {
                 continue;
             }
@@ -123,6 +132,9 @@ final class StockSalesReportService
         if (filter_var($input['include_imported'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
             $filters['include_imported'] = true;
         }
+        if (filter_var($input['include_fifo'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            $filters['include_fifo'] = true;
+        }
         $groupBy = (string) ($input['group_by'] ?? 'none');
         if (!in_array($groupBy, self::GROUP_BY, true)) {
             throw new StockException('validation_failed', 'Neznámé seskupení.', 422, ['field' => 'group_by']);
@@ -135,7 +147,7 @@ final class StockSalesReportService
      * @param array<string,mixed> $filters výstup {@see normalizeFilters()}
      * @return array<string,mixed>
      */
-    public function report(int $supplierId, array $filters, int $page = 1, int $perPage = 50): array
+    public function report(int $supplierId, array $filters, int $page = 1, int $perPage = 50, bool $canReadMargin = false): array
     {
         $page = max(1, $page);
         $perPage = max(1, min(500, $perPage));
@@ -145,7 +157,7 @@ final class StockSalesReportService
         $rows = $this->rows($supplierId, $from, $where, $params, $perPage, ($page - 1) * $perPage);
         $groupBy = (string) ($filters['group_by'] ?? 'none');
 
-        return [
+        $result = [
             'filters'    => $filters,
             'items'      => $rows,
             'groups'     => $groupBy === 'none' ? [] : $this->groups($groupBy, $from, $where, $params),
@@ -157,6 +169,7 @@ final class StockSalesReportService
                 'pages'    => max(1, (int) ceil($totals['lines'] / $perPage)),
             ],
         ];
+        return $this->withFifo($supplierId, $filters, $from, $where, $params, $result, $canReadMargin, true);
     }
 
     /**
@@ -165,7 +178,7 @@ final class StockSalesReportService
      * @param array<string,mixed> $filters
      * @return array<string,mixed>
      */
-    public function export(int $supplierId, array $filters): array
+    public function export(int $supplierId, array $filters, bool $canReadMargin = false): array
     {
         [$where, $params, $from] = $this->where($supplierId, $filters);
         $totals = $this->totals($from, $where, $params);
@@ -174,12 +187,35 @@ final class StockSalesReportService
                 . ' řádků. Zužte období nebo filtry.', 422, ['lines' => $totals['lines']]);
         }
         $groupBy = (string) ($filters['group_by'] ?? 'none');
-        return [
+        $result = [
             'filters' => $filters,
             'items'   => $this->rows($supplierId, $from, $where, $params, max(1, $totals['lines']), 0),
             'groups'  => $groupBy === 'none' ? [] : $this->groups($groupBy, $from, $where, $params),
             'totals'  => $totals,
         ];
+        return $this->withFifo($supplierId, $filters, $from, $where, $params, $result, $canReadMargin, false);
+    }
+
+    private function withFifo(
+        int $supplierId,
+        array $filters,
+        string $from,
+        string $where,
+        array $params,
+        array $result,
+        bool $canReadMargin,
+        bool $includeSources,
+    ): array {
+        $startsOn = $canReadMargin ? $this->fifo->startDate($supplierId) : null;
+        $result['fifo_available'] = $startsOn !== null;
+        if ($startsOn === null || empty($filters['include_fifo'])) {
+            return $result;
+        }
+        $result['items'] = $this->fifo->attachRows($from, $where, $params, $result['items'], $includeSources);
+        $summaries = $this->fifo->summaries($from, $where, $params, $filters['group_by'] ?? 'none', $result['groups']);
+        $result['groups'] = $summaries['groups'];
+        $result['fifo_summary'] = $summaries['summary'];
+        return $result;
     }
 
     /**
@@ -192,9 +228,21 @@ final class StockSalesReportService
             'i.supplier_id = ?',
             "i.invoice_type IN ('invoice','credit_note')",
             "i.status NOT IN ('draft','cancelled')",
-            'i.effective_tax_date BETWEEN ? AND ?',
         ];
-        $params = [$supplierId, (string) $filters['date_from'], (string) $filters['date_to']];
+        $params = [$supplierId];
+
+        if (isset($filters['date_from'])) {
+            $where[] = 'i.effective_tax_date >= ?';
+            $params[] = (string) $filters['date_from'];
+        }
+        if (isset($filters['date_to'])) {
+            $where[] = 'i.effective_tax_date <= ?';
+            $params[] = (string) $filters['date_to'];
+        }
+        if (!empty($filters['invoice_id'])) {
+            $where[] = 'i.id = ?';
+            $params[] = (int) $filters['invoice_id'];
+        }
 
         if (!empty($filters['client_id'])) {
             $where[] = 'i.client_id = ?';

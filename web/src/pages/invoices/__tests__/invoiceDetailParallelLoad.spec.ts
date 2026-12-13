@@ -17,6 +17,9 @@ const m = vi.hoisted(() => ({
   openingBalance: vi.fn(),
   documentsForInvoice: vi.fn(),
   sourceReceipts: vi.fn(),
+  reportSales: vi.fn(),
+  fifoFrom: null as string | null,
+  accountingRead: true,
 }))
 
 const invoice = {
@@ -45,13 +48,13 @@ vi.mock('@/api/invoices', () => ({
 }))
 vi.mock('@/api/settings', () => ({ settingsApi: emptyApi() }))
 vi.mock('@/api/admin', () => ({ adminApi: emptyApi() }))
-vi.mock('@/api/stock', () => ({ stockApi: emptyApi({ documentsForInvoice: m.documentsForInvoice, sourceReceipts: m.sourceReceipts }) }))
+vi.mock('@/api/stock', () => ({ stockApi: emptyApi({ documentsForInvoice: m.documentsForInvoice, sourceReceipts: m.sourceReceipts, reportSales: m.reportSales }) }))
 vi.mock('@/api/eshop', () => ({ eshopApi: emptyApi() }))
 vi.mock('@/api/accounting', () => ({ accountingApi: emptyApi(), postingErrorI18nKey: () => 'error' }))
 vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: emptyApi() }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    canRead: () => true,
+    canRead: (key: string) => key !== 'accounting' || m.accountingRead,
     canWrite: () => true,
     isClientRole: false,
     isSuperadmin: false,
@@ -61,7 +64,10 @@ vi.mock('@/stores/auth', () => ({
   }),
 }))
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'double_entry', stock_enabled: true } }),
+  useSupplierStore: () => ({
+    currentSupplierId: 1,
+    currentSupplier: { accounting_mode: 'double_entry', stock_enabled: true, stock_fifo_from: m.fifoFrom },
+  }),
 }))
 vi.mock('@/composables/useUserPrefs', () => ({
   ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined),
@@ -83,6 +89,7 @@ type DetailVm = {
   pdfHistory: unknown[]
   attachments: unknown[]
   stockCardDocuments: { id: number }[]
+  fifoReport: { items: { invoice_item_id: number }[] } | null
 }
 
 async function mountDetail() {
@@ -110,6 +117,8 @@ describe('detail vydané faktury: souběžné načtení', () => {
     m.openingBalance.mockResolvedValue({ in_opening: false })
     m.documentsForInvoice.mockResolvedValue([{ id: 41 }])
     m.sourceReceipts.mockResolvedValue([])
+    m.fifoFrom = null
+    m.accountingRead = true
   })
 
   it('dotazy jen s id startují dřív, než doklad dorazí', async () => {
@@ -137,6 +146,35 @@ describe('detail vydané faktury: souběžné načtení', () => {
     expect(vm.stockCardDocuments.map(d => d.id)).toEqual([41])
     expect(m.listPayments).toHaveBeenCalledWith(9)
     expect(m.openingBalance).toHaveBeenCalledWith(9)
+    expect(m.reportSales).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('načte FIFO až u vydané skladové faktury a spojí pouze její řádky', async () => {
+    m.fifoFrom = '2026-10-01'
+    m.reportSales.mockResolvedValue({
+      fifo_available: true,
+      items: [{ invoice_item_id: 12, fifo: { status: 'complete', gross_profit_czk: '30.00' } }],
+      pagination: { pages: 1 },
+    })
+    const { wrapper, vm } = await mountDetail()
+    await flushPromises()
+    expect(m.reportSales).not.toHaveBeenCalled()
+    m.resolveInvoice({ ...invoice, items: [{ id: 12, stock_item_id: 7 }] })
+    await flushPromises()
+    expect(m.reportSales).toHaveBeenCalledExactlyOnceWith({ invoice_id: 9, include_fifo: true, per_page: 500 })
+    expect(vm.fifoReport?.items[0]?.invoice_item_id).toBe(12)
+    wrapper.unmount()
+  })
+
+  it('u uživatele bez čtení účetnictví náklady nepoptává', async () => {
+    m.fifoFrom = '2026-10-01'
+    m.accountingRead = false
+    const { wrapper } = await mountDetail()
+    await flushPromises()
+    m.resolveInvoice({ ...invoice, items: [{ id: 12, stock_item_id: 7 }] })
+    await flushPromises()
+    expect(m.reportSales).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

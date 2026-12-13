@@ -67,11 +67,15 @@ final class SalesOrderInvoiceService
             $clientContext = $this->ossPlanner->clientContext((int) $order['client_id'], $order['customer_snapshot']);
             $items = [];
             $quoteKeys = [];
+            $orderLineKeys = [];
             $quotedItems = $quote === null ? [] : $this->approvedItems($quote);
             foreach ($order['lines'] as $index => $line) {
+                if ($line['component_snapshot'] !== []) {
+                    $orderLineKeys[$index] = (string) $line['line_uuid'];
+                }
                 $quoteKey = $quote['line_origins'][$line['line_uuid']] ?? null;
                 $minutes = null;
-                if (isset($quotedItems[$quoteKey])) {
+                if ($quoteKey !== null && isset($quotedItems[$quoteKey])) {
                     $quotedItem = $quotedItems[$quoteKey];
                     if ((float) $line['quantity'] > (float) $quotedItem['quantity']
                         || (int) $line['stock_item_id'] !== (int) $quotedItem['stock_item_id']
@@ -123,6 +127,9 @@ final class SalesOrderInvoiceService
                 'items' => $items,
             ], $userId);
             $this->invoices->replaceItems($invoiceId, $items);
+            if ($this->db->hasColumn('invoice_items', 'sales_order_line_uuid')) {
+                SalesOrderInvoiceOrigin::writeGeneratedKeys($pdo, $invoiceId, $orderLineKeys);
+            }
             if ($quote !== null) {
                 QuoteInvoiceOrigin::writeKeys($pdo, $invoiceId, $quoteKeys);
                 $quoteKey = ':sales-order:' . $orderId;

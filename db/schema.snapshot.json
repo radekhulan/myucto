@@ -1332,7 +1332,8 @@
         "2426_portfolio_agendas.sql",
         "2427_scheduled_journal_pair_conversion.sql",
         "2428_myeet_company_license.sql",
-        "2429_ai_default_model_inheritance.sql"
+        "2429_ai_default_model_inheritance.sql",
+        "2430_stock_fifo_margin.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8073,6 +8074,7 @@
                 "posting_rule_key": "varchar(64) NULL DEFAULT NULL",
                 "quantity": "decimal(10,3) NOT NULL DEFAULT 1.000",
                 "revenue_account_code": "varchar(10) NULL DEFAULT NULL",
+                "sales_order_line_uuid": "char(36) NULL DEFAULT NULL COLLATE ascii_general_ci",
                 "sales_quote_item_key": "char(36) NULL DEFAULT NULL COLLATE ascii_general_ci",
                 "seller_item_code": "varchar(64) NULL DEFAULT NULL",
                 "small_asset_id": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -8105,7 +8107,8 @@
                 "idx_invoice_items_oss": "BTREE (oss_applicable, oss_consumer_country)",
                 "idx_invoice_items_oss_manual_review": "BTREE (oss_needs_manual_review, oss_applicable, invoice_id)",
                 "ix_ii_advance_invoice": "BTREE (advance_invoice_id, invoice_id)",
-                "ix_invoice_item_sales_quote": "BTREE (sales_quote_item_key, invoice_id)"
+                "ix_invoice_item_sales_quote": "BTREE (sales_quote_item_key, invoice_id)",
+                "uq_invoice_item_sales_order_line": "UNIQUE BTREE (invoice_id, sales_order_line_uuid)"
             },
             "foreign_keys": {
                 "fk_ii_advance_invoice": "(advance_invoice_id) -> invoices (id) ON UPDATE RESTRICT ON DELETE SET NULL",
@@ -27821,6 +27824,92 @@
             },
             "checks": []
         },
+        "stock_fifo_layers": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "basis": "enum('receipt','opening','estimated') NOT NULL",
+                "created_by_line_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "initial_qty_t": "bigint(20) unsigned NOT NULL",
+                "initial_value_c": "bigint(20) unsigned NOT NULL",
+                "is_open": "tinyint(1) NULL DEFAULT NULL STORED GENERATED AS (`remaining_qty_t` > 0)",
+                "received_on": "date NOT NULL",
+                "remaining_qty_t": "bigint(20) unsigned NOT NULL",
+                "remaining_value_c": "bigint(20) unsigned NOT NULL",
+                "source_line_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "stock_item_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "warehouse_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_fifo_layer_created": "BTREE (supplier_id, created_by_line_id)",
+                "ix_fifo_layer_open": "BTREE (supplier_id, warehouse_id, stock_item_id, is_open, received_on, id)",
+                "ix_fifo_layer_source": "BTREE (supplier_id, source_line_id)",
+                "uq_fifo_layer_owner": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_fifo_layer_created": "(supplier_id, created_by_line_id) -> stock_document_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_fifo_layer_pool": "(supplier_id, warehouse_id, stock_item_id) -> stock_fifo_pools (supplier_id, warehouse_id, stock_item_id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_fifo_layer_qty": "`initial_qty_t` > 0 and `remaining_qty_t` <= `initial_qty_t`",
+                "chk_fifo_layer_value": "`remaining_value_c` <= `initial_value_c` and (`remaining_qty_t` > 0 or `remaining_value_c` = 0)"
+            }
+        },
+        "stock_fifo_movements": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "basis": "enum('receipt','opening','estimated') NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "layer_id": "bigint(20) unsigned NOT NULL",
+                "movement_kind": "enum('issue','return') NOT NULL",
+                "quantity_t": "bigint(20) unsigned NOT NULL",
+                "return_of_movement_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "source_line_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "stock_document_line_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "value_c": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_fifo_movement_layer": "BTREE (supplier_id, layer_id)",
+                "ix_fifo_movement_line": "BTREE (supplier_id, stock_document_line_id, movement_kind)",
+                "ix_fifo_movement_return": "BTREE (supplier_id, return_of_movement_id)",
+                "ix_fifo_movement_source": "BTREE (supplier_id, source_line_id)",
+                "uq_fifo_movement_owner": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_fifo_movement_layer": "(supplier_id, layer_id) -> stock_fifo_layers (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_fifo_movement_line": "(supplier_id, stock_document_line_id) -> stock_document_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_fifo_movement_return": "(supplier_id, return_of_movement_id) -> stock_fifo_movements (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_fifo_movement_qty": "`quantity_t` > 0"
+            }
+        },
+        "stock_fifo_pools": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "last_date": "date NOT NULL",
+                "stock_item_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "warehouse_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, warehouse_id, stock_item_id)"
+            },
+            "foreign_keys": {
+                "fk_fifo_pool_level": "(supplier_id, warehouse_id, stock_item_id) -> stock_levels (supplier_id, warehouse_id, stock_item_id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "stock_item_attribute_values": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -29559,6 +29648,8 @@
                 "simplified_number_format": "varchar(60) NULL DEFAULT NULL",
                 "stock_auto_issue": "tinyint(1) NOT NULL DEFAULT 1",
                 "stock_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "stock_fifo_from": "date NULL DEFAULT NULL",
+                "stock_fifo_opening_basis": "enum('book','history') NOT NULL DEFAULT 'book'",
                 "stock_history_locked_until": "date NULL DEFAULT NULL",
                 "stock_in_transit_from": "enum('sent','confirmed') NOT NULL DEFAULT 'sent'",
                 "stock_method": "enum('B','A') NOT NULL DEFAULT 'B'",

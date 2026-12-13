@@ -2460,10 +2460,14 @@ final class InvoiceRepository
             }
         }
         $cardCodes = $storedLines = [];
+        $storesOrderOrigin = $this->db->hasColumn('invoice_items', 'sales_order_line_uuid');
         if ($stockItemIds !== []) {
             $cardCodes = $this->stockItemCodes($ownerId, $stockItemIds);
             $storedLinesStmt = $pdo->prepare(
-                'SELECT id, stock_item_id AS card, stock_item_code FROM invoice_items WHERE invoice_id = ? AND stock_item_code IS NOT NULL'
+                'SELECT id, stock_item_id AS card, stock_item_code'
+                . ($storesOrderOrigin ? ', sales_order_line_uuid, warehouse_id, unit, quantity' : '')
+                . ' FROM invoice_items WHERE invoice_id = ? AND (stock_item_code IS NOT NULL'
+                . ($storesOrderOrigin ? ' OR sales_order_line_uuid IS NOT NULL' : '') . ')',
             );
             $storedLinesStmt->execute([$invoiceId]);
             $storedLines = $storedLinesStmt->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
@@ -2557,6 +2561,7 @@ final class InvoiceRepository
         // Skupiny slevy připravuje společná čistá kalkulace, kterou používá i preflight limitů.
         $discountSourceItems = [];
         $newItemIds = [];
+        $orderLineKeys = [];
         $maxOrder = -1;
         $accrualPeriods = [];
 
@@ -2682,6 +2687,10 @@ final class InvoiceRepository
             }
             $stmt->execute($params);
             $newItemIds[$i] = (int) $pdo->lastInsertId();
+            $originKey = \MyInvoice\Service\Stock\SalesOrderInvoiceOrigin::matchingKey($item, $storedLines);
+            if ($originKey !== null && !isset($orderLineKeys[$originKey])) {
+                $orderLineKeys[$originKey] = $newItemIds[$i];
+            }
 
             $maxOrder = max($maxOrder, $orderIndex);
             if ($discountPercent > 0) {
@@ -2708,6 +2717,7 @@ final class InvoiceRepository
             );
         }
         $this->relinkStockLines($invoiceId, $stockLinks);
+        \MyInvoice\Service\Stock\SalesOrderInvoiceOrigin::writeKeys($pdo, $invoiceId, array_flip($orderLineKeys));
         if ($supportsFees) {
             $this->writeRecyclingFeeLinks(array_values($items), $newItemIds);
         }

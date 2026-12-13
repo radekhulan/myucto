@@ -4856,6 +4856,7 @@ final class Routes
         // opt-in přes supplier.stock_enabled a má vlastní PermissionMiddleware pravidla.
         // Specifické cesty PŘED generickými /{id}.
         $app->group('/api/stock', function ($g) {
+            $g->put   ('/fifo-settings',                \MyInvoice\Action\Stock\StockFifoSettingsAction::class);
             $g->post  ('/intrastat/preview',            [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'preview']);
             $g->post  ('/intrastat/export',             [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'export']);
             $g->get   ('/warehouses',                   [\MyInvoice\Action\Stock\WarehouseAction::class, 'list']);

@@ -205,7 +205,8 @@ final class StockReportAction
         }
         try {
             $filters = StockSalesReportService::normalizeFilters($q);
-            return Json::ok($response, $this->sales->report($supplierId, $filters, $page, $perPage));
+            $canReadMargin = RequestAuthorization::allows($request, 'accounting', AccessLevel::READ);
+            return Json::ok($response, $this->sales->report($supplierId, $filters, $page, $perPage, $canReadMargin));
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);
         }
@@ -320,7 +321,9 @@ final class StockReportAction
 
         try {
             if ($name === 'sales') {
-                $out = $this->xlsx->sales($this->sales->export($supplierId, StockSalesReportService::normalizeFilters($request->getQueryParams())));
+                $filters = StockSalesReportService::normalizeFilters($request->getQueryParams());
+                $canReadMargin = RequestAuthorization::allows($request, 'accounting', AccessLevel::READ);
+                $out = $this->xlsx->sales($this->sales->export($supplierId, $filters, $canReadMargin));
             } elseif ($name === 'status') {
                 $data = $this->service->status($supplierId, $this->statusFilters($request));
                 $out = $format === 'pdf'

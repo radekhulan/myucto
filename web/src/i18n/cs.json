@@ -18626,6 +18626,26 @@
       "too_many_movements": "Sklad má příliš mnoho pohybů pro okamžitý přepočet k historickému datu - zkuste kratší období nebo aktuální den.",
       "valuation_running": "Připravuji historické ocenění",
       "valuation_failed": "Historické ocenění se nepodařilo připravit.",
+      "fifo": {
+        "title": "Marže FIFO",
+        "show": "Zobrazit marži FIFO",
+        "covered_revenue": "Tržba s doloženým nákladem",
+        "coverage": "Doloženo {complete} z {total} řádků",
+        "cost": "Náklad FIFO",
+        "profit": "Hrubý zisk",
+        "margin": "Marže",
+        "partial": "Neúplné údaje pro marži",
+        "unavailable": "Náklad nedostupný",
+        "unavailable_summary": "Pro vybrané prodeje není k dispozici úplný podklad pro marži.",
+        "breakdown": "Rozpis FIFO",
+        "named_breakdown": "Rozpis FIFO pro {label}",
+        "load_error": "Údaje pro marži FIFO se nepodařilo načíst.",
+        "basis": {
+          "receipt": "Skladová příjemka",
+          "opening": "Převzatý počáteční stav",
+          "estimated": "Odhadovaný náklad"
+        }
+      },
       "sales": {
         "filter_from": "Od (DUZP)",
         "filter_to": "Do (DUZP)",
@@ -18783,6 +18803,36 @@
       "in_transit_from_hint": "Odeslaná objednávka už je pro plánování nákupu závazek. Firma, která věří až potvrzení dodavatelem, přepne na „potvrzené\" - do té doby se objednané kusy do „na cestě\" nezapočítají a doplnění zásob je navrhne znovu.",
       "in_transit_from_sent": "Odeslaná objednávka",
       "in_transit_from_confirmed": "Až potvrzená dodavatelem",
+      "fifo": {
+        "title": "FIFO pro analýzu marže",
+        "hint": "V přehledu prodejů přidá náklad podle nejstarších dostupných příjmů a hrubou marži. Pro účetní ocenění skladu a uzávěrku dál platí vážený průměr.",
+        "date": "Počítat od",
+        "enable": "Zapnout analýzu FIFO",
+        "active": "Aktivní od {date}",
+        "planned": "Naplánováno od {date}",
+        "inactive": "Analýza FIFO je vypnutá.",
+        "save_stock_first": "Nejdřív uložte zapnutí skladové evidence.",
+        "opening_label": "Počáteční zásoby",
+        "opening_options": {
+          "book": "Převzatý stav v průměrné ceně",
+          "history": "Vrstvy z doložené historie"
+        },
+        "opening_hints": {
+          "book": "Na každém skladu se pro každou kartu převezme jedna vrstva v účetní hodnotě. Nové příjmy se sledují jednotlivě.",
+          "history": "Pokud příjmy a výdeje umožní počáteční vrstvy spolehlivě doložit, převezmou se jednotlivě. U ostatních karet a skladů se použije účetní hodnota v jedné vrstvě."
+        },
+        "confirm": "Spustit analýzu FIFO od {date} s volbou „{basis}“? Datum i způsob převzetí počátečních zásob budou po potvrzení pevné.",
+        "error": "Spuštění analýzy FIFO se nepodařilo uložit.",
+        "errors": {
+          "fifo_invalid_date": "Zadejte dnešní nebo budoucí datum.",
+          "fifo_invalid_opening_basis": "Zvolte způsob převzetí počátečních zásob.",
+          "fifo_already_configured": "Firma už má datum spuštění nastavené. Obnovte stránku.",
+          "fifo_existing_movements": "Pro tento den nebo později už existují zaúčtované skladové pohyby. Zvolte den po posledním takovém pohybu.",
+          "fifo_history_import_active": "Nejdřív dokončete probíhající převzetí historie skladu.",
+          "stock_disabled": "Nejdřív zapněte a uložte skladovou evidenci.",
+          "supplier_context_changed": "Změnila se aktivní firma. Otevřete její nastavení znovu."
+        }
+      },
       "pdf_base_qty_label": "Na PDF faktury rozepsat balení na základní jednotky",
       "pdf_base_qty_hint": "U položky prodané v balení se na faktuře doplní i celkové množství v základní jednotce, například „(celkem 80 ks)“. Projeví se jen se zapnutou evidencí skladu."
     },

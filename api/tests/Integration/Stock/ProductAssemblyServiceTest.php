@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Stock;
 use MyInvoice\Service\Eshop\Sets\ProductAssemblyService;
 use MyInvoice\Service\Eshop\EshopException;
 use MyInvoice\Service\Stock\StockException;
+use MyInvoice\Service\Stock\StockFifoService;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('integration')]
@@ -68,6 +69,30 @@ final class ProductAssemblyServiceTest extends StockTestCase
         self::assertSame(10000, $this->levels->current($sid, $warehouse, $component)['qtyT']);
         self::assertSame(0, $this->levels->current($sid, $warehouse, $product)['qtyT']);
         self::assertSame($reversed, $service->reverse($sid, $created['id'], $this->userId));
+    }
+
+    public function testAssemblyUsesComponentFifoForTheProductButKeepsItsBookValue(): void
+    {
+        [$sid, $warehouse, $product, $component, $body] = $this->fixture();
+        $this->container->get(StockFifoService::class)->configure($sid, '2099-01-11');
+        $this->receiveStock($sid, $warehouse, $component, '10', 30.0, '2099-01-11');
+        $service = $this->container->get(ProductAssemblyService::class);
+        $assembly = $service->create($sid, $body, $this->userId);
+        self::assertSame('60.00', $assembly['value_total']);
+        $draft = $this->documents->create($sid, [
+            'doc_type' => 'issue', 'origin' => 'manual', 'warehouse_id' => $warehouse, 'doc_date' => '2099-01-11',
+            'description' => 'Prodej výrobku',
+            'lines' => [['stock_item_id' => $product, 'qty' => '1']],
+        ], $this->userId);
+        $sale = $this->documents->post($sid, (int) $draft['id'], $this->userId);
+        self::assertSame('30.00', $sale['lines'][0]['value_total']);
+        $fifo = $this->db->pdo()->prepare('SELECT value_c, basis FROM stock_fifo_movements WHERE supplier_id = ? AND stock_document_line_id = ?');
+        $fifo->execute([$sid, $sale['lines'][0]['id']]);
+        self::assertSame(['value_c' => 1500, 'basis' => 'opening'], $fifo->fetch(\PDO::FETCH_ASSOC));
+        $this->documents->reverse($sid, (int) $sale['id'], [], $this->userId);
+        $service->reverse($sid, $assembly['id'], $this->userId);
+        self::assertSame(20000, $this->levels->current($sid, $warehouse, $component)['qtyT']);
+        self::assertSame(0, $this->levels->current($sid, $warehouse, $product)['qtyT']);
     }
 
     public function testSerialAssemblyConsumesAndReceivesExactIdentitiesAndReversesThem(): void

@@ -943,6 +943,7 @@ export interface StockStatusReport {
 export interface StockSalesFilters {
   date_from?: string
   date_to?: string
+  invoice_id?: number
   client_id?: number
   category_id?: number
   warehouse_id?: number
@@ -951,11 +952,44 @@ export interface StockSalesFilters {
   group_by?: 'none' | 'client' | 'item'
   /** Přidá řádky importovaných faktur bez karty spárované s kartou podle kódu položky. */
   include_imported?: boolean
+  include_fifo?: boolean
   page?: number
   per_page?: number
 }
 
 export interface StockSalesAmount { currency: string; total_without_vat: string }
+
+export interface StockFifoAllocation {
+  basis: 'receipt' | 'opening' | 'estimated'
+  stock_document_line_id: number | null
+  stock_document_id: number | null
+  stock_document_number: string | null
+  quantity: string
+  cost_czk: string
+  stock_item_id?: number
+  base_unit?: string
+}
+
+export interface StockFifoLine {
+  status: 'complete' | 'partial' | 'unavailable'
+  allocated_qty: string
+  base_unit?: string
+  cost_czk: string | null
+  revenue_czk: string | null
+  gross_profit_czk: string | null
+  margin_percent: string | null
+  allocations?: StockFifoAllocation[]
+}
+
+export interface StockFifoSummary {
+  complete_lines: number
+  partial_lines: number
+  unavailable_lines: number
+  revenue_czk: string | null
+  cost_czk: string | null
+  gross_profit_czk: string | null
+  margin_percent: string | null
+}
 
 export interface StockSalesRow {
   invoice_item_id: number
@@ -980,6 +1014,7 @@ export interface StockSalesRow {
   identifiers: string[]
   /** Řádek importované faktury bez karty, spárovaný podle kódu položky (jen s include_imported). */
   matched_by_code?: boolean
+  fifo?: StockFifoLine
 }
 
 export interface StockSalesGroup {
@@ -992,14 +1027,17 @@ export interface StockSalesGroup {
   documents: number
   qty: string
   amounts: StockSalesAmount[]
+  fifo_summary?: StockFifoSummary
 }
 
 export interface StockSalesReport {
-  filters: Required<Pick<StockSalesFilters, 'date_from' | 'date_to' | 'group_by'>> & StockSalesFilters
+  filters: Required<Pick<StockSalesFilters, 'group_by'>> & StockSalesFilters
   items: StockSalesRow[]
   groups: StockSalesGroup[]
   totals: { lines: number; qty: string; units: string[]; amounts: StockSalesAmount[] }
   pagination: { page: number; per_page: number; total: number; pages: number }
+  fifo_available?: boolean
+  fifo_summary?: StockFifoSummary
 }
 
 export interface StockValuationRow {
