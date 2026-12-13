@@ -83,6 +83,8 @@ final class PohodaMdbAccounting
     private array $warnings = [];
     private readonly array $postingDateCandidates;
     private readonly array $internalPostings;
+    /** Typ účetní jednotky ze `sKonfig.RelUTyp` jako v přehledu jednotek XML exportu, neznámý `null`. */
+    public readonly ?string $unitType;
 
     /**
      * Otevře XML převodu: úvodní průchod souborem ověří strukturu a zároveň sebere řádky
@@ -129,6 +131,12 @@ final class PohodaMdbAccounting
         }
         $this->postingDateCandidates = $checked['posting_dates'];
         $this->internalPostings = $checked['internal_postings'];
+        $this->unitType = match ((int) ($config[0]['RelUTyp'] ?? 0)) {
+            1 => 'doubleEntry',
+            2 => PohodaExport::UNIT_TYPE_TAX_EVIDENCE,
+            3 => 'doubleEntryNonProfit',
+            default => null,
+        };
     }
 
     /**

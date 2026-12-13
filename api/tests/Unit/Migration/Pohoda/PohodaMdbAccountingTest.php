@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Unit\Migration\Pohoda;
 
 use MyInvoice\Service\Migration\Pohoda\PohodaException;
 use MyInvoice\Service\Migration\Pohoda\PohodaExport;
+use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
 use MyInvoice\Service\Migration\Pohoda\PohodaJournal;
 use MyInvoice\Service\Migration\Pohoda\PohodaMdbAccounting;
 use MyInvoice\Service\Migration\Pohoda\PohodaMdbTables;
@@ -512,6 +513,28 @@ final class PohodaMdbAccountingTest extends TestCase
         $this->expectException(PohodaException::class);
         $this->expectExceptionMessage('současně MDB');
         PohodaExport::open($agenda);
+    }
+
+    #[DataProvider('unitTypes')]
+    public function testUnitTypeComesFromSourceConfiguration(?string $relUTyp, ?string $unitType, bool $taxEvidence): void
+    {
+        $config = ['ICO' => '12345678', 'Rok' => '2026'] + ($relUTyp !== null ? ['RelUTyp' => $relUTyp] : []);
+        $this->mapper(['sKonfig' => [$config]]);
+        $agenda = $this->dir . '/12345678_2026';
+        mkdir($agenda);
+        copy($this->path, $agenda . '/' . PohodaMdbAccounting::FILE);
+        $export = PohodaExport::open($agenda);
+        self::assertSame($unitType, $export->unitType());
+        self::assertSame($taxEvidence, PohodaImporter::isTaxEvidenceAgenda($export));
+    }
+
+    /** @return iterable<string,array{?string,?string,bool}> */
+    public static function unitTypes(): iterable
+    {
+        yield 'účetnictví' => ['1', 'doubleEntry', false];
+        yield 'daňová evidence' => ['2', PohodaExport::UNIT_TYPE_TAX_EVIDENCE, true];
+        yield 'neziskovka' => ['3', 'doubleEntryNonProfit', false];
+        yield 'starší export bez sloupce' => [null, null, false];
     }
 
     public function testDirectoryMetadataMismatchIsRejected(): void

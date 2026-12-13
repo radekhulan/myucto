@@ -192,7 +192,8 @@ final class PohodaExport
      * Typ účetní jednotky agendy (`doubleEntry`, `doubleEntryNonProfit`, `singleEntry` …)
      * z přehledu účetních jednotek v kořeni exportu. Agenda daňové evidence odpoví na
      * export účetního deníku i bez chyby, jen prázdným seznamem, takže spolehlivě ji
-     * pozná jen tenhle údaj. Export bez přehledu jednotek vrací `null`.
+     * pozná jen tenhle údaj. MDB export ho nese v `sKonfig.RelUTyp`. Export bez přehledu
+     * jednotek vrací `null`.
      */
     public function unitType(): ?string
     {
@@ -200,6 +201,9 @@ final class PohodaExport
             return $this->unitType;
         }
         $this->unitType = null;
+        if ($this->mdb?->unitType !== null) {
+            return $this->unitType = $this->mdb->unitType;
+        }
         $file = dirname($this->dir) . DIRECTORY_SEPARATOR . self::UNITS_FILE;
         if (!is_file($file)) {
             return null;
