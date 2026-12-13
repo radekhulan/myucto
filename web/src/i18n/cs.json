@@ -18814,8 +18814,8 @@
         "save_stock_first": "Nejdřív uložte zapnutí skladové evidence.",
         "opening_label": "Počáteční zásoby",
         "opening_options": {
-          "book": "Převzatý stav v průměrné ceně",
-          "history": "Vrstvy z doložené historie"
+          "book": "Stav v průměrné ceně",
+          "history": "Vrstvy z historie"
         },
         "opening_hints": {
           "book": "Na každém skladu se pro každou kartu převezme jedna vrstva v účetní hodnotě. Nové příjmy se sledují jednotlivě.",

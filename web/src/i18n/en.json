@@ -18814,8 +18814,8 @@
         "save_stock_first": "Save the stock module setting first.",
         "opening_label": "Opening stock",
         "opening_options": {
-          "book": "Weighted-average balance",
-          "history": "Layers from stock history"
+          "book": "Weighted average",
+          "history": "Layers from history"
         },
         "opening_hints": {
           "book": "Each stock item in each warehouse starts with one layer at its book value. New receipts are tracked individually.",

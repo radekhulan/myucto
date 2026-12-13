@@ -999,9 +999,9 @@ z váženého klouzavého průměru.
 2. V části **FIFO pro analýzu marže** vyberte dnešní nebo budoucí datum, od
    kterého chcete náklad touto metodou sledovat.
 3. U **Počátečních zásob** vyberte způsob převzetí.
-   - **Převzatý stav v průměrné ceně** vytvoří na každé kartě a skladu jednu
+   - **Stav v průměrné ceně** vytvoří na každé kartě a skladu jednu
      vrstvu v účetní hodnotě dosavadních zásob.
-   - **Vrstvy z doložené historie** rozliší dosavadní příjmy, kde se vrstvy
+   - **Vrstvy z historie** rozliší dosavadní příjmy, kde se vrstvy
      dají spolehlivě doložit. U neúplné historie, například po převodu, vratce
      nebo stornu, se pro danou kartu a sklad použije jedna vrstva v účetní hodnotě.
 4. Klikněte na **Zapnout analýzu FIFO** a potvrďte datum i způsob převzetí. Nastavení se uloží
