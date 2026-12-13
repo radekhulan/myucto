@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Currency;
 
 use DateTimeImmutable;
-use GuzzleHttp\Client;
-use GuzzleHttp\Exception\GuzzleException;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use Psr\Log\LoggerInterface;
@@ -34,15 +32,13 @@ final class CnbExchangeRateClient
     private const FEED_BASE = 'https://www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt';
     private const FALLBACK_DAYS = 7;     // kolik dní zpět hledat při 404 / chybějícím dni
     private const TIMEOUT_SEC = 5;
-    // Spojení s ČNB se buď naváže hned, nebo je ČNB mimo provoz: viz CnbOutage.
-    private const CONNECT_TIMEOUT_SEC = 2;
 
     public function __construct(
         private readonly Connection $db,
         private readonly LoggerInterface $logger,
         private readonly Config $config,
         private readonly \MyInvoice\Service\Eshop\Pricing\CatalogExchangeRateStore $rateStore,
-        private readonly CnbOutage $outage,
+        private readonly CnbHttp $http,
     ) {}
 
     /**
@@ -225,42 +221,62 @@ final class CnbExchangeRateClient
      */
     private function fetchAndParse(DateTimeImmutable $date): ?array
     {
-        $url = self::FEED_BASE . '?date=' . $date->format('d.m.Y');
+        $ymd = $date->format('Y-m-d');
 
-        // Při výpadku ČNB se nečeká na timeout znovu a znovu (zpětné dohledání dne
-        // by jinak zkoušelo až osm dní po sobě) ani v dalších procesech instance.
-        if ($this->outage->active()) {
-            return null;
+        // Primárně API ČNB, záložně textový feed z www.cnb.cz (v prosinci 2026 byl www.cnb.cz
+        // z hostingu SaaS nedostupný, api.cnb.cz běžel). Nedostupný server se po prvním
+        // selhání na deset minut přeskakuje, viz CnbHttp: zpětné dohledání dne by jinak
+        // čekalo na timeout až osmkrát po sobě.
+        $api = $this->http->get(CnbOutage::API, CnbHttp::API_BASE . 'daily?date=' . $ymd . '&lang=EN', self::TIMEOUT_SEC);
+        if ($api !== null && $api['status'] === 200) {
+            $rates = self::parseApi($api['body'], $ymd);
+            if ($rates !== false) {
+                return $rates;
+            }
         }
 
-        try {
-            $client = new Client([
-                'timeout'         => self::TIMEOUT_SEC,
-                'connect_timeout' => self::CONNECT_TIMEOUT_SEC,
-            ]);
-            $resp = $client->get($url, [
-                'http_errors' => false,
-                'headers'     => ['Accept' => 'text/plain'],
-            ]);
-            $status = $resp->getStatusCode();
-            if ($status >= 500) {
-                $this->outage->trip('HTTP ' . $status);
-            } else {
-                $this->outage->clear();
-            }
-            if ($status !== 200) {
-                if ($status !== 404) {
-                    $this->logger->warning('CNB feed neočekávaný status', ['date' => $date->format('Y-m-d'), 'status' => $status]);
-                }
-                return null;
-            }
-            $body = (string) $resp->getBody();
-            return self::parse($body, $date->format('Y-m-d'));
-        } catch (GuzzleException $e) {
-            $this->outage->trip($e->getMessage());
-            $this->logger->warning('CNB feed nedostupný: ' . $e->getMessage(), ['date' => $date->format('Y-m-d')]);
+        $web = $this->http->get(CnbOutage::WEB, self::FEED_BASE . '?date=' . $date->format('d.m.Y'), self::TIMEOUT_SEC);
+        if ($web === null) {
+            $this->logger->warning('CNB feed nedostupný', ['date' => $ymd]);
             return null;
         }
+        if ($web['status'] !== 200) {
+            if ($web['status'] !== 404) {
+                $this->logger->warning('CNB feed neočekávaný status', ['date' => $ymd, 'status' => $web['status']]);
+            }
+            return null;
+        }
+        return self::parse($web['body'], $ymd);
+    }
+
+    /**
+     * Odpověď API ČNB `exrates/daily`. Pro den bez kurzovního lístku (víkend, svátek, den
+     * ještě nevyhlášený) API vrací poslední vyhlášený lístek s jiným `validFor`: pak null,
+     * stejně jako {@see self::parse()} při jiném datu v hlavičce. False = nečitelná odpověď
+     * (zkusí se záložní feed).
+     *
+     * @return array<string, float>|null|false
+     */
+    public static function parseApi(string $json, string $expectedDate): array|null|false
+    {
+        $data = json_decode($json, true);
+        if (!is_array($data) || !is_array($data['rates'] ?? null) || $data['rates'] === []) {
+            return false;
+        }
+        $out = [];
+        foreach ($data['rates'] as $r) {
+            if (!is_array($r) || (string) ($r['validFor'] ?? '') !== $expectedDate) {
+                continue;
+            }
+            $code = strtoupper(trim((string) ($r['currencyCode'] ?? '')));
+            $amount = (float) ($r['amount'] ?? 0);
+            $rate = (float) ($r['rate'] ?? 0);
+            if ($code === '' || $amount <= 0 || $rate <= 0) {
+                continue;
+            }
+            $out[$code] = $rate / $amount;
+        }
+        return $out === [] ? null : $out;
     }
 
     /**

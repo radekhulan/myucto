@@ -39465,7 +39465,7 @@
       "journal_evidence_missing": "Zdroj neposkytuje účetní deník.",
       "chart_evidence_missing": "Zdroj neposkytuje účetní osnovu.",
       "payment_links_evidence_missing": "Zdroj neposkytuje vazby úhrad.",
-      "fx_rates_missing": "Chybí kurzy ČNB pro cizí měny převodu a nepodařilo se je stáhnout. Ověřte, že server má přístup na www.cnb.cz, nebo kurzy doplňte příkazem php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply a převod spusťte znovu.",
+      "fx_rates_missing": "Chybí kurzy ČNB pro cizí měny převodu a nepodařilo se je stáhnout. Ověřte, že server má přístup na api.cnb.cz nebo www.cnb.cz, nebo kurzy doplňte příkazem php api/bin/backfill-cnb-rates.php --from=ROK --to=ROK --apply a převod spusťte znovu.",
       "journal_unchanged_reconciliation_skipped": "Deník se nezměnil. Opakovaná účetní kontrola nebyla potřebná.",
       "journal_zero_entries_skipped": "Nulové technické řádky zdrojového deníku byly vynechány; jejich počet je v protokolu.",
       "journal_foreign_bank_transfer_ambiguous": "Cizoměnový přesun mezi bankovními nebo pokladními účty nemá jednoznačné přiřazení měny. Zkontrolujte zdrojovou kontaci.",

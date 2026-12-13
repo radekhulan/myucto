@@ -39465,7 +39465,7 @@
       "journal_evidence_missing": "The source does not provide an accounting journal.",
       "chart_evidence_missing": "The source does not provide a chart of accounts.",
       "payment_links_evidence_missing": "The source does not provide payment links.",
-      "fx_rates_missing": "Czech National Bank exchange rates for the foreign currencies of the transfer are missing and could not be downloaded. Check that the server can reach www.cnb.cz, or fill the rates with php api/bin/backfill-cnb-rates.php --from=YEAR --to=YEAR --apply and run the transfer again.",
+      "fx_rates_missing": "Czech National Bank exchange rates for the foreign currencies of the transfer are missing and could not be downloaded. Check that the server can reach api.cnb.cz or www.cnb.cz, or fill the rates with php api/bin/backfill-cnb-rates.php --from=YEAR --to=YEAR --apply and run the transfer again.",
       "journal_unchanged_reconciliation_skipped": "The journal did not change. Repeated reconciliation was not needed.",
       "journal_zero_entries_skipped": "Zero-value technical journal rows were skipped; their count is in the transfer report.",
       "journal_foreign_bank_transfer_ambiguous": "A foreign-currency transfer between bank or cash accounts has ambiguous currency attribution. Review the source posting.",

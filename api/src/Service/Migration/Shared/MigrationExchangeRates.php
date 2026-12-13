@@ -124,7 +124,7 @@ final class MigrationExchangeRates
                 return $out;
             }
             $out[] = ['level' => 'error', 'code' => self::CODE_MISSING, 'message' => sprintf(
-                'Chybí kurzy ČNB pro %s za období %s (%s). Bez nich by převod nedopočítal počáteční stavy účtů v cizí měně a kontroly přepočtu do Kč, proto se nespustí. Kurzy se nepodařilo stáhnout z ČNB: ověřte, že server má přístup na www.cnb.cz, a export zpracujte nebo převod spusťte znovu, případně kurzy doplňte příkazem `%s`.',
+                'Chybí kurzy ČNB pro %s za období %s (%s). Bez nich by převod nedopočítal počáteční stavy účtů v cizí měně a kontroly přepočtu do Kč, proto se nespustí. Kurzy se nepodařilo stáhnout z ČNB: ověřte, že server má přístup na api.cnb.cz nebo www.cnb.cz, a export zpracujte nebo převod spusťte znovu, případně kurzy doplňte příkazem `%s`.',
                 implode(', ', array_keys($coverage->missing)), $period, $coverage->describeMissing(), $coverage->backfillCommand()), 'context' => $context];
             return $out;
         }
