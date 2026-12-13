@@ -119,7 +119,7 @@ final class KbCreditCardStatementPdfParser implements BankStatementPdfParserInte
                 $skipping = true;
                 continue;
             }
-            if (preg_match('/^(\d{2})\.(\d{2})\.(\d{4})(.*)$/u', $line, $m)) {
+            if (preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})(.*)$/u', $line, $m)) {
                 $date = CreditCardPdfText::date($m[1], $m[2], $m[3]);
                 $rest = trim($m[4]);
                 // Druhé holé datum hned za datem zaúčtování je datum transakce, ne nový pohyb.

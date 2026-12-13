@@ -36,7 +36,7 @@ use MyInvoice\Service\Bank\Card\CardNumberMask;
 final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserInterface
 {
     private const MONEY = '[+-]?\d{1,3}(?: \d{3})*\.\d{2}';
-    private const DATE = '/^(\d{2})\.(\d{2})\.(\d{4})$/';
+    private const DATE = '/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/';
     private const ACCOUNT = '/^((?:\d{1,6}-)?\d{1,10})\/(\d{4})$/';
 
     /** Tolerance svislé pozice (pt), ve které leží buňky téhož řádku. */
@@ -122,7 +122,7 @@ final class CeskaSporitelnaStatementPdfParser implements BankStatementPdfParserI
         }
         $account = $m[1];
         $bankCode = $m[2];
-        if (!preg_match('/Období:\s*(\d{2})\.(\d{2})\.(\d{4})\s*-\s*(\d{2})\.(\d{2})\.(\d{4})/u', $text, $p)) {
+        if (!preg_match('/Období:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/u', $text, $p)) {
             throw new \RuntimeException('Česká spořitelna PDF: chybí období výpisu.');
         }
         $number = preg_match('/Číslo výpisu:\s*(\d+)/u', $text, $n) ? (ltrim($n[1], '0') ?: '0') : '';

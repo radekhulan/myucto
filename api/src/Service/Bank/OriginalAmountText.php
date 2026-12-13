@@ -47,7 +47,7 @@ final class OriginalAmountText
             // Fio banka.
             '/,\s*dne\s+\d{1,2}\.\d{1,2}\.\d{4},\s*částka\s+(?<amount>\d{1,9}(?:\.\d{1,2})?)\s+(?<currency>[A-Z]{3})\s*$/mu',
             // ČSOB karta.
-            '/(?:^|\s|\|)Částka:\s+(?<amount>\d{1,9}\.\d{2})\s+(?<currency>[A-Z]{3})\s+\d{2}\.\d{2}\.\d{4}/mu',
+            '/(?:^|\s|\|)Částka:\s+(?<amount>\d{1,9}\.\d{2})\s+(?<currency>[A-Z]{3})\s+\d{1,2}\.\d{1,2}\.\d{4}/mu',
             // Raiffeisenbank zahraniční platba v GPC.
             '/(?:^|\s|\|)' . $amount . '\s(?<currency>[A-Z]{3}),KURZ:\s*\d/mu',
             // Raiffeisenbank zahraniční platba v PDF (poplatkový kód SHA/OUR/BEN).

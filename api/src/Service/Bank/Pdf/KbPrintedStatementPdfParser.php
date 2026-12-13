@@ -36,7 +36,7 @@ use MyInvoice\Service\Bank\Card\CardNumberMask;
 final class KbPrintedStatementPdfParser implements BankStatementPdfParserInterface
 {
     private const MONEY = '-?\d{1,3}(?:[\x{00A0} ]\d{3})*,\d{2}';
-    private const DATE_LINE = '/^(\d{2})\.(\d{2})\.(\d{4})$/';
+    private const DATE_LINE = '/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/';
     private const REFERENCE_LINE = '/^\d{3}-\d{8}\s+\S/';
 
     private const MONTHS = [
@@ -55,7 +55,7 @@ final class KbPrintedStatementPdfParser implements BankStatementPdfParserInterfa
         return str_contains($text, 'Komerční banka')
             && str_contains($text, 'Datum odepsání v JB')
             && preg_match('/^k účtu:\s*[\d\-]+/mu', $text) === 1
-            && preg_match('/Vytištěno dne \d{2}\/\d{2}\/\d{4} pro účet/u', $text) === 1;
+            && preg_match('/Vytištěno dne \d{1,2}\/\d{1,2}\/\d{4} pro účet/u', $text) === 1;
     }
 
     public function parse(string $pdfBytes, string $text): array
@@ -197,7 +197,10 @@ final class KbPrintedStatementPdfParser implements BankStatementPdfParserInterfa
             }
             $body = [];
             while ($i < $n && !preg_match(self::REFERENCE_LINE, $lines[$i])) {
-                if (preg_match(self::DATE_LINE, $lines[$i])) {
+                // Pohyb začíná nejméně dvěma daty pod sebou (splatnost, zúčtování).
+                // Samotné datum je text zprávy pro příjemce („16.9.2026").
+                if (preg_match(self::DATE_LINE, $lines[$i])
+                    && $i + 1 < $n && preg_match(self::DATE_LINE, $lines[$i + 1])) {
                     throw new \RuntimeException('KB PDF: pohyb bez identifikace transakce.');
                 }
                 $body[] = $lines[$i];

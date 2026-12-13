@@ -27,7 +27,7 @@ namespace MyInvoice\Service\Bank\Pdf;
 final class MonetaStatementPdfParser implements BankStatementPdfParserInterface
 {
     private const MONEY = '-?\d{1,3}(?:[\x{00A0} ]\d{3})*,\d{2}';
-    private const DATE_LINE = '/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(.*))?$/u';
+    private const DATE_LINE = '/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(.*))?$/u';
 
     /** Nejvíc stavů dělení pohybů na kredit/debet; nad tím se rozdělení nehledá. */
     private const MAX_SPLIT_STATES = 200000;
@@ -95,7 +95,7 @@ final class MonetaStatementPdfParser implements BankStatementPdfParserInterface
         $accountNumber = $m[1];
 
         $statementNumber = preg_match('/^\d{4}\/(\d+)\s*$/mu', $headPart, $m) ? $m[1] : '';
-        if (!preg_match('/^(\d{2})\.(\d{2})\.(\d{4})\s*$/mu', $headPart, $m)) {
+        if (!preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})\s*$/mu', $headPart, $m)) {
             throw new \RuntimeException('MONETA PDF: chybí datum výpisu.');
         }
         $statementDate = $this->date($m[1], $m[2], $m[3]);
@@ -187,12 +187,12 @@ final class MonetaStatementPdfParser implements BankStatementPdfParserInterface
         $notes = [];
         foreach (array_slice($block, 1) as $index => $line) {
             $parts = array_map('trim', explode("\t", $line));
-            if ($index === 0 && count($parts) >= 2 && preg_match('/^\d{2}\.\d{2}\.\d{4}$/', $parts[1])) {
+            if ($index === 0 && count($parts) >= 2 && preg_match('/^\d{1,2}\.\d{1,2}\.\d{4}$/', $parts[1])) {
                 $name = $parts[0] !== '' ? $parts[0] : null;
                 $ks = $this->symbol($parts[2] ?? '');
                 continue;
             }
-            if (preg_match('/^\d{2}\.\d{2}\.\d{4}$/', $parts[0])) {
+            if (preg_match('/^\d{1,2}\.\d{1,2}\.\d{4}$/', $parts[0])) {
                 $ss ??= $this->symbol($parts[1] ?? '');
                 continue;
             }

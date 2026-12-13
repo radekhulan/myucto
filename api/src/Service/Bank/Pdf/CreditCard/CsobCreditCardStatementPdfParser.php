@@ -69,7 +69,7 @@ final class CsobCreditCardStatementPdfParser implements BankStatementPdfParserIn
                 if (str_starts_with($part, 'Informace k plánované splátce')) {
                     break;
                 }
-                if (preg_match('/^Částka:\s*([\d.,]+)\s*([A-Z]{3})\s+(\d{2})\.(\d{2})\.(\d{4})$/u', $part, $m)) {
+                if (preg_match('/^Částka:\s*([\d.,]+)\s*([A-Z]{3})\s+(\d{1,2})\.(\d{1,2})\.(\d{4})$/u', $part, $m)) {
                     $original = $m[1] . ' ' . $m[2];
                     $txDate = CreditCardPdfText::date($m[3], $m[4], $m[5]);
                     continue;

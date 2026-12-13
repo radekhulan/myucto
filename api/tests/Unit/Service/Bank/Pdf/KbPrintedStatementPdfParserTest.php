@@ -114,6 +114,26 @@ final class KbPrintedStatementPdfParserTest extends TestCase
         (new KbPrintedStatementPdfParser())->parse('%PDF-fake', self::statement($broken . self::DEBIT));
     }
 
+    public function testAcceptsDatesWithoutLeadingZeroAndDateInMessage(): void
+    {
+        $credit = str_replace(
+            ["01.10.2099\n01.10.2099\n30.09.2099\n", "FAKTURA 2099001\n"],
+            ["1.10.2099\n1.10.2099\n30.9.2099\n", "FAKTURA 2099001\n16.9.2099\n"],
+            self::CREDIT,
+        );
+        $debit = str_replace("02.10.2099\n02.10.2099\n", "2.10.2099\n2.10.2099\n", self::DEBIT);
+        $text = str_replace('Vytištěno dne 09/11/2099', 'Vytištěno dne 9/11/2099', self::statement($credit . $debit));
+        $parser = new KbPrintedStatementPdfParser();
+
+        self::assertTrue($parser->supports($text));
+        [$parsedCredit, $parsedDebit] = $parser->parse('%PDF-fake', $text)['transactions'];
+
+        self::assertSame('2099-10-01', $parsedCredit['posted_at']);
+        self::assertSame(1000.0, $parsedCredit['amount']);
+        self::assertStringContainsString('16.9.2099', (string) $parsedCredit['description']);
+        self::assertSame('2099-10-02', $parsedDebit['posted_at']);
+    }
+
     public function testDoesNotClaimOtherKbLayouts(): void
     {
         $old = "VÝPIS PERIODICKÝ\nk účtu:12-3456789/0100\nBIC / SWIFT kód: KOMBCZPPXXX\nKomerční banka, a.s.\n";
