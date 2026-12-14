@@ -293,11 +293,17 @@ describe('Úhrada v editoru faktury', () => {
   })
 
   it('načte uložený kompaktní vzhled i podmínky úhrady pro proformu', async () => {
-    const { wrapper } = await mountEditor(syntheticInvoice({ invoice_type: 'proforma', payment_method: 'cash' }), 'compact')
+    const { wrapper, vm } = await mountEditor(syntheticInvoice({
+      invoice_type: 'proforma', payment_method: 'cash', rounding_mode: 'whole_czk_card',
+    }), 'compact')
     const settings = wrapper.get('[data-test="invoice-payment-settings"]')
     expect(settings.get<HTMLSelectElement>('select[id$="-payment-method"]').element.value).toBe('cash')
     expect(settings.find('select[id$="-cash-register"]').exists()).toBe(false)
-    expect(settings.get<HTMLSelectElement>('select[id$="-rounding"]').element.disabled).toBe(true)
+    const rounding = settings.get<HTMLSelectElement>('select[id$="-rounding"]')
+    expect(rounding.element.disabled).toBe(false)
+    expect(rounding.element.value).toBe('whole_czk_card')
+    await rounding.setValue('whole_czk_advance')
+    expect(vm.buildPayload(vm.form.items as unknown as InvoiceItem[]).rounding_mode).toBe('whole_czk_advance')
     wrapper.unmount()
   })
 })
