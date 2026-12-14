@@ -297,7 +297,7 @@ describe('Úhrada v editoru faktury', () => {
     const { wrapper, vm } = await mountEditor(syntheticInvoice({
       invoice_type: 'proforma', payment_method: 'card', rounding_mode: 'whole_czk_advance',
       items: [{ id: 1, description: 'Záloha', quantity: 1, unit: 'ks', unit_price_without_vat: 9.7, vat_rate_id: null, item_kind: 'standard' }],
-    } as Partial<Invoice>), 'compact')
+    } as unknown as Partial<Invoice>), 'compact')
     const settings = wrapper.get('[data-test="invoice-payment-settings"]')
     expect(settings.get<HTMLSelectElement>('select[id$="-payment-method"]').element.value).toBe('card')
     expect(settings.find('select[id$="-cash-register"]').exists()).toBe(false)
