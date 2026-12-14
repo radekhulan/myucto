@@ -10,6 +10,7 @@ import type { TablePrefs } from '@/api/preferences'
 import DateInput from '@/components/ui/DateInput.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useSupplierStore } from '@/stores/supplier'
+import { btnIconSm } from '@/components/ui/buttonStyles'
 
 const tablePrefs = ref<Record<string, TablePrefs>>({})
 vi.mock('@/composables/useUserPrefs', async importOriginal => {
@@ -331,6 +332,26 @@ describe('Úhrada v editoru faktury', () => {
     const rounding = wrapper.get<HTMLSelectElement>('select[id$="-rounding"]')
     expect(rounding.findAll('option').map(o => o.element.value)).toEqual(['auto', 'none', 'whole_czk', 'whole_czk_card'])
     expect(rounding.element.value).toBe('whole_czk_card')
+    wrapper.unmount()
+  })
+})
+
+describe('Sloupec akcí položek', () => {
+  it('přilepená buňka dědí zvýraznění řádku a smazání má sdílený styl tlačítka', async () => {
+    const { wrapper, vm } = await mountEditor()
+    vm.form.items = [
+      { description: 'Běžná položka', quantity: 1, unit: 'ks', unit_price_without_vat: 100, vat_rate_id: null },
+      { description: 'Záporná položka', quantity: -1, unit: 'ks', unit_price_without_vat: -100, vat_rate_id: null },
+    ]
+    await flushPromises()
+    const cells = wrapper.findAll('[data-test="item-actions-cell"]')
+    expect(cells).toHaveLength(2)
+    expect(cells[0]!.classes()).toContain('bg-surface')
+    expect(cells[1]!.classes()).toContain('bg-danger-50')
+    expect(cells[1]!.classes()).not.toContain('bg-surface')
+    for (const button of wrapper.findAll('[data-test="item-remove"]')) {
+      expect(button.attributes('class')).toBe(btnIconSm('danger'))
+    }
     wrapper.unmount()
   })
 })

@@ -29005,6 +29005,7 @@
     "price_list_added": "The price list item was inserted into the document.",
     "stock_price_pending": "Waiting for price in {currency}.",
     "stock_price_missing": "Price in {currency} unavailable. Enter it manually or select the stock item again.",
+    "stock_price_stale": "The price in {currency} could not be updated, the previous price was kept. Please check it.",
     "promo_price_applied": "Promotional price {price} applied ({label}).",
     "promo_price_generic": "promotion",
     "stock_pricing": {

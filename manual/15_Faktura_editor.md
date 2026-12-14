@@ -705,7 +705,10 @@ hlášení, kniha DPH) ukazují stejné číslo.
 - **Sklad v cizí měně:** přednost má cena v měně dokladu. Když chybí, přepočte se korunová
   cena i ceníková cena kurzem dokladu (ručně zadaným, pevným nebo z ČNB). Například při kurzu
   25 Kč za euro se 1 000 Kč bez daně vloží jako 40 EUR bez daně. Dokud cenu nelze získat,
-  editor vyžádá ruční zadání nebo nový výběr karty. Automatika nepřepisuje ruční změny.
+  editor vyžádá ruční zadání nebo nový výběr karty. Když se nepodaří jen aktualizovat cenu,
+  kterou už řádek v měně dokladu má (například po změně kurzu), zůstane dosavadní cena
+  s upozorněním ke kontrole. Automatika nepřepisuje ruční změny. Ručně zadanou nulu bere
+  jako záměrně bezplatnou položku a doklad jde uložit.
 - **Zobrazení jednotkové ceny:** v detailu, PDF i exportech (ISDOC, Pohoda) se „Cena/MJ“ vždy
   ukazuje jako **netto** (bez DPH), i v režimu s DPH, kde se netto dopočítá z řádkového základu.
 - **Předvyplnění per dodavatel:** výchozí režim nové faktury nastavíte v `Nastavení`, záložce
