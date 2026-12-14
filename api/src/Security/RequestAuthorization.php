@@ -348,6 +348,13 @@ final class RequestAuthorization
         return self::effectiveRole($request)->isSuperadmin();
     }
 
+    /** Osobní poštovní profil je vázaný na přihlášení. I token s plným zápisem odesílá za firmu. */
+    public static function canUsePersonalInvoiceSender(Request $request): bool
+    {
+        $user = (array) $request->getAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, []);
+        return self::isSessionAuth($request) && (int) ($user['id'] ?? 0) > 0;
+    }
+
     public static function canManageWebhooks(Request $request): bool
     {
         $role = self::effectiveRole($request);

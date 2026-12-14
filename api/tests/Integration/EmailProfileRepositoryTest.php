@@ -98,6 +98,38 @@ final class EmailProfileRepositoryTest extends TestCase
         }
     }
 
+    public function testInvoiceSenderRequiresAnUnambiguousOptInForActiveLoginInTheSameCompany(): void
+    {
+        $user = $this->pdo->query('SELECT id, email FROM users WHERE is_active = 1 ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+        self::assertIsArray($user);
+        $uid = (int) $user['id'];
+        $create = function (bool $enabled) use ($user): int {
+            $id = $this->profiles->createProfile($this->supplierId, [
+                'name' => 'Osobní odesílatel ' . bin2hex(random_bytes(3)),
+                'code' => 'itest_' . bin2hex(random_bytes(6)),
+                'from_email' => $user['email'],
+                'invoice_sender_by_login' => $enabled,
+                'is_default' => false,
+            ]);
+            $this->createdEmailProfiles[] = $id;
+            return $id;
+        };
+        $first = $create(false);
+        self::assertNull($this->profiles->invoiceSenderProfile($this->supplierId, $uid));
+        $this->profiles->updateProfile($this->supplierId, $first, ['invoice_sender_by_login' => true]);
+        self::assertSame($first, $this->profiles->invoiceSenderProfile($this->supplierId, $uid)['id']);
+        self::assertNull($this->profiles->invoiceSenderProfile($this->supplierId + 1, $uid));
+        self::assertNull($this->profiles->invoiceSenderProfile($this->supplierId, 0));
+        $second = $create(true);
+        self::assertNull($this->profiles->invoiceSenderProfile($this->supplierId, $uid));
+        $this->profiles->updateProfile($this->supplierId, $first, ['is_active' => false]);
+        self::assertSame($second, $this->profiles->invoiceSenderProfile($this->supplierId, $uid)['id']);
+        $this->profiles->updateProfile($this->supplierId, $second, ['from_email' => 'different@example.invalid']);
+        self::assertNull($this->profiles->invoiceSenderProfile($this->supplierId, $uid));
+        $this->expectException(\InvalidArgumentException::class);
+        $this->profiles->updateProfile($this->supplierId, $second, ['is_default' => true]);
+    }
+
     public function testMicrosoft365SecretPersistsOnlyForTheConfiguredMailbox(): void
     {
         $id = $this->profiles->createProfile($this->supplierId, [
