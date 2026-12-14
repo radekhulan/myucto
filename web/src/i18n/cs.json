@@ -28863,7 +28863,7 @@
     "pay_cash": {
       "action": "Uhrazeno pokladnou",
       "title": "Úhrada pokladnou",
-      "proforma": "Úhrada zálohové faktury",
+      "proforma": "Úhrada zálohové faktury {number}",
       "description": "Úhrada faktury {number}",
       "no_register": "Nemáte založenou žádnou aktivní pokladnu.",
       "register_required": "Vyberte pokladnu."
@@ -29454,7 +29454,7 @@
       "without_vat": "Bez DPH",
       "vat_total": "DPH celkem",
       "total": "Celkem",
-      "payment_received": "Přijatá platba",
+      "payment_received": "Uhrazeno přijatou platbou",
       "advance_deduction": "Odečet zálohy",
       "amount_due": "K úhradě"
     },

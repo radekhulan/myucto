@@ -171,7 +171,7 @@ async function submit() {
         purpose: props.docType === 'invoice' ? 'invoice_payment' : 'purchase_payment',
         issue_date: settledOn.value,
         description: props.docType === 'invoice' && props.isProforma
-          ? t('invoice.pay_cash.proforma')
+          ? t('invoice.pay_cash.proforma', { number: props.docNumber })
           : t('invoice.pay_cash.description', { number: props.docNumber }),
         vat_mode: 'none',
         total_amount: amount.value,

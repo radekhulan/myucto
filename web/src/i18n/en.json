@@ -28863,7 +28863,7 @@
     "pay_cash": {
       "action": "Paid in cash",
       "title": "Cash payment",
-      "proforma": "Payment of advance invoice",
+      "proforma": "Payment of advance invoice {number}",
       "description": "Payment of invoice {number}",
       "no_register": "You have no active cash register.",
       "register_required": "Select a cash register."
@@ -29454,7 +29454,7 @@
       "without_vat": "Without VAT",
       "vat_total": "Total VAT",
       "total": "Total",
-      "payment_received": "Payment received",
+      "payment_received": "Settled by payment received",
       "advance_deduction": "Advance deduction",
       "amount_due": "Amount due"
     },

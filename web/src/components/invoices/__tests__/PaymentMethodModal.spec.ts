@@ -12,10 +12,13 @@ vi.mock('@/api/cash', () => ({
 }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), warning: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number) => String(value) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', () => ({
+  useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => (params?.number ? `${key} ${params.number}` : key) }),
+}))
 
 describe('PaymentMethodModal', () => {
-  it('u hotovostní úhrady zálohy se číslo neopakuje v popisu PPD', async () => {
+  // Popis PPD jde do deníku i pokladní knihy: číslo zálohy z něj nesmí zmizet.
+  it('u hotovostní úhrady zálohy nese popis PPD číslo zálohy', async () => {
     request.createDocument.mockResolvedValue({ doc_number: 'PPD-SYN' })
     const wrapper = mount(PaymentMethodModal, {
       props: { docType: 'invoice', docId: 7, docNumber: 'SYN-7', amount: 100, isProforma: true },
@@ -26,7 +29,7 @@ describe('PaymentMethodModal', () => {
     await wrapper.findAll('button').find(button => button.text() === 'invoice.pay_common.confirm')!.trigger('click')
     await flushPromises()
     expect(request.createDocument).toHaveBeenLastCalledWith(expect.objectContaining({
-      invoice_id: 7, description: 'invoice.pay_cash.proforma',
+      invoice_id: 7, description: 'invoice.pay_cash.proforma SYN-7',
     }))
     wrapper.unmount()
   })
