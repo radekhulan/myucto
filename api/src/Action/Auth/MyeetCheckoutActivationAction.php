@@ -33,12 +33,12 @@ final class MyeetCheckoutActivationAction
             return $this->unavailable($response);
         }
         try {
-            [$email, $ico, $identity] = $this->customer($body, $body['ico'] ?? null);
+            [$email, $ico, $identity, $verifiedUserId] = $this->customer($body, $body['ico'] ?? null);
         } catch (\InvalidArgumentException) {
             return $this->invalid($response);
         }
 
-        $reason = $this->provisioner->registrationConflict($email, $ico, $identity, ($body['sale_managed'] ?? false) === true);
+        $reason = $this->provisioner->registrationConflict($email, $ico, $identity, $verifiedUserId);
         if ($reason !== null) {
             return $this->conflict($response, $reason);
         }
@@ -56,7 +56,7 @@ final class MyeetCheckoutActivationAction
         }
         $company = is_array($body['company'] ?? null) ? $body['company'] : [];
         try {
-            [$email, , $identity] = $this->customer($body, $company['ico'] ?? null);
+            [$email, , $identity, $verifiedUserId] = $this->customer($body, $company['ico'] ?? null);
             foreach (['name' => 190, 'street' => 190, 'city' => 100, 'zip' => 5] as $key => $limit) {
                 if (!is_string($company[$key] ?? null) || trim($company[$key]) === '' || mb_strlen($company[$key]) > $limit) {
                     throw new \InvalidArgumentException();
@@ -80,7 +80,7 @@ final class MyeetCheckoutActivationAction
             $order = array_intersect_key($body, array_flip(['order_id', 'payment_id', 'amount_minor', 'currency', 'sandbox', 'paid_at', 'product', 'identity', 'company']));
             $order['email'] = $email;
             $saleManaged = ($body['sale_managed'] ?? false) === true;
-            $activation = $this->provisioner->provision($order, $identity, $saleManaged);
+            $activation = $this->provisioner->provision($order, $identity, $saleManaged, $verifiedUserId);
         } catch (\InvalidArgumentException) {
             return $this->invalid($response);
         } catch (LicenseSeatLimitExceeded|LicenseCompanyLimitExceeded|LicensePayrollLimitExceeded) {
@@ -144,20 +144,26 @@ final class MyeetCheckoutActivationAction
 
         $claims = $body['identity'] ?? null;
         if ($claims === null) {
-            return [$email, $ico, null];
+            return [$email, $ico, null, null];
         }
-        if (!is_array($claims) || !in_array($claims['provider'] ?? null, ['google', 'apple'], true)) {
+        if (!is_array($claims) || !is_string($claims['email'] ?? null) || strtolower($claims['email']) !== $email) {
+            throw new \InvalidArgumentException();
+        }
+        if (($claims['provider'] ?? null) === 'account' && ($body['sale_managed'] ?? false) === true
+            && is_int($claims['user_id'] ?? null) && $claims['user_id'] > 0) {
+            return [$email, $ico, null, $claims['user_id']];
+        }
+        if (!in_array($claims['provider'] ?? null, ['google', 'apple'], true)) {
             throw new \InvalidArgumentException();
         }
 
         $provider = $this->providers->get($claims['provider']);
         if ($provider === null || ($claims['issuer'] ?? null) !== $provider->issuer
-            || !is_string($claims['subject'] ?? null) || preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $claims['subject']) !== 1
-            || !is_string($claims['email'] ?? null) || strtolower($claims['email']) !== $email) {
+            || !is_string($claims['subject'] ?? null) || preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $claims['subject']) !== 1) {
             throw new \InvalidArgumentException();
         }
         $name = is_string($claims['name'] ?? null) ? mb_substr(trim($claims['name']), 0, 190) : null;
-        return [$email, $ico, new ExternalIdentity($provider->id, $provider->issuer, null, $claims['subject'], $email, $name)];
+        return [$email, $ico, new ExternalIdentity($provider->id, $provider->issuer, null, $claims['subject'], $email, $name), null];
     }
 
     private function authorized(Request $request, bool $licenseSync = false): bool

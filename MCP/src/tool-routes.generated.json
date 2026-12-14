@@ -659,6 +659,15 @@
       ]
     ]
   },
+  "confirm_stock_receipt_import": {
+    "write": true,
+    "api": [
+      [
+        "POST",
+        "/api/stock/receipt-import/confirm"
+      ]
+    ]
+  },
   "confirm_stock_sales_order": {
     "write": true,
     "api": [
@@ -5361,6 +5370,15 @@
       [
         "GET",
         "/api/reports/s46/restorations"
+      ]
+    ]
+  },
+  "preview_stock_receipt_import": {
+    "write": true,
+    "api": [
+      [
+        "POST",
+        "/api/stock/receipt-import/preview"
       ]
     ]
   },

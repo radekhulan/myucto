@@ -241,6 +241,7 @@ final class GlobalSeedTables
         'integration_connections', 'external_bank_account_mappings',
         'webhook_endpoints',
         'gopay_settings', 'shoptet_settings', 'catalog_import_profiles', 'catalog_import_sources',
+        'stock_receipt_import_profiles',
         // DPH a daňová identita firmy v čase. Historie plátcovství je jediný zdroj
         // VatStatusService; bez ní by firma byla neplátce za všechna období.
         'supplier_vat_status_history', 'supplier_tax_representation_history',
@@ -338,6 +339,7 @@ final class GlobalSeedTables
      */
     public const RESET_KEEP_USERS_SUPPLIER_WIPES = [
         'scheduled_pohoda_export_doc', 'scheduled_pohoda_export_run',
+        'stock_receipt_imports',
         ...\MyInvoice\Service\Nonprofit\Membership\MembershipUseGuard::TABLES,
         ...\MyInvoice\Service\Property\Funds\FundingUseGuard::TABLES,
         ...\MyInvoice\Service\Accounting\Conversion\FrameworkConversionResetCleanup::TABLES,

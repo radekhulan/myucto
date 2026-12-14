@@ -179,6 +179,21 @@ final class MeAction
         $readonlyIds = array_values(array_diff(
             $this->supplierAccess->renewableMyeetSupplierIds($request, $candidateIds), $blockedIds,
         ));
+        $renewalCompanies = [];
+        if ($blockedIds !== [] || $readonlyIds !== []) {
+            $orders = $this->myeetRenewal?->orders($request, [...$blockedIds, ...$readonlyIds]) ?? [];
+            foreach ($suppliers as $supplier) {
+                $id = (int) $supplier['id'];
+                if (isset($orders[$id])) {
+                    $renewalCompanies[] = [
+                        'id' => $id,
+                        'name' => (string) $supplier['company_name'],
+                        'ic' => (string) $supplier['ic'],
+                        'expired' => in_array($id, $blockedIds, true),
+                    ];
+                }
+            }
+        }
         $visibleSet = array_fill_keys($visibleIds, true);
         $suppliers = array_values(array_filter($suppliers, static fn (array $s): bool => isset($visibleSet[(int) $s['id']])));
         if (!isset($visibleSet[$currentSupplierId])) $currentSupplierId = $visibleIds[0] ?? 0;
@@ -382,8 +397,8 @@ final class MeAction
             'stock_module_available' => $stockAvailable,
             'cross_supplier_copy_available' => CrossSupplierCopyPolicy::allows($this->config),
             'myeet_company_blocked' => $blockedIds !== [],
-            'myeet_renewal_available' => ($blockedIds !== [] || $readonlyIds !== [])
-                && $this->myeetRenewal?->order($request, [...$blockedIds, ...$readonlyIds]) !== null,
+            'myeet_renewal_available' => $renewalCompanies !== [],
+            'myeet_renewal_companies' => $renewalCompanies,
             'domain_context'      => !$isInstanceAdmin && $domainContext instanceof TenantDomainContext
                 && !in_array($domainContext->supplierId, $blockedIds, true)
                 ? $domainContext->toArray()

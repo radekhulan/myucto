@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   cancelJob: vi.fn(),
   retryJob: vi.fn(),
   replaceRoute: vi.fn(),
+  listAttributes: vi.fn(),
 }))
 
 const supplierStore = reactive({ currentSupplierId: 1 })
@@ -25,6 +26,7 @@ const routeState = reactive<{ query: Record<string, string | undefined> }>({ que
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key,
+    locale: { value: 'cs' },
   }),
 }))
 
@@ -52,6 +54,10 @@ vi.mock('@/api/catalogImport', () => ({
     apply: mocks.apply,
     items: mocks.items,
   },
+}))
+
+vi.mock('@/api/eshop', () => ({
+  eshopApi: { listAttributes: mocks.listAttributes },
 }))
 
 vi.mock('@/api/catalogJobs', () => ({
@@ -157,6 +163,10 @@ function mountPage() {
           emits: ['cancel'],
           template: '<button v-if="canCancel" data-test="cancel-job" @click="$emit(\'cancel\')">cancel</button>',
         },
+        RouterLink: {
+          props: ['to'],
+          template: '<a :data-to="typeof to === \'string\' ? to : JSON.stringify(to)"><slot /></a>',
+        },
       },
     },
   })
@@ -209,6 +219,7 @@ describe('ProductImport', () => {
     mocks.upload.mockResolvedValue(source)
     mocks.sample.mockResolvedValue(sample)
     mocks.profiles.mockResolvedValue({ items: [], presets: [] })
+    mocks.listAttributes.mockResolvedValue([])
     mocks.items.mockResolvedValue(report())
     mocks.preview.mockResolvedValue(job())
     mocks.getJob.mockResolvedValue(job())
@@ -569,7 +580,7 @@ describe('ProductImport', () => {
     await wrapper.get('[data-test="report-filter-skipped"]').trigger('click')
     await flushPromises()
     expect(mocks.items).toHaveBeenLastCalledWith(31, 1, expect.any(AbortSignal), 'skipped')
-    expect(wrapper.get('[data-test="report-filter-skipped"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-test="report-filter-skipped"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.text()).toContain('"total":79')
 
     await wrapper.get('[data-test="report-filter-all"]').trigger('click')
@@ -641,4 +652,121 @@ describe('ProductImport', () => {
 
     wrapper.unmount()
   })
+
+  it('auto-maps a clothing delivery by EAN with VAT %, manufacturer name, model and attributes', async () => {
+    mocks.sample.mockResolvedValue({
+      source,
+      header: ['EAN', 'Název zboží', 'DPH %', 'Značka', 'Model', 'Size', 'Barva', 'Materiál'],
+      rows: [['8590000000017', 'Tričko', '21', 'Fiktivní Móda', 'TRI-01', 'M', 'černá', 'bavlna']],
+      fields: ['id', 'external_id', 'sku', 'name', 'ean', 'vat_rate_id', 'manufacturer_code', 'vat_rate', 'manufacturer_name', 'model_code', 'attributes'],
+    })
+    mocks.listAttributes.mockResolvedValue([
+      { id: 7, code: 'VELIKOST', name: 'Velikost', data_type: 'enum', unit: null, is_filterable: true, is_multivalue: false, display_order: 0, archived: false },
+      { id: 3, code: 'BARVA', name: 'Barva', data_type: 'enum', unit: null, is_filterable: true, is_multivalue: false, display_order: 1, archived: false },
+      { id: 9, code: 'MATERIAL', name: 'Materiál', data_type: 'text', unit: null, is_filterable: false, is_multivalue: false, display_order: 2, archived: false },
+    ])
+
+    const wrapper = mountPage()
+    await uploadFile(wrapper)
+
+    expect((wrapper.get('[data-test="identity-select"]').element as HTMLSelectElement).value).toBe('ean')
+    expect((wrapper.get('[data-test="mapping-select-vat_rate"]').element as HTMLSelectElement).value).toBe('DPH %')
+    expect(wrapper.get('[data-test="mapping-select-vat_rate_id"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="mapping-select-manufacturer_code"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('[data-test="attribute-row"]')).toHaveLength(3)
+    expect(wrapper.find('[data-test="create-manufacturers"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="create-options"]').exists()).toBe(true)
+
+    await wrapper.get('[data-test="create-manufacturers"] [role="switch"]').trigger('click')
+    await wrapper.get('[data-test="preview-import"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.preview).toHaveBeenCalledWith(14, expect.objectContaining({
+      identity: 'ean',
+      mapping: {
+        ean: 'EAN',
+        name: 'Název zboží',
+        vat_rate: 'DPH %',
+        manufacturer_name: 'Značka',
+        model_code: 'Model',
+        'attr:7': 'Size',
+        'attr:3': 'Barva',
+        'attr:9': 'Materiál',
+      },
+      create_missing_manufacturers: true,
+      create_missing_attribute_options: false,
+      variant_attributes: [7, 3],
+    }), expect.any(AbortSignal))
+
+    wrapper.unmount()
+  })
+
+  it('removes an attribute row from the mapping and from variant axes', async () => {
+    mocks.sample.mockResolvedValue({
+      source,
+      header: ['SKU', 'Model', 'Barva'],
+      rows: [['A', 'M-1', 'černá']],
+      fields: ['sku', 'model_code'],
+    })
+    mocks.listAttributes.mockResolvedValue([
+      { id: 3, code: 'BARVA', name: 'Barva', data_type: 'enum', unit: null, is_filterable: true, is_multivalue: false, display_order: 1, archived: false },
+    ])
+    const wrapper = mountPage()
+    await uploadFile(wrapper)
+
+    await wrapper.get('[data-test="attribute-remove"]').trigger('click')
+    await wrapper.get('[data-test="preview-import"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.preview).toHaveBeenCalledWith(14, expect.objectContaining({
+      identity: 'sku',
+      mapping: { sku: 'SKU', model_code: 'Model' },
+      variant_attributes: [],
+    }), expect.any(AbortSignal))
+
+    wrapper.unmount()
+  })
+
+  it('explains row errors with links to the cards, manufacturers and attributes', async () => {
+    const failed = report('failed')
+    failed.items = [
+      { ...failed.items[0], ordinal: 1, status: 'failed', before: null, after: null, stock_item_id: null, error_code: 'import_ean_ambiguous',
+        input: { raw: ['8590000000017'], error_details: { ean: '8590000000017', items: [{ id: 5, sku: 'DUP-1', name: 'První' }, { id: 6, sku: 'DUP-2', name: 'Druhá' }] } } },
+      { ...failed.items[0], ordinal: 2, status: 'failed', before: null, after: null, stock_item_id: null, error_code: 'import_manufacturer_not_found',
+        input: { raw: ['x'], error_details: { manufacturer_name: 'Neznámá' } } },
+      { ...failed.items[0], ordinal: 4, status: 'failed', before: null, after: null, stock_item_id: null, error_code: 'import_vat_rate_not_found',
+        input: { raw: ['z'], error_details: { vat_rate: '15.00', date: '2026-03-01', code: 'CZ-15', valid_from: '2013-01-01', valid_to: '2023-12-31' } } },
+      { ...failed.items[0], ordinal: 5, status: 'failed', before: null, after: null, stock_item_id: null, error_code: 'import_manufacturer_archived',
+        input: { raw: ['w'], error_details: { manufacturer_name: 'Stará', manufacturer_id: 9 } } },
+      { ...failed.items[0], ordinal: 3, status: 'ready', before: null, stock_item_id: null, error_code: null,
+        after: { sku: 'N', import_created: { manufacturers: ['Fiktivní Móda'], masters: ['TRI-01'], attribute_options: [{ attribute_id: 7, attribute_name: 'Velikost', label: 'XL' }] } },
+        input: { raw: ['y'] } },
+    ] as never
+    mocks.items.mockResolvedValue(failed)
+
+    const wrapper = mountPage()
+    await uploadFile(wrapper)
+    await wrapper.get('[data-test="preview-import"]').trigger('click')
+    await flushPromises()
+
+    const errors = wrapper.findAll('[data-test="item-error"]')
+    expect(errors).toHaveLength(4)
+    expect(errors[0].text()).toContain('eshop.import2.errors.import_ean_ambiguous')
+    expect(errors[0].text()).toContain('DUP-1 · První')
+    expect(errors[0].findAll('[data-test="item-error-link"]').map(link => link.attributes('data-to'))).toEqual(['/stock/items/5', '/stock/items/6'])
+    expect(errors[1].text()).toContain('eshop.import2.help.import_manufacturer_not_found:{"ean":"","name":"Neznámá"')
+    expect(errors[1].get('[data-test="item-error-link"]').attributes('data-to')).toBe('{"path":"/eshop","query":{"tab":"manufacturers"}}')
+    expect(errors[2].text()).toContain('eshop.import2.help.import_vat_rate_expired:')
+    expect(errors[2].text()).toContain('"date":"01. 03. 2026","vat_code":"CZ-15","from":"01. 01. 2013","to":"31. 12. 2023"')
+    expect(errors[3].text()).toContain('eshop.import2.help.import_manufacturer_archived:{"ean":"","name":"Stará"')
+    expect(errors[3].get('[data-test="item-error-link"]').attributes('data-to')).toBe('{"path":"/eshop","query":{"tab":"manufacturers"}}')
+    const notes = wrapper.get('[data-test="created-notes"]').text()
+    expect(notes).toContain('eshop.import2.will_create.manufacturer:{"name":"Fiktivní Móda"}')
+    expect(notes).toContain('eshop.import2.will_create.master:{"code":"TRI-01"}')
+    expect(notes).toContain('eshop.import2.will_create.option:{"label":"XL","attribute":"Velikost"}')
+    expect(wrapper.text()).not.toContain('import_created')
+
+    wrapper.unmount()
+  })
 })
+

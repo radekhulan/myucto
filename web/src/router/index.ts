@@ -22,6 +22,7 @@ import { switchSupplierForDeepLink } from './supplierDeepLink'
 import { isInstanceAdminRouteName } from '@/security/instanceAdminRoutePolicy'
 import { beginSsoRenewal, ssoRenewalDue, ssoRenewalPending } from '@/security/ssoRenewal'
 import { isMobileAuthorizeReturn } from '@/security/oidc'
+import { isMyeetCheckoutReturn } from '@/utils/returnPath'
 import { getWindowSupplierScope } from '@/workspace/supplierContext'
 import { payrollStartPeriodGuard } from './payrollStartPeriodGuard'
 import {
@@ -83,6 +84,7 @@ const routes: RouteRecordRaw[] = [
   },
   { path: '/login',  name: 'login',  component: () => import('@/pages/Login.vue'),          meta: { public: true } },
   { path: '/oauth/continue', name: 'mcp-oauth-continue', component: () => import('@/pages/McpOAuthContinue.vue'), meta: { requiresAuth: true, canonicalOnly: true } },
+  { path: '/myeet/checkout', name: 'myeet-checkout', component: () => import('@/pages/MyeetCheckoutContinue.vue'), meta: { requiresAuth: true, canonicalOnly: true } },
   { path: '/domain-login/callback', name: 'domain-login-callback', component: () => import('@/pages/DomainLoginCallback.vue'), meta: { public: true } },
   { path: '/setup',  name: 'setup',  component: () => import('@/pages/Setup.vue'),          meta: { public: true } },
   { path: '/setup-mfa', name: 'setup-mfa', component: () => import('@/pages/ForcedMfaSetup.vue'), meta: { requiresAuth: true, mfaSetupOnly: true } },
@@ -281,7 +283,7 @@ const companyAdminRouteNames = new Set([] as string[])
 // home → setup-mfa → home (#5). Deny-by-default to neoslabuje — routa je pořád za
 // `requiresAuth` a `mfaSetupOnly` je sama gate: koho MFA nečeká, toho guard níž
 // pošle z té stránky pryč.
-const selfServiceRouteNames = new Set(['profile-password', 'setup-totp', 'isds-gateway-callback', 'portal-mcp'])
+const selfServiceRouteNames = new Set(['profile-password', 'setup-totp', 'isds-gateway-callback', 'portal-mcp', 'myeet-checkout'])
 const commercialOnlyRouteNames = new Set([
   'accounting-activation',
   'sales-quotes', 'sales-quote-new', 'sales-quote-detail',
@@ -596,7 +598,9 @@ export async function authorizationGuard(
   const mfaSetupRoute = to.matched.some((r) => r.meta.mfaSetupOnly)
   const mustSetupMfa = auth.mustSetupMfa || auth.mustSetupTotp
   if (auth.isAuthenticated && mustSetupMfa && !mfaSetupRoute && requiresAuth) {
-    return isMobileAuthorizeReturn(to.fullPath) ? { name: 'setup-mfa', query: { return_to: to.fullPath } } : { name: 'setup-mfa' }
+    return isMobileAuthorizeReturn(to.fullPath) || isMyeetCheckoutReturn(to.fullPath)
+      ? { name: 'setup-mfa', query: { return_to: to.fullPath } }
+      : { name: 'setup-mfa' }
   }
   // Dobrovolná nabídka (`should_offer_mfa`) stránku POUZE otevírá — sem uživatele
   // posílá jen Login/ResetPassword po přihlášení, guard nikdy. Kdyby nabídka
@@ -622,7 +626,7 @@ export async function authorizationGuard(
   if (requiresAuth && auth.myeetCompanyBlocked && !useSupplierStore().hasSupplier && !mfaSetupRoute) {
     if (to.name === 'profile-password' || to.name === 'profile-display') return true
     if (to.name === 'profile-api-tokens' || to.name === 'profile-mcp-server') return true
-    if (to.name !== 'mcp-oauth-continue') return { name: 'profile-subscription' }
+    if (to.name !== 'mcp-oauth-continue' && to.name !== 'myeet-checkout') return { name: 'profile-subscription' }
   }
 
   // Odkaz na doklad jiné firmy, do které uživatel smí: přepnout firmu dřív, než

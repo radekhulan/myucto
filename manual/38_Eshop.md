@@ -92,8 +92,9 @@ Výrobce se přiřazuje v poli **Výrobce** na záložce **Obecné**, kategorie 
 na záložce **Kategorie**, hodnoty atributů na záložce **Parametry**.
 
 > [!WARNING]
-> Import zboží výrobce **nezakládá**. Neexistuje-li kód výrobce v číselníku, řádek
-> importu skončí chybou. Výrobce proto založte před importem.
+> Výrobce mapovaný **kódem** import nezakládá: neexistuje-li kód v číselníku, řádek
+> skončí chybou. Výrobce mapovaný **názvem** import založí jen se zapnutou volbou
+> **Zakládat chybějící výrobce** ([§ 38.11.7.4](#381174-dodavka-obleceni-ean-model-velikost-barva)).
 
 ### 38.3.1 Přesun kategorie
 
@@ -138,8 +139,9 @@ Záložka **Import zboží** zakládá a aktualizuje skladové karty z CSV nebo 
 2. Vyberte soubor. U CSV nastavte oddělovač a kódování (UTF-8, Windows-1250 nebo
    ISO-8859-2), u XLSX zvolte list. Náhled ukáže hlavičku a první řádky. Pochází-li
    soubor z ABRA Flexi nebo POHODY, zvolte předvolbu ([§ 38.11.7.2](#381172-predvolby-abra-flexi-a-pohoda)).
-3. Namapujte sloupce na údaje karty. Zvolte identitu podle SKU, interního ID nebo
-   externího ID v pojmenovaném zdroji.
+3. Namapujte sloupce na údaje karty. Běžné názvy sloupců (EAN, Název, DPH, Výrobce,
+   Model, Velikost, Barva) se namapují samy. Zvolte identitu podle SKU, EANu, interního
+   ID nebo externího ID v pojmenovaném zdroji.
 4. Vyberte režim zakládání, aktualizace, nebo obojího. Určete, zda se prázdné
    hodnoty zachovají, nebo vymažou. Mapování a pravidla uložte jako profil pro další
    soubor.
@@ -368,7 +370,9 @@ zobrazí na e-shopu) a **Aktivní**. Kód musí být v rámci firmy jedinečný.
 Výrobce přiřadíte kartě zboží v poli **Výrobce** na záložce **Obecné** editoru skladové
 karty. Import zboží umí výrobce **přiřadit podle kódu**, ale **nezakládá je**. Pokud kód
 v souboru mezi výrobci neexistuje, řádek importu skončí chybou s instrukcí založit
-výrobce nejdřív ručně.
+výrobce nejdřív ručně. Výrobce mapovaný **názvem** se páruje bez ohledu na velikost
+písmen a chybějícího import založí, je-li v mapování zapnuté **Zakládat chybějící
+výrobce**. Nový výrobce dostane kód odvozený z názvu (`Fiktivní Móda` → `FIKTIVNI-MODA`).
 
 ### 38.11.3 Kategorie
 
@@ -505,9 +509,10 @@ Soubor se uloží s kontrolním součtem, validace a zápis běží na pozadí j
 
 1. Vyberte soubor. U CSV nastavte oddělovač a kódování UTF-8, Windows-1250 nebo
    ISO-8859-2, u XLSX zvolte list. Náhled ukáže hlavičku a první řádky.
-2. Namapujte sloupce na údaje karty. Zvolte identitu podle SKU, interního ID nebo
-   externího ID v pojmenovaném zdroji. U externího ID se existující karta nehledá
-   náhradně podle shodného SKU.
+2. Namapujte sloupce na údaje karty. Zvolte identitu podle SKU, EANu, interního ID
+   nebo externího ID v pojmenovaném zdroji. U externího ID se existující karta nehledá
+   náhradně podle shodného SKU. Sloupce s parametry karty (velikost, barva, materiál)
+   přiřaďte v části **Parametry karty** tlačítkem **Přidat parametr**.
 3. Vyberte režim zakládání, aktualizace, nebo obojího. Určete zachování či vymazání
    prázdných hodnot. Mapování a pravidla lze uložit jako verzovaný profil pro další
    soubor.
@@ -571,15 +576,70 @@ odstraněné už tabulkovým editorem nelze obnovit.
 | Název | Povinný pro novou kartu, nejvýše 255 znaků |
 | Jednotka a EAN | Jednotka má výchozí hodnotu `ks`, EAN zůstává textem |
 | Prodejní cena v CZK | Pevná cena bez DPH, například `1234.50` nebo `1 234,50`. Ostatní měny zůstávají zachované |
-| Typ, DPH a minimum | Typ zboží, materiál nebo výrobek, ID existující sazby DPH a minimální množství |
-| Výrobce | Kód nebo ID existujícího výrobce dané firmy |
+| Typ, DPH a minimum | Typ zboží, materiál nebo výrobek, sazba DPH a minimální množství |
+| Sazba DPH v % | Procento, například `21`, `12 %` nebo `0`. Páruje se na tuzemskou sazbu platnou k dnešku, nula nikdy na přenesenou daňovou povinnost. Místo procenta lze mapovat ID sazby, obojí současně ne |
+| Výrobce | Název výrobce (bez ohledu na velikost písmen), nebo kód či ID existujícího výrobce dané firmy |
+| Kód modelu | Řádky se stejným kódem modelu se seskupí jako varianty jednoho hlavního produktu. Prázdná buňka znamená samostatnou kartu |
+| Parametry karty | Jeden sloupec na parametr, hodnota se zapíše podle typu parametru. Výběrová hodnota se páruje na volbu parametru bez ohledu na velikost písmen, více hodnot oddělte středníkem |
 | Aktivita a export | Logická hodnota `1`/`0`, `ano`/`ne`, `true`/`false` nebo `yes`/`no` |
 | Hmotnost, záruka a dodání | Celá nezáporná čísla v gramech, měsících a dnech |
-| Kategorie, štítky, překlady, parametry a poplatky | Pokročilé sloupce s JSON seznamy odpovídajícími údajům karty |
+| Kategorie, štítky, překlady, parametry a poplatky | Pokročilé sloupce s JSON seznamy odpovídajícími údajům karty. Parametry jako JSON nejde mapovat současně s parametry po sloupcích |
 | Měnové ceny | JSON seznam cenových řádků. Nelze současně mapovat jednoduchou CZK cenu a měnové ceny |
 | Adresy médií | JSON seznam nejvýše 10 veřejných HTTPS adres obrázků nebo dokumentů pro jednu kartu |
 
-#### 38.11.7.4 Chování importu
+#### 38.11.7.4 Dodávka oblečení: EAN, model, velikost, barva
+
+Dodavatel oblečení posílá soubor, kde je každá velikost a barva samostatný řádek s vlastním
+EANem. Takový soubor naimportujete bez JSON sloupců:
+
+```text
+EAN;Název;Model;Velikost;Barva;Materiál;DPH;Výrobce
+8590000000017;Tričko Basic S černá;TRI-BASIC;S;černá;100% bavlna;21;Fiktivní Móda
+8590000000024;Tričko Basic M černá;TRI-BASIC;M;černá;100% bavlna;21;Fiktivní Móda
+8590000000031;Tričko Basic M bílá;TRI-BASIC;M;bílá;100% bavlna;21;Fiktivní Móda
+```
+
+1. V záložce **Atributy** mějte parametry **Velikost** a **Barva** typu Enum a **Materiál**
+   typu Text ([§ 38.11.4](#38114-atributy-parametry)). Volby (S, M, černá) nemusíte
+   zakládat předem, viz krok 4.
+2. Nahrajte soubor. Identita se přepne na **EAN**, protože soubor nemá sloupec SKU.
+   Nová karta dostane EAN i jako SKU. Sloupce **Název**, **Model**, **DPH** a **Výrobce**
+   se namapují samy, stejně jako **Velikost**, **Barva** a **Materiál** v části
+   **Parametry karty**.
+3. U výrobce zapněte **Zakládat chybějící výrobce**, pokud značku ještě nemáte v číselníku.
+4. V části **Parametry karty** zapněte **Zakládat chybějící volby parametrů**, pokud
+   chcete nové velikosti a barvy založit importem. Bez volby skončí řádek s neznámou
+   volbou chybou s odkazem do číselníku atributů.
+5. U velikosti a barvy nechte zaškrtnuté **Určuje variantu**. Tyto parametry tvoří osy
+   hlavního produktu, který import založí pro kód modelu `TRI-BASIC` s názvem z prvního
+   řádku. Materiál variantu neurčuje a zapíše se jako běžný parametr karty.
+6. Spusťte náhled. U řádků uvidíte, co se založí: výrobce, hlavní produkt modelu
+   i nové volby parametrů. Pak potvrďte aplikaci.
+
+**Jak poznáte, že je hotovo:** v záložce **Variantní produkty** je hlavní produkt
+s třemi variantami a každá karta má velikost, barvu, materiál, výrobce a sazbu 21 %.
+Opakovaný import stejného souboru ukáže všechny řádky jako beze změny.
+
+Kód modelu se uloží k hlavnímu produktu, další dodávka se stejným kódem proto přidá
+varianty k témuž hlavnímu produktu. Hlavní produkty založené ručně kód modelu nemají
+a import je podle kódu nenajde. Je-li hlavní produkt modelu archivovaný, řádek skončí
+chybou s odkazem na hlavní produkt.
+
+Chybné řádky v náhledu vždy říkají, co udělat, a nabízejí odkaz:
+
+<!-- cols: 32 68 -->
+| Chyba | Co udělat |
+|---|---|
+| EAN mají ve firmě nejméně dvě karty | Otevřete vypsané karty, EAN ponechte jen u jedné a vytvořte nový náhled |
+| Výrobce v číselníku není | Založte výrobce v číselníku výrobců, opravte název, nebo zapněte **Zakládat chybějící výrobce** |
+| Výrobce je v číselníku archivovaný | Obnovte výrobce v číselníku výrobců, nebo v souboru použijte jiný název. Druhého výrobce stejného jména import nezaloží |
+| Parametr nemá zadanou volbu | Přidejte volbu v číselníku atributů, opravte hodnotu, nebo zapněte **Zakládat chybějící volby parametrů** |
+| Parametr je archivovaný | Obnovte parametr v číselníku atributů, nebo jeho sloupec z mapování odeberte |
+| Sazba DPH v číselníku není nebo k dnešku neplatí | Opravte sazbu v souboru, například na `21`, `12` nebo `0`. Historickou sazbu (třeba 15 %) import nepřiřadí |
+| Chybí hodnota parametru, který určuje variantu | Doplňte velikost nebo barvu v souboru, nebo parametru zrušte **Určuje variantu** |
+| Karta patří k jinému hlavnímu produktu | Na kartě ji odpojte od původního hlavního produktu a vytvořte nový náhled |
+
+#### 38.11.7.5 Chování importu
 
 - Nenamapované údaje se nemění. Prázdné hodnoty se standardně zachovávají, vymazání
   musí být zvolené pravidlem profilu nebo pole.
@@ -1111,8 +1171,9 @@ nenabízejí se při zakládání nového zboží ani v exportu na e-shop.
 - Kódy (výrobce, kategorie, atribut, tag, poplatek) jsou jedinečné **v rámci firmy**.
   Při kolizi vrátí formulář chybu „…s tímto kódem už existuje“.
 - Kategorie nelze přesunout do vlastního podstromu (ochrana proti zacyklení stromu).
-- Import zboží zvládne jen **XLSX nebo CSV do 50 MB** a nikdy nezakládá výrobce.
-  Pořadí je proto: nejdřív číselníky (výrobci), pak import.
+- Import zboží zvládne jen **XLSX nebo CSV do 50 MB**. Výrobce a volby parametrů
+  zakládá jen se zapnutými volbami **Zakládat chybějící výrobce** a **Zakládat chybějící
+  volby parametrů**, jinak je pořadí: nejdřív číselníky, pak import.
 - Čtenáři vidí všechny záložky i importní report, ale nemají tlačítka pro zápis
   (nový, upravit, smazat, import naostro).
 

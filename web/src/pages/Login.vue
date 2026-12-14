@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, markRaw, onMounted, onUnmounted, nextTick } from 'vue'
-import { safeReturnPath } from '@/utils/returnPath'
+import { isMyeetCheckoutReturn, safeReturnPath } from '@/utils/returnPath'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { clearLoginBounces, loginRedirectLoopDetected } from '@/router'
@@ -297,6 +297,11 @@ onMounted(async () => {
 function postLoginTarget(fallback: string): string {
   const mobile = mobileLoginTarget(fallback, auth.mustSetupMfa || auth.mustSetupTotp)
   if (mobile !== null) return mobile
+  if (!auth.domainContext?.locked && !auth.isInstanceAdmin && isMyeetCheckoutReturn(fallback)) {
+    return auth.mustSetupMfa || auth.mustSetupTotp
+      ? `/setup-mfa?${new URLSearchParams({ return_to: fallback })}`
+      : fallback
+  }
   if (auth.isInstanceAdmin && !auth.mustSetupMfa && !auth.mustSetupTotp && !auth.shouldOfferMfa) return '/instance-admin'
   if (auth.mustSetupMfa || auth.mustSetupTotp) return '/setup-mfa'
   if (auth.domainContext?.locked) return fallback

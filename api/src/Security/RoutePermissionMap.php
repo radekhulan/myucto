@@ -39,7 +39,7 @@ final class RoutePermissionMap
     /** @var list<string> */
     private const SELF_PATHS = [
         '/api/auth/logout', '/api/auth/me', '/api/auth/api-me', '/api/auth/change-password',
-        '/api/auth/mobile/authorize', '/api/auth/myeet/renew',
+        '/api/auth/mobile/authorize', '/api/auth/myeet/checkout', '/api/auth/myeet/renew',
         '/api/auth/totp/status', '/api/auth/totp/setup', '/api/auth/totp/enable',
         '/api/auth/webauthn/credentials',
         '/api/auth/webauthn/register/options', '/api/auth/webauthn/register/verify',
@@ -1087,6 +1087,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/stock/items/[0-9]+/serial-assignments$#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/items(/|$)#', 'stock.items.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/sets(/|$)#', 'stock.items.write', AccessLevel::WRITE],
+        ['*', '#^/api/stock/receipt-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/opening-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/history-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/documents(/|$)#', 'stock.documents.write', AccessLevel::WRITE],

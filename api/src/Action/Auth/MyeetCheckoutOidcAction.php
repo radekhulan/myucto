@@ -6,6 +6,8 @@ namespace MyInvoice\Action\Auth;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Config\Config;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Auth\Oidc\IdTokenVerifier;
 use MyInvoice\Service\Auth\Oidc\OidcException;
 use MyInvoice\Service\Auth\Oidc\OidcFlowStore;
@@ -37,16 +39,8 @@ final class MyeetCheckoutOidcAction
             return $this->unavailable($response);
         }
 
-        $query = $request->getQueryParams();
-        $challenge = $this->field($query, 'challenge');
-        $signature = $this->field($query, 'signature');
-        $deadline = $this->field($query, 'expires');
-        if (!OidcFlowStore::isBindingShape($challenge) || !ctype_digit($deadline) || strlen($deadline) > 12
-            || (int) $deadline < time() || (int) $deadline > time() + 600
-            || !hash_equals(
-                hash_hmac('sha256', "myeet:checkout:start:v1\n{$provider->id}\n$challenge\n$deadline", $this->secret()),
-                $signature,
-            )) {
+        $challenge = $this->checkoutChallenge($request, $provider->id);
+        if ($challenge === null) {
             return Json::error($response, 'myeet_auth_invalid', 'Přihlášení vypršelo.', 400);
         }
 
@@ -59,6 +53,28 @@ final class MyeetCheckoutOidcAction
             $provider->id === 'google' ? ['prompt' => 'select_account'] : [],
         );
         return $this->redirect($response, $url)->withHeader('Set-Cookie', $this->cookie($binding, 600));
+    }
+
+    public function account(Request $request, Response $response): Response
+    {
+        $origin = $this->checkoutOrigin();
+        if ($origin === null || $this->config->get('myeet.sale_managed', false) !== true
+            || $request->getUri()->getHost() !== parse_url((string) $this->config->get('app.url'), PHP_URL_HOST)
+            || !RequestAuthorization::isSessionAuth($request)) {
+            return $this->unavailable($response);
+        }
+
+        $challenge = $this->checkoutChallenge($request, 'account');
+        $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        $userId = (int) ($user['id'] ?? 0);
+        $email = (string) ($user['email'] ?? '');
+        if ($challenge === null || $userId <= 0 || strlen($email) > 190 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return $this->redirect($response, $origin . '/payment/authorized');
+        }
+
+        return $this->redirect($response, $this->authorizedUrl($origin, $challenge, [
+            'provider' => 'account', 'user_id' => $userId, 'email' => $email,
+        ]));
     }
 
     public function signInCallback(Request $request, Response $response, array $args): Response
@@ -100,14 +116,10 @@ final class MyeetCheckoutOidcAction
             if (!is_string($identity->email) || strlen($identity->email) > 190 || !filter_var($identity->email, FILTER_VALIDATE_EMAIL)) {
                 throw new OidcException(OidcException::IDENTITY_MISMATCH);
             }
-            $claims = json_encode([
-                'challenge' => $flow->returnTo, 'expires' => time() + 180,
+            $url = $this->authorizedUrl($origin, $flow->returnTo, [
                 'provider' => $identity->provider, 'issuer' => $identity->issuer, 'subject' => $identity->subject,
                 'email' => $identity->email, 'name' => $identity->name,
-            ], JSON_THROW_ON_ERROR);
-            $key = hash_hmac('sha256', 'myeet:checkout:identity:v1', $this->secret(), true);
-            $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-            $url .= '?code=' . sodium_bin2base64($nonce . sodium_crypto_secretbox($claims, $nonce, $key), SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
+            ]);
         } catch (OidcException) {
             return $this->redirect($response, $url)->withHeader('Set-Cookie', $this->cookie('', 0));
         }
@@ -142,6 +154,30 @@ final class MyeetCheckoutOidcAction
         $origin = (string) $this->config->get('myeet.checkout_origin', '');
         return strlen($this->secret()) >= 32 && function_exists('sodium_crypto_secretbox')
             && preg_match('~^https://[a-z0-9][a-z0-9.-]+(?::[0-9]{1,5})?$~Di', $origin) === 1 ? $origin : null;
+    }
+
+    private function checkoutChallenge(Request $request, string $provider): ?string
+    {
+        $query = $request->getQueryParams();
+        $challenge = $this->field($query, 'challenge');
+        $signature = $this->field($query, 'signature');
+        $deadline = $this->field($query, 'expires');
+        $now = time();
+        if (!OidcFlowStore::isBindingShape($challenge) || !ctype_digit($deadline) || strlen($deadline) > 12
+            || (int) $deadline < $now || (int) $deadline > $now + 600
+            || !hash_equals(hash_hmac('sha256', "myeet:checkout:start:v1\n$provider\n$challenge\n$deadline", $this->secret()), $signature)) {
+            return null;
+        }
+        return $challenge;
+    }
+
+    private function authorizedUrl(string $origin, string $challenge, array $identity): string
+    {
+        $claims = json_encode(['challenge' => $challenge, 'expires' => time() + 180] + $identity, JSON_THROW_ON_ERROR);
+        $key = hash_hmac('sha256', 'myeet:checkout:identity:v1', $this->secret(), true);
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        $code = sodium_bin2base64($nonce . sodium_crypto_secretbox($claims, $nonce, $key), SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
+        return $origin . '/payment/authorized?code=' . $code;
     }
 
     private function secret(): string
