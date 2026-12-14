@@ -31,40 +31,50 @@ vi.mock('@/api/eshop', () => ({ eshopApi: emptyApi() }))
 
 import InvoiceEditor from '../InvoiceEditor.vue'
 
+interface StockCurrencyVm {
+  form: { items: InvoiceItem[]; currency_id: number; currency: string; exchange_rate: number; prices_include_vat: boolean }
+  stockItemsCache: Map<number, unknown>
+  vatRates: Array<{ id: number; rate_percent: number }>
+  onStockSelect(index: number, id: number): void
+  addItem(): void
+  stockPriceFxKey(item: InvoiceItem): string | null
+}
+
+async function mountEurEditor() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/invoices/new', component: InvoiceEditor }],
+  })
+  await router.push('/invoices/new')
+  await router.isReady()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const wrapper = shallowMount(InvoiceEditor, {
+    global: {
+      plugins: [router, pinia, createI18n({ legacy: false, locale: 'cs', messages: { cs: {} }, missingWarn: false, fallbackWarn: false })],
+      directives: { math: {} },
+    },
+  })
+  useSupplierStore().setAvailable(
+    [{ id: 1, company_name: 'Syntetická firma', stock_enabled: true, is_vat_payer: true } as unknown as SupplierBrief],
+    1,
+    true,
+  )
+  await flushPromises()
+  const vm = wrapper.vm as unknown as StockCurrencyVm
+  Object.assign(vm.form, { currency_id: 2, currency: 'EUR', prices_include_vat: true })
+  await flushPromises()
+  vm.form.exchange_rate = 25
+  vm.vatRates.push({ id: 7, rate_percent: 21 })
+  vm.stockItemsCache.set(1, { id: 1, unit: 'ks', sku: 'A', name: 'Sada', vat_rate_id: 7, sale_price_without_vat: '1000' })
+  await flushPromises()
+  return { wrapper, vm }
+}
+
 describe('Nacenění běžné skladové karty v cizí měně', () => {
   it('nikdy nevloží korunovou cenu, doplní DPH a po změně kurzu nechá ruční cenu', async () => {
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/invoices/new', component: InvoiceEditor }],
-    })
-    await router.push('/invoices/new')
-    await router.isReady()
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const wrapper = shallowMount(InvoiceEditor, {
-      global: {
-        plugins: [router, pinia, createI18n({ legacy: false, locale: 'cs', messages: { cs: {} }, missingWarn: false, fallbackWarn: false })],
-        directives: { math: {} },
-      },
-    })
-    useSupplierStore().setAvailable(
-      [{ id: 1, company_name: 'Syntetická firma', stock_enabled: true, is_vat_payer: true } as unknown as SupplierBrief],
-      1,
-      true,
-    )
-    await flushPromises()
-    const vm = wrapper.vm as unknown as {
-      form: { items: InvoiceItem[]; currency_id: number; currency: string; exchange_rate: number; prices_include_vat: boolean }
-      stockItemsCache: Map<number, unknown>
-      vatRates: Array<{ id: number; rate_percent: number }>
-      onStockSelect(index: number, id: number): void
-    }
-    Object.assign(vm.form, { currency_id: 2, currency: 'EUR', prices_include_vat: true })
-    await flushPromises()
-    vm.form.exchange_rate = 25
-    vm.vatRates.push({ id: 7, rate_percent: 21 })
-    vm.stockItemsCache.set(1, { id: 1, unit: 'ks', sku: 'A', name: 'Sada', vat_rate_id: 7, sale_price_without_vat: '1000' })
-    await flushPromises()
+    quoteItems.mockReset()
+    const { wrapper, vm } = await mountEurEditor()
     quoteItems.mockImplementation(async ({ lines }) => ({
       lines: [{ key: lines[0].key, unit: 'ks', unit_price: '40.00', list_unit_price: '50.00' }],
     }))
@@ -84,6 +94,59 @@ describe('Nacenění běžné skladové karty v cizí měně', () => {
     await flushPromises()
     expect(row.unit_price_without_vat).toBe(0)
     expect(wrapper.find('[data-test="stock-price-fx"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('výpadek nacenění nebo chybějící řádek odpovědi nechá platnou cenu v měně dokladu s varováním', async () => {
+    quoteItems.mockReset()
+    const { wrapper, vm } = await mountEurEditor()
+    quoteItems.mockImplementation(async ({ lines }) => ({
+      lines: [{ key: lines[0].key, unit: 'ks', unit_price: '40.00', list_unit_price: '50.00' }],
+    }))
+    vm.onStockSelect(0, 1)
+    await flushPromises()
+    const row = vm.form.items[0]!
+    expect(row.unit_price_without_vat).toBe(48.4)
+    expect(wrapper.find('[data-test="stock-price-fx"]').exists()).toBe(false)
+
+    quoteItems.mockRejectedValueOnce(new Error('offline'))
+    vm.form.exchange_rate = 24
+    await flushPromises()
+    expect(quoteItems).toHaveBeenLastCalledWith(expect.objectContaining({ exchange_rate: 24 }))
+    expect(row.unit_price_without_vat).toBe(48.4)
+    expect(row.list_unit_price).toBe(60.5)
+    expect(wrapper.get('[data-test="stock-price-fx"]').text()).toBe('invoice.stock_price_stale')
+
+    quoteItems.mockResolvedValueOnce({ lines: [] })
+    vm.form.exchange_rate = 23
+    await flushPromises()
+    expect(quoteItems).toHaveBeenLastCalledWith(expect.objectContaining({ exchange_rate: 23 }))
+    expect(row.unit_price_without_vat).toBe(48.4)
+    expect(vm.stockPriceFxKey(row)).toBe('invoice.stock_price_stale')
+
+    vm.addItem()
+    quoteItems.mockRejectedValueOnce(new Error('offline'))
+    vm.onStockSelect(1, 1)
+    await flushPromises()
+    const fresh = vm.form.items[1]!
+    expect(fresh.unit_price_without_vat).toBe(0)
+    expect(vm.stockPriceFxKey(fresh)).toBe('invoice.stock_price_missing')
+    wrapper.unmount()
+  })
+
+  it('ručně zadaná nula u skladové položky je záměr a uložení neblokuje', async () => {
+    quoteItems.mockReset()
+    const { wrapper, vm } = await mountEurEditor()
+    quoteItems.mockRejectedValueOnce(new Error('offline'))
+    vm.onStockSelect(0, 1)
+    await flushPromises()
+    const row = vm.form.items[0]!
+    expect(vm.stockPriceFxKey(row)).toBe('invoice.stock_price_missing')
+    const input = wrapper.findAll<HTMLInputElement>('[data-test="item-unit-price"]')[0]!
+    await input.setValue('0')
+    expect(Number(row.unit_price_without_vat)).toBe(0)
+    expect(vm.stockPriceFxKey(row)).toBeNull()
+    expect(wrapper.find('[data-test="stock-price-fx"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

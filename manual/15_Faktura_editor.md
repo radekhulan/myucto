@@ -597,26 +597,35 @@ Zálohová faktura nemá DUZP, daňový doklad k záloze se vystaví po platbě.
 
 #### Zaokrouhlení úhrady
 
-Režim **Automaticky pro hotovost v Kč** zaokrouhluje jen hotovost. Volba **Nezaokrouhlovat**
-ponechá haléře. **Na celé Kč** zahrnuje i převod a dobírku. U dobírky si ověřte, jak zákazník zaplatí.
-Pro karty zvolte **Na celé Kč včetně karty**. Pokud chcete zaokrouhlit také zálohové faktury,
-zvolte **Na celé Kč včetně karty a záloh**. Do terminálu zadejte stejnou částku jako na dokladu.
+U faktury a dobropisu lze v poli **Zaokrouhlení** zvolit **Automaticky pro hotovost v Kč**,
+**Nezaokrouhlovat**, **Na celé Kč** nebo **Na celé Kč včetně karty**. Režim **Automaticky pro
+hotovost v Kč** zaokrouhluje jen hotovost. Volba **Nezaokrouhlovat** ponechá haléře.
+**Na celé Kč** zahrnuje i převod a dobírku. U dobírky si ověřte, jak zákazník zaplatí. Platbu
+kartou zaokrouhlí jen **Na celé Kč včetně karty**, například když prodejna zadává částku do
+platebního terminálu ručně. Do terminálu pak zadávejte zaokrouhlenou částku k úhradě.
 
 Nová faktura dostane režim podle nastavení firmy: `Nastavení`, záložka **Fakturace**, volba
 **Zaokrouhlení nových faktur** (výchozí **Automaticky pro hotovost v Kč**). Stejný režim dostanou
 faktury založené přes API nebo MCP bez pole `rounding_mode`, faktury z pravidelné fakturace
 a faktury z objednávky. Změna volby firmy se netýká už založených dokladů.
 
+Zálohové faktury se zaokrouhlují jen tehdy, když má firma v nastavení zvolený režim
+**Na celé Kč včetně karty a záloh**. Zálohová faktura pole **Zaokrouhlení** nemá. Řídí se režimem,
+který dostala při založení z nastavení firmy, a v sumáři ukáže řádek zaokrouhlení, jen když nějaké
+nastane. Faktura nebo dobropis s tímto režimem z nastavení firmy ho v poli **Zaokrouhlení** ukážou
+jako **Na celé Kč včetně karty a záloh (nastavení firmy)**. U faktury a dobropisu funguje stejně jako
+**Na celé Kč včetně karty**.
+
 Zaokrouhlení platí pro korunové faktury včetně zjednodušených dokladů, dobropisy a podle
-zvoleného režimu i zálohové faktury. Daňové doklady k přijaté platbě přebírají skutečnou platbu.
+nastavení firmy i zálohové faktury. Daňové doklady k přijaté platbě přebírají skutečnou platbu.
 U cizích měn zůstává přesnost měny. Při uložení se částka po odečtení zálohy matematicky zaokrouhlí
 na nejbližší korunu, například 916,44 Kč na 916 Kč nebo 9,70 Kč na 10 Kč. Rozdíl je uveden
 samostatně v sumáři i PDF a je zahrnut v celkové částce. Základy položek, DPH a výkazy DPH
 se nemění.
 
-Režim je uložený na faktuře a přenáší se při kopírování i tvorbě dobropisu. Výpočet se řídí
-jen uloženým režimem, ne aktuálním nastavením firmy. Existující doklady mají zaokrouhlení
-vypnuté, dokud ho výslovně nezměníte.
+Režim je uložený na dokladu a přenáší se při kopírování, tvorbě dobropisu i při vystavení faktury
+ze zálohové faktury. Výpočet se řídí jen uloženým režimem, ne aktuálním nastavením firmy.
+Existující doklady mají zaokrouhlení vypnuté, dokud ho výslovně nezměníte.
 
 #### Číslo dokladu - ruční zadání (volitelné)
 
@@ -696,7 +705,10 @@ hlášení, kniha DPH) ukazují stejné číslo.
 - **Sklad v cizí měně:** přednost má cena v měně dokladu. Když chybí, přepočte se korunová
   cena i ceníková cena kurzem dokladu (ručně zadaným, pevným nebo z ČNB). Například při kurzu
   25 Kč za euro se 1 000 Kč bez daně vloží jako 40 EUR bez daně. Dokud cenu nelze získat,
-  editor vyžádá ruční zadání nebo nový výběr karty. Automatika nepřepisuje ruční změny.
+  editor vyžádá ruční zadání nebo nový výběr karty. Když se nepodaří jen aktualizovat cenu,
+  kterou už řádek v měně dokladu má (například po změně kurzu), zůstane dosavadní cena
+  s upozorněním ke kontrole. Automatika nepřepisuje ruční změny. Ručně zadanou nulu bere
+  jako záměrně bezplatnou položku a doklad jde uložit.
 - **Zobrazení jednotkové ceny:** v detailu, PDF i exportech (ISDOC, Pohoda) se „Cena/MJ“ vždy
   ukazuje jako **netto** (bez DPH), i v režimu s DPH, kde se netto dopočítá z řádkového základu.
 - **Předvyplnění per dodavatel:** výchozí režim nové faktury nastavíte v `Nastavení`, záložce

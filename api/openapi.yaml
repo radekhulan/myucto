@@ -62171,7 +62171,7 @@ components:
         default_rounding_mode:
           type: string
           enum: [auto, none, whole_czk, whole_czk_card, whole_czk_advance]
-          description: "Režim zaokrouhlení, který dostane nová faktura bez pole rounding_mode (migrace 2031)."
+          description: "Režim zaokrouhlení, který dostane nová faktura, dobropis nebo zálohová faktura bez pole rounding_mode (migrace 2031). Zálohové faktury v CZK zaokrouhlí jen whole_czk_advance, u faktur a dobropisů se chová jako whole_czk_card."
         credit_note_auto_offset: { type: boolean, default: false, description: "Vydaný dobropis k nezaplacené faktuře se při vystavení hned započte s fakturou i v podvojném účetnictví (migrace 2410). V daňové evidenci se započítává vždy." }
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura s aspoň jedním kladným řádkem smí skončit zápornou částkou k úhradě (dlužíme zákazníkovi). Proforma nikdy." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
@@ -62388,7 +62388,7 @@ components:
           type: string
           enum: [auto, none, whole_czk, whole_czk_card, whole_czk_advance]
           default: auto
-          description: "Režim zaokrouhlení nových faktur a dobropisů, když ho volající nepošle: API, MCP, pravidelná fakturace, faktura z objednávky; editor ho předvyplní (migrace 2031)."
+          description: "Režim zaokrouhlení nových faktur, dobropisů a zálohových faktur, když ho volající nepošle: API, MCP, pravidelná fakturace, faktura z objednávky; editor ho předvyplní (migrace 2031). Zálohové faktury v CZK zaokrouhlí jen whole_czk_advance (editor u nich volbu nenabízí), u faktur a dobropisů se chová jako whole_czk_card."
         credit_note_auto_offset: { type: boolean, default: false, description: "Vydaný dobropis k nezaplacené faktuře se při vystavení hned započte s fakturou i v podvojném účetnictví (migrace 2410). V daňové evidenci se započítává vždy." }
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura smí skončit zápornou částkou k úhradě, pokud má aspoň jeden kladný řádek." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }

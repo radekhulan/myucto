@@ -87,7 +87,7 @@ import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast
 import { useItemAccountingView } from '@/composables/useItemAccountingView'
 import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
 import { accountingApi, type DraftPostingPreview, type PostingRule } from '@/api/accounting'
-import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnIconSm, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { isFeeRow, useRecyclingFeeRows } from './invoiceRecyclingFees'
 import { documentVatInputs, itemVatInputs, loadedItemVatCode, type LoadedItemVat } from './itemVatClassification'
 import { useResultAccounts } from '@/composables/useResultAccounts'
@@ -123,6 +123,8 @@ import {
   rowUnitOptions,
   planContextRepricing,
   unresolvedStockPrice,
+  stockPriceBlocksSave,
+  hadValidQuotedPrice,
   rowsToConfirmRepricing,
   clientHasPriceLevel,
   usesStockQuote,
@@ -720,6 +722,24 @@ function onItemUnitChange(item: InvoiceItem): void {
  * i odpověď na řádek, kterému mezitím uživatel přepsal cenu, se zahodí. false = nacenění
  * selhalo a řádek si nechal dosavadní cenu.
  */
+const STOCK_PRICE_FX_KEYS = {
+  pending: 'invoice.stock_price_pending',
+  missing: 'invoice.stock_price_missing',
+  stale: 'invoice.stock_price_stale',
+} as const
+
+/** Varování k ceně skladového řádku v měně dokladu (čeká, chybí, nepodařilo se aktualizovat). */
+function stockPriceFxKey(item: InvoiceItem): string | null {
+  const fx = unresolvedStockPrice(stockQuoteStates.get(item), item.unit_price_without_vat)
+  return fx ? STOCK_PRICE_FX_KEYS[fx] : null
+}
+
+/** Ruční zápis ceny skladového řádku: cena přestává být automatická, i kdyby byla stejná. */
+function markStockPriceManual(item: InvoiceItem): void {
+  const state = stockQuoteStates.get(item)
+  if (state && !state.manual) stockQuoteStates.set(item, { ...state, manual: true })
+}
+
 async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?: string, priceUnit?: string): Promise<boolean> {
   if (!stockEnabled.value) return true
   const targets = rows.filter(row => row.stock_item_id != null && (mode === 'select' || canRepriceStockPrice(row.unit_price_without_vat)))
@@ -727,10 +747,14 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
   const currency = currencies.value.find(c => c.id === form.value.currency_id)?.code ?? form.value.currency ?? 'CZK'
   const date = (form.value.invoice_type === 'proforma' ? form.value.issue_date : form.value.tax_date) || form.value.issue_date || null
   const foreign = currency !== 'CZK'
-  const pending = new Map<string, { item: InvoiceItem; quote: PendingQuote; priceUnit: string }>()
+  const pending = new Map<string, { item: InvoiceItem; quote: PendingQuote; priceUnit: string; keep: StockQuoteState | null }>()
   const lines = targets.map((item) => {
     const seq = ++stockQuoteSeq
     const previous = stockQuoteStates.get(item)
+    // Platnou cenu v měně dokladu výpadek nacenění nesmaže, jen ji označí k ověření.
+    const keep = hadValidQuotedPrice(previous, item.unit_price_without_vat, currency, mode)
+      ? { ...(previous ?? { autoPrice: null, source: null, discountPct: null, priceLevel: null }), seq, fx: 'stale' as const, priceCurrency: currency, manual: false }
+      : null
     stockQuoteStates.set(item, {
       seq,
       autoPrice: previous?.autoPrice ?? null,
@@ -751,6 +775,7 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
         priceAtRequest: Number(item.unit_price_without_vat),
       },
       priceUnit: priceUnit ?? item.unit,
+      keep,
     })
     return { key, stock_item_id: item.stock_item_id!, unit: unit || null, quantity: quoteQuantity(item.quantity) }
   })
@@ -796,6 +821,7 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
         source: line.price_source ?? null,
         discountPct: line.discount_pct ?? null,
         priceLevel: line.price_level ?? null,
+        priceCurrency: currency,
       })
       if (mode === 'select' && line.price_source === 'promo') {
         toast.info(t('invoice.promo_price_applied', {
@@ -808,10 +834,15 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
   } catch {
     return false
   } finally {
-    // I chybějící řádek odpovědi a výpadek sítě musí skončit bez falešné ceny.
-    for (const { item, quote } of pending.values()) {
+    // I chybějící řádek odpovědi a výpadek sítě musí skončit bez falešné ceny. Řádek, který
+    // už měl platnou cenu v měně dokladu, si ji nechá s varováním. Nula jen bez platné ceny.
+    for (const { item, quote, keep } of pending.values()) {
       const state = stockQuoteStates.get(item)
       if (state?.fx !== 'pending' || !canApplyQuote(quote, item, state)) continue
+      if (keep) {
+        stockQuoteStates.set(item, { ...keep, autoPrice: Number(item.unit_price_without_vat) })
+        continue
+      }
       item.unit_price_without_vat = 0
       item.list_unit_price = null
       stockQuoteStates.set(item, { seq: quote.seq, autoPrice: 0, source: null, discountPct: null, fx: 'missing' })
@@ -1907,6 +1938,7 @@ onMounted(async () => {
       calendar_contract_ref: inv.calendar_contract_ref ?? '',
     })
     retention.value = retentionFromInvoice(inv)
+    loadedRoundingMode.value = form.value.rounding_mode
     const status = inv.status === 'draft' ? null : invoiceVatStatusFromSnapshot(inv.supplier_snapshot)
     loadedVatStatus.value = status ? { date: form.value.tax_date || form.value.issue_date, status } : null
     numberSeriesId.value = inv.status === 'draft' ? (inv.number_series_id ?? undefined) : undefined
@@ -2276,6 +2308,15 @@ const roundingAvailable = computed(() =>
   ['invoice', 'credit_note', 'proforma'].includes(form.value.invoice_type)
   && form.value.currency === 'CZK')
 
+// Režim `whole_czk_advance` se volí jen ve výchozím nastavení firmy. Editor ho nabídne,
+// jen když ho doklad už má (z výchozího nastavení firmy nebo z převzatého dokladu),
+// aby select nezůstal prázdný a uložení režim nezměnilo.
+const loadedRoundingMode = ref<InvoiceRoundingMode | null>(null)
+const roundingAdvanceOptionVisible = computed(() =>
+  form.value.rounding_mode === 'whole_czk_advance'
+  || loadedRoundingMode.value === 'whole_czk_advance'
+  || supplierStore.currentSupplier?.default_rounding_mode === 'whole_czk_advance')
+
 // Stejné podmínky jako v InvoiceRounding::adjustment().
 const cardNotRounded = computed(() =>
   form.value.payment_method === 'card' && ['auto', 'whole_czk'].includes(form.value.rounding_mode))
@@ -2621,6 +2662,7 @@ function setItemGross(item: InvoiceItem, raw: string): void {
   if (gross === null) return
   const qty = itemQuantity(item)
   if (qty === 0) return
+  markStockPriceManual(item)
   if (form.value.prices_include_vat && supplierIsVatPayer.value) {
     // unit_price_without_vat nese cenu S DPH → ulož gross jako jednotkovou cenu.
     item.unit_price_without_vat = isTimeItem(item) ? round6(gross / qty) : unitPriceForAmount(gross, qty)
@@ -3172,7 +3214,7 @@ async function submit() {
   if (submitting.value) return
   for (const item of form.value.items) {
     const fx = unresolvedStockPrice(stockQuoteStates.get(item), item.unit_price_without_vat)
-    if (fx) {
+    if (stockPriceBlocksSave(fx)) {
       toast.warning(t(fx === 'pending' ? 'invoice.stock_price_pending' : 'invoice.stock_price_missing', { currency: form.value.currency }))
       return
     }
@@ -3835,7 +3877,7 @@ const tipDismissed = ref(false)
             </button>
             <div v-show="showDocOptions" data-density-flow :class="compactDensity ? 'flex flex-col' : 'space-y-3'">
             <Teleport :to="compactRounding" :disabled="!compactDensity || !compactRounding">
-            <div data-density-field data-density-wide-control>
+            <div v-if="form.invoice_type !== 'proforma'" data-density-field data-density-wide-control>
               <label :for="`${pageId}-rounding`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.rounding.label') }}</label>
               <select :id="`${pageId}-rounding`" v-model="form.rounding_mode" :disabled="!roundingAvailable" data-density-control
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface disabled:opacity-50">
@@ -3843,10 +3885,9 @@ const tipDismissed = ref(false)
                 <option value="none">{{ t('invoice.rounding.none') }}</option>
                 <option value="whole_czk">{{ t('invoice.rounding.whole_czk') }}</option>
                 <option value="whole_czk_card">{{ t('invoice.rounding.whole_czk_card') }}</option>
-                <option value="whole_czk_advance">{{ t('invoice.rounding.whole_czk_advance') }}</option>
+                <option v-if="roundingAdvanceOptionVisible" value="whole_czk_advance">{{ t('invoice.rounding.whole_czk_advance_company') }}</option>
               </select>
-              <p v-if="roundingAvailable && form.invoice_type === 'proforma'" class="text-xs text-neutral-500 mt-1">{{ t('invoice.rounding.proforma_hint') }}</p>
-              <p v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
+              <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
             </div>
             </Teleport>
             <div v-if="showReverseChargeUI">
@@ -4182,10 +4223,10 @@ const tipDismissed = ref(false)
                   :placeholder="t('invoice.text_row_placeholder')" :title="t('invoice.text_row_hint')" :aria-label="t('invoice.text_row')"
                   class="w-full min-h-9 px-2 py-1.5 border border-neutral-300 rounded text-sm font-medium bg-surface resize-y" />
               </td>
-              <td class="sticky right-0 bg-surface px-2 py-2 border-l border-neutral-200">
+              <td class="sticky right-0 bg-[color-mix(in_srgb,var(--color-neutral-50)_60%,var(--color-surface))] px-2 py-2 border-l border-neutral-200">
                 <div class="flex items-center justify-end gap-2">
                   <button type="button" @click="removeItem(i)" :title="t('common.delete')" :aria-label="t('common.delete')"
-                    class="inline-flex shrink-0 items-center justify-center w-8 h-8 rounded border border-danger-500/40 text-danger-500 hover:bg-danger-50">
+                    :class="btnIconSm('danger')" data-test="item-remove">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
                   </button>
                 </div>
@@ -4282,10 +4323,10 @@ const tipDismissed = ref(false)
                 </select>
               </td>
               <td class="px-3 py-2">
-                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal"
+                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)"
                   :class="['w-full h-9 px-2 border rounded text-right font-mono text-sm', itemHasBothNegative(item) ? 'border-danger-400' : 'border-neutral-300']" />
-                <p v-if="unresolvedStockPrice(stockQuoteStates.get(item), item.unit_price_without_vat)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600">
-                  {{ t(stockQuoteStates.get(item)?.fx === 'pending' ? 'invoice.stock_price_pending' : 'invoice.stock_price_missing', { currency: form.currency }) }}
+                <p v-if="stockPriceFxKey(item)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600 text-right">
+                  {{ t(stockPriceFxKey(item)!, { currency: form.currency }) }}
                 </p>
                 <p v-else-if="item.manual_price && !Number(item.unit_price_without_vat)" data-test="manual-price" class="mt-1 text-xs font-medium text-warning-600 text-right">{{ t('invoice.manual_price') }}</p>
                 <p v-if="lineDiscountHint(item)" data-test="line-discount-hint" :title="t('invoice.line_discount.title')"
@@ -4307,7 +4348,7 @@ const tipDismissed = ref(false)
                   type="text" inputmode="decimal" :title="t('invoice.items_table.gross_edit_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm" />
               </td>
-              <td class="sticky right-0 bg-surface px-2 py-2 border-l border-neutral-200">
+              <td class="sticky right-0 px-2 py-2 border-l border-neutral-200" :class="itemHasBothNegative(item) ? 'bg-danger-50' : 'bg-surface'" data-test="item-actions-cell">
                 <div class="flex items-center justify-end gap-2">
                   <label v-if="ossAvailable || item.oss_applicable"
                     class="inline-flex shrink-0 items-center gap-1 text-xs text-neutral-600" :title="t('invoice.oss.enabled')">
@@ -4327,7 +4368,7 @@ const tipDismissed = ref(false)
                     <svg class="w-4 h-4 transition-transform" :class="itemDetailsOpen.has(item) ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
                   </button>
                   <button type="button" @click="removeItem(i)" :title="t('common.delete')" :aria-label="t('common.delete')"
-                    class="inline-flex shrink-0 items-center justify-center w-8 h-8 rounded border border-danger-500/40 text-danger-500 hover:bg-danger-50">
+                    :class="btnIconSm('danger')" data-test="item-remove">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
                   </button>
                 </div>
@@ -4700,10 +4741,10 @@ const tipDismissed = ref(false)
             <div :class="supplierIsVatPayer || showLineDiscountInput ? 'grid grid-cols-2 gap-2' : ''">
               <div>
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ unitPriceHeaderLabel }}</label>
-                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal"
+                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)"
                   :class="['w-full h-10 px-3 border rounded text-right font-mono text-sm', itemHasBothNegative(item) ? 'border-danger-400' : 'border-neutral-300']" />
-                <p v-if="unresolvedStockPrice(stockQuoteStates.get(item), item.unit_price_without_vat)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600">
-                  {{ t(stockQuoteStates.get(item)?.fx === 'pending' ? 'invoice.stock_price_pending' : 'invoice.stock_price_missing', { currency: form.currency }) }}
+                <p v-if="stockPriceFxKey(item)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600 text-right">
+                  {{ t(stockPriceFxKey(item)!, { currency: form.currency }) }}
                 </p>
                 <p v-else-if="item.manual_price && !Number(item.unit_price_without_vat)" data-test="manual-price" class="mt-1 text-xs font-medium text-warning-600 text-right">{{ t('invoice.manual_price') }}</p>
                 <p v-if="lineDiscountHint(item)" data-test="line-discount-hint" :title="t('invoice.line_discount.title')"
