@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type {
@@ -293,13 +293,7 @@ watch(facts, list => {
 }, { immediate: true })
 // Výsledek, který schéma po změně odpovědí nenabízí, se vyprázdní, ať se neodešle skrytě.
 watch(regimeOptions, list => { if (receiptRegime.value && !list.includes(receiptRegime.value)) receiptRegime.value = '' })
-/** Chyba serveru u pole zmizí s první úpravou formuláře stejně jako vlastní kontroly editoru. */
-const serverFieldDismissed = ref(false)
-watch(() => [props.error, props.errorField], () => { serverFieldDismissed.value = false })
-watch([title, values, receiptLine, receiptEvidence, receiptRegime], () => {
-  problems.value = {}
-  serverFieldDismissed.value = true
-}, { deep: true })
+watch([title, values, receiptLine, receiptEvidence, receiptRegime], () => { problems.value = {} }, { deep: true })
 
 /**
  * Klíč pole editoru, u kterého se ukáže chyba serveru (`error.field` je cesta v rozhodnutí řádku, např. `facts.receipt.regime`).
@@ -308,7 +302,8 @@ watch([title, values, receiptLine, receiptEvidence, receiptRegime], () => {
 const serverFieldKey = computed<string | null>(() => {
   const target = props.errorField
   if (!target || !props.error || !fields.value) return null
-  if (target.source_id && target.source_id !== props.target.source_id) return null
+  // Chyba bez řádku podkladu patří k celému posouzení (obecný box), ne k poli kteréhokoli otevřeného řádku.
+  if (!target.source_id || target.source_id !== props.target.source_id) return null
   const path = target.field
   const shown: Record<string, boolean> = {
     title: true,
@@ -332,9 +327,30 @@ const serverFieldKey = computed<string | null>(() => {
 /** Zastaralé podklady nabídky přijetí vysvětluje výstraha u výběru přijetí (s obnovou konceptu); obecný box je neopakuje. */
 const errorShownAtReceipt = computed(() => props.errorCode === 'nonprofit_tax_draft_source_stale' && !!receiptField.value
   && receiptListing.value === 'stale')
-/** Hláška u pole: vlastní kontrola editoru, jinak chyba serveru přiřazená k poli. */
+/** Hodnota pole editoru podle klíče (pro porovnání s hodnotou, ke které server chybu vrátil). */
+function fieldValue(key: string): string {
+  if (key === 'title') return title.value
+  if (key === 'receipt') return receiptLine.value
+  if (key === 'receipt_regime') return receiptRegime.value
+  if (key === 'receipt_evidence') return receiptEvidence.value
+  return String(values.value[key] ?? '')
+}
+/**
+ * Hodnota pole, ke které patří chyba serveru: zachytí se po naplnění formuláře (uložené rozhodnutí i předvyplnění),
+ * ne při změně programem. Chyba u pole zmizí, až uživatel hodnotu tohoto pole změní; otevření editoru ji neskryje.
+ */
+const serverFieldValue = ref<string | null>(null)
+async function captureServerField() {
+  await nextTick()
+  serverFieldValue.value = serverFieldKey.value ? fieldValue(serverFieldKey.value) : null
+}
+watch([() => props.error, () => props.errorField, () => props.target, serverFieldKey], () => { void captureServerField() }, { immediate: true })
+/** Chyba serveru zobrazená u pole (jinak v obecném boxu, nebo už opravená úpravou pole). */
+const serverFieldShown = computed(() => !!serverFieldKey.value && serverFieldValue.value !== null)
+/** Hláška u pole: vlastní kontrola editoru, jinak chyba serveru přiřazená k poli, dokud uživatel pole nezmění. */
 function problem(key: string): string {
-  return problems.value[key] || (!serverFieldDismissed.value && serverFieldKey.value === key ? props.error : '')
+  return problems.value[key]
+    || (serverFieldShown.value && serverFieldKey.value === key && fieldValue(key) === serverFieldValue.value ? props.error : '')
 }
 
 function save() {

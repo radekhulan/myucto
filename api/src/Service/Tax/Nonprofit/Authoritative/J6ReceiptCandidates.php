@@ -15,7 +15,8 @@ use PDO;
  * Výběr řádku přijetí na fond (`facts.receipt.line_id`) v editoru rozhodnutí konceptu J6: zúčtování z fondu
  * a úbytek fondu. Které řádky deníku server přijme, rozhoduje strážce volby daru
  * ({@see NonprofitGiftElectionGuard::receiptCandidates()}) kontrolami potvrzení. Tady se najde řádek podkladu
- * ve snímku konceptu (bez průchodu snímkem, {@see J6SourceFilterScan::rowsByLine()}), řádky konceptu téhož přijetí
+ * ve snímku konceptu (bez průchodu snímkem, {@see J6DraftElectionRows::rowsByLine()}; řádek, který deník od snímku změnil,
+ * znamená zastaralý koncept a 409 jako u náhledu), řádky konceptu téhož přijetí
  * (jeho rozhodnutí a ostatní čerpání, zařazené pravidly výpočtu) a kandidáti se doplní o údaje řádku, zápisu a období.
  */
 final readonly class J6ReceiptCandidates
@@ -27,6 +28,7 @@ final readonly class J6ReceiptCandidates
         private J6SourcePageContext $context,
         private NonprofitGiftElectionGuard $guard,
         private DimensionPeriodGuard $periods,
+        private J6DraftSourceStaleness $staleness,
     ) {}
 
     /**
@@ -38,7 +40,9 @@ final readonly class J6ReceiptCandidates
     {
         // Jeden konzistentní snímek čtení (REPEATABLE READ) bez zamykání: strážce čte historii bez zámku,
         // potvrzování a odvolávání tak nabídku neblokuje a nabídka je neblokuje.
-        return $this->periods->transaction(fn (): array => $this->read($draft, $sourceId, $decision, $after, $limit, $journalContext));
+        // Chyba pole rozhodnutí se týká řádku editoru: nese jeho `source_id` jako chyby náhledu a potvrzení.
+        return NonprofitTaxAssessmentException::atSource($sourceId, fn (): array => $this->periods->transaction(
+            fn (): array => $this->read($draft, $sourceId, $decision, $after, $limit, $journalContext)));
     }
 
     /** @return array{rows: list<array<string,mixed>>, next: ?int} */
@@ -54,9 +58,10 @@ final readonly class J6ReceiptCandidates
         $header = is_array($draft['header'] ?? null) ? $draft['header'] : [];
         // Řádky konceptu a chunky snímku jednou za požadavek, i když strážce chce řádky konceptu po dávkách kandidátů.
         $memo = new GiftElectionReadMemo();
-        $page = $memo->run(function () use ($memo, $context, $manifest, $line, $header, $decision, $after, $limit): array {
+        $page = $memo->run(function () use ($memo, $context, $draft, $manifest, $line, $header, $decision, $after, $limit): array {
             $rows = new J6DraftElectionRows($this->db, $this->scan, $memo, $context, $manifest,
-                fn (int $ordinal): array => $this->queries->sourcePage($context, $ordinal), J6DraftRestorePlanner::posture($header), $line);
+                fn (int $ordinal): array => $this->queries->sourcePage($context, $ordinal), J6DraftRestorePlanner::posture($header), $line,
+                fn (): ?bool => $this->staleness->stale($draft));
             $source = $rows->rowsByLine([$line])[$line]['row']
                 ?? throw new NonprofitTaxAssessmentException('nonprofit_tax_source_not_found', 'Řádek podkladu v konceptu není.', 404);
             // Postavení jako při potvrzení (u ruční metody `documented`), ne doložený druh organizace.

@@ -16,7 +16,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentReadService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentWithdrawalService;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftSourceStaleness;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftAvailability;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate;
@@ -32,8 +32,6 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionSchema;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
-use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
-use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -75,10 +73,9 @@ final class J6NonprofitTaxAction
         private readonly J6LegacyAssessmentConversionService $conversion,
         private readonly J6AssessmentDocumentRenderer $documents,
         private readonly J6SourceFindingService $findings,
-        private readonly J6RevisionRules $revisionRules,
         private readonly J6LegalProfileMatch $legalProfiles,
         private readonly J6DraftGate $gate,
-        private readonly J6CurrentProviderFactory $current,
+        private readonly J6DraftSourceStaleness $staleness,
         private readonly J6SourcePageContext $sourceContext,
         private readonly J6SourceFilterScan $filterScan,
         private readonly J6ReceiptCandidates $receiptCandidates,
@@ -614,19 +611,7 @@ final class J6NonprofitTaxAction
      */
     private function sourceStale(array $draft, ?string $hint): ?bool
     {
-        if (!is_int($draft['source_manifest_id'] ?? null)) return null;
-        try {
-            // Otisk ve verzi pravidel snímku konceptu. Otisk z přehledu období vzniká podle nejnovějších pravidel, takže
-            // koncept podle dřívějších pravidel ho nepoužije (lišil by se vždy). Řádky fondu, které dřívější pravidla
-            // nevidí, ohlásí sonda změny pravidel (J6DraftGate, rules_changed), ne zastarání podkladů.
-            $rules = $this->revisionRules->capturedRules($draft);
-            $current = ($rules === J6SourceRules::LATEST ? $hint : null)
-                ?? $this->current->fingerprint($draft['supplier_id'], $draft['period_id'], rules: $rules)->inputHash;
-        } catch (NonprofitTaxAssessmentException) {
-            // Chyby pravidel a původu podkladů ohlásí náhled; příznak zůstane nezjištěný.
-            return null;
-        }
-        return !hash_equals((string) $draft['source_input_hash'], $current);
+        return $this->staleness->stale($draft, $hint);
     }
 
     /** Otisk aktuálních podkladů z přehledu období (query current_input_hash); neplatný tvar = 400. */

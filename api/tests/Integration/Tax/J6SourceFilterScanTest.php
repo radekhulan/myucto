@@ -166,8 +166,8 @@ final class J6SourceFilterScanTest extends TestCase
     }
 
     /**
-     * Dotazy po id řádků jdou po dávkách nejvýše 1000 id: hledání 2500 řádků deníku (rowsByLine) i průchod chunkem
-     * s 2500 řádky (movedRows) připraví po třech dotazech, žádný s víc než 1000 zástupnými znaky.
+     * Dotazy po id řádků jdou po dávkách nejvýše 1000 id: hledání 2500 řádků deníku (rowsByLine) připraví tři dotazy,
+     * žádný s víc než 1000 zástupnými znaky.
      */
     public function testLineQueriesAreBatchedByThousand(): void
     {
@@ -180,53 +180,49 @@ final class J6SourceFilterScanTest extends TestCase
         $overhead = $measure(static function (): void {});
         $scan = new J6SourceFilterScan($this->db);
         $single = $this->reader($this->chunks(1, 1, []));
-        self::assertSame([], $scan->rowsByLine($single, self::NO_SUPPLIER, 0, range(1, 2500), moved: static fn (): array => []));
-        self::assertSame(3, $measure(static fn () => $scan->rowsByLine($single, self::NO_SUPPLIER, 0, range(1, 2500), moved: static fn (): array => [])) - $overhead,
+        self::assertSame([], $scan->rowsByLine($single, self::NO_SUPPLIER, 0, range(1, 2500)));
+        self::assertSame(3, $measure(static fn () => $scan->rowsByLine($single, self::NO_SUPPLIER, 0, range(1, 2500))) - $overhead,
             'Hledání 2500 řádků deníku jsou tři dávky.');
-        $large = $this->reader($this->chunks(1, 2500, []));
-        self::assertCount(2500, $scan->movedRows($large, self::NO_SUPPLIER), 'Řádky, které deník nemá, průchod vrátí všechny.');
-        self::assertSame(3, $measure(static fn () => $scan->movedRows($large, self::NO_SUPPLIER)) - $overhead, 'Chunk s 2500 řádky jsou tři dávky.');
         $this->expectException(\InvalidArgumentException::class);
         new J6SourceFilterScan($this->db, inBatch: 1001);
     }
 
     /**
-     * Nabídka přijetí (J6DraftElectionRows) dohledává řádek, který rozsah chunků nenajde, průchodem snímkem s rozpočtem:
-     * s rozpočtem 2 a snímkem o 5 chuncích přečte nejvýš 2 chunky a skončí 409 zastaralých podkladů (řádek, který deník
-     * změnil, znamená zastaralý koncept). Snímek v rozpočtu řádek najde; totéž platí pro průchod rowsByLine bez paměti.
+     * Nabídka přijetí (J6DraftElectionRows) hledá řádky snímku jen v chunkách podle rozsahu dnešního deníku. Řádek, který
+     * se tak nenajde, rozhodne otisk podkladů: zastaralý koncept = 409 `nonprofit_tax_draft_source_stale` u malého
+     * i velkého snímku (výsledek nezávisí na počtu chunků), aktuální koncept = řádek ve snímku není. Snímek se neprochází
+     * a otisk se zjišťuje nejvýš jednou za požadavek, jen když řádek chybí.
      */
-    public function testMovedRowLookupOfReceiptOfferIsBudgeted(): void
+    public function testMissingRowOfReceiptOfferDependsOnStalenessNotOnSnapshotSize(): void
     {
         $scan = new J6SourceFilterScan($this->db, 2);
         $context = new J6DraftContext(self::NO_SUPPLIER, 1, 1, 1, 1, str_repeat('a', 64));
         $posture = ['profile' => 'narrow_vpp', 'manual' => false, 'asserted' => 'narrow_vpp'];
-        $offer = function (array $chunks, int $line) use ($scan, $context, $posture): array {
-            $reads = 0;
+        $offer = function (int $chunkCount, ?bool $stale, array $lines) use ($scan, $context, $posture): array {
+            $reads = $probes = 0;
+            $chunks = $this->chunks($chunkCount, 3, []);
             $reader = function (int $after) use ($chunks, &$reads): array { ++$reads; return ($this->reader($chunks))($after); };
+            $probe = function () use ($stale, &$probes): ?bool { ++$probes; return $stale; };
             $memo = new GiftElectionReadMemo();
             try {
-                $found = $memo->run(fn (): array => (new J6DraftElectionRows($this->db, $scan, $memo, $context, 0, $reader, $posture, 0))
-                    ->rowsByLine([$line]));
-                return [array_keys($found), $reads, null];
+                $found = $memo->run(function () use ($memo, $scan, $context, $posture, $reader, $probe, $lines): array {
+                    $rows = new J6DraftElectionRows($this->db, $scan, $memo, $context, 0, $reader, $posture, 0, $probe);
+                    $rows->rowsByLine($lines);
+                    return $rows->rowsByLine($lines);
+                });
+                return [array_keys($found), $reads, $probes, null];
             } catch (NonprofitTaxAssessmentException $error) {
-                return [null, $reads, [$error->httpStatus, $error->errorCode]];
+                return [null, $reads, $probes, [$error->httpStatus, $error->errorCode]];
             }
         };
-        [, $reads, $error] = $offer($this->chunks(5, 3, []), 14);
-        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], $error);
-        self::assertLessThanOrEqual(2, $reads, 'Průchod snímkem přečte nejvýš rozpočet chunků.');
-        self::assertSame([[5], 2, null], $offer($this->chunks(2, 3, []), 5), 'Snímek v rozpočtu řádek najde.');
-
-        $reads = 0;
-        $chunks = $this->chunks(5, 3, []);
-        $reader = function (int $after) use ($chunks, &$reads): array { ++$reads; return ($this->reader($chunks))($after); };
-        try {
-            $scan->rowsByLine($reader, self::NO_SUPPLIER, 0, [14]);
-            self::fail('Průchod bez paměti nad rozpočet skončí zastaralými podklady.');
-        } catch (NonprofitTaxAssessmentException $error) {
-            self::assertSame('nonprofit_tax_draft_source_stale', $error->errorCode);
+        // Deník (NO_SUPPLIER) žádný řádek nemá: podle rozsahu se nenajde nic, žádný chunk se nečte.
+        foreach ([2, 5, 50] as $chunkCount) {
+            self::assertSame([null, 0, 1, [409, 'nonprofit_tax_draft_source_stale']], $offer($chunkCount, true, [5]),
+                'Zastaralý koncept, snímek o ' . $chunkCount . ' chuncích.');
+            self::assertSame([[], 0, 1, null], $offer($chunkCount, false, [5]), 'Aktuální koncept: řádek ve snímku není.');
         }
-        self::assertLessThanOrEqual(2, $reads);
+        self::assertSame([[], 0, 1, null], $offer(5, null, [5]), 'Nezjištěné zastarání (chyba pravidel ohlásí náhled) 409 nedává.');
+        self::assertSame([[], 0, 0, null], $offer(5, true, []), 'Bez hledaných řádků se otisk nezjišťuje.');
     }
 
     /** Účet vybírá i své analytiky (rodinu dosadí průchod); bez rodiny jen přesné id. */

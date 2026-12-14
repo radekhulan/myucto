@@ -61,6 +61,7 @@ describe('J6DecisionEditor', () => {
     await flushPromises()
     await field(wrapper, 'decision-title').setValue('gift')
     await wrapper.setProps({ error: 'Synthetic rule error', errorField: { field: 'facts.claim_exemption', source_id: 'line:5' } } as never)
+    await flushPromises()
     const select = field(wrapper, 'fact-claim_exemption')
     expect(select.attributes('aria-invalid')).toBe('true')
     expect(select.element.closest('label')!.textContent).toContain('Synthetic rule error')
@@ -70,12 +71,31 @@ describe('J6DecisionEditor', () => {
     expect(field(wrapper, 'fact-claim_exemption').attributes('aria-invalid')).toBeUndefined()
     expect(wrapper.text()).not.toContain('Synthetic rule error')
 
-    // Pole, které editor nezobrazuje, nebo chyba jiného řádku: obecný box, žádné pole označené.
-    for (const errorField of [{ field: 'related_cents', source_id: null }, { field: 'facts.claim_exemption', source_id: 'line:9' }]) {
-      await wrapper.setProps({ error: 'Other rule error ' + errorField.field, errorField } as never)
-      expect(field(wrapper, 'decision-error').text()).toBe('Other rule error ' + errorField.field)
+    // Pole, které editor nezobrazuje, chyba jiného řádku nebo chyba bez řádku podkladu: obecný box, žádné pole označené.
+    for (const errorField of [{ field: 'related_cents', source_id: 'line:5' }, { field: 'facts.claim_exemption', source_id: 'line:9' },
+      { field: 'facts.claim_exemption', source_id: null }]) {
+      await wrapper.setProps({ error: 'Other rule error ' + errorField.field + errorField.source_id, errorField } as never)
+      await flushPromises()
+      expect(field(wrapper, 'decision-error').text()).toBe('Other rule error ' + errorField.field + errorField.source_id)
       expect(wrapper.findAll('[aria-invalid="true"]')).toHaveLength(0)
     }
+  })
+
+  it('shows a server rule error of the preview at its field when the editor of that row opens afterwards', async () => {
+    // Chyba vznikla v náhledu při zavřeném editoru; otevření editoru (naplnění uloženým rozhodnutím) ji neskryje.
+    const wrapper = render(sourceRow(), { title: 'gift', evidence: 'Synthetic gift', facts: {} }, {
+      error: 'Synthetic preview error', errorField: { field: 'facts.claim_exemption', source_id: 'line:5' } })
+    await flushPromises()
+    const select = field(wrapper, 'fact-claim_exemption')
+    expect(select.attributes('aria-invalid')).toBe('true')
+    expect(select.element.closest('label')!.textContent).toContain('Synthetic preview error')
+    expect(field(wrapper, 'decision-error').exists()).toBe(false)
+    // Úprava jiného pole hlášku u pole nechá, úprava tohoto pole ji smaže.
+    await field(wrapper, 'decision-evidence').setValue('Synthetic gift changed')
+    expect(field(wrapper, 'fact-claim_exemption').attributes('aria-invalid')).toBe('true')
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    expect(field(wrapper, 'fact-claim_exemption').attributes('aria-invalid')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Synthetic preview error')
   })
 
   it('offers the server titles as a choice instead of a free code field', async () => {
@@ -481,13 +501,16 @@ describe('J6DecisionEditor fund rows', () => {
     await field(wrapper, 'fact-claim_exemption').setValue('false')
     await field(wrapper, 'fact-asset_purpose').setValue('true')
     await flushPromises()
-    await wrapper.setProps({ error: 'Synthetic regime error', errorField: { field: 'facts.receipt.regime', source_id: null } } as never)
+    await wrapper.setProps({ error: 'Synthetic regime error', errorField: { field: 'facts.receipt.regime', source_id: 'line:1' } } as never)
+    await flushPromises()
     expect(field(wrapper, 'receipt-regime').attributes('aria-invalid')).toBe('true')
     expect(note(wrapper, 'receipt-regime')).toBe('Synthetic regime error')
-    await wrapper.setProps({ error: 'Synthetic treatment error', errorField: { field: 'facts.receipt.treatment_evidence', source_id: null } } as never)
+    await wrapper.setProps({ error: 'Synthetic treatment error', errorField: { field: 'facts.receipt.treatment_evidence', source_id: 'line:1' } } as never)
+    await flushPromises()
     expect(field(wrapper, 'receipt-evidence').attributes('aria-invalid')).toBe('true')
     expect(field(wrapper, 'receipt-regime').attributes('aria-invalid')).toBeUndefined()
-    await wrapper.setProps({ error: 'Synthetic line error', errorField: { field: 'facts.receipt.line_id', source_id: null } } as never)
+    await wrapper.setProps({ error: 'Synthetic line error', errorField: { field: 'facts.receipt.line_id', source_id: 'line:1' } } as never)
+    await flushPromises()
     expect(wrapper.text()).toContain('Synthetic line error')
     expect(field(wrapper, 'decision-error').exists()).toBe(false)
     wrapper.unmount()

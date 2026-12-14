@@ -611,6 +611,15 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(200, $status, 'Kurzor rozhodnutí platí i po uložení rozhodnutí: ' . json_encode($again));
         self::assertSame([$row], array_column($again['rows'], 'source_id'));
         self::assertSame('Syntetické upravené rozhodnutí', $again['rows'][0]['payload']['evidence'] ?? null, json_encode($again['rows'][0]));
+
+        // Jiný snímek (obnova konceptu po změně deníku) kurzor rozhodnutí zneplatní.
+        $this->entry('2026-03-09', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-K-4', 'Syntetický náklad 3');
+        [$status, $reset] = $this->http('POST', $path . '/reset', ['expected_revision' => $saved['draft']['revision_no'],
+            'profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
+        self::assertSame(200, $status, json_encode($reset));
+        self::assertNotSame($draft['source_input_hash'], $reset['draft']['source_input_hash']);
+        [$status, $stale] = $this->http('GET', $path . '/decisions', query: ['limit' => '1', 'after' => $first['after']]);
+        self::assertSame([409, 'nonprofit_tax_cursor_stale'], [$status, $stale['error']['code'] ?? null], json_encode($stale));
     }
 
     /**
@@ -687,69 +696,27 @@ final class J6WorkspaceReadHttpTest extends TestCase
     }
 
     /**
-     * B4 (kolo 6): řádek posledního chunku přesunutý do zápisu uprostřed druhého chunku (klíč podle dnešního deníku míří
-     * do chunku, který ho nenese). Hledání řádku chunk podle rozsahu nečte podruhé (filtr `source_id`) a nabídka přijetí
-     * (J6DraftElectionRows) si ze záložního průchodu snímkem nepamatuje chunky, jen nalezený řádek.
+     * Nabídka přijetí pro řádek, který deník od snímku přesunul do jiného zápisu (klíč podle dnešního deníku míří do chunku,
+     * který ho nenese), vrátí 409 zastaralých podkladů u malého (1 chunk) i velkého snímku (3 chunky), stejně jako náhled
+     * téhož konceptu. Výsledek nezávisí na velikosti snímku. Řádek mimo snímek aktuálního konceptu je 404.
      */
-    public function testRowsByLineFallbackStreamsTheSnapshotAndReadsEachChunkOnce(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([5])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1300])]
+    public function testReceiptOfferOfRowChangedByJournalIsStaleForAnySnapshotSize(int $rows): void
     {
-        $this->bulk(1300, fn (int $index): array => [$index % 2 === 0 ? '602' : '518', $this->kind]);
+        $this->bulk($rows, fn (int $index): array => [$index % 2 === 0 ? '602' : '518', $this->kind]);
         $draft = $this->open()['draft'];
-        $path = $this->base() . '/drafts/' . $draft['id'] . '/source';
-        $all = $this->walk($path, []);
-        [$moved, $middle] = [$all[array_key_last($all)], $all[750]];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $all = $this->walk($path . '/source', []);
+        [$status, $body] = $this->http('GET', $path . '/receipt-candidates', query: ['source_id' => 'line:' . PHP_INT_MAX]);
+        self::assertSame([404, 'nonprofit_tax_source_not_found'], [$status, $body['error']['code'] ?? null], 'Aktuální koncept, řádek mimo snímek.');
+        [$moved, $middle] = [$all[array_key_last($all)], $all[intdiv(count($all), 2)]];
         $this->pdo->prepare('UPDATE journal_entry_lines SET entry_id=? WHERE supplier_id=? AND id=?')
             ->execute([$middle['entry_id'], $this->supplier, $moved['line_id']]);
-        $context = new J6DraftContext($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
-        $queries = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService::class);
-        $scan = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan::class);
-        $reads = [];
-        $alive = [];
-        $reader = function (int $after) use ($queries, $context, &$reads, &$alive): array {
-            $reads[] = $after;
-            $page = $queries->sourcePage($context, $after);
-            $page['marker'] = new \stdClass();
-            $alive[] = \WeakReference::create($page['marker']);
-            return $page;
-        };
-        $line = (int) $moved['line_id'];
-        self::assertSame($moved, $scan->rowsByLine($reader, $this->supplier, (int) $draft['source_manifest_id'], [$line])[$line]['row'] ?? null);
-        self::assertGreaterThanOrEqual(3, count($reads), 'Snímek má více chunků.');
-        self::assertSame(array_values(array_unique($reads)), $reads, 'Chunk přečtený podle rozsahu se při průchodu snímkem nečte znovu.');
-        [$reads, $alive] = [[], []];
-        $memo = new \MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo();
-        [$found, $retained] = $memo->run(function () use ($memo, $scan, $context, $draft, $reader, $line, &$alive): array {
-            $rows = new \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftElectionRows($this->db, $scan, $memo, $context,
-                (int) $draft['source_manifest_id'], $reader, \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture(
-                    ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']), 0);
-            $found = $rows->rowsByLine([$line]);
-            return [$found, count(array_filter($alive, static fn (\WeakReference $marker): bool => $marker->get() !== null))];
-        });
-        self::assertSame($moved, $found[$line]['row'] ?? null);
-        self::assertSame(1, $retained, 'Požadavek si pamatuje jen chunk podle rozsahu, záložní průchod snímkem chunky nedrží.');
-
-        // B4 (kolo 7): dvě dávky v jednom požadavku, každá s jiným přesunutým řádkem a s řádkem mimo snímek. Dohledání
-        // (nalezené i nenalezené id) se pamatuje: snímek se v požadavku prochází nejvýš jednou.
-        $other = $all[100];
-        $this->pdo->prepare('UPDATE journal_entry_lines SET entry_id=? WHERE supplier_id=? AND id=?')
-            ->execute([$middle['entry_id'], $this->supplier, $other['line_id']]);
-        $absent = PHP_INT_MAX;
-        [$reads, $alive] = [[], []];
-        $memo = new \MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo();
-        [$first, $second, $again, $retained] = $memo->run(function () use ($memo, $scan, $context, $draft, $reader, $line, $other, $absent, &$alive): array {
-            $rows = new \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftElectionRows($this->db, $scan, $memo, $context,
-                (int) $draft['source_manifest_id'], $reader, \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture(
-                    ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']), 0);
-            $first = $rows->rowsByLine([$line, $absent]);
-            $second = $rows->rowsByLine([(int) $other['line_id'], $absent]);
-            $again = $rows->rowsByLine([$line, (int) $other['line_id'], $absent]);
-            return [$first, $second, $again, count(array_filter($alive, static fn (\WeakReference $marker): bool => $marker->get() !== null))];
-        });
-        self::assertSame([$line], array_keys($first));
-        self::assertSame($other, $second[(int) $other['line_id']]['row'] ?? null);
-        self::assertSame([$line, (int) $other['line_id']], array_keys($again));
-        self::assertSame(array_values(array_unique($reads)), $reads, 'Každý chunk snímku se v požadavku čte nejvýš jednou (jediný průchod snímkem).');
-        self::assertLessThanOrEqual(1, $retained, 'Paměť požadavku nedrží chunky záložního průchodu.');
+        [$status, $body] = $this->http('GET', $path . '/receipt-candidates', query: ['source_id' => $moved['id']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $preview['error']['code'] ?? null], 'Náhled týž koncept odmítne týmž kódem.');
     }
 
     /**
@@ -1074,7 +1041,9 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $receipt = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['kind'] === 'receipt'))[0]['id'];
         $path = $this->base() . '/drafts/' . $draft['id'] . '/receipt-candidates';
         [$status, $body] = $this->http('GET', $path, query: ['source_id' => $receipt]);
-        self::assertSame([422, 'nonprofit_tax_facts_incomplete'], [$status, $body['error']['code'] ?? null], 'Přijetí samo na přijetí neodkazuje.');
+        self::assertSame([422, 'nonprofit_tax_facts_incomplete', 'facts.receipt', $receipt],
+            [$status, $body['error']['code'] ?? null, $body['error']['field'] ?? null, $body['error']['source_id'] ?? null],
+            'Přijetí samo na přijetí neodkazuje; chyba pole nese řádek editoru.');
         [$status, $body] = $this->http('GET', $path, query: ['source_id' => 'line:' . PHP_INT_MAX]);
         self::assertSame([404, 'nonprofit_tax_source_not_found'], [$status, $body['error']['code'] ?? null]);
         foreach ([[], ['source_id' => 'line:0'], ['source_id' => $receipt, 'limit' => '101'], ['source_id' => $receipt, 'title' => 'Gift']] as $query) {

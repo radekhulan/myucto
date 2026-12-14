@@ -57944,6 +57944,7 @@ components:
             code: { type: string, example: validation_failed }
             message: { type: string, example: "Pole 'name' je povinné." }
             field: { type: string, description: 'Pole vstupu, ke kterému chyba patří (např. title_template u opakování ostatní položky).' }
+            source_id: { type: string, description: 'Řádek podkladu daňového posouzení (např. line:123), jehož rozhodnutí chybu způsobilo; jen spolu s field.' }
             tokens: { type: array, items: { type: string }, description: 'Neznámé zástupné znaky šablony názvu (other_items.error.unknown_title_placeholder).' }
             fields:
               type: object

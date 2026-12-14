@@ -768,7 +768,7 @@ final readonly class NonprofitGiftElectionGuard
         $release = $source['fund_release'] ?? null;
         $decrease = ($source['kind'] ?? null) === 'fund_decrease';
         if (!$decrease && (($source['kind'] ?? null) !== 'revenue' || !is_array($release))) {
-            NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování fondu.');
+            NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování fondu.', 'facts.receipt');
         }
         $line = (int) ($source['line_id'] ?? 0);
         return ['own' => $line, 'line' => $line, 'current' => true, 'returned' => $decrease, 'documented' => false,
