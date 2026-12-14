@@ -125,6 +125,8 @@ async function load(cursor: string | null) {
         after.value = null
         loaded.value = false
         restoreCode.value = restore
+        // Klient ví, že koncept je zastaralý: další načtení (jiný titul či fakta) už ověření z tokenu nepřevezme.
+        sourceCheck.value = null
       } else failed.value = { cursor }
       emit('failed', error)
     }

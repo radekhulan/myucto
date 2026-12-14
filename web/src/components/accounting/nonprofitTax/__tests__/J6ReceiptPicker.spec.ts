@@ -194,6 +194,23 @@ describe('J6ReceiptPicker', () => {
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, null)
   })
 
+  it('drops the source check once the offer was refused for a draft restore', async () => {
+    const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Synthetic stale' } } } }
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1' })
+      .mockRejectedValueOnce(stale).mockResolvedValue({ rows: [candidate(40)], after: null })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.setProps({ facts: { claim_exemption: false } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, 'chk-1')
+    expect(wrapper.find('[data-test="receipt-line-stale"]').exists()).toBe(true)
+    await wrapper.setProps({ title: 'other_taxable' })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'other_taxable', { claim_exemption: false }, null, null)
+  })
+
   it('offers the draft restore instead of a retry when the draft was captured under earlier rules', async () => {
     const rules = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_rules_changed', message: 'Synthetic rules' } } } }
     mocks.receiptCandidates.mockRejectedValueOnce(rules)

@@ -1211,7 +1211,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
     {
         $clock = new \Symfony\Component\Clock\MockClock('2026-12-14 10:00:00');
         $this->container->set(\Psr\Clock\ClockInterface::class, $clock);
-        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
+        $gift = $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
         $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
         $this->fundReleaseAccount();
         $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
@@ -1230,12 +1230,49 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(200, $status, json_encode($patched));
         [$status, $first] = $this->http('GET', $path, query: $query + ['source_check' => $before['source_check']]);
         self::assertSame(200, $status, json_encode($first));
-        $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-12-31' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $other]);
+        // Změna částky (nic ve snímku nechybí): token této revize ověření převezme, token revize před uložením ne.
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount*2 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $gift]);
+        [$status, $body] = $this->http('GET', $path, query: $query + ['source_check' => $first['source_check']]);
+        self::assertSame(200, $status, 'Token téže revize v lhůtě. ' . json_encode($body));
         [$status, $body] = $this->http('GET', $path, query: $query + ['source_check' => $before['source_check']]);
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Token starší revize se nepřevezme.');
+        $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-12-31' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $other]);
         [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null],
             'Chybějící čerpání téhož přijetí při převzatém ověření ověří podklady znovu. ' . json_encode($body));
+    }
+
+    /**
+     * Rozhodnutí: čerpání téhož přijetí, které v lhůtě z deníku úplně zmizí (debet přeúčtovaný mimo účet fondu), nabídka
+     * nehledá a do lhůty ho nevidí stejně jako změnu částky; po lhůtě ověří znovu a náhled ho ohlásí vždy.
+     */
+    public function testReceiptOfferDoesNotSeeADrawdownLeavingTheFundWithinTheCheckWindow(): void
+    {
+        $clock = new \Symfony\Component\Clock\MockClock('2026-12-14 10:00:00');
+        $this->container->set(\Psr\Clock\ClockInterface::class, $clock);
+        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
+        $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
+        $other = $this->entry('2026-03-03', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT-2', 'Syntetické druhé zúčtování');
+        $draft = $this->open()['draft'];
+        $draftPath = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $draftPath . '/source');
+        $rowOf = static fn (int $entry): string => array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $entry))[0]['id'];
+        [$status] = $this->http('PATCH', $draftPath . '/decisions', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $rowOf($other), 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí']]]]);
+        self::assertSame(200, $status);
+        $path = $draftPath . '/receipt-candidates';
+        $query = ['source_id' => $rowOf($release), 'title' => 'gift', 'limit' => '1'];
+        [$status, $first] = $this->http('GET', $path, query: $query);
+        self::assertSame(200, $status, json_encode($first));
+        $this->pdo->prepare("UPDATE journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.account_code='221'
+            SET l.account_id=a.id WHERE l.supplier_id=? AND l.entry_id=? AND l.side='debit'")->execute([$this->supplier, $other]);
+        [$status, $second] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame(200, $status, 'V lhůtě nabídka zmizelé čerpání nehledá. ' . json_encode($second));
+        $clock->sleep(J6ReceiptCandidates::SOURCE_CHECK_TTL + 1);
+        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Po lhůtě ověří znovu.');
     }
 
     /**

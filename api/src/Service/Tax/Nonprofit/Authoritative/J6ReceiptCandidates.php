@@ -27,8 +27,10 @@ final readonly class J6ReceiptCandidates
      * načtení po změně titulu či faktů tokenem `source_check`). Otisk podkladů období stojí jako náhled (u 10 000 řádků
      * ~1,6 s, u 100 000 ~16 s). Lhůta se počítá od ověření, ne od posledního požadavku. Změnu deníku v ní nabídka nevidí
      * (může nabídnout přijetí se zůstatkem podle snímku, když se změnila částka řádku); ohlásí ji náhled a potvrzení, které
-     * ověřují vždy. Řádek (editoru i jiného čerpání téhož přijetí), který podle dnešního deníku ve snímku chybí, ověří
-     * podklady znovu, aby zastaralý koncept nedal 404 ani tiše nevynechal čerpání.
+     * ověřují vždy. Řádek s rozhodnutím (editoru i jiného čerpání téhož přijetí), který podle dnešního deníku ve snímku
+     * chybí, ověří podklady znovu, aby zastaralý koncept nedal 404 ani tiše nevynechal čerpání. Čerpání, které v lhůtě
+     * z deníku zmizí úplně (smazaný zápis, debet přeúčtovaný mimo účet fondu), nabídka nehledá a do lhůty ho nevidí
+     * stejně jako změnu částky.
      */
     public const SOURCE_CHECK_TTL = 120;
 
