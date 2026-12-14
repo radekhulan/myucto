@@ -12,6 +12,23 @@ describe('client e-mail signing selection', () => {
     vi.clearAllMocks()
     m.canSigning = true
   })
+  it('offers login matching only to staff and keeps it separate from the company default', async () => {
+    m.listSigningProfiles.mockResolvedValue([])
+    const wrapper = mount(EmailProfiles)
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text().includes('settings.email_profiles_new'))!.trigger('click')
+    const field = (key: string) => wrapper.findAll('label').find(l => l.text().startsWith('settings.email_profile_' + key))!.get('input')
+    await field('invoice_sender').setValue(true)
+    expect(field('default').element.checked).toBe(false)
+    expect(field('default').element.disabled).toBe(true)
+    await field('name').setValue('Sender')
+    await field('code').setValue('sender')
+    await field('from_email').setValue('sender@example.invalid')
+    await wrapper.findAll('button').find(b => b.text().includes('common.save'))!.trigger('click')
+    await flushPromises()
+    expect(m.createEmailProfile).toHaveBeenCalledWith(expect.objectContaining({ invoice_sender_by_login: true, is_default: false }), false)
+    wrapper.unmount()
+  })
   it('loads email profiles independently when signing management is not granted', async () => {
     m.canSigning = false
     const wrapper = mount(EmailProfiles, { props: { clientScoped: true } })
@@ -20,6 +37,7 @@ describe('client e-mail signing selection', () => {
     expect(m.listSigningProfiles).not.toHaveBeenCalled()
     expect(m.error).not.toHaveBeenCalled()
     await wrapper.findAll('button').find(b => b.text().includes('settings.email_profiles_new'))!.trigger('click')
+    expect(wrapper.text()).not.toContain('settings.email_profile_invoice_sender')
     expect(wrapper.findAll('label').some(l => l.text().includes('settings.email_profile_signing_profile'))).toBe(false)
     wrapper.unmount()
   })
@@ -74,5 +92,6 @@ describe('client e-mail signing selection', () => {
     await flushPromises()
     expect(m.createEmailProfile).toHaveBeenCalledWith(expect.objectContaining({ signing_profile_id: 12 }), true)
     expect(m.createEmailProfile.mock.calls[0]![0]).not.toHaveProperty('sendmail_command')
+    expect(m.createEmailProfile.mock.calls[0]![0]).not.toHaveProperty('invoice_sender_by_login')
   })
 })

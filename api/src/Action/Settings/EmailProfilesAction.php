@@ -113,6 +113,7 @@ final class EmailProfilesAction
             'imap_sent_enabled' => $profile['imap_sent_enabled'] ?? false,
             'imap_folder' => $profile['imap_folder'] ?? null,
             'imap_on_failure' => $profile['imap_on_failure'] ?? 'log_only',
+            'invoice_sender_by_login' => $profile['invoice_sender_by_login'] ?? false,
             'is_default' => $profile['is_default'] ?? false,
             'signing_profile_id' => $profile['signing_profile_id'] ?? null,
         ]);
@@ -175,6 +176,7 @@ final class EmailProfilesAction
             'imap_sent_enabled' => $profile['imap_sent_enabled'] ?? false,
             'imap_folder' => $profile['imap_folder'] ?? null,
             'imap_on_failure' => $profile['imap_on_failure'] ?? 'log_only',
+            'invoice_sender_by_login' => $profile['invoice_sender_by_login'] ?? false,
             'is_default' => $profile['is_default'] ?? false,
             'signing_profile_id' => $profile['signing_profile_id'] ?? null,
         ]);
@@ -510,6 +512,9 @@ final class EmailProfilesAction
                 return Json::error($response, 'field_not_delegable', 'Vyber firemní S/MIME profil dostupný pro tuto firmu.', 403);
             }
         }
+        if (array_key_exists('invoice_sender_by_login', $body)) {
+            return Json::error($response, 'field_not_delegable', 'Osobní odesílání faktur nastavuje správce instalace.', 403);
+        }
         if (array_key_exists('sendmail_command', $body)
             || strtolower(trim((string) ($body['transport_type'] ?? ''))) === 'sendmail'
         ) {
@@ -557,6 +562,7 @@ final class EmailProfilesAction
     /** @param array<string,mixed> $profile */
     private function clientManageableProfile(array $profile): bool
     {
+        if (!empty($profile['invoice_sender_by_login'])) return false;
         if (strtolower((string) ($profile['transport_type'] ?? 'global')) === 'sendmail') return false;
         if (($profile['signing_profile_id'] ?? null) === null) return true;
         return $this->clientSigning->canManageLinkedProfile((int) $profile['supplier_id'], (int) $profile['signing_profile_id']);

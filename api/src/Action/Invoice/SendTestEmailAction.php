@@ -11,6 +11,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\InvoiceAttachmentRepository;
 use MyInvoice\Repository\InvoiceRepository;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mail\InvoiceEmailVarsBuilder;
@@ -73,6 +74,7 @@ final class SendTestEmailAction
 
         $locale = (string) ($invoice['language'] ?? 'cs');
         $vars = $this->varsBuilder->build($invoice, true, $locale);
+        $vars['invoice_sender_by_login'] = RequestAuthorization::canUsePersonalInvoiceSender($request);
 
         // Test send — přibalíme i uživatelské přílohy, ať uživatel vidí, co reálně odejde.
         $supplierId = (int) ($invoice['supplier_id'] ?? 0);
