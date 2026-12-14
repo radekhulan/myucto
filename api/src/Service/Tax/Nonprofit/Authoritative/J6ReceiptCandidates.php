@@ -56,7 +56,7 @@ final readonly class J6ReceiptCandidates
      * @param bool $journalContext doklad, popis a protistrana zápisu (jen přihlášená relace, ne token)
      * @param ?array{absent: list<int>, at: int} $check ověření podkladů z téhož otevření (kurzor či token serveru): kdy proběhlo
      *        a které řádky s rozhodnutím ve snímku ověřeně nejsou; null = ověřit teď
-     * @return array{rows: list<array<string,mixed>>, next: ?int, check: array{absent: list<int>, at: int}}
+     * @return array{rows: list<array<string,mixed>>, next: ?int, check: array{absent: list<int>, at: int}, now: int}
      */
     public function page(J6DraftContext $draft, string $sourceId, array $decision, int $after, int $limit, bool $journalContext = true, ?array $check = null): array
     {
@@ -69,7 +69,7 @@ final readonly class J6ReceiptCandidates
 
     /**
      * @param ?array{absent: list<int>, at: int} $check
-     * @return array{rows: list<array<string,mixed>>, next: ?int, check: array{absent: list<int>, at: int}}
+     * @return array{rows: list<array<string,mixed>>, next: ?int, check: array{absent: list<int>, at: int}, now: int}
      */
     private function read(J6DraftContext $context, string $sourceId, array $decision, int $after, int $limit, bool $journalContext, ?array $check): array
     {
@@ -117,7 +117,7 @@ final readonly class J6ReceiptCandidates
                 NonprofitGiftElectionGuard::electionProfile($header), $after, $limit, $rows->forOrigins(...));
         });
         $check = ['absent' => count($absent) <= self::SOURCE_CHECK_ABSENT_MAX ? $absent : [], 'at' => $checkedAt];
-        if ($page['rows'] === []) return ['rows' => [], 'next' => $page['next'], 'check' => $check];
+        if ($page['rows'] === []) return ['rows' => [], 'next' => $page['next'], 'check' => $check, 'now' => $now];
         $ids = array_keys($page['rows']);
         // Údaje řádku po LEFT JOIN: kandidát přijatý strážcem se nevynechá ani bez kontextu zápisu.
         $stmt = $this->db->pdo()->prepare('SELECT l.id, l.account_id, a.account_code, a.name AS account_name, l.signed_amount,
@@ -130,7 +130,7 @@ final readonly class J6ReceiptCandidates
         $stmt->execute([$context->supplierId, ...$ids]);
         $details = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
         $entries = !$journalContext ? [] : $this->context->forLines($context->supplierId, array_map(static fn (int $id): string => 'line:' . $id, $ids));
-        return ['rows' => self::rows($page['rows'], $details, $entries), 'next' => $page['next'], 'check' => $check];
+        return ['rows' => self::rows($page['rows'], $details, $entries), 'next' => $page['next'], 'check' => $check, 'now' => $now];
     }
 
     /**

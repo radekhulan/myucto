@@ -1296,10 +1296,12 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $query = ['source_id' => $releaseId, 'title' => 'gift', 'limit' => '1'];
         $fingerprints = 0;
         [$status, $first] = $this->http('GET', $path, query: $query);
-        self::assertSame([200, 1], [$status, $fingerprints], 'První načtení: jeden otisk, i když řádek s rozhodnutím ve snímku chybí.');
+        self::assertSame([200, 1, 0], [$status, $fingerprints, $first['source_check_age']], 'První načtení: jeden otisk, i když řádek s rozhodnutím ve snímku chybí.');
+        $clock->sleep(30);
         [$status, $second] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
-        [$status2] = $this->http('GET', $path, query: ['source_id' => $releaseId, 'claim_exemption' => 'false', 'source_check' => $first['source_check']]);
+        [$status2, $reload] = $this->http('GET', $path, query: ['source_id' => $releaseId, 'claim_exemption' => 'false', 'source_check' => $first['source_check']]);
         self::assertSame([200, 200, 1], [$status, $status2, $fingerprints], 'Další stránka a nové načtení s tokenem v lhůtě otisk nepočítají.');
+        self::assertSame(30, $reload['source_check_age'], 'Převzaté ověření hlásí stáří od ověření, ne od posledního požadavku.');
         $clock->sleep(J6ReceiptCandidates::SOURCE_CHECK_TTL + 1);
         [$status] = $this->http('GET', $path, query: $query + ['after' => $second['after'] ?? $first['after']]);
         self::assertSame([200, 2], [$status, $fingerprints], 'Po lhůtě jeden otisk znovu.');

@@ -96,7 +96,7 @@ async function fetchPage(next: string | null) {
     const page = await request
     if (page.source_check) {
       check.token = page.source_check
-      check.tokenAt = Date.now()
+      check.tokenAt = Date.now() - (page.source_check_age ?? 0) * 1000
     }
     return page
   } catch (error) {

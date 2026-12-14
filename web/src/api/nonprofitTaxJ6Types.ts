@@ -207,12 +207,12 @@ export interface J6ReceiptCandidate {
 }
 /** Stránka může mít méně řádků než limit a přesto neprázdné `after`. */
 /** `source_check` = token ověření podkladů; klient ho pošle s dalším načtením nabídky téhož řádku (jiný titul či fakta). */
-export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null; source_check?: string | null }
+export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null; source_check?: string | null; source_check_age?: number }
 /** Stav vybraného řádku přijetí v nabídce (J6ReceiptPicker); `stale` = koncept je vůči deníku zastaralý. */
 export type J6ReceiptListing = 'listed' | 'pending' | 'unlisted' | 'stale'
 /**
  * Ověření podkladů nabídky přijetí pro jedno otevření rozhodnutí řádku (drží editor, sdílí ho výběr přijetí i po skrytí):
- * `token` = `source_check` serveru (`tokenAt` = kdy ho klient dostal, ms), `pending` = běžící načtení bez tokenu, na jehož ověření další načtení počká,
+ * `token` = `source_check` serveru (`tokenAt` = kdy server podklady ověřil, v čase klienta, ms), `pending` = běžící načtení bez tokenu, na jehož ověření další načtení počká,
  * `refused` = odmítnutí kvůli obnově konceptu (zastaralé podklady, dřívější pravidla): platí do nové revize či otevření.
  */
 export interface J6ReceiptSourceCheck { token: string | null; tokenAt: number; pending: Promise<unknown> | null; refused: unknown }

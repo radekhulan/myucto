@@ -430,6 +430,10 @@ describe('J6DecisionEditor fund rows', () => {
     // Návrat výběru v témže otevření převezme ověření podkladů (server otisk nepočítá znovu).
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', {}, null, 'chk-1')
     expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')?.token).toBe('chk-1')
+    // Nový objekt konceptu se stejnou revizí (přenačtení plochy) ověření nezahodí.
+    await wrapper.setProps({ draft: { ...draft } } as never)
+    await flushPromises()
+    expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')?.token).toBe('chk-1')
     // Nové otevření řádku (nový cíl editoru) token zahodí: další načtení výběru ověřuje znovu.
     await wrapper.setProps({ target: { source_id: 'line:1', payload: { title: 'gift', evidence: 'Synthetic release' },
       view: { row: capitalRelease(), entry: null, activityKind: null, decisionKind: { decision_kind: 'fund_release' } } } } as never)

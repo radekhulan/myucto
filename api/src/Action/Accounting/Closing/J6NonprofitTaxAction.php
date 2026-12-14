@@ -303,7 +303,9 @@ final class J6NonprofitTaxAction
                 $limit, self::journalContext($request), $position === null ? $this->sourceCheck($request, $checkBinding) : self::receiptCheck($position['check']));
             return ['rows' => $page['rows'], 'after' => $page['next'] === null ? null
                 : $this->cursors->encode($binding, ['check' => $page['check'], 'offset' => $page['next']]),
-                'source_check' => $this->cursors->encode($checkBinding, $page['check'])];
+                'source_check' => $this->cursors->encode($checkBinding, $page['check']),
+                // Stáří ověření (s): klient počítá lhůtu od ověření, ne od přijetí odpovědi s převzatým tokenem.
+                'source_check_age' => max(0, $page['now'] - $page['check']['at'])];
         });
     }
 

@@ -247,6 +247,22 @@ describe('J6ReceiptPicker', () => {
     now.mockRestore()
   })
 
+  it('counts the window of a carried-over source check from the check itself, not from the last response', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    // Odpověď s převzatým ověřením starým 100 s.
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1', source_check_age: 100 })
+      .mockResolvedValue({ rows: [candidate(40)], after: null })
+    const wrapper = render()
+    await flushPromises()
+    now.mockReturnValue(1_000_000 + 15_000)
+    await wrapper.setProps({ facts: { claim_exemption: false } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    // 115 s od ověření: token už ověření nenese, načtení ověřuje znovu.
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, null)
+    now.mockRestore()
+  })
+
   it('reads the next page by its cursor alone, without the source check token', async () => {
     mocks.receiptCandidates.mockResolvedValueOnce({ rows: [], after: 'c1', source_check: 'chk-1' })
       .mockResolvedValue({ rows: [candidate(40)], after: null, source_check: 'chk-2' })
