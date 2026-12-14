@@ -1200,6 +1200,15 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
         </button>
         <ActionBar v-if="bulk.canUse.value || auth.canRead('purchase_invoices')" :actions="headerActions" data-test="purchase-more-actions" />
         <RouterLink
+          v-if="workTable && auth.canWrite('purchase_invoices.extract')"
+          to="/purchase-invoices/ai-import"
+          :class="[btnOutline('primary'), 'max-md:flex-1 max-md:justify-center max-md:h-10']"
+          data-test="purchase-ai-import"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+          {{ t('nav.ai_import') }}
+        </RouterLink>
+        <RouterLink
           v-if="workTable && (auth.canWrite('purchase_invoices.create') || auth.isDemo)"
           to="/purchase-invoices/new"
           :class="[btnFilled('primary'), 'max-md:order-first max-md:flex-1 max-md:justify-center max-md:h-10']"

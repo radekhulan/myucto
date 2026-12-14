@@ -1511,15 +1511,6 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
         </template>
         <ActionBar v-if="bulk.canUse.value || canUploadOriginals || auth.canRead('invoices')" :actions="headerActions" data-test="invoice-more-actions" />
         <RouterLink
-          v-if="workTable && auth.canWrite('invoices.create')"
-          to="/invoices/ai-import"
-          :class="[btnOutline('primary'), 'max-md:flex-1 max-md:justify-center max-md:h-10']"
-          data-test="invoice-ai-import"
-        >
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-          {{ t('nav.ai_import') }}
-        </RouterLink>
-        <RouterLink
           v-if="workTable && (auth.canWrite('invoices.create') || auth.isDemo)"
           to="/invoices/new"
           :class="[btnFilled('primary'), 'max-md:order-first max-md:flex-1 max-md:justify-center max-md:h-10']"
