@@ -10,17 +10,25 @@ use MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitGiftElectionGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use PDO;
+use Psr\Clock\ClockInterface;
 
 /**
  * Výběr řádku přijetí na fond (`facts.receipt.line_id`) v editoru rozhodnutí konceptu J6: zúčtování z fondu
  * a úbytek fondu. Které řádky deníku server přijme, rozhoduje strážce volby daru
  * ({@see NonprofitGiftElectionGuard::receiptCandidates()}) kontrolami potvrzení. Tady se najde řádek podkladu
  * ve snímku konceptu (bez průchodu snímkem, {@see J6DraftElectionRows::rowsByLine()}; zastaralý koncept odmítne předem
- * jako náhled, {@see J6DraftSourceStaleness::assertCurrent()}), řádky konceptu téhož přijetí
+ * jako náhled, {@see J6DraftSourceStaleness::assertCurrent()}, nejvýš jednou za načtení nabídky), řádky konceptu téhož přijetí
  * (jeho rozhodnutí a ostatní čerpání, zařazené pravidly výpočtu) a kandidáti se doplní o údaje řádku, zápisu a období.
  */
 final readonly class J6ReceiptCandidates
 {
+    /**
+     * Jak dlouho (s) platí ověření podkladů z první stránky nabídky pro její další stránky. Otisk podkladů období stojí
+     * jako náhled (u 10 000 řádků ~1,6 s), editor ale v jednom načtení čte stránky po sobě (prázdné stránky, dočtení
+     * uloženého odkazu). Změnu deníku během načtení ohlásí náhled a potvrzení; nové načtení ověřuje znovu.
+     */
+    public const SOURCE_CHECK_TTL = 120;
+
     public function __construct(
         private Connection $db,
         private J6AssessmentDraftQueryService $queries,
@@ -29,24 +37,26 @@ final readonly class J6ReceiptCandidates
         private NonprofitGiftElectionGuard $guard,
         private DimensionPeriodGuard $periods,
         private J6DraftSourceStaleness $staleness,
+        private ClockInterface $clock,
     ) {}
 
     /**
      * @param array{title?: ?string, facts?: array<string,mixed>} $decision rozhodnutí řádku podkladu z editoru
      * @param bool $journalContext doklad, popis a protistrana zápisu (jen přihlášená relace, ne token)
-     * @return array{rows: list<array<string,mixed>>, next: ?int}
+     * @param ?int $checkedAt kdy podklady ověřila první stránka téhož načtení (z kurzoru serveru); null = ověřit teď
+     * @return array{rows: list<array<string,mixed>>, next: ?int, checked_at: int}
      */
-    public function page(J6DraftContext $draft, string $sourceId, array $decision, int $after, int $limit, bool $journalContext = true): array
+    public function page(J6DraftContext $draft, string $sourceId, array $decision, int $after, int $limit, bool $journalContext = true, ?int $checkedAt = null): array
     {
         // Jeden konzistentní snímek čtení (REPEATABLE READ) bez zamykání: strážce čte historii bez zámku,
         // potvrzování a odvolávání tak nabídku neblokuje a nabídka je neblokuje.
         // Chyba pole rozhodnutí se týká řádku editoru: nese jeho `source_id` jako chyby náhledu a potvrzení.
         return NonprofitTaxAssessmentException::atSource($sourceId, fn (): array => $this->periods->transaction(
-            fn (): array => $this->read($draft, $sourceId, $decision, $after, $limit, $journalContext)));
+            fn (): array => $this->read($draft, $sourceId, $decision, $after, $limit, $journalContext, $checkedAt)));
     }
 
-    /** @return array{rows: list<array<string,mixed>>, next: ?int} */
-    private function read(J6DraftContext $context, string $sourceId, array $decision, int $after, int $limit, bool $journalContext): array
+    /** @return array{rows: list<array<string,mixed>>, next: ?int, checked_at: int} */
+    private function read(J6DraftContext $context, string $sourceId, array $decision, int $after, int $limit, bool $journalContext, ?int $checkedAt): array
     {
         if (preg_match('/^line:([1-9][0-9]{0,18})$/D', $sourceId, $match) !== 1) throw new \InvalidArgumentException('Source id is invalid.');
         $line = (int) $match[1];
@@ -57,8 +67,12 @@ final readonly class J6ReceiptCandidates
         }
         // Kandidáti se počítají z řádků snímku, strážce čte dnešní deník: zastaralý koncept (jakákoli změna podkladů období,
         // i se stejným datem a zápisem řádku) odmítne nabídka stejně jako náhled. Řádek, který pak podle rozsahu chybí, ve
-        // snímku není.
-        $this->staleness->assertCurrent($draft);
+        // snímku není. Další stránky téhož načtení převezmou ověření první stránky, dokud platí.
+        $now = $this->clock->now()->getTimestamp();
+        if ($checkedAt === null || $checkedAt > $now || $now - $checkedAt > self::SOURCE_CHECK_TTL) {
+            $this->staleness->assertCurrent($draft);
+            $checkedAt = $now;
+        }
         $header = is_array($draft['header'] ?? null) ? $draft['header'] : [];
         // Řádky konceptu a chunky snímku jednou za požadavek, i když strážce chce řádky konceptu po dávkách kandidátů.
         $memo = new GiftElectionReadMemo();
@@ -71,7 +85,7 @@ final readonly class J6ReceiptCandidates
             return $this->guard->receiptCandidates($context->supplierId, $context->periodId, $source, $decision,
                 NonprofitGiftElectionGuard::electionProfile($header), $after, $limit, $rows->forOrigins(...));
         });
-        if ($page['rows'] === []) return ['rows' => [], 'next' => $page['next']];
+        if ($page['rows'] === []) return ['rows' => [], 'next' => $page['next'], 'checked_at' => $checkedAt];
         $ids = array_keys($page['rows']);
         // Údaje řádku po LEFT JOIN: kandidát přijatý strážcem se nevynechá ani bez kontextu zápisu.
         $stmt = $this->db->pdo()->prepare('SELECT l.id, l.account_id, a.account_code, a.name AS account_name, l.signed_amount,
@@ -84,7 +98,7 @@ final readonly class J6ReceiptCandidates
         $stmt->execute([$context->supplierId, ...$ids]);
         $details = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
         $entries = !$journalContext ? [] : $this->context->forLines($context->supplierId, array_map(static fn (int $id): string => 'line:' . $id, $ids));
-        return ['rows' => self::rows($page['rows'], $details, $entries), 'next' => $page['next']];
+        return ['rows' => self::rows($page['rows'], $details, $entries), 'next' => $page['next'], 'checked_at' => $checkedAt];
     }
 
     /**

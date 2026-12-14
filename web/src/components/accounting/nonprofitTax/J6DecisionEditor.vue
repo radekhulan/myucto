@@ -340,15 +340,23 @@ function fieldValue(key: string): string {
  * ne při změně programem. Chyba u pole zmizí, až uživatel hodnotu tohoto pole změní; otevření editoru ji neskryje.
  */
 const serverFieldValue = ref<string | null>(null)
-/** Uživatel pole s chybou serveru změnil: chyba zůstane skrytá i po návratu hodnoty, až do nové chyby nebo řádku. */
+/**
+ * Uživatel pole s chybou serveru změnil, nebo pole změnou jiné odpovědi zmizelo: chyba zůstane skrytá i po návratu
+ * hodnoty nebo pole, až do nové chyby nebo řádku (ani obecný box ji neopakuje).
+ */
 const serverFieldDismissed = ref(false)
 async function captureServerField() {
   await nextTick()
   serverFieldDismissed.value = false
   serverFieldValue.value = serverFieldKey.value ? fieldValue(serverFieldKey.value) : null
 }
-watch([() => props.error, () => props.errorField, () => props.target, serverFieldKey], () => { void captureServerField() }, { immediate: true })
-// Pole s chybou existuje až s druhem řádku (dočtený řádek): jeho hodnotu zachytí změna `serverFieldKey` po předvyplnění.
+watch([() => props.error, () => props.errorField, () => props.target], () => { void captureServerField() }, { immediate: true })
+// Pole s chybou existuje až s druhem řádku (dočtený řádek): jeho hodnotu zachytí první objevení pole po předvyplnění.
+watch(serverFieldKey, async key => {
+  if (!key || serverFieldValue.value !== null || serverFieldDismissed.value) return
+  await nextTick()
+  if (serverFieldKey.value && serverFieldValue.value === null && !serverFieldDismissed.value) serverFieldValue.value = fieldValue(serverFieldKey.value)
+})
 watch(() => serverFieldKey.value ? fieldValue(serverFieldKey.value) : null, value => {
   if (serverFieldValue.value !== null && value !== serverFieldValue.value) serverFieldDismissed.value = true
 })
@@ -532,7 +540,7 @@ function save() {
       <p v-if="target.payload && sourceMissing && receiptLine" data-test="receipt-line-stored" class="text-sm text-neutral-800">
         {{ t('nonprofitTaxJ6.receiptLine') }}: {{ journalLineLabel(t, locale, 'line:' + receiptLine, null) }}
       </p>
-      <p v-if="error && !serverFieldKey && !errorShownAtReceipt" role="alert" data-test="decision-error" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ error }}</p>
+      <p v-if="error && !serverFieldKey && !serverFieldDismissed && !errorShownAtReceipt" role="alert" data-test="decision-error" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ error }}</p>
     </div>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">

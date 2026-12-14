@@ -34,10 +34,15 @@ final class J6NonprofitTaxHttpTest extends TestCase
     private int $period;
     private int $actor;
     private array $previewTokens = [];
+    /** Dočasný adresář mezipaměti historie nabídky přijetí (J6HistoryProjectionCache), ne skutečné úložiště. */
+    private string $historyDirectory;
 
     protected function setUp(): void
     {
         $this->container = Bootstrap::buildContainer();
+        $this->historyDirectory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'j6-history-' . bin2hex(random_bytes(6));
+        $this->container->set(\MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache::class,
+            new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache($this->historyDirectory));
         $this->db = $this->container->get(Connection::class);
         $this->pdo = $this->db->pdo();
         self::assertSame((string) getenv('MYINVOICE_DB_NAME'), $this->pdo->query('SELECT DATABASE()')->fetchColumn());
@@ -61,6 +66,11 @@ final class J6NonprofitTaxHttpTest extends TestCase
             $cache->removeOwnedDirectory($cache->previewPath($token, true));
         }
         if (isset($this->pdo) && $this->pdo->inTransaction()) $this->pdo->rollBack();
+        if (isset($this->historyDirectory)) {
+            foreach (glob($this->historyDirectory . DIRECTORY_SEPARATOR . '*' . DIRECTORY_SEPARATOR . '*') ?: [] as $file) @unlink($file);
+            foreach (glob($this->historyDirectory . DIRECTORY_SEPARATOR . '*') ?: [] as $directory) @rmdir($directory);
+            @rmdir($this->historyDirectory);
+        }
     }
 
     private function http(string $method, string $path, array $body = [], array $query = [], string $auth = 'session',
@@ -415,6 +425,9 @@ final class J6NonprofitTaxHttpTest extends TestCase
         $draft = $patched['draft'];
         [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
         self::assertSame([409, 'nonprofit_tax_draft_rules_changed'], [$status, $preview['error']['code']]);
+        // Nabídka přijetí ověřuje pravidla jako náhled dřív, než hledá řádek ve snímku, a chybu ověření nespolkne.
+        [$status, $offer] = $this->http('GET', $path . '/receipt-candidates', query: ['source_id' => 'line:' . PHP_INT_MAX]);
+        self::assertSame([409, 'nonprofit_tax_draft_rules_changed'], [$status, $offer['error']['code'] ?? null], json_encode($offer));
         $revision = ['expected_revision' => $draft['revision_no']];
         [$status] = $this->http('POST', $path . '/restore-preview', $revision, permissions: ['accounting' => 1]);
         self::assertSame(403, $status);

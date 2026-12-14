@@ -27,6 +27,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewCache;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewIdentity;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\LegacyArrayJ6CalculationSink;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
@@ -1118,9 +1119,11 @@ final class J6WorkspaceReadHttpTest extends TestCase
             'object_id' => $draft['id'], 'revision' => $draft['revision_no'], 'kind' => 'receipt_candidates', 'source_input_hash' => $draft['source_input_hash'],
             'limit' => 1, 'filter' => ['source_id' => $releaseId, 'title' => 'gift', 'facts' => []]];
         $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
-        [$status, $page] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, 0)]);
+        $now = $this->container->get(\Psr\Clock\ClockInterface::class)->now()->getTimestamp();
+        [$status, $page] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['offset' => 0, 'checked_at' => $now])]);
         self::assertSame([200, ['SYN-FOND-A']], [$status, array_column($page['rows'] ?? [], 'document_no')], 'Vazba kurzoru v testu odpovídá trase.');
-        foreach ([-1, 'x', ['after_ordinal' => 0]] as $position) {
+        foreach ([0, -1, 'x', ['after_ordinal' => 0], ['offset' => -1, 'checked_at' => $now], ['offset' => 0], ['offset' => 0, 'checked_at' => null],
+            ['offset' => '0', 'checked_at' => $now], ['offset' => 0, 'checked_at' => $now, 'extra' => 1]] as $position) {
             [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, $position)]);
             self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], 'Neplatná pozice: ' . json_encode($position));
         }
@@ -1129,6 +1132,40 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(200, $status);
         [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
         self::assertSame([409, 'nonprofit_tax_cursor_stale'], [$status, $body['error']['code'] ?? null], 'Kurzor starší revize konceptu.');
+    }
+
+    /**
+     * Otisk podkladů nejvýš jednou za načtení nabídky (R10): další stránky převezmou ověření první stránky z kurzoru serveru,
+     * dokud platí (SOURCE_CHECK_TTL). Nové načtení bez kurzoru i kurzor po uplynutí platnosti ověřují znovu a zastaralý
+     * koncept odmítnou jako náhled.
+     */
+    public function testReceiptOfferChecksSourcesOncePerLoadWhileTheCheckIsValid(): void
+    {
+        $clock = new \Symfony\Component\Clock\MockClock('2026-12-14 10:00:00');
+        $this->container->set(\Psr\Clock\ClockInterface::class, $clock);
+        $gift = $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
+        $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
+        $this->entry('2026-02-04', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-C', 'Syntetický dar na fond C');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
+        $draft = $this->open()['draft'];
+        [, $source] = $this->http('GET', $this->base() . '/drafts/' . $draft['id'] . '/source');
+        $releaseId = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $release))[0]['id'];
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/receipt-candidates';
+        $query = ['source_id' => $releaseId, 'title' => 'gift', 'limit' => '1'];
+        [$status, $first] = $this->http('GET', $path, query: $query);
+        self::assertSame([200, ['SYN-FOND-A']], [$status, array_column($first['rows'] ?? [], 'document_no')], json_encode($first));
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount*2 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $gift]);
+        $clock->sleep(J6ReceiptCandidates::SOURCE_CHECK_TTL);
+        [$status, $second] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame([200, ['SYN-FOND-B']], [$status, array_column($second['rows'] ?? [], 'document_no')],
+            'Další stránka téhož načtení otisk nepočítá, dokud ověření první stránky platí. ' . json_encode($second));
+        [$status, $body] = $this->http('GET', $path, query: $query);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Nové načtení ověřuje znovu.');
+        $clock->sleep(1);
+        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $second['after']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null],
+            'Kurzor po uplynutí platnosti ověření ověřuje znovu (počítá se od první stránky, ne od poslední).');
     }
 
     /**

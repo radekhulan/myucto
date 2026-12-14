@@ -290,11 +290,16 @@ final class J6NonprofitTaxAction
             $limit = $this->limit($request, 100);
             $binding = $this->binding($request, $draft, 'draft', 'receipt_candidates', $limit)
                 + ['filter' => ['source_id' => $sourceId, 'title' => $title, 'facts' => $facts]];
-            $position = $this->after($request, $binding) ?? 0;
-            if (!is_int($position) || $position < 0) throw new \InvalidArgumentException('Receipt candidate cursor is invalid.');
-            $page = $this->receiptCandidates->page($this->context($request, $draft), $sourceId, ['title' => $title, 'facts' => $facts], $position, $limit,
-                self::journalContext($request));
-            return ['rows' => $page['rows'], 'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
+            // Pozice kurzoru nese i čas ověření podkladů první stránkou (J6ReceiptCandidates::SOURCE_CHECK_TTL).
+            $position = $this->after($request, $binding);
+            if ($position !== null && (!is_array($position) || array_keys($position) !== ['checked_at', 'offset']
+                || !is_int($position['offset']) || $position['offset'] < 0 || !is_int($position['checked_at']))) {
+                throw new \InvalidArgumentException('Receipt candidate cursor is invalid.');
+            }
+            $page = $this->receiptCandidates->page($this->context($request, $draft), $sourceId, ['title' => $title, 'facts' => $facts], $position['offset'] ?? 0,
+                $limit, self::journalContext($request), $position['checked_at'] ?? null);
+            return ['rows' => $page['rows'], 'after' => $page['next'] === null ? null
+                : $this->cursors->encode($binding, ['offset' => $page['next'], 'checked_at' => $page['checked_at']])];
         });
     }
 

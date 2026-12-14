@@ -24,6 +24,45 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         self::assertMatchesRegularExpression('/period_id=\? ORDER BY id DESC LIMIT 1/', $sql, 'Poslední zápis období po indexu.');
     }
 
+    /**
+     * Řádky snímku podle rozsahu klíče z dnešního deníku (bez průchodu snímkem a bez kontroly klíče) jsou správné jen nad
+     * konceptem, jehož podklady odpovídají deníku. Jediné místo, které je čte, je nabídka přijetí a ta před nimi ověří
+     * zastarání konceptu (J6DraftSourceStaleness::assertCurrent).
+     */
+    public function testRowsByLineAreReadOnlyAfterTheDraftSourceCheck(): void
+    {
+        $root = dirname(__DIR__, 2) . '/src';
+        $sites = ['new J6DraftElectionRows(' => [], '->scan->rowsByLine(' => []];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() !== 'php') continue;
+            $code = self::code((string) file_get_contents($file->getPathname()));
+            foreach (array_keys($sites) as $needle) {
+                if (str_contains($code, $needle)) $sites[$needle][] = basename($file->getPathname());
+            }
+        }
+        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->scan->rowsByLine(' => ['J6DraftElectionRows.php']], $sites);
+
+        $read = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class, 'read');
+        $lines = file((string) $read->getFileName());
+        $code = self::code("<?php\n" . implode('', array_slice($lines, $read->getStartLine() - 1, $read->getEndLine() - $read->getStartLine() + 1)));
+        $check = strpos($code, '$this->staleness->assertCurrent($draft);');
+        $rows = strpos($code, 'new J6DraftElectionRows(');
+        self::assertNotFalse($check, 'Nabídka přijetí ověřuje zastarání konceptu.');
+        self::assertNotFalse($rows);
+        self::assertLessThan($rows, $check, 'Ověření zastarání předchází čtení řádků snímku.');
+    }
+
+    /** Kód souboru bez komentářů, bílé znaky mezi tokeny jako jedna mezera. */
+    private static function code(string $source): string
+    {
+        $code = '';
+        foreach (token_get_all($source) as $token) {
+            if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) continue;
+            $code .= !is_array($token) ? $token : ($token[0] === T_WHITESPACE ? ' ' : $token[1]);
+        }
+        return $code;
+    }
+
     /** Řetězce (SQL) v kódu metody bez komentářů. */
     private static function sqlOf(\ReflectionMethod $method): string
     {

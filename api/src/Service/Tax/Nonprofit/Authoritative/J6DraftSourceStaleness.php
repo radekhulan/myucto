@@ -29,7 +29,7 @@ final readonly class J6DraftSourceStaleness
     {
         if (!is_int($draft['source_manifest_id'] ?? null)) return null;
         try {
-            return $this->differs($draft, $hint);
+            return $this->differs($draft, $hint, $this->revisionRules->capturedRules($draft));
         } catch (NonprofitTaxAssessmentException) {
             return null;
         }
@@ -38,20 +38,21 @@ final readonly class J6DraftSourceStaleness
     /**
      * Čtení nad snímkem konceptu, které musí odpovídat dnešnímu deníku (nabídka přijetí počítá kandidáty z řádků snímku,
      * strážce z deníku): zastaralý koncept odmítne 409 `nonprofit_tax_draft_source_stale` jako náhled a potvrzení, chybu
-     * pravidel či původu podkladů nechá projít (uživatel dostane skutečný důvod, ne „řádek v konceptu není“). Jeden otisk
-     * podkladů období na požadavek, stejná cena jako náhled; nápovědu z přehledu období nepřijímá, mohla by být starší.
+     * pravidel či původu podkladů nechá projít (uživatel dostane skutečný důvod, ne „řádek v konceptu není“). Pravidla
+     * ověří jako náhled ({@see J6RevisionRules::forDraft()}): koncept podle dřívějších pravidel v období s řádky fondu
+     * odmítne 409 `nonprofit_tax_draft_rules_changed`. Jeden otisk podkladů období, stejná cena jako náhled; nápovědu
+     * z přehledu období nepřijímá, mohla by být starší.
      *
      * @param array<string,mixed> $draft
      */
     public function assertCurrent(array $draft): void
     {
-        if ($this->differs($draft, null)) throw J6DraftAvailability::staleSources();
+        if ($this->differs($draft, null, $this->revisionRules->forDraft($draft))) throw J6DraftAvailability::staleSources();
     }
 
     /** @param array<string,mixed> $draft */
-    private function differs(array $draft, ?string $hint): bool
+    private function differs(array $draft, ?string $hint, string $rules): bool
     {
-        $rules = $this->revisionRules->capturedRules($draft);
         $current = ($rules === J6SourceRules::LATEST ? $hint : null)
             ?? $this->current->fingerprint((int) $draft['supplier_id'], (int) $draft['period_id'], rules: $rules)->inputHash;
         return !hash_equals((string) $draft['source_input_hash'], $current);
