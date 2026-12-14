@@ -99,6 +99,12 @@ final class VarsymbolGenerator
         return $type === 'invoice' && !empty($invoice['is_simplified']) ? self::SIMPLIFIED : $type;
     }
 
+    /** Při společné řadě samotné přepnutí zjednodušeného dokladu číslo nemění. */
+    public function hasSeparateSimplifiedSeries(int $supplierId): bool
+    {
+        return $this->resolveTemplateAndPeriod($supplierId, self::SIMPLIFIED, 0, 0)[4] === self::SIMPLIFIED;
+    }
+
     /**
      * Všechny typy dokladů, které dostávají čísla z řady daného typu. Kdo řadu čte
      * (kontrola úplnosti), musí počítat i s nimi, jinak číslo daňového dokladu

@@ -6367,7 +6367,8 @@ paths:
         hlášení nebo OSS přiznání (a u faktury, která vstupuje do souhrnného hlášení, tedy EU
         plnění s kódem 20, 22 nebo 31, i podané souhrnné hlášení) vrací při změně částek, dat
         nebo položek vždy 409 `period_filed`, i když je vlastník tokenu správce. Změna
-        `invoice_type` nebo `varsymbol` vrací 422 `token_force_renumber_forbidden`, nastavení,
+        `invoice_type`, `varsymbol` nebo přepnutí `is_simplified` vedoucí k přečíslování
+        vrací 422 `token_force_renumber_forbidden`. Nastavení,
         změna nebo zrušení `cash_register_id` 422 `token_force_cash_register_forbidden`. Faktura s úhradou, zálohou,
         zápočtem nebo platebním dokladem vrací 409 `invoice_has_payments` (opravuje se
         dobropisem). Zaúčtovanou fakturu v otevřeném období token přeúčtuje jen tehdy, když
@@ -6377,6 +6378,9 @@ paths:
         do historie faktury jako `invoice.force_updated` s `via_api_token: true` a
         identifikací tokenu (id, název, prefix).
         Vystavený doklad upraví správce firmy nebo role s právem `invoices.edit_issued`.
+        Při přepnutí `is_simplified` u vystavené faktury s oddělenými řadami se přidělí
+        nové číslo z cílové řady i při vynechaném `invoice_type`. Při společné řadě
+        se samotným přepnutím číslo nemění.
         Taková role mění částky, DPH nebo položky zaúčtovaného dokladu jen s právem
         `accounting.journal.post` (jinak 403 `journal_post_forbidden`) a v období, za které
         je podané přiznání k DPH, kontrolní hlášení nebo u OSS dokladu OSS přiznání, je
@@ -6466,6 +6470,7 @@ paths:
           description: |
             `items: []` by nedraftový doklad připravilo o všechny položky (`no_items`), nebo API token
             se schopností `allow_issued_invoice_edit` mění typ dokladu či číslo
+            včetně přepnutí `is_simplified` mezi oddělenými řadami
             (`token_force_renumber_forbidden`) nebo inkaso do pokladny `cash_register_id`
             (`token_force_cash_register_forbidden`).
           content:

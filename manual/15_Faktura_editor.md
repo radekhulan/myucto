@@ -472,8 +472,15 @@ Editor je rozdělený na tři bloky:
 | **Dobropis (opravný daňový doklad)** | Záporné částky, opravuje původní fakturu | `7` + YYMMNNN - `72605001` |
 | **Storno (interní)** | Pouze interní označení, nevystavuje se klientovi | bez předpony |
 
-Změna typu rozpracovaného dokladu ho přečísluje: stávající číslo se uvolní z původní řady
-a uloží se nové číslo z řady cílového typu.
+U konceptu vyberte typ před vystavením. Pokud jste číslo nezadali ručně,
+přidělí se při vystavení. Při povolené změně typu už vystaveného dokladu
+se při uložení přidělí číslo z cílové řady. Původní číslo lze uvolnit,
+jen když je v řadě poslední.
+
+Při přepnutí mezi fakturou a zjednodušeným dokladem v obou směrech se číslo
+změní jen tehdy, když má firma pro zjednodušené doklady samostatnou řadu.
+Při společné řadě i při opakovaném uložení beze změny zůstává stejné.
+Dříve uložené doklady se zpětně nepřečíslují.
 
 Dobropis vztahující se k jiné faktuře nezakládejte ručně přes **Typ dokladu**, ale akcí
 **Storno / dobropis** v detailu té faktury.

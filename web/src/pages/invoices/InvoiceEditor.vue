@@ -161,6 +161,7 @@ const editedVarsymbol = ref<string | null>(null)
 // Původní typ načtené faktury — pro detekci změny typu u vystavené (force-edit),
 // která backend přečísluje (uvolní staré číslo z řady, přidělí nové v řadě cílového typu).
 const editedType = ref<string>('invoice')
+const editedSimplified = ref(false)
 // True, když u VYSTAVENÉ faktury (force-edit) uživatel přepnul typ → backend přečísluje.
 const typeWillRenumber = computed(() =>
   isForce.value && editedStatus.value !== 'draft' && form.value.invoice_type !== editedType.value)
@@ -1833,6 +1834,7 @@ onMounted(async () => {
     editedVarsymbol.value = inv.varsymbol
     storedItemQuantities.value = inv.items.filter(i => i.item_kind !== 'discount').map(i => ({ quantity: i.quantity, unit: i.unit }))
     editedType.value = inv.invoice_type
+    editedSimplified.value = inv.is_simplified === true
     clientSimplifiedOnly.value = inv.client_simplified_only === true
     Object.assign(form.value, {
       invoice_type: (inv.invoice_type === 'proforma' || inv.invoice_type === 'credit_note'
@@ -3575,6 +3577,9 @@ const tipDismissed = ref(false)
         <div class="text-sm text-warning-600">
           <div class="font-semibold mb-1">{{ t('invoice.edit_issued_warning') }}</div>
           <p>{{ t('invoice.edit_issued_body', { varsymbol: editedVarsymbol, status: editedStatus }) }}</p>
+          <p v-if="editedType === 'invoice' && form.invoice_type === 'invoice' && form.is_simplified !== editedSimplified" class="mt-1 font-medium">
+            {{ t('invoice.simplified_series_change') }}
+          </p>
         </div>
       </div>
     </div>

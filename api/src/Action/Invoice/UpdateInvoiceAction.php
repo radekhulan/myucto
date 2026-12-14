@@ -213,6 +213,11 @@ final class UpdateInvoiceAction
         if ($deny = $this->denyIfLocked($request, $response, $lock, 'invoice', $id)) {
             return $deny;
         }
+        // Příznak se bere z těla, jinak z uloženého dokladu (částečný update ho nemusí poslat).
+        $simplified = array_key_exists('is_simplified', $body)
+            ? filter_var($body['is_simplified'], FILTER_VALIDATE_BOOLEAN)
+            : !empty($existing['is_simplified']);
+        $switchSimplifiedSeries = false;
         if ($existing['status'] !== 'draft') {
             // Vynucená úprava vystaveného dokladu (u zaúčtovaného přeúčtuje deník) jen z relace,
             // nebo přes API token s výslovně povolenou schopností.
@@ -229,7 +234,12 @@ final class UpdateInvoiceAction
             if (in_array($existing['invoice_type'], ['cancellation'], true)) {
                 return Json::error($response, 'not_editable', 'Storno doklad nelze editovat.', 409);
             }
-            if ($tokenForce && ($deny = $this->denyTokenForce($response, $body, $existing))) {
+            // Zjednodušený doklad má stejný invoice_type jako faktura. Změnu
+            // samostatné řady musí zachytit i ochrana proti přečíslování tokenem.
+            $switchSimplifiedSeries = $existing['invoice_type'] === 'invoice'
+                && $simplified !== !empty($existing['is_simplified'])
+                && $this->varsymbol->hasSeparateSimplifiedSeries((int) $existing['supplier_id']);
+            if ($tokenForce && ($deny = $this->denyTokenForce($response, $body, $existing, $switchSimplifiedSeries))) {
                 return $deny;
             }
         }
@@ -318,9 +328,11 @@ final class UpdateInvoiceAction
         // (proforma) → faktura. U draftu se typ mění bez přečíslování (číslo se přidělí
         // až při vystavení), takže ten jede beze změny v else větvi.
         $renumber = null;
+        if ($isIssued && !in_array($requestedType, $validTypes, true)) {
+            $requestedType = $existingType;
+        }
         if ($isIssued
-            && in_array($requestedType, $validTypes, true)
-            && $requestedType !== $existingType
+            && ($requestedType !== $existingType || $switchSimplifiedSeries)
             && in_array($existingType, $validTypes, true)  // ne cancellation/tax_document
         ) {
             $supplierId = (int) ($existing['supplier_id'] ?? 0);
@@ -375,9 +387,6 @@ final class UpdateInvoiceAction
             // Řada se bere podle typu A příznaku zjednodušeného dokladu (vlastní řada
             // zjednodušených dokladů, migrace 2037): staré číslo se vrací do řady, ze které
             // přišlo, nové se bere z řady, do které doklad po změně patří.
-            $newSimplified = array_key_exists('is_simplified', $body)
-                ? filter_var($body['is_simplified'], FILTER_VALIDATE_BOOLEAN)
-                : !empty($existing['is_simplified']);
             $renumberScope = [
                 'supplier_id' => $supplierId,
                 'old'         => [$oldDate, $oldClient, $oldCategory],
@@ -385,7 +394,7 @@ final class UpdateInvoiceAction
                 'old_series'  => VarsymbolGenerator::seriesTypeFor($existing),
                 'new_series'  => VarsymbolGenerator::seriesTypeFor([
                     'invoice_type'  => $requestedType,
-                    'is_simplified' => $newSimplified,
+                    'is_simplified' => $simplified,
                 ]),
             ];
         } else {
@@ -401,10 +410,6 @@ final class UpdateInvoiceAction
             }
         }
         // Zjednodušený doklad (§ 30 ZDPH) bez odběratele → systémový koncový zákazník firmy.
-        // Příznak se bere z těla, jinak z uloženého dokladu (částečný update ho nemusí poslat).
-        $simplified = array_key_exists('is_simplified', $body)
-            ? filter_var($body['is_simplified'], FILTER_VALIDATE_BOOLEAN)
-            : !empty($existing['is_simplified']);
         $walkInClient = null;
         if (array_key_exists('client_id', $body) && empty($body['client_id']) && $simplified) {
             $walkInClient = $this->clients->prepareWalkInCustomer(SupplierGuard::currentId($request));
@@ -1261,7 +1266,7 @@ final class UpdateInvoiceAction
      * Zámky vynucené úpravy přes API token (#355), všechny před jakýmkoli zápisem:
      * token doklad nepřečísluje a nesahá na fakturu s úhradou nebo zápočtem.
      */
-    private function denyTokenForce(Response $response, array $body, array $existing): ?Response
+    private function denyTokenForce(Response $response, array $body, array $existing, bool $switchSimplifiedSeries): ?Response
     {
         if (array_key_exists('cash_register_id', $body)
             && (int) ($body['cash_register_id'] ?? 0) !== (int) ($existing['cash_register_id'] ?? 0)) {
@@ -1277,7 +1282,7 @@ final class UpdateInvoiceAction
             && (string) $body['invoice_type'] !== '' && (string) $body['invoice_type'] !== (string) $existing['invoice_type'];
         $numberChanged = array_key_exists('varsymbol', $body)
             && (string) $body['varsymbol'] !== (string) ($existing['varsymbol'] ?? '');
-        if ($typeChanged || $numberChanged) {
+        if ($typeChanged || $numberChanged || $switchSimplifiedSeries) {
             return Json::error(
                 $response,
                 'token_force_renumber_forbidden',
