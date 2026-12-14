@@ -281,9 +281,9 @@ final class J6AuthoritativeCalculator
             // bez jediného řešení je samostatné posouzení. Jde proto výpočtem resolveru i bez financování. Po testu se
             // krácení uplatní na řádek nákladu (applyLateFunded) touž částkou. Krácení v testu se počítá z nákladu bez
             // čerpání známého předem.
-            $capitalReleases = $pendingByCost = [];
+            $capitalReleases = $pendingByCost = $capitalCosts = [];
             foreach ($pendingFunded as $releaseId => $pending) {
-                $cost = $working->currentSource($pending['cost']);
+                $cost = $capitalCosts[$pending['cost']] ??= $working->currentSource($pending['cost']);
                 if ($cost === null || $cost['kind'] !== 'expense') continue;
                 $capitalReleases[$releaseId] = ['cost' => $pending['cost'], 'amount' => $pending['amount'],
                     'base' => $cost['amount_cents'] - (int) ($cost['fund_exempt_cents'] ?? 0)];
@@ -293,7 +293,7 @@ final class J6AuthoritativeCalculator
             // předpokladu dalo samostatné posouzení místo téže chyby jako mimo kruh (exemptFundedCost po testu).
             foreach ($pendingByCost as $costId => $funded) {
                 if ($funded === 0) continue;
-                $cost = $working->currentSource($costId);
+                $cost = $capitalCosts[$costId];
                 self::exemptFundedCost($cost, (int) ($cost['fund_exempt_cents'] ?? 0) + $funded);
             }
             if ($hasFunding || $pendingFunded !== []) {

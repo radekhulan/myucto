@@ -163,6 +163,37 @@ final class J6FundingResolverTest extends TestCase
         self::assertSame('out_of_scope', $out['regimes']['gift-X']);
     }
 
+    /**
+     * Více kruhů po sobě: dva nezávislé kruhy jedné činnosti (id 9 a 10, řetězcově v opačném pořadí) a kruh D↔E pod
+     * kruhem B↔C (dar C hradí i náklad D). Kruh B↔C: B předmět daně (náklad 600 − 200), C mimo předmět daně (1 000).
+     * Kruh D↔E po něm s nákladem D krácený darem C: D předmět daně (600 − 100 − 200), E mimo předmět daně (1 000).
+     */
+    public function testIndependentCyclesAndCycleBelowCycleAreResolvedInTurn(): void
+    {
+        foreach (['9', '10'] as $activity) {
+            $this->row('gift-' . $activity, 'revenue', 20000, 0, 'gift', 'pending', $activity);
+            $this->row('revenue-' . $activity, 'revenue', 50000, 0, 'nonbusiness', 'pending', $activity);
+            $this->row('cost-' . $activity, 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', $activity);
+            $this->link('gift-' . $activity, 'cost-' . $activity, 20000);
+        }
+        foreach ([['B', 'C'], ['D', 'E']] as [$first, $second]) {
+            $this->row('revenue-' . $first, 'revenue', 50000, 0, 'nonbusiness', 'pending', $first);
+            $this->row('gift-' . $first, 'revenue', 20000, 0, 'gift', 'pending', $first);
+            $this->row('cost-' . $first, 'expense', 60000, 60000, 'nonbusiness_cost', 'pending', $first);
+            $this->row('revenue-' . $second, 'revenue', 50000, 0, 'nonbusiness', 'pending', $second);
+            $this->row('gift-' . $second, 'revenue', 20000, 0, 'gift', 'pending', $second);
+            $this->row('cost-' . $second, 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', $second);
+            $this->link('gift-' . $first, 'cost-' . $second, 20000);
+            $this->link('gift-' . $second, 'cost-' . $first, 20000);
+        }
+        $this->row('gift2-C', 'revenue', 10000, 0, 'gift', 'pending', 'C');
+        $this->link('gift2-C', 'cost-D', 10000);
+        $groups = $this->groupResults();
+        $out = array_map(static fn (array $group): array => [$group['regime'], $group['cost_cents']], $groups);
+        self::assertSame(['10:' => ['out_of_scope', 80000], '9:' => ['out_of_scope', 80000], 'B:' => ['subject', 40000],
+            'C:' => ['out_of_scope', 100000], 'D:' => ['subject', 30000], 'E:' => ['out_of_scope', 100000]], $out);
+    }
+
     /** @return array<string,array<string,mixed>> výsledky skupin podle skupiny */
     private function groupResults(): array
     {

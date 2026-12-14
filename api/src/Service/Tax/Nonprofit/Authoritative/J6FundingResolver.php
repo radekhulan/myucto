@@ -118,7 +118,7 @@ final readonly class J6FundingResolver
         ) ENGINE=InnoDB");
         $this->store->exec("INSERT IGNORE INTO {activity_edges}(parent_activity,child_activity)
             SELECT d.activity_kind_id,cost.activity_kind_id
-            FROM (" . $this->testDependentLinksSql() . ") d JOIN {sources} cost ON cost.source_id=d.cost_id
+            FROM (" . $this->testDependentLinksSql() . ") d JOIN {sources} cost ON cost.source_id=d.cost_id AND cost.current_row=1
             WHERE cost.regime='pending' AND cost.deductible_cents<>0");
         $this->store->exec("CREATE TEMPORARY TABLE {activity_group_results} (
             group_id {$this->label()} PRIMARY KEY,
@@ -193,17 +193,18 @@ final readonly class J6FundingResolver
      * Uznatelná část nákladu `s` v ročním testu: krácení čerpáním modulu fondů `k` ({@see materializeCapital()}, uznatelná
      * část nejvýše náklad bez čerpání jako J6AuthoritativeCalculator::exemptFundedCost) a překryvem vazeb financování `x`.
      * Výpočet po testu (krácení čerpáním v J6AuthoritativeCalculator::applyLateFunded, překryv ve {@see finalRows()}) dává
-     * pro týž režim zdrojů touž částku. Čerpání nad náklad odmítne výpočet předem (J6AuthoritativeCalculator), krácení
-     * čerpáním proto nemění znaménko. Čerpání spolu s překryvem financování může náklad v testu převrátit; takový stav
-     * test buď nepotvrdí, nebo ho po testu odmítne J6AuthoritativeCalculator::applyLateFunded, pokud náklad zůstane
-     * uznatelný (v kruhu i mimo něj stejně).
+     * pro týž režim zdrojů touž částku u nákladu s kladnou částkou (u záporné opravy počítá finalRows překryv z absolutních
+     * hodnot). Čerpání nad náklad odmítne výpočet předem (J6AuthoritativeCalculator), krácení čerpáním proto nemění
+     * znaménko. Čerpání spolu s překryvem financování ale náklad přesáhnout může: v testu se pak náklad počítá nulou (nesmí
+     * činnosti přidat přebytek) a po testu takový stav odmítne J6AuthoritativeCalculator::applyLateFunded, pokud náklad
+     * zůstane uznatelný (v kruhu i mimo něj stejně).
      */
     private static function testCostSql(): string
     {
-        return "CASE WHEN s.kind='expense' THEN
-                CASE WHEN k.cost_id IS NULL OR ABS(s.deductible_cents)<=ABS(k.base_cents-k.funded_cents) THEN s.deductible_cents
-                    ELSE k.base_cents-k.funded_cents END - COALESCE(x.excluded_cents,0)
-            ELSE 0 END";
+        $cost = "CASE WHEN k.cost_id IS NULL OR ABS(s.deductible_cents)<=ABS(k.base_cents-k.funded_cents) THEN s.deductible_cents
+                    ELSE k.base_cents-k.funded_cents END - COALESCE(x.excluded_cents,0)";
+        return "CASE WHEN s.kind<>'expense' THEN 0 WHEN k.cost_id IS NOT NULL AND SIGN($cost)=-SIGN(s.deductible_cents) THEN 0
+            ELSE $cost END";
     }
 
     public function activityRows(): iterable

@@ -161,6 +161,38 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
             ['fund_release' => ['mode' => 'capital', 'receipt_line_id' => $receiptLine, 'cost_line_id' => (int) substr($cost, 5), 'capital_endowment' => false]]);
     }
 
+    /**
+     * Čerpání 600 (činnost 1 mimo předmět daně) a přímý dar 500 téže činnosti na náklad 1 000 činnosti 2 bez výnosu
+     * s dalším nákladem 50: náklad přesahující čerpání a financování se v testu počítá nulou, ne záporně. Činnost 2 tak
+     * vyjde mimo předmět daně (0 < 50) a celý náklad je neuznatelný; záporný náklad by jí přidal přebytek a test otočil.
+     */
+    public function testCostOverdrawnByCapitalReleaseAndFundingCountsAsZeroInTest(): void
+    {
+        $this->start();
+        $this->source('line:1', 'revenue', 10000, 1, ['title' => 'nonbusiness']);
+        $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
+        $this->source('line:8', 'expense', 5000, 2, $this->cost(5000));
+        $this->source('line:5', 'expense', 100000, 2, $this->cost(100000));
+        $this->gift('capital', 'prior', 1, 'line:5', 60000);
+        $this->edge('direct', 1, 'line:5', 50000, 7, 0);
+        self::assertSame(['out_of_scope', 5000, 'out_of_scope', 0], $this->outcome(2, 'line:5'));
+    }
+
+    /**
+     * Čerpání s pevným zdanitelným zařazením (příjem zdaňovaný samostatně) náklad nekrátí, kontrola čerpání nad náklad se
+     * na ně proto nevztahuje; vztahuje se jen na čerpání, které náklad krátí nebo krátit může (výsledek testu).
+     */
+    public function testFixedSubjectCapitalReleaseOverCostDoesNotRestrictCost(): void
+    {
+        $this->start();
+        $this->source('line:1', 'revenue', 50000, 1, ['title' => 'nonbusiness']);
+        $this->source('line:5', 'expense', 10000, 2, $this->cost(10000));
+        $this->source('line:3', 'revenue', 20000, 1, ['title' => 'gift', 'facts' => ['claim_exemption' => false, 'asset_purpose' => true,
+            'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => self::EVIDENCE, 'receipt' => ['line_id' => 2]]],
+            ['fund_release' => ['mode' => 'capital', 'receipt_line_id' => 2, 'cost_line_id' => 5, 'capital_endowment' => false]]);
+        self::assertSame('bez chyby', $this->failure());
+    }
+
     private function start(): void
     {
         $this->snapshot = ['period' => ['starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'], 'sources' => []];
