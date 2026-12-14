@@ -32369,7 +32369,10 @@ paths:
       - Stock
       summary: Export sestavy (PDF/XLSX)
       description: Export sestavy `status`, `valuation` nebo `value-trend` (PDF i XLSX) a `sales` (jen
-        XLSX, nejvýše 20 000 řádků; vyžaduje i čtení vydaných faktur). Filtry jsou
+        XLSX, nejvýše 20 000 řádků; vyžaduje i čtení vydaných faktur). List Řádky
+        podle dat přidává VIN z parametru karty a přepočet cizích měn do Kč.
+        Se čtením účetnictví uvádí i skladovou cenu při výdeji a jednoznačnou
+        nákupní cenu z příjemky v Kč za skladovou jednotku. Filtry jsou
         stejné jako u dat sestavy.
       parameters:
       - in: query

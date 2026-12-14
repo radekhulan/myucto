@@ -1820,7 +1820,19 @@ sériová čísla nebo šarže, množství, cena za jednotku a celkem bez DPH.
   každého odběratele nebo kartu. Kliknutím na řádek souhrnu se zobrazí jeho
   jednotlivé řádky.
 - **Export XLSX** obsahuje všechny řádky filtru (nejvýše 20 000) a při seskupení
-  i list se souhrnem.
+  i list se souhrnem. Na listu **Řádky** zůstávají ceny a součty v měně dokladu.
+  Pokud výběr obsahuje i cizí měnu, přibude jednotková cena a celkem bez DPH v Kč
+  podle kurzu každého dokladu. Bez platného kurzu zůstanou přepočtené částky prázdné.
+  U karet s jedinou hodnotou textového parametru s kódem `vin` se zobrazí samostatný
+  sloupec **VIN (parametr karty)**. Jde o aktuální údaj karty. Sériová čísla
+  a šarže v původním sloupci pocházejí z pohybu konkrétních kusů.
+- Se čtením účetnictví dostanete u výdeje také skladovou jednotku, cenu z příjemky
+  a skladovou cenu při výdeji v Kč za tuto jednotku. První cena je zadaná nákupní
+  cena bez rozpočítaných vedlejších nákladů. Export ji uvádí jen při shodě cen
+  na platných ručních příjemkách a příjmech z nákupních dokladů dané karty
+  do dne výdeje. Při různých cenách zůstane prázdná. Druhá cena vychází z hodnoty
+  skutečného výdeje, může tedy zahrnovat i vedlejší náklady. Bez platného výdeje
+  se obě pole ponechají prázdná.
 
 **Marže FIFO.** Je-li zapnutá analýza FIFO nebo účetní FIFO
 ([§ 37.12.3.2](#371232-analyza-marze-metodou-fifo), [§ 37.12.3.3](#371233-ucetni-oceneni-metodou-fifo))
