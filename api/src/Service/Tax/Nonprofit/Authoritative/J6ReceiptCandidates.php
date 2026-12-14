@@ -33,8 +33,11 @@ final readonly class J6ReceiptCandidates
      * stejně jako změnu částky.
      */
     public const SOURCE_CHECK_TTL = 120;
-    /** Nejvýš tolik řádků ověřeně mimo snímek nese ověření; delší seznam se zahodí (další požadavek ověří znovu). */
-    public const SOURCE_CHECK_ABSENT_MAX = 500;
+    /**
+     * Nejvýš tolik řádků ověřeně mimo snímek nese ověření; delší seznam se zahodí (další požadavek ověří znovu). Strop drží
+     * šifrovaný kurzor i token v query pod 8192 znaky (J6HttpCursor, IIS maxQueryString), hlídá test délky tokenu.
+     */
+    public const SOURCE_CHECK_ABSENT_MAX = 200;
 
     public function __construct(
         private Connection $db,

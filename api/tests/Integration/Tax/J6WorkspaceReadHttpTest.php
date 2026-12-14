@@ -1206,6 +1206,30 @@ final class J6WorkspaceReadHttpTest extends TestCase
     }
 
     /**
+     * Kurzor i token nabídky s plným seznamem řádků mimo snímek (id řádků s 12 číslicemi, nejdelší titul a všechna fakta)
+     * se vejdou do query pod 8192 znaků i se zbytkem parametrů (J6HttpCursor a IIS maxQueryString).
+     */
+    public function testReceiptOfferCursorWithTheLargestSourceCheckFitsTheQueryLimit(): void
+    {
+        $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
+        $title = str_repeat('a', 64);
+        $facts = ['asset_purpose' => true, 'claim_exemption' => false, 'receipt' => ['regime' => 'out_of_scope']];
+        $binding = ['actor_id' => PHP_INT_MAX, 'supplier_id' => PHP_INT_MAX, 'period_id' => PHP_INT_MAX, 'object_kind' => 'draft',
+            'object_id' => PHP_INT_MAX, 'revision' => PHP_INT_MAX, 'kind' => 'receipt_candidates', 'source_input_hash' => str_repeat('f', 64),
+            'limit' => 100, 'filter' => ['source_id' => 'line:' . PHP_INT_MAX, 'title' => $title, 'facts' => $facts]];
+        $check = ['absent' => range(999_999_999_800, 999_999_999_999), 'at' => PHP_INT_MAX];
+        self::assertCount(J6ReceiptCandidates::SOURCE_CHECK_ABSENT_MAX, $check['absent']);
+        $after = $cursors->encode($binding, ['check' => $check, 'offset' => PHP_INT_MAX]);
+        $token = $cursors->encode(['kind' => 'receipt_source_check', 'source_id' => 'line:' . PHP_INT_MAX] + array_diff_key($binding, ['filter' => true, 'limit' => true, 'kind' => true]), $check);
+        // Klient posílá buď kurzor další stránky, nebo token nového načtení (J6ReceiptPicker), ne obojí.
+        $base = ['source_id' => 'line:' . PHP_INT_MAX, 'title' => $title, 'claim_exemption' => 'false', 'asset_purpose' => 'true',
+            'receipt_regime' => 'out_of_scope', 'limit' => '100'];
+        self::assertLessThan(8192, strlen(http_build_query($base + ['after' => $after])), 'Query nabídky s kurzorem.');
+        self::assertLessThan(8192, strlen(http_build_query($base + ['source_check' => $token])), 'Query nabídky s tokenem ověření.');
+        self::assertLessThanOrEqual(8192, strlen($after), 'J6HttpCursor přijme kurzor nejvýš 8192 znaků.');
+    }
+
+    /**
      * Čas ověření v kurzoru, který je v budoucnosti (hodiny serveru se vrátily), lhůtu nesplňuje: podklady se ověří znovu.
      */
     public function testReceiptOfferRechecksSourcesForACheckTimeInTheFuture(): void

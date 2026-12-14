@@ -196,10 +196,10 @@ describe('J6ReceiptPicker', () => {
 
   it('starts from the source check the editor kept and drops it when the editor does', async () => {
     mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40)], after: null })
-    const wrapper = render({ sourceCheck: { token: 'chk-kept', pending: null } })
+    const wrapper = render({ sourceCheck: { token: 'chk-kept', pending: null, refused: null } })
     await flushPromises()
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, 'chk-kept')
-    await wrapper.setProps({ sourceCheck: { token: null, pending: null } })
+    await wrapper.setProps({ sourceCheck: { token: null, pending: null, refused: null } })
     await wrapper.setProps({ facts: { claim_exemption: true } })
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
@@ -222,6 +222,15 @@ describe('J6ReceiptPicker', () => {
     expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, 'chk-1')
     expect(options(wrapper).map(option => option.value)).toEqual(['40'])
+  })
+
+  it('reads the next page by its cursor alone, without the source check token', async () => {
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [], after: 'c1', source_check: 'chk-1' })
+      .mockResolvedValue({ rows: [candidate(40)], after: null, source_check: 'chk-2' })
+    render()
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, 'c1', null)
   })
 
   it('lets only one waiting reload check the sources again after the first check failed', async () => {
@@ -249,7 +258,7 @@ describe('J6ReceiptPicker', () => {
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: true }, null, 'chk-2')
   })
 
-  it('drops the source check once the offer was refused for a draft restore', async () => {
+  it('keeps the refusal for a draft restore until a new revision instead of checking the sources again', async () => {
     const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Synthetic stale' } } } }
     mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1' })
       .mockRejectedValueOnce(stale).mockResolvedValue({ rows: [candidate(40)], after: null })
@@ -263,7 +272,29 @@ describe('J6ReceiptPicker', () => {
     await wrapper.setProps({ title: 'other_taxable' })
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
+    // Jiný titul: odmítnutí platí dál, žádný další požadavek (otisk podkladů) a výstraha s obnovou zůstává.
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="receipt-line-stale"]').exists()).toBe(true)
+    // Obnova konceptu (nová revize) načte nabídku znovu bez tokenu.
+    await wrapper.setProps({ draftRevision: 2 })
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(3)
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'other_taxable', { claim_exemption: false }, null, null)
+    expect(wrapper.find('[data-test="receipt-line-stale"]').exists()).toBe(false)
+  })
+
+  it('lets a reload waiting for a check refused for a draft restore take the refusal without another request', async () => {
+    const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Synthetic stale' } } } }
+    let refuse: (error: unknown) => void = () => undefined
+    mocks.receiptCandidates.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }))
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.setProps({ facts: { claim_exemption: false } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    refuse(stale)
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-test="receipt-line-stale"]').exists()).toBe(true)
   })
 
   it('offers the draft restore instead of a retry when the draft was captured under earlier rules', async () => {

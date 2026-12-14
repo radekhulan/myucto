@@ -70,7 +70,7 @@ const failed = ref<{ cursor: string | null } | null>(null)
 const RESTORE_CODES = ['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_rules_changed'] as const
 const restoreCode = ref<typeof RESTORE_CODES[number] | null>(null)
 const sourceStale = computed(() => restoreCode.value !== null)
-let ownCheck: J6ReceiptSourceCheck = { token: null, pending: null }
+let ownCheck: J6ReceiptSourceCheck = { token: null, pending: null, refused: null }
 /**
  * Stránka nabídky s ověřením podkladů nejvýš jednou: načtení bez tokenu počká na běžící ověření a token uloží každá
  * odpověď (i zahozená novějším načtením nebo po skrytí výběru), protože patří k témuž ověření. Odmítnutí kvůli obnově
@@ -79,9 +79,12 @@ let ownCheck: J6ReceiptSourceCheck = { token: null, pending: null }
 async function fetchPage(next: string | null) {
   const check = props.sourceCheck ?? ownCheck
   // Po neúspěchu běžícího ověření pokračuje jen první čekající, ostatní počkají na jeho ověření.
-  while (!check.token && check.pending) await check.pending.catch(() => undefined)
+  while (!check.token && !check.refused && check.pending) await check.pending.catch(() => undefined)
+  // Koncept odmítnutý kvůli obnově zůstává zastaralý až do obnovy (nové revize): další ověření by jen znovu počítalo otisk.
+  if (check.refused) throw check.refused
+  // Kurzor další stránky nese ověření sám (server token vedle něj nečte): query zůstane krátká.
   const request = nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId,
-    props.title.trim() || undefined, props.facts ?? {}, next, check.token)
+    props.title.trim() || undefined, props.facts ?? {}, next, next ? null : check.token)
   const verifying = !check.token
   if (verifying) check.pending = request
   try {
@@ -89,7 +92,10 @@ async function fetchPage(next: string | null) {
     if (page.source_check) check.token = page.source_check
     return page
   } catch (error) {
-    if (RESTORE_CODES.some(code => code === apiErrorCode(error))) check.token = null
+    if (RESTORE_CODES.some(code => code === apiErrorCode(error))) {
+      check.token = null
+      check.refused = error
+    }
     throw error
   } finally {
     if (verifying && check.pending === request) check.pending = null
@@ -181,7 +187,7 @@ watch(() => [props.title.trim(), JSON.stringify(props.facts ?? {})], () => {
 watch(() => [props.sourceId, props.draftId, props.draftRevision], (_, previous) => {
   clearTimeout(typing)
   // Ověření převzaté při zobrazení výběru platí; jiný řádek, koncept nebo revize vlastní ověření zahodí.
-  if (previous) ownCheck = { token: null, pending: null }
+  if (previous) ownCheck = { token: null, pending: null, refused: null }
   reload()
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(typing))
