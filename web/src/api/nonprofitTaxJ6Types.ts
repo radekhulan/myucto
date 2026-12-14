@@ -212,10 +212,10 @@ export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: str
 export type J6ReceiptListing = 'listed' | 'pending' | 'unlisted' | 'stale'
 /**
  * Ověření podkladů nabídky přijetí pro jedno otevření rozhodnutí řádku (drží editor, sdílí ho výběr přijetí i po skrytí):
- * `token` = `source_check` serveru, `pending` = běžící načtení bez tokenu, na jehož ověření další načtení počká,
+ * `token` = `source_check` serveru (`tokenAt` = kdy ho klient dostal, ms), `pending` = běžící načtení bez tokenu, na jehož ověření další načtení počká,
  * `refused` = odmítnutí kvůli obnově konceptu (zastaralé podklady, dřívější pravidla): platí do nové revize či otevření.
  */
-export interface J6ReceiptSourceCheck { token: string | null; pending: Promise<unknown> | null; refused: unknown }
+export interface J6ReceiptSourceCheck { token: string | null; tokenAt: number; pending: Promise<unknown> | null; refused: unknown }
 /** Fakta rozhodnutí, která nabídka zohlední; chybějící převezme z rozhodnutí přijetí. */
 export interface J6ReceiptCandidateFacts { claim_exemption?: boolean; asset_purpose?: boolean; receipt_regime?: 'subject' | 'out_of_scope' }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */

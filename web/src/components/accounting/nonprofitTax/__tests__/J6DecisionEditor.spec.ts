@@ -578,8 +578,20 @@ describe('J6DecisionEditor fund rows', () => {
     await field(wrapper, 'receipt-regime').setValue('subject')
     await flushPromises()
     expect(note(wrapper, 'receipt-regime')).not.toBe('Synthetic regime error')
-    // Uložení s novou hodnotou vrátí tutéž chybu (týž objekt): ukáže se znovu u pole.
+    // Zaneprázdnění plochy bez uložení z editoru skrytou chybu nevrátí.
     await wrapper.setProps({ busy: true } as never)
+    await wrapper.setProps({ busy: false } as never)
+    await flushPromises()
+    expect(note(wrapper, 'receipt-regime')).not.toBe('Synthetic regime error')
+    // Uložení s novou hodnotou vrátí tutéž chybu (týž objekt): ukáže se znovu u pole.
+    mocks.patchDecisions.mockRejectedValue({ response: { status: 422, data: { error: { code: 'invalid', message: 'Synthetic regime error' } } } })
+    await field(wrapper, 'receipt-evidence').setValue('Synthetic taxed in release year')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    await flushPromises()
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(mocks.patchDecisions).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ busy: true } as never)
+    await flushPromises()
     await wrapper.setProps({ busy: false } as never)
     await flushPromises()
     expect(note(wrapper, 'receipt-regime')).toBe('Synthetic regime error')

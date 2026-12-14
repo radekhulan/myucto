@@ -40,7 +40,8 @@ final readonly class J6DraftSourceStaleness
      * strážce z deníku): zastaralý koncept odmítne 409 `nonprofit_tax_draft_source_stale` jako náhled a potvrzení, chybu
      * pravidel či původu podkladů nechá projít (uživatel dostane skutečný důvod, ne „řádek v konceptu není“). Pravidla
      * ověří jako náhled ({@see J6RevisionRules::forDraft()}): koncept podle dřívějších pravidel v období s řádky fondu
-     * odmítne 409 `nonprofit_tax_draft_rules_changed`. Jeden otisk podkladů období, stejná cena jako náhled; nápovědu
+     * odmítne 409 `nonprofit_tax_draft_rules_changed`. Stejná cena jako ověření náhledu (u konceptu podle dřívějších pravidel
+     * i sonda řádků fondu podle nejnovějších pravidel); nápovědu
      * z přehledu období nepřijímá, mohla by být starší.
      *
      * @param array<string,mixed> $draft

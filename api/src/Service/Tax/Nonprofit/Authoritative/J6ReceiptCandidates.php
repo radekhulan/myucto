@@ -34,10 +34,11 @@ final readonly class J6ReceiptCandidates
      */
     public const SOURCE_CHECK_TTL = 120;
     /**
-     * Nejvýš tolik řádků ověřeně mimo snímek nese ověření; delší seznam se zahodí (další požadavek ověří znovu). Strop drží
-     * šifrovaný kurzor i token v query pod 8192 znaky (J6HttpCursor, IIS maxQueryString), hlídá test délky tokenu.
+     * Nejvýš tolik řádků ověřeně mimo snímek nese ověření. Delší seznam se zahodí a další požadavek s chybějícím řádkem
+     * ověří znovu (vědomý limit: tolik rozhodnutí k řádkům mimo snímek u jednoho přijetí přes aplikaci nevznikne). Strop drží
+     * šifrovaný kurzor i token v query pod 8192 znaky i pro id řádků do PHP_INT_MAX (J6HttpCursor, IIS maxQueryString).
      */
-    public const SOURCE_CHECK_ABSENT_MAX = 200;
+    public const SOURCE_CHECK_ABSENT_MAX = 150;
 
     public function __construct(
         private Connection $db,
@@ -116,7 +117,6 @@ final readonly class J6ReceiptCandidates
                 NonprofitGiftElectionGuard::electionProfile($header), $after, $limit, $rows->forOrigins(...));
         });
         $check = ['absent' => count($absent) <= self::SOURCE_CHECK_ABSENT_MAX ? $absent : [], 'at' => $checkedAt];
-        if (count($absent) > self::SOURCE_CHECK_ABSENT_MAX) $check['at'] = 0;
         if ($page['rows'] === []) return ['rows' => [], 'next' => $page['next'], 'check' => $check];
         $ids = array_keys($page['rows']);
         // Údaje řádku po LEFT JOIN: kandidát přijatý strážcem se nevynechá ani bez kontextu zápisu.

@@ -70,8 +70,8 @@ const receiptListing = ref<J6ReceiptListing>('listed')
  * výběru přijetí při jiném titulu i souběžná načtení, takže otevření rozhodnutí řádku stojí nejvýš jeden otisk podkladů
  * v lhůtě serveru.
  */
-const receiptSourceCheck = shallowRef<J6ReceiptSourceCheck>({ token: null, pending: null, refused: null })
-watch(() => [props.target, props.draft.id, props.draft.revision_no], () => { receiptSourceCheck.value = { token: null, pending: null, refused: null } })
+const receiptSourceCheck = shallowRef<J6ReceiptSourceCheck>({ token: null, tokenAt: 0, pending: null, refused: null })
+watch(() => [props.target, props.draft.id, props.draft.revision_no], () => { receiptSourceCheck.value = { token: null, tokenAt: 0, pending: null, refused: null } })
 /**
  * Výsledek ročního testu činnosti (`facts.receipt.regime`, úzký VPP): u neosvobozeného daru mimo majetek v roce přijetí,
  * u storna zúčtování daru na majetek v roce stornovaného zúčtování. Prázdné = neuvedeno: přijetí ve stejném posouzení
@@ -358,8 +358,13 @@ async function captureServerField() {
   serverFieldValue.value = serverFieldKey.value ? fieldValue(serverFieldKey.value) : null
 }
 watch([() => props.error, () => props.errorField, () => props.target], () => { void captureServerField() }, { immediate: true })
-// Dokončené uložení: chyba serveru patří k nové hodnotě pole, i když je stejná jako minule (týž objekt chyby).
-watch(() => props.busy, (busy, was) => { if (was && !busy) void captureServerField() })
+// Dokončené uložení z editoru: chyba serveru patří k nové hodnotě pole, i když je stejná jako minule (týž objekt chyby).
+let savedHere = false
+watch(() => props.busy, (busy, was) => {
+  if (!was || busy || !savedHere) return
+  savedHere = false
+  void captureServerField()
+})
 // Pole s chybou existuje až s druhem řádku (dočtený řádek): jeho hodnotu zachytí první objevení pole po předvyplnění.
 watch(serverFieldKey, async key => {
   if (!key || serverFieldValue.value !== null || serverFieldDismissed.value) return
@@ -432,6 +437,7 @@ function save() {
     }
   }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ source_id: props.target.source_id, payload }], deletes: [] }
+  savedHere = true
   emit('busy', true)
   nonprofitTaxJ6Api.patchDecisions(props.supplierId, props.periodId, props.draft.id, body)
     // Zaneprázdnění uvolnit dřív než `saved`: plocha po uložení editor zavře a emit odpojené komponenty se ztratí,
