@@ -206,7 +206,8 @@ export interface J6ReceiptCandidate {
   remaining_cents: number
 }
 /** Stránka může mít méně řádků než limit a přesto neprázdné `after`. */
-export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null }
+/** `source_check` = token ověření podkladů; klient ho pošle s dalším načtením nabídky téhož řádku (jiný titul či fakta). */
+export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null; source_check?: string | null }
 /** Stav vybraného řádku přijetí v nabídce (J6ReceiptPicker); `stale` = koncept je vůči deníku zastaralý. */
 export type J6ReceiptListing = 'listed' | 'pending' | 'unlisted' | 'stale'
 /** Fakta rozhodnutí, která nabídka zohlední; chybějící převezme z rozhodnutí přijetí. */

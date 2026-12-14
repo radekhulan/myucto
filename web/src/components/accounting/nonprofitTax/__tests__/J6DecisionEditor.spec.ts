@@ -421,7 +421,7 @@ describe('J6DecisionEditor fund rows', () => {
     expect(field(wrapper, 'receipt-hint').exists()).toBe(true)
     await field(wrapper, 'decision-title').setValue('gift')
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:1', 'gift', {}, null)
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:1', 'gift', {}, null, null)
     expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptLine')
     const line = receiptSelect(wrapper).props() as Record<string, unknown>
     expect([line['modelValue'], line['disabled']]).toEqual(['40', true])
@@ -470,7 +470,7 @@ describe('J6DecisionEditor fund rows', () => {
     // Nabídka řádků přijetí posoudí fakta rozhodnutí stejně jako potvrzení.
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { asset_purpose: true, claim_exemption: false }, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { asset_purpose: true, claim_exemption: false }, null, null)
     // Povinný výběr: zástupná volba bez hodnoty, kterou nejde vybrat.
     expect(wrapper.get('[data-test="receipt-regime"] option[disabled]').attributes('value')).toBe('')
     expect(options(wrapper, 'receipt-regime')).toEqual(['', 'subject', 'out_of_scope'])
@@ -570,8 +570,7 @@ describe('J6DecisionEditor fund rows', () => {
     wrapper.unmount()
   })
 
-  it('does not repeat the stale receipt offer in the general error box but keeps the box for the same code from elsewhere', async () => {
-    const stale = 'nonprofit_tax_draft_source_stale'
+  it.each(['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_rules_changed'])('does not repeat the receipt offer refused for restore (%s) in the general error box but keeps the box for the same code from elsewhere', async stale => {
     const wrapper = renderKind('fund_release', manualRelease(true), null, { canRestore: true })
     await flushPromises()
     mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40)], after: null })
@@ -625,17 +624,17 @@ describe('J6DecisionEditor fund rows', () => {
     await field(wrapper, 'fact-asset_purpose').setValue('false')
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: false }, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: false }, null, null)
     await field(wrapper, 'receipt-regime').setValue('out_of_scope')
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
     // Nabídka se načte znovu od začátku (bez kurzoru) s uvedeným výsledkem testu.
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift',
-      { claim_exemption: false, asset_purpose: false, receipt_regime: 'out_of_scope' }, null)
+      { claim_exemption: false, asset_purpose: false, receipt_regime: 'out_of_scope' }, null, null)
     await field(wrapper, 'receipt-regime').setValue('')
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: false }, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: false }, null, null)
   })
 
   it('labels the blank receipt-year test result as not stated instead of claiming the gift was taxed', async () => {
@@ -657,17 +656,17 @@ describe('J6DecisionEditor fund rows', () => {
     await field(wrapper, 'fact-asset_purpose').setValue('true')
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: true }, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: false, asset_purpose: true }, null, null)
     // Osvobozený dar: účel majetku se skryje a nabídka ho už nedostane.
     await field(wrapper, 'fact-claim_exemption').setValue('true')
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: true }, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', { claim_exemption: true }, null, null)
     // Jiný titul volbu osvobození nečte: nabídka nedostane ani starou odpověď.
     await field(wrapper, 'decision-title').setValue('other_taxable')
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'other_taxable', {}, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'other_taxable', {}, null, null)
   })
 
   it('requires the treatment evidence of a gift release whose receipt line has no confirmed treatment', async () => {
@@ -841,7 +840,7 @@ describe('J6DecisionEditor row outside the loaded source page', () => {
     const wrapper = renderKind('fund_release', null, { ...payload, final_regime: '', final_method: '' })
     await flushPromises()
     expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 1, { source_id: 'line:81' })
-    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:81', 'other_taxable', {}, null)
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:81', 'other_taxable', {}, null, null)
     expect(wrapper.text()).toContain('nonprofitTaxJ6.fundLine')
     expect((receiptSelect(wrapper).props() as Record<string, unknown>)['modelValue']).toBe('77')
     await field(wrapper, 'decision-save').trigger('click')

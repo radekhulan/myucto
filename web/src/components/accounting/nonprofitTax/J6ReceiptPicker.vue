@@ -41,7 +41,8 @@ const emit = defineEmits<{
   /**
    * Stav vybraného odkazu v nabídce: `pending` = nabídka se načítá nebo dočítá, není známé, zda řádek potřebuje doložení;
    * `unlisted` = ani po dočtení všech stránek ho nabídka neuvádí, potvrzení by ho odmítlo. Editor takový odkaz neuloží.
-   * `stale` = server nabídku odmítl, protože koncept je vůči deníku zastaralý; odkaz nejde ověřit, dokud se koncept neobnoví.
+   * `stale` = server nabídku odmítl, protože koncept je vůči deníku zastaralý nebo vznikl podle dřívějších pravidel; odkaz
+   * nejde ověřit, dokud se koncept neobnoví.
    */
   'update:listing': [value: J6ReceiptListing]
 }>()
@@ -57,10 +58,15 @@ const loaded = ref(false)
  */
 const failed = ref<{ cursor: string | null } | null>(null)
 /**
- * Server nabídku odmítl kódem `nonprofit_tax_draft_source_stale` (deník se od založení konceptu změnil). Ze zastaralých
- * dat se nic nenabízí a opakování nepomůže: pomůže jen obnova konceptu, po které se nabídka načte znovu (nová revize).
+ * Server nabídku odmítl kódem, kterému pomůže jen obnova konceptu: `nonprofit_tax_draft_source_stale` (deník se od založení
+ * konceptu změnil) nebo `nonprofit_tax_draft_rules_changed` (koncept podle dřívějších pravidel v období s řádky fondu).
+ * Nic se nenabízí a opakování nepomůže; po obnově se nabídka načte znovu (nová revize).
  */
-const sourceStale = ref(false)
+const RESTORE_CODES = ['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_rules_changed'] as const
+const restoreCode = ref<typeof RESTORE_CODES[number] | null>(null)
+const sourceStale = computed(() => restoreCode.value !== null)
+/** Token ověření podkladů z poslední odpovědi pro tento řádek a revizi: nové načtení s jinými fakty ho převezme. */
+const sourceCheck = ref<string | null>(null)
 let ticket = 0
 
 const selected = computed(() => candidates.value.find(row => String(row.line_id) === props.modelValue) ?? null)
@@ -95,14 +101,15 @@ async function load(cursor: string | null) {
   const mine = ++ticket
   loading.value = true
   failed.value = null
-  sourceStale.value = false
+  restoreCode.value = null
   try {
     let next = cursor
     const found: J6ReceiptCandidate[] = []
     // Stránka může přijít prázdná s neprázdným kurzorem (server posoudí omezený počet řádků deníku na volání).
     do {
-      const page = await nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId, props.title.trim() || undefined, props.facts ?? {}, next)
+      const page = await nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId, props.title.trim() || undefined, props.facts ?? {}, next, sourceCheck.value)
       if (mine !== ticket) return
+      if (page.source_check) sourceCheck.value = page.source_check
       found.push(...page.rows)
       next = page.after !== next ? page.after : null
     } while (next && found.length === 0)
@@ -111,11 +118,13 @@ async function load(cursor: string | null) {
     loaded.value = true
   } catch (error) {
     if (mine === ticket) {
-      if (apiErrorCode(error) === 'nonprofit_tax_draft_source_stale') {
+      const code = apiErrorCode(error)
+      const restore = RESTORE_CODES.find(item => item === code)
+      if (restore) {
         candidates.value = []
         after.value = null
         loaded.value = false
-        sourceStale.value = true
+        restoreCode.value = restore
       } else failed.value = { cursor }
       emit('failed', error)
     }
@@ -144,6 +153,7 @@ watch(() => [props.title.trim(), JSON.stringify(props.facts ?? {})], () => {
 })
 watch(() => [props.sourceId, props.draftId, props.draftRevision], () => {
   clearTimeout(typing)
+  sourceCheck.value = null
   reload()
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(typing))
@@ -163,7 +173,7 @@ watch([unlisted, after, loading], () => {
         @update:model-value="value => emit('update:modelValue', value ?? '')" />
     </label>
     <div v-if="sourceStale" role="alert" data-test="receipt-line-stale" class="flex flex-wrap items-center gap-2 text-sm text-warning-800">
-      <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.receiptPicker.sourceStale') }}</span>
+      <span class="min-w-0 flex-1">{{ t(restoreCode === 'nonprofit_tax_draft_rules_changed' ? 'nonprofitTaxJ6.receiptPicker.rulesChanged' : 'nonprofitTaxJ6.receiptPicker.sourceStale') }}</span>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('warning')" data-test="receipt-line-restore" :disabled="!canRestore" @click="emit('restore')">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.uturn" /></svg>{{ t('nonprofitTaxJ6.restore.open') }}
       </button>

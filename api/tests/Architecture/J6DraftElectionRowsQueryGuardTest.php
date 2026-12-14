@@ -27,7 +27,9 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
     /**
      * Řádky snímku podle rozsahu klíče z dnešního deníku (bez průchodu snímkem a bez kontroly klíče) jsou správné jen nad
      * konceptem, jehož podklady odpovídají deníku. Jediné místo, které je čte, je nabídka přijetí a ta před nimi ověří
-     * zastarání konceptu (J6DraftSourceStaleness::assertCurrent).
+     * zastarání konceptu (J6DraftSourceStaleness::assertCurrent), nebo převezme ověření v lhůtě. Strážce hlídá jen místo
+     * a pořadí; podmínku lhůty a nové ověření chybějícího řádku drží integrační testy v J6WorkspaceReadHttpTest
+     * (testReceiptOfferChecksSourcesOncePerLoadWhileTheCheckIsValid, testReceiptOfferRechecksSourcesBeforeRowNotFound).
      */
     public function testRowsByLineAreReadOnlyAfterTheDraftSourceCheck(): void
     {

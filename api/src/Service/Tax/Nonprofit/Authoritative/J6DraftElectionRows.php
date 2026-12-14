@@ -43,9 +43,10 @@ final class J6DraftElectionRows
 
     /**
      * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine, jen chunky podle rozsahu klíče řádku v dnešním
-     * deníku) zapamatované pro požadavek (nalezené i nenalezené id). Volající předem ověřil, že koncept není zastaralý
-     * ({@see J6DraftSourceStaleness::assertCurrent()}, hlídá J6DraftElectionRowsQueryGuardTest): snímek pak odpovídá deníku
-     * a řádek, který se nenajde, ve snímku není. Snímek se neprochází.
+     * deníku) zapamatované pro požadavek (nalezené i nenalezené id). Volající ověřil, že koncept není zastaralý
+     * ({@see J6DraftSourceStaleness::assertCurrent()}, tímto požadavkem nebo v lhůtě J6ReceiptCandidates::SOURCE_CHECK_TTL;
+     * hlídá J6DraftElectionRowsQueryGuardTest): snímek pak odpovídá deníku a řádek, který se nenajde, ve snímku není.
+     * Snímek se neprochází.
      *
      * @param list<int> $lines
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>

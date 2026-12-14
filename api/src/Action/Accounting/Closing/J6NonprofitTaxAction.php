@@ -290,16 +290,19 @@ final class J6NonprofitTaxAction
             $limit = $this->limit($request, 100);
             $binding = $this->binding($request, $draft, 'draft', 'receipt_candidates', $limit)
                 + ['filter' => ['source_id' => $sourceId, 'title' => $title, 'facts' => $facts]];
-            // Pozice kurzoru nese i čas ověření podkladů první stránkou (J6ReceiptCandidates::SOURCE_CHECK_TTL).
+            // Čas ověření podkladů (J6ReceiptCandidates::SOURCE_CHECK_TTL) nese pozice kurzoru a pro nové načtení téhož řádku
+            // s jiným titulem či fakty token `source_check` (vazba na koncept a revizi, ne na filtr).
+            $checkBinding = ['kind' => 'receipt_source_check'] + array_diff_key($binding, ['filter' => true, 'limit' => true, 'kind' => true]);
             $position = $this->after($request, $binding);
             if ($position !== null && (!is_array($position) || array_keys($position) !== ['checked_at', 'offset']
                 || !is_int($position['offset']) || $position['offset'] < 0 || !is_int($position['checked_at']))) {
                 throw new \InvalidArgumentException('Receipt candidate cursor is invalid.');
             }
             $page = $this->receiptCandidates->page($this->context($request, $draft), $sourceId, ['title' => $title, 'facts' => $facts], $position['offset'] ?? 0,
-                $limit, self::journalContext($request), $position['checked_at'] ?? null);
+                $limit, self::journalContext($request), $position['checked_at'] ?? $this->sourceCheck($request, $checkBinding));
             return ['rows' => $page['rows'], 'after' => $page['next'] === null ? null
-                : $this->cursors->encode($binding, ['offset' => $page['next'], 'checked_at' => $page['checked_at']])];
+                : $this->cursors->encode($binding, ['offset' => $page['next'], 'checked_at' => $page['checked_at']]),
+                'source_check' => $this->cursors->encode($checkBinding, $page['checked_at'])];
         });
     }
 
@@ -617,6 +620,22 @@ final class J6NonprofitTaxAction
     private function sourceStale(array $draft, ?string $hint): ?bool
     {
         return $this->staleness->stale($draft, $hint);
+    }
+
+    /**
+     * Čas ověření podkladů z tokenu `source_check` nabídky přijetí. Token jiného konceptu, revize nebo aktéra, poškozený
+     * či neplatný token znamená jen nové ověření (null), ne chybu požadavku: nabídka se bez něj načte také.
+     */
+    private function sourceCheck(Request $request, array $binding): ?int
+    {
+        $token = $request->getQueryParams()['source_check'] ?? null;
+        if (!is_string($token) || $token === '') return null;
+        try {
+            $checkedAt = $this->cursors->decode($token, $binding);
+        } catch (NonprofitTaxAssessmentException) {
+            return null;
+        }
+        return is_int($checkedAt) ? $checkedAt : null;
     }
 
     /** Otisk aktuálních podkladů z přehledu období (query current_input_hash); neplatný tvar = 400. */

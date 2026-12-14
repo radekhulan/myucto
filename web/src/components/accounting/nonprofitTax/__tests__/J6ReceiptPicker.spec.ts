@@ -37,7 +37,7 @@ describe('J6ReceiptPicker', () => {
     mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null })
     const wrapper = render()
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:5', 'gift', {}, null)
+    expect(mocks.receiptCandidates).toHaveBeenCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, null)
     expect(select(wrapper).attributes('data-test')).toBe('receipt-line')
     const [first] = options(wrapper)
     expect(first!.value).toBe('40')
@@ -59,7 +59,7 @@ describe('J6ReceiptPicker', () => {
     mocks.receiptCandidates.mockResolvedValue({ rows: [], after: null })
     const wrapper = render({ title: 'other_taxable' })
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'other_taxable', {}, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'other_taxable', {}, null, null)
     expect(wrapper.find('[data-test="receipt-line-empty"]').exists()).toBe(true)
     await wrapper.setProps({ title: 'gif' })
     await wrapper.setProps({ title: 'gift', facts: { claim_exemption: false } })
@@ -69,7 +69,7 @@ describe('J6ReceiptPicker', () => {
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
     expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, null)
   })
 
   it('keeps reading past empty pages and loads more on request', async () => {
@@ -84,7 +84,7 @@ describe('J6ReceiptPicker', () => {
     expect(selectProps(select(wrapper))['truncated']).toBe(true)
     await wrapper.get('[data-test="receipt-line-more"]').trigger('click')
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, 'c2')
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, 'c2', null)
     expect(options(wrapper).map(option => option.value)).toEqual(['40', '41'])
     expect(selectProps(select(wrapper))['truncated']).toBe(false)
     expect(wrapper.find('[data-test="receipt-line-more"]').exists()).toBe(false)
@@ -109,7 +109,7 @@ describe('J6ReceiptPicker', () => {
     await flushPromises()
     await wrapper.setProps({ draftRevision: 2 })
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, null)
     expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
   })
 
@@ -145,7 +145,7 @@ describe('J6ReceiptPicker', () => {
     expect(wrapper.emitted('update:listing')!.at(-1)).toEqual(['pending'])
     await wrapper.get('[data-test="receipt-line-retry"]').trigger('click')
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, 'c1')
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, 'c1', null)
     expect(wrapper.find('[data-test="receipt-line-failed"]').exists()).toBe(false)
     expect(wrapper.emitted('update:listing')!.at(-1)).toEqual(['listed'])
   })
@@ -178,6 +178,34 @@ describe('J6ReceiptPicker', () => {
     expect(wrapper.find('[data-test="receipt-line-stale"]').exists()).toBe(false)
   })
 
+  it('passes the source check of the row to the reload with other answers and drops it with a new revision', async () => {
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1' })
+      .mockResolvedValue({ rows: [candidate(40)], after: null })
+    const wrapper = render()
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, null)
+    await wrapper.setProps({ facts: { claim_exemption: false } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    // Ověření podkladů na odpovědích nezávisí: server ho nepočítá znovu, dokud token platí.
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, 'chk-1')
+    await wrapper.setProps({ draftRevision: 2 })
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, null)
+  })
+
+  it('offers the draft restore instead of a retry when the draft was captured under earlier rules', async () => {
+    const rules = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_rules_changed', message: 'Synthetic rules' } } } }
+    mocks.receiptCandidates.mockRejectedValueOnce(rules)
+    const wrapper = render({ modelValue: '41', canRestore: true })
+    await flushPromises()
+    expect(wrapper.emitted('update:listing')!.at(-1)).toEqual(['stale'])
+    expect(wrapper.get('[data-test="receipt-line-stale"]').text()).toContain('nonprofitTaxJ6.receiptPicker.rulesChanged')
+    expect(wrapper.find('[data-test="receipt-line-retry"]').exists()).toBe(false)
+    await wrapper.get('[data-test="receipt-line-restore"]').trigger('click')
+    expect(wrapper.emitted('restore')).toHaveLength(1)
+  })
+
   it('retries the first page of a failed offer from the start', async () => {
     mocks.receiptCandidates.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ rows: [candidate(40)], after: null })
     const wrapper = render()
@@ -185,7 +213,7 @@ describe('J6ReceiptPicker', () => {
     expect(wrapper.find('[data-test="receipt-line-failed"]').exists()).toBe(true)
     await wrapper.get('[data-test="receipt-line-retry"]').trigger('click')
     await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, null)
     expect(options(wrapper).map(option => option.value)).toEqual(['40'])
     expect(wrapper.find('[data-test="receipt-line-failed"]').exists()).toBe(false)
   })

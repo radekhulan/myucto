@@ -324,8 +324,8 @@ const serverFieldKey = computed<string | null>(() => {
         : path.startsWith('facts.') ? path.slice('facts.'.length) : path
   return shown[key] ? key : null
 })
-/** Zastaralé podklady nabídky přijetí vysvětluje výstraha u výběru přijetí (s obnovou konceptu); obecný box je neopakuje. */
-const errorShownAtReceipt = computed(() => props.errorCode === 'nonprofit_tax_draft_source_stale' && !!receiptField.value
+/** Zastaralé podklady či pravidla nabídky přijetí vysvětluje výstraha u výběru přijetí (s obnovou konceptu); obecný box je neopakuje. */
+const errorShownAtReceipt = computed(() => ['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_rules_changed'].includes(props.errorCode ?? '') && !!receiptField.value
   && receiptListing.value === 'stale')
 /** Hodnota pole editoru podle klíče (pro porovnání s hodnotou, ke které server chybu vrátil). */
 function fieldValue(key: string): string {
