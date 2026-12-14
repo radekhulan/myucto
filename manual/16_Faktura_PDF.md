@@ -320,6 +320,15 @@ rozpis má PDF. QR platba v PDF, e-mailu i upomínce zní vždy jen na zbývají
 
 #### Zálohová faktura: daňový doklad k přijaté platbě
 
+Na PDF zálohové faktury se v položkách tiskne popis a konečná částka bez samostatných
+sloupců pro základ a sazbu daně. U zboží ze skladu a množství jiného než jedna je počet
+s jednotkou vedle popisu. Sazby v editoru zůstávají podkladem pro daňový doklad.
+
+Na daňovém dokladu k přijaté platbě je číslo zálohové faktury v poznámce. V položce je
+datum přijetí peněz. Při úhradě přes pokladnu je tam i údaj o hotovosti s číslem pokladního
+dokladu, při úhradě přes banku převod. Ruční označení úhrady samo způsob úhrady neprokazuje.
+V součtech je u tohoto dokladu **Přijatá platba**, na konečné faktuře **Odečet zálohy**.
+
 Plátce DPH musí ke každé úplatě přijaté před uskutečněním plnění vystavit
 **daňový doklad k přijaté platbě** (§ 28 odst. 2 ZDPH) s DUZP = den přijetí
 platby. U částečné úhrady zálohové faktury ho MyÚčto vystaví jako koncept

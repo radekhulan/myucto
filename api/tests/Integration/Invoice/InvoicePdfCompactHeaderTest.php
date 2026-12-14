@@ -125,6 +125,23 @@ final class InvoicePdfCompactHeaderTest extends TestCase
         }
     }
 
+    public function testProformaShowsGrossAmountsWithoutTaxBreakdownOrArtificialUnits(): void
+    {
+        $invoice = $this->invoice(['invoice_pdf_show_item_code' => 1, 'invoice_pdf_compact_header' => 1]);
+        $invoice['invoice_type'] = 'proforma';
+        $invoice['items'][0]['unit'] = 'h';
+        $invoice['items'][0]['description'] = 'Záloha na dodávku';
+        $invoice['items'][1]['quantity'] = 2;
+        $html = $this->renderer->renderHtml($invoice, includeCss: false);
+        self::assertSame(1, preg_match('~<table class="items.*?</table>~s', $html, $matches));
+        $items = $matches[0];
+        self::assertStringContainsString('Záloha na dodávku', $items);
+        self::assertStringContainsString('121,00', $items);
+        self::assertStringNotContainsString('DPH', $items);
+        self::assertStringNotContainsString('>h<', $items);
+        self::assertStringContainsString('2 kus', $items);
+    }
+
     public function testCompactHeaderPutsTypeAndNumberOnOneLineAndNamesTheCompanyOnce(): void
     {
         $html = $this->renderer->renderHtml($this->invoice(['invoice_pdf_compact_header' => 1]), includeCss: false, hasIsdocAttachment: true);

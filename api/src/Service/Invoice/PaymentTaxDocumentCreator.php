@@ -276,9 +276,16 @@ final class PaymentTaxDocumentCreator
             ? "Tax document for payment received on advance invoice {$proforma['varsymbol']}"
             : "Daňový doklad k přijaté platbě — zálohová faktura {$proforma['varsymbol']}";
         $paidOnCz = date('j. n. Y', strtotime((string) $payment['paid_on']));
-        $lineDesc = $isEn
-            ? "Payment received {$payment['paid_on']} (advance invoice {$proforma['varsymbol']})"
-            : "Přijatá platba {$paidOnCz} (zálohová faktura {$proforma['varsymbol']})";
+        // Způsob na předpisu zálohy je jen plán. U pokladní úhrady předává
+        // CashDocumentService::applySideEffects v note přímo číslo PPD.
+        // Volnou poznámku ruční úhrady ani banky na doklad netiskneme.
+        $lineDesc = $isEn ? "Payment received {$payment['paid_on']}" : "Přijatá platba {$paidOnCz}";
+        $lineDesc .= match ($payment['source']) {
+            'cash' => ($isEn ? ' — cash' : ' — hotově')
+                . (trim((string) $payment['note']) !== '' ? ', ' . trim((string) $payment['note']) : ''),
+            'bank' => $isEn ? ' — bank transfer' : ' — převodem',
+            default => '',
+        };
 
         $currency = strtoupper((string) ($proforma['currency'] ?? 'CZK'));
         $resolvedRate = $this->rateApplier->resolveFor(
@@ -324,7 +331,11 @@ final class PaymentTaxDocumentCreator
                 $noteAbove,
                 // Přijatá platba kryje doklad celý → amount_to_pay = 0 (auto-paid při vystavení).
                 (float) $payment['amount'],
-                (string) ($proforma['payment_method'] ?? 'bank_transfer'),
+                match ($payment['source']) {
+                    'cash' => 'cash',
+                    'bank' => 'bank_transfer',
+                    default => (string) ($proforma['payment_method'] ?? 'bank_transfer'),
+                },
                 $proforma['revenue_category_id'] ?? null,
                 $userId ?: null,
             ]);

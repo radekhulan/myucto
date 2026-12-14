@@ -123,6 +123,34 @@ final class FinalDraftToTaxDocumentTest extends TestCase
         $this->db->close();
     }
 
+    public function testPaymentLabelUsesActualSourceAndKeepsManualNotesPrivate(): void
+    {
+        foreach ([
+            ['cash', 'PPD-SYN-42', 'hotově', 'PPD-SYN-42'],
+            ['bank', 'Interní poznámka', 'převodem', null],
+            ['mark_paid', 'Interní poznámka', null, null],
+        ] as [$source, $note, $method, $number]) {
+            $id = $this->proforma(100.0);
+            $result = $this->payments->recordPayment($id, 121.0, self::PAID_ON, ['source' => $source, 'note' => $note]);
+            $converted = $this->converter->convert((int) $result['final_draft_id'], 0);
+            $stmt = $this->db->pdo()->prepare('SELECT ii.description, i.payment_method FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE ii.invoice_id = ?');
+            $stmt->execute([$converted['tax_document_ids'][0]]);
+            [$text, $paymentMethod] = $stmt->fetch(PDO::FETCH_NUM);
+            if ($source === 'cash') self::assertSame('cash', $paymentMethod);
+            if ($source === 'bank') self::assertSame('bank_transfer', $paymentMethod);
+            self::assertStringContainsString('Přijatá platba', $text);
+            self::assertStringNotContainsString('zálohová faktura', $text);
+            self::assertStringNotContainsString('Interní poznámka', $text);
+            if ($method !== null) {
+                self::assertStringContainsString($method, $text);
+            } else {
+                self::assertStringNotContainsString('převodem', $text);
+                self::assertStringNotContainsString('hotově', $text);
+            }
+            if ($number !== null) self::assertStringContainsString($number, $text);
+        }
+    }
+
     public function testDraftFinalIsReplacedByTaxDocumentForPayment(): void
     {
         $proformaId = $this->proforma(70000.0);

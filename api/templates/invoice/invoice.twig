@@ -262,7 +262,8 @@
    zbývá aspoň 24 % (kompaktní řádky 20 %), zbytek poměrně ostatním sloupcům (col_f), aby se
    do cenových sloupců vešly i šesticiferné částky. Bez obou voleb je col_f = 1 a šířky
    zůstávají beze změny. #}
-{% set show_item_code = supplier.invoice_pdf_show_item_code|default(false) %}
+{% set proforma = invoice.invoice_type == 'proforma' %}
+{% set show_item_code = supplier.invoice_pdf_show_item_code|default(false) and (not proforma or invoice.items|filter(i => i.seller_item_code|default(i.stock_item_code|default('')) != '')|length > 0) %}
 {% set hide_gross = supplier.is_vat_payer and supplier.invoice_pdf_hide_item_with_vat|default(false) %}
 {% set code_w = show_item_code ? (compact_items ? 14 : 13) : 0 %}
 {% if line_discount_columns|default(false) %}
@@ -282,6 +283,10 @@
 {% if show_item_code %}
       <th class="nowrap" style="width:{{ code_w }}%">{{ t('Kód', 'Code') }}</th>
 {% endif %}
+      {% if proforma %}
+      <th style="width:{{ 75 - code_w }}%">{{ t('Popis', 'Description') }}</th>
+      <th class="num nowrap" style="width:25%">{{ t('Částka', 'Amount') }}</th>
+      {% else %}
       {# Sleva z ceníkové ceny (migrace 2035, volba firmy): tři cenové sloupce místo
          jednoho. Jen když ji má aspoň jeden řádek, jinak tabulka beze změny.
          Kompaktní řádky dávají popisu víc šířky na úkor rezervy číselných sloupců:
@@ -335,6 +340,7 @@
       <th class="num nowrap" style="width:{{ ((compact_items ? 15 : 23) * col_f)|round(2) }}%">{{ t('Celkem', 'Total') }}</th>
       {% endif %}
       {% endif %}
+      {% endif %}
     </tr>
   </thead>
   <tbody>
@@ -342,7 +348,7 @@
     {# Textový řádek (item_kind 'text'): jen popis přes celou šířku tabulky, bez částek. #}
     {% if item.item_kind == 'text' %}
     <tr class="text-row">
-      <td colspan="{{ (supplier.is_vat_payer ? 7 : 5) + (line_discount_columns|default(false) ? 2 : 0) + (show_item_code ? 1 : 0) - (hide_gross ? 1 : 0) }}">{{ item.description|nl2br }}</td>
+      <td colspan="{{ proforma ? (show_item_code ? 3 : 2) : (supplier.is_vat_payer ? 7 : 5) + (line_discount_columns|default(false) ? 2 : 0) + (show_item_code ? 1 : 0) - (hide_gross ? 1 : 0) }}">{{ item.description|nl2br }}</td>
     </tr>
     {% else %}
     <tr{% if item.item_kind == 'discount' %} class="discount-row"{% endif %}>
@@ -384,7 +390,14 @@
             <span style="font-size:85%;color:#666666"> · {% if _tl|length == 2 %}{{ _tl[0]|e|replace({' ': '&nbsp;'})|raw }}:&nbsp;{{ _tl[1] }}{% else %}{{ tracking_line }}{% endif %}</span>
           {%- else -%}<br><span style="font-size:85%;color:#666666">{{ tracking_line }}</span>{%- endif -%}
         {%- endfor -%}
+        {#- Záloha na částku nemá smysluplnou jednotku. Skutečné množství zboží zachovat. -#}
+        {% if proforma and item.item_kind != 'discount' and (item.quantity != 1 or item.stock_item_id|default(null)) %}
+          <span class="nowrap"> · {{ item.quantity|number_format(3, decimal_sep, thousand_sep)|trim('0', 'right')|trim(decimal_sep, 'right') }} {{ item.pdf_unit_label|default(item.unit) }}</span>
+        {%- endif -%}
       </td>
+      {% if proforma %}
+      <td class="num nowrap">{{ item.total_with_vat|number_format(2, decimal_sep, thousand_sep) }}</td>
+      {% else %}
       {% if item.item_kind == 'discount' %}
       <td></td><td></td><td></td>
       {%- if line_discount_columns|default(false) %}<td></td><td></td>{% endif %}
@@ -414,6 +427,7 @@
 {% endif %}
       {% else %}
       <td class="num nowrap">{{ item.total_without_vat|number_format(2, decimal_sep, thousand_sep) }}</td>
+      {% endif %}
       {% endif %}
     </tr>
     {% endif %}
@@ -647,7 +661,7 @@
         <tr class="advance">
           {% if invoice.invoice_type == 'tax_document' %}
           {# Daňový doklad k přijaté platbě — „záloha" je sama přijatá platba. #}
-          <td class="tot-label">{{ t('Uhrazeno přijatou platbou', 'Settled by payment received') }}</td>
+          <td class="tot-label">{{ t('Přijatá platba', 'Payment received') }}</td>
           {% else %}
           <td class="tot-label">{{ t('Odečet zálohy', 'Advance deduction') }}</td>
           {% endif %}
