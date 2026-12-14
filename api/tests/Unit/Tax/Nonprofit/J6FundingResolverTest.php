@@ -146,6 +146,23 @@ final class J6FundingResolverTest extends TestCase
         }
     }
 
+    /**
+     * Výnos s pevným zařazením ve skupině kruhu (zdanitelný 300) do testu nevstupuje a předpoklad kruhu ho nepřepíše:
+     * dar 200, výnos 500, náklad 1 000 hrazený darem → mimo předmět daně (700 < 800), pevný výnos zůstane zdanitelný.
+     */
+    public function testCycleDoesNotOverwriteFixedRevenueOfItsGroup(): void
+    {
+        $this->row('gift-X', 'revenue', 20000, 0, 'gift', 'pending', 'X');
+        $this->row('revenue-X', 'revenue', 50000, 0, 'nonbusiness', 'pending', 'X');
+        $this->row('fixed-X', 'revenue', 30000, 0, 'nonbusiness', 'subject', 'X');
+        $this->row('cost-X', 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', 'X');
+        $this->link('gift-X', 'cost-X', 20000);
+        $out = $this->resolve();
+        self::assertSame(['regime' => 'out_of_scope', 'cost_cents' => 80000], $out['X']);
+        self::assertSame('subject', $out['regimes']['fixed-X']);
+        self::assertSame('out_of_scope', $out['regimes']['gift-X']);
+    }
+
     /** @return array<string,array<string,mixed>> výsledky skupin podle skupiny */
     private function groupResults(): array
     {

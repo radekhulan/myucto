@@ -85,13 +85,13 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
 
     /**
      * Čerpání nad náklad, ke kterému patří, je chybou podkladů se stejným kódem v kruhové závislosti (náklad téže činnosti)
-     * i mimo ni (náklad jiné činnosti), nezávisle na výsledku testu.
+     * i mimo ni (náklad jiné činnosti), nezávisle na výsledku testu (činnost čerpání mimo předmět daně i zdanitelná).
      */
     public function testCapitalReleaseOverCostFailsWithTheSameCodeInsideAndOutsideCycle(): void
     {
-        foreach ([1 => 'téže činnosti', 2 => 'jiné činnosti'] as $activity => $case) {
+        foreach ([[1, 50000, 'téže činnosti'], [2, 50000, 'jiné činnosti'], [2, 500000, 'jiné činnosti, čerpání zdanitelné']] as [$activity, $revenue, $case]) {
             $this->start();
-            $this->source('line:1', 'revenue', 50000, 1, ['title' => 'nonbusiness']);
+            $this->source('line:1', 'revenue', $revenue, 1, ['title' => 'nonbusiness']);
             $this->source('line:6', 'expense', 100000, 1, $this->cost(100000));
             $this->source('line:5', 'expense', 10000, $activity, $this->cost(10000));
             $this->gift('capital', 'prior', 1, 'line:5', 20000);
@@ -120,6 +120,45 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
             self::assertSame($expected, $this->failure(), (string) $activity);
         }
         self::assertSame(['out_of_scope', 0], array_slice($this->outcome(1, 'line:5'), 2));
+    }
+
+    /**
+     * Kruh přes dvě činnosti se smíšenými hranami: dar 200 činnosti 1 hradí náklad 1 000 činnosti 2 a dar 200 činnosti 2
+     * hradí náklad 600 činnosti 1; obě činnosti mají výnos 500. Jediné řešení: činnost 1 předmět daně (náklad testu
+     * 600 − 200), činnost 2 mimo předmět daně (náklad 1 000 bez krácení). Hrana čerpáním modulu fondů dává totéž co
+     * hrana přímým darem, v libovolné kombinaci.
+     */
+    public function testMixedCycleOfCapitalReleaseAndDirectGiftMatchesDirectGifts(): void
+    {
+        $outcomes = [];
+        foreach ([['direct', 'direct'], ['capital', 'direct'], ['direct', 'capital'], ['capital', 'capital']] as [$first, $second]) {
+            $this->start();
+            $this->source('line:1', 'revenue', 50000, 1, ['title' => 'nonbusiness']);
+            $this->source('line:5', 'expense', 60000, 1, $this->cost(60000));
+            $this->source('line:4', 'revenue', 50000, 2, ['title' => 'nonbusiness']);
+            $this->source('line:6', 'expense', 100000, 2, $this->cost(100000));
+            $this->edge($first, 1, 'line:6', 20000, 7, 12);
+            $this->edge($second, 2, 'line:5', 20000, 8, 13);
+            $out = J6CalculatorFactory::legacy()->calculate($this->snapshot, $this->assessment);
+            $groups = array_column($out['activities'], null, 'activity_kind_id');
+            $outcomes[$first . '+' . $second] = [$groups[1]['regime'], $groups[1]['cost_cents'], $groups[2]['regime'], $groups[2]['cost_cents']];
+        }
+        self::assertSame(['subject', 40000, 'out_of_scope', 100000], $outcomes['direct+direct']);
+        foreach ($outcomes as $case => $outcome) self::assertSame($outcomes['direct+direct'], $outcome, $case);
+    }
+
+    /** Dar 200 činnosti `$activity` na náklad `$cost`: přímý dar s vazbou financování, nebo čerpání s přijetím z dřívějšího roku. */
+    private function edge(string $variant, int $activity, string $cost, int $amount, int $line, int $receiptLine): void
+    {
+        $facts = ['claim_exemption' => false, 'asset_purpose' => $variant === 'capital', 'income_treatment' => 'nonbusiness_activity',
+            'income_attribution_evidence' => self::EVIDENCE];
+        if ($variant === 'direct') {
+            $this->source('line:' . $line, 'revenue', $amount, $activity, ['title' => 'gift', 'facts' => $facts]);
+            $this->assessment['funding'][] = ['source_id' => 'line:' . $line, 'cost_id' => $cost, 'amount_cents' => $amount, 'evidence' => self::EVIDENCE];
+            return;
+        }
+        $this->source('line:' . $line, 'revenue', $amount, $activity, ['title' => 'gift', 'facts' => $facts + ['receipt' => ['line_id' => $receiptLine]]],
+            ['fund_release' => ['mode' => 'capital', 'receipt_line_id' => $receiptLine, 'cost_line_id' => (int) substr($cost, 5), 'capital_endowment' => false]]);
     }
 
     private function start(): void
