@@ -1203,6 +1203,34 @@ final class J6WorkspaceReadHttpTest extends TestCase
     }
 
     /**
+     * Čas ověření v kurzoru, který je v budoucnosti (hodiny serveru se vrátily), lhůtu nesplňuje: podklady se ověří znovu.
+     */
+    public function testReceiptOfferRechecksSourcesForACheckTimeInTheFuture(): void
+    {
+        $clock = new \Symfony\Component\Clock\MockClock('2026-12-14 10:00:00');
+        $this->container->set(\Psr\Clock\ClockInterface::class, $clock);
+        $gift = $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
+        $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
+        $draft = $this->open()['draft'];
+        [, $source] = $this->http('GET', $this->base() . '/drafts/' . $draft['id'] . '/source');
+        $releaseId = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $release))[0]['id'];
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/receipt-candidates';
+        $query = ['source_id' => $releaseId, 'title' => 'gift', 'limit' => '1'];
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount*2 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $gift]);
+        $binding = ['actor_id' => $this->actor, 'supplier_id' => $this->supplier, 'period_id' => $this->period, 'object_kind' => 'draft',
+            'object_id' => $draft['id'], 'revision' => $draft['revision_no'], 'kind' => 'receipt_candidates', 'source_input_hash' => $draft['source_input_hash'],
+            'limit' => 1, 'filter' => ['source_id' => $releaseId, 'title' => 'gift', 'facts' => []]];
+        $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
+        $now = $clock->now()->getTimestamp();
+        [$status] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['offset' => 0, 'checked_at' => $now])]);
+        self::assertSame(200, $status, 'Kurzor ověřený teď ověření převezme (kontrola vazby).');
+        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['offset' => 0, 'checked_at' => $now + 60])]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
+    }
+
+    /**
      * Převzaté ověření a jiné čerpání téhož přijetí s rozhodnutím v konceptu, jehož řádek podle dnešního deníku ve snímku
      * chybí: nabídka ho tiše nevynechá (nadhodnotila by zůstatek přijetí), ale ověří podklady znovu. Token z revize před
      * uložením rozhodnutí se nepřevezme.

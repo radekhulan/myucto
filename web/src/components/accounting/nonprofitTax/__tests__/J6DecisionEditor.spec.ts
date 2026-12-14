@@ -429,12 +429,32 @@ describe('J6DecisionEditor fund rows', () => {
     await flushPromises()
     // Návrat výběru v témže otevření převezme ověření podkladů (server otisk nepočítá znovu).
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', {}, null, 'chk-1')
-    expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')).toBe('chk-1')
+    expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')?.token).toBe('chk-1')
     // Nové otevření řádku (nový cíl editoru) token zahodí: další načtení výběru ověřuje znovu.
     await wrapper.setProps({ target: { source_id: 'line:1', payload: { title: 'gift', evidence: 'Synthetic release' },
       view: { row: capitalRelease(), entry: null, activityKind: null, decisionKind: { decision_kind: 'fund_release' } } } } as never)
     await flushPromises()
-    expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')).toBeNull()
+    expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')?.token).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('takes the source check of a first offer still loading when the receipt choice was hidden meanwhile', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    mocks.receiptCandidates.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+      .mockResolvedValue({ rows: [candidate(40)], after: null })
+    const wrapper = renderKind('fund_release', capitalRelease())
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('other_taxable')
+    await flushPromises()
+    expect(field(wrapper, 'receipt-line').exists()).toBe(false)
+    answer({ rows: [candidate(40)], after: null, source_check: 'chk-1' })
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', {}, null, 'chk-1')
     wrapper.unmount()
   })
 

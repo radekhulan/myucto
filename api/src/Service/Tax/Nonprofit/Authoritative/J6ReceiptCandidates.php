@@ -84,7 +84,8 @@ final readonly class J6ReceiptCandidates
         $memo = new GiftElectionReadMemo();
         $page = $memo->run(function () use ($memo, $context, $manifest, $line, $header, $decision, $after, $limit, $draft, $verified): array {
             // Převzaté ověření: řádek editoru i řádky konceptu téhož přijetí, které ve snímku chybí, mohou znamenat změnu deníku
-            // od ověření (ne řádek mimo snímek), proto se podklady ověří znovu (jednou za požadavek).
+            // od ověření (ne řádek mimo snímek), proto se podklady ověří znovu (jednou za požadavek). Rozhodnutí k řádku mimo
+            // snímek aktuální koncept nemá (úprava přijme jen řádky snímku, obnova ostatní maže), takže se to v lhůtě neopakuje.
             $recheck = fn (): mixed => $verified ? null : $memo->once('source_recheck', function () use ($draft): bool {
                 $this->staleness->assertCurrent($draft);
                 return true;

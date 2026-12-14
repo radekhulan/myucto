@@ -196,14 +196,32 @@ describe('J6ReceiptPicker', () => {
 
   it('starts from the source check the editor kept and drops it when the editor does', async () => {
     mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40)], after: null })
-    const wrapper = render({ sourceCheck: 'chk-kept' })
+    const wrapper = render({ sourceCheck: { token: 'chk-kept', pending: null } })
     await flushPromises()
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, 'chk-kept')
-    await wrapper.setProps({ sourceCheck: null })
+    await wrapper.setProps({ sourceCheck: { token: null, pending: null } })
     await wrapper.setProps({ facts: { claim_exemption: true } })
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: true }, null, null)
+  })
+
+  it('waits for the source check of a first offer still loading instead of checking the sources again', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    mocks.receiptCandidates.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+      .mockResolvedValue({ rows: [candidate(40)], after: null })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.setProps({ facts: { claim_exemption: false } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    // Druhé načtení čeká na ověření prvního, nevyšle další požadavek bez tokenu.
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(1)
+    answer({ rows: [candidate(40)], after: null, source_check: 'chk-1' })
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, 'chk-1')
+    expect(options(wrapper).map(option => option.value)).toEqual(['40'])
   })
 
   it('drops the source check once the offer was refused for a draft restore', async () => {

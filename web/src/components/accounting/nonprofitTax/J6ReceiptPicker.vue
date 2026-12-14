@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6ReceiptCandidate, J6ReceiptCandidateFacts, J6ReceiptListing } from '@/api/nonprofitTaxJ6Types'
+import type { J6ReceiptCandidate, J6ReceiptCandidateFacts, J6ReceiptListing, J6ReceiptSourceCheck } from '@/api/nonprofitTaxJ6Types'
 import { apiErrorCode } from '@/api/errors'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
@@ -32,10 +32,10 @@ const props = defineProps<{
   /** Plocha může otevřít obnovu konceptu (zastaralé podklady nabídky přijetí). */
   canRestore?: boolean
   /**
-   * Token ověření podkladů (`source_check`) z dřívějšího zobrazení výběru v témže otevřeném rozhodnutí řádku: editor ho drží
-   * i po skrytí výběru (jiný titul), aby návrat výběru podklady znovu neověřoval. Výběr ho po odpovědi vrací (`update:sourceCheck`).
+   * Ověření podkladů pro otevřené rozhodnutí řádku: editor ho drží i po skrytí výběru (jiný titul), aby návrat výběru ani
+   * souběžné načtení podklady znovu neověřovaly. Bez něj má výběr vlastní (zahodí ho jiný řádek, koncept nebo revize).
    */
-  sourceCheck?: string | null
+  sourceCheck?: J6ReceiptSourceCheck
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]; failed: [error: unknown]
@@ -50,7 +50,6 @@ const emit = defineEmits<{
    * nejde ověřit, dokud se koncept neobnoví.
    */
   'update:listing': [value: J6ReceiptListing]
-  'update:sourceCheck': [value: string | null]
 }>()
 const { t, locale } = useI18n()
 
@@ -71,11 +70,30 @@ const failed = ref<{ cursor: string | null } | null>(null)
 const RESTORE_CODES = ['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_rules_changed'] as const
 const restoreCode = ref<typeof RESTORE_CODES[number] | null>(null)
 const sourceStale = computed(() => restoreCode.value !== null)
-/** Token ověření podkladů z poslední odpovědi pro tento řádek a revizi: nové načtení s jinými fakty ho převezme. */
-const sourceCheck = ref<string | null>(props.sourceCheck ?? null)
-watch(sourceCheck, value => emit('update:sourceCheck', value))
-// Editor token zahodí (nové otevření řádku): výběr ho nepoužije ani při setrvalém zobrazení.
-watch(() => props.sourceCheck, value => { if (value !== undefined) sourceCheck.value = value })
+let ownCheck: J6ReceiptSourceCheck = { token: null, pending: null }
+/**
+ * Stránka nabídky s ověřením podkladů nejvýš jednou: načtení bez tokenu počká na běžící ověření a token uloží každá
+ * odpověď (i zahozená novějším načtením nebo po skrytí výběru), protože patří k témuž ověření. Odmítnutí kvůli obnově
+ * konceptu token zahodí.
+ */
+async function fetchPage(next: string | null) {
+  const check = props.sourceCheck ?? ownCheck
+  if (!check.token && check.pending) await check.pending.catch(() => undefined)
+  const request = nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId,
+    props.title.trim() || undefined, props.facts ?? {}, next, check.token)
+  const verifying = !check.token
+  if (verifying) check.pending = request
+  try {
+    const page = await request
+    if (page.source_check) check.token = page.source_check
+    return page
+  } catch (error) {
+    if (RESTORE_CODES.some(code => code === apiErrorCode(error))) check.token = null
+    throw error
+  } finally {
+    if (verifying && check.pending === request) check.pending = null
+  }
+}
 let ticket = 0
 
 const selected = computed(() => candidates.value.find(row => String(row.line_id) === props.modelValue) ?? null)
@@ -116,9 +134,8 @@ async function load(cursor: string | null) {
     const found: J6ReceiptCandidate[] = []
     // Stránka může přijít prázdná s neprázdným kurzorem (server posoudí omezený počet řádků deníku na volání).
     do {
-      const page = await nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId, props.title.trim() || undefined, props.facts ?? {}, next, sourceCheck.value)
+      const page = await fetchPage(next)
       if (mine !== ticket) return
-      if (page.source_check) sourceCheck.value = page.source_check
       found.push(...page.rows)
       next = page.after !== next ? page.after : null
     } while (next && found.length === 0)
@@ -134,8 +151,6 @@ async function load(cursor: string | null) {
         after.value = null
         loaded.value = false
         restoreCode.value = restore
-        // Klient ví, že koncept je zastaralý: další načtení (jiný titul či fakta) už ověření z tokenu nepřevezme.
-        sourceCheck.value = null
       } else failed.value = { cursor }
       emit('failed', error)
     }
@@ -164,8 +179,8 @@ watch(() => [props.title.trim(), JSON.stringify(props.facts ?? {})], () => {
 })
 watch(() => [props.sourceId, props.draftId, props.draftRevision], (_, previous) => {
   clearTimeout(typing)
-  // Token převzatý při zobrazení výběru platí; jiný řádek, koncept nebo revize ho zahodí.
-  if (previous) sourceCheck.value = null
+  // Ověření převzaté při zobrazení výběru platí; jiný řádek, koncept nebo revize vlastní ověření zahodí.
+  if (previous) ownCheck = { token: null, pending: null }
   reload()
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(typing))

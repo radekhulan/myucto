@@ -210,6 +210,11 @@ export interface J6ReceiptCandidate {
 export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null; source_check?: string | null }
 /** Stav vybraného řádku přijetí v nabídce (J6ReceiptPicker); `stale` = koncept je vůči deníku zastaralý. */
 export type J6ReceiptListing = 'listed' | 'pending' | 'unlisted' | 'stale'
+/**
+ * Ověření podkladů nabídky přijetí pro jedno otevření rozhodnutí řádku (drží editor, sdílí ho výběr přijetí i po skrytí):
+ * `token` = `source_check` serveru, `pending` = běžící načtení bez tokenu, na jehož ověření další načtení počká.
+ */
+export interface J6ReceiptSourceCheck { token: string | null; pending: Promise<unknown> | null }
 /** Fakta rozhodnutí, která nabídka zohlední; chybějící převezme z rozhodnutí přijetí. */
 export interface J6ReceiptCandidateFacts { claim_exemption?: boolean; asset_purpose?: boolean; receipt_regime?: 'subject' | 'out_of_scope' }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */
