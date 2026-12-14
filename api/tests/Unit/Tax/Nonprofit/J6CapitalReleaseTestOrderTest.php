@@ -179,6 +179,22 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
     }
 
     /**
+     * Totéž v kruhu téže činnosti: výnos 850, čerpání 600 a přímý dar 500 na náklad 1 000, další náklad 2 000. Předpoklad
+     * mimo předmět daně: náklad 1 000 se v testu počítá nulou, 1 950 < 2 000 (potvrdí se); ostatní předpoklady vedou ke
+     * sporu → mimo předmět daně a náklad neuznatelný celý. Se záporným nákladem (−100) by kruh neměl řešení.
+     */
+    public function testCostOverdrawnInCycleCountsAsZeroInTest(): void
+    {
+        $this->start();
+        $this->source('line:1', 'revenue', 85000, 1, ['title' => 'nonbusiness']);
+        $this->source('line:6', 'expense', 200000, 1, $this->cost(200000));
+        $this->source('line:5', 'expense', 100000, 1, $this->cost(100000));
+        $this->gift('capital', 'prior', 1, 'line:5', 60000);
+        $this->edge('direct', 1, 'line:5', 50000, 7, 0);
+        self::assertSame(['out_of_scope', 200000, 'out_of_scope', 0], $this->outcome(1, 'line:5'));
+    }
+
+    /**
      * Čerpání s pevným zdanitelným zařazením (příjem zdaňovaný samostatně) náklad nekrátí, kontrola čerpání nad náklad se
      * na ně proto nevztahuje; vztahuje se jen na čerpání, které náklad krátí nebo krátit může (výsledek testu).
      */

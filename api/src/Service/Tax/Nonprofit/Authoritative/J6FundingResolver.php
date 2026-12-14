@@ -193,8 +193,7 @@ final readonly class J6FundingResolver
      * Uznatelná část nákladu `s` v ročním testu: krácení čerpáním modulu fondů `k` ({@see materializeCapital()}, uznatelná
      * část nejvýše náklad bez čerpání jako J6AuthoritativeCalculator::exemptFundedCost) a překryvem vazeb financování `x`.
      * Výpočet po testu (krácení čerpáním v J6AuthoritativeCalculator::applyLateFunded, překryv ve {@see finalRows()}) dává
-     * pro týž režim zdrojů touž částku u nákladu s kladnou částkou (u záporné opravy počítá finalRows překryv z absolutních
-     * hodnot). Čerpání nad náklad odmítne výpočet předem (J6AuthoritativeCalculator), krácení čerpáním proto nemění
+     * pro týž režim zdrojů touž částku. Čerpání nad náklad odmítne výpočet předem (J6AuthoritativeCalculator), krácení čerpáním proto nemění
      * znaménko. Čerpání spolu s překryvem financování ale náklad přesáhnout může: v testu se pak náklad počítá nulou (nesmí
      * činnosti přidat přebytek) a po testu takový stav odmítne J6AuthoritativeCalculator::applyLateFunded, pokud náklad
      * zůstane uznatelný (v kruhu i mimo něj stejně).
