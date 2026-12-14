@@ -98,7 +98,8 @@ export const CODEBOOK_TOOLS = [
     title: 'Číselné řady vydaných dokladů',
     description:
       'Číselné řady, ze kterých jde vydanému dokladu přidělit číslo (`number_series_id` v `create_invoice` '
-      + 'a `update_invoice`), včetně výchozí řady. Řady se liší podle typu dokladu.',
+      + 'a `update_invoice`), včetně výchozí řady. Řady se liší podle typu dokladu. Pro `tax_document` '
+      + 'vrací vlastní řady daňových dokladů k přijaté platbě, bez nich řady faktur.',
     inputSchema: schema({
       type: str('Typ dokladu, výchozí `invoice`.', { enum: ISSUED_TYPES }),
     }),

@@ -329,8 +329,10 @@ automaticky (bankovní párování) nebo na klik (zaškrtávátko v okně Část
 
 - DPH se počítá **shora koeficientem** (§ 37) a platba se rozdělí mezi sazby DPH
   zálohy poměrně podle jejich vah,
-- doklad se čísluje v řadě faktur, do výkazů DPH, KH a Knihy DPH vstupuje
-  v měsíci platby a vystavením je rovnou zaplacený,
+- doklad se čísluje ve vlastní řadě daňových dokladů k přijaté platbě, má-li ji firma
+  v číselníku řad ([§ 95.6.1](95_Multi_supplier.md#9561-ciselnik-rad-vic-rad-pro-jeden-druh-dokladu)),
+  jinak v řadě faktur; do výkazů DPH, KH a Knihy DPH vstupuje v měsíci platby
+  a vystavením je rovnou zaplacený,
 - u **neplátce DPH** a u plnění v **přenesené daňové povinnosti** se nevystavuje
   (u reverse charge se záloha nedaní, daň vzniká až k DUZP plnění).
 

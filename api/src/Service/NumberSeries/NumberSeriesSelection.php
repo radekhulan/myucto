@@ -82,6 +82,13 @@ final class NumberSeriesSelection
         );
         $stmt->execute([$supplierId, $userId, $kind, $registerId]);
         $id = $stmt->fetchColumn();
+        // Bez vlastní výchozí řady druh čerpá ze záložního druhu, tedy i z výchozí řady
+        // uživatele v něm ({@see NumberSeriesAllocator::resolve()}).
+        $fallback = NumberSeriesKinds::fallbackKind($kind);
+        if ($id === false && $fallback !== null && $this->allocator->resolveOwn($supplierId, $kind, $registerId) === null) {
+            $stmt->execute([$supplierId, $userId, $fallback, $registerId]);
+            $id = $stmt->fetchColumn();
+        }
         if ($id === false) {
             return null;
         }

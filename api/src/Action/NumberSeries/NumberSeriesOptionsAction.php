@@ -17,7 +17,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * Výběr řady v editoru dokladu a výchozí řada uživatele. Routy leží pod modulem dokladu,
  * takže je hlídá právo modulu (číst řady smí ten, kdo smí doklad založit):
  *
- *   GET /api/invoices/number-series?type=invoice|proforma|credit_note
+ *   GET /api/invoices/number-series?type=invoice|proforma|credit_note|tax_document
  *   GET /api/purchase-invoices/number-series
  *   GET /api/accounting/cash-documents/number-series?doc_type=in|out&register_id=
  *   GET /api/accounting/internal-documents/number-series

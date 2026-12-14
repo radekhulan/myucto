@@ -64,6 +64,13 @@ final class InvoiceSeriesCompletenessService
     /** Vydané doklady dle FR3 — proforma není daňový doklad, do auditu číselné řady nepatří. */
     private const SCANNED_TYPES = ['invoice', 'credit_note'];
 
+    /**
+     * Druhy nových řad číselníku, které hlásí tahle služba ({@see buildNativeReports()}).
+     * Daňový doklad k přijaté platbě má s vlastní řadou samostatný řádek; bez ní jeho
+     * čísla leží v řadě faktur ({@see VarsymbolGenerator::documentTypesInSeries()}).
+     */
+    public const NATIVE_KINDS = ['invoice', 'credit_note', 'payment_tax_document'];
+
     /** Strop výčtu chybějících čísel v jednom období; `missing_total` zůstává přesné. */
     private const MAX_LISTED_MISSING = 500;
 
@@ -144,7 +151,7 @@ final class InvoiceSeriesCompletenessService
             return [];
         }
         $reports = [];
-        foreach (self::SCANNED_TYPES as $type) {
+        foreach (self::NATIVE_KINDS as $type) {
             foreach ($this->numberSeries->listForKind($supplierId, $type) as $row) {
                 if ($row['storage'] !== 'native') {
                     continue;

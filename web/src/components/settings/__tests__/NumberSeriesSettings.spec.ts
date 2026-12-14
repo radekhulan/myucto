@@ -1,11 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const m = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), setDefault: vi.fn(), remove: vi.fn() }))
+const m = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), setDefault: vi.fn(), remove: vi.fn(), setUserDefault: vi.fn() }))
 
 vi.mock('@/api/numberSeries', () => ({
-  SELECTABLE_KINDS: ['invoice'],
-  numberSeriesApi: { list: m.list, update: m.update, setDefault: m.setDefault, remove: m.remove, completeness: vi.fn() },
+  SELECTABLE_KINDS: ['invoice', 'payment_tax_document'],
+  KIND_DEFAULT_TEMPLATES: { payment_tax_document: { template: 'DD{YYYY}{MM}{CC}', period: 'month' } },
+  numberSeriesApi: {
+    list: m.list, create: m.create, update: m.update, setDefault: m.setDefault, remove: m.remove,
+    setUserDefault: m.setUserDefault, completeness: vi.fn(),
+  },
 }))
 vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: () => Promise.resolve([]) } }))
 vi.mock('vue-i18n', () => ({
@@ -110,5 +114,58 @@ describe('NumberSeriesSettings', () => {
     expect(input.value).toBe('{PREFIX}{YY}{CCCC}')
     expect(input.getAttribute('aria-invalid')).toBe('false')
     expect(save.disabled).toBe(false)
+  })
+
+  it('nová řada daňových dokladů k přijaté platbě převezme tvar DD{YYYY}{MM}{CC} a měsíční období', async () => {
+    m.create.mockResolvedValue(series({ doc_kind: 'payment_tax_document' }))
+    const wrapper = await mountSettings([series()])
+    ;(wrapper.vm as any).openCreate()
+    await flushPromises()
+    const kind = document.body.querySelector('select') as HTMLSelectElement
+    expect(Array.from(kind.options).map(o => o.value)).toContain('payment_tax_document')
+    expect(document.body.querySelector('[data-test="ddkp-hint"]')).toBeNull()
+
+    kind.value = 'payment_tax_document'
+    kind.dispatchEvent(new Event('change'))
+    await flushPromises()
+    const input = document.body.querySelector('[data-test="series-template"]') as HTMLInputElement
+    expect(input.value).toBe('DD{YYYY}{MM}{CC}')
+    expect(document.body.querySelector('[data-test="ddkp-hint"]')?.textContent).toContain('number_series.payment_tax_document_hint')
+
+    ;(document.body.querySelector('[data-test="series-save"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({
+      doc_kind: 'payment_tax_document', template: 'DD{YYYY}{MM}{CC}', period: 'month',
+    }))
+    wrapper.unmount()
+  })
+
+  it('vlastní tvar čísla změna druhu nepřepíše', async () => {
+    const wrapper = await mountSettings([series()])
+    ;(wrapper.vm as any).openCreate()
+    await flushPromises()
+    const input = document.body.querySelector('[data-test="series-template"]') as HTMLInputElement
+    input.value = 'X{YY}{CCC}'
+    input.dispatchEvent(new Event('input'))
+    const kind = document.body.querySelector('select') as HTMLSelectElement
+    kind.value = 'payment_tax_document'
+    kind.dispatchEvent(new Event('change'))
+    await flushPromises()
+    expect(input.value).toBe('X{YY}{CCC}')
+    wrapper.unmount()
+  })
+
+  it('moje výchozí řada daňových dokladů k platbě jde přes řady vydaných dokladů typu tax_document', async () => {
+    m.setUserDefault.mockResolvedValue({})
+    const wrapper = await mountSettings([series({ id: 9, doc_kind: 'payment_tax_document', name: 'DDKP' })])
+    await wrapper.get('[data-test="series-table"] button[aria-haspopup="menu"]').trigger('click')
+    await flushPromises()
+    const mine = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(item => item.textContent?.trim() === 'number_series.action_user_default')
+    expect(mine).toBeDefined()
+    mine?.click()
+    await flushPromises()
+    expect(m.setUserDefault).toHaveBeenCalledWith({ module: 'invoices', type: 'tax_document' }, 9)
+    wrapper.unmount()
   })
 })

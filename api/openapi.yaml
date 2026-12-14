@@ -6045,11 +6045,15 @@ paths:
         Řady z číselníku, ze kterých jde vybrat při zakládání dokladu, a výchozí řada
         (výchozí řada uživatele, pokladny nebo druhu). `multiple = false` znamená jedinou
         řadu, editor pak výběr neukazuje. Ukončené řady se nenabízejí.
+
+        `type=tax_document` (daňový doklad k přijaté platbě) vrací řady druhu
+        `payment_tax_document`, má-li firma jeho výchozí řadu. Bez ní se tyto doklady číslují
+        řadou faktur a odpověď je stejná jako pro `type=invoice` (`kind = invoice`).
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - in: query
           name: type
-          schema: { type: string, enum: [invoice, proforma, credit_note], default: invoice }
+          schema: { type: string, enum: [invoice, proforma, credit_note, tax_document], default: invoice }
       responses:
         '200':
           description: OK
@@ -6070,14 +6074,16 @@ paths:
         výchozí konfigurace`, takže náhled odpovídá skutečnosti jen tehdy, když
         se předá i `client_id` a `revenue_category_id` rozpracované faktury.
         Zjednodušený daňový doklad (`simplified=1`) má přednost vlastní řada
-        firmy (`simplified_number_format`), je-li nastavená.
+        firmy (`simplified_number_format`), je-li nastavená. Daňový doklad k přijaté
+        platbě (`type=tax_document`) dostane číslo z výchozí řady druhu
+        `payment_tax_document`, má-li ji firma, jinak z řady faktur.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - in: query
           name: type
           schema:
             type: string
-            enum: [invoice, proforma, credit_note]
+            enum: [invoice, proforma, credit_note, tax_document]
             default: invoice
         - in: query
           name: simplified
@@ -51794,7 +51800,7 @@ components:
       type: object
       required: [kind, multiple, default_id, series]
       properties:
-        kind: { type: string, enum: [invoice, proforma, credit_note, purchase, cash_in, cash_out, manual] }
+        kind: { type: string, enum: [invoice, proforma, credit_note, payment_tax_document, purchase, cash_in, cash_out, manual], description: "Druh řad v odpovědi. `payment_tax_document` = vydané daňové doklady k přijaté platbě; bez jejich výchozí řady se vrací `invoice`." }
         multiple: { type: boolean, description: Druh má víc řad na výběr }
         default_id: { type: [integer, "null"], description: Řada předvybraná pro nový doklad }
         user_default_id:
@@ -58441,7 +58447,7 @@ components:
       type: object
       required: [types, client_id, revenue_category_id, period, template_by_type, buckets]
       properties:
-        types: { type: array, items: { type: string, enum: [invoice, credit_note] } }
+        types: { type: array, items: { type: string, enum: [invoice, credit_note, simplified, payment_tax_document] }, description: "`payment_tax_document` = vlastní řada daňových dokladů k přijaté platbě z číselníku (vždy s `number_series_id`)." }
         inferred: { type: boolean, description: "Přítomno a true, pokud byla řada rozpoznána z čísel importovaných dokladů mimo současné šablony." }
         client_id: { type: integer }
         client_name: { type: [string, "null"] }

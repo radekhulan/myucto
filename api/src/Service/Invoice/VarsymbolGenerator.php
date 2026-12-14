@@ -71,7 +71,9 @@ final class VarsymbolGenerator
      * žádná dodatečná konfigurace, žádné kolize čísel.
      *
      * Daňový doklad k přijaté platbě, penalizační faktura (úrok z prodlení) a platební
-     * či splátkový kalendář (§ 31/31a ZDPH). Normalizace je na JEDNOM místě záměrně:
+     * či splátkový kalendář (§ 31/31a ZDPH). Daňový doklad k přijaté platbě dostane číslo
+     * z vlastní řady číselníku (druh `payment_tax_document`), má-li ji firma; sem padá
+     * jen bez ní ({@see self::nativeSeriesFor()}). Normalizace je na JEDNOM místě záměrně:
      * dřív ji každá metoda dělala po svém a `releaseIfLatest()` s 'penalty' tiše
      * nevracela číslo do řady, ze které ho `next()` vzal.
      */
@@ -218,6 +220,8 @@ final class VarsymbolGenerator
     /**
      * Nativní řada pro doklad, nebo null. Zjednodušený doklad bez výslovné volby zůstává
      * ve vlastní řadě firmy, má-li ji (`simplified_number_format`), jinak jde s fakturami.
+     * Daňový doklad k přijaté platbě jde výchozí řadou svého druhu, bez ní řadou faktur
+     * ({@see NumberSeriesAllocator::resolve()}), takže firma bez vlastní řady čísluje beze změny.
      *
      * @param array<string,mixed> $invoice
      * @return array<string,mixed>|null
