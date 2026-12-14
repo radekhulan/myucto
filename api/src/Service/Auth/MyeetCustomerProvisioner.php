@@ -29,28 +29,25 @@ final class MyeetCustomerProvisioner
         private readonly SeatPolicy $seats,
     ) {}
 
-    public function canRegister(string $email, string $ico, ?ExternalIdentity $identity, bool $saleManaged = false): bool
+    public function canRegister(string $email, string $ico, ?ExternalIdentity $identity, ?int $verifiedUserId = null): bool
     {
-        return $this->registrationConflict($email, $ico, $identity, $saleManaged) === null;
+        return $this->registrationConflict($email, $ico, $identity, $verifiedUserId) === null;
     }
 
-    /** @return 'company'|'account'|'subscription'|'capacity'|null */
-    public function registrationConflict(string $email, string $ico, ?ExternalIdentity $identity, bool $saleManaged = false): ?string
+    /** @return 'company'|'account'|'capacity'|null */
+    public function registrationConflict(string $email, string $ico, ?ExternalIdentity $identity, ?int $verifiedUserId = null): ?string
     {
         if ($this->companyExists($ico)) {
             return 'company';
         }
-        $account = $this->account($email, $identity);
+        $account = $this->account($email, $identity, $verifiedUserId);
         if ($account === false) {
             return 'account';
-        }
-        if ($saleManaged && $account !== null && $this->hasSubscription($account)) {
-            return 'subscription';
         }
         return $this->hasCapacity($account) ? null : 'capacity';
     }
 
-    public function provision(array $order, ?ExternalIdentity $identity, bool $saleManaged = false): ?array
+    public function provision(array $order, ?ExternalIdentity $identity, bool $saleManaged = false, ?int $verifiedUserId = null): ?array
     {
         $hash = hash('sha256', json_encode($order, JSON_THROW_ON_ERROR));
         $id = $order['order_id'];
@@ -59,7 +56,7 @@ final class MyeetCustomerProvisioner
         $email = $order['email'];
         $pdo = $this->db->pdo();
 
-        return $this->capacity->mutateSeats(function () use ($pdo, $id, $payment, $hash, $email, $company, $identity, $saleManaged): ?array {
+        return $this->capacity->mutateSeats(function () use ($pdo, $id, $payment, $hash, $email, $company, $identity, $saleManaged, $verifiedUserId): ?array {
             $stmt = $pdo->prepare('SELECT * FROM myeet_checkouts WHERE order_id = ? FOR UPDATE');
             $stmt->execute([$id]);
             if ($existing = $stmt->fetch(\PDO::FETCH_ASSOC)) {
@@ -69,9 +66,8 @@ final class MyeetCustomerProvisioner
                 return $existing;
             }
 
-            $account = $this->account($email, $identity);
-            if ($account === false || $this->companyExists($company['ico'])
-                || ($saleManaged && $account !== null && $this->hasSubscription($account))) {
+            $account = $this->account($email, $identity, $verifiedUserId);
+            if ($account === false || $this->companyExists($company['ico'])) {
                 return null;
             }
 
@@ -147,19 +143,20 @@ final class MyeetCustomerProvisioner
             ->execute([$invoiceId, $orderId]);
     }
 
-    private function account(string $email, ?ExternalIdentity $identity): int|false|null
+    private function account(string $email, ?ExternalIdentity $identity, ?int $verifiedUserId): int|false|null
     {
         $linked = $identity !== null ? $this->identities->findBySubject($identity) : null;
+        $verifiedUserId ??= $linked === null ? null : (int) $linked['user_id'];
         $stmt = $this->db->pdo()->prepare(
             'SELECT u.id, u.is_active, r.is_active AS role_active, r.role_type FROM users u JOIN roles r ON r.id = u.role_id WHERE u.email = ?'
         );
         $stmt->execute([$email]);
         $account = $stmt->fetch(\PDO::FETCH_ASSOC);
         if ($account === false) {
-            return $linked === null ? null : false;
+            return $verifiedUserId === null ? null : false;
         }
         if (!$account['is_active'] || !$account['role_active'] || $account['role_type'] !== 'staff'
-            || (int) ($linked['user_id'] ?? 0) !== (int) $account['id']) {
+            || $verifiedUserId !== (int) $account['id']) {
             return false;
         }
         return (int) $account['id'];
@@ -183,13 +180,6 @@ final class MyeetCustomerProvisioner
         }
         $seats = $this->seats->countActiveSeats();
         return $state->withActiveUsers($seats)->seatCountBlockReason($seats + 1) === null;
-    }
-
-    private function hasSubscription(int $userId): bool
-    {
-        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM myeet_checkouts WHERE user_id = ? AND sale_managed = 1 LIMIT 1');
-        $stmt->execute([$userId]);
-        return $stmt->fetchColumn() !== false;
     }
 
     private function companyExists(string $ico): bool

@@ -34,6 +34,7 @@ přílohy k produktu).
 | jednou při zavádění | Založit karty a naskladnit počáteční stav | `Sklad → Skladové karty`; `Sklad → Příjemky a výdejky`, **Import počátečních zásob**; [§ 37.4.3](#3743-pocatecni-stav-zasob) |
 | jednou při přechodu z jiného programu | Převzít historii skladových dokladů | `Sklad → Příjemky a výdejky`, **Import historie skladu**; [§ 37.4.4](#3744-prevzeti-historie-skladu-z-jineho-programu) |
 | při každém dodání zboží | Naskladnit příjemkou nebo z přijaté faktury | `Sklad → Příjemky a výdejky`, nebo detail přijaté faktury; [§ 37.4](#374-krok-za-krokem-naskladnit-zbozi) |
+| při dodávce s tabulkou od dodavatele | Načíst příjemku ze souboru CSV nebo XLSX a založit nové karty | `Sklad → Příjemky a výdejky`, **Příjemka ze souboru**; [§ 37.4.5](#3745-prijem-dodavky-ze-souboru) |
 | při každém prodeji | Vydat zboží fakturou nebo ruční výdejkou | editor faktury, nebo `Sklad → Příjemky a výdejky`; [§ 37.5](#375-krok-za-krokem-vydat-zbozi) |
 | průběžně | Zkontrolovat, co doobjednat, a objednat | `Sklad → Objednávky`, tlačítko **Doplnění zásob**; [§ 37.7](#377-krok-za-krokem-objednat-u-dodavatele) |
 | při expedici | Vychystat a odeslat zásilku | `Sklad → Vychystání a expedice`; [§ 37.8](#378-krok-za-krokem-vychystat-a-expedovat) |
@@ -341,6 +342,90 @@ tlačítkem **Vrátit import**; do té doby nový import nespustíte.
 > [!NOTE]
 > Sestava **Prodeje** vychází z řádků faktur, ne ze skladových dokladů. Převzatá
 > historie se v ní proto neobjeví.
+
+### 37.4.5 Příjem dodávky ze souboru
+
+Dodavatel často posílá k dodávce tabulku (CSV nebo XLSX), kde je na každém řádku
+jedna varianta zboží: EAN, množství, měrná jednotka, nákupní cena, prodejní cena
+bez DPH, sazba DPH, kód a název výrobce, název, velikost, barva nebo materiál.
+Z takové tabulky vznikne jedním importem **jeden koncept příjemky**: řádky se
+známým EAN se napárují na existující karty, pro nové EAN se karty založí.
+
+1. Otevřete `Sklad → Příjemky a výdejky` a klikněte na **Příjemka ze souboru**.
+   Řádky můžete načíst i do už rozpracované ručně založené příjemky: v editoru
+   konceptu příjemky klikněte na **Načíst ze souboru**, řádky se přidají na konec.
+   Neuložené úpravy konceptu se předtím uloží. Do příjemky z přijaté faktury nebo
+   z objednávky řádky ze souboru připojit nejdou.
+2. V kroku **Soubor** zvolte sklad, datum příjemky a volitelně dodavatele
+   a nahrajte soubor.
+3. V kroku **Mapování** přiřaďte sloupcům souboru pole příjemky. Povinné jsou
+   **EAN**, **Množství** a **Nákupní cena za jednotku** (v Kč bez DPH). Aplikace
+   sama navrhne mapování podle názvů sloupců v češtině i angličtině. Velikost,
+   barvu a další vlastnosti varianty přiřaďte **parametrům karty**. Mapování si
+   můžete uložit jako **profil** a u dodavatele ho označit jako výchozí. Příště
+   se po výběru dodavatele použije samo.
+4. Zvolte, co se má při potvrzení stát navíc: zakládat chybějící výrobce
+   a hodnoty parametrů, doplnit prázdné údaje na existujících kartách,
+   zapamatovat kód dodavatele nebo uložit nákupní cenu do nabídky dodavatele.
+5. Klikněte na **Zobrazit náhled**. V záložkách **Vše**, **Spárované**,
+   **Nové karty** a **Chyby** uvidíte, co se stane s každým řádkem. U chyby je
+   napsáno, jak ji opravit (opravit soubor, změnit mapování, založit hodnotu
+   v číselníku). Po opravě vytvořte náhled znovu.
+6. Klikněte na **Vytvořit koncept příjemky** (u rozpracované příjemky
+   **Připojit do konceptu**). Otevře se koncept příjemky.
+7. Příjemku zkontrolujte a **zaúčtujte**. Do té doby se stav zásob nemění.
+
+**Jak poznáte, že je hotovo:** koncept příjemky má všechny řádky ze souboru,
+nové karty najdete v seznamu skladových karet a po zaúčtování zásoba vzrostla.
+
+**Co import vytvoří a co ne**
+
+- **Nová karta** dostane kód (SKU) z namapovaného sloupce, jinak EAN. Název je
+  u nového EAN povinný. Převezme měrnou jednotku (výchozí `ks`), prodejní cenu
+  bez DPH, sazbu DPH, výrobce a hodnoty parametrů. Sazba DPH musí k datu
+  příjemky platit a výrobce nesmí být v číselníku archivovaný, jinak náhled
+  řádek označí jako chybu.
+- **Seskupení podle modelu.** Když namapujete sloupec **Kód výrobce (model)**,
+  nové karty se stejným kódem modelu se založí jako varianty jednoho
+  **hlavního produktu**. Pokud hlavní produkt s tímto kódem ještě neexistuje,
+  import ho založí (název převezme z první karty modelu). Varianty se rozliší
+  výběrovými parametry s jednou hodnotou, které máte v mapování (např.
+  velikost nebo barva). Každá varianta proto musí mít jejich hodnotu vyplněnou.
+  Náhled ukáže, které hlavní produkty se založí, a u nové karty označí model.
+  Archivovaný hlavní produkt import nepoužije, náhled řádek označí jako chybu.
+- **Existující karta** se nemění. Volba **Doplnit prázdné údaje** doplní jen EAN,
+  sazbu DPH, výrobce, poznámku a prodejní cenu, které na kartě chybějí. Parametry
+  existující karty import nemění.
+- **Opakovaný EAN** v souboru se sloučí do jednoho řádku. Množství se sečte
+  a cena se spočítá jako vážený průměr zaokrouhlený na 6 desetinných míst, hodnota
+  řádku se proto může od součtu řádků souboru lišit o haléře. Náhled to označí
+  upozorněním. Stejný EAN v různých jednotkách se nesčítá, náhled ho označí jako
+  chybu a jednotku je potřeba v souboru sjednotit.
+- **Ocenění** řádku příjemky je nákupní cena ze souboru. Jiná měrná jednotka než
+  na kartě se přepočte podle převodu jednotek karty. Množství musí odpovídat počtu
+  desetinných míst jednotky (např. celé kusy). Nulovou nákupní cenu náhled ukáže
+  jako upozornění.
+- U karet se **šaržemi nebo sériovými čísly** náhled upozorní, že je před
+  zaúčtováním musíte doplnit v konceptu.
+- Řádky se párují podle kódu dodavatele a EAN. EAN, který má víc karet, je chyba;
+  vyberte správnou kartu a duplicitní EAN na druhé kartě opravte. Když kód
+  dodavatele vede na kartu s jiným EAN, je to také chyba: opravte EAN v souboru,
+  nebo kód dodavatele na kartě. Prázdný EAN se na kartu doplní, jen když ho nemá
+  jiná karta.
+- Potvrzení je bezpečné zopakovat: stejný náhled vytvoří příjemku jen jednou.
+  Pokud se mezitím změnily karty nebo číselníky, aplikace požádá o nový náhled.
+  Když stejná data zrovna upravuje někdo jiný, akci za chvíli zopakujte.
+
+> [!TIP]
+> V XLSX mějte sloupec EAN naformátovaný jako text. Číselný formát ho u dlouhých
+> kódů zkrátí na vědecký zápis (`8,59E+12`) a import takový řádek odmítne.
+
+> [!NOTE]
+> Příjem ze souboru vyžaduje oprávnění k zápisu skladových dokladů. Zakládání
+> karet potřebuje navíc zápis skladových karet a zakládání výrobců a hodnot
+> parametrů zápis e-shopu. Bez nich náhled označí dotčené řádky jako chyby.
+> Stejný import umí přes MCP server nástroje `preview_stock_receipt_import`
+> a `confirm_stock_receipt_import` ([§ 105.8.9](105_MCP_server.md#10589-e-shop-a-sklad)).
 
 ## 37.5 Krok za krokem: vydat zboží
 

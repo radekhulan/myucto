@@ -32,6 +32,25 @@ final class RequestAuthorization
     }
 
     /**
+     * Příjem dodávky ze souboru smí zakládat a doplňovat skladové karty a nabídky dodavatele
+     * jen tomu, kdo smí karty upravovat i na kartě; samotné právo zápisu skladových dokladů
+     * na to nestačí.
+     */
+    public static function canWriteCardsByReceiptImport(Request $request): bool
+    {
+        return self::allows($request, 'stock.items.write', AccessLevel::WRITE);
+    }
+
+    /**
+     * Příjem dodávky ze souboru smí zakládat výrobce a hodnoty parametrů jen s právem
+     * zápisu číselníků e-shopu, stejně jako jejich správa v e-shopu.
+     */
+    public static function canWriteCodebooksByReceiptImport(Request $request): bool
+    {
+        return self::allows($request, 'eshop.write', AccessLevel::WRITE);
+    }
+
+    /**
      * Odhad do konce roku (čísla náhledu DPPO) přibalený k exportu výkazu po účtech: stejné
      * právo jako samostatná route odhadu (`reports`), export sám chce jen `accounting`.
      */

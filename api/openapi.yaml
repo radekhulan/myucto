@@ -30916,6 +30916,158 @@ paths:
         '200': { description: Aktualizovaný stav, content: { application/json: { schema: { $ref: '#/components/schemas/CatalogJob' } } } }
         '409': { description: Operace není dostupná v aktuálním stavu }
 
+  /api/v1/stock/receipt-import/sources:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Stock]
+      summary: Nahraje CSV nebo XLSX dodávky pro příjem ze souboru
+      description: Jen pro přihlášenou relaci. API token a MCP posílají řádky přímo do náhledu (`rows`).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary } }
+      responses:
+        '201': { description: Uložený zdroj importu, content: { application/json: { schema: { type: object } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/sources/{id}/sample:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      tags: [Stock]
+      summary: Vrátí hlavičku, vzorek řádků a návrh mapování sloupců
+      parameters:
+      - { in: query, name: encoding, schema: { type: string, enum: [UTF-8, Windows-1250, ISO-8859-2] } }
+      - { in: query, name: delimiter, schema: { type: string } }
+      - { in: query, name: sheet, schema: { type: integer, minimum: 0 } }
+      - { in: query, name: vendor_id, schema: { type: integer, minimum: 1 }, description: Dodavatel, jehož výchozí profil se nabídne }
+      responses:
+        '200': { description: Vzorek souboru, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportSample' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/profiles:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Seznam mapovacích profilů příjmu ze souboru
+      responses:
+        '200':
+          description: Profily firmy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportProfile' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Stock]
+      summary: Uloží nový mapovací profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockReceiptImportProfileInput' }
+      responses:
+        '201': { description: Uložený profil, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportProfile' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'Profil se stejným názvem už existuje (profile_name_taken), nebo souběžný požadavek (concurrent_request)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/profiles/{id}:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+    put:
+      tags: [Stock]
+      summary: Upraví mapovací profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/StockReceiptImportProfileInput'
+              - type: object
+                required: [version]
+                properties:
+                  version: { type: integer, minimum: 1, description: Verze načteného profilu (optimistický zámek) }
+      responses:
+        '200': { description: Uložený profil, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportProfile' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Název je obsazený nebo profil mezitím upravil někdo jiný (profile_name_taken, profile_version_conflict, concurrent_request)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Stock]
+      summary: Smaže mapovací profil
+      responses:
+        '200':
+          description: Profil smazán
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/stock/receipt-import/preview:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Stock]
+      summary: Náhled příjmu dodávky ze souboru nebo z řádků JSON
+      description: >-
+        Spáruje řádky s kartami podle kódu dodavatele a EAN, sloučí opakované EAN (množství se sečte,
+        cena je vážený průměr) a vrátí, co se při potvrzení vytvoří. Nic nezapisuje kromě tokenu náhledu
+        platného 24 hodin. Pošlete buď `source_id` s `config`, nebo `rows`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockReceiptImportPreviewRequest' }
+      responses:
+        '200': { description: Náhled s tokenem pro potvrzení, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportPreview' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Doklad k doplnění není ručně založený koncept příjemky (document_not_draft_receipt, document_not_manual), nebo souběžný požadavek (concurrent_request)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/confirm:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Stock]
+      summary: Potvrdí náhled a vytvoří nebo doplní koncept příjemky
+      description: >-
+        V jedné transakci založí nové karty (případně výrobce a hodnoty parametrů) a vytvoří koncept
+        příjemky, nebo řádky přidá do existujícího konceptu. Doklad se nezaúčtuje a sklad se nemění.
+        Opakované potvrzení stejného tokenu vrátí původní výsledek (`already_applied: true`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '200': { description: Výsledek potvrzení, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportConfirmResult' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Náhled vypršel, obsahuje chyby nebo se data mezitím změnila (preview_expired, preview_has_errors, preview_stale), nebo souběžný požadavek nad stejnými daty (concurrent_request, zkuste znovu)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/stock/history-import:
     parameters:
     - $ref: '#/components/parameters/SupplierIdHeader'
@@ -55312,6 +55464,198 @@ components:
                 Vlastní stav na skladě napříč sklady. Karta bez jediného pohybu
                 nemá řádek ve `stock_levels` a vrací `0`, ne prázdno.
             updated_at: { type: string }
+    StockReceiptImportConfig:
+      type: object
+      description: Mapování sloupců souboru dodávky na pole příjmu.
+      properties:
+        mapping:
+          type: object
+          description: Pole příjmu => název sloupce. Povinné jsou ean, quantity a purchase_price.
+          properties:
+            ean: { type: string }
+            quantity: { type: string }
+            unit: { type: string }
+            purchase_price: { type: string, description: Nákupní cena za MJ v Kč bez DPH }
+            sale_price: { type: string, description: Prodejní cena za MJ v Kč bez DPH }
+            vat_rate: { type: string, description: Sazba DPH v procentech }
+            model_code: { type: string }
+            manufacturer_name: { type: string }
+            name: { type: string }
+            sku: { type: string, description: Kód nové karty; bez mapování se použije EAN }
+            vendor_sku: { type: string }
+            note: { type: string }
+          additionalProperties: false
+        attributes:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [attribute_id, header]
+            properties:
+              attribute_id: { type: integer, minimum: 1 }
+              header: { type: string }
+        reader:
+          type: object
+          properties:
+            encoding: { type: string, enum: [UTF-8, Windows-1250, ISO-8859-2] }
+            delimiter: { type: string }
+            sheet: { type: integer, minimum: 0 }
+        options: { $ref: '#/components/schemas/StockReceiptImportOptions' }
+    StockReceiptImportOptions:
+      type: object
+      properties:
+        create_missing_manufacturers: { type: boolean, default: false }
+        create_missing_attribute_options: { type: boolean, default: false }
+        fill_empty_card_fields: { type: boolean, default: false, description: Doplní u spárovaných karet jen prázdné údaje }
+        remember_vendor_sku: { type: boolean, default: false }
+        update_vendor_offers: { type: boolean, default: false, description: Uloží nákupní cenu jako nabídku dodavatele }
+    StockReceiptImportProfileInput:
+      type: object
+      required: [name, config]
+      properties:
+        name: { type: string, maxLength: 120 }
+        vendor_id: { type: [integer, 'null'], minimum: 1 }
+        is_vendor_default: { type: boolean, default: false }
+        config: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+    StockReceiptImportProfile:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        vendor_id: { type: [integer, 'null'] }
+        vendor_name: { type: [string, 'null'] }
+        is_vendor_default: { type: boolean }
+        version: { type: integer }
+        config: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+        updated_at: { type: string }
+    StockReceiptImportSample:
+      type: object
+      properties:
+        source: { type: object }
+        header: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: array, items: { type: string } } }
+        fields: { type: array, items: { type: string } }
+        required: { type: array, items: { type: string } }
+        attributes: { type: array, items: { type: object } }
+        suggestion: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+        vendor_profile:
+          oneOf:
+          - $ref: '#/components/schemas/StockReceiptImportProfile'
+          - type: 'null'
+    StockReceiptImportPreviewRequest:
+      type: object
+      properties:
+        source_id: { type: integer, minimum: 1, description: Nahraný soubor (jen relace); vylučuje se s rows }
+        config: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+        rows:
+          type: array
+          maxItems: 5000
+          description: Řádky dodávky jako objekty s klíči polí příjmu (ean, quantity, purchase_price, ...); attribute_values = {attribute_id => hodnota}
+          items:
+            type: object
+            required: [ean, quantity, purchase_price]
+            properties:
+              ean: { type: string }
+              quantity: { type: [number, string] }
+              unit: { type: string }
+              purchase_price: { type: [number, string] }
+              sale_price: { type: [number, string] }
+              vat_rate: { type: [number, string] }
+              model_code: { type: string }
+              manufacturer_name: { type: string }
+              name: { type: string }
+              sku: { type: string }
+              vendor_sku: { type: string }
+              note: { type: string }
+              attribute_values: { type: object, additionalProperties: { type: string } }
+        options: { $ref: '#/components/schemas/StockReceiptImportOptions' }
+        warehouse_id: { type: integer, minimum: 1, description: Povinné, pokud se nedoplňuje existující koncept }
+        doc_date: { type: string, format: date }
+        vendor_id: { type: integer, minimum: 1 }
+        document_id: { type: integer, minimum: 1, description: Koncept příjemky, do kterého se řádky přidají }
+        description: { type: string, maxLength: 255 }
+    StockReceiptImportIssue:
+      type: object
+      properties:
+        code: { type: string, description: Kód chyby nebo upozornění (např. ean_ambiguous, vat_rate_unknown, duplicate_ean_merged) }
+        message: { type: string }
+        params: { type: object }
+    StockReceiptImportLine:
+      type: object
+      properties:
+        line_no: { type: integer }
+        source_rows: { type: array, items: { type: integer } }
+        status: { type: string, enum: [matched, new, error] }
+        ean: { type: string }
+        name: { type: [string, 'null'] }
+        quantity: { type: string }
+        unit: { type: string }
+        unit_cost: { type: string }
+        value: { type: string }
+        sale_price: { type: [string, 'null'] }
+        vat_rate: { type: [string, 'null'] }
+        vat_rate_id: { type: [integer, 'null'] }
+        model_code: { type: [string, 'null'], description: Kód modelu; nové karty se stejným kódem se seskupí jako varianty jednoho hlavního produktu }
+        model_create: { type: boolean, description: Hlavní produkt modelu se při potvrzení založí }
+        manufacturer_name: { type: [string, 'null'] }
+        manufacturer_id: { type: [integer, 'null'] }
+        manufacturer_create: { type: boolean }
+        sku: { type: [string, 'null'] }
+        vendor_sku: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        attribute_values: { type: array, items: { type: object } }
+        stock_item:
+          type: [object, 'null']
+          properties:
+            id: { type: integer }
+            sku: { type: string }
+            name: { type: string }
+            unit: { type: string }
+        match_source: { type: [string, 'null'] }
+        card_fill: { type: object, description: Údaje, které se doplní na spárovanou kartu }
+        errors: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportIssue' } }
+        warnings: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportIssue' } }
+    StockReceiptImportPreview:
+      type: object
+      properties:
+        token: { type: string }
+        expires_in_hours: { type: integer }
+        source: { type: [object, 'null'] }
+        header: { type: object }
+        lines: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportLine' } }
+        counts:
+          type: object
+          properties:
+            all: { type: integer }
+            matched: { type: integer }
+            new: { type: integer }
+            error: { type: integer }
+            warning: { type: integer }
+        total_value: { type: string }
+        manufacturers_to_create: { type: array, items: { type: string } }
+        attribute_options_to_create: { type: array, items: { type: object } }
+        masters_to_create: { type: array, items: { type: string }, description: Kódy modelů, pro které se založí hlavní produkt }
+        options: { $ref: '#/components/schemas/StockReceiptImportOptions' }
+        can_confirm: { type: boolean }
+    StockReceiptImportConfirmResult:
+      type: object
+      properties:
+        document: { $ref: '#/components/schemas/StockDocument' }
+        already_applied: { type: boolean }
+        appended: { type: boolean, description: Řádky se přidaly do existujícího konceptu }
+        line_count: { type: integer }
+        created_items: { type: array, items: { type: object } }
+        created_manufacturers: { type: array, items: { type: object } }
+        created_masters:
+          type: array
+          description: Nově založené hlavní produkty (modely) s variantami z příjemky
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              model_code: { type: string }
+              name: { type: [string, 'null'] }
+        filled_items: { type: array, items: { type: object } }
     StockVendorOfferImportReport:
       type: object
       required: [ok, dry_run, created, updated, skipped, failed, rows]
@@ -72707,6 +73051,7 @@ components:
           - sku
           - id
           - external_id
+          - ean
         source_key:
           anyOf:
           - type: string
@@ -72719,6 +73064,7 @@ components:
           - upsert
         mapping:
           type: object
+          description: Klíč je pole importu (např. sku, ean, vat_rate, manufacturer_name, model_code) nebo parametr karty ve tvaru attr:<attribute_id>, hodnota je název sloupce souboru.
           additionalProperties:
             type: string
         blank:
@@ -72726,6 +73072,23 @@ components:
           enum:
           - preserve
           - clear
+        create_missing_manufacturers:
+          type: boolean
+          description: Neznámého výrobce z pole manufacturer_name založit, jinak je řádek chybný.
+        create_missing_attribute_options:
+          type: boolean
+          description: Chybějící volbu výběrového parametru založit, jinak je řádek chybný.
+        variant_attributes:
+          type: array
+          description: Parametry, které tvoří osy hlavního produktu nově založeného podle model_code.
+          items:
+            type: integer
+        vat_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          description: Datum, ke kterému se páruje sazba DPH z pole vat_rate; bez něj dnešek.
         operations:
           type: object
           additionalProperties:

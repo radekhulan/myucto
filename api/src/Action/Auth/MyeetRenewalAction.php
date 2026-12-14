@@ -16,7 +16,12 @@ final class MyeetRenewalAction
     public function __invoke(Request $request, Response $response): Response
     {
         $response = $response->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
-        $order = $this->renewal->order($request);
+        $body = (array) $request->getParsedBody();
+        $supplierId = $body['supplier_id'] ?? null;
+        if (array_key_exists('supplier_id', $body) && (!is_int($supplierId) || $supplierId <= 0)) {
+            return Json::error($response, 'myeet_renewal_invalid', 'Vyberte firmu k obnovení předplatného.', 422);
+        }
+        $order = $this->renewal->order($request, $supplierId === null ? null : [$supplierId]);
         if ($order === null) {
             return Json::error($response, 'myeet_renewal_unavailable', 'Obnova předplatného není pro tento účet dostupná.', 404);
         }

@@ -12,7 +12,7 @@ import AiNotConfiguredNotice from '@/components/purchase/AiNotConfiguredNotice.v
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { canUsePurchaseAiExtraction } from '@/security/purchaseAiExtraction'
-import { ICONS, btnFilled, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import ExtractionReviewModal from '@/components/purchase/ExtractionReviewModal.vue'
 import PdfPageSplitDialog from '@/components/purchase/PdfPageSplitDialog.vue'
 import PdfSplitResults from '@/components/purchase/PdfSplitResults.vue'
@@ -101,12 +101,22 @@ const captureCrop = usePhotoCropQueue(files => {
  * {@link useAiFiles} a tudy nechodí.
  */
 function acceptAiFiles(files: File[]) {
+  spreadsheetPicked.value = files.some(isSpreadsheet)
+  files = files.filter(f => !isSpreadsheet(f))
   if (!canStartExtraction.value || aiBusy.value || files.length === 0) return
   crop.start(files)
 }
 
+/** Tabulka dodávky (CSV/XLSX) patří do příjmu dodávky ze souboru ve skladu, ne do AI vytěžení. */
+const spreadsheetPicked = ref(false)
+function isSpreadsheet(file: File): boolean {
+  return /\.(csv|xlsx|xls)$/i.test(file.name)
+}
+
 // Přijme 1..N souborů z file-pickeru i drag&drop: 1 = single-file flow, více = dávka.
 function useAiFiles(files: File[]) {
+  if (files.some(isSpreadsheet)) spreadsheetPicked.value = true
+  files = files.filter(f => !isSpreadsheet(f))
   if (!canStartExtraction.value || aiBusy.value || files.length === 0) return
   const pdfs = files.filter(f =>
     f.type === 'application/pdf' || f.type.startsWith('image/') ||
@@ -498,6 +508,17 @@ watch(() => suppliers.currentSupplierId, () => {
       <p class="text-xs text-neutral-500 mb-4">{{ t('integrations.ai.extract_hint') }}</p>
 
       <div class="space-y-3">
+        <div v-if="spreadsheetPicked" data-test="ai-spreadsheet-hint" class="rounded-md border border-primary-500/30 bg-primary-50 px-4 py-3 text-sm text-primary-700 space-y-2">
+          <p class="font-medium">{{ t('integrations.ai.spreadsheet_title') }}</p>
+          <p>{{ t('integrations.ai.spreadsheet_body') }}</p>
+          <div v-if="auth.canWrite('stock.documents.write')" class="flex flex-wrap gap-2">
+            <RouterLink to="/stock/documents?receipt_import=1" :class="btnOutline('primary')" class="whitespace-nowrap">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+              {{ t('integrations.ai.spreadsheet_action') }}
+            </RouterLink>
+          </div>
+          <p v-else class="text-xs text-neutral-600">{{ t('integrations.ai.spreadsheet_no_stock') }}</p>
+        </div>
         <div v-if="!quotaExhausted" class="flex flex-wrap gap-2 justify-end">
           <!-- Z „Vyfotit“ jde fotka už ořezaná, do ořezu podruhé nemá chodit. -->
           <CapturePhotoButton :disabled="aiBusy" @captured="(f: File) => useAiFiles([f])" />

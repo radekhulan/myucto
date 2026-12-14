@@ -266,10 +266,17 @@ export interface MeResponse extends AuthSessionContract {
   /** Je na instalaci zapnutý automatický export do Pohody e-mailem účetní? */
   scheduled_pohoda_export_enabled?: boolean
   myeet_company_blocked?: boolean
-  myeet_renewal_available?: boolean
+  myeet_renewal_companies?: MyeetRenewalCompany[]
   payroll_module_available?: boolean
   stock_module_available?: boolean
   cross_supplier_copy_available?: boolean
+}
+
+export interface MyeetRenewalCompany {
+  id: number
+  name: string
+  ic: string
+  expired: boolean
 }
 
 export interface DomainLoginStart {
@@ -539,7 +546,7 @@ export const authApi = {
     return r.data
   }),
 
-  renewMyeetSubscription: () => api.post<{ data: { url: string } }>('/auth/myeet/renew').then(r => r.data.data.url),
+  renewMyeetSubscription: (supplierId: number) => api.post<{ data: { url: string } }>('/auth/myeet/renew', { supplier_id: supplierId }).then(r => r.data.data.url),
 
   changePassword: (current: string, next: string) =>
     api.post('/auth/change-password', {

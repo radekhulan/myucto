@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { authApi, type User, type SetupStatus, type SessionState, type DomainContext } from '@/api/auth'
+import { authApi, type User, type SetupStatus, type SessionState, type DomainContext, type MyeetRenewalCompany } from '@/api/auth'
 import type { LicenseSummary } from '@/api/license'
 import { setCsrfToken, setDomainSupplierLock } from '@/api/client'
 import { domainLoginRequestContext, setDomainLoginCanonicalOrigin } from '@/security/domainLoginContext'
@@ -36,7 +36,7 @@ export const useAuthStore = defineStore('auth', () => {
   const saveAndPostEnabled = ref(false)
   const scheduledPohodaExportEnabled = ref(false)
   const myeetCompanyBlocked = ref(false)
-  const myeetRenewalAvailable = ref(false)
+  const myeetRenewalCompanies = ref<MyeetRenewalCompany[]>([])
   const profilePayrollModuleDisabled = ref(false)
   const stockModuleDisabled = ref(false)
   const crossSupplierCopyDisabled = ref(false)
@@ -194,7 +194,7 @@ export const useAuthStore = defineStore('auth', () => {
       saveAndPostEnabled.value = data.save_and_post_enabled === true
       scheduledPohodaExportEnabled.value = data.scheduled_pohoda_export_enabled === true
       myeetCompanyBlocked.value = data.myeet_company_blocked === true
-      myeetRenewalAvailable.value = data.myeet_renewal_available === true
+      myeetRenewalCompanies.value = data.myeet_renewal_companies ?? []
       profilePayrollModuleDisabled.value = data.payroll_module_available === false
       stockModuleDisabled.value = data.stock_module_available === false
       crossSupplierCopyDisabled.value = data.cross_supplier_copy_available === false
@@ -237,7 +237,7 @@ export const useAuthStore = defineStore('auth', () => {
       setMfaPolicy(false, [])
       license.value = null
       myeetCompanyBlocked.value = false
-      myeetRenewalAvailable.value = false
+      myeetRenewalCompanies.value = []
       lockedSession.value = null
       profileHydrated.value = false
       useSupplierStore().setAvailable([], 0, domainContext.value?.locked === true)
@@ -301,7 +301,7 @@ export const useAuthStore = defineStore('auth', () => {
     profileHydrated.value = false
     license.value = null
     myeetCompanyBlocked.value = false
-    myeetRenewalAvailable.value = false
+    myeetRenewalCompanies.value = []
     clearPermissions()
     useSupplierStore().setAvailable([], 0, domainContext.value?.locked === true)
   }
@@ -366,7 +366,7 @@ export const useAuthStore = defineStore('auth', () => {
     saveAndPostEnabled,
     scheduledPohodaExportEnabled,
     myeetCompanyBlocked,
-    myeetRenewalAvailable,
+    myeetRenewalCompanies,
     lockedSession,
     profileHydrated,
     domainContext,

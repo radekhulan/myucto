@@ -13,7 +13,7 @@ export interface CatalogImportSource {
 }
 
 export interface CatalogImportConfig {
-  identity: 'sku' | 'id' | 'external_id'
+  identity: 'sku' | 'id' | 'external_id' | 'ean'
   source_key: string | null
   mode: 'create' | 'update' | 'upsert'
   mapping: Record<string, string>
@@ -24,6 +24,31 @@ export interface CatalogImportConfig {
     delimiter: ';' | ',' | '\t' | '|'
     sheet: number
   }
+  /** Neznámého výrobce z pole manufacturer_name založit. Starší uložené profily ho nemají. */
+  create_missing_manufacturers?: boolean
+  /** Chybějící volbu výběrového parametru (sloupec attr:<id>) založit. */
+  create_missing_attribute_options?: boolean
+  /** Parametry tvořící osy hlavního produktu, který se založí podle kódu modelu. */
+  variant_attributes?: number[]
+  vat_date?: string | null
+}
+
+/** Podrobnosti chyby řádku pro odkaz v náhledu (které karty, výrobce, parametr). */
+export interface CatalogImportErrorDetails {
+  ean?: string
+  items?: Array<{ id: number; sku: string; name: string }>
+  manufacturer_name?: string
+  manufacturer_id?: number
+  attribute_id?: number
+  attribute_name?: string
+  value?: string
+  vat_rate?: string | null
+  date?: string
+  code?: string
+  valid_from?: string | null
+  valid_to?: string | null
+  model_code?: string
+  master_id?: number
 }
 
 export interface CatalogImportProfile {
@@ -65,7 +90,11 @@ export interface CatalogImportItem {
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
   error_code: string | null
-  input?: { raw?: string[]; media?: Array<{ index: number; url_hash: string }> | { index: number; url_hash: string } }
+  input?: {
+    raw?: string[]
+    media?: Array<{ index: number; url_hash: string }> | { index: number; url_hash: string }
+    error_details?: CatalogImportErrorDetails
+  }
 }
 
 export interface CatalogImportItems {

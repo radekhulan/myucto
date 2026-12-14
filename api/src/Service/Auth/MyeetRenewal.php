@@ -26,30 +26,42 @@ final class MyeetRenewal
     /** @param list<int> $supplierIds @return array{order_id: string, user_id: int, supplier_id: int, sandbox: bool}|null */
     public function order(Request $request, ?array $supplierIds = null): ?array
     {
+        $orders = $this->orders($request, $supplierIds);
+        return count($orders) === 1 ? reset($orders) : null;
+    }
+
+    /** @param list<int>|null $supplierIds @return array<int, array{order_id: string, user_id: int, supplier_id: int, sandbox: bool}> */
+    public function orders(Request $request, ?array $supplierIds = null): array
+    {
         $userId = (int) ($request->getAttribute(AuthMiddleware::ATTR_USER, [])['id'] ?? 0);
         if (!$this->available($request) || $userId <= 0) {
-            return null;
+            return [];
         }
-        $supplierIds ??= $this->memberships->allowedSupplierIds($userId);
+        $allowedIds = $this->memberships->allowedSupplierIds($userId);
+        $supplierIds = $supplierIds === null ? $allowedIds : array_values(array_intersect($supplierIds, $allowedIds));
         // Obnovit jde zablokovanou firmu i firmu v ochranné lhůtě jen pro čtení.
         $supplierIds = $this->access->renewableMyeetSupplierIds($request, $supplierIds);
         if ($supplierIds === []) {
-            return null;
+            return [];
         }
         $marks = implode(',', array_fill(0, count($supplierIds), '?'));
         $stmt = $this->db->pdo()->prepare(
             "SELECT order_id, supplier_id FROM myeet_checkouts
                WHERE user_id = ? AND supplier_id IN ($marks) AND sale_managed = 1
-               ORDER BY created_at DESC, order_id DESC LIMIT 1"
+               ORDER BY created_at DESC, order_id DESC"
         );
         $stmt->execute([$userId, ...$supplierIds]);
-        $order = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $order === false ? null : [
-            'order_id' => $order['order_id'],
-            'user_id' => $userId,
-            'supplier_id' => (int) $order['supplier_id'],
-            'sandbox' => $this->config->get('myeet.sandbox', true),
-        ];
+        $orders = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $order) {
+            $supplierId = (int) $order['supplier_id'];
+            $orders[$supplierId] ??= [
+                'order_id' => $order['order_id'],
+                'user_id' => $userId,
+                'supplier_id' => $supplierId,
+                'sandbox' => $this->config->get('myeet.sandbox', true),
+            ];
+        }
+        return $orders;
     }
 
     private function available(Request $request): bool
