@@ -196,10 +196,10 @@ describe('J6ReceiptPicker', () => {
 
   it('starts from the source check the editor kept and drops it when the editor does', async () => {
     mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40)], after: null })
-    const wrapper = render({ sourceCheck: { token: 'chk-kept', tokenAt: Date.now(), pending: null, refused: null } })
+    const wrapper = render({ sourceCheck: { token: 'chk-kept', pending: null, refused: null } })
     await flushPromises()
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, 'chk-kept')
-    await wrapper.setProps({ sourceCheck: { token: null, tokenAt: 0, pending: null, refused: null } })
+    await wrapper.setProps({ sourceCheck: { token: null, pending: null, refused: null } })
     await wrapper.setProps({ facts: { claim_exemption: true } })
     await new Promise(resolve => setTimeout(resolve, 450))
     await flushPromises()
@@ -222,45 +222,6 @@ describe('J6ReceiptPicker', () => {
     expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, 'chk-1')
     expect(options(wrapper).map(option => option.value)).toEqual(['40'])
-  })
-
-  it('treats a source check older than the server window as none and lets parallel reloads wait for the new check', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
-    let answer: (value: unknown) => void = () => undefined
-    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1' })
-      .mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
-      .mockResolvedValue({ rows: [candidate(40)], after: null })
-    const wrapper = render()
-    await flushPromises()
-    now.mockReturnValue(1_000_000 + 121_000)
-    await wrapper.setProps({ facts: { claim_exemption: false } })
-    await new Promise(resolve => setTimeout(resolve, 450))
-    await wrapper.setProps({ facts: { claim_exemption: true } })
-    await new Promise(resolve => setTimeout(resolve, 450))
-    await flushPromises()
-    // Propadlý token se neposílá a druhé načtení čeká na nové ověření.
-    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, null)
-    answer({ rows: [candidate(40)], after: null, source_check: 'chk-2' })
-    await flushPromises()
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: true }, null, 'chk-2')
-    now.mockRestore()
-  })
-
-  it('counts the window of a carried-over source check from the check itself, not from the last response', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
-    // Odpověď s převzatým ověřením starým 100 s.
-    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1', source_check_age: 100 })
-      .mockResolvedValue({ rows: [candidate(40)], after: null })
-    const wrapper = render()
-    await flushPromises()
-    now.mockReturnValue(1_000_000 + 15_000)
-    await wrapper.setProps({ facts: { claim_exemption: false } })
-    await new Promise(resolve => setTimeout(resolve, 450))
-    await flushPromises()
-    // 115 s od ověření: token už ověření nenese, načtení ověřuje znovu.
-    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, null)
-    now.mockRestore()
   })
 
   it('reads the next page by its cursor alone, without the source check token', async () => {

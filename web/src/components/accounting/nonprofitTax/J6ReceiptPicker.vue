@@ -70,9 +70,7 @@ const failed = ref<{ cursor: string | null } | null>(null)
 const RESTORE_CODES = ['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_rules_changed'] as const
 const restoreCode = ref<typeof RESTORE_CODES[number] | null>(null)
 const sourceStale = computed(() => restoreCode.value !== null)
-/** Lhůta ověření podkladů serveru (120 s) s rezervou na zpoždění odpovědi. */
-const RECEIPT_SOURCE_CHECK_TTL_MS = 110_000
-let ownCheck: J6ReceiptSourceCheck = { token: null, tokenAt: 0, pending: null, refused: null }
+let ownCheck: J6ReceiptSourceCheck = { token: null, pending: null, refused: null }
 /**
  * Stránka nabídky s ověřením podkladů nejvýš jednou: načtení bez tokenu počká na běžící ověření a token uloží každá
  * odpověď (i zahozená novějším načtením nebo po skrytí výběru), protože patří k témuž ověření. Odmítnutí kvůli obnově
@@ -80,9 +78,6 @@ let ownCheck: J6ReceiptSourceCheck = { token: null, tokenAt: 0, pending: null, r
  */
 async function fetchPage(next: string | null) {
   const check = props.sourceCheck ?? ownCheck
-  // Token starší než lhůta serveru (J6ReceiptCandidates::SOURCE_CHECK_TTL, s rezervou) už ověření nenese: načtení po ní
-  // ověřuje a souběžná načtení na něj počkají jako na první ověření.
-  if (check.token && Date.now() - check.tokenAt >= RECEIPT_SOURCE_CHECK_TTL_MS) check.token = null
   // Po neúspěchu běžícího ověření pokračuje jen první čekající, ostatní počkají na jeho ověření.
   while (!check.token && !check.refused && check.pending) await check.pending.catch(() => undefined)
   // Koncept odmítnutý kvůli obnově zůstává zastaralý až do obnovy (nové revize): další ověření by jen znovu počítalo otisk.
@@ -94,10 +89,7 @@ async function fetchPage(next: string | null) {
   if (verifying) check.pending = request
   try {
     const page = await request
-    if (page.source_check) {
-      check.token = page.source_check
-      check.tokenAt = Date.now() - (page.source_check_age ?? 0) * 1000
-    }
+    if (page.source_check) check.token = page.source_check
     return page
   } catch (error) {
     if (RESTORE_CODES.some(code => code === apiErrorCode(error))) {
@@ -195,7 +187,7 @@ watch(() => [props.title.trim(), JSON.stringify(props.facts ?? {})], () => {
 watch(() => [props.sourceId, props.draftId, props.draftRevision], (_, previous) => {
   clearTimeout(typing)
   // Ověření převzaté při zobrazení výběru platí; jiný řádek, koncept nebo revize vlastní ověření zahodí.
-  if (previous) ownCheck = { token: null, tokenAt: 0, pending: null, refused: null }
+  if (previous) ownCheck = { token: null, pending: null, refused: null }
   reload()
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(typing))

@@ -70,9 +70,9 @@ const receiptListing = ref<J6ReceiptListing>('listed')
  * výběru přijetí při jiném titulu i souběžná načtení, takže otevření rozhodnutí řádku stojí nejvýš jeden otisk podkladů
  * v lhůtě serveru.
  */
-const receiptSourceCheck = shallowRef<J6ReceiptSourceCheck>({ token: null, tokenAt: 0, pending: null, refused: null })
+const receiptSourceCheck = shallowRef<J6ReceiptSourceCheck>({ token: null, pending: null, refused: null })
 // Nový cíl (otevření řádku), jiný koncept nebo revize; nový objekt konceptu se stejnou revizí ověření nezahodí.
-watch([() => props.target, () => props.draft.id, () => props.draft.revision_no], () => { receiptSourceCheck.value = { token: null, tokenAt: 0, pending: null, refused: null } })
+watch([() => props.target, () => props.draft.id, () => props.draft.revision_no], () => { receiptSourceCheck.value = { token: null, pending: null, refused: null } })
 /**
  * Výsledek ročního testu činnosti (`facts.receipt.regime`, úzký VPP): u neosvobozeného daru mimo majetek v roce přijetí,
  * u storna zúčtování daru na majetek v roce stornovaného zúčtování. Prázdné = neuvedeno: přijetí ve stejném posouzení

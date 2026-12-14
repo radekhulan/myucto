@@ -1120,13 +1120,10 @@ final class J6WorkspaceReadHttpTest extends TestCase
             'limit' => 1, 'filter' => ['source_id' => $releaseId, 'title' => 'gift', 'facts' => []]];
         $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
         $now = $this->container->get(\Psr\Clock\ClockInterface::class)->now()->getTimestamp();
-        $check = ['absent' => [], 'at' => $now];
-        [$status, $page] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['check' => $check, 'offset' => 0])]);
+        [$status, $page] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['checked_at' => $now, 'offset' => 0])]);
         self::assertSame([200, ['SYN-FOND-A']], [$status, array_column($page['rows'] ?? [], 'document_no')], 'Vazba kurzoru v testu odpovídá trase.');
-        foreach ([0, -1, 'x', ['after_ordinal' => 0], ['check' => $check, 'offset' => -1], ['offset' => 0], ['check' => null, 'offset' => 0],
-            ['check' => $check, 'offset' => '0'], ['check' => $check, 'extra' => 1, 'offset' => 0], ['check' => ['at' => $now], 'offset' => 0],
-            ['check' => ['absent' => [0], 'at' => $now], 'offset' => 0], ['check' => ['absent' => ['1'], 'at' => $now], 'offset' => 0],
-            ['check' => ['absent' => array_fill(0, J6ReceiptCandidates::SOURCE_CHECK_ABSENT_MAX + 1, 1), 'at' => $now], 'offset' => 0]] as $position) {
+        foreach ([0, -1, 'x', ['after_ordinal' => 0], ['checked_at' => $now, 'offset' => -1], ['offset' => 0], ['checked_at' => null, 'offset' => 0],
+            ['checked_at' => $now, 'offset' => '0'], ['checked_at' => $now, 'extra' => 1, 'offset' => 0]] as $position) {
             [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, $position)]);
             self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], 'Neplatná pozice: ' . json_encode($position));
         }
@@ -1206,30 +1203,6 @@ final class J6WorkspaceReadHttpTest extends TestCase
     }
 
     /**
-     * Kurzor i token nabídky s plným seznamem řádků mimo snímek (id řádků do PHP_INT_MAX, nejdelší titul a všechna fakta)
-     * se vejdou do query pod 8192 znaků i se zbytkem parametrů (J6HttpCursor a IIS maxQueryString).
-     */
-    public function testReceiptOfferCursorWithTheLargestSourceCheckFitsTheQueryLimit(): void
-    {
-        $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
-        $title = str_repeat('a', 64);
-        $facts = ['asset_purpose' => true, 'claim_exemption' => false, 'receipt' => ['regime' => 'out_of_scope']];
-        $binding = ['actor_id' => PHP_INT_MAX, 'supplier_id' => PHP_INT_MAX, 'period_id' => PHP_INT_MAX, 'object_kind' => 'draft',
-            'object_id' => PHP_INT_MAX, 'revision' => PHP_INT_MAX, 'kind' => 'receipt_candidates', 'source_input_hash' => str_repeat('f', 64),
-            'limit' => 100, 'filter' => ['source_id' => 'line:' . PHP_INT_MAX, 'title' => $title, 'facts' => $facts]];
-        $check = ['absent' => range(PHP_INT_MAX - J6ReceiptCandidates::SOURCE_CHECK_ABSENT_MAX + 1, PHP_INT_MAX), 'at' => PHP_INT_MAX];
-        self::assertCount(J6ReceiptCandidates::SOURCE_CHECK_ABSENT_MAX, $check['absent']);
-        $after = $cursors->encode($binding, ['check' => $check, 'offset' => PHP_INT_MAX]);
-        $token = $cursors->encode(['kind' => 'receipt_source_check', 'source_id' => 'line:' . PHP_INT_MAX] + array_diff_key($binding, ['filter' => true, 'limit' => true, 'kind' => true]), $check);
-        // Klient posílá buď kurzor další stránky, nebo token nového načtení (J6ReceiptPicker), ne obojí.
-        $base = ['source_id' => 'line:' . PHP_INT_MAX, 'title' => $title, 'claim_exemption' => 'false', 'asset_purpose' => 'true',
-            'receipt_regime' => 'out_of_scope', 'limit' => '100'];
-        self::assertLessThan(8192, strlen(http_build_query($base + ['after' => $after])), 'Query nabídky s kurzorem.');
-        self::assertLessThan(8192, strlen(http_build_query($base + ['source_check' => $token])), 'Query nabídky s tokenem ověření.');
-        self::assertLessThanOrEqual(8192, strlen($after), 'J6HttpCursor přijme kurzor nejvýš 8192 znaků.');
-    }
-
-    /**
      * Čas ověření v kurzoru, který je v budoucnosti (hodiny serveru se vrátily), lhůtu nesplňuje: podklady se ověří znovu.
      */
     public function testReceiptOfferRechecksSourcesForACheckTimeInTheFuture(): void
@@ -1251,14 +1224,14 @@ final class J6WorkspaceReadHttpTest extends TestCase
             'limit' => 1, 'filter' => ['source_id' => $releaseId, 'title' => 'gift', 'facts' => []]];
         $cursors = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor::class);
         $now = $clock->now()->getTimestamp();
-        [$status] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['check' => ['absent' => [], 'at' => $now], 'offset' => 0])]);
+        [$status] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['checked_at' => $now, 'offset' => 0])]);
         self::assertSame(200, $status, 'Kurzor ověřený teď ověření převezme (kontrola vazby).');
-        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['check' => ['absent' => [], 'at' => $now + 60], 'offset' => 0])]);
+        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $cursors->encode($binding, ['checked_at' => $now + 60, 'offset' => 0])]);
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
     }
 
     /**
-     * Počet otisků podkladů (R10): první načtení s rozhodnutím k řádku mimo snímek jeden, další stránka i nové načtení
+     * Počet otisků podkladů (R10): první načtení jeden, další stránka i nové načtení
      * s tokenem v lhůtě žádný, po lhůtě znovu jeden. Továrna otisku je obalená počítadlem (volání deleguje skutečné).
      */
     public function testReceiptOfferComputesTheSourceFingerprintOncePerCheckWindow(): void
@@ -1284,76 +1257,18 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $draft = $this->open()['draft'];
         [, $source] = $this->http('GET', $this->base() . '/drafts/' . $draft['id'] . '/source');
         $releaseId = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $release))[0]['id'];
-        // Rozhodnutí k nezaúčtovanému debetu fondu: řádek ve snímku chybí i nad aktuálními podklady.
-        $this->pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,description) VALUES(?,?,'2026-03-05','SYN-KONCEPT','manual','Syntetický nezaúčtovaný zápis')")
-            ->execute([$this->supplier, $this->period]);
-        $unposted = (int) $this->pdo->lastInsertId();
-        $this->pdo->prepare("INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES(?,?,1,?,'debit','10.00')")
-            ->execute([$this->supplier, $unposted, $this->accounts['911']]);
-        $this->pdo->prepare('INSERT INTO nonprofit_tax_draft_decisions(supplier_id,draft_id,source_id,payload_json,record_hash) VALUES(?,?,?,?,?)')
-            ->execute([$this->supplier, $draft['id'], 'line:' . (int) $this->pdo->lastInsertId(), json_encode(['title' => 'review', 'evidence' => 'Syntetické']), str_repeat('0', 64)]);
         $path = $this->base() . '/drafts/' . $draft['id'] . '/receipt-candidates';
         $query = ['source_id' => $releaseId, 'title' => 'gift', 'limit' => '1'];
         $fingerprints = 0;
         [$status, $first] = $this->http('GET', $path, query: $query);
-        self::assertSame([200, 1, 0], [$status, $fingerprints, $first['source_check_age']], 'První načtení: jeden otisk, i když řádek s rozhodnutím ve snímku chybí.');
+        self::assertSame([200, 1], [$status, $fingerprints], 'První načtení: jeden otisk.');
         $clock->sleep(30);
         [$status, $second] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
-        [$status2, $reload] = $this->http('GET', $path, query: ['source_id' => $releaseId, 'claim_exemption' => 'false', 'source_check' => $first['source_check']]);
+        [$status2] = $this->http('GET', $path, query: ['source_id' => $releaseId, 'claim_exemption' => 'false', 'source_check' => $first['source_check']]);
         self::assertSame([200, 200, 1], [$status, $status2, $fingerprints], 'Další stránka a nové načtení s tokenem v lhůtě otisk nepočítají.');
-        self::assertSame(30, $reload['source_check_age'], 'Převzaté ověření hlásí stáří od ověření, ne od posledního požadavku.');
         $clock->sleep(J6ReceiptCandidates::SOURCE_CHECK_TTL + 1);
         [$status] = $this->http('GET', $path, query: $query + ['after' => $second['after'] ?? $first['after']]);
         self::assertSame([200, 2], [$status, $fingerprints], 'Po lhůtě jeden otisk znovu.');
-    }
-
-    /**
-     * Řádek s rozhodnutím, který ve snímku chybí i nad aktuálními podklady (rozhodnutí k nezaúčtovanému debetu fondu):
-     * opakované ověření ho zapíše do ověření jako řádek mimo snímek, takže v lhůtě další ověření nespustí (jinak by každý
-     * požadavek počítal otisk podkladů). Řádek, který chybí nově, ověří znovu.
-     */
-    public function testReceiptOfferRemembersRowsAbsentFromCurrentSources(): void
-    {
-        $clock = new \Symfony\Component\Clock\MockClock('2026-12-14 10:00:00');
-        $this->container->set(\Psr\Clock\ClockInterface::class, $clock);
-        $gift = $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
-        $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
-        $this->entry('2026-02-04', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-C', 'Syntetický dar na fond C');
-        $this->fundReleaseAccount();
-        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
-        $other = $this->entry('2026-03-03', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT-2', 'Syntetické druhé zúčtování');
-        $draft = $this->open()['draft'];
-        $draftPath = $this->base() . '/drafts/' . $draft['id'];
-        [, $source] = $this->http('GET', $draftPath . '/source');
-        $rowOf = static fn (int $entry): string => array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $entry))[0]['id'];
-        $path = $draftPath . '/receipt-candidates';
-        $query = ['source_id' => $rowOf($release), 'title' => 'gift', 'limit' => '1'];
-        $decide = function (string $sourceId) use ($draft): void {
-            $this->pdo->prepare('INSERT INTO nonprofit_tax_draft_decisions(supplier_id,draft_id,source_id,payload_json,record_hash) VALUES(?,?,?,?,?)')
-                ->execute([$this->supplier, $draft['id'], $sourceId, json_encode(['title' => 'review', 'evidence' => 'Syntetické']), str_repeat('0', 64)]);
-        };
-        [$status, $first] = $this->http('GET', $path, query: $query);
-        self::assertSame(200, $status, json_encode($first));
-        // Nezaúčtovaný debet fondu podklady nemění; rozhodnutí k němu ve snímku řádek nemá.
-        $this->pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,description) VALUES(?,?,'2026-03-05','SYN-KONCEPT','manual','Syntetický nezaúčtovaný zápis')")
-            ->execute([$this->supplier, $this->period]);
-        $unposted = (int) $this->pdo->lastInsertId();
-        $this->pdo->prepare("INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES(?,?,1,?,'debit','10.00')")
-            ->execute([$this->supplier, $unposted, $this->accounts['911']]);
-        $decide('line:' . (int) $this->pdo->lastInsertId());
-        $clock->sleep(30);
-        [$status, $second] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
-        self::assertSame(200, $status, 'Opakované ověření aktuálního konceptu projde. ' . json_encode($second));
-        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount*2 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $gift]);
-        [$status, $third] = $this->http('GET', $path, query: $query + ['after' => $second['after']]);
-        self::assertSame(200, $status, 'Řádek ověřeně mimo snímek další ověření v lhůtě nespustí. ' . json_encode($third));
-        [$status, $body] = $this->http('GET', $path, query: $query + ['source_check' => $second['source_check']]);
-        self::assertSame(200, $status, 'Token nese řádky mimo snímek stejně jako kurzor. ' . json_encode($body));
-        // Nově chybějící řádek s rozhodnutím (zúčtování posunuté za konec snímku) ověří znovu.
-        $decide($rowOf($other));
-        $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-12-31' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $other]);
-        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $second['after']]);
-        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
     }
 
     /**
