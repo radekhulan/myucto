@@ -291,7 +291,7 @@ Menu: `Prodej → Vydané faktury`.
 |---|---|
 | ☐ | Políčko pro hromadnou akci |
 | Číslo | Variabilní symbol, například `2605001` (formát YYMMNNN) |
-| Typ | 🟦 Faktura / 🟨 Zálohová / 🟥 Dobropis / ⚫ Storno / 🧾 Daňový doklad k platbě |
+| Typ | 🟦 Faktura / Zjednodušený daňový doklad / 🟨 Zálohová / 🟥 Dobropis / ⚫ Storno / 🧾 Daňový doklad k platbě |
 | Klient | Jméno klienta (klikatelné) |
 | Vystaveno | Datum vystavení |
 | Splatnost | Datum splatnosti, červeně pokud je po dni splatnosti a faktura není zaplacená |

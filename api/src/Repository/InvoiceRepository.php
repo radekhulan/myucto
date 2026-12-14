@@ -1394,9 +1394,10 @@ final class InvoiceRepository
             $sortSql = "DATE_FORMAT(i.effective_tax_date, '%Y-%m') {$monthDir}, " . $sortSql;
         }
 
+        $simplified = $this->supportsSimplified() ? 'i.is_simplified' : '0 AS is_simplified';
         $sql = "SELECT $ossReviewSelect
                        i.id, i.varsymbol, i.payment_variable_symbol, i.supplier_order_number,
-                       i.invoice_type, i.parent_invoice_id, i.calendar_id, i.recurring_template_id,
+                       i.invoice_type, {$simplified}, i.parent_invoice_id, i.calendar_id, i.recurring_template_id,
                        i.client_id, i.project_id, i.supplier_id,
                        i.issue_date, i.tax_date, i.due_date,
                        i.currency_id, cur.code AS currency, cur.symbol AS currency_symbol, cur.decimals AS currency_decimals,

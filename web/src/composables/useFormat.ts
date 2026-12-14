@@ -239,6 +239,10 @@ export function statusLabel(status: string): string {
   return v === key ? status : v
 }
 
+export function invoiceTypeLabel(type: string, simplified = false): string {
+  return type === 'invoice' && simplified ? i18n.global.t('invoice.simplified_document_short') : typeLabel(type)
+}
+
 export function typeLabel(type: string): string {
   const t = i18n.global.t
   const key = `type.${type}`
