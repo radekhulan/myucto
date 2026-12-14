@@ -311,6 +311,9 @@ final class J6NonprofitTaxAction
             // Stránka s mapou řádků deníku má strop kontextu stránky podkladů.
             $limit = $this->limit($request, $lines === null ? 500 : J6SourcePageContext::MAX_ROWS);
             $binding = $this->binding($request, $draft, 'draft', $kind, $limit);
+            // Rozhodnutí se stránkují podle `source_id` (stabilní pořadí nezávislé na revizi): po uložení rozhodnutí vrátí týž
+            // kurzor stránku za stejným řádkem v nové revizi. Vazba na snímek (`source_input_hash`) zůstává.
+            if ($kind === 'decisions') unset($binding['revision']);
             $page = $this->queries->$method($this->context($request, $draft), $this->after($request, $binding), $limit);
             return $lines === null ? $this->page($page, $binding) : $this->page($page, $binding) + ['lines' => $this->lines($request, $supplier, $page['rows'], $lines)];
         });
@@ -850,8 +853,10 @@ final class J6NonprofitTaxAction
             $response = $result instanceof Response ? $result : Json::ok($response, $result);
             return $response->withHeader('Cache-Control', 'private, no-store')->withHeader('X-Content-Type-Options', 'nosniff');
         } catch (NonprofitTaxAssessmentException | TaxReturnException $error) {
-            // TaxReturnException nese čtení právního profilu DPPO (J6LegalProfileMatch::context).
-            return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus);
+            // TaxReturnException nese čtení právního profilu DPPO (J6LegalProfileMatch::context). Chyba pole rozhodnutí nese
+            // cestu pole a řádek podkladu (NonprofitTaxAssessmentException::fieldDetails), editor ji ukáže u pole.
+            return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus,
+                $error instanceof NonprofitTaxAssessmentException ? $error->fieldDetails() : []);
         } catch (\InvalidArgumentException $error) {
             return Json::error($response, 'invalid_input', 'Požadavek na daňové posouzení není platný.', 400);
         }

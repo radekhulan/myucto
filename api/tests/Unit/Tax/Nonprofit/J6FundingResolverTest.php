@@ -167,8 +167,11 @@ final class J6FundingResolverTest extends TestCase
         self::assertSame(['deductible' => 47000, 'funded_excluded' => 5000], $outcome['rows']['cost-D']);
     }
 
-    /** Kohorta činnosti v kruhové závislosti bez vlastního zdroje financování nemá řešení testu: samostatné posouzení, ne chyba 500. */
-    public function testCycleGroupWithoutFundingSourceRequiresReview(): void
+    /**
+     * Kohorta činnosti v kruhové závislosti bez vlastního zdroje financování dostane výsledek s celou činností: B:y nemá
+     * zdroj, přesto se řeší s kruhem B↔C (výnos 500 bez nákladu → předmět daně), ne samostatným posouzením.
+     */
+    public function testCycleGroupWithoutFundingSourceIsResolvedWithItsActivity(): void
     {
         foreach (['B', 'C'] as $activity) {
             $this->row('gift-' . $activity, 'revenue', 10000, 0, 'gift', 'pending', $activity);
@@ -177,9 +180,67 @@ final class J6FundingResolverTest extends TestCase
         $this->row('cohort-B', 'revenue', 50000, 0, 'nonbusiness', 'pending', 'B', 'y');
         $this->link('gift-B', 'cost-C', 5000);
         $this->link('gift-C', 'cost-B', 5000);
-        $this->expectException(NonprofitTaxAssessmentException::class);
-        $this->expectExceptionMessage('Kruhová závislost');
-        $this->resolve([]);
+        $groups = $this->groupResults([]);
+        self::assertSame(['B:' => 'out_of_scope', 'B:y' => 'subject', 'C:' => 'out_of_scope'], array_map(static fn (array $g): string => $g['regime'], $groups));
+    }
+
+    /**
+     * Činnost A s cenovými kohortami a, b: dar v kohortě a financuje náklad kohorty b téže činnosti (smyčka činnosti do
+     * sebe). Kruh řeší všechny skupiny činnosti podle pravidla smíšených kohort: a (výnos 400 > náklad 200) je ziskem
+     * činnosti, proto b s rovností 500 = 500 vychází mimo předmět daně (bez smíšených kohort by byla předmětem daně).
+     * Předpoklad a mimo předmět daně (krácení b o 100) se nepotvrdí: a zůstane ziskem.
+     */
+    public function testCycleWithinOneActivityResolvesAllCohortsByMixedCohortRule(): void
+    {
+        $this->row('gift-a', 'revenue', 10000, 0, 'gift', 'pending', 'A', 'a');
+        $this->row('revenue-a', 'revenue', 30000, 0, 'nonbusiness', 'pending', 'A', 'a');
+        $this->row('cost-a', 'expense', 20000, 20000, 'nonbusiness_cost', 'pending', 'A', 'a');
+        $this->row('revenue-b', 'revenue', 50000, 0, 'nonbusiness', 'pending', 'A', 'b');
+        $this->row('cost-b', 'expense', 50000, 50000, 'nonbusiness_cost', 'pending', 'A', 'b');
+        $this->link('gift-a', 'cost-b', 10000);
+        $groups = $this->groupResults([]);
+        self::assertSame(['A:a' => ['subject', 40000, 20000, 20000], 'A:b' => ['out_of_scope', 50000, 50000, 0]],
+            array_map(static fn (array $g): array => [$g['regime'], $g['revenue_cents'], $g['cost_cents'], $g['contribution_cents']], $groups));
+    }
+
+    /**
+     * Kruh o jedné skupině (dar X financuje náklad X) a pod ním řetězec deseti činností se zdroji (dar X financuje náklad
+     * Y1, dar Yi náklad Yi+1, dar Y10 náklad Z): předpoklad se týká jen skupiny kruhu, činnosti pod ním se řeší po něm
+     * postupně, s náklady krácenými podle vyřešených zdrojů. Zdroje pod kruhem se do stropu předpokladů kruhu nepočítají.
+     */
+    public function testCycleOfOneGroupWithLongChainBelowIsResolved(): void
+    {
+        $this->row('gift-X', 'revenue', 10000, 0, 'gift', 'pending', 'X');
+        $this->row('revenue-X', 'revenue', 100000, 0, 'nonbusiness', 'pending', 'X');
+        $this->row('cost-X', 'expense', 50000, 50000, 'nonbusiness_cost', 'pending', 'X');
+        $this->link('gift-X', 'cost-X', 5000);
+        $previous = 'X';
+        foreach ([...array_map(static fn (int $i): string => 'Y' . str_pad((string) $i, 2, '0', STR_PAD_LEFT), range(1, 10)), 'Z'] as $activity) {
+            if ($activity !== 'Z') $this->row('gift-' . $activity, 'revenue', 1000, 0, 'gift', 'pending', $activity);
+            $this->row('cost-' . $activity, 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', $activity);
+            $this->link('gift-' . $previous, 'cost-' . $activity, 500);
+            $previous = $activity;
+        }
+        $groups = $this->groupResults([]);
+        self::assertCount(12, $groups);
+        self::assertSame(['subject', 110000, 50000], [$groups['X:']['regime'], $groups['X:']['revenue_cents'], $groups['X:']['cost_cents']]);
+        self::assertSame(100000, $groups['Y01:']['cost_cents'], 'Dar X je zdaněný, náklad Y1 nekrátí.');
+        foreach (['Y02:', 'Y10:', 'Z:'] as $group) {
+            self::assertSame(['out_of_scope', 99500], [$groups[$group]['regime'], $groups[$group]['cost_cents']], $group . ': krácený darem mimo předmět daně.');
+        }
+    }
+
+    /** @param array<string,string> $releases @return array<string,array<string,mixed>> výsledky skupin podle skupiny */
+    private function groupResults(array $releases): array
+    {
+        $resolver = new J6FundingResolver($this->store);
+        $resolver->deferReceiptTests($releases);
+        $resolver->prepare(true);
+        $resolver->resolveActivities();
+        $out = [];
+        foreach ($resolver->activityRows() as $group) $out[$group['group']] = $group;
+        ksort($out);
+        return $out;
     }
 
     private function restart(): void

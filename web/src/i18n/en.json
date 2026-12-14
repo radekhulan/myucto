@@ -45462,7 +45462,8 @@
       "fromProfit": "The line comes from a profit allocation, not a gift.",
       "decidedInDraft": "This draft assesses the receipt.",
       "failed": "The receipt lines could not be loaded. Without them the chosen line cannot be checked, so saving waits until they load.",
-      "truncated": "Only some rows are shown. Load more with Load more rows."
+      "truncated": "Only some rows are shown. Load more with Load more rows.",
+      "sourceStale": "The accounting sources have changed since the draft was created, so receipt lines cannot be offered or verified. Restore the draft to save a receipt link."
     },
     "decisionNeedsSource": "First choose a source row with Assess on the Sources tab.",
     "decisionNeedsTitle": "Fill in the legal title of the decision.",

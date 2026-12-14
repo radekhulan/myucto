@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type {
-  J6ActivityRow, J6DecisionFactField, J6DecisionSchema, J6DecisionTopField, J6DecisionTopKey, J6Draft, J6DraftEnvelope, J6ReceiptCandidateFacts, J6SourceRow, J6TaxDecision,
+  J6ActivityRow, J6DecisionFactField, J6DecisionSchema, J6DecisionTopField, J6DecisionTopKey, J6Draft, J6DraftEnvelope, J6ReceiptCandidateFacts, J6ReceiptListing, J6SourceRow, J6TaxDecision,
 } from '@/api/nonprofitTaxJ6Types'
 import Drawer from '@/components/ui/Drawer.vue'
 import FieldNote from '@/components/ui/FieldNote.vue'
@@ -34,9 +34,15 @@ const props = defineProps<{
   target: { source_id: string; payload: J6TaxDecision | null; view: J6SourceView | null }
   /** Chyba poslední akce plochy: panel zakrývá chybový pruh stránky, proto ji ukáže i u tlačítka Uložit. */
   error: string
+  /** Plocha může otevřít obnovu konceptu (tlačítko u zastaralé nabídky přijetí). */
+  canRestore?: boolean
+  /** Kód chyby v `error` (kód serveru), je-li znám. */
+  errorCode?: string | null
+  /** Pole, ke kterému server chybu přiřadil (`error.field`), a řádek podkladu (`error.source_id`), je-li uveden. */
+  errorField?: { field: string; source_id: string | null } | null
 }>()
 const emit = defineEmits<{
-  saved: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean]; close: []
+  saved: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [value: boolean]; close: []; restore: []
 }>()
 const { t, te, locale } = useI18n()
 
@@ -58,7 +64,7 @@ const receiptNeedsEvidence = ref(false)
  * Vybraný řádek přijetí v nabídce: dokud se nabídka načítá (`pending`), není známé, zda dar potřebuje doložení, a uložení
  * počká; řádek, který nabídka po dočtení neuvádí (`unlisted`), potvrzení odmítne.
  */
-const receiptListing = ref<'listed' | 'pending' | 'unlisted'>('listed')
+const receiptListing = ref<J6ReceiptListing>('listed')
 /**
  * Výsledek ročního testu činnosti (`facts.receipt.regime`, úzký VPP): u neosvobozeného daru mimo majetek v roce přijetí,
  * u storna zúčtování daru na majetek v roce stornovaného zúčtování. Prázdné = neuvedeno: přijetí ve stejném posouzení
@@ -144,7 +150,9 @@ const activitiesLoading = ref(true)
  */
 const activitiesFailed = ref(false)
 const receiptPending = computed(() => !!receiptField.value && receiptLine.value !== '' && receiptListing.value === 'pending')
-const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !activitiesLoading.value && !activitiesFailed.value && !receiptPending.value
+/** Nabídku přijetí server odmítl nad zastaralými podklady: odkaz na přijetí nejde ověřit ani uložit, dokud se koncept neobnoví. */
+const receiptStale = computed(() => !!receiptField.value && receiptLine.value !== '' && receiptListing.value === 'stale')
+const canSave = computed(() => props.editable && !props.busy && !sourceLoading.value && !activitiesLoading.value && !activitiesFailed.value && !receiptPending.value && !receiptStale.value
   && !!row.value && !!props.schema && !svjUnassessable.value)
 const heading = computed(() => {
   const current = view.value
@@ -285,7 +293,49 @@ watch(facts, list => {
 }, { immediate: true })
 // Výsledek, který schéma po změně odpovědí nenabízí, se vyprázdní, ať se neodešle skrytě.
 watch(regimeOptions, list => { if (receiptRegime.value && !list.includes(receiptRegime.value)) receiptRegime.value = '' })
-watch([title, values, receiptLine, receiptEvidence, receiptRegime], () => { problems.value = {} }, { deep: true })
+/** Chyba serveru u pole zmizí s první úpravou formuláře stejně jako vlastní kontroly editoru. */
+const serverFieldDismissed = ref(false)
+watch(() => [props.error, props.errorField], () => { serverFieldDismissed.value = false })
+watch([title, values, receiptLine, receiptEvidence, receiptRegime], () => {
+  problems.value = {}
+  serverFieldDismissed.value = true
+}, { deep: true })
+
+/**
+ * Klíč pole editoru, u kterého se ukáže chyba serveru (`error.field` je cesta v rozhodnutí řádku, např. `facts.receipt.regime`).
+ * Jen pro tento řádek a pole, které editor právě zobrazuje; jinak null a chyba zůstane v obecném boxu.
+ */
+const serverFieldKey = computed<string | null>(() => {
+  const target = props.errorField
+  if (!target || !props.error || !fields.value) return null
+  if (target.source_id && target.source_id !== props.target.source_id) return null
+  const path = target.field
+  const shown: Record<string, boolean> = {
+    title: true,
+    evidence: true,
+    receipt: !!receiptField.value,
+    receipt_regime: giftRelease.value && !!regimeField.value,
+    receipt_evidence: giftRelease.value && !!receiptField.value,
+    deductible_cents: !!deductible.value,
+    legal_basis: !!legalBasis.value,
+    final_regime: !!finalRegime.value,
+    final_method: !!finalMethod.value,
+    cohort: !!cohortField.value && cohorts.value.length > 0,
+  }
+  for (const field of plainFacts.value) shown[field.key] = true
+  const key = path === 'facts.receipt.regime' ? 'receipt_regime'
+    : path === 'facts.receipt.treatment_evidence' ? 'receipt_evidence'
+      : path === 'facts.receipt' || path === 'facts.receipt.line_id' ? 'receipt'
+        : path.startsWith('facts.') ? path.slice('facts.'.length) : path
+  return shown[key] ? key : null
+})
+/** Zastaralé podklady nabídky přijetí vysvětluje výstraha u výběru přijetí (s obnovou konceptu); obecný box je neopakuje. */
+const errorShownAtReceipt = computed(() => props.errorCode === 'nonprofit_tax_draft_source_stale' && !!receiptField.value
+  && receiptListing.value === 'stale')
+/** Hláška u pole: vlastní kontrola editoru, jinak chyba serveru přiřazená k poli. */
+function problem(key: string): string {
+  return problems.value[key] || (!serverFieldDismissed.value && serverFieldKey.value === key ? props.error : '')
+}
 
 function save() {
   if (!canSave.value) return
@@ -367,11 +417,11 @@ function save() {
       <template v-if="row && schema && !svjUnassessable">
         <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark /></span>
           <select v-model="title" data-test="decision-title" :class="formInput" class="mt-1" :disabled="!editable || titles.length === 1"
-            :aria-invalid="problems.title ? 'true' : undefined">
+            :aria-invalid="problem('title') ? 'true' : undefined">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="code in titles" :key="code" :value="code">{{ titleLabel(t, te, code) }}</option>
           </select>
-          <FieldNote :error="problems.title" />
+          <FieldNote :error="problem('title')" />
         </label>
         <p v-if="kind === 'fund_decrease'" data-test="fund-decrease-hint" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.fundDecreaseHint') }}</p>
         <p v-else-if="kind === 'receipt'" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.fundReceiptHint') }}</p>
@@ -381,15 +431,15 @@ function save() {
           <div v-for="field in plainFacts" :key="field.key">
             <label :class="formLabel"><span>{{ fieldLabel(field.key) }}<RequiredMark v-if="field.required" /></span>
               <select v-if="field.type === 'boolean' || field.type === 'enum'" v-model="values[field.key]" :data-test="'fact-' + field.key" :class="formInput" class="mt-1"
-                :disabled="!editable" :aria-invalid="problems[field.key] ? 'true' : undefined">
+                :disabled="!editable" :aria-invalid="problem(field.key) ? 'true' : undefined">
                 <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
                 <option v-for="value in options(field, field.key)" :key="value" :value="value">{{ valueLabel(field, field.key, value) }}</option>
               </select>
               <textarea v-else-if="field.type === 'text'" v-model="values[field.key]" :data-test="'fact-' + field.key" rows="2" maxlength="2000" :class="formTextarea" class="mt-1"
-                :disabled="!editable" :aria-invalid="problems[field.key] ? 'true' : undefined" />
+                :disabled="!editable" :aria-invalid="problem(field.key) ? 'true' : undefined" />
               <input v-else v-model="values[field.key]" :data-test="'fact-' + field.key" inputmode="decimal" :class="formInput" class="mt-1"
-                :disabled="!editable" :aria-invalid="problems[field.key] ? 'true' : undefined" />
-              <FieldNote :error="problems[field.key]" />
+                :disabled="!editable" :aria-invalid="problem(field.key) ? 'true' : undefined" />
+              <FieldNote :error="problem(field.key)" />
             </label>
           </div>
 
@@ -399,60 +449,60 @@ function save() {
               @update:listing="value => { receiptListing = value }"
               :label="t(title === 'gift' || kind === 'fund_decrease' ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine')"
               :locked="receiptLocked"
-              :disabled="!editable" @failed="value => emit('failed', value)" />
-            <FieldNote :error="problems.receipt" />
+              :can-restore="canRestore" :disabled="!editable" @failed="value => emit('failed', value)" @restore="emit('restore')" />
+            <FieldNote :error="problem('receipt')" />
             <template v-if="giftRelease">
               <label v-if="regimeField" :class="formLabel"><span>{{ t(reversal ? 'nonprofitTaxJ6.reversedReleaseRegime' : 'nonprofitTaxJ6.receiptRegime') }}<RequiredMark v-if="reversal" /></span>
                 <select v-model="receiptRegime" data-test="receipt-regime" :class="formInput" class="mt-1" :disabled="!editable"
-                  :aria-invalid="problems.receipt_regime ? 'true' : undefined">
+                  :aria-invalid="problem('receipt_regime') ? 'true' : undefined">
                   <option value="" :disabled="reversal">{{ t(reversal ? 'nonprofitTaxJ6.choose' : 'nonprofitTaxJ6.receiptRegimeUnstated') }}</option>
                   <option v-for="value in regimeOptions" :key="value" :value="value">{{ t(value === 'out_of_scope' ? 'nonprofitTaxJ6.receiptRegimeOutOfScope'
                     : reversal ? 'nonprofitTaxJ6.reversedReleaseRegimeSubject' : 'nonprofitTaxJ6.receiptRegimeSubject') }}</option>
                 </select>
-                <FieldNote :error="problems.receipt_regime" />
+                <FieldNote :error="problem('receipt_regime')" />
               </label>
               <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.receiptTreatmentEvidence') }}<RequiredMark v-if="receiptLine && receiptNeedsEvidence" /></span>
                 <textarea v-model="receiptEvidence" rows="2" maxlength="2000" data-test="receipt-evidence" :class="formTextarea" class="mt-1" :disabled="!editable"
-                  :aria-invalid="problems.receipt_evidence ? 'true' : undefined" />
-                <FieldNote :error="problems.receipt_evidence" />
+                  :aria-invalid="problem('receipt_evidence') ? 'true' : undefined" />
+                <FieldNote :error="problem('receipt_evidence')" />
               </label>
             </template>
           </div>
 
           <label v-if="deductible" :class="formLabel"><span>{{ t('nonprofitTaxJ6.deductibleBeforeFunding') }}<RequiredMark v-if="!deductibleFixedZero" /></span>
             <input :value="deductibleFixedZero ? '0.00' : values.deductible_cents" data-test="decision-deductible" inputmode="decimal" :class="formInput" class="mt-1"
-              :readonly="deductibleFixedZero || !editable" :aria-invalid="problems.deductible_cents ? 'true' : undefined"
+              :readonly="deductibleFixedZero || !editable" :aria-invalid="problem('deductible_cents') ? 'true' : undefined"
               @input="values.deductible_cents = ($event.target as HTMLInputElement).value" />
-            <FieldNote :error="problems.deductible_cents" />
+            <FieldNote :error="problem('deductible_cents')" />
           </label>
           <label v-if="legalBasis" :class="formLabel"><span>{{ t('nonprofitTaxJ6.legalBasis') }}<RequiredMark v-if="legalBasis.required" /></span>
             <input v-model="values.legal_basis" data-test="decision-legal-basis" maxlength="2000" :class="formInput" class="mt-1" :disabled="!editable"
-              :placeholder="t('nonprofitTaxJ6.legalBasisPlaceholder')" :aria-invalid="problems.legal_basis ? 'true' : undefined" />
-            <FieldNote :error="problems.legal_basis" />
+              :placeholder="t('nonprofitTaxJ6.legalBasisPlaceholder')" :aria-invalid="problem('legal_basis') ? 'true' : undefined" />
+            <FieldNote :error="problem('legal_basis')" />
           </label>
           <div v-if="finalRegime || finalMethod" class="grid gap-3 md:grid-cols-2">
             <label v-for="[key, field] in ([['final_regime', finalRegime], ['final_method', finalMethod]] as const).filter(([, item]) => item)" :key="key" :class="formLabel">
               <span>{{ t(key === 'final_regime' ? 'nonprofitTaxJ6.regime' : 'nonprofitTaxJ6.finalMethod') }}<RequiredMark v-if="field!.required" /></span>
               <select v-model="values[key]" :data-test="'decision-' + key" :class="formInput" class="mt-1" :disabled="!editable || options(field!, key).length === 1"
-                :aria-invalid="problems[key] ? 'true' : undefined">
+                :aria-invalid="problem(key) ? 'true' : undefined">
                 <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
                 <option v-for="value in options(field!, key)" :key="value" :value="value">{{ valueLabel(field!, key, value) }}</option>
               </select>
-              <FieldNote :error="problems[key]" />
+              <FieldNote :error="problem(key)" />
             </label>
           </div>
           <label v-if="cohortField && cohorts.length" :class="formLabel"><span>{{ t('nonprofitTaxJ6.cohort') }}<RequiredMark v-if="cohortRequired" /></span>
             <select v-model="values.cohort" data-test="decision-cohort" :class="formInput" class="mt-1" :disabled="!editable"
-              :aria-invalid="problems.cohort ? 'true' : undefined">
+              :aria-invalid="problem('cohort') ? 'true' : undefined">
               <option value="">{{ t(cohortRequired ? 'nonprofitTaxJ6.choose' : 'nonprofitTaxJ6.cohortNone') }}</option>
               <option v-for="key in cohorts" :key="key" :value="key">{{ key }}</option>
             </select>
-            <FieldNote :error="problems.cohort" />
+            <FieldNote :error="problem('cohort')" />
           </label>
           <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.evidence') }}<RequiredMark /></span>
             <textarea v-model="values.evidence" data-test="decision-evidence" rows="3" maxlength="2000" :class="formTextarea" class="mt-1" :disabled="!editable"
-              :placeholder="t('nonprofitTaxJ6.evidencePlaceholder')" :aria-invalid="problems.evidence ? 'true' : undefined" :aria-describedby="fieldId" />
-            <FieldNote :error="problems.evidence" />
+              :placeholder="t('nonprofitTaxJ6.evidencePlaceholder')" :aria-invalid="problem('evidence') ? 'true' : undefined" :aria-describedby="fieldId" />
+            <FieldNote :error="problem('evidence')" />
           </label>
           <p :id="fieldId" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.evidenceHint') }}</p>
         </template>
@@ -460,7 +510,7 @@ function save() {
       <p v-if="target.payload && sourceMissing && receiptLine" data-test="receipt-line-stored" class="text-sm text-neutral-800">
         {{ t('nonprofitTaxJ6.receiptLine') }}: {{ journalLineLabel(t, locale, 'line:' + receiptLine, null) }}
       </p>
-      <p v-if="error" role="alert" data-test="decision-error" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ error }}</p>
+      <p v-if="error && !serverFieldKey && !errorShownAtReceipt" role="alert" data-test="decision-error" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ error }}</p>
     </div>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">

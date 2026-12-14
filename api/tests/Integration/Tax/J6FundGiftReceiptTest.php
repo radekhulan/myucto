@@ -799,8 +799,9 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * Totéž u čerpání modulu fondů na náklad: výsledek testu přijetí převezme zúčtování; krácení nákladu hrazeného z daru
-     * mimo předmět daně (§ 25 odst. 1 písm. i)) se uplatní až po testu, test proto neovlivní.
+     * Totéž u čerpání modulu fondů na náklad: výsledek testu přijetí převezme zúčtování. Náklad hrazený z daru mimo předmět
+     * daně (§ 25 odst. 1 písm. i)) téže činnosti se krátí v testu přes podmíněné řešení jako u přímého daru: přijetí 500,
+     * náklad 800, čerpání 200 → mimo předmět daně 500 < 600 (potvrdí se), předmět daně 500 < 800 (spor).
      */
     public function testCapitalReleaseTakesOverAnnualTestResultOfReceiptInTheSameDraft(): void
     {
@@ -841,31 +842,26 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * Protějšek předchozího testu s přijetím v témže roce: výsledek přijetí je teprve výsledkem tohoto testu, proto
-     * krácení nákladu podle něj test neovlivní a uplatní se po něm (jako u čerpání v testu). Krácení předem by tu nemělo
-     * řešení: přijetí 500, náklad 800, čerpání 300 – mimo předmět by krácením dalo 500 ≤ 500, tedy zdanění, a zdanění bez
-     * krácení 500 < 800, tedy mimo předmět. Uvedený shodný výsledek (`receipt.regime`) dává totéž co neuvedený (změna proti
-     * stavu před převzetím výsledku testu, kdy uvedený výsledek krátil náklad předem a test přijetí tím obrátil), neshodný se
-     * odmítne.
+     * Protějšek předchozího testu s přijetím v témže roce: výsledek přijetí je teprve výsledkem tohoto testu. Čerpání modulu
+     * fondů na náklad téže činnosti se řadí jako přímý dar v testu, který náklad financuje: podmíněné řešení kruhové
+     * závislosti s krácením v testu. Přijetí 500, náklad 800, čerpání 300 – mimo předmět by krácením dalo 500 ≤ 500, tedy
+     * zdanění, a zdanění bez krácení 500 < 800, tedy mimo předmět: test nemá jediné řešení a vyžaduje samostatné posouzení
+     * (jako přímý dar, J6FundingResolverTest::testReleaseAndDirectGiftInTestShareTheConditionalCycleWithAnotherGift), ať
+     * zúčtování výsledek uvádí, nebo ne, s financováním i bez něj.
      */
-    public function testFundedCostOfSameYearGiftIsReducedAfterTheAnnualTestWhetherOrNotTheResultIsDeclared(): void
+    public function testFundedCostOfSameYearGiftInTheSameActivityWithoutUniqueTestResultRequiresReview(): void
     {
         $receipt = $this->post('2026-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
         [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '800.00', 30000);
-        $declared = fn (string $regime): array => array_replace_recursive($this->releaseDecision($release, $receipt, false),
-            ['payload' => ['facts' => ['receipt' => ['regime' => $regime]]]]);
+        $declared = array_replace_recursive($this->releaseDecision($release, $receipt, false),
+            ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]);
         $others = [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000)];
-        // Výpočet bez financování i s ním (J6FundingResolver), u každého s uvedeným i neuvedeným výsledkem.
         foreach (['memory' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]] as $mode => $pools) {
-            foreach (['plain' => $this->releaseDecision($release, $receipt, false), 'declared' => $declared('out_of_scope')] as $key => $decision) {
-                $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [...$others, $decision], 'same-' . $mode . '-' . $key, null, $pools));
-                self::assertSame(['out_of_scope', 'out_of_scope', 'out_of_scope'], [$rows['line:' . $receipt]['classification']['regime'],
-                    $rows['line:' . $release]['classification']['regime'], $rows['line:' . $cost]['classification']['regime']], $mode . '-' . $key);
-                self::assertSame([0, 30000], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? null], $mode . '-' . $key);
+            foreach (['plain' => $this->releaseDecision($release, $receipt, false), 'declared' => $declared] as $key => $decision) {
+                $this->expectFailure('nonprofit_tax_review_required', fn () => $this->confirm(2026, 'narrow_vpp', [...$others, $decision],
+                    'same-' . $mode . '-' . $key, null, $pools), 'Kruhová závislost');
             }
         }
-        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', [...$others, $declared('subject')], 'same-subject'),
-            'souhlasit s výsledkem testu jeho přijetí');
     }
 
     /**
@@ -2713,28 +2709,32 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame([80000, 0], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? 0]);
     }
 
-    /** N4: čerpání daru na majetek v ročním testu činnosti krátí náklad až podle výsledku testu, v obou cestách výpočtu. */
+    /**
+     * N4: čerpání daru na majetek v ročním testu činnosti krátí náklad jen podle výsledku testu, v obou cestách výpočtu.
+     * Náklad téže činnosti se krátí v testu (podmíněné řešení jako u přímého daru): čerpání 600, náklad 1 600 → mimo
+     * předmět daně 600 < 1 000 (potvrdí se), předmět daně 600 < 1 600 (spor). S výnosem 1 000: předmět daně 1 600 = 1 600.
+     */
     public function testPendingCapitalReleaseRestrictsFundedCostOnlyWhenActivityIsOutOfScope(): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
         $decision = $this->receiptDecision($receipt, false, true);
         unset($decision['payload']['facts']['income_treatment'], $decision['payload']['facts']['income_attribution_evidence']);
         $this->confirm(2025, 'broad_vpp', [$decision]);
-        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '800.00', 60000);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '1600.00', 60000);
         $nonbusiness = $this->releaseDecision($release, $receipt, false, ['income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => self::EVIDENCE]);
         $nonbusiness['payload']['facts']['asset_purpose'] = true;
         $paths = ['memory' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]];
         foreach ($paths as $key => $pools) {
-            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 80000)], 'out-' . $key, null, $pools));
+            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 160000)], 'out-' . $key, null, $pools));
             self::assertSame('out_of_scope', $rows['line:' . $release]['classification']['regime'], $key);
             self::assertSame(60000, $rows['line:' . $cost]['fund_exempt_cents'] ?? null, $key . ': čerpání mimo předmět daně krátí náklad.');
         }
         $revenue = $this->lineOf($this->entryOf($this->post('2026-03-01', [['221', 'debit', '1000.00'], ['602', 'credit', '1000.00']])), '602');
         $income = ['source_id' => 'line:' . $revenue, 'payload' => ['title' => 'nonbusiness', 'evidence' => self::EVIDENCE]];
         foreach ($paths as $key => $pools) {
-            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 80000), $income], 'subject-' . $key, null, $pools));
+            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 160000), $income], 'subject-' . $key, null, $pools));
             self::assertSame('subject', $rows['line:' . $release]['classification']['regime'], $key);
-            self::assertSame([80000, 0], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? 0],
+            self::assertSame([160000, 0], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? 0],
                 $key . ': zdaněné čerpání náklad nekrátí.');
         }
     }

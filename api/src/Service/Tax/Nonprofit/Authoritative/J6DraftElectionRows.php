@@ -45,7 +45,8 @@ final class J6DraftElectionRows
      * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine) zapamatované pro požadavek (nalezené i nenalezené
      * id). Chunky podle rozsahu se pamatují ({@see chunk()}). Řádky, které deník už nemá nebo má jinak, se dohledají jedním
      * průchodem snímkem za požadavek (J6SourceFilterScan::movedRows, chunky bez paměti): požadavek si pamatuje jen tyto
-     * řádky, další dávky ani hledání jiných řádků snímek znovu neprocházejí.
+     * řádky, další dávky ani hledání jiných řádků snímek znovu neprocházejí. Průchod má rozpočet chunků; delší snímek
+     * skončí 409 `nonprofit_tax_draft_source_stale` (řádek, který deník změnil, znamená zastaralý koncept, viz movedRows).
      *
      * @param list<int> $lines
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>

@@ -159,9 +159,9 @@ final readonly class J6SourceFilterScan
      * Řádky podkladu podle řádků deníku: z každého chunku, jehož rozsah kurzorů řádek obsahuje, jeden ověřený průchod.
      * Klíč řádku (datum, zápis) se bere z dnešního deníku. Řádek, který snímek nese, ale deník ho už nemá nebo má jinak
      * (smazaný nebo odúčtovaný zápis, změněné datum či zápis), se v nalezených chunkách neobjeví: pak se dohledá průchodem
-     * zbylými chunky snímku (ohraničený velikostí snímku, skončí, jakmile jsou nalezené všechny řádky). Průchod si drží jen
-     * nalezené řádky; chunky čte přes `$stream` (bez paměti volajícího, jinak by v paměti skončil celý snímek) a chunk už
-     * přečtený podle rozsahu nečte znovu (pokračuje jeho kurzorem).
+     * zbylými chunky snímku s rozpočtem {@see SCAN_CHUNKS} chunků ({@see movedRows()}, skončí, jakmile jsou nalezené všechny
+     * řádky). Průchod si drží jen nalezené řádky; chunky čte přes `$stream` (bez paměti volajícího, jinak by v paměti skončil
+     * celý snímek) a chunk už přečtený podle rozsahu nečte znovu (pokračuje jeho kurzorem).
      *
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $chunk
      *        čtení chunků podle rozsahu (volající si je smí pamatovat)
@@ -199,10 +199,12 @@ final readonly class J6SourceFilterScan
         }
         $stream ??= $chunk;
         $after = -1;
+        $spent = 0;
         while (count($out) < count($wanted)) {
             if (array_key_exists($after, $read)) {
                 $next = $read[$after];
             } else {
+                if (++$spent > $this->scanChunks) throw J6DraftAvailability::staleSources();
                 $page = $stream($after);
                 $take($page);
                 $next = $page['next_cursor'];
@@ -219,6 +221,11 @@ final readonly class J6SourceFilterScan
      * (klíč chunku). Jeden průchod snímkem přes `$stream` a dotaz po primárním klíči na chunk (po dávkách {@see J6InBatch}); drží jen tyto řádky,
      * ne chunky. Ostatní řádky snímku leží v chunku, jehož rozsah obsahuje jejich dnešní klíč.
      *
+     * Průchod čte nejvýš {@see SCAN_CHUNKS} chunků (rozpočet konstruktoru), práce na požadavek tak nezávisí na velikosti snímku.
+     * Delší snímek skončí chybou zastaralých podkladů (409 `nonprofit_tax_draft_source_stale`), ne kurzorem pokračování:
+     * řádek konceptu, který deník už nemá nebo má jinak, znamená, že se deník od snímku změnil, a náhled i potvrzení
+     * týž koncept odmítnou týmž kódem (J6DraftAvailability::staleSources). Nápravou je obnova konceptu, ne další stránka.
+     *
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $stream
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
      */
@@ -226,7 +233,9 @@ final readonly class J6SourceFilterScan
     {
         $out = [];
         $after = -1;
+        $spent = 0;
         do {
+            if (++$spent > $this->scanChunks) throw J6DraftAvailability::staleSources();
             $page = $stream($after);
             $ids = array_map(static fn (array $row): int => (int) $row['line_id'], $page['rows']);
             $journal = [];

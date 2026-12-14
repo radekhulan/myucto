@@ -42,6 +42,10 @@ type Tab = 'source' | 'decisions' | 'activities' | 'pools' | 'links' | 'preview'
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+/** Pole rozhodnutí, ke kterému server poslední chybu přiřadil (`error.field`); editor ji ukáže u pole místo obecného boxu. */
+const errorField = ref<{ field: string; source_id: string | null } | null>(null)
+/** Kód poslední chyby serveru; editor podle něj nezopakuje chybu, kterou už ukazuje u pole (zastaralá nabídka přijetí). */
+const errorCode = ref<string | null>(null)
 const stale = ref(false)
 const current = ref<J6CurrentSourceHeader | null>(null)
 const envelope = ref<J6DraftEnvelope | null>(null)
@@ -187,8 +191,17 @@ function codeOf(value: unknown): string | null {
   }
   return typeof (data as { code?: unknown }).code === 'string' ? (data as { code: string }).code : null
 }
+/** Cesta pole a řádek podkladu z těla chyby pravidel (`error.field`, `error.source_id`), jinak null. */
+function fieldOf(value: unknown): { field: string; source_id: string | null } | null {
+  const errorValue = (value as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error
+  if (!errorValue || typeof errorValue !== 'object') return null
+  const { field, source_id: sourceId } = errorValue as { field?: unknown; source_id?: unknown }
+  return typeof field === 'string' && field !== '' ? { field, source_id: typeof sourceId === 'string' ? sourceId : null } : null
+}
 function report(value: unknown) {
   const code = codeOf(value)
+  errorField.value = fieldOf(value)
+  errorCode.value = code
   if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed') {
     stale.value = true
     invalidatePages()
@@ -241,6 +254,8 @@ function clearError() {
   errorGeneration++
   screenGeneration++
   error.value = ''
+  errorField.value = null
+  errorCode.value = null
 }
 function requestBody(): J6DraftOpenRequest {
   let body: J6DraftOpenRequest = {}
@@ -350,6 +365,8 @@ function adopt(next: J6DraftEnvelope, keepSource = false) {
 function historyNotice(message: string) {
   errorGeneration++
   error.value = message
+  errorField.value = null
+  errorCode.value = null
 }
 function idempotencyKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
@@ -531,11 +548,23 @@ async function decisionSaved(next: J6DraftEnvelope) {
   clearError()
   // Podklady zůstanou na stejné stránce: řádky snímku se uložením nemění, tabulka znovu načte stránku týmž kurzorem.
   const table = active.value === 'source' ? sourceTable.value : null
+  // Seznam rozhodnutí zůstane na stejné stránce i s historií listování: kurzor je keyset podle řádku podkladu
+  // a server ho neváže na revizi konceptu, takže platí i po uložení.
+  const cursor = collectionCursor.value
+  const back = [...collectionBack.value]
   adopt(next, !!table)
   editorTarget.value = null
   toast.success(t('nonprofitTaxJ6.decisionSaved'))
-  if (active.value === 'decisions') await loadCollection('decisions', collectionCursor.value)
-  else if (table) await table.reload()
+  if (active.value === 'decisions') {
+    collectionBack.value = back
+    await loadCollection('decisions', cursor)
+  } else if (table) await table.reload()
+}
+/** Zastaralá nabídka přijetí v editoru: editor zavřít (rozepsané rozhodnutí patří ke starým podkladům) a otevřít obnovu konceptu. */
+function restoreFromEditor() {
+  if (!canRestore.value || !profileValid.value) return
+  editorTarget.value = null
+  restoreOpen.value = true
 }
 /** @returns true, když změna proběhla */
 async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
@@ -755,7 +784,7 @@ onMounted(() => {
         <article v-for="row in decisions" :key="row.source_id" data-test="decision-row" class="rounded-lg border border-neutral-200 bg-surface p-4">
           <div class="flex flex-wrap items-start justify-between gap-2"><div><strong>{{ sourceLabel(row.source_id) }}</strong><p class="text-sm">{{ [titleLabel(t, te, row.payload.title), regimeLabel(t, te, row.payload.final_regime)].filter(Boolean).join(" · ") }}</p><p class="text-sm text-neutral-600">{{ row.payload.evidence }}</p></div><div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" @click="editDecision(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.edit') }}</button><button type="button" :class="btnOutline('danger')" :disabled="!editable" @click="deleteDecision(row.source_id)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button></div></div>
         </article>
-        <div class="flex flex-wrap gap-2"><button type="button" :class="btnOutline('neutral')" :disabled="!collectionBack.length" @click="collectionPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" :class="btnOutline('neutral')" :disabled="!collectionAfter" @click="collectionNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
+        <div class="flex flex-wrap gap-2"><button type="button" data-test="decisions-previous" :class="btnOutline('neutral')" :disabled="!collectionBack.length" @click="collectionPrevious"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button><button type="button" data-test="decisions-next" :class="btnOutline('neutral')" :disabled="!collectionAfter" @click="collectionNext"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button></div>
       </section>
 
       <J6ActivitiesPanel v-else-if="active === 'activities'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft" :editable="editable" :busy="busy"
@@ -792,7 +821,7 @@ onMounted(() => {
 
     <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
     <J6DecisionEditor v-if="draft && editorTarget" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
-      :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :target="editorTarget" :error="error"
+      :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :target="editorTarget" :error="error" :error-field="errorField" :error-code="errorCode" :can-restore="canRestore && profileValid" @restore="restoreFromEditor"
       @saved="decisionSaved" @failed="report" @busy="(value: boolean) => { busy = value }" @close="editorTarget = null" />
     <ConfirmDialog v-if="resetAsk" data-test="reset-dialog" :title="t('nonprofitTaxJ6.resetTitle')" :message="t('nonprofitTaxJ6.resetWarning')"
       :confirm-label="t('nonprofitTaxJ6.resetDraft')" variant="danger" :busy="busy" @confirm="resetDraft" @cancel="resetAsk = false" />

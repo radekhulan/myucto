@@ -148,8 +148,7 @@ final readonly class NonprofitGiftElectionGuard
         // Ruční protizápis (záporné zúčtování bez storna) čerpání nevrací: nenese vazbu na zúčtování, které vyrovnává,
         // a po odvolání či přenavázání toho zúčtování by zvedl strop přijetí. Řádky potvrzované revize zůstanou
         // v kontrolách odkazu na přijetí i s nulovou částkou.
-        $voided = $this->memo->byId('voided:' . (int) $read, array_map(static fn (array $row): int => (int) $row['fund_line'], $manual),
-            fn (array $ids): array => $this->decreases->voidedFundLines($supplierId, $ids, $read));
+        $voided = $this->voided($supplierId, $manual, $read);
         foreach ($manual as $row) {
             $amount = isset($voided[(int) $row['fund_line']]) ? 0 : max(0, (int) $row['amount']);
             if ($row['period'] === null) $currentDrawn[$row['origin']] = ($currentDrawn[$row['origin']] ?? 0) + $amount;
@@ -341,12 +340,7 @@ final readonly class NonprofitGiftElectionGuard
         foreach ($releases as $release) {
             if (!$release['current'] && !$release['effective']) continue;
             $receipt = $receipts[$release['origin']] ?? null;
-            if ($receipt === null || ($release['returned'] ?? false)) continue;
-            $gift = $receipt['title'] === 'gift';
-            $same = $gift === ($release['title'] === 'gift') && (!$gift || ($release['claim_exemption'] === $receipt['claim_exemption']
-                && ($release['asset'] === null || $receipt['asset'] === null || $release['asset'] === $receipt['asset'])
-                && ($release['settled'] === null || $receipt['settled'] === null || $release['settled'] === $receipt['settled'])));
-            if ($same) continue;
+            if ($receipt === null || ($release['returned'] ?? false) || self::releaseTakesOverReceipt($release, $receipt)) continue;
             if ($release['current'] && $receipt['current']) self::inconsistent();
             if ($release['current']) self::locked();
             $lockedPeriods[$release['period']] = true;
@@ -384,6 +378,22 @@ final readonly class NonprofitGiftElectionGuard
             }
         }
         if ($periods !== []) $this->lockedByReleases($supplierId, array_keys($periods), 'cover');
+    }
+
+    /** @param list<array<string,mixed>> $manual ruční zúčtování @return array<int,mixed> stornované řádky fondu (zapamatované pro nabídku) */
+    private function voided(int $supplierId, array $manual, bool $read): array
+    {
+        return $this->memo->byId('voided:' . (int) $read, array_map(static fn (array $row): int => (int) $row['fund_line'], $manual),
+            fn (array $ids): array => $this->decreases->voidedFundLines($supplierId, $ids, $read));
+    }
+
+    /** Zúčtování převzalo rozhodnutí přijetí: titul, volbu osvobození, účelové určení a výsledek ročního testu ({@see assertReleases()}). */
+    private static function releaseTakesOverReceipt(array $release, array $receipt): bool
+    {
+        $gift = $receipt['title'] === 'gift';
+        return $gift === ($release['title'] === 'gift') && (!$gift || ($release['claim_exemption'] === $receipt['claim_exemption']
+            && ($release['asset'] === null || $receipt['asset'] === null || $release['asset'] === $receipt['asset'])
+            && ($release['settled'] === null || $receipt['settled'] === null || $release['settled'] === $receipt['settled'])));
     }
 
     /** @return array<int,int> období => id poslední revize, je-li potvrzená (odvolaná období chybí) */
@@ -539,7 +549,7 @@ final readonly class NonprofitGiftElectionGuard
             JOIN journal_entries e ON e.supplier_id=r.supplier_id AND e.id=r.entry_id
             WHERE r.supplier_id=? AND r.account_id IN ({$marks}) AND r.side='credit' AND r.id>? AND e.posted_at IS NOT NULL"
             . ($dated ? ' AND e.entry_date<=?' : '') . ' ORDER BY r.id LIMIT ' . self::CANDIDATE_BATCH);
-        $state = null;
+        $state = $index = null;
         $rows = [];
         for ($batch = 0; $batch < self::CANDIDATE_BATCHES; ++$batch) {
             $stmt->execute([$supplierId, ...$accounts, $after, ...($dated ? [$release['date']] : [])]);
@@ -547,13 +557,18 @@ final readonly class NonprofitGiftElectionGuard
             if ($ids === []) return ['rows' => $rows, 'next' => null];
             // Nabídka jen čte: potvrzená historie bez zámku (potvrzení si zámek bere samo), v jednom snímku transakce volajícího.
             $state ??= $this->historyState($supplierId, $periodId, $profile, null, false, true);
+            if ($index === null) {
+                $index = self::offerIndex($state);
+                // Storna ručních zúčtování historie jedním dotazem pro celou nabídku (kontrola kandidáta čte jen svá přijetí).
+                $this->voided($supplierId, $state['manual'], false);
+            }
             [$plausible, $lines] = $this->plausibleReceipts($supplierId, $source, $release, $codes, $state, $ids);
             $draft = $plausible === [] ? [] : $current(array_keys($plausible));
             $elsewhere = $plausible === [] ? [] : $this->drawnElsewhere($supplierId, $periodId, $state['drawn'], $state['manual'], array_keys($plausible));
             // Čtení kontrol potvrzení pro celou dávku najednou (řádky přijetí načetl už předběžný výběr).
             if ($plausible !== []) $this->openingLines($supplierId, array_keys($plausible));
             foreach ($plausible as $id => $flags) {
-                $verdict = $this->evaluate($state, $supplierId, $periodId, $source, $decision, $id, $draft[$id] ?? []);
+                $verdict = $this->evaluate($state, $index, $supplierId, $periodId, $source, $decision, $id, $draft[$id] ?? []);
                 if ($verdict === null) continue;
                 $drawnHere = 0;
                 foreach ($draft[$id] ?? [] as $row) if (($row['release'] ?? false) === true) $drawnHere += max(0, (int) $row['amount']);
@@ -570,10 +585,11 @@ final readonly class NonprofitGiftElectionGuard
      * Rozhodne o jednom řádku přijetí kontrolami potvrzení ({@see check()}): řádek podkladu odkazující na přijetí `$id`
      * spolu s řádky konceptu téhož přijetí.
      *
+     * @param array<string,mixed> $index {@see offerIndex()} stavu `$state`
      * @param list<array<string,mixed>> $draft řádky konceptu téhož přijetí ({@see electionRow()})
      * @return ?array{needs_treatment_evidence:bool, decided_in_draft:bool, receipt_title:?string, receipt_claim_exemption:mixed}
      */
-    private function evaluate(array $state, int $supplierId, int $periodId, array $source, array $decision, int $id, array $draft): ?array
+    private function evaluate(array $state, array $index, int $supplierId, int $periodId, array $source, array $decision, int $id, array $draft): ?array
     {
         $receipt = null;
         foreach ($draft as $row) if (($row['receipt'] ?? false) === true && $row['line'] === $row['origin']) $receipt = $row;
@@ -601,8 +617,9 @@ final readonly class NonprofitGiftElectionGuard
                     // Zařazení výnosu vznikne až výpočtem: kontrola storna zúčtování (assertReversalsKeepClassification) se nepouští.
                     $candidate['fund_revenue'] = false;
                     $candidate['reversed_line'] = null;
+                    $current = [$candidate, ...$draft];
                     try {
-                        $this->check($state, $supplierId, $periodId, [$candidate, ...$draft]);
+                        $this->check(self::offerState($state, $index, $current), $supplierId, $periodId, $current);
                     } catch (NonprofitTaxAssessmentException) {
                         continue;
                     }
@@ -613,6 +630,77 @@ final readonly class NonprofitGiftElectionGuard
             }
         }
         return null;
+    }
+
+    /**
+     * Index potvrzené historie pro nabídku přijetí: stav historie je jeden pro celou nabídku, kontrola každého kandidáta
+     * ({@see check()}) pak dostane jen řádky historie, které její výsledek mohou ovlivnit ({@see offerState()}). Práce na
+     * kandidáta tak nezávisí na velikosti historie čerpání (bez indexu každá kontrola kopírovala a procházela celou historii).
+     * Kromě řádků podle přijetí (`origin`), řádku čerpání (`own`) a stornovaného výnosu nese index i to, co v historii
+     * neprojde samo o sobě a odmítne tak každého kandidáta: rozpor doložených prohlášení téhož čerpání (`conflicting`,
+     * assertOwnElections) a platné zúčtování, které nepřevzalo rozhodnutí svého přijetí (`failing`, assertReleases).
+     *
+     * @param array<string,mixed> $state {@see historyState()}
+     * @return array<string,mixed>
+     */
+    private static function offerIndex(array $state): array
+    {
+        $byOrigin = $byOwn = $manual = $reversals = $failing = $conflicting = $claims = [];
+        foreach ($state['releases'] as $position => $release) {
+            $byOrigin[$release['origin']][] = $position;
+            $byOwn[$release['own'] ?? $release['origin']][] = $position;
+            $origin = $release['origin'];
+            if (!$release['current'] && $release['title'] === 'gift' && ($release['documented'] ?? false)
+                && $release['revision'] <= ($state['assessed'][$origin] ?? PHP_INT_MAX) && !isset($state['assessed'][$origin])) {
+                if (array_key_exists($release['own'], $claims) && $claims[$release['own']] !== $release['claim_exemption']) $conflicting[$release['own']] = true;
+                $claims[$release['own']] = $release['claim_exemption'];
+            }
+            $receipt = $state['receipts'][$origin] ?? null;
+            if (($release['current'] || $release['effective']) && $receipt !== null && !($release['returned'] ?? false)
+                && !self::releaseTakesOverReceipt($release, $receipt)) {
+                $failing[$origin] = true;
+            }
+        }
+        foreach ($state['manual'] as $row) $manual[$row['origin']][] = $row;
+        foreach ($state['reversal_rows'] as $row) $reversals[$row['reversed_line']][] = $row;
+        return ['by_origin' => $byOrigin, 'by_own' => $byOwn, 'manual' => $manual, 'reversals' => $reversals,
+            'failing' => $failing, 'conflicting' => $conflicting];
+    }
+
+    /**
+     * Stav historie zúžený na řádky, které ovlivní kontrolu řádků `$current` ({@see check()}): čerpání a přijetí jejich
+     * přijetí, dřívější revize jejich čerpání (`own`), čerpání podle období jen jejich přijetí a storna jejich výnosů 648.
+     * Řádky historie, které kontrolu odmítnou samy o sobě ({@see offerIndex()}), zůstávají. Ostatní kontroly čtou historii
+     * jen pro přijetí a řádky potvrzované revize, takže zúžený stav dává týž výsledek jako celý.
+     *
+     * @param array<string,mixed> $state {@see historyState()}
+     * @param array<string,mixed> $index {@see offerIndex()}
+     * @param list<array<string,mixed>> $current
+     * @return array<string,mixed>
+     */
+    private static function offerState(array $state, array $index, array $current): array
+    {
+        $origins = $owns = $lines = [];
+        foreach ($current as $row) {
+            $origins[$row['origin']] = true;
+            if (($row['release'] ?? false) === true) $owns[$row['own'] ?? $row['origin']] = true;
+            if (($row['fund_revenue'] ?? false) === true) $lines[$row['line']] = true;
+        }
+        $origins += $index['failing'];
+        $owns += $index['conflicting'];
+        $positions = [];
+        foreach ($origins as $origin => $_) foreach ($index['by_origin'][$origin] ?? [] as $position) $positions[$position] = true;
+        foreach ($owns as $own => $_) foreach ($index['by_own'][$own] ?? [] as $position) $positions[$position] = true;
+        ksort($positions);
+        $releases = [];
+        foreach ($positions as $position => $_) $releases[] = $state['releases'][$position];
+        $manual = $reversals = [];
+        foreach ($origins as $origin => $_) foreach ($index['manual'][$origin] ?? [] as $row) $manual[] = $row;
+        foreach ($lines as $line => $_) foreach ($index['reversals'][$line] ?? [] as $row) $reversals[] = $row;
+        $drawn = [];
+        foreach ($state['drawn'] as $period => $byOrigin) $drawn[$period] = array_intersect_key($byOrigin, $origins);
+        return ['releases' => $releases, 'receipts' => array_intersect_key($state['receipts'], $origins), 'manual' => $manual,
+            'drawn' => $drawn, 'reversal_rows' => $reversals] + $state;
     }
 
     /**

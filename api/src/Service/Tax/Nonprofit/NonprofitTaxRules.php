@@ -129,7 +129,7 @@ final class NonprofitTaxRules
             }
         }
         foreach ($assessment['decisions'] ?? [] as $decision) {
-            if (isset($decision['cohort']) && !is_string($decision['cohort'])) self::invalid('Cenová kohorta musí mít textový identifikátor.');
+            if (isset($decision['cohort']) && !is_string($decision['cohort'])) self::invalid('Cenová kohorta musí mít textový identifikátor.', 'cohort');
         }
         foreach ($assessment['activities'] ?? [] as $activity) {
             if (isset($activity['cohorts']) && !is_array($activity['cohorts'])) self::invalid('Cenové kohorty musí být strukturované.');
@@ -213,19 +213,19 @@ final class NonprofitTaxRules
      */
     public static function fundDecrease(array $decision): array
     {
-        self::evidence($decision['evidence'] ?? null);
+        self::evidence($decision['evidence'] ?? null, 'evidence');
         $title = $decision['title'] ?? null;
         if (!in_array($title, self::FUND_DECREASE_TITLES, true)) {
-            self::invalid('Úbytek fondu posuďte jako dar poskytnutý z fondu, vrácení přijatého daru, nebo jiné použití fondu.');
+            self::invalid('Úbytek fondu posuďte jako dar poskytnutý z fondu, vrácení přijatého daru, nebo jiné použití fondu.', 'title');
         }
         // Odkaz na přijetí daru je u vrácení povinný, u daru poskytnutého z fondu a jiného použití volitelný (fond z daru).
         $receipt = $decision['facts']['receipt'] ?? null;
         $line = is_array($receipt) ? ($receipt['line_id'] ?? null) : null;
         if (($receipt !== null || $title === 'gift_returned') && (!is_int($line) || $line <= 0)) {
-            self::invalid('Vrácení přijatého daru musí odkazovat na řádek přijetí na fond.');
+            self::invalid('Vrácení přijatého daru musí odkazovat na řádek přijetí na fond.', 'facts.receipt.line_id');
         }
         $result = ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'fund_' . $title];
-        if (!self::matchesStatedFinal($decision, $result)) self::invalid('Úbytek fondu je mimo výsledek hospodaření a do přiznání se nepromítá.');
+        if (!self::matchesStatedFinal($decision, $result)) self::invalid('Úbytek fondu je mimo výsledek hospodaření a do přiznání se nepromítá.', 'final_regime');
         return $result;
     }
 
@@ -256,23 +256,23 @@ final class NonprofitTaxRules
 
     public static function documentedClassification(array $decision, string $kind): array
     {
-        self::evidence($decision['legal_basis'] ?? null);
+        self::evidence($decision['legal_basis'] ?? null, 'legal_basis');
         $facts = $decision['facts'] ?? [];
-        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.');
+        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.', 'facts');
         $regime = $decision['final_regime'] ?? null;
-        if (!in_array($regime, ['subject', 'exempt', 'out_of_scope'], true)) self::invalid('Ruční posouzení vyžaduje konečný doložený režim každého řádku.');
+        if (!in_array($regime, ['subject', 'exempt', 'out_of_scope'], true)) self::invalid('Ruční posouzení vyžaduje konečný doložený režim každého řádku.', 'final_regime');
         $method = $kind === 'revenue' ? ($decision['final_method'] ?? null) : 'cost';
         if ($kind === 'revenue') {
-            if (!in_array($decision['title'] ?? null, self::REVENUE_TITLES, true)) self::invalid('Příjem nemá podporovaný a doložený právní titul.');
+            if (!in_array($decision['title'] ?? null, self::REVENUE_TITLES, true)) self::invalid('Příjem nemá podporovaný a doložený právní titul.', 'title');
             $valid = $regime === 'subject' ? in_array($method, ['return', 'final_withholding'], true) : $method === 'none';
-            if (!$valid) self::invalid('Konečný způsob zdanění musí souhlasit s doloženým režimem příjmu.');
+            if (!$valid) self::invalid('Konečný způsob zdanění musí souhlasit s doloženým režimem příjmu.', 'final_method');
             if ($decision['title'] === 'gift') {
-                if (!is_array($facts) || !is_bool($facts['claim_exemption'] ?? null)) self::invalid('U daru chybí výslovná volba osvobození.');
-                if ($facts['claim_exemption'] !== ($regime === 'exempt')) self::invalid('Doložený režim daru musí souhlasit s výslovnou volbou osvobození.');
-                if ($facts['claim_exemption']) self::evidence($facts['election_evidence'] ?? null);
+                if (!is_array($facts) || !is_bool($facts['claim_exemption'] ?? null)) self::invalid('U daru chybí výslovná volba osvobození.', 'facts.claim_exemption');
+                if ($facts['claim_exemption'] !== ($regime === 'exempt')) self::invalid('Doložený režim daru musí souhlasit s výslovnou volbou osvobození.', 'final_regime');
+                if ($facts['claim_exemption']) self::evidence($facts['election_evidence'] ?? null, 'facts.election_evidence');
             }
         } elseif ($regime !== 'subject' && ($decision['deductible_cents'] ?? null) !== 0) {
-            self::invalid('Náklad mimo zdanitelný režim nemůže mít uznatelnou část.');
+            self::invalid('Náklad mimo zdanitelný režim nemůže mít uznatelnou část.', 'deductible_cents');
         }
         return ['regime' => $regime, 'method' => $method, 'legal_basis' => $decision['legal_basis']];
     }
@@ -284,23 +284,23 @@ final class NonprofitTaxRules
      */
     public static function documentedReceipt(array $decision): array
     {
-        self::evidence($decision['legal_basis'] ?? null);
+        self::evidence($decision['legal_basis'] ?? null, 'legal_basis');
         $facts = $decision['facts'] ?? [];
-        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.');
+        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.', 'facts');
         $regime = $decision['final_regime'] ?? null;
         $method = $decision['final_method'] ?? null;
         $title = $decision['title'] ?? null;
-        if (!in_array($title, self::RECEIPT_TITLES, true)) self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.');
+        if (!in_array($title, self::RECEIPT_TITLES, true)) self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.', 'title');
         if ($title === 'not_income') {
-            if ($regime !== 'out_of_scope' || $method !== 'none') self::invalid('Částka, která není příjmem, je mimo předmět daně.');
+            if ($regime !== 'out_of_scope' || $method !== 'none') self::invalid('Částka, která není příjmem, je mimo předmět daně.', 'final_regime');
         } elseif ($title === 'gift') {
-            if (!is_bool($facts['claim_exemption'] ?? null)) self::invalid('U daru chybí výslovná volba osvobození.');
+            if (!is_bool($facts['claim_exemption'] ?? null)) self::invalid('U daru chybí výslovná volba osvobození.', 'facts.claim_exemption');
             if ($facts['claim_exemption']) {
-                if ($regime !== 'exempt' || $method !== 'none') self::invalid('Doložený režim daru musí souhlasit s výslovnou volbou osvobození.');
-                self::evidence($facts['election_evidence'] ?? null);
+                if ($regime !== 'exempt' || $method !== 'none') self::invalid('Doložený režim daru musí souhlasit s výslovnou volbou osvobození.', 'final_regime');
+                self::evidence($facts['election_evidence'] ?? null, 'facts.election_evidence');
             } elseif (!($regime === 'subject' && in_array($method, ['unbooked_addition', 'deferred'], true))
                 && !($regime === 'out_of_scope' && $method === 'none' && ($facts['income_treatment'] ?? null) === 'nonbusiness_activity')) {
-                self::invalid('Neosvobozený dar přijatý na fond se přičítá k výsledku hospodaření, dar na pořízení hmotného majetku se zdaní až jeho zúčtováním do výnosů; mimo předmět daně je jen dar nepodnikatelské činnosti podle ročního testu.');
+                self::invalid('Neosvobozený dar přijatý na fond se přičítá k výsledku hospodaření, dar na pořízení hmotného majetku se zdaní až jeho zúčtováním do výnosů; mimo předmět daně je jen dar nepodnikatelské činnosti podle ročního testu.', 'final_method');
             }
         }
         return ['regime' => $regime, 'method' => $method, 'legal_basis' => $decision['legal_basis']];
@@ -314,9 +314,9 @@ final class NonprofitTaxRules
 
     public static function revenue(string $profile, array $decision): array
     {
-        self::evidence($decision['evidence'] ?? null);
+        self::evidence($decision['evidence'] ?? null, 'evidence');
         $facts = $decision['facts'] ?? [];
-        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.');
+        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.', 'facts');
         $ordinary = ['regime' => 'subject', 'method' => 'return', 'legal_basis' => 'zdp_18'];
         return match ($decision['title'] ?? '') {
             'business', 'other_taxable' => $ordinary,
@@ -328,26 +328,26 @@ final class NonprofitTaxRules
             'public_operating_grant' => self::publicGrant($profile, $facts, false, $ordinary),
             'public_investment_grant' => self::publicGrant($profile, $facts, true, $ordinary),
             'bank_interest' => self::interest($profile, $facts, $ordinary),
-            'svj_management_payment' => $profile === 'svj' ? ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18_2f_2'] : throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Příspěvek správy vyžaduje doložené SVJ.'),
-            'svj_service_payment' => $profile === 'svj' ? ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18_2f_3'] : throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Právní titul služby vyžaduje doložené SVJ.'),
-            default => throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Příjem nemá podporovaný a doložený právní titul.'),
+            'svj_management_payment' => $profile === 'svj' ? ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18_2f_2'] : self::invalid('Příspěvek správy vyžaduje doložené SVJ.', 'title'),
+            'svj_service_payment' => $profile === 'svj' ? ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18_2f_3'] : self::invalid('Právní titul služby vyžaduje doložené SVJ.', 'title'),
+            default => self::invalid('Příjem nemá podporovaný a doložený právní titul.', 'title'),
         };
     }
 
     private static function gift(string $profile, array $facts, array $ordinary): array
     {
-        if (!array_key_exists('claim_exemption', $facts) || !is_bool($facts['claim_exemption'])) self::invalid('U daru chybí výslovná volba osvobození.');
+        if (!array_key_exists('claim_exemption', $facts) || !is_bool($facts['claim_exemption'])) self::invalid('U daru chybí výslovná volba osvobození.', 'facts.claim_exemption');
         if (!$facts['claim_exemption']) {
-            self::evidence($facts['income_attribution_evidence'] ?? null);
+            self::evidence($facts['income_attribution_evidence'] ?? null, 'facts.income_attribution_evidence');
             return match ($facts['income_treatment'] ?? '') {
                 'nonbusiness_activity' => $profile === 'narrow_vpp'
                     ? ['regime' => 'pending', 'method' => 'annual_activity_test', 'legal_basis' => 'zdp_18a_1a_3_19b_3'] : $ordinary,
                 'separate_taxable_income' => $ordinary,
-                default => throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'Neosvobozený dar vyžaduje doloženou příslušnost příjmu k činnosti.'),
+                default => self::invalid('Neosvobozený dar vyžaduje doloženou příslušnost příjmu k činnosti.', 'facts.income_treatment'),
             };
         }
-        if (!in_array($profile, self::PUBLIC_BENEFIT_PROFILES, true) || ($facts['qualifying_purpose'] ?? null) !== true) self::invalid('Osvobození daru vyžaduje veřejně prospěšného poplatníka a doložený zákonný účel.');
-        self::evidence($facts['election_evidence'] ?? null);
+        if (!in_array($profile, self::PUBLIC_BENEFIT_PROFILES, true) || ($facts['qualifying_purpose'] ?? null) !== true) self::invalid('Osvobození daru vyžaduje veřejně prospěšného poplatníka a doložený zákonný účel.', 'facts.qualifying_purpose');
+        self::evidence($facts['election_evidence'] ?? null, 'facts.election_evidence');
         return ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'];
     }
 
@@ -361,20 +361,20 @@ final class NonprofitTaxRules
      */
     public static function receipt(string $profile, array $decision): array
     {
-        self::evidence($decision['evidence'] ?? null);
+        self::evidence($decision['evidence'] ?? null, 'evidence');
         $facts = $decision['facts'] ?? [];
-        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.');
+        if (!is_array($facts)) self::invalid('Skutkové podklady musí být strukturované.', 'facts');
         $title = $decision['title'] ?? null;
-        if (!in_array($title, self::RECEIPT_TITLES, true)) self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.');
+        if (!in_array($title, self::RECEIPT_TITLES, true)) self::invalid('Přijetí na fond musí být doložené jako dar, nebo jako částka, která není příjmem.', 'title');
         if ($title === 'not_income') return ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'fund_not_income'];
-        if (!array_key_exists('claim_exemption', $facts) || !is_bool($facts['claim_exemption'])) self::invalid('U daru chybí výslovná volba osvobození.');
+        if (!array_key_exists('claim_exemption', $facts) || !is_bool($facts['claim_exemption'])) self::invalid('U daru chybí výslovná volba osvobození.', 'facts.claim_exemption');
         if ($facts['claim_exemption']) return self::gift($profile, $facts, []);
-        if (!is_bool($facts['asset_purpose'] ?? null)) self::invalid('U neosvobozeného daru přijatého na fond chybí, zda je účelově určen na pořízení hmotného majetku.');
+        if (!is_bool($facts['asset_purpose'] ?? null)) self::invalid('U neosvobozeného daru přijatého na fond chybí, zda je účelově určen na pořízení hmotného majetku.', 'facts.asset_purpose');
         // Dar na majetek se zdaní až výnosem při zúčtování; příslušnost k činnosti se proto určuje u každého zúčtování.
         if ($facts['asset_purpose']) return ['regime' => 'subject', 'method' => 'deferred', 'legal_basis' => 'zdp_23_3a_14_asset'];
         $treatment = $facts['income_treatment'] ?? null;
-        if (!in_array($treatment, ['separate_taxable_income', 'nonbusiness_activity'], true)) self::invalid('Neosvobozený dar vyžaduje doloženou příslušnost příjmu k činnosti.');
-        self::evidence($facts['income_attribution_evidence'] ?? null);
+        if (!in_array($treatment, ['separate_taxable_income', 'nonbusiness_activity'], true)) self::invalid('Neosvobozený dar vyžaduje doloženou příslušnost příjmu k činnosti.', 'facts.income_treatment');
+        self::evidence($facts['income_attribution_evidence'] ?? null, 'facts.income_attribution_evidence');
         return $treatment === 'nonbusiness_activity' && $profile === 'narrow_vpp'
             ? ['regime' => 'pending', 'method' => 'annual_activity_test', 'legal_basis' => 'zdp_18a_1a_3_19b_3']
             : ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'zdp_23_3a_14'];
@@ -394,14 +394,14 @@ final class NonprofitTaxRules
      */
     public static function releasedGift(array $decision, array $release, string $profile, bool $manual): array
     {
-        self::evidence($decision['evidence'] ?? null);
+        self::evidence($decision['evidence'] ?? null, 'evidence');
         $facts = $decision['facts'] ?? [];
-        if (!is_array($facts) || !is_bool($facts['claim_exemption'] ?? null)) self::invalid('U daru chybí výslovná volba osvobození.');
-        $receipt = self::fundReceipt($facts, $release) ?? self::invalid('Zúčtování daru z fondu musí odkazovat na jeho přijetí.');
+        if (!is_array($facts) || !is_bool($facts['claim_exemption'] ?? null)) self::invalid('U daru chybí výslovná volba osvobození.', 'facts.claim_exemption');
+        $receipt = self::fundReceipt($facts, $release) ?? self::invalid('Zúčtování daru z fondu musí odkazovat na jeho přijetí.', 'facts.receipt');
         if ($facts['claim_exemption']) {
             $result = ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'];
         } elseif (!is_bool($facts['asset_purpose'] ?? null)) {
-            self::invalid('U neosvobozeného daru z fondu chybí, zda byl účelově určen na pořízení hmotného majetku.');
+            self::invalid('U neosvobozeného daru z fondu chybí, zda byl účelově určen na pořízení hmotného majetku.', 'facts.asset_purpose');
         } elseif ($facts['asset_purpose']) {
             $nonbusiness = ($facts['income_treatment'] ?? null) === 'nonbusiness_activity';
             if (!$manual) {
@@ -417,7 +417,7 @@ final class NonprofitTaxRules
             $result = match ($receipt['regime'] ?? 'subject') {
                 'subject' => ['regime' => 'subject', 'method' => 'already_taxed', 'legal_basis' => 'zdp_23_4d'],
                 'out_of_scope' => ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18a_1a_3_19b_3'],
-                default => self::invalid('Výsledek ročního testu činnosti v roce přijetí daru musí být zdanitelný, nebo mimo předmět daně.'),
+                default => self::invalid('Výsledek ročního testu činnosti v roce přijetí daru musí být zdanitelný, nebo mimo předmět daně.', 'facts.receipt.regime'),
             };
         }
         // Storno zúčtování z dřívějšího roku převezme zařazení zúčtování se záporným znaménkem (ř. 109, 101, 140): zúčtování
@@ -433,15 +433,15 @@ final class NonprofitTaxRules
             $tested = $result['method'] === 'annual_activity_test';
             $regime = $receipt['regime'] ?? null;
             if ($regime === null) self::invalid('U storna výnosu z daru na majetek (řádek fondu ' . (int) ($release['fund_line_id'] ?? 0)
-                . ') uveďte výsledek ročního testu činnosti v roce stornovaného zúčtování (zdaněno, nebo mimo předmět daně).');
+                . ') uveďte výsledek ročního testu činnosti v roce stornovaného zúčtování (zdaněno, nebo mimo předmět daně).', 'facts.receipt.regime');
             $result = match ($regime) {
                 'subject' => ['regime' => 'subject', 'method' => 'return', 'legal_basis' => $tested ? 'fund_prior_period_reversal' : 'zdp_23_3a_14_asset'],
                 'out_of_scope' => ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18a_1a_3_19b_3'],
-                default => self::invalid('Výsledek ročního testu činnosti v roce stornovaného zúčtování musí být zdanitelný, nebo mimo předmět daně.'),
+                default => self::invalid('Výsledek ročního testu činnosti v roce stornovaného zúčtování musí být zdanitelný, nebo mimo předmět daně.', 'facts.receipt.regime'),
             };
         }
         if ($manual && !self::matchesStatedFinal($decision, $result)) {
-            self::invalid('Doložený režim zúčtování daru z fondu musí souhlasit s rozhodnutím o daru v roce přijetí.');
+            self::invalid('Doložený režim zúčtování daru z fondu musí souhlasit s rozhodnutím o daru v roce přijetí.', 'final_regime');
         }
         return $result;
     }
@@ -471,30 +471,30 @@ final class NonprofitTaxRules
     {
         $receipt = $facts['receipt'] ?? null;
         if ($receipt === null) {
-            if (($release['mode'] ?? null) === 'manual') self::invalid('Ruční zúčtování fondu musí odkazovat na řádek fondu, ze kterého se čerpá.');
+            if (($release['mode'] ?? null) === 'manual') self::invalid('Ruční zúčtování fondu musí odkazovat na řádek fondu, ze kterého se čerpá.', 'facts.receipt');
             return null;
         }
-        if (!is_array($receipt)) self::invalid('Odkaz na přijetí daru musí být strukturovaný.');
+        if (!is_array($receipt)) self::invalid('Odkaz na přijetí daru musí být strukturovaný.', 'facts.receipt');
         $line = $receipt['line_id'] ?? null;
-        if (!is_int($line) || $line <= 0) self::invalid('Odkaz na přijetí daru musí být řádek deníku.');
+        if (!is_int($line) || $line <= 0) self::invalid('Odkaz na přijetí daru musí být řádek deníku.', 'facts.receipt.line_id');
         // Zdroj modulu evidovaný na počátečním stavu, který jen převádí zůstatek (`receipt_carried`), odkazuje na původní
         // přijetí téže analytiky fondu; shodu účtu a strop přijetí hlídá NonprofitGiftElectionGuard.
         if (($release['mode'] ?? null) === 'capital' && $line !== $release['receipt_line_id'] && ($release['receipt_carried'] ?? false) !== true) {
-            self::invalid('Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.');
+            self::invalid('Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.', 'facts.receipt.line_id');
         }
         return $receipt;
     }
 
     private static function membership(string $profile, array $facts, array $ordinary): array
     {
-        if (!is_bool($facts['qualifying_membership'] ?? null)) self::invalid('Zákonné podmínky osvobození členského příspěvku musí být výslovně posouzené.');
+        if (!is_bool($facts['qualifying_membership'] ?? null)) self::invalid('Zákonné podmínky osvobození členského příspěvku musí být výslovně posouzené.', 'facts.qualifying_membership');
         return $facts['qualifying_membership'] && in_array($profile, self::PUBLIC_BENEFIT_PROFILES, true)
             ? ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19_1a_2'] : $ordinary;
     }
 
     private static function publicGrant(string $profile, array $facts, bool $investment, array $ordinary): array
     {
-        if (($facts['public_budget'] ?? null) !== true) self::invalid('Veřejný zdroj dotace musí být doložen.');
+        if (($facts['public_budget'] ?? null) !== true) self::invalid('Veřejný zdroj dotace musí být doložen.', 'facts.public_budget');
         if ($profile === 'svj') return ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => 'zdp_18_2f_1'];
         if ($profile === 'narrow_vpp' || ($profile === 'broad_vpp' && $investment)) {
             return ['regime' => 'out_of_scope', 'method' => 'none', 'legal_basis' => $profile === 'narrow_vpp' ? 'zdp_18a_1b' : 'zdp_18a_5'];
@@ -504,12 +504,12 @@ final class NonprofitTaxRules
 
     private static function interest(string $profile, array $facts, array $ordinary): array
     {
-        if (($facts['domestic_bank_account'] ?? null) !== true) self::invalid('Bankovní srážkový režim vyžaduje doložený účet nebo vklad u tuzemské banky.');
+        if (($facts['domestic_bank_account'] ?? null) !== true) self::invalid('Bankovní srážkový režim vyžaduje doložený účet nebo vklad u tuzemské banky.', 'facts.domestic_bank_account');
         if ($profile === 'svj') return ['regime' => 'subject', 'method' => 'final_withholding', 'legal_basis' => 'zdp_36_5b'];
         if ($profile !== 'narrow_vpp') return $ordinary;
-        if (!array_key_exists('foundation_endowment', $facts) || !is_bool($facts['foundation_endowment'])) self::invalid('U úroku musí být doloženo, zda jde o nadační jistinu.');
+        if (!array_key_exists('foundation_endowment', $facts) || !is_bool($facts['foundation_endowment'])) self::invalid('U úroku musí být doloženo, zda jde o nadační jistinu.', 'facts.foundation_endowment');
         if ($facts['foundation_endowment']) {
-            if (($facts['foundation_purpose_only'] ?? null) !== true) self::invalid('Osvobození výnosu nadační jistiny vyžaduje doložení použití výhradně pro účel nadace.');
+            if (($facts['foundation_purpose_only'] ?? null) !== true) self::invalid('Osvobození výnosu nadační jistiny vyžaduje doložení použití výhradně pro účel nadace.', 'facts.foundation_purpose_only');
             return ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19_1r'];
         }
         return ['regime' => 'subject', 'method' => 'final_withholding', 'legal_basis' => 'zdp_36_5'];
@@ -518,16 +518,16 @@ final class NonprofitTaxRules
     public static function svjClassification(array $source,array $decision,array $classification,string $profile):array
     {
         $owner=$source['svj_owner_facts']??null;$title=$decision['title']??'';
-        if($owner===null){if(in_array($title,self::SVJ_OWNER_TITLES,true))self::invalid('Platba SVJ vyžaduje přesný nativní právní podklad.');return$classification;}
+        if($owner===null){if(in_array($title,self::SVJ_OWNER_TITLES,true))self::invalid('Platba SVJ vyžaduje přesný nativní právní podklad.', 'title');return$classification;}
         if($profile!=='svj'||($owner['kind']??null)!==$source['kind'])self::invalid('Právní podklad SVJ nesouhlasí s postavením nebo druhem zdroje.');
         $legal=$owner['legal_basis']??null;$expected=self::svjOwnerTitle($owner)??throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete','Právní podklad SVJ nemá podporovaný zákonný titul.');
         if($source['kind']==='revenue'){
-            if($title!==$expected||$classification['regime']!=='out_of_scope'||$classification['method']!=='none')self::invalid('Doloženou platbu správy nebo služby SVJ nelze posoudit jako zdanitelný příjem.');
+            if($title!==$expected||$classification['regime']!=='out_of_scope'||$classification['method']!=='none')self::invalid('Doloženou platbu správy nebo služby SVJ nelze posoudit jako zdanitelný příjem.', 'title');
             return['regime'=>'out_of_scope','method'=>'none','legal_basis'=>$legal];
         }
         $related=$owner['related_out_of_scope_cents']??abs($source['amount_cents']);
         // Nulovou uznatelnou část hlídá J6AuthoritativeCalculator::classifyDecision (deductibleZeroReason).
-        if(!is_int($related)||$related!==abs($source['amount_cents']))self::invalid('Celý doložený náklad správy nebo služby mimo předmět daně je daňově neuznatelný bez ohledu na čerpání záloh.');
+        if(!is_int($related)||$related!==abs($source['amount_cents']))self::invalid('Celý doložený náklad správy nebo služby mimo předmět daně je daňově neuznatelný bez ohledu na čerpání záloh.', 'deductible_cents');
         return$classification;
     }
 
@@ -538,9 +538,10 @@ final class NonprofitTaxRules
         }
     }
 
-    public static function evidence(mixed $value): string
+    /** @param ?string $field cesta pole v rozhodnutí řádku ({@see invalid()}) */
+    public static function evidence(mixed $value, ?string $field = null): string
     {
-        if (!is_string($value) || trim($value) === '' || mb_strlen($value) > 2000) self::invalid('Chybí průkazný podklad rozhodnutí.');
+        if (!is_string($value) || trim($value) === '' || mb_strlen($value) > 2000) self::invalid('Chybí průkazný podklad rozhodnutí.', $field);
         return trim($value);
     }
 
@@ -559,8 +560,12 @@ final class NonprofitTaxRules
         return hash('sha256', self::canonicalJson($value));
     }
 
-    public static function invalid(string $message): never
+    /**
+     * Odmítnutí podkladů posouzení. `$field` je tečková cesta pole v rozhodnutí řádku (`facts.receipt.regime`), které
+     * chybu způsobilo: odpověď ho nese (NonprofitTaxAssessmentException::fieldDetails), editor ukáže chybu u pole.
+     */
+    public static function invalid(string $message, ?string $field = null): never
     {
-        throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $message);
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $message, field: $field);
     }
 }

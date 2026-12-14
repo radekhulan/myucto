@@ -150,6 +150,34 @@ describe('J6ReceiptPicker', () => {
     expect(wrapper.emitted('update:listing')!.at(-1)).toEqual(['listed'])
   })
 
+  it('empties the offer on a stale draft source, reports it as stale and offers the draft restore instead of a retry', async () => {
+    const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Synthetic stale' } } } }
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: 'c1' }).mockRejectedValueOnce(stale)
+    const wrapper = render({ modelValue: '41', canRestore: true })
+    await flushPromises()
+    // Uložený řádek je až na další stránce: její dočtení server odmítne nad zastaralými podklady.
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    expect(options(wrapper)).toEqual([])
+    expect(wrapper.emitted('update:listing')!.at(-1)).toEqual(['stale'])
+    expect(wrapper.emitted('failed')).toEqual([[stale]])
+    expect(wrapper.get('[data-test="receipt-line-stale"]').text()).toContain('nonprofitTaxJ6.receiptPicker.sourceStale')
+    expect(wrapper.find('[data-test="receipt-line-failed"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="receipt-line-more"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="receipt-line-empty"]').exists()).toBe(false)
+    await wrapper.get('[data-test="receipt-line-restore"]').trigger('click')
+    expect(wrapper.emitted('restore')).toHaveLength(1)
+    // Žádné další dočítání ze zastaralé nabídky.
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    // Obnovený koncept (nová revize) nabídku načte znovu.
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(41)], after: null })
+    await wrapper.setProps({ draftRevision: 2 })
+    await flushPromises()
+    expect(options(wrapper).map(option => option.value)).toEqual(['41'])
+    expect(wrapper.emitted('update:listing')!.at(-1)).toEqual(['listed'])
+    expect(wrapper.find('[data-test="receipt-line-stale"]').exists()).toBe(false)
+  })
+
   it('retries the first page of a failed offer from the start', async () => {
     mocks.receiptCandidates.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ rows: [candidate(40)], after: null })
     const wrapper = render()

@@ -207,6 +207,8 @@ export interface J6ReceiptCandidate {
 }
 /** Stránka může mít méně řádků než limit a přesto neprázdné `after`. */
 export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null }
+/** Stav vybraného řádku přijetí v nabídce (J6ReceiptPicker); `stale` = koncept je vůči deníku zastaralý. */
+export type J6ReceiptListing = 'listed' | 'pending' | 'unlisted' | 'stale'
 /** Fakta rozhodnutí, která nabídka zohlední; chybějící převezme z rozhodnutí přijetí. */
 export interface J6ReceiptCandidateFacts { claim_exemption?: boolean; asset_purpose?: boolean; receipt_regime?: 'subject' | 'out_of_scope' }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */

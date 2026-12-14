@@ -56,6 +56,28 @@ beforeEach(() => {
 })
 
 describe('J6DecisionEditor', () => {
+  it('shows a server rule error at the field it names and keeps the general box for errors without a shown field', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await wrapper.setProps({ error: 'Synthetic rule error', errorField: { field: 'facts.claim_exemption', source_id: 'line:5' } } as never)
+    const select = field(wrapper, 'fact-claim_exemption')
+    expect(select.attributes('aria-invalid')).toBe('true')
+    expect(select.element.closest('label')!.textContent).toContain('Synthetic rule error')
+    expect(field(wrapper, 'decision-error').exists()).toBe(false)
+    // Úprava formuláře hlášku u pole smaže; obecný box se nevrátí, chyba patřila poli.
+    await select.setValue('true')
+    expect(field(wrapper, 'fact-claim_exemption').attributes('aria-invalid')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Synthetic rule error')
+
+    // Pole, které editor nezobrazuje, nebo chyba jiného řádku: obecný box, žádné pole označené.
+    for (const errorField of [{ field: 'related_cents', source_id: null }, { field: 'facts.claim_exemption', source_id: 'line:9' }]) {
+      await wrapper.setProps({ error: 'Other rule error ' + errorField.field, errorField } as never)
+      expect(field(wrapper, 'decision-error').text()).toBe('Other rule error ' + errorField.field)
+      expect(wrapper.findAll('[aria-invalid="true"]')).toHaveLength(0)
+    }
+  })
+
   it('offers the server titles as a choice instead of a free code field', async () => {
     const wrapper = render()
     await flushPromises()
@@ -448,6 +470,77 @@ describe('J6DecisionEditor fund rows', () => {
     await field(wrapper, 'decision-save').trigger('click')
     await flushPromises()
     expect(savedPayload(1).facts).toEqual({ claim_exemption: true, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in release year' } })
+  })
+
+  it('maps the receipt paths of a server rule error to the receipt fields of the editor', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(true))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    await chooseReceipt(wrapper, 40)
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-asset_purpose').setValue('true')
+    await flushPromises()
+    await wrapper.setProps({ error: 'Synthetic regime error', errorField: { field: 'facts.receipt.regime', source_id: null } } as never)
+    expect(field(wrapper, 'receipt-regime').attributes('aria-invalid')).toBe('true')
+    expect(note(wrapper, 'receipt-regime')).toBe('Synthetic regime error')
+    await wrapper.setProps({ error: 'Synthetic treatment error', errorField: { field: 'facts.receipt.treatment_evidence', source_id: null } } as never)
+    expect(field(wrapper, 'receipt-evidence').attributes('aria-invalid')).toBe('true')
+    expect(field(wrapper, 'receipt-regime').attributes('aria-invalid')).toBeUndefined()
+    await wrapper.setProps({ error: 'Synthetic line error', errorField: { field: 'facts.receipt.line_id', source_id: null } } as never)
+    expect(wrapper.text()).toContain('Synthetic line error')
+    expect(field(wrapper, 'decision-error').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('blocks saving a receipt link the offer refused over stale draft sources and passes the restore request on', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(true), null, { canRestore: true })
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    await chooseReceipt(wrapper, 40)
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic release')
+    await flushPromises()
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeUndefined()
+    const picker = wrapper.getComponent(J6ReceiptPicker)
+    expect(picker.props('canRestore')).toBe(true)
+    picker.vm.$emit('update:listing', 'stale')
+    await flushPromises()
+    expect(field(wrapper, 'decision-save').attributes('disabled')).toBeDefined()
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    picker.vm.$emit('restore')
+    expect(wrapper.emitted('restore')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('does not repeat the stale receipt offer in the general error box but keeps the box for the same code from elsewhere', async () => {
+    const stale = 'nonprofit_tax_draft_source_stale'
+    const wrapper = renderKind('fund_release', manualRelease(true), null, { canRestore: true })
+    await flushPromises()
+    mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40)], after: null })
+    await field(wrapper, 'decision-title').setValue('gift')
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    // Stejný kód z jiné akce (náhled) při platné nabídce přijetí: obecný box zůstává.
+    await wrapper.setProps({ error: 'Synthetic stale sources', errorCode: stale } as never)
+    expect(field(wrapper, 'receipt-line').exists()).toBe(true)
+    expect(field(wrapper, 'decision-error').text()).toBe('Synthetic stale sources')
+    await wrapper.setProps({ error: '', errorCode: null } as never)
+    mocks.receiptCandidates.mockRejectedValue({ response: { status: 409, data: { error: { code: stale, message: 'Synthetic stale sources' } } } })
+    await field(wrapper, 'fact-claim_exemption').setValue('true')
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(wrapper.emitted('failed')!.length).toBeGreaterThan(0)
+    await wrapper.setProps({ error: 'Synthetic stale sources', errorCode: stale } as never)
+    expect(field(wrapper, 'receipt-line-stale').exists()).toBe(true)
+    expect(field(wrapper, 'decision-error').exists()).toBe(false)
+    expect(wrapper.text().split('Synthetic stale sources').length - 1).toBe(0)
+    // Jiná chyba při zastaralé nabídce se v obecném boxu ukáže.
+    await wrapper.setProps({ error: 'Synthetic other error', errorCode: 'invalid_input' } as never)
+    expect(field(wrapper, 'decision-error').text()).toBe('Synthetic other error')
+    wrapper.unmount()
   })
 
   it('shows the receipt-year test only where the schema offers it and never sends a hidden one', async () => {

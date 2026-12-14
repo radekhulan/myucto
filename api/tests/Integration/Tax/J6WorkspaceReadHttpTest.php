@@ -542,6 +542,78 @@ final class J6WorkspaceReadHttpTest extends TestCase
     }
 
     /**
+     * Chyba pravidel u konkrétního pole rozhodnutí nese v odpovědi náhledu i potvrzení cestu pole (`field`) a řádek
+     * podkladu (`source_id`), editor ji ukáže u pole. Chyba bez pole klíče nenese.
+     */
+    public function testRuleErrorOfDecisionFieldCarriesFieldPathAndSourceOverHttp(): void
+    {
+        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-P', 'Syntetický dar na fond');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $path . '/source');
+        $receipt = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['kind'] === 'receipt'))[0]['id'];
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame(422, $status, json_encode($preview));
+        self::assertArrayNotHasKey('field', $preview['error'], 'Chybějící rozhodnutí řádku není chyba pole: ' . json_encode($preview));
+        self::assertArrayNotHasKey('source_id', $preview['error']);
+
+        $cases = [
+            'facts.claim_exemption' => ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => []],
+            'facts.asset_purpose' => ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => false]],
+            'facts.receipt' => ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => false, 'asset_purpose' => true,
+                'receipt' => ['line_id' => 1]]],
+            'evidence' => ['title' => 'gift', 'facts' => ['claim_exemption' => false, 'asset_purpose' => true]],
+        ];
+        $revision = $draft['revision_no'];
+        foreach ($cases as $field => $payload) {
+            [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $revision, 'deletes' => [],
+                'upserts' => [['source_id' => $receipt, 'payload' => $payload]]]);
+            self::assertSame(200, $status, json_encode($patched));
+            $revision = $patched['draft']['revision_no'];
+            [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+            self::assertSame([422, 'nonprofit_tax_facts_incomplete', $field, $receipt],
+                [$status, $preview['error']['code'] ?? null, $preview['error']['field'] ?? null, $preview['error']['source_id'] ?? null], json_encode($preview));
+        }
+        [$status, $confirmed] = $this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => null,
+            'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'synthetic-field-' . $this->supplier]);
+        self::assertSame([422, 'evidence', $receipt], [$status, $confirmed['error']['field'] ?? null, $confirmed['error']['source_id'] ?? null], json_encode($confirmed));
+    }
+
+    /**
+     * Kurzor rozhodnutí je keyset podle `source_id`, ne podle revize: po uložení rozhodnutí na druhé stránce vrátí týž
+     * kurzor tutéž stránku s upraveným rozhodnutím.
+     */
+    public function testDecisionCursorSurvivesSavedDecision(): void
+    {
+        $this->entry('2026-03-02', [['682', 'credit', true], ['221', 'debit', false]], 'manual', null, 'SYN-K-1', 'Syntetický výnos');
+        $this->entry('2026-03-05', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-K-2', 'Syntetický náklad');
+        $this->entry('2026-03-07', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-K-3', 'Syntetický náklad 2');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $path . '/source');
+        $ids = array_slice(array_column($source['rows'], 'id'), 0, 3);
+        self::assertCount(3, $ids);
+        $payload = static fn (string $evidence): array => ['title' => 'review', 'evidence' => $evidence];
+        [$status, $patched] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => array_map(static fn (string $id): array => ['source_id' => $id, 'payload' => $payload('Syntetické rozhodnutí')], $ids)]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $first] = $this->http('GET', $path . '/decisions', query: ['limit' => '1']);
+        self::assertSame(200, $status, json_encode($first));
+        self::assertNotNull($first['after']);
+        [$status, $second] = $this->http('GET', $path . '/decisions', query: ['limit' => '1', 'after' => $first['after']]);
+        self::assertSame(200, $status, json_encode($second));
+        $row = $second['rows'][0]['source_id'];
+        [$status, $saved] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $patched['draft']['revision_no'],
+            'deletes' => [], 'upserts' => [['source_id' => $row, 'payload' => $payload('Syntetické upravené rozhodnutí')]]]);
+        self::assertSame(200, $status, json_encode($saved));
+        self::assertGreaterThan($patched['draft']['revision_no'], $saved['draft']['revision_no']);
+        [$status, $again] = $this->http('GET', $path . '/decisions', query: ['limit' => '1', 'after' => $first['after']]);
+        self::assertSame(200, $status, 'Kurzor rozhodnutí platí i po uložení rozhodnutí: ' . json_encode($again));
+        self::assertSame([$row], array_column($again['rows'], 'source_id'));
+        self::assertSame('Syntetické upravené rozhodnutí', $again['rows'][0]['payload']['evidence'] ?? null, json_encode($again['rows'][0]));
+    }
+
+    /**
      * Bez filtru nese stránka u každého řádku všechna jeho zjištění: chunk se 150 řádky bez os (každý má víc zjištění)
      * a limit 100 nesmí zjištění stránkovat zvlášť, jinak řádky za první třetinou vypadají čistě.
      */

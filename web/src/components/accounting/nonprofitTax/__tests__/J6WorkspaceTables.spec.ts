@@ -4,6 +4,8 @@ import { defineComponent, h } from 'vue'
 import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 import J6PreviewTables from '../J6PreviewTables.vue'
+import J6DecisionEditor from '../J6DecisionEditor.vue'
+import J6DraftRestorePanel from '../J6DraftRestorePanel.vue'
 
 const api = vi.hoisted(() => ({
   periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), preview: vi.fn(), previewPage: vi.fn(),
@@ -175,6 +177,59 @@ describe('J6 workspace after review', () => {
     expect(api.decisions).not.toHaveBeenCalled()
   })
 
+  it('passes the field of a server rule error to the decision editor instead of the general error box', async () => {
+    api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [],
+      entries: { 2: { document_no: 'ID-1', description: 'Synthetic fee', partner: null } },
+      decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } }, decision_kinds: { 'line:1': { decision_kind: 'revenue' } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-row]').findAll('button')[0]!.trigger('click')
+    await flushPromises()
+    const failure = (field?: string) => ({ response: { status: 409, data: { error: { code: 'invalid_input', message: 'Synthetic evidence rule',
+      ...(field ? { field, source_id: 'line:1' } : {}) } } } })
+    w.findComponent(J6DecisionEditor).vm.$emit('failed', failure('evidence'))
+    await flushPromises()
+    expect(w.get('[data-test=decision-evidence]').attributes('aria-invalid')).toBe('true')
+    expect(w.get('[data-test=decision-evidence]').element.closest('label')!.textContent).toContain('Synthetic evidence rule')
+    expect(w.find('[data-test=decision-error]').exists()).toBe(false)
+    // Chyba bez pole zůstává v obecném boxu editoru.
+    w.findComponent(J6DecisionEditor).vm.$emit('failed', failure())
+    await flushPromises()
+    expect(w.get('[data-test=decision-error]').text()).toBe('Synthetic evidence rule')
+    expect(w.get('[data-test=decision-evidence]').attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('closes the decision editor and opens the draft restore when the receipt offer asks for it', async () => {
+    api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [],
+      entries: { 2: { document_no: 'ID-1', description: 'Synthetic fee', partner: null } },
+      decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } }, decision_kinds: { 'line:1': { decision_kind: 'revenue' } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-row]').findAll('button')[0]!.trigger('click')
+    await flushPromises()
+    const editor = w.findComponent(J6DecisionEditor)
+    expect(editor.props('canRestore')).toBe(true)
+    expect(w.findComponent(J6DraftRestorePanel).exists()).toBe(false)
+    editor.vm.$emit('restore')
+    await flushPromises()
+    expect(w.findComponent(J6DecisionEditor).exists()).toBe(false)
+    expect(w.findComponent(J6DraftRestorePanel).exists()).toBe(true)
+  })
+
+  it('passes the code of a stale receipt offer to the decision editor and keeps the restore bar of the workspace', async () => {
+    api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [],
+      entries: { 2: { document_no: 'ID-1', description: 'Synthetic fee', partner: null } },
+      decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } }, decision_kinds: { 'line:1': { decision_kind: 'revenue' } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-row]').findAll('button')[0]!.trigger('click')
+    await flushPromises()
+    w.findComponent(J6DecisionEditor).vm.$emit('failed', { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Synthetic stale' } } } })
+    await flushPromises()
+    expect(w.findComponent(J6DecisionEditor).props('errorCode')).toBe('nonprofit_tax_draft_source_stale')
+    expect(w.find('[data-test=source-stale]').exists()).toBe(true)
+  })
+
   it('moves between tabs with the arrow, Home and End keys and links every tab to its panel', async () => {
     const w = mount(J6AssessmentWorkspace, { attachTo: document.body, props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
       global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
@@ -240,6 +295,30 @@ describe('J6 workspace after review', () => {
     await w.get('[data-test=tab-decisions]').trigger('click')
     await flushPromises()
     expect(w.get('[data-test=decision-row]').text()).toContain('ID-1 · Synthetic fee')
+  })
+
+  it('stays on the same decisions page with its paging history after saving a decision', async () => {
+    const row = (id: string) => ({ source_id: id, payload: { title: 'business', evidence: 'Evidence ' + id }, record_hash: 'h' })
+    api.decisions.mockImplementation((_s: number, _p: number, _d: number, after: string | null) => Promise.resolve(after === null
+      ? { draft, rows: [row('line:1')], after: 'cursor-2' }
+      : { draft: { ...draft, revision_no: 4 }, rows: [row('line:2')], after: null }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=tab-decisions]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test=decisions-next]').trigger('click')
+    await flushPromises()
+    await w.findAll('[data-test=decision-row]')[0].find('button').trigger('click')
+    await flushPromises()
+    w.findComponent(J6DecisionEditor).vm.$emit('saved', { draft: { ...draft, revision_no: 4 }, capabilities, legal_profile: legal, decision_schema: decisionSchema })
+    await flushPromises()
+    expect(api.decisions.mock.calls.at(-1)?.[3]).toBe('cursor-2')
+    expect(w.get('[data-test=decision-row]').text()).toContain('Evidence line:2')
+    expect(w.get('[data-test=decisions-previous]').attributes('disabled')).toBeUndefined()
+    await w.get('[data-test=decisions-previous]').trigger('click')
+    await flushPromises()
+    expect(api.decisions.mock.calls.at(-1)?.[3]).toBeNull()
+    expect(w.get('[data-test=decision-row]').text()).toContain('Evidence line:1')
   })
 
   it('names an activity type retired since the assessed period in the annual activity test', async () => {

@@ -6,8 +6,12 @@ namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftElectionRows;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
+use MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -184,6 +188,45 @@ final class J6SourceFilterScanTest extends TestCase
         self::assertSame(3, $measure(static fn () => $scan->movedRows($large, self::NO_SUPPLIER)) - $overhead, 'Chunk s 2500 řádky jsou tři dávky.');
         $this->expectException(\InvalidArgumentException::class);
         new J6SourceFilterScan($this->db, inBatch: 1001);
+    }
+
+    /**
+     * Nabídka přijetí (J6DraftElectionRows) dohledává řádek, který rozsah chunků nenajde, průchodem snímkem s rozpočtem:
+     * s rozpočtem 2 a snímkem o 5 chuncích přečte nejvýš 2 chunky a skončí 409 zastaralých podkladů (řádek, který deník
+     * změnil, znamená zastaralý koncept). Snímek v rozpočtu řádek najde; totéž platí pro průchod rowsByLine bez paměti.
+     */
+    public function testMovedRowLookupOfReceiptOfferIsBudgeted(): void
+    {
+        $scan = new J6SourceFilterScan($this->db, 2);
+        $context = new J6DraftContext(self::NO_SUPPLIER, 1, 1, 1, 1, str_repeat('a', 64));
+        $posture = ['profile' => 'narrow_vpp', 'manual' => false, 'asserted' => 'narrow_vpp'];
+        $offer = function (array $chunks, int $line) use ($scan, $context, $posture): array {
+            $reads = 0;
+            $reader = function (int $after) use ($chunks, &$reads): array { ++$reads; return ($this->reader($chunks))($after); };
+            $memo = new GiftElectionReadMemo();
+            try {
+                $found = $memo->run(fn (): array => (new J6DraftElectionRows($this->db, $scan, $memo, $context, 0, $reader, $posture, 0))
+                    ->rowsByLine([$line]));
+                return [array_keys($found), $reads, null];
+            } catch (NonprofitTaxAssessmentException $error) {
+                return [null, $reads, [$error->httpStatus, $error->errorCode]];
+            }
+        };
+        [, $reads, $error] = $offer($this->chunks(5, 3, []), 14);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], $error);
+        self::assertLessThanOrEqual(2, $reads, 'Průchod snímkem přečte nejvýš rozpočet chunků.');
+        self::assertSame([[5], 2, null], $offer($this->chunks(2, 3, []), 5), 'Snímek v rozpočtu řádek najde.');
+
+        $reads = 0;
+        $chunks = $this->chunks(5, 3, []);
+        $reader = function (int $after) use ($chunks, &$reads): array { ++$reads; return ($this->reader($chunks))($after); };
+        try {
+            $scan->rowsByLine($reader, self::NO_SUPPLIER, 0, [14]);
+            self::fail('Průchod bez paměti nad rozpočet skončí zastaralými podklady.');
+        } catch (NonprofitTaxAssessmentException $error) {
+            self::assertSame('nonprofit_tax_draft_source_stale', $error->errorCode);
+        }
+        self::assertLessThanOrEqual(2, $reads);
     }
 
     /** Účet vybírá i své analytiky (rodinu dosadí průchod); bez rodiny jen přesné id. */

@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6ReceiptCandidate, J6ReceiptCandidateFacts } from '@/api/nonprofitTaxJ6Types'
+import type { J6ReceiptCandidate, J6ReceiptCandidateFacts, J6ReceiptListing } from '@/api/nonprofitTaxJ6Types'
+import { apiErrorCode } from '@/api/errors'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formLabel } from '@/components/ui/formStyles'
@@ -28,16 +29,21 @@ const props = defineProps<{
   /** Řádek přijetí určuje zdroj modulu fondů: výběr jen ukáže, který to je. */
   locked?: boolean
   disabled?: boolean
+  /** Plocha může otevřít obnovu konceptu (zastaralé podklady nabídky přijetí). */
+  canRestore?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]; failed: [error: unknown]
+  /** Uživatel chce obnovit koncept, protože nabídku nad zastaralými podklady nejde sestavit. */
+  restore: []
   /** Vybraný řádek přijetí nemá potvrzené zacházení: rozhodnutí musí doložit zacházení v roce přijetí. */
   'update:needsEvidence': [value: boolean]
   /**
    * Stav vybraného odkazu v nabídce: `pending` = nabídka se načítá nebo dočítá, není známé, zda řádek potřebuje doložení;
    * `unlisted` = ani po dočtení všech stránek ho nabídka neuvádí, potvrzení by ho odmítlo. Editor takový odkaz neuloží.
+   * `stale` = server nabídku odmítl, protože koncept je vůči deníku zastaralý; odkaz nejde ověřit, dokud se koncept neobnoví.
    */
-  'update:listing': [value: 'listed' | 'pending' | 'unlisted']
+  'update:listing': [value: J6ReceiptListing]
 }>()
 const { t, locale } = useI18n()
 
@@ -50,13 +56,19 @@ const loaded = ref(false)
  * zůstává `pending` (nejde poznat, zda ho nabídka uvádí), proto chybu ukazuje přímo u pole, ať je zřejmé, proč uložení čeká.
  */
 const failed = ref<{ cursor: string | null } | null>(null)
+/**
+ * Server nabídku odmítl kódem `nonprofit_tax_draft_source_stale` (deník se od založení konceptu změnil). Ze zastaralých
+ * dat se nic nenabízí a opakování nepomůže: pomůže jen obnova konceptu, po které se nabídka načte znovu (nová revize).
+ */
+const sourceStale = ref(false)
 let ticket = 0
 
 const selected = computed(() => candidates.value.find(row => String(row.line_id) === props.modelValue) ?? null)
 /** Uložený odkaz, který nabídka (zatím) nemá: buď je na další stránce, nebo už pravidlu nevyhovuje. */
 watch(() => selected.value?.needs_treatment_evidence === true, value => emit('update:needsEvidence', value), { immediate: true })
 const unlisted = computed(() => props.modelValue !== '' && !selected.value)
-const listing = computed(() => !unlisted.value ? 'listed' : loaded.value && !after.value && !loading.value ? 'unlisted' : 'pending')
+const listing = computed<J6ReceiptListing>(() => sourceStale.value ? 'stale'
+  : !unlisted.value ? 'listed' : loaded.value && !after.value && !loading.value ? 'unlisted' : 'pending')
 watch(listing, value => emit('update:listing', value), { immediate: true })
 
 /** Hlavní řádek nabídky: doklad a popis; druhý řádek: datum, účet a zbývající částka. Hledá se i podle partnera. */
@@ -83,6 +95,7 @@ async function load(cursor: string | null) {
   const mine = ++ticket
   loading.value = true
   failed.value = null
+  sourceStale.value = false
   try {
     let next = cursor
     const found: J6ReceiptCandidate[] = []
@@ -98,7 +111,12 @@ async function load(cursor: string | null) {
     loaded.value = true
   } catch (error) {
     if (mine === ticket) {
-      failed.value = { cursor }
+      if (apiErrorCode(error) === 'nonprofit_tax_draft_source_stale') {
+        candidates.value = []
+        after.value = null
+        loaded.value = false
+        sourceStale.value = true
+      } else failed.value = { cursor }
       emit('failed', error)
     }
   } finally {
@@ -131,7 +149,7 @@ watch(() => [props.sourceId, props.draftId, props.draftRevision], () => {
 onBeforeUnmount(() => clearTimeout(typing))
 // Uložený odkaz je na některé z dalších stránek: dočíst je, ať je vidět, který řádek to je.
 watch([unlisted, after, loading], () => {
-  if (unlisted.value && after.value && !loading.value && !failed.value) void load(after.value)
+  if (unlisted.value && after.value && !loading.value && !failed.value && !sourceStale.value) void load(after.value)
 })
 </script>
 
@@ -144,6 +162,12 @@ watch([unlisted, after, loading], () => {
         :truncated="!!after" :truncated-label="t('nonprofitTaxJ6.receiptPicker.truncated')"
         @update:model-value="value => emit('update:modelValue', value ?? '')" />
     </label>
+    <div v-if="sourceStale" role="alert" data-test="receipt-line-stale" class="flex flex-wrap items-center gap-2 text-sm text-warning-800">
+      <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.receiptPicker.sourceStale') }}</span>
+      <button type="button" class="whitespace-nowrap" :class="btnOutline('warning')" data-test="receipt-line-restore" :disabled="!canRestore" @click="emit('restore')">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.uturn" /></svg>{{ t('nonprofitTaxJ6.restore.open') }}
+      </button>
+    </div>
     <div v-if="failed" role="alert" data-test="receipt-line-failed" class="flex flex-wrap items-center gap-2 text-sm text-danger-700">
       <span class="min-w-0 flex-1">{{ t('nonprofitTaxJ6.receiptPicker.failed') }}</span>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="receipt-line-retry" :disabled="loading" @click="retry">

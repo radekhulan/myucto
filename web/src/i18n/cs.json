@@ -48189,7 +48189,8 @@
       "fromProfit": "Řádek vznikl přídělem ze zisku, nejde o dar.",
       "decidedInDraft": "Přijetí posuzuje tento koncept.",
       "failed": "Nepodařilo se načíst řádky přijetí. Bez nich nejde ověřit vybraný řádek, uložení počká na jejich načtení.",
-      "truncated": "Zobrazena jen část řádků. Další načtete tlačítkem Načíst další řádky."
+      "truncated": "Zobrazena jen část řádků. Další načtete tlačítkem Načíst další řádky.",
+      "sourceStale": "Účetní podklady se od založení konceptu změnily, řádky přijetí proto nejde nabídnout ani ověřit. Odkaz na přijetí uložíte po obnově konceptu."
     },
     "decisionNeedsSource": "Nejdřív vyberte řádek podkladu tlačítkem Posoudit v záložce Podklady.",
     "decisionNeedsTitle": "Vyplňte právní titul rozhodnutí.",
