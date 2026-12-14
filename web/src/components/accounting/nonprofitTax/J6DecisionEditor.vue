@@ -358,6 +358,8 @@ async function captureServerField() {
   serverFieldValue.value = serverFieldKey.value ? fieldValue(serverFieldKey.value) : null
 }
 watch([() => props.error, () => props.errorField, () => props.target], () => { void captureServerField() }, { immediate: true })
+// Dokončené uložení: chyba serveru patří k nové hodnotě pole, i když je stejná jako minule (týž objekt chyby).
+watch(() => props.busy, (busy, was) => { if (was && !busy) void captureServerField() })
 // Pole s chybou existuje až s druhem řádku (dočtený řádek): jeho hodnotu zachytí první objevení pole po předvyplnění.
 watch(serverFieldKey, async key => {
   if (!key || serverFieldValue.value !== null || serverFieldDismissed.value) return

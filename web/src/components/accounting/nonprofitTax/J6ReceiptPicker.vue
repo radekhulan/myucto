@@ -78,7 +78,8 @@ let ownCheck: J6ReceiptSourceCheck = { token: null, pending: null }
  */
 async function fetchPage(next: string | null) {
   const check = props.sourceCheck ?? ownCheck
-  if (!check.token && check.pending) await check.pending.catch(() => undefined)
+  // Po neúspěchu běžícího ověření pokračuje jen první čekající, ostatní počkají na jeho ověření.
+  while (!check.token && check.pending) await check.pending.catch(() => undefined)
   const request = nonprofitTaxJ6Api.receiptCandidates(props.supplierId, props.periodId, props.draftId, props.sourceId,
     props.title.trim() || undefined, props.facts ?? {}, next, check.token)
   const verifying = !check.token

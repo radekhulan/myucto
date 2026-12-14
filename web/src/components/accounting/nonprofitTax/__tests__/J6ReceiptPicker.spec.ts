@@ -224,6 +224,31 @@ describe('J6ReceiptPicker', () => {
     expect(options(wrapper).map(option => option.value)).toEqual(['40'])
   })
 
+  it('lets only one waiting reload check the sources again after the first check failed', async () => {
+    let fail: (error: unknown) => void = () => undefined
+    let answer: (value: unknown) => void = () => undefined
+    mocks.receiptCandidates.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      .mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+      .mockResolvedValue({ rows: [candidate(40)], after: null })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.setProps({ facts: { claim_exemption: false } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await wrapper.setProps({ facts: { claim_exemption: true } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(1)
+    fail({ response: { status: 500, data: { error: { code: 'internal', message: 'Synthetic failure' } } } })
+    await flushPromises()
+    // Pokračuje jediné čekající načtení (s aktuálními fakty), druhé čeká na jeho ověření.
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(2)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: true }, null, null)
+    answer({ rows: [candidate(40)], after: null, source_check: 'chk-2' })
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenCalledTimes(3)
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: true }, null, 'chk-2')
+  })
+
   it('drops the source check once the offer was refused for a draft restore', async () => {
     const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Synthetic stale' } } } }
     mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1' })

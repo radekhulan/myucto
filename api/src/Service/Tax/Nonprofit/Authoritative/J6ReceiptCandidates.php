@@ -33,6 +33,8 @@ final readonly class J6ReceiptCandidates
      * stejně jako změnu částky.
      */
     public const SOURCE_CHECK_TTL = 120;
+    /** Nejvýš tolik řádků ověřeně mimo snímek nese ověření; delší seznam se zahodí (další požadavek ověří znovu). */
+    public const SOURCE_CHECK_ABSENT_MAX = 500;
 
     public function __construct(
         private Connection $db,
@@ -48,20 +50,24 @@ final readonly class J6ReceiptCandidates
     /**
      * @param array{title?: ?string, facts?: array<string,mixed>} $decision rozhodnutí řádku podkladu z editoru
      * @param bool $journalContext doklad, popis a protistrana zápisu (jen přihlášená relace, ne token)
-     * @param ?int $checkedAt kdy podklady ověřila první stránka téhož načtení (z kurzoru serveru); null = ověřit teď
-     * @return array{rows: list<array<string,mixed>>, next: ?int, checked_at: int}
+     * @param ?array{absent: list<int>, at: int} $check ověření podkladů z téhož otevření (kurzor či token serveru): kdy proběhlo
+     *        a které řádky s rozhodnutím ve snímku ověřeně nejsou; null = ověřit teď
+     * @return array{rows: list<array<string,mixed>>, next: ?int, check: array{absent: list<int>, at: int}}
      */
-    public function page(J6DraftContext $draft, string $sourceId, array $decision, int $after, int $limit, bool $journalContext = true, ?int $checkedAt = null): array
+    public function page(J6DraftContext $draft, string $sourceId, array $decision, int $after, int $limit, bool $journalContext = true, ?array $check = null): array
     {
         // Jeden konzistentní snímek čtení (REPEATABLE READ) bez zamykání: strážce čte historii bez zámku,
         // potvrzování a odvolávání tak nabídku neblokuje a nabídka je neblokuje.
         // Chyba pole rozhodnutí se týká řádku editoru: nese jeho `source_id` jako chyby náhledu a potvrzení.
         return NonprofitTaxAssessmentException::atSource($sourceId, fn (): array => $this->periods->transaction(
-            fn (): array => $this->read($draft, $sourceId, $decision, $after, $limit, $journalContext, $checkedAt)));
+            fn (): array => $this->read($draft, $sourceId, $decision, $after, $limit, $journalContext, $check)));
     }
 
-    /** @return array{rows: list<array<string,mixed>>, next: ?int, checked_at: int} */
-    private function read(J6DraftContext $context, string $sourceId, array $decision, int $after, int $limit, bool $journalContext, ?int $checkedAt): array
+    /**
+     * @param ?array{absent: list<int>, at: int} $check
+     * @return array{rows: list<array<string,mixed>>, next: ?int, check: array{absent: list<int>, at: int}}
+     */
+    private function read(J6DraftContext $context, string $sourceId, array $decision, int $after, int $limit, bool $journalContext, ?array $check): array
     {
         if (preg_match('/^line:([1-9][0-9]{0,18})$/D', $sourceId, $match) !== 1) throw new \InvalidArgumentException('Source id is invalid.');
         $line = (int) $match[1];
@@ -74,7 +80,9 @@ final readonly class J6ReceiptCandidates
         // i se stejným datem a zápisem řádku) odmítne nabídka stejně jako náhled. Řádek, který pak podle rozsahu chybí, ve
         // snímku není. Další stránky téhož načtení převezmou ověření první stránky, dokud platí.
         $now = $this->clock->now()->getTimestamp();
+        $checkedAt = $check['at'] ?? null;
         $verified = $checkedAt === null || $checkedAt > $now || $now - $checkedAt > self::SOURCE_CHECK_TTL;
+        $absent = $verified ? [] : ($check['absent'] ?? []);
         if ($verified) {
             $this->staleness->assertCurrent($draft);
             $checkedAt = $now;
@@ -82,14 +90,20 @@ final readonly class J6ReceiptCandidates
         $header = is_array($draft['header'] ?? null) ? $draft['header'] : [];
         // Řádky konceptu a chunky snímku jednou za požadavek, i když strážce chce řádky konceptu po dávkách kandidátů.
         $memo = new GiftElectionReadMemo();
-        $page = $memo->run(function () use ($memo, $context, $manifest, $line, $header, $decision, $after, $limit, $draft, $verified): array {
+        $page = $memo->run(function () use ($memo, $context, $manifest, $line, $header, $decision, $after, $limit, $draft, $verified, $now, &$checkedAt, &$absent): array {
             // Převzaté ověření: řádek editoru i řádky konceptu téhož přijetí, které ve snímku chybí, mohou znamenat změnu deníku
-            // od ověření (ne řádek mimo snímek), proto se podklady ověří znovu (jednou za požadavek). Rozhodnutí k řádku mimo
-            // snímek aktuální koncept nemá (úprava přijme jen řádky snímku, obnova ostatní maže), takže se to v lhůtě neopakuje.
-            $recheck = fn (): mixed => $verified ? null : $memo->once('source_recheck', function () use ($draft): bool {
-                $this->staleness->assertCurrent($draft);
-                return true;
-            });
+            // od ověření, proto se podklady ověří znovu. Řádky, které chyběly už nad ověřenými podklady (rozhodnutí k řádku mimo
+            // snímek, např. nezaúčtovaný zápis), ověření nese jako `absent`: v lhůtě nové ověření nespustí, jen řádek nový.
+            $fresh = $verified;
+            $recheck = function (array $missing) use ($draft, $now, &$fresh, &$checkedAt, &$absent): void {
+                if (!$fresh && array_diff($missing, $absent) !== []) {
+                    $this->staleness->assertCurrent($draft);
+                    $fresh = true;
+                    $checkedAt = $now;
+                }
+                $absent = array_values(array_unique([...$absent, ...$missing]));
+                sort($absent);
+            };
             $rows = new J6DraftElectionRows($this->db, $this->scan, $memo, $context, $manifest,
                 fn (int $ordinal): array => $this->queries->sourcePage($context, $ordinal), J6DraftRestorePlanner::posture($header), $line, $recheck);
             $source = $rows->rowsByLine([$line])[$line]['row']
@@ -98,7 +112,9 @@ final readonly class J6ReceiptCandidates
             return $this->guard->receiptCandidates($context->supplierId, $context->periodId, $source, $decision,
                 NonprofitGiftElectionGuard::electionProfile($header), $after, $limit, $rows->forOrigins(...));
         });
-        if ($page['rows'] === []) return ['rows' => [], 'next' => $page['next'], 'checked_at' => $checkedAt];
+        $check = ['absent' => count($absent) <= self::SOURCE_CHECK_ABSENT_MAX ? $absent : [], 'at' => $checkedAt];
+        if (count($absent) > self::SOURCE_CHECK_ABSENT_MAX) $check['at'] = 0;
+        if ($page['rows'] === []) return ['rows' => [], 'next' => $page['next'], 'check' => $check];
         $ids = array_keys($page['rows']);
         // Údaje řádku po LEFT JOIN: kandidát přijatý strážcem se nevynechá ani bez kontextu zápisu.
         $stmt = $this->db->pdo()->prepare('SELECT l.id, l.account_id, a.account_code, a.name AS account_name, l.signed_amount,
@@ -111,7 +127,7 @@ final readonly class J6ReceiptCandidates
         $stmt->execute([$context->supplierId, ...$ids]);
         $details = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
         $entries = !$journalContext ? [] : $this->context->forLines($context->supplierId, array_map(static fn (int $id): string => 'line:' . $id, $ids));
-        return ['rows' => self::rows($page['rows'], $details, $entries), 'next' => $page['next'], 'checked_at' => $checkedAt];
+        return ['rows' => self::rows($page['rows'], $details, $entries), 'next' => $page['next'], 'check' => $check];
     }
 
     /**

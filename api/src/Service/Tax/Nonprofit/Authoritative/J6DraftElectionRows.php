@@ -23,7 +23,7 @@ final class J6DraftElectionRows
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $readChunk
      *        ověřené čtení stránky snímku konceptu za pořadím chunku
      * @param array{profile:string, manual:bool, asserted:string} $posture postavení konceptu (J6DraftRestorePlanner::posture)
-     * @param callable():void $onMissing řádek deníku, který ve snímku chybí: volající ověří, že koncept není zastaralý
+     * @param callable(list<int>):void $onMissing řádky deníku, které ve snímku chybí: volající ověří, že koncept není zastaralý
      *        (při ověření převzatém z lhůty může chybějící řádek znamenat změnu deníku od ověření, ne řádek mimo snímek)
      */
     public function __construct(
@@ -58,7 +58,8 @@ final class J6DraftElectionRows
     {
         $found = $this->memo->byId('source_row', $lines,
             fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing));
-        if (array_diff_key(array_flip($lines), $found) !== []) ($this->onMissing)();
+        $missing = array_keys(array_diff_key(array_flip($lines), $found));
+        if ($missing !== []) ($this->onMissing)($missing);
         return $found;
     }
 

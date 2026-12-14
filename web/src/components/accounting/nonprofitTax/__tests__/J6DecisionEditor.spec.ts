@@ -563,6 +563,29 @@ describe('J6DecisionEditor fund rows', () => {
     wrapper.unmount()
   })
 
+  it('shows the same server error at its field again after another save, even as the same error object', async () => {
+    const wrapper = renderKind('fund_release', manualRelease(true))
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    await chooseReceipt(wrapper, 40)
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-asset_purpose').setValue('true')
+    await flushPromises()
+    const errorField = { field: 'facts.receipt.regime', source_id: 'line:1' }
+    await wrapper.setProps({ error: 'Synthetic regime error', errorField } as never)
+    await flushPromises()
+    await field(wrapper, 'receipt-regime').setValue('subject')
+    await flushPromises()
+    expect(note(wrapper, 'receipt-regime')).not.toBe('Synthetic regime error')
+    // Uložení s novou hodnotou vrátí tutéž chybu (týž objekt): ukáže se znovu u pole.
+    await wrapper.setProps({ busy: true } as never)
+    await wrapper.setProps({ busy: false } as never)
+    await flushPromises()
+    expect(note(wrapper, 'receipt-regime')).toBe('Synthetic regime error')
+    wrapper.unmount()
+  })
+
   it('keeps a server error hidden once its field disappears after another answer changes and comes back', async () => {
     const wrapper = renderKind('fund_release', manualRelease(true))
     await flushPromises()

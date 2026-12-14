@@ -295,15 +295,15 @@ final class J6NonprofitTaxAction
             $checkBinding = ['kind' => 'receipt_source_check', 'source_id' => $sourceId]
                 + array_diff_key($binding, ['filter' => true, 'limit' => true, 'kind' => true]);
             $position = $this->after($request, $binding);
-            if ($position !== null && (!is_array($position) || array_keys($position) !== ['checked_at', 'offset']
-                || !is_int($position['offset']) || $position['offset'] < 0 || !is_int($position['checked_at']))) {
+            if ($position !== null && (!is_array($position) || array_keys($position) !== ['check', 'offset']
+                || !is_int($position['offset']) || $position['offset'] < 0 || self::receiptCheck($position['check']) === null)) {
                 throw new \InvalidArgumentException('Receipt candidate cursor is invalid.');
             }
             $page = $this->receiptCandidates->page($this->context($request, $draft), $sourceId, ['title' => $title, 'facts' => $facts], $position['offset'] ?? 0,
-                $limit, self::journalContext($request), $position['checked_at'] ?? $this->sourceCheck($request, $checkBinding));
+                $limit, self::journalContext($request), $position === null ? $this->sourceCheck($request, $checkBinding) : self::receiptCheck($position['check']));
             return ['rows' => $page['rows'], 'after' => $page['next'] === null ? null
-                : $this->cursors->encode($binding, ['offset' => $page['next'], 'checked_at' => $page['checked_at']]),
-                'source_check' => $this->cursors->encode($checkBinding, $page['checked_at'])];
+                : $this->cursors->encode($binding, ['check' => $page['check'], 'offset' => $page['next']]),
+                'source_check' => $this->cursors->encode($checkBinding, $page['check'])];
         });
     }
 
@@ -624,19 +624,33 @@ final class J6NonprofitTaxAction
     }
 
     /**
-     * Čas ověření podkladů z tokenu `source_check` nabídky přijetí. Token jiného konceptu, revize nebo aktéra, poškozený
+     * Ověření podkladů z tokenu `source_check` nabídky přijetí. Token jiného konceptu, revize, řádku nebo aktéra, poškozený
      * či neplatný token znamená jen nové ověření (null), ne chybu požadavku: nabídka se bez něj načte také.
+     *
+     * @return ?array{absent: list<int>, at: int}
      */
-    private function sourceCheck(Request $request, array $binding): ?int
+    private function sourceCheck(Request $request, array $binding): ?array
     {
         $token = $request->getQueryParams()['source_check'] ?? null;
         if (!is_string($token) || $token === '') return null;
         try {
-            $checkedAt = $this->cursors->decode($token, $binding);
+            return self::receiptCheck($this->cursors->decode($token, $binding));
         } catch (NonprofitTaxAssessmentException) {
             return null;
         }
-        return is_int($checkedAt) ? $checkedAt : null;
+    }
+
+    /**
+     * Tvar ověření podkladů nabídky přijetí v kurzoru a tokenu (J6ReceiptCandidates::page `check`), jinak null.
+     *
+     * @return ?array{absent: list<int>, at: int}
+     */
+    private static function receiptCheck(mixed $check): ?array
+    {
+        if (!is_array($check) || array_keys($check) !== ['absent', 'at'] || !is_int($check['at']) || !is_array($check['absent'])
+            || !array_is_list($check['absent']) || count($check['absent']) > J6ReceiptCandidates::SOURCE_CHECK_ABSENT_MAX) return null;
+        foreach ($check['absent'] as $line) if (!is_int($line) || $line <= 0) return null;
+        return $check;
     }
 
     /** Otisk aktuálních podkladů z přehledu období (query current_input_hash); neplatný tvar = 400. */
