@@ -69,6 +69,18 @@ testEndpoints([
     }],
   ['apply_eshop_price_matrix',
     { id: 1, confirm: true }, 'POST', '/eshop/pricing/matrix/1/apply', {}],
+  ['preview_stock_receipt_import',
+    {
+      rows: [{ ean: '8599000001008', quantity: 2, purchase_price: '50.5', name: 'Tričko', attribute_values: { 3: 'M' } }],
+      warehouse_id: 1, doc_date: '2026-12-10', vendor_id: 2, description: 'Dodávka',
+      options: { create_missing_manufacturers: true },
+    }, 'POST', '/stock/receipt-import/preview', {
+      rows: [{ ean: '8599000001008', quantity: 2, purchase_price: '50.5', name: 'Tričko', attribute_values: { 3: 'M' } }],
+      warehouse_id: 1, doc_date: '2026-12-10', vendor_id: 2, description: 'Dodávka',
+      options: { create_missing_manufacturers: true },
+    }],
+  ['confirm_stock_receipt_import',
+    { token: 'a'.repeat(64) }, 'POST', '/stock/receipt-import/confirm', { token: 'a'.repeat(64) }],
   ['list_eshop_price_matrix_items',
     { id: 1, page: 1, limit: 1, status: 'pending', currency: 'Test', issue: 'missing_price' }, 'GET', '/eshop/pricing/matrix/1/items', { page: 1, limit: 1, status: 'pending', currency: 'Test', issue: 'missing_price' }],
   ['list_eshop_pricing_profiles',

@@ -1087,6 +1087,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/stock/items/[0-9]+/serial-assignments$#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/items(/|$)#', 'stock.items.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/sets(/|$)#', 'stock.items.write', AccessLevel::WRITE],
+        ['*', '#^/api/stock/receipt-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/opening-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/history-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/documents(/|$)#', 'stock.documents.write', AccessLevel::WRITE],

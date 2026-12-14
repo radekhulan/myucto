@@ -4982,6 +4982,16 @@ final class Routes
             $g->get   ('/documents/{id:[0-9]+}/pdf',    [\MyInvoice\Action\Stock\StockDocumentAction::class, 'pdf']);
             $g->post  ('/documents/{id:[0-9]+}/invoice', [\MyInvoice\Action\Stock\ReceiptInvoiceAction::class, 'create']);
 
+            // Příjem dodávky ze souboru: náhled a potvrzení zakládají jen KONCEPT příjemky.
+            $g->post  ('/receipt-import/sources',       [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'upload']);
+            $g->get   ('/receipt-import/sources/{id:[0-9]+}/sample', [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'sample']);
+            $g->get   ('/receipt-import/profiles',      [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'listProfiles']);
+            $g->post  ('/receipt-import/profiles',      [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'createProfile']);
+            $g->put   ('/receipt-import/profiles/{id:[0-9]+}', [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'updateProfile']);
+            $g->delete('/receipt-import/profiles/{id:[0-9]+}', [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'deleteProfile']);
+            $g->post  ('/receipt-import/preview',       [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'preview']);
+            $g->post  ('/receipt-import/confirm',       [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'confirm']);
+
             $g->post  ('/opening-import/sources',       [\MyInvoice\Action\Stock\OpeningStockImportAction::class, 'upload']);
             $g->get   ('/opening-import/sources/{id:[0-9]+}/sample', [\MyInvoice\Action\Stock\OpeningStockImportAction::class, 'sample']);
             $g->post  ('/opening-import/preview',       [\MyInvoice\Action\Stock\OpeningStockImportAction::class, 'preview']);

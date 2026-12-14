@@ -1340,7 +1340,7 @@ může navazovat podle nastavení firmy; přímé účetní operace katalog MCP 
 | **Množstevní pohledy** | všechny čtyři veličiny najednou (skladem, rezervováno, prodejné, na cestě), rozpad „na cestě" na konkrétní objednávky a rozpad rezervací na konkrétní faktury | - |
 | **Doplnění zásob** | návrh, co a kolik doobjednat (zboží pod minimem) | hromadně z návrhu založit objednávky seskupené po dodavatelích |
 | **Objednávky u dodavatele** | seznam se stavem a plněním (objednáno / přijato / zbývá), detail s řádky | založit koncept, upravit, odeslat, potvrdit, uzavřít zbytek, stornovat, znovu otevřít, smazat koncept, vytvořit příjemku |
-| **Příjemky, výdejky, převodky** | seznam, detail s řádky | založit koncept, upravit, zaúčtovat, stornovat, smazat koncept |
+| **Příjemky, výdejky, převodky** | seznam, detail s řádky | založit koncept, upravit, zaúčtovat, stornovat, smazat koncept; příjemka z řádků dodávky (`preview_stock_receipt_import` a `confirm_stock_receipt_import`): náhled spárování podle EAN, založení nových karet a koncept příjemky ([§ 37.4.5](37_Sklad.md#3745-prijem-dodavky-ze-souboru)) |
 | **Inventury** | seznam, detail s rozdíly | založit, spustit, zapsat napočítané množství, uzavřít |
 
 #### 105.8.9.2 Dávkové čtení katalogu

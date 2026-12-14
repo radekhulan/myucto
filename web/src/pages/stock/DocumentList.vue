@@ -16,6 +16,7 @@ import { useSavedFilters, savedFilterTone, type SavedFilterTone } from '@/compos
 import type { SavedFilter } from '@/api/preferences'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ReceiptImportModal from '@/components/stock/ReceiptImportModal.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -29,6 +30,24 @@ const warehouses = ref<Warehouse[]>([])
 const loading = ref(false)
 const showImport = ref(false)
 const canImport = computed(() => auth.canWrite('stock') && auth.canWrite('stock.documents.write'))
+const receiptImportOpen = ref(false)
+
+function openReceiptImport() {
+  if (canImport.value) receiptImportOpen.value = true
+}
+/** Odkaz `?receipt_import=1` z jiných stránek otevře import; parametr se po otevření z adresy odebere. */
+function consumeReceiptImportQuery() {
+  if (route.query.receipt_import !== '1') return
+  openReceiptImport()
+  void router.replace({ query: Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'receipt_import')) })
+}
+function closeReceiptImport() {
+  receiptImportOpen.value = false
+}
+function onReceiptImported(id: number) {
+  receiptImportOpen.value = false
+  void router.push(`/stock/documents/${id}`)
+}
 
 const page = ref(1)
 const total = ref(0)
@@ -184,12 +203,15 @@ function openDetail(d: StockDocument, e?: MouseEvent) {
 }
 
 onMounted(async () => {
+  consumeReceiptImportQuery()
   try { warehouses.value = await stockApi.listWarehouses(true) } catch { warehouses.value = [] }
   const q = route.query.type
   if (typeof q === 'string' && ['receipt', 'issue', 'transfer'].includes(q)) filters.doc_type = q as StockDocType
   if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
   await load()
 })
+
+watch(() => route.query.receipt_import, consumeReceiptImportQuery)
 
 watch(() => route.query.type, (v) => {
   showImport.value = false
@@ -206,6 +228,10 @@ watch(() => route.query.type, (v) => {
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('stock.documents.subtitle') }}</p>
       </div>
       <div v-if="auth.canWrite('stock')" class="flex flex-wrap items-center gap-2">
+        <button v-if="canImport" type="button" data-test="receipt-import-open" :class="btnOutline('primary')" class="whitespace-nowrap" @click="openReceiptImport">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+          {{ t('stock.receipt_import.action') }}
+        </button>
         <RouterLink :to="{ path: '/stock/documents/new', query: { doc_type: 'receipt' } }" :class="btnOutline('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('stock.documents.new_receipt') }}
@@ -232,6 +258,10 @@ watch(() => route.query.type, (v) => {
     </div>
 
     <section v-if="showImport && canImport" class="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
+      <button type="button" data-test="receipt-import-tab" :class="btnOutline('primary')" class="whitespace-nowrap" @click="openReceiptImport">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
+        {{ t('stock.receipt_import.action') }}
+      </button>
       <RouterLink to="/stock/opening-import" :class="btnOutline('neutral')">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" /></svg>
         {{ t('stock.opening_import.action') }}
@@ -383,5 +413,6 @@ watch(() => route.query.type, (v) => {
       </div>
     </nav>
     </div>
+    <ReceiptImportModal v-if="receiptImportOpen" @close="closeReceiptImport" @created="onReceiptImported" />
   </div>
 </template>
