@@ -133,6 +133,29 @@ final class InvoiceRoundingTest extends StockTestCase
         self::assertEqualsWithDelta(916.0, $inv['paid_total'], 0.001);
     }
 
+    public function testRoundedProformaSettlesWithoutARemainderOnFinalInvoice(): void
+    {
+        foreach ([[916.44, 916.0], [916.70, 917.0]] as [$gross, $paid]) {
+            $id = $this->create($gross, [
+                'invoice_type' => 'proforma', 'payment_method' => 'card', 'rounding_mode' => 'whole_czk_advance',
+            ]);
+            $advance = $this->recompute($id);
+            self::assertEqualsWithDelta($paid, $advance['amount_to_pay'], 0.001);
+            $pdo = $this->db->pdo();
+            $pdo->prepare("UPDATE supplier SET accounting_mode = 'tax_evidence' WHERE id = ?")->execute([$advance['supplier_id']]);
+            $pdo->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$id]);
+            $payment = $this->container->get(InvoicePaymentService::class)->recordPayment(
+                $id, $paid, '2099-06-10', ['source' => 'manual', 'created_by' => $this->userId],
+            );
+            self::assertTrue($payment['became_paid']);
+            $finalId = $this->container->get(\MyInvoice\Service\Invoice\FinalFromProformaCreator::class)
+                ->create($id, $this->userId, '2099-06-10', '2099-06-24');
+            $final = $this->recompute($finalId);
+            self::assertSame('whole_czk_advance', $final['rounding_mode']);
+            self::assertEqualsWithDelta(0, $final['amount_to_pay'], 0.001);
+        }
+    }
+
     public function testClonePreservesRoundingMode(): void
     {
         $id = $this->create(9.7, ['payment_method' => 'cash_on_delivery', 'rounding_mode' => 'whole_czk']);
@@ -168,7 +191,7 @@ final class InvoiceRoundingTest extends StockTestCase
         }
     }
 
-    public function testCodIsOptInAndProformaIsNeverRoundedAndCardOnlyWithWholeCzkCard(): void
+    public function testRoundingByPaymentMethodAndDocumentType(): void
     {
         foreach ([
             ['cash_on_delivery', 'auto', 'invoice', 916.44],
@@ -182,6 +205,9 @@ final class InvoiceRoundingTest extends StockTestCase
             ['card', 'whole_czk_card', 'credit_note', -916.0],
             ['cash', 'whole_czk', 'proforma', 916.44],
             ['card', 'whole_czk_card', 'proforma', 916.44],
+            ['card', 'whole_czk_advance', 'proforma', 916.0],
+            ['bank_transfer', 'whole_czk_advance', 'proforma', 916.0],
+            ['card', 'whole_czk_advance', 'credit_note', -916.0],
             ['cash', 'auto', 'credit_note', -916.0],
         ] as [$method, $mode, $type, $expected]) {
             $inv = $this->recompute($this->create($type === 'credit_note' ? -916.44 : 916.44, [
@@ -337,13 +363,17 @@ final class InvoiceRoundingTest extends StockTestCase
         self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
         self::assertSame('whole_czk_card', $this->json($res)['default_rounding_mode']);
 
+        $res = $settings->updateSupplier($this->request('PUT', $sid, ['default_rounding_mode' => 'whole_czk_advance']), new Psr7Response());
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+        self::assertSame('whole_czk_advance', $this->json($res)['default_rounding_mode']);
+
         foreach (['ceil', 'whole_czk_all', null, 1] as $invalid) {
             $res = $settings->updateSupplier($this->request('PUT', $sid, ['default_rounding_mode' => $invalid]), new Psr7Response());
             self::assertSame(400, $res->getStatusCode(), var_export($invalid, true));
         }
         $stored = $this->db->pdo()->prepare('SELECT default_rounding_mode FROM supplier WHERE id = ?');
         $stored->execute([$sid]);
-        self::assertSame('whole_czk_card', $stored->fetchColumn());
+        self::assertSame('whole_czk_advance', $stored->fetchColumn());
     }
 
     private function request(string $method, int $supplierId, ?array $body = null): \Psr\Http\Message\ServerRequestInterface

@@ -590,20 +590,20 @@ Zálohová faktura nemá DUZP, daňový doklad k záloze se vystaví po platbě.
 
 #### Zaokrouhlení úhrady
 
-U pole **Zaokrouhlení** lze zvolit **Automaticky pro hotovost v Kč**, **Nezaokrouhlovat**,
-**Na celé Kč** nebo **Na celé Kč včetně karty**. Pro dobírku nebo převod lze celé koruny zapnout ručně
-volbou **Na celé Kč**. U dobírky tuto volbu používejte pouze při hotovostní úhradě. Platbu kartou
-zaokrouhlí jen **Na celé Kč včetně karty**, například když prodejna zadává částku do platebního
-terminálu ručně. Do terminálu pak zadávejte zaokrouhlenou částku k úhradě.
+Režim **Automaticky pro hotovost v Kč** zaokrouhluje jen hotovost. Volba **Nezaokrouhlovat**
+ponechá haléře. **Na celé Kč** zahrnuje i převod a dobírku. U dobírky si ověřte, jak zákazník zaplatí.
+Pro karty zvolte **Na celé Kč včetně karty**. Pokud chcete zaokrouhlit také zálohové faktury,
+zvolte **Na celé Kč včetně karty a záloh**. Do terminálu zadejte stejnou částku jako na dokladu.
 
 Nová faktura dostane režim podle nastavení firmy: `Nastavení`, záložka **Fakturace**, volba
 **Zaokrouhlení nových faktur** (výchozí **Automaticky pro hotovost v Kč**). Stejný režim dostanou
 faktury založené přes API nebo MCP bez pole `rounding_mode`, faktury z pravidelné fakturace
 a faktury z objednávky. Změna volby firmy se netýká už založených dokladů.
 
-Zaokrouhlení platí pro faktury a dobropisy v CZK, nikoli pro zálohové faktury a daňové
-doklady k přijaté platbě. Při každém uložení se částka po odečtení zálohy matematicky
-zaokrouhlí na nejbližší korunu: 916,44 Kč na 916 Kč, 9,70 Kč na 10 Kč. Rozdíl je uveden
+Zaokrouhlení platí pro korunové faktury včetně zjednodušených dokladů, dobropisy a podle
+zvoleného režimu i zálohové faktury. Daňové doklady k přijaté platbě přebírají skutečnou platbu.
+U cizích měn zůstává přesnost měny. Při uložení se částka po odečtení zálohy matematicky zaokrouhlí
+na nejbližší korunu, například 916,44 Kč na 916 Kč nebo 9,70 Kč na 10 Kč. Rozdíl je uveden
 samostatně v sumáři i PDF a je zahrnut v celkové částce. Základy položek, DPH a výkazy DPH
 se nemění.
 

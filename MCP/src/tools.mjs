@@ -581,8 +581,8 @@ const INVOICE_HEADER_INPUT = {
   hide_customer_on_pdf: bool('Nevypisovat odběratele na PDF (jen u zjednodušeného dokladu).'),
   rounding_mode: str(
     'Zaokrouhlení celkové částky: `auto` = na koruny jen u hotovosti, `none` = bez zaokrouhlení, '
-    + '`whole_czk` = na celé koruny kromě platby kartou, `whole_czk_card` = na celé koruny i u karty.',
-    { enum: ['auto', 'none', 'whole_czk', 'whole_czk_card'] },
+    + '`whole_czk` = na celé koruny kromě platby kartou, `whole_czk_card` = na celé koruny i u karty, `whole_czk_advance` = totéž i pro zálohové faktury.',
+    { enum: ['auto', 'none', 'whole_czk', 'whole_czk_card', 'whole_czk_advance'] },
   ),
   vat_classification_code: str(
     'Kód členění DPH hlavičky (`list_vat_classifications`, strana `sales`). Jen na výslovný pokyn; '

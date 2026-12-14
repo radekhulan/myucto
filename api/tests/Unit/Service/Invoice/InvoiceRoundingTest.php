@@ -58,6 +58,17 @@ final class InvoiceRoundingTest extends TestCase
         self::assertSame(0.44, InvoiceRounding::adjustment(-916.44, 'whole_czk_card', 'CZK', 'card', 'credit_note'));
     }
 
+    public function testWholeCzkWithAdvancesRoundsOnlyPayableDocumentsInCzk(): void
+    {
+        foreach (['cash', 'card', 'bank_transfer', 'cash_on_delivery'] as $method) {
+            foreach (['invoice', 'proforma', 'credit_note'] as $type) {
+                self::assertSame(0.3, InvoiceRounding::adjustment(9.7, 'whole_czk_advance', 'CZK', $method, $type));
+                self::assertSame(0.0, InvoiceRounding::adjustment(9.7, 'whole_czk_advance', 'EUR', $method, $type));
+            }
+            self::assertSame(0.0, InvoiceRounding::adjustment(9.7, 'whole_czk_advance', 'CZK', $method, 'tax_document'));
+        }
+    }
+
     public function testOtherCurrenciesAndDocumentTypesAreNotRounded(): void
     {
         foreach (['whole_czk', 'whole_czk_card'] as $mode) {

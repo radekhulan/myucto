@@ -29016,9 +29016,11 @@
       "none": "Nezaokrouhlovat",
       "whole_czk": "Na celé Kč",
       "whole_czk_card": "Na celé Kč včetně karty",
+      "whole_czk_advance": "Na celé Kč včetně karty a záloh",
+      "proforma_hint": "Zálohové faktury zaokrouhlí pouze volba „Na celé Kč včetně karty a záloh“.",
       "hint": "Částka k úhradě po odečtu zálohy se zaokrouhlí na nejbližší korunu. Základ a DPH se nemění. U dobírky zaokrouhlujte jen při hotovostní úhradě.",
-      "unavailable": "Zaokrouhlení je dostupné pro faktury a dobropisy v Kč.",
-      "card_not_rounded": "Platbu kartou zaokrouhlí jen volba Na celé Kč včetně karty."
+      "unavailable": "Zaokrouhlení je dostupné pro faktury, zálohové faktury a dobropisy v Kč.",
+      "card_not_rounded": "Pro platbu kartou zvolte „Na celé Kč včetně karty“ nebo „Na celé Kč včetně karty a záloh“."
     },
     "prices_include_vat": "Ceny zadávám včetně DPH",
     "prices_include_vat_hint": "Ceny položek jsou s DPH (brutto); DPH se počítá shora koeficientem, takže celek sedí na haléř.",
@@ -31760,7 +31762,7 @@
     "default_prices_include_vat": "Nové faktury s cenami včetně DPH",
     "default_prices_include_vat_hint": "Předvyplní u nových faktur režim „Ceny položek včetně DPH“ (B2C/účtenky). Lze přepsat per faktura.",
     "default_rounding_mode": "Zaokrouhlení nových faktur",
-    "default_rounding_mode_hint": "Předvyplní u nových faktur a dobropisů v Kč volbu Zaokrouhlení. Platí i pro faktury z API, pravidelné fakturace a objednávek. Lze přepsat u každé faktury, vystavené doklady se nemění.",
+    "default_rounding_mode_hint": "Předvyplní u nových faktur a dobropisů v Kč volbu Zaokrouhlení. Platí i pro faktury z API, pravidelné fakturace a objednávek. Lze přepsat u každé faktury, vystavené doklady se nemění. Zálohové faktury v Kč zahrnuje jen volba „Na celé Kč včetně karty a záloh“.",
     "invoice_pdf_show_issued_by": "Tisknout na faktuře, kdo ji vystavil",
     "invoice_pdf_show_issued_by_hint": "Na PDF přibude řádek „Vystavil“ se jménem uživatele, který doklad vystavil. Starší doklady bez tohoto údaje ukážou autora dokladu. U už vystavených dokladů se řádek objeví až po přegenerování PDF.",
     "pdf_specific_title": "Specifické vzhledy PDF dokladů",

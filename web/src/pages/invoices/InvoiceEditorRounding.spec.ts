@@ -7,6 +7,9 @@ import type { InvoiceRoundingMode, InvoiceType, PaymentMethod } from '@/api/invo
 import type { SupplierBrief } from '@/api/auth'
 import { useSupplierStore } from '@/stores/supplier'
 
+vi.mock('@/api/preferences', () => ({
+  preferencesApi: { getPreferences: async () => ({}), listFilters: async () => [] },
+}))
 vi.mock('@/api/codebooks', () => ({
   codebooksApi: {
     vatRates: () => new Promise(() => {}),
@@ -34,6 +37,10 @@ describe('InvoiceEditor rounding preview', () => {
     { mode: 'whole_czk_card', payment: 'bank_transfer', type: 'invoice', currency: 'CZK', price: 9.7, advance: 0.3, due: 9 },
     { mode: 'whole_czk_card', payment: 'card', type: 'invoice', currency: 'EUR', price: 9.7, advance: 0, due: 9.7 },
     { mode: 'whole_czk_card', payment: 'card', type: 'proforma', currency: 'CZK', price: 9.7, advance: 0, due: 9.7 },
+    { mode: 'whole_czk_advance', payment: 'card', type: 'proforma', currency: 'CZK', price: 9.7, advance: 0, due: 10 },
+    { mode: 'whole_czk_advance', payment: 'cash', type: 'proforma', currency: 'EUR', price: 9.7, advance: 0, due: 9.7 },
+    { mode: 'whole_czk_advance', payment: 'bank_transfer', type: 'invoice', currency: 'CZK', price: 9.7, advance: 1.4, due: 8 },
+    { mode: 'whole_czk_advance', payment: 'card', type: 'credit_note', currency: 'CZK', price: -9.5, advance: 0, due: -10 },
     { mode: 'whole_czk', payment: 'cash', type: 'invoice', currency: 'EUR', price: 9.7, advance: 0, due: 9.7 },
     { mode: 'whole_czk', payment: 'cash', type: 'proforma', currency: 'CZK', price: 9.7, advance: 0, due: 9.7 },
     { mode: 'whole_czk', payment: 'cash', type: 'credit_note', currency: 'CZK', price: -9.5, advance: 0, due: -10 },
@@ -112,6 +119,7 @@ describe('InvoiceEditor rounding preview', () => {
   })
 
   it.each([
+    { stored: 'whole_czk_advance', expected: 'whole_czk_advance' },
     { stored: 'whole_czk_card', expected: 'whole_czk_card' },
     { stored: 'whole_czk', expected: 'whole_czk' },
     { stored: 'none', expected: 'none' },

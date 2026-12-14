@@ -13,7 +13,7 @@ const invoicesApi = readFileSync(resolve(process.cwd(), 'src/api/invoices.ts'), 
 const cs = JSON.parse(readFileSync(resolve(process.cwd(), 'src/i18n/cs.json'), 'utf8'))
 const en = JSON.parse(readFileSync(resolve(process.cwd(), 'src/i18n/en.json'), 'utf8'))
 
-const MODES = ['auto', 'none', 'whole_czk', 'whole_czk_card']
+const MODES = ['auto', 'none', 'whole_czk', 'whole_czk_card', 'whole_czk_advance']
 
 function options(source: string, model: string): string[] {
   const start = source.indexOf(`v-model="${model}"`)
@@ -25,7 +25,7 @@ describe('režimy zaokrouhlení faktury', () => {
   it('nastavení firmy i editor nabízejí všechny režimy', () => {
     expect(options(settings, 'supplier.default_rounding_mode')).toEqual(MODES)
     expect(options(editor, 'form.rounding_mode')).toEqual(MODES)
-    expect(invoicesApi).toContain("export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk' | 'whole_czk_card'")
+    expect(invoicesApi).toContain("export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk' | 'whole_czk_card' | 'whole_czk_advance'")
   })
 
   it('nový režim má český i anglický popisek, stávající popisky zůstávají', () => {
