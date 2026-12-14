@@ -44,7 +44,7 @@ Kapitolu otevřete, když:
 
 1. Otevřete `Prodej → Vydané faktury`.
 2. Do pole **Hledat** napište část čísla faktury, variabilního symbolu, čísla objednávky,
-   jména klienta nebo popisu položky (viz [§ 14.11.9](#14119-vyhledavani)).
+   jména klienta, popisu položky nebo poznámky nad či pod položkami (viz [§ 14.11.9](#14119-vyhledavani)).
 3. Chcete-li výsledek zúžit, použijte filtry: stav, typ, klient, zakázka, měna, období
    nebo **Kategorie tržby** (viz [§ 14.11.4](#14114-filtry)).
 4. Kliknutím na záhlaví sloupce seřadíte celý výsledek.
@@ -588,7 +588,8 @@ Pole **Hledat** hledá v:
   faktury (`20260001` najde fakturu `2026-0001`),
 - čísle objednávky (kdekoli v textu),
 - jménu klienta,
-- popisu položek.
+- popisu položek,
+- poznámce nad položkami i pod nimi. Stačí část textu, třeba výrobní číslo.
 
 Číslo faktury, variabilní symbol i číslo objednávky hledá také společné hledání ve spodní
 liště.

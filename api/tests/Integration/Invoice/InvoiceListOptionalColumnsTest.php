@@ -77,6 +77,23 @@ final class InvoiceListOptionalColumnsTest extends TestCase
         if (isset($this->db)) $this->db->close();
     }
 
+    public function testIssuedSearchIncludesBothPrintedNotesAndEscapesWildcards(): void
+    {
+        $top = $this->document('invoice', 'SEARCH01', 'Servis TEST-A_99% v dílně', '111');
+        $bottom = $this->document('invoice', 'SEARCH02', '', '222');
+        $both = $this->document('invoice', 'SEARCH03', 'TEST-A_99%', '333');
+        $this->document('invoice', 'SEARCH04', 'TEST-AB993', '444');
+        $this->db->pdo()->prepare('UPDATE invoices SET note_below_items = ? WHERE id IN (?, ?)')
+            ->execute(['Doplňující údaj TEST-A_99% zde', $bottom, $both]);
+
+        $repo = $this->container->get(InvoiceRepository::class);
+        $filter = ['supplier_id' => $this->supplierId, 'q' => 'TEST-A_99%'];
+        self::assertSame(['total' => 3, 'ids' => [$top, $bottom, $both]], $repo->listIds($filter, 5));
+        self::assertSame(['total' => 3, 'ids' => [$top]], $repo->listIds($filter, 1));
+        $filter['supplier_id'] = (int) $this->db->pdo()->query('SELECT MIN(id) FROM supplier')->fetchColumn();
+        self::assertSame(0, $repo->listIds($filter, 5)['total']);
+    }
+
     public function testNewSortFieldsApplyBeforePaginationAndKeepDeterministicTies(): void
     {
         foreach (['invoice', 'purchase_invoice'] as $source) {
