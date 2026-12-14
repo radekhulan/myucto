@@ -150,7 +150,7 @@ final readonly class J6FundingResolver
         // samostatné posouzení, ne chybějící výsledek při sestavení řádků.
         if ($this->store->scalar("SELECT 1 FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
             WHERE s.current_row=1 AND s.regime='pending' AND g.group_id IS NULL LIMIT 1") !== false) {
-            $this->cycleReview();
+            $this->review('Roční test činnosti nedal výsledek všem skupinám a vyžaduje samostatné posouzení.');
         }
         $this->resolvedFunding();
         return $groups;
@@ -509,7 +509,7 @@ final readonly class J6FundingResolver
     }
 
     /**
-     * Podmíněné řešení jedné kruhové závislosti: nejmenší kruh činností, na kterém nezávisí žádná jiná nevyřešená činnost
+     * Podmíněné řešení jedné kruhové závislosti: kruh činností, který sám nezávisí na žádné jiné nevyřešené činnosti
      * ({@see cycleActivities()}). Předpokládá se režim skupin, které uvnitř kruhu krátí náklad (zdroje hran kruhu,
      * nejvýše 10), a výsledek se přijme, jen když test všech skupin činností kruhu (i skupin bez zdroje, s pravidlem
      * smíšených kohort přes celou činnost) předpoklad potvrdí právě jednou. Činnosti pod kruhem se řeší až po něm.
@@ -777,7 +777,7 @@ final readonly class J6FundingResolver
 
     private function cycleReview(): never
     {
-        $this->review('Kruhová závislost financování a ročního testu nemá doložené jediné řešení a vyžaduje samostatné posouzení.');
+        $this->review('Kruhová závislost financování nebo čerpání fondu a ročního testu nemá doložené jediné řešení a vyžaduje samostatné posouzení.');
     }
 
     private function review(string $message): never
