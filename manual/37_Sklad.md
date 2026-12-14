@@ -142,6 +142,8 @@ Počáteční zásoby naskladníte podle [§ 37.4.3](#3743-pocatecni-stav-zasob)
 
 **Jak poznáte, že je hotovo:** doklad má číslo tvaru `PRI-RRRR-NNNN`, stav
 **Zaúčtováno** a zásoba na kartě vzrostla (detail karty, záložka **Pohyby**).
+Kliknutím na kód a název v řádku zaúčtovaného nebo stornovaného dokladu otevřete příslušnou
+skladovou kartu. To platí i u příjemky otevřené z dobropisu. V konceptu lze kartu dál vybírat.
 
 ### 37.4.2 Naskladnění z přijaté faktury
 
@@ -837,9 +839,9 @@ parametrů karty (jen s právem k e-shopu, kde se parametry spravují) a panel
 Úplně dole je záložka **Pohyby**, tedy
 kompletní **skladová kniha** karty (datum, doklad s prokliknutím, sklad, množství
 se znaménkem, jednotková cena, hodnota a **běžná bilance** po každém řádku).
-Stránka pohybů se natahuje po 100 řádcích (lze vyžádat až 500 najednou), počáteční
-bilance před zobrazenou stránkou se dopočítává ze všech předchozích řádků se stejnými
-filtry. Stornované doklady se v knize zobrazí ztlumeně, ale zůstávají viditelné.
+Začíná nejnovějším pohybem. Tlačítkem **Nejnovější nahoře** pořadí změníte.
+Aplikace si vaši volbu pamatuje a přidává po 50 pohybech. Bilance u každého řádku
+vždy ukazuje stav po daném pohybu bez ohledu na pořadí zobrazení. Stornované doklady se v knize zobrazí ztlumeně, ale zůstávají viditelné.
 
 Sloupec **Faktura / partner** ukazuje, co pohyb vyvolalo: u výdeje k faktuře
 a vratky k dobropisu číslo dokladu s proklikem a odběratele, u příjmu z přijaté

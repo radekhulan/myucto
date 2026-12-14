@@ -71,3 +71,18 @@ it('při uložení přesunu v témže skladu zachová lokaci konceptu a ověří
     expect(locationSelect('stock-line-0-location').props('options')).toMatchObject([{ value: 21 }])
   } finally { wrapper.unmount() }
 })
+
+it('z řádku zaúčtované příjemky otevře příslušnou skladovou kartu', async () => {
+  const component = { render: () => null }
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/stock/documents/:id', component },
+    { path: '/stock/items/:id', component },
+  ] })
+  mocks.getDocument.mockResolvedValueOnce({ ...await mocks.getDocument(), status: 'posted', doc_type: 'receipt' })
+  await router.push('/stock/documents/8')
+  const wrapper = mount(DocumentEditor, { global: { plugins: [router] } })
+  try {
+    await flushPromises()
+    expect(wrapper.get('a[href="/stock/items/7"]').text()).toContain('K-7 - Karta')
+  } finally { wrapper.unmount() }
+})

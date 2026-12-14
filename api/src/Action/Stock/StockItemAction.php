@@ -631,12 +631,28 @@ final class StockItemAction
             'to'           => $to,
         ], static fn ($v): bool => $v !== null);
 
+        $order = $q['order'] ?? 'asc';
+        if (!in_array($order, ['asc', 'desc'], true)) {
+            return Json::error($response, 'validation_failed', 'Řazení pohybů musí být asc nebo desc.', 400);
+        }
+        // Stránku od konce převedeme na stejný výřez chronologické knihy.
+        // U poslední neúplné stránky nesmíme znovu načíst novější řádky.
+        $start = $offset;
+        $size = $limit;
+        if ($order === 'desc') {
+            $end = max(0, $this->levels->ledgerRowCount($supplierId, $itemId, $baseOpts) - $offset);
+            $start = max(0, $end - $limit);
+            $size = $end - $start;
+        }
+
         // Počáteční bilance = součet qty_signed VŠECH řádků PŘED touto stránkou
         // (stejné filtry) jedním SUM v DB; dřív se řádky načítaly přes ledgerForItem,
         // jehož strop 500 řádků bilanci od sedmé stránky tiše uřízl.
-        $openingT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $baseOpts, $offset));
+        $openingT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $baseOpts, $start));
 
-        $rows = $this->withDocumentAccess($request, $this->levels->ledgerForItem($supplierId, $itemId, $baseOpts + ['limit' => $limit, 'offset' => $offset]));
+        $rows = $size === 0 ? [] : $this->withDocumentAccess($request, $this->levels->ledgerForItem(
+            $supplierId, $itemId, $baseOpts + ['limit' => $size, 'offset' => $start],
+        ));
         $runningT = $openingT;
         foreach ($rows as &$r) {
             $runningT += StockValuation::qtyToT((string) $r['qty_signed']);
@@ -645,7 +661,7 @@ final class StockItemAction
         unset($r);
 
         return Json::ok($response, [
-            'items'           => $rows,
+            'items'           => $order === 'desc' ? array_reverse($rows) : $rows,
             'opening_balance' => StockValuation::tToDecimal($openingT),
             'limit'           => $limit,
             'offset'          => $offset,

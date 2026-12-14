@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/api/preferences', () => ({
   preferencesApi: {
     getPreferences: vi.fn(async () => ({})),
+    putPreference: vi.fn(async () => ({})),
     listFilters: vi.fn(async () => []),
   },
 }))
@@ -241,6 +242,14 @@ describe('ItemDetail overview', () => {
     })
     await flushPromises()
 
+    expect(stockApi.itemMovements).toHaveBeenLastCalledWith(42, { order: 'desc', limit: 50, offset: 0 })
+    const toggle = wrapper.findAll('button').find(b => b.text().includes('cash.book_newest_first'))!
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(stockApi.itemMovements).toHaveBeenLastCalledWith(42, { order: 'asc', limit: 50, offset: 0 })
+    await toggle.trigger('click')
+    await flushPromises()
     expect(wrapper.get('[data-test="sale-price-with-vat"]').text()).toBe('stock.item_detail.price_with_vat {"price":"1210.00"}')
 
     const levels = wrapper.get('[data-test="warehouse-levels"]')

@@ -1341,7 +1341,7 @@ export const stockApi = {
   deleteItemTemplate: (templateId: number, rowVersion: number) =>
     api.delete<{ deleted: true }>(`/stock/item-templates/${templateId}`, { params: { row_version: rowVersion } }).then(r => r.data),
   deleteItem: (id: number) => api.delete<{ deleted: true }>(`/stock/items/${id}`).then(r => r.data),
-  itemMovements: (id: number, opts: { warehouse_id?: number; from?: string; to?: string; limit?: number; offset?: number } = {}) =>
+  itemMovements: (id: number, opts: { order?: 'asc' | 'desc'; warehouse_id?: number; from?: string; to?: string; limit?: number; offset?: number } = {}) =>
     api.get<StockItemMovementsResponse>(`/stock/items/${id}/movements`, { params: toParams(opts) }).then(r => r.data),
   itemMovementsExportUrl: (id: number, format: 'pdf' | 'xlsx', opts: { warehouse_id?: number; from?: string; to?: string } = {}) => {
     const params = new URLSearchParams(toParams({ ...opts, format }) as Record<string, string>)

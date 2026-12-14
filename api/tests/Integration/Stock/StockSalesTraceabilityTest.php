@@ -413,6 +413,17 @@ final class StockSalesTraceabilityTest extends StockTestCase
         $page = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['offset' => '501', 'limit' => '10'], ['id' => (string) $itemId]);
         self::assertSame('501.000', $page['opening_balance']);
         self::assertSame('502.000', $page['items'][0]['balance_after']);
+
+        $newest = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['order' => 'desc', 'limit' => '2'], ['id' => (string) $itemId]);
+        self::assertSame(['505.000', '504.000'], array_column($newest['items'], 'balance_after'));
+        self::assertSame('503.000', $newest['opening_balance']);
+        $last = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['order' => 'desc', 'offset' => '503', 'limit' => '10'], ['id' => (string) $itemId]);
+        self::assertSame(['2.000', '1.000'], array_column($last['items'], 'balance_after'));
+        self::assertSame('0.000', $last['opening_balance']);
+        $empty = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['order' => 'desc', 'offset' => '505'], ['id' => (string) $itemId]);
+        self::assertSame([], $empty['items']);
+        $bad = $this->call(StockItemAction::class, 'movements', $supplierId, ['order' => 'unknown'], ['id' => (string) $itemId]);
+        self::assertSame(400, $bad->getStatusCode());
     }
 
     public function testLedgerVendorNameFallsBackToPersonName(): void
