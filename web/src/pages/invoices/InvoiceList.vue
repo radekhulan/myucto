@@ -709,7 +709,11 @@ const isPhone = useIsPhone()
 const rowBusyId = ref<number | null>(null)
 
 function rowNumber(inv: InvoiceListItem): string {
-  return inv.varsymbol || t('invoice.draft_id_short', { id: inv.id })
+  return inv.varsymbol || t(inv.invoice_type === 'cancellation' ? 'invoice.cancellation_id' : 'invoice.draft_id_short', { id: inv.id })
+}
+
+function rowStatus(inv: InvoiceListItem): string {
+  return displayStatus(inv.status, inv.payment_status, inv.invoice_type)
 }
 
 function rowMenuActions(inv: InvoiceListItem): RowAction[] {
@@ -1476,7 +1480,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
   partner: inv.client_company_name,
   date: formatDate(inv.tax_date || inv.issue_date),
   amount: formatMoney(inv.total_with_vat, inv.currency),
-  status: statusLabel(inv.status),
+  status: statusLabel(rowStatus(inv)),
   to: { name: auth.canWrite('invoices') && inv.status === 'draft' && !inv.locked?.is_locked ? 'invoice-edit' : 'invoice-detail', params: { id: inv.id } },
 })))
 </script>
@@ -1680,6 +1684,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
           <option value="">{{ t('invoice.all_types') }}</option>
           <option value="invoice">{{ t('type.invoice') }}</option>
           <option value="proforma">{{ t('type.proforma') }}</option>
+          <option value="tax_document">{{ t('type.tax_document') }}</option>
+          <option value="cancellation">{{ t('type.cancellation') }}</option>
           <option value="credit_note">{{ t('type.credit_note') }}</option>
           <option value="rent_calendar">{{ t('type.rent_calendar') }}</option>
           <option value="advance_calendar">{{ t('type.advance_calendar') }}</option>
@@ -1898,7 +1904,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                 <td v-if="c.key === 'number'" :data-custom-color="!!colors.color('number')" :style="colors.cellStyle('number')" class="px-3 py-2.5 font-mono text-xs">
                   <RouterLink class="row-link" :to="`/invoices/${inv.id}`" @click.stop="listNav.markOpen(inv.id)" @auxclick.stop="listNav.markOpen(inv.id)">
                     <span v-if="inv.varsymbol">{{ inv.varsymbol }}</span>
-                    <span v-else class="text-neutral-400">{{ t('invoice.draft_id_short', { id: inv.id }) }}</span>
+                    <span v-else class="text-neutral-400">{{ rowNumber(inv) }}</span>
                   </RouterLink>
                   <!-- Štítek říká, KTERÝ konec nejistoty doklad nese. Bez něj by filtr
                        „vše nejisté" byl nerozlišený seznam dvou různých otázek. -->
@@ -1945,8 +1951,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m3 6v-4m3 4v-2"/></svg>
                     {{ t('invoice.wr_btn') }}
                   </button>
-                  <span v-else class="text-xs px-2 py-0.5 rounded" :class="statusBadgeClass(displayStatus(inv.status, inv.payment_status))">
-                    {{ statusLabel(displayStatus(inv.status, inv.payment_status)) }}
+                  <span v-else class="text-xs px-2 py-0.5 rounded" :class="statusBadgeClass(rowStatus(inv))">
+                    {{ statusLabel(rowStatus(inv)) }}
                   </span>
                   <span v-if="inv.sent_at" class="ml-1 text-xs px-1 py-0.5 rounded bg-success-50 text-success-600"
                     :title="t('invoice.sent_at', { date: formatDate(inv.sent_at) })">✉</span>
@@ -2107,7 +2113,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                   <div class="truncate">
                     <RouterLink class="row-link font-mono" :data-custom-color="!!colors.color('number')" :style="colors.cellStyle('number')" :to="`/invoices/${inv.id}`" @click.stop="listNav.markOpen(inv.id)" @auxclick.stop="listNav.markOpen(inv.id)">
                       <span v-if="inv.varsymbol">{{ inv.varsymbol }}</span>
-                      <span v-else class="text-neutral-400">{{ t('invoice.draft_id_short', { id: inv.id }) }}</span>
+                      <span v-else class="text-neutral-400">{{ rowNumber(inv) }}</span>
                     </RouterLink>
                     <span class="text-neutral-400"> · </span>
                     <span :data-custom-color="!!colors.color('type')" :style="colors.cellStyle('type')">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</span>
@@ -2152,8 +2158,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                       <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m3 6v-4m3 4v-2"/></svg>
                       {{ t('invoice.wr_btn') }}
                     </button>
-                    <span v-else class="text-xs px-2 py-0.5 rounded" :class="statusBadgeClass(inv.status)">
-                      {{ statusLabel(inv.status) }}
+                    <span v-else class="text-xs px-2 py-0.5 rounded" :class="statusBadgeClass(rowStatus(inv))">
+                      {{ statusLabel(rowStatus(inv)) }}
                     </span>
                     <div v-if="isPhone && rowMenuActions(inv).some(a => a.show)" data-test="invoice-card-menu"
                       class="[&_[aria-haspopup=menu]]:w-10 [&_[aria-haspopup=menu]]:h-10">

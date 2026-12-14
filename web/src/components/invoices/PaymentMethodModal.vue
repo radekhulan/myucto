@@ -28,6 +28,7 @@ const props = defineProps<{
   docType: SettlementDocType
   docId: number
   docNumber: string
+  isProforma?: boolean
   /** Zbytek k úhradě (u přijaté faktury celková částka). */
   amount: number
   roundedCashPayment?: boolean
@@ -169,7 +170,9 @@ async function submit() {
         doc_type: props.docType === 'invoice' ? 'in' : 'out',
         purpose: props.docType === 'invoice' ? 'invoice_payment' : 'purchase_payment',
         issue_date: settledOn.value,
-        description: t('invoice.pay_cash.description', { number: props.docNumber }),
+        description: props.docType === 'invoice' && props.isProforma
+          ? t('invoice.pay_cash.proforma')
+          : t('invoice.pay_cash.description', { number: props.docNumber }),
         vat_mode: 'none',
         total_amount: amount.value,
         partner_name: props.partnerName || null,

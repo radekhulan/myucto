@@ -376,7 +376,7 @@ KH). Po výběru sestavy lze sloupce dále jednotlivě upravit.
 | Filtr | Hodnoty |
 |---|---|
 | Stav | Koncept / Vystaveno / Odesláno / Po splatnosti / Upomínka / Zaplaceno / Částečně uhrazeno / Přeplaceno / Storno |
-| Typ | Faktura / Zálohová / Dobropis / Storno |
+| Typ | Faktura / Zálohová / Daňový doklad k platbě / Storno / Dobropis / Nájemní kalendář / Zálohový kalendář |
 | Klient | Výběr ze všech klientů |
 | Zakázka | Závisí na vybraném klientovi |
 | Měna | CZK / EUR / ... |
@@ -480,7 +480,7 @@ Jak oba stavy vznikají a co s každým z nich dělat, popisuje
 | 💰 **Zaplaceno** | Platba přišla a byla spárována | (konečný stav) |
 | 🟠 **Částečně uhrazeno** | Přišla jen část peněz (evidence plateb), zbytek je dál pohledávka | Doplatit, částečná úhrada, upomínka |
 | 🟣 **Přeplaceno** | Evidované platby převyšují částku k úhradě | Řeší se ručně (vratka nebo dobropis) |
-| ⚫ **Storno** | Interní storno, faktura ztratila platnost | **Zrušit storno** (viz [kapitola 16](16_Faktura_PDF.md)), smazat (správce) |
+| ⚫ **Storno** | Interní storno bez čísla se zobrazuje jako **Storno #ID**. Zůstává součástí historie původního dokladu. | **Zrušit storno** (viz [kapitola 16](16_Faktura_PDF.md)), smazat (správce) |
 
 > [!TIP]
 > **Dobropis** není stav, ale typ dokladu (opravný daňový doklad vystavený k původní

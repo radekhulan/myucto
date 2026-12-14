@@ -28562,6 +28562,7 @@
     "empty_hint": "Vystavená faktura se rovnou promítne do DPH, do deníku i do přehledu pohledávek.",
     "empty_client": "Zatím tu nejsou žádné faktury. Vystavte svou první.",
     "summary_count": "Celkem {n} faktur ({m} měsíců)",
+    "cancellation_id": "Storno #{id}",
     "draft_id_short": "koncept #{id}",
     "show_invoices_for_client": "Zobrazit faktury klienta",
     "client_detail": "Detail klienta",
@@ -28862,6 +28863,7 @@
     "pay_cash": {
       "action": "Uhrazeno pokladnou",
       "title": "Úhrada pokladnou",
+      "proforma": "Úhrada zálohové faktury",
       "description": "Úhrada faktury {number}",
       "no_register": "Nemáte založenou žádnou aktivní pokladnu.",
       "register_required": "Vyberte pokladnu."
@@ -29452,6 +29454,7 @@
       "without_vat": "Bez DPH",
       "vat_total": "DPH celkem",
       "total": "Celkem",
+      "payment_received": "Přijatá platba",
       "advance_deduction": "Odečet zálohy",
       "amount_due": "K úhradě"
     },

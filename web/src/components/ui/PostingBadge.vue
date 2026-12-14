@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
 import { formatDate } from '@/composables/useFormat'
 
 /** Kompaktní odkaz na konkrétní účetní zápis dokladu. */
@@ -10,11 +11,12 @@ const props = defineProps<{
   withLabel?: boolean
 }>()
 
+const auth = useAuthStore()
 const { t } = useI18n()
 </script>
 
 <template>
-  <RouterLink
+  <RouterLink v-if="auth.canRead('accounting')"
     :to="{ name: 'accounting-journal', query: { entry_id: String(props.journalEntryId) } }"
     class="inline-flex items-center justify-center rounded text-success-600 hover:bg-success-50 hover:text-success-700 transition-colors"
     :class="props.withLabel ? 'gap-1 h-5 px-1.5 text-xs font-medium' : 'w-5 h-5'"
