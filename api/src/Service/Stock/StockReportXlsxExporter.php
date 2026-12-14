@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Stock;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -358,7 +359,15 @@ final class StockReportXlsxExporter
             $this->boldRow($sheet, $r, $cols);
             $r++;
         }
-        $this->finishTable($sheet, $head, $r - 1, $cols, 8, $fifo === null ? 11 : $firstExtra - 2);
+        // Bez FIFO končí zarovnání doprava sloupcem Měna, s FIFO před textovým Pokrytím.
+        $this->finishTable($sheet, $head, $r - 1, $cols, 8, $fifo === null ? $firstExtra - 1 : $firstExtra - 2);
+        $col = $firstExtra;
+        foreach (array_keys($extra) as $key) {
+            $letter = Coordinate::stringFromColumnIndex($col++);
+            $sheet->getStyle("{$letter}{$head}:{$letter}" . max($head, $r - 1))->getAlignment()->setHorizontal(
+                in_array($key, ['card_vin', 'stock_unit'], true) ? Alignment::HORIZONTAL_LEFT : Alignment::HORIZONTAL_RIGHT,
+            );
+        }
 
         if (($data['groups'] ?? []) !== []) {
             $byClient = ($f['group_by'] ?? '') === 'client';
