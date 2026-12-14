@@ -30,7 +30,7 @@ vi.mock('vue-i18n', async importOriginal => ({
 import BulkActionsDialog from '../BulkActionsDialog.vue'
 import type { BulkJob, BulkOperation, BulkTarget } from '@/api/bulkActions'
 import { buildDryRunRequest, bulkReasonText, emptyBulkForm, itemChanges, type BulkActionForm } from '../bulkActionsForm'
-import { isValidVariableSymbol, isValidVsPattern } from '../noteSymbolForm'
+import { isValidMessageMask, isValidVariableSymbol, isValidVsPattern } from '../noteSymbolForm'
 
 const t = (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key)
 
@@ -95,7 +95,7 @@ describe('hromadná poznámka a VS: formulář', () => {
   it('VS: stálá hodnota jen 1 až 10 číslic', () => {
     expect(isValidVariableSymbol('0123456789')).toBe(true)
     for (const bad of ['', '12345678901', '12a', '-1', '1 2']) expect(isValidVariableSymbol(bad)).toBe(false)
-    const vs = (value: string) => form({ operation: 'set_variable_symbol', symbol: { mode: 'constant', value, pattern: '' } })
+    const vs = (value: string) => form({ operation: 'set_variable_symbol', symbol: { mode: 'constant', value, pattern: '', mask: '' } })
     expect(buildDryRunRequest('bank_transaction', { ids: [1] }, vs('12a'))).toBeNull()
     expect(buildDryRunRequest('bank_transaction', { ids: [1] }, vs(' 2026001 '))?.params).toEqual({ vs_mode: 'constant', vs_value: '2026001' })
   })
@@ -104,12 +104,23 @@ describe('hromadná poznámka a VS: formulář', () => {
     expect(isValidVsPattern('{zprava}')).toBe(true)
     expect(isValidVsPattern('26{ss}{ks}')).toBe(true)
     for (const bad of ['', '2026', '{xx}', 'A{vs}', '{vs}-1', '1'.repeat(37) + '{vs}']) expect(isValidVsPattern(bad)).toBe(false)
-    const vs = (pattern: string) => form({ operation: 'set_variable_symbol', symbol: { mode: 'pattern', value: '', pattern } })
+    const vs = (pattern: string) => form({ operation: 'set_variable_symbol', symbol: { mode: 'pattern', value: '', pattern, mask: '' } })
     expect(buildDryRunRequest('bank_transaction', { ids: [1] }, vs('2026'))).toBeNull()
     expect(buildDryRunRequest('bank_transaction', { list_query: { scope: 'all' } }, vs('9{zprava}'))).toEqual({
       dry_run: true, operation: 'set_variable_symbol', target: 'bank_transaction', selection: { list_query: { scope: 'all' } },
       params: { vs_mode: 'pattern', vs_pattern: '9{zprava}' },
     })
+  })
+
+  it('VS: maska čísla ve zprávě jde jen se značkou {zprava}', () => {
+    expect(isValidMessageMask('2026?????')).toBe(true)
+    expect(isValidMessageMask('2610*')).toBe(true)
+    for (const bad of ['', '2026', 'FA??', '?'.repeat(21)]) expect(isValidMessageMask(bad)).toBe(false)
+    const vs = (pattern: string, mask: string) => form({ operation: 'set_variable_symbol', symbol: { mode: 'pattern', value: '', pattern, mask } })
+    expect(buildDryRunRequest('bank_transaction', { ids: [1] }, vs('{zprava}', ' 2026????? '))?.params)
+      .toEqual({ vs_mode: 'pattern', vs_pattern: '{zprava}', vs_message_mask: '2026?????' })
+    expect(buildDryRunRequest('bank_transaction', { ids: [1] }, vs('{zprava}', '2026'))).toBeNull()
+    expect(buildDryRunRequest('bank_transaction', { ids: [1] }, vs('{vs}', '2026??'))?.params).toEqual({ vs_mode: 'pattern', vs_pattern: '{vs}' })
   })
 
   it('před a po: poznámka (vystavený doklad zvlášť), VS a stav párování', () => {

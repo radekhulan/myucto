@@ -8,6 +8,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Bank\BankTransactionSymbolException;
 use MyInvoice\Service\Bank\BankTransactionSymbolService;
+use MyInvoice\Service\Bank\MessageNumberExtractor;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -18,7 +19,9 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   {ss}     specifický symbol,
  *   {ks}     konstantní symbol,
  *   {vs}     dosavadní variabilní symbol,
- *   {zprava} první skupina 2 až 10 číslic ve zprávě pro příjemce (popisu pohybu).
+ *   {zprava} číslo ze zprávy pro příjemce (popisu pohybu), {@see MessageNumberExtractor}:
+ *            bez masky první skupina 2 až 10 číslic mimo data, časy a částky,
+ *            s maskou (`vs_message_mask`, např. `2026?????`) první číslo, které jí odpovídá.
  * Výsledek musí být platný VS (jen číslice, nejvýš 10), jinak se pohyb přeskočí.
  *
  * Změní se jen pohyb, který ještě nic nevyřídil; po změně se pohyb znovu nabídne
@@ -66,7 +69,7 @@ final class SetVariableSymbolOperation implements BulkOperation
             if (!BankTransactionSymbolService::isValid($value)) {
                 throw new BulkActionException('validation_failed', 'Variabilní symbol smí mít jen číslice, nejvýš ' . BankTransactionSymbolService::MAX_LENGTH . '.', 422);
             }
-            return ['vs_mode' => 'constant', 'vs_value' => $value, 'vs_pattern' => null];
+            return ['vs_mode' => 'constant', 'vs_value' => $value, 'vs_pattern' => null, 'vs_message_mask' => null];
         }
         if ($mode === 'pattern') {
             $pattern = is_scalar($raw['vs_pattern'] ?? null) ? trim((string) $raw['vs_pattern']) : '';
@@ -74,7 +77,14 @@ final class SetVariableSymbolOperation implements BulkOperation
             if ($pattern === '' || mb_strlen($pattern) > self::MAX_PATTERN || $rest === $pattern || preg_match('/^[0-9]*$/D', $rest) !== 1) {
                 throw new BulkActionException('validation_failed', 'Vzor smí obsahovat číslice a značky {ss}, {ks}, {vs} a {zprava}, alespoň jednu značku.', 422);
             }
-            return ['vs_mode' => 'pattern', 'vs_value' => null, 'vs_pattern' => $pattern];
+            $mask = is_scalar($raw['vs_message_mask'] ?? null) ? trim((string) $raw['vs_message_mask']) : '';
+            if ($mask !== '' && !str_contains($pattern, '{zprava}')) {
+                $mask = '';
+            }
+            if ($mask !== '' && !MessageNumberExtractor::isValidMask($mask)) {
+                throw new BulkActionException('validation_failed', 'Maska čísla ve zprávě smí obsahovat číslice, ? (jedna číslice) a * (libovolný počet číslic), alespoň jeden znak ? nebo *, nejvýš ' . MessageNumberExtractor::MASK_MAX . ' znaků.', 422);
+            }
+            return ['vs_mode' => 'pattern', 'vs_value' => null, 'vs_pattern' => $pattern, 'vs_message_mask' => $mask === '' ? null : $mask];
         }
         throw new BulkActionException('validation_failed', 'Zvolte stálou hodnotu, nebo vzor variabilního symbolu.', 422);
     }
@@ -145,7 +155,9 @@ final class SetVariableSymbolOperation implements BulkOperation
         if ($ctx->params['vs_mode'] === 'constant') {
             return (string) $ctx->params['vs_value'];
         }
-        $digits = preg_match('/(?<![0-9])[0-9]{2,10}(?![0-9])/', (string) $state['description'], $m) === 1 ? $m[0] : '';
+        $digits = str_contains((string) $ctx->params['vs_pattern'], '{zprava}')
+            ? MessageNumberExtractor::extract((string) $state['description'], isset($ctx->params['vs_message_mask']) ? (string) $ctx->params['vs_message_mask'] : null)
+            : '';
         return str_replace(self::TOKENS, [
             preg_replace('/\D/', '', (string) $state['specific_symbol']),
             preg_replace('/\D/', '', (string) $state['constant_symbol']),

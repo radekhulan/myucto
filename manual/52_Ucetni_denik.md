@@ -2873,8 +2873,10 @@ Pravidla společná všem operacím:
 | `{ss}` | specifický symbol pohybu |
 | `{ks}` | konstantní symbol pohybu |
 | `{vs}` | dosavadní variabilní symbol |
-| `{zprava}` | první skupina 2 až 10 číslic ve zprávě pro příjemce |
+| `{zprava}` | číslo ze zprávy pro příjemce: první skupina 2 až 10 číslic, která není částí data, času ani částky |
 
+- Data (03.11.2026, 3. 11., 2026-11-03), časy a částky s desetinnou částí se ve zprávě přeskakují. U zahraniční platby, jejíž zpráva začíná datem kurzu, se tak vezme až číslo faktury.
+- **Maska čísla ve zprávě** (nepovinná, jen se značkou `{zprava}`) určí podobu hledaného čísla: `?` je jedna číslice, `*` libovolný počet číslic, ostatní číslice musí sedět. `2026?????` vezme první devítimístné číslo začínající 2026, `?????????` první devítimístné číslo, `2610*` první číslo začínající 2610.
 - Výsledek musí být platný variabilní symbol: jen číslice, nejvýš 10. Jinak se pohyb vynechá s důvodem.
 - Symbol se změní jen u pohybu, který ještě nic nevyřídil: nespárovaný, neignorovaný, bez úhrady faktury, přijaté faktury, ostatní položky nebo mzdy a bez zápisu v deníku. Spárovaný nebo zaúčtovaný pohyb se vynechá, nejdřív zrušte spárování nebo zaúčtování.
 - Po změně symbolu se pohyb hned znovu automaticky páruje, stejně jako tlačítkem **Přepárovat** u výpisu, a podle nastavení firmy se po spárování zaúčtuje. Sloupec **Před a po** ukazuje nový symbol i stav spárování.

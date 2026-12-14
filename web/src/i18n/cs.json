@@ -50343,8 +50343,12 @@
         "ss": "specifický symbol",
         "ks": "konstantní symbol",
         "vs": "dosavadní variabilní symbol",
-        "zprava": "první skupina 2 až 10 číslic ve zprávě pro příjemce"
+        "zprava": "číslo ze zprávy pro příjemce (první skupina 2 až 10 číslic mimo data, časy a částky, nebo podle masky)"
       },
+      "mask_label": "Maska čísla ve zprávě (nepovinné)",
+      "mask_placeholder": "např. 2026?????",
+      "mask_invalid": "Jen číslice, ? a *, alespoň jeden znak ? nebo *, nejvýš 20 znaků.",
+      "mask_hint": "? je jedna číslice, * libovolný počet číslic. 2026????? vezme devítimístné číslo začínající 2026, ????????? libovolné devítimístné číslo.",
       "hint": "Mění se jen nespárovaný pohyb, který nic nevyřídil a není zaúčtovaný. Po změně se pohyb znovu nabídne automatickému párování.",
       "change_label": "Variabilní symbol",
       "match_label": "Párování"

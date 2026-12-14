@@ -360,7 +360,7 @@ Na záložkách **Všechny pohyby** a **K zaúčtování** jde opravit variabiln
 
 1. Nastavte filtr tak, aby seznam ukazoval jen pohyby, které chcete opravit, například stav **Nespárováno** a hledaný text. Případně pohyby zaškrtněte v prvním sloupci; políčko v záhlaví zaškrtne všechny načtené řádky.
 2. V nabídce **…** zvolte **Hromadné akce** a v ní **Opravit variabilní symbol**. Zvolte **Vybrané (N)**, nebo **Všech N podle filtru** (nejvýš 500 pohybů).
-3. Zadejte **Stálou hodnotu**, nebo zvolte **Podle vzoru** a zadejte **Vzor**, například `{zprava}` (první skupina číslic ze zprávy pro příjemce).
+3. Zadejte **Stálou hodnotu**, nebo zvolte **Podle vzoru** a zadejte **Vzor**, například `{zprava}` (číslo ze zprávy pro příjemce). Když je ve zprávě víc čísel, zadejte **Masku čísla ve zprávě**, například `2026?????` pro devítimístné číslo faktury začínající 2026.
 4. Klikněte na **Spustit nanečisto**, zkontrolujte nové symboly a důvody vynechání a klikněte na **Provést**.
 
 Po provedení se opravené pohyby hned automaticky párují, jako po **Přepárovat** u výpisu. Spárované, ignorované a zaúčtované pohyby se nemění. Provedení jde vrátit u pohybů, které zůstaly nespárované. Pravidla a značky vzoru jsou v [§ 52.14.18](52_Ucetni_denik.md#521418-hromadne-akce-v-seznamech). Akci spustí správce firmy nebo role s právem **Hromadné změny dokladů a zápisů**, která smí bankovní pohyby párovat.

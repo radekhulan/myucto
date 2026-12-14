@@ -65836,7 +65836,7 @@ components:
         finished_at: { type: [string, "null"] }
         params:
           type: object
-          description: 'Parametry operace (účty, dimenze s režimem set/fill/clear, předkontace, členění DPH `vat_classification_code` a sazba `vat_rate_id`, volba u smazání, poznámka note_field/note_mode/note_text/include_issued, symbol vs_mode/vs_value/vs_pattern).'
+          description: 'Parametry operace (účty, dimenze s režimem set/fill/clear, předkontace, členění DPH `vat_classification_code` a sazba `vat_rate_id`, volba u smazání, poznámka note_field/note_mode/note_text/include_issued, symbol vs_mode/vs_value/vs_pattern/vs_message_mask, maska čísla ve zprávě pro značku {zprava}, např. 2026?????).'
           additionalProperties: true
         dry_run_job_id: { type: [integer, "null"] }
         rollback_of_job_id: { type: [integer, "null"] }

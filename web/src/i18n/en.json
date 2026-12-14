@@ -50343,8 +50343,12 @@
         "ss": "specific symbol",
         "ks": "constant symbol",
         "vs": "current variable symbol",
-        "zprava": "first group of 2 to 10 digits in the message for the recipient"
+        "zprava": "number from the message for the recipient (first group of 2 to 10 digits outside dates, times and amounts, or by mask)"
       },
+      "mask_label": "Number mask in the message (optional)",
+      "mask_placeholder": "e.g. 2026?????",
+      "mask_invalid": "Digits, ? and * only, at least one ? or *, at most 20 characters.",
+      "mask_hint": "? is one digit, * any number of digits. 2026????? takes a nine-digit number starting with 2026, ????????? any nine-digit number.",
       "hint": "Only an unmatched transaction that settles nothing and is not posted is changed. After the change the transaction is offered to automatic matching again.",
       "change_label": "Variable symbol",
       "match_label": "Matching"

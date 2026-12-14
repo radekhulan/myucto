@@ -53,7 +53,7 @@ export interface SetNoteParams {
 /** Variabilní symbol bankovních pohybů: stálá hodnota, nebo vzor se značkami {ss}, {ks}, {vs}, {zprava}. */
 export type SetVariableSymbolParams =
   | { vs_mode: 'constant'; vs_value: string }
-  | { vs_mode: 'pattern'; vs_pattern: string }
+  | { vs_mode: 'pattern'; vs_pattern: string; vs_message_mask?: string }
 /** Přeúčtování položek: účet položky, `from_account` jen zúží změnu na položky s tímto účtem. */
 export interface RebookItemAccountParams {
   to_account: string
