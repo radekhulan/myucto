@@ -291,8 +291,9 @@ final class J6NonprofitTaxAction
             $binding = $this->binding($request, $draft, 'draft', 'receipt_candidates', $limit)
                 + ['filter' => ['source_id' => $sourceId, 'title' => $title, 'facts' => $facts]];
             // Čas ověření podkladů (J6ReceiptCandidates::SOURCE_CHECK_TTL) nese pozice kurzoru a pro nové načtení téhož řádku
-            // s jiným titulem či fakty token `source_check` (vazba na koncept a revizi, ne na filtr).
-            $checkBinding = ['kind' => 'receipt_source_check'] + array_diff_key($binding, ['filter' => true, 'limit' => true, 'kind' => true]);
+            // s jiným titulem či fakty token `source_check` (vazba na koncept, revizi a řádek editoru, ne na titul a fakta).
+            $checkBinding = ['kind' => 'receipt_source_check', 'source_id' => $sourceId]
+                + array_diff_key($binding, ['filter' => true, 'limit' => true, 'kind' => true]);
             $position = $this->after($request, $binding);
             if ($position !== null && (!is_array($position) || array_keys($position) !== ['checked_at', 'offset']
                 || !is_int($position['offset']) || $position['offset'] < 0 || !is_int($position['checked_at']))) {

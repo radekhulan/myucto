@@ -23,6 +23,8 @@ final class J6DraftElectionRows
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $readChunk
      *        ověřené čtení stránky snímku konceptu za pořadím chunku
      * @param array{profile:string, manual:bool, asserted:string} $posture postavení konceptu (J6DraftRestorePlanner::posture)
+     * @param callable():void $onMissing řádek deníku, který ve snímku chybí: volající ověří, že koncept není zastaralý
+     *        (při ověření převzatém z lhůty může chybějící řádek znamenat změnu deníku od ověření, ne řádek mimo snímek)
      */
     public function __construct(
         private readonly Connection $db,
@@ -33,6 +35,7 @@ final class J6DraftElectionRows
         private readonly mixed $readChunk,
         private readonly array $posture,
         private readonly int $exclude,
+        private readonly mixed $onMissing,
     ) {}
 
     /** Stránka snímku za pořadím chunku, v rámci požadavku přečtená jednou. */
@@ -46,15 +49,17 @@ final class J6DraftElectionRows
      * deníku) zapamatované pro požadavek (nalezené i nenalezené id). Volající ověřil, že koncept není zastaralý
      * ({@see J6DraftSourceStaleness::assertCurrent()}, tímto požadavkem nebo v lhůtě J6ReceiptCandidates::SOURCE_CHECK_TTL;
      * hlídá J6DraftElectionRowsQueryGuardTest): snímek pak odpovídá deníku a řádek, který se nenajde, ve snímku není.
-     * Snímek se neprochází.
+     * Chybějící řádek ohlásí `onMissing` (při převzatém ověření ověří podklady znovu). Snímek se neprochází.
      *
      * @param list<int> $lines
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
      */
     public function rowsByLine(array $lines): array
     {
-        return $this->memo->byId('source_row', $lines,
+        $found = $this->memo->byId('source_row', $lines,
             fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing));
+        if (array_diff_key(array_flip($lines), $found) !== []) ($this->onMissing)();
+        return $found;
     }
 
     /**

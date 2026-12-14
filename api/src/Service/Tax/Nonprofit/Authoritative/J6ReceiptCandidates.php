@@ -26,8 +26,9 @@ final readonly class J6ReceiptCandidates
      * Jak dlouho (s) platí ověření podkladů pro další požadavky nabídky téhož řádku editoru (další stránky kurzorem, nové
      * načtení po změně titulu či faktů tokenem `source_check`). Otisk podkladů období stojí jako náhled (u 10 000 řádků
      * ~1,6 s, u 100 000 ~16 s). Lhůta se počítá od ověření, ne od posledního požadavku. Změnu deníku v ní nabídka nevidí
-     * (může nabídnout přijetí se zůstatkem podle snímku); ohlásí ji náhled a potvrzení, které ověřují vždy. Řádek editoru,
-     * který podle dnešního deníku ve snímku chybí, ověří podklady znovu, aby zastaralý koncept nedal 404.
+     * (může nabídnout přijetí se zůstatkem podle snímku, když se změnila částka řádku); ohlásí ji náhled a potvrzení, které
+     * ověřují vždy. Řádek (editoru i jiného čerpání téhož přijetí), který podle dnešního deníku ve snímku chybí, ověří
+     * podklady znovu, aby zastaralý koncept nedal 404 ani tiše nevynechal čerpání.
      */
     public const SOURCE_CHECK_TTL = 120;
 
@@ -80,14 +81,16 @@ final readonly class J6ReceiptCandidates
         // Řádky konceptu a chunky snímku jednou za požadavek, i když strážce chce řádky konceptu po dávkách kandidátů.
         $memo = new GiftElectionReadMemo();
         $page = $memo->run(function () use ($memo, $context, $manifest, $line, $header, $decision, $after, $limit, $draft, $verified): array {
+            // Převzaté ověření: řádek editoru i řádky konceptu téhož přijetí, které ve snímku chybí, mohou znamenat změnu deníku
+            // od ověření (ne řádek mimo snímek), proto se podklady ověří znovu (jednou za požadavek).
+            $recheck = fn (): mixed => $verified ? null : $memo->once('source_recheck', function () use ($draft): bool {
+                $this->staleness->assertCurrent($draft);
+                return true;
+            });
             $rows = new J6DraftElectionRows($this->db, $this->scan, $memo, $context, $manifest,
-                fn (int $ordinal): array => $this->queries->sourcePage($context, $ordinal), J6DraftRestorePlanner::posture($header), $line);
-            $source = $rows->rowsByLine([$line])[$line]['row'] ?? null;
-            if ($source === null) {
-                // Převzaté ověření: chybějící řádek může znamenat změnu deníku od ověření, ne řádek mimo snímek.
-                if (!$verified) $this->staleness->assertCurrent($draft);
-                throw new NonprofitTaxAssessmentException('nonprofit_tax_source_not_found', 'Řádek podkladu v konceptu není.', 404);
-            }
+                fn (int $ordinal): array => $this->queries->sourcePage($context, $ordinal), J6DraftRestorePlanner::posture($header), $line, $recheck);
+            $source = $rows->rowsByLine([$line])[$line]['row']
+                ?? throw new NonprofitTaxAssessmentException('nonprofit_tax_source_not_found', 'Řádek podkladu v konceptu není.', 404);
             // Postavení jako při potvrzení (u ruční metody `documented`), ne doložený druh organizace.
             return $this->guard->receiptCandidates($context->supplierId, $context->periodId, $source, $decision,
                 NonprofitGiftElectionGuard::electionProfile($header), $after, $limit, $rows->forOrigins(...));

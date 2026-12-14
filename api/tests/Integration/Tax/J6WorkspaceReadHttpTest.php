@@ -1164,6 +1164,9 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(200, $status, 'Nové načtení téhož řádku s jinými fakty převezme ověření z tokenu. ' . json_encode($other));
         [$status, $body] = $this->http('GET', $path, query: $query);
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Načtení bez tokenu ověřuje znovu.');
+        $giftRow = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $gift))[0]['id'];
+        [$status, $body] = $this->http('GET', $path, query: ['source_id' => $giftRow, 'source_check' => $second['source_check']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Token jiného řádku editoru se nepřevezme.');
         [$status, $body] = $this->http('GET', $path, query: $query + ['source_check' => 'poškozený']);
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Neplatný token = nové ověření.');
         $clock->sleep(1);
@@ -1197,6 +1200,42 @@ final class J6WorkspaceReadHttpTest extends TestCase
         $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-12-31' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $release]);
         [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
+    }
+
+    /**
+     * Převzaté ověření a jiné čerpání téhož přijetí s rozhodnutím v konceptu, jehož řádek podle dnešního deníku ve snímku
+     * chybí: nabídka ho tiše nevynechá (nadhodnotila by zůstatek přijetí), ale ověří podklady znovu. Token z revize před
+     * uložením rozhodnutí se nepřevezme.
+     */
+    public function testReceiptOfferRechecksSourcesWhenAnotherDrawdownOfTheReceiptIsMissing(): void
+    {
+        $clock = new \Symfony\Component\Clock\MockClock('2026-12-14 10:00:00');
+        $this->container->set(\Psr\Clock\ClockInterface::class, $clock);
+        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
+        $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
+        $other = $this->entry('2026-03-03', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT-2', 'Syntetické druhé zúčtování');
+        $draft = $this->open()['draft'];
+        $draftPath = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $draftPath . '/source');
+        $rowOf = static fn (int $entry): string => array_values(array_filter($source['rows'],
+            static fn (array $row): bool => $row['entry_id'] === $entry))[0]['id'];
+        $path = $draftPath . '/receipt-candidates';
+        $query = ['source_id' => $rowOf($release), 'title' => 'gift', 'limit' => '1'];
+        [$status, $before] = $this->http('GET', $path, query: $query);
+        self::assertSame(200, $status, json_encode($before));
+        [$status, $patched] = $this->http('PATCH', $draftPath . '/decisions', ['expected_revision' => $draft['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $rowOf($other), 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí']]]]);
+        self::assertSame(200, $status, json_encode($patched));
+        [$status, $first] = $this->http('GET', $path, query: $query + ['source_check' => $before['source_check']]);
+        self::assertSame(200, $status, json_encode($first));
+        $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-12-31' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $other]);
+        [$status, $body] = $this->http('GET', $path, query: $query + ['source_check' => $before['source_check']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Token starší revize se nepřevezme.');
+        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null],
+            'Chybějící čerpání téhož přijetí při převzatém ověření ověří podklady znovu. ' . json_encode($body));
     }
 
     /**

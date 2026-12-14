@@ -34,7 +34,8 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
     public function testRowsByLineAreReadOnlyAfterTheDraftSourceCheck(): void
     {
         $root = dirname(__DIR__, 2) . '/src';
-        $sites = ['new J6DraftElectionRows(' => [], '->scan->rowsByLine(' => []];
+        // Volání `->rowsByLine(` bez ohledu na název proměnné (služba snímku i řádky konceptu).
+        $sites = ['new J6DraftElectionRows(' => [], '->rowsByLine(' => []];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() !== 'php') continue;
             $code = self::code((string) file_get_contents($file->getPathname()));
@@ -42,7 +43,9 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
                 if (str_contains($code, $needle)) $sites[$needle][] = basename($file->getPathname());
             }
         }
-        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->scan->rowsByLine(' => ['J6DraftElectionRows.php']], $sites);
+        foreach ($sites as &$files) sort($files);
+        unset($files);
+        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6ReceiptCandidates.php']], $sites);
 
         $read = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class, 'read');
         $lines = file((string) $read->getFileName());

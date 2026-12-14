@@ -2107,7 +2107,7 @@ final class J6FundGiftReceiptTest extends TestCase
                 (int) $draft['source_manifest_id'], function (int $after) use ($queries, $context, &$reads): array {
                     $reads[] = $after;
                     return $queries->sourcePage($context, $after);
-                }, \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture($header), $second);
+                }, \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture($header), $second, static fn (): null => null);
             // Řádek editoru, pak dvě dávky strážce a znovu jiný řádek téhož chunku.
             $source = $rows->rowsByLine([$second]);
             $batches = [$rows->forOrigins([$receipt]), $rows->forOrigins([$receipt])];
@@ -2171,7 +2171,7 @@ final class J6FundGiftReceiptTest extends TestCase
             $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan::class),
             new \MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo(), new J6DraftContext($this->supplier, $this->periods[2026], 1, 1, $this->actor, str_repeat('0', 64)),
             0, static fn (int $after): array => ['rows' => [], 'findings' => [], 'next_cursor' => null],
-            \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture(['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE]), 0);
+            \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture(['kind' => 'broad_vpp', 'evidence' => self::EVIDENCE]), 0, static fn (): null => null);
         $prepared = fn (): int => (int) $this->db->pdo()->query("SELECT VARIABLE_VALUE FROM information_schema.SESSION_STATUS WHERE VARIABLE_NAME='COM_STMT_PREPARE'")->fetchColumn();
         $measure = function (string $method, array $ids) use ($rows, $prepared): int {
             $call = new \ReflectionMethod($rows, $method);
