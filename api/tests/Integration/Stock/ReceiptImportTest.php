@@ -500,6 +500,20 @@ final class ReceiptImportTest extends StockTestCase
             $this->db->pdo()->query('SELECT attribute_id FROM product_master_axes WHERE master_id = ' . $masterId)->fetchAll(\PDO::FETCH_ASSOC), 'attribute_id')));
     }
 
+    public function testTwoRowsOfOneModelWithoutVariantParametersMatchPreviewAndConfirm(): void
+    {
+        $rows = [
+            ['ean' => self::EAN_A, 'quantity' => '2', 'purchase_price' => '300', 'name' => 'Mikina Beta S', 'model_code' => 'BETA-01'],
+            ['ean' => self::EAN_B, 'quantity' => '1', 'purchase_price' => '300', 'name' => 'Mikina Beta M', 'model_code' => 'BETA-01'],
+        ];
+        $preview = $this->preview($rows, [], []);
+        self::assertTrue($preview['can_confirm'], json_encode($preview['lines'], JSON_UNESCAPED_UNICODE));
+        self::assertSame(['BETA-01'], $preview['masters_to_create']);
+        $result = $this->imports->confirm($this->sid, $preview['token'], $this->rights(), $this->userId);
+        self::assertCount(2, $result['created_items'], 'Náhled slíbil obě karty, potvrzení je musí založit.');
+        self::assertCount(1, $result['created_masters']);
+    }
+
     public function testPreviewRefusesArchivedManufacturerAndVatRateOutsideValidityLikeTheWriter(): void
     {
         $this->db->pdo()->prepare("INSERT INTO manufacturers (supplier_id, code, name, archived) VALUES (?, 'stara', 'Stará Značka', 1)")->execute([$this->sid]);
