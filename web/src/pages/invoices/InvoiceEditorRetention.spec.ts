@@ -80,7 +80,7 @@ const syntheticInvoice = (extra: Partial<Invoice> = {}): Invoice => ({
   ...extra,
 } as unknown as Invoice)
 
-async function mountEditor(invoice?: Invoice, density?: TablePrefs['density']) {
+async function mountEditor(invoice?: Invoice, density?: TablePrefs['density'], supplier: Partial<SupplierBrief> = {}) {
   tablePrefs.value = density ? { 'document-density.sales-editor': { density } } : {}
   const router = createRouter({
     history: createMemoryHistory(),
@@ -92,7 +92,7 @@ async function mountEditor(invoice?: Invoice, density?: TablePrefs['density']) {
   if (invoice) vi.mocked(invoicesApi.get).mockResolvedValue(invoice)
   await router.push(invoice ? `/invoices/${invoice.id}/edit` : '/invoices/new')
   const pinia = createPinia()
-  useSupplierStore(pinia).setAvailable([{ id: 1, is_vat_payer: false } as SupplierBrief], 1)
+  useSupplierStore(pinia).setAvailable([{ id: 1, is_vat_payer: false, ...supplier } as SupplierBrief], 1)
   const i18n = createI18n({ legacy: false, locale: 'cs', missingWarn: false, fallbackWarn: false, messages: { cs: {} } })
   const wrapper = shallowMount(InvoiceEditor, {
     global: {
@@ -292,18 +292,45 @@ describe('Úhrada v editoru faktury', () => {
     wrapper.unmount()
   })
 
-  it('načte uložený kompaktní vzhled i podmínky úhrady pro proformu', async () => {
+  it('načte uložený kompaktní vzhled i podmínky úhrady pro proformu bez volby zaokrouhlení', async () => {
     const { wrapper, vm } = await mountEditor(syntheticInvoice({
-      invoice_type: 'proforma', payment_method: 'cash', rounding_mode: 'whole_czk_card',
-    }), 'compact')
+      invoice_type: 'proforma', payment_method: 'card', rounding_mode: 'whole_czk_advance',
+      items: [{ id: 1, description: 'Záloha', quantity: 1, unit: 'ks', unit_price_without_vat: 9.7, vat_rate_id: null, item_kind: 'standard' }],
+    } as Partial<Invoice>), 'compact')
     const settings = wrapper.get('[data-test="invoice-payment-settings"]')
-    expect(settings.get<HTMLSelectElement>('select[id$="-payment-method"]').element.value).toBe('cash')
+    expect(settings.get<HTMLSelectElement>('select[id$="-payment-method"]').element.value).toBe('card')
     expect(settings.find('select[id$="-cash-register"]').exists()).toBe(false)
-    const rounding = settings.get<HTMLSelectElement>('select[id$="-rounding"]')
-    expect(rounding.element.disabled).toBe(false)
-    expect(rounding.element.value).toBe('whole_czk_card')
-    await rounding.setValue('whole_czk_advance')
+    expect(wrapper.find('select[id$="-rounding"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('invoice.rounding.proforma_hint')
+    expect(vm.computed_totals.amount_to_pay).toBe(10)
     expect(vm.buildPayload(vm.form.items as unknown as InvoiceItem[]).rounding_mode).toBe('whole_czk_advance')
+    wrapper.unmount()
+  })
+
+  it.each([
+    { name: 'nová faktura s výchozím zaokrouhlením firmy', invoice: undefined },
+    { name: 'kopie, dobropis nebo faktura ze zálohy s převzatým režimem', invoice: 'loaded' },
+  ])('$name: select zobrazí zálohový režim a uložení ho nezmění', async ({ invoice }) => {
+    const { wrapper, vm } = await mountEditor(
+      invoice ? syntheticInvoice({ rounding_mode: 'whole_czk_advance' } as Partial<Invoice>) : undefined,
+      undefined,
+      invoice ? {} : { default_rounding_mode: 'whole_czk_advance' } as Partial<SupplierBrief>,
+    )
+    const rounding = wrapper.get<HTMLSelectElement>('select[id$="-rounding"]')
+    expect(rounding.findAll('option').map(o => o.element.value)).toEqual(['auto', 'none', 'whole_czk', 'whole_czk_card', 'whole_czk_advance'])
+    expect(rounding.element.value).toBe('whole_czk_advance')
+    expect(rounding.get('option[value="whole_czk_advance"]').text()).toBe('invoice.rounding.whole_czk_advance_company')
+    expect(vm.buildPayload(vm.form.items as unknown as InvoiceItem[]).rounding_mode).toBe('whole_czk_advance')
+    await rounding.setValue('whole_czk')
+    expect(rounding.find('option[value="whole_czk_advance"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('bez zálohového režimu firmy ani dokladu ho select u faktury nenabízí', async () => {
+    const { wrapper } = await mountEditor(undefined, undefined, { default_rounding_mode: 'whole_czk_card' } as Partial<SupplierBrief>)
+    const rounding = wrapper.get<HTMLSelectElement>('select[id$="-rounding"]')
+    expect(rounding.findAll('option').map(o => o.element.value)).toEqual(['auto', 'none', 'whole_czk', 'whole_czk_card'])
+    expect(rounding.element.value).toBe('whole_czk_card')
     wrapper.unmount()
   })
 })

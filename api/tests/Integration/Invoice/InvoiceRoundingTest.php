@@ -347,6 +347,72 @@ final class InvoiceRoundingTest extends StockTestCase
         }
     }
 
+    /**
+     * Výchozí režim firmy `whole_czk_advance` dostane nová zálohová faktura i faktura bez
+     * pole rounding_mode. Kopie, dobropis a pravidelná fakturace ho přenesou beze změny,
+     * faktura i dobropis se zaokrouhlí stejně jako s `whole_czk_card`.
+     */
+    public function testCompanyDefaultWholeCzkAdvanceCarriesToNewCopyCreditNoteAndRecurring(): void
+    {
+        $sid = $this->createSupplier(stockEnabled: false);
+        $this->db->pdo()->prepare("UPDATE supplier SET default_rounding_mode = 'whole_czk_advance' WHERE id = ?")->execute([$sid]);
+        $created = [];
+        foreach (['proforma', 'invoice'] as $type) {
+            $res = $this->container->get(CreateInvoiceAction::class)($this->request('POST', $sid, [
+                'invoice_type' => $type, 'client_id' => $this->client($sid), 'currency_id' => $this->currencyIdFor($sid),
+                'issue_date' => '2099-06-10', 'tax_date' => '2099-06-10', 'due_date' => '2099-06-24',
+                'payment_method' => 'card', 'prices_include_vat' => true,
+                'items' => [[
+                    'description' => 'Syntetická položka', 'quantity' => 1,
+                    'unit_price_without_vat' => 916.44, 'vat_rate_id' => $this->vatRateId,
+                ]],
+            ]), new Psr7Response());
+            self::assertSame(201, $res->getStatusCode(), (string) $res->getBody());
+            $inv = $this->recompute((int) $this->json($res)['id']);
+            self::assertSame('whole_czk_advance', $inv['rounding_mode'], $type);
+            self::assertEqualsWithDelta(916.0, $inv['amount_to_pay'], 0.001, $type);
+            $created[$type] = (int) $inv['id'];
+        }
+
+        $cloneId = $this->container->get(BulkReissueAction::class)->cloneOne($created['proforma'], '2099-07-10', false, $this->userId);
+        $clone = $this->recompute($cloneId);
+        self::assertSame('whole_czk_advance', $clone['rounding_mode']);
+        self::assertEqualsWithDelta(916.0, $clone['amount_to_pay'], 0.001);
+
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$created['invoice']]);
+        $res = $this->container->get(CancelInvoiceAction::class)(
+            $this->request('POST', $sid, ['mode' => 'credit_note', 'reason' => 'Syntetické storno']),
+            new Psr7Response(),
+            ['id' => (string) $created['invoice']],
+        );
+        self::assertSame(201, $res->getStatusCode(), (string) $res->getBody());
+        $creditNote = $this->recompute((int) $this->json($res)['credit_note_id']);
+        self::assertSame('whole_czk_advance', $creditNote['rounding_mode']);
+        self::assertEqualsWithDelta(-916.0, $creditNote['amount_to_pay'], 0.001, 'Dobropis musí sedět s fakturou.');
+
+        $templates = $this->container->get(RecurringTemplateRepository::class);
+        $tplId = $templates->create([
+            'supplier_id' => $sid, 'client_id' => $this->client($sid), 'name' => 'Syntetická šablona záloh',
+            'frequency' => 'monthly', 'end_of_month' => false, 'anchor_date' => '2099-06-10',
+            'next_run_date' => '2099-06-10', 'invoice_type' => 'proforma', 'currency_id' => $this->currencyIdFor($sid),
+            'language' => 'cs', 'payment_method' => 'bank_transfer', 'payment_due_days' => 14,
+            'auto_issue' => false, 'auto_send_email' => false, 'status' => 'active',
+        ], $this->userId);
+        $templates->replaceItems($tplId, [[
+            'description' => 'Syntetický paušál', 'quantity' => 1.0, 'unit' => 'ks',
+            'unit_price_without_vat' => 9.70, 'vat_rate_id' => $this->vatRateId, 'order_index' => 0,
+        ]]);
+        try {
+            $res = $this->container->get(RecurringInvoiceGenerator::class)->generate($tplId, null, $this->userId, '127.0.0.1', 'phpunit');
+            $recurring = $this->recompute((int) $res['invoice_id']);
+            self::assertSame('proforma', $recurring['invoice_type']);
+            self::assertSame('whole_czk_advance', $recurring['rounding_mode']);
+            self::assertEqualsWithDelta(round((float) $recurring['amount_to_pay']), (float) $recurring['amount_to_pay'], 0.001);
+        } finally {
+            $this->db->pdo()->prepare('DELETE FROM recurring_invoice_templates WHERE id = ?')->execute([$tplId]);
+        }
+    }
+
     public function testCompanyDefaultIsSavedValidatedAndExposed(): void
     {
         $sid = $this->createSupplier(stockEnabled: false);

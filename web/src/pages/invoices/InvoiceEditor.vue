@@ -1907,6 +1907,7 @@ onMounted(async () => {
       calendar_contract_ref: inv.calendar_contract_ref ?? '',
     })
     retention.value = retentionFromInvoice(inv)
+    loadedRoundingMode.value = form.value.rounding_mode
     const status = inv.status === 'draft' ? null : invoiceVatStatusFromSnapshot(inv.supplier_snapshot)
     loadedVatStatus.value = status ? { date: form.value.tax_date || form.value.issue_date, status } : null
     numberSeriesId.value = inv.status === 'draft' ? (inv.number_series_id ?? undefined) : undefined
@@ -2275,6 +2276,15 @@ function itemRowMenuActions(index: number): RowAction[] {
 const roundingAvailable = computed(() =>
   ['invoice', 'credit_note', 'proforma'].includes(form.value.invoice_type)
   && form.value.currency === 'CZK')
+
+// Režim `whole_czk_advance` se volí jen ve výchozím nastavení firmy. Editor ho nabídne,
+// jen když ho doklad už má (z výchozího nastavení firmy nebo z převzatého dokladu),
+// aby select nezůstal prázdný a uložení režim nezměnilo.
+const loadedRoundingMode = ref<InvoiceRoundingMode | null>(null)
+const roundingAdvanceOptionVisible = computed(() =>
+  form.value.rounding_mode === 'whole_czk_advance'
+  || loadedRoundingMode.value === 'whole_czk_advance'
+  || supplierStore.currentSupplier?.default_rounding_mode === 'whole_czk_advance')
 
 // Stejné podmínky jako v InvoiceRounding::adjustment().
 const cardNotRounded = computed(() =>
@@ -3835,7 +3845,7 @@ const tipDismissed = ref(false)
             </button>
             <div v-show="showDocOptions" data-density-flow :class="compactDensity ? 'flex flex-col' : 'space-y-3'">
             <Teleport :to="compactRounding" :disabled="!compactDensity || !compactRounding">
-            <div data-density-field data-density-wide-control>
+            <div v-if="form.invoice_type !== 'proforma'" data-density-field data-density-wide-control>
               <label :for="`${pageId}-rounding`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.rounding.label') }}</label>
               <select :id="`${pageId}-rounding`" v-model="form.rounding_mode" :disabled="!roundingAvailable" data-density-control
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface disabled:opacity-50">
@@ -3843,10 +3853,9 @@ const tipDismissed = ref(false)
                 <option value="none">{{ t('invoice.rounding.none') }}</option>
                 <option value="whole_czk">{{ t('invoice.rounding.whole_czk') }}</option>
                 <option value="whole_czk_card">{{ t('invoice.rounding.whole_czk_card') }}</option>
-                <option value="whole_czk_advance">{{ t('invoice.rounding.whole_czk_advance') }}</option>
+                <option v-if="roundingAdvanceOptionVisible" value="whole_czk_advance">{{ t('invoice.rounding.whole_czk_advance_company') }}</option>
               </select>
-              <p v-if="roundingAvailable && form.invoice_type === 'proforma'" class="text-xs text-neutral-500 mt-1">{{ t('invoice.rounding.proforma_hint') }}</p>
-              <p v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
+              <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
             </div>
             </Teleport>
             <div v-if="showReverseChargeUI">

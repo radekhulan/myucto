@@ -310,10 +310,12 @@ Přiložení ISDOC je nezávislé na vložení ISDOC přílohy přímo do PDF.
 
 1. Na záložce **Fakturace** vyberte v poli **Zaokrouhlení nových faktur** režim, který mají
    dostávat nové faktury a dobropisy v Kč. Pro celé koruny na všech dokladech kromě plateb
-   kartou zvolte **Na celé Kč**, včetně plateb kartou **Na celé Kč včetně karty**.
+   kartou zvolte **Na celé Kč**, včetně plateb kartou **Na celé Kč včetně karty**. Pokud se mají
+   na celé koruny zaokrouhlovat také zálohové faktury, zvolte **Na celé Kč včetně karty a záloh**.
 2. Uložte.
 
-Režim jde u každé faktury v editoru změnit. Co který režim dělá, popisuje
+Režim jde u každé faktury a dobropisu v editoru změnit. Zálohová faktura se řídí jen tímto
+nastavením firmy, v editoru zálohové faktury se zaokrouhlení nevolí. Co který režim dělá, popisuje
 [Zaokrouhlení úhrady](15_Faktura_editor.md#zaokrouhleni-uhrady).
 
 **Vyúčtování s částkou k vyplacení** (ve výchozím stavu vypnuté):
