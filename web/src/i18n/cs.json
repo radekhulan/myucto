@@ -29001,6 +29001,8 @@
     "price_list_select": "Vyberte ceníkovou položku",
     "price_list_add": "Vložit z ceníku",
     "price_list_added": "Ceníková položka byla vložena do dokladu.",
+    "stock_price_pending": "Čekám na cenu v {currency}.",
+    "stock_price_missing": "Cenu v {currency} nelze zjistit. Zadejte ji ručně nebo znovu vyberte kartu.",
     "promo_price_applied": "Použita akční cena {price} ({label}).",
     "promo_price_generic": "akce",
     "stock_pricing": {

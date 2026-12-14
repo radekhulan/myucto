@@ -39,6 +39,8 @@ export interface StockQuoteState {
   autoPrice: number | null
   source: StockQuotePriceSource | null
   discountPct: string | null
+  /** Cena v měně dokladu zatím není známá. Ruční přepis má přednost. */
+  fx?: 'pending' | 'missing'
   /** Hladina odběratele, která cenu určila (jen pro badge zdroje ceny). */
   priceLevel?: StockQuotePriceLevel | null
 }
@@ -143,6 +145,10 @@ export function quoteQuantity(quantity: number | string | null | undefined): str
 export function isPriceStillAuto(state: StockQuoteState | null | undefined, currentPrice: number | string | null | undefined): boolean {
   if (!state || state.autoPrice === null) return false
   return round(Number(currentPrice) || 0, 6) === round(state.autoPrice, 6)
+}
+
+export function unresolvedStockPrice(state: StockQuoteState | undefined, current: number | string) {
+  return state?.fx && isPriceStillAuto(state, current) ? state.fx : null
 }
 
 export function canRepriceStockPrice(value: number | string | null | undefined): boolean {

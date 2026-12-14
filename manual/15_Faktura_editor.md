@@ -691,6 +691,12 @@ hlášení, kniha DPH) ukazují stejné číslo.
   editor při výběru karty i při přecenění (změna odběratele, měny nebo hladiny) přičte DPH
   podle sazby řádku, karta za 1 000 Kč při 21 % se tak vloží jako 1 210,00. Stejně se převede
   i ceníková cena řádku. U přenesené daňové povinnosti zůstává cena bez DPH.
+- **Smazání položky:** tlačítko s košem zůstává u pravého okraje tabulky i při vodorovném
+  posunu. Na telefonu vyberte v nabídce řádku **Smazat**.
+- **Sklad v cizí měně:** přednost má cena v měně dokladu. Když chybí, přepočte se korunová
+  cena i ceníková cena kurzem dokladu (ručně zadaným, pevným nebo z ČNB). Například při kurzu
+  25 Kč za euro se 1 000 Kč bez daně vloží jako 40 EUR bez daně. Dokud cenu nelze získat,
+  editor vyžádá ruční zadání nebo nový výběr karty. Automatika nepřepisuje ruční změny.
 - **Zobrazení jednotkové ceny:** v detailu, PDF i exportech (ISDOC, Pohoda) se „Cena/MJ“ vždy
   ukazuje jako **netto** (bez DPH), i v režimu s DPH, kde se netto dopočítá z řádkového základu.
 - **Předvyplnění per dodavatel:** výchozí režim nové faktury nastavíte v `Nastavení`, záložce

@@ -29001,6 +29001,8 @@
     "price_list_select": "Select a price list item",
     "price_list_add": "Insert from price list",
     "price_list_added": "The price list item was inserted into the document.",
+    "stock_price_pending": "Waiting for price in {currency}.",
+    "stock_price_missing": "Price in {currency} unavailable. Enter it manually or select the stock item again.",
     "promo_price_applied": "Promotional price {price} applied ({label}).",
     "promo_price_generic": "promotion",
     "stock_pricing": {

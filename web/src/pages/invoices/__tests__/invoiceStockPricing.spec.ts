@@ -3,6 +3,7 @@ import {
   availabilityQuantity,
   availabilityUnit,
   quotedUnitPrice,
+  unresolvedStockPrice,
   shouldRequoteOnUnitChange,
   usesStockPricingFeatures,
   canApplyQuote,
@@ -319,4 +320,12 @@ describe('invoice stock pricing: přecenění uloženého dokladu po změně hla
     expect(rowsToConfirmRepricing([stored], () => undefined, { ...on, stockEnabled: false })).toEqual([])
     expect(rowsToConfirmRepricing([stored], () => undefined, { ...on, loaded: false })).toEqual([])
   })
+})
+
+it('nepustí nevyřešenou cenu v měně dokladu, ruční přepis ponechá', () => {
+  const state = { seq: 1, autoPrice: 0, source: null, discountPct: null }
+  expect(unresolvedStockPrice({ ...state, fx: 'pending' }, '0')).toBe('pending')
+  expect(unresolvedStockPrice({ ...state, fx: 'missing' }, 0)).toBe('missing')
+  expect(unresolvedStockPrice({ ...state, fx: 'missing' }, 34)).toBeNull()
+  expect(unresolvedStockPrice(state, 0)).toBeNull()
 })
