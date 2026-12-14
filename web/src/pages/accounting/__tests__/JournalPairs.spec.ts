@@ -184,6 +184,16 @@ describe('Journal: dvojice jednoduchého zápisu', () => {
     const box = wrapper.get('[data-test="journal-detail-viewport"]').element as HTMLElement
     expect(box.style.position).toBe('sticky')
     expect(box.style.width).toBe('976px')
+    // Pevná šířka nesmí určovat šířku tabulky: nese ji vnořený div pod obalem bez vlastní
+    // šířky a buňka detailu nemá svislý rámeček, který by tabulku rozšířil nad viditelnou plochu.
+    expect(box.style.minWidth).toBe('')
+    expect(box.style.maxWidth).toBe('100%')
+    expect(box.parentElement!.tagName).toBe('DIV')
+    expect(box.parentElement!.getAttribute('style')).toBeNull()
+    const cell = box.closest('td')!
+    expect(cell.className).not.toContain('border-x')
+    expect(cell.className).toContain('list-expanded-edge')
+    expect(cell.closest('tr')!.previousElementSibling!.className).not.toContain('border-x')
     wrapper.unmount()
   })
 
