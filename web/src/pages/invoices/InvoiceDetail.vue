@@ -39,7 +39,7 @@ import EetCreditNoteRefundDialog from '@/components/eet/EetCreditNoteRefundDialo
 import { eetApi, type EetCreditNoteRefundInfo, type EetInvoiceSummaryItem } from '@/api/eet'
 import { useEetCapabilities } from '@/composables/useEetCapabilities'
 import { stockApi, type StockDocument, type StockFifoLine, type StockSalesReport } from '@/api/stock'
-import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, typeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
+import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, invoiceTypeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
 import { durationTotal, formatDuration, isPreciseUnitPrice, isTimeItem, itemQuantity, workRowTotal } from '@/utils/timeBilling'
 import { invoiceIssuedBy } from '@/pages/invoices/invoiceIssuedBy'
 import { useAuthStore } from '@/stores/auth'
@@ -2766,7 +2766,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
   return [...actions, ...messageActions.value]
 })
 useWindowTitle(
-  () => invoice.value ? [typeLabel(invoice.value.invoice_type), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
+  () => invoice.value ? [invoiceTypeLabel(invoice.value.invoice_type, !!invoice.value.is_simplified), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
   () => invoice.value?.client_company_name ?? null,
 )
 useWindowRefresh(async () => {
@@ -2819,8 +2819,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type))">
             {{ statusLabel(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type)) }}
           </span>
-          <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600">
-            {{ typeLabel(invoice.invoice_type) }}
+          <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600" data-test="invoice-type-badge">
+            {{ invoiceTypeLabel(invoice.invoice_type, !!invoice.is_simplified) }}
           </span>
           <PostingBadge v-if="invoice.locked?.journal_entry_id"
             :booked-at="invoice.booked_at" :journal-entry-id="invoice.locked.journal_entry_id" />
