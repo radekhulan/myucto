@@ -31,6 +31,11 @@ const props = defineProps<{
   disabled?: boolean
   /** Plocha může otevřít obnovu konceptu (zastaralé podklady nabídky přijetí). */
   canRestore?: boolean
+  /**
+   * Token ověření podkladů (`source_check`) z dřívějšího zobrazení výběru v témže otevřeném rozhodnutí řádku: editor ho drží
+   * i po skrytí výběru (jiný titul), aby návrat výběru podklady znovu neověřoval. Výběr ho po odpovědi vrací (`update:sourceCheck`).
+   */
+  sourceCheck?: string | null
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]; failed: [error: unknown]
@@ -45,6 +50,7 @@ const emit = defineEmits<{
    * nejde ověřit, dokud se koncept neobnoví.
    */
   'update:listing': [value: J6ReceiptListing]
+  'update:sourceCheck': [value: string | null]
 }>()
 const { t, locale } = useI18n()
 
@@ -66,7 +72,10 @@ const RESTORE_CODES = ['nonprofit_tax_draft_source_stale', 'nonprofit_tax_draft_
 const restoreCode = ref<typeof RESTORE_CODES[number] | null>(null)
 const sourceStale = computed(() => restoreCode.value !== null)
 /** Token ověření podkladů z poslední odpovědi pro tento řádek a revizi: nové načtení s jinými fakty ho převezme. */
-const sourceCheck = ref<string | null>(null)
+const sourceCheck = ref<string | null>(props.sourceCheck ?? null)
+watch(sourceCheck, value => emit('update:sourceCheck', value))
+// Editor token zahodí (nové otevření řádku): výběr ho nepoužije ani při setrvalém zobrazení.
+watch(() => props.sourceCheck, value => { if (value !== undefined) sourceCheck.value = value })
 let ticket = 0
 
 const selected = computed(() => candidates.value.find(row => String(row.line_id) === props.modelValue) ?? null)
@@ -153,9 +162,10 @@ watch(() => [props.title.trim(), JSON.stringify(props.facts ?? {})], () => {
   ticket++
   typing = setTimeout(reload, 400)
 })
-watch(() => [props.sourceId, props.draftId, props.draftRevision], () => {
+watch(() => [props.sourceId, props.draftId, props.draftRevision], (_, previous) => {
   clearTimeout(typing)
-  sourceCheck.value = null
+  // Token převzatý při zobrazení výběru platí; jiný řádek, koncept nebo revize ho zahodí.
+  if (previous) sourceCheck.value = null
   reload()
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(typing))

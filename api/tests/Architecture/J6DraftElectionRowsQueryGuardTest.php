@@ -50,11 +50,15 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         $read = new \ReflectionMethod(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates::class, 'read');
         $lines = file((string) $read->getFileName());
         $code = self::code("<?php\n" . implode('', array_slice($lines, $read->getStartLine() - 1, $read->getEndLine() - $read->getStartLine() + 1)));
-        $check = strpos($code, '$this->staleness->assertCurrent($draft);');
+        // Úvodní ověření v bloku podmínky lhůty (ne opakované ověření v uzávěru pro chybějící řádek) před čtením snímku.
+        $check = strpos($code, 'if ($verified) { $this->staleness->assertCurrent($draft);');
+        $run = strpos($code, '$memo->run(');
         $rows = strpos($code, 'new J6DraftElectionRows(');
-        self::assertNotFalse($check, 'Nabídka přijetí ověřuje zastarání konceptu.');
+        self::assertNotFalse($check, 'Nabídka přijetí ověřuje zastarání konceptu v bloku podmínky lhůty.');
+        self::assertNotFalse($run);
         self::assertNotFalse($rows);
-        self::assertLessThan($rows, $check, 'Ověření zastarání předchází čtení řádků snímku.');
+        self::assertLessThan($run, $check, 'Ověření zastarání předchází čtení řádků snímku.');
+        self::assertLessThan($rows, $run);
     }
 
     /** Kód souboru bez komentářů, bílé znaky mezi tokeny jako jedna mezera. */

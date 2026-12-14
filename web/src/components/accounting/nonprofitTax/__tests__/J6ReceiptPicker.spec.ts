@@ -194,6 +194,18 @@ describe('J6ReceiptPicker', () => {
     expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: false }, null, null)
   })
 
+  it('starts from the source check the editor kept and drops it when the editor does', async () => {
+    mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40)], after: null })
+    const wrapper = render({ sourceCheck: 'chk-kept' })
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', {}, null, 'chk-kept')
+    await wrapper.setProps({ sourceCheck: null })
+    await wrapper.setProps({ facts: { claim_exemption: true } })
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:5', 'gift', { claim_exemption: true }, null, null)
+  })
+
   it('drops the source check once the offer was refused for a draft restore', async () => {
     const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale', message: 'Synthetic stale' } } } }
     mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1' })

@@ -415,6 +415,29 @@ describe('J6DecisionEditor fund rows', () => {
     mocks.receiptCandidates.mockResolvedValue({ rows: [candidate(40), candidate(77)], after: null })
   })
 
+  it('keeps the source check of the open row while the receipt choice is hidden by another title', async () => {
+    mocks.receiptCandidates.mockResolvedValueOnce({ rows: [candidate(40)], after: null, source_check: 'chk-1' })
+    const wrapper = renderKind('fund_release', capitalRelease())
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', {}, null, null)
+    await field(wrapper, 'decision-title').setValue('other_taxable')
+    await flushPromises()
+    expect(field(wrapper, 'receipt-line').exists()).toBe(false)
+    await field(wrapper, 'decision-title').setValue('gift')
+    await flushPromises()
+    // Návrat výběru v témže otevření převezme ověření podkladů (server otisk nepočítá znovu).
+    expect(mocks.receiptCandidates).toHaveBeenLastCalledWith(22, 7, 11, 'line:1', 'gift', {}, null, 'chk-1')
+    expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')).toBe('chk-1')
+    // Nové otevření řádku (nový cíl editoru) token zahodí: další načtení výběru ověřuje znovu.
+    await wrapper.setProps({ target: { source_id: 'line:1', payload: { title: 'gift', evidence: 'Synthetic release' },
+      view: { row: capitalRelease(), entry: null, activityKind: null, decisionKind: { decision_kind: 'fund_release' } } } } as never)
+    await flushPromises()
+    expect(wrapper.getComponent(J6ReceiptPicker).props('sourceCheck')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('links a capital fund release to its receipt line from the fund module and locks it', async () => {
     const wrapper = renderKind('fund_release', capitalRelease())
     await flushPromises()

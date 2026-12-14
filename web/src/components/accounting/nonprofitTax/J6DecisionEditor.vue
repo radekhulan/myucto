@@ -66,6 +66,12 @@ const receiptNeedsEvidence = ref(false)
  */
 const receiptListing = ref<J6ReceiptListing>('listed')
 /**
+ * Token ověření podkladů nabídky přijetí pro otevřený řádek a revizi konceptu (J6ReceiptPicker `sourceCheck`): přežije skrytí
+ * výběru přijetí při jiném titulu, takže otevření rozhodnutí řádku stojí nejvýš jeden otisk podkladů v lhůtě serveru.
+ */
+const receiptSourceCheck = ref<string | null>(null)
+watch(() => [props.target, props.draft.id, props.draft.revision_no], () => { receiptSourceCheck.value = null })
+/**
  * Výsledek ročního testu činnosti (`facts.receipt.regime`, úzký VPP): u neosvobozeného daru mimo majetek v roce přijetí,
  * u storna zúčtování daru na majetek v roce stornovaného zúčtování. Prázdné = neuvedeno: přijetí ve stejném posouzení
  * převezme výsledek testu, přijetí z dřívějšího roku se posoudí jako přičtené.
@@ -476,7 +482,7 @@ function save() {
           <div v-if="receiptField" class="space-y-3">
             <J6ReceiptPicker v-model="receiptLine" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :source-id="target.source_id"
               :draft-revision="draft.revision_no" :title="title" :facts="receiptFacts" @update:needs-evidence="value => { receiptNeedsEvidence = value }"
-              @update:listing="value => { receiptListing = value }"
+              @update:listing="value => { receiptListing = value }" v-model:source-check="receiptSourceCheck"
               :label="t(title === 'gift' || kind === 'fund_decrease' ? 'nonprofitTaxJ6.receiptLine' : 'nonprofitTaxJ6.fundLine')"
               :locked="receiptLocked"
               :can-restore="canRestore" :disabled="!editable" @failed="value => emit('failed', value)" @restore="emit('restore')" />

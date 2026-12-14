@@ -1243,6 +1243,34 @@ final class J6WorkspaceReadHttpTest extends TestCase
     }
 
     /**
+     * Rozhodnutí: řádek editoru, jehož zápis se v lhůtě posune uvnitř rozsahu téhož chunku snímku, se najde se starými
+     * údaji snímku a podklady se znovu neověří (jako změna částky); po lhůtě ověří znovu.
+     */
+    public function testReceiptOfferKeepsTheSnapshotRowMovedWithinItsChunkDuringTheCheckWindow(): void
+    {
+        $clock = new \Symfony\Component\Clock\MockClock('2026-12-14 10:00:00');
+        $this->container->set(\Psr\Clock\ClockInterface::class, $clock);
+        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-A', 'Syntetický dar na fond A');
+        $this->entry('2026-02-03', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-B', 'Syntetický dar na fond B');
+        $this->fundReleaseAccount();
+        $release = $this->entry('2026-03-02', [['911', 'debit', false], ['648', 'credit', true]], 'manual', null, 'SYN-ZUCT', 'Syntetické zúčtování fondu');
+        $this->entry('2026-04-02', [['221', 'debit', false], ['602', 'credit', false]], 'manual', null, 'SYN-KONEC', 'Syntetický pozdější výnos');
+        $draft = $this->open()['draft'];
+        [, $source] = $this->http('GET', $this->base() . '/drafts/' . $draft['id'] . '/source');
+        $releaseId = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['entry_id'] === $release))[0]['id'];
+        $path = $this->base() . '/drafts/' . $draft['id'] . '/receipt-candidates';
+        $query = ['source_id' => $releaseId, 'title' => 'gift', 'limit' => '1'];
+        [$status, $first] = $this->http('GET', $path, query: $query);
+        self::assertSame(200, $status, json_encode($first));
+        $this->pdo->prepare("UPDATE journal_entries SET entry_date='2026-03-15' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $release]);
+        [$status, $second] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame(200, $status, 'Řádek uvnitř rozsahu chunku se v lhůtě najde se staršími údaji snímku. ' . json_encode($second));
+        $clock->sleep(J6ReceiptCandidates::SOURCE_CHECK_TTL + 1);
+        [$status, $body] = $this->http('GET', $path, query: $query + ['after' => $first['after']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], 'Po lhůtě ověří znovu.');
+    }
+
+    /**
      * Rozhodnutí: čerpání téhož přijetí, které v lhůtě z deníku úplně zmizí (debet přeúčtovaný mimo účet fondu), nabídka
      * nehledá a do lhůty ho nevidí stejně jako změnu částky; po lhůtě ověří znovu a náhled ho ohlásí vždy.
      */
