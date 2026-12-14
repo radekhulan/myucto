@@ -513,6 +513,68 @@ final class StockSalesTraceabilityTest extends StockTestCase
         self::assertSame('Exportní odběratel', $issueRow[0][4]);
     }
 
+    public function testSalesWorkbookAddsCardVinAndCzkWithoutChangingForeignAmounts(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $item = $this->item($sid, 'EXPORT-FX');
+        $this->attributeValue($sid, $item, $this->attribute($sid, 'vin', 'text'), '001TEST0000000001');
+        $this->receiveStock($sid, $wh, $item, '1.000', 125.25);
+        $sale = $this->issuedInvoice($sid, $this->client($sid, 'Příklad'), [[$item, $wh, '1.000', 12.5]]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default)
+                       VALUES (?, 'EUR', 'Euro', '€', 'Euro', 'Euro', 2, 1, 0)")->execute([$sid]);
+        $eur = (int) $pdo->lastInsertId();
+        $pdo->prepare('UPDATE invoices SET currency_id = ?, exchange_rate = 25.11 WHERE id = ?')
+            ->execute([$eur, $sale]);
+        $this->receiveStock($sid, $wh, $item, '1.000', 999.0, '2099-08-12');
+        $query = ['invoice_id' => (string) $sale, 'format' => 'xlsx'];
+        $read = function (?EffectiveRole $role = null) use ($sid, $query): array {
+            $r = $this->call(StockReportAction::class, 'export', $sid, $query, ['name' => 'sales'], $role);
+            self::assertSame(200, $r->getStatusCode(), substr((string) $r->getBody(), 0, 300));
+            $sheet = $this->xlsxRows($r, 'Řádky');
+            return array_combine($sheet[2], $sheet[3]);
+        };
+        $row = $read();
+        self::assertSame('001TEST0000000001', $row['VIN (parametr karty)'] ?? null);
+        self::assertEmpty($row['Sériová čísla / šarže']);
+        self::assertSame('EUR', $row['Měna']);
+        self::assertEquals(12.5, $row['Cena/MJ']);
+        self::assertEquals(313.88, $row['Cena/MJ bez DPH v Kč']);
+        self::assertEquals(313.88, $row['Celkem bez DPH v Kč']);
+        self::assertEquals(125.25, $row['Nákup/MJ z příjemky v Kč']);
+        self::assertEquals(125.25, $row['Skladová cena/MJ při výdeji v Kč']);
+        $restricted = $read(new EffectiveRole(10, 'Prodej', 'staff', true, ['stock' => 1, 'invoices' => 1]));
+        self::assertArrayNotHasKey('Nákup/MJ z příjemky v Kč', $restricted);
+        self::assertArrayNotHasKey('Skladová cena/MJ při výdeji v Kč', $restricted);
+        self::assertEquals(313.88, $restricted['Celkem bez DPH v Kč']);
+        $this->db->pdo()->prepare('UPDATE invoices SET exchange_rate = NULL WHERE id = ?')->execute([$sale]);
+        $missing = $read();
+        self::assertNull($missing['Cena/MJ bez DPH v Kč']);
+        self::assertNull($missing['Celkem bez DPH v Kč']);
+    }
+
+    public function testSalesWorkbookDoesNotGuessPurchasePriceFromDifferentReceipts(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $item = $this->item($sid, 'EXPORT-AVERAGE');
+        $this->receiveStock($sid, $wh, $item, '1.000', 80);
+        $this->receiveStock($sid, $wh, $item, '1.000', 120);
+        $id = $this->issuedInvoice($sid, $this->client($sid, 'Ukázka'), [[$item, $wh, '1.000', 220]]);
+        $query = ['invoice_id' => (string) $id, 'format' => 'xlsx'];
+        $r = $this->call(StockReportAction::class, 'export', $sid, $query, ['name' => 'sales']);
+        $sheet = $this->xlsxRows($r, 'Řádky');
+        $row = array_combine($sheet[2], $sheet[3]);
+        self::assertArrayHasKey('Nákup/MJ z příjemky v Kč', $row);
+        self::assertNull($row['Nákup/MJ z příjemky v Kč']);
+        self::assertEquals(100, $row['Skladová cena/MJ při výdeji v Kč']);
+        self::assertArrayNotHasKey('VIN (parametr karty)', $row);
+        self::assertSame('CZK', $row['Měna']);
+        self::assertEquals(220, $row['Cena/MJ']);
+        self::assertArrayNotHasKey('Cena/MJ bez DPH v Kč', $row);
+    }
+
     public function testSalesExportIsXlsxOnlyAndNeedsInvoiceAccess(): void
     {
         $supplierId = $this->createSupplier();

@@ -189,10 +189,17 @@ final class StockSalesReportService
         $groupBy = (string) ($filters['group_by'] ?? 'none');
         $result = [
             'filters' => $filters,
-            'items'   => $this->rows($supplierId, $from, $where, $params, max(1, $totals['lines']), 0),
+            'items'   => $this->rows($supplierId, $from, $where, $params, max(1, $totals['lines']), 0, true),
             'groups'  => $groupBy === 'none' ? [] : $this->groups($groupBy, $from, $where, $params),
             'totals'  => $totals,
         ];
+        if ($canReadMargin) {
+            $result['include_costs'] = true;
+            $costs = $this->exportCosts($supplierId, array_column($result['items'], 'invoice_item_id'));
+            foreach ($result['items'] as $index => $item) {
+                $result['items'][$index] += $costs[$item['invoice_item_id']] ?? [];
+            }
+        }
         return $this->withFifo($supplierId, $filters, $from, $where, $params, $result, $canReadMargin, false);
     }
 
@@ -320,17 +327,30 @@ final class StockSalesReportService
      * @param list<mixed> $params
      * @return list<array<string,mixed>>
      */
-    private function rows(int $supplierId, string $from, string $where, array $params, int $limit, int $offset): array
+    private function rows(int $supplierId, string $from, string $where, array $params, int $limit, int $offset, bool $export = false): array
     {
+        $price = StockLevelRepository::netUnitPriceSql('i', 'ii');
+        $extra = '';
+        if ($export) {
+            // Kurz v okamžiku vystavení. Chybějící kurz nesmí vydávat cizí částku za Kč.
+            $rate = "CASE WHEN cur.code = 'CZK' THEN 1 WHEN i.exchange_rate > 0 THEN i.exchange_rate END";
+            $extra = ", ROUND(($price) * ($rate), 2) AS unit_czk,
+                       ROUND((" . self::TOTAL . ") * ($rate), 2) AS total_czk,
+                       (SELECT CASE WHEN COUNT(DISTINCT v.value_text) = 1 THEN MIN(v.value_text) END
+                          FROM stock_item_attribute_values v
+                          JOIN stock_attributes a ON a.id = v.attribute_id AND a.supplier_id = v.supplier_id
+                         WHERE v.supplier_id = si.supplier_id AND v.stock_item_id = si.id
+                           AND a.code = 'vin' AND a.data_type = 'text' AND a.archived = 0 AND v.value_text <> '') AS card_vin";
+        }
         $stmt = $this->db->pdo()->prepare(
             'SELECT ii.id AS invoice_item_id, i.id AS invoice_id, i.varsymbol AS invoice_number, i.invoice_type,
                     i.issue_date, i.effective_tax_date AS tax_date, i.client_id,
                     ' . StockLevelRepository::snapshotNameSql('i.client_snapshot') . ' AS client_name,
                     si.id AS stock_item_id, si.sku, si.name, ii.description, ii.warehouse_id,
                     ' . self::QTY . ' AS qty, ii.unit,
-                    ' . StockLevelRepository::netUnitPriceSql('i', 'ii') . ' AS unit_price,
+                    ' . $price . ' AS unit_price,
                     ' . self::TOTAL . ' AS total_without_vat,
-                    cur.code AS currency, ii.stock_item_id IS NULL AS matched_by_code'
+                    cur.code AS currency, ii.stock_item_id IS NULL AS matched_by_code' . $extra
             . $from . ' WHERE ' . $where
             . ' ORDER BY tax_date DESC, i.id DESC, ii.order_index ASC, ii.id ASC'
             . ' LIMIT ' . max(1, $limit) . ' OFFSET ' . max(0, $offset)
@@ -360,7 +380,11 @@ final class StockSalesReportService
             'currency'          => (string) ($r['currency'] ?? ''),
             'identifiers'       => $identifiers[(int) $r['invoice_item_id']] ?? [],
             'matched_by_code'   => (bool) $r['matched_by_code'],
-        ], $rows);
+        ] + ($export ? [
+            'unit_czk' => $r['unit_czk'],
+            'total_czk' => $r['total_czk'],
+            'card_vin' => $r['card_vin'],
+        ] : []), $rows);
     }
 
     /**
@@ -389,6 +413,46 @@ final class StockSalesReportService
             }
         }
         return $out;
+    }
+
+    /**
+     * Výdej je oceněný podle metody skladu. Nákupní cena je odlišný údaj a bez
+     * jednoznačné ceny na příjemkách do dne výdeje ji z průměru neodvozujeme.
+     * Počítáme za skladovou jednotku, pouze k živému výdeji na danou fakturu.
+     *
+     * @param list<int> $lineIds
+     * @return array<int,array<string,mixed>>
+     */
+    private function exportCosts(int $supplierId, array $lineIds): array
+    {
+        if ($lineIds === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($lineIds), '?'));
+        $live = self::LIVE_DOCUMENT;
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT sale.invoice_item_id, sale.issue_price, sale.stock_unit,
+                    (SELECT CASE WHEN MIN(l.unit_cost) = MAX(l.unit_cost) THEN MIN(l.unit_cost) END
+                       FROM stock_document_lines l
+                       JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+                      WHERE l.supplier_id = sale.supplier_id AND l.stock_item_id = sale.stock_item_id
+                        AND l.doc_date <= sale.issue_date AND d.doc_type = 'receipt'
+                        AND d.origin IN ('manual', 'purchase_invoice', 'purchase_order') AND $live) AS receipt_price
+               FROM (
+                    SELECT l.invoice_item_id, l.supplier_id, l.stock_item_id, si.unit AS stock_unit,
+                           MIN(l.doc_date) AS issue_date,
+                           ROUND(SUM(l.value_total) / NULLIF(SUM(l.qty), 0), 6) AS issue_price
+                      FROM stock_document_lines l
+                      JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+                      JOIN invoice_items ii ON ii.id = l.invoice_item_id AND ii.invoice_id = d.invoice_id AND ii.stock_item_id = l.stock_item_id
+                      JOIN stock_items si ON si.id = l.stock_item_id AND si.supplier_id = l.supplier_id
+                     WHERE l.supplier_id = ? AND l.invoice_item_id IN ($in)
+                       AND d.doc_type = 'issue' AND d.origin = 'invoice' AND $live
+                     GROUP BY l.invoice_item_id, l.supplier_id, l.stock_item_id, si.unit
+               ) sale"
+        );
+        $stmt->execute([$supplierId, ...$lineIds]);
+        return $stmt->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
     }
 
     /**
