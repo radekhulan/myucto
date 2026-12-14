@@ -77,6 +77,22 @@ final class InvoiceListOptionalColumnsTest extends TestCase
         if (isset($this->db)) $this->db->close();
     }
 
+    public function testListDistinguishesSimplifiedInvoicesWithoutChangingTheirType(): void
+    {
+        $simple = $this->document('invoice', 'LC-SIMPLE', 'Alpha', '200');
+        $regular = $this->document('invoice', 'LC-REGULAR', 'Zulu', '100');
+        $this->db->pdo()->prepare('UPDATE invoices SET is_simplified = 1 WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $simple]);
+        $repo = $this->container->get(InvoiceRepository::class);
+        foreach ([true, false] as $grouped) {
+            $result = $repo->listGroupedByMonth(['supplier_id' => $this->supplierId, 'group_by_month' => $grouped]);
+            $rows = array_column($result['data'][0]['invoices'], null, 'id');
+            self::assertSame('invoice', $rows[$simple]['invoice_type']);
+            self::assertTrue($rows[$simple]['is_simplified']);
+            self::assertFalse($rows[$regular]['is_simplified']);
+        }
+    }
+
     public function testNewSortFieldsApplyBeforePaginationAndKeepDeterministicTies(): void
     {
         foreach (['invoice', 'purchase_invoice'] as $source) {

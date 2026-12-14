@@ -811,6 +811,7 @@ export interface ExchangeRateMeta {
 }
 
 export interface InvoiceListItem {
+  is_simplified?: boolean
   tags?: EntityTag[]
   country?: string | null
   note_above_items?: string | null

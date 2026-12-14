@@ -59806,6 +59806,7 @@ components:
         client_id: { type: integer }
         client_company_name: { type: string, description: "Denormalizováno z klienta pro pohodlí výpisů" }
         client_main_email: { type: [string, "null"], format: email }
+        is_simplified: { type: boolean, description: "Zjednodušený doklad v seznamu i detailu. Typ invoice_type zůstává beze změny." }
         client_is_walk_in: { type: boolean, description: "Odběratelem je systémový koncový zákazník (zjednodušený doklad bez údajů o odběrateli, § 30 ZDPH)." }
         client_simplified_only: { type: boolean, description: "Odběratel je drobný zákazník bez adresy (`Client.simplified_only`), vystavit lze jen zjednodušený daňový doklad do limitu § 30 ZDPH." }
         project_id: { type: [integer, "null"] }
