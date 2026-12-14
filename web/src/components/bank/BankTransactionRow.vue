@@ -36,6 +36,7 @@ import { hasFrameworkScope } from '@/security/frameworkScope'
 import { usePropertyBankLinks } from './usePropertyBankLinks'
 import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import { useIsPhone } from '@/composables/useIsPhone'
+import { BANK_TRANSACTION_COLUMN_KEYS, type BankTransactionColumnKey } from './bankTransactionColumns'
 
 /** Náš zdrojový účet (jen scope='all' u „Všechny pohyby" — viz UnpostedBankTransaction). */
 type RowTx = BankTransaction & {
@@ -59,6 +60,8 @@ const props = withDefaults(defineProps<{
   showStatementLink?: boolean
   /** Počet sloupců tabulky (desktop) pro colspan expand řádků. */
   colspan?: number
+  /** Viditelné datové sloupce v pořadí z volby sloupců; bez nich výchozí sada podle showAccount/showCounterAccount. */
+  columns?: readonly BankTransactionColumnKey[]
   actions: BankTransactionActions
   /** Zaškrtávátko výběru pro hromadné akce (seznam pohybů): první buňka řádku, na kartě před částkou. */
   selectable?: boolean
@@ -69,7 +72,6 @@ const props = withDefaults(defineProps<{
   showAccount: false,
   showCounterAccount: false,
   showStatementLink: false,
-  colspan: 7,
   selectable: false,
   selected: false,
 })
@@ -83,6 +85,12 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const auth = useAuthStore()
 const journalNavigation = useBankJournalNavigation()
+
+const visibleColumns = computed<readonly BankTransactionColumnKey[]>(() => props.columns
+  ?? BANK_TRANSACTION_COLUMN_KEYS.filter(key => (key !== 'account' || props.showAccount) && (key !== 'counter_account' || props.showCounterAccount)))
+// Skrytý sloupec Zpráva vrací text pod protistranu, aby se neztratil a nikdy nebyl dvakrát.
+const messageColumn = computed(() => visibleColumns.value.includes('message'))
+const rowColspan = computed(() => props.colspan ?? visibleColumns.value.length + 1 + (props.selectable ? 1 : 0))
 
 /** Spárovaná faktura → návrh dimenzí pohybu (její dimenze, jinak výchozí zakázky/klienta). */
 const dimensionPrefill = computed(() => props.tx.matched_invoice_id
@@ -447,28 +455,29 @@ function candidateReject() {
         <input v-if="!selectionDisabled" type="checkbox" class="h-4 w-4 cursor-pointer" :checked="selected"
           :aria-label="tx.variable_symbol || String(tx.id)" data-test="bank-row-select" @change="emit('toggle-select', tx.id)" />
       </td>
-      <td class="px-3 py-2 whitespace-nowrap">
+      <template v-for="column in visibleColumns" :key="column">
+      <td v-if="column === 'date'" class="px-3 py-2 whitespace-nowrap">
         {{ formatDate(tx.posted_at) }}
         <RouterLink v-if="showStatementLink" :to="`/bank/${tx.statement_id}?posting_status=unposted`"
           class="block text-xs text-neutral-400 hover:text-primary-600 hover:underline whitespace-nowrap">
           {{ t('bank.statement') }} #{{ tx.statement_id }}
         </RouterLink>
       </td>
-      <td class="px-3 py-2 text-right font-mono"
+      <td v-else-if="column === 'amount'" class="px-3 py-2 text-right font-mono"
         :class="tx.amount > 0 ? 'text-success-700 dark:text-success-600' : 'text-danger-500'">
         {{ tx.amount > 0 ? '+' : '' }}{{ formatMoney(tx.amount, currency()) }}
         <div v-if="originalAmount" class="text-xs text-neutral-500" data-test="tx-original-amount">{{ originalAmount }}</div>
       </td>
-      <td v-if="showAccount" class="px-3 py-2">
+      <td v-else-if="column === 'account'" class="px-3 py-2">
         <div class="font-mono text-neutral-700 whitespace-nowrap">{{ formatAccountNumber(tx.account_number, tx.bank_code) }}</div>
         <div v-if="tx.account_label" class="text-xs text-neutral-500 truncate">{{ tx.account_label }}</div>
       </td>
-      <td class="px-3 py-2 font-mono text-xs">
+      <td v-else-if="column === 'variable_symbol'" class="px-3 py-2 font-mono text-xs">
         <span v-if="tx.variable_symbol">{{ tx.variable_symbol }}</span>
         <span v-else class="text-neutral-400">—</span>
         <span v-if="tx.constant_symbol" class="text-neutral-400 ml-1">/ {{ tx.constant_symbol }}</span>
       </td>
-      <td class="px-3 py-2">
+      <td v-else-if="column === 'counterparty'" class="px-3 py-2">
         <div class="font-mono text-xs text-neutral-600">{{ tx.counterparty_account }}<span v-if="tx.counterparty_bank">/{{ tx.counterparty_bank }}</span></div>
         <div v-if="tx.counterparty_name || filterController" class="text-neutral-600">
           <DocumentListCellFilter v-if="filterController" :controller="filterController" field="partner" :value="tx.counterparty_name">{{ tx.counterparty_name || '—' }}</DocumentListCellFilter>
@@ -478,7 +487,7 @@ function candidateReject() {
           {{ t('payment_cards.tx_card', { last4: tx.card_last4 }) }}<template v-if="tx.card"> · {{ tx.card.holder || tx.card.label }}</template>
         </div>
         <div v-if="tx.match_status === 'ignored' && tx.ignore_note" class="text-xs text-neutral-600 whitespace-pre-wrap break-words max-w-xs">{{ t('bank.ignore_note_label') }}: {{ tx.ignore_note }}</div>
-        <div v-if="tx.description" class="text-xs text-neutral-500 truncate max-w-xs">{{ tx.description }}</div>
+        <div v-if="tx.description && !messageColumn" class="text-xs text-neutral-500 truncate max-w-xs" :title="tx.description">{{ tx.description }}</div>
         <div v-if="tx.end_to_end_reference" class="text-xs text-neutral-600 break-words">{{ t('bank.end_to_end_reference', { reference: tx.end_to_end_reference }) }}</div>
         <button v-for="n in journalNotes" :key="n.id" type="button" data-test="tx-journal-note"
           class="mt-1 flex max-w-xs items-start gap-1 text-left text-xs cursor-pointer disabled:cursor-default"
@@ -493,7 +502,11 @@ function candidateReject() {
           <DimensionChips :dimensions="txDimensions" />
         </button>
       </td>
-      <td class="px-3 py-2">
+      <td v-else-if="column === 'message'" class="px-3 py-2 text-xs text-neutral-600 min-w-40 max-w-sm" data-test="tx-message">
+        <div v-if="tx.description" class="line-clamp-3 whitespace-pre-line break-words" :title="tx.description">{{ tx.description }}</div>
+        <span v-else class="text-neutral-400">—</span>
+      </td>
+      <td v-else-if="column === 'invoice'" class="px-3 py-2">
         <template v-if="(tx.matched_invoices?.length ?? 0) > 1 && auth.canRead('invoices')">
           <div v-for="mi in tx.matched_invoices" :key="mi.invoice_id">
             <RouterLink :to="`/invoices/${mi.invoice_id}`" class="text-primary-600 hover:underline">
@@ -538,7 +551,7 @@ function candidateReject() {
           <div v-else-if="tx.matched_vendor_name" class="text-neutral-500 text-xs">{{ tx.matched_vendor_name }}</div>
         </template>
       </td>
-      <td class="px-3 py-2 text-center">
+      <td v-else-if="column === 'status'" class="px-3 py-2 text-center">
         <component :is="badgeMatchable ? 'button' : 'span'" :type="badgeMatchable ? 'button' : undefined"
           class="text-xs px-2 py-0.5 rounded font-medium" data-testid="tx-status-badge"
           :class="[statusBadgeClass,
@@ -582,9 +595,10 @@ function candidateReject() {
           </span>
         </div>
       </td>
-      <td v-if="showCounterAccount" class="px-3 py-2 font-mono text-xs whitespace-nowrap">
+      <td v-else-if="column === 'counter_account'" class="px-3 py-2 font-mono text-xs whitespace-nowrap">
         {{ tx.posting?.counter_account_codes?.join(', ') || '-' }}
       </td>
+      </template>
       <td class="px-3 py-2 text-right text-xs whitespace-nowrap">
         <!-- Šířka pro „Zrušit zaúčtování" a dvě ikony na jednom řádku: akce zaberou nejvýš dva řádky. -->
         <div class="flex flex-wrap items-center justify-end gap-1 min-w-60">
@@ -601,13 +615,13 @@ function candidateReject() {
       </td>
     </tr>
     <tr v-if="!payrollMatched && expandedSuggestions.has(tx.id) && suggestionFor(tx.id)">
-      <td :colspan="colspan" class="bg-warning-50/40 px-4 py-3">
+      <td :colspan="rowColspan" class="bg-warning-50/40 px-4 py-3">
         <MatchSuggestionPanel variant="panel" :suggestion="suggestionFor(tx.id)!" :reviewing="reviewingSuggestion"
           :can-review="actions.canReviewSuggestion(suggestionFor(tx.id)!)" :can-accept-candidate="actions.canAcceptCandidate" @accept="candidateAccept" @reject="candidateReject" />
       </td>
     </tr>
     <tr v-if="expandedDocs.has(tx.id)">
-      <td :colspan="colspan" class="bg-neutral-50 px-4 py-3">
+      <td :colspan="rowColspan" class="bg-neutral-50 px-4 py-3">
         <LinkedDocumentsPanel entity-type="bank_transaction" :entity-id="tx.id" />
         <LinkedDocumentsPanel v-if="tx.posting?.journal_entry_id" class="mt-3 block"
           entity-type="journal_entry" :entity-id="tx.posting.journal_entry_id" readonly
@@ -616,7 +630,7 @@ function candidateReject() {
     </tr>
     <!-- Dimenze pohybu (Firma → Dimenze) — promítnou se i do jeho zaúčtování. -->
     <tr v-if="dimensionsAvailable && dimensionsOpen">
-      <td :colspan="colspan" class="bg-neutral-50 px-4 py-3">
+      <td :colspan="rowColspan" class="bg-neutral-50 px-4 py-3">
         <DocumentDimensionsPanel doc-type="bank-transactions" :doc-id="tx.id" :prefill="dimensionPrefill" @saved="savedDimensions = $event" />
       </td>
     </tr>
@@ -704,7 +718,7 @@ function candidateReject() {
         {{ t('payment_cards.tx_card', { last4: tx.card_last4 }) }}<template v-if="tx.card"> · {{ tx.card.holder || tx.card.label }}</template>
       </div>
       <div v-if="tx.match_status === 'ignored' && tx.ignore_note" class="text-neutral-600 whitespace-pre-wrap break-words max-w-xs">{{ t('bank.ignore_note_label') }}: {{ tx.ignore_note }}</div>
-        <div v-if="tx.description" class="text-neutral-500 truncate">{{ tx.description }}</div>
+      <div v-if="tx.description" class="text-neutral-500 line-clamp-3 whitespace-pre-line break-words" :title="tx.description" data-test="tx-message">{{ tx.description }}</div>
       <div v-if="tx.end_to_end_reference" class="text-neutral-600 break-words">{{ t('bank.end_to_end_reference', { reference: tx.end_to_end_reference }) }}</div>
       <button v-for="n in journalNotes" :key="n.id" type="button"
         class="mt-1 flex items-start gap-1 text-left cursor-pointer disabled:cursor-default"

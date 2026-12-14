@@ -44,6 +44,9 @@ import { useScrollLoadMore } from '@/composables/useScrollLoadMore'
 import { useBankFilterMemory } from '@/composables/useBankFilterMemory'
 import { usePaneDom } from '@/composables/usePaneDom'
 import SortableTh from '@/components/ui/SortableTh.vue'
+import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
+import { BANK_TRANSACTION_COLUMN_SORT } from '@/components/bank/bankTransactionColumns'
+import { useBankTransactionColumns } from '@/composables/useBankTransactionColumns'
 import BankTransactionSortSelect from '@/components/bank/BankTransactionSortSelect.vue'
 
 const { t, locale } = useI18n()
@@ -166,6 +169,9 @@ const statusFilter = ref<string>('')
 const postingFilter = ref<PostingFilter | ''>(route.query.posting_status === 'unposted' ? 'unposted' : '')
 // Řazení podle sloupce — řadí server přes všechny stránky (stránkuje se tam).
 const txSort = useBankTransactionSort(['posted_at', 'amount', 'variable_symbol', 'counterparty', 'invoice', 'status'])
+const { tbl: txColumns, columnDrag, visibleKeys: txColumnKeys, labelKey: txColumnLabel } = useBankTransactionColumns('bank-statement-transactions', {
+  counterAccount: () => isDoubleEntry.value,
+})
 useBankFilterMemory(() => `${supplierStore.currentSupplierId}:statement:${route.params.id}`, () => ({
   status: statusFilter.value, posting: postingFilter.value, sort: txSort.selectValue.value,
 }), value => {
@@ -776,7 +782,8 @@ provide(bankAppearanceKey, densityControl)
           <!-- Mobilní karty nemají hlavičku tabulky — řazení přes výběr. -->
           <BankTransactionSortSelect v-model="txSort.selectValue.value" class="max-w-full" :class="{ 'md:hidden': workTable }" :keys="txSort.keys" />
           <template #actions>
-            <DocumentWorkMenu page="bank-statement" compact-trigger :appearance="densityControl" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+            <DocumentWorkMenu page="bank-statement" compact-trigger :appearance="densityControl" :columns="txColumns" :table-mode="workTable"
+              :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
             <ActionBar :actions="statementActions" />
             <input ref="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" @change="onPdfSelected" />
           </template>
@@ -798,23 +805,24 @@ provide(bankAppearanceKey, densityControl)
       <div v-show="workTable && filteredTransactions.length > 0">
       <!-- Desktop: tabulka -->
       <div ref="listBox" class="hidden md:block overflow-auto scrollbar-slim" @scroll.passive="onListScroll">
-      <table class="w-full text-sm table-sticky-first">
+      <table v-column-labels="txColumns" class="w-full text-sm table-sticky-first">
         <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide sticky top-0 z-20 shadow-sm">
           <tr>
-            <SortableTh :label="t('bank.date')" sort-key="posted_at" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-            <SortableTh :label="t('bank.amount')" sort-key="amount" :sort="txSort.sort.value" align="right" @toggle="txSort.toggle" />
-            <SortableTh :label="t('bank.vs_ks')" sort-key="variable_symbol" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-            <SortableTh :label="t('bank.counterparty')" sort-key="counterparty" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-            <SortableTh :label="t('bank.invoice')" sort-key="invoice" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-            <SortableTh :label="t('invoice.status_label')" sort-key="status" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-            <th v-if="isDoubleEntry" class="px-3 py-2">{{ t('bank.counter_account') }}</th>
-            <th class="px-3 py-2 w-32"></th>
+            <template v-for="key in txColumnKeys" :key="key">
+              <SortableTh v-if="BANK_TRANSACTION_COLUMN_SORT[key]" v-bind="columnDrag.headerAttrs(key)" reorderable
+                :label="t(txColumnLabel(key))" :sort-key="BANK_TRANSACTION_COLUMN_SORT[key]!"
+                :sort="txSort.sort.value" :align="key === 'amount' ? 'right' : 'left'" @toggle="txSort.toggle" />
+              <th v-else scope="col" class="px-3 py-2 text-left font-medium whitespace-nowrap" v-bind="columnDrag.headerAttrs(key)">
+                <ColumnDragHandle /> {{ t(txColumnLabel(key)) }}
+              </th>
+            </template>
+            <th class="px-3 py-2 w-32" data-column-key="actions"></th>
           </tr>
         </thead>
         <tbody class="divide-y divide-neutral-100">
           <BankTransactionRow v-for="tx in filteredTransactions" :key="tx.id"
-            layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry"
-            :fallback-currency="statement.currency" :colspan="isDoubleEntry ? 8 : 7" :show-counter-account="isDoubleEntry" :actions="bankActions"
+            layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry" :columns="txColumnKeys"
+            :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :colspan="txColumnKeys.length + 1" :actions="bankActions"
             @posted="onTxPosted" @changed="refreshTransactions" />
         </tbody>
       </table>

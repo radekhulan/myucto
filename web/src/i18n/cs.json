@@ -30497,6 +30497,7 @@
     "vs_ks": "VS / KS",
     "end_to_end_reference": "Reference EndToEnd: {reference}",
     "counterparty": "Protistrana",
+    "col_message": "Zpráva",
     "invoice": "Faktura",
     "match": "Spárovat",
     "ignore": "Ignorovat",

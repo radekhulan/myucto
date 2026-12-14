@@ -30497,6 +30497,7 @@
     "vs_ks": "VS / KS",
     "end_to_end_reference": "End-to-end reference: {reference}",
     "counterparty": "Counterparty",
+    "col_message": "Message",
     "invoice": "Invoice",
     "match": "Match",
     "ignore": "Ignore",

@@ -45,7 +45,7 @@ import UnpostedTransactions from '../UnpostedTransactions.vue'
 
 const Row = defineComponent({
   name: 'BankTransactionRow',
-  props: ['isDoubleEntry', 'showCounterAccount', 'tx', 'layout', 'colspan'],
+  props: ['isDoubleEntry', 'showCounterAccount', 'tx', 'layout', 'colspan', 'columns'],
   template: '<tr class="row-stub" />',
 })
 const stubs = {
@@ -123,7 +123,8 @@ describe('Bankovní účty: záložka „Všechny pohyby" (#136)', () => {
     const row = wrapper.findAllComponents(Row)[0]!
     expect(row.props('isDoubleEntry')).toBe(false)
     expect(row.props('showCounterAccount')).toBe(false)
-    expect(row.props('colspan')).toBe(8)
+    expect(row.props('colspan')).toBe(9)
+    expect(row.props('columns')).toEqual(['date', 'amount', 'account', 'variable_symbol', 'counterparty', 'message', 'invoice', 'status'])
     expect(wrapper.findAll('select').length).toBe(2)
   })
 
@@ -138,7 +139,8 @@ describe('Bankovní účty: záložka „Všechny pohyby" (#136)', () => {
     const row = wrapper.findAllComponents(Row)[0]!
     expect(row.props('isDoubleEntry')).toBe(true)
     expect(row.props('showCounterAccount')).toBe(true)
-    expect(row.props('colspan')).toBe(9)
+    expect(row.props('colspan')).toBe(10)
+    expect(row.props('columns')).toContain('counter_account')
     expect(wrapper.findAll('select').length).toBe(3)
   })
 
