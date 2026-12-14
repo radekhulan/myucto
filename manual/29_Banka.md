@@ -92,6 +92,8 @@ Většina plateb se spáruje sama (podle variabilního symbolu, částky a čís
 6. Do pole **Vyhledat jiný doklad** zadejte číslo dokladu, platební VS, dodavatele či odběratele nebo přesnou částku (můžete psát `1 234,50`).
 7. Doklad vyberte a potvrďte.
 
+**Doklad uhrazený jinou platbou** (bankovní, pokladní nebo zápočtem) se mezi návrhy podle částky nenabízí. Vyhledávání ho najde se štítkem **Uhrazeno platbou** a jeho výběr se nejdřív zeptá, jestli jde opravdu o druhou úhradu, například dvojí stržení platby kartou. Po potvrzení se pohyb spáruje a doklad je přeplacený. Faktura jen ručně označená jako zaplacená, bez evidované platby, se nabízí dál se štítkem **Zaplaceno** a pohyb její úhradu doloží.
+
 Okno nabízí vedle vydaných a přijatých faktur i **ostatní pohledávky a závazky** (štítek **Ostatní pohledávka** nebo **Ostatní závazek**): příchozí platbu pohledávkám, odchozí závazkům. Nezaúčtovaný pohyb se při potvrzení zaúčtuje proti účtu položky (například 221 / 315 nebo 325 / 221), podrobnosti v [§ 29.13.8](#29138-rucni-parovani-pravidla-a-nesparovane-platby).
 
 Párování můžete zahájit i z detailu vydané či přijaté faktury akcí **Spárovat s bankou**: vyberte volný pohyb správného směru a potvrďte přiřazení. U ostatních pohledávek a závazků můžete platbu přiřadit i z jejich detailu akcí **Připojit úhradu**.

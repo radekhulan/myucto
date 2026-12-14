@@ -2555,19 +2555,19 @@ final class BankStatementAction
             if (RequestAuthorization::allows($request, 'invoices', AccessLevel::READ)) $types[] = 'invoice';
             if (RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ)) $types[] = 'purchase_invoice';
             $candidates = (new \MyInvoice\Service\Bank\BankMatchSearch($this->db))->searchDocuments(
-                $sid, (float) $tx['amount'], $txCcy, $search, $types, batchOnly: ($query['batch'] ?? '') === '1',
+                $sid, (float) $tx['amount'], $txCcy, $search, $types, batchOnly: ($query['batch'] ?? '') === '1', transactionId: $txId,
             );
             return Json::ok($response, ['candidates' => $candidates, 'fallback' => false]);
         }
 
-        $candidates = $this->searchMatchCandidates($sid, $posted, $txAmount, $txCcy, self::CANDIDATE_DAY_WINDOW, false, ($tx['card_last4'] ?? null) !== null);
+        $candidates = $this->searchMatchCandidates($sid, $txId, $posted, $txAmount, $txCcy, self::CANDIDATE_DAY_WINDOW, false, ($tx['card_last4'] ?? null) !== null);
         if (RequestAuthorization::isClientType($request)) {
             $candidates = array_values(array_filter($candidates, static fn (array $candidate): bool => ClientBankAccess::canRead($request, (string) $candidate['type'])));
         }
         $fallback = false;
         if ($candidates === []) {
             $fallback = true;
-            $candidates = $this->searchMatchCandidates($sid, $posted, $txAmount, $txCcy, self::CANDIDATE_FALLBACK_DAY_WINDOW, true, ($tx['card_last4'] ?? null) !== null);
+            $candidates = $this->searchMatchCandidates($sid, $txId, $posted, $txAmount, $txCcy, self::CANDIDATE_FALLBACK_DAY_WINDOW, true, ($tx['card_last4'] ?? null) !== null);
         }
 
         if (RequestAuthorization::isClientType($request)) {
@@ -2581,16 +2581,21 @@ final class BankStatementAction
      *   converted_amount:?float,converted_currency:?string,issue_date:string,due_date:string,
      *   party:?string,paid:bool,currency_mismatch:bool}>
      */
-    private function searchMatchCandidates(int $sid, string $posted, float $txAmount, string $txCcy, int $win, bool $allowRawAmountFallback, bool $card = false): array
+    private function searchMatchCandidates(int $sid, int $txId, string $posted, float $txAmount, string $txCcy, int $win, bool $allowRawAmountFallback, bool $card = false): array
     {
         $pdo = $this->db->pdo();
 
-        // Otevřené i zaplacené doklady v okně ±N dní (vydané + přijaté). 'paid' zahrnujeme —
-        // uživatel chce spárovat i s už zaplacenou fakturou (duplicitní/druhá platba, doplatek).
+        // Otevřené i zaplacené doklady v okně ±N dní (vydané + přijaté). 'paid' zahrnujeme,
+        // ručně označenou úhradu bankovní pohyb teprve doloží. Doklad, který už plně kryje
+        // jiná platba (banka, pokladna, zápočet), mezi návrhy nepatří: další pohyb by byl
+        // druhá úhrada. Najde ho jen vyhledávání a párování pak vyžaduje potvrzení
+        // ({@see \MyInvoice\Service\Bank\DuplicatePaymentGuard}).
         // Částku NEfiltrujeme v SQL — kvůli cizí měně se porovnává přes kurz až v PHP.
+        $issuedSettled = \MyInvoice\Service\Bank\DuplicatePaymentGuard::issuedSettledSql('i', $txId);
+        $purchaseSettled = \MyInvoice\Service\Bank\DuplicatePaymentGuard::purchaseSettledSql('p', $txId);
         $issued = "SELECT 'invoice' AS mtype, i.id, i.varsymbol AS ref, i.amount_to_pay AS amount,
                           i.exchange_rate, i.import_amount_to_pay_czk, i.issue_date, i.due_date, cur.code AS currency,
-                          c.company_name AS party, i.status AS status
+                          c.company_name AS party, i.status AS status, ($issuedSettled) AS settled_other
                      FROM invoices i
                      JOIN currencies cur ON cur.id = i.currency_id
                      LEFT JOIN clients c ON c.id = i.client_id
@@ -2603,7 +2608,7 @@ final class BankStatementAction
         $purchase = "SELECT 'purchase_invoice' AS mtype, p.id,
                             COALESCE(NULLIF(p.vendor_invoice_number,''), p.varsymbol) AS ref, p.amount_to_pay AS amount,
                             p.exchange_rate, NULL AS import_amount_to_pay_czk, p.issue_date, p.due_date, cur.code AS currency,
-                            c.company_name AS party, p.status AS status
+                            c.company_name AS party, p.status AS status, ($purchaseSettled) AS settled_other
                        FROM purchase_invoices p
                        JOIN currencies cur ON cur.id = p.currency_id
                        LEFT JOIN clients c ON c.id = p.vendor_id
@@ -2623,6 +2628,9 @@ final class BankStatementAction
         $candidates = [];
         foreach ($q->fetchAll(\PDO::FETCH_ASSOC) as $r) {
             $invAmt = (float) $r['amount'];
+            if (\MyInvoice\Service\Bank\DuplicatePaymentGuard::fullySettled(round($invAmt, 2), round((float) $r['settled_other'], 2))) {
+                continue;
+            }
             // Dobropisy (vydané i přijaté) nesou ZÁPORNOU amount_to_pay (total_with_vat < 0),
             // jejich úhrada/refundace ale dorazí na účet s opačným znaménkem: přijatý dobropis
             // = dodavatel vrací → kladný pohyb. Porovnáváme proto magnitudy (|faktura| × |tx|),
@@ -3555,6 +3563,15 @@ final class BankStatementAction
             return Json::error($response, \MyInvoice\Service\Bank\AdvanceFinalMatchGuard::CODE, $violation['message'], 409, [
                 'advance_id' => $violation['advance_id'], 'advance_type' => $violation['advance_type'],
             ]);
+        }
+
+        // Nezaplacenou fakturu, kterou platby už kryjí, odmítne bez možnosti potvrzení
+        // recordPayment (InvoiceAlreadySettledException). Druhou úhradu jde vědomě
+        // spárovat jen na fakturu ve stavu zaplaceno, pohyb se na ni jen naváže.
+        if (!$refundDocument && $invoice['status'] === 'paid' && empty($body[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD])
+            && ($duplicate = (new \MyInvoice\Service\Bank\DuplicatePaymentGuard($this->db))
+                ->issuedViolation($supplierId, $invoiceId, $txId)) !== null) {
+            return Json::error($response, \MyInvoice\Service\Bank\DuplicatePaymentGuard::CODE, $duplicate['message'], 409);
         }
 
         // Guard: transakce už založila platbu na JINÉ faktuře — tiché přepárování by
@@ -4615,6 +4632,12 @@ final class BankStatementAction
             return Json::error($response, \MyInvoice\Service\Bank\AdvanceFinalMatchGuard::CODE, $violation['message'], 409, [
                 'advance_id' => $violation['advance_id'], 'advance_type' => $violation['advance_type'],
             ]);
+        }
+
+        if (!$creditRefund && empty(((array) ($request->getParsedBody() ?? []))[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD])
+            && ($duplicate = (new \MyInvoice\Service\Bank\DuplicatePaymentGuard($this->db))
+                ->purchaseViolation($supplierId, $purchaseInvoiceId, $txId)) !== null) {
+            return Json::error($response, \MyInvoice\Service\Bank\DuplicatePaymentGuard::CODE, $duplicate['message'], 409);
         }
 
         $userId = (int) (((array) $request->getAttribute(AuthMiddleware::ATTR_USER, []))['id'] ?? 0);

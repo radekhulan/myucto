@@ -274,6 +274,8 @@ export interface MatchCandidate {
   party: string | null
   /** Faktura je už zaplacená — UI zobrazí varovný štítek (duplicitní/druhá platba). */
   paid: boolean
+  /** Doklad už plně kryje jiná platba (banka, pokladna, zápočet). Párování vytvoří druhou úhradu. */
+  settled?: boolean
   /** Fallback kandidát bez FX převodu — syrová částka sedí, ale měna faktury neodpovídá
    *  měně transakce (klient zaplatil "stejné číslo" z cizoměnového účtu). Ověřit ručně. */
   currency_mismatch: boolean
@@ -646,7 +648,7 @@ export const bankApi = {
       transaction_ids: ids,
       confirm_version: version,
     }).then(r => r.data),
-  matchDocument: (txId: number, ref: { invoiceId?: number; purchaseInvoiceId?: number; forceAdvanceFinal?: boolean }) =>
+  matchDocument: (txId: number, ref: { invoiceId?: number; purchaseInvoiceId?: number; forceAdvanceFinal?: boolean; forceDuplicatePayment?: boolean }) =>
     api.post<{
       matched: true; paid_at?: string; purchase_invoice_id?: number; posting?: MatchPostingResult | null
       partial_payment?: boolean; remaining?: number; currency?: string
@@ -654,9 +656,10 @@ export const bankApi = {
       ...(ref.invoiceId ? { invoice_id: ref.invoiceId } : {}),
       ...(ref.purchaseInvoiceId ? { purchase_invoice_id: ref.purchaseInvoiceId } : {}),
       ...(ref.forceAdvanceFinal ? { force_advance_final: true } : {}),
+      ...(ref.forceDuplicatePayment ? { force_duplicate_payment: true } : {}),
     }).then(r => r.data),
   /** `forceAdvanceFinal` = vědomé párování platby neuhrazené zálohy s konečnou fakturou (po potvrzení). */
-  matchManual: (txId: number, ref: { invoiceId?: number; purchaseInvoiceId?: number; varsymbol?: string; forceAdvanceFinal?: boolean }) =>
+  matchManual: (txId: number, ref: { invoiceId?: number; purchaseInvoiceId?: number; varsymbol?: string; forceAdvanceFinal?: boolean; forceDuplicatePayment?: boolean }) =>
     api.post<{
       matched: true; paid_at?: string; purchase_invoice_id?: number; posting?: MatchPostingResult | null
       /** Přijatá faktura: platba nepokryla zbytek, doklad zůstal částečně uhrazený. */
@@ -666,6 +669,7 @@ export const bankApi = {
       ...(ref.purchaseInvoiceId ? { purchase_invoice_id: ref.purchaseInvoiceId } : {}),
       ...(ref.varsymbol ? { varsymbol: ref.varsymbol } : {}),
       ...(ref.forceAdvanceFinal ? { force_advance_final: true } : {}),
+      ...(ref.forceDuplicatePayment ? { force_duplicate_payment: true } : {}),
     }).then(r => r.data),
   /** Sloučená úhrada: jedna příchozí platba → více vystavených faktur (téhož klienta). */
   matchMultiple: (txId: number, invoiceIds: number[]) =>

@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Bank;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankStatementOwnershipResolver;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
+use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Service\Invoice\RefundDocument;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
@@ -50,7 +51,7 @@ final class BankMatchSearch
         return $query->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function searchDocuments(int $supplierId, float $amount, string $currency, string $search, array $types, bool $batchOnly = false): array
+    public function searchDocuments(int $supplierId, float $amount, string $currency, string $search, array $types, bool $batchOnly = false, int $transactionId = 0): array
     {
         $params = [];
         $branches = [];
@@ -82,15 +83,20 @@ final class BankMatchSearch
                 $params[] = $currency;
             }
             $sourceDue = $issued ? 'i.import_amount_to_pay_czk' : 'NULL';
+            $settledOther = $issued
+                ? DuplicatePaymentGuard::issuedSettledSql('i', $transactionId)
+                : DuplicatePaymentGuard::purchaseSettledSql('i', $transactionId);
+            $tolerance = InvoicePaymentService::TOLERANCE;
             $branches[] = "SELECT '$type' AS type, i.id, $ref AS ref, i.amount_to_pay AS amount, {$sourceDue} AS import_amount_to_pay_czk,
                     i.exchange_rate, cur.code AS currency, i.issue_date, i.due_date,
-                    c.company_name AS party, i.status = 'paid' AS paid
+                    c.company_name AS party, i.status = 'paid' AS paid,
+                    (i.amount_to_pay > $tolerance AND ($settledOther) >= i.amount_to_pay - $tolerance) AS settled
                 FROM $table i JOIN currencies cur ON cur.id = i.currency_id
                 LEFT JOIN clients c ON c.id = i.$partner AND c.supplier_id = i.supplier_id
                 WHERE i.supplier_id = ? AND $status AND i.amount_to_pay $direction 0 $refund AND $filter";
         }
         if ($branches === [] || $amount === 0.0) return [];
-        $query = $this->db->pdo()->prepare('SELECT * FROM (' . implode(' UNION ALL ', $branches) . ') documents ORDER BY paid, due_date DESC, id DESC LIMIT 50');
+        $query = $this->db->pdo()->prepare('SELECT * FROM (' . implode(' UNION ALL ', $branches) . ') documents ORDER BY settled, paid, due_date DESC, id DESC LIMIT 50');
         $query->execute($params);
         return array_map(static function (array $row) use ($currency): array {
             $rate = max(0.0, (float) $row['exchange_rate']);
@@ -101,6 +107,7 @@ final class BankMatchSearch
             $row['id'] = (int) $row['id'];
             $row['amount'] = (float) $row['amount'];
             $row['paid'] = (bool) $row['paid'];
+            $row['settled'] = (bool) $row['settled'];
             $row['converted_amount'] = $converted;
             $row['converted_currency'] = $converted !== null ? $currency : null;
             $row['currency_mismatch'] = $cross && $converted === null;
