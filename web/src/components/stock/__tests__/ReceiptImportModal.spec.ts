@@ -17,7 +17,11 @@ vi.mock('@/api/stock', () => ({ stockApi: { listWarehouses: m.listWarehouses } }
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn() }) }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: string) => `${value} Kč` }))
+vi.mock('@/composables/useFormat', () => ({
+  formatMoney: (value: string) => `${value} Kč`,
+  formatUnitPrice: (value: string) => `${value} Kč`,
+  formatNumber: (value: number) => String(value),
+}))
 vi.mock('@/utils/date', () => ({ appIsoDate: () => '2026-12-14' }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, te: (key: string) => !key.endsWith('.unknown_code') }),

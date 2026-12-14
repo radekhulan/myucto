@@ -11,7 +11,7 @@ import { stockApi, type Warehouse } from '@/api/stock'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
-import { formatMoney } from '@/composables/useFormat'
+import { formatMoney, formatNumber, formatUnitPrice } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
 import Modal from '@/components/ui/Modal.vue'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -33,6 +33,10 @@ const { t, te } = useI18n()
 const toast = useToast()
 const auth = useAuthStore()
 const supplier = useSupplierStore()
+
+function formatQuantity(value: string | number | null | undefined): string {
+  return value == null || value === '' ? '' : formatNumber(Number(value), { maximumFractionDigits: 3 })
+}
 
 const canItemsWrite = computed(() => auth.canWrite('stock.items.write'))
 const canEshopWrite = computed(() => auth.canWrite('eshop.write'))
@@ -748,8 +752,8 @@ onBeforeUnmount(() => { generation++ })
                       <span v-if="line.model_create" class="ml-1 rounded bg-primary-50 px-1.5 py-0.5 text-[10px] text-primary-700 whitespace-nowrap">{{ t('stock.receipt_import.will_create') }}</span>
                     </span>
                   </td>
-                  <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ line.quantity }} {{ line.stock_item?.unit ?? line.unit ?? '' }}</td>
-                  <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ line.unit_cost }}</td>
+                  <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatQuantity(line.quantity) }} {{ line.stock_item?.unit ?? line.unit ?? '' }}</td>
+                  <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ line.unit_cost != null ? formatUnitPrice(line.unit_cost) : '' }}</td>
                   <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ line.value != null ? formatMoney(line.value) : '' }}</td>
                   <td class="px-3 py-2">
                     {{ line.manufacturer_name }}
@@ -817,7 +821,7 @@ onBeforeUnmount(() => { generation++ })
               <span v-else-if="line.status === 'new'" class="text-primary-700">{{ t('stock.receipt_import.new_card', { sku: line.sku ?? line.ean ?? '' }) }}</span>
             </div>
             <div class="mt-1.5 flex items-center justify-between text-sm">
-              <span class="text-neutral-600">{{ line.quantity }} {{ line.stock_item?.unit ?? line.unit ?? '' }} × {{ line.unit_cost }}</span>
+              <span class="text-neutral-600">{{ formatQuantity(line.quantity) }} {{ line.stock_item?.unit ?? line.unit ?? '' }} × {{ line.unit_cost != null ? formatUnitPrice(line.unit_cost) : '' }}</span>
               <span class="font-mono">{{ line.value != null ? formatMoney(line.value) : '' }}</span>
             </div>
             <p v-if="line.manufacturer_name || line.attribute_values.length > 0" class="mt-1 text-xs text-neutral-500">
