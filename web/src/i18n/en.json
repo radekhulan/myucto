@@ -28176,6 +28176,7 @@
     "empty_hint": "An issued invoice feeds straight into VAT, the journal and the receivables overview.",
     "empty_client": "No invoices yet. Issue your first one.",
     "summary_count": "Total {n} invoices ({m} months)",
+    "cancellation_id": "Cancellation #{id}",
     "draft_id_short": "draft #{id}",
     "show_invoices_for_client": "Show client invoices",
     "client_detail": "Client detail",
@@ -28476,6 +28477,7 @@
     "pay_cash": {
       "action": "Paid in cash",
       "title": "Cash payment",
+      "proforma": "Payment of advance invoice",
       "description": "Payment of invoice {number}",
       "no_register": "You have no active cash register.",
       "register_required": "Select a cash register."
@@ -29061,6 +29063,7 @@
       "without_vat": "Without VAT",
       "vat_total": "Total VAT",
       "total": "Total",
+      "payment_received": "Payment received",
       "advance_deduction": "Advance deduction",
       "amount_due": "Amount due"
     },

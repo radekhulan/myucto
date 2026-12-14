@@ -295,6 +295,10 @@ Storno **úhrady zálohové faktury**, ze které už vznikla finální faktura n
 
 ### 32.11.7 Doklad vzniklý z faktury (hotovostní vyrovnání)
 
+Při hotovostní úhradě z detailu zálohy je v popisu pokladního dokladu **Úhrada zálohové
+faktury**. Číslo zálohy je uvedeno zvlášť. Na daňovém dokladu je v součtu uvedena
+**Přijatá platba**, odečet patří až ke konečnému vyúčtování.
+
 Pokladní doklad nemusí vzniknout jen tady. Zvolíte-li v editoru [vydané](15_Faktura_editor.md#1592-hlavicka) nebo [přijaté faktury](23_Prijate_faktury.md#231113-zpusob-uhrady-a-platba-hotove-z-pokladny) způsob úhrady **Hotově** a k tomu **pokladnu**, systém při vystavení (resp. uložení či přijetí) sám vystaví a zaúčtuje PPD nebo VPD s účelem *Úhrada faktury*, přesně takový, jaký byste tady vyplnili ručně. Faktura se tím stane uhrazenou.
 
 Takový doklad se od ručního liší v jediné věci: **řídí ho faktura**.

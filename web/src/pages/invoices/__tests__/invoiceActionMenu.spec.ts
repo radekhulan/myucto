@@ -3,11 +3,12 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { ActionItem } from '@/components/ui/ActionBar.vue'
 
-// Nabídka „…“ detailu vydané faktury: Upravit (i Upravit vystavenou) stojí v liště hned za
-// hlavním krokem, ostatní akce jsou v pojmenovaných skupinách a storno je vždy úplně dole.
+// U vystavené faktury následuje po hlavním kroku odeslání a tisk.
 
 const m = vi.hoisted(() => ({
   isCompanyAdmin: false,
+  accounting: false,
+  doubleEntry: false,
   isClientRole: false,
   writable: new Set<string>(),
   listPayments: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock('@/api/accounting', () => ({ accountingApi: emptyApi(), postingErrorI18n
 vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: emptyApi() }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    canRead: () => true,
+    canRead: (key: string) => key !== 'accounting' || m.accounting,
     canWrite: (key: string) => m.writable.has(key),
     get isClientRole() { return m.isClientRole },
     isSuperadmin: false,
@@ -46,7 +47,7 @@ vi.mock('@/stores/auth', () => ({
   }),
 }))
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'tax_records', stock_enabled: false } }),
+  useSupplierStore: () => ({ currentSupplier: { accounting_mode: m.doubleEntry ? 'double_entry' : 'tax_records', stock_enabled: false } }),
 }))
 vi.mock('@/composables/useUserPrefs', () => ({
   ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined),
@@ -110,6 +111,8 @@ describe('nabídka akcí detailu vydané faktury', () => {
     m.isCompanyAdmin = true
     m.isClientRole = false
     m.writable = new Set(['invoices', 'invoices.send', 'invoices.cancel', 'invoices.clone', 'invoices.delete', 'invoices.mark_paid'])
+    m.accounting = false
+    m.doubleEntry = false
     m.invoice.status = 'sent'
     m.invoice.invoice_type = 'invoice'
     m.invoice.due_date = '2099-12-31'
@@ -118,9 +121,9 @@ describe('nabídka akcí detailu vydané faktury', () => {
     document.body.innerHTML = ''
   })
 
-  it('Upravit vystavenou je první sekundární akce, hned za hlavním krokem', async () => {
+  it('u vystavené faktury má odeslání a tisk přednost před úpravou', async () => {
     const items = await invoiceActions()
-    expect(keysOf(items, 'secondary')[0]).toBe('edit-admin')
+    expect(keysOf(items, 'secondary').slice(0, 3)).toEqual(['send', 'print', 'edit-admin'])
     const edit = items.find(a => a.key === 'edit-admin')!
     expect(edit).toMatchObject({ label: 'invoice.edit_admin', variant: 'warning', icon: 'edit' })
     // Potvrzení úpravy vystavené faktury zůstává: bez souhlasu se nic neotevře.
@@ -130,7 +133,15 @@ describe('nabídka akcí detailu vydané faktury', () => {
     confirm.mockRestore()
 
     const { inline } = await renderedMenu(items)
-    expect(inline).toEqual(['invoice.mark_paid', 'invoice.edit_admin', 'invoice.send_to_client', ''])
+    expect(inline).toEqual(['invoice.mark_paid', 'invoice.send_to_client', 'invoice.print', ''])
+  })
+
+  it.each([true, false])('deník je vidět jen s právem čtení účetnictví %s', async allowed => {
+    m.invoice.locked = { journal_entry_id: 3 }
+    m.doubleEntry = true
+    m.accounting = allowed
+    const items = await invoiceActions()
+    expect(items.find(a => a.key === 'journal')?.show).toBe(allowed)
   })
 
   it('u konceptu je první sekundární akcí běžné Upravit a Smazat je úplně dole', async () => {
@@ -168,16 +179,16 @@ describe('nabídka akcí detailu vydané faktury', () => {
     ])
     expect(buttons).toEqual([
       'invoice.partial_payment', 'invoice.advance_drawdown.action',
-      'invoice.send_to_client', 'invoice.client_detail', 'invoice.send_test', 'invoice.send_test_reminder',
+      'invoice.client_detail', 'invoice.send_test', 'invoice.send_test_reminder',
       'company_message_context.open_topic',
-      'invoice.view_pdf', 'invoice.print', 'invoice.download_pdf', 'invoice.download_isdoc', 'invoice.public_link.btn',
+      'invoice.print', 'invoice.edit_admin', 'invoice.view_pdf', 'invoice.download_pdf', 'invoice.download_isdoc', 'invoice.public_link.btn',
       'invoice.clone', 'recurring.create_from_invoice',
       // Jediná pokročilá akce stojí rovnou, bez rozbalovacího „Pokročilé“.
       'invoice.rebuild_snapshots',
       'invoice.cancel_or_credit',
     ])
-    // Odeslat klientovi je na desktopu v hlavičce; v nabídce (ve skupině Komunikace) jen na úzkém displeji.
-    expect(mobileOnly).toEqual(['invoice.send_to_client'])
+    // Tisk se při nedostatku místa přesune pod Doklady a export.
+    expect(mobileOnly).toEqual(['invoice.print'])
   })
 
   it('žádná akce nezmizela: každý klíč je v liště právě jednou', async () => {

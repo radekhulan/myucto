@@ -1073,7 +1073,7 @@ const purchaseActions = computed<ActionItem[]>(() => {
     show: canTakeVendorFromCard.value, disabled: acting.value || !!vendorFromCardBlocked.value,
     disabledReason: vendorFromCardBlocked.value ?? undefined, run: () => { partnerFromCardOpen.value = true } })
   items.push({ key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', group: groups.accounting, variant: 'neutral',
-    show: isDoubleEntry.value && !!inv.locked?.journal_entry_id,
+    show: isDoubleEntry.value && auth.canRead('accounting') && !!inv.locked?.journal_entry_id,
     to: { name: 'accounting-journal', query: { source_type: 'purchase_invoice', source_id: String(inv.id) } } })
 
   items.push({ key: 'stock-receipt', label: t('stock.receipt.action'), icon: 'box', tier: 'secondary', variant: 'success',
@@ -1589,7 +1589,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
                 class="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-warning-500/15 text-warning-700 dark:text-warning-300 ml-2">{{ t('purchase_invoice.payment_provenance.bank_unposted') }}</span>
             </span>
             <span class="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap shrink-0">
-              <RouterLink v-if="pay.journal_entry_id" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
+              <RouterLink v-if="pay.journal_entry_id && auth.canRead('accounting')" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
                 class="text-primary-600 hover:underline">
                 {{ t('purchase_invoice.payment_provenance.open_journal') }} →
               </RouterLink>
@@ -1610,7 +1610,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <span v-if="pay.register_name" class="text-success-700/70 ml-2">{{ pay.register_name }}</span>
             </span>
             <span class="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap shrink-0">
-              <RouterLink v-if="pay.journal_entry_id" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
+              <RouterLink v-if="pay.journal_entry_id && auth.canRead('accounting')" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
                 class="text-primary-600 hover:underline">
                 {{ t('purchase_invoice.payment_provenance.open_journal') }} →
               </RouterLink>
@@ -1632,7 +1632,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <span v-if="pay.note" class="text-success-700/70 ml-2">{{ pay.note }}</span>
             </span>
             <span class="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap shrink-0">
-              <RouterLink v-if="pay.journal_entry_id" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
+              <RouterLink v-if="pay.journal_entry_id && auth.canRead('accounting')" :to="{ name: 'accounting-journal', query: { entry_id: String(pay.journal_entry_id) } }"
                 class="text-primary-600 hover:underline">
                 {{ t('purchase_invoice.payment_provenance.open_journal') }} →
               </RouterLink>

@@ -15,6 +15,22 @@ vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number) => Stri
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 describe('PaymentMethodModal', () => {
+  it('u hotovostní úhrady zálohy se číslo neopakuje v popisu PPD', async () => {
+    request.createDocument.mockResolvedValue({ doc_number: 'PPD-SYN' })
+    const wrapper = mount(PaymentMethodModal, {
+      props: { docType: 'invoice', docId: 7, docNumber: 'SYN-7', amount: 100, isProforma: true },
+      global: { stubs: { DateInput: true } },
+    })
+    await wrapper.findAll('button').find(button => button.text() === 'invoice.pay_method.cash')!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'invoice.pay_common.confirm')!.trigger('click')
+    await flushPromises()
+    expect(request.createDocument).toHaveBeenLastCalledWith(expect.objectContaining({
+      invoice_id: 7, description: 'invoice.pay_cash.proforma',
+    }))
+    wrapper.unmount()
+  })
+
   it.each([true, false])('ukáže správnou částku a náhled podle zaokrouhlení %s', async roundedCashPayment => {
     request.createDocument.mockClear()
     request.createDocument.mockResolvedValue({ doc_number: 'VPD-1' })
