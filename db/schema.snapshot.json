@@ -1338,7 +1338,8 @@
         "2432_stock_fifo_book_landed_revision.sql",
         "2433_bank_connection_sync_notice.sql",
         "2434_stock_receipt_import.sql",
-        "2435_invoice_rounding_whole_czk_advance.sql"
+        "2435_invoice_rounding_whole_czk_advance.sql",
+        "2436_email_profile_invoice_sender.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -6465,6 +6466,7 @@
                 "imap_timeout": "int(10) unsigned NOT NULL DEFAULT 30",
                 "imap_username": "varchar(190) NULL DEFAULT NULL",
                 "imap_validate_cert": "tinyint(1) NOT NULL DEFAULT 1",
+                "invoice_sender_by_login": "tinyint(1) NOT NULL DEFAULT 0",
                 "is_active": "tinyint(1) NOT NULL DEFAULT 1",
                 "is_default": "tinyint(1) NOT NULL DEFAULT 0",
                 "name": "varchar(120) NOT NULL",
