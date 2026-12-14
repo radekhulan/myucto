@@ -11,7 +11,7 @@ import { salesQuotesApi, type QuoteListItem } from '@/api/salesQuotes'
 import { apiErrorMessage } from '@/api/errors'
 import { purchaseInvoicesApi, type PurchaseInvoiceListItem } from '@/api/purchaseInvoices'
 import { recurringApi, type RecurringTemplate } from '@/api/recurring'
-import { formatMoney, formatDate, statusLabel, typeLabel, statusBadgeClass, isOverdue, invoiceRowClass, taxDateClass, paymentDueLabel } from '@/composables/useFormat'
+import { formatMoney, formatDate, statusLabel, invoiceTypeLabel, statusBadgeClass, isOverdue, invoiceRowClass, taxDateClass, paymentDueLabel } from '@/composables/useFormat'
 import { useSupplierStore } from '@/stores/supplier'
 import MonthlyRevenueChart from '@/components/charts/MonthlyRevenueChart.vue'
 import TopProjectsBarChart from '@/components/charts/TopProjectsBarChart.vue'
@@ -968,7 +968,7 @@ useWindowRefresh(async () => {
             <td class="px-4 py-2.5 font-mono">
               <RouterLink class="row-link" :to="`/invoices/${inv.id}`" @click.stop @auxclick.stop>{{ inv.varsymbol || `#${inv.id}` }}</RouterLink>
             </td>
-            <td class="px-4 py-2.5 text-neutral-600">{{ typeLabel(inv.invoice_type) }}</td>
+            <td class="px-4 py-2.5 text-neutral-600">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</td>
             <td class="px-4 py-2.5 text-neutral-600">{{ formatDate(inv.issue_date) }}</td>
             <td class="px-4 py-2.5" :class="taxDateClass(inv.tax_date, inv.issue_date)">{{ inv.tax_date ? formatDate(inv.tax_date) : '—' }}</td>
             <td class="px-4 py-2.5">
@@ -1001,7 +1001,7 @@ useWindowRefresh(async () => {
             </div>
           </div>
           <div class="flex items-baseline justify-between gap-2 mt-1 text-xs text-neutral-500">
-            <span>{{ typeLabel(inv.invoice_type) }}</span>
+            <span>{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</span>
             <span>
               <span>{{ formatDate(inv.issue_date) }}</span>
               <span class="text-neutral-400 mx-1"> → </span>
