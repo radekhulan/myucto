@@ -134,7 +134,7 @@ async function confirmRestore() {
 </script>
 
 <template>
-  <section data-test="restore-panel" class="space-y-3 rounded-lg border border-primary-200 bg-surface p-4">
+  <section data-test="restore-panel" tabindex="-1" class="space-y-3 rounded-lg border border-primary-200 bg-surface p-4 focus:outline-none">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 class="text-base font-semibold">{{ t('nonprofitTaxJ6.restore.title') }}</h3>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
@@ -560,11 +560,20 @@ async function decisionSaved(next: J6DraftEnvelope) {
     await loadCollection('decisions', cursor)
   } else if (table) await table.reload()
 }
-/** Zastaralá nabídka přijetí v editoru: editor zavřít (rozepsané rozhodnutí patří ke starým podkladům) a otevřít obnovu konceptu. */
-function restoreFromEditor() {
+const restorePanel = ref<InstanceType<typeof J6DraftRestorePanel> | null>(null)
+/**
+ * Zastaralá nabídka přijetí v editoru: editor zavřít (rozepsané rozhodnutí patří ke starým podkladům) a otevřít obnovu konceptu.
+ * Panel obnovy je nad tabulkami, odkud se editor otevírá; posune se proto do zobrazení a převezme fokus, jinak by po zavření
+ * editoru nebylo vidět, že se něco stalo.
+ */
+async function restoreFromEditor() {
   if (!canRestore.value || !profileValid.value) return
   editorTarget.value = null
   restoreOpen.value = true
+  await nextTick()
+  const panel = restorePanel.value?.$el as HTMLElement | undefined
+  panel?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  panel?.focus({ preventScroll: true })
 }
 /** @returns true, když změna proběhla */
 async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
@@ -727,7 +736,7 @@ onMounted(() => {
         </button>
         <p v-if="serverReason('restore')" data-test="source-stale-reason" class="mt-1 text-xs">{{ serverReason('restore') }}</p>
       </div>
-      <J6DraftRestorePanel v-if="props.canManage && draft && restoreOpen" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+      <J6DraftRestorePanel v-if="props.canManage && draft && restoreOpen" ref="restorePanel" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :body="restoreBody" :disabled="!canRestore || !profileValid" @restored="adoptChanged" @close="restoreOpen = false; busy = false"
         @failed="report" @busy="(value: boolean) => { busy = value }" />
       <J6CarryProposals v-if="props.canManage && draft && pendingProposals > 0" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"

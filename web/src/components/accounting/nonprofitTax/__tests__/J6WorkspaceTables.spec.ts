@@ -203,17 +203,29 @@ describe('J6 workspace after review', () => {
     api.draftSource.mockResolvedValue({ draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line_no: 1, account_id: 41, account_code: '602', date: '2026-03-04', kind: 'revenue', amount_cents: 1000, activity: 'main', activity_kind_id: 77, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [], provenance: {}, origin: {}, source_type: 'manual', source_id: null, allocation: null, module_facts: [] }], findings: [], after: null, activity_kinds: [],
       entries: { 2: { document_no: 'ID-1', description: 'Synthetic fee', partner: null } },
       decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } }, decision_kinds: { 'line:1': { decision_kind: 'revenue' } } })
-    const w = render()
-    await flushPromises()
-    await w.get('[data-test=source-row]').findAll('button')[0]!.trigger('click')
-    await flushPromises()
-    const editor = w.findComponent(J6DecisionEditor)
-    expect(editor.props('canRestore')).toBe(true)
-    expect(w.findComponent(J6DraftRestorePanel).exists()).toBe(false)
-    editor.vm.$emit('restore')
-    await flushPromises()
-    expect(w.findComponent(J6DecisionEditor).exists()).toBe(false)
-    expect(w.findComponent(J6DraftRestorePanel).exists()).toBe(true)
+    const scrolled: Element[] = []
+    const scroll = vi.fn(function (this: Element) { scrolled.push(this) })
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scroll, configurable: true })
+    const w = mount(J6AssessmentWorkspace, { attachTo: document.body, props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
+      global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
+    try {
+      await flushPromises()
+      await w.get('[data-test=source-row]').findAll('button')[0]!.trigger('click')
+      await flushPromises()
+      const editor = w.findComponent(J6DecisionEditor)
+      expect(editor.props('canRestore')).toBe(true)
+      expect(w.findComponent(J6DraftRestorePanel).exists()).toBe(false)
+      editor.vm.$emit('restore')
+      await flushPromises()
+      expect(w.findComponent(J6DecisionEditor).exists()).toBe(false)
+      const panel = w.get('[data-test=restore-panel]').element
+      // Panel je nad tabulkou, ze které se editor otevřel: bez posunu a fokusu by obnova po zavření editoru nebyla vidět.
+      expect(scrolled).toEqual([panel])
+      expect(document.activeElement).toBe(panel)
+    } finally {
+      w.unmount()
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
   })
 
   it('passes the code of a stale receipt offer to the decision editor and keeps the restore bar of the workspace', async () => {
