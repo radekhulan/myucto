@@ -53580,6 +53580,14 @@ components:
           description: Cenová hladina dokladu; přepíše hladinu odběratele a platí i bez odběratele. Individuální cena zákazníka má přednost. Neexistující nebo neaktivní hladina = 422 `invalid_price_level`.
         currency: { type: string, minLength: 3, maxLength: 3, default: CZK }
         date: { type: [string, 'null'], format: date, description: Default dnes. }
+        convert_from_czk:
+          type: boolean
+          default: false
+          description: Chybí-li cena v měně dokladu, přepočítá se korunová cena i ceníková cena. Bez kurzu zůstanou prázdné.
+        exchange_rate:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+          description: CZK za jednotku cizí měny pro convert_from_czk. Bez ručního kurzu se použije kurz firmy k datu nacenění jako na faktuře.
         lines:
           type: array
           maxItems: 500

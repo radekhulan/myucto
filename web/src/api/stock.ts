@@ -377,6 +377,8 @@ export interface StockQuoteRequest {
   price_level_id?: number | null
   currency: string
   date: string | null
+  convert_from_czk?: boolean
+  exchange_rate?: number | null
   lines: StockQuoteRequestLine[]
 }
 
