@@ -13,6 +13,7 @@ import { formatMoney, formatDate, formatUnitPrice } from '@/composables/useForma
 import { hasSubCentPrice, roundUnitPrice } from '@/utils/unitPrice'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
+import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
@@ -184,6 +185,11 @@ async function loadQuantities() {
   } catch { quantities.value = null }
 }
 
+const newestFirst = computed(() => densityControl.flag('newest_first', true))
+function toggleMovementOrder() {
+  densityControl.setFlag('newest_first', !newestFirst.value)
+  void loadMovements(true)
+}
 const movements = ref<StockLedgerRow[]>([])
 const tracking = ref<StockTrackingOverview | null>(null)
 const serialAssignmentOpen = ref(false)
@@ -252,8 +258,11 @@ async function loadMovements(reset = false) {
   if (!movHasMore.value) return
   movLoading.value = true
   try {
-    const r = await stockApi.itemMovements(id.value, { limit: movLimit, offset: movOffset.value })
-    if (movOffset.value === 0) openingBalance.value = r.opening_balance
+    const r = await stockApi.itemMovements(id.value, {
+      order: newestFirst.value ? 'desc' : 'asc', limit: movLimit, offset: movOffset.value,
+    })
+    // Počáteční stav celé karty je před nejstarším pohybem, ne před posledními 50 řádky.
+    if (!newestFirst.value && movOffset.value === 0) openingBalance.value = r.opening_balance
     movements.value = movements.value.concat(r.items)
     movOffset.value += r.items.length
     movHasMore.value = r.items.length === movLimit
@@ -271,6 +280,7 @@ onMounted(async () => {
   void loadWarehouseLevels()
   void loadVatRates()
   void loadAttributeDefs()
+  await ensurePrefsLoaded()
   await loadMovements(true)
   loadQuantities()
   void loadProductContext()
@@ -598,8 +608,13 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
 
       <!-- Tab Pohyby -->
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
-        <div data-density-card class="px-5 py-3 border-b border-neutral-200">
+        <div data-density-card class="px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.item_detail.tab_movements') }}</h3>
+          <button type="button" :class="btnOutline(newestFirst ? 'primary' : 'neutral')" :aria-pressed="newestFirst"
+            :disabled="movLoading" @click="toggleMovementOrder">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4" /></svg>
+            {{ t('cash.book_newest_first') }}
+          </button>
         </div>
         <EmptyState v-if="movements.length === 0 && !movLoading" dense accent="neutral" icon="swap"
           :title="t('stock.item_detail.empty_movements')"
@@ -620,7 +635,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-100">
-              <tr v-for="m in movements" :key="m.line_id" class="hover:bg-neutral-50" :class="{ 'opacity-50': m.status === 'reversed' }">
+              <tr v-for="m in movements" :key="`${m.line_id}-${m.warehouse_id}`" class="hover:bg-neutral-50" :class="{ 'opacity-50': m.status === 'reversed' }">
                 <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(m.doc_date) }}</td>
                 <td class="px-3 py-2">
                   <RouterLink v-if="m.document_id" :to="`/stock/documents/${m.document_id}`" class="font-mono text-xs text-primary-600 hover:text-primary-700">

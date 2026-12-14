@@ -934,7 +934,10 @@ onMounted(async () => {
             :class="['p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-12 gap-2 sm:gap-3 items-start transition-colors', lastScannedIndex === i && !readOnly ? 'bg-success-50/70' : '']">
             <div class="col-span-2 sm:col-span-4">
               <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_item') }}</label>
-              <SearchableSelect
+              <RouterLink v-if="readOnly && row.stock_item_id && row.option && auth.canRead('stock')"
+                :to="`/stock/items/${row.stock_item_id}`"
+                class="row-link flex min-h-10 items-center text-sm break-words">{{ row.option.label }}</RouterLink>
+              <SearchableSelect v-else
                 :model-value="row.stock_item_id"
                 :options="rowOptions[i] ?? []"
                 remote

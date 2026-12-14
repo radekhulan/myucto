@@ -342,6 +342,16 @@ final class StockLevelRepository
         ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
+    /** Počet řádků stejné knihy včetně obou stran převodky, bez připojení faktur. */
+    public function ledgerRowCount(int $supplierId, int $stockItemId, array $opts): int
+    {
+        $params = [];
+        $sql = $this->ledgerSql($supplierId, $stockItemId, $opts, false, $params);
+        $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM ($sql) AS movements");
+        $stmt->execute($params);
+        return (int) $stmt->fetchColumn();
+    }
+
     /**
      * Součet pohybů PŘED stránkou (prvních `$offset` řádků ve stejném pořadí a se
      * stejnými filtry) = počáteční bilance stránky. Bez stropu 500 řádků a bez

@@ -29830,6 +29830,8 @@ paths:
       tags: [Stock]
       summary: Skladová kniha karty (pohyby)
       description: |
+        Volba `order=desc` vrátí nejnovější pohyby jako první. Bilance se počítá
+        chronologicky a počáteční stav patří před nejstarší pohyb na dané stránce.
         Stránkovaný výpis pohybů karty s běžnou bilancí (`balance_after` po každém
         řádku) a počáteční bilancí (`opening_balance`) k dané stránce.
         Převodky mezi lokacemi téhož skladu jsou v seznamu `/stock/documents`.
@@ -29858,8 +29860,12 @@ paths:
         - in: query
           name: offset
           schema: { type: integer, default: 0, minimum: 0 }
+        - in: query
+          name: order
+          schema: { type: string, enum: [asc, desc], default: asc }
       responses:
         '200': { description: OK }
+        '400': { description: Neplatný směr řazení }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/stock/items/{id}/movements/export:
     parameters:
