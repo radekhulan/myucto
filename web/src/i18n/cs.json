@@ -29324,6 +29324,7 @@
     "doc_proforma": "Zálohová faktura (proforma)",
     "doc_credit_note": "Opravný daňový doklad (dobropis)",
     "credit_note_warning": "⚠ Dobropis ručně - pokud se vztahuje k jiné faktuře, vystavte ho přes Storno / dobropis v detailu té faktury.",
+    "simplified_series_change": "Pokud máte samostatnou řadu zjednodušených dokladů, při uložení se přidělí nové číslo z cílové řady. U společné řady zůstane číslo stejné.",
     "type_change_renumber": "⚠ Změna typu přečísluje doklad - stávající číslo {varsymbol} se uvolní z původní řady a uloží se nové číslo z řady cílového typu.",
     "client": "Klient",
     "select_client": "Vybrat klienta…",

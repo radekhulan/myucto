@@ -307,6 +307,11 @@ final class TokenIssuedInvoiceForceEditTest extends TestCase
         $id = $this->issuedInvoice($this->date);
         $counters = $this->countersSnapshot();
 
+        $this->db->pdo()->prepare('UPDATE supplier SET simplified_number_format = ? WHERE id = ?')
+            ->execute(['ZS{YYYY}{CCCC}', $this->supplierId]);
+        $res = $this->call($id, ['is_simplified' => true] + $this->noteBody());
+        $this->assertRejected($res, 422, 'token_force_renumber_forbidden', $id);
+
         $res = $this->call($id, ['invoice_type' => 'proforma'] + $this->noteBody());
         $this->assertRejected($res, 422, 'token_force_renumber_forbidden', $id);
 
