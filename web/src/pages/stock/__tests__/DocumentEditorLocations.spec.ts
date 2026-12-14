@@ -83,6 +83,8 @@ it('z řádku zaúčtované příjemky otevře příslušnou skladovou kartu', a
   const wrapper = mount(DocumentEditor, { global: { plugins: [router] } })
   try {
     await flushPromises()
-    expect(wrapper.get('a[href="/stock/items/7"]').text()).toContain('K-7 - Karta')
+    const link = wrapper.get('a[href="/stock/items/7"]')
+    expect(link.text()).toContain('K-7 - Karta')
+    expect(link.classes()).toEqual(expect.arrayContaining(['text-primary-600', 'hover:text-primary-700']))
   } finally { wrapper.unmount() }
 })

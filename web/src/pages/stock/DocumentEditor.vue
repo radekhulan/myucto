@@ -936,7 +936,7 @@ onMounted(async () => {
               <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_item') }}</label>
               <RouterLink v-if="readOnly && row.stock_item_id && row.option && auth.canRead('stock')"
                 :to="`/stock/items/${row.stock_item_id}`"
-                class="row-link flex min-h-10 items-center text-sm break-words">{{ row.option.label }}</RouterLink>
+                class="flex min-h-10 items-center text-sm break-words text-primary-600 hover:text-primary-700">{{ row.option.label }}</RouterLink>
               <SearchableSelect v-else
                 :model-value="row.stock_item_id"
                 :options="rowOptions[i] ?? []"

@@ -635,24 +635,30 @@ final class StockItemAction
         if (!in_array($order, ['asc', 'desc'], true)) {
             return Json::error($response, 'validation_failed', 'Řazení pohybů musí být asc nebo desc.', 400);
         }
-        // Stránku od konce převedeme na stejný výřez chronologické knihy.
-        // U poslední neúplné stránky nesmíme znovu načíst novější řádky.
-        $start = $offset;
-        $size = $limit;
         if ($order === 'desc') {
-            $end = max(0, $this->levels->ledgerRowCount($supplierId, $itemId, $baseOpts) - $offset);
-            $start = max(0, $end - $limit);
-            $size = $end - $start;
+            // Nejnovější nahoře: stránka se čte po indexu od konce a počáteční stav
+            // před jejím nejstarším řádkem = součet celé knihy ve filtru − novější
+            // řádky před stránkou − řádky stránky. Celá kniha se neřadí.
+            $totals = $this->levels->ledgerTotals($supplierId, $itemId, $baseOpts);
+            $pageOpts = $baseOpts + ['order' => 'desc', 'transfer_in' => $totals['transfer_in'] > 0];
+            $rows = $offset >= $totals['count'] ? [] : $this->withDocumentAccess($request, $this->levels->ledgerForItem(
+                $supplierId, $itemId, $pageOpts + ['limit' => $limit, 'offset' => $offset],
+            ));
+            $newerT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $pageOpts, min($offset, $totals['count'])));
+            $openingT = StockValuation::qtyToT($totals['qty']) - $newerT;
+            foreach ($rows as $r) {
+                $openingT -= StockValuation::qtyToT((string) $r['qty_signed']);
+            }
+            $rows = array_reverse($rows);
+        } else {
+            // Počáteční bilance = součet qty_signed VŠECH řádků PŘED touto stránkou
+            // (stejné filtry) jedním SUM v DB; dřív se řádky načítaly přes ledgerForItem,
+            // jehož strop 500 řádků bilanci od sedmé stránky tiše uřízl.
+            $openingT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $baseOpts, $offset));
+            $rows = $this->withDocumentAccess($request, $this->levels->ledgerForItem(
+                $supplierId, $itemId, $baseOpts + ['limit' => $limit, 'offset' => $offset],
+            ));
         }
-
-        // Počáteční bilance = součet qty_signed VŠECH řádků PŘED touto stránkou
-        // (stejné filtry) jedním SUM v DB; dřív se řádky načítaly přes ledgerForItem,
-        // jehož strop 500 řádků bilanci od sedmé stránky tiše uřízl.
-        $openingT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $baseOpts, $start));
-
-        $rows = $size === 0 ? [] : $this->withDocumentAccess($request, $this->levels->ledgerForItem(
-            $supplierId, $itemId, $baseOpts + ['limit' => $size, 'offset' => $start],
-        ));
         $runningT = $openingT;
         foreach ($rows as &$r) {
             $runningT += StockValuation::qtyToT((string) $r['qty_signed']);

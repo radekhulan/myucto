@@ -426,6 +426,52 @@ final class StockSalesTraceabilityTest extends StockTestCase
         self::assertSame(400, $bad->getStatusCode());
     }
 
+    public function testNewestFirstLedgerMatchesChronologicalBalancesForFilters(): void
+    {
+        $supplierId = $this->createSupplier();
+        $main = $this->warehouse($supplierId);
+        $other = $this->warehouse($supplierId, 'DRUHY', false);
+        $itemId = $this->item($supplierId, 'LEDGER-DESC');
+        $this->receiveStock($supplierId, $main, $itemId, '10.000', 5.0, '2099-01-05');
+        $this->receiveStock($supplierId, $other, $itemId, '4.000', 5.0, '2099-01-06');
+        $this->postedMovement($supplierId, 'transfer', $main, $itemId, '3.000', '2099-01-08', $other);
+        $this->postedMovement($supplierId, 'issue', $main, $itemId, '2.000', '2099-01-10');
+        $this->postedMovement($supplierId, 'issue', $other, $itemId, '1.000', '2099-01-12');
+        $this->receiveStock($supplierId, $main, $itemId, '6.000', 5.0, '2099-01-15');
+        $this->postedMovement($supplierId, 'transfer', $other, $itemId, '2.000', '2099-01-20', $main);
+        $this->postedMovement($supplierId, 'issue', $main, $itemId, '5.000', '2099-01-25');
+
+        $filters = [
+            'vše'                   => [],
+            'hlavní sklad'          => ['warehouse_id' => (string) $main],
+            'druhý sklad'           => ['warehouse_id' => (string) $other],
+            'období'                => ['from' => '2099-01-08', 'to' => '2099-01-20'],
+            'druhý sklad od data'   => ['warehouse_id' => (string) $other, 'from' => '2099-01-07'],
+            'hlavní sklad do data'  => ['warehouse_id' => (string) $main, 'to' => '2099-01-10'],
+        ];
+        $args = ['id' => (string) $itemId];
+        foreach ($filters as $label => $filter) {
+            $chronological = $this->callJson(StockItemAction::class, 'movements', $supplierId, $filter + ['limit' => '500'], $args);
+            self::assertSame('0.000', $chronological['opening_balance'], $label);
+            self::assertNotSame([], $chronological['items'], $label);
+            $expected = array_reverse(array_map(
+                static fn (array $r): string => "{$r['line_id']}/{$r['warehouse_id']}={$r['balance_after']}",
+                $chronological['items'],
+            ));
+            $balances = array_map(static fn (string $key): string => substr($key, strpos($key, '=') + 1), $expected);
+
+            $newest = [];
+            for ($offset = 0; $offset <= count($expected); $offset += 3) {
+                $page = $this->callJson(StockItemAction::class, 'movements', $supplierId, $filter + ['order' => 'desc', 'limit' => '3', 'offset' => (string) $offset], $args);
+                foreach ($page['items'] as $r) {
+                    $newest[] = "{$r['line_id']}/{$r['warehouse_id']}={$r['balance_after']}";
+                }
+                self::assertSame($balances[$offset + count($page['items'])] ?? '0.000', $page['opening_balance'], "{$label}, offset {$offset}");
+            }
+            self::assertSame($expected, $newest, $label);
+        }
+    }
+
     public function testLedgerVendorNameFallsBackToPersonName(): void
     {
         $supplierId = $this->createSupplier();
@@ -805,6 +851,16 @@ final class StockSalesTraceabilityTest extends StockTestCase
     }
 
     // ── pomocníci ────────────────────────────────────────────────────────────
+
+    private function postedMovement(int $supplierId, string $type, int $warehouseId, int $itemId, string $qty, string $date, ?int $toWarehouseId = null): void
+    {
+        $draft = $this->documents->create($supplierId, array_filter([
+            'doc_type' => $type, 'origin' => 'manual', 'warehouse_id' => $warehouseId, 'warehouse_to_id' => $toWarehouseId,
+            'doc_date' => $date, 'description' => 'Pohyb karty',
+            'lines' => [['stock_item_id' => $itemId, 'qty' => $qty]],
+        ], static fn ($v): bool => $v !== null), $this->userId);
+        $this->documents->post($supplierId, (int) $draft['id'], $this->userId);
+    }
 
     private function serialItem(int $supplierId, string $sku): int
     {
