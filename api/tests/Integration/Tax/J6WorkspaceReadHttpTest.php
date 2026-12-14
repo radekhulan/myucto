@@ -720,6 +720,27 @@ final class J6WorkspaceReadHttpTest extends TestCase
     }
 
     /**
+     * Zastaralý koncept odmítne nabídka přijetí, i když řádek editoru zůstal se stejným datem a zápisem (změněná částka
+     * řádku). Kandidáty by jinak spočítala ze staré částky snímku, zatímco strážce čte dnešní deník.
+     */
+    public function testReceiptOfferRejectsStaleDraftEvenWhenTheRowKeyIsUnchanged(): void
+    {
+        $this->entry('2026-02-02', [['221', 'debit', false], ['911', 'credit', false]], 'manual', null, 'SYN-FOND-S', 'Syntetický dar na fond');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        [, $source] = $this->http('GET', $path . '/source');
+        $receipt = array_values(array_filter($source['rows'], static fn (array $row): bool => $row['kind'] === 'receipt'))[0];
+        [$status, $body] = $this->http('GET', $path . '/receipt-candidates', query: ['source_id' => $receipt['id']]);
+        self::assertSame(422, $status, 'Aktuální koncept: pravidla řádku, ne zastarání. ' . json_encode($body));
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount*2 WHERE supplier_id=? AND entry_id=?')
+            ->execute([$this->supplier, $receipt['entry_id']]);
+        [$status, $body] = $this->http('GET', $path . '/receipt-candidates', query: ['source_id' => $receipt['id']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $preview['error']['code'] ?? null]);
+    }
+
+    /**
      * Filtr jednoho řádku, jehož klíč podle dnešního deníku míří do chunku, který ho nenese: chunk přečtený podle rozsahu
      * se při průchodu snímkem nečte podruhé a počítá se do rozpočtu chunků na volání.
      */

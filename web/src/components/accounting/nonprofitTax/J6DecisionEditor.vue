@@ -340,17 +340,23 @@ function fieldValue(key: string): string {
  * ne při změně programem. Chyba u pole zmizí, až uživatel hodnotu tohoto pole změní; otevření editoru ji neskryje.
  */
 const serverFieldValue = ref<string | null>(null)
+/** Uživatel pole s chybou serveru změnil: chyba zůstane skrytá i po návratu hodnoty, až do nové chyby nebo řádku. */
+const serverFieldDismissed = ref(false)
 async function captureServerField() {
   await nextTick()
+  serverFieldDismissed.value = false
   serverFieldValue.value = serverFieldKey.value ? fieldValue(serverFieldKey.value) : null
 }
 watch([() => props.error, () => props.errorField, () => props.target, serverFieldKey], () => { void captureServerField() }, { immediate: true })
+// Pole s chybou existuje až s druhem řádku (dočtený řádek): jeho hodnotu zachytí změna `serverFieldKey` po předvyplnění.
+watch(() => serverFieldKey.value ? fieldValue(serverFieldKey.value) : null, value => {
+  if (serverFieldValue.value !== null && value !== serverFieldValue.value) serverFieldDismissed.value = true
+})
 /** Chyba serveru zobrazená u pole (jinak v obecném boxu, nebo už opravená úpravou pole). */
-const serverFieldShown = computed(() => !!serverFieldKey.value && serverFieldValue.value !== null)
+const serverFieldShown = computed(() => !!serverFieldKey.value && serverFieldValue.value !== null && !serverFieldDismissed.value)
 /** Hláška u pole: vlastní kontrola editoru, jinak chyba serveru přiřazená k poli, dokud uživatel pole nezmění. */
 function problem(key: string): string {
-  return problems.value[key]
-    || (serverFieldShown.value && serverFieldKey.value === key && fieldValue(key) === serverFieldValue.value ? props.error : '')
+  return problems.value[key] || (serverFieldShown.value && serverFieldKey.value === key ? props.error : '')
 }
 
 function save() {

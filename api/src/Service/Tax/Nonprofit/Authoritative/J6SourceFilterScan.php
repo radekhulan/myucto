@@ -158,10 +158,8 @@ final readonly class J6SourceFilterScan
     /**
      * Řádky podkladu podle řádků deníku: z každého chunku, jehož rozsah kurzorů řádek obsahuje, jeden ověřený průchod.
      * Klíč řádku (datum, zápis) se bere z dnešního deníku. Řádek, který snímek nese, ale deník ho už nemá nebo má jinak
-     * (smazaný nebo odúčtovaný zápis, změněné datum či zápis), ve výsledku chybí: buď se v chunku podle rozsahu neobjeví,
-     * nebo se objeví s jiným datem či zápisem, než má dnešní deník (nový klíč padl do rozsahu téhož chunku). Snímek se dál
-     * neprochází. Takový řádek znamená zastaralý koncept, rozhodne o tom volající otiskem podkladů
-     * ({@see J6DraftElectionRows::rowsByLine()}), takže výsledek nezávisí na velikosti snímku ani na tom, kam řádek posunul.
+     * (smazaný nebo odúčtovaný zápis, změněné datum či zápis), se najít nemusí; snímek se dál neprochází. Volající proto
+     * hledá jen ve snímku, který odpovídá dnešnímu deníku ({@see J6DraftSourceStaleness::assertCurrent()}).
      *
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $chunk
      *        čtení chunků podle rozsahu (volající si je smí pamatovat)
@@ -170,17 +168,12 @@ final readonly class J6SourceFilterScan
      */
     public function rowsByLine(callable $chunk, int $supplierId, int $manifestId, array $lineIds): array
     {
-        if ($lineIds === []) return [];
-        $journal = [];
-        foreach ($this->journalLines($supplierId, $lineIds) as $line) $journal[(int) $line['id']] = [(string) $line['entry_date'], (int) $line['entry_id']];
+        $wanted = array_fill_keys($lineIds, true);
         $out = [];
-        foreach ($this->chunkOrdinals($supplierId, $manifestId, $lineIds, $journal) as $ordinal => $_) {
+        foreach ($this->chunkOrdinals($supplierId, $manifestId, $lineIds) as $ordinal => $_) {
             $page = $chunk($ordinal - 1);
             foreach ($page['rows'] as $row) {
-                $line = (int) $row['line_id'];
-                if (isset($journal[$line]) && !isset($out[$line]) && $journal[$line] === [(string) ($row['date'] ?? ''), (int) ($row['entry_id'] ?? 0)]) {
-                    $out[$line] = ['row' => $row, 'findings' => []];
-                }
+                if (isset($wanted[$row['line_id']]) && !isset($out[$row['line_id']])) $out[$row['line_id']] = ['row' => $row, 'findings' => []];
             }
             foreach ($page['findings'] as $finding) {
                 $line = $finding['line_id'] ?? null;
@@ -196,18 +189,13 @@ final readonly class J6SourceFilterScan
      * Řádky deníku po primárním klíči (po dávkách {@see J6InBatch}) a jeden dotaz na kurzory chunků manifestu bez obsahu (index (firma, manifest, pořadí)).
      *
      * @param list<int> $lineIds
-     * @param ?array<int,array{0:string,1:int}> $journal datum a zápis řádků z dnešního deníku, už načtené volajícím
      * @return array<int,true>
      */
-    private function chunkOrdinals(int $supplierId, int $manifestId, array $lineIds, ?array $journal = null): array
+    private function chunkOrdinals(int $supplierId, int $manifestId, array $lineIds): array
     {
         if ($lineIds === []) return [];
-        if ($journal === null) {
-            $journal = [];
-            foreach ($this->journalLines($supplierId, $lineIds) as $line) $journal[(int) $line['id']] = [(string) $line['entry_date'], (int) $line['entry_id']];
-        }
-        $keys = [];
-        foreach ($journal as $id => [$date, $entry]) $keys[] = [$date, $entry, $id];
+        $keys = array_map(static fn (array $row): array => [(string) $row['entry_date'], (int) $row['entry_id'], (int) $row['id']],
+            $this->journalLines($supplierId, $lineIds));
         if ($keys === []) return [];
         $stmt = $this->db->pdo()->prepare('SELECT mc.ordinal, c.first_cursor_json, c.last_cursor_json FROM nonprofit_tax_snapshot_manifest_chunks mc
             JOIN nonprofit_tax_snapshot_chunks c ON c.supplier_id=mc.supplier_id AND c.id=mc.chunk_id

@@ -10,8 +10,8 @@ use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 
 /**
  * Zastarání podkladů konceptu: otisk aktuálních podkladů období se liší od otisku snímku konceptu. Jedno pravidlo pro
- * příznak při načtení konceptu (J6NonprofitTaxAction) i pro nabídku přijetí (J6ReceiptCandidates), která řádek snímku
- * podle dnešního deníku nenajde; náhled a potvrzení ověřují totéž průchodem podkladů (J6DraftAvailability::staleSources).
+ * příznak při načtení konceptu (J6NonprofitTaxAction) i pro nabídku přijetí (J6ReceiptCandidates); náhled a potvrzení
+ * ověřují totéž průchodem podkladů (J6DraftAvailability::staleSources).
  */
 final readonly class J6DraftSourceStaleness
 {
@@ -29,12 +29,31 @@ final readonly class J6DraftSourceStaleness
     {
         if (!is_int($draft['source_manifest_id'] ?? null)) return null;
         try {
-            $rules = $this->revisionRules->capturedRules($draft);
-            $current = ($rules === J6SourceRules::LATEST ? $hint : null)
-                ?? $this->current->fingerprint((int) $draft['supplier_id'], (int) $draft['period_id'], rules: $rules)->inputHash;
+            return $this->differs($draft, $hint);
         } catch (NonprofitTaxAssessmentException) {
             return null;
         }
+    }
+
+    /**
+     * Čtení nad snímkem konceptu, které musí odpovídat dnešnímu deníku (nabídka přijetí počítá kandidáty z řádků snímku,
+     * strážce z deníku): zastaralý koncept odmítne 409 `nonprofit_tax_draft_source_stale` jako náhled a potvrzení, chybu
+     * pravidel či původu podkladů nechá projít (uživatel dostane skutečný důvod, ne „řádek v konceptu není“). Jeden otisk
+     * podkladů období na požadavek, stejná cena jako náhled; nápovědu z přehledu období nepřijímá, mohla by být starší.
+     *
+     * @param array<string,mixed> $draft
+     */
+    public function assertCurrent(array $draft): void
+    {
+        if ($this->differs($draft, null)) throw J6DraftAvailability::staleSources();
+    }
+
+    /** @param array<string,mixed> $draft */
+    private function differs(array $draft, ?string $hint): bool
+    {
+        $rules = $this->revisionRules->capturedRules($draft);
+        $current = ($rules === J6SourceRules::LATEST ? $hint : null)
+            ?? $this->current->fingerprint((int) $draft['supplier_id'], (int) $draft['period_id'], rules: $rules)->inputHash;
         return !hash_equals((string) $draft['source_input_hash'], $current);
     }
 }

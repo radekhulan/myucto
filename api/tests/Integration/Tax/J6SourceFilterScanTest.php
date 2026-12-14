@@ -6,12 +6,8 @@ namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftElectionRows;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
-use MyInvoice\Service\Tax\Nonprofit\GiftElectionReadMemo;
-use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -185,44 +181,6 @@ final class J6SourceFilterScanTest extends TestCase
             'Hledání 2500 řádků deníku jsou tři dávky.');
         $this->expectException(\InvalidArgumentException::class);
         new J6SourceFilterScan($this->db, inBatch: 1001);
-    }
-
-    /**
-     * Nabídka přijetí (J6DraftElectionRows) hledá řádky snímku jen v chunkách podle rozsahu dnešního deníku. Řádek, který
-     * se tak nenajde, rozhodne otisk podkladů: zastaralý koncept = 409 `nonprofit_tax_draft_source_stale` u malého
-     * i velkého snímku (výsledek nezávisí na počtu chunků), aktuální koncept = řádek ve snímku není. Snímek se neprochází
-     * a otisk se zjišťuje nejvýš jednou za požadavek, jen když řádek chybí.
-     */
-    public function testMissingRowOfReceiptOfferDependsOnStalenessNotOnSnapshotSize(): void
-    {
-        $scan = new J6SourceFilterScan($this->db, 2);
-        $context = new J6DraftContext(self::NO_SUPPLIER, 1, 1, 1, 1, str_repeat('a', 64));
-        $posture = ['profile' => 'narrow_vpp', 'manual' => false, 'asserted' => 'narrow_vpp'];
-        $offer = function (int $chunkCount, ?bool $stale, array $lines) use ($scan, $context, $posture): array {
-            $reads = $probes = 0;
-            $chunks = $this->chunks($chunkCount, 3, []);
-            $reader = function (int $after) use ($chunks, &$reads): array { ++$reads; return ($this->reader($chunks))($after); };
-            $probe = function () use ($stale, &$probes): ?bool { ++$probes; return $stale; };
-            $memo = new GiftElectionReadMemo();
-            try {
-                $found = $memo->run(function () use ($memo, $scan, $context, $posture, $reader, $probe, $lines): array {
-                    $rows = new J6DraftElectionRows($this->db, $scan, $memo, $context, 0, $reader, $posture, 0, $probe);
-                    $rows->rowsByLine($lines);
-                    return $rows->rowsByLine($lines);
-                });
-                return [array_keys($found), $reads, $probes, null];
-            } catch (NonprofitTaxAssessmentException $error) {
-                return [null, $reads, $probes, [$error->httpStatus, $error->errorCode]];
-            }
-        };
-        // Deník (NO_SUPPLIER) žádný řádek nemá: podle rozsahu se nenajde nic, žádný chunk se nečte.
-        foreach ([2, 5, 50] as $chunkCount) {
-            self::assertSame([null, 0, 1, [409, 'nonprofit_tax_draft_source_stale']], $offer($chunkCount, true, [5]),
-                'Zastaralý koncept, snímek o ' . $chunkCount . ' chuncích.');
-            self::assertSame([[], 0, 1, null], $offer($chunkCount, false, [5]), 'Aktuální koncept: řádek ve snímku není.');
-        }
-        self::assertSame([[], 0, 1, null], $offer(5, null, [5]), 'Nezjištěné zastarání (chyba pravidel ohlásí náhled) 409 nedává.');
-        self::assertSame([[], 0, 0, null], $offer(5, true, []), 'Bez hledaných řádků se otisk nezjišťuje.');
     }
 
     /** Účet vybírá i své analytiky (rodinu dosadí průchod); bez rodiny jen přesné id. */

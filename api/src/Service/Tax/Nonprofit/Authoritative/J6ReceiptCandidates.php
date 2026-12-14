@@ -15,8 +15,8 @@ use PDO;
  * Výběr řádku přijetí na fond (`facts.receipt.line_id`) v editoru rozhodnutí konceptu J6: zúčtování z fondu
  * a úbytek fondu. Které řádky deníku server přijme, rozhoduje strážce volby daru
  * ({@see NonprofitGiftElectionGuard::receiptCandidates()}) kontrolami potvrzení. Tady se najde řádek podkladu
- * ve snímku konceptu (bez průchodu snímkem, {@see J6DraftElectionRows::rowsByLine()}; řádek, který deník od snímku změnil,
- * znamená zastaralý koncept a 409 jako u náhledu), řádky konceptu téhož přijetí
+ * ve snímku konceptu (bez průchodu snímkem, {@see J6DraftElectionRows::rowsByLine()}; zastaralý koncept odmítne předem
+ * jako náhled, {@see J6DraftSourceStaleness::assertCurrent()}), řádky konceptu téhož přijetí
  * (jeho rozhodnutí a ostatní čerpání, zařazené pravidly výpočtu) a kandidáti se doplní o údaje řádku, zápisu a období.
  */
 final readonly class J6ReceiptCandidates
@@ -55,13 +55,16 @@ final readonly class J6ReceiptCandidates
         if (!is_int($manifest) || $manifest <= 0) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_source_not_captured', 'Koncept nemá neměnný stránkovaný zdroj.', 409);
         }
+        // Kandidáti se počítají z řádků snímku, strážce čte dnešní deník: zastaralý koncept (jakákoli změna podkladů období,
+        // i se stejným datem a zápisem řádku) odmítne nabídka stejně jako náhled. Řádek, který pak podle rozsahu chybí, ve
+        // snímku není.
+        $this->staleness->assertCurrent($draft);
         $header = is_array($draft['header'] ?? null) ? $draft['header'] : [];
         // Řádky konceptu a chunky snímku jednou za požadavek, i když strážce chce řádky konceptu po dávkách kandidátů.
         $memo = new GiftElectionReadMemo();
-        $page = $memo->run(function () use ($memo, $context, $draft, $manifest, $line, $header, $decision, $after, $limit): array {
+        $page = $memo->run(function () use ($memo, $context, $manifest, $line, $header, $decision, $after, $limit): array {
             $rows = new J6DraftElectionRows($this->db, $this->scan, $memo, $context, $manifest,
-                fn (int $ordinal): array => $this->queries->sourcePage($context, $ordinal), J6DraftRestorePlanner::posture($header), $line,
-                fn (): ?bool => $this->staleness->stale($draft));
+                fn (int $ordinal): array => $this->queries->sourcePage($context, $ordinal), J6DraftRestorePlanner::posture($header), $line);
             $source = $rows->rowsByLine([$line])[$line]['row']
                 ?? throw new NonprofitTaxAssessmentException('nonprofit_tax_source_not_found', 'Řádek podkladu v konceptu není.', 404);
             // Postavení jako při potvrzení (u ruční metody `documented`), ne doložený druh organizace.

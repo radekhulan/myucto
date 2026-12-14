@@ -96,6 +96,10 @@ describe('J6DecisionEditor', () => {
     await field(wrapper, 'fact-claim_exemption').setValue('true')
     expect(field(wrapper, 'fact-claim_exemption').attributes('aria-invalid')).toBeUndefined()
     expect(wrapper.text()).not.toContain('Synthetic preview error')
+    // Návrat na původní hodnotu starou chybu neobnoví (formulář se mezitím změnil).
+    await field(wrapper, 'fact-claim_exemption').setValue('')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Synthetic preview error')
   })
 
   it('offers the server titles as a choice instead of a free code field', async () => {
@@ -831,6 +835,17 @@ describe('J6DecisionEditor row outside the loaded source page', () => {
     await flushPromises()
     expect(mocks.patchDecisions).not.toHaveBeenCalled()
     expect(note(wrapper, 'decision-deductible')).toBe('nonprofitTaxJ6.deductibleRange')
+  })
+
+  it('keeps a server error at the receipt after the decision row is loaded and its fund module receipt preset', async () => {
+    // Editor otevřený ze seznamu rozhodnutí (řádek mimo stránku): předvyplnění řádku přijetí po dočtení není úprava uživatele.
+    mocks.draftSource.mockResolvedValue(page([capitalRelease()]))
+    mocks.receiptCandidates.mockResolvedValue({ rows: [], after: null })
+    const wrapper = renderKind('fund_release', null, { title: 'gift', evidence: 'Synthetic release', facts: { claim_exemption: false } },
+      { error: 'Synthetic receipt error', errorField: { field: 'facts.receipt.line_id', source_id: 'line:1' } }, 'line:1')
+    await flushPromises()
+    expect((receiptSelect(wrapper).props() as Record<string, unknown>)['modelValue']).toBe('40')
+    expect(wrapper.text()).toContain('Synthetic receipt error')
   })
 
   it('tells the decision row is missing from the draft source', async () => {

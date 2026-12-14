@@ -23,7 +23,6 @@ final class J6DraftElectionRows
      * @param callable(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} $readChunk
      *        ověřené čtení stránky snímku konceptu za pořadím chunku
      * @param array{profile:string, manual:bool, asserted:string} $posture postavení konceptu (J6DraftRestorePlanner::posture)
-     * @param ?callable():?bool $stale zastarání podkladů konceptu ({@see J6DraftSourceStaleness::stale()}); null = nezjišťovat
      */
     public function __construct(
         private readonly Connection $db,
@@ -34,7 +33,6 @@ final class J6DraftElectionRows
         private readonly mixed $readChunk,
         private readonly array $posture,
         private readonly int $exclude,
-        private readonly mixed $stale = null,
     ) {}
 
     /** Stránka snímku za pořadím chunku, v rámci požadavku přečtená jednou. */
@@ -44,25 +42,18 @@ final class J6DraftElectionRows
     }
 
     /**
-     * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine, jen chunky podle rozsahu) zapamatované pro
-     * požadavek (nalezené i nenalezené id). Hledané řádky jsou řádky snímku konceptu (řádek editoru, řádky s rozhodnutím).
-     * Nenajde-li se některý podle dnešního deníku, deník ho od snímku změnil nebo smazal, nebo ve snímku není: o tom
-     * rozhodne jednou za požadavek otisk podkladů. Zastaralý koncept skončí 409 `nonprofit_tax_draft_source_stale` (jako
-     * náhled a potvrzení, náprava je obnova konceptu), jinak řádek ve snímku není a ve výsledku chybí. Snímek se neprochází,
-     * výsledek tak nezávisí na jeho velikosti.
+     * Řádky podkladu podle řádků deníku (J6SourceFilterScan::rowsByLine, jen chunky podle rozsahu a shodný klíč s dnešním
+     * deníkem) zapamatované pro požadavek (nalezené i nenalezené id). Volající předem ověřil, že koncept není zastaralý
+     * ({@see J6DraftSourceStaleness::assertCurrent()}): snímek pak odpovídá deníku a řádek, který se nenajde, ve snímku
+     * není. Snímek se neprochází.
      *
      * @param list<int> $lines
      * @return array<int,array{row:array<string,mixed>, findings:list<array<string,mixed>>}>
      */
     public function rowsByLine(array $lines): array
     {
-        $found = $this->memo->byId('source_row', $lines,
+        return $this->memo->byId('source_row', $lines,
             fn (array $missing): array => $this->scan->rowsByLine($this->chunk(...), $this->context->supplierId, $this->manifest, $missing));
-        if (count($found) < count(array_unique($lines)) && $this->stale !== null
-            && $this->memo->once('source_stale', fn (): ?bool => ($this->stale)()) === true) {
-            throw J6DraftAvailability::staleSources();
-        }
-        return $found;
     }
 
     /**
