@@ -1000,8 +1000,11 @@ protože transport ho už přijal a opakování by mohlo vytvořit duplicitu u p
 Při ručním odeslání faktury z webu včetně zkušebního odeslání lze použít osobní adresu.
 Správce instalace v **Odesílacích profilech** založí pro danou firmu aktivní profil,
 nastaví adresu odesílatele shodnou s přihlašovacím e-mailem a zapne volbu **Při ručním odesílání faktur
-použít tento profil…**. Takový profil nemůže být současně výchozí. Ověřte, že SMTP server
-smí z adresy odesílat. Aktivní odesílací profil značky určený dokladem má přednost.
+použít tento profil…**. Takový profil nemůže být současně výchozí. Výchozí profil firmy na osobní
+přepnout nejde, protože z něj odcházejí upomínky a automatické e-maily: nejdřív otevřete jiný profil,
+zaškrtněte u něj **Výchozí profil** a uložte, teprve potom zapněte osobní odesílání. Osobní adresu
+použije jen uživatel, který je členem dané firmy. Ověřte, že SMTP server smí z adresy odesílat.
+Aktivní odesílací profil značky určený dokladem má přednost.
 
 Pokud osobnímu nastavení neodpovídá právě jeden profil, použije se běžný firemní odesílatel.
 Stejná firemní pravidla nadále platí pro automatické zprávy a volání přes API token.

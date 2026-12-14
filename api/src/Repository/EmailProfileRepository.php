@@ -268,6 +268,8 @@ final class EmailProfileRepository
 
     /**
      * Jediný správcem povolený profil firmy pro adresu přihlášeného uživatele.
+     * Pojistka navíc: uživatel musí být členem firmy (user_suppliers), jinak se použije
+     * běžný firemní odesílatel.
      *
      * @return array<string,mixed>|null
      */
@@ -277,6 +279,7 @@ final class EmailProfileRepository
             'SELECT ep.*, sp.name AS signing_profile_name, sp.code AS signing_profile_code
                FROM email_profiles ep
                JOIN users u ON u.id = ? AND u.is_active = 1
+               JOIN user_suppliers us ON us.user_id = u.id AND us.supplier_id = ep.supplier_id
           LEFT JOIN signing_profiles sp ON sp.id = ep.signing_profile_id
               WHERE ep.supplier_id = ? AND ep.deleted_at IS NULL AND ep.is_active = 1
                 AND ep.invoice_sender_by_login = 1
@@ -747,6 +750,11 @@ final class EmailProfileRepository
         $isActive = (bool) ($data['is_active'] ?? true);
         $byLogin = filter_var($data['invoice_sender_by_login'] ?? false, FILTER_VALIDATE_BOOL);
         $isDefault = (bool) ($data['is_default'] ?? (!$byLogin && !$updating && $isActive && !$this->hasAnyActiveProfile($supplierId)));
+        // Výchozí profil nese upomínky a automatické e-maily firmy. Kdyby se přepnul na osobní,
+        // firma by zůstala bez výchozího profilu a pošta by tiše přešla na globální SMTP.
+        if ($byLogin && $updating && !empty($current['is_default'])) {
+            throw new \InvalidArgumentException('Profil je výchozí pro celou firmu. Nejdřív nastavte jako výchozí jiný profil, potom u tohoto zapněte odesílání faktur podle přihlášení.');
+        }
         if ($byLogin && $isDefault) {
             throw new \InvalidArgumentException('Osobní profil pro odesílání faktur nemůže být výchozí pro celou firmu.');
         }

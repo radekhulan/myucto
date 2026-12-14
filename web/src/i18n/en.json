@@ -32651,6 +32651,7 @@
     "email_profile_invoice_sender": "Use this profile for manually sent invoices when the sender address matches the signed-in user’s email.",
     "email_profile_default_badge": "Default",
     "email_profile_invoice_sender_badge": "By login",
+    "email_profile_invoice_sender_default_blocked": "This profile is the company default and sends reminders and automatic emails. To send by login, first make another profile the default (open it via Edit and tick Default profile).",
     "email_profile_status": "Status",
     "branding_page_title": "Branding",
     "pdf_appearance_title": "Document PDF appearance",

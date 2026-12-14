@@ -32651,6 +32651,7 @@
     "email_profile_invoice_sender": "Při ručním odesílání faktur použít tento profil, pokud se adresa odesílatele shoduje s přihlašovacím e-mailem.",
     "email_profile_default_badge": "Výchozí",
     "email_profile_invoice_sender_badge": "Podle přihlášení",
+    "email_profile_invoice_sender_default_blocked": "Tento profil je výchozí pro celou firmu a odcházejí z něj upomínky a automatické e-maily. Odesílání podle přihlášení zapnete, až jako výchozí nastavíte jiný profil (otevřete ho přes Upravit a zaškrtněte Výchozí profil).",
     "email_profile_status": "Stav",
     "branding_page_title": "Branding",
     "pdf_appearance_title": "Vzhled PDF dokladů",

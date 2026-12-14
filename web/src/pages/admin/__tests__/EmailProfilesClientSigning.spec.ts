@@ -29,6 +29,22 @@ describe('client e-mail signing selection', () => {
     expect(m.createEmailProfile).toHaveBeenCalledWith(expect.objectContaining({ invoice_sender_by_login: true, is_default: false }), false)
     wrapper.unmount()
   })
+  it('does not let the company default switch to login matching and explains what to do', async () => {
+    m.listSigningProfiles.mockResolvedValue([])
+    const base = { name: 'Firma', code: 'firma', from_email: 'firma@example.invalid', transport_type: 'global', is_active: true, invoice_sender_by_login: false }
+    m.listEmailProfiles.mockResolvedValueOnce([{ ...base, id: 1, is_default: true }, { ...base, id: 2, code: 'druhy', is_default: false }])
+    const wrapper = mount(EmailProfiles)
+    await flushPromises()
+    const edit = (index: number) => wrapper.findAll('button').filter(b => b.text() === 'common.edit')[index]!.trigger('click')
+    const sender = () => wrapper.findAll('label').find(l => l.text().startsWith('settings.email_profile_invoice_sender'))!.get('input')
+    await edit(0)
+    expect(sender().element.disabled).toBe(true)
+    expect(wrapper.get('[data-test="invoice-sender-default-blocked"]').text()).toBe('settings.email_profile_invoice_sender_default_blocked')
+    await edit(1)
+    expect(sender().element.disabled).toBe(false)
+    expect(wrapper.find('[data-test="invoice-sender-default-blocked"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
   it('loads email profiles independently when signing management is not granted', async () => {
     m.canSigning = false
     const wrapper = mount(EmailProfiles, { props: { clientScoped: true } })
