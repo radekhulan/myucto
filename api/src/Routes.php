@@ -513,6 +513,7 @@ final class Routes
             $g->delete('/oidc/identities/{id:[0-9]+}',    [\MyInvoice\Action\Auth\OidcAction::class, 'unlink']);
             $g->post('/logout',          LogoutAction::class);
             $g->get ('/me',              MeAction::class);
+            $g->get ('/myeet/checkout',  [\MyInvoice\Action\Auth\MyeetCheckoutOidcAction::class, 'account']);
             $g->post('/myeet/renew',     \MyInvoice\Action\Auth\MyeetRenewalAction::class);
             $g->get ('/api-me',          ApiMeAction::class);  // connection-test pro bearer i session
             $g->post('/change-password', ChangePasswordAction::class);

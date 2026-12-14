@@ -92,10 +92,12 @@
   },
   "myeet_subscription": {
     "heading": "MyEET subscription",
+    "returning_to_checkout": "Returning to your MyEET order…",
     "title": "A company subscription has expired",
     "owner_message": "Renew your subscription on MyÚčto.cz. The company and its existing data will reappear once payment is confirmed.",
     "member_message": "Ask the person who pays for the company subscription to renew it.",
     "renew": "Renew subscription",
+    "renew_company": "Renew subscription: {name} (ID {ic})",
     "opening_payment": "Opening payment…",
     "renew_failed": "The payment page could not be opened. Try again.",
     "check": "Check access",

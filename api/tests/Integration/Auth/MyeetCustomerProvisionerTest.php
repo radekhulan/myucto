@@ -29,7 +29,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 
 /**
- * Založení zákazníka MyEET po zaplacení: 1 uživatel = 1 firma, role správce firmy,
+ * Založení firmy MyEET po zaplacení: role správce firmy,
  * předběžná licence do první synchronizace a kapacita licence instance.
  *
  * Spustit: vendor/bin/phpunit --filter=MyeetCustomerProvisionerTest
@@ -141,7 +141,7 @@ final class MyeetCustomerProvisionerTest extends TestCase
         $this->setToken(['users' => 100000, 'max_companies' => $this->companies()]);
         $order = $this->order();
 
-        self::assertFalse($this->provisioner->canRegister($order['email'], $order['company']['ico'], null, true));
+        self::assertFalse($this->provisioner->canRegister($order['email'], $order['company']['ico'], null));
     }
 
     public function testFullSeatLimitStopsRegistrationBeforePayment(): void
@@ -149,7 +149,7 @@ final class MyeetCustomerProvisionerTest extends TestCase
         $this->setToken(['users' => (new SeatPolicy($this->db))->countActiveSeats(), 'max_companies' => 100000]);
         $order = $this->order();
 
-        self::assertFalse($this->provisioner->canRegister($order['email'], $order['company']['ico'], null, true));
+        self::assertFalse($this->provisioner->canRegister($order['email'], $order['company']['ico'], null));
     }
 
     public function testConflictReasonNamesTakenCompanyAndExistingAccount(): void
@@ -158,9 +158,38 @@ final class MyeetCustomerProvisionerTest extends TestCase
         $order = $this->order();
         $this->provisioner->provision($order, null, true);
 
-        self::assertSame('company', $this->provisioner->registrationConflict('jiny-' . $order['email'], $order['company']['ico'], null, true));
-        self::assertSame('account', $this->provisioner->registrationConflict($order['email'], $this->order()['company']['ico'], null, true));
-        self::assertNull($this->provisioner->registrationConflict('jiny-' . $order['email'], $this->order()['company']['ico'], null, true));
+        self::assertSame('company', $this->provisioner->registrationConflict('jiny-' . $order['email'], $order['company']['ico'], null));
+        self::assertSame('account', $this->provisioner->registrationConflict($order['email'], $this->order()['company']['ico'], null));
+        self::assertNull($this->provisioner->registrationConflict('jiny-' . $order['email'], $this->order()['company']['ico'], null));
+    }
+
+    public function testSecondCompanyIsAssignedToTheVerifiedAccountWithoutTakingAnotherSeat(): void
+    {
+        $this->setToken(['users' => 100000, 'max_companies' => 100000]);
+        $first = $this->order();
+        $firstActivation = $this->provisioner->provision($first, null, true);
+        self::assertNotNull($firstActivation);
+        $userId = $firstActivation['user_id'];
+        $seatCount = (new SeatPolicy($this->db))->countActiveSeats();
+        $this->setToken(['users' => $seatCount, 'max_companies' => 100000]);
+
+        $second = $this->order();
+        $second['email'] = $first['email'];
+        self::assertSame('account', $this->provisioner->registrationConflict($second['email'], $second['company']['ico'], null, $userId + 1));
+        self::assertNull($this->provisioner->provision($second, null, true));
+        self::assertTrue($this->provisioner->canRegister($second['email'], $second['company']['ico'], null, $userId));
+
+        $secondActivation = $this->provisioner->provision($second, null, true, $userId);
+        self::assertNotNull($secondActivation);
+        self::assertSame($userId, $secondActivation['user_id']);
+        self::assertNotSame($firstActivation['supplier_id'], $secondActivation['supplier_id']);
+        self::assertSame($seatCount, (new SeatPolicy($this->db))->countActiveSeats());
+        self::assertSame($secondActivation['supplier_id'], (int) $this->provisioner->provision($second, null, true, $userId)['supplier_id']);
+        self::assertSame('company', $this->provisioner->registrationConflict($second['email'], $second['company']['ico'], null, $userId));
+
+        $memberships = $this->db->pdo()->prepare('SELECT supplier_id FROM user_suppliers WHERE user_id = ? ORDER BY supplier_id');
+        $memberships->execute([$userId]);
+        self::assertSame([$firstActivation['supplier_id'], $secondActivation['supplier_id']], array_map('intval', $memberships->fetchAll(\PDO::FETCH_COLUMN)));
     }
 
     public function testFreeCapacityAllowsRegistration(): void
@@ -168,7 +197,7 @@ final class MyeetCustomerProvisionerTest extends TestCase
         $this->setToken(['users' => 100000, 'max_companies' => 100000]);
         $order = $this->order();
 
-        self::assertTrue($this->provisioner->canRegister($order['email'], $order['company']['ico'], null, true));
+        self::assertTrue($this->provisioner->canRegister($order['email'], $order['company']['ico'], null));
     }
 
     public function testCompanyLimitReachedAfterPaymentCreatesNothing(): void

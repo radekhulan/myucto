@@ -15,6 +15,10 @@
 /** Cíle, které samy vedou k přihlášení. Návrat na ně je smyčka. */
 const LOOPING_PATHS = ['/login', '/setup', '/setup-mfa', '/setup-totp']
 
+export function isMyeetCheckoutReturn(value: unknown): value is string {
+  return typeof value === 'string' && value.startsWith('/myeet/checkout?')
+}
+
 /**
  * Vrátí `candidate`, jen když je to bezpečná vlastní cesta v aplikaci.
  * Jinak `fallback`.

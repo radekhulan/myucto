@@ -14,20 +14,21 @@ const props = defineProps<{ compact?: boolean }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const suppliers = useSupplierStore()
-// Ochranná lhůta jen pro čtení u aktuální firmy; zablokovaná firma má přednost.
-const readonlyUntil = computed(() => auth.myeetCompanyBlocked ? null : suppliers.currentSupplier?.myeet_readonly_until ?? null)
+const readonlyUntil = computed(() => props.compact ? suppliers.currentSupplier?.myeet_readonly_until ?? null : null)
 const readonlyDate = computed(() => readonlyUntil.value ? formatDate(new Date(readonlyUntil.value * 1000).toISOString()) : '')
-const pending = ref<'renew' | 'check' | null>(null)
+const renewalCompanies = computed(() => auth.myeetRenewalCompanies.filter(company => !props.compact
+  || (readonlyUntil.value ? company.id === suppliers.currentSupplier?.id : company.expired)))
+const pending = ref<number | 'check' | null>(null)
 const error = ref<'renew' | 'check' | null>(null)
 const stillBlocked = ref(false)
 
-async function renew() {
-  if (pending.value || !auth.myeetRenewalAvailable) return
-  pending.value = 'renew'
+async function renew(companyId: number) {
+  if (pending.value !== null || !renewalCompanies.value.some(company => company.id === companyId)) return
+  pending.value = companyId
   error.value = null
   stillBlocked.value = false
   try {
-    const url = new URL(await authApi.renewMyeetSubscription())
+    const url = new URL(await authApi.renewMyeetSubscription(companyId))
     if (url.protocol !== 'https:' || url.pathname !== '/akce' || !/^\?t=[a-f0-9]{48}$/.test(url.search)
         || url.username || url.password || url.hash) {
       throw new Error('Invalid renewal destination.')
@@ -47,7 +48,7 @@ async function checkAccess() {
   try {
     if (!await auth.refresh()) {
       error.value = 'check'
-    } else if (auth.myeetCompanyBlocked) {
+    } else if (auth.myeetCompanyBlocked && !suppliers.hasSupplier) {
       stillBlocked.value = true
     } else {
       navigateFullPage('/', 'replace')
@@ -75,14 +76,17 @@ onUnmounted(() => window.removeEventListener('pageshow', resumeAfterNavigation))
         <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.lock" /></svg>
         <span v-if="readonlyUntil" data-myeet-subscription="readonly">
           {{ t('myeet_subscription.readonly_title', { date: readonlyDate }) }}
-          {{ auth.myeetRenewalAvailable ? t('myeet_subscription.readonly_owner_message') : t('myeet_subscription.readonly_member_message') }}
+          {{ renewalCompanies.length > 0 ? t('myeet_subscription.readonly_owner_message') : t('myeet_subscription.readonly_member_message') }}
         </span>
         <template v-else>{{ t('myeet_subscription.title') }}</template>
       </p>
-      <button v-if="auth.myeetRenewalAvailable" type="button" :class="btnOutlineSm('warning')" :disabled="pending !== null" @click="renew">
+      <button v-for="company in renewalCompanies" :key="company.id" type="button" :class="btnOutlineSm('warning')" :disabled="pending !== null" @click="renew(company.id)">
         <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
-        {{ pending === 'renew' ? t('myeet_subscription.opening_payment') : t('myeet_subscription.renew') }}
+        {{ pending === company.id ? t('myeet_subscription.opening_payment') : t('myeet_subscription.renew_company', { name: company.name, ic: company.ic }) }}
       </button>
+      <RouterLink v-if="readonlyUntil && auth.myeetCompanyBlocked" :to="{ name: 'profile-subscription' }" :class="btnOutlineSm('warning')">
+        {{ t('myeet_subscription.heading') }}
+      </RouterLink>
     </div>
     <p v-if="error === 'renew'" class="mt-1 text-danger-700" role="alert">{{ t('myeet_subscription.renew_failed') }}</p>
   </div>
@@ -92,11 +96,11 @@ onUnmounted(() => window.removeEventListener('pageshow', resumeAfterNavigation))
       {{ t('myeet_subscription.heading') }}
     </h1>
     <EmptyState boxed accent="warning" icon="lock" :title="t('myeet_subscription.title')"
-      :message="auth.myeetRenewalAvailable ? t('myeet_subscription.owner_message') : t('myeet_subscription.member_message')">
+      :message="renewalCompanies.length > 0 ? t('myeet_subscription.owner_message') : t('myeet_subscription.member_message')">
       <template #actions>
-        <button v-if="auth.myeetRenewalAvailable" type="button" :class="btnFilled()" :disabled="pending !== null" @click="renew">
+        <button v-for="company in renewalCompanies" :key="company.id" type="button" :class="btnFilled()" :disabled="pending !== null" @click="renew(company.id)">
           <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
-          {{ pending === 'renew' ? t('myeet_subscription.opening_payment') : t('myeet_subscription.renew') }}
+          {{ pending === company.id ? t('myeet_subscription.opening_payment') : t('myeet_subscription.renew_company', { name: company.name, ic: company.ic }) }}
         </button>
         <button type="button" :class="btnOutline()" :disabled="pending !== null" @click="checkAccess">
           <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.cycle" /></svg>

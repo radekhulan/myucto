@@ -92,10 +92,12 @@
   },
   "myeet_subscription": {
     "heading": "Předplatné MyEET",
+    "returning_to_checkout": "Vracím vás k objednávce MyEET…",
     "title": "Platnost předplatného firmy skončila",
     "owner_message": "Obnovte předplatné na MyÚčto.cz. Jakmile se úhrada potvrdí, firma se znovu zobrazí s původními daty.",
     "member_message": "Požádejte o obnovení předplatného osobu, která ho za firmu hradí.",
     "renew": "Obnovit předplatné",
+    "renew_company": "Obnovit předplatné: {name} (IČO {ic})",
     "opening_payment": "Otevírám platbu…",
     "renew_failed": "Platbu se nepodařilo otevřít. Zkuste to znovu.",
     "check": "Zkontrolovat přístup",
