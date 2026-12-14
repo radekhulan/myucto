@@ -39,7 +39,7 @@ import EetCreditNoteRefundDialog from '@/components/eet/EetCreditNoteRefundDialo
 import { eetApi, type EetCreditNoteRefundInfo, type EetInvoiceSummaryItem } from '@/api/eet'
 import { useEetCapabilities } from '@/composables/useEetCapabilities'
 import { stockApi, type StockDocument, type StockFifoLine, type StockSalesReport } from '@/api/stock'
-import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, typeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
+import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, invoiceTypeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
 import { durationTotal, formatDuration, isPreciseUnitPrice, isTimeItem, itemQuantity, workRowTotal } from '@/utils/timeBilling'
 import { invoiceIssuedBy } from '@/pages/invoices/invoiceIssuedBy'
 import { useAuthStore } from '@/stores/auth'
@@ -2617,9 +2617,11 @@ const invoiceActions = computed<ActionItem[]>(() => {
   const markPaidPrimary = !canSendReminder.value
   const groups = documentActionGroups(t)
   const actions: ActionItem[] = [
-    // U konceptu má úprava přednost, u vystaveného dokladu odeslání a tisk.
+    // ── Upravit: vždy první sekundární akce, ať je v hlavičce hned vedle hlavního kroku ──
     { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
       show: isDraft.value && w && !lockedForMe.value, to: `/invoices/${inv.id}/edit` },
+    { key: 'edit-admin', label: t('invoice.edit_admin'), icon: 'edit', tier: 'secondary', variant: 'warning',
+      show: canAdminEdit.value, disabled: b, run: editIssued },
     // ── primary (1 dle stavu) ──
     { key: 'issue', label: t('invoice.issue'), icon: 'check', tier: 'primary', variant: 'primary',
       show: isDraft.value && canIssueDraft.value && canIssue && !lockedForMe.value,
@@ -2634,6 +2636,8 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'eet-accept', label: t('eet.pay.action'), icon: 'checkCircle',
       tier: markPaidPrimary ? 'primary' : 'secondary', group: groups.payments, variant: 'success',
       show: eetPayAvailable.value && !isOpenRefund.value, disabled: b, run: () => { eetAcceptOpen.value = true } },
+    { key: 'eet-qr', label: t('eet.qr.action'), icon: 'qr', tier: 'secondary', group: groups.payments, variant: 'success',
+      show: eetPayAvailable.value && !isOpenRefund.value && (invoice.value?.currency ?? 'CZK') === 'CZK', disabled: b, run: () => { eetQrOpen.value = true } },
     { key: 'refund', label: t('refundPayment.action'), icon: 'upload', tier: 'primary', variant: 'primary',
       show: isOpenRefund.value && inv.payment_method !== 'cash' && auth.canRead('purchase_invoices.payment_orders'),
       disabled: b, run: () => { refundDialogOpen.value = true } },
@@ -2644,12 +2648,6 @@ const invoiceActions = computed<ActionItem[]>(() => {
     // Skupina určuje, kam akce spadne v „…“, když se do hlavičky nevejde.
     { key: 'send', label: t('invoice.send_to_client'), icon: 'send', tier: 'secondary', group: groups.communication, variant: 'primary',
       show: canSendEmail.value && canSend, disabled: b, run: openSendModal },
-    { key: 'print', label: t('invoice.print'), icon: 'printer', tier: 'secondary', group: groups.documents, variant: 'neutral',
-      show: !isDraft.value || inv.items.length > 0, run: printInvoicePdf },
-    { key: 'edit-admin', label: t('invoice.edit_admin'), icon: 'edit', tier: 'secondary', group: groups.documents, variant: 'warning',
-      show: canAdminEdit.value, disabled: b, run: editIssued },
-    { key: 'eet-qr', label: t('eet.qr.action'), icon: 'qr', tier: 'secondary', group: groups.payments, variant: 'success',
-      show: eetPayAvailable.value && !isOpenRefund.value && (invoice.value?.currency ?? 'CZK') === 'CZK', disabled: b, run: () => { eetQrOpen.value = true } },
     { key: 'bank-match', label: t('bank.invoice_match.action'), icon: 'link', tier: 'secondary', group: groups.payments, variant: 'success',
       show: canMatchBankPayment.value, disabled: b, run: openBankMatch },
     { key: 'approval', label: t('invoice.approval.send_request'), icon: 'send', tier: 'secondary', group: groups.communication, variant: 'primary',
@@ -2713,6 +2711,8 @@ const invoiceActions = computed<ActionItem[]>(() => {
     // ── Doklady a export ──
     { key: 'view-pdf', label: t('invoice.view_pdf'), icon: 'eye', tier: 'overflow', group: groups.documents, variant: 'neutral',
       show: !isDraft.value || inv.items.length > 0, run: viewPdf },
+    { key: 'print', label: t('invoice.print'), icon: 'printer', tier: 'overflow', group: groups.documents, variant: 'neutral',
+      show: !isDraft.value || inv.items.length > 0, run: printInvoicePdf },
     { key: 'pdf', label: t('invoice.download_pdf'), icon: 'doc', tier: 'overflow', group: groups.documents, variant: 'neutral',
       show: !isDraft.value || inv.items.length > 0,
       title: invoiceWillBeSigned.value ? (t('invoice.download_pdf_tooltip_signed') as string) : undefined,
@@ -2766,7 +2766,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
   return [...actions, ...messageActions.value]
 })
 useWindowTitle(
-  () => invoice.value ? [typeLabel(invoice.value.invoice_type), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
+  () => invoice.value ? [invoiceTypeLabel(invoice.value.invoice_type, !!invoice.value.is_simplified), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
   () => invoice.value?.client_company_name ?? null,
 )
 useWindowRefresh(async () => {
@@ -2819,8 +2819,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type))">
             {{ statusLabel(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type)) }}
           </span>
-          <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600">
-            {{ typeLabel(invoice.invoice_type) }}
+          <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600" data-test="invoice-type-badge">
+            {{ invoiceTypeLabel(invoice.invoice_type, !!invoice.is_simplified) }}
           </span>
           <PostingBadge v-if="invoice.locked?.journal_entry_id"
             :booked-at="invoice.booked_at" :journal-entry-id="invoice.locked.journal_entry_id" />

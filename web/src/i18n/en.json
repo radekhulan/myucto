@@ -28863,7 +28863,7 @@
     "pay_cash": {
       "action": "Paid in cash",
       "title": "Cash payment",
-      "proforma": "Payment of advance invoice",
+      "proforma": "Payment of advance invoice {number}",
       "description": "Payment of invoice {number}",
       "no_register": "You have no active cash register.",
       "register_required": "Select a cash register."
@@ -29454,7 +29454,7 @@
       "without_vat": "Without VAT",
       "vat_total": "Total VAT",
       "total": "Total",
-      "payment_received": "Payment received",
+      "payment_received": "Settled by payment received",
       "advance_deduction": "Advance deduction",
       "amount_due": "Amount due"
     },
@@ -32651,6 +32651,7 @@
     "email_profile_invoice_sender": "Use this profile for manually sent invoices when the sender address matches the signed-in user’s email.",
     "email_profile_default_badge": "Default",
     "email_profile_invoice_sender_badge": "By login",
+    "email_profile_invoice_sender_default_blocked": "This profile is the company default and sends reminders and automatic emails. To send by login, first make another profile the default (open it via Edit and tick Default profile).",
     "email_profile_status": "Status",
     "branding_page_title": "Branding",
     "pdf_appearance_title": "Document PDF appearance",

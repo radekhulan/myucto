@@ -28863,7 +28863,7 @@
     "pay_cash": {
       "action": "Uhrazeno pokladnou",
       "title": "Úhrada pokladnou",
-      "proforma": "Úhrada zálohové faktury",
+      "proforma": "Úhrada zálohové faktury {number}",
       "description": "Úhrada faktury {number}",
       "no_register": "Nemáte založenou žádnou aktivní pokladnu.",
       "register_required": "Vyberte pokladnu."
@@ -29454,7 +29454,7 @@
       "without_vat": "Bez DPH",
       "vat_total": "DPH celkem",
       "total": "Celkem",
-      "payment_received": "Přijatá platba",
+      "payment_received": "Uhrazeno přijatou platbou",
       "advance_deduction": "Odečet zálohy",
       "amount_due": "K úhradě"
     },
@@ -32651,6 +32651,7 @@
     "email_profile_invoice_sender": "Při ručním odesílání faktur použít tento profil, pokud se adresa odesílatele shoduje s přihlašovacím e-mailem.",
     "email_profile_default_badge": "Výchozí",
     "email_profile_invoice_sender_badge": "Podle přihlášení",
+    "email_profile_invoice_sender_default_blocked": "Tento profil je výchozí pro celou firmu a odcházejí z něj upomínky a automatické e-maily. Odesílání podle přihlášení zapnete, až jako výchozí nastavíte jiný profil (otevřete ho přes Upravit a zaškrtněte Výchozí profil).",
     "email_profile_status": "Stav",
     "branding_page_title": "Branding",
     "pdf_appearance_title": "Vzhled PDF dokladů",

@@ -103,6 +103,7 @@ final class EmailProfileRepositoryTest extends TestCase
         $user = $this->pdo->query('SELECT id, email FROM users WHERE is_active = 1 ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
         self::assertIsArray($user);
         $uid = (int) $user['id'];
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$uid, $this->supplierId]);
         $create = function (bool $enabled) use ($user): int {
             $id = $this->profiles->createProfile($this->supplierId, [
                 'name' => 'Osobní odesílatel ' . bin2hex(random_bytes(3)),
@@ -128,6 +129,54 @@ final class EmailProfileRepositoryTest extends TestCase
         self::assertNull($this->profiles->invoiceSenderProfile($this->supplierId, $uid));
         $this->expectException(\InvalidArgumentException::class);
         $this->profiles->updateProfile($this->supplierId, $second, ['is_default' => true]);
+    }
+
+    public function testInvoiceSenderRequiresMembershipInTheCompany(): void
+    {
+        $user = $this->pdo->query('SELECT id, email FROM users WHERE is_active = 1 ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+        self::assertIsArray($user);
+        $uid = (int) $user['id'];
+        $this->createdEmailProfiles[] = $id = $this->profiles->createProfile($this->supplierId, [
+            'name' => 'Osobní odesílatel bez členství',
+            'code' => 'itest_' . bin2hex(random_bytes(6)),
+            'from_email' => $user['email'],
+            'invoice_sender_by_login' => true,
+            'is_default' => false,
+        ]);
+
+        // Adresa sedí a profil je povolený, ale uživatel ve firmě není: osobní adresa se nepoužije.
+        self::assertNull($this->profiles->invoiceSenderProfile($this->supplierId, $uid));
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$uid, $this->supplierId]);
+        self::assertSame($id, $this->profiles->invoiceSenderProfile($this->supplierId, $uid)['id']);
+    }
+
+    public function testDefaultProfileCannotSwitchToInvoiceSenderAndLeaveCompanyWithoutDefault(): void
+    {
+        $create = function (bool $default): int {
+            $id = $this->profiles->createProfile($this->supplierId, [
+                'name' => 'Firemní ' . bin2hex(random_bytes(3)),
+                'code' => 'itest_' . bin2hex(random_bytes(6)),
+                'from_email' => 'company-' . bin2hex(random_bytes(3)) . '@example.invalid',
+                'is_default' => $default,
+            ]);
+            $this->createdEmailProfiles[] = $id;
+            return $id;
+        };
+        $first = $create(true);
+        foreach ([['invoice_sender_by_login' => true, 'is_default' => false], ['invoice_sender_by_login' => true]] as $changes) {
+            try {
+                $this->profiles->updateProfile($this->supplierId, $first, $changes);
+                self::fail('Výchozí profil se nesmí přepnout na osobní odesílání.');
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString('Nejdřív nastavte jako výchozí jiný profil', $e->getMessage());
+            }
+            self::assertSame($first, $this->profiles->defaultProfile($this->supplierId)['id'] ?? null);
+        }
+
+        // Průchozí cesta: jiný profil se stane výchozím, pak jde osobní odesílání zapnout.
+        $second = $create(true);
+        self::assertTrue($this->profiles->updateProfile($this->supplierId, $first, ['invoice_sender_by_login' => true]));
+        self::assertSame($second, $this->profiles->defaultProfile($this->supplierId)['id'] ?? null);
     }
 
     public function testMicrosoft365SecretPersistsOnlyForTheConfiguredMailbox(): void

@@ -3,7 +3,9 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { ActionItem } from '@/components/ui/ActionBar.vue'
 
-// U vystavené faktury následuje po hlavním kroku odeslání a tisk.
+// Nabídka „…“ detailu vydané faktury: Upravit (i Upravit vystavenou) stojí v liště hned za
+// hlavním krokem, ostatní akce jsou v pojmenovaných skupinách a storno je vždy úplně dole.
+// V hlavičce jsou nejvýš tři tlačítka (včetně hlavní akce), zbytek je v „…“.
 
 const m = vi.hoisted(() => ({
   isCompanyAdmin: false,
@@ -121,9 +123,9 @@ describe('nabídka akcí detailu vydané faktury', () => {
     document.body.innerHTML = ''
   })
 
-  it('u vystavené faktury má odeslání a tisk přednost před úpravou', async () => {
+  it('Upravit vystavenou je první sekundární akce, hned za hlavním krokem', async () => {
     const items = await invoiceActions()
-    expect(keysOf(items, 'secondary').slice(0, 3)).toEqual(['send', 'print', 'edit-admin'])
+    expect(keysOf(items, 'secondary')[0]).toBe('edit-admin')
     const edit = items.find(a => a.key === 'edit-admin')!
     expect(edit).toMatchObject({ label: 'invoice.edit_admin', variant: 'warning', icon: 'edit' })
     // Potvrzení úpravy vystavené faktury zůstává: bez souhlasu se nic neotevře.
@@ -133,7 +135,21 @@ describe('nabídka akcí detailu vydané faktury', () => {
     confirm.mockRestore()
 
     const { inline } = await renderedMenu(items)
-    expect(inline).toEqual(['invoice.mark_paid', 'invoice.send_to_client', 'invoice.print', ''])
+    expect(inline).toEqual(['invoice.mark_paid', 'invoice.edit_admin', 'invoice.send_to_client', ''])
+  })
+
+  // Stránka předává ActionBaru :desktop-inline="3": hlavní krok + nejvýš dvě sekundární akce.
+  it.each([
+    ['draft', ['invoice.issue', 'common.edit', 'invoice.advance_drawdown.action', '']],
+    ['sent', ['invoice.mark_paid', 'invoice.edit_admin', 'invoice.send_to_client', '']],
+    ['paid', ['invoice.edit_admin', 'invoice.send_to_client', 'invoice.advance_drawdown.action', '']],
+  ])('v hlavičce jsou nejvýš tři tlačítka, zbytek v „…“ (%s)', async (status, expected) => {
+    m.invoice.status = status
+    if (status === 'draft') { m.invoice.items = [{ id: 1 }]; m.writable.add('invoices.issue') }
+    const items = await invoiceActions()
+    m.invoice.items = []
+    const { inline } = await renderedMenu(items)
+    expect(inline).toEqual(expected)
   })
 
   it.each([true, false])('deník je vidět jen s právem čtení účetnictví %s', async allowed => {
@@ -179,16 +195,16 @@ describe('nabídka akcí detailu vydané faktury', () => {
     ])
     expect(buttons).toEqual([
       'invoice.partial_payment', 'invoice.advance_drawdown.action',
-      'invoice.client_detail', 'invoice.send_test', 'invoice.send_test_reminder',
+      'invoice.send_to_client', 'invoice.client_detail', 'invoice.send_test', 'invoice.send_test_reminder',
       'company_message_context.open_topic',
-      'invoice.print', 'invoice.edit_admin', 'invoice.view_pdf', 'invoice.download_pdf', 'invoice.download_isdoc', 'invoice.public_link.btn',
+      'invoice.view_pdf', 'invoice.print', 'invoice.download_pdf', 'invoice.download_isdoc', 'invoice.public_link.btn',
       'invoice.clone', 'recurring.create_from_invoice',
       // Jediná pokročilá akce stojí rovnou, bez rozbalovacího „Pokročilé“.
       'invoice.rebuild_snapshots',
       'invoice.cancel_or_credit',
     ])
-    // Tisk se při nedostatku místa přesune pod Doklady a export.
-    expect(mobileOnly).toEqual(['invoice.print'])
+    // Odeslat klientovi je na desktopu v hlavičce; v nabídce (ve skupině Komunikace) jen na úzkém displeji.
+    expect(mobileOnly).toEqual(['invoice.send_to_client'])
   })
 
   it('žádná akce nezmizela: každý klíč je v liště právě jednou', async () => {

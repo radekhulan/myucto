@@ -248,10 +248,10 @@ Akční tlačítka vpravo nahoře závisí na stavu faktury:
 \* Jen v podvojném účetnictví a dokud faktura nemá štítek **Zaúčtováno**, viz
 [§ 16.10.3](#16103-zauctovani-do-deniku).
 
-V liště je hlavní krok podle stavu (např. **Označit zaplaceno**). U vystaveného dokladu
-mají přednost **Odeslat klientovi** a **Tisk**, u konceptu **Upravit**. Pokud se
-**Upravit vystavenou** do lišty nevejde, najdete ho pod **Další akce (…) → Doklady a export**.
-Odkaz do deníku vyžaduje právo číst účetnictví. Nabídka **Další akce (…)** obsahuje skupiny
+V liště stojí hlavní krok podle stavu (např. **Označit zaplaceno**), hned za ním **Upravit**
+(u konceptu) nebo **Upravit vystavenou** (u vystavené faktury, má-li na ni uživatel právo)
+a další časté akce, v liště jsou nejvýš tři tlačítka. Odkaz do deníku vyžaduje právo číst
+účetnictví. Co se do lišty nevejde, je v nabídce **Další akce (…)** rozdělené do skupin
 **Platby a párování**, **Komunikace**, **Účetnictví**, **Doklady a export** a **Vytvořit**.
 Vzácné správcovské zásahy jsou ve sbalené části **Pokročilé** a **Storno / dobropis** se
 smazáním stojí vždy úplně dole červeně.
@@ -760,14 +760,14 @@ neodstraňujte doklad o tom, co klient skutečně obdržel.
 
 Část **Pokročilé** v nabídce **Další akce** skrývá nástroje přístupné jen adminovi,
 používané v krajních případech. Výjimkou je editace vystavené faktury: tlačítko
-**Upravit vystavenou** je v liště nebo ve skupině **Doklady a export** a admin ho může svěřit i jiné
+**Upravit vystavenou** stojí přímo v liště akcí a admin ho může svěřit i jiné
 interní roli (viz níže).
 
 #### Editace vystavené faktury (force=1)
 
 V krajní nouzi (ve vystavené faktuře je překlep a klient ji ještě nedostal):
 
-1. Na detailu faktury zvolte **Upravit vystavenou** v liště nebo pod **Další akce (…) → Doklady a export**.
+1. Na detailu faktury klikněte v liště akcí na **Upravit vystavenou** (hned vedle hlavní akce).
 2. Otevře se editor s adresou `?force=1`.
 3. Změny se uloží, původní PDF se zneplatní a v activity logu vznikne záznam o
    vynucené úpravě.

@@ -193,6 +193,9 @@ const imapPasswordRequired = computed(() =>
   configureImapSent.value && !imapUsesMicrosoft.value
   && (editingId.value === null || !editingHasImapPassword.value || secretRequired.value?.field === 'imap_password'),
 )
+// Výchozí profil nese upomínky a automatické e-maily firmy, na osobní ho přepnout nelze.
+const editingCompanyDefault = computed(() =>
+  editingId.value !== null && profiles.value.some(row => row.id === editingId.value && row.is_default))
 const imapOAuthSecretSaved = computed(() => {
   const profile = profiles.value.find(row => row.id === editingId.value)
   return profile?.has_imap_oauth_client_secret === true
@@ -1103,11 +1106,18 @@ function certificateCommonName(subject: string | null | undefined): string | nul
           <input v-model="draft.is_default" type="checkbox" :disabled="draft.invoice_sender_by_login" class="h-4 w-4 accent-primary-600" />
           {{ t('settings.email_profile_default') }}
         </label>
-        <label v-if="!props.clientScoped" class="inline-flex items-center gap-2 text-sm text-neutral-700">
-          <input v-model="draft.invoice_sender_by_login" type="checkbox" class="h-4 w-4 accent-primary-600"
-            @change="draft.invoice_sender_by_login && (draft.is_default = false)" />
-          {{ t('settings.email_profile_invoice_sender') }}
-        </label>
+        <div v-if="!props.clientScoped">
+          <label class="inline-flex items-center gap-2 text-sm text-neutral-700">
+            <input v-model="draft.invoice_sender_by_login" type="checkbox" class="h-4 w-4 accent-primary-600"
+              :disabled="editingCompanyDefault && !draft.invoice_sender_by_login"
+              @change="draft.invoice_sender_by_login && (draft.is_default = false)" />
+            {{ t('settings.email_profile_invoice_sender') }}
+          </label>
+          <p v-if="editingCompanyDefault" class="mt-1.5 flex gap-1.5 text-xs text-warning-700" data-test="invoice-sender-default-blocked">
+            <svg class="mt-0.5 h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.lock" /></svg>
+            <span>{{ t('settings.email_profile_invoice_sender_default_blocked') }}</span>
+          </p>
+        </div>
         <label class="inline-flex items-center gap-2 text-sm text-neutral-700">
           <input v-model="draft.is_active" type="checkbox" class="h-4 w-4 accent-primary-600" />
           {{ t('common.active') }}
@@ -1218,7 +1228,7 @@ function certificateCommonName(subject: string | null | undefined): string | nul
                   <span v-if="profile.is_default" class="rounded border border-primary-200 bg-primary-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-primary-700">
                     {{ t('settings.email_profile_default_badge') }}
                   </span>
-                  <span v-if="profile.invoice_sender_by_login" class="rounded border border-primary-200 bg-primary-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-primary-700">
+                  <span v-if="profile.invoice_sender_by_login" class="rounded border border-warning-200 bg-warning-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-warning-700">
                     {{ t('settings.email_profile_invoice_sender_badge') }}
                   </span>
                   <span class="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase"
