@@ -191,6 +191,7 @@ function toggleMovementOrder() {
   void loadMovements(true)
 }
 const movements = ref<StockLedgerRow[]>([])
+const movementKey = (m: StockLedgerRow) => `${m.line_id}-${m.warehouse_id}`
 const tracking = ref<StockTrackingOverview | null>(null)
 const serialAssignmentOpen = ref(false)
 const serialAssignmentWarehouses = computed(() => item.value?.id === id.value && item.value.supplier_id === supplier.currentSupplierId
@@ -216,7 +217,6 @@ watch(tracking, () => { trackingSearch.value = ''; trackingPage.value = 1 })
 // Balení (issue #17): detail je jen přehled, upravuje se v editoru karty
 // společně s ostatními údaji (jedno Uložit).
 const packaging = ref<StockItemPackaging | null>(null)
-const openingBalance = ref('0')
 const movLoading = ref(false)
 const movOffset = ref(0)
 const movLimit = 50
@@ -261,9 +261,10 @@ async function loadMovements(reset = false) {
     const r = await stockApi.itemMovements(id.value, {
       order: newestFirst.value ? 'desc' : 'asc', limit: movLimit, offset: movOffset.value,
     })
-    // Počáteční stav celé karty je před nejstarším pohybem, ne před posledními 50 řádky.
-    if (!newestFirst.value && movOffset.value === 0) openingBalance.value = r.opening_balance
-    movements.value = movements.value.concat(r.items)
+    // Při souběžném zaúčtování se stránky posunou a „načíst další" může vrátit
+    // řádek, který už je zobrazený.
+    const shown = new Set(movements.value.map(movementKey))
+    movements.value = movements.value.concat(r.items.filter(m => !shown.has(movementKey(m))))
     movOffset.value += r.items.length
     movHasMore.value = r.items.length === movLimit
   } catch (e: any) {
@@ -387,7 +388,8 @@ const actions = computed<ActionItem[]>(() => [
 ])
 
 const num = (v: string) => Number(v)
-const openingBalanceNum = computed(() => Number(openingBalance.value))
+// Kniha karty se v detailu načítá bez filtrů od prvního pohybu, počáteční stav je proto vždy nulový.
+const openingBalanceNum = 0
 // L1: běžnou bilanci NEPOČÍTÁME ve floatu — backend vrací money-safe `balance_after`
 // per řádek (StockValuation, tisíciny), jen ho renderujeme.
 </script>
@@ -635,7 +637,7 @@ const openingBalanceNum = computed(() => Number(openingBalance.value))
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-100">
-              <tr v-for="m in movements" :key="`${m.line_id}-${m.warehouse_id}`" class="hover:bg-neutral-50" :class="{ 'opacity-50': m.status === 'reversed' }">
+              <tr v-for="m in movements" :key="movementKey(m)" class="hover:bg-neutral-50" :class="{ 'opacity-50': m.status === 'reversed' }">
                 <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(m.doc_date) }}</td>
                 <td class="px-3 py-2">
                   <RouterLink v-if="m.document_id" :to="`/stock/documents/${m.document_id}`" class="font-mono text-xs text-primary-600 hover:text-primary-700">

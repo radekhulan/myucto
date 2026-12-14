@@ -29830,8 +29830,10 @@ paths:
       tags: [Stock]
       summary: Skladová kniha karty (pohyby)
       description: |
-        Volba `order=desc` vrátí nejnovější pohyby jako první. Bilance se počítá
-        chronologicky a počáteční stav patří před nejstarší pohyb na dané stránce.
+        Pohyby jsou seřazené podle data, okamžiku zaúčtování, dokladu a řádku (stejně
+        jako ocenění zásob). Volba `order=desc` vrátí nejnovější pohyby jako první.
+        Bilance se počítá chronologicky a počáteční stav patří před nejstarší pohyb
+        na dané stránce.
         Stránkovaný výpis pohybů karty s běžnou bilancí (`balance_after` po každém
         řádku) a počáteční bilancí (`opening_balance`) k dané stránce.
         Převodky mezi lokacemi téhož skladu jsou v seznamu `/stock/documents`.

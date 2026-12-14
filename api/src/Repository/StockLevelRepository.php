@@ -290,19 +290,41 @@ final class StockLevelRepository
      * reversed pohyb reálně proběhl, neutralizuje ho protidoklad). Převodka se
      * rozpadá na dvě nohy (výdej ze zdroje −qty, příjem na cíl +qty).
      *
+     * Pořadí je stejné jako u ocenění zásob (datum, okamžik zaúčtování, doklad,
+     * řádek) a čte se po indexu `idx_sdl_valuation_cursor` v obou směrech.
+     * `transfer_in = false` vynechá příjmovou nohu převodky, když karta ve
+     * filtru žádnou nemá (zjistí `ledgerTotals()`); jinak by se kvůli ní
+     * procházely všechny pohyby karty.
+     *
      * @param array{warehouse_id?:int|null, from?:string|null, to?:string|null,
-     *              limit?:int, offset?:int} $opts
+     *              limit?:int, offset?:int, order?:string, transfer_in?:bool} $opts
      * @return list<array<string,mixed>>
      */
     public function ledgerForItem(int $supplierId, int $stockItemId, array $opts = []): array
     {
         $limit  = max(1, min(500, (int) ($opts['limit'] ?? 100)));
         $offset = max(0, (int) ($opts['offset'] ?? 0));
+        $direction = self::ledgerDirection($opts);
 
         $params = [];
-        $sql = $this->ledgerSql($supplierId, $stockItemId, $opts, true, $params)
-             . ' ORDER BY doc_date ASC, document_id ASC, line_no ASC, line_id ASC, leg ASC'
-             . ' LIMIT ? OFFSET ?';
+        $page = $this->ledgerSql($supplierId, $stockItemId, $opts, $params, $direction, $offset + $limit)
+              . self::ledgerOrderBy($direction) . ' LIMIT ? OFFSET ?';
+        $clientName = self::snapshotNameSql('inv.client_snapshot');
+        $vendorName = self::snapshotNameSql('pinv.vendor_snapshot');
+        $sql = "SELECT m.*, w.code AS warehouse_code,
+                       inv.id AS invoice_id, inv.varsymbol AS invoice_number, inv.invoice_type, inv.client_id,
+                       {$clientName} AS client_name,
+                       " . self::netUnitPriceSql('inv', 'ii') . " AS sale_unit_price, ii.unit AS sale_unit, cur.code AS sale_currency,
+                       pinv.id AS purchase_invoice_id,
+                       COALESCE(NULLIF(pinv.vendor_invoice_number, ''), pinv.varsymbol) AS purchase_invoice_number,
+                       pinv.vendor_id, {$vendorName} AS vendor_name
+                  FROM ({$page}) m
+                  JOIN warehouses w ON w.id = m.warehouse_id AND w.supplier_id = m.supplier_id
+                  LEFT JOIN invoices inv ON inv.id = m.document_invoice_id AND inv.supplier_id = m.supplier_id
+                  LEFT JOIN invoice_items ii ON ii.id = m.invoice_item_id AND ii.invoice_id = inv.id
+                  LEFT JOIN currencies cur ON cur.id = inv.currency_id
+                  LEFT JOIN purchase_invoices pinv ON pinv.id = m.document_purchase_invoice_id AND pinv.supplier_id = m.supplier_id"
+             . self::ledgerOrderBy($direction, 'm.');
 
         $stmt = $this->db->pdo()->prepare($sql);
         $idx = 1;
@@ -342,32 +364,76 @@ final class StockLevelRepository
         ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
-    /** Počet řádků stejné knihy včetně obou stran převodky, bez připojení faktur. */
-    public function ledgerRowCount(int $supplierId, int $stockItemId, array $opts): int
+    /**
+     * Počet řádků a součet množství celé knihy ve filtru jedním průchodem bez
+     * řazení. `transfer_in` je počet příjmových nohou převodek mezi nimi.
+     *
+     * @param array{warehouse_id?:int|null, from?:string|null, to?:string|null} $opts
+     * @return array{count:int, qty:string, transfer_in:int}
+     */
+    public function ledgerTotals(int $supplierId, int $stockItemId, array $opts): array
     {
-        $params = [];
-        $sql = $this->ledgerSql($supplierId, $stockItemId, $opts, false, $params);
-        $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM ($sql) AS movements");
+        $warehouseId = self::ledgerWarehouseId($opts);
+        $warehouseMovement = StockLedgerReader::WAREHOUSE_MOVEMENT_SQL;
+        $issueLeg = "(d.doc_type IN ('receipt','issue','transfer')"
+            . ($warehouseId !== null ? ' AND d.warehouse_id = ?' : '') . ')';
+        $receiptLeg = "(d.doc_type = 'transfer'"
+            . ($warehouseId !== null ? ' AND d.warehouse_to_id = ?' : '') . ')';
+        $issueQty = "CASE WHEN d.doc_type = 'receipt' THEN l.qty ELSE -l.qty END";
+
+        $sql = "SELECT COUNT(CASE WHEN {$issueLeg} THEN 1 END) + COUNT(CASE WHEN {$receiptLeg} THEN 1 END) AS row_count,
+                       COALESCE(SUM(CASE WHEN {$issueLeg} THEN {$issueQty} ELSE 0 END), 0)
+                     + COALESCE(SUM(CASE WHEN {$receiptLeg} THEN l.qty ELSE 0 END), 0) AS qty,
+                       COUNT(CASE WHEN {$receiptLeg} THEN 1 END) AS transfer_in
+                  FROM stock_document_lines l
+                  JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+                 WHERE l.supplier_id = ? AND l.stock_item_id = ?
+                   AND d.status IN ('posted','reversed')
+                   AND d.doc_type IN ('receipt','issue','transfer') AND {$warehouseMovement}";
+        $legParams = $warehouseId !== null ? [$warehouseId] : [];
+        // Pořadí placeholderů: issue/receipt noha v COUNT, v SUM, v transfer_in, pak WHERE.
+        $params = array_merge($legParams, $legParams, $legParams, $legParams, $legParams, [$supplierId, $stockItemId]);
+        if ($warehouseId !== null) {
+            $sql     .= ' AND (d.warehouse_id = ? OR d.warehouse_to_id = ?)';
+            $params[] = $warehouseId;
+            $params[] = $warehouseId;
+        }
+        if (!empty($opts['from'])) {
+            $sql     .= ' AND l.doc_date >= ?';
+            $params[] = (string) $opts['from'];
+        }
+        if (!empty($opts['to'])) {
+            $sql     .= ' AND l.doc_date <= ?';
+            $params[] = (string) $opts['to'];
+        }
+        $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute($params);
-        return (int) $stmt->fetchColumn();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        return [
+            'count'       => (int) ($row['row_count'] ?? 0),
+            'qty'         => bcadd((string) ($row['qty'] ?? '0'), '0', 3),
+            'transfer_in' => (int) ($row['transfer_in'] ?? 0),
+        ];
     }
 
     /**
-     * Součet pohybů PŘED stránkou (prvních `$offset` řádků ve stejném pořadí a se
-     * stejnými filtry) = počáteční bilance stránky. Bez stropu 500 řádků a bez
-     * připojování dokladů, protože potřebuje jen množství.
+     * Součet prvních `$offset` řádků knihy v daném směru (stejné filtry). Ve
+     * směru `asc` je to počáteční bilance stránky. Každá noha načte nejvýš
+     * `$offset` řádků po indexu, celá kniha se neřadí.
      *
-     * @param array{warehouse_id?:int|null, from?:string|null, to?:string|null} $opts
+     * @param array{warehouse_id?:int|null, from?:string|null, to?:string|null, order?:string, transfer_in?:bool} $opts
      */
     public function ledgerQtyBefore(int $supplierId, int $stockItemId, array $opts, int $offset): string
     {
         if ($offset <= 0) {
             return '0.000';
         }
+        $direction = self::ledgerDirection($opts);
         $params = [];
         $sql = 'SELECT COALESCE(SUM(qty_signed), 0) FROM ('
-             . $this->ledgerSql($supplierId, $stockItemId, $opts, false, $params)
-             . ' ORDER BY doc_date ASC, document_id ASC, line_no ASC, line_id ASC, leg ASC LIMIT ?) first_rows';
+             . $this->ledgerSql($supplierId, $stockItemId, $opts, $params, $direction, $offset)
+             . self::ledgerOrderBy($direction) . ' LIMIT ?) first_rows';
         $stmt = $this->db->pdo()->prepare($sql);
         $idx = 1;
         foreach ($params as $v) {
@@ -376,6 +442,25 @@ final class StockLevelRepository
         $stmt->bindValue($idx, $offset, PDO::PARAM_INT);
         $stmt->execute();
         return bcadd((string) $stmt->fetchColumn(), '0', 3);
+    }
+
+    /** @param array<string,mixed> $opts */
+    private static function ledgerDirection(array $opts): string
+    {
+        return ($opts['order'] ?? 'asc') === 'desc' ? 'DESC' : 'ASC';
+    }
+
+    /** @param array<string,mixed> $opts */
+    private static function ledgerWarehouseId(array $opts): ?int
+    {
+        return isset($opts['warehouse_id']) && (int) $opts['warehouse_id'] > 0 ? (int) $opts['warehouse_id'] : null;
+    }
+
+    /** Řazení sjednocených noh knihy; noha rozlišuje obě strany téže převodky. */
+    private static function ledgerOrderBy(string $direction, string $alias = ''): string
+    {
+        return " ORDER BY {$alias}doc_date {$direction}, {$alias}ledger_booked_at {$direction}, {$alias}document_id {$direction},"
+            . " {$alias}line_no {$direction}, {$alias}line_id {$direction}, {$alias}leg {$direction}";
     }
 
     /**
@@ -403,21 +488,19 @@ final class StockLevelRepository
     }
 
     /**
-     * Obě nohy skladové knihy (výdejová a příjmová noha převodky) jako UNION ALL
-     * bez ORDER/LIMIT. `$withDocuments` připojí fakturu, řádek faktury a přijatou
-     * fakturu, které pohyb vyvolaly (číslo, protistrana, prodejní cena).
+     * Obě nohy skladové knihy (výdejová a příjmová noha převodky) jako UNION ALL.
+     * Každá noha čte jen řádek a hlavičku dokladu, seřadí se po indexu karty
+     * a omezí na `$legLimit` řádků, takže vnější ORDER BY … LIMIT řadí jen malý
+     * výřez. Sklad, faktury a protistranu připojí až `ledgerForItem()` ke stránce.
      *
-     * @param array{warehouse_id?:int|null, from?:string|null, to?:string|null} $opts
+     * @param array{warehouse_id?:int|null, from?:string|null, to?:string|null, transfer_in?:bool} $opts
      * @param list<mixed> $params plní se v pořadí placeholderů
      */
-    private function ledgerSql(int $supplierId, int $stockItemId, array $opts, bool $withDocuments, array &$params): string
+    private function ledgerSql(int $supplierId, int $stockItemId, array $opts, array &$params, string $direction, int $legLimit): string
     {
-        $warehouseId = isset($opts['warehouse_id']) && (int) $opts['warehouse_id'] > 0
-            ? (int) $opts['warehouse_id'] : null;
-        $clientName = self::snapshotNameSql('inv.client_snapshot');
-        $vendorName = self::snapshotNameSql('pinv.vendor_snapshot');
+        $warehouseId = self::ledgerWarehouseId($opts);
 
-        $leg = function (bool $receiptLeg) use ($supplierId, $stockItemId, $warehouseId, $opts, $withDocuments, $clientName, $vendorName, &$params): string {
+        $leg = function (bool $receiptLeg) use ($supplierId, $stockItemId, $warehouseId, $opts, $direction, $legLimit, &$params): string {
             // Výdejová noha: receipt/issue/transfer-out na d.warehouse_id;
             // příjmová noha převodky: d.warehouse_to_id.
             $warehouseExpr = $receiptLeg ? 'd.warehouse_to_id' : 'd.warehouse_id';
@@ -428,28 +511,14 @@ final class StockLevelRepository
                 ? "d.doc_type = 'transfer'"
                 : "d.doc_type IN ('receipt','issue','transfer')";
             $warehouseMovement = StockLedgerReader::WAREHOUSE_MOVEMENT_SQL;
-            $documentCols = $withDocuments
-                ? ", inv.id AS invoice_id, inv.varsymbol AS invoice_number, inv.invoice_type, inv.client_id,
-                   {$clientName} AS client_name,
-                   " . self::netUnitPriceSql('inv', 'ii') . " AS sale_unit_price, ii.unit AS sale_unit, cur.code AS sale_currency,
-                   pinv.id AS purchase_invoice_id,
-                   COALESCE(NULLIF(pinv.vendor_invoice_number, ''), pinv.varsymbol) AS purchase_invoice_number,
-                   pinv.vendor_id, {$vendorName} AS vendor_name, d.partner_name"
-                : '';
-            $documentJoins = $withDocuments
-                ? ' LEFT JOIN invoices inv ON inv.id = d.invoice_id AND inv.supplier_id = d.supplier_id
-                    LEFT JOIN invoice_items ii ON ii.id = l.invoice_item_id AND ii.invoice_id = inv.id
-                    LEFT JOIN currencies cur ON cur.id = inv.currency_id
-                    LEFT JOIN purchase_invoices pinv ON pinv.id = d.purchase_invoice_id AND pinv.supplier_id = d.supplier_id'
-                : '';
-            $sql = "SELECT l.id AS line_id, l.document_id, d.doc_number, d.doc_type, d.origin,
-                           d.status, l.doc_date, l.line_no, {$warehouseExpr} AS warehouse_id,
-                           w.code AS warehouse_code, {$signedQty} AS qty_signed,
-                           l.qty, l.unit_cost, l.value_total, l.note, d.history_import_job_id IS NOT NULL AS imported,
-                           " . ($receiptLeg ? 1 : 0) . " AS leg{$documentCols}
+            $sql = "SELECT l.id AS line_id, l.document_id, l.supplier_id, d.doc_number, d.doc_type, d.origin,
+                           d.status, l.doc_date, l.ledger_booked_at, l.line_no, {$warehouseExpr} AS warehouse_id,
+                           {$signedQty} AS qty_signed, l.qty, l.unit_cost, l.value_total, l.note,
+                           d.history_import_job_id IS NOT NULL AS imported, d.invoice_id AS document_invoice_id,
+                           l.invoice_item_id, d.purchase_invoice_id AS document_purchase_invoice_id, d.partner_name,
+                           " . ($receiptLeg ? 1 : 0) . " AS leg
                       FROM stock_document_lines l
                       JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
-                      JOIN warehouses w ON w.id = {$warehouseExpr} AND w.supplier_id = l.supplier_id{$documentJoins}
                      WHERE l.supplier_id = ? AND l.stock_item_id = ?
                        AND d.status IN ('posted','reversed')
                        AND {$typeCond} AND {$warehouseMovement}";
@@ -467,10 +536,12 @@ final class StockLevelRepository
                 $sql     .= ' AND l.doc_date <= ?';
                 $params[] = (string) $opts['to'];
             }
-            return $sql;
+            return $sql . " ORDER BY l.doc_date {$direction}, l.ledger_booked_at {$direction}, l.document_id {$direction},"
+                . " l.line_no {$direction}, l.id {$direction} LIMIT " . max(1, $legLimit);
         };
 
-        return '(' . $leg(false) . ') UNION ALL (' . $leg(true) . ')';
+        $sql = '(' . $leg(false) . ')';
+        return ($opts['transfer_in'] ?? true) ? $sql . ' UNION ALL (' . $leg(true) . ')' : $sql;
     }
 
     /**

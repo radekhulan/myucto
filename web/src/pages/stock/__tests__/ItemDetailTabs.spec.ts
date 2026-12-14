@@ -274,6 +274,37 @@ describe('ItemDetail overview', () => {
     m.context = null
   })
 
+  it('při načtení dalších pohybů nezopakuje řádek posunutý souběžným zaúčtováním', async () => {
+    const row = (lineId: number) => ({
+      line_id: lineId, document_id: lineId, doc_number: `PRI-${lineId}`, doc_type: 'receipt', origin: 'manual', status: 'posted',
+      doc_date: '2099-01-01', line_no: 1, warehouse_id: 1, warehouse_code: 'MAIN', qty_signed: '1.000', qty: '1.000',
+      unit_cost: '1.000000', value_total: '1.00', note: null, invoice_id: null, invoice_number: null, invoice_type: null,
+      purchase_invoice_id: null, purchase_invoice_number: null, partner: null, sale_unit_price: null, sale_unit: null,
+      sale_currency: null, balance_after: '1.000',
+    })
+    const firstPage = Array.from({ length: 50 }, (_, i) => row(100 - i))
+    vi.mocked(stockApi.itemMovements)
+      .mockResolvedValueOnce({ opening_balance: '0', items: firstPage } as never)
+      .mockResolvedValueOnce({ opening_balance: '0', items: [row(51), row(50)] } as never)
+    const wrapper = mount(ItemDetail, {
+      global: {
+        stubs: {
+          ActionBar: true, EmptyState: true, ItemDuplicateDialog: true, ItemTemplatesPanel: true,
+          ProductRelationsPanel: true, RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text().includes('stock.item_detail.load_more'))!.trigger('click')
+    await flushPromises()
+    expect(stockApi.itemMovements).toHaveBeenLastCalledWith(42, { order: 'desc', limit: 50, offset: 50 })
+    const documents = wrapper.findAll('tbody tr').map(tr => tr.text()).filter(text => text.includes('PRI-'))
+    expect(documents.filter(text => text.includes('PRI-51'))).toHaveLength(1)
+    expect(documents.some(text => text.includes('PRI-50'))).toBe(true)
+    wrapper.unmount()
+  })
+
   it('nenabídne příjemku ani převodku bez práva zapisovat skladové doklady', async () => {
     m.deniedWrite = new Set(['stock.documents.write'])
     const actionBar = { props: ['actions'], template: '<div />' }
