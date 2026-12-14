@@ -837,15 +837,17 @@ final class PurchaseInvoiceRepository
     {
         $pdo = $this->db->pdo();
         $invoice = $pdo->prepare(
-            'SELECT total_without_vat, total_vat, reverse_charge
-               FROM purchase_invoices
-              WHERE id = ? AND supplier_id = ?'
+            'SELECT pi.total_without_vat, pi.total_vat, pi.reverse_charge, s.accounting_mode
+               FROM purchase_invoices pi
+               JOIN supplier s ON s.id = pi.supplier_id
+              WHERE pi.id = ? AND pi.supplier_id = ?'
         );
         $invoice->execute([$purchaseInvoiceId, $supplierId]);
         $totals = $invoice->fetch(PDO::FETCH_ASSOC);
         if ($totals === false) {
             throw new \InvalidArgumentException('Přijatá faktura neexistuje.');
         }
+        $needsAccount = ($totals['accounting_mode'] ?? '') === 'double_entry';
 
         if ($allocations === []) {
             $pdo->prepare(
@@ -892,7 +894,7 @@ final class PurchaseInvoiceRepository
             $percent = max(0.0, min(100.0, (float) ($allocation['vat_deduction_percent'] ?? 100)));
             $rateKey = number_format((float) ($allocation['vat_rate'] ?? 0), 2, '.', '');
 
-            if ($description === '' || $accountCode === '') {
+            if ($description === '' || ($needsAccount && $accountCode === '')) {
                 throw new \InvalidArgumentException('Každá účetní alokace musí mít popis a účet.');
             }
             if (!in_array($usage, $allowedUsage, true)
@@ -936,15 +938,17 @@ final class PurchaseInvoiceRepository
             throw new \InvalidArgumentException('Účetní alokace musí pokrýt všechny sazby DPH dokladu.');
         }
 
-        $accounts = $pdo->prepare(
-            'SELECT account_code FROM chart_of_accounts
-              WHERE supplier_id = ? AND is_active = 1'
-        );
-        $accounts->execute([$supplierId]);
-        $validAccounts = array_fill_keys($accounts->fetchAll(PDO::FETCH_COLUMN), true);
-        foreach ($allocations as $allocation) {
-            if (!isset($validAccounts[trim((string) ($allocation['account_code'] ?? ''))])) {
-                throw new \InvalidArgumentException('Účetní alokace odkazuje na neaktivní nebo neexistující účet.');
+        if ($needsAccount) {
+            $accounts = $pdo->prepare(
+                'SELECT account_code FROM chart_of_accounts
+                  WHERE supplier_id = ? AND is_active = 1'
+            );
+            $accounts->execute([$supplierId]);
+            $validAccounts = array_fill_keys($accounts->fetchAll(PDO::FETCH_COLUMN), true);
+            foreach ($allocations as $allocation) {
+                if (!isset($validAccounts[trim((string) ($allocation['account_code'] ?? ''))])) {
+                    throw new \InvalidArgumentException('Účetní alokace odkazuje na neaktivní nebo neexistující účet.');
+                }
             }
         }
 
@@ -975,7 +979,7 @@ final class PurchaseInvoiceRepository
                 $base, $vat, round((float) ($allocation['total_amount'] ?? ($base + $vat)), 2),
                 $deduction, $percent,
                 (string) ($allocation['tax_treatment'] ?? 'deductible'),
-                trim((string) $allocation['account_code']),
+                $needsAccount ? trim((string) ($allocation['account_code'] ?? '')) : null,
                 ($allocation['vat_classification_code'] ?? null) ?: null,
                 (int) ($allocation['order_index'] ?? $index),
             ]);

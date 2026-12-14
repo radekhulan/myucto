@@ -979,6 +979,9 @@ Při zaúčtování aplikace vytvoří jeden závazek 321 za celý doklad, ale j
 kombinace podnikatelské služby a osobní spotřeby společníka se zaúčtuje jako `518 + 343 + 355 / 321`. Účetní alokace nejsou
 dostupné u dokladů s reverse charge.
 
+V daňové evidenci se účet u alokace nezadává. Do daňových výdajů v peněžním deníku jde jen podnikatelská část, osobní
+a nedaňová část výdajem není. Úhrada z banky zůstane spárovaná na celou částku dokladu.
+
 **Rozpis má přednost před hlavičkou.** Do přiznání a kontrolního hlášení jde nárok na odpočet z jednotlivých částí
 rozpisu, hlavička ani položky o něm nerozhodují. Detail proto v kartě **Daňové zařazení** ukazuje nárok **podle rozpisu
 DPH**, u rozpisu s různým nárokem **Smíšený** se základem a daní každé části, a upozorní, když se nárok v hlavičce
