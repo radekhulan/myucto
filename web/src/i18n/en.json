@@ -29404,9 +29404,11 @@
       "none": "Do not round",
       "whole_czk": "To whole CZK",
       "whole_czk_card": "Whole CZK incl. card",
+      "whole_czk_advance": "Whole CZK incl. card and advances",
+      "proforma_hint": "Only “Whole CZK incl. card and advances” rounds pro forma invoices.",
       "hint": "The amount due after deducting advances is rounded to the nearest crown. The tax base and VAT stay unchanged. Round cash on delivery only when paid in cash.",
-      "unavailable": "Rounding is available for invoices and credit notes in CZK.",
-      "card_not_rounded": "Card payments are rounded only with Whole CZK incl. card."
+      "unavailable": "Rounding is available for invoices, pro forma invoices and credit notes in CZK.",
+      "card_not_rounded": "For card payments, select “Whole CZK incl. card” or “Whole CZK incl. card and advances”."
     },
     "prices_include_vat": "Item prices include VAT",
     "prices_include_vat_hint": "Item prices are gross (incl. VAT); VAT is calculated top-down so the total matches to the cent.",
@@ -32148,7 +32150,7 @@
     "default_prices_include_vat": "New invoices use prices incl. VAT",
     "default_prices_include_vat_hint": "Pre-checks the “Item prices include VAT” mode on new invoices (B2C/receipts). Can be overridden per invoice.",
     "default_rounding_mode": "Rounding of new invoices",
-    "default_rounding_mode_hint": "Pre-fills the Rounding option on new invoices and credit notes in CZK, including invoices from the API, recurring billing and orders. Can be overridden per invoice; issued documents stay unchanged.",
+    "default_rounding_mode_hint": "Pre-fills the Rounding option on new invoices and credit notes in CZK, including invoices from the API, recurring billing and orders. Can be overridden per invoice. Issued documents stay unchanged. Only “Whole CZK incl. card and advances” includes pro forma invoices in CZK.",
     "invoice_pdf_show_issued_by": "Print who issued the invoice",
     "invoice_pdf_show_issued_by_hint": "The PDF gets an “Issued by” line with the name of the user who issued the document. Older documents without this record show the document's author. On already issued documents the line appears only after their PDF is regenerated.",
     "pdf_specific_title": "Special PDF document layouts",

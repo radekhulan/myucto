@@ -1337,7 +1337,8 @@
         "2431_stock_fifo_accounting.sql",
         "2432_stock_fifo_book_landed_revision.sql",
         "2433_bank_connection_sync_notice.sql",
-        "2434_stock_receipt_import.sql"
+        "2434_stock_receipt_import.sql",
+        "2435_invoice_rounding_whole_czk_advance.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8383,7 +8384,7 @@
                 "revenue_rule_key": "varchar(64) NULL DEFAULT NULL",
                 "reverse_charge": "tinyint(1) NOT NULL DEFAULT 0",
                 "rounding": "decimal(6,2) NOT NULL DEFAULT 0.00",
-                "rounding_mode": "enum('auto','none','whole_czk','whole_czk_card') NOT NULL DEFAULT 'none'",
+                "rounding_mode": "enum('auto','none','whole_czk','whole_czk_card','whole_czk_advance') NOT NULL DEFAULT 'none'",
                 "sent_at": "timestamp NULL DEFAULT NULL",
                 "status": "enum('draft','issued','sent','reminded','paid','cancelled') NOT NULL DEFAULT 'draft'",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -29634,7 +29635,7 @@
                 "default_payment_due_days": "int(10) unsigned NOT NULL DEFAULT 7",
                 "default_payment_due_unit": "enum('days','month') NOT NULL DEFAULT 'days'",
                 "default_prices_include_vat": "tinyint(1) NOT NULL DEFAULT 0",
-                "default_rounding_mode": "enum('auto','none','whole_czk','whole_czk_card') NOT NULL DEFAULT 'auto'",
+                "default_rounding_mode": "enum('auto','none','whole_czk','whole_czk_card','whole_czk_advance') NOT NULL DEFAULT 'auto'",
                 "default_vat_rate_id": "int(10) unsigned NOT NULL",
                 "dic": "varchar(20) NULL DEFAULT NULL",
                 "dimensions_enabled": "tinyint(1) NOT NULL DEFAULT 0",

@@ -2244,10 +2244,10 @@ function itemRowMenuActions(index: number): RowAction[] {
 }
 
 const roundingAvailable = computed(() =>
-  ['invoice', 'credit_note'].includes(form.value.invoice_type)
+  ['invoice', 'credit_note', 'proforma'].includes(form.value.invoice_type)
   && form.value.currency === 'CZK')
 
-// Platbu kartou zaokrouhlí jen `whole_czk_card` (InvoiceRounding::adjustment()).
+// Stejné podmínky jako v InvoiceRounding::adjustment().
 const cardNotRounded = computed(() =>
   form.value.payment_method === 'card' && ['auto', 'whole_czk'].includes(form.value.rounding_mode))
 
@@ -2325,7 +2325,9 @@ const computed_totals = computed(() => {
 
   const unroundedPayable = round2(totalBase + totalVat - form.value.advance_paid_amount)
   const shouldRound = roundingAvailable.value
-    && (form.value.rounding_mode === 'whole_czk_card'
+    && (form.value.invoice_type !== 'proforma' || form.value.rounding_mode === 'whole_czk_advance')
+    && (form.value.rounding_mode === 'whole_czk_advance'
+      || form.value.rounding_mode === 'whole_czk_card'
       || (form.value.rounding_mode === 'whole_czk' && form.value.payment_method !== 'card')
       || (form.value.rounding_mode === 'auto' && form.value.payment_method === 'cash'))
   const roundedPayable = shouldRound
@@ -3802,8 +3804,10 @@ const tipDismissed = ref(false)
                 <option value="none">{{ t('invoice.rounding.none') }}</option>
                 <option value="whole_czk">{{ t('invoice.rounding.whole_czk') }}</option>
                 <option value="whole_czk_card">{{ t('invoice.rounding.whole_czk_card') }}</option>
+                <option value="whole_czk_advance">{{ t('invoice.rounding.whole_czk_advance') }}</option>
               </select>
-              <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
+              <p v-if="roundingAvailable && form.invoice_type === 'proforma'" class="text-xs text-neutral-500 mt-1">{{ t('invoice.rounding.proforma_hint') }}</p>
+              <p v-else class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
             </div>
             </Teleport>
             <div v-if="showReverseChargeUI">
