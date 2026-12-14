@@ -5744,7 +5744,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - in: query
           name: q
-          description: Fulltextové vyhledávání (číslo dokladu, platební VS včetně odvozeného z čísla dokladu, číslo objednávky, klient, popis položek)
+          description: Fulltextové vyhledávání (číslo dokladu, platební VS včetně odvozeného z čísla dokladu, číslo objednávky, klient, popis položek, poznámky nad a pod položkami)
           schema: { type: string }
         - in: query
           name: filter[status]

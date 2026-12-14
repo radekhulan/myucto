@@ -1301,9 +1301,12 @@ final class InvoiceRepository
                 'i.payment_variable_symbol LIKE ?',
                 'c.company_name LIKE ?',
                 'i.supplier_order_number LIKE ?',
+                'i.note_above_items LIKE ?',
+                'i.note_below_items LIKE ?',
                 'EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.invoice_id = i.id AND ii.description LIKE ?)',
             ];
-            array_push($params, $q . '%', $q . '%', '%' . $q . '%', '%' . $q . '%', '%' . $q . '%');
+            $contains = '%' . $q . '%';
+            array_push($params, $q . '%', $q . '%', $contains, $contains, $contains, $contains, $contains);
             // Platební VS bez vlastního payment_variable_symbol = číslice z čísla dokladu
             // (VariableSymbolNormalizer::forInvoicePayment) — „20260001" najde „2026-0001".
             $rawQ = trim((string) $filters['q']);
