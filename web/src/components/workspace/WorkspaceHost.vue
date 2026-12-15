@@ -7,7 +7,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { authApi } from '@/api/auth'
-import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { isEditableShortcutTarget, shortcutAllowedInEditable, shortcutTypesCharacter, useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useTheme } from '@/composables/useTheme'
 import { useWorkspaceStore, type PaneId } from '@/stores/workspace'
 import { useWorkspaceNavigation } from '@/composables/useWorkspaceNavigation'
@@ -71,11 +71,14 @@ const windows = createWindowManager({
     ...(fullPath.split(/[?#]/)[0] === NEW_TAB_PATH ? { menuItems: workspaceMenuItems.value, openTabs: workspaceOpenTabs.value } : {}),
     csrfToken: auth.csrfToken,
     shortcutActions: shortcuts.actions.value.map(action => ({ ...action })),
-    globalShortcuts: [...Object.values(shortcuts.effectiveBindings.value).filter(Boolean), 'ctrl+k', 'ctrl+alt+1', 'ctrl+alt+2', 'ctrl+alt+3', 'alt+shift+1', 'alt+shift+2', 'alt+shift+3'] }),
+    globalShortcuts: [...Object.values(shortcuts.effectiveBindings.value).filter(Boolean), 'ctrl+k', 'ctrl+alt+1', 'ctrl+alt+2', 'ctrl+alt+3', 'alt+shift+1', 'alt+shift+2', 'alt+shift+3'],
+    editableShortcuts: Object.entries(shortcuts.effectiveBindings.value)
+      .filter(([id, combo]) => combo && shortcutAllowedInEditable(id)).map(([, combo]) => combo) }),
   keyboard: event => {
     const keyboardEvent = new KeyboardEvent('keydown', { ...event, bubbles: true, cancelable: true })
+    if (event.editable && shortcutTypesCharacter(keyboardEvent)) return
     const action = shortcuts.actionForEvent(keyboardEvent)
-    if (event.editable && action && action.id !== 'search.global' && !action.id.startsWith('windows.')) return
+    if (event.editable && action && !shortcutAllowedInEditable(action.id)) return
     window.dispatchEvent(keyboardEvent)
   },
   globalNavigate: globalNavigation,
@@ -224,7 +227,8 @@ function resizeWithKeyboard(index: number, event: KeyboardEvent): void {
 
 function activatePanelShortcut(event: KeyboardEvent): void {
   if (event.repeat || event.isComposing || event.getModifierState?.('AltGraph')
-    || (event.target instanceof Element && event.target.closest('[data-shortcut-capture]'))) return
+    || (event.target instanceof Element && event.target.closest('[data-shortcut-capture]'))
+    || (isEditableShortcutTarget(event.target) && shortcutTypesCharacter(event))) return
   const index = panelIndexFromShortcut(event)
   if (index !== null) {
     const pane = workspace.panes[index]

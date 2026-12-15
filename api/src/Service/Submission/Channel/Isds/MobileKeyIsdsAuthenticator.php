@@ -84,6 +84,13 @@ final class MobileKeyIsdsAuthenticator
 
         $response = $this->loginRequest($environment, $username, $communicationCode, null);
         if ($response['status'] === 401) {
+            error_log(json_encode([
+                'event' => 'isds_mobile_login_rejected',
+                'environment' => $environment,
+                'status' => $response['status'],
+                'cookie_names' => array_keys($response['cookies']),
+                'body_excerpt' => $this->safeBodyExcerpt($response['body'], $username),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
             /*
              * Nejčastější příčina není překlep, ale PROSTŘEDÍ: testovací ISDS
              * (`datovka-test.gov.cz`) má vlastní účty a ostré přihlášení v něm
@@ -99,7 +106,11 @@ final class MobileKeyIsdsAuthenticator
                         . 'Ostré prostředí, nebo použijte testovací údaje.'
                     : 'ISDS odmítl uživatelské jméno nebo komunikační kód Mobilního klíče. '
                         . 'Komunikační kód je samostatný kód pro externí aplikace, '
-                        . 'ne heslo do datové schránky.',
+                        . 'ne heslo do datové schránky. Každá datová schránka (podnikající '
+                        . 'fyzická osoba, fyzická osoba, právnická osoba) má vlastní účet '
+                        . 's vlastním uživatelským jménem, i když ji spravuje stejný člověk. '
+                        . 'Použijte jméno účtu schránky, ze které podáváte, a Mobilní klíč '
+                        . 'spárovaný právě s tímto účtem.',
                 401,
             );
         }
@@ -487,6 +498,22 @@ final class MobileKeyIsdsAuthenticator
     {
         $this->assertEnvironment($environment);
         return 'https://www.' . ($environment === 'test' ? 'datovka-test.gov.cz' : 'datovka.gov.cz');
+    }
+
+    /**
+     * Krátký výňatek odpovědi ISDS do logu: bez HTML, bez uživatelského jména,
+     * e-mailů a delších čísel (identifikátory schránek, telefony, data narození).
+     */
+    private function safeBodyExcerpt(string $body, string $username): string
+    {
+        $text = html_entity_decode(strip_tags($body), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if ($username !== '') {
+            $text = str_ireplace($username, '[user]', $text);
+        }
+        $text = (string) preg_replace('/[^\s@]+@[^\s@]+/u', '[email]', $text);
+        $text = (string) preg_replace('/\d{3,}/', '[n]', $text);
+        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+        return mb_substr($text, 0, 200);
     }
 
     private function safeCookie(string $cookie): string

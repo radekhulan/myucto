@@ -7,6 +7,8 @@ import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/erro
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
+import { currentAppYear, useTaxYear } from '@/composables/useTaxYear'
+import { useToast } from '@/composables/useToast'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -26,14 +28,10 @@ const route = useRoute()
 const router = useRouter()
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
+const toast = useToast()
 
-const now = new Date()
-const year = ref(reportYearFromQuery(route.query.year) ?? now.getFullYear() - 1)
-watch(() => route.query.year, requested => {
-  const selected = reportYearFromQuery(requested)
-  if (selected !== null) year.value = selected
-  else if (requested === undefined) year.value = new Date().getFullYear() - 1
-})
+// Přiznání se podává za uzavřený rok.
+const year = useTaxYear(() => currentAppYear() - 1)
 const yearOptions = useYearOptions('combined', year)
 
 // Účetní období (pro DPPO nabízíme reálná období vč. hospodářského roku, label 2025/2026).
@@ -428,8 +426,10 @@ async function save() {
   error.value = ''
   try {
     if (type.value === 'fo' && profileDirty.value) {
-      const savedProfile = await taxApi.saveProfile({ ...(profile as TaxProfile), year: year.value })
+      const savedYear = year.value
+      const savedProfile = await taxApi.saveProfile({ ...(profile as TaxProfile), year: savedYear })
       hydrateProfile(savedProfile as unknown as Record<string, any>)
+      toast.success(t('tax.saved_for_year', { year: savedYear }))
     }
     const s = await taxReturnApi.saveInputs(type.value, year.value, { ...inputs }, state.value.return.row_version, variant.value, seqParam())
     state.value = s

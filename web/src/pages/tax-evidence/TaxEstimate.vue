@@ -5,6 +5,7 @@ import { RouterLink } from 'vue-router'
 import { taxEvidenceApi, type TaxEstimate, type ExpenseMode, type TaxEstimateVariant } from '@/api/taxEvidence'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { currentAppYear, useTaxYear } from '@/composables/useTaxYear'
 import { useAuthStore } from '@/stores/auth'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -12,7 +13,8 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 const { t } = useI18n()
 const auth = useAuthStore()
 
-const year = ref<number>(new Date().getFullYear())
+// Odhad počítá s běžícím rokem.
+const year = useTaxYear(() => currentAppYear())
 const yearOptions = useYearOptions('combined', year)
 const estimate = ref<TaxEstimate | null>(null)
 const loading = ref(false)

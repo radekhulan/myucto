@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import {
   taxEvidenceApi,
   type ReceivablesPayablesReport,
@@ -12,11 +13,17 @@ import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
-import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const toast = useToast()
+const auth = useAuthStore()
+// Přehled ukazuje jen faktury; půjčky, nájem a jiné položky mimo faktury se zapisují
+// v Ostatních pohledávkách a závazcích.
+const canReadOtherItems = computed(() => auth.canRead('other_items'))
+const canWriteOtherItems = computed(() => auth.canWrite('other_items'))
 
 const report = ref<ReceivablesPayablesReport | null>(null)
 const loading = ref(false)
@@ -131,6 +138,10 @@ onMounted(load)
         <p class="text-sm text-neutral-500 mt-0.5">{{ t('tax_evidence.receivables_payables.subtitle') }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <RouterLink v-if="canWriteOtherItems" to="/other-items/new" data-test="new-other-item" :class="[btnFilled('primary'), 'whitespace-nowrap']">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+          {{ t('tax_evidence.receivables_payables.new_other_item') }}
+        </RouterLink>
         <ColumnPicker class="hidden md:block" :ctrl="tbl" />
         <DensityToggle class="hidden md:block" :ctrl="tbl" />
         <button :disabled="!report || exporting" @click="exportFile('pdf')" :class="btnOutline('primary')">
@@ -143,6 +154,11 @@ onMounted(load)
         </button>
       </div>
     </div>
+
+    <p v-if="canReadOtherItems" data-test="other-items-hint" class="mb-4 text-sm text-neutral-600">
+      {{ t('tax_evidence.receivables_payables.other_items_hint') }}
+      <RouterLink to="/other-items" class="text-primary-600 hover:underline">{{ t('tax_evidence.receivables_payables.other_items_link') }}</RouterLink>
+    </p>
 
     <!-- Filtr měny + KPI -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">

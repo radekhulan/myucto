@@ -123,7 +123,7 @@ async function save() {
     const { children: _children, spouse_claim: _spouse, ...rest } = profile
     await taxApi.saveProfile({ year: year.value, ...rest })
     if (analysis.value) analysis.value.profile = { ...profile, saved: true }
-    toast.success(t('tax.saved'))
+    toast.success(t('tax.saved_for_year', { year: year.value }))
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {

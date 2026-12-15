@@ -1,0 +1,109 @@
+import { ref, watch, type Ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
+import { getWindowSupplierScope } from '@/workspace/supplierContext'
+import { appIsoDate } from '@/utils/date'
+import { reportYearFromQuery } from './useReportPeriodQuery'
+
+const PREFIX = 'myinvoice.year.'
+
+/** Běžný rok podle data aplikace (ne časového pásma prohlížeče). */
+export function currentAppYear(now = new Date()): number {
+  return Number(appIsoDate(now).slice(0, 4))
+}
+
+function storageKey(group: string, scope: string): string {
+  return `${PREFIX}${group}.${scope}`
+}
+
+export function readRememberedYear(group: string, scope: string): number | null {
+  if (!group || !scope) return null
+  try {
+    return reportYearFromQuery(localStorage.getItem(storageKey(group, scope)))
+  } catch {
+    return null
+  }
+}
+
+function rememberYear(group: string, scope: string, year: number): void {
+  if (!group || !scope || reportYearFromQuery(String(year)) === null) return
+  try {
+    localStorage.setItem(storageKey(group, scope), String(year))
+  } catch {
+    // Blokované úložiště nesmí blokovat samotnou stránku.
+  }
+}
+
+export interface YearQueryOptions {
+  /** Výchozí rok, když ho neurčuje adresa ani zapamatovaná volba firmy. */
+  fallback: () => number
+  /** Skupina stránek, které sdílejí naposledy zvolený rok firmy; bez ní se rok nepamatuje. */
+  remember?: string
+  /** Název parametru v adrese. */
+  queryKey?: string
+}
+
+/**
+ * Rok stránky v adrese: z `?year=`, jinak naposledy zvolený rok firmy ve skupině,
+ * jinak `fallback`. Každá změna se zapíše do adresy, takže obnovení okna (i jeho
+ * automatické obnovení po změně dat) rok zachová a neskočí na výchozí.
+ */
+export function useYearQuery(options: YearQueryOptions): Ref<number> {
+  const route = useRoute()
+  const router = useRouter()
+  const auth = useAuthStore()
+  const supplier = useSupplierStore()
+  const queryKey = options.queryKey ?? 'year'
+  const group = options.remember ?? ''
+
+  function scope(): string {
+    const userId = Number(auth.user?.id)
+    const supplierId = Number(getWindowSupplierScope()?.supplierId ?? supplier.currentSupplierId)
+    return Number.isSafeInteger(userId) && userId > 0 && Number.isSafeInteger(supplierId) && supplierId > 0
+      ? `${userId}.${supplierId}` : ''
+  }
+
+  function fallbackYear(): number {
+    return readRememberedYear(group, scope()) ?? options.fallback()
+  }
+
+  if (!route || !router) {
+    const year = ref(fallbackYear())
+    watch(year, value => rememberYear(group, scope(), value))
+    return year
+  }
+
+  const ownPath = route.path
+  const year = ref(reportYearFromQuery(route.query[queryKey]) ?? fallbackYear())
+
+  function writeQuery(value: number): void {
+    if (route.path !== ownPath || route.query[queryKey] === String(value)) return
+    void Promise.resolve(router.replace({ query: { ...route.query, [queryKey]: String(value) } })).catch(() => {})
+  }
+
+  watch(year, value => {
+    rememberYear(group, scope(), value)
+    writeQuery(value)
+  }, { immediate: true })
+
+  // Stránka v KeepAlive vidí i cizí routy; reaguje jen na změnu vlastní adresy.
+  watch(() => [route.path, route.query[queryKey]] as const, ([path, requested]) => {
+    if (path !== ownPath) return
+    const selected = reportYearFromQuery(requested)
+    const next = selected ?? (requested === undefined ? fallbackYear() : null)
+    if (next !== null && next !== year.value) year.value = next
+    else if (selected === null) writeQuery(year.value)
+  })
+
+  return year
+}
+
+/**
+ * Daňový rok sdílený stránkami, které pracují s daňovým profilem (přiznání k dani
+ * z příjmů, odhad daně). Naposledy zvolený rok firmy má přednost před výchozím
+ * rokem stránky, takže profil uložený pro rok X uvidí obě stránky pro týž rok.
+ */
+export function useTaxYear(fallback: () => number): Ref<number> {
+  return useYearQuery({ fallback, remember: 'tax' })
+}

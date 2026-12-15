@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import { reportsApi, type VatCoefficientStatus } from '@/api/reports'
 import { apiErrorMessage } from '@/api/errors'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -22,7 +23,7 @@ const { t, locale } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
 
-const year = ref(new Date().getFullYear())
+const year = useYearQuery({ fallback: () => currentAppYear() })
 const yearOptions = useYearOptions('combined', year)
 
 const status = ref<VatCoefficientStatus | null>(null)

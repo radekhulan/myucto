@@ -192,6 +192,51 @@ final class MobileKeyIsdsAuthenticatorTest extends TestCase
         $authenticator->continue($start['flow_token'], 7, 11, 'test');
     }
 
+    /**
+     * Odmítnuté přihlášení se zaloguje bez osobních údajů a hláška vysvětlí,
+     * že každá schránka (PFO/FO/PO) má vlastní účet a Mobilní klíč se páruje k němu.
+     */
+    public function testRejectedLoginIsLoggedSafelyAndExplainsPerBoxAccounts(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'isds-log');
+        self::assertIsString($log);
+        $previous = ini_set('error_log', $log);
+        try {
+            $authenticator = new MobileKeyIsdsAuthenticator(
+                $this->crypto(),
+                new InMemoryIsdsAuthFlowStore(),
+                static fn (): array => [
+                    'status' => 401,
+                    'body' => '<html><body><p>Uživatel synthetic-user (jan@example.test, 123456789) nemá spárovaný klíč.</p></body></html>',
+                    'cookies' => [],
+                ],
+            );
+            try {
+                $authenticator->start(7, 11, 'production', 'synthetic-user', 'synthetic-app-password');
+                self::fail('Odmítnuté přihlášení musí skončit výjimkou.');
+            } catch (SubmissionChannelException $e) {
+                self::assertSame('isds_mobile_login_rejected', $e->errorCode);
+                self::assertSame(401, $e->httpStatus);
+                self::assertStringContainsString('podnikající fyzická osoba', $e->getMessage());
+                self::assertStringContainsString('spárovaný právě s tímto účtem', $e->getMessage());
+            }
+            $written = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : $previous);
+            @unlink($log);
+        }
+
+        self::assertStringContainsString('"event":"isds_mobile_login_rejected"', $written);
+        self::assertStringContainsString('"status":401', $written);
+        self::assertStringContainsString('"environment":"production"', $written);
+        self::assertStringContainsString('nemá spárovaný klíč', $written);
+        self::assertStringNotContainsString('synthetic-user', $written);
+        self::assertStringNotContainsString('synthetic-app-password', $written);
+        self::assertStringNotContainsString('jan@example.test', $written);
+        self::assertStringNotContainsString('123456789', $written);
+        self::assertStringNotContainsString('<p>', $written);
+    }
+
     private function crypto(): SecretEncryption
     {
         $config = (new ReflectionClass(Config::class))->newInstanceWithoutConstructor();

@@ -4,12 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { reportsApi, type InvoiceSeriesCompletenessResult, type InvoiceSeriesGroup } from '@/api/reports'
 import { apiErrorMessage } from '@/api/errors'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
-const now = new Date()
-const year = ref(now.getFullYear())
+const year = useYearQuery({ fallback: () => currentAppYear() })
 
 const result = ref<InvoiceSeriesCompletenessResult | null>(null)
 const loading = ref(false)

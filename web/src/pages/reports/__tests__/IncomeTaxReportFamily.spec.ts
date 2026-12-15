@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   saveInputs: vi.fn(),
   saveProfile: vi.fn(),
   revealFamily: vi.fn(),
+  success: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -35,6 +36,7 @@ vi.mock('@/api/errors', () => ({
   accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
 }))
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: vi.fn() }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn(), info: vi.fn() }) }))
 vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { taxpayer_type: 'fo' } }),
 }))
@@ -157,6 +159,7 @@ describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
     expect(payload.children[0].birth_number_clear).toBeFalsy()
     expect(payload.children[1]).toMatchObject({ id: 12, birth_number: '190501/0001' })
     expect(payload.spouse_claim).toMatchObject({ id: 5, birth_number_clear: true, birth_number: '' })
+    expect(m.success).toHaveBeenCalledWith('tax.saved_for_year')
   })
 
   it('odhalení zavolá auditovaný endpoint a ukáže plná čísla jen u odpovídajících řádků', async () => {

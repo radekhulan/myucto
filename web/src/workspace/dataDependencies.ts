@@ -91,7 +91,11 @@ const MUTATION_RULES: readonly (readonly [RegExp, AreaSet])[] = [
 ]
 
 const LEDGER_READ: readonly DataArea[] = ['ledger']
-const REPORT_READ: readonly DataArea[] = ['sales', 'purchases', 'ledger', 'tax']
+// Výkazy a daně počítají i z nastavení firmy (plátcovství DPH, periodicita, typ poplatníka).
+const REPORT_READ: readonly DataArea[] = ['sales', 'purchases', 'ledger', 'tax', 'settings']
+// Daňová evidence: peněžní deník a odhad daně počítá server z deníku, daňového profilu
+// (`/tax/profile`, oblast tax) a nastavení firmy (plátcovství DPH, typ poplatníka).
+const TAX_EVIDENCE_READ: readonly DataArea[] = ['ledger', 'tax', 'settings']
 const NOTHING: readonly DataArea[] = []
 
 type RouteRule = readonly [RegExp, AreaSet, WindowRefreshMode?]
@@ -102,14 +106,14 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/(?:^|\/)new$/, NOTHING, 'manual'],
   [/^$/, 'all'],
   [/^invoices\/(?:export|import|ai-import)$/, NOTHING, 'manual'],
-  [/^invoices\/\d+\/edit$/, ['sales', 'clients'], 'manual'],
+  [/^invoices\/\d+\/edit$/, ['sales', 'clients', 'assets', 'settings'], 'manual'],
   [/^invoices(?:\/\d+)?$/, ['sales']],
   [/^sales-quotes\/\d+$/, ['quotes', 'sales'], 'manual'],
   [/^sales-quotes$/, ['quotes', 'sales']],
   [/^purchase-invoices\/(?:export|import|ai-import|renumber|payment-orders)$/, ['purchases'], 'manual'],
-  [/^purchase-invoices\/\d+\/edit$/, ['purchases', 'clients'], 'manual'],
+  [/^purchase-invoices\/\d+\/edit$/, ['purchases', 'clients', 'settings'], 'manual'],
   [/^(?:purchase-invoices(?:\/\d+|\/incoming|\/email)?|purchase-approvals)$/, ['purchases']],
-  [/^recurring\/\d+\/edit$/, ['recurring', 'clients'], 'manual'],
+  [/^recurring\/\d+\/edit$/, ['recurring', 'clients', 'stock', 'settings'], 'manual'],
   [/^recurring(?:\/\d+)?$/, ['recurring']],
   [/^clients\/\d+\/edit$/, ['clients'], 'manual'],
   [/^clients\/\d+$/, ['clients', 'quotes']],
@@ -123,15 +127,21 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^documents\/scan-attach$/, ['documents'], 'manual'],
   [/^(?:documents(?:\/\d+)?|document-requests)$/, ['documents']],
   [/^crm$/, ['crm', 'clients']],
-  [/^(?:bank|gopay|payment-cards|credit-cards)(?:\/\d+)?$/, ['bank']],
-  [/^eet\/settings$/, ['settings'], 'manual'],
+  // Stránka banky vkládá i správu účtů, která čte nastavení firmy a měny.
+  [/^(?:bank|gopay|payment-cards|credit-cards)(?:\/\d+)?$/, ['bank', 'cash', 'settings']],
+  [/^eet\/settings$/, ['settings', 'eet', 'cash', 'stock'], 'manual'],
   [/^eet\/records/, ['eet']],
   [/^accounting\/cash(?:\/|$)/, ['cash']],
   [/^accounting\/(?:small-)?assets(?:\/|$)/, ['assets']],
   [/^accounting\/(?:journal|account-statement|general-ledger|trial-balance|balance-sheet|balance-inventory|income-statement|income-statement-by-function|saldo|offsets|monthly-report|monthly-check|document-completeness|manual-posting-queue|transition-report|dimension-profit|reports|archive|internal-documents)(?:\/|$)/, LEDGER_READ],
   [/^accounting\/accruals(?:\/\d+)?$/, LEDGER_READ],
+  // Balíček uzávěrky a DPPO neziskové organizace čtou přiznání (`/reports`, `/tax-return`).
+  [/^accounting\/(?:periods\/\d+\/closing-package|nonprofit-dppo)(?:\/|$)/, ['ledger', 'tax', 'settings'], 'manual'],
   [/^accounting(?:\/|$)/, LEDGER_READ, 'manual'],
-  [/^tax-evidence\/(?:cash-journal|receivables-payables|tax-estimate)$/, LEDGER_READ],
+  [/^tax-evidence\/(?:cash-journal|tax-estimate)$/, TAX_EVIDENCE_READ],
+  [/^tax-evidence\/receivables-payables$/, LEDGER_READ],
+  // Pravidla výdajů a banky se zapisují přes `/accounting/expense-rules` a `/tax-evidence/bank-rules` (ledger).
+  [/^tax-evidence\/(?:expense-rules|bank-rules)$/, ['ledger', 'settings'], 'manual'],
   [/^tax-evidence(?:\/|$)/, ['settings'], 'manual'],
   [/^(?:stats|purchase-stats|group-stats|dimension-stats)$/, REPORT_READ],
   [/^reports\/(?:dph-book|vat-by-dimension|cnb-rate-audit|invoice-series-completeness)$/, REPORT_READ],
@@ -140,11 +150,16 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^stock\/(?:documents|items|sales-orders|purchase-orders|takes|reports)$/, ['stock']],
   [/^stock(?:\/|$)/, ['stock'], 'manual'],
   [/^eshop(?:\/|$)/, ['eshop', 'stock'], 'manual'],
-  [/^payroll(?:\/|$)/, ['payroll'], 'manual'],
+  // Podání mezd vkládá archiv podání (`/reports/submissions`) a nastavení datové schránky.
+  [/^payroll\/submissions(?:\/|$)/, ['payroll', 'tax', 'settings', 'documents'], 'manual'],
+  [/^payroll(?:\/|$)/, ['payroll', 'settings'], 'manual'],
   [/^property(?:\/|$)/, ['property'], 'manual'],
   [/^logbook$/, ['logbook'], 'manual'],
   [/^admin\/databox$/, 'all'],
-  [/^admin\/approvals$/, ['purchases']],
+  [/^admin\/approvals$/, ['purchases', 'settings']],
+  [/^admin\/price-list(?:\/|$)/, ['stock', 'settings'], 'manual'],
+  [/^admin\/settings$/, ['settings', 'ledger', 'cash', 'stock'], 'manual'],
+  [/^company\/dimensions$/, ['settings', 'ledger', 'logbook'], 'manual'],
   [/^admin\/work-report-billing-templates$/, ['projects'], 'manual'],
   [/^(?:admin|company)(?:\/|$)/, ['settings'], 'manual'],
   [/^portfolio$/, 'all'],

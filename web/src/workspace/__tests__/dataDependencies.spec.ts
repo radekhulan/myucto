@@ -84,6 +84,29 @@ describe('závislosti dat mezi okny', () => {
     expect(windowDataProfile('/sales-quotes/42').mode).toBe('manual')
   })
 
+  it('daňový profil a nastavení firmy obnoví stránky, které z nich počítají', () => {
+    for (const route of ['/tax-evidence/tax-estimate', '/tax-evidence/cash-journal', '/reports/income-tax', '/tax']) {
+      expect(affected(route, '/tax/profile'), route).toBe(true)
+      expect(affected(route, '/suppliers/3'), route).toBe(true)
+      expect(affected(route, '/settings/supplier'), route).toBe(true)
+    }
+    expect(affected('/accounting/periods/4/closing-package', '/tax-return/po/2025/inputs')).toBe(true)
+    expect(affected('/accounting/nonprofit-dppo', '/tax-return/po/2025/inputs')).toBe(true)
+    expect(affected('/payroll/submissions', '/reports/submissions/7/mark-sent')).toBe(true)
+    expect(affected('/bank', '/settings/supplier')).toBe(true)
+    expect(affected('/tax-evidence/receivables-payables', '/tax/profile')).toBe(false)
+  })
+
+  it('stránka se obnoví i po zápisu vlastních dat, která API vede pod jinou agendou', () => {
+    expect(affected('/tax-evidence/expense-rules', '/accounting/expense-rules/3')).toBe(true)
+    expect(affected('/tax-evidence/bank-rules', '/tax-evidence/bank-rules/3')).toBe(true)
+    expect(affected('/admin/price-list', '/price-list-items/3')).toBe(true)
+    expect(affected('/admin/price-list/3', '/price-list-items/3')).toBe(true)
+    expect(affected('/admin/approvals', '/admin/approvals/3')).toBe(true)
+    expect(affected('/eet/settings', '/eet/devices/3')).toBe(true)
+    expect(affected('/company/dimensions', '/accounting/dimensions/3')).toBe(true)
+  })
+
   it('každá route aplikace je v mapě zařazená', () => {
     const missing = routePaths(createWorkspaceRoutes())
       .map(path => path.replace(/:id\([^)]*\)|:id/g, '1').replace(/:[a-zA-Z]+(\([^)]*\))?/g, '1'))
