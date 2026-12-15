@@ -205,7 +205,9 @@ describe('J6 workspace after review', () => {
       decisions: { 'line:1': { title: 'business', evidence: 'Synthetic invoice', final_regime: 'subject' } }, decision_kinds: { 'line:1': { decision_kind: 'revenue' } } })
     const scrolled: Element[] = []
     const scroll = vi.fn(function (this: Element) { scrolled.push(this) })
-    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scroll, configurable: true })
+    // Na HTMLElement: jiné specy téhož workeru (vmThreads) tam mají vlastní scrollIntoView, který by mock na Element zastínil.
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true, writable: true })
     const w = mount(J6AssessmentWorkspace, { attachTo: document.body, props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
       global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
     try {
@@ -224,7 +226,8 @@ describe('J6 workspace after review', () => {
       expect(document.activeElement).toBe(panel)
     } finally {
       w.unmount()
-      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
   })
 
