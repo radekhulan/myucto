@@ -19,6 +19,11 @@ export function isNoClaimCode(code: string | null | undefined, list: Classificat
     && !(vc.dphdp3_line_secondary ?? '').trim() && !(vc.kh_section ?? '').trim()
 }
 
+/** Kód samovyměření (23, 24, 24e, 25, 5 …): daň na výstupu bez ohledu na nárok na odpočet. */
+export function isReverseChargeCode(code: string | null | undefined, list: ClassificationLike[]): boolean {
+  return !!find(code, list)?.is_reverse_charge
+}
+
 /** Kód odpočtu tuzemské daně (40, 41 …). */
 export function isClaimCode(code: string | null | undefined, list: ClassificationLike[]): boolean {
   const vc = find(code, list)
@@ -91,18 +96,24 @@ export function allocationDeductionKey(allocations: Pick<PurchaseVatAllocation, 
 
 /**
  * Stav položky v evidenci DPH: `effectiveCode` je kód, se kterým položka do evidence jde
- * (vlastní, jinak kód hlavičky, stejně jako evidence DPH).
+ * (vlastní, jinak kód hlavičky, stejně jako evidence DPH). Samovyměření bez nároku
+ * (hlavička „bez nároku" nebo firma není k datu dokladu plátcem) do DPH jde: daň na
+ * výstupu, jen bez odpočtu.
  */
 export function itemVatState(
   itemCode: string | null | undefined,
   header: HeaderVat,
   hasAllocations: boolean,
   list: ClassificationLike[],
+  tenantIsVatPayer = true,
 ): { state: PurchaseVatItemState; effectiveCode: string | null } {
   const own = (itemCode ?? '').trim() || null
   const headerCode = (header.vat_classification_code ?? '').trim() || null
   const effectiveCode = own ?? headerCode
   if (hasAllocations) return { state: 'allocations', effectiveCode }
+  if ((header.vat_deduction === 'none' || !tenantIsVatPayer) && isReverseChargeCode(effectiveCode, list)) {
+    return { state: 'rc_no_claim', effectiveCode }
+  }
   if (header.vat_deduction === 'none') return { state: 'no_claim_header', effectiveCode }
   if (effectiveCode === null) return { state: 'unclassified', effectiveCode }
   if (isNoClaimCode(effectiveCode, list)) return { state: 'no_claim_code', effectiveCode }
@@ -112,9 +123,16 @@ export function itemVatState(
 /**
  * Rozpor hlavička × položka, který mění výsledek v DPH: hlavička „bez nároku" (nárokem
  * nebo kódem) a položka s kódem odpočtu. Platí i pro nové položky při zakládání.
+ * Neplátci se nehlásí: tuzemský odpočet nemá nikdy a evidence DPH takový řádek vyřadí.
  */
-export function itemConflictsWithHeader(itemCode: string | null | undefined, header: HeaderVat, hasAllocations: boolean, list: ClassificationLike[]): boolean {
-  if (hasAllocations) return false
+export function itemConflictsWithHeader(
+  itemCode: string | null | undefined,
+  header: HeaderVat,
+  hasAllocations: boolean,
+  list: ClassificationLike[],
+  tenantIsVatPayer = true,
+): boolean {
+  if (hasAllocations || !tenantIsVatPayer) return false
   const own = (itemCode ?? '').trim() || null
   if (header.vat_deduction === 'none') return isClaimCode(own ?? header.vat_classification_code, list)
   return own !== null && isNoClaimCode(header.vat_classification_code, list) && isClaimCode(own, list)

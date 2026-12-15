@@ -158,6 +158,30 @@ final class CrmProformaAwaitingDocumentTest extends TestCase
         self::assertSame('high', $this->item()['severity'] ?? null, 'Po zákonné lhůtě musí úkol zčervenat.');
     }
 
+    /**
+     * Neplátce / identifikovaná osoba k datu platby daňový doklad k přijaté platbě nevystavuje
+     * (§ 28 platí pro plátce), záloha s přenesenou daňovou povinností také ne. Lhůta 15 dnů
+     * jim neběží, úkol by jen strašil.
+     */
+    public function testNonPayerAndReverseChargeProformaDoNotSurfaceTheItem(): void
+    {
+        $this->setMode(ProformaPaymentDocuments::MODE_MANUAL);
+        $rc = $this->paidProforma(5);
+        $this->pdo->prepare('UPDATE invoices SET reverse_charge = 1 WHERE id = ?')->execute([$rc]);
+        self::assertNull($this->item(), 'záloha s přenesením daňový doklad nečeká');
+
+        $this->pdo->prepare(
+            'INSERT INTO supplier_vat_status_history (supplier_id, effective_from, is_vat_payer, is_identified)
+             VALUES (?, ?, 0, 1)
+             ON DUPLICATE KEY UPDATE is_vat_payer = 0, is_identified = 1'
+        )->execute([$this->supplierId, (new \DateTimeImmutable('today'))->modify('-10 days')->format('Y-m-d')]);
+        $this->paidProforma(3);
+        self::assertNull($this->item(), 'identifikovaná osoba daňový doklad k platbě nevystavuje');
+
+        $this->paidProforma(12);
+        self::assertSame(1, $this->item()['count'] ?? null, 'platba z doby plátcovství doklad čeká dál');
+    }
+
     /** Úhrada minulého roku převzatá z POHODY: daň přiznala POHODA, doklad k ní MyÚčto nevystavuje. */
     public function testPriorYearPohodaPaymentDoesNotSurfaceTheItem(): void
     {

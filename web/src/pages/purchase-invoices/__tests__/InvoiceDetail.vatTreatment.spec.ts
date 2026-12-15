@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   stockWrite: true,
   perms: {} as Record<string, boolean>,
   isAdmin: false,
+  classifications: [] as Record<string, unknown>[],
 }))
 
 // vue-router — useRoute (id), useRouter (push), RouterLink jako jednoduchý stub.
@@ -92,6 +93,10 @@ vi.mock('@/api/accounting', () => ({
   accountingApi: { postPurchase: vi.fn(), accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) },
   postingErrorI18nKey: () => 'error',
   postingErrorMessage: () => 'error',
+}))
+
+vi.mock('@/api/vatClassifications', () => ({
+  vatClassificationsApi: { list: () => Promise.resolve(m.classifications) },
 }))
 
 vi.mock('@/api/stock', () => ({
@@ -257,6 +262,69 @@ describe('InvoiceDetail.vue — skutečný nárok na odpočet', () => {
     expect(wrapper.get('[data-test="effective-vat-deduction"]').text()).toContain('purchase_invoice.vat_treatment.mixed')
     expect(wrapper.findAll('[data-test="vat-treatment-parts"] li')).toHaveLength(2)
     expect(wrapper.find('[data-test="item-vat-state"]').text()).toContain('purchase_invoice.items.vat_state_no_claim_header_short')
+    wrapper.unmount()
+  })
+})
+
+describe('InvoiceDetail.vue — samovyměření a neplátce', () => {
+  beforeEach(() => {
+    m.get.mockReset()
+    m.activity.mockReset()
+    m.activity.mockResolvedValue([])
+    m.receiptList.mockResolvedValue([])
+    m.receiptPropose.mockResolvedValue({ lines: [], cost_candidates: [], purchase_invoice_id: 258, not_receivable_kind: 'advance' })
+    m.perms = { 'purchase_invoices.vat_treatment': true }
+    m.isAdmin = false
+    m.classifications = [
+      { id: 1, code: '40', label: 'Odpočet', dphdp3_line: '40', kh_section: 'B.2', is_reverse_charge: false },
+      { id: 2, code: '41', label: 'Odpočet snížená', dphdp3_line: '41', kh_section: 'B.2', is_reverse_charge: false },
+      { id: 3, code: 'mimo', label: 'Mimo', dphdp3_line: null, kh_section: null, is_reverse_charge: false },
+      { id: 4, code: '24e', label: 'Služba z EU', dphdp3_line: '5', kh_section: 'A.2', is_reverse_charge: true },
+    ]
+  })
+
+  it('samovyměření bez nároku ukazuje „samovyměření bez odpočtu", ne „do DPH nejde"', async () => {
+    m.get.mockResolvedValue(makeInvoice({
+      reverse_charge: true,
+      items: [{ id: 7, description: 'SaaS', quantity: 1, unit: 'ks', unit_price_without_vat: 100, vat_rate_snapshot: 21, total_with_vat: 100, vat_classification_code: '24e' }],
+      vat_treatment: {
+        source: 'header', effective: 'full',
+        parts: [{ vat_deduction: 'full', vat_deduction_percent: 100, base_amount: 100, vat_amount: 0 }],
+        items: [{ id: 7, effective_code: '24e', state: 'rc_no_claim' }],
+        warnings: [], tenant_is_vat_payer: false,
+      },
+    } as unknown as Partial<PurchaseInvoice>))
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+
+    const state = wrapper.get('[data-test="item-vat-state"]').text()
+    expect(state).toContain('purchase_invoice.items.vat_state_rc_no_claim_short')
+    expect(state).not.toContain('no_claim_header')
+    wrapper.unmount()
+  })
+
+  it('oprava zařazení u neplátce nenabízí kódy tuzemského odpočtu (kromě už použitého)', async () => {
+    m.get.mockResolvedValue(makeInvoice({
+      vat_deduction: 'none',
+      items: [{ id: 7, description: 'Nákup', quantity: 1, unit: 'ks', unit_price_without_vat: 100, vat_rate_snapshot: 21, total_with_vat: 121, vat_classification_code: '41' }],
+      vat_treatment: {
+        source: 'header', effective: 'none',
+        parts: [{ vat_deduction: 'none', vat_deduction_percent: 0, base_amount: 100, vat_amount: 21 }],
+        items: [{ id: 7, effective_code: '41', state: 'no_claim_header' }],
+        warnings: [], tenant_is_vat_payer: false,
+      },
+    } as unknown as Partial<PurchaseInvoice>))
+    const modal = { name: 'PurchaseVatTreatmentModal', props: ['invoice', 'vatClassifications', 'isAdmin'], template: '<div data-test="vt-modal" />' }
+    const wrapper = mount(InvoiceDetail, { global: { stubs: { ...stubs, PurchaseVatTreatmentModal: modal } } })
+    await flushPromises()
+    const actions = wrapper.findComponent({ name: 'ActionBar' }).props('actions') as { key: string; run?: () => void }[]
+    actions.find(a => a.key === 'vat-treatment')?.run?.()
+    await flushPromises()
+    await vi.dynamicImportSettled()
+    await flushPromises()
+
+    const codes = (wrapper.findComponent({ name: 'PurchaseVatTreatmentModal' }).props('vatClassifications') as { code: string }[]).map(c => c.code)
+    expect(codes).toEqual(['41', 'mimo', '24e'])
     wrapper.unmount()
   })
 })

@@ -2540,7 +2540,7 @@ final class InvoiceRepository
         //   Klasifikační kód: CZ klient → '1'/'2'/'3' (tuzemsko podle sazby)
         //                     EU klient s 0% → '22' (služby), non-EU s 0% → '26' (vývoz)
         $metaStmt = $pdo->prepare(
-            'SELECT i.reverse_charge, i.discount_percent, i.language, co.iso2, i.status,
+            'SELECT i.supplier_id, i.reverse_charge, i.discount_percent, i.language, co.iso2, i.status,
                     COALESCE(i.tax_date, i.issue_date) AS doc_date
                FROM invoices i
                JOIN clients c    ON c.id  = i.client_id
@@ -2548,8 +2548,14 @@ final class InvoiceRepository
               WHERE i.id = ?'
         );
         $metaStmt->execute([$invoiceId]);
-        $meta = $metaStmt->fetch(PDO::FETCH_ASSOC) ?: ['reverse_charge' => 0, 'discount_percent' => 0, 'language' => 'cs', 'iso2' => 'CZ', 'doc_date' => null];
+        $meta = $metaStmt->fetch(PDO::FETCH_ASSOC) ?: ['supplier_id' => 0, 'reverse_charge' => 0, 'discount_percent' => 0, 'language' => 'cs', 'iso2' => 'CZ', 'doc_date' => null];
         $reverseCharge = (bool) $meta['reverse_charge'];
+        // Neplátce ani identifikovaná osoba tuzemské plnění do přiznání nedává: řádek bez
+        // kódu, pro který výchozí klasifikace nic nenašla (sazba 0 %), dostane „mimo".
+        // Bez kódu by ho přiznání hlásilo jako „neklasifikovaný řádek, nezahrnut na ř. 50".
+        $tenantOutsideVat = !$reverseCharge && strtoupper((string) ($meta['iso2'] ?? 'CZ')) === 'CZ'
+            && (int) ($meta['supplier_id'] ?? 0) > 0 && !empty($meta['doc_date'])
+            && !\MyInvoice\Service\Vat\VatStatusService::flagsAt($pdo, (int) $meta['supplier_id'], (string) $meta['doc_date'])['is_vat_payer'];
         // Příznak „cenu zadá člověk" (2265) nese jen koncept, viz InvoiceAmountPolicy.
         $isDraft = ($meta['status'] ?? 'draft') === 'draft';
         $countryIso = (string) ($meta['iso2'] ?? 'CZ');
@@ -2631,7 +2637,7 @@ final class InvoiceRepository
                     $countryIso,
                     (string) ($item['unit'] ?? '') ?: null,
                     $standardRate,
-                ),
+                ) ?? ($tenantOutsideVat ? \MyInvoice\Service\Migration\Shared\VatReturnLineClassifier::PURCHASE_OUTSIDE_SCOPE_CODE : null),
             };
             $assetId = self::positiveIdOrNull($item['asset_id'] ?? null);
             // § 76/4 ZDPH: prodej DLOUHODOBÉHO majetku se vylučuje z výpočtu koeficientu —

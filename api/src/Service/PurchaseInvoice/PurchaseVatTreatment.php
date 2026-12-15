@@ -59,6 +59,14 @@ final class PurchaseVatTreatment
         return empty($classMap[$code]['is_reverse_charge']) && !self::isNoClaimCode($code, $classMap);
     }
 
+    /** Kód samovyměření (23, 24, 24e, 25, 5 …): daň na výstupu bez ohledu na nárok na odpočet. */
+    public static function isReverseChargeCode(?string $code, array $classMap): bool
+    {
+        $code = trim((string) $code);
+
+        return $code !== '' && !empty($classMap[$code]['is_reverse_charge']);
+    }
+
     /** Porovnatelný klíč režimu odpočtu; procento rozhoduje jen u poměrného odpočtu. */
     public static function deductionKey(mixed $mode, mixed $percent): string
     {
@@ -74,14 +82,23 @@ final class PurchaseVatTreatment
     /**
      * Souhrn pro detail a editor.
      *
+     * Stav položky `rc_no_claim` = kód samovyměření bez nároku na odpočet (hlavička „bez
+     * nároku" nebo firma, která k datu dokladu není plátcem, typicky identifikovaná osoba):
+     * daň se přizná na výstupu (ř. 3/5/7/10/12), jen bez odpočtu ř. 43. Do DPH tedy jde,
+     * na rozdíl od `no_claim_header`.
+     *
+     * Neplátci se nehlásí rozpor hlavička × kód odpočtu: tuzemský odpočet nemá nikdy a
+     * evidence DPH takové řádky vyřadí podle plátcovství k DUZP.
+     *
      * @param array<string,mixed> $invoice doklad z {@see \MyInvoice\Repository\PurchaseInvoiceRepository::find()}
      * @param array<string, array<string,mixed>> $classMap
+     * @param bool $tenantIsVatPayer plátcovství firmy k datu dokladu ({@see \MyInvoice\Service\Vat\VatStatusService::flagsAt()})
      * @return array{source:string, effective:string,
      *               parts:list<array{vat_deduction:string, vat_deduction_percent:float, base_amount:float, vat_amount:float}>,
      *               items:list<array{id:int, effective_code:?string, state:string}>,
-     *               warnings:list<string>}
+     *               warnings:list<string>, tenant_is_vat_payer:bool}
      */
-    public static function summarize(array $invoice, array $classMap): array
+    public static function summarize(array $invoice, array $classMap, bool $tenantIsVatPayer = true): array
     {
         $allocations = array_values((array) ($invoice['vat_allocations'] ?? []));
         $headerMode = in_array($invoice['vat_deduction'] ?? null, self::MODES, true) ? (string) $invoice['vat_deduction'] : 'full';
@@ -116,7 +133,8 @@ final class PurchaseVatTreatment
                 'state' => 'allocations',
             ], array_values((array) ($invoice['items'] ?? [])));
 
-            return ['source' => 'allocations', 'effective' => $effective, 'parts' => $parts, 'items' => $items, 'warnings' => $warnings];
+            return ['source' => 'allocations', 'effective' => $effective, 'parts' => $parts, 'items' => $items, 'warnings' => $warnings,
+                'tenant_is_vat_payer' => $tenantIsVatPayer];
         }
 
         $items = [];
@@ -126,6 +144,7 @@ final class PurchaseVatTreatment
             $own = trim((string) ($it['vat_classification_code'] ?? '')) ?: null;
             $code = $own ?? $headerCode;
             $state = match (true) {
+                ($headerMode === 'none' || !$tenantIsVatPayer) && self::isReverseChargeCode($code, $classMap) => 'rc_no_claim',
                 $headerMode === 'none' => 'no_claim_header',
                 $code === null => 'unclassified',
                 self::isNoClaimCode($code, $classMap) => 'no_claim_code',
@@ -139,10 +158,10 @@ final class PurchaseVatTreatment
             }
             $items[] = ['id' => (int) ($it['id'] ?? 0), 'effective_code' => $code, 'state' => $state];
         }
-        if ($claimItemUnderNone) {
+        if ($claimItemUnderNone && $tenantIsVatPayer) {
             $warnings[] = 'items_claim_code_without_header_claim';
         }
-        if ($claimItemUnderNoClaimHeader) {
+        if ($claimItemUnderNoClaimHeader && $tenantIsVatPayer) {
             $warnings[] = 'header_no_claim_code_with_claim_items';
         }
 
@@ -157,6 +176,7 @@ final class PurchaseVatTreatment
             ]],
             'items' => $items,
             'warnings' => $warnings,
+            'tenant_is_vat_payer' => $tenantIsVatPayer,
         ];
     }
 

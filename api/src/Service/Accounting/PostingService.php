@@ -2375,15 +2375,16 @@ final class PostingService
      * Nárok na odpočet, se kterým se přijatá faktura účtuje. Odběratel, který k datu
      * plnění není plátce (ani identifikovaná osoba nemá u tuzemského plnění nárok),
      * odpočet neuplatní: daň je součástí nákladu, i když doklad nese výchozí `full`
-     * (issue #246, 343 u neplátce). Přenesení daňové povinnosti se řídí dál uloženým
-     * nárokem, samovyměření se neplátce týká jen výjimečně a má vlastní pravidla.
+     * (issue #246, 343 u neplátce). Totéž platí pro samovyměření identifikované osoby
+     * (§ 108 ZDPH): daň přizná na výstupu (343 D), odpočet ř. 43 ale nemá, takže
+     * samovyměřená daň jde do nákladu a 343 MD nevzniká (přiznání typu I ř. 43 vynechá).
      *
      * @param array<string,mixed> $pi
      */
     private function effectivePurchaseVatDeduction(int $supplierId, array $pi): string
     {
         $stored = (string) ($pi['vat_deduction'] ?? 'full');
-        if ($stored === 'none' || (bool) ($pi['reverse_charge'] ?? false)) {
+        if ($stored === 'none') {
             return $stored;
         }
         $date = (string) ($pi['tax_date'] ?? $pi['issue_date'] ?? '');

@@ -856,6 +856,12 @@ daň jde na výstup (účet 343.200, v přiznání například ř. 12) vždy v p
 jen poměrná část a zbytek do nákladu, u **Krácený (§76)** jde na 343.100 celá daň a krácí se až v přiznání. Typicky jde
 o službu ze třetí země přijatou identifikovanou osobou, která daň přiznává, ale nárok na odpočet nemá.
 
+**Firma neplátce nebo identifikovaná osoba.** Není-li firma k DUZP dokladu plátcem DPH, tuzemský nákup dostane kód
+`mimo` (do přiznání ani kontrolního hlášení nejde) a DPH je součástí nákladu bez ohledu na zvolený nárok. Nabídka
+**Členění DPH** pak kódy odpočtu (40, 41 …) neukazuje. Samovyměření identifikované osoby (služba nebo zboží z EU,
+kódy 24e, 23, 24) zůstává: položka ukáže stav **samovyměření bez odpočtu**, daň se přizná na ř. 3, 5 nebo 12 a zaúčtuje
+na 343.200 a do nákladu, odpočet ř. 43 ani účet 343.100 nevzniká.
+
 **Interní číslo se řídí daňovým typem.** Prefix automaticky generovaného interního čísla (viz
 [§ 23.11.5](#23115-povinna-pole)) odpovídá těmto dvěma příznakům: **PF/PN** plný nárok (uznatelný/ne), **KU/KN** krácený
 §75, **KR/RN** krácený §76, **NU/NN** bez nároku. Když u už očíslované faktury daňové uplatnění **změníte**, přepíše se jen

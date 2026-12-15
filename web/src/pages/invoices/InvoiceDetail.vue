@@ -137,6 +137,11 @@ const listNav = useListNavigation({
 const invoice = ref<Invoice | null>(null)
 const messageActions = useCompanyMessageContextActions('sales_invoice', () => invoice.value?.id,
   { group: () => t('common.action_groups.communication') })
+// Plátcovství firmy k datu dokladu: vystavený doklad nese údaj ze supplier_snapshot,
+// koncept (ještě bez snapshotu) dnešní stav firmy.
+const documentSupplierIsVatPayer = computed(() => (invoice.value?.status !== 'draft'
+  ? invoiceVatStatusFromSnapshot(invoice.value?.supplier_snapshot)?.is_vat_payer
+  : undefined) ?? supplierIsVatPayer.value)
 const showsSimplifiedTaxFlag = computed(() => invoice.value?.invoice_type !== 'invoice'
   || (invoiceVatStatusFromSnapshot(invoice.value.supplier_snapshot)?.is_vat_payer ?? supplierIsVatPayer.value))
 const fetchedTaxDocumentLinks = ref<Pick<Invoice, 'id' | 'parent_invoice_id' | 'advance_tax_documents' | 'can_unlink_tax_document_advance'> | null>(null)
@@ -663,7 +668,7 @@ const partialCreateTaxDoc = ref(false)
 // charge — a jen dokud neexistuje finál (jeho § 37a odpočty jsou zafixované,
 // dodatečný daňový doklad by úplatu zdanil podruhé; backend to taky odmítne).
 const taxDocApplicable = computed(() =>
-  isProforma.value && supplierIsVatPayer.value && !invoice.value?.reverse_charge
+  isProforma.value && documentSupplierIsVatPayer.value && !invoice.value?.reverse_charge
   && !invoice.value?.final_invoice)
 
 // Státy spotřeby OSS řádků dokladu: null = doklad OSS plnění nemá (řádek se nezobrazí),
@@ -1552,10 +1557,14 @@ const canPairFinal = computed(() =>
 // Propojeno se zálohou (proforma) → lze odpojit. Rodič storna/dobropisu (non-proforma) ne.
 const linkedProforma = computed(() =>
   invoice.value?.parent_invoice?.invoice_type === 'proforma' ? invoice.value.parent_invoice : null)
+// Daňový doklad k přijaté platbě (§ 28) vystavuje jen plátce DPH bez přenesené daňové
+// povinnosti a vazba má smysl až u vystaveného dokladu. Neplátci, identifikované osobě
+// ani konceptu se pruh „Záloha nemá navázané daňové doklady" nezobrazuje.
 const canLinkTaxDocumentAdvance = computed(() => {
   const inv = invoice.value
-  return !!inv && auth.canWrite('invoices') && inv.status !== 'cancelled'
-    && (inv.invoice_type === 'proforma' || (inv.invoice_type === 'tax_document' && !inv.parent_invoice_id && inv.status !== 'draft'))
+  return !!inv && auth.canWrite('invoices') && inv.status !== 'cancelled' && inv.status !== 'draft'
+    && documentSupplierIsVatPayer.value && !inv.reverse_charge
+    && (inv.invoice_type === 'proforma' || (inv.invoice_type === 'tax_document' && !inv.parent_invoice_id))
 })
 const canUnlinkTaxDocumentAdvance = computed(() => {
   const latest = fetchedTaxDocumentLinks.value
@@ -2694,7 +2703,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
     // (koncept zmizí), akce navíc invoices.mark_paid.
     { key: 'convert-tax-doc', label: t('invoice.convert_to_tax_document.action'), icon: 'swap', tier: 'overflow', group: groups.payments, variant: 'warning',
       show: isDraft.value && inv.invoice_type === 'invoice' && inv.parent_invoice?.invoice_type === 'proforma'
-        && supplierIsVatPayer.value && !inv.reverse_charge && canDeletePermission && canMarkPaidPermission && !lockedForMe.value,
+        && documentSupplierIsVatPayer.value && !inv.reverse_charge && canDeletePermission && canMarkPaidPermission && !lockedForMe.value,
       disabled: b, loading: busy.value === 'convert-tax-doc', run: convertToTaxDocument },
     // ── Komunikace (konverzace se zprávami doplní messageActions na konci pole) ──
     { key: 'client', label: t('invoice.client_detail'), icon: 'user', tier: 'overflow', group: groups.communication, variant: 'neutral',
@@ -3822,16 +3831,16 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <th class="px-4 py-2 text-right font-medium">{{ t('invoice.items_table.qty') }}</th>
               <th class="px-4 py-2 text-left font-medium">{{ t('invoice.items_table.unit') }}</th>
               <th class="px-4 py-2 text-right font-medium">{{ t('invoice.items_table.unit_price') }}</th>
-              <th v-if="supplierIsVatPayer" class="px-4 py-2 text-center font-medium">{{ t('invoice.items_table.vat') }}</th>
-              <th v-if="supplierIsVatPayer" class="px-4 py-2 text-right font-medium">{{ t('invoice.items_table.without_vat') }}</th>
-              <th class="px-4 py-2 text-right font-medium">{{ supplierIsVatPayer ? t('invoice.items_table.with_vat') : t('invoice.totals.total') }}</th>
+              <th v-if="documentSupplierIsVatPayer" class="px-4 py-2 text-center font-medium">{{ t('invoice.items_table.vat') }}</th>
+              <th v-if="documentSupplierIsVatPayer" class="px-4 py-2 text-right font-medium">{{ t('invoice.items_table.without_vat') }}</th>
+              <th class="px-4 py-2 text-right font-medium">{{ documentSupplierIsVatPayer ? t('invoice.items_table.with_vat') : t('invoice.totals.total') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100">
             <template v-for="item in invoice.items" :key="item.id">
             <!-- Textový řádek: jen text přes celou šířku, bez částek. -->
             <tr v-if="item.item_kind === 'text'" data-test="invoice-text-row">
-              <td :colspan="supplierIsVatPayer ? 7 : 5" class="px-4 py-2.5 whitespace-pre-wrap font-medium text-neutral-800">{{ item.description }}</td>
+              <td :colspan="documentSupplierIsVatPayer ? 7 : 5" class="px-4 py-2.5 whitespace-pre-wrap font-medium text-neutral-800">{{ item.description }}</td>
             </tr>
             <tr v-else :class="item.item_kind === 'discount' ? 'text-warning-700' : ''">
               <td class="px-4 py-2.5 whitespace-pre-wrap">
@@ -3860,9 +3869,9 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <td class="px-4 py-2.5 text-right font-mono">{{ item.item_kind === 'discount' ? '' : (isTimeItem(item) && item.duration_minutes != null ? formatDuration(item.duration_minutes) : item.quantity) }}</td>
               <td class="px-4 py-2.5 text-neutral-600">{{ item.item_kind === 'discount' ? '' : unitLabel(item.unit) }}</td>
               <td class="px-4 py-2.5 text-right font-mono">{{ item.item_kind === 'discount' ? '' : formatUnitPrice(displayUnitPriceNet(item), invoice.currency) }}</td>
-              <td v-if="supplierIsVatPayer" class="px-4 py-2.5 text-center text-xs">{{ formatPercent(item.vat_rate_snapshot ?? 0) }}</td>
-              <td v-if="supplierIsVatPayer" class="px-4 py-2.5 text-right font-mono">{{ formatMoney(item.total_without_vat ?? 0, invoice.currency) }}</td>
-              <td class="px-4 py-2.5 text-right font-mono font-medium">{{ formatMoney(supplierIsVatPayer ? (item.total_with_vat ?? 0) : (item.total_without_vat ?? 0), invoice.currency) }}</td>
+              <td v-if="documentSupplierIsVatPayer" class="px-4 py-2.5 text-center text-xs">{{ formatPercent(item.vat_rate_snapshot ?? 0) }}</td>
+              <td v-if="documentSupplierIsVatPayer" class="px-4 py-2.5 text-right font-mono">{{ formatMoney(item.total_without_vat ?? 0, invoice.currency) }}</td>
+              <td class="px-4 py-2.5 text-right font-mono font-medium">{{ formatMoney(documentSupplierIsVatPayer ? (item.total_with_vat ?? 0) : (item.total_without_vat ?? 0), invoice.currency) }}</td>
             </tr>
             </template>
           </tbody>
@@ -3898,15 +3907,15 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
                 <span class="ml-1">{{ unitLabel(item.unit) }}</span>
                 <span class="text-neutral-400 mx-1.5">·</span>
                 <span class="font-mono">{{ formatUnitPrice(displayUnitPriceNet(item), invoice.currency) }}</span>
-                <template v-if="supplierIsVatPayer">
+                <template v-if="documentSupplierIsVatPayer">
                   <span class="text-neutral-400 mx-1.5">·</span>
                   <span>{{ formatPercent(item.vat_rate_snapshot ?? 0) }}</span>
                 </template>
               </span>
             </div>
             <div class="flex items-baseline justify-between pt-1 text-sm">
-              <span class="text-xs text-neutral-500">{{ supplierIsVatPayer ? t('invoice.items_table.with_vat') : t('invoice.totals.total') }}</span>
-              <span class="font-mono font-semibold">{{ formatMoney(supplierIsVatPayer ? (item.total_with_vat ?? 0) : (item.total_without_vat ?? 0), invoice.currency) }}</span>
+              <span class="text-xs text-neutral-500">{{ documentSupplierIsVatPayer ? t('invoice.items_table.with_vat') : t('invoice.totals.total') }}</span>
+              <span class="font-mono font-semibold">{{ formatMoney(documentSupplierIsVatPayer ? (item.total_with_vat ?? 0) : (item.total_without_vat ?? 0), invoice.currency) }}</span>
             </div>
             <FifoMarginLine v-if="stockFifoInvoiceId && fifoReport?.fifo_available && (item.stock_item_id != null || fifoLines.has(item.id ?? 0))"
               :fifo="fifoLines.get(item.id ?? 0) ?? null" :label="item.description" class="mt-2 border-t border-neutral-100 pt-2" />
@@ -3920,7 +3929,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">{{ t('invoice.summary') }}</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <dl data-density-values class="space-y-1 text-sm">
-            <template v-if="supplierIsVatPayer">
+            <template v-if="documentSupplierIsVatPayer">
               <div v-for="b in invoice.vat_breakdown" :key="b.rate" class="flex justify-between">
                 <dt class="text-neutral-500">{{ t('invoice.totals.base') }} {{ formatPercent(b.rate) }}</dt>
                 <dd class="font-mono">{{ formatMoney(b.base, invoice.currency) }}</dd>
@@ -3932,11 +3941,11 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             </template>
           </dl>
           <dl data-density-values class="space-y-1 text-sm">
-            <div v-if="supplierIsVatPayer" class="flex justify-between font-semibold">
+            <div v-if="documentSupplierIsVatPayer" class="flex justify-between font-semibold">
               <dt>{{ t('invoice.totals.without_vat') }}</dt>
               <dd class="font-mono">{{ formatMoney(invoice.totals.without_vat, invoice.currency) }}</dd>
             </div>
-            <div v-if="supplierIsVatPayer" class="flex justify-between font-semibold">
+            <div v-if="documentSupplierIsVatPayer" class="flex justify-between font-semibold">
               <dt>{{ t('invoice.totals.vat_total') }}</dt>
               <dd class="font-mono">{{ formatMoney(invoice.totals.vat, invoice.currency) }}</dd>
             </div>

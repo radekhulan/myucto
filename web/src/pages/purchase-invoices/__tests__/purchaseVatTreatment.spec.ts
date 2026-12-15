@@ -51,6 +51,25 @@ describe('purchaseVatTreatment — stav položky v evidenci DPH', () => {
   })
 })
 
+describe('purchaseVatTreatment — samovyměření a neplátce', () => {
+  it('samovyměření pod hlavičkou „bez nároku" jde do DPH na výstupu (rc_no_claim), ne „do DPH nejde"', () => {
+    const h = header({ vat_deduction: 'none' })
+    expect(itemVatState('24e', h, false, list)).toEqual({ state: 'rc_no_claim', effectiveCode: '24e' })
+    expect(itemVatState('42', h, false, list).state).toBe('no_claim_header')
+  })
+
+  it('identifikovaná osoba: samovyměření i s hlavičkou s nárokem je bez odpočtu', () => {
+    expect(itemVatState('24e', header(), false, list, false).state).toBe('rc_no_claim')
+    expect(itemVatState('24e', header(), false, list, true).state).toBe('claim')
+  })
+
+  it('neplátci se rozpor hlavička × kód odpočtu nehlásí', () => {
+    const h = header({ vat_deduction: 'none' })
+    expect(itemConflictsWithHeader('40', h, false, list, false)).toBe(false)
+    expect(itemConflictsWithHeader('40', h, false, list, true)).toBe(true)
+  })
+})
+
 describe('purchaseVatTreatment — jednotný nárok rozpisu se propíše do hlavičky', () => {
   const full = { vat_deduction: 'full' as const, vat_deduction_percent: 100 }
   const none = { vat_deduction: 'none' as const, vat_deduction_percent: 0 }

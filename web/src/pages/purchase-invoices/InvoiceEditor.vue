@@ -46,7 +46,7 @@ import { stockApi, type StockItemSearchResult } from '@/api/stock'
 import { expenseCategoriesApi, type ExpenseCategory } from '@/api/expenseCategories'
 import { projectsApi, type Project } from '@/api/projects'
 import { vatClassificationsApi, type VatClassification } from '@/api/vatClassifications'
-import { allocationDeductionKey, allocationsHaveMixedDeduction, headerDeductionFromAllocations, headerDiffersFromAllocations, itemConflictsWithHeader, itemVatState, type HeaderVat } from './purchaseVatTreatment'
+import { allocationDeductionKey, allocationsHaveMixedDeduction, headerDeductionFromAllocations, headerDiffersFromAllocations, isClaimCode, itemConflictsWithHeader, itemVatState, type HeaderVat } from './purchaseVatTreatment'
 import { settingsApi } from '@/api/settings'
 import { usePaneDom } from '@/composables/usePaneDom'
 import AutomationBadge from '@/components/automation/AutomationBadge.vue'
@@ -313,6 +313,21 @@ const vendorHistoryVendorId = ref<number | null>(null)
 const vendorHistoryDismissed = ref(false)
 const defaultExpenseAccount = ref('518')
 const vatClassifications = ref<VatClassification[]>([])
+// Plátcovství firmy k datu dokladu: u uloženého dokladu k nezměněnému datu ze serveru
+// (vat_treatment.tenant_is_vat_payer), jinak dnešní stav firmy.
+const loadedTenantVat = ref<{ date: string; isVatPayer: boolean } | null>(null)
+const tenantIsVatPayer = computed(() => {
+  const loaded = loadedTenantVat.value
+  if (loaded && loaded.date === (form.value.tax_date || form.value.issue_date)) return loaded.isVatPayer
+  return supplierStore.currentSupplier?.is_vat_payer ?? true
+})
+// Neplátce ani identifikovaná osoba tuzemskou daň neodpočítá: kódy odpočtu (40, 41 …)
+// v nabídce Členění DPH skryjeme. Kód, který doklad už nese, zůstane, ať výběr nezmizí.
+const vatClassificationOptions = computed(() => {
+  if (tenantIsVatPayer.value) return vatClassifications.value
+  const used = new Set([form.value.vat_classification_code, ...form.value.items.map(i => i.vat_classification_code)])
+  return vatClassifications.value.filter(vc => used.has(vc.code) || !isClaimCode(vc.code, vatClassifications.value))
+})
 const accountingAccounts = ref<ChartAccount[]>([])
 const expenseAccounts = computed(() => purchaseExpenseAccountOptions(accountingAccounts.value))
 const assetAccounts = computed(() => purchaseExpenseAccountOptions(accountingAccounts.value, 'fixed_asset'))
@@ -1262,6 +1277,9 @@ function populate(inv: PurchaseInvoice) {
   }
   vatAllocations.value = (inv.vat_allocations ?? []).map(a => ({ ...a }))
   allocationDeductionBaseline = allocationDeductionKey(vatAllocations.value)
+  loadedTenantVat.value = typeof inv.vat_treatment?.tenant_is_vat_payer === 'boolean'
+    ? { date: inv.tax_date || inv.issue_date, isVatPayer: inv.vat_treatment.tenant_is_vat_payer }
+    : null
   // Existující faktura: plátcovství čteme ze SNAPSHOTU dokladu (migrace 0133), který si
   // fakturu drží k datu plnění. ZÁMĚRNĚ NEvoláme online ARES/VIES lookup — ten se ptá na
   // dnešní stav a persistoval by ho na klienta, čímž by u historické faktury příznak
@@ -1353,10 +1371,10 @@ const headerVat = computed<HeaderVat>(() => ({
   vat_classification_code: form.value.vat_classification_code,
 }))
 function itemVat(it: PurchaseInvoiceItem) {
-  return itemVatState(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value)
+  return itemVatState(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
 }
 function itemVatConflict(it: PurchaseInvoiceItem): boolean {
-  return itemConflictsWithHeader(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value)
+  return itemConflictsWithHeader(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
 }
 const itemsConflictWithHeader = computed(() => form.value.items.some(itemVatConflict))
 const headerDiffersFromRozpis = computed(() => headerDiffersFromAllocations(headerVat.value, vatAllocations.value))
@@ -3121,7 +3139,7 @@ const tipDismissed = ref(false)
                       class="w-40 max-w-full h-8 px-1 border rounded bg-surface text-sm text-neutral-900"
                       :class="itemClassDiffers(it) || itemVatConflict(it) ? 'border-warning-500' : 'border-neutral-300'">
                       <option :value="null">{{ t('purchase_invoice.items.vat_classification_auto') }}</option>
-                      <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
+                      <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
                         {{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}
                       </option>
                     </select>
@@ -3131,6 +3149,9 @@ const tipDismissed = ref(false)
                   </span>
                   <span v-else-if="itemVat(it).state === 'allocations'" class="basis-full" :class="accountingView ? 'text-right' : ''" data-test="item-vat-state">
                     {{ t('purchase_invoice.items.vat_state_allocations') }}
+                  </span>
+                  <span v-else-if="itemVat(it).state === 'rc_no_claim'" class="basis-full" :class="accountingView ? 'text-right' : ''" data-test="item-vat-state">
+                    {{ t('purchase_invoice.items.vat_state_rc_no_claim', { code: itemVat(it).effectiveCode ?? '—' }) }}
                   </span>
                   <span v-else-if="itemVat(it).state === 'no_claim_header'" class="basis-full" :class="accountingView ? 'text-right' : ''" data-test="item-vat-state">
                     {{ t('purchase_invoice.items.vat_state_no_claim_header', { code: itemVat(it).effectiveCode ?? '—' }) }}
@@ -3296,7 +3317,7 @@ const tipDismissed = ref(false)
                     class="mt-1 w-full h-10 px-2 border rounded bg-surface text-sm"
                     :class="itemClassDiffers(it) || itemVatConflict(it) ? 'border-warning-500' : 'border-neutral-300'">
                     <option :value="null">{{ t('purchase_invoice.items.vat_classification_auto') }}</option>
-                    <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
+                    <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
                       {{ vc.code }} - {{ vc.label.length > 40 ? vc.label.slice(0, 40) + '…' : vc.label }}
                     </option>
                   </select>
@@ -3306,6 +3327,9 @@ const tipDismissed = ref(false)
                 </p>
                 <p v-else-if="itemVat(it).state === 'allocations'" class="mt-1 text-xs text-neutral-500">
                   {{ t('purchase_invoice.items.vat_state_allocations') }}
+                </p>
+                <p v-else-if="itemVat(it).state === 'rc_no_claim'" class="mt-1 text-xs text-neutral-500">
+                  {{ t('purchase_invoice.items.vat_state_rc_no_claim', { code: itemVat(it).effectiveCode ?? '—' }) }}
                 </p>
                 <p v-else-if="itemVat(it).state === 'no_claim_header'" class="mt-1 text-xs text-neutral-500">
                   {{ t('purchase_invoice.items.vat_state_no_claim_header', { code: itemVat(it).effectiveCode ?? '—' }) }}
@@ -3660,7 +3684,7 @@ const tipDismissed = ref(false)
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.classification.vat_classification') }}</label>
             <select v-model="form.vat_classification_code" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
               <option :value="null">— {{ t('purchase_invoice.classification.no_vat_class') }} —</option>
-              <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
+              <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
                 {{ vc.code }} - {{ vc.label.length > 60 ? vc.label.slice(0, 60) + '…' : vc.label }}
               </option>
             </select>
@@ -3703,6 +3727,9 @@ const tipDismissed = ref(false)
             </template>
             <p v-else-if="form.vat_deduction === 'reduced'" class="text-xs text-neutral-500 mt-1">
               {{ t('purchase_invoice.vat_deduction_reduced_hint') }}
+            </p>
+            <p v-else-if="!tenantIsVatPayer" class="text-xs text-neutral-500 mt-1" data-test="header-vat-deduction-non-payer">
+              {{ t('purchase_invoice.classification.vat_deduction_non_payer_hint') }}
             </p>
             <p v-else class="text-xs text-neutral-500 mt-1">{{ t('purchase_invoice.classification.vat_deduction_hint') }}</p>
             <p v-if="headerDiffersFromRozpis && !mixedAllocationDeduction" class="text-xs text-warning-700 mt-1" data-test="header-differs-from-allocations">

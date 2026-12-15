@@ -1415,7 +1415,7 @@ async function confirmTaxRepDelete() {
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.purchase_import_received_at_hint') }}</p>
           </div>
-          <div class="md:col-span-2">
+          <div v-if="supplier.is_vat_payer" class="md:col-span-2" data-test="proforma-payment-document">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.proforma_payment_document') }}</label>
             <select v-model="supplier.proforma_payment_document"
                     class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">

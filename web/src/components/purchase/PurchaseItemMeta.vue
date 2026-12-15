@@ -20,7 +20,8 @@ const { t } = useI18n()
 
 <template>
   <div v-if="item.expense_kind || item.expense_account_code || item.vat_classification_code || item.accrual_from
-    || item.advance_purchase_invoice_id || vatState?.state === 'allocations' || vatState?.state === 'no_claim_header'"
+    || item.advance_purchase_invoice_id || vatState?.state === 'allocations' || vatState?.state === 'no_claim_header'
+    || vatState?.state === 'rc_no_claim'"
     class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
     <span v-if="item.advance_purchase_invoice_id" class="inline-block px-1.5 py-0.5 rounded bg-primary-50 text-primary-700"
       :title="t('purchase_invoice.advance_deduction.badge_hint')">{{ t('purchase_invoice.advance_deduction.badge') }}</span>
@@ -36,6 +37,9 @@ const { t } = useI18n()
     </span>
     <span v-if="vatState?.state === 'no_claim_header'" class="text-danger-600" data-test="item-vat-state">
       {{ t('purchase_invoice.items.vat_state_no_claim_header_short') }}
+    </span>
+    <span v-else-if="vatState?.state === 'rc_no_claim'" class="text-neutral-500" data-test="item-vat-state">
+      {{ t('purchase_invoice.items.vat_state_rc_no_claim_short') }}
     </span>
     <span v-else-if="vatState?.state === 'allocations'" class="text-neutral-500" data-test="item-vat-state">
       {{ t('purchase_invoice.items.vat_state_allocations') }}

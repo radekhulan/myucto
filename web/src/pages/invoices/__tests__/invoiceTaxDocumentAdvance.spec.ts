@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   link: vi.fn(),
   unlink: vi.fn(),
   warning: vi.fn(),
+  supplierIsVatPayer: true,
 }))
 
 function emptyApi(overrides: Record<string, unknown> = {}) {
@@ -44,7 +45,7 @@ vi.mock('@/stores/auth', () => ({
   }),
 }))
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'tax_evidence', stock_enabled: false } }),
+  useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'tax_evidence', stock_enabled: false, get is_vat_payer() { return m.supplierIsVatPayer } } }),
 }))
 vi.mock('@/composables/useUserPrefs', () => ({
   ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined),
@@ -84,6 +85,7 @@ describe('vazba daňového dokladu k přijaté platbě na zálohu', () => {
     vi.clearAllMocks()
     vi.spyOn(api, 'get').mockResolvedValue({ data: [] })
     m.writable = true
+    m.supplierIsVatPayer = true
     m.invoice = {
       id: 9, client_id: 3, invoice_type: 'tax_document', status: 'issued',
       varsymbol: 'DD-9', currency: 'CZK', language: 'cs',
@@ -132,6 +134,43 @@ describe('vazba daňového dokladu k přijaté platbě na zálohu', () => {
     await flushPromises()
     expect(m.link).toHaveBeenCalledWith(4, 9)
     expect(wrapper.get('[data-test="advance-tax-documents"]').text()).toContain('DD-4')
+    wrapper.unmount()
+  })
+
+  it('neplátci (podle snapshotu dokladu) ani konceptu zálohy pruh daňových dokladů neukáže', async () => {
+    m.invoice = { ...m.invoice, invoice_type: 'proforma', status: 'paid', supplier_snapshot: '{"is_vat_payer":false,"is_identified":true}' }
+    let wrapper = await detail()
+    expect(wrapper.find('[data-test="advance-tax-documents"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    m.invoice = { ...m.invoice, status: 'draft', supplier_snapshot: null }
+    wrapper = await detail()
+    expect(wrapper.find('[data-test="advance-tax-documents"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    m.invoice = { ...m.invoice, status: 'paid', reverse_charge: true }
+    wrapper = await detail()
+    expect(wrapper.find('[data-test="advance-tax-documents"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    m.supplierIsVatPayer = false
+    m.invoice = { ...m.invoice, reverse_charge: false }
+    wrapper = await detail()
+    expect(wrapper.find('[data-test="advance-tax-documents"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('souhrn vystaveného dokladu řídí plátcovství ze snapshotu, ne dnešní stav firmy', async () => {
+    m.supplierIsVatPayer = false
+    m.invoice = { ...m.invoice, invoice_type: 'invoice', supplier_snapshot: '{"is_vat_payer":true,"is_identified":false}' }
+    let wrapper = await detail()
+    expect(wrapper.text()).toContain('invoice.totals.vat_total')
+    wrapper.unmount()
+
+    m.supplierIsVatPayer = true
+    m.invoice = { ...m.invoice, supplier_snapshot: '{"is_vat_payer":false,"is_identified":false}' }
+    wrapper = await detail()
+    expect(wrapper.text()).not.toContain('invoice.totals.vat_total')
     wrapper.unmount()
   })
 

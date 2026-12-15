@@ -175,6 +175,31 @@ final class IdentifiedPersonDphTest extends TestCase
         self::assertStringNotContainsString('Řádek 43', $warnings, 'tiché zahození mirror ř.43 (očekávané chování, ne chyba)');
     }
 
+    /**
+     * Tuzemské vydané faktury identifikované osoby jsou mimo DPH (bez daně, bez kódu).
+     * Kontroly vydaných dokladů plátce (neklasifikovaný řádek 0 % „nezahrnut na ř. 50",
+     * 0 % s kódem 1/2, dobropis § 42) se IO netýkají a přiznání typu I nesmí zaplevelit.
+     */
+    public function testIdentifiedPersonDomesticSalesRaiseNoPayerSalesWarnings(): void
+    {
+        $d = fn (int $day) => sprintf('%04d-%02d-%02d', self::YEAR, self::MONTH, $day);
+        $euVend = $this->client('EU dodavatel IO 2', $this->deId, 'DE303030304', vendor: true);
+        $czCust = $this->client('CZ odběratel IO 2', $this->czId, 'CZ40404045', customer: true);
+        $this->purchase('IO-2097-010', $euVend, '24e', true, $d(5), $d(5), [[1000, 0, 21]]);
+        $this->sale('2097060010', $czCust, null, $d(6), $d(6), [[3000, 0, 0]]);
+        $this->sale('2097060011', $czCust, '1', $d(7), $d(7), [[2000, 0, 0]]);
+        $this->sale('2097060012', $czCust, null, $d(8), $d(8), [[-500, 0, 0]], 'credit_note');
+
+        $result = $this->dph->build($this->supplierId, self::YEAR, self::MONTH, 'monthly');
+        $warnings = implode("\n", $result['warnings']);
+
+        self::assertStringNotContainsString('neklasifikovaný řádek', $warnings);
+        self::assertStringNotContainsString('sazbou 0 %', $warnings);
+        self::assertStringNotContainsString('§ 42', $warnings);
+        $dp = (new \SimpleXMLElement($result['xml']))->DPHDP3;
+        self::assertSame('1000', (string) $dp->Veta1['p_sl23_e'], 'samovyměření služby z EU (ř. 5) zůstává');
+    }
+
     public function testIdentifiedPersonAlwaysMonthly(): void
     {
         $result = $this->dph->build($this->supplierId, self::YEAR, self::MONTH, 'quarterly');
@@ -305,7 +330,7 @@ final class IdentifiedPersonDphTest extends TestCase
     }
 
     /** @param list<array{0:float,1:float,2:float}> $items [base, vat, vat_rate_snapshot] */
-    private function sale(string $varsymbol, int $clientId, ?string $code, string $issue, string $tax, array $items): void
+    private function sale(string $varsymbol, int $clientId, ?string $code, string $issue, string $tax, array $items, string $type = 'invoice'): void
     {
         [$base, $vat, $with] = $this->sumItems($items);
         $stmt = $this->db->pdo()->prepare(
@@ -313,10 +338,10 @@ final class IdentifiedPersonDphTest extends TestCase
                 (supplier_id, varsymbol, invoice_type, client_id, issue_date, tax_date, due_date,
                  currency_id, reverse_charge, total_without_vat, total_vat, total_with_vat,
                  status, vat_classification_code, created_by)
-             VALUES (?, ?, "invoice", ?, ?, ?, ?, ?, 0, ?, ?, ?, "issued", ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, "issued", ?, ?)'
         );
         $stmt->execute([
-            $this->supplierId, $varsymbol, $clientId, $issue, $tax, $issue,
+            $this->supplierId, $varsymbol, $type, $clientId, $issue, $tax, $issue,
             $this->currencyId, $base, $vat, $with, $code, $this->userId,
         ]);
         $id = (int) $this->db->pdo()->lastInsertId();

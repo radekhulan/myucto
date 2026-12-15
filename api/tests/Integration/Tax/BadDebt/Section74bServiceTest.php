@@ -270,6 +270,23 @@ final class Section74bServiceTest extends TestCase
     }
 
     // ── reverse charge (samovyměření) → §74b se neuplatní ─────────────────────
+    public function testInvoiceFromBeforeRegistrationIsNotCandidate(): void
+    {
+        $pdo = $this->db->pdo();
+        $history = $pdo->prepare(
+            'INSERT INTO supplier_vat_status_history (supplier_id, effective_from, is_vat_payer, is_identified) VALUES (?, ?, ?, 0)'
+        );
+        $history->execute([$this->supplierId, '2024-12-01', 0]);
+        $history->execute([$this->supplierId, '2025-02-01', 1]);
+
+        $beforeRegistration = $this->seed('PF-NEPLATCE', '2025-01-15', 2100.0, 12100.0);
+        $afterRegistration = $this->seed('PF-PLATCE', '2025-02-15', 2100.0, 12100.0);
+        $rows = $this->previewRows(2025, 9);
+
+        self::assertArrayNotHasKey($beforeRegistration, $rows, 'Odpočet z doby neplátcovství nevznikl, §74b ho nekoriguje.');
+        self::assertArrayHasKey($afterRegistration, $rows);
+    }
+
     public function testReverseChargeExcluded(): void
     {
         $id = $this->seed('PF-RC', '2025-01-15', 2100.0, 12100.0, reverseCharge: true);

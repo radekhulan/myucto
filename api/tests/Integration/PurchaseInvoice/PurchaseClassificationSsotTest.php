@@ -147,7 +147,33 @@ final class PurchaseClassificationSsotTest extends TestCase
         $vendor = $this->vendor('Stavební firma pro neplátce', $this->czId, 'CZ29100005');
         $code = $this->classify($vendor, 'SSOT-5', reverseCharge: true);
 
-        self::assertSame('40', $code, 'neplátci se tuzemský § 92a nepřiřadí');
+        self::assertSame('mimo', $code, 'neplátci se tuzemský § 92a nepřiřadí');
+    }
+
+    /**
+     * Identifikovaná osoba: tuzemský doklad s DPH dodavatele je bez nároku a mimo přiznání.
+     * Řádek i hlavička nesou „mimo", ne kód odpočtu 40, a hlavička je „bez nároku".
+     */
+    public function testIdentifiedPersonDomesticPurchaseIsOutsideReturn(): void
+    {
+        $this->forceTenantNonPayer('2099-01-01');
+        $vendor = $this->vendor('Tuzemský plátce pro IO', $this->czId, 'CZ29100006');
+        $id = $this->createWithItem($vendor, 'SSOT-8', reverseCharge: false);
+        $this->repo->syncHeaderClassificationFromItems($id, $this->supplierId);
+        $invoice = $this->repo->find($id, $this->supplierId);
+
+        self::assertSame('mimo', $invoice['items'][0]['vat_classification_code']);
+        self::assertSame('mimo', $invoice['vat_classification_code']);
+        self::assertSame('none', $invoice['vat_deduction']);
+    }
+
+    /** Identifikovaná osoba a služba z EU: samovyměření (ř. 5) zůstává. */
+    public function testIdentifiedPersonForeignServiceStaysSelfAssessed(): void
+    {
+        $this->forceTenantNonPayer('2099-01-01');
+        $vendor = $this->vendor('EU služba pro IO', $this->deId, 'DE123456781');
+
+        self::assertSame('24e', $this->classify($vendor, 'SSOT-9', reverseCharge: true));
     }
 
     /** Hlavička kód nevymýšlí — přebírá dominantní kód z řádků. */
