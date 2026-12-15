@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { PayrollRunResultPerson } from '@/api/payroll'
-import type { PayrollInsuranceBreakdown } from '@/api/payrollInsurance'
+import type { PayrollHealthBreakdown, PayrollInsuranceBreakdown, PayrollSocialBreakdown } from '@/api/payrollInsurance'
 
 // Sdílené formátování (`useFormat`) táhne @/i18n se skutečným `createI18n`,
 // proto továrna původní modul rozprostírá a přepisuje jen `useI18n`.
@@ -277,7 +277,7 @@ describe('PayrollInsuranceBreakdown', () => {
     const base = fixture()
     const wrapper = await mountWith(fixture({
       social: {
-        ...base.social,
+        ...(base.social as PayrollSocialBreakdown),
         issues: [
           'relationship:101:part_time_discount_worked_hours_missing',
           'relationship:101:social_security_jurisdiction_unverified',
@@ -286,7 +286,7 @@ describe('PayrollInsuranceBreakdown', () => {
         ],
       },
       health: {
-        ...base.health,
+        ...(base.health as PayrollHealthBreakdown),
         issues: [
           'health_insurer_snapshot_unverified',
           'assessment_component_manual_review:BONUS',

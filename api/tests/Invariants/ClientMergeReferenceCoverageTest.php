@@ -166,11 +166,11 @@ final class ClientMergeReferenceCoverageTest extends TestCase
             $fk[$key] = ($fk[$key] ?? false) || $toClient;
         }
         $out = array_keys(array_filter($fk));
-        foreach ($pdo->query("SELECT c.TABLE_NAME, c.COLUMN_NAME FROM information_schema.COLUMNS c
-                JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE'
-               WHERE c.TABLE_SCHEMA = DATABASE() AND c.DATA_TYPE IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint')")->fetchAll(PDO::FETCH_NUM) as [$table, $column]) {
+        $baseTables = array_fill_keys($pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_COLUMN, 0), true);
+        foreach ($pdo->query("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint')")->fetchAll(PDO::FETCH_NUM) as [$table, $column]) {
             $key = $table . '.' . $column;
-            if (!isset($fk[$key]) && preg_match(self::NAME_PATTERN, (string) $column) === 1) {
+            if (isset($baseTables[$table]) && !isset($fk[$key]) && preg_match(self::NAME_PATTERN, (string) $column) === 1) {
                 $out[] = $key;
             }
         }
