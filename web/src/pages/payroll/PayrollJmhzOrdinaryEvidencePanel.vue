@@ -88,14 +88,13 @@ function buildView(scopes: PayrollJmhzOrdinaryEvidenceScope[], period: string): 
   for (const scope of scopes) {
     if (scope.resolution === 'automatic_on_preparation') {
       automatic++
-      continue
+      if (!scope.risk_shifts_optional) continue
     }
     if (scope.resolution === 'confirmed') {
       confirmed++
       continue
     }
-    if (scope.resolution !== 'attention_required') continue
-    attention++
+    if (scope.resolution === 'attention_required') attention++
     const guidance = jmhzEvidenceGuidance(scope, period)
     const key = JSON.stringify([
       guidance.problemKey, guidance.fieldKey, guidance.stepKey, guidance.actionKey, guidance.versions,
@@ -282,7 +281,8 @@ async function loadRun(run: PayrollRun) {
           error: '',
         }
       }
-      if ((scope.attention_code === 'jmhz_ordinary_evidence_risk_shifts_required'
+      if ((scope.risk_shifts_optional
+        || scope.attention_code === 'jmhz_ordinary_evidence_risk_shifts_required'
         || scope.attention_code === 'jmhz_ordinary_evidence_risk_shifts_invalid')
         && !riskShiftForms.value[key]) {
         riskShiftForms.value[key] = { count: '', saving: false, error: '' }
@@ -400,7 +400,8 @@ watch(
           <div
             v-for="(group, groupIndex) in view(run)!.groups"
             :key="group.key"
-            class="mt-3 rounded-lg border border-warning-500/30 bg-warning-50 p-3"
+            class="mt-3 rounded-lg border p-3"
+            :class="group.guidance.optionalShifts ? 'border-neutral-200' : 'border-warning-500/30 bg-warning-50'"
             data-test="jmhz-ordinary-evidence-group"
           >
             <div data-test="jmhz-evidence-guidance">
@@ -415,7 +416,7 @@ watch(
               <p class="mt-2 text-xs font-medium text-neutral-600">
                 {{ t('payroll.submissions.overview.jmhz_evidence_group_affected', group.entries.length) }}
               </p>
-              <div v-if="group.sharedAction" class="mt-3 flex flex-wrap items-center gap-3">
+              <div v-if="group.sharedAction && !group.guidance.optionalShifts" class="mt-3 flex flex-wrap items-center gap-3">
                 <RouterLink :to="group.guidance.path" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']">
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
                   {{ t(group.guidance.actionKey) }}
@@ -440,7 +441,7 @@ watch(
                 >
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <p class="text-sm font-semibold text-neutral-900">{{ scopeLabel(entry.scope) }}</p>
-                    <div v-if="!group.sharedAction" class="flex flex-wrap items-center gap-2">
+                    <div v-if="!group.sharedAction && !group.guidance.optionalShifts" class="flex flex-wrap items-center gap-2">
                       <RouterLink :to="entry.guidance.path" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']">
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
                         {{ t(entry.guidance.actionKey) }}

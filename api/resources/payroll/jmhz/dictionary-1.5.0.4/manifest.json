@@ -1,25 +1,25 @@
 {
-    "manifest_sha256": "fc244e34b74117cfc332b62d787738754562b91c61f33ee29370197967f8e5b0",
+    "manifest_sha256": "a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36",
     "payload": {
         "schema_version": "jmhz-spec-package.v1",
-        "package_key": "jmhz-xsd-1.5.0.3_dictionary-1.5.0.3_controls-source-1.5.0.4_manifest-v1",
+        "package_key": "jmhz-xsd-1.5.0.4_dictionary-1.5.0.4_controls-source-1.5.0.5_manifest-v1",
         "versions": {
-            "xsd": "1.5.0.3",
-            "dictionary": "1.5.0.3",
-            "control_catalog": "1.5.0.4",
-            "process": "1.5.0.3",
-            "instructions": "1.4.14"
+            "xsd": "1.5.0.4",
+            "dictionary": "1.5.0.4",
+            "control_catalog": "1.5.0.5",
+            "process": "1.5.0.4",
+            "instructions": "1.5.0.1"
         },
         "sources": [
             {
                 "role": "dictionary",
-                "filename": "datovy_slovnik_1.5.0.3.xlsx",
-                "sha256": "861bc297adbadd475efa68214bdf194ce1b60a14337d5cf10307cf00b12e92ca"
+                "filename": "datovy_slovnik_1.5.0.4.xlsx",
+                "sha256": "ac278ac5c4c950d871beedb5d69ca52530e0b6363252a9070f0b226876ee456d"
             },
             {
                 "role": "control_catalog_source",
-                "filename": "Katalog kontrol MH(public)_1.5.0.4.xlsx",
-                "sha256": "748dd83a376540b85d5e0942af95ba6230671007c6e4269dda50db74faa88d35"
+                "filename": "Katalog kontrol MH(public)_1.5.0.5.xlsx",
+                "sha256": "6acb2b081dfb02c7ab74ea4be08b673b725bb32d0c6f83550a221472cab1a1f3"
             }
         ],
         "counts": {
@@ -5306,7 +5306,7 @@
             },
             {
                 "attribute_id": "10578",
-                "name": "Údaj o tom, kde a jakým způsobem digitální pracovní platforma zpřístupňuje informace podle § 22 odst. 1 ZoPP",
+                "name": "Údaj o tom, kde a jakým způsobem digitální pracovní platforma zpřístupňuje informace podle § 23 odst. 1 ZoPP",
                 "area": "Zaměstnavatel  / Škola / Vzdělávací zařízení",
                 "class_name": "Ekonomická činnost",
                 "subclass_name": null,
@@ -5319,11 +5319,11 @@
                 "employer_registration_marker": "x",
                 "employee_registration_marker": null,
                 "monthly_marker": null,
-                "row_hash": "c071c450826e0be6299900c90643d09ae550191c5da2c8f7255ac7d0d6fbfbdf"
+                "row_hash": "5dbbdfa72eedc8eb784e134ec7b6a0caa4796446eaf83c0f84f34174f1be4775"
             },
             {
                 "attribute_id": "10581",
-                "name": "Identifikátor datové schránky zmocněnce digitální pracovní platformy (kontaktní osoby podle § 29 odst. 1 ZoPP)",
+                "name": "Identifikátor datové schránky zmocněnce digitální pracovní platformy (kontaktní osoby podle § 30 odst. 1 ZoPP)",
                 "area": "Zaměstnavatel  / Škola / Vzdělávací zařízení",
                 "class_name": "Ekonomická činnost",
                 "subclass_name": null,
@@ -5336,7 +5336,7 @@
                 "employer_registration_marker": "x",
                 "employee_registration_marker": null,
                 "monthly_marker": null,
-                "row_hash": "bd79e0981fffc6cb2038aa88995a7c8ffa22e34325a68bd6e112df4c8bc7c699"
+                "row_hash": "f2d8374640ea4677a7daeb73d68402d644e49e49749f2d2d59a54211e7d92dfb"
             },
             {
                 "attribute_id": "10211",
@@ -6178,7 +6178,7 @@
                 "class_name": "Odpracované hodiny",
                 "subclass_name": null,
                 "data_type": "číslo",
-                "data_type_refinement": "desetinné číslo (3)",
+                "data_type_refinement": "desetinné číslo (3), zápornost",
                 "cardinality": null,
                 "regzec_xsd_mapping": null,
                 "xsd_mapping": "prubehZamestnani.odpracovaneHodiny.pocet (ID 10268)",
@@ -6186,7 +6186,7 @@
                 "employer_registration_marker": null,
                 "employee_registration_marker": null,
                 "monthly_marker": "x",
-                "row_hash": "5a04dac9b2a847ab6c2c89a4cdd79532174a10322c35e7cd732aa6f28529985b"
+                "row_hash": "d47febe6d81944e12259b5b4d6605e9631c7891e3d7d68e0225a353c47e2a9e7"
             },
             {
                 "attribute_id": "10269",
@@ -6501,7 +6501,7 @@
                 "class_name": "Mzda zúčtovaná",
                 "subclass_name": null,
                 "data_type": "číslo",
-                "data_type_refinement": "celé číslo",
+                "data_type_refinement": "celé číslo, zápornost",
                 "cardinality": null,
                 "regzec_xsd_mapping": null,
                 "xsd_mapping": "mzda.mzdaZuctovana (ID 10328)",
@@ -6509,7 +6509,7 @@
                 "employer_registration_marker": null,
                 "employee_registration_marker": null,
                 "monthly_marker": "x",
-                "row_hash": "f879913738b7f1c4b820c54780d455e22287eea267d1b2644bcfe29d0572568d"
+                "row_hash": "456d73c28b922fa1d799d34cda88886eda59d698675ac92a75b25e72277a2904"
             },
             {
                 "attribute_id": "10329",
@@ -7385,7 +7385,7 @@
                 "class_name": "Sleva na pojistném zaměstnavatele",
                 "subclass_name": null,
                 "data_type": "číslo",
-                "data_type_refinement": "celé číslo",
+                "data_type_refinement": "desetinné číslo (2)",
                 "cardinality": null,
                 "regzec_xsd_mapping": null,
                 "xsd_mapping": "pojisteni.slevaZamestnavatele.slevaZamestnavateleRozpad.pracovniDobaKratsi (ID 10373)",
@@ -7393,7 +7393,7 @@
                 "employer_registration_marker": null,
                 "employee_registration_marker": null,
                 "monthly_marker": "x",
-                "row_hash": "fa3bb5c74c9298045b8f38648bb1e6d0f3e317f5d5da52d05b41327594c32682"
+                "row_hash": "43fde097ccc14c9f6f3f049b17a51e7a8fcc5dc11ac6da5f2a8f89395fca83b6"
             },
             {
                 "attribute_id": "10374",
@@ -12649,7 +12649,8 @@
                 "source_metadata": {
                     "source": "ČSÚ",
                     "description": "Číselník zemí (CZEM)\nPředmětem Číselníku zemí (CZEM) (kód 1186) jsou samostatné země a závislá území světa a jejich numerické kódy.\nČíselník CZEM byl zaveden sdělením ČSÚ.\nČíselník CZEM vychází z mezinárodní normy ISO 3166-1.",
-                    "url": "https://apl2.czso.cz/iSMS/cisdata.jsp?kodcis=1186"
+                    "url": "https://apl2.czso.cz/iSMS/cisdata.jsp?kodcis=1186",
+                    "note": "Pro atribut 10067 Státní občanství speciálně přidán kód \"XX\" - \"bez státního občanství\""
                 },
                 "entry_count": 0,
                 "content_hash": "d801aa1fb7ddcc330a5e3173372ea6af4a3d08ec58074478e85aa5603e926658",

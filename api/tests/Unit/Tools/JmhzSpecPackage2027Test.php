@@ -8,8 +8,8 @@ use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Balík specifikace JMHZ pro rok 2027 (XSD 1.5.0.3, slovník 1.5.0.3, katalog
- * kontrol 1.5.0.4, scénáře 1.5.0.3) a dokumentační balíček EDV REGZEC 1.5.0.3.
+ * Balík specifikace JMHZ pro rok 2027 (XSD 1.5.0.4, slovník 1.5.0.4, katalog
+ * kontrol 1.5.0.5, scénáře 1.5.0.4) a dokumentační balíček EDV REGZEC 1.5.0.4.
  *
  * Zdrojové sešity jsou finální návrh MPSV, který se v připomínkovém řízení
  * vydává znovu. Test proto připíná bajty, hashe manifestů a počty: nová verze
@@ -17,8 +17,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class JmhzSpecPackage2027Test extends TestCase
 {
-    private const PACKAGE_KEY = 'jmhz-xsd-1.5.0.3_dictionary-1.5.0.3_controls-source-1.5.0.4_manifest-v1';
-    private const MANIFEST_SHA256 = 'fc244e34b74117cfc332b62d787738754562b91c61f33ee29370197967f8e5b0';
+    private const PACKAGE_KEY = 'jmhz-xsd-1.5.0.4_dictionary-1.5.0.4_controls-source-1.5.0.5_manifest-v1';
+    private const MANIFEST_SHA256 = 'a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36';
 
     private string $root;
     private string $temporary;
@@ -41,16 +41,16 @@ final class JmhzSpecPackage2027Test extends TestCase
     {
         $directory = $this->packageDirectory();
         $expected = [
-            'datovy_slovnik_1.5.0.3.xlsx' => '861bc297adbadd475efa68214bdf194ce1b60a14337d5cf10307cf00b12e92ca',
-            'Katalog kontrol MH(public)_1.5.0.4.xlsx' => '748dd83a376540b85d5e0942af95ba6230671007c6e4269dda50db74faa88d35',
-            'datove_scenare_interakce_povinnosti_MH_1.5.0.3.xlsx' => 'c4cb0704208f463417b564fd91a1884c71789b84d2966b074af33e5c41b5f45e',
+            'datovy_slovnik_1.5.0.4.xlsx' => 'ac278ac5c4c950d871beedb5d69ca52530e0b6363252a9070f0b226876ee456d',
+            'Katalog kontrol MH(public)_1.5.0.5.xlsx' => '6acb2b081dfb02c7ab74ea4be08b673b725bb32d0c6f83550a221472cab1a1f3',
+            'datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx' => 'ec68ad8660073da8955d9b003d6d188e47515991c49851c5eebb9ec89a35c043',
         ];
         foreach ($expected as $file => $hash) {
             self::assertSame($hash, hash_file('sha256', $directory . '/' . $file), $file);
         }
         self::assertSame(
-            '1b1a4c1ec0d1e49663d0b793539a67c655555dfc208e2a4ba792f07226bc79c0',
-            hash_file('sha256', $this->edvDirectory() . '/Definice externí datové věty_1.5.0.3.xlsx'),
+            'c637cd81f31eff4101f63e10bcd860fd45b2918330d8ca160b9f190e253b906f',
+            hash_file('sha256', $this->edvDirectory() . '/Definice externí datové věty_1.5.0.4.xlsx'),
         );
     }
 
@@ -64,11 +64,11 @@ final class JmhzSpecPackage2027Test extends TestCase
         self::assertSame(self::PACKAGE_KEY, $payload['package_key']);
         self::assertSame(
             [
-                'xsd' => '1.5.0.3',
-                'dictionary' => '1.5.0.3',
-                'control_catalog' => '1.5.0.4',
-                'process' => '1.5.0.3',
-                'instructions' => '1.4.14',
+                'xsd' => '1.5.0.4',
+                'dictionary' => '1.5.0.4',
+                'control_catalog' => '1.5.0.5',
+                'process' => '1.5.0.4',
+                'instructions' => '1.5.0.1',
             ],
             $payload['versions'],
         );
@@ -138,14 +138,14 @@ final class JmhzSpecPackage2027Test extends TestCase
         $payload = $manifest['payload'];
 
         self::assertSame(hash('sha256', CanonicalJson::encode($payload)), $manifest['manifest_sha256']);
-        self::assertSame('jmhz-controls-1.5.0.4-source-v4', $payload['catalog_key']);
-        self::assertSame('1.5.0.4', $payload['version']);
+        self::assertSame('jmhz-controls-1.5.0.5-source-v4', $payload['catalog_key']);
+        self::assertSame('1.5.0.5', $payload['version']);
         self::assertSame(self::PACKAGE_KEY, $payload['spec_package_key']);
         self::assertSame(self::MANIFEST_SHA256, $payload['spec_manifest_sha256']);
         self::assertSame(221, $payload['counts']['controls']);
-        self::assertSame(199, $payload['counts']['blocking_remote_controls']);
+        self::assertSame(198, $payload['counts']['blocking_remote_controls']);
         self::assertSame(18, $payload['counts']['passable_remote_controls']);
-        self::assertSame(4, $payload['counts']['unavailable_remote_controls']);
+        self::assertSame(5, $payload['counts']['unavailable_remote_controls']);
         self::assertSame(0, $payload['counts']['source_anomalies']);
 
         $new = array_column($payload['controls'], null, 'control_id');
@@ -154,10 +154,8 @@ final class JmhzSpecPackage2027Test extends TestCase
         $removed = array_values(array_diff(array_keys($old), array_keys($new)));
         sort($added);
 
-        // Katalog 1.5.0.4 přidává proti 1.4.2.10 22 kontrol; tři z nich (368,
-        // 369 a 371) převzal už katalog 1.4.2.11 pro rok 2026.
         self::assertSame(
-            [347, 350, 351, 362, 363, 365, 366, 370, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388],
+            [347, 350, 351, 362, 363, 365, 366, 370, 378, 379, 380, 382, 383, 384, 385, 387, 388, 389, 390],
             $added,
         );
         foreach ([368, 369, 371] as $sharedWith2026) {
@@ -169,7 +167,7 @@ final class JmhzSpecPackage2027Test extends TestCase
             );
             $added[] = $sharedWith2026;
         }
-        self::assertSame([109], $removed, 'Kontrola 109 se v katalogu 1.5 ruší.');
+        self::assertSame([57, 109, 267, 282], $removed);
         // Všechny nové kontroly jsou nepropustné kromě 371 (propustná v cJMHZ).
         foreach ($added as $controlId) {
             self::assertSame(
@@ -181,9 +179,8 @@ final class JmhzSpecPackage2027Test extends TestCase
         // Kontrola 290 je v 2027 nepropustná, v 2026 zůstává propustná.
         self::assertSame('blocking', $new[290]['remote_passability']);
         self::assertSame('passable', $old[290]['remote_passability']);
-        // Katalog 1.5 vypustil sloupec se zdrojem kontroly a přidal Konzultace / Tbd.
         self::assertNull($new[1]['source_label']);
-        self::assertArrayHasKey('consultation', $new[1]);
+        self::assertArrayNotHasKey('consultation', $new[1]);
         self::assertArrayNotHasKey('consultation', $old[1]);
     }
 
@@ -193,14 +190,14 @@ final class JmhzSpecPackage2027Test extends TestCase
         $payload = $manifest['payload'];
 
         self::assertSame(hash('sha256', CanonicalJson::encode($payload)), $manifest['manifest_sha256']);
-        self::assertSame('jmhz-scenario-requirements-1.5.0.3-source-v1', $payload['catalog_key']);
-        self::assertSame('1.5.0.3', $payload['version']);
+        self::assertSame('jmhz-scenario-requirements-1.5.0.4-source-v1', $payload['catalog_key']);
+        self::assertSame('1.5.0.4', $payload['version']);
         self::assertSame(self::PACKAGE_KEY, $payload['spec_package_key']);
         self::assertSame(self::MANIFEST_SHA256, $payload['spec_manifest_sha256']);
         self::assertSame(8, $payload['counts']['scenarios']);
         self::assertSame(43, $payload['counts']['interactions']);
         self::assertSame(54, $payload['counts']['matrices']);
-        self::assertSame(1437, $payload['counts']['requirements']);
+        self::assertSame(1423, $payload['counts']['requirements']);
         self::assertSame(454, $payload['counts']['master_attributes']);
         self::assertSame(9, $payload['counts']['unspecified_requirements']);
 
@@ -237,16 +234,15 @@ final class JmhzSpecPackage2027Test extends TestCase
         $payload = $manifest['payload'];
 
         self::assertSame(hash('sha256', CanonicalJson::encode($payload)), $manifest['manifest_sha256']);
-        self::assertSame('jmhz-edv-1.5.0.3-source-v1', $payload['package_key']);
+        self::assertSame('jmhz-edv-1.5.0.4-source-v1', $payload['package_key']);
         self::assertSame(33, $payload['counts']['sheets']);
-        self::assertSame(286, $payload['counts']['changelog_records']);
-        // 37 + 15 + 8 + 11 záznamů verzí 1.5, 1.5.0.1, 1.5.0.2 a 1.5.0.3.
-        self::assertSame(71, $payload['counts']['changelog_records_series_1_5']);
+        self::assertSame(293, $payload['counts']['changelog_records']);
+        self::assertSame(78, $payload['counts']['changelog_records_series_1_5']);
         self::assertSame(
-            ['1.5' => 37, '1.5.0.1' => 15, '1.5.0.2' => 8, '1.5.0.3' => 11],
+            ['1.5' => 37, '1.5.0.1' => 15, '1.5.0.2' => 8, '1.5.0.3' => 11, '1.5.0.4' => 7],
             array_intersect_key(
                 $payload['changelog_records_by_version'],
-                array_flip(['1.5', '1.5.0.1', '1.5.0.2', '1.5.0.3']),
+                array_flip(['1.5', '1.5.0.1', '1.5.0.2', '1.5.0.3', '1.5.0.4']),
             ),
         );
     }
@@ -257,7 +253,7 @@ final class JmhzSpecPackage2027Test extends TestCase
 
         self::assertSame(self::MANIFEST_SHA256, $profiles['2027']['manifest_sha256']);
         self::assertSame(self::PACKAGE_KEY, $profiles['2027']['package_key']);
-        self::assertSame('39bb516b4fff204c44f0b8a6b9e0ec40601ef73af79460bdf937777e046c00d8', $profiles['2026']['manifest_sha256']);
+        self::assertSame('2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350', $profiles['2026']['manifest_sha256']);
         foreach (['dictionary_sha256', 'control_catalog_sha256', 'scenario_sha256'] as $key) {
             self::assertNotSame($profiles['2026'][$key], $profiles['2027'][$key]);
         }
@@ -268,23 +264,23 @@ final class JmhzSpecPackage2027Test extends TestCase
         $sources = $this->stageSources();
         $output = $this->temporary . '/out';
         $this->runBuilder('JmhzDictionaryPackageBuilder.php', [
-            $sources . '/datovy_slovnik_1.5.0.3.xlsx',
-            $sources . '/Katalog kontrol MH(public)_1.5.0.4.xlsx',
+            $sources . '/datovy_slovnik_1.5.0.4.xlsx',
+            $sources . '/Katalog kontrol MH(public)_1.5.0.5.xlsx',
             $output,
             '--profile=2027',
         ]);
         $this->runBuilder('JmhzControlCatalogPackageBuilder.php', [
-            $sources . '/Katalog kontrol MH(public)_1.5.0.4.xlsx',
+            $sources . '/Katalog kontrol MH(public)_1.5.0.5.xlsx',
             $output . '/control-manifest.json',
             '--profile=2027',
         ]);
         $this->runBuilder('JmhzScenarioRequirementPackageBuilder.php', [
-            $sources . '/datove_scenare_interakce_povinnosti_MH_1.5.0.3.xlsx',
+            $sources . '/datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx',
             $output,
             '--profile=2027',
         ]);
         $this->runBuilder('JmhzEdvSourcePackageBuilder.php', [
-            $this->edvDirectory() . '/Definice externí datové věty_1.5.0.3.xlsx',
+            $this->edvDirectory() . '/Definice externí datové věty_1.5.0.4.xlsx',
             $output . '/edv',
         ]);
 
@@ -301,11 +297,11 @@ final class JmhzSpecPackage2027Test extends TestCase
         $output = $this->temporary . '/out26';
         $this->runBuilder('JmhzDictionaryPackageBuilder.php', [
             $resource . '/datovy_slovnik_1.4.1.6.xlsx',
-            $resource . '/Katalog kontrol MH(public)_1.4.2.11.xlsx',
+            $resource . '/Katalog kontrol MH(public)_1.4.2.12.xlsx',
             $output,
         ]);
         $this->runBuilder('JmhzControlCatalogPackageBuilder.php', [
-            $resource . '/Katalog kontrol MH(public)_1.4.2.11.xlsx',
+            $resource . '/Katalog kontrol MH(public)_1.4.2.12.xlsx',
             $output . '/control-manifest.json',
         ]);
 
@@ -319,15 +315,15 @@ final class JmhzSpecPackage2027Test extends TestCase
     {
         $sources = $this->stageSources();
         foreach ([
-            ['JmhzDictionaryPackageBuilder.php', 'datovy_slovnik_1.5.0.3.xlsx', 'SHA-256'],
-            ['JmhzControlCatalogPackageBuilder.php', 'Katalog kontrol MH(public)_1.5.0.4.xlsx', 'SHA-256'],
-            ['JmhzScenarioRequirementPackageBuilder.php', 'datove_scenare_interakce_povinnosti_MH_1.5.0.3.xlsx', 'SHA-256'],
-            ['JmhzEdvSourcePackageBuilder.php', '../edv/Definice externí datové věty_1.5.0.3.xlsx', 'SHA-256'],
+            ['JmhzDictionaryPackageBuilder.php', 'datovy_slovnik_1.5.0.4.xlsx', 'SHA-256'],
+            ['JmhzControlCatalogPackageBuilder.php', 'Katalog kontrol MH(public)_1.5.0.5.xlsx', 'SHA-256'],
+            ['JmhzScenarioRequirementPackageBuilder.php', 'datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx', 'SHA-256'],
+            ['JmhzEdvSourcePackageBuilder.php', '../edv/Definice externí datové věty_1.5.0.4.xlsx', 'SHA-256'],
         ] as [$builder, $file, $message]) {
             $source = $sources . '/' . $file;
             if (str_starts_with($file, '../edv/')) {
                 $source = $this->temporary . '/tampered-edv.xlsx';
-                self::assertTrue(copy($this->edvDirectory() . '/Definice externí datové věty_1.5.0.3.xlsx', $source));
+                self::assertTrue(copy($this->edvDirectory() . '/Definice externí datové věty_1.5.0.4.xlsx', $source));
             }
             $contents = (string) file_get_contents($source);
             $contents[100] = $contents[100] === 'A' ? 'B' : 'A';
@@ -335,7 +331,7 @@ final class JmhzSpecPackage2027Test extends TestCase
             $output = $this->temporary . '/tampered-' . bin2hex(random_bytes(4));
 
             $arguments = match ($builder) {
-                'JmhzDictionaryPackageBuilder.php' => [$source, $sources . '/Katalog kontrol MH(public)_1.5.0.4.xlsx', $output, '--profile=2027'],
+                'JmhzDictionaryPackageBuilder.php' => [$source, $sources . '/Katalog kontrol MH(public)_1.5.0.5.xlsx', $output, '--profile=2027'],
                 'JmhzControlCatalogPackageBuilder.php' => [$source, $output . '.json', '--profile=2027'],
                 'JmhzScenarioRequirementPackageBuilder.php' => [$source, $output, '--profile=2027'],
                 default => [$source, $output],
@@ -359,16 +355,16 @@ final class JmhzSpecPackage2027Test extends TestCase
 
     private function packageDirectory(): string
     {
-        return $this->root . '/api/resources/payroll/jmhz/dictionary-1.5.0.3';
+        return $this->root . '/api/resources/payroll/jmhz/dictionary-1.5.0.4';
     }
 
     private function edvDirectory(): string
     {
-        return $this->root . '/api/resources/payroll/jmhz/edv-1.5.0.3';
+        return $this->root . '/api/resources/payroll/jmhz/edv-1.5.0.4';
     }
 
     /** @return array{manifest_sha256:string,payload:array<string,mixed>} */
-    private function manifest(string $file, string $dictionaryVersion = '1.5.0.3'): array
+    private function manifest(string $file, string $dictionaryVersion = '1.5.0.4'): array
     {
         $path = $this->root . '/api/resources/payroll/jmhz/dictionary-' . $dictionaryVersion . '/' . $file;
         $decoded = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
@@ -383,9 +379,9 @@ final class JmhzSpecPackage2027Test extends TestCase
         $directory = $this->temporary . '/sources';
         self::assertTrue(mkdir($directory));
         foreach ([
-            'datovy_slovnik_1.5.0.3.xlsx',
-            'Katalog kontrol MH(public)_1.5.0.4.xlsx',
-            'datove_scenare_interakce_povinnosti_MH_1.5.0.3.xlsx',
+            'datovy_slovnik_1.5.0.4.xlsx',
+            'Katalog kontrol MH(public)_1.5.0.5.xlsx',
+            'datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx',
         ] as $file) {
             self::assertTrue(copy($this->packageDirectory() . '/' . $file, $directory . '/' . $file));
         }

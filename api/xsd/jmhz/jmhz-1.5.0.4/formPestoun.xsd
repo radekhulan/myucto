@@ -2,7 +2,7 @@
 <xs:schema xmlns="http://schemas.cssz.cz/JMHZ/form/2027"
            xmlns:xs="http://www.w3.org/2001/XMLSchema"
            targetNamespace="http://schemas.cssz.cz/JMHZ/form/2027" elementFormDefault="qualified"
-           version="1.5.0.3">
+           version="1.5.0.4">
 
   <xs:include schemaLocation="formCommonTypes.xsd"/>
 

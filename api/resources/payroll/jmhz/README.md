@@ -5,7 +5,7 @@ se staví datový slovník, katalog kontrol, scénářová matice a číselníky
 Každý balíček je ve vlastním verzovaném adresáři a vedle zdrojů leží
 deterministický `manifest.json`, který je jediným čtecím vstupem aplikace.
 
-Připnutý stav pro rok 2026: datový slovník 1.4.1.6, katalog kontrol 1.4.2.11,
+Připnutý stav pro rok 2026: datový slovník 1.4.1.6, katalog kontrol 1.4.2.12,
 datové scénáře 1.4.0.2 a časový registr overlay externích číselníků. Balík pro
 rok 2027 je popsán v samostatné kapitole níže. Slovník připíná
 **46 číselníků** — 40 vložených se 783 položkami a 6 externích referencí, které
@@ -24,7 +24,7 @@ uložené provenience s touto identitou se dál ověřují proti období.
 | Zdroj | Soubor | Původ | SHA-256 |
 |---|---|---|---|
 | Datový slovník 1.4.1.6 | `dictionary-1.4.1.6/datovy_slovnik_1.4.1.6.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/f389e547-8bc0-4470-9531-f8319ff4d11e/datovy_slovnik_1.4.1.6.xlsx) | `e794a56d3baa48dd876ad45a0deb5b1bb77c17a0cb44a3511e8ef4028be69743` |
-| Katalog kontrol 1.4.2.11 | `dictionary-1.4.1.6/Katalog kontrol MH(public)_1.4.2.11.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/8aea9a31-e27a-4635-934e-6d2a32289976/Katalog%20kontrol%20MH%28public%29_1.4.2.11.xlsx) | `e5b664c135b63774b555e067c5ed83991bd919f023f3f577bcfafd030b441b62` |
+| Katalog kontrol 1.4.2.12 | `dictionary-1.4.1.6/Katalog kontrol MH(public)_1.4.2.12.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/2c47d330-d66f-4d11-b242-105819edb29c/Katalog%20kontrol%20MH%28public%29_1.4.2.12.xlsx) | `68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4` |
 | Datové scénáře 1.4.0.2 | `dictionary-1.4.1.6/datove_scenare_interakce_povinnosti_MH_1.4.0.2.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/9fad6021-73d0-4914-80c8-609716b5697d/datove_scenare_interakce_povinnosti_MH_1.4.0.2.xlsx) | `cc282115d58a3744348b500a2dcc6eec4a5899b12753ec756f01fe261fd7ff37` |
 | CISOB, právní pokrytí do 31. 8. | `external-codebooks-2026-08-31/sb-2025-511-priloha-2-fragment-1093782.ttl` | stejné autoritativní bajty 511/2025 Sb.; samostatný neměnný manifest právního období | `b4f130984c94904d083306b19e47f146e6e703847d315219daf97589a7526d44` |
 | CISOB od 1. 9. 2026 | `external-codebooks-2026-09-01/sb-2026-145-priloha-2-fragment-1836642.ttl` | [e-Sbírka, vyhláška č. 145/2026 Sb., příloha č. 2](https://e-sbirka.gov.cz/sb/2026/145/2026-09-01), [OpenData fragment 1836642](https://opendata.eselpoint.gov.cz/esel-esb/právní-akt-fragment/1836642) — **ruční zdroj** | `2263cd58c4dc589e42bc48f13f30db464ffce16e611762364c73f6a1c5bbc003` |
@@ -32,13 +32,13 @@ uložené provenience s touto identitou se dál ověřují proti období.
 
 ## Balík specifikace pro rok 2027
 
-Vedle balíku 2026 leží balík `dictionary-1.5.0.3` pro vykazovaná období od
+Vedle balíku 2026 leží balík `dictionary-1.5.0.4` pro vykazovaná období od
 1. 1. 2027. Právním podkladem je vyhlášené [nařízení vlády č. 235/2026 Sb.](https://e-sbirka.gov.cz/sb/2026/235),
 které mění nařízení vlády č. 417/2025 Sb. Technické přílohy v tabulce jsou
-verze zveřejněné MPSV k 14. 10. 2026. Klíč balíku je
-`jmhz-xsd-1.5.0.3_dictionary-1.5.0.3_controls-source-1.5.0.4_manifest-v1`,
+verze zveřejněné MPSV k 11. 12. 2026. Klíč balíku je
+`jmhz-xsd-1.5.0.4_dictionary-1.5.0.4_controls-source-1.5.0.5_manifest-v1`,
 otisk manifestu slovníku
-`fc244e34b74117cfc332b62d787738754562b91c61f33ee29370197967f8e5b0`.
+`a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36`.
 
 Pro REGZEC27 lze v údaji o občanství (10067) uvést `XX` u osoby bez státní
 příslušnosti. Toto rozšíření se řídí [odpovědí MPSV č. 27 k NV2027](https://developers.mpsv.cz/api-list/jednotne-mesicni-hlaseni-zamestnavatelu/documentation/c44a3b8d-fb04-4c28-acf6-01bd06a7a88a?version=31f3dce2-a6c8-4ee2-86d5-2ce88133b0b8).
@@ -46,17 +46,16 @@ příslušnosti. Toto rozšíření se řídí [odpovědí MPSV č. 27 k NV2027]
 
 | Zdroj | Soubor | Původ | SHA-256 |
 |---|---|---|---|
-| Datový slovník 1.5.0.3 | `dictionary-1.5.0.3/datovy_slovnik_1.5.0.3.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/03bb1d62-3177-4d4c-b568-7c2667522e2c/datovy_slovnik_1.5.0.3.xlsx) | `861bc297adbadd475efa68214bdf194ce1b60a14337d5cf10307cf00b12e92ca` |
-| Katalog kontrol 1.5.0.4 | `dictionary-1.5.0.3/Katalog kontrol MH(public)_1.5.0.4.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/4dff6148-81d7-41bc-9042-8fd1b2144033/Katalog%20kontrol%20MH%28public%29_1.5.0.4.xlsx) | `748dd83a376540b85d5e0942af95ba6230671007c6e4269dda50db74faa88d35` |
-| Datové scénáře 1.5.0.3 | `dictionary-1.5.0.3/datove_scenare_interakce_povinnosti_MH_1.5.0.3.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/516ed642-d347-4753-8561-6ba68cfa0924/datove_scenare_interakce_povinnosti_MH_1.5.0.3.xlsx) | `c4cb0704208f463417b564fd91a1884c71789b84d2966b074af33e5c41b5f45e` |
-| Definice externí datové věty REGZEC 1.5.0.3 (dokumentace) | `edv-1.5.0.3/Definice externí datové věty_1.5.0.3.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/bbaf3cbc-d945-40d4-baa4-9f160f449ed2/Definice%20extern%C3%AD%20datov%C3%A9%20v%C4%9Bty_1.5.0.3.xlsx) | `1b1a4c1ec0d1e49663d0b793539a67c655555dfc208e2a4ba792f07226bc79c0` |
+| Datový slovník 1.5.0.4 | `dictionary-1.5.0.4/datovy_slovnik_1.5.0.4.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/41328cb2-5eda-40f3-8c5e-140db4b33710/datovy_slovnik_1.5.0.4.xlsx) | `ac278ac5c4c950d871beedb5d69ca52530e0b6363252a9070f0b226876ee456d` |
+| Katalog kontrol 1.5.0.5 | `dictionary-1.5.0.4/Katalog kontrol MH(public)_1.5.0.5.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/2ad8ffe5-95cb-44d6-9852-70395a5c0244/Katalog%20kontrol%20MH%28public%29_1.5.0.5.xlsx) | `6acb2b081dfb02c7ab74ea4be08b673b725bb32d0c6f83550a221472cab1a1f3` |
+| Datové scénáře 1.5.0.4 | `dictionary-1.5.0.4/datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/abd6b3a0-4937-4328-9814-7c7fc8582f59/datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx) | `ec68ad8660073da8955d9b003d6d188e47515991c49851c5eebb9ec89a35c043` |
+| Definice externí datové věty REGZEC 1.5.0.4 (dokumentace) | `edv-1.5.0.4/Definice externí datové věty_1.5.0.4.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/ce2a42f1-26e0-426c-8584-f9e5bc687c56/Definice%20extern%C3%AD%20datov%C3%A9%20v%C4%9Bty_1.5.0.4.xlsx) | `c637cd81f31eff4101f63e10bcd860fd45b2918330d8ca160b9f190e253b906f` |
 
 Slovník 2027 má 454 atributů (27 nových, 15 zrušených proti 2026, mezi nimi
 10267, 10292 až 10296, 10310, 10347, 10411, 10412, 10416, 10418 a 10531 až
 10533), 45 číselníků (krajské GFŘ pracoviště přestaly být číselníkem; 7
 externích referencí zůstává prázdných) a 597 položek. Katalog kontrol má 221
-kontrol (22 nových, zrušená 109, kontrola 290 nově nepropustná) a ve sloupcích
-N a O místo zdroje kontroly nese Poznámku a "Konzultace / Tbd". Scénáře 2027
+kontrol, proti roku 2026 přidává 19 a ruší 57, 109, 267 a 282. Scénáře 2027
 přidávají interakce IN38 až IN43 (celkem 43). V sešitu scénářů zůstávají tři
 atributy (10255, 10407, 10258) bez povinnosti ve dvou scénářích a v IN06;
 builder je vede jako `unspecified` a jako anomálii `blank_requirement_cells`,
@@ -65,13 +64,12 @@ nikdy jako nepovinné.
 Kontroly verze 2027 načítá `JmhzControlSourceCatalog::loadFor(JmhzSpecVersion::V2027)`
 a vykonává tentýž evaluator s ročníkem 2027 (`JmhzScenario1ControlValidator::create(…,
 JmhzSpecVersion::V2027)`). Projekce atributů čte XML ve jmenných prostorech `/2027`
-přes slovník 1.5.0.3 a XML jiného ročníku odmítne kódem
-`jmhz_projection_version_mismatch`. Kontrola 109 ve verzi 2027 není, 333 má
-zase význam časového omezení slevy a je `not_evaluable`, kontroly 245, 325,
-365 a 380 až 382 rozhoduje registr nebo počet mzdových účtáren
-(`not_evaluable`). Věcně změněné kontroly (57, 78, 79, 193, 194, 244, 248,
-282, 283, 304, 369) mají variantu 2027, kód obce 111111 „Mimo ČR" prochází
-kontrolami 152 a 335 a hlídá ho kontrola 385. Verze 2026 se nemění.
+přes slovník 1.5.0.4 a XML jiného ročníku odmítne kódem
+`jmhz_projection_version_mismatch`. Kontrola 389 hlídá kombinace kolektivních smluv,
+390 povinné datum podpisu. Kontrola 385 zakazuje stát u domácí adresy.
+Matice z 10. 12. 2026 ruší IN32 a IN33. U běžného zaměstnání je rozpad
+mzdy včetně úhrnu příplatků povinný i při nulové mzdě. Počet směn 10580
+je v IN42 nepovinný. Slovník a XSD dovolují záporné 10268 a 10328.
 
 Balík staví tytéž buildery jako balík 2026, jen s volbou `--profile=2027`
 (profily a připnuté hashe jsou v `tools/jmhz-spec-package-profiles.php`):
@@ -86,7 +84,7 @@ php tools/JmhzEdvSourcePackageBuilder.php <edv.xlsx> <výstup>
 Zdroje musí mít v adresáři plné oficiální názvy bez předpony GUID. Bez volby
 `--profile` stavějí buildery balík 2026 bajtově stejně jako dřív. EDV balíček
 je jen dokumentace, aplikace z něj za běhu nic nečte; jeho manifest souhrnně
-připíná list Changelog (71 záznamů verzí 1.5 až 1.5.0.3).
+připíná list Changelog (78 záznamů verzí 1.5 až 1.5.0.4).
 Postup obnovy při nové verzi podkladu je stejný jako níže: nové soubory se
 nejdřív připnou v profilu (hash, verze, počty) a teprve pak se balík postaví.
 
@@ -185,28 +183,13 @@ Změna URL, verze, kontrolního součtu, počtu položek nebo seznamu externích
 referencí musí být vědomá. Manifest ověřuje původ a integritu; nenahrazuje
 verzovaná aplikační business pravidla ani odborné legislativní ověření.
 
-## Změny kontrol ve verzi 1.4.2.11
+## Změny kontrol ve verzi 1.4.2.12
 
-- **Kontrola 368** (DIS, nepropustná, kód chyby 20368): počet dnů pojištění
-  ELDP sekce (10356) nesmí přesáhnout interval platnosti jejího kódu (10241
-  až 10242). Katalog píše rozdíl dat stejně jako u kontroly 134; interval se
-  počítá včetně krajních dnů. Není to odchylka: „platnost do" je podle Pokynů
-  k vyplnění MH 1.4.14 poslední den platnosti a vzorová hlášení v Příloze A
-  uvádějí 1. 2. až 28. 2. s 28 dny. Kontroly 134 ani 368 proto nejsou mezi
-  zdokumentovanými odchylkami.
-- **Kontrola 369** (DIS, nepropustná, kód chyby 20369): sekce s kódem ELDP
-  (10240) musí mít vyplněnou platnost od (10241) i do (10242).
-- **Kontrola 371** (cJMHZ, propustná, informativní): chybějící údaje cizinců
-  v registru zaměstnanců (10414, 10105 až 10110). Rozhoduje registr ČSSZ,
-  proto je vedena jako `not_evaluable`; hláška vyzývá k doplnění přes REGZEC A3.
-- **Kontrola 333**: katalog sjednotil deklarované atributy s pravidlem
-  (10495 a 10016). Zdrojová anomálie `official_detail_attribute_mismatch`
-  z verzí 1.4.2.9 a 1.4.2.10 zmizela a kontrola se vyhodnocuje stejně jako
-  332: příznak primárního pracovněprávního vztahu je povinný kromě scénáře
-  pro druh činnosti 10 a stornujícího formuláře. Název a hláška řádku dál
-  mluví o časovém omezení slevy za 01 až 03/2026; vyhodnocuje se pravidlo.
-- Texty kontrol 96, 164, 226, 238, 291, 336, 337 a 339 se upřesnily bez
-  dopadu na lokální vyhodnocení; odůvodnění v evaluatoru jsou zarovnaná.
+Katalog z 11. 12. 2026 obsahuje 206 kontrol. Kontrola 333 se opět týká
+data přijetí první pojistné části se slevou za leden až březen 2026.
+Příznak primárního vztahu nadále ověřuje kontrola 332.
+Nové kontroly 372, 375 a 376 porovnávají podání s registrem zaměstnanců
+a ověřují přijetí souhrnné a pojistné části. Rozhoduje evidence ČSSZ.
 
 ## Změny kontrol ve verzi 1.4.2.10
 

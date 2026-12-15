@@ -402,16 +402,17 @@ describe('PayrollJmhzOrdinaryEvidencePanel', () => {
   })
 
   /** Práce kategorie 4 od 01/2027: počet směn (10580) zadává účetní přímo u vztahu. */
-  it('u rizikové práce potvrdí počet směn', async () => {
+  it.each([true, false])('u rizikové práce potvrdí počet směn (nepovinné %s)', async (optional) => {
     m.get.mockResolvedValue({
       scopes: [{
         employee_id: 11,
         employment_id: 101,
         employee_name: 'Osoba A',
         confirmed: false,
-        resolution: 'attention_required',
-        attention_code: 'jmhz_ordinary_evidence_risk_shifts_required',
-        attention_message: 'Doplňte počet směn.',
+        resolution: optional ? 'automatic_on_preparation' : 'attention_required',
+        risk_shifts_optional: optional,
+        attention_code: optional ? null : 'jmhz_ordinary_evidence_risk_shifts_required',
+        attention_message: optional ? null : 'Doplňte počet směn.',
       }],
       evidences: [],
     })
@@ -420,6 +421,7 @@ describe('PayrollJmhzOrdinaryEvidencePanel', () => {
     })
     await flushPromises()
 
+    expect(wrapper.find('[data-test="jmhz-ordinary-evidence-pending"]').exists()).toBe(!optional)
     expect(wrapper.get('[data-test="jmhz-risk-shifts-confirm-101"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-test="jmhz-risk-shifts-count-101"]').setValue('20')
     await wrapper.get('[data-test="jmhz-risk-shifts-form-101"]').trigger('submit')

@@ -16,8 +16,7 @@ declare(strict_types=1);
  *     xsd_root?:string,
  *     inner_archive?:string
  * }>
- * `inner_archive` je cesta schématového ZIPu uvnitř vnějšího archivu (JMHZ 1.5.0.3
- * veze schémata v `JMHZ_podani_1.5.0.3_xsd.zip` vedle HTML dokumentace).
+ * `inner_archive` je cesta schématového ZIPu uvnitř vnějšího archivu.
  */
 return [
     'jmhz' => [
@@ -72,13 +71,13 @@ return [
     // Balíčky pro rok 2027 (vykazované období od 1. 1. 2027). Žijí vedle balíčků
     // 2026, výběr podle období dělá až katalog schémat.
     'jmhz-2027' => [
-        'target' => 'jmhz-1.5.0.3',
-        'version' => '1.5.0.3',
-        'url' => 'https://developers.mpsv.cz/assets/documents/99dab4c2-7b7c-4422-bf9e-b5cb8192f426/JMHZ_podani_1.5.0.3.zip',
-        'sha256' => 'e8fe64bb6bea0e12e921995efd2014f8e80360d6df9e3cb00189bc4a87763941',
+        'target' => 'jmhz-1.5.0.4',
+        'version' => '1.5.0.4',
+        'url' => 'https://developers.mpsv.cz/assets/documents/2c88a17a-e943-4fe7-8a2e-a4436251bcfd/JMHZ_podani_1.5.0.4_xsd.zip',
+        'sha256' => '6d6e15930776d4ca9959aa77d2b3129c6f862fa78c758ccad3eff6b9f7200392',
         'xsd_count' => 15,
         'entry_points' => ['jmhzPodani.xsd'],
-        'inner_archive' => 'JMHZ_podani_1.5.0.3_xsd.zip',
+        'xsd_root' => 'externi_xsd',
     ],
     'regzec-2027' => [
         'target' => 'regzec-1.5',

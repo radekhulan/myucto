@@ -71,6 +71,8 @@ const exceptionFields = [
 export function jmhzEvidenceGuidance(scope: PayrollJmhzOrdinaryEvidenceScope, period: string) {
   const code = scope.attention_code ?? ''
   let definition = (Object.hasOwn(jmhzEvidenceCodes, code) ? jmhzEvidenceCodes[code] : undefined) ?? { message: 'unknown', destination: 'support' as const }
+  const optionalShifts = scope.resolution === 'automatic_on_preparation' && scope.risk_shifts_optional === true
+  if (optionalShifts) definition = { message: 'risk_shifts_optional', destination: 'employment' }
   const context = scope.attention_context ?? {}
   if (code === 'jmhz_ordinary_evidence_scenario_unsupported' && selectorReasons[context.reason ?? '']) {
     definition = { message: selectorReasons[context.reason ?? '']!, destination: 'employment' }
@@ -116,7 +118,8 @@ export function jmhzEvidenceGuidance(scope: PayrollJmhzOrdinaryEvidenceScope, pe
     /** Výdělek OZP (10347, 10348) se doplňuje přímo u vztahu v panelu. */
     ozpWageForm: code === 'jmhz_ordinary_evidence_ozp_wage_required',
     /** Počet směn rizikové práce (10580) se doplňuje přímo u vztahu v panelu. */
-    riskShiftForm: code === 'jmhz_ordinary_evidence_risk_shifts_required'
+    optionalShifts,
+    riskShiftForm: optionalShifts || code === 'jmhz_ordinary_evidence_risk_shifts_required'
       || code === 'jmhz_ordinary_evidence_risk_shifts_invalid',
     versions: code === 'jmhz_ordinary_evidence_specification_mismatch' ? [
       ...(context.stored_xsd && context.current_xsd ? [{ key: `${prefix}.xsd_versions`, old: context.stored_xsd, current: context.current_xsd }] : []),

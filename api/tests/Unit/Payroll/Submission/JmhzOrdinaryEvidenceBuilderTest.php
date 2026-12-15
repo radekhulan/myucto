@@ -14,23 +14,18 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzOrdinaryEvidenceApplicability;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzOrdinaryEvidenceApplicabilityException;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenarioRequirementSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
+use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 
 final class JmhzOrdinaryEvidenceBuilderTest extends TestCase
 {
-    public function testAuditedSpecificationUpdateNeedsNoNewPayrollRevision(): void
+    #[DataProviderExternal(JmhzOrdinaryEvidenceCompatibilityTest::class, 'previousSpecifications')]
+    public function testAuditedSpecificationUpdateNeedsNoNewPayrollRevision(array $previous): void
     {
         $source = $this->source();
         $snapshot = (new JmhzOrdinaryEvidenceBuilder())->build(7, $source, 101, $this->facts(), 12, '2026-08-13T12:00:00Z');
         $payload = $snapshot->payload;
-        $payload['specification'] = array_replace($payload['specification'], [
-            'package_key' => 'jmhz-xsd-1.4.3.4_dictionary-1.4.1.6_controls-source-1.4.2.8_manifest-v1',
-            'spec_manifest_sha256' => '429e3de56e37442f35fdf8a79aab4bdff49a99beb8b3ac06afa8306312c1d205',
-            'scenario_catalog_key' => 'jmhz-scenario-requirements-1.4.0.2-source-v1',
-            'scenario_manifest_sha256' => 'bb43e8621c713729d534c026379c87e761711c53c42ce7e97377b68b0868b4e0',
-            'control_catalog_key' => 'jmhz-controls-1.4.2.8-source-v4',
-            'control_manifest_sha256' => '83ec6a985cf1c6d6e2429657d4ba6d12b09bfb849a32b504fff882383fb03800',
-        ]);
+        $payload['specification'] = array_replace($payload['specification'], $previous);
         $evidence = ['id' => 1, 'source_manifest_sha256' => str_repeat('a', 64), 'snapshot_fingerprint' => str_repeat('b', 64), 'payload' => $payload];
         $before = $evidence;
         $input = json_decode($source['revision']['input_snapshot_json'], true, flags: JSON_THROW_ON_ERROR);
@@ -653,12 +648,7 @@ final class JmhzOrdinaryEvidenceBuilderTest extends TestCase
         $this->assertApplicable($source, $snapshot->canonicalJson());
     }
 
-    /**
-     * Práce kategorie 4 od 01/2027: počet směn (10580) mzdy neevidují, takže
-     * automatické doložení se zastaví a účetní ho zadá. V roce 2026 se nic
-     * nemění; u jiného vztahu počet směn uvést nejde.
-     */
-    public function testRiskShiftCountIsRequiredForCategoryFourFrom2027(): void
+    public function testRiskShiftCountIsOptionalForCategoryFourFrom2027(): void
     {
         $risk = $this->sourceWithOrdinaryProfile();
         $input = json_decode($risk['revision']['input_snapshot_json'], true, flags: JSON_THROW_ON_ERROR);
@@ -667,12 +657,8 @@ final class JmhzOrdinaryEvidenceBuilderTest extends TestCase
         $risk2027 = $this->atPeriod($risk, '2027-01-01');
 
         (new JmhzOrdinaryEvidenceBuilder())->build(7, $risk, 101, $this->facts(), 12, '2026-08-13T12:00:00Z', 'derived_from_frozen_payroll_sources');
-        try {
-            (new JmhzOrdinaryEvidenceBuilder())->build(7, $risk2027, 101, $this->facts(), 12, '2027-02-13T12:00:00Z', 'derived_from_frozen_payroll_sources');
-            self::fail('Bez počtu směn se evidence 2027 rizikové práce nesmí zmrazit.');
-        } catch (JmhzOrdinaryEvidenceException $exception) {
-            self::assertSame('jmhz_ordinary_evidence_risk_shifts_required', $exception->validationCode);
-        }
+        $automatic = (new JmhzOrdinaryEvidenceBuilder())->build(7, $risk2027, 101, $this->facts(), 12, '2027-02-13T12:00:00Z', 'derived_from_frozen_payroll_sources');
+        self::assertArrayNotHasKey('risk_shift_count', $automatic->payload);
 
         $snapshot = (new JmhzOrdinaryEvidenceBuilder())->build(
             7,
@@ -703,9 +689,9 @@ final class JmhzOrdinaryEvidenceBuilderTest extends TestCase
     }
 
     /**
-     * Kontrola 386 a IN42: 10580 jen při hodinách rizikové práce (10273 > 0).
+     * IN42: 10580 jen při hodinách rizikové práce (10273 > 0).
      * V měsíci bez odpracovaných hodin se počet směn nežádá, stejně jako ho
-     * resolver a serializér do věty nezapíšou ({@see Jmhz2027DocumentContract::riskShiftCountRequired()}).
+     * resolver a serializér do věty nezapíšou ({@see Jmhz2027DocumentContract::riskShiftCountAllowed()}).
      */
     public function testRiskShiftCountIsNotRequiredWithoutWorkedHours(): void
     {
@@ -726,15 +712,11 @@ final class JmhzOrdinaryEvidenceBuilderTest extends TestCase
 
         $input['people'][0]['employments'][0]['time_month']['jmhz_work_summary']['values']['worked_millihours'] = 8_000;
         $this->replaceInput($risk, $input);
-        try {
-            (new JmhzOrdinaryEvidenceBuilder())->build(
-                7, $this->atPeriod($risk, '2027-01-01'), 101, $this->facts(), 12, '2027-02-13T12:00:00Z',
-                'derived_from_frozen_payroll_sources',
-            );
-            self::fail('S hodinami rizikové práce se počet směn žádá.');
-        } catch (JmhzOrdinaryEvidenceException $exception) {
-            self::assertSame('jmhz_ordinary_evidence_risk_shifts_required', $exception->validationCode);
-        }
+        $withHours = (new JmhzOrdinaryEvidenceBuilder())->build(
+            7, $this->atPeriod($risk, '2027-01-01'), 101, $this->facts(), 12, '2027-02-13T12:00:00Z',
+            'derived_from_frozen_payroll_sources',
+        );
+        self::assertArrayNotHasKey('risk_shift_count', $withHours->payload);
     }
 
     /**

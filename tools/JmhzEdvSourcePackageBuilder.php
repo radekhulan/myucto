@@ -17,13 +17,13 @@ require dirname(__DIR__) . '/api/vendor/autoload.php';
 final class JmhzEdvSourcePackageBuilder
 {
     private const SOURCE_SHA256 =
-        '1b1a4c1ec0d1e49663d0b793539a67c655555dfc208e2a4ba792f07226bc79c0';
-    private const VERSION = '1.5.0.3';
+        'c637cd81f31eff4101f63e10bcd860fd45b2918330d8ca160b9f190e253b906f';
+    private const VERSION = '1.5.0.4';
     private const SOURCE_URL =
-        'https://developers.mpsv.cz/assets/documents/bbaf3cbc-d945-40d4-baa4-9f160f449ed2/'
-        . 'Definice%20extern%C3%AD%20datov%C3%A9%20v%C4%9Bty_1.5.0.3.xlsx';
+        'https://developers.mpsv.cz/assets/documents/ce2a42f1-26e0-426c-8584-f9e5bc687c56/'
+        . 'Definice%20extern%C3%AD%20datov%C3%A9%20v%C4%9Bty_1.5.0.4.xlsx';
     private const EXPECTED_SHEETS = 33;
-    private const EXPECTED_CHANGELOG_RECORDS = 286;
+    private const EXPECTED_CHANGELOG_RECORDS = 293;
 
     public function build(string $sourcePath, string $outputDirectory): void
     {

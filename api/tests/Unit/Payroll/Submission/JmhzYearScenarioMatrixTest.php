@@ -91,7 +91,7 @@ final class JmhzYearScenarioMatrixTest extends TestCase
             ] as $scenario) {
                 yield "{$year} {$scenario}" => [(string) $year, $scenario];
             }
-            if ($year === '2027') {
+            if ((string) $year === '2027') {
                 yield '2027 workplace_abroad' => ['2027', 'workplace_abroad'];
             }
         }
@@ -116,7 +116,7 @@ final class JmhzYearScenarioMatrixTest extends TestCase
         $emitted = self::emittedLeafPaths($xml, $body, $year);
         self::assertSame(
             [],
-            array_diff_key(self::requiredCorePaths($matrixKey, $year), $emitted, self::overriddenByControls($xml)),
+            array_diff_key(self::requiredCorePaths($matrixKey, $year), $emitted, self::overriddenByControls($xml, $year)),
             "Formulář {$body} ({$year}) nenese nepodmíněně povinnou položku matice {$matrixKey}.",
         );
     }
@@ -127,10 +127,10 @@ final class JmhzYearScenarioMatrixTest extends TestCase
      *
      * @return array<string, string> cesta XSD => kontrola
      */
-    private static function overriddenByControls(string $xml): array
+    private static function overriddenByControls(string $xml, string $year): array
     {
         $overridden = [];
-        if (str_contains($xml, '<form:mzdaZuctovana>0</form:mzdaZuctovana>')) {
+        if ($year === '2026' && str_contains($xml, '<form:mzdaZuctovana>0</form:mzdaZuctovana>')) {
             // Kontrola 267: při 10328 = 0 rozpad mzdy 10329 až 10336 nesmí nabývat hodnot.
             foreach (['tarif', 'odmenyPravidelne', 'odmenyNepravidelne'] as $leaf) {
                 $overridden["mzda.mzdaRozpad.{$leaf}"] = '267';
@@ -265,7 +265,7 @@ final class JmhzYearScenarioMatrixTest extends TestCase
             case 'participating_employee':
                 break;
             case 'workplace_abroad':
-                // Kód obce 111111 „Mimo ČR" zná až číselník slovníku 1.5.0.3.
+                // Kód obce 111111 „Mimo ČR" zná až číselník slovníku 1.5.0.4.
                 $employment['term']['work_place'] = 'Wien';
                 $employment['term']['jmhz_workplace_municipality_code'] = Jmhz2027DocumentContract::MUNICIPALITY_ABROAD;
                 $employment['term']['jmhz_workplace_country_code'] = 'AT';
@@ -515,7 +515,7 @@ final class JmhzYearScenarioMatrixTest extends TestCase
     /** @return array<string, string> cesta XSD => atribut */
     private static function requiredCorePaths(string $matrixKey, string $year): array
     {
-        $dictionary = $year === '2027' ? 'dictionary-1.5.0.3' : 'dictionary-1.4.1.6';
+        $dictionary = $year === '2027' ? 'dictionary-1.5.0.4' : 'dictionary-1.4.1.6';
         $manifest = json_decode(
             (string) file_get_contents(
                 dirname(__DIR__, 4) . "/resources/payroll/jmhz/{$dictionary}/scenario-requirement-manifest.json",

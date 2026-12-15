@@ -3,7 +3,7 @@
            xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:st="http://schemas.cssz.cz/JMHZ/simpleTypes/2027"
            targetNamespace="http://schemas.cssz.cz/JMHZ/form/2027" elementFormDefault="qualified"
-           version="1.5.0.3">
+           version="1.5.0.4">
 
   <xs:import namespace="http://schemas.cssz.cz/JMHZ/simpleTypes/2027" schemaLocation="simpleTypes.xsd"/>
   <xs:include schemaLocation="formCommonTypes.xsd"/>
@@ -142,7 +142,7 @@ DS: Průběh zaměstnání v daném měsíci > Překážky v práci (ID 10472)</
   </xs:complexType>
   <xs:complexType name="mzdaBezPriznakuType">
     <xs:sequence>
-      <xs:element name="mzdaZuctovana" type="st:nezaporneCislo14Type">
+      <xs:element name="mzdaZuctovana" type="st:cislo14Type">
         <xs:annotation>
           <xs:documentation>Mzda zúčtovaná
 DS: Mzda > Mzda zúčtovaná (ID 10328)</xs:documentation>

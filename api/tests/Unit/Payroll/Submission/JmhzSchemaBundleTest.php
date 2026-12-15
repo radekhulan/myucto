@@ -26,8 +26,8 @@ final class JmhzSchemaBundleTest extends TestCase
         yield 'DZMH' => ['dzmh-1.1/DZMH25.xsd'];
         yield 'OREZAM' => ['orezam-zrezam-1.0/OREZAM26.xsd'];
         yield 'ZREZAM' => ['orezam-zrezam-1.0/ZREZAM26.xsd'];
-        yield 'JMHZ 2027' => ['jmhz-1.5.0.3/jmhzPodani.xsd'];
-        yield 'JMHZ 2027 simpleTypes' => ['jmhz-1.5.0.3/simpleTypes.xsd'];
+        yield 'JMHZ 2027' => ['jmhz-1.5.0.4/jmhzPodani.xsd'];
+        yield 'JMHZ 2027 simpleTypes' => ['jmhz-1.5.0.4/simpleTypes.xsd'];
         yield 'REGZEC 2027' => ['regzec-1.5/REGZEC27_1_5.xsd'];
         yield 'PREZEC 2027' => ['prezec-1.5/PREZEC26_1_5.xsd'];
         yield 'DZMH 2027' => ['dzmh-1.5/DZMH25_1_5.xsd'];
@@ -43,11 +43,11 @@ final class JmhzSchemaBundleTest extends TestCase
      */
     public static function namespaces2027(): iterable
     {
-        yield 'JMHZ podani' => ['jmhz-1.5.0.3/jmhzPodani.xsd', 'http://schemas.cssz.cz/JMHZ/podani/2027', '1.5.0.3'];
-        yield 'JMHZ form' => ['jmhz-1.5.0.3/form.xsd', 'http://schemas.cssz.cz/JMHZ/form/2027', '1.5.0.3'];
-        yield 'JMHZ simpleTypes' => ['jmhz-1.5.0.3/simpleTypes.xsd', 'http://schemas.cssz.cz/JMHZ/simpleTypes/2027', '1.5.0.3'];
-        yield 'JMHZ souhrn' => ['jmhz-1.5.0.3/souhrn.xsd', 'http://schemas.cssz.cz/JMHZ/souhrn/2027', '1.5.0.3'];
-        yield 'JMHZ PVPOJ' => ['jmhz-1.5.0.3/PVPOJ.xsd', 'http://schemas.cssz.cz/JMHZ/PVPOJ/2027', '1.5.0.3'];
+        yield 'JMHZ podani' => ['jmhz-1.5.0.4/jmhzPodani.xsd', 'http://schemas.cssz.cz/JMHZ/podani/2027', '1.5.0.4'];
+        yield 'JMHZ form' => ['jmhz-1.5.0.4/form.xsd', 'http://schemas.cssz.cz/JMHZ/form/2027', '1.5.0.4'];
+        yield 'JMHZ simpleTypes' => ['jmhz-1.5.0.4/simpleTypes.xsd', 'http://schemas.cssz.cz/JMHZ/simpleTypes/2027', '1.5.0.4'];
+        yield 'JMHZ souhrn' => ['jmhz-1.5.0.4/souhrn.xsd', 'http://schemas.cssz.cz/JMHZ/souhrn/2027', '1.5.0.4'];
+        yield 'JMHZ PVPOJ' => ['jmhz-1.5.0.4/PVPOJ.xsd', 'http://schemas.cssz.cz/JMHZ/PVPOJ/2027', '1.5.0.4'];
         yield 'REGZEC27' => ['regzec-1.5/REGZEC27_1_5.xsd', 'http://schemas.cssz.cz/REGZEC/2027', '1.5.0.0'];
         yield 'PREZEC' => ['prezec-1.5/PREZEC26_1_5.xsd', 'http://schemas.cssz.cz/PREZEC/2026', '1.5.0.0'];
         yield 'DZMH' => ['dzmh-1.5/DZMH25_1_5.xsd', 'http://schemas.cssz.cz/JMHZ/dotazNaStav/2025', '1.5.0.0'];

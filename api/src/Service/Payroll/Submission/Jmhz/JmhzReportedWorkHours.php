@@ -11,13 +11,12 @@ namespace MyInvoice\Service\Payroll\Submission\Jmhz;
  * Pokyny MPSV k 10269: přesčasové hodiny, za které bylo v měsíci poskytnuto
  * náhradní volno, se od přesčasu odečtou; stejný princip platí pro 10268.
  * Ve verzi 2026 je 10269 nezáporné („záporný … uvedou se nuly"), ve verzi
- * 2027 datový slovník 1.5.0.3 u 10269 zápornost připouští (ZP 103/120/…,
+ * 2027 datový slovník 1.5.0.4 u 10268 a 10269 zápornost připouští (ZP 103/120/…,
  * „desetinné číslo (3), zápornost"), takže se rozdíl neořezává.
  *
  * Verze 2026 má totéž pravidlo zatím soukromě v serializéru
  * ({@see JmhzScenario1XmlSerializer}, `reportedWorkedHours`); tahle třída je
- * jeho volatelná podoba pro normalizovaný dokument 2027. Odpracované hodiny
- * neklesnou pod kladný přesčas (kontrola ČSSZ 10268 ≥ 10269) ani pod nulu.
+ * jeho volatelná podoba pro normalizovaný dokument 2027.
  */
 final class JmhzReportedWorkHours
 {
@@ -40,7 +39,7 @@ final class JmhzReportedWorkHours
             : ($signedOvertime ? $overtime - $timeOff : max(0, $overtime - $timeOff));
 
         return [
-            'worked_millihours' => max(0, $reportedOvertime ?? 0, $worked - $timeOff),
+            'worked_millihours' => $signedOvertime ? $worked - $timeOff : max(0, $reportedOvertime ?? 0, $worked - $timeOff),
             'overtime_millihours' => $reportedOvertime,
         ];
     }

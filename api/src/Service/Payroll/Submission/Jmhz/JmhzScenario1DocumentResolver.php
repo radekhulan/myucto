@@ -115,15 +115,13 @@ final class JmhzScenario1DocumentResolver
 
     /**
      * Ořez záporu na nulu ve verzi 2027: jen atributy, které datový slovník
-     * 1.5.0.3 vede jako celé číslo BEZ „zápornost" (10286 úhrn příjmů, 10328
-     * mzda zúčtovaná, 10344 čistý příjem). 10329 až 10331, 10337 a 10338 se
+     * 1.5.0.4 vede bez zápornosti (10286 úhrn příjmů, 10344 čistý příjem). 10328 až 10331, 10337 a 10338 se
      * vykazují se znaménkem. Shodu se slovníkem hlídá test.
      *
      * @var list<string>
      */
     public const NEGATIVE_INCOME_REPORTED_AS_ZERO_2027 = [
         '10286',
-        '10328',
         '10344',
     ];
 
@@ -3865,7 +3863,7 @@ final class JmhzScenario1DocumentResolver
      *   stejný jako u 10476 ve verzi 2026.
      * - `risk_work.categories` (10273, 10274, 10580): kategorie rizika
      *   s odpracovanými hodinami vztahu po odečtu náhradního volna
-     *   ({@see JmhzReportedWorkHours}, kontrola 57). Počet směn 10580 (IN42)
+     *   ({@see JmhzReportedWorkHours}). Počet směn 10580 (IN42)
      *   mzdové jádro neeviduje.
      * - {@see Jmhz2027DocumentContract::EMPLOYMENT_STATE_PROSECUTOR} (10587):
      *   jen formulář K až S; příznak jádro neeviduje.
@@ -3924,19 +3922,11 @@ final class JmhzScenario1DocumentResolver
                 $categories = [];
                 $shifts = $evidence['risk_shift_count'] ?? null;
                 foreach ($codes as $code) {
-                    $required = Jmhz2027DocumentContract::riskShiftCountRequired($code, $worked);
-                    if ($required && !is_int($shifts)) {
-                        $blockers[] = $this->blocker(
-                            self::SOURCE_MISSING_2027,
-                            'employment',
-                            $employmentId,
-                            ['10580'],
-                        );
-                    }
+                    $allowed = Jmhz2027DocumentContract::riskShiftCountAllowed($code, $worked);
                     $categories[] = [
                         'code' => $code,
-                        'worked_millihours' => $worked,
-                        'shift_count' => $required && is_int($shifts) ? $shifts : null,
+                        'worked_millihours' => max(0, $worked),
+                        'shift_count' => $allowed && is_int($shifts) ? $shifts : null,
                     ];
                 }
                 $risk[Jmhz2027DocumentContract::RISK_CATEGORIES] = $categories;

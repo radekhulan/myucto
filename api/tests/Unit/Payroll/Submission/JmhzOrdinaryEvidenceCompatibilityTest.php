@@ -29,7 +29,30 @@ final class JmhzOrdinaryEvidenceCompatibilityTest extends TestCase
             'control_catalog_key' => 'jmhz-controls-1.4.2.9-source-v4',
             'control_manifest_sha256' => '65ccaa12d3ac0485f5b901f91b8a7a4398486aadafc3b33fe6a79bd30a76c2e7',
         ],
+        '1.4.2.10' => [
+            'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.10_manifest-v1',
+            'spec_manifest_sha256' => 'de478274906eac47d5d51c3a5837a8278ade1fa0dba3fc5dcde6c86d5d05113d',
+            'scenario_catalog_key' => 'jmhz-scenario-requirements-1.4.0.2-source-v1',
+            'scenario_manifest_sha256' => 'e73c6e96bafe3b2c36ebfc96f299d64e83df2b1deeb0910df42ca7299c452aa7',
+            'control_catalog_key' => 'jmhz-controls-1.4.2.10-source-v4',
+            'control_manifest_sha256' => '565bfb145efd1e7c0893e81c26b3d865c486929dc44cef72620340b663b4e493',
+        ],
+        '1.4.2.11' => [
+            'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.11_manifest-v1',
+            'spec_manifest_sha256' => '39bb516b4fff204c44f0b8a6b9e0ec40601ef73af79460bdf937777e046c00d8',
+            'scenario_catalog_key' => 'jmhz-scenario-requirements-1.4.0.2-source-v1',
+            'scenario_manifest_sha256' => 'fb631105f714f9d4ba757259d58a83e04096f07df5371511a8872afb3b75ed85',
+            'control_catalog_key' => 'jmhz-controls-1.4.2.11-source-v4',
+            'control_manifest_sha256' => '05e26c2722a72c989282ed72939faa3cedc02789239b0a798f4ecd33b4dca195',
+        ],
     ];
+
+    public static function previousSpecifications(): iterable
+    {
+        foreach (self::PREVIOUS as $version => $previous) {
+            yield $version => [$previous];
+        }
+    }
 
     public function testCurrentSpecificationRemainsAccepted(): void
     {

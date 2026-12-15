@@ -1,14 +1,14 @@
 {
-    "manifest_sha256": "9d3fb11c07afbb70e722e22e476a46368da4df062191f476e73e934f13741061",
+    "manifest_sha256": "9df1282056e3634881c8f38e484c39c82f84a4ecb8d7b811ca219d47c953d65f",
     "payload": {
         "schema_version": "jmhz-scenario-requirement-source-catalog.v1",
-        "catalog_key": "jmhz-scenario-requirements-1.5.0.3-source-v1",
-        "version": "1.5.0.3",
-        "spec_package_key": "jmhz-xsd-1.5.0.3_dictionary-1.5.0.3_controls-source-1.5.0.4_manifest-v1",
-        "spec_manifest_sha256": "fc244e34b74117cfc332b62d787738754562b91c61f33ee29370197967f8e5b0",
+        "catalog_key": "jmhz-scenario-requirements-1.5.0.4-source-v1",
+        "version": "1.5.0.4",
+        "spec_package_key": "jmhz-xsd-1.5.0.4_dictionary-1.5.0.4_controls-source-1.5.0.5_manifest-v1",
+        "spec_manifest_sha256": "a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36",
         "source": {
-            "filename": "datove_scenare_interakce_povinnosti_MH_1.5.0.3.xlsx",
-            "sha256": "c4cb0704208f463417b564fd91a1884c71789b84d2966b074af33e5c41b5f45e",
+            "filename": "datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx",
+            "sha256": "ec68ad8660073da8955d9b003d6d188e47515991c49851c5eebb9ec89a35c043",
             "sheets": [
                 "Titulní strana",
                 "Verze",
@@ -84,21 +84,21 @@
             "scenario_matrices": 8,
             "foundation_matrices": 2,
             "interaction_matrices": 42,
-            "requirements": 1437,
-            "required_requirements": 762,
-            "optional_requirements": 412,
-            "conditional_requirements": 254,
+            "requirements": 1423,
+            "required_requirements": 753,
+            "optional_requirements": 409,
+            "conditional_requirements": 252,
             "unspecified_requirements": 9,
-            "add_effects": 162,
-            "remove_effects": 25,
+            "add_effects": 157,
+            "remove_effects": 11,
             "master_attributes": 454,
             "reconciliation_axes": 50,
-            "reconciliation_nonempty_cells": 267,
+            "reconciliation_nonempty_cells": 253,
             "derived_axes": 46,
-            "derived_one_cells": 163,
-            "derived_zero_cells": 20721,
+            "derived_one_cells": 143,
+            "derived_zero_cells": 20741,
             "derived_blank_cells": 0,
-            "derived_zero_axes": 15,
+            "derived_zero_axes": 23,
             "projection_checks": 51,
             "anomalies": 9
         },
@@ -2085,7 +2085,7 @@
                 "source_header_row": 4,
                 "selector_raw": "1 až 9 s příznakem 10502 = \"žádné\"; 15; 16; A až J; T až ZC",
                 "row_count": 212,
-                "matrix_hash": "42bceb7a14931ebe2949e8b2be48fe50e7376f4c15f3937e4ab92c2a407acf05",
+                "matrix_hash": "ddec5d45a441fed673cf2d484cef980a8605b7e5053e08ca14acdb51ffcce34f",
                 "requirements": [
                     {
                         "attribute_id": "10001",
@@ -5528,8 +5528,8 @@
                         "class_raw": "Odpracované směny",
                         "subclass_raw": "Riziková práce",
                         "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.riziko.smenyOdpracovanePocet (ID 10580)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
+                        "requirement_kind": "optional",
+                        "requirement_raw": "N",
                         "condition_note_raw": null,
                         "translation_raw": "IN42",
                         "effect_kind": "none",
@@ -5541,7 +5541,7 @@
                             "translation": "1 až 9 s příznakem!H148",
                             "effect": null
                         },
-                        "row_hash": "486b0c68a7e90a820762f30c7c6e0bbe5da2e9b1c640b5131be38760cf12f545"
+                        "row_hash": "c9afb8f9dce3237b3850803d9e956a426803bcfbb0f8b6733995e80039ce39c3"
                     },
                     {
                         "attribute_id": "10274",
@@ -5939,7 +5939,7 @@
                         "requirement_kind": "required",
                         "requirement_raw": "P",
                         "condition_note_raw": null,
-                        "translation_raw": "IN10",
+                        "translation_raw": "CORE DATA",
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
@@ -5949,7 +5949,7 @@
                             "translation": "1 až 9 s příznakem!H165",
                             "effect": null
                         },
-                        "row_hash": "5b2b728e79f43a5e2a258609fc01e8a5c5811f67c1044dd0317a6431c99285f4"
+                        "row_hash": "4f37dd620044837cad4927d6876935ba0c3ce44fb7cdd905f15fa7c1e13d9570"
                     },
                     {
                         "attribute_id": "10333",
@@ -5963,7 +5963,7 @@
                         "requirement_kind": "optional",
                         "requirement_raw": "N",
                         "condition_note_raw": null,
-                        "translation_raw": "IN10",
+                        "translation_raw": "CORE DATA",
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
@@ -5973,7 +5973,7 @@
                             "translation": "1 až 9 s příznakem!H166",
                             "effect": null
                         },
-                        "row_hash": "f42b1ed72236fb822742cea885a97d344ec9200c48d7b2575f92778e28e73887"
+                        "row_hash": "0127209004c19e5863c0ef156ec21019d1cfdd20e5e65512bc708dcece06286f"
                     },
                     {
                         "attribute_id": "10334",
@@ -5987,7 +5987,7 @@
                         "requirement_kind": "optional",
                         "requirement_raw": "N",
                         "condition_note_raw": null,
-                        "translation_raw": "IN10",
+                        "translation_raw": "CORE DATA",
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
@@ -5997,7 +5997,7 @@
                             "translation": "1 až 9 s příznakem!H167",
                             "effect": null
                         },
-                        "row_hash": "ce6805de3e4af82b2e59fb5b764f3698476204e7be15bbf9840af19bdd782c42"
+                        "row_hash": "14916a95db38d102062be7c318add01abb9e8a384a436ef05e2a050cfa7d1145"
                     },
                     {
                         "attribute_id": "10335",
@@ -6011,7 +6011,7 @@
                         "requirement_kind": "optional",
                         "requirement_raw": "N",
                         "condition_note_raw": null,
-                        "translation_raw": "IN10",
+                        "translation_raw": "CORE DATA",
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
@@ -6021,7 +6021,7 @@
                             "translation": "1 až 9 s příznakem!H168",
                             "effect": null
                         },
-                        "row_hash": "e0c2d9525d65ac0de4f237706249959c1013ba5ebe0219affd2d7865ef6b266f"
+                        "row_hash": "332e2897d3bb2370e90abe8283351cff8bffb345e03c2b6a03700d9ab1f0b8ec"
                     },
                     {
                         "attribute_id": "10336",
@@ -6035,7 +6035,7 @@
                         "requirement_kind": "optional",
                         "requirement_raw": "N",
                         "condition_note_raw": null,
-                        "translation_raw": "IN10",
+                        "translation_raw": "CORE DATA",
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
@@ -6045,7 +6045,7 @@
                             "translation": "1 až 9 s příznakem!H169",
                             "effect": null
                         },
-                        "row_hash": "a3dba11c3a491c34b363fa49884b70ed1ca1fdd8ede70c76e6c6e59d276f989e"
+                        "row_hash": "de59988061e3139dab16e48ae2b251a8656efe23a287dc51b37003f97d956230"
                     },
                     {
                         "attribute_id": "10337",
@@ -7176,7 +7176,7 @@
                         "row_hash": "9052623444c8fe0ca448f43375d344c52646bc0e7dfe84d233718a7d1db0bec9"
                     }
                 ],
-                "row_hash": "6bc68861b9b535c83d2bdea699a3a79a9013b201028c7b6b21ac198b422b5694"
+                "row_hash": "cc4b0ddf69f382a38882da3463c0a4f65982c3db519b3ad30470501a6d7cdff6"
             },
             {
                 "matrix_key": "scenario_2",
@@ -14649,7 +14649,7 @@
                 "source_header_row": 4,
                 "selector_raw": "1 až 9 s příznakem 10502 = výkon trestu odnětí svobody",
                 "row_count": 138,
-                "matrix_hash": "e40651da8f4e6f6d191128d74c217f0603cb93a24e31f851b763c62c0419d15a",
+                "matrix_hash": "618799ae7440010a0585313c1eb8eb8b49f16786d77c1457b53e8e495a57adf3",
                 "requirements": [
                     {
                         "attribute_id": "10001",
@@ -17396,8 +17396,8 @@
                         "class_raw": "Odpracované směny",
                         "subclass_raw": "Riziková práce",
                         "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.riziko.smenyOdpracovanePocet (ID 10580)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
+                        "requirement_kind": "optional",
+                        "requirement_raw": "N",
                         "condition_note_raw": null,
                         "translation_raw": "IN42",
                         "effect_kind": "none",
@@ -17409,7 +17409,7 @@
                             "translation": "1 až 9 výkon trestu!H119",
                             "effect": null
                         },
-                        "row_hash": "3976154b0d03539b1bc35402e6153715ed1e59b42920cff1c93040d5e0045eb6"
+                        "row_hash": "60d0294a80b4713717b0de8f1363a9372909199319ea832a2fa03d4cdaf7ab0f"
                     },
                     {
                         "attribute_id": "10274",
@@ -17964,7 +17964,7 @@
                         "row_hash": "fe4513f347f14dccb1c8a81a6c865471affd5ab65d7233c875414852ffb5f1d1"
                     }
                 ],
-                "row_hash": "10a7ed70e42abc24217527e8c3000fff849e782010912b37d697d7c8e64b7298"
+                "row_hash": "4958b5ce649c2fc6f6add600c43304a713c43fd713a74dfaf89e04607ee2de3f"
             },
             {
                 "matrix_key": "scenario_5",
@@ -27572,8 +27572,8 @@
                 "source_sheet": "CORE_DATA",
                 "source_header_row": 1,
                 "selector_raw": null,
-                "row_count": 59,
-                "matrix_hash": "9cccf82295ae3bc2d4916a45c0d2edc387cd04f7ea5f00787061e47a87b30d8c",
+                "row_count": 64,
+                "matrix_hash": "846503fd2338b3bf158aed70959bd1ecd947efa222b23ceb4521e4b7187bdbcb",
                 "requirements": [
                     {
                         "attribute_id": "10005",
@@ -28632,14 +28632,14 @@
                         "row_hash": "8d139122efa1076689eaa87a2311e9c9a80ea91d494e28e275e5c13b00f4e98c"
                     },
                     {
-                        "attribute_id": "10345",
+                        "attribute_id": "10332",
                         "source_row": 46,
                         "source_cell": "CORE_DATA!H46",
-                        "name_raw": "Průměrný (hrubý) hodinový výdělek",
+                        "name_raw": "Příplatky celkem",
                         "area_raw": "Mzda",
-                        "class_raw": "Výdělek",
+                        "class_raw": "Příplatky",
                         "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.vydelek.vydelekPrumernyHod (ID 10345)",
+                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.celkem (ID 10332)",
                         "requirement_kind": "required",
                         "requirement_raw": "P",
                         "condition_note_raw": null,
@@ -28653,12 +28653,132 @@
                             "translation": "CORE_DATA!G46",
                             "effect": null
                         },
-                        "row_hash": "f72c33ac768baa26ba6b44d03716ccecdb84781b763d361ec4181d0c5e76a312"
+                        "row_hash": "169c985ba964bb87e471fd611b561de393ac8b2e57dd4f89ed4118bb000c7de0"
+                    },
+                    {
+                        "attribute_id": "10333",
+                        "source_row": 47,
+                        "source_cell": "CORE_DATA!H47",
+                        "name_raw": "Příplatky za práci přesčas",
+                        "area_raw": "Mzda",
+                        "class_raw": "Příplatky",
+                        "subclass_raw": null,
+                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.prescas (ID 10333)",
+                        "requirement_kind": "optional",
+                        "requirement_raw": "N",
+                        "condition_note_raw": null,
+                        "translation_raw": "CORE DATA",
+                        "effect_kind": "none",
+                        "effect_raw": null,
+                        "source_cells": {
+                            "attribute_id": "CORE_DATA!A47",
+                            "requirement": "CORE_DATA!H47",
+                            "condition_note": "CORE_DATA!I47",
+                            "translation": "CORE_DATA!G47",
+                            "effect": null
+                        },
+                        "row_hash": "8a224a9eae87cba6f03789c7ff4aa16b5947c3976189751df405b6a725ddcebd"
+                    },
+                    {
+                        "attribute_id": "10334",
+                        "source_row": 48,
+                        "source_cell": "CORE_DATA!H48",
+                        "name_raw": "Příplatky za práci v noci",
+                        "area_raw": "Mzda",
+                        "class_raw": "Příplatky",
+                        "subclass_raw": null,
+                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.nocni (ID 10334)",
+                        "requirement_kind": "optional",
+                        "requirement_raw": "N",
+                        "condition_note_raw": null,
+                        "translation_raw": "CORE DATA",
+                        "effect_kind": "none",
+                        "effect_raw": null,
+                        "source_cells": {
+                            "attribute_id": "CORE_DATA!A48",
+                            "requirement": "CORE_DATA!H48",
+                            "condition_note": "CORE_DATA!I48",
+                            "translation": "CORE_DATA!G48",
+                            "effect": null
+                        },
+                        "row_hash": "59fa249337fdc4762311dadffa5adde2b628b561ce8aa2d329daeabe043a8df9"
+                    },
+                    {
+                        "attribute_id": "10335",
+                        "source_row": 49,
+                        "source_cell": "CORE_DATA!H49",
+                        "name_raw": "Příplatky za práci o sobotách a nedělích",
+                        "area_raw": "Mzda",
+                        "class_raw": "Příplatky",
+                        "subclass_raw": null,
+                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.sobotaNedele (ID 10335)",
+                        "requirement_kind": "optional",
+                        "requirement_raw": "N",
+                        "condition_note_raw": null,
+                        "translation_raw": "CORE DATA",
+                        "effect_kind": "none",
+                        "effect_raw": null,
+                        "source_cells": {
+                            "attribute_id": "CORE_DATA!A49",
+                            "requirement": "CORE_DATA!H49",
+                            "condition_note": "CORE_DATA!I49",
+                            "translation": "CORE_DATA!G49",
+                            "effect": null
+                        },
+                        "row_hash": "071bb09521d4ba753426cde63da8e0be762ca265c29e34bbe997271c20e2e24e"
+                    },
+                    {
+                        "attribute_id": "10336",
+                        "source_row": 50,
+                        "source_cell": "CORE_DATA!H50",
+                        "name_raw": "Příplatky za práci ve svátek",
+                        "area_raw": "Mzda",
+                        "class_raw": "Příplatky",
+                        "subclass_raw": null,
+                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.svatek (ID 10336)",
+                        "requirement_kind": "optional",
+                        "requirement_raw": "N",
+                        "condition_note_raw": null,
+                        "translation_raw": "CORE DATA",
+                        "effect_kind": "none",
+                        "effect_raw": null,
+                        "source_cells": {
+                            "attribute_id": "CORE_DATA!A50",
+                            "requirement": "CORE_DATA!H50",
+                            "condition_note": "CORE_DATA!I50",
+                            "translation": "CORE_DATA!G50",
+                            "effect": null
+                        },
+                        "row_hash": "7b22b3d87c4c2886a59f32ca3b8a71a92e1c61f0dfe12eb7018b7f14cd79a514"
+                    },
+                    {
+                        "attribute_id": "10345",
+                        "source_row": 51,
+                        "source_cell": "CORE_DATA!H51",
+                        "name_raw": "Průměrný (hrubý) hodinový výdělek",
+                        "area_raw": "Mzda",
+                        "class_raw": "Výdělek",
+                        "subclass_raw": null,
+                        "xsd_mapping_raw": "mzda.vydelek.vydelekPrumernyHod (ID 10345)",
+                        "requirement_kind": "required",
+                        "requirement_raw": "P",
+                        "condition_note_raw": null,
+                        "translation_raw": "CORE DATA",
+                        "effect_kind": "none",
+                        "effect_raw": null,
+                        "source_cells": {
+                            "attribute_id": "CORE_DATA!A51",
+                            "requirement": "CORE_DATA!H51",
+                            "condition_note": "CORE_DATA!I51",
+                            "translation": "CORE_DATA!G51",
+                            "effect": null
+                        },
+                        "row_hash": "8e08efb14ed1e3c792a5864c5ee0e353ba96afcb25fdba2cec52c33a2814df27"
                     },
                     {
                         "attribute_id": "10354",
-                        "source_row": 47,
-                        "source_cell": "CORE_DATA!H47",
+                        "source_row": 52,
+                        "source_cell": "CORE_DATA!H52",
                         "name_raw": "Pojištění od",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Trvání pojištění",
@@ -28671,18 +28791,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A47",
-                            "requirement": "CORE_DATA!H47",
-                            "condition_note": "CORE_DATA!I47",
-                            "translation": "CORE_DATA!G47",
+                            "attribute_id": "CORE_DATA!A52",
+                            "requirement": "CORE_DATA!H52",
+                            "condition_note": "CORE_DATA!I52",
+                            "translation": "CORE_DATA!G52",
                             "effect": null
                         },
-                        "row_hash": "fed0ad5dac701ba705e2292516a69278e80f8b7081aa910bf8c43b91b3eb910a"
+                        "row_hash": "bb354b134bb5f220e04c3d2a94cb9b09db3e752ecfd1355e599b6165e7c5d59d"
                     },
                     {
                         "attribute_id": "10355",
-                        "source_row": 48,
-                        "source_cell": "CORE_DATA!H48",
+                        "source_row": 53,
+                        "source_cell": "CORE_DATA!H53",
                         "name_raw": "Pojištění do",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Trvání pojištění",
@@ -28695,18 +28815,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A48",
-                            "requirement": "CORE_DATA!H48",
-                            "condition_note": "CORE_DATA!I48",
-                            "translation": "CORE_DATA!G48",
+                            "attribute_id": "CORE_DATA!A53",
+                            "requirement": "CORE_DATA!H53",
+                            "condition_note": "CORE_DATA!I53",
+                            "translation": "CORE_DATA!G53",
                             "effect": null
                         },
-                        "row_hash": "f829e8f6d124d7568a8f09072d97623bcdb2a76486ed4cf366b194860f00cc1d"
+                        "row_hash": "3078f2524fe726e01929bacc8f3cf696ed9283efc7ed864020f825fa82e371a3"
                     },
                     {
                         "attribute_id": "10240",
-                        "source_row": 49,
-                        "source_cell": "CORE_DATA!H49",
+                        "source_row": 54,
+                        "source_cell": "CORE_DATA!H54",
                         "name_raw": "Kód ELDP",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "ELDP",
@@ -28719,18 +28839,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A49",
-                            "requirement": "CORE_DATA!H49",
-                            "condition_note": "CORE_DATA!I49",
-                            "translation": "CORE_DATA!G49",
+                            "attribute_id": "CORE_DATA!A54",
+                            "requirement": "CORE_DATA!H54",
+                            "condition_note": "CORE_DATA!I54",
+                            "translation": "CORE_DATA!G54",
                             "effect": null
                         },
-                        "row_hash": "6ce97065e49ae707130cb7e2475d0186f6976fe89a2edfd86a01badf655ef809"
+                        "row_hash": "2c9702faa0ebec2d8ba7176ddaaa258f0ed1de6cd1a65ddec84a9c2d40519af7"
                     },
                     {
                         "attribute_id": "10356",
-                        "source_row": 50,
-                        "source_cell": "CORE_DATA!H50",
+                        "source_row": 55,
+                        "source_cell": "CORE_DATA!H55",
                         "name_raw": "Počet kalendářních dnů trvání doby důchodového pojištění v daném kalendářním měsíci",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "ELDP",
@@ -28743,18 +28863,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A50",
-                            "requirement": "CORE_DATA!H50",
-                            "condition_note": "CORE_DATA!I50",
-                            "translation": "CORE_DATA!G50",
+                            "attribute_id": "CORE_DATA!A55",
+                            "requirement": "CORE_DATA!H55",
+                            "condition_note": "CORE_DATA!I55",
+                            "translation": "CORE_DATA!G55",
                             "effect": null
                         },
-                        "row_hash": "04595887fbae40d508768c73e735b574e0eac062a27949265e339e6ccfbfac1e"
+                        "row_hash": "4c4cd8721609bb0783aecda798d548c79612a87faf1b694d21cdea717e9f18b4"
                     },
                     {
                         "attribute_id": "10476",
-                        "source_row": 51,
-                        "source_cell": "CORE_DATA!H51",
+                        "source_row": 56,
+                        "source_cell": "CORE_DATA!H56",
                         "name_raw": "Započitatelný příjem pro účely nemocenského pojištění\t",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Vyměřovací základ",
@@ -28767,18 +28887,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A51",
-                            "requirement": "CORE_DATA!H51",
-                            "condition_note": "CORE_DATA!I51",
-                            "translation": "CORE_DATA!G51",
+                            "attribute_id": "CORE_DATA!A56",
+                            "requirement": "CORE_DATA!H56",
+                            "condition_note": "CORE_DATA!I56",
+                            "translation": "CORE_DATA!G56",
                             "effect": null
                         },
-                        "row_hash": "18b757ddd65027ea3a81533528c0df2acb9152f1298218b0d8b8a2df8980da18"
+                        "row_hash": "8669b34b378027c834314178bea18d17a4b84f82e947d2cba20664a4a932aed5"
                     },
                     {
                         "attribute_id": "10477",
-                        "source_row": 52,
-                        "source_cell": "CORE_DATA!H52",
+                        "source_row": 57,
+                        "source_cell": "CORE_DATA!H57",
                         "name_raw": "Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Vyměřovací základ",
@@ -28791,18 +28911,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A52",
-                            "requirement": "CORE_DATA!H52",
-                            "condition_note": "CORE_DATA!I52",
-                            "translation": "CORE_DATA!G52",
+                            "attribute_id": "CORE_DATA!A57",
+                            "requirement": "CORE_DATA!H57",
+                            "condition_note": "CORE_DATA!I57",
+                            "translation": "CORE_DATA!G57",
                             "effect": null
                         },
-                        "row_hash": "e1e8c921a3bbdd1c5311afb94f6ebfc59af32bd10bd4028e94dc4404180696f2"
+                        "row_hash": "ff081c84dcaddb0e12fd09043c54ad0bdc1f3e043d86dd70d20c8e9bcfccd0b5"
                     },
                     {
                         "attribute_id": "10478",
-                        "source_row": 53,
-                        "source_cell": "CORE_DATA!H53",
+                        "source_row": 58,
+                        "source_cell": "CORE_DATA!H58",
                         "name_raw": "Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. a) ZoPOJ",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Vyměřovací základ",
@@ -28815,18 +28935,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A53",
-                            "requirement": "CORE_DATA!H53",
-                            "condition_note": "CORE_DATA!I53",
-                            "translation": "CORE_DATA!G53",
+                            "attribute_id": "CORE_DATA!A58",
+                            "requirement": "CORE_DATA!H58",
+                            "condition_note": "CORE_DATA!I58",
+                            "translation": "CORE_DATA!G58",
                             "effect": null
                         },
-                        "row_hash": "f67b364e7087d8f0d5e96eca58e22e42bb62f2c49f7168d40efd8b2bceedc265"
+                        "row_hash": "dfd8a19b368f1fb039254efce19ab40bb82ae5277a542a75586065c64971d547"
                     },
                     {
                         "attribute_id": "10479",
-                        "source_row": 54,
-                        "source_cell": "CORE_DATA!H54",
+                        "source_row": 59,
+                        "source_cell": "CORE_DATA!H59",
                         "name_raw": "Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. b) ZoPOJ",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Vyměřovací základ",
@@ -28839,18 +28959,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A54",
-                            "requirement": "CORE_DATA!H54",
-                            "condition_note": "CORE_DATA!I54",
-                            "translation": "CORE_DATA!G54",
+                            "attribute_id": "CORE_DATA!A59",
+                            "requirement": "CORE_DATA!H59",
+                            "condition_note": "CORE_DATA!I59",
+                            "translation": "CORE_DATA!G59",
                             "effect": null
                         },
-                        "row_hash": "4325f006470cdef3f826798237bbd86e00e89e8e99724acdfdd80ec966c6be39"
+                        "row_hash": "88d8ea7674809f8fd740f282e8468c82d3bf377c99e520ef65a3ecaa29518557"
                     },
                     {
                         "attribute_id": "10480",
-                        "source_row": 55,
-                        "source_cell": "CORE_DATA!H55",
+                        "source_row": 60,
+                        "source_cell": "CORE_DATA!H60",
                         "name_raw": "Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. c) ZoPOJ",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Vyměřovací základ",
@@ -28863,18 +28983,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A55",
-                            "requirement": "CORE_DATA!H55",
-                            "condition_note": "CORE_DATA!I55",
-                            "translation": "CORE_DATA!G55",
+                            "attribute_id": "CORE_DATA!A60",
+                            "requirement": "CORE_DATA!H60",
+                            "condition_note": "CORE_DATA!I60",
+                            "translation": "CORE_DATA!G60",
                             "effect": null
                         },
-                        "row_hash": "989fe64a099f0ffde9a99a5786e131427854985bc7b675d5ec7bb20a761c52eb"
+                        "row_hash": "f4fcd78b2d3204d14ada020d93fb19d953d18c901c809d30678a63c518c6be90"
                     },
                     {
                         "attribute_id": "10481",
-                        "source_row": 56,
-                        "source_cell": "CORE_DATA!H56",
+                        "source_row": 61,
+                        "source_cell": "CORE_DATA!H61",
                         "name_raw": "Pojistné za zaměstnavatele",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Pojistné za zaměstnavatele",
@@ -28887,18 +29007,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A56",
-                            "requirement": "CORE_DATA!H56",
-                            "condition_note": "CORE_DATA!I56",
-                            "translation": "CORE_DATA!G56",
+                            "attribute_id": "CORE_DATA!A61",
+                            "requirement": "CORE_DATA!H61",
+                            "condition_note": "CORE_DATA!I61",
+                            "translation": "CORE_DATA!G61",
                             "effect": null
                         },
-                        "row_hash": "a67608f579cc395cd51670c060d3325eff1ad3aff69c32fd7a6f3809de3fbcc6"
+                        "row_hash": "e4b7a9589910ff2bcbc31f13e06f662134d1c3c7c9dc3b1301c813ecc8710a69"
                     },
                     {
                         "attribute_id": "10370",
-                        "source_row": 57,
-                        "source_cell": "CORE_DATA!H57",
+                        "source_row": 62,
+                        "source_cell": "CORE_DATA!H62",
                         "name_raw": "Pojistné za zaměstnance",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Pojistné za zaměstnance",
@@ -28911,18 +29031,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A57",
-                            "requirement": "CORE_DATA!H57",
-                            "condition_note": "CORE_DATA!I57",
-                            "translation": "CORE_DATA!G57",
+                            "attribute_id": "CORE_DATA!A62",
+                            "requirement": "CORE_DATA!H62",
+                            "condition_note": "CORE_DATA!I62",
+                            "translation": "CORE_DATA!G62",
                             "effect": null
                         },
-                        "row_hash": "a8e0ac83b9858c6d087a9c982362c29fa998b680b561ca42f2cb15b664d84890"
+                        "row_hash": "43507c08bf643ee6499b01811d4a7f550712a5dca955dd1013bd04ef8950a62b"
                     },
                     {
                         "attribute_id": "10372",
-                        "source_row": 58,
-                        "source_cell": "CORE_DATA!H58",
+                        "source_row": 63,
+                        "source_cell": "CORE_DATA!H63",
                         "name_raw": "Sleva na pojistném zaměstnavatele",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Sleva na pojistném zaměstnavatele",
@@ -28935,18 +29055,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A58",
-                            "requirement": "CORE_DATA!H58",
-                            "condition_note": "CORE_DATA!I58",
-                            "translation": "CORE_DATA!G58",
+                            "attribute_id": "CORE_DATA!A63",
+                            "requirement": "CORE_DATA!H63",
+                            "condition_note": "CORE_DATA!I63",
+                            "translation": "CORE_DATA!G63",
                             "effect": null
                         },
-                        "row_hash": "11da3ce1f0596bdd9f430af6d1731cafde53f2551a290f10287362497b91caa0"
+                        "row_hash": "571eab30cddbd33646a19efaa01e2f224df268d665934cd6644dea072f359145"
                     },
                     {
                         "attribute_id": "10490",
-                        "source_row": 59,
-                        "source_cell": "CORE_DATA!H59",
+                        "source_row": 64,
+                        "source_cell": "CORE_DATA!H64",
                         "name_raw": "Sleva na pojistném zaměstnance",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Sleva na pojistném zaměstnanců",
@@ -28959,18 +29079,18 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A59",
-                            "requirement": "CORE_DATA!H59",
-                            "condition_note": "CORE_DATA!I59",
-                            "translation": "CORE_DATA!G59",
+                            "attribute_id": "CORE_DATA!A64",
+                            "requirement": "CORE_DATA!H64",
+                            "condition_note": "CORE_DATA!I64",
+                            "translation": "CORE_DATA!G64",
                             "effect": null
                         },
-                        "row_hash": "4aa75c815186f180a1977b6a08fea142da0451fcec8702a0cf909cd0d26a0912"
+                        "row_hash": "e82f5f78e97edce3bc7018ad822c647081c01405211147361702efd2f4663cb7"
                     },
                     {
                         "attribute_id": "10546",
-                        "source_row": 60,
-                        "source_cell": "CORE_DATA!H60",
+                        "source_row": 65,
+                        "source_cell": "CORE_DATA!H65",
                         "name_raw": "Sleva na pojistném zaměstnance",
                         "area_raw": "Průběh pojištění v daném měsíci",
                         "class_raw": "Sleva na pojistném zaměstnanců",
@@ -28983,16 +29103,16 @@
                         "effect_kind": "none",
                         "effect_raw": null,
                         "source_cells": {
-                            "attribute_id": "CORE_DATA!A60",
-                            "requirement": "CORE_DATA!H60",
-                            "condition_note": "CORE_DATA!I60",
-                            "translation": "CORE_DATA!G60",
+                            "attribute_id": "CORE_DATA!A65",
+                            "requirement": "CORE_DATA!H65",
+                            "condition_note": "CORE_DATA!I65",
+                            "translation": "CORE_DATA!G65",
                             "effect": null
                         },
-                        "row_hash": "d3c94c9b7f0dd6675b3382892c298d22d2a5e10b4aab453d02effd4506cccc10"
+                        "row_hash": "0f65b3d215b4fc868bf572e4d04ba1f99b7f139592850c167ecd686a1439cc28"
                     }
                 ],
-                "row_hash": "6c89b5443002dbe871f99d90e8b788ebac2f77205964ca004e28be30913c9eae"
+                "row_hash": "72ba03324005ed8467469f64d6165bbc8bbdb2b234a2d45bd6ad206a3f544848"
             },
             {
                 "matrix_key": "meta",
@@ -30704,131 +30824,10 @@
                 "source_sheet": "IN10",
                 "source_header_row": 1,
                 "selector_raw": null,
-                "row_count": 5,
-                "matrix_hash": "fa3a9af01dac1a5c990900eefa7784a5307352f9b33f8d1fc977ee0906039731",
-                "requirements": [
-                    {
-                        "attribute_id": "10332",
-                        "source_row": 2,
-                        "source_cell": "IN10!H2",
-                        "name_raw": "Příplatky celkem",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.celkem (ID 10332)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "add",
-                        "effect_raw": "+",
-                        "source_cells": {
-                            "attribute_id": "IN10!A2",
-                            "requirement": "IN10!H2",
-                            "condition_note": "IN10!I2",
-                            "translation": "IN10!G2",
-                            "effect": "IN10!J2"
-                        },
-                        "row_hash": "368e7ea8efec64ddd386fa880143ed7d81d668b4f009bb4fefec4066dd15e92c"
-                    },
-                    {
-                        "attribute_id": "10333",
-                        "source_row": 3,
-                        "source_cell": "IN10!H3",
-                        "name_raw": "Příplatky za práci přesčas",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.prescas (ID 10333)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "add",
-                        "effect_raw": "+",
-                        "source_cells": {
-                            "attribute_id": "IN10!A3",
-                            "requirement": "IN10!H3",
-                            "condition_note": "IN10!I3",
-                            "translation": "IN10!G3",
-                            "effect": "IN10!J3"
-                        },
-                        "row_hash": "3cf15ec8322c50474f4085f1940a1133f1b001bd288ccbb47e1b2c48eae5b438"
-                    },
-                    {
-                        "attribute_id": "10334",
-                        "source_row": 4,
-                        "source_cell": "IN10!H4",
-                        "name_raw": "Příplatky za práci v noci",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.nocni (ID 10334)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "add",
-                        "effect_raw": "+",
-                        "source_cells": {
-                            "attribute_id": "IN10!A4",
-                            "requirement": "IN10!H4",
-                            "condition_note": "IN10!I4",
-                            "translation": "IN10!G4",
-                            "effect": "IN10!J4"
-                        },
-                        "row_hash": "40bda4a0deb9d79e5dfafcafc752da8b1d056a8e6a6e82683c95fe0c176e7262"
-                    },
-                    {
-                        "attribute_id": "10335",
-                        "source_row": 5,
-                        "source_cell": "IN10!H5",
-                        "name_raw": "Příplatky za práci o sobotách a nedělích",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.sobotaNedele (ID 10335)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "add",
-                        "effect_raw": "+",
-                        "source_cells": {
-                            "attribute_id": "IN10!A5",
-                            "requirement": "IN10!H5",
-                            "condition_note": "IN10!I5",
-                            "translation": "IN10!G5",
-                            "effect": "IN10!J5"
-                        },
-                        "row_hash": "d34b9e1f8e2b6be9b7ea5560da55a730b7633da1fa19312de83483f8e503af43"
-                    },
-                    {
-                        "attribute_id": "10336",
-                        "source_row": 6,
-                        "source_cell": "IN10!H6",
-                        "name_raw": "Příplatky za práci ve svátek",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.svatek (ID 10336)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "add",
-                        "effect_raw": "+",
-                        "source_cells": {
-                            "attribute_id": "IN10!A6",
-                            "requirement": "IN10!H6",
-                            "condition_note": "IN10!I6",
-                            "translation": "IN10!G6",
-                            "effect": "IN10!J6"
-                        },
-                        "row_hash": "b6a0a22e796333c5a8f0c61ddcc4e97a2cbf58aa850163ec11ab0c372ee9d512"
-                    }
-                ],
-                "row_hash": "8c0b19718f7e003e12b2dba21e3b7df49f98c5611c2ac16cba4ddec77a6e2bba"
+                "row_count": 0,
+                "matrix_hash": "1061b645f6e505401934ff4aa283d34abe8f4cc4f9bda053eddedd4372f7d0f9",
+                "requirements": [],
+                "row_hash": "20464e5435e395904ae3188ec70bdf2a1659b358d9d75c8267fa41118e90d880"
             },
             {
                 "matrix_key": "in11",
@@ -32876,203 +32875,10 @@
                 "source_sheet": "IN32",
                 "source_header_row": 1,
                 "selector_raw": null,
-                "row_count": 8,
-                "matrix_hash": "28478ae5faf11e1899ad3797f66144bd5128968942cbb36816a3fea48ae0d42d",
-                "requirements": [
-                    {
-                        "attribute_id": "10329",
-                        "source_row": 2,
-                        "source_cell": "IN32!H2",
-                        "name_raw": "Tarifní mzdy",
-                        "area_raw": "Mzda",
-                        "class_raw": "Mzda zúčtovaná",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.tarif (ID 10329)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
-                        "condition_note_raw": null,
-                        "translation_raw": "CORE DATA",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A2",
-                            "requirement": "IN32!H2",
-                            "condition_note": "IN32!I2",
-                            "translation": "IN32!G2",
-                            "effect": "IN32!J2"
-                        },
-                        "row_hash": "95d8ec67652c1f9fd037a4956e3cd817d5bb1fde63e3af4fbc23ab95ae69737c"
-                    },
-                    {
-                        "attribute_id": "10330",
-                        "source_row": 3,
-                        "source_cell": "IN32!H3",
-                        "name_raw": "Prémie a odměny pravidelné",
-                        "area_raw": "Mzda",
-                        "class_raw": "Mzda zúčtovaná",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.odmenyPravidelne (ID 10330)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
-                        "condition_note_raw": null,
-                        "translation_raw": "CORE DATA",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A3",
-                            "requirement": "IN32!H3",
-                            "condition_note": "IN32!I3",
-                            "translation": "IN32!G3",
-                            "effect": "IN32!J3"
-                        },
-                        "row_hash": "8fd447550cc7a80190bcfd3e941c0348b1e5703e457a2cdec83615b156da2677"
-                    },
-                    {
-                        "attribute_id": "10331",
-                        "source_row": 4,
-                        "source_cell": "IN32!H4",
-                        "name_raw": "Prémie a odměny nepravidelné",
-                        "area_raw": "Mzda",
-                        "class_raw": "Mzda zúčtovaná",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.odmenyNepravidelne (ID 10331)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
-                        "condition_note_raw": null,
-                        "translation_raw": "CORE DATA",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A4",
-                            "requirement": "IN32!H4",
-                            "condition_note": "IN32!I4",
-                            "translation": "IN32!G4",
-                            "effect": "IN32!J4"
-                        },
-                        "row_hash": "e4db9081ef09f6b9f919faa6a9a70d2e14900a99171e8bf3e824074c1c9d3656"
-                    },
-                    {
-                        "attribute_id": "10332",
-                        "source_row": 5,
-                        "source_cell": "IN32!H5",
-                        "name_raw": "Příplatky celkem",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.celkem (ID 10332)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A5",
-                            "requirement": "IN32!H5",
-                            "condition_note": "IN32!I5",
-                            "translation": "IN32!G5",
-                            "effect": "IN32!J5"
-                        },
-                        "row_hash": "fbabde923e4323cbd902f976d0811b3cc75f5b2a866658cdb0e6099d2e0e7ce8"
-                    },
-                    {
-                        "attribute_id": "10333",
-                        "source_row": 6,
-                        "source_cell": "IN32!H6",
-                        "name_raw": "Příplatky za práci přesčas",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.prescas (ID 10333)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A6",
-                            "requirement": "IN32!H6",
-                            "condition_note": "IN32!I6",
-                            "translation": "IN32!G6",
-                            "effect": "IN32!J6"
-                        },
-                        "row_hash": "8fe4b9a2efd62cf78aff42219c09776066b46e75fff57f54c63288f5eb6f1490"
-                    },
-                    {
-                        "attribute_id": "10334",
-                        "source_row": 7,
-                        "source_cell": "IN32!H7",
-                        "name_raw": "Příplatky za práci v noci",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.nocni (ID 10334)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A7",
-                            "requirement": "IN32!H7",
-                            "condition_note": "IN32!I7",
-                            "translation": "IN32!G7",
-                            "effect": "IN32!J7"
-                        },
-                        "row_hash": "d42487ea72976afbc8efa90ea7a4a45a601ebae684c2dbdbb2e43d57731b7d57"
-                    },
-                    {
-                        "attribute_id": "10335",
-                        "source_row": 8,
-                        "source_cell": "IN32!H8",
-                        "name_raw": "Příplatky za práci o sobotách a nedělích",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.sobotaNedele (ID 10335)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A8",
-                            "requirement": "IN32!H8",
-                            "condition_note": "IN32!I8",
-                            "translation": "IN32!G8",
-                            "effect": "IN32!J8"
-                        },
-                        "row_hash": "f0039f5d950039268ee7323f738c3af8501215768507d7fa5adb0b56c6f3aab3"
-                    },
-                    {
-                        "attribute_id": "10336",
-                        "source_row": 9,
-                        "source_cell": "IN32!H9",
-                        "name_raw": "Příplatky za práci ve svátek",
-                        "area_raw": "Mzda",
-                        "class_raw": "Příplatky",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "mzda.mzdaRozpad.priplatky.svatek (ID 10336)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN10",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN32!A9",
-                            "requirement": "IN32!H9",
-                            "condition_note": "IN32!I9",
-                            "translation": "IN32!G9",
-                            "effect": "IN32!J9"
-                        },
-                        "row_hash": "70e6f0d5c75f47f06d3ce446b54765e1c0a219806f57664bd4d22d37be5b96fb"
-                    }
-                ],
-                "row_hash": "6995dbfdb9127f263901f7419518f068671607cb9a1cd42fbe60c8061cc26783"
+                "row_count": 0,
+                "matrix_hash": "1061b645f6e505401934ff4aa283d34abe8f4cc4f9bda053eddedd4372f7d0f9",
+                "requirements": [],
+                "row_hash": "0bf1a1b60ceb19d3879cc175fe3466ec24262b0690da8b209dca9fae838a121c"
             },
             {
                 "matrix_key": "in33",
@@ -33080,155 +32886,10 @@
                 "source_sheet": "IN33",
                 "source_header_row": 1,
                 "selector_raw": null,
-                "row_count": 6,
-                "matrix_hash": "18c4ac495a9a1d48a2fb58b24951ab987acda4b33929d25274e0612ed0568587",
-                "requirements": [
-                    {
-                        "attribute_id": "10269",
-                        "source_row": 2,
-                        "source_cell": "IN33!H2",
-                        "name_raw": "Přesčasové hodiny (z odpracovaných)",
-                        "area_raw": "Průběh zaměstnání v daném měsíci",
-                        "class_raw": "Odpracované hodiny",
-                        "subclass_raw": null,
-                        "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.prescas (ID 10269)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "CORE DATA",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN33!A2",
-                            "requirement": "IN33!H2",
-                            "condition_note": "IN33!I2",
-                            "translation": "IN33!G2",
-                            "effect": "IN33!J2"
-                        },
-                        "row_hash": "a6fc44ef7f7356f75bd89fc28820eefb05986866a3cd45ef07ade5fe35cf7192"
-                    },
-                    {
-                        "attribute_id": "10270",
-                        "source_row": 3,
-                        "source_cell": "IN33!H3",
-                        "name_raw": "Počet odpracovaných směn v zaměstnání v hlubinném hornictví definovaném v § 37b zákona č. 155/1995 Sb. - uran",
-                        "area_raw": "Průběh zaměstnání v daném měsíci",
-                        "class_raw": "Odpracované směny",
-                        "subclass_raw": "Hlubinné hornictví",
-                        "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.hornictvi.smenyUran (ID 10270)",
-                        "requirement_kind": "conditional",
-                        "requirement_raw": "NSP",
-                        "condition_note_raw": "nepovinný, pokud je vyplněn 10271",
-                        "translation_raw": "IN30",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN33!A3",
-                            "requirement": "IN33!H3",
-                            "condition_note": "IN33!I3",
-                            "translation": "IN33!G3",
-                            "effect": "IN33!J3"
-                        },
-                        "row_hash": "eace84405d8656a65687b6e3bb38004339d95a64f12e4956f9ff39adb03da7d5"
-                    },
-                    {
-                        "attribute_id": "10271",
-                        "source_row": 4,
-                        "source_cell": "IN33!H4",
-                        "name_raw": "Počet odpracovaných směn v zaměstnání v hlubinném hornictví definovaném v § 37b zákona č. 155/1995 Sb. - ostatní",
-                        "area_raw": "Průběh zaměstnání v daném měsíci",
-                        "class_raw": "Odpracované směny",
-                        "subclass_raw": "Hlubinné hornictví",
-                        "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.hornictvi.smenyOstatni (ID 10271)",
-                        "requirement_kind": "conditional",
-                        "requirement_raw": "NSP",
-                        "condition_note_raw": "nepovinný, pokud je vyplněn 10270",
-                        "translation_raw": "IN30",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN33!A4",
-                            "requirement": "IN33!H4",
-                            "condition_note": "IN33!I4",
-                            "translation": "IN33!G4",
-                            "effect": "IN33!J4"
-                        },
-                        "row_hash": "940337def52616726516cebd164c5980a32c07d0833b6f4bbeea7339f7c9229b"
-                    },
-                    {
-                        "attribute_id": "10272",
-                        "source_row": 5,
-                        "source_cell": "IN33!H5",
-                        "name_raw": "Datum dosažení expozice NPE",
-                        "area_raw": "Průběh zaměstnání v daném měsíci",
-                        "class_raw": "Odpracované směny",
-                        "subclass_raw": "Hlubinné hornictví",
-                        "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.hornictvi.expoziceNpeDosazeniDatum (ID 10272)",
-                        "requirement_kind": "optional",
-                        "requirement_raw": "N",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN30",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN33!A5",
-                            "requirement": "IN33!H5",
-                            "condition_note": "IN33!I5",
-                            "translation": "IN33!G5",
-                            "effect": "IN33!J5"
-                        },
-                        "row_hash": "f12917cbb6c505c2f292359625624c663537bbba5d124a18b91e3dfc5bfd12e1"
-                    },
-                    {
-                        "attribute_id": "10273",
-                        "source_row": 6,
-                        "source_cell": "IN33!H6",
-                        "name_raw": "Počet odpracovaných hodin v rámci rizikové práce (§ 37d odst. 2 zákona č. 155/1995 Sb.), práce zdravotnického záchranáře (§ 37d odst. 3) a práce člena jednotky HZS podniku (§ 37d odst. 4)",
-                        "area_raw": "Průběh zaměstnání v daném měsíci",
-                        "class_raw": "Odpracované hodiny",
-                        "subclass_raw": "Riziková práce",
-                        "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.riziko.hodinyOdpracovanePocet (ID 10273)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN29",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN33!A6",
-                            "requirement": "IN33!H6",
-                            "condition_note": "IN33!I6",
-                            "translation": "IN33!G6",
-                            "effect": "IN33!J6"
-                        },
-                        "row_hash": "c71c2741e004f57d1818f11429baf17f2135ba35b77407b77c3026fdd5460c85"
-                    },
-                    {
-                        "attribute_id": "10274",
-                        "source_row": 7,
-                        "source_cell": "IN33!H7",
-                        "name_raw": "Kategorizace rizika",
-                        "area_raw": "Průběh zaměstnání v daném měsíci",
-                        "class_raw": "Odpracované hodiny",
-                        "subclass_raw": "Riziková práce",
-                        "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.riziko.kategorizaceRizika (ID 10274)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
-                        "condition_note_raw": null,
-                        "translation_raw": "IN29",
-                        "effect_kind": "remove",
-                        "effect_raw": "-",
-                        "source_cells": {
-                            "attribute_id": "IN33!A7",
-                            "requirement": "IN33!H7",
-                            "condition_note": "IN33!I7",
-                            "translation": "IN33!G7",
-                            "effect": "IN33!J7"
-                        },
-                        "row_hash": "6f34f9014bd7c252c9c91a4afce433c63777990d23a1d5cd549e73f10fd52beb"
-                    }
-                ],
-                "row_hash": "65e3a6419493ecc206ead6223620e1bb0ae6bf50c335e1a190562733ab521757"
+                "row_count": 0,
+                "matrix_hash": "1061b645f6e505401934ff4aa283d34abe8f4cc4f9bda053eddedd4372f7d0f9",
+                "requirements": [],
+                "row_hash": "14f28630cb7cd029f08f526deda5776a5299d19bceb97bdb1c8180e6c0a44332"
             },
             {
                 "matrix_key": "in34",
@@ -35805,7 +35466,7 @@
                 "source_header_row": 1,
                 "selector_raw": null,
                 "row_count": 1,
-                "matrix_hash": "fbb97182da540edec10a8372969d1aec17104275ec4e7a78e28d33ff8210725d",
+                "matrix_hash": "ce1482825d957c993cd1ede632e05bbe5629af86ba88e7836e4f0d34518b90f7",
                 "requirements": [
                     {
                         "attribute_id": "10580",
@@ -35816,8 +35477,8 @@
                         "class_raw": "Odpracované směny",
                         "subclass_raw": "Riziková práce",
                         "xsd_mapping_raw": "prubehZamestnani.odpracovaneHodiny.rozpad.riziko.smenyOdpracovanePocet (ID 10580)",
-                        "requirement_kind": "required",
-                        "requirement_raw": "P",
+                        "requirement_kind": "optional",
+                        "requirement_raw": "N",
                         "condition_note_raw": null,
                         "translation_raw": "IN42",
                         "effect_kind": "add",
@@ -35829,10 +35490,10 @@
                             "translation": "IN42!G2",
                             "effect": "IN42!J2"
                         },
-                        "row_hash": "9fe89a8934f026cd950f9b6601ec1db392fffbffd315baa39c02e5b32163cfdc"
+                        "row_hash": "4da004669af874d0b8c9588611083f44a85e4700591ae732c18bcecf6283353c"
                     }
                 ],
-                "row_hash": "307386bef78fad72190ddebc00567300a8999419c35bc5c559e03bd17d4b9c71"
+                "row_hash": "9353fec43a291783ce77354b2623b7fd469d4bb778454f63c70cc0b0b38f7da3"
             },
             {
                 "matrix_key": "in43",
@@ -39207,20 +38868,20 @@
                 "expected_matrix_key": "core_data",
                 "expected_effect": null,
                 "dimension_count": 442,
-                "explicit_cell_count": 59,
-                "nonempty_count": 59,
+                "explicit_cell_count": 64,
+                "nonempty_count": 64,
                 "one_count": 0,
                 "zero_count": 0,
-                "blank_count": 383,
-                "raw_vector_sha256": "1794c4f2feefe778a530d97478e0b068cd37974ec2df743a578c999722d21ab6",
+                "blank_count": 378,
+                "raw_vector_sha256": "76034267fb2743d26e7baed17be807f20e56c1a0d27c222775f28b8fb69accf0",
                 "dictionary_formula_count": 454,
                 "dictionary_formula_vector_sha256": "91b1846c6b4392cb2795463714809f58ff9a941cebb3434d6b3935b6b35fdac7",
-                "dictionary_cached_vector_sha256": "1794c4f2feefe778a530d97478e0b068cd37974ec2df743a578c999722d21ab6",
+                "dictionary_cached_vector_sha256": "76034267fb2743d26e7baed17be807f20e56c1a0d27c222775f28b8fb69accf0",
                 "master_match_count": 454,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "known_anomaly",
                 "members": [],
-                "row_hash": "8a655d8154752071d6b700eda0fe8663a4910a1cb0c2059efa6be3ea366faa81"
+                "row_hash": "30727986c60d79ec924ac93a3a05d14cd7039d446a4ec9e856c8d76250c50fd0"
             },
             {
                 "axis_key": "u",
@@ -39471,20 +39132,20 @@
                 "expected_matrix_key": "in10",
                 "expected_effect": null,
                 "dimension_count": 442,
-                "explicit_cell_count": 5,
-                "nonempty_count": 5,
+                "explicit_cell_count": 0,
+                "nonempty_count": 0,
                 "one_count": 0,
                 "zero_count": 0,
-                "blank_count": 437,
-                "raw_vector_sha256": "d55cd48c4be181d7b4663426055257bc8a139757217728b3c961ee5aa91da0b6",
+                "blank_count": 442,
+                "raw_vector_sha256": "31cf961e8ed9cf42adacf78035d09741494f97815c4c50ce8bffca725e0d02ad",
                 "dictionary_formula_count": 454,
                 "dictionary_formula_vector_sha256": "8da573e069885e1e3ee5f07ad01df76cb2d3e6476cef6644ce2e2f113720ade1",
-                "dictionary_cached_vector_sha256": "d55cd48c4be181d7b4663426055257bc8a139757217728b3c961ee5aa91da0b6",
+                "dictionary_cached_vector_sha256": "31cf961e8ed9cf42adacf78035d09741494f97815c4c50ce8bffca725e0d02ad",
                 "master_match_count": 454,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "known_anomaly",
                 "members": [],
-                "row_hash": "885b5916fe2194101e5a380c2000fd515de58111b247539d343ed40915bc27c8"
+                "row_hash": "b8d533edc506a288c3cdf4fd082a2cda2602dc80a6ebdefb2ddbbc92c6c98d86"
             },
             {
                 "axis_key": "af",
@@ -39927,20 +39588,20 @@
                 "expected_matrix_key": "in32",
                 "expected_effect": "remove",
                 "dimension_count": 442,
-                "explicit_cell_count": 8,
-                "nonempty_count": 8,
+                "explicit_cell_count": 0,
+                "nonempty_count": 0,
                 "one_count": 0,
                 "zero_count": 0,
-                "blank_count": 434,
-                "raw_vector_sha256": "3b8478454c2bdc9d39311edcd8ab15523d9c9789e7d401112f350922279e5ce1",
+                "blank_count": 442,
+                "raw_vector_sha256": "31cf961e8ed9cf42adacf78035d09741494f97815c4c50ce8bffca725e0d02ad",
                 "dictionary_formula_count": 454,
                 "dictionary_formula_vector_sha256": "f3dd5578d3aa1756ac6d60195a2d129bf11002e1db84421f7a12d475a49dae93",
-                "dictionary_cached_vector_sha256": "3b8478454c2bdc9d39311edcd8ab15523d9c9789e7d401112f350922279e5ce1",
+                "dictionary_cached_vector_sha256": "31cf961e8ed9cf42adacf78035d09741494f97815c4c50ce8bffca725e0d02ad",
                 "master_match_count": 454,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "known_anomaly",
                 "members": [],
-                "row_hash": "252c43c08d4bfa56d3cbc9bfc4690efb320e1e58db85b450df3ffaaada48bdb4"
+                "row_hash": "d9997eedcdde810ae6ba515ae6bdb7a8803aff8b56a7684e00bcd314028f109e"
             },
             {
                 "axis_key": "ay",
@@ -39975,20 +39636,20 @@
                 "expected_matrix_key": "in33",
                 "expected_effect": "remove",
                 "dimension_count": 442,
-                "explicit_cell_count": 6,
-                "nonempty_count": 6,
+                "explicit_cell_count": 0,
+                "nonempty_count": 0,
                 "one_count": 0,
                 "zero_count": 0,
-                "blank_count": 436,
-                "raw_vector_sha256": "f9baf266ef75148bf4bfcbffd6746b18716ae816642664ed4501b777caa59469",
+                "blank_count": 442,
+                "raw_vector_sha256": "31cf961e8ed9cf42adacf78035d09741494f97815c4c50ce8bffca725e0d02ad",
                 "dictionary_formula_count": 454,
                 "dictionary_formula_vector_sha256": "5049f37155932fa955cca90b7e2a1af86101e2cab23527857bf7766764edfbc2",
-                "dictionary_cached_vector_sha256": "f9baf266ef75148bf4bfcbffd6746b18716ae816642664ed4501b777caa59469",
+                "dictionary_cached_vector_sha256": "31cf961e8ed9cf42adacf78035d09741494f97815c4c50ce8bffca725e0d02ad",
                 "master_match_count": 454,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "known_anomaly",
                 "members": [],
-                "row_hash": "53d25b184e6f816ba146e1325483dd5669dbafca1e8255a6f92e5b3d408ec012"
+                "row_hash": "58d99059e4c4f642fb46d40e6188fb3bb85f83866c5449ced77da6f32cf1a223"
             },
             {
                 "axis_key": "ba",
@@ -40281,44 +39942,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 3,
-                "one_count": 3,
-                "zero_count": 451,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "05f9c6924e327b07bcd7dbac870b45d23887eb0a324403fad40825e94bf0604c",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10329",
-                        "ordinal": 382,
-                        "source_cell": "MASTER!BL383",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "f79cce19fb768ed68ffbac80d9fcee2238fbde2c34b0668071ee0b19c2ae364a"
-                    },
-                    {
-                        "attribute_id": "10330",
-                        "ordinal": 383,
-                        "source_cell": "MASTER!BL384",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "1ec0061391d7d89d8127d93c1415fbb958789ef8eab524c3c316d57ce9aa3ab0"
-                    },
-                    {
-                        "attribute_id": "10331",
-                        "ordinal": 384,
-                        "source_cell": "MASTER!BL385",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "a798130823d9267d588d968bc048712e968d21685c95e7b8ea0e6560a8a69798"
-                    }
-                ],
-                "row_hash": "9cdb9f988ba8450de4627ef99e59608cb0e03424144e4fb21bc17c02c257b309"
+                "members": [],
+                "row_hash": "7a201afc1b631e6cf4387757172a83c1d589de2698f19aef6941f1b988f48b53"
             },
             {
                 "axis_key": "bm",
@@ -40330,60 +39966,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 5,
-                "one_count": 5,
-                "zero_count": 449,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "813a604dff78a8e28fe621fe27f891e006125de38c1099800c30d499c058d21a",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10332",
-                        "ordinal": 385,
-                        "source_cell": "MASTER!BM386",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "c3ac8fc847a1f9bfe61ecfa78038f1e66d191aa23f1e55f56b62f9f54994d1c2"
-                    },
-                    {
-                        "attribute_id": "10333",
-                        "ordinal": 386,
-                        "source_cell": "MASTER!BM387",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "7d83a224efa000ca32f7d931c8ec4b56fa647b3dd77ba78ee874c4ce78721af3"
-                    },
-                    {
-                        "attribute_id": "10334",
-                        "ordinal": 387,
-                        "source_cell": "MASTER!BM388",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "79965c2b09ebbf929067527c54f26d6e9aaa2cdf282cc5a5336d545c7ad6102d"
-                    },
-                    {
-                        "attribute_id": "10335",
-                        "ordinal": 388,
-                        "source_cell": "MASTER!BM389",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "f730f0502fbdfe18acf897924a02368f26c1c09d205a6d9a356dbd865546f927"
-                    },
-                    {
-                        "attribute_id": "10336",
-                        "ordinal": 389,
-                        "source_cell": "MASTER!BM390",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "5221935a15480946561e445d5e14c2aa2fbb79e421924e413658d0744c846cc9"
-                    }
-                ],
-                "row_hash": "1a3d347c1040c40e01f767240a1784da4844fb03fa533c3d06c893ee0992af7f"
+                "members": [],
+                "row_hash": "b391f5bc64ea6c4ae7d5ed124ca968b26995e46fe9e53a47413a78c49ef5a9ff"
             },
             {
                 "axis_key": "bn",
@@ -40395,28 +39990,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 1,
-                "one_count": 1,
-                "zero_count": 453,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "7a1c4ebbf1a4458b6092293241cd93e928b307997cd85c299f0ceb950767321c",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10269",
-                        "ordinal": 363,
-                        "source_cell": "MASTER!BN364",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "961737c08ed673ad1caaf88f5c95442a1cd698ee78b72c0aea604b805992a098"
-                    }
-                ],
-                "row_hash": "76005a0bdee1684c99f5fe5186d942a529db311ab2dd3680e4bc4e3707e203e1"
+                "members": [],
+                "row_hash": "35968bf92c19bb64626941853e761b80e5107a084499b920ab6518b99cac701b"
             },
             {
                 "axis_key": "bo",
@@ -40428,36 +40014,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 2,
-                "one_count": 2,
-                "zero_count": 452,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "5e47bd6bd88ce25be470678ef75fbad6777aa6eb99cf882dd7548fa3cdf3db85",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10273",
-                        "ordinal": 367,
-                        "source_cell": "MASTER!BO368",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "bc33f6240bd49d76f5e99104c9aa694a8dd8932b829b7ad4154c9fc1fdbb7209"
-                    },
-                    {
-                        "attribute_id": "10274",
-                        "ordinal": 369,
-                        "source_cell": "MASTER!BO370",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "cc69be2e7acb18bfd88efeb9f538c72a25fbcc1e0034e92cf4733eb3d673d567"
-                    }
-                ],
-                "row_hash": "576d0ecc54a752537d2a81f1d8ae6f7d9e763cf383130992bc5c44767b7f0b17"
+                "members": [],
+                "row_hash": "150cc452fbfe7186ddb0635c4646f30e51111e5c4687a97a826d60a291c9692b"
             },
             {
                 "axis_key": "bp",
@@ -40469,44 +40038,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 3,
-                "one_count": 3,
-                "zero_count": 451,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "25c1bac4559d5d2324d4527cccbab98899fcfd584e45165cb54535ed1ac94638",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10270",
-                        "ordinal": 364,
-                        "source_cell": "MASTER!BP365",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "5fa62bd16ce7f29d0253c524fd61943a63d65769143b5ab7de1589c85eef3269"
-                    },
-                    {
-                        "attribute_id": "10271",
-                        "ordinal": 365,
-                        "source_cell": "MASTER!BP366",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "0c242c4ac9859467287daa27aa0275971478220af1a8f892ff79ca417b3ec881"
-                    },
-                    {
-                        "attribute_id": "10272",
-                        "ordinal": 366,
-                        "source_cell": "MASTER!BP367",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "5d3891778a84aded48c2b1872fbcf99744b0f838a6aacc3e9535603aa5cac249"
-                    }
-                ],
-                "row_hash": "0bb08bb82f584cf5a9e0dc9c696d354c7bfae70e80b42ef54f951f2bbab93b48"
+                "members": [],
+                "row_hash": "76107d3515c49468d94a5daf77c37d1fa77d437932b75fdd8f665274860b09fa"
             },
             {
                 "axis_key": "bq",
@@ -41224,28 +40768,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 1,
-                "one_count": 1,
-                "zero_count": 453,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "7a1c4ebbf1a4458b6092293241cd93e928b307997cd85c299f0ceb950767321c",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10269",
-                        "ordinal": 363,
-                        "source_cell": "MASTER!CJ364",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "acd124c431720712ad3a80b1f7a950eb32817c46fe0f04d70198079b9a827e46"
-                    }
-                ],
-                "row_hash": "3e7c2bb38a6452aa903f0f6d116613c8278084f21175a7db6e55fa00c316391a"
+                "members": [],
+                "row_hash": "75b16f23eb1eaf4d3d70704ced20d33134e90533a1f9f0e0eca8731fe06a97f0"
             },
             {
                 "axis_key": "ck",
@@ -41257,36 +40792,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 2,
-                "one_count": 2,
-                "zero_count": 452,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "5e47bd6bd88ce25be470678ef75fbad6777aa6eb99cf882dd7548fa3cdf3db85",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10273",
-                        "ordinal": 367,
-                        "source_cell": "MASTER!CK368",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "701d73fcebbb146f80984b890ae771b6fdc13b61221ff365f1e2f2afcf52be17"
-                    },
-                    {
-                        "attribute_id": "10274",
-                        "ordinal": 369,
-                        "source_cell": "MASTER!CK370",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "2b18453577e3a5d991791eccf845838188c621c64cd1ab7f7420d424b6392201"
-                    }
-                ],
-                "row_hash": "b2c1f853ab9a86ff7c6a66c50b32724c08dcffd32e535a50b3d063b9223820b3"
+                "members": [],
+                "row_hash": "f5080f31743ff9004bef7470fe580a3096eb30321e9795dfeb656623d1e89899"
             },
             {
                 "axis_key": "cl",
@@ -41298,44 +40816,19 @@
                 "expected_effect": null,
                 "dimension_count": 442,
                 "explicit_cell_count": 442,
-                "nonempty_count": 3,
-                "one_count": 3,
-                "zero_count": 451,
+                "nonempty_count": 0,
+                "one_count": 0,
+                "zero_count": 454,
                 "blank_count": 0,
-                "raw_vector_sha256": "25c1bac4559d5d2324d4527cccbab98899fcfd584e45165cb54535ed1ac94638",
+                "raw_vector_sha256": "8d5eb1a0bc97e2af36e881af52a82aa00ac1c46e7df810749efad62140a119e0",
                 "dictionary_formula_count": 0,
                 "dictionary_formula_vector_sha256": null,
                 "dictionary_cached_vector_sha256": null,
                 "master_match_count": 0,
                 "master_mismatch_count": 0,
                 "reconciliation_status": "not_applicable",
-                "members": [
-                    {
-                        "attribute_id": "10270",
-                        "ordinal": 364,
-                        "source_cell": "MASTER!CL365",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "d8423dc816d1c8ab02a1e401af0ecd059493c2dd43d115b13cb14e25b6eb054b"
-                    },
-                    {
-                        "attribute_id": "10271",
-                        "ordinal": 365,
-                        "source_cell": "MASTER!CL366",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "d909aba5e89a03f41eb88357d7795faf29a3026471e02687716b337ccacb9a76"
-                    },
-                    {
-                        "attribute_id": "10272",
-                        "ordinal": 366,
-                        "source_cell": "MASTER!CL367",
-                        "raw_type": "n",
-                        "raw_value": "1",
-                        "row_hash": "52bf7672dff08f5103d5de5d27e4f70b28e810706c99485e42fc616776850f53"
-                    }
-                ],
-                "row_hash": "7874a6cc58ab447870e3d3a58704b9db368db40d385547f506aeeb84bcb545f1"
+                "members": [],
+                "row_hash": "4414d5d68e9ae2590afba3b7169b1426a434961857575f53e7755753ae251cba"
             },
             {
                 "axis_key": "cm",
@@ -42859,9 +42352,9 @@
                 "label_raw": "IN32(-)/CORE DATA(+) 1 až 9 s příznakem 10502 = \"žádné\"; 15; 16; A až J; T až ZC",
                 "dimension_count": 212,
                 "expected_axis_key": "bl",
-                "raw_vector_sha256": "c8fed2418b100484ceae8f511ac6454a5d392b4d8f968489d56629c4b1795e80",
+                "raw_vector_sha256": "0d5bb34685b08d7f90fe802f29e0bc1bcafbed9d6924a4609a28ebc5cbb915e7",
                 "status": "match",
-                "row_hash": "3a30c338f229dd974436d8458ddc78937324879bc85234824e542724877a8811"
+                "row_hash": "672f4ebd780521ea25844999a176073c9afed51b22c3f05fd0df638dd8edbb52"
             },
             {
                 "scenario_key": "scenario_1",
@@ -42871,9 +42364,9 @@
                 "label_raw": "IN32(-)/IN10(+) 1 až 9 s příznakem 10502 = \"žádné\"; 15; 16; A až J; T až ZC",
                 "dimension_count": 212,
                 "expected_axis_key": "bm",
-                "raw_vector_sha256": "1c0d90bb558f493797f1c3a7cb7162cafba5fb55f37515e97c3439e997d20c88",
+                "raw_vector_sha256": "0d5bb34685b08d7f90fe802f29e0bc1bcafbed9d6924a4609a28ebc5cbb915e7",
                 "status": "match",
-                "row_hash": "9d67822ea1f9855f5273266337a61ce0a288bc1f5a0b1a604e71f9dede6a0dab"
+                "row_hash": "e0ce69e7371edcfe53d16f1b2a830e691b8db0f647bd4c1229fb85525770a2ef"
             },
             {
                 "scenario_key": "scenario_1",
@@ -42883,9 +42376,9 @@
                 "label_raw": "IN33(-)/CORE DATA(+) 1 až 9 s příznakem 10502 = \"žádné\"; 15; 16; A až J; T až ZC",
                 "dimension_count": 212,
                 "expected_axis_key": "bn",
-                "raw_vector_sha256": "45514bfb759385810a82702f566231739c0ca879d1b393c79e83d9cec4ad903f",
+                "raw_vector_sha256": "0d5bb34685b08d7f90fe802f29e0bc1bcafbed9d6924a4609a28ebc5cbb915e7",
                 "status": "match",
-                "row_hash": "64f78329316db1e1f101ef65d3c7336b6e2a7bfada11cf46b60373373f9bd824"
+                "row_hash": "d5ac520ef26178be5d624a92db337d4cc89a4e77223c7fe0d00be94ebfd9a4d8"
             },
             {
                 "scenario_key": "scenario_1",
@@ -42895,9 +42388,9 @@
                 "label_raw": "IN33(-)/IN29(+) 1 až 9 s příznakem 10502 = \"žádné\"; 15; 16; A až J; T až ZC",
                 "dimension_count": 212,
                 "expected_axis_key": "bo",
-                "raw_vector_sha256": "6b8672b7aca0842956071c8ac0a1f92f7251d1a735d37817da2251134c52df04",
+                "raw_vector_sha256": "0d5bb34685b08d7f90fe802f29e0bc1bcafbed9d6924a4609a28ebc5cbb915e7",
                 "status": "match",
-                "row_hash": "721a31aa67db7dcd5af9a69f17038ab2aae0d3b122d342587744ff272d89a002"
+                "row_hash": "da77d2049f049389cda0779e434350e4fcbcc7bc61b1b14643f8214e706c2bb3"
             },
             {
                 "scenario_key": "scenario_1",
@@ -42907,9 +42400,9 @@
                 "label_raw": "IN33(-)/IN30(+) 1 až 9 s příznakem 10502 = \"žádné\"; 15; 16; A až J; T až ZC",
                 "dimension_count": 212,
                 "expected_axis_key": "bp",
-                "raw_vector_sha256": "7fed6950a3ecc4f6642485e9c2bc0f0c716851bafc47f696f1bd471a2f845eb7",
+                "raw_vector_sha256": "0d5bb34685b08d7f90fe802f29e0bc1bcafbed9d6924a4609a28ebc5cbb915e7",
                 "status": "match",
-                "row_hash": "818be7842435179267ebc7a62452568a904084dbdae113db8b2ee1906fd51c90"
+                "row_hash": "89112318b758dcba6418c0fc962e7dfbd233e13db491ed06b3503eea29c1e31a"
             },
             {
                 "scenario_key": "scenario_1",
@@ -43159,9 +42652,9 @@
                 "label_raw": "IN33(-)/CORE DATA(+) 1 až 9 s příznakem 10502 = výkon trestu odnětí svobody",
                 "dimension_count": 138,
                 "expected_axis_key": "cj",
-                "raw_vector_sha256": "084e6e07fa17b0761c217f39f024c1c9146decf27d04e0a4e412bb21c6cb05d7",
+                "raw_vector_sha256": "cd1552ce250d8260f95e7f20b1b7638490bf528c4261a75ed1a98201962d6a6c",
                 "status": "match",
-                "row_hash": "1d6be0981eb7c78f0a41af1c52b322af726a3e431b22890ce7db0af16c82b88f"
+                "row_hash": "e8a0a5f3f26539c8c9267a939ae3d2f38fdf5fa13aac8da977b9965df9f1a7eb"
             },
             {
                 "scenario_key": "scenario_4",
@@ -43171,9 +42664,9 @@
                 "label_raw": "IN33(-)/IN29(+) 1 až 9 s příznakem 10502 = výkon trestu odnětí svobody",
                 "dimension_count": 138,
                 "expected_axis_key": "ck",
-                "raw_vector_sha256": "ebd42a211707d1f4a1e3a7ec849bd9250a42a1ecd007ae4c7803a739b20a70fe",
+                "raw_vector_sha256": "cd1552ce250d8260f95e7f20b1b7638490bf528c4261a75ed1a98201962d6a6c",
                 "status": "match",
-                "row_hash": "92345f963d0a031fb2b30bae016354fe64f17141d955f9b04b8da84c729128af"
+                "row_hash": "27927c41d8a04c251fb101ee101bb62e328e9e4f9a577d5d6d28c4187e1509a3"
             },
             {
                 "scenario_key": "scenario_4",
@@ -43183,9 +42676,9 @@
                 "label_raw": "IN33(-)/IN30(+) 1 až 9 s příznakem 10502 = výkon trestu odnětí svobody",
                 "dimension_count": 138,
                 "expected_axis_key": "cl",
-                "raw_vector_sha256": "7564f34eae5313bac7681f880eac4cc0dedea5e4d4e61085f725b812e06352fc",
+                "raw_vector_sha256": "cd1552ce250d8260f95e7f20b1b7638490bf528c4261a75ed1a98201962d6a6c",
                 "status": "match",
-                "row_hash": "38e5dd54f2f8c69a11432d964c993a9e1ad91ae857e36e42adae51c3d62a24e0"
+                "row_hash": "da29dd54bb517f0e66dfd9c877bbde568b38e215c23e2ba8dffa3b8a563908c8"
             },
             {
                 "scenario_key": "scenario_4",

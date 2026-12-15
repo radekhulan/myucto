@@ -29,7 +29,7 @@ final class JmhzScenario1ControlValidatorTest extends TestCase
 
         $this->assertCleanSubmissionHasNoFailedControl($report);
         $this->assertUnimplementedBlockingControlKeepsSubmissionUnready($report);
-        $this->assertControl333IsEvaluatedByItsRule($report);
+        $this->assertRemoteControlsAreLeftToCssz($report);
         $this->assertFullMonthOfInsuranceDaysPassesDespiteLiteralFormula($report);
         $this->assertGovTalkVariableSymbolIsNotEvaluatedWithoutEnvelope($report);
         $this->assertRegistryControlsAreReportedAsNotEvaluable($report);
@@ -74,13 +74,13 @@ final class JmhzScenario1ControlValidatorTest extends TestCase
         }
     }
 
-    /**
-     * Katalog 1.4.2.11 sjednotil atributy kontroly 333 s pravidlem, takže se
-     * vyhodnocuje lokálně a nad bezvadným podáním projde.
-     */
-    private function assertControl333IsEvaluatedByItsRule(JmhzControlEvaluationReport $report): void
+    private function assertRemoteControlsAreLeftToCssz(JmhzControlEvaluationReport $report): void
     {
-        self::assertSame(JmhzControlOutcome::Passed, $this->finding($report, 333)->outcome);
+        foreach ([333, 372, 375, 376] as $id) {
+            $finding = $this->finding($report, $id);
+            self::assertSame(JmhzControlOutcome::NotEvaluable, $finding->outcome);
+            self::assertSame(40000 + $id, $finding->errorCode);
+        }
         self::assertSame(JmhzControlOutcome::Passed, $this->finding($report, 368)->outcome);
         self::assertSame(JmhzControlOutcome::Passed, $this->finding($report, 369)->outcome);
     }
@@ -1733,13 +1733,8 @@ final class JmhzScenario1ControlValidatorTest extends TestCase
         self::assertContains(369, $this->blockingIds($report));
     }
 
-    /**
-     * Kontrola 333 má od katalogu 1.4.2.11 atributy 10495 a 10016 a pravidlo
-     * kontroly 332: chybějící příznak primárního vztahu u řádného formuláře
-     * je chyba (cJMHZ 40333), u stornujícího formuláře ne.
-     */
-    #[JmhzRejects([332, 333])]
-    public function testControl333RequiresThePrimaryEmploymentFlag(): void
+    #[JmhzRejects([332])]
+    public function testControl332RequiresThePrimaryEmploymentFlag(): void
     {
         $withoutFlag = str_replace(
             '<primarniPpv>true</primarniPpv>',
@@ -1747,19 +1742,15 @@ final class JmhzScenario1ControlValidatorTest extends TestCase
             JmhzXmlSample::minimal(),
         );
         $report = $this->validate($withoutFlag);
-        $finding = $this->finding($report, 333);
-
-        self::assertSame(JmhzControlOutcome::Failed, $finding->outcome);
-        self::assertSame(40333, $finding->errorCode);
-        self::assertContains(333, $this->blockingIds($report));
-        self::assertContains(332, $this->failedIds($report));
+        self::assertSame(JmhzControlOutcome::NotEvaluable, $this->finding($report, 333)->outcome);
+        self::assertContains(332, $this->blockingIds($report));
 
         $cancelled = str_replace(
             '<typFormulare>R</typFormulare>',
             '<typFormulare>S</typFormulare>',
             $withoutFlag,
         );
-        self::assertNotContains(333, $this->failedIds($this->validate($cancelled)));
+        self::assertNotContains(332, $this->failedIds($this->validate($cancelled)));
     }
 
     /**

@@ -82,7 +82,7 @@ final class JmhzXmlSample2027
         $eldp = $o['eldp'] ?? self::eldp();
         $workplace = $o['workplace']
             ?? '<form:cisloPopisne>1</form:cisloPopisne><form:obec>Brno</form:obec>'
-                . '<form:kodObce>582786</form:kodObce><form:psc>60200</form:psc><form:kodStatu>CZ</form:kodStatu>';
+                . '<form:kodObce>582786</form:kodObce><form:psc>60200</form:psc>';
         $hours = $o['hours'] ?? '184.000';
         $rozpad = $o['rozpad'] ?? '';
         $dan = $o['dan'] ?? '';
@@ -171,7 +171,7 @@ final class JmhzXmlSample2027
                       </form:slevaZamestnance>
                     </form:pojisteni>
                     <form:vykonavanaPozice>
-                      <form:mistoVykonuPrace><form:cisloPopisne>1</form:cisloPopisne><form:obec>Brno</form:obec><form:kodObce>582786</form:kodObce><form:psc>60200</form:psc><form:kodStatu>CZ</form:kodStatu></form:mistoVykonuPrace>
+                      <form:mistoVykonuPrace><form:cisloPopisne>1</form:cisloPopisne><form:obec>Brno</form:obec><form:kodObce>582786</form:kodObce><form:psc>60200</form:psc></form:mistoVykonuPrace>
                       <form:uplatnujiPrispevekApz>false</form:uplatnujiPrispevekApz>
                       <form:funkcniPozitky>false</form:funkcniPozitky>
                       <form:docasnePrideleniEvidovano>false</form:docasnePrideleniEvidovano>

@@ -37,21 +37,7 @@ final class PayrollComponentJmhzKindDefaultsMigrationTest extends TestCase
         '2258_payroll_component_minimum_wage.sql',
     ];
 
-    /**
-     * Kódy, které do výchozího číselníku přibyly až PO posledním přechodu
-     * balíku, a dorovnává je proto vlastní pozdější migrace (viz
-     * {@see self::MIGRATIONS}). Přechod 2210 na balík 1.4.2.11 je proto ještě nenese.
-     *
-     * @var list<string>
-     */
-    private const AFTER_PACKAGE_TRANSITION = [
-        'MZDA_HODINOVA_ZAKLAD',
-        'MZDA_DOSAZENA_PRESCAS',
-        'NAHRADA_MZDY_VOLNO_ZA_SVATEK',
-        'DOPLATEK_MINIMALNI_MZDA',
-    ];
-
-    private const PACKAGE_TRANSITION = '2210_payroll_component_jmhz_catalog_1_4_2_11_package.sql';
+    private const PACKAGE_TRANSITION = '2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql';
 
     /**
      * Výchozí zařazení, která backfill 1839/1903 ještě dělal, ale pravidlo pro
@@ -230,32 +216,33 @@ final class PayrollComponentJmhzKindDefaultsMigrationTest extends TestCase
         }
     }
 
-    /**
-     * Přechod na balík s katalogem 1.4.2.11 (migrace 2210, dříve 1903 pro
-     * 1.4.2.10) doplňuje výchozí zařazení znovu, do nového balíku. Pravidlo
-     * musí být doslova totéž jako v 1839 a 1847, jinak by firmy zařazené před
-     * přechodem a po něm dostaly různé cíle.
-     */
-    public function testPackageTransitionRepeatsTheSameDefaultRule(): void
+    public function testPackageTransitionFollowsCurrentDefaults(): void
     {
         $transition = self::sql([self::PACKAGE_TRANSITION]);
-        $original = self::sql(self::MIGRATIONS);
 
         preg_match_all("/SELECT '([A-Z0-9_]+)'(?: AS code)?, '(\\d+)'/", $transition, $matches, PREG_SET_ORDER);
         $codes = [];
         foreach ($matches as $match) {
             $codes[$match[1]] = $match[2];
         }
-        $expected = array_diff_key(
-            PayrollComponentJmhzMappingDefaults::all(),
-            array_flip(self::AFTER_PACKAGE_TRANSITION),
-        );
+        $expected = PayrollComponentJmhzMappingDefaults::all();
         ksort($codes);
         ksort($expected);
         self::assertSame($expected, $codes);
-        self::assertSame(self::kindClauses($original), self::kindClauses($transition));
+        $clauses = self::kindClauses($transition);
+        foreach (self::KINDS as $kind) {
+            foreach (['one_off', 'regular'] as $frequency) {
+                foreach (['included', 'exempt', 'withholding_candidate', 'manual_review'] as $tax) {
+                    self::assertSame(
+                        PayrollComponentJmhzMappingDefaults::targetFor('__BEZ_KODU__', $kind, $frequency, $tax),
+                        self::evaluate($clauses, $kind, $frequency, $tax),
+                        "{$kind}/{$frequency}/{$tax}",
+                    );
+                }
+            }
+        }
         self::assertStringContainsString('existing.component_definition_id = target.id', $transition);
-        self::assertStringContainsString("controls-source-1.4.2.11_manifest-v1", $transition);
+        self::assertStringContainsString("controls-source-1.4.2.12_manifest-v1", $transition);
         self::assertStringContainsString(JmhzSpecPackageCatalog::DEFAULT_PACKAGE_KEY, $transition);
         self::assertStringContainsString(JmhzSpecPackageCatalog::DEFAULT_MANIFEST_SHA256, $transition);
     }

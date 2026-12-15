@@ -314,7 +314,7 @@ final class PayrollRegistrationActionTest extends TestCase
             (int) $event['id'],
         );
         self::assertSame(
-            'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.11_manifest-v1',
+            'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1',
             $snapshot['jmhz_codebook']['package_key'] ?? null,
         );
         self::assertMatchesRegularExpression(
@@ -2186,7 +2186,7 @@ final class PayrollRegistrationActionTest extends TestCase
 
     /**
      * Vztah s kódem 2119 z roku 2026 projde změnou A3 v lednu 2027 (REGZEC27)
-     * beze změny kódu: EDV REGZEC27 1.5.0.3 vede 2119, ne 2219 z iSMS ČSÚ.
+     * beze změny kódu: EDV REGZEC27 1.5.0.4 vede 2119, ne 2219 z iSMS ČSÚ.
      */
     public function testA3In2027KeepsStatusCode2119FromRegzec25(): void
     {

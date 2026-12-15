@@ -31,7 +31,7 @@ final class JmhzControlCatalogCoverageTest extends TestCase
 {
     private const DICTIONARY = [
         '2026' => 'dictionary-1.4.1.6',
-        '2027' => 'dictionary-1.5.0.3',
+        '2027' => 'dictionary-1.5.0.4',
     ];
 
     private const SERIALIZERS = [

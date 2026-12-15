@@ -192,7 +192,7 @@ final class JmhzControlCatalogPackageBuilder
     /**
      * Poslední sloupce katalogu se hledají podle hlavičky. Katalog 1.4 má
      * v N "Zdroj kontroly z as-is stavu anebo nová" a v O "Poznámka", katalog
-     * 1.5 zdroj vypustil a za Poznámku (N) přidal "Konzultace / Tbd" (O).
+     * 1.5.0.5 má pouze Poznámku (N).
      *
      * @return array{source:?string,note:string,consultation:?string}
      */
@@ -200,6 +200,9 @@ final class JmhzControlCatalogPackageBuilder
     {
         $found = ['source' => null, 'note' => null, 'consultation' => null];
         foreach (['N', 'O'] as $column) {
+            if ($column === 'O' && $sheet->getHighestDataColumn() === 'N') {
+                break;
+            }
             $header = mb_strtolower($this->text($sheet->getCell("{$column}1")) ?? '');
             $key = match (true) {
                 str_starts_with($header, 'zdroj kontroly') => 'source',

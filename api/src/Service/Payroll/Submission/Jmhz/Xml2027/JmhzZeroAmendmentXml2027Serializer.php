@@ -373,6 +373,12 @@ final class JmhzZeroAmendmentXml2027Serializer
 
         $wage = $this->el($dom, 'mzda');
         $wage->appendChild($this->el($dom, 'mzdaZuctovana', '0'));
+        $breakdown = $this->el($dom, 'mzdaRozpad');
+        foreach (['tarif', 'odmenyPravidelne', 'odmenyNepravidelne'] as $name) {
+            $breakdown->appendChild($this->el($dom, $name, '0'));
+        }
+        $breakdown->appendChild($this->wrap($dom, 'priplatky', 'celkem', '0'));
+        $wage->appendChild($breakdown);
         $wage->appendChild($this->wrap($dom, 'vydelek', 'vydelekPrumernyHod', '0.00'));
         $out->appendChild($wage);
 

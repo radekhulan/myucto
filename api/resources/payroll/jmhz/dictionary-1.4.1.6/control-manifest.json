@@ -1,22 +1,22 @@
 {
-    "manifest_sha256": "05e26c2722a72c989282ed72939faa3cedc02789239b0a798f4ecd33b4dca195",
+    "manifest_sha256": "6c3344178915ce1f19ce2b8c8ac9da549d5b494834038a1580084107372466d3",
     "payload": {
         "schema_version": "jmhz-control-source-catalog.v4",
-        "catalog_key": "jmhz-controls-1.4.2.11-source-v4",
-        "version": "1.4.2.11",
-        "spec_package_key": "jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.11_manifest-v1",
-        "spec_manifest_sha256": "39bb516b4fff204c44f0b8a6b9e0ec40601ef73af79460bdf937777e046c00d8",
+        "catalog_key": "jmhz-controls-1.4.2.12-source-v4",
+        "version": "1.4.2.12",
+        "spec_package_key": "jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1",
+        "spec_manifest_sha256": "2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350",
         "source": {
-            "filename": "Katalog kontrol MH(public)_1.4.2.11.xlsx",
-            "sha256": "e5b664c135b63774b555e067c5ed83991bd919f023f3f577bcfafd030b441b62",
+            "filename": "Katalog kontrol MH(public)_1.4.2.12.xlsx",
+            "sha256": "68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4",
             "sheets": [
                 "MH",
                 "Parametrické konstanty"
             ]
         },
         "counts": {
-            "controls": 203,
-            "attribute_refs": 851,
+            "controls": 206,
+            "attribute_refs": 856,
             "unique_attributes": 227,
             "symbolic_attribute_refs": 1,
             "source_anomalies": 0,
@@ -25,7 +25,7 @@
             "unique_parameter_controls": 19,
             "missing_parameter_control_refs": 10,
             "parameter_values": 50,
-            "blocking_remote_controls": 180,
+            "blocking_remote_controls": 183,
             "passable_remote_controls": 19,
             "unavailable_remote_controls": 4
         },
@@ -161,7 +161,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "passable",
                 "category": "F5",
-                "detail_text": "Úhrn vyměřovacích základů zaměstnanců zaměstnavatele, kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku (10023) se pro datové scénáře je vypočten:\n1) činnosti K až S: \n (10239) = \"K\" až \"S\" nebo, \n (10239) = \"1\" až \"9\" s příznakem (10502) = \"Pracovní vztah specifické skupiny\"\n2) pěstoun: (10239) = \"M\",\n (10023) = ∑ (n) vyměřovacích základů dotčených zaměstnanců (10477)\npro ostatní dat. scénáře:  \n (10023) = ∑ (n) vyměřovacích základů dotčených zaměstnanců (10478).\n---\n10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\n10478 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. a) ZPSZ\n10239 Druh činnosti\n10502 Bližší určení pracovněprávního vztahu",
+                "detail_text": "Úhrn vyměřovacích základů zaměstnanců zaměstnavatele, kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku (10023) se pro datové scénáře vypočte:\n1) činnosti K až S: \n (10239) = \"K\" až \"S\" nebo, \n (10239) = \"1\" až \"9\" s příznakem (10502) = \"Pracovní vztah specifické skupiny\"\n2) pěstoun: (10239) = \"M\",\n (10023) = ∑ (n) vyměřovacích základů dotčených zaměstnanců (10477)\npro ostatní dat. scénáře:  \n (10023) = ∑ (n) vyměřovacích základů dotčených zaměstnanců (10478).\n---\n10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\n10478 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. a) ZPSZ\n10239 Druh činnosti\n10502 Bližší určení pracovněprávního vztahu",
                 "detail_formula": null,
                 "error_message": "Úhrn nesouhlasí se součtem vyměřovacích základů dotčených zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku.",
                 "error_message_formula": null,
@@ -194,12 +194,12 @@
                         "row_hash": "6ad456df6a94c1e1329a61513a9fd5a01375f92e4318eb4dc50c93c5c495b2cd"
                     }
                 ],
-                "row_hash": "025783e258d76d5fdf6f98e8f0cc042560ff00aa02a6a915f8fb01505022fb15"
+                "row_hash": "0401e370545cb595cd19e205bb701025c5c13c6709264709dc4c36b6d77c143e"
             },
             {
                 "control_id": 8,
                 "source_row": 6,
-                "name": "Pojistné za zaměstnavatele u zaměstnanců,  kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku",
+                "name": "Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku",
                 "attribute_refs_raw": "10024\n10023",
                 "symbolic_attribute_refs": [],
                 "area": "Přehled o výši pojistného",
@@ -210,8 +210,8 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pojistné za zaměstnavatele (10024) = 0.248 * Úhrn vyměřovacích základů zaměstnanců (10023), kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku a nevykonávají rizikové zaměstnání. Zaokrohluje se na celé koruny nahoru.\n---\n10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\n10024 Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku",
-                "detail_formula": "=\"Pojistné za zaměstnavatele (10024) = \" & 'Parametrické konstanty'!D3 & \" * Úhrn vyměřovacích základů zaměstnanců (10023), kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku a nevykonávají rizikové zaměstnání. Zaokrohluje se na celé koruny nahoru.\" & CHAR(10) &\n\"---\" & CHAR(10) &\n\"10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10024 Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\"",
+                "detail_text": "Pojistné za zaměstnavatele (10024) = 0.248 * Úhrn vyměřovacích základů zaměstnanců (10023), kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku a nevykonávají rizikové zaměstnání. Zaokrouhluje se na celé koruny nahoru.\n---\n10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\n10024 Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku",
+                "detail_formula": "=\"Pojistné za zaměstnavatele (10024) = \" & 'Parametrické konstanty'!D3 & \" * Úhrn vyměřovacích základů zaměstnanců (10023), kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku a nevykonávají rizikové zaměstnání. Zaokrouhluje se na celé koruny nahoru.\" & CHAR(10) &\n\"---\" & CHAR(10) &\n\"10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10024 Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\"",
                 "error_message": "Vykázané pojistné neodpovídá vykázánému úhrnu vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -228,7 +228,7 @@
                         "row_hash": "959ed6aa221ae0489d4bf94f8fc8b65105570cd653322d5cbfd9bf92ac1ae43e"
                     }
                 ],
-                "row_hash": "43252f25ae33cf5599b3a315b64b52183f4985df16e10c3a92e22d0ed37a1320"
+                "row_hash": "e2103cf1f5ddaeb458072e016247bb98e66cc2ed77d1e8dec4d1be3ccc6c0a94"
             },
             {
                 "control_id": 9,
@@ -278,8 +278,8 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pojistné za zaměstnavatele (10026) = 0.298  * Úhrn vyměřovacích základů zaměstnanců (10025), kteří jsou zdr. Záchranáři nebo členy HZS. Zaokrohluje se na celé koruny nahoru.\n---\n10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\n10026 Pojistné za zaměstnavatele u zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku",
-                "detail_formula": "=\"Pojistné za zaměstnavatele (10026) = \" & 'Parametrické konstanty'!D4  & \" * Úhrn vyměřovacích základů zaměstnanců (10025), kteří jsou zdr. Záchranáři nebo členy HZS. Zaokrohluje se na celé koruny nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10026 Pojistné za zaměstnavatele u zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\"",
+                "detail_text": "Pojistné za zaměstnavatele (10026) = 0.298  * Úhrn vyměřovacích základů zaměstnanců (10025), kteří jsou zdr. záchranáři nebo členy HZS. Zaokrouhluje se na celé koruny nahoru.\n---\n10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\n10026 Pojistné za zaměstnavatele u zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku",
+                "detail_formula": "=\"Pojistné za zaměstnavatele (10026) = \" & 'Parametrické konstanty'!D4  & \" * Úhrn vyměřovacích základů zaměstnanců (10025), kteří jsou zdr. záchranáři nebo členy HZS. Zaokrouhluje se na celé koruny nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10026 Pojistné za zaměstnavatele u zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\"",
                 "error_message": "Vykázané pojistné neodpovídá vykázanému úhrnu vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -296,7 +296,7 @@
                         "row_hash": "32925464cc760a6fbb1e3eb53e8ed157f64c30e7a26deb9dafdf265e496db4de"
                     }
                 ],
-                "row_hash": "3628a890462cf8744b3518ba9ba2c538d0374bef6ac8b384b56ecc11373910f3"
+                "row_hash": "bcb155040b21b6148d3588d2cd5e85a2622de688435efa193006200c150a951d"
             },
             {
                 "control_id": 11,
@@ -666,7 +666,7 @@
             {
                 "control_id": 42,
                 "source_row": 19,
-                "name": "Kontrola atributů v rámci slev na pojistném jsou vázany k druhu činnosti v rozsahu 1 až 9",
+                "name": "Kontrola atributů v rámci slev na pojistném vázaných k druhu činnosti v rozsahu 1 až 9",
                 "attribute_refs_raw": "10372\n10239\n10502",
                 "symbolic_attribute_refs": [],
                 "area": "Vykonávaná pozice zaměstnance",
@@ -700,7 +700,7 @@
                         "row_hash": "a544facb42384aee51a1505940407aeb6e01512a7dd36464bafa2d69fc9eff33"
                     }
                 ],
-                "row_hash": "fb287baa58bbc8712653f77032deada3c4da23304276701e92f152b04a33bb18"
+                "row_hash": "b3417048881cc6473e87deed1c66bb7b4da8a0034cb8c26d1d30bdf345983497"
             },
             {
                 "control_id": 43,
@@ -969,7 +969,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "1.: je-li druhá pozice údaje Kód ELDP = P pak údaj Vyměřovací základ (10245) musí být uveden\n2.: je-li údaj Započtené dny (10356) = údaji Vyloučené doby (10357) a současně je-li druhá pozice údaje Kód ELDP ≠ D, pak údaj Vyměřovací základ (10245) = 0.\n3.: je-li v ELDP záznamech zachycena skutečnost, že zaměstnanec dovršil důchodový věk a zároveň jsou splněny následují podmínky:\n a) v ELDP záznamu pro důchod je činnost (druhá pozice údaje) Kód ELDP = D a zároveň údaj Započtené dny (10356) není roven 0,\n b) a v obou ELDP záznamech jsou totožné druhy činností na prvních pozicích v obou kódech ELDP (10245),\n c) a doby platnosti kódu ELDP (10241, 10242) v těchto záznamech na sebe bezprostředně navazují,\npak se údaj Vyměřovací základ v řádku doby pojištění před dovršením důchodového věku uvádí jako (10245) = 0.\n4.: je-li druhá pozice údaje Kód ELDP = D a údaj Započtené dny (10356) = 0 a údaj Odečtené doby (10375) = údaji Vyloučené doby (10357), pak se údaj Vyměřovacího základu uvádí jako (10245) = 0.\n5.: je-li druhá pozice údaje Kód ELDP (10240) ≠ D nebo (10240) ≠ P a údaj Započtené dny (10356) = 0, pak se údaj Vyměřovací základ uvádí jako (10245) = 0.\n---\n10240 Kód ELDP\n10245 Vyměřovací základ\n10356 Počet kalendářních dnů trvání doby důchodového pojištění v daném kalendářním měsíci (Započtené dny)\n10357 Vyloučené doby\n10375 Odečtené doby\n10241 Platnost kódu od\n10242 Platnost kódu do",
+                "detail_text": "1.: je-li druhá pozice údaje Kód ELDP = P pak údaj Vyměřovací základ (10245) musí být uveden\n2.: je-li údaj Započtené dny (10356) = údaji Vyloučené doby (10357) a současně je-li druhá pozice údaje Kód ELDP ≠ D, pak údaj Vyměřovací základ (10245) = 0.\n3.: je-li v ELDP záznamech zachycena skutečnost, že zaměstnanec dovršil důchodový věk a zároveň jsou splněny následující podmínky:\n a) v ELDP záznamu pro důchod je činnost (druhá pozice údaje) Kód ELDP = D a zároveň údaj Započtené dny (10356) není roven 0,\n b) a v obou ELDP záznamech jsou totožné druhy činností na prvních pozicích v obou kódech ELDP (10245),\n c) a doby platnosti kódu ELDP (10241, 10242) v těchto záznamech na sebe bezprostředně navazují,\npak se údaj Vyměřovací základ v řádku doby pojištění před dovršením důchodového věku uvádí jako (10245) = 0.\n4.: je-li druhá pozice údaje Kód ELDP = D a údaj Započtené dny (10356) = 0 a údaj Odečtené doby (10375) = údaji Vyloučené doby (10357), pak se údaj Vyměřovacího základu uvádí jako (10245) = 0.\n5.: je-li druhá pozice údaje Kód ELDP (10240) ≠ D nebo (10240) ≠ P a údaj Započtené dny (10356) = 0, pak se údaj Vyměřovací základ uvádí jako (10245) = 0.\n---\n10240 Kód ELDP\n10245 Vyměřovací základ\n10356 Počet kalendářních dnů trvání doby důchodového pojištění v daném kalendářním měsíci (Započtené dny)\n10357 Vyloučené doby\n10375 Odečtené doby\n10241 Platnost kódu od\n10242 Platnost kódu do",
                 "detail_formula": null,
                 "error_message": "Chybně uvedený vyměřovací základ (X. část kontroly).",
                 "error_message_formula": null,
@@ -1012,7 +1012,7 @@
                         "row_hash": "c29524001ea48ca90d23e8a866aa6e10106fac616e46f8ad22a939481d7e141f"
                     }
                 ],
-                "row_hash": "9befe6f56db6388d8de0ca429673f7eff49d5a44d20b05ba0f24474259cc156a"
+                "row_hash": "3f70e818f68c05212d27d68873722407b16fec1222dae49f4afeb5551a615638"
             },
             {
                 "control_id": 60,
@@ -1366,7 +1366,7 @@
                 "error_message": "Kód ELDP neodpovídá číselníku Druh činnosti.",
                 "error_message_formula": null,
                 "source_label": "nová",
-                "note": "atribut (10239) Druh činnosti výchází z dat v registrace zaměstnance",
+                "note": "atribut (10239) Druh činnosti vychází z dat v registrace zaměstnance",
                 "attribute_refs": [
                     {
                         "attribute_id": "10240",
@@ -1379,7 +1379,7 @@
                         "row_hash": "200a4429016707acf9b8163a68dcaa089f75858aa5b7d4b85d38c8916b552c8d"
                     }
                 ],
-                "row_hash": "c8a12a1e557afd48fc0384f1b9a692f24edf03e1e9e87d0e757ed5a8f92fc333"
+                "row_hash": "47d40696e8a5386cc2b6a7478a35c3f344006913a5665e947a40dcc6a46c25bd"
             },
             {
                 "control_id": 88,
@@ -1447,7 +1447,7 @@
             {
                 "control_id": 93,
                 "source_row": 41,
-                "name": "Počet formulářů v balíků musí být maximálně jako Počet formulářů celkem",
+                "name": "Počet formulářů v balíku musí být maximálně jako Počet formulářů celkem",
                 "attribute_refs_raw": "10015\n10488",
                 "symbolic_attribute_refs": [],
                 "area": "Meta atributy",
@@ -1476,7 +1476,7 @@
                         "row_hash": "a706db6feb5c04c9664b50e95abc85d7a2173ea70a11d172e179f1cee5d99d64"
                     }
                 ],
-                "row_hash": "3d3df703c3c4c53761cd6baf6ecc129b9a9cf337a5a777fba376fcd50072bb79"
+                "row_hash": "beca40bc0da4a7e59d227dd3d5baa003dabef1495685b0868d37427360428b07"
             },
             {
                 "control_id": 94,
@@ -1923,7 +1923,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Při vyplňování (10440) nelze uplatnit dítě s vyšším pořadím pokud v daném měsící nejsou uvedeny děti, které jsou uvedeny s nižším pořadím nebo s \"N\".\n---\n10440 Pořadí pro určení výše daňového zvýhodnění",
+                "detail_text": "Při vyplňování (10440) nelze uplatnit dítě s vyšším pořadím pokud v daném měsíci nejsou uvedeny děti, které jsou uvedeny s nižším pořadím nebo s \"N\".\n---\n10440 Pořadí pro určení výše daňového zvýhodnění",
                 "detail_formula": null,
                 "error_message": "Nelze uplatnit dítě s vyšším pořadím, pokud v daném měsíci nejsou uvedeny děti s nižším pořadím nebo dítě označené pořadím „N“.",
                 "error_message_formula": null,
@@ -1936,7 +1936,7 @@
                         "row_hash": "98547a629722d8ece8da0374c83e9912f38bf032cf5bb945b5e0780efcddb5a3"
                     }
                 ],
-                "row_hash": "c58625c5fd03edf8e1c01dc537667a7b861c9cacd1bf7636c191d3b168583603"
+                "row_hash": "c32658b56903ba693781edd50dcf34a5181cbb3e06a2e8ac177c271d306f5c96"
             },
             {
                 "control_id": 111,
@@ -2137,8 +2137,8 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pojistné na sociální zabezpečení za zaměstnance (10370) = 0.071 z vyměřovacvího základu zaměstnance (10477), výsledná hodnota se zaokrouhluje na celé koruny směrem nahoru.\n---\n10370 Sociální pojištění\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné",
-                "detail_formula": "=\"Pojistné na sociální zabezpečení za zaměstnance (10370) = \" & 'Parametrické konstanty'!D7 &\n\" z vyměřovacvího základu zaměstnance (10477), výsledná hodnota se zaokrouhluje na celé koruny směrem nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10370 Sociální pojištění\" & CHAR(10) &\n\"10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\"",
+                "detail_text": "Pojistné na sociální zabezpečení za zaměstnance (10370) = 0.071 z vyměřovacího základu zaměstnance (10477), výsledná hodnota se zaokrouhluje na celé koruny směrem nahoru.\n---\n10370 Sociální pojištění\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné",
+                "detail_formula": "=\"Pojistné na sociální zabezpečení za zaměstnance (10370) = \" & 'Parametrické konstanty'!D7 &\n\" z vyměřovacího základu zaměstnance (10477), výsledná hodnota se zaokrouhluje na celé koruny směrem nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10370 Sociální pojištění\" & CHAR(10) &\n\"10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\"",
                 "error_message": "Pojistné za zaměstnance neodpovídá vyměřovacímu základu zaměstnance.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -2155,7 +2155,7 @@
                         "row_hash": "8eb6e4e0ed99dfd0a50cad3f6deb4d2a208c80895227a6657ba23d2d96ad657d"
                     }
                 ],
-                "row_hash": "2ab7741d9bb1bdbe4a96c6f84f95f59963f5bae131a829bc3f64858470590485"
+                "row_hash": "103592498b94269b112f0ff692edd9c6d62f5ba581d5f4f7f8072ac09da10c80"
             },
             {
                 "control_id": 121,
@@ -2225,7 +2225,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pokud je uvedena Typ specifické právní skutečnsti (10408), \npak musí být vyplněna položka Datum nastání specifické právní skutečnosti (10409).\n---\n10408 Specifická právní skutečnost\n10409 Datum nastání specifické právní skutečnosti",
+                "detail_text": "Pokud je uveden Typ specifické právní skutečnosti (10408), \npak musí být vyplněna položka Datum nastání specifické právní skutečnosti (10409).\n---\n10408 Specifická právní skutečnost\n10409 Datum nastání specifické právní skutečnosti",
                 "detail_formula": null,
                 "error_message": "Není vyplněno datum nastání specifické právní skutečnosti.",
                 "error_message_formula": null,
@@ -2243,7 +2243,7 @@
                         "row_hash": "8b8774023df142df8949f236b2895d46ddfb0ba8cd14da951487d8b30abdc04a"
                     }
                 ],
-                "row_hash": "52c2de789ab2128b1fe1200532eae423eed3664217305b3826f56bfb1e80a6d8"
+                "row_hash": "5062321634a94a4898cd997a6bc8b4180065d3dd5fb69f2c2bf1c765a6381584"
             },
             {
                 "control_id": 124,
@@ -2498,7 +2498,7 @@
             {
                 "control_id": 130,
                 "source_row": 65,
-                "name": "Kontrola, že datum od je nižší nebo roven než datum do (průběh studia)",
+                "name": "Kontrola, že datum od je nižší nebo rovno než datum do (průběh studia)",
                 "attribute_refs_raw": "10263\n10264",
                 "symbolic_attribute_refs": [],
                 "area": "Průběh teoretické a praktické přípravy",
@@ -2509,7 +2509,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Datum od (10263) musí být nižší nebo roven než Datum do (10264).\n---\n10263 Datum od\n10264 Datum do",
+                "detail_text": "Datum od (10263) musí být nižší nebo rovno než Datum do (10264).\n---\n10263 Datum od\n10264 Datum do",
                 "detail_formula": null,
                 "error_message": "Datum od musí být nižší než Datum do.",
                 "error_message_formula": null,
@@ -2527,7 +2527,7 @@
                         "row_hash": "8f7a95633fea75bc4d00f5141783022483ab1fd70b40014861c0539b749c793f"
                     }
                 ],
-                "row_hash": "afc1eabc11d61a99143db9dfc8fb71890988e11da3d31ea77d4ce90076a674a2"
+                "row_hash": "92851111294ff93e376e10d3befd4f643d4b9e6b71829a90d274a4969b1ab992"
             },
             {
                 "control_id": 131,
@@ -2543,7 +2543,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "T6",
-                "detail_text": "Měsíc (10010) a rok (10011), za které je podávno, musí být vyšší nebo rovno \"leden 2026\".\n---\n10010 Měsíc\n10011 Rok",
+                "detail_text": "Měsíc (10010) a rok (10011), za které je podáváno, musí být vyšší nebo rovno \"leden 2026\".\n---\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "JMHZ neslouží pro hlášení za zvolené období.",
                 "error_message_formula": null,
@@ -2561,7 +2561,7 @@
                         "row_hash": "401856d0f8b6e4ee5fc339c34a704607ec55f412640f41ff52e8e3db8bf3d0ef"
                     }
                 ],
-                "row_hash": "8e26e4ff3b5d0ef7a36b71b704aa666fc263e3dbd0c1c44c93dd4473c72874a3"
+                "row_hash": "32ba58942e5daeee6d021cda382daa6ff1a722a3137328db70f2713482f00f2f"
             },
             {
                 "control_id": 132,
@@ -2616,7 +2616,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "1.: je-li první pozice údaje Kód ELDP (10240) = \"T\", \"U\", \"V\", \"W\", \"X\", \"Y\", \"Z\", \"ZA\", \"ZB\", \"ZC\" pak hodnota Malý rozsah (10243) nesmí být = \"A\"\n2.: je-li třetí pozice údaje Kód (10240)= \"B\", \"F\", \"J\", \"V\", \"T\", pak hodnota Malý rozsah (10243) nesmí být = \"A\"\n3.: je-li druhý pozice údaje Kód (10240) = \"P\", pak hodnota údaje Malý rozsah (10243) nesmí být = \"A\"\n---\n10240 Kód ELDP\n10243 Zaměstnání malého rozsahu",
+                "detail_text": "1.: je-li první pozice údaje Kód ELDP (10240) = \"T\", \"U\", \"V\", \"W\", \"X\", \"Y\", \"Z\", \"ZA\", \"ZB\", \"ZC\" pak hodnota Malý rozsah (10243) nesmí být = \"A\"\n2.: je-li třetí pozice údaje Kód (10240)= \"B\", \"F\", \"J\", \"V\", \"T\", pak hodnota Malý rozsah (10243) nesmí být = \"A\"\n3.: je-li druhá pozice údaje Kód (10240) = \"P\", pak hodnota údaje Malý rozsah (10243) nesmí být = \"A\"\n---\n10240 Kód ELDP\n10243 Zaměstnání malého rozsahu",
                 "detail_formula": null,
                 "error_message": "U daného kódu ELDP není možné zaměstnání malého rozsahu.",
                 "error_message_formula": null,
@@ -2634,7 +2634,7 @@
                         "row_hash": "9125e04f090cad056a9883227ac7ab489192ab5b9f07733142ba983a1309add8"
                     }
                 ],
-                "row_hash": "72a1ced364836a848ed02e21a1baf7b5b1a7fdb5d0ab08d5fdf42aada5db7980"
+                "row_hash": "14f75747b59310859456934938e8ce98944606c13d973e4dcc801c719a9acd0c"
             },
             {
                 "control_id": 134,
@@ -2689,7 +2689,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "1.: Je-li v údaji Kód ELDP na druhé pozici \"V\", pak údaj Započtené dny (10356) < nebo = Σ dnů z intervalu od (10354) – do (10355).\n2.: Je-li druhá pozice údaje Kód ELDP = \"P\", pak údaj Započtené dny  (10356) = 0.\n3.: Je-li druhá pozice údaje Kód ELDP různý od \"P\" a \"V\" a zároveň třetí pozice údaje Kód ELDP roven \"T\" a zároveň jsou uvedeny Odečtené doby (10375), pak hodnota údaje Započtené dny (10356) se musí rovnat součtu dnů z intervalu (od (10354) – do (10355)) - Odečtené doby (10375).\n---\n10356 Počet kalendářních dnů trvání doby důchodového pojištění v daném kalendářním měsíci (Započtené dny)\n10375 Odečtené doby\n10240 Kód ELDP\n10354 Pojištění od\n10355 Pojištění do",
+                "detail_text": "1.: Je-li v údaji Kód ELDP na druhé pozici \"V\", pak údaj Započtené dny (10356) < nebo = Σ dnů z intervalu od (10354) – do (10355).\n2.: Je-li druhá pozice údaje Kód ELDP = \"P\", pak údaj Započtené dny  (10356) = 0.\n3.: Je-li druhá pozice údaje Kód ELDP různá od \"P\" a \"V\" a zároveň třetí pozice údaje Kód ELDP rovna \"T\" a zároveň jsou uvedeny Odečtené doby (10375), pak hodnota údaje Započtené dny (10356) se musí rovnat součtu dnů z intervalu (od (10354) – do (10355)) - Odečtené doby (10375).\n---\n10356 Počet kalendářních dnů trvání doby důchodového pojištění v daném kalendářním měsíci (Započtené dny)\n10375 Odečtené doby\n10240 Kód ELDP\n10354 Pojištění od\n10355 Pojištění do",
                 "detail_formula": null,
                 "error_message": "Uvedená doba trvání pojištění neodpovídá kódu ELDP.",
                 "error_message_formula": null,
@@ -2722,7 +2722,7 @@
                         "row_hash": "3fc9a2be3485ff4510c351fa30e9e5441276d9fda5c2de757ebed3a34afd3e5d"
                     }
                 ],
-                "row_hash": "cbc7f5b1fd790551a9ca620d0c3c929297b62e25f4ef85bb8570022bd8f17ecf"
+                "row_hash": "1196175de4b866ed8f3389e03f7ebdec9da9ea8115bbdd2559b938355b4abc0a"
             },
             {
                 "control_id": 137,
@@ -2850,7 +2850,7 @@
                 "error_message": "Variabilní symbol není platný.",
                 "error_message_formula": null,
                 "source_label": "nová",
-                "note": "Kontrola délky 8–10 číselných znaků:\n pro délku 10 znaků kontrola pomocí Luhnuva algoritmus\n\nZjištění vydání VS v ČR:\n zahraniční VS začíná hodnotou 1868\n\nPro ČR VS:\n kontrola kódu okresu.",
+                "note": "Kontrola délky 8–10 číselných znaků:\n pro délku 10 znaků kontrola pomocí Luhnova algoritmu\n\nZjištění vydání VS v ČR:\n zahraniční VS začíná hodnotou 1868\n\nPro ČR VS:\n kontrola kódu okresu.",
                 "attribute_refs": [
                     {
                         "attribute_id": "10221",
@@ -2858,7 +2858,7 @@
                         "row_hash": "5d2d7e8bfd87f723c2f1ffeda2ac5ede949b6845f509cec3b593547e356431b7"
                     }
                 ],
-                "row_hash": "dd8b31492c2724fb05b3ff052389e4c76d2bcf7be17338b7a702f864332c7cae"
+                "row_hash": "799473332498c6575132db779743a8353357eb95fd23e859efa7eeaf86fa1729"
             },
             {
                 "control_id": 144,
@@ -3338,7 +3338,7 @@
             {
                 "control_id": 165,
                 "source_row": 90,
-                "name": "Kontrola vyplnění vyloučených dob dle  § 18 odst. 7",
+                "name": "Kontrola vyplnění vyloučených dob dle § 18 odst. 7",
                 "attribute_refs_raw": "10366\n10473\n10474\n10475",
                 "symbolic_attribute_refs": [],
                 "area": "Průběh pojištění v daném měsíci",
@@ -3377,7 +3377,7 @@
                         "row_hash": "872c6c42fe5b7ea55e11f3b2ed8032b1b3e5afb351457cd3342c3c613973b04b"
                     }
                 ],
-                "row_hash": "7e461257609a21ff11820bd18c4990ed7ca44205cf60d0f031dff3a642b0d89b"
+                "row_hash": "2a0bae9b78966393537ef1ed46717205369dcbf231cd51368fbeae4d916aa721"
             },
             {
                 "control_id": 167,
@@ -3393,8 +3393,8 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání (10484) = 0.278 * Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání (10483). Zaokrohluje se na celé koruny nahoru.\n---\n10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\n10484 Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání",
-                "detail_formula": "=\"Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání (10484) = \" & 'Parametrické konstanty'!D5  &\n\" * Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání (10483). Zaokrohluje se na celé koruny nahoru.\"\n& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\" & CHAR(10) &\n\"10484 Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání\"",
+                "detail_text": "Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání (10484) = 0.278 * Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání (10483). Zaokrouhluje se na celé koruny nahoru.\n---\n10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\n10484 Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání",
+                "detail_formula": "=\"Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání (10484) = \" & 'Parametrické konstanty'!D5  &\n\" * Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání (10483). Zaokrouhluje se na celé koruny nahoru.\"\n& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\" & CHAR(10) &\n\"10484 Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání\"",
                 "error_message": "Vykázané pojistné neodpovídá vykázanému úhrnu vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -3411,7 +3411,7 @@
                         "row_hash": "b505f94fb3f18cd5609bd0b7c5a4bd3a0d83a12b367518798eb1ed1ef5df420f"
                     }
                 ],
-                "row_hash": "9210a0b9e381297f35ad0a6205afadb6d58b3c2781ccd190a67c2b9cc4c332e6"
+                "row_hash": "12c099ccf20c8a178704453608b83e3ba08cbfdeac2f049f8dcc10040dc497e9"
             },
             {
                 "control_id": 168,
@@ -3534,7 +3534,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "T6",
-                "detail_text": "Zaměstnavatel nesmí stornovat (10007) řádné podání jindy, než v intervalu od 1. až 20. dne v měsíci, který bezprostředně následuje po měsici (10010, 10011), za které bylo učiněno podání.\nPokud konec lhůty (tj. 20 den v kalendářním měsíci) připadá na víkend nebo státní svátek, pak je posledním dnem lhůty nejbližší příští pracovní den.\n---\n10006 Datum a čas přijetí podání\n10007 Typ podání (\"S\") - storno\n10010 Měsíc\n10011 Rok",
+                "detail_text": "Zaměstnavatel nesmí stornovat (10007) řádné podání jindy, než v intervalu od 1. až 20. dne v měsíci, který bezprostředně následuje po měsíci (10010, 10011), za který bylo učiněno podání.\nPokud konec lhůty (tj. 20. den v kalendářním měsíci) připadá na víkend nebo státní svátek, pak je posledním dnem lhůty nejbližší příští pracovní den.\n---\n10006 Datum a čas přijetí podání\n10007 Typ podání (\"S\") - storno\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Zaměstnavatel nesmí stornovat řádné podání jindy, než v intervalu od 1. až 20. dne v měsíci, který bezprostředně následuje po měsíci, za které bylo učiněno podání.",
                 "error_message_formula": null,
@@ -3562,7 +3562,7 @@
                         "row_hash": "38fd76e818d18ca12c4c57a8ce3220fd19d2c396e6d9c13a9b8492bd48879e25"
                     }
                 ],
-                "row_hash": "5432cf3e7ac16e0e0c072a7eceba3c7de54ea80ac630407be034c6224af2b96a"
+                "row_hash": "a5f182728a05133d901bba9fa646cabd28619b8531b47b91f352d2b035a2f14e"
             },
             {
                 "control_id": 191,
@@ -3578,7 +3578,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Atributy ve výčtu mohou být uvedeny jen v lednovém, únorové nebo březnovém podání.",
+                "detail_text": "Atributy ve výčtu mohou být uvedeny jen v lednovém, únorovém nebo březnovém podání.",
                 "detail_formula": null,
                 "error_message": "Atribut [XY] může být uveden jen v lednovém, únorovém nebo březnovém podání.",
                 "error_message_formula": null,
@@ -3721,7 +3721,7 @@
                         "row_hash": "194e9e3d86cf4b9d344d909b43a74342a3cd8a9da5fb3b020f7e7b7ca1569bfe"
                     }
                 ],
-                "row_hash": "095fa22b14c68f91a49556964d4c17d5690a379b037229dc2a937f362e7069bb"
+                "row_hash": "191a23e5bf5b72e2d0347b831c2b426c28d5315f90fb5f8b613a50569075508e"
             },
             {
                 "control_id": 192,
@@ -3809,7 +3809,7 @@
             {
                 "control_id": 194,
                 "source_row": 99,
-                "name": "Kontrola na atributy uváděné jen prosincovém podání",
+                "name": "Kontrola na atributy uváděné jen v prosincovém podání",
                 "attribute_refs_raw": "10452\n10038\n10039\n10220\n10214",
                 "symbolic_attribute_refs": [],
                 "area": "Souhrnná vrstva, Zaměstnavatel  / Škola / Vzdělávací zařízení",
@@ -3853,7 +3853,7 @@
                         "row_hash": "178418fe71d0edbb2b30ead6cb8b50d2c6d46144b27c9123b1eb08fe651e2e8a"
                     }
                 ],
-                "row_hash": "f3faa5f7cfcfa45be3494eadc31049093627c93bf7bc3af2c2a5beec9d0ec609"
+                "row_hash": "c1a0b2d273e658c496bd0169e0efd359d69fc6319b4ce221be155786c2ec5041"
             },
             {
                 "control_id": 204,
@@ -3869,7 +3869,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Zaměstnavatel nesmí stornovat (10007) součásti individualizované části jindy, než v intervalu od 1. až 20. dne v měsíci, který bezprostředně následuje po měsici (10010, 10011), za které bylo učiněno podání.\nPokud konec lhůty (tj. 20 den v kalendářním měsíci) připadá na víkend nebo státní svátek, pak je posledním dnem lhůty nejbližší příští pracovní den. \n---\n10007 Typ podání (\"O\") - opravné\n10016 Typ formuláře (storno součásti individualizované části)\n10010 Měsíc\n10011 Rok",
+                "detail_text": "Zaměstnavatel nesmí stornovat (10007) součásti individualizované části jindy, než v intervalu od 1. až 20. dne v měsíci, který bezprostředně následuje po měsíci (10010, 10011), za který bylo učiněno podání.\nPokud konec lhůty (tj. 20. den v kalendářním měsíci) připadá na víkend nebo státní svátek, pak je posledním dnem lhůty nejbližší příští pracovní den. \n---\n10007 Typ podání (\"O\") - opravné\n10016 Typ formuláře (storno součásti individualizované části)\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Zaměstnavatel nesmí stornovat součásti individualizované části jindy než v intervalu od 1. až 20. dne v měsíci, který bezprostředně následuje po měsíci, za který bylo učiněno podání.",
                 "error_message_formula": null,
@@ -3897,7 +3897,7 @@
                         "row_hash": "38fd76e818d18ca12c4c57a8ce3220fd19d2c396e6d9c13a9b8492bd48879e25"
                     }
                 ],
-                "row_hash": "0208cd69e67d73346036499dd9d806038189600605314937a00135fa38f11570"
+                "row_hash": "4e270619f4c3a29a53e6e74ae93d27c2324535e6b70cca97ea7a0150ec23dff0"
             },
             {
                 "control_id": 207,
@@ -4077,7 +4077,7 @@
             {
                 "control_id": 214,
                 "source_row": 106,
-                "name": "Kontrola věku dítěte pro uplatnění slevy (roční zúčtovaní)",
+                "name": "Kontrola věku dítěte pro uplatnění slevy (roční zúčtování)",
                 "attribute_refs_raw": "10451\n10448\n10449",
                 "symbolic_attribute_refs": [],
                 "area": "Souhrnná data zaměstnance",
@@ -4111,12 +4111,12 @@
                         "row_hash": "237dddc72a041a1f99100a479ee83dcec302c33efeed61a1fe485d341d1a7c77"
                     }
                 ],
-                "row_hash": "0d541abf83b766e0cf77b4f4c70e0778d08384789f46f608240163f17f2c8784"
+                "row_hash": "98365e34d96d474975f672d357caec9282c41a3b120fb4b771b5a229e8ea469a"
             },
             {
                 "control_id": 215,
                 "source_row": 107,
-                "name": "Kontrola věku dítěte pro uplatnění slevy (měsíční zúčtovaní)",
+                "name": "Kontrola věku dítěte pro uplatnění slevy (měsíční zúčtování)",
                 "attribute_refs_raw": "10440\n10437\n10438",
                 "symbolic_attribute_refs": [],
                 "area": "Souhrnná data zaměstnance",
@@ -4150,7 +4150,7 @@
                         "row_hash": "16f6ccf03ba8e566d56f7351821b62cca92556fd2534a973220afff47f3b79bd"
                     }
                 ],
-                "row_hash": "c10510e19b6ac60ff858838a3125387b0144c4910f0e51f6c904c1f14c01dd47"
+                "row_hash": "6ad1b652414b091aa58054d92d67f76708dd198fbfae963f311d3524b3afacc2"
             },
             {
                 "control_id": 216,
@@ -4377,7 +4377,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "passable",
                 "category": "F5",
-                "detail_text": "Počet individualizovaných součástí měsíčního hlášení za všechny dílčí podání neodpovídá celkovému celkovému počtu (10488) individualizovaných součástí uvedeného v meta atributech podání.\nV řádném nebo opravném prvním dílčím podání se do (10488) započítavají i formuláře souhrnu a pvpoj, tedy pro kontrolu sumy individualizovaných součátí se musí odečíst 2.\n---\n10488 Počet formulářů celkem",
+                "detail_text": "Počet individualizovaných součástí měsíčního hlášení za všechna dílčí podání neodpovídá celkovému počtu (10488) individualizovaných součástí uvedenému v metaatributech podání.\nV řádném nebo opravném prvním dílčím podání se do (10488) započítávají i formuláře souhrnu a pvpoj, tedy pro kontrolu sumy individualizovaných součástí se musí odečíst 2.\n---\n10488 Počet formulářů celkem",
                 "detail_formula": null,
                 "error_message": "Neodpovídá počet individualizovaných součástí měsíčního hlášení celkovému počtu.",
                 "error_message_formula": null,
@@ -4390,7 +4390,7 @@
                         "row_hash": "d0fb19e604bdf5740a6dd5f7ea4cf7223ecfd85fced0f1af870fc393ac8e6fa3"
                     }
                 ],
-                "row_hash": "f86836f57201594f0914f89d42c838801733dfc5d6417cd59d25800e1243a818"
+                "row_hash": "96fd8fb8bf75e8b626e82a91ec3aa97edbe34efa909b03880dba72caacd72488"
             },
             {
                 "control_id": 228,
@@ -4406,7 +4406,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "T5",
-                "detail_text": "Počet dílčích podání neoodpovídá celkovému počtu balíků uvedeném  v meta atributech podání.\n---\n10003 Počet balíků dat",
+                "detail_text": "Počet dílčích podání neodpovídá celkovému počtu balíků uvedeném  v meta atributech podání.\n---\n10003 Počet balíků dat",
                 "detail_formula": null,
                 "error_message": "Neodpovídá počet dílčích podání celkovému počtu balíků.",
                 "error_message_formula": null,
@@ -4419,12 +4419,12 @@
                         "row_hash": "94794af2a7b8790035c8d424b303352d0ccb7de0d6598de422ebe35e3008d596"
                     }
                 ],
-                "row_hash": "3b2c3231b63b0e3967ef4436575309684393f94870f51ba184d30358556791d8"
+                "row_hash": "410f5676bff60dacca107bce519ffe10305a8e90d7d1dea232ee1d288aa3f83a"
             },
             {
                 "control_id": 229,
                 "source_row": 117,
-                "name": "Kontrola kolize pořadí dítěte v měsíci (měsíční zúčtovaní)",
+                "name": "Kontrola kolize pořadí dítěte v měsíci (měsíční zúčtování)",
                 "attribute_refs_raw": "10440",
                 "symbolic_attribute_refs": [],
                 "area": "Souhrnná data zaměstnance",
@@ -4448,12 +4448,12 @@
                         "row_hash": "98547a629722d8ece8da0374c83e9912f38bf032cf5bb945b5e0780efcddb5a3"
                     }
                 ],
-                "row_hash": "416e89c317df18146b33f5cc94ea1635cef0ff3fc399711e6bd22b1ec4d59b1c"
+                "row_hash": "f8b46f5d02b0158ba0ff2382b37399d938ee4dcbf7ca117654960a01857e3b65"
             },
             {
                 "control_id": 230,
                 "source_row": 118,
-                "name": "Kontrola kolize pořadí dítěte v měsíci (roční zúčtovaní)",
+                "name": "Kontrola kolize pořadí dítěte v měsíci (roční zúčtování)",
                 "attribute_refs_raw": "10451",
                 "symbolic_attribute_refs": [],
                 "area": "Souhrnná data zaměstnance",
@@ -4477,7 +4477,7 @@
                         "row_hash": "77edc46c70479484f42acada0527a1daa94761880bcfab4ecf93ddcecb65ba11"
                     }
                 ],
-                "row_hash": "6d06c5f0b24c504f555c71b753cbaf0b5b2c9e09c0edc68d244adb006417d8d4"
+                "row_hash": "09cfb31cdaf8c0c8147500ec4ac0417490e1225fbe917d959bd11bff695a58c8"
             },
             {
                 "control_id": 232,
@@ -4674,7 +4674,7 @@
             {
                 "control_id": 240,
                 "source_row": 125,
-                "name": "Kontrola metaatributů pro řádné a opravného podání",
+                "name": "Kontrola metaatributů pro řádné a opravné podání",
                 "attribute_refs_raw": "10002\n10003\n10015\n10488\n10007",
                 "symbolic_attribute_refs": [],
                 "area": "Meta atributy",
@@ -4718,12 +4718,12 @@
                         "row_hash": "a64ce8a544dd725f2109840e76bfc796df8840b756f082016235bb3be59ed258"
                     }
                 ],
-                "row_hash": "b81521b10e5d3269a323f0bbd50dce34cba5b8614db9483304d24025282a506f"
+                "row_hash": "6bc4f615536f9b3b9da8c18384d1142dd79826e2c232bc6a9e551d7f88645f63"
             },
             {
                 "control_id": 241,
                 "source_row": 126,
-                "name": "Kontrola konzistence metatributů GUID pro celé podání",
+                "name": "Kontrola konzistence metaatributů GUID pro celé podání",
                 "attribute_refs_raw": "10221\n10010\n10011\n10001\n10007",
                 "symbolic_attribute_refs": [],
                 "area": "Zaměstnavatel  / Škola / Vzdělávací zařízení",
@@ -4767,7 +4767,7 @@
                         "row_hash": "a64ce8a544dd725f2109840e76bfc796df8840b756f082016235bb3be59ed258"
                     }
                 ],
-                "row_hash": "03aff1f0b747cbf45bb53ab65ea55357837c37b59335452ca1cf410b94659c6a"
+                "row_hash": "4134fcccc8e41bb6c5642291777db378466a5aaf02bb57a0d398fbd601c0f0de"
             },
             {
                 "control_id": 242,
@@ -4826,7 +4826,7 @@
             {
                 "control_id": 243,
                 "source_row": 128,
-                "name": "Kontrola adekvátních atributů pro výpočet zálohy na daň nerezidentů  s prohlášením poplatníka daně",
+                "name": "Kontrola adekvátních atributů pro výpočet zálohy na daň nerezidentů s prohlášením poplatníka daně",
                 "attribute_refs_raw": "10300\n10301\n10302\n10303\n10453\n10431\n10432\n10433\n10434\n10435\n10436\n10437\n10438\n10439\n10440\n10304\n10306\n10419\n10307\n10309\n10310\n10068",
                 "symbolic_attribute_refs": [],
                 "area": "Souhrnná data zaměstnance",
@@ -4955,7 +4955,7 @@
                         "row_hash": "4cd5e1bd966ec13f5eac5604c7a7dc0c19bfe5812cc131d37a6e143062280448"
                     }
                 ],
-                "row_hash": "0611dfb2ae2fa623c4e1a5c869a7af16c07b1e16ad689ca7197e8c097e7a26a7"
+                "row_hash": "0f14bd589ed143a9e9e22d8edc5785cd89ce3e01c1be5048c3dbc0ba0557a2ff"
             },
             {
                 "control_id": 244,
@@ -5090,8 +5090,8 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "Pokud má zaměstnavatel pouze jednu mzdovou účtarnu, tedy je počet variabilních symbolů (10221) = 1, pak platí následující kontrola:\nKdyž (10419) = \"NE\" a\n1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"T-ZC\") < 12000 a\n1b) ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"T-ZC\") <  4500\npak následující atributy nesmí nabývat hodnot:\n(10297), (10298), (10299), (10300), (10301), (10302), (10303), (10453), (10431), (10432), (10433), (10434), (10435), (10436), (10437), (10438), (10439), (10440), (10304), (10305), (10306).\n---\n10297 Základ pro výpočet zálohy na daň\n10298 Vypočtená záloha na daň\n10299 Základní sleva na poplatníka\n10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\n10301 Rozšířená sleva na invaliditu (III. Stupeň)\n10302 Sleva na držitele průkazu ZTP/P\n10303 Měsíční daňové zvýhodnění na děti\n10306 Výše vyplaceného měsíčního daňového bonusu\n10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10431 Jméno\n10432 Příjmení\n10433 Datum narození\n10434 Rodné číslo\n10435 Jméno\n10436 Příjmení\n10437 Datum narození\n10438 Rodné číslo\n10439 Průkaz ZTP/P\n10440 Pořadí pro určení výše daňového zvýhodnění\n10304 Měsíční sleva na děti\n10305 Skutečně sražená záloha na daň po uplatnění slev\n10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10535 Základ pro výpočet daně\n10221 Variabilní symbol\n10239 Druh činnosti",
-                "detail_formula": "=\"Pokud má zaměstnavatel pouze jednu mzdovou účtarnu, tedy je počet variabilních symbolů (10221) = 1, pak platí následující kontrola:\" & CHAR(10) &\n\"Když (10419) = \"\"NE\"\" a\" &CHAR(10)&\n\"1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"\"T-ZC\"\") < \"&('Parametrické konstanty'!D14)& \" a\"&CHAR(10)&\n\"1b) ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"\"T-ZC\"\") <  \"&('Parametrické konstanty'!D13)&CHAR(10)&\n\"pak následující atributy nesmí nabývat hodnot:\"&CHAR(10)&\n\"(10297), (10298), (10299), (10300), (10301), (10302), (10303), (10453), (10431), (10432), (10433), (10434), (10435), (10436), (10437), (10438), (10439), (10440), (10304), (10305), (10306).\" & CHAR(10) &\n\"---\" & CHAR(10)&\n\"10297 Základ pro výpočet zálohy na daň\" & CHAR(10)&\n\"10298 Vypočtená záloha na daň\" & CHAR(10)&\n\"10299 Základní sleva na poplatníka\" & CHAR(10)&\n\"10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\" & CHAR(10)&\n\"10301 Rozšířená sleva na invaliditu (III. Stupeň)\" & CHAR(10)&\n\"10302 Sleva na držitele průkazu ZTP/P\" & CHAR(10)&\n\"10303 Měsíční daňové zvýhodnění na děti\" & CHAR(10)&\n\"10306 Výše vyplaceného měsíčního daňového bonusu\" & CHAR(10)&\n\"10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\" & CHAR(10)&\n\"10431 Jméno\" & CHAR(10)&\n\"10432 Příjmení\" & CHAR(10)&\n\"10433 Datum narození\" & CHAR(10)&\n\"10434 Rodné číslo\" & CHAR(10)&\n\"10435 Jméno\" & CHAR(10)&\n\"10436 Příjmení\" & CHAR(10)&\n\"10437 Datum narození\" & CHAR(10)&\n\"10438 Rodné číslo\" & CHAR(10)&\n\"10439 Průkaz ZTP/P\" & CHAR(10)&\n\"10440 Pořadí pro určení výše daňového zvýhodnění\" & CHAR(10)&\n\"10304 Měsíční sleva na děti\" & CHAR(10)&\n\"10305 Skutečně sražená záloha na daň po uplatnění slev\" & CHAR(10)&\n\"10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\" & CHAR(10) &\n\"10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\" & CHAR(10) &\n\"10535 Základ pro výpočet daně\" & CHAR(10) &\n\"10221 Variabilní symbol\" & CHAR(10) &\n\"10239 Druh činnosti\"",
+                "detail_text": "Pokud má zaměstnavatel pouze jednu mzdovou účtárnu, tedy je počet variabilních symbolů (10221) = 1, pak platí následující kontrola:\nKdyž (10419) = \"NE\" a\n1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"T-ZC\") < 12000 a\n1b) ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"T-ZC\") <  4500\npak následující atributy nesmí nabývat hodnot:\n(10297), (10298), (10299), (10300), (10301), (10302), (10303), (10453), (10431), (10432), (10433), (10434), (10435), (10436), (10437), (10438), (10439), (10440), (10304), (10305), (10306).\n---\n10297 Základ pro výpočet zálohy na daň\n10298 Vypočtená záloha na daň\n10299 Základní sleva na poplatníka\n10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\n10301 Rozšířená sleva na invaliditu (III. Stupeň)\n10302 Sleva na držitele průkazu ZTP/P\n10303 Měsíční daňové zvýhodnění na děti\n10306 Výše vyplaceného měsíčního daňového bonusu\n10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10431 Jméno\n10432 Příjmení\n10433 Datum narození\n10434 Rodné číslo\n10435 Jméno\n10436 Příjmení\n10437 Datum narození\n10438 Rodné číslo\n10439 Průkaz ZTP/P\n10440 Pořadí pro určení výše daňového zvýhodnění\n10304 Měsíční sleva na děti\n10305 Skutečně sražená záloha na daň po uplatnění slev\n10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10535 Základ pro výpočet daně\n10221 Variabilní symbol\n10239 Druh činnosti",
+                "detail_formula": "=\"Pokud má zaměstnavatel pouze jednu mzdovou účtárnu, tedy je počet variabilních symbolů (10221) = 1, pak platí následující kontrola:\" & CHAR(10) &\n\"Když (10419) = \"\"NE\"\" a\" &CHAR(10)&\n\"1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"\"T-ZC\"\") < \"&('Parametrické konstanty'!D14)& \" a\"&CHAR(10)&\n\"1b) ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"\"T-ZC\"\") <  \"&('Parametrické konstanty'!D13)&CHAR(10)&\n\"pak následující atributy nesmí nabývat hodnot:\"&CHAR(10)&\n\"(10297), (10298), (10299), (10300), (10301), (10302), (10303), (10453), (10431), (10432), (10433), (10434), (10435), (10436), (10437), (10438), (10439), (10440), (10304), (10305), (10306).\" & CHAR(10) &\n\"---\" & CHAR(10)&\n\"10297 Základ pro výpočet zálohy na daň\" & CHAR(10)&\n\"10298 Vypočtená záloha na daň\" & CHAR(10)&\n\"10299 Základní sleva na poplatníka\" & CHAR(10)&\n\"10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\" & CHAR(10)&\n\"10301 Rozšířená sleva na invaliditu (III. Stupeň)\" & CHAR(10)&\n\"10302 Sleva na držitele průkazu ZTP/P\" & CHAR(10)&\n\"10303 Měsíční daňové zvýhodnění na děti\" & CHAR(10)&\n\"10306 Výše vyplaceného měsíčního daňového bonusu\" & CHAR(10)&\n\"10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\" & CHAR(10)&\n\"10431 Jméno\" & CHAR(10)&\n\"10432 Příjmení\" & CHAR(10)&\n\"10433 Datum narození\" & CHAR(10)&\n\"10434 Rodné číslo\" & CHAR(10)&\n\"10435 Jméno\" & CHAR(10)&\n\"10436 Příjmení\" & CHAR(10)&\n\"10437 Datum narození\" & CHAR(10)&\n\"10438 Rodné číslo\" & CHAR(10)&\n\"10439 Průkaz ZTP/P\" & CHAR(10)&\n\"10440 Pořadí pro určení výše daňového zvýhodnění\" & CHAR(10)&\n\"10304 Měsíční sleva na děti\" & CHAR(10)&\n\"10305 Skutečně sražená záloha na daň po uplatnění slev\" & CHAR(10)&\n\"10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\" & CHAR(10) &\n\"10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\" & CHAR(10) &\n\"10535 Základ pro výpočet daně\" & CHAR(10) &\n\"10221 Variabilní symbol\" & CHAR(10) &\n\"10239 Druh činnosti\"",
                 "error_message": "Nebylo-li učiněno prohlášení poplatníka a příjem podléhá srážkové dani, nelze vyplnit atribut(y) související se zálohovou daní.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -5228,7 +5228,7 @@
                         "row_hash": "b6a61a386cb5b0e4c99b31a65b0bbae3bbca4455c102f5039b2d4b06d1a44c2a"
                     }
                 ],
-                "row_hash": "fe2da2c2aa17ea5dfda4a307928927cb17370b8bfb564a25740b4e6ce4c058e4"
+                "row_hash": "269d1a135328c7d29b77567791eb0ab74120b548564db02d14ce6c2668677386"
             },
             {
                 "control_id": 248,
@@ -5244,7 +5244,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pokud (10495) = \"NE\", \npak atributy z oblasti atributů: \"Souhrnná data zaměstnance\" nesmí být vyplněny\n---\n10286 Zúčtovaný příjem - celkem\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10289 Osvobozené příjmy ze zúčtovaných příjmů - celkem\n10417 Příspěvek zaměstnavatele na produkty spoření na stáří a pojištění dlouhodobé péče z osvobozených příjmů - celkem\n10292 Příspěvek na penzijní připojištění se státním příspěvkem\n10293 Příspěvek na doplňkové penzijní spoření\n10294 Příspěvek na penzijní pojištění\n10295 Příspěvek na soukromé životní pojištění\n10296 Příspěvek na dlouhodobý investiční produkt\n10418 Příspěvek na pojištění dlouhodobé péče\n10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\n10297 Základ pro výpočet zálohy na daň\n10298 Vypočtená záloha na daň\n10299 Základní sleva na poplatníka\n10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\n10301 Rozšířená sleva na invaliditu (III. Stupeň)\n10302 Sleva na držitele průkazu ZTP/P\n10303 Měsíční daňové zvýhodnění na děti\n10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10431 Jméno\n10432 Příjmení\n10433 Datum narození\n10434 Rodné číslo\n10435 Jméno\n10436 Příjmení\n10437 Datum narození\n10438 Rodné číslo\n10439 Průkaz ZTP/P\n10440 Pořadí pro určení výše daňového zvýhodnění\n10304 Měsíční sleva na děti\n10305 Skutečně sražená záloha na daň po uplatnění slev\n10306 Výše vyplaceného měsíčního daňového bonusu\n10307 Základ pro výpočet daně podle zvláštní sazby daně\n10308 Odměna člena (nerezidenta) orgánu právnické osoby\n10309 Skutečně sražená daň podle zvláštní sazby daně / měsíc\n10310 Sražená záloha na daň z příjmu nerezidenta člena orgánu právnické osoby\n10313 Zdanitelné příjmy v ČR vyplacené nebo obdržené do 31.1. následujícího roku - příjmy zdaněné zálohou na daň celkem\n10317 Skutečně sražená záloha na daň z příjmů vyplacených nebo obdržených do 31.1. následujícího roku\n10316 Doplatky příjmů zúčtovaných v minulých zdaňovacích obdobích zdanitelných v ČR zdaněné zálohou na daň vyplacené nebo obdržené do 31.1. následujícího roku\n10318 Skutečně sražená záloha na daň z doplatků příjmů zdanitelných v ČR\n10311 Příjmy podléhající srážkové dani podle zvláštní sazby daně vyplacené nebo obdržené do 31.1. následujícího roku\n10312 Skutečně sražená daň vybíraná srážkou podle zvláštní sazby daně\n10319 Zaměstnanec požádal o provedení ročního zúčtování\n10320 Roční zúčtování záloh bylo provedeno\n10321 Přeplatek nebo nedoplatek z ročního zúčtování\n10322 Přeplatek nebo nedoplatek z ročního zúčtování - z toho přeplatek na dani nebo nedoplatek daně\n10323 Přeplatek nebo nedoplatek z ročního zúčtování - z toho doplatek na daňovém bonusu nebo přeplacená částka daňového bonusu zaměstnanci\n10420 Uplatněna sleva na manželku / manžela\n10421 Jméno manželky / manžela\n10422 Příjmení manželky / manžela\n10423 Rodné číslo manželky / manžela\n10424 Datum narození manželky / manžela\n10425 Držitelka / držitel karty ZTP/P\n10426 Počet měsíců uplatnění slevy\n10430 Počet měsíců uplatnění slevy - z toho počet měsíců ZTP/P\n10539 Jméno dítěte\n10540 Příjmení dítěte\n10541 Datum narození dítěte\n10542 Rodné číslo dítěte\n10454 Uplatněno daňové zvýhodnění na děti \n10455 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10441 Jméno\n10442 Příjmení\n10443 Datum narození\n10444 Rodné číslo\n10445 Měsíce vyživování\n10446 Jméno\n10447 Příjmení\n10448 Datum narození\n10449 Rodné číslo\n10450 Průkaz ZTP/P v jednotlivých měsících\n10451 Pořadí pro určení výše daňového zvýhodnění v jednotlivých měsících\n10344 Čistý příjem\n10116 Srážky na základě nařízeného soudního nebo správního výkonu rozhodnutí, konkursu nebo dohody o srážkách z příjmu\n10348 Mzda/plat nebo jeho část vyplacena v hotovosti \n10349 Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele\n10347 Datum úhrady mzdy včetně odvodů na soc. a zdravotní pojištění\n10347 Srážky k uspokojení plnění zaměstnavatele podle občanského zákoníku\n10351 Srážky k uhrazení škody, za kterou odpovídá zaměstnanec\n10352 Srážky na závodní stravování pode §236 zákoníku práce,\n10353 Srážky k uspokojení závazků zaměstnance podle § 146 písm. b) zákoníku práce\n10482 Zdravotní pojištění\n10371 Zdravotní pojištění\n10495 Primární pracovněprávní vztah zaměstnance",
+                "detail_text": "Pokud (10495) = \"NE\", \npak atributy z oblasti atributů: \"Souhrnná data zaměstnance\" nesmí být vyplněny\n---\n10286 Zúčtovaný příjem - celkem\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10289 Osvobozené příjmy ze zúčtovaných příjmů - celkem\n10417 Příspěvek zaměstnavatele na produkty spoření na stáří a pojištění dlouhodobé péče z osvobozených příjmů - celkem\n10292 Příspěvek na penzijní připojištění se státním příspěvkem\n10293 Příspěvek na doplňkové penzijní spoření\n10294 Příspěvek na penzijní pojištění\n10295 Příspěvek na soukromé životní pojištění\n10296 Příspěvek na dlouhodobý investiční produkt\n10418 Příspěvek na pojištění dlouhodobé péče\n10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\n10297 Základ pro výpočet zálohy na daň\n10298 Vypočtená záloha na daň\n10299 Základní sleva na poplatníka\n10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\n10301 Rozšířená sleva na invaliditu (III. Stupeň)\n10302 Sleva na držitele průkazu ZTP/P\n10303 Měsíční daňové zvýhodnění na děti\n10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10431 Jméno\n10432 Příjmení\n10433 Datum narození\n10434 Rodné číslo\n10435 Jméno\n10436 Příjmení\n10437 Datum narození\n10438 Rodné číslo\n10439 Průkaz ZTP/P\n10440 Pořadí pro určení výše daňového zvýhodnění\n10304 Měsíční sleva na děti\n10305 Skutečně sražená záloha na daň po uplatnění slev\n10306 Výše vyplaceného měsíčního daňového bonusu\n10307 Základ pro výpočet daně podle zvláštní sazby daně\n10308 Odměna člena (nerezidenta) orgánu právnické osoby\n10309 Skutečně sražená daň podle zvláštní sazby daně / měsíc\n10310 Sražená záloha na daň z příjmu nerezidenta člena orgánu právnické osoby\n10313 Zdanitelné příjmy v ČR vyplacené nebo obdržené do 31.1. následujícího roku - příjmy zdaněné zálohou na daň celkem\n10317 Skutečně sražená záloha na daň z příjmů vyplacených nebo obdržených do 31.1. následujícího roku\n10316 Doplatky příjmů zúčtovaných v minulých zdaňovacích obdobích zdanitelných v ČR zdaněné zálohou na daň vyplacené nebo obdržené do 31.1. následujícího roku\n10318 Skutečně sražená záloha na daň z doplatků příjmů zdanitelných v ČR\n10311 Příjmy podléhající srážkové dani podle zvláštní sazby daně vyplacené nebo obdržené do 31.1. následujícího roku\n10312 Skutečně sražená daň vybíraná srážkou podle zvláštní sazby daně\n10319 Zaměstnanec požádal o provedení ročního zúčtování\n10320 Roční zúčtování záloh bylo provedeno\n10321 Přeplatek nebo nedoplatek z ročního zúčtování\n10322 Přeplatek nebo nedoplatek z ročního zúčtování - z toho přeplatek na dani nebo nedoplatek daně\n10323 Přeplatek nebo nedoplatek z ročního zúčtování - z toho doplatek na daňovém bonusu nebo přeplacená částka daňového bonusu zaměstnanci\n10420 Uplatněna sleva na manželku / manžela\n10421 Jméno manželky / manžela\n10422 Příjmení manželky / manžela\n10423 Rodné číslo manželky / manžela\n10424 Datum narození manželky / manžela\n10425 Držitelka / držitel karty ZTP/P\n10426 Počet měsíců uplatnění slevy\n10430 Počet měsíců uplatnění slevy - z toho počet měsíců ZTP/P\n10539 Jméno dítěte\n10540 Příjmení dítěte\n10541 Datum narození dítěte\n10542 Rodné číslo dítěte\n10454 Uplatněno daňové zvýhodnění na děti \n10455 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10441 Jméno\n10442 Příjmení\n10443 Datum narození\n10444 Rodné číslo\n10445 Měsíce vyživování\n10446 Jméno\n10447 Příjmení\n10448 Datum narození\n10449 Rodné číslo\n10450 Průkaz ZTP/P v jednotlivých měsících\n10451 Pořadí pro určení výše daňového zvýhodnění v jednotlivých měsících\n10344 Čistý příjem\n10116 Srážky na základě nařízeného soudního nebo správního výkonu rozhodnutí, konkursu nebo dohody o srážkách z příjmu\n10348 Mzda/plat nebo jeho část vyplacena v hotovosti \n10349 Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele\n10347 Datum úhrady mzdy včetně odvodů na soc. a zdravotní pojištění\n10347 Srážky k uspokojení plnění zaměstnavatele podle občanského zákoníku\n10351 Srážky k uhrazení škody, za kterou odpovídá zaměstnanec\n10352 Srážky na závodní stravování podle §236 zákoníku práce,\n10353 Srážky k uspokojení závazků zaměstnance podle § 146 písm. b) zákoníku práce\n10482 Zdravotní pojištění\n10371 Zdravotní pojištění\n10495 Primární pracovněprávní vztah zaměstnance",
                 "detail_formula": null,
                 "error_message": "Atributy souhrnné vrstvy za zaměstnance mohou být vyplněny pouze u primárního pracovněprávního vztahu.",
                 "error_message_formula": null,
@@ -5672,12 +5672,12 @@
                         "row_hash": "c852c7936f459d3aa2f7cebd0657a5599514f71d85ed316390df9e85896f8ea4"
                     }
                 ],
-                "row_hash": "99f88aada14d7dce07f5cf5a1960752b74b6910e0086f216e9150d20e32be77d"
+                "row_hash": "026e9a9eb38ddbaf600a4242052cc3fc0ddcf2cd75f0b55ea223ca8a30f4eb19"
             },
             {
                 "control_id": 251,
                 "source_row": 132,
-                "name": "Kontrola vícečetnosti stejných IDPPV v součástí individualizovaných částí.",
+                "name": "Kontrola vícečetnosti stejných IDPPV v součástech individualizovaných částí.",
                 "attribute_refs_raw": "10228\n10548",
                 "symbolic_attribute_refs": [],
                 "area": "Vykonávaná pozice zaměstnance",
@@ -5706,7 +5706,7 @@
                         "row_hash": "c31159c8bf7997325edf9afe6f163fcdbf52dba87ca42646b51f0465ef2d3e0f"
                     }
                 ],
-                "row_hash": "bd420fc1aa1fb42dddb2898d6c87c9b1b6d1dfdf2c9ac70f0d317e65ee5fd04c"
+                "row_hash": "58ab9c0196ab3b75c3aee398db5441ebf9d9665eb5f52a6ee3f32fedb80c5e55"
             },
             {
                 "control_id": 253,
@@ -5756,7 +5756,7 @@
                 "error_message": "Neexistuje žádné primární PPV za OIČ v rámci podání.",
                 "error_message_formula": null,
                 "source_label": "nová",
-                "note": "Jedná se pouze o upozornění v rámci ePortálu pro jedno podání (modální dialog s potrvzením pokračování bez primárního PPV,  za celé podání = všechny balíky za jeden VS).\n\npozn.: kontrolu napříč více VS jednoho IČO nelze na ePortálu provést, primární vztah přitom může být označen u jiného VS",
+                "note": "Jedná se pouze o upozornění v rámci ePortálu pro jedno podání (modální dialog s potvrzením pokračování bez primárního PPV,  za celé podání = všechny balíky za jeden VS).\n\npozn.: kontrolu napříč více VS jednoho IČO nelze na ePortálu provést, primární vztah přitom může být označen u jiného VS",
                 "attribute_refs": [
                     {
                         "attribute_id": "10495",
@@ -5764,7 +5764,7 @@
                         "row_hash": "8ed7c0a54fe016a28f001b022018d437ef0022c318e3d4e48a234b515e7fd38c"
                     }
                 ],
-                "row_hash": "52b3ed86f9cca13018f132a653c30692b791b9580c2cca78182411e00a5851aa"
+                "row_hash": "757c226a1d90211cc5d9a5f6504bdc70f0394418cce89dd64c57729e6d3efd40"
             },
             {
                 "control_id": 258,
@@ -5780,7 +5780,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pokud jsou Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele (10349) = \"ANO\", \npak musí být uvedena alespoň jedna hodnota z: 10350, 10351, 10352, 10353\n---\n10349 Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele\n10350 Srážky k uspokojení plnění zaměstnavatele podle občanského zákoníku\n10351 Srážky k uhrazení škody, za kterou odpovídá zaměstnanec\n10352 Srážky na závodní stravování pode §236 zákoníku práce,\n10353 Srážky k uspokojení závazků zaměstnance podle § 146 písm. b) zákoníku práce",
+                "detail_text": "Pokud jsou Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele (10349) = \"ANO\", \npak musí být uvedena alespoň jedna hodnota z: 10350, 10351, 10352, 10353\n---\n10349 Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele\n10350 Srážky k uspokojení plnění zaměstnavatele podle občanského zákoníku\n10351 Srážky k uhrazení škody, za kterou odpovídá zaměstnanec\n10352 Srážky na závodní stravování podle §236 zákoníku práce,\n10353 Srážky k uspokojení závazků zaměstnance podle § 146 písm. b) zákoníku práce",
                 "detail_formula": null,
                 "error_message": "Pokud jsou evidovány srážky ze mzdy nebo platu, pak musí být uvedena hodnota alespoň jednoho z atributů: Srážky k uspokojení plnění zaměstnavatele podle občanského zákoníku, Srážky k uhrazení škody, za kterou odpovídá zaměstnanec, Srážky na závodní stravování pode § 236 zákoníku práce, Srážky k uspokojení závazků zaměstnance podle § 146 písm. b) zákoníku práce.",
                 "error_message_formula": null,
@@ -5813,7 +5813,7 @@
                         "row_hash": "2e8047905fd0c7e5dc35e5c4b83570d8f64ddbfb22010c2679041dc0ffdb2ce8"
                     }
                 ],
-                "row_hash": "41fe004331b5fe1ca36a72acab0fd6b3fca1870d50beb20c88d0f231ae58a02b"
+                "row_hash": "88896b67f4194349f88daf10dc4dc8aa8dd6dc090741a31c81126542c3a192ef"
             },
             {
                 "control_id": 259,
@@ -5829,7 +5829,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pokud je uveden Datum dosažení expozice NPE (10272), \npak musí být uvedena alespoň jedna z hodnot: 10270 nebo 10271\n---\n10270 Počet odpracovaných směn v zaměstnání v hlubinném hornictví  definovaném v § 37b ZDP - uran\n10271 Počet odpracovaných směn v zaměstnání v hlubinném hornictví  definovaném v § 37b ZDP - ostatní\n10272 Datum dosažení expozice NPE",
+                "detail_text": "Pokud je uvedeno Datum dosažení expozice NPE (10272), \npak musí být uvedena alespoň jedna z hodnot: 10270 nebo 10271\n---\n10270 Počet odpracovaných směn v zaměstnání v hlubinném hornictví  definovaném v § 37b ZDP - uran\n10271 Počet odpracovaných směn v zaměstnání v hlubinném hornictví  definovaném v § 37b ZDP - ostatní\n10272 Datum dosažení expozice NPE",
                 "detail_formula": null,
                 "error_message": "Pokud je uveden Datum dosažení expozice NPE, pak musí být uvedena alespoň jeden atribut: Počet odpracovaných směn v zaměstnání v hlubinném hornictví definovaném v § 37b ZDP - uran nebo Počet odpracovaných směn v zaměstnání v hlubinném hornictví definovaném v § 37b ZDP - ostatní.",
                 "error_message_formula": null,
@@ -5852,7 +5852,7 @@
                         "row_hash": "7fc3d76a763faf2146e1573eaca80ac9b6614524aa119b411fc1fe60799459f8"
                     }
                 ],
-                "row_hash": "1f01f6909461dd819dae53fb95c7c8fe0afada377f3cc98c33b67fbd2646656f"
+                "row_hash": "4b7a3a17d61a31f40526f408183843814953ee31c129b855340819046e077a9a"
             },
             {
                 "control_id": 260,
@@ -5873,7 +5873,7 @@
                 "error_message": "Existuje více než jedno primární PPV za OIČ v rámci podání.",
                 "error_message_formula": null,
                 "source_label": "nová",
-                "note": "Výsledkem kontroly je informatinví hláška, že bylo vybráno více primárních pracovně právních vztahů u jednoho OIČ napříč VS a musí dojí k opravě učení primárního PPV.",
+                "note": "Výsledkem kontroly je informativní hláška, že bylo vybráno více primárních pracovně právních vztahů u jednoho OIČ napříč VS a musí dojí k opravě učení primárního PPV.",
                 "attribute_refs": [
                     {
                         "attribute_id": "10495",
@@ -5881,12 +5881,12 @@
                         "row_hash": "8ed7c0a54fe016a28f001b022018d437ef0022c318e3d4e48a234b515e7fd38c"
                     }
                 ],
-                "row_hash": "7dea839b50986d3cdbe70a481bbcff6cf803c2e34a493c709b511beaa6fcfa07"
+                "row_hash": "292304d738381523722485a61feec1f04a5d96b748690958c61d96e12d7c84a1"
             },
             {
                 "control_id": 261,
                 "source_row": 138,
-                "name": "Kontrola odpovídajícího  ID PPV a VS v systémech ČSSZ",
+                "name": "Kontrola odpovídajícího ID PPV a VS v systémech ČSSZ",
                 "attribute_refs_raw": "10228\n10221",
                 "symbolic_attribute_refs": [],
                 "area": "Vykonávaná pozice zaměstnance",
@@ -5915,7 +5915,7 @@
                         "row_hash": "9fe82e684d5a43e6fa875d4e6ba73b69f5877a300167bf1a295a558ca6622a7a"
                     }
                 ],
-                "row_hash": "76b7c160393e03907df42b3a320414a5e863803eb0d6cf20b643b385d8cbb9ec"
+                "row_hash": "af18ab1a49deeedb418b617af1c192a9013565c60bea877d360956619a24b647"
             },
             {
                 "control_id": 262,
@@ -6217,7 +6217,7 @@
             {
                 "control_id": 272,
                 "source_row": 147,
-                "name": "Vylpnění výše slevy na pojistném zaměstnance pro ovocnářství a pěstování zeleniny",
+                "name": "Vyplnění výše slevy na pojistném zaměstnance pro ovocnářství a pěstování zeleniny",
                 "attribute_refs_raw": "10547\n10546",
                 "symbolic_attribute_refs": [],
                 "area": "Průběh pojištění v daném měsíci",
@@ -6246,7 +6246,7 @@
                         "row_hash": "7c57b13d23d0de5bdd19781ff286e3f6f8b0f9e5ad787e1e7aad3806687a7100"
                     }
                 ],
-                "row_hash": "aba1da2304ce3549e950c82cb7a2f9c02b570d121f27ea3dc4667ffdae96f609"
+                "row_hash": "e4b71b76dd14b9fc08f6ba08057e9d96803bfcda2092465b3461e9aab1202fb6"
             },
             {
                 "control_id": 273,
@@ -6358,7 +6358,7 @@
             {
                 "control_id": 277,
                 "source_row": 151,
-                "name": "Povinné RČ nebo datum narození při uplatnění slevy  podle § 35bb zákona o daních z příjmů (ZDP)",
+                "name": "Povinné RČ nebo datum narození při uplatnění slevy podle § 35bb zákona o daních z příjmů (ZDP)",
                 "attribute_refs_raw": "10541\n10542",
                 "symbolic_attribute_refs": [],
                 "area": "Souhrnná data zaměstnance",
@@ -6387,7 +6387,7 @@
                         "row_hash": "f91620f6e6fa01ac7c7faecfd77775044fc800055aa036e3648966fd0b0af6dd"
                     }
                 ],
-                "row_hash": "b5c28fa4c4a45245fe41420cc42a87bea0cb7f5f1f1a595e6f47f93825889e30"
+                "row_hash": "137a8ecb0c7990d033ff0228bd8276e77b9cd4207b3d675457e09a4ce1f2ef4d"
             },
             {
                 "control_id": 278,
@@ -6832,7 +6832,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Části kontroly 1) až 3) se vyhodnocují pouze v případě, pokud v sadě dětí není alespoň jedno dítě narozené v roce ((10011) - 2) nebo ((10011) - 3) (tj. dítě, pro které je relevantní všech 12 měsíců v ročním zúčtováním), pak platí, že (10426) je z intervalu <1; 12>.\n\n1) Pro výpočet maximální možné hodnoty atributu (10426) je třeba určit počet unikátních měsíců, ve kterých lze uplatnit slevu podle rozhodných dnů. Rozhodným dnem pro každý měsíc je 1. den měsíce:\n1a) Pokud se dítě narodí právě 1. den v měsíci, započítává se tento měsíc včetně.\n1b) Pokud se narodí později, započítává se až následující měsíc.\n1c) Pokud dítě dosáhne 3 let věku 1. dne v měsíci, pak se aktuální měsíc nezapočítává.\n\n2) U dětí narozených v roce ((10011) - 1) se počet měsíců relevantních (v rámci sady dětí) pro slevu stanoví podle toho, kolik od data narození dítěte proběhlo rozhodných dnů včetně data narození\n\n3) U dětí narozených v roce ((10011) - 4) se počet měsíců relevantních pro slevu stanoví podle toho, kolik do data dosažení věku 3 let dítěte proběhlo rozhodných dnů od počátku roku.\n\nPro děti narozené v letech ((10011) - 1) a ((10011) - 4) se sečtou všechny unikátní měsíce relevantní pro slevu, které představují maximální hodnotu (10426). \n\nVěk dítěte je určen (10541) nebo (10542). Pozn.: výraz ((10011)–4) představuje výpočet kalendářního roku, který je o čtyři roky nazpět od roku uvedeného v atributu (10011) tj. roku podání\n---\n10426 Počet měsíců uplatnění slevy\n10541 Datum narození dítěte\n10542 Rodné číslo dítěte\n10011 Rok",
+                "detail_text": "Části kontroly 1) až 3) se vyhodnocují pouze v případě, pokud v sadě dětí není alespoň jedno dítě narozené v roce ((10011) - 2) nebo ((10011) - 3) (tj. dítě, pro které je relevantní všech 12 měsíců v ročním zúčtování), pak platí, že (10426) je z intervalu <1; 12>.\n\n1) Pro výpočet maximální možné hodnoty atributu (10426) je třeba určit počet unikátních měsíců, ve kterých lze uplatnit slevu podle rozhodných dnů. Rozhodným dnem pro každý měsíc je 1. den měsíce:\n1a) Pokud se dítě narodí právě 1. den v měsíci, započítává se tento měsíc včetně.\n1b) Pokud se narodí později, započítává se až následující měsíc.\n1c) Pokud dítě dosáhne 3 let věku 1. dne v měsíci, pak se aktuální měsíc nezapočítává.\n\n2) U dětí narozených v roce ((10011) - 1) se počet měsíců relevantních (v rámci sady dětí) pro slevu stanoví podle toho, kolik od data narození dítěte proběhlo rozhodných dnů včetně data narození\n\n3) U dětí narozených v roce ((10011) - 4) se počet měsíců relevantních pro slevu stanoví podle toho, kolik do data dosažení věku 3 let dítěte proběhlo rozhodných dnů od počátku roku.\n\nPro děti narozené v letech ((10011) - 1) a ((10011) - 4) se sečtou všechny unikátní měsíce relevantní pro slevu, které představují maximální hodnotu (10426). \n\nVěk dítěte je určen (10541) nebo (10542). Pozn.: výraz ((10011)–4) představuje výpočet kalendářního roku, který je o čtyři roky nazpět od roku uvedeného v atributu (10011) tj. roku podání\n---\n10426 Počet měsíců uplatnění slevy\n10541 Datum narození dítěte\n10542 Rodné číslo dítěte\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Hodnota pro Počet měsíců uplatnění slevy neodpovídá maximálnímu možnému počtu měsíců stanovenému podle data narození dítěte v roce podání.",
                 "error_message_formula": null,
@@ -6860,7 +6860,7 @@
                         "row_hash": "38fd76e818d18ca12c4c57a8ce3220fd19d2c396e6d9c13a9b8492bd48879e25"
                     }
                 ],
-                "row_hash": "a09af1702ee5fc25373e3e37a74639f07affa1f59b82cb449c2ef65f25380ef8"
+                "row_hash": "4e7106d27a108b781f4dc380d6b59bf57046fce7e8810323bb35cf0b4a7b47f0"
             },
             {
                 "control_id": 293,
@@ -6876,7 +6876,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Platí, že datum od (10263) a datum do (10264) musí být v rámci vykazovaného měsíce definovaném v (10010, 10011).\n---   \n10263 Datum od\n10264 Datum do\n10010 Měsíc\n10011 Rok",
+                "detail_text": "Platí, že datum od (10263) a datum do (10264) musí být v rámci vykazovaného měsíce definovaného v (10010, 10011).\n---   \n10263 Datum od\n10264 Datum do\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Datum od a datum do musí být v rámci vykazovaného měsíce.",
                 "error_message_formula": null,
@@ -6904,7 +6904,7 @@
                         "row_hash": "38fd76e818d18ca12c4c57a8ce3220fd19d2c396e6d9c13a9b8492bd48879e25"
                     }
                 ],
-                "row_hash": "4fcda8e12eb72fda7a57de12fe8de7478d0b0609b66f7a44859ee615023de931"
+                "row_hash": "cd872a232ac3d87b668daeb652371788d99b06869f226484c3a57bd38b953f95"
             },
             {
                 "control_id": 296,
@@ -7022,7 +7022,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Atributy (10354) a (10355) musí být v rámci vykazovaného měsíce, za které bylo podáno měsíční hlášení (10010, 10011).\n---\n10354 Pojištění od\n10355 Pojištění do\n10010 Měsíc\n10011 Rok",
+                "detail_text": "Atributy (10354) a (10355) musí být v rámci vykazovaného měsíce, za který bylo podáno měsíční hlášení (10010, 10011).\n---\n10354 Pojištění od\n10355 Pojištění do\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Atributy pojištění od a pojištění do musí být v rámci vykazovaného rozhodného období určeného atributy Měsíc a Rok.",
                 "error_message_formula": null,
@@ -7050,7 +7050,7 @@
                         "row_hash": "0e7daa864119dd7553c958a69d6fb30d219bd1c0cdbff977964e8ba4c5188cf2"
                     }
                 ],
-                "row_hash": "86de76017437e179538665697a5a1c6a026b59998292daaeee75c6ab4e802d48"
+                "row_hash": "e7c1825fa1b8023837dafff5172dc2acd96517ada6579870913b6134b0060e8a"
             },
             {
                 "control_id": 300,
@@ -7211,7 +7211,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "T5",
-                "detail_text": "GUID podání (10001) je jedinečný identifikátor, který je vztažen k rozhodnému období (10011, 10010) a varibilnímu symbolu (10221).\n---\n10001 GUID podání\n10010 Měsíc\n10011 Rok\n10221 Variabilní symbol",
+                "detail_text": "GUID podání (10001) je jedinečný identifikátor, který je vztažen k rozhodnému období (10011, 10010) a variabilnímu symbolu (10221).\n---\n10001 GUID podání\n10010 Měsíc\n10011 Rok\n10221 Variabilní symbol",
                 "detail_formula": null,
                 "error_message": "V systému nesmí existovat více řádných podání se stejným GUID.",
                 "error_message_formula": null,
@@ -7239,7 +7239,7 @@
                         "row_hash": "a0eba463b23a28a0a7f011df03b874d2eb8be1ceb670547a64a3c07f724dc3ea"
                     }
                 ],
-                "row_hash": "983cd3d4f075d296207299147c81070ffb6aba5b153c9218cd08dd97b10b8231"
+                "row_hash": "8ea9ec51973f884451cb0a975ceef1684aa25c4fa5889e71a0866a012f460fe9"
             },
             {
                 "control_id": 306,
@@ -7255,7 +7255,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "GUID formuláře (10012) je jedinečný identifikátor, který je vztažen k rozhodnému období (10011, 10010), variabilnímu symbolu (10221), jedné individualizované součásti (10228) v rámci podání s vazbou na GIUD (10001).  \n---\n10001 GUID podání\n10012 GUID formuláře\n10010 Měsíc\n10011 Rok\n10221 Variabilní symbol\n10228 ID pracovněprávního vztahu (Identifikátor zaměstnání)",
+                "detail_text": "GUID formuláře (10012) je jedinečný identifikátor, který je vztažen k rozhodnému období (10011, 10010), variabilnímu symbolu (10221), jedné individualizované součásti (10228) v rámci podání s vazbou na GUID (10001).  \n---\n10001 GUID podání\n10012 GUID formuláře\n10010 Měsíc\n10011 Rok\n10221 Variabilní symbol\n10228 ID pracovněprávního vztahu (Identifikátor zaměstnání)",
                 "detail_formula": null,
                 "error_message": "V systému nesmí existovat více řádných individualizovaných součástí se stejným GUID v rámci jednoho podání.",
                 "error_message_formula": null,
@@ -7293,7 +7293,7 @@
                         "row_hash": "26c1de7cb18e15407c6fefc57ea17c15f236e20d9084335f2c409fa39b6d64e1"
                     }
                 ],
-                "row_hash": "1ef3b8f250ed853d9c1928a47762232f02931e688dec3800efae8fd887c7fc56"
+                "row_hash": "daca95b0061314fcac9f97a9da9fa3c41833fc884b239bdec2119921602d3a48"
             },
             {
                 "control_id": 307,
@@ -7412,7 +7412,7 @@
             {
                 "control_id": 308,
                 "source_row": 174,
-                "name": "Kontrola částí podání ve stronovaném měsíčním hlášení",
+                "name": "Kontrola částí podání ve stornovaném měsíčním hlášení",
                 "attribute_refs_raw": "10007",
                 "symbolic_attribute_refs": [],
                 "area": "Meta atributy",
@@ -7436,7 +7436,7 @@
                         "row_hash": "334f645a5c679a91a832581bced2be002b336e9cd1c11df95817395b5dba8895"
                     }
                 ],
-                "row_hash": "b4a8416a4fbd9cf5550d9a7b5def85b88f4fddca64a9f2502be69661263fb9b9"
+                "row_hash": "bb1ddbce79615a10818e841f11fd4b18493603c2a33065efaf7c37dd2bf3e83c"
             },
             {
                 "control_id": 309,
@@ -7452,7 +7452,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "Je-li druhá pozice údaje Kód ELDP (10240) různá od \"P\" a \"V\" \n * a zároveň třetí pozice údaje Kód ELDP (10240) různý od \"T\"\n * a zároveň Malý rozsah (10243) je roven = \"A\" nebo první pozice údaje Kód ELDP (10240) je z (\"T\", \"U\", \"V\", \"W\", \"X\", \"Y\", \"Z\"))\n * a zároveň jsou uvedeny Odečtené doby (10375),\npak musí být hodnota údaje Dny započtené (10356) rovna součtu dnů z intervalu od (10354) – do (10355) mínus hodnota údaje Odečtené doby (10375).\n---\n10356 Počet kalendářních dnů trvání doby důchodového pojištění v daném kalendářním měsíci (Dny započtené)\n10375 Oděčtené doby\n10240 Kód ELDP\n10354 Pojištění od\n10355 Pojištění do\n10243 Zaměstnání malého rozsahu",
+                "detail_text": "Je-li druhá pozice údaje Kód ELDP (10240) různá od \"P\" a \"V\" \n * a zároveň třetí pozice údaje Kód ELDP (10240) různá od \"T\"\n * a zároveň Malý rozsah (10243) je roven = \"A\" nebo první pozice údaje Kód ELDP (10240) je z (\"T\", \"U\", \"V\", \"W\", \"X\", \"Y\", \"Z\")\n * a zároveň jsou uvedeny Odečtené doby (10375),\npak musí být hodnota údaje Dny započtené (10356) rovna součtu dnů z intervalu od (10354) – do (10355) mínus hodnota údaje Odečtené doby (10375).\n---\n10356 Počet kalendářních dnů trvání doby důchodového pojištění v daném kalendářním měsíci (Dny započtené)\n10375 Odečtené doby\n10240 Kód ELDP\n10354 Pojištění od\n10355 Pojištění do\n10243 Zaměstnání malého rozsahu",
                 "detail_formula": null,
                 "error_message": "Uvedená doba trvání pojištění neodpovídá kódu ELDP.",
                 "error_message_formula": null,
@@ -7490,7 +7490,7 @@
                         "row_hash": "76be9157473abd2479e00a1154fe0d7e409f4ed20a3b340bf7c33f963c47b1c6"
                     }
                 ],
-                "row_hash": "c56006a5c8625c2cbdd360708602e224e9b42f55a8b51cf4153c8a130a51e628"
+                "row_hash": "b4f1916d6fd9ced725cb6bf9a21776ec20f0d7f47c50d7f8e133bfde787ce6df"
             },
             {
                 "control_id": 310,
@@ -7675,7 +7675,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "(10320) = \"ANO\" může být uveden pouze v jednom měsíčním hlášení (v měsíci(10011): 1, 2, 3) za kalendářní rok (10011).\nNapř.: pokud je uveden v únoru, pak jej nelze znovu uvést v lednu nebo v březnu.\n---\n10320 Roční zúčtování záloh bylo provedeno\n10010 Měsíc\n10011 Rok",
+                "detail_text": "(10320) = \"ANO\" může být uveden pouze v jednom měsíčním hlášení (v měsíci(10010): 1, 2, 3) za kalendářní rok (10011).\nNapř.: pokud je uveden v únoru, pak jej nelze znovu uvést v lednu nebo v březnu.\n---\n10320 Roční zúčtování záloh bylo provedeno\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Roční zúčtování záloh je možné provádět právě jednou za kalendářní rok v měsíci: leden, únor nebo březen.",
                 "error_message_formula": null,
@@ -7698,7 +7698,7 @@
                         "row_hash": "9a2f99811f84b2ce408ab27a555b078465a1c840531c498253836aca6c1d7a8a"
                     }
                 ],
-                "row_hash": "6a5475711ad50aaaf5f9b0dba936ad9aa6d3a2ec7f417c8a8783587684723cd2"
+                "row_hash": "038296730166809c8cd901cdbdd1c4484278250898801307e062fd6fafaa90d5"
             },
             {
                 "control_id": 312,
@@ -7714,7 +7714,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Při vyplňování (10451) nelze uplatnit dítě s vyšším pořadím pokud v daném měsící nejsou uvedeny děti, které jsou uvedeny s nižším pořadím nebo s \"N\".\n---\n10451 Pořadí pro určení výše daňového zvýhodnění v jednotlivých měsících",
+                "detail_text": "Při vyplňování (10451) nelze uplatnit dítě s vyšším pořadím pokud v daném měsíci nejsou uvedeny děti, které jsou uvedeny s nižším pořadím nebo s \"N\".\n---\n10451 Pořadí pro určení výše daňového zvýhodnění v jednotlivých měsících",
                 "detail_formula": null,
                 "error_message": "Nelze uplatnit dítě s vyšším pořadím, pokud v daném měsíci nejsou uvedeny děti s nižším pořadím nebo s \"N\".",
                 "error_message_formula": null,
@@ -7727,12 +7727,12 @@
                         "row_hash": "77edc46c70479484f42acada0527a1daa94761880bcfab4ecf93ddcecb65ba11"
                     }
                 ],
-                "row_hash": "11176836675f395b50c3161f3b5390c531a39909e474c198b72b6896f8848ec5"
+                "row_hash": "ca122ff8d12b105b40e48d37a1605e7de22faa2b86791af2a4c0398c9471c691"
             },
             {
                 "control_id": 315,
                 "source_row": 179,
-                "name": "Vypočitané pojistné na soc. zabezpečení neodpovídá úhrnu vyměřovacích základů zaměstnanců.",
+                "name": "Vypočítané pojistné na soc. zabezpečení neodpovídá úhrnu vyměřovacích základů zaměstnanců.",
                 "attribute_refs_raw": "10481\n10477\n10478\n10479\n10480",
                 "symbolic_attribute_refs": [],
                 "area": "Průběh pojištění v daném měsíci",
@@ -7776,7 +7776,7 @@
                         "row_hash": "335be6fee65d3792ad5fe88b707ec0b38c471370b873a3cbb6daef7d0b32da70"
                     }
                 ],
-                "row_hash": "b83c26b0202dc78d8463a598c86db2cc099f2c41d562e59be020b81c12087bfc"
+                "row_hash": "fa8625b8005759d95436b8ab598ec7f9cde85524b3dab714534955f6ba7aa4bc"
             },
             {
                 "control_id": 321,
@@ -7792,7 +7792,7 @@
                 "remote_system": "dis",
                 "remote_passability": "blocking",
                 "category": "F4",
-                "detail_text": "Pokud je atribut (10495) = \"ANO\",\npak atributy: (z oblasti \"Souhrnná data zaměstnance\") musí dle adekvátních povinností nabývat hodnot\n---\n10286 Zúčtovaný příjem - celkem\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10289 Osvobozené příjmy ze zúčtovaných příjmů - celkem\n10417 Příspěvek zaměstnavatele na produkty spoření na stáří a pojištění dlouhodobé péče z osvobozených příjmů - celkem\n10292 Příspěvek na penzijní připojištění se státním příspěvkem\n10293 Příspěvek na doplňkové penzijní spoření\n10294 Příspěvek na penzijní pojištění\n10295 Příspěvek na soukromé životní pojištění\n10296 Příspěvek na dlouhodobý investiční produkt\n10418 Příspěvek na pojištění dlouhodobé péče\n10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\n10297 Základ pro výpočet zálohy na daň\n10298 Vypočtená záloha na daň\n10299 Základní sleva na poplatníka\n10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\n10301 Rozšířená sleva na invaliditu (III. Stupeň)\n10302 Sleva na držitele průkazu ZTP/P\n10303 Měsíční daňové zvýhodnění na děti\n10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10431 Jméno\n10432 Příjmení\n10433 Datum narození\n10434 Rodné číslo\n10435 Jméno\n10436 Příjmení\n10437 Datum narození\n10438 Rodné číslo\n10439 Průkaz ZTP/P\n10440 Pořadí pro určení výše daňového zvýhodnění\n10304 Měsíční sleva na děti\n10305 Skutečně sražená záloha na daň po uplatnění slev\n10306 Výše vyplaceného měsíčního daňového bonusu\n10307 Základ pro výpočet daně podle zvláštní sazby daně\n10308 Odměna člena (nerezidenta) orgánu právnické osoby\n10309 Skutečně sražená daň podle zvláštní sazby daně / měsíc\n10310 Sražená záloha na daň z příjmu nerezidenta člena orgánu právnické osoby\n10313 Zdanitelné příjmy v ČR vyplacené nebo obdržené do 31.1. následujícího roku - příjmy zdaněné zálohou na daň celkem\n10317 Skutečně sražená záloha na daň z příjmů vyplacených nebo obdržených do 31.1. následujícího roku\n10316 Doplatky příjmů zúčtovaných v minulých zdaňovacích obdobích zdanitelných v ČR zdaněné zálohou na daň vyplacené nebo obdržené do 31.1. následujícího roku\n10318 Skutečně sražená záloha na daň z doplatků příjmů zdanitelných v ČR\n10311 Příjmy podléhající srážkové dani podle zvláštní sazby daně vyplacené nebo obdržené do 31.1. následujícího roku\n10312 Skutečně sražená daň vybíraná srážkou podle zvláštní sazby daně\n10319 Zaměstnanec požádal o provedení ročního zúčtování\n10320 Roční zúčtování záloh bylo provedeno\n10321 Přeplatek nebo nedoplatek z ročního zúčtování\n10322 Přeplatek nebo nedoplatek z ročního zúčtování - z toho přeplatek na dani nebo nedoplatek daně\n10323 Přeplatek nebo nedoplatek z ročního zúčtování - z toho doplatek na daňovém bonusu nebo přeplacená částka daňového bonusu zaměstnanci\n10420 Uplatněna sleva na manželku / manžela\n10421 Jméno manželky / manžela\n10422 Příjmení manželky / manžela\n10423 Rodné číslo manželky / manžela\n10424 Datum narození manželky / manžela\n10425 Držitelka / držitel karty ZTP/P\n10426 Počet měsíců uplatnění slevy\n10430 Počet měsíců uplatnění slevy - z toho počet měsíců ZTP/P\n10539 Jméno dítěte\n10540 Příjmení dítěte\n10541 Datum narození dítěte\n10542 Rodné číslo dítěte\n10454 Uplatněno daňové zvýhodnění na děti \n10455 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10441 Jméno\n10442 Příjmení\n10443 Datum narození\n10444 Rodné číslo\n10445 Měsíce vyživování\n10446 Jméno\n10447 Příjmení\n10448 Datum narození\n10449 Rodné číslo\n10450 Průkaz ZTP/P v jednotlivých měsících\n10451 Pořadí pro určení výše daňového zvýhodnění v jednotlivých měsících\n10344 Čistý příjem\n10116 Srážky na základě nařízeného soudního nebo správního výkonu rozhodnutí, konkursu nebo dohody o srážkách z příjmu\n10348 Mzda/plat nebo jeho část vyplacena v hotovosti \n10349 Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele\n10347 Datum úhrady mzdy včetně odvodů na soc. a zdravotní pojištění\n10351 Srážky k uhrazení škody, za kterou odpovídá zaměstnanec\n10352 Srážky na závodní stravování pode §236 zákoníku práce,\n10353 Srážky k uspokojení závazků zaměstnance podle § 146 písm. b) zákoníku práce\n10482 Zdravotní pojištění\n10371 Zdravotní pojištění\n10495 Primární pracovněprávní vztah zaměstnance",
+                "detail_text": "Pokud je atribut (10495) = \"ANO\",\npak atributy: (z oblasti \"Souhrnná data zaměstnance\") musí dle adekvátních povinností nabývat hodnot\n---\n10286 Zúčtovaný příjem - celkem\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10289 Osvobozené příjmy ze zúčtovaných příjmů - celkem\n10417 Příspěvek zaměstnavatele na produkty spoření na stáří a pojištění dlouhodobé péče z osvobozených příjmů - celkem\n10292 Příspěvek na penzijní připojištění se státním příspěvkem\n10293 Příspěvek na doplňkové penzijní spoření\n10294 Příspěvek na penzijní pojištění\n10295 Příspěvek na soukromé životní pojištění\n10296 Příspěvek na dlouhodobý investiční produkt\n10418 Příspěvek na pojištění dlouhodobé péče\n10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\n10297 Základ pro výpočet zálohy na daň\n10298 Vypočtená záloha na daň\n10299 Základní sleva na poplatníka\n10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\n10301 Rozšířená sleva na invaliditu (III. Stupeň)\n10302 Sleva na držitele průkazu ZTP/P\n10303 Měsíční daňové zvýhodnění na děti\n10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10431 Jméno\n10432 Příjmení\n10433 Datum narození\n10434 Rodné číslo\n10435 Jméno\n10436 Příjmení\n10437 Datum narození\n10438 Rodné číslo\n10439 Průkaz ZTP/P\n10440 Pořadí pro určení výše daňového zvýhodnění\n10304 Měsíční sleva na děti\n10305 Skutečně sražená záloha na daň po uplatnění slev\n10306 Výše vyplaceného měsíčního daňového bonusu\n10307 Základ pro výpočet daně podle zvláštní sazby daně\n10308 Odměna člena (nerezidenta) orgánu právnické osoby\n10309 Skutečně sražená daň podle zvláštní sazby daně / měsíc\n10310 Sražená záloha na daň z příjmu nerezidenta člena orgánu právnické osoby\n10313 Zdanitelné příjmy v ČR vyplacené nebo obdržené do 31.1. následujícího roku - příjmy zdaněné zálohou na daň celkem\n10317 Skutečně sražená záloha na daň z příjmů vyplacených nebo obdržených do 31.1. následujícího roku\n10316 Doplatky příjmů zúčtovaných v minulých zdaňovacích obdobích zdanitelných v ČR zdaněné zálohou na daň vyplacené nebo obdržené do 31.1. následujícího roku\n10318 Skutečně sražená záloha na daň z doplatků příjmů zdanitelných v ČR\n10311 Příjmy podléhající srážkové dani podle zvláštní sazby daně vyplacené nebo obdržené do 31.1. následujícího roku\n10312 Skutečně sražená daň vybíraná srážkou podle zvláštní sazby daně\n10319 Zaměstnanec požádal o provedení ročního zúčtování\n10320 Roční zúčtování záloh bylo provedeno\n10321 Přeplatek nebo nedoplatek z ročního zúčtování\n10322 Přeplatek nebo nedoplatek z ročního zúčtování - z toho přeplatek na dani nebo nedoplatek daně\n10323 Přeplatek nebo nedoplatek z ročního zúčtování - z toho doplatek na daňovém bonusu nebo přeplacená částka daňového bonusu zaměstnanci\n10420 Uplatněna sleva na manželku / manžela\n10421 Jméno manželky / manžela\n10422 Příjmení manželky / manžela\n10423 Rodné číslo manželky / manžela\n10424 Datum narození manželky / manžela\n10425 Držitelka / držitel karty ZTP/P\n10426 Počet měsíců uplatnění slevy\n10430 Počet měsíců uplatnění slevy - z toho počet měsíců ZTP/P\n10539 Jméno dítěte\n10540 Příjmení dítěte\n10541 Datum narození dítěte\n10542 Rodné číslo dítěte\n10454 Uplatněno daňové zvýhodnění na děti \n10455 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10441 Jméno\n10442 Příjmení\n10443 Datum narození\n10444 Rodné číslo\n10445 Měsíce vyživování\n10446 Jméno\n10447 Příjmení\n10448 Datum narození\n10449 Rodné číslo\n10450 Průkaz ZTP/P v jednotlivých měsících\n10451 Pořadí pro určení výše daňového zvýhodnění v jednotlivých měsících\n10344 Čistý příjem\n10116 Srážky na základě nařízeného soudního nebo správního výkonu rozhodnutí, konkursu nebo dohody o srážkách z příjmu\n10348 Mzda/plat nebo jeho část vyplacena v hotovosti \n10349 Provedeny srážky ze mzdy nebo platu určené k uspokojení plnění zaměstnavatele\n10347 Datum úhrady mzdy včetně odvodů na soc. a zdravotní pojištění\n10351 Srážky k uhrazení škody, za kterou odpovídá zaměstnanec\n10352 Srážky na závodní stravování podle §236 zákoníku práce,\n10353 Srážky k uspokojení závazků zaměstnance podle § 146 písm. b) zákoníku práce\n10482 Zdravotní pojištění\n10371 Zdravotní pojištění\n10495 Primární pracovněprávní vztah zaměstnance",
                 "detail_formula": null,
                 "error_message": "Pokud je vyplněn primární pracovněprávní vztah zaměstnance, je nutné dle příslušných povinností doplnit hodnoty z oblasti: Souhrnná data zaměstnance.",
                 "error_message_formula": null,
@@ -8215,7 +8215,7 @@
                         "row_hash": "8a3e674e90fc28809a575248908d721140911734237c91b3c779f18cb00cd859"
                     }
                 ],
-                "row_hash": "e7af4daa35d9fef4e6cb213c399f029c9546bbb1b552b4dbe60fcabb4d9989b6"
+                "row_hash": "4f1851109893827b5a56487f3e7a5b1d415fb784026474784be65bc52db182b5"
             },
             {
                 "control_id": 323,
@@ -8303,7 +8303,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "T9",
-                "detail_text": "V systému nesmí existovat více řádných podání k danému rozhodnému období (10011, 10010) a varibilnímu symbolu (10221).\nPozn.: toto neplatí v případě, kdy podání bylo zamítnuto nebo nebylo podáno (po stornu podání).\n---\n10010 Měsíc\n10011 Rok\n10221 Variabilní symbol",
+                "detail_text": "V systému nesmí existovat více řádných podání k danému rozhodnému období (10011, 10010) a variabilnímu symbolu (10221).\nPozn.: toto neplatí v případě, kdy podání bylo zamítnuto nebo nebylo podáno (po stornu podání).\n---\n10010 Měsíc\n10011 Rok\n10221 Variabilní symbol",
                 "detail_formula": null,
                 "error_message": "V systému nesmí existovat více řádných podání za jedno rozhodné období.",
                 "error_message_formula": null,
@@ -8326,7 +8326,7 @@
                         "row_hash": "652085f60f98f85029387e9a04f9b7311287ea1cf87e1f58536c255bcc3c9c8e"
                     }
                 ],
-                "row_hash": "4f0ad1fbe52fdd809c8e57dc08b5d716ea1c977db38e488918a2d6d2f7d3395e"
+                "row_hash": "5c61e89163edfa30852269a6ecd8c39ecbd61f18579960803ee7f6e6c1bc5596"
             },
             {
                 "control_id": 328,
@@ -8547,7 +8547,7 @@
                 "control_id": 333,
                 "source_row": 189,
                 "name": "Časové omezení uplatnění slevy na pojistném (01–03/2026)",
-                "attribute_refs_raw": "10495\n10016",
+                "attribute_refs_raw": "10032\n10006\n10010\n10011",
                 "symbolic_attribute_refs": [],
                 "area": "Přehled o výši pojistného",
                 "scope": "pvpoj",
@@ -8557,7 +8557,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "Pro datový scénář pro druh činnosti 10 (formOzpTpp.xsd) nebo pro typ formuláře storno (10016) = \"S\" je atribut (10495) nepovinný,\npro všechny ostatní je (10495) povinný.\n---\n10495 Primární pracovněprávní vztah zaměstnance\n10016 Typ formuláře",
+                "detail_text": "Pokud je v první přijaté pojistné části (10032) > 0 a (10006) > 30. 6. 2026, pak slevu na pojistném nelze uplatnit. Kontrola platí jen pro rozhodná období 01 - 03/2026.\n---\n10032 Sleva na pojistném zaměstnavatele\n10006 Datum a čas přijetí podání\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Slevu na pojistném zaměstnavatele (zkrácené úvazky) za měsíce leden, únor a březen 2026 uplatňuje zaměstnavatel jejím odečtením od pojistného. Nedílnou součástí je však vykázání uplatněné slevy v měsíčním hlášení za tyto měsíce v souladu s platnou právním úpravou, tj. tato měsíční hlášení měla být podána nejpozději do 30. 6. 2026. Vykázání slevy na pojistném zaměstnavatele po uplynutí této lhůty nelze považovat za její řádné uplatnění.",
                 "error_message_formula": null,
@@ -8565,17 +8565,27 @@
                 "note": null,
                 "attribute_refs": [
                     {
-                        "attribute_id": "10495",
+                        "attribute_id": "10032",
                         "ordinal": 1,
-                        "row_hash": "8ed7c0a54fe016a28f001b022018d437ef0022c318e3d4e48a234b515e7fd38c"
+                        "row_hash": "b4e78345c55b7f530cc9fbfe928e6e39c0110e688cac66aba66364010d49234c"
                     },
                     {
-                        "attribute_id": "10016",
+                        "attribute_id": "10006",
                         "ordinal": 2,
-                        "row_hash": "b64b2f24105d69aff9e0013fe905df13b29584ade16ef56b19f88f8c4629a60a"
+                        "row_hash": "928bcb934678092e24f6e417764d1fcda6b5cb38cca254eb2772fa51c9ec121c"
+                    },
+                    {
+                        "attribute_id": "10010",
+                        "ordinal": 3,
+                        "row_hash": "00f3934eaacfb65c9de9c735dcfe768b54f821f9ac9fb32db4e7da58893ed36e"
+                    },
+                    {
+                        "attribute_id": "10011",
+                        "ordinal": 4,
+                        "row_hash": "38fd76e818d18ca12c4c57a8ce3220fd19d2c396e6d9c13a9b8492bd48879e25"
                     }
                 ],
-                "row_hash": "a51da86f93dadd539b22d871a3b58db1ef9dd3298fafc290fa01adbf25eb1232"
+                "row_hash": "c9100a5e552549154198eac61e76fd4ce66519dc5f62beed8000c5339abace90"
             },
             {
                 "control_id": 334,
@@ -8674,7 +8684,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "Pro odložený příjem:\n (10548) = \"Příjem po skončení zaměstnaneckého poměru (např. vyplácení bonusů)\",\n (10548) = \"Roční zúčtování po skončení zaměstnaneckého poměru\" nebo\n (10548) = \"Příjem po skončení zaměstnaneckého poměru + Roční zúčtovní po skončení zaměstnaneckého poměru\"\nmusí platit, že tento PPV (10228) je uzavřený, tedy před rozhodným období (10010, 10011), za které se hlášení podává, musí být PPV již ukončeno. Tedy Datum skončení zaměstnání (10224) musí spadat před rozhodné období (10010, 10011).\n---\n10548 Typ Odloženého příjmu\n10228 ID pracovněprávního vztahu (Identifikátor zaměstnání)\n10224 Datum skončení zaměstnání\n10010 Měsíc\n10011 Rok",
+                "detail_text": "Pro odložený příjem:\n (10548) = \"Příjem po skončení zaměstnaneckého poměru (např. vyplácení bonusů)\",\n (10548) = \"Roční zúčtování po skončení zaměstnaneckého poměru\" nebo\n (10548) = \"Příjem po skončení zaměstnaneckého poměru + Roční zúčtování po skončení zaměstnaneckého poměru\"\nmusí platit, že tento PPV (10228) je uzavřený, tedy před rozhodným obdobím (10010, 10011), za které se hlášení podává, musí být PPV již ukončen. Tedy Datum skončení zaměstnání (10224) musí spadat před rozhodné období (10010, 10011).\n---\n10548 Typ Odloženého příjmu\n10228 ID pracovněprávního vztahu (Identifikátor zaměstnání)\n10224 Datum skončení zaměstnání\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Daný typ odloženého příjmu je možné navázat pouze na ukončený pracovněprávní vztah.",
                 "error_message_formula": null,
@@ -8707,7 +8717,7 @@
                         "row_hash": "39066a8f084ac5b0c3b43a02f0a8d3db4e47a44d82f40ecdcd858b3d2725c258"
                     }
                 ],
-                "row_hash": "97dac1f093239c6cb7fc30af75435b7773ed44dd57c4039e6e80bb060fb84dad"
+                "row_hash": "e5b57e5e8fec6d8f1b89cf6e350ee8a112e84663f4be75740e72825d327d3bce"
             },
             {
                 "control_id": 337,
@@ -8723,7 +8733,7 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "Pro odložený příjem (10548) = „Náhrada mzdy při neplatném ukončení pracovního poměru – PPV dále probíhá“ musí platit, že příslušný PPV (10228) stále trvá v rámci období určeném atributy (10010, 10011), za které je hlášení podáváno.\n---\n10548 Typ Odloženého příjmu\n10228 ID pracovněprávního vztahu (Identifikátor zaměstnání)\n10010 Měsíc\n10011 Rok",
+                "detail_text": "Pro odložený příjem (10548) = „Náhrada mzdy při neplatném ukončení pracovního poměru – PPV dále probíhá“ musí platit, že příslušný PPV (10228) stále trvá v rámci období určeného atributy (10010, 10011), za které je hlášení podáváno.\n---\n10548 Typ Odloženého příjmu\n10228 ID pracovněprávního vztahu (Identifikátor zaměstnání)\n10010 Měsíc\n10011 Rok",
                 "detail_formula": null,
                 "error_message": "Daný typ odloženého příjmu je možné navázat pouze na otevřený pracovněprávní vztah.",
                 "error_message_formula": null,
@@ -8751,7 +8761,7 @@
                         "row_hash": "38fd76e818d18ca12c4c57a8ce3220fd19d2c396e6d9c13a9b8492bd48879e25"
                     }
                 ],
-                "row_hash": "5ed6a90f589ec9418a3cfda3e960c8f56d2c55d8851eee3780eaf848712fbd01"
+                "row_hash": "4f12e83806ffd402e13bf458cdc3e21e572d9053ddef80287402b71e3b2e70d7"
             },
             {
                 "control_id": 338,
@@ -8834,7 +8844,7 @@
             {
                 "control_id": 341,
                 "source_row": 196,
-                "name": "Obecná kontrola povinnosti vyplnění položky pro",
+                "name": "Obecná kontrola povinnosti vyplnění položek",
                 "attribute_refs_raw": "n/a",
                 "symbolic_attribute_refs": [],
                 "area": "n/a",
@@ -8852,7 +8862,7 @@
                 "source_label": "nová",
                 "note": null,
                 "attribute_refs": [],
-                "row_hash": "8509231cf7c16238e952e0f2d0527f6b5c109c2d047a5397cef5cb7fe95a8c11"
+                "row_hash": "179b567fadc086ec64544aa0c2fad0428a3f467cbfc6879055aca9553b64f1b9"
             },
             {
                 "control_id": 342,
@@ -9148,6 +9158,91 @@
                     }
                 ],
                 "row_hash": "41ec0d75c4e337dd01d8fbebecd99ef5b22fa539c2faf8c45a6a2721a2bd67ad"
+            },
+            {
+                "control_id": 372,
+                "source_row": 205,
+                "name": "Kontrola výskytu přebytečných individualizovaných součástí v podání",
+                "attribute_refs_raw": "10051\n10228\n10221",
+                "symbolic_attribute_refs": [],
+                "area": "JMHZ obecně",
+                "scope": "employee_form",
+                "owner": "Vlastník JMHZ",
+                "portal_system": "unavailable",
+                "portal_passability": "unavailable",
+                "remote_system": "cjmhz",
+                "remote_passability": "blocking",
+                "category": "F5",
+                "detail_text": "kontrola přebývajících individualizovaných součástí:\na) vyplnění OIČ (10051), zda je atribut OIČ ve formuláři vyplněn\nb) vyplnění ID zaměstnání (10228), zda je atribut ID zaměstnání ve formuláři vyplněn\nc) existenci osoby v evidenci zaměstnanců, zda je možné podle OIČ dohledat osobu, před vyhodnocením se čeká standardně 4 dny na případné doplnění dat\nd) shodu variabilního symbolu, porovnání variabilního symbolu evidovaného u zaměstnání s atributem (10221) ve formuláři\ne) trvání zaměstnání vůči kalendářnímu měsíci, za který je hlášení podáváno, zda zaměstnání v tomto měsíci trvá, kontrola se provádí pouze pro běžná podání (nikoliv odložené příjmy)\nf) existenci zaměstnání v evidenci zaměstnanců, zda existuje zaměstnání pro kombinaci OIČ a ID zaměstnání, před vyhodnocením se čeká standardně 4 dny na doplnění dat",
+                "detail_formula": null,
+                "error_message": "Jednotlivé varianty chyb souvisejících s výskytem přebytečných formulářů v rámci podání:\na) Není vyplněno OIČ.\nb) Není vyplněno ID zaměstnání.\nc) Osoba s OIČ %d nebyla nalezena v evidenci zaměstnanců.\nd) ID zaměstnání %d (OIČ %d) není v evidenci zaměstnanců vedeno u zaměstnavatele s variabilním symbolem %s.\ne) ID zaměstnání %d (OIČ %d) v trvání %s – %s nespadá do kalendářního měsíce, za který je hlášení podáváno.\nf) ID zaměstnání %d (OIČ %d) nebylo nalezeno v evidenci zaměstnanců.",
+                "error_message_formula": null,
+                "source_label": "nová",
+                "note": "Uvedené texty jsou šablony. Při zpracování se zástupné značky nahrazují konkrétními údaji:\n\n- %d: OIČ (10051) nebo ID zaměstnání (10228).\n- %s: ve variantě d) variabilní symbol uvedený ve formuláři (10221), ve variantě e) datum zahájení a ukončení zaměstnání.\n\nZamítnutí se provádí individuálně na úrovni jednotlivých přebytečných formulářů, nikoliv celého podání. Výsledným stavem podání tak může být „Částečně přijato“.",
+                "attribute_refs": [
+                    {
+                        "attribute_id": "10051",
+                        "ordinal": 1,
+                        "row_hash": "b8d0058306153aba9857d091ed470a2369415d16c3e05c66168e3a50acbe27db"
+                    },
+                    {
+                        "attribute_id": "10228",
+                        "ordinal": 2,
+                        "row_hash": "fcc45a746b364a5ff1cc1d870836a4ab97567a7eacfe12996a5a1fe4525680df"
+                    },
+                    {
+                        "attribute_id": "10221",
+                        "ordinal": 3,
+                        "row_hash": "652085f60f98f85029387e9a04f9b7311287ea1cf87e1f58536c255bcc3c9c8e"
+                    }
+                ],
+                "row_hash": "013bd4968f65803e27df12b23e1d390803eee6ef15d22a12fbfcd68fa314c934"
+            },
+            {
+                "control_id": 375,
+                "source_row": 206,
+                "name": "Kontrola, zda podání obsahuje zamítnutou souhrnnou část",
+                "attribute_refs_raw": null,
+                "symbolic_attribute_refs": [],
+                "area": "Souhrnná vrstva",
+                "scope": "summary",
+                "owner": "Vlastník JMHZ",
+                "portal_system": "unavailable",
+                "portal_passability": "unavailable",
+                "remote_system": "cjmhz",
+                "remote_passability": "blocking",
+                "category": "F5",
+                "detail_text": "V rámci hlášení musí existovat souhrnná část, která nesmí být zamítnuta.",
+                "detail_formula": null,
+                "error_message": "Hlášení obsahuje zamítnutou souhrnnou část, je nutné tuto část opravit.",
+                "error_message_formula": null,
+                "source_label": "nová",
+                "note": "Kontrola je prováděna v návaznosti na kontroly mezi souhrnnou částí a součástmi v hlášení. Vyhodnocuje v rámci opravného hlášení.",
+                "attribute_refs": [],
+                "row_hash": "17c324bd34823b7077014e5d52ad63e2f06961f88bca0cfe780e9a096fb40aa0"
+            },
+            {
+                "control_id": 376,
+                "source_row": 207,
+                "name": "Kontrola, zda podání obsahuje zamítnutou pojistnou část",
+                "attribute_refs_raw": null,
+                "symbolic_attribute_refs": [],
+                "area": "Přehled o výši pojistného",
+                "scope": "pvpoj",
+                "owner": "Vlastník JMHZ",
+                "portal_system": "unavailable",
+                "portal_passability": "unavailable",
+                "remote_system": "cjmhz",
+                "remote_passability": "blocking",
+                "category": "F5",
+                "detail_text": "V rámci hlášení musí existovat pojistná část, která nesmí být zamítnuta.",
+                "detail_formula": null,
+                "error_message": "Hlášení obsahuje zamítnutou pojistnou část, je nutné tuto část opravit.",
+                "error_message_formula": null,
+                "source_label": "nová",
+                "note": "Kontrola je prováděna v návaznosti na kontroly mezi pojistnou částí a součástmi v hlášení. Vyhodnocuje v rámci opravného hlášení.",
+                "attribute_refs": [],
+                "row_hash": "25846655267172a0178d9a9711425a3c44d9138c819e752a5d9879256b9de114"
             }
         ],
         "parameters": [

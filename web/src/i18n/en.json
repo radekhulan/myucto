@@ -11986,6 +11986,7 @@
             "ozp_wage": "The employee has disability employment support and the wage payment date and cash payment flag are missing.",
             "ozp_payment_date": "The wage payment date including contributions is out of the allowed range.",
             "risk_shifts": "Work classified in category 4 is missing the number of shifts worked in the month (10580).",
+            "risk_shifts_optional": "The number of shifts in risk work is optional.",
             "ozp_profile": "Disability employment support in the confirmation does not match the employment settings.",
             "ozp_deductions": "A deduction agreement has no decision whether the employer is the creditor and how it is reported in JMHZ.",
             "ozp_employer": "The employer registration does not mark the employer as recognised on the protected labour market."
@@ -12027,6 +12028,7 @@
             "ozp_wage": "Below, enter the payment date (the latest of paying the wage, social and health contributions) and whether any part was paid in cash, then confirm.",
             "ozp_payment_date": "Enter the day the wage including contributions was actually paid; it must not be in the future or before the start of the month.",
             "risk_shifts": "Below, enter the number of shifts the employee worked in risk work during the month, then confirm. Payroll does not record shifts.",
+            "risk_shifts_optional": "To report shifts, enter the number before preparing the filing. Otherwise leave the field blank.",
             "ozp_profile": "Check the disability employment support flag on the employment card and prepare the report again.",
             "ozp_deductions": "On the agreement choose the creditor (employer or third party) and, for a deduction in favour of the employer, its category 10350 to 10353; then prepare the report again.",
             "ozp_employer": "Check the protected labour market recognition in the employer settings, or switch off disability employment support on the employment."

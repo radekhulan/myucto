@@ -9,22 +9,17 @@ use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 final class JmhzSpecPackageCatalog
 {
     public const DEFAULT_PACKAGE_KEY =
-        'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.11_manifest-v1';
+        'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1';
     public const DEFAULT_MANIFEST_SHA256 =
-        '39bb516b4fff204c44f0b8a6b9e0ec40601ef73af79460bdf937777e046c00d8';
+        '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350';
 
     /**
      * Balík specifikace pro vykazovaná období od 01/2027 ({@see JmhzSpecVersion}).
-     * Staví ho WP-1 (datový slovník 1.5.0.2, katalog kontrol 1.5.0.3). Dokud
-     * {@see self::MANIFEST_SHA256_2027} zůstává `null`, verze 2027 je
-     * nedostupná a sestavení hlášení za 2027 se fail-closed odmítne
-     * ({@see self::requirePin()}). Integrátor sem po připnutí doplní klíč
-     * (pokud se liší) a otisk manifestu; nic dalšího se přepínat nemusí.
      */
     public const PACKAGE_KEY_2027 =
-        'jmhz-xsd-1.5.0.3_dictionary-1.5.0.3_controls-source-1.5.0.4_manifest-v1';
+        'jmhz-xsd-1.5.0.4_dictionary-1.5.0.4_controls-source-1.5.0.5_manifest-v1';
     public const MANIFEST_SHA256_2027 =
-        'fc244e34b74117cfc332b62d787738754562b91c61f33ee29370197967f8e5b0';
+        'a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36';
 
     /**
      * Ročníky, jejichž hlášení se smí sestavit a zmrazit. Serializér XSD 1.5
@@ -42,7 +37,7 @@ final class JmhzSpecPackageCatalog
 
     private const PACKAGE_DIRECTORIES = [
         self::DEFAULT_PACKAGE_KEY => 'dictionary-1.4.1.6',
-        self::PACKAGE_KEY_2027 => 'dictionary-1.5.0.3',
+        self::PACKAGE_KEY_2027 => 'dictionary-1.5.0.4',
     ];
 
     /**

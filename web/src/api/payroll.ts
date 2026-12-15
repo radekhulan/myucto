@@ -5033,6 +5033,7 @@ export interface PayrollJmhzOrdinaryEvidenceFacts {
  * přes dvě mzdové účtárny) potřebuje jedno potvrzení na každý řádek.
  */
 export interface PayrollJmhzOrdinaryEvidenceScope {
+  risk_shifts_optional?: boolean
   employee_id: number
   employment_id: number
   employee_name: string

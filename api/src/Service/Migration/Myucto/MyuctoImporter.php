@@ -19,7 +19,6 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\ActivityLogHashChain;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
-use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
 use MyInvoice\Service\System\ManagedModeGuard;
 use MyInvoice\Service\Export\Instance\TenantScopeResolver;
 use MyInvoice\Service\Accounting\Closing\ClosingStepPayloadRemapper;
@@ -1310,7 +1309,11 @@ final class MyuctoImporter
         if ($table !== 'payroll_jmhz_spec_packages' || !is_string($row['package_key'] ?? null)) {
             return null;
         }
-        $manifest = (new JmhzSpecPackageCatalog())->load($row['package_key'], is_string($row['manifest_sha256'] ?? null) ? $row['manifest_sha256'] : null);
+        $manifest = MyuctoJmhzPackage::load(
+            $row['package_key'],
+            is_string($row['manifest_sha256'] ?? null) ? $row['manifest_sha256'] : null,
+            is_string($row['manifest_json'] ?? null) ? $row['manifest_json'] : null,
+        );
         (new JmhzSpecPackageRepository($this->db))->install($manifest);
         return $this->lookup($pdo, $table, $keys, $row, null);
     }

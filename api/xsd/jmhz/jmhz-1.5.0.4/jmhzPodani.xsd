@@ -6,7 +6,7 @@
            xmlns:pvpoj="http://schemas.cssz.cz/JMHZ/PVPOJ/2027"
            xmlns:form="http://schemas.cssz.cz/JMHZ/form/2027"
            targetNamespace="http://schemas.cssz.cz/JMHZ/podani/2027" elementFormDefault="qualified"
-           version="1.5.0.3">
+           version="1.5.0.4">
 
   <xs:import namespace="http://schemas.cssz.cz/JMHZ/simpleTypes/2027" schemaLocation="simpleTypes.xsd"/>
   <xs:import namespace="http://schemas.cssz.cz/JMHZ/souhrn/2027" schemaLocation="souhrn.xsd"/>
@@ -34,6 +34,10 @@ Verze 1.5,      30.09.2026 - finální verze
 Verze 1.5.0.1,  02.10.2026 - změna povinnost na nepovinný elementu ulice ID 10551
 Verze 1.5.0.2,  05.10.2026 - oprava datových typů elementů: 10329, 10330, 10331, 10337, 10338, 10340, 10341
 Verze 1.5.0.3,  12.10.2026 - změna povinnosti na nepovinný elementů cisloPopisne (10552) a psc (10554)
+Verze 1.5.0.4,  24.11.2026 - změna povinnosti na nepovinný elementu prescas (10269)
+                           - změna datového typu (na celé číslo) elementu hodinyOdpracovanePocet (10273)
+                           - změna datového typu elementu pocet (10268)
+                           - změna datového typu elementu mzdaZuctovana (10328)
     </xs:documentation>
   </xs:annotation>
 
@@ -166,7 +170,7 @@ Počet formulářů celkem (včetně souhrnu a PVPOJ) pro měsíční hlášení
     <xs:attribute name="VlastniIdPodani">
       <xs:simpleType>
         <xs:annotation>
-          <xs:documentation>Atribut pro využití HRIS při zasílání podání přes DS, atrubut není využit k dalšímu zpracování.</xs:documentation>
+          <xs:documentation>Atribut pro využití HRIS při zasílání podání přes DS, atribut není využit k dalšímu zpracování.</xs:documentation>
         </xs:annotation>
         <xs:restriction base="xs:string">
           <xs:maxLength value="36"/>

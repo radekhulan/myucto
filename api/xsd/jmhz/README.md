@@ -32,17 +32,15 @@ stále probíhá), stav dokumentace k 14. 10. 2026.
 
 | Balíček | Vstupní XSD | Jmenný prostor | `version` schématu | Oficiální archiv | SHA-256 archivu |
 |---|---|---|---|---|---|
-| JMHZ 1.5.0.3 | `jmhz-1.5.0.3/jmhzPodani.xsd` | `http://schemas.cssz.cz/JMHZ/podani/2027` (formuláře `.../JMHZ/form/2027`, typy `.../JMHZ/simpleTypes/2027`) | `1.5.0.3` | [JMHZ_podani_1.5.0.3.zip](https://developers.mpsv.cz/assets/documents/99dab4c2-7b7c-4422-bf9e-b5cb8192f426/JMHZ_podani_1.5.0.3.zip) | `e8fe64bb6bea0e12e921995efd2014f8e80360d6df9e3cb00189bc4a87763941` |
+| JMHZ 1.5.0.4 | `jmhz-1.5.0.4/jmhzPodani.xsd` | `http://schemas.cssz.cz/JMHZ/podani/2027` (formuláře `.../JMHZ/form/2027`, typy `.../JMHZ/simpleTypes/2027`) | `1.5.0.4` | [JMHZ_podani_1.5.0.4_xsd.zip](https://developers.mpsv.cz/assets/documents/2c88a17a-e943-4fe7-8a2e-a4436251bcfd/JMHZ_podani_1.5.0.4_xsd.zip) | `6d6e15930776d4ca9959aa77d2b3129c6f862fa78c758ccad3eff6b9f7200392` |
 | REGZEC27 1.5 | `regzec-1.5/REGZEC27_1_5.xsd` | `http://schemas.cssz.cz/REGZEC/2027` | `1.5.0.0` | [REGZEC27_podaní_1.5.zip](https://developers.mpsv.cz/assets/documents/c3045862-665b-4a15-bc2f-9eac5b68ab96/REGZEC27_podan%C3%AD_1.5.zip) | `37a69516ac8eeb5b18f07da94355e6d6cd2b6b0967526ff10733df4a8c8068ae` |
 | PREZEC 1.5 | `prezec-1.5/PREZEC26_1_5.xsd` | `http://schemas.cssz.cz/PREZEC/2026` | `1.5.0.0` | [PREZEC26_podaní_1_5.zip](https://developers.mpsv.cz/assets/documents/0dcadaa1-dd30-4a8a-b95a-8a262787a007/PREZEC26_podani%CC%81_1_5.zip) | `dc509815450ea60c4763fe354e3f423e0d3c133694e54c2fcb7430cff64af3ef` |
 | DZMH 1.5 | `dzmh-1.5/DZMH25_1_5.xsd` | `http://schemas.cssz.cz/JMHZ/dotazNaStav/2025` | `1.5.0.0` | [DZMH25_podani_1.5.zip](https://developers.mpsv.cz/assets/documents/d6178272-fa28-4891-b95d-f324385f6c3d/DZMH25_podani_1.5.zip) | `7ebe93ea3898e88d5097ae5a9b6ef10521c27bfa87aea90b519f8ab9d4971e23` |
 | ZREZAM27 1.5 | `zrezam-1.5/ZREZAM27_1_5.xsd` | `http://schemas.cssz.cz/ZREZAM/2027` | `1.5.0.0` | [ZREZAM_podani_1.5.zip](https://developers.mpsv.cz/assets/documents/6f8b270d-6669-4776-a6ae-2a6d43584b24/ZREZAM_podani_1.5.zip) | `23320535b04b83a7b992456f18ffb7ff800967da5288587e8b9d932cede1e114` |
 
-Balíček JMHZ 1.5.0.3 veze schémata ještě jednou zabalená (vnitřní archiv
-`JMHZ_podani_1.5.0.3_xsd.zip` vedle HTML dokumentace), proto manifest uvádí
-`inner_archive`. Součástí je nový `simpleTypes.xsd` (jmenný prostor
+Součástí je nový `simpleTypes.xsd` (jmenný prostor
 `.../JMHZ/simpleTypes/2027`). Každý balíček má vlastní `baseTypes2.xsd`
-(JMHZ 1.5.0.3 jiný než REGZEC, PREZEC, DZMH a ZREZAM), proto se verzované
+(JMHZ 1.5.0.4 jiný než REGZEC, PREZEC, DZMH a ZREZAM), proto se verzované
 adresáře nesdílejí. Metadata Finderu (`__MACOSX/`, `._*.xsd`) se nepřipínají. PREZEC a DZMH
 zůstávají na jmenných prostorech `/2026`, resp. `/2025`; MPSV je publikuje
 i pod názvy `PREZEC27_podani_1.5.zip` a `DZMH27_podani_1.5.zip` se shodnými

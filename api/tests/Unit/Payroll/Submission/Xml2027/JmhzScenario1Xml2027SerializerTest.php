@@ -183,6 +183,38 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::assertSame('143', self::value($xpath, '//f:riziko/f:hodinyOdpracovanePocet'));
     }
 
+    public function testDecemberSpecificationAllowsNegativeHoursAndWage(): void
+    {
+        $payload = self::fullPayload();
+        $employment = &$payload['people'][0]['employments'][0];
+        $employment['risk_work'] = ['categorization_codes' => []];
+        $employment['earnings_by_attribute_czk']['10328'] = -100;
+        $employment['earnings_by_attribute_czk']['10329'] = -100;
+        $values = &$employment['work_month']['jmhz_work_summary']['values'];
+        $values['worked_millihours'] = 4_000;
+        $values['overtime_millihours'] = 0;
+        $values['compensatory_time_off_millihours'] = 8_000;
+        $xpath = self::xpath($this->validator()->dryRun(self::resolution($payload), self::envelope())['xml']);
+
+        self::assertSame('-4.000', self::value($xpath, '//f:odpracovaneHodiny/f:pocet'));
+        self::assertSame('-100', self::value($xpath, '//f:mzda/f:mzdaZuctovana'));
+        self::assertSame('0', self::value($xpath, '//f:mzdaRozpad/f:priplatky/f:celkem'));
+        self::assertSame(0, $xpath->query('//f:mistoVykonuPrace/f:kodStatu')->length);
+    }
+
+    public function testRiskHoursWithoutOvertimeAndOptionalShifts(): void
+    {
+        $payload = self::fullPayload();
+        $employment = &$payload['people'][0]['employments'][0];
+        $employment['risk_work']['categories'][0]['shift_count'] = null;
+        $employment['work_month']['jmhz_work_summary']['values']['overtime_millihours'] = null;
+        $xpath = self::xpath($this->validator()->dryRun(self::resolution($payload), self::envelope())['xml']);
+
+        self::assertSame('184', self::value($xpath, '//f:riziko/f:hodinyOdpracovanePocet'));
+        self::assertSame(0, $xpath->query('//f:odpracovaneHodiny/f:rozpad/f:prescas')->length);
+        self::assertSame(0, $xpath->query('//f:riziko/f:smenyOdpracovanePocet')->length);
+    }
+
     public function testWorkplaceWithoutAssignedNumberSerializes9999(): void
     {
         $payload = self::fullPayload();
@@ -314,6 +346,9 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::assertSame([self::FORM_GUID => null], $serializer->assess($original));
         $amendment = $serializer->serialize($original, [self::FORM_GUID], $envelope);
         $validator->validateFrozen($amendment);
+        $xpath = self::xpath($amendment);
+        self::assertSame('0', self::value($xpath, '//f:mzdaRozpad/f:priplatky/f:celkem'));
+        self::assertSame('0', self::value($xpath, '//f:mzdaRozpad/f:tarif'));
         $validator->validateFrozen($serializer->effectiveSet($original, [self::FORM_GUID]));
         self::assertStringContainsString('<form:prijemPar6>0</form:prijemPar6>', $amendment);
         self::assertStringContainsString('<form:datumPodpisu>2026-12-15</form:datumPodpisu>', $amendment);
@@ -376,13 +411,13 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
             },
             ['10552', '10554'],
         ];
-        yield '10273 a 10580 riziková práce' => [
+        yield '10273 riziková práce' => [
             static function (array $p): array {
                 unset($p['people'][0]['employments'][0]['risk_work']['categories']);
 
                 return $p;
             },
-            ['10273', '10580'],
+            ['10273'],
         ];
         yield '10565 sleva na studenta' => [
             static function (array $p): array {
@@ -531,7 +566,7 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
     }
 
     /**
-     * Kontrola 386 (katalog 1.5.0.4): počet směn 10580 jen u kategorie rizika 1
+     * Pokyny MH 1.5.0.1, IN42: počet směn 10580 jen u kategorie rizika 1
      * s hodinami, „v ostatních případech nesmí být vyplněn". Dokument, který by
      * směny nesl u jiné kategorie, serializér odmítne, místo aby je zapsal.
      */

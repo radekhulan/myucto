@@ -43,7 +43,7 @@ final class JmhzAttributeProjection
 
     /**
      * Volné atributy hlavičky formuláře ve verzi 2027 (`CustomAtribut1` až 5,
-     * ID 10582 až 10586). Slovník 1.5.0.3 je nemapuje na XSD a žádná kontrola
+     * ID 10582 až 10586). Slovník 1.5.0.4 je nemapuje na XSD a žádná kontrola
      * se jich netýká; nesou údaje odesílatele, ne vykazovanou skutečnost.
      */
     private const IGNORED_FORM_HEADER_LEAVES_2027 = [
@@ -304,7 +304,7 @@ final class JmhzAttributeProjection
             throw new JmhzXmlException(
                 'jmhz_projection_path_unknown',
                 "Element {$path} nemá ve slovníku JMHZ "
-                    . ($this->version === JmhzSpecVersion::V2027 ? '1.5.0.3' : '1.4.1.6')
+                    . ($this->version === JmhzSpecVersion::V2027 ? '1.5.0.4' : '1.4.1.6')
                     . ' protějšek.',
             );
         }

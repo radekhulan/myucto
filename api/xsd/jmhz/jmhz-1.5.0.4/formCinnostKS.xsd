@@ -3,7 +3,7 @@
            xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:st="http://schemas.cssz.cz/JMHZ/simpleTypes/2027"
            targetNamespace="http://schemas.cssz.cz/JMHZ/form/2027" elementFormDefault="qualified"
-           version="1.5.0.3">
+           version="1.5.0.4">
 
   <xs:import namespace="http://schemas.cssz.cz/JMHZ/simpleTypes/2027" schemaLocation="simpleTypes.xsd"/>
   <xs:include schemaLocation="formCommonTypes.xsd"/>
@@ -77,7 +77,7 @@ DS: Průběh zaměstnání v daném měsíci > Odpracované dny (ID 10265)</xs:d
   </xs:complexType>
   <xs:complexType name="odpracovaneHodinyCinnostKSType">
     <xs:sequence>
-      <xs:element name="pocet" type="st:nezaporneCislo8_3Type">
+      <xs:element name="pocet" type="st:cislo8_3Type">
         <xs:annotation>
           <xs:documentation>Počet odpracovaných hodin
 DS: Průběh zaměstnání v daném měsíci > Odpracované hodiny (ID 10268)</xs:documentation>

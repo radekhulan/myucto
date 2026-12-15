@@ -31,8 +31,8 @@ final class JmhzMatrixRequirementCheck
             'manifest_sha256' => JmhzScenarioRequirementSourceCatalog::MANIFEST_SHA256,
         ],
         '2027' => [
-            'directory' => 'dictionary-1.5.0.3',
-            'manifest_sha256' => '9d3fb11c07afbb70e722e22e476a46368da4df062191f476e73e934f13741061',
+            'directory' => 'dictionary-1.5.0.4',
+            'manifest_sha256' => '9df1282056e3634881c8f38e484c39c82f84a4ecb8d7b811ca219d47c953d65f',
         ],
     ];
 

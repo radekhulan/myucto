@@ -1525,9 +1525,9 @@ pojištění**. V panelu u vztahu vyplňte všechna tři data; bez dnů odvodů 
 výdělek OZP za rok 2027 nepotvrdí.
 
 **Počet směn při rizikové práci (od ledna 2027).** U vztahu s prací zařazenou
-do kategorie 4 uvádí hlášení počet směn odpracovaných v měsíci. Mzdy směny
-neevidují, proto se vztah v panelu právních skutečností zastaví a počet směn
-zadáte přímo u něj (**Potvrdit počet směn**).
+do kategorie 4 s odpracovanými hodinami rizikové práce můžete před přípravou
+hlášení v panelu právních skutečností zadat počet směn a zvolit **Potvrdit počet směn**.
+Pokud pole necháte prázdné, hlášení se připraví bez tohoto údaje.
 
 **Úhrn měsíčních bonusů za minulý rok (leden od roku 2027).** Lednové hlášení
 uvádí úhrn měsíčních daňových bonusů vyplacených za předchozí rok. Bere se

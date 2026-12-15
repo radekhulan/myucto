@@ -3,7 +3,7 @@
            xmlns="http://schemas.cssz.cz/JMHZ/form/2027"
            xmlns:st="http://schemas.cssz.cz/JMHZ/simpleTypes/2027"
            targetNamespace="http://schemas.cssz.cz/JMHZ/form/2027" elementFormDefault="qualified" attributeFormDefault="unqualified"
-           version="1.5.0.3">
+           version="1.5.0.4">
 
   <xs:import namespace="http://schemas.cssz.cz/JMHZ/simpleTypes/2027" schemaLocation="simpleTypes.xsd"/>
 
@@ -753,7 +753,7 @@ DS: Vykonávaná pozice zaměstnance > Fond pracovní doby (ID 10261)</xs:docume
       <xs:documentation>Odpracované hodiny</xs:documentation>
     </xs:annotation>
     <xs:sequence>
-      <xs:element name="pocet" type="st:nezaporneCislo8_3Type">
+      <xs:element name="pocet" type="st:cislo8_3Type">
         <xs:annotation>
           <xs:documentation>Počet odpracovaných hodin
 DS: Průběh zaměstnání v daném měsíci > Odpracované hodiny (ID 10268)</xs:documentation>
@@ -764,7 +764,7 @@ DS: Průběh zaměstnání v daném měsíci > Odpracované hodiny (ID 10268)</x
   </xs:complexType>
   <xs:complexType name="odpracovaneHodinyRozpadType">
     <xs:sequence>
-      <xs:element name="prescas" type="st:cislo8_3Type">
+      <xs:element name="prescas" type="st:cislo8_3Type" minOccurs="0">
         <xs:annotation>
           <xs:documentation>Přesčasové hodiny (z odpracovaných)
 DS: Průběh zaměstnání v daném měsíci > Odpracované hodiny (ID 10269)</xs:documentation>
@@ -804,7 +804,7 @@ DS: Průběh zaměstnání v daném měsíci > Odpracované směny > Hlubinné h
       <xs:documentation>Riziková práce</xs:documentation>
     </xs:annotation>
     <xs:sequence>
-      <xs:element name="hodinyOdpracovanePocet" type="st:nezaporneCislo8_3Type">
+      <xs:element name="hodinyOdpracovanePocet" type="st:nezaporneCislo8Type">
         <xs:annotation>
           <xs:documentation>Počet odpracovaných hodin v rámci rizikové práce (§ 37d odst. 2 ZDP), práce zdravotnického záchranáře (§ 37d odst. 3) a práce člena jednotky HZS podniku (§ 37d odst. 3)
 DS: Průběh zaměstnání v daném měsíci > Odpracované hodiny > Riziková práce (ID 10273)</xs:documentation>

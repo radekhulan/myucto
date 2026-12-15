@@ -11986,6 +11986,7 @@
             "ozp_wage": "Zaměstnanec má podporu zaměstnávání OZP a chybí datum úhrady mzdy včetně pojistného a údaj o výplatě v hotovosti.",
             "ozp_payment_date": "Datum úhrady mzdy včetně pojistného není v povoleném rozsahu.",
             "risk_shifts": "U práce zařazené do kategorie 4 chybí počet směn odpracovaných v měsíci (10580).",
+            "risk_shifts_optional": "Počet směn při rizikové práci je nepovinný.",
             "ozp_profile": "Podpora zaměstnávání OZP v potvrzení neodpovídá nastavení pracovního vztahu.",
             "ozp_deductions": "U dohody o srážce chybí rozhodnutí, zda je věřitelem zaměstnavatel a jak se srážka vykáže v JMHZ.",
             "ozp_employer": "Zaměstnavatel není v registraci uveden jako uznaný na chráněném trhu práce."
@@ -12027,6 +12028,7 @@
             "ozp_wage": "Níže u vztahu vyplňte den úhrady (nejpozdější z výplaty mzdy, odvodu sociálního a zdravotního pojištění) a zda byla část mzdy vyplacena v hotovosti, a potvrďte.",
             "ozp_payment_date": "Zadejte den, kdy byla mzda včetně pojistného skutečně uhrazena; nesmí být v budoucnu ani před začátkem měsíce.",
             "risk_shifts": "Níže u vztahu zadejte počet směn, které zaměstnanec v měsíci odpracoval při rizikové práci, a potvrďte. Mzdy směny neevidují.",
+            "risk_shifts_optional": "Chcete-li směny vykázat, zadejte je před přípravou hlášení. Jinak nechte pole prázdné.",
             "ozp_profile": "Na kartě pracovního vztahu ověřte příznak podpory zaměstnávání OZP a připravte hlášení znovu.",
             "ozp_deductions": "U dohody vyberte věřitele (zaměstnavatel, nebo třetí osoba) a u srážky ve prospěch zaměstnavatele její zařazení 10350 až 10353; pak připravte hlášení znovu.",
             "ozp_employer": "V nastavení zaměstnavatele zkontrolujte uznání na chráněném trhu práce, nebo u vztahu podporu zaměstnávání OZP vypněte."

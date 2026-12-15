@@ -205,7 +205,6 @@ final class Jmhz2027DocumentContract
             && !array_key_exists(self::RISK_CATEGORIES, $risk)
         ) {
             $missing[] = '10273';
-            $missing[] = '10580';
         }
 
         return array_values(array_unique($missing));
@@ -241,7 +240,7 @@ final class Jmhz2027DocumentContract
     }
 
     /** Vykazuje kategorie rizika počet směn (IN42: 10274 = 1 a 10273 > 0)? */
-    public static function riskShiftCountRequired(string $categorizationCode, int $workedMillihours): bool
+    public static function riskShiftCountAllowed(string $categorizationCode, int $workedMillihours): bool
     {
         return $categorizationCode === self::RISK_SHIFT_CODE && $workedMillihours > 0;
     }

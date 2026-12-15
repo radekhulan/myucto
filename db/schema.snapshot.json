@@ -1364,7 +1364,8 @@
         "2458_dimension_value_implications.sql",
         "2459_supplier_purchase_entry_date_basis.sql",
         "2460_membership_reminders.sql",
-        "2461_client_merge.sql"
+        "2461_client_merge.sql",
+        "2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql"
     ],
     "tables": {
         "abra_flexi_connections": {

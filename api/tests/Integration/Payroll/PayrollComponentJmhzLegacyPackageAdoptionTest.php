@@ -20,8 +20,8 @@ use PHPUnit\Framework\TestCase;
  * zařazení se nedoplnilo, protože složka nějaký záznam zařazení měla.
  *
  * Rozhodnutí účetní ze staršího balíku se převezme do aktuálního, pokud tam
- * cílový atribut existuje. Migrace 1840 (balík 1.4.2.9), 1903 (balík 1.4.2.10)
- * a 2210 (balík 1.4.2.11) dělají u existujících instalací totéž
+ * cílový atribut existuje. Migrace 1840 (balík 1.4.2.9), 1903 (balík 1.4.2.10),
+ * 2210 (balík 1.4.2.11) a 2462 (balík 1.4.2.12) dělají u existujících instalací totéž
  * co aplikace — shodu hlídá {@see self::testMigrationDoesExactlyWhatTheApplicationDoes()}.
  */
 #[Group('integration')]
@@ -29,7 +29,7 @@ final class PayrollComponentJmhzLegacyPackageAdoptionTest extends TestCase
 {
     use IsolatedSupplierTrait;
 
-    private const MIGRATION = '2210_payroll_component_jmhz_catalog_1_4_2_11_package.sql';
+    private const MIGRATION = '2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql';
 
     /** Cíle, které aplikace umí; synthetický starší balík je musí znát, jinak FK zařazení neprojde. */
     private const TARGETS = [
@@ -162,6 +162,11 @@ final class PayrollComponentJmhzLegacyPackageAdoptionTest extends TestCase
         $this->runMigration();
         self::assertSame($migration, $this->mappingRows(), 'Opakovaný běh migrace nesmí nic změnit.');
         self::assertSame('10329', $this->mappings->snapshot($this->supplierId, $this->componentId('MZDA_MESICNI'))['target_attribute_id']);
+    }
+
+    public function testMigrationAdoptsManualAndDisabledMappingsIntoTheSnapshotPackage(): void
+    {
+        $this->assertAdoptedAfter(fn () => $this->runMigration());
     }
 
     /**

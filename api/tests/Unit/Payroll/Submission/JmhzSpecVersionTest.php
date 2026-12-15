@@ -162,7 +162,7 @@ final class JmhzSpecVersionTest extends TestCase
     }
 
     /**
-     * Specifikace a XSD 1.5.0.3 jsou připnuté a načtou se, ale hlášení za
+     * Specifikace a XSD 1.5.0.4 jsou připnuté a načtou se, ale hlášení za
      * 01/2027 se nesestaví, dokud nebude hotový serializér 2027.
      */
     public function testVersion2027IsPinnedButNotBuildableWithoutItsSerializer(): void
@@ -192,7 +192,7 @@ final class JmhzSpecVersionTest extends TestCase
     public function testPinnedVersion2027LoadsThroughTheSameCatalog(): void
     {
         $root = sys_get_temp_dir() . '/jmhz-spec-2027-' . bin2hex(random_bytes(4));
-        mkdir($root . '/dictionary-1.5.0.3', 0777, true);
+        mkdir($root . '/dictionary-1.5.0.4', 0777, true);
         try {
             $payload = [
                 'package_key' => JmhzSpecPackageCatalog::PACKAGE_KEY_2027,
@@ -213,7 +213,7 @@ final class JmhzSpecVersionTest extends TestCase
             ];
             $hash = hash('sha256', CanonicalJson::encode($payload));
             file_put_contents(
-                $root . '/dictionary-1.5.0.3/manifest.json',
+                $root . '/dictionary-1.5.0.4/manifest.json',
                 json_encode(['manifest_sha256' => $hash, 'payload' => $payload], JSON_THROW_ON_ERROR),
             );
             $catalog = new JmhzSpecPackageCatalog($root, [
@@ -229,8 +229,8 @@ final class JmhzSpecVersionTest extends TestCase
             $this->expectException(\UnexpectedValueException::class);
             $wrong->load(JmhzSpecPackageCatalog::PACKAGE_KEY_2027);
         } finally {
-            @unlink($root . '/dictionary-1.5.0.3/manifest.json');
-            @rmdir($root . '/dictionary-1.5.0.3');
+            @unlink($root . '/dictionary-1.5.0.4/manifest.json');
+            @rmdir($root . '/dictionary-1.5.0.4');
             @rmdir($root);
         }
     }

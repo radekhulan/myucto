@@ -36,7 +36,7 @@ final class PayrollComponentJmhzCreationDefaultsTest extends TestCase
     use IsolatedSupplierTrait;
 
     private const PERIOD = '2026-06-01';
-    private const MIGRATION = '2210_payroll_component_jmhz_catalog_1_4_2_11_package.sql';
+    private const MIGRATION = '2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql';
 
     private ContainerInterface $container;
     private Connection $db;
@@ -196,6 +196,7 @@ final class PayrollComponentJmhzCreationDefaultsTest extends TestCase
         )->execute([$this->supplierId]);
         $bozp = $this->insertComponent('PRIPLATEK_BOZP', 'premium');
         $auto = $this->insertComponent('DOCH_KONTEJNERY', 'other');
+        $bonus = $this->insertComponent('VLASTNI_ODMENA', 'bonus');
         $manual = $this->mappings->put($this->supplierId, $this->componentId('MZDA_MESICNI'), '10330', null, $this->userId);
         $odmena = $this->componentId('ODMENA');
         $this->mappings->put($this->supplierId, $odmena, '10331', null, $this->userId);
@@ -210,6 +211,15 @@ final class PayrollComponentJmhzCreationDefaultsTest extends TestCase
         self::assertSame('10329', $ukol['target_attribute_id'] ?? null);
         self::assertSame('10332', $this->mappings->find($this->supplierId, $bozp)['target_attribute_id'] ?? null);
         self::assertNull($this->mappings->find($this->supplierId, $auto));
+        self::assertNull($this->mappings->find($this->supplierId, $bonus));
+        foreach ([
+            'MZDA_HODINOVA_ZAKLAD' => '10329',
+            'MZDA_DOSAZENA_PRESCAS' => '10329',
+            'DOPLATEK_MINIMALNI_MZDA' => '10329',
+            'NAHRADA_MZDY_VOLNO_ZA_SVATEK' => '10339',
+        ] as $code => $target) {
+            self::assertSame($target, $this->mappings->snapshot($this->supplierId, $this->componentId($code))['target_attribute_id'], $code);
+        }
         // Zařazení vzniklo v balíku, který snímek hlášení opravdu čte.
         self::assertSame('10332', $this->mappings->snapshot($this->supplierId, $bozp)['target_attribute_id']);
 

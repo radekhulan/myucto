@@ -108,7 +108,8 @@ final readonly class JmhzOrdinaryEvidenceService
         $scopes = [];
         foreach ($this->frozenScopes($source) as $scope) {
             $term = $scope['term'];
-            unset($scope['term']);
+            $optionalShifts = $scope['risk_shifts_optional'] ?? false;
+            unset($scope['term'], $scope['risk_shifts_optional']);
             $stored = $confirmed[$scope['employment_id']] ?? null;
             if (is_array($stored)) {
                 try {
@@ -150,6 +151,7 @@ final readonly class JmhzOrdinaryEvidenceService
                 $scopes[] = $scope + [
                     'confirmed' => false,
                     'resolution' => 'automatic_on_preparation',
+                    ...($optionalShifts ? ['risk_shifts_optional' => true] : []),
                     'attention_code' => null,
                     'attention_message' => null,
                 ];
@@ -170,7 +172,7 @@ final readonly class JmhzOrdinaryEvidenceService
      * Pracovní vztahy zmrazené v revizi — rozsah, za který se evidence potvrzuje.
      *
      * @param array<string,mixed> $source
-     * @return list<array{employee_id:int,employment_id:int,employee_name:string,term:array<string,mixed>}>
+     * @return list<array{employee_id:int,employment_id:int,employee_name:string,risk_shifts_optional:bool,term:array<string,mixed>}>
      */
     private function frozenScopes(array $source): array
     {
@@ -209,8 +211,16 @@ final readonly class JmhzOrdinaryEvidenceService
                 if ($employmentId <= 0) {
                     continue;
                 }
+                $values = $entry['time_month']['jmhz_work_summary']['values'] ?? [];
                 $scopes[] = [
                     'employee_id' => $employeeId,
+                    'risk_shifts_optional' => ($term['social_employer_rate_category'] ?? null) === 'risk_employment'
+                        && ($revision['period_start'] ?? '') >= '2027-01-01'
+                        && is_array($values)
+                        && Xml2027\Jmhz2027DocumentContract::riskShiftCountAllowed(
+                            Xml2027\Jmhz2027DocumentContract::RISK_SHIFT_CODE,
+                            JmhzReportedWorkHours::reported($values, true)['worked_millihours'] ?? 0,
+                        ),
                     'employment_id' => $employmentId,
                     'employee_name' => $name,
                     'term' => is_array($term) && !array_is_list($term) ? $term : [],

@@ -53,7 +53,7 @@ final class JmhzScenario1Document2027Test extends TestCase
     /**
      * Dokument 2027 nese klíče kontraktu přímo (žádný vedlejší blok s jinými
      * názvy). Kontrakt pak nenajde nic chybějícího a serializér 2027 ho
-     * sestaví do XML, které projde XSD 1.5.0.3.
+     * sestaví do XML, které projde XSD 1.5.0.4.
      */
     public function testResolved2027DocumentMeetsTheContractAndIsSchemaValid(): void
     {
@@ -82,7 +82,7 @@ final class JmhzScenario1Document2027Test extends TestCase
     }
 
     /**
-     * Datová věta 2027 z resolveru projde kontrolami katalogu 1.5.0.4. Jediné
+     * Datová věta 2027 z resolveru projde kontrolami katalogu 1.5.0.5. Jediné
      * nepropustné nálezy jsou kontroly obce a státu místa výkonu (152, 153,
      * 335): číselníky obcí a států s účinností pro rok 2027 připnuté nejsou
      * (fail-closed), proto hlášení za 2027 zatím nejde zmrazit.
@@ -101,7 +101,7 @@ final class JmhzScenario1Document2027Test extends TestCase
 
         self::assertSame([153 => 'unverifiable'], $this->controlStoppers($abroad));
         self::assertSame(
-            [152 => 'unverifiable', 153 => 'unverifiable', 335 => 'unverifiable'],
+            [152 => 'unverifiable'],
             $this->controlStoppers($domestic),
         );
     }
@@ -233,7 +233,7 @@ final class JmhzScenario1Document2027Test extends TestCase
     }
 
     /**
-     * 10555 je podle slovníku 1.5.0.3 „celé číslo" bez pravidla zaokrouhlení:
+     * 10555 je podle slovníku 1.5.0.4 „celé číslo" bez pravidla zaokrouhlení:
      * haléře nezaokrouhleného příjmu jsou nález vztahu, ne zaokrouhlení.
      * Zaokrouhlení nahoru (§ 6 odst. 18) patří jen samostatnému základu 10307.
      */
@@ -447,10 +447,10 @@ final class JmhzScenario1Document2027Test extends TestCase
     /**
      * Riziková práce: kategorie s odpracovanými hodinami po odečtu
      * náhradního volna (150,5 h − 8 h = 142,5 h), ze kterých serializér
-     * vykáže celé hodiny nahoru. Kategorie 1 (práce kategorie 4) vyžaduje
+     * vykáže celé hodiny nahoru. Kategorie 1 (práce kategorie 4) připouští
      * počet směn 10580 (IN42), který jádro neeviduje.
      */
-    public function testRiskWorkCategoryFourReportsCategoryHoursAndBlocksShifts(): void
+    public function testRiskWorkCategoryFourReportsCategoryHoursWithoutMandatoryShifts(): void
     {
         $payload = $this->completePayload('2027-04-01');
         $employment = &$payload['people'][0]['employments'][0];
@@ -467,7 +467,7 @@ final class JmhzScenario1Document2027Test extends TestCase
 
         $resolution = $this->resolve($payload, '2027-04-01');
 
-        self::assertContains([self::SOURCE_MISSING, 'employment', 101, ['10580']], $this->blockers($resolution));
+        self::assertNotContains([self::SOURCE_MISSING, 'employment', 101, ['10580']], $this->blockers($resolution));
         self::assertSame(
             [
                 'categorization_codes' => ['1'],
@@ -477,7 +477,7 @@ final class JmhzScenario1Document2027Test extends TestCase
         );
     }
 
-    /** Záchranář (kategorie 6) počet směn nevykazuje (kontrola 386). */
+    /** Záchranář (kategorie 6) počet směn nevykazuje. */
     public function testRescueWorkReportsHoursWithoutShiftBlocker(): void
     {
         $payload = $this->completePayload('2027-04-01');
@@ -729,9 +729,8 @@ final class JmhzScenario1Document2027Test extends TestCase
     }
 
     /**
-     * Datový slovník 1.5.0.3 připouští zápor u rozpadu mzdy (10329 až 10343):
-     * ve verzi 2027 se neořezává. Mzda zúčtovaná (10328) zápornost nemá a
-     * dál se vykazuje nulou. Ve verzi 2026 se ořezávají obě.
+     * Datový slovník 1.5.0.4 připouští zápor u rozpadu mzdy (10329 až 10343):
+     * ve verzi 2027 se neořezává. Totéž platí pro celkovou mzdu (10328). Ve verzi 2026 se ořezávají obě.
      */
     public function testNegativeWageBreakdownIsSignedOnlyIn2027(): void
     {
@@ -749,11 +748,11 @@ final class JmhzScenario1Document2027Test extends TestCase
 
         self::assertSame(0, $earnings2026['10328']);
         self::assertSame(0, $earnings2026['10329']);
-        self::assertSame(0, $earnings2027['10328']);
+        self::assertSame(-1000, $earnings2027['10328']);
         self::assertSame(-1000, $earnings2027['10329']);
     }
 
-    /** Ořez 2027 odpovídá přesně atributům bez „zápornost" ve slovníku 1.5.0.3. */
+    /** Ořez 2027 odpovídá přesně atributům bez „zápornost" ve slovníku 1.5.0.4. */
     public function testClamp2027MatchesDictionarySignedness(): void
     {
         $manifest = (new JmhzSpecPackageCatalog(dirname(__DIR__, 4) . '/resources/payroll/jmhz'))->load(
@@ -764,7 +763,7 @@ final class JmhzScenario1Document2027Test extends TestCase
         foreach ($manifest['payload']['dictionary_attributes'] as $attribute) {
             $id = $attribute['attribute_id'];
             if (in_array($id, JmhzScenario1DocumentResolver::NEGATIVE_INCOME_REPORTED_AS_ZERO_2027, true)
-                || in_array($id, ['10329', '10330', '10331', '10337', '10338', '10269'], true)
+                || in_array($id, ['10328', '10329', '10330', '10331', '10337', '10338', '10268', '10269'], true)
             ) {
                 $unsigned[$id] = !str_contains((string) $attribute['data_type_refinement'], 'zápornost');
             }
@@ -773,9 +772,10 @@ final class JmhzScenario1Document2027Test extends TestCase
 
         self::assertSame(
             [
+                '10268' => false,
                 '10269' => false,
                 '10286' => true,
-                '10328' => true,
+                '10328' => false,
                 '10329' => false,
                 '10330' => false,
                 '10331' => false,

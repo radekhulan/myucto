@@ -40,7 +40,7 @@ final class JmhzXsdDownloaderTest extends TestCase
                 'regzeldopl' => ['1.2', '6f0eb190', 2, ['REGZELDOPL25.xsd']],
                 'dzmh' => ['1.1', '1e89ec55', 2, ['DZMH25.xsd']],
                 'orezam-zrezam' => ['1.0', '9a153012', 3, ['OREZAM26.xsd', 'ZREZAM26.xsd']],
-                'jmhz-2027' => ['1.5.0.3', 'e8fe64bb', 15, ['jmhzPodani.xsd']],
+                'jmhz-2027' => ['1.5.0.4', '6d6e1593', 15, ['jmhzPodani.xsd']],
                 'regzec-2027' => ['1.5', '37a69516', 2, ['REGZEC27_1_5.xsd']],
                 'prezec-2027' => ['1.5', 'dc509815', 2, ['PREZEC26_1_5.xsd']],
                 'dzmh-2027' => ['1.5', '7ebe93ea', 2, ['DZMH25_1_5.xsd']],
@@ -65,21 +65,18 @@ final class JmhzXsdDownloaderTest extends TestCase
         self::assertSame('xsd_1_4_3_6/externi_xsd', $raw['jmhz']['xsd_root'] ?? null);
         foreach ([
             'regzec', 'prezec', 'regzeldopl', 'dzmh', 'orezam-zrezam',
-            'jmhz-2027', 'regzec-2027', 'prezec-2027', 'dzmh-2027', 'zrezam-2027',
+            'regzec-2027', 'prezec-2027', 'dzmh-2027', 'zrezam-2027',
         ] as $flatPackage) {
             self::assertIsArray($raw[$flatPackage]);
             self::assertArrayNotHasKey('xsd_root', $raw[$flatPackage]);
         }
-        // Schémata JMHZ 1.5.0.3 leží v archivu uvnitř vnějšího ZIPu, ostatní balíčky ne.
-        self::assertSame('JMHZ_podani_1.5.0.3_xsd.zip', $raw['jmhz-2027']['inner_archive'] ?? null);
-        foreach (array_keys($raw) as $id) {
-            if ($id !== 'jmhz-2027') {
-                self::assertArrayNotHasKey('inner_archive', $raw[$id]);
-            }
+        self::assertSame('externi_xsd', $raw['jmhz-2027']['xsd_root'] ?? null);
+        foreach ($raw as $package) {
+            self::assertArrayNotHasKey('inner_archive', $package);
         }
 
         foreach ($packages as $id => $package) {
-            // Balíčky 2027 mají cílový adresář podle verze schématu (`jmhz-1.5.0.3`),
+            // Balíčky 2027 mají cílový adresář podle verze schématu (`jmhz-1.5.0.4`),
             // ne podle klíče manifestu (`jmhz-2027`), aby žily vedle balíčků 2026.
             self::assertStringEndsWith('-' . $package['version'], $package['target']);
             if (!str_ends_with($id, '-2027')) {
@@ -122,7 +119,7 @@ final class JmhzXsdDownloaderTest extends TestCase
             'regzeldopl-1.2' => 2,
             'dzmh-1.1' => 2,
             'orezam-zrezam-1.0' => 3,
-            'jmhz-1.5.0.3' => 15,
+            'jmhz-1.5.0.4' => 15,
             'regzec-1.5' => 2,
             'prezec-1.5' => 2,
             'dzmh-1.5' => 2,
@@ -240,7 +237,7 @@ final class JmhzXsdDownloaderTest extends TestCase
     }
 
     /**
-     * JMHZ 1.5.0.3 veze schémata ve vnitřním archivu vedle HTML dokumentace.
+     * JMHZ 1.5.0.3 vezl schémata ve vnitřním archivu vedle HTML dokumentace.
      * Vnější archiv je ověřený hashem, schémata se berou z vnitřního a
      * metadata Finderu (`__MACOSX/`, `._*.xsd`) se nepřipínají.
      */
