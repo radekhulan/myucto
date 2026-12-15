@@ -1965,12 +1965,18 @@ final class CrmAggregationService
             }
         }
 
+        // Daňový doklad k přijaté platbě (§ 28) vystavuje jen plátce k datu platby a ne
+        // u zálohy s přenesenou daňovou povinností ({@see \MyInvoice\Service\Invoice\PaymentTaxDocumentCreator}).
+        // Neplátci a identifikované osobě lhůta neběží, úkol by jen strašil.
+        $payerAtPayment = \MyInvoice\Service\Vat\VatStatusService::payerAtExpr('i.supplier_id', 'p.paid_on', '1');
         $stmt = $pdo->prepare(
             "SELECT i.id, MIN(p.paid_on) AS oldest_payment
                FROM invoices i
                JOIN invoice_payments p ON p.invoice_id = i.id AND NOT " . TakenOverPayment::isTaxDeclaredByOriginSql('p') . "
+                                      AND {$payerAtPayment} = 1
               WHERE i.supplier_id = ?
                 AND i.invoice_type = 'proforma'
+                AND COALESCE(i.reverse_charge, 0) = 0
                 AND i.status <> 'cancelled'" . ($manualMode ? '' : ' AND ' . ProformaVatRates::withoutRatesSql('i')) . "
                 AND NOT EXISTS (SELECT 1 FROM invoices ch
                                  WHERE ch.parent_invoice_id = i.id

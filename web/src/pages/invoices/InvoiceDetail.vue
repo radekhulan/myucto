@@ -137,6 +137,11 @@ const listNav = useListNavigation({
 const invoice = ref<Invoice | null>(null)
 const messageActions = useCompanyMessageContextActions('sales_invoice', () => invoice.value?.id,
   { group: () => t('common.action_groups.communication') })
+// Plátcovství firmy k datu dokladu: vystavený doklad nese údaj ze supplier_snapshot,
+// koncept (ještě bez snapshotu) dnešní stav firmy.
+const documentSupplierIsVatPayer = computed(() => (invoice.value?.status !== 'draft'
+  ? invoiceVatStatusFromSnapshot(invoice.value?.supplier_snapshot)?.is_vat_payer
+  : undefined) ?? supplierIsVatPayer.value)
 const showsSimplifiedTaxFlag = computed(() => invoice.value?.invoice_type !== 'invoice'
   || (invoiceVatStatusFromSnapshot(invoice.value.supplier_snapshot)?.is_vat_payer ?? supplierIsVatPayer.value))
 const fetchedTaxDocumentLinks = ref<Pick<Invoice, 'id' | 'parent_invoice_id' | 'advance_tax_documents' | 'can_unlink_tax_document_advance'> | null>(null)
@@ -663,7 +668,7 @@ const partialCreateTaxDoc = ref(false)
 // charge — a jen dokud neexistuje finál (jeho § 37a odpočty jsou zafixované,
 // dodatečný daňový doklad by úplatu zdanil podruhé; backend to taky odmítne).
 const taxDocApplicable = computed(() =>
-  isProforma.value && supplierIsVatPayer.value && !invoice.value?.reverse_charge
+  isProforma.value && documentSupplierIsVatPayer.value && !invoice.value?.reverse_charge
   && !invoice.value?.final_invoice)
 
 // Státy spotřeby OSS řádků dokladu: null = doklad OSS plnění nemá (řádek se nezobrazí),
@@ -1552,10 +1557,14 @@ const canPairFinal = computed(() =>
 // Propojeno se zálohou (proforma) → lze odpojit. Rodič storna/dobropisu (non-proforma) ne.
 const linkedProforma = computed(() =>
   invoice.value?.parent_invoice?.invoice_type === 'proforma' ? invoice.value.parent_invoice : null)
+// Daňový doklad k přijaté platbě (§ 28) vystavuje jen plátce DPH bez přenesené daňové
+// povinnosti a vazba má smysl až u vystaveného dokladu. Neplátci, identifikované osobě
+// ani konceptu se pruh „Záloha nemá navázané daňové doklady" nezobrazuje.
 const canLinkTaxDocumentAdvance = computed(() => {
   const inv = invoice.value
-  return !!inv && auth.canWrite('invoices') && inv.status !== 'cancelled'
-    && (inv.invoice_type === 'proforma' || (inv.invoice_type === 'tax_document' && !inv.parent_invoice_id && inv.status !== 'draft'))
+  return !!inv && auth.canWrite('invoices') && inv.status !== 'cancelled' && inv.status !== 'draft'
+    && documentSupplierIsVatPayer.value && !inv.reverse_charge
+    && (inv.invoice_type === 'proforma' || (inv.invoice_type === 'tax_document' && !inv.parent_invoice_id))
 })
 const canUnlinkTaxDocumentAdvance = computed(() => {
   const latest = fetchedTaxDocumentLinks.value

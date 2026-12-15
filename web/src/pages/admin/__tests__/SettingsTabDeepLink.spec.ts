@@ -151,6 +151,17 @@ describe('Nastavení — adresovatelné záložky', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('volbu dokladu po úhradě zálohy (daňový doklad k platbě) ukáže jen plátci DPH', async () => {
+    let wrapper = await mountSettings('documents')
+    expect(wrapper.find('[data-test="proforma-payment-document"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, is_vat_payer: true, proforma_payment_document: 'always_tax_document' })
+    wrapper = await mountSettings('documents')
+    expect(wrapper.find('[data-test="proforma-payment-document"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('neznámá hodnota spadne zpět na první záložku', async () => {
     expect(activeTabLabel(await mountSettings('neexistuje'))).toBe('settings.tab_company')
   })
