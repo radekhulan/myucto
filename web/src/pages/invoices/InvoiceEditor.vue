@@ -1586,6 +1586,7 @@ function vatRateLabel(r: VatRate): string {
 const selectableVatRates = computed(() => vatRates.value.filter(r => !r.is_reverse_charge))
 const domesticVatRates = computed(() => selectableVatRates.value.filter(r => r.country === 'CZ'))
 const ossAvailable = computed(() => supplierStore.currentSupplier?.oss_enabled === true)
+const showOssItemControls = computed(() => ossAvailable.value || form.value.items.some(item => item.oss_applicable))
 
 function vatRatesForItem(item: InvoiceItem): VatRate[] {
   return item.oss_applicable ? selectableVatRates.value : domesticVatRates.value
@@ -4194,20 +4195,19 @@ const tipDismissed = ref(false)
         </div>
         <!-- Desktop: tabulka -->
         <div class="hidden md:block overflow-x-auto">
-        <table class="w-full text-sm table-sticky-first">
+        <table class="invoice-items-table w-full table-fixed text-sm table-sticky-first"
+          :class="{ 'invoice-items-table-vat': supplierIsVatPayer, 'invoice-items-table-discount': showLineDiscountInput, 'invoice-items-table-oss': showOssItemControls }">
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
             <tr>
-              <th class="px-3 py-2 text-left font-medium w-8"></th>
-              <th class="px-3 py-2 text-left font-medium min-w-48" data-test="item-description-header">{{ t('invoice.items_table.description') }}</th>
-              <th class="px-3 py-2 text-right font-medium w-20">{{ t('invoice.items_table.qty') }}</th>
-              <!-- w-20: do 64 px se select s vlastní šipkou nevejde tak, aby byla
-                   vidět vybraná jednotka. -->
-              <th class="px-3 py-2 text-left font-medium w-20">{{ t('invoice.items_table.unit') }}</th>
-              <th class="px-3 py-2 text-right font-medium min-w-44">{{ unitPriceHeaderLabel }}</th>
-              <th v-if="showLineDiscountInput" class="px-3 py-2 text-right font-medium w-20">{{ t('invoice.line_discount.column') }}</th>
-              <th v-if="supplierIsVatPayer" class="px-3 py-2 text-center font-medium w-24">{{ t('invoice.totals.vat') }}</th>
-              <th class="px-3 py-2 text-right font-medium min-w-44">{{ supplierIsVatPayer ? t('invoice.items_table.total_incl_vat') : nonPayerTotalLabel }}</th>
-              <th class="sticky right-0 bg-neutral-50 px-3 py-2" :class="ossAvailable ? 'w-24' : 'w-12'"></th>
+              <th class="px-2 py-2 w-9"></th>
+              <th class="px-2 py-2 text-left font-medium" data-test="item-description-header">{{ t('invoice.items_table.description') }}</th>
+              <th class="px-2 py-2 text-right font-medium w-22">{{ t('invoice.items_table.qty') }}</th>
+              <th class="px-2 py-2 text-left font-medium w-22">{{ t('invoice.items_table.unit') }}</th>
+              <th class="px-2 py-2 text-right font-medium w-32">{{ unitPriceHeaderLabel }}</th>
+              <th v-if="showLineDiscountInput" class="px-2 py-2 text-right font-medium w-(--invoice-item-discount-width)">{{ t('invoice.line_discount.column') }}</th>
+              <th v-if="supplierIsVatPayer" class="px-2 py-2 text-center font-medium w-(--invoice-item-vat-width)">{{ t('invoice.totals.vat') }}</th>
+              <th class="px-2 py-2 text-right font-medium w-34">{{ supplierIsVatPayer ? t('invoice.items_table.total_incl_vat') : nonPayerTotalLabel }}</th>
+              <th class="sticky right-0 bg-neutral-50 px-2 py-2 w-(--invoice-item-actions-width)"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-200">
@@ -4218,10 +4218,10 @@ const tipDismissed = ref(false)
                 <button type="button" @click="moveUp(i)" :disabled="i === 0" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▲</button>
                 <button type="button" @click="moveDown(i)" :disabled="i === form.items.length - 1" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▼</button>
               </td>
-              <td :colspan="(supplierIsVatPayer ? 6 : 5) + itemExtraCols" class="px-3 py-2">
-                <textarea v-model="item.description" rows="1" data-row-input="inv-text"
+              <td :colspan="(supplierIsVatPayer ? 6 : 5) + itemExtraCols" class="px-2 py-2">
+                <textarea v-model="item.description" rows="2" data-row-input="inv-text"
                   :placeholder="t('invoice.text_row_placeholder')" :title="t('invoice.text_row_hint')" :aria-label="t('invoice.text_row')"
-                  class="w-full min-h-9 px-2 py-1.5 border border-neutral-300 rounded text-sm font-medium bg-surface resize-y" />
+                  class="block w-full min-h-9 max-h-40 px-2 py-1.5 border border-neutral-300 rounded text-sm font-medium bg-surface resize-y [field-sizing:content]" />
               </td>
               <td class="sticky right-0 bg-[color-mix(in_srgb,var(--color-neutral-50)_60%,var(--color-surface))] px-2 py-2 border-l border-neutral-200">
                 <div class="flex items-center justify-end gap-2">
@@ -4232,12 +4232,12 @@ const tipDismissed = ref(false)
                 </div>
               </td>
             </tr>
-            <tr v-else :class="[itemHasBothNegative(item) ? 'bg-danger-50' : '', accountingView ? 'border-b-0!' : '']">
+            <tr v-else class="align-top" :class="[itemHasBothNegative(item) ? 'bg-danger-50' : '', accountingView ? 'border-b-0!' : '']">
               <td class="px-2 py-2 text-center text-xs text-neutral-400">
                 <button type="button" @click="moveUp(i)" :disabled="i === 0" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▲</button>
                 <button type="button" @click="moveDown(i)" :disabled="i === form.items.length - 1" class="block w-5 h-4 hover:text-neutral-700 disabled:opacity-30">▼</button>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-2 py-2">
                 <div class="flex items-start gap-1">
                 <StockDescriptionField
                   class="min-w-0 flex-1"
@@ -4251,7 +4251,8 @@ const tipDismissed = ref(false)
                   :availability-insufficient="rowAvailabilityInsufficient(item)"
                   :placeholder="t('invoice.items_table.description')"
                   multiline
-                  :rows="1"
+                  :rows="2"
+                  auto-grow
                   row-input-marker="inv-item"
                   :no-results-label="t('common.no_results')"
                   :keep-free-text-label="t('common.keep_free_text')"
@@ -4302,7 +4303,7 @@ const tipDismissed = ref(false)
                     class="px-1.5 py-0.5 rounded-full border whitespace-nowrap" :class="stockRowPriceBadge(item)!.cls">{{ stockRowPriceBadge(item)!.label }}</span>
                 </div>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-2 py-2">
                 <DurationInput v-if="isTimeItem(item)" v-model="item.quantity" v-model:duration-minutes="item.duration_minutes" :allow-negative="true"
                   data-row-qty="inv-item" @keydown.enter="onQtyEnter($event, i)" />
                 <input v-else v-model="item.quantity" v-math="quantityMathDecimals(item.unit)" type="text" inputmode="decimal" enterkeyhint="next"
@@ -4312,7 +4313,7 @@ const tipDismissed = ref(false)
                   {{ t('invoice.quantity_decimals_warning', { unit: item.unit, n: unitDecimalsFor(item.unit) }) }}
                 </p>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-2 py-2">
                 <select v-if="rowUnitChoices(item)" :value="item.unit" @change="onStockUnitSelect(item, ($event.target as HTMLSelectElement).value)"
                   class="w-full h-9 px-1 border border-neutral-300 rounded text-sm bg-surface">
                   <option v-for="code in rowUnitChoices(item) ?? []" :key="code" :value="code">{{ unitLabel(code) }}</option>
@@ -4322,7 +4323,7 @@ const tipDismissed = ref(false)
                   <option v-if="item.unit && !units.some(u => u.code === item.unit)" :value="item.unit">{{ unitLabel(item.unit) }}</option>
                 </select>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-2 py-2">
                 <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)"
                   :class="['w-full h-9 px-2 border rounded text-right font-mono text-sm', itemHasBothNegative(item) ? 'border-danger-400' : 'border-neutral-300']" />
                 <p v-if="stockPriceFxKey(item)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600 text-right">
@@ -4332,18 +4333,18 @@ const tipDismissed = ref(false)
                 <p v-if="lineDiscountHint(item)" data-test="line-discount-hint" :title="t('invoice.line_discount.title')"
                   class="mt-1 text-xs text-neutral-500 text-right">{{ lineDiscountHint(item) }}</p>
               </td>
-              <td v-if="showLineDiscountInput" class="px-3 py-2">
+              <td v-if="showLineDiscountInput" class="px-2 py-2">
                 <input :value="lineDiscountFieldValue(item)" @input="onLineDiscountInput(item, $event)" @change="onLineDiscountChange(item, $event)"
                   @blur="onLineDiscountBlur(item)" :disabled="!canDiscountUnitPrice(item.unit_price_without_vat)" type="text" inputmode="decimal"
                   placeholder="0" data-test="line-discount-input" :aria-label="t('invoice.line_discount.column')" :title="t('invoice.line_discount.input_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm disabled:opacity-50" />
               </td>
-              <td v-if="supplierIsVatPayer" class="px-3 py-2">
+              <td v-if="supplierIsVatPayer" class="px-2 py-2">
                 <select v-model.number="item.vat_rate_id" class="w-full h-9 px-1 border border-neutral-300 rounded text-sm bg-surface">
                   <option v-for="r in vatRatesForItem(item)" :key="r.id" :value="r.id">{{ vatRateLabel(r) }}</option>
                 </select>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-2 py-2">
                 <input :value="itemTotal(item)" @change="setItemGross(item, ($event.target as HTMLInputElement).value)"
                   type="text" inputmode="decimal" :title="t('invoice.items_table.gross_edit_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm" />
@@ -4553,7 +4554,7 @@ const tipDismissed = ref(false)
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('invoice.text_row') }}</label>
               <textarea v-model="item.description" rows="2" data-row-input="inv-text"
                 :placeholder="t('invoice.text_row_placeholder')" :title="t('invoice.text_row_hint')"
-                class="w-full px-3 py-2 border border-neutral-300 rounded text-sm font-medium bg-surface resize-y" />
+                class="block w-full min-h-11 max-h-40 px-3 py-2 border border-neutral-300 rounded text-sm font-medium bg-surface resize-y [field-sizing:content]" />
             </div>
             <template v-else>
             <div v-if="docDims.enabled.value && docDims.isItemOpen(item)">
@@ -4575,6 +4576,7 @@ const tipDismissed = ref(false)
                 :placeholder="t('invoice.items_table.description')"
                 multiline
                 :rows="2"
+                auto-grow
                 row-input-marker="inv-item"
                 :no-results-label="t('common.no_results')"
                 :keep-free-text-label="t('common.keep_free_text')"
@@ -5475,3 +5477,25 @@ const tipDismissed = ref(false)
       @close="projectModalOpen = false" />
   </div>
 </template>
+
+<style scoped>
+.invoice-items-table {
+  --invoice-item-discount-width: 0rem;
+  --invoice-item-vat-width: 0rem;
+  --invoice-item-oss-extra-width: 0rem;
+  --invoice-item-actions-width: calc(5rem + var(--invoice-item-oss-extra-width));
+  min-width: calc(46rem + var(--invoice-item-discount-width) + var(--invoice-item-vat-width) + var(--invoice-item-oss-extra-width));
+}
+
+.invoice-items-table-discount {
+  --invoice-item-discount-width: 5rem;
+}
+
+.invoice-items-table-vat {
+  --invoice-item-vat-width: 5.5rem;
+}
+
+.invoice-items-table-oss {
+  --invoice-item-oss-extra-width: 3.75rem;
+}
+</style>

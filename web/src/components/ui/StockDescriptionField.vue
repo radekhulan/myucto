@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<{
   /** true → textarea (resize), false → jednořádkový input. */
   multiline?: boolean
   rows?: number
+  autoGrow?: boolean
   /** Hodnota data-row-input pro fokus posledního řádku (useRowFocus). */
   rowInputMarker?: string
   /** Chybový rámeček. */
@@ -82,11 +83,16 @@ function updateMenuPosition() {
     menuStyle.top = `${Math.round(r.bottom + 4)}px`
   }
 }
-watch(open, (o) => {
+watch(open, (o, _, onCleanup) => {
   if (o) {
     nextTick(updateMenuPosition)
     window.addEventListener('scroll', updateMenuPosition, true)
     window.addEventListener('resize', updateMenuPosition)
+    if (props.autoGrow && control.value && typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateMenuPosition)
+      observer.observe(control.value)
+      onCleanup(() => observer.disconnect())
+    }
   } else {
     window.removeEventListener('scroll', updateMenuPosition, true)
     window.removeEventListener('resize', updateMenuPosition)
@@ -195,6 +201,7 @@ const controlClass = computed(() => [
   'w-full px-2 py-1.5 border rounded text-sm outline-none',
   'focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500',
   props.multiline ? 'resize-y min-h-[36px]' : 'h-9',
+  props.multiline && props.autoGrow ? 'block max-h-40 [field-sizing:content]' : '',
   props.invalid ? 'border-danger-500/60' : 'border-neutral-300',
 ])
 </script>
