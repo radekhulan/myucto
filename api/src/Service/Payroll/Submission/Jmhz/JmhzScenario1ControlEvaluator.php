@@ -1452,6 +1452,19 @@ final class JmhzScenario1ControlEvaluator
                     . ' nebo alespoň jeden kladný.',
             )];
         }
+        // Bez kladného základu ČSSZ žádá všechny tři atributy vyplněné nulou.
+        // Jediný uvedený nulový základ ePortál odmítne (DIS 20162), přestože
+        // chybějící základ jinde čte jako nulu.
+        if ($positive === [] && count($bases) !== 3) {
+            $missing = implode(', ', array_diff(['10023', '10025', '10483'], array_keys($bases)));
+
+            return [JmhzControlVerdict::failed(
+                JmhzAttributeProjection::PART_PVPOJ,
+                null,
+                'Bez kladného vyměřovacího základu zaměstnavatele musí být všechny'
+                    . " tři základy vyplněné nulou; chybí {$missing}.",
+            )];
+        }
 
         return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_PVPOJ)];
     }

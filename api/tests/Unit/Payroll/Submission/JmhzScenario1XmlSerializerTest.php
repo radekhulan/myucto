@@ -1788,6 +1788,20 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
                 . '<form:pojisteniZamestnavatel><form:socialniPojisteni>0</form:socialniPojisteni></form:pojisteniZamestnavatel>',
             $compact,
         );
+        // Kontrola 162 (DIS 20162): bez kladného základu ČSSZ žádá všechny tři
+        // základy zaměstnavatele vyplněné nulou, v pořadí podle XSD PVPOJ.
+        self::assertStringContainsString(
+            '<pvpoj:pojistne>'
+                . '<pvpoj:zakladZamestnavateleA>0</pvpoj:zakladZamestnavateleA>'
+                . '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>'
+                . '<pvpoj:pojistneZamestnavateleB>0</pvpoj:pojistneZamestnavateleB>'
+                . '<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>'
+                . '<pvpoj:pojistneZamestnavateleC>0</pvpoj:pojistneZamestnavateleC>'
+                . '<pvpoj:pojistneZamestnavateleCelkem>0</pvpoj:pojistneZamestnavateleCelkem>',
+            $compact,
+        );
+        self::assertSame([], $this->failedControls($result['xml'], [162]));
     }
 
     public function testNonUuidV7GuidIsRefused(): void
@@ -4321,6 +4335,12 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
             ['revision_input_hash' => str_repeat('d', 64)],
             [
                 'pojistne' => [
+                    'zakladZamestnavateleA' => 0,
+                    'pojistneZamestnavateleA' => 0,
+                    'zakladZamestnavateleB' => 0,
+                    'pojistneZamestnavateleB' => 0,
+                    'zakladZamestnavateleC' => 0,
+                    'pojistneZamestnavateleC' => 0,
                     'pojistneZamestnavateleCelkem' => 0,
                     'pojistneZamestnance' => 0,
                     'pojistneCelkem' => 0,

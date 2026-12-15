@@ -486,6 +486,33 @@ final class JmhzScenario1ControlViolationTest extends TestCase
             '<pvpoj:zakladZamestnavateleA>-1</pvpoj:zakladZamestnavateleA>',
             $minimal,
         ));
+        // ePortál ČSSZ (DIS 20162) odmítl spolek, kde nikdo neměl účast na
+        // pojištění a podání neslo jen blok A s nulou. Bez kladného základu
+        // musí být nulou vyplněné všechny tři základy.
+        $onlyZeroA = str_replace(
+            '<pvpoj:zakladZamestnavateleA>1000</pvpoj:zakladZamestnavateleA>'
+                . '<pvpoj:pojistneZamestnavateleA>248</pvpoj:pojistneZamestnavateleA>',
+            '<pvpoj:zakladZamestnavateleA>0</pvpoj:zakladZamestnavateleA>'
+                . '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>',
+            self::compactPvpoj($minimal),
+        );
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleA>0<', $onlyZeroA);
+        $this->assertFails(162, $onlyZeroA);
+        $this->assertFails(162, str_replace(
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>',
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>',
+            $onlyZeroA,
+        ));
+        $this->assertPasses(162, str_replace(
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>',
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>'
+                . '<pvpoj:pojistneZamestnavateleB>0</pvpoj:pojistneZamestnavateleB>'
+                . '<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>'
+                . '<pvpoj:pojistneZamestnavateleC>0</pvpoj:pojistneZamestnavateleC>',
+            $onlyZeroA,
+        ));
 
         $caregiver = static fn (string $birth): string => str_replace(
             '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
@@ -534,6 +561,11 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         );
         $this->assertPasses(60, $legalFact('2026-08-04'));
         $this->assertFails(60, $legalFact('2026-08-05'));
+    }
+
+    private static function compactPvpoj(string $xml): string
+    {
+        return (string) preg_replace('/>\s+</', '><', $xml);
     }
 
     private static function withHours(string $breakdown): string

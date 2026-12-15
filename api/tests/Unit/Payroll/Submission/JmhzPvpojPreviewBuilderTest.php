@@ -585,6 +585,94 @@ final class JmhzPvpojPreviewBuilderTest extends TestCase
     }
 
     /**
+     * Spolek 11/2026, kde nikdo nemá účast na pojištění (DPP pod limitem).
+     * ePortál ČSSZ odmítl podání s jediným blokem A = 0 kontrolou 162
+     * (DIS 20162): bez kladného základu musí být základy 10023, 10025
+     * a 10483 všechny vyplněné nulou. Platí pro starší revizi bez rozpadu
+     * § 5a i pro revizi s rozpadem, kde je jen nulová běžná kategorie.
+     */
+    public function testEmployerWithoutParticipationReportsAllZeroBlocks(): void
+    {
+        $expected = [
+            'zakladZamestnavateleA' => 0,
+            'pojistneZamestnavateleA' => 0,
+            'zakladZamestnavateleB' => 0,
+            'pojistneZamestnavateleB' => 0,
+            'zakladZamestnavateleC' => 0,
+            'pojistneZamestnavateleC' => 0,
+            'pojistneZamestnavateleCelkem' => 0,
+            'pojistneZamestnance' => 0,
+            'pojistneCelkem' => 0,
+        ];
+
+        $legacy = $this->builder->build(41, $this->nonParticipatingSource(false));
+        self::assertSame($expected, $legacy->pvpoj['pojistne']);
+        self::assertSame(0, $legacy->pvpoj['pojistneUhrada']);
+
+        $categorized = $this->builder->build(41, $this->nonParticipatingSource(true));
+        self::assertSame($expected, $categorized->pvpoj['pojistne']);
+    }
+
+    /**
+     * @return SourceFixture
+     */
+    private function nonParticipatingSource(bool $withCategories): array
+    {
+        $source = $this->source();
+        $frozen = $this->frozenPerson(12, [120]);
+        $input = $source['statutory_result']['input_snapshot'];
+        $input['people'] = [$frozen];
+        $source['revision']['input_snapshot_json'] = CanonicalJson::encode($input);
+        $source['revision']['input_snapshot_hash'] = $this->hash($input);
+        $source['statutory_result']['input_snapshot'] = $input;
+        $source['statutory_result']['input_snapshot_hash'] = $this->hash($input);
+        $source['statutory_result']['people'] = [
+            $this->person(
+                $frozen,
+                12,
+                [
+                    $this->relationship(
+                        $frozen['employments'][0],
+                        120,
+                        0,
+                        false,
+                        'does_not_participate',
+                    ),
+                ],
+                0,
+                0,
+                0,
+                0,
+            ),
+        ];
+        $root = $source['statutory_result']['result_snapshot'];
+        foreach ([
+            'participating_assessment_base_minor_units',
+            'capped_assessment_base_minor_units',
+            'employee_contribution_minor_units',
+            'employer_contribution_before_discount_minor_units',
+            'part_time_discount_assessment_base_minor_units',
+            'part_time_discount_minor_units',
+            'employer_contribution_minor_units',
+        ] as $field) {
+            $root[$field] = 0;
+        }
+        if ($withCategories) {
+            $root['employer_categories'] = [[
+                'category' => 'ordinary',
+                'paragraph5a_letter' => 'a',
+                'assessment_base_minor_units' => 0,
+                'contribution_minor_units' => 0,
+            ]];
+        }
+        $source['statutory_result']['result_snapshot'] = $root;
+        $source['statutory_result']['result_snapshot_hash'] = $this->hash($root);
+        unset($source['social_liabilities']);
+
+        return $source;
+    }
+
+    /**
      * @return SourceFixture
      */
     private function source(): array
