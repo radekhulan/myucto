@@ -1151,7 +1151,7 @@ final class MoneyS3Importer
                     $writable = array_filter($ctx->periods, fn (int $year): bool => $ctx->yearWritable($year), ARRAY_FILTER_USE_KEY);
                     (new NonprofitActivityDefault($this->db))->assign($ctx->supplierId, array_column($writable, 'id'), $seedDate,
                         $ctx->userId > 0 ? $ctx->userId : null, 'money_s3_import', $ctx->protocol, DimensionImporter::STEP,
-                        'činnost z Money S3 nepřebírá');
+                        'činnost z Money S3 nepřebírá', $ctx->nonprofitLines);
                 }
             },
             DocumentLinker::STEP_PAYMENTS => fn () => $this->linker->matchPayments($ctx),

@@ -126,8 +126,8 @@ final class CodebookImporter
     }
 
     /**
-     * Partner dokladu podle IČO, jinak podle názvu, jinak se založí z údajů na dokladu
-     * (Money drží na dokladu kopii adresy, partner v adresáři chybět může).
+     * Partner dokladu podle IČO, DIČ, u partnera bez IČO podle názvu, jinak se založí z údajů
+     * na dokladu (Money drží na dokladu kopii adresy, partner v adresáři chybět může).
      *
      * @param array{name:string,ico:string,dic:string,street:string,city:string,zip:string,country?:string} $snapshot
      */
@@ -143,13 +143,13 @@ final class CodebookImporter
         if ($mapped !== null) {
             return $mapped;
         }
-        if ($ico === '') {
-            // Název se na rozdíl od Pohody a PREMIER nezkracuje na délku sloupce (190).
-            $found = $this->identity->clientByName($ctx->supplierId, $name);
-            if ($found !== null) {
-                $this->map->put($ctx->supplierId, MoneyS3ImportRepository::KIND_CLIENT, $key, $found, $ctx->runId);
-                return $found;
-            }
+        // Zahraniční partner z EU IČO nemá: kontakt se stejným DIČ (bez konfliktního IČO).
+        // Název se na rozdíl od Pohody a PREMIER nezkracuje na délku sloupce (190).
+        $found = $this->identity->clientByVatId($ctx->supplierId, $snapshot['dic'], $ico, $name)
+            ?? ($ico === '' ? $this->identity->clientByName($ctx->supplierId, $name) : null);
+        if ($found !== null) {
+            $this->map->put($ctx->supplierId, MoneyS3ImportRepository::KIND_CLIENT, $key, $found, $ctx->runId);
+            return $found;
         }
         $clientId = $this->insertClient($ctx, $snapshot + ['email' => '', 'phone' => '', 'note' => 'Převzato z Money S3 (podle dokladu)'], $this->defaults($ctx->supplierId));
         $this->map->put($ctx->supplierId, MoneyS3ImportRepository::KIND_CLIENT, $key, $clientId, $ctx->runId);

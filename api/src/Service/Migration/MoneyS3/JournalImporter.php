@@ -10,6 +10,7 @@ use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\MoneyS3ImportRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\AccountingRoleProfile;
+use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\Closing\OpeningTakeoverComparison;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\FiscalCalendar;
@@ -302,6 +303,7 @@ final class JournalImporter
         if ($closingRows > 0) {
             $p->info(self::STEP, 'year_end_closing_skipped', "Rok {$year}: uzávěrkové zápisy z Money ({$closingRows} řádků) se nepřebírají, rok uzavře průvodce uzávěrkou MyÚčta.", ['year' => $year]);
         }
+        $activity = $this->systemActivity($ctx, $period['starts_on']);
 
         // Klíč zápisu v mapě je `rok|skupina` - stačí zápisy tohoto roku.
         $existing = $this->map->all($ctx->supplierId, MoneyS3ImportRepository::KIND_JOURNAL_ENTRY, $year . '|');
@@ -433,6 +435,9 @@ final class JournalImporter
                 continue;
             }
             PostingService::assertBalanced($lines);
+            if ($activity !== null) {
+                $lines = self::withActivity($ctx, $lines, $activity);
+            }
 
             $entryDate = $isOpening ? $period['starts_on'] : (string) ($first['Datum'] ?? '');
             $documentDate = $isOpening ? null : (((string) ($first['DatPlnDPH'] ?? '')) ?: null);
@@ -491,6 +496,7 @@ final class JournalImporter
 
             $stats['entries']++;
             $stats['lines'] += count($lines);
+            $ctx->nonprofitLines += count(array_filter($lines, static fn (array $l): bool => isset($l['dimensions'])));
             foreach ($lines as $l) {
                 $stats[$l['side']] += (float) $l['amount'];
             }
@@ -769,6 +775,47 @@ final class JournalImporter
             $lines = $this->openingForeign($ctx, $lines, $fxAccounts, $periodStart);
         }
         return [$lines, $skipped, $swapped, $texts];
+    }
+
+    /**
+     * Činnost firmy 504, která systémovou Činnost už má (přechod na 504 v nastavení, dřívější
+     * převod): deník ji u nákladů a výnosů vyžaduje hned při zápisu, hlavní činnost v závěru
+     * převodu ({@see \MyInvoice\Service\Migration\Shared\NonprofitActivityDefault}) by
+     * přišla pozdě. Stejně jako převod z POHODY. Firma bez systémové Činnosti zůstává beze
+     * změny: Činnost založí až závěr převodu.
+     *
+     * @return array{id:int|string,values:array<string,int|string>}|null
+     */
+    private function systemActivity(ImportContext $ctx, string $date): ?array
+    {
+        if (!$ctx->nonprofit()) {
+            return null;
+        }
+        $known = $this->db->pdo()->prepare("SELECT 1 FROM dimension_types WHERE supplier_id = ? AND system_key = 'activity'");
+        $known->execute([$ctx->supplierId]);
+        if ($known->fetchColumn() === false) {
+            return null;
+        }
+        return (new SystemDimensionCatalog($this->db))->ensureForFramework($ctx->supplierId, $date, $ctx->userId > 0 ? $ctx->userId : null)['activity'] ?? null;
+    }
+
+    /**
+     * Řádkům nákladů a výnosů (účty 5 a 6) hlavní činnost ({@see systemActivity()}).
+     *
+     * @param list<array<string,mixed>> $lines
+     * @param array{id:int|string,values:array<string,int|string>} $activity
+     * @return list<array<string,mixed>>
+     */
+    private static function withActivity(ImportContext $ctx, array $lines, array $activity): array
+    {
+        $codes = array_flip($ctx->accountIds);
+        foreach ($lines as &$line) {
+            if (preg_match('/^[56]/', (string) ($codes[(int) $line['account_id']] ?? '')) === 1) {
+                $line['dimensions'] = [(int) $activity['id'] => (int) $activity['values']['main']];
+            }
+        }
+        unset($line);
+        return $lines;
     }
 
     /**

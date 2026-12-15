@@ -17,8 +17,9 @@ use PDO;
  *     s vodicí nulou a jednou bez ní,
  *   - DIČ jen tehdy, když má tvar DIČ (kód státu a aspoň jedna číslice); do pole DIČ se
  *     v cizích programech dostane i značka skupiny DPH nebo rejstříkové číslo,
- *   - existující kontakt se páruje podle IČO (nejstarší nearchivovaný kontakt), partner
- *     bez IČO podle přesného názvu,
+ *   - existující kontakt se páruje podle IČO (nejstarší nearchivovaný kontakt), bez shody
+ *     IČO podle DIČ ({@see clientByVatId()}: zahraniční partner z EU IČO nemá), partner bez
+ *     IČO nakonec podle přesného názvu,
  *   - klíč mapy převodu u partnera z dokladu: `ico:…`, jinak `name:` + název malými.
  *
  * Kontakt se nikdy nepřepisuje, jen se doplní prázdné údaje ({@see fillMissing()}).
@@ -26,6 +27,9 @@ use PDO;
 final class PartnerIdentityMatcher
 {
     private const VAT_ID_SHAPE = '/^[A-Z]{2}(?=[0-9A-Z]*\d)[0-9A-Z]{2,13}$/';
+
+    /** DIČ české skupiny DPH: sdílí ho všichni členové skupiny, subjekt podle něj nepoznáme. */
+    private const CZ_VAT_GROUP = '/^CZ699\d{6}$/';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -104,6 +108,50 @@ final class PartnerIdentityMatcher
     }
 
     /**
+     * Nejstarší nearchivovaný kontakt firmy s tímto DIČ (porovnání bez mezer a interpunkce,
+     * bez rozdílu velikosti písmen). Páruje se, až když nesedí IČO: zahraniční partner z EU
+     * IČO nemá a cizí program ho u dokladu i karty vede jen s DIČ. Vede-li DIČ víc kontaktů
+     * (přejmenovaná firma, dvě karty téhož partnera), přednost má kontakt s přesně tímto
+     * názvem, jako by se párovalo podle názvu.
+     *
+     * Kontakt s jiným IČO, než nese partner, se nepáruje. Partner bez IČO se nepáruje, když
+     * DIČ vedou kontakty s různými IČO - DIČ pak nerozliší, o koho jde. DIČ české skupiny
+     * DPH (CZ699…) sdílí všichni členové skupiny, podle něj se nepáruje nikdy.
+     */
+    public function clientByVatId(int $supplierId, string $dic, string $ico = '', string $name = ''): ?int
+    {
+        $dic = self::vatId($dic);
+        if ($dic === '' || preg_match(self::CZ_VAT_GROUP, $dic) === 1) {
+            return null;
+        }
+        $ico = self::ico($ico);
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, ic, company_name = ? AS same_name FROM clients
+              WHERE supplier_id = ? AND dic IS NOT NULL AND dic <> '' AND archived_at IS NULL
+                AND UPPER(REGEXP_REPLACE(dic, '[^0-9A-Za-z]', '')) = ?
+           ORDER BY id"
+        );
+        $stmt->execute([$name, $supplierId, $dic]);
+        $found = null;
+        $sameName = null;
+        $icos = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rowIco = self::ico((string) ($row['ic'] ?? ''));
+            if ($ico !== '' && $rowIco !== '' && $rowIco !== $ico) {
+                continue;
+            }
+            $found ??= (int) $row['id'];
+            if ($name !== '' && (int) $row['same_name'] === 1) {
+                $sameName ??= (int) $row['id'];
+            }
+            if ($rowIco !== '') {
+                $icos[$rowIco] = true;
+            }
+        }
+        return count($icos) > 1 ? null : ($sameName ?? $found);
+    }
+
+    /**
      * Druhý záznam téhož partnera (stejné IČO): kontakt už existuje, doplní se jen údaje,
      * které na něm chybějí (DIČ, adresa, e-mail, telefon). Nic se nepřepisuje.
      *
@@ -113,6 +161,9 @@ final class PartnerIdentityMatcher
     {
         $dic = self::vatId($s['dic']);
         $zip = str_replace(' ', '', $s['zip']);
+        // „Má DIČ → plátce" platí jen pro české DIČ: zahraniční partner s DIČ z EU plátcem
+        // DPH v ČR není (issue #94).
+        $czVatPayer = str_starts_with($dic, 'CZ');
         $this->db->pdo()->prepare(
             "UPDATE clients SET
                 dic = COALESCE(NULLIF(dic, ''), ?),
@@ -125,7 +176,7 @@ final class PartnerIdentityMatcher
               WHERE id = ? AND supplier_id = ?"
         )->execute([
             $dic !== '' ? mb_substr($dic, 0, 20) : null,
-            $dic !== '' ? $dic : null,
+            $czVatPayer ? $dic : null,
             $s['street'] !== '' ? mb_substr($s['street'], 0, 190) : null,
             $s['city'] !== '' ? mb_substr($s['city'], 0, 120) : null,
             $zip !== '' ? mb_substr($zip, 0, 10) : null,

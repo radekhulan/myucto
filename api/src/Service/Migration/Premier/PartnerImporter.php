@@ -85,8 +85,8 @@ final class PartnerImporter
     }
 
     /**
-     * Partner dokladu: podle vazby na adresář (ID nebo číslo partnera), IČO, názvu, jinak
-     * se založí z údajů na dokladu.
+     * Partner dokladu: podle vazby na adresář (ID nebo číslo partnera), IČO, DIČ, u partnera
+     * bez IČO podle názvu, jinak se založí z údajů na dokladu.
      *
      * @param array{premier_id:string,premier_no:string,name:string,ico:string,dic:string,street:string,city:string,zip:string,country:string} $s
      */
@@ -108,12 +108,12 @@ final class PartnerImporter
         if ($mapped !== null) {
             return $mapped;
         }
-        if ($s['ico'] === '') {
-            $found = $this->identity->clientByName($ctx->supplierId, mb_substr($name, 0, 190));
-            if ($found !== null) {
-                $this->map->put($ctx->supplierId, PremierImportRepository::KIND_CLIENT_MATCH, $key, $found, $ctx->runId);
-                return $found;
-            }
+        // Zahraniční partner z EU IČO nemá: kontakt se stejným DIČ (bez konfliktního IČO).
+        $found = $this->identity->clientByVatId($ctx->supplierId, $s['dic'], $s['ico'], mb_substr($name, 0, 190))
+            ?? ($s['ico'] === '' ? $this->identity->clientByName($ctx->supplierId, mb_substr($name, 0, 190)) : null);
+        if ($found !== null) {
+            $this->map->put($ctx->supplierId, PremierImportRepository::KIND_CLIENT_MATCH, $key, $found, $ctx->runId);
+            return $found;
         }
         $clientId = $this->insertClient($ctx, $s + ['name' => $name, 'email' => '', 'phone' => '', 'note' => 'Převzato z PREMIER (podle dokladu)']);
         $this->map->put($ctx->supplierId, PremierImportRepository::KIND_CLIENT, $key, $clientId, $ctx->runId);

@@ -184,6 +184,11 @@ archivovaných** zahrne i archivované karty, aby šla sloučit i duplicita, kte
 jste dřív jen archivovali. Se zaškrtnutým **Zobrazit archivované** v seznamu
 počítá archivované karty i žlutý pruh.
 
+Při uložení nové nebo upravené karty formulář upozorní, existuje-li už karta se
+stejným IČO nebo DIČ. Upozorní i na archivovanou kartu a výslovně ji jako
+archivovanou označí. Uložení to neblokuje, místo nové karty ale můžete obnovit
+archivovanou.
+
 Sloučení skupiny:
 
 1. V okně **Duplicitní karty dodavatele** klikněte u skupiny na **Sloučit**.

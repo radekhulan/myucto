@@ -410,6 +410,30 @@ final class AbraAccountingImporterTest extends TestCase
         self::assertSame(0, $this->countRows('journal_entries'));
     }
 
+    /** IČO bez vodicí nuly a DIČ s mezerou na existující kartě: převod kartu spáruje, druhou nezaloží. */
+    public function testExistingClientWithDifferentlyFormattedIdentityIsReused(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO clients (supplier_id, company_name, ic, dic, street, city, zip, country_id, currency_default_id)
+            SELECT id, ?, ?, ?, ?, ?, ?, country_id, default_currency_id FROM supplier WHERE id = ?')
+            ->execute(['Synthetic partner (karta)', '1234567', 'CZ 01234567', 'Testovací 1', 'Vzorov', '10000', $this->supplier]);
+        $existing = (int) $pdo->lastInsertId();
+        $snapshot = $this->snapshot();
+        $snapshot['faktura-vydana'][0] += ['ic' => '01234567', 'dic' => 'CZ01234567'];
+
+        $report = $this->transfer($snapshot);
+
+        self::assertFalse($report['blocked'], json_encode($report));
+        self::assertSame(1, $this->countRows('clients'));
+        self::assertSame($existing, (int) $pdo->query("SELECT client_id FROM invoices WHERE supplier_id = {$this->supplier}")->fetchColumn());
+
+        $pdo->prepare('UPDATE clients SET ic = NULL WHERE id = ?')->execute([$existing]);
+        $snapshot['faktura-vydana'][0]['firma'] = ['id' => '8', 'evidencePath' => 'adresar/8'];
+        $snapshot['faktura-vydana'][0]['ic'] = '';
+        self::assertFalse($this->transfer($snapshot)['blocked']);
+        self::assertSame(1, $this->countRows('clients'), 'bez IČO se karta páruje podle DIČ v kanonickém tvaru');
+    }
+
     public function testDocumentSnapshotKeepsHistoricalPartnerName(): void
     {
         $source = $this->snapshot();

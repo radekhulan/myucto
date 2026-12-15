@@ -112,13 +112,62 @@ final class SharedPartnerIdentityMatcherTest extends TestCase
             'main_email' => 'c@example.invalid', 'phone' => '+420 000 000 001'], $row);
     }
 
-    private function client(string $name, ?string $ico, bool $archived = false, string $street = 'Stará 2', string $phone = ''): int
+    public function testVatIdMatchNormalizesStoredValueAndSkipsConflictingIco(): void
+    {
+        $this->client('Archivovaný zahraniční', null, archived: true, dic: 'DE123456789');
+        $foreign = $this->client('Synthetic Supplier GmbH', null, dic: 'de 123 456 789');
+        $withIco = $this->client('Syntetický plátce', '45274649', dic: 'CZ45274649');
+
+        self::assertSame($foreign, $this->matcher->clientByVatId($this->supplierId, 'DE123456789'));
+        self::assertSame($foreign, $this->matcher->clientByVatId($this->supplierId, 'de-123456789', '01234567'), 'kontakt bez IČO konfliktní není');
+        self::assertSame($withIco, $this->matcher->clientByVatId($this->supplierId, 'CZ45274649'));
+        self::assertSame($withIco, $this->matcher->clientByVatId($this->supplierId, 'CZ45274649', '45274649'));
+        self::assertNull($this->matcher->clientByVatId($this->supplierId, 'CZ45274649', '01234567'), 'jiné IČO = jiný subjekt');
+        self::assertNull($this->matcher->clientByVatId($this->supplierId, 'AT987654321'));
+        self::assertNull($this->matcher->clientByVatId($this->supplierId, ''));
+        self::assertNull($this->matcher->clientByVatId($this->supplierId, 'SKUPINOVE_DPH'));
+    }
+
+    public function testVatIdMatchRefusesAmbiguousAndVatGroupIds(): void
+    {
+        $this->client('Člen skupiny A', '01234567', dic: 'CZ699000017');
+        self::assertNull($this->matcher->clientByVatId($this->supplierId, 'CZ699000017'), 'DIČ skupiny DPH subjekt neurčí');
+
+        $this->client('Syntetický partner E', '45274649', dic: 'SK2020000004');
+        $this->client('Syntetický partner F', '25596641', dic: 'SK2020000004');
+        self::assertNull($this->matcher->clientByVatId($this->supplierId, 'SK2020000004'), 'DIČ vedou kontakty s různými IČO');
+        self::assertNotNull($this->matcher->clientByVatId($this->supplierId, 'SK2020000004', '25596641'));
+    }
+
+    public function testVatIdSharedByRenamedCardsPrefersSameName(): void
+    {
+        $old = $this->client('Synthetic Alt GmbH', null, dic: 'AT U12345678');
+        $renamed = $this->client('Synthetic Neu GmbH', null, dic: 'ATU12345678');
+
+        self::assertSame($renamed, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678', '', 'synthetic neu gmbh'));
+        self::assertSame($old, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678', '', 'Synthetic Alt GmbH'));
+        self::assertSame($old, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678', '', 'Jiný název'), 'bez shody názvu nejstarší kontakt');
+        self::assertSame($old, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678'));
+    }
+
+    public function testFillMissingForeignVatIdKeepsVatPayerFlag(): void
+    {
+        $id = $this->client('Synthetic Supplier GmbH', null, vatPayer: false);
+        $this->matcher->fillMissing($this->supplierId, $id, [
+            'dic' => 'DE123456789', 'street' => '', 'city' => '', 'zip' => '', 'email' => '', 'phone' => '',
+        ]);
+
+        $row = $this->db->pdo()->query("SELECT dic, is_vat_payer FROM clients WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC);
+        self::assertSame(['dic' => 'DE123456789', 'is_vat_payer' => 0], ['dic' => $row['dic'], 'is_vat_payer' => (int) $row['is_vat_payer']]);
+    }
+
+    private function client(string $name, ?string $ico, bool $archived = false, string $street = 'Stará 2', string $phone = '', ?string $dic = null, bool $vatPayer = true): int
     {
         $pdo = $this->db->pdo();
         $pdo->prepare(
-            'INSERT INTO clients (supplier_id, company_name, ic, street, city, zip, country_id, currency_default_id, phone, archived_at)
-             SELECT ?, ?, ?, ?, "Brno", "-", country_id, default_currency_id, ?, ? FROM supplier WHERE id = ?'
-        )->execute([$this->supplierId, $name, $ico, $street, $phone !== '' ? $phone : null, $archived ? '2020-01-01 00:00:00' : null, $this->supplierId]);
+            'INSERT INTO clients (supplier_id, company_name, ic, dic, is_vat_payer, street, city, zip, country_id, currency_default_id, phone, archived_at)
+             SELECT ?, ?, ?, ?, ?, ?, "Brno", "-", country_id, default_currency_id, ?, ? FROM supplier WHERE id = ?'
+        )->execute([$this->supplierId, $name, $ico, $dic, $vatPayer ? 1 : 0, $street, $phone !== '' ? $phone : null, $archived ? '2020-01-01 00:00:00' : null, $this->supplierId]);
         return (int) $pdo->lastInsertId();
     }
 }

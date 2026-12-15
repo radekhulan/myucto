@@ -60050,13 +60050,14 @@ components:
           description: "Jen v odpovědi POST/PUT — non-blocking varování (např. ic_checksum_invalid, dic_format_invalid, dic_ic_mismatch — audit 2026-07), uložení neblokují."
         _duplicate_candidates:
           type: array
-          description: "Jen v odpovědi POST/PUT, jen když existuje — jiná karta tenanta se stejným IČO/DIČ po normalizaci (FR 2, vendor bugreport 2026-08-06). Non-blocking, uložení neblokuje."
+          description: "Jen v odpovědi POST/PUT, jen když existuje — jiná karta tenanta (i archivovaná) se stejným IČO/DIČ po normalizaci (FR 2, vendor bugreport 2026-08-06). Non-blocking, uložení neblokuje."
           items:
             type: object
             properties:
               id: { type: integer, format: int64 }
               company_name: { type: string }
               match_field: { type: string, enum: [ic, dic] }
+              archived: { type: boolean, description: "Nalezená karta je archivovaná" }
 
     ClientMergeReference:
       type: object

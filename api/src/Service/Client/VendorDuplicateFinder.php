@@ -57,8 +57,10 @@ final class VendorDuplicateFinder
      * `$ic`/`$dic` — pro guard při zakládání/editaci jedné konkrétní karty.
      * `$excludeClientId` vyřadí samotnou editovanou kartu ze srovnání.
      *
-     * @param list<array{id:int, company_name:string, ic:?string, dic:?string}> $clients
-     * @return list<array{id:int, company_name:string, match_field:'ic'|'dic'}>
+     * Řádky s příznakem `archived` ho propíší do výsledku (archivovaná karta).
+     *
+     * @param list<array{id:int, company_name:string, ic:?string, dic:?string, archived?:bool}> $clients
+     * @return list<array{id:int, company_name:string, match_field:'ic'|'dic', archived:bool}>
      */
     public static function findMatches(array $clients, ?string $ic, ?string $dic, ?int $excludeClientId = null): array
     {
@@ -82,7 +84,12 @@ final class VendorDuplicateFinder
                 $matchField = 'dic';
             }
             if ($matchField !== null) {
-                $out[] = ['id' => (int) $client['id'], 'company_name' => (string) $client['company_name'], 'match_field' => $matchField];
+                $out[] = [
+                    'id' => (int) $client['id'],
+                    'company_name' => (string) $client['company_name'],
+                    'match_field' => $matchField,
+                    'archived' => (bool) ($client['archived'] ?? false),
+                ];
             }
         }
 

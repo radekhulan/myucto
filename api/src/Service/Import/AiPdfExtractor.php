@@ -406,6 +406,10 @@ final class AiPdfExtractor
             if ($yearCheck['warning'] !== null) {
                 $this->repo->appendExtractionWarning($invoiceId, $supplierId, $yearCheck['warning']);
             }
+            // Karta dodavatele nalezená podle DIČ bez IČO, nebo s IČO doplněným z dokladu.
+            foreach ($resolved['warnings'] ?? [] as $vendorWarning) {
+                $this->repo->appendExtractionWarning($invoiceId, $supplierId, $vendorWarning);
+            }
             // Attach PDF — uložit do archive a updatnout pdf_path/hash/size na faktuře
             $this->attachPdf($invoiceId, $supplierId, $pdfBytes, $originalFilename, $pdfIdentityHash);
             $this->tagImportBatch($invoiceId, $supplierId, $importBatchId);

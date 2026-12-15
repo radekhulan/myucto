@@ -9,6 +9,7 @@ use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Repository\MoneyS3ImportRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Migration\MoneyS3\ImportOptions;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
@@ -69,6 +70,21 @@ final class MoneyS3NonprofitImportTest extends MoneyS3ImportTestCase
         $expense = $accounts->findByCode($supplier, '518.100');
         self::assertSame('non_deductible', $accounts->findById($supplier, $expense['id'])['tax_deductibility']);
         self::assertArrayNotHasKey('non_deductible_accounts', $messages);
+    }
+
+    public function testImportsIntoFirmWithSystemActivityAlreadySetUp(): void
+    {
+        $supplier = $this->supplier504();
+        // Činnost založená předem (přechod na 504 v nastavení, dřívější převod): deník ji
+        // u nákladů a výnosů vyžaduje hned při zápisu, ne až v závěru převodu.
+        $catalog = new SystemDimensionCatalog($this->db);
+        self::assertNotNull($catalog->ensureForFramework($supplier, '2024-01-01', $this->userId)['activity'] ?? null);
+        $this->useFixture(SyntheticAgenda::filesNonprofit());
+        $protocol = $this->import($supplier);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        $activity = $this->activityRows($supplier);
+        self::assertSame(array_fill(0, 5, 'main'), array_column($activity, 'code'));
+        self::assertSame(5, $this->messages($protocol)['nonprofit_activity_default']['context']['lines']);
     }
 
     public function testRefusesNonprofitAgendaInFramework500BeforeWrites(): void

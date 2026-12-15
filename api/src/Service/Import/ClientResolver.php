@@ -101,7 +101,7 @@ final class ClientResolver
      * Dual-role firma OK.
      *
      * @param array<string,?string> $parsedVendor
-     * @return array{id:int, created:bool, role_added:bool, is_vat_payer:?bool}
+     * @return array{id:int, created:bool, role_added:bool, is_vat_payer:?bool, warnings:list<string>}
      */
     public function resolveVendor(array $parsedVendor, int $supplierId): array
     {
@@ -133,12 +133,16 @@ final class ClientResolver
             $parsedVendor['vat_dic'] ?? null,
         );
 
-        return ['id' => $r['id'], 'created' => $r['created'], 'role_added' => $roleAdded, 'is_vat_payer' => $vat['is_vat_payer']];
+        // Nesoulad karty s dokladem (karta nalezená podle DIČ bez IČO, IČO nedoplněné) i IČO
+        // doplněné na kartu z dokladu patří k dokladu: volající je připíše do varování.
+        $warnings = [...($r['warnings'] ?? []), ...($r['notices'] ?? [])];
+
+        return ['id' => $r['id'], 'created' => $r['created'], 'role_added' => $roleAdded, 'is_vat_payer' => $vat['is_vat_payer'], 'warnings' => $warnings];
     }
 
     /**
      * @param array<string,?string> $parsed
-     * @return array{id:int, created:bool, registry_verified?:bool}
+     * @return array{id:int, created:bool, registry_verified?:bool, warnings?:list<string>, notices?:list<string>, matched_by?:string}
      */
     private function resolveAny(array $parsed, int $supplierId, bool $isCustomer, bool $isVendor, bool $strict = false, ?string $pairingKey = null): array
     {
@@ -229,9 +233,17 @@ final class ClientResolver
             $stmt->execute([$supplierId, ...$dicCandidates, ...$dicCandidates, $companyName]);
             $existing = $stmt->fetch(\PDO::FETCH_ASSOC);
             if ($existing !== false && (!$strict || self::identityConflicts($parsed, $existing) === [])) {
+                $notices = [];
                 if ($withoutIc) {
                     $filled = $this->fillIcFromDocument((int) $existing['id'], $ic, (string) ($existing['dic'] ?? ''));
-                    if (!$filled) {
+                    if ($filled) {
+                        $notices[] = sprintf(
+                            'Na kartu #%d („%s"), nalezenou podle DIČ, jsme z dokladu doplnili IČO %s.',
+                            (int) $existing['id'],
+                            (string) $existing['company_name'],
+                            $ic,
+                        );
+                    } else {
                         $warnings[] = sprintf(
                             'Karta #%d („%s") nalezená podle DIČ nemá IČO. Doklad uvádí IČO %s, které jsme na kartu '
                                 . 'nedoplnili, protože neodpovídá DIČ karty. Ověřte IČO a případně ho na kartě doplňte.',
@@ -242,7 +254,8 @@ final class ClientResolver
                     }
                 }
                 return ['id' => (int) $existing['id'], 'created' => false]
-                    + ($strict || $warnings !== [] ? ['warnings' => $warnings] : []);
+                    + ($strict || $warnings !== [] ? ['warnings' => $warnings] : [])
+                    + ($notices !== [] ? ['notices' => $notices] : []);
             }
         }
 

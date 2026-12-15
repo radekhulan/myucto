@@ -119,6 +119,23 @@ final class ClientDuplicatesRepositoryTest extends TestCase
         );
     }
 
+    public function testFindDuplicateCandidates_reportsArchivedCardWithFlagButNotMergedCard(): void
+    {
+        $archivedId = $this->clients->create(['company_name' => 'Firma F', 'dic' => 'CZ 87654321', 'street' => 'X', 'city' => 'Y', 'zip' => '11000'], $this->supplierId);
+        $targetId = $this->clients->create(['company_name' => 'Firma G', 'ic' => '99999999', 'street' => 'X', 'city' => 'Y', 'zip' => '11000'], $this->supplierId);
+        $mergedId = $this->clients->create(['company_name' => 'Firma F (stará)', 'dic' => 'CZ87654321', 'street' => 'X', 'city' => 'Y', 'zip' => '11000'], $this->supplierId);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE clients SET archived_at = NOW() WHERE id IN (?, ?)')->execute([$archivedId, $mergedId]);
+        $pdo->prepare('UPDATE clients SET merged_into_client_id = ?, merged_at = NOW() WHERE id = ?')->execute([$targetId, $mergedId]);
+
+        $matches = $this->clients->findDuplicateCandidates($this->supplierId, null, 'CZ87654321');
+
+        self::assertCount(1, $matches);
+        self::assertSame($archivedId, $matches[0]['id']);
+        self::assertSame('dic', $matches[0]['match_field']);
+        self::assertTrue($matches[0]['archived']);
+    }
+
     public function testFindDuplicateCandidates_noIcOrDicReturnsEmptyWithoutQuery(): void
     {
         self::assertSame([], $this->clients->findDuplicateCandidates($this->supplierId, null, null));
