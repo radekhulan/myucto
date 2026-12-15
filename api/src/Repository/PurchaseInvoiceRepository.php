@@ -3147,7 +3147,8 @@ final class PurchaseInvoiceRepository
         // MIMO předmět daně, nikdy se nesamovyměřuje ani u zahraničního „dodavatele".
         bool $publicAuthorityFee = false,
         // Je TENANT plátcem DPH k datu dokladu? Neplátce ani identifikovaná osoba nemůže
-        // být v tuzemském § 92a → kód '5' se jim nepřiřazuje (zahraniční samovyměření ano).
+        // být v tuzemském § 92a ani odpočítat tuzemskou daň → mimo zahraniční
+        // samovyměření dostanou kód „mimo".
         bool $tenantIsVatPayer = true,
         // Povaha plnění řádku: true = zboží, false = služba, null = nepoznáno.
         ?bool $isGoods = null,
@@ -3184,18 +3185,28 @@ final class PurchaseInvoiceRepository
         // (ř. 5), 3. země → 24 (ř. 12). Neznámá povaha padá na službu stejně jako u 0 %;
         // dřív EU + 21 % dostalo vždy '23' a služba z EU skončila na ř. 3 (issue #150).
         // Tuzemský § 92a ('5') se zahraničním dodavatelem uplatnit nelze.
-        if ($isForeign && $reverseCharge && $r >= $std) {
+        // Snížená sazba (5–15 %) se samovyměřuje stejně (ř. 4/6/8/13): dřív propadla na
+        // tuzemské '41', tedy odpočet bez daně na výstupu, a evidence DPH bez kódu by
+        // ji přitom zařadila jako službu ze zahraničí.
+        if ($isForeign && $reverseCharge && ($r >= $std || ($r >= 5 && $r <= 15))) {
             if ($isGoods === true) {
                 return $isEu ? '23' : '25';
             }
             return $isEu ? '24e' : '24';
         }
-        // CZ tuzemsko (nebo zahraniční vendor s CZ DPH, vzácné). Tuzemský § 92a jen pro
-        // plátce — neplátci/identifikované osobě kód '5' nepřiřadíme (viz $tenantIsVatPayer).
-        if ($reverseCharge && $tenantIsVatPayer && $r >= $std) return '5';
+        // Neplátce ani identifikovaná osoba tuzemskou daň neodpočítá a tuzemský § 92a
+        // pro ně neplatí: mimo zahraniční samovyměření výše jde každý řádek mimo přiznání
+        // i KH. Kód 40/41 by v dokladu i předkontaci předstíral odpočet (a 343), který
+        // evidence DPH stejně zahodí; řádek bez kódu by u dokladu s příznakem
+        // reverse_charge evidence zařadila jako tuzemské samovyměření.
+        if (!$tenantIsVatPayer) {
+            return \MyInvoice\Service\Migration\Shared\VatReturnLineClassifier::PURCHASE_OUTSIDE_SCOPE_CODE;
+        }
+        // CZ tuzemsko (nebo zahraniční vendor s CZ DPH, vzácné). Tuzemský § 92a jen pro plátce.
+        if ($reverseCharge && $r >= $std) return '5';
         // Tuzemský § 92a doklad se vystavuje BEZ vyčíslené daně (sazba 0 %) — dřív takový
         // doklad propadl na null a do přiznání (ř.10 + KH B.1) se vůbec nedostal.
-        if ($reverseCharge && $tenantIsVatPayer && $r === 0)   return '5';
+        if ($reverseCharge && $r === 0)   return '5';
         if ($r >= $std)                   return '40';
         // Snížené sazby 5–15 % (12 aktuální, 10/15 historické). Pásmo 16 až <std
         // záměrně nemapujeme (např. německá 19 % není česká DPH → user vybere ručně).

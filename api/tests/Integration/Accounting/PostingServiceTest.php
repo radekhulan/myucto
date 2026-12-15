@@ -1720,6 +1720,36 @@ final class PostingServiceTest extends TestCase
         self::assertEqualsWithDelta(1871.87, $byAccount['321']['credit'], 0.001);
     }
 
+    /**
+     * Identifikovaná osoba a služba z EU (§ 108): daň přizná na výstupu (343 D), nárok na
+     * odpočet ř. 43 ale nemá. Uložené `full` dřív vyrobilo 343 MD, které se se 343 D vyrušilo,
+     * a samovyměřená daň chyběla v nákladu i na 343 jako závazek vůči FÚ.
+     */
+    public function testIdentifiedPersonReverseChargePostsSelfAssessedVatIntoExpense(): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO supplier_vat_status_history (supplier_id, effective_from, is_vat_payer, is_identified)
+             VALUES (?, ?, 0, 1)'
+        )->execute([$this->supplierId, self::YEAR . '-01-01']);
+        $purchaseId = $this->rcPurchaseWithDeduction('PF-2099-IORC', 'full', 100.00);
+        $deId = (int) $this->db->pdo()->query("SELECT id FROM countries WHERE iso2 = 'DE' LIMIT 1")->fetchColumn();
+        $this->db->pdo()->prepare(
+            'UPDATE clients c JOIN purchase_invoices pi ON pi.vendor_id = c.id SET c.country_id = ?, c.dic = "DE123456789" WHERE pi.id = ?'
+        )->execute([$deId, $purchaseId]);
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoices SET vat_classification_code = '24e' WHERE id = ?"
+        )->execute([$purchaseId]);
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoice_items SET vat_classification_code = '24e' WHERE purchase_invoice_id = ?"
+        )->execute([$purchaseId]);
+
+        $byAccount = $this->postedPurchaseByAccount($purchaseId);
+        self::assertArrayNotHasKey('343.100', $byAccount, 'Identifikovaná osoba nemá odpočet, 343 MD nesmí vzniknout.');
+        self::assertEqualsWithDelta(210.00, $byAccount['343.200']['credit'], 0.001, 'Samovyměřená daň na výstupu.');
+        self::assertEqualsWithDelta(1210.00, $byAccount['518']['debit'], 0.001, 'Samovyměřená daň je nákladem.');
+        self::assertEqualsWithDelta(1000.00, $byAccount['321']['credit'], 0.001);
+    }
+
     public function testPurchaseInvoiceVatDeductionProportionalSplitsNonDeductibleVatIntoExpense(): void
     {
         // Regrese (audit B1): §75 poměrný odpočet dřív bral zkrácené base+vat z

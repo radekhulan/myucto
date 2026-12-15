@@ -117,15 +117,54 @@ final class DefaultClassificationCodeTest extends TestCase
             $rate, true, 'CZ', 21.0, false, tenantIsVatPayer: false
         );
 
-        // 21 % propadne na tuzemské '40' — do přiznání neplátce stejně nevstoupí
-        // (VatLedgerService filtruje podle plátcovství k DUZP), jen se nevyrobí ř.10/KH B.1.
-        $this->assertSame('40', $f(21.0), 'neplátce → běžné tuzemské plnění, ne § 92a');
-        $this->assertNull($f(0.0), 'nulová sazba u neplátce → bez klasifikace');
+        // Neplátce tuzemskou daň neodpočítá → „mimo" (žádný ř. 10/KH B.1, žádné 40 s odpočtem).
+        // Řádek bez kódu by evidence u dokladu s reverse_charge zařadila jako samovyměření.
+        $this->assertSame('mimo', $f(21.0), 'neplátce → mimo přiznání, ne § 92a');
+        $this->assertSame('mimo', $f(0.0), 'nulová sazba u neplátce → mimo přiznání');
         // Zahraniční samovyměření (§ 108) se identifikované osoby naopak TÝKÁ.
         $this->assertSame(
             '24e',
             PurchaseInvoiceRepository::defaultClassificationCode(0.0, true, 'DE', 21.0, false, tenantIsVatPayer: false),
             'identifikovaná osoba přijímající službu z EU samovyměřuje dál'
         );
+    }
+
+    public function testNonPayerDomesticPurchaseIsOutsideReturn(): void
+    {
+        // Identifikovaná osoba / neplátce: tuzemský přijatý doklad s DPH dodavatele je
+        // „bez nároku" a mimo přiznání. Kód 40/41 by v dokladu i předkontaci předstíral odpočet.
+        $f = fn (float $rate, ?string $iso = 'CZ', bool $rc = false) => PurchaseInvoiceRepository::defaultClassificationCode(
+            $rate, $rc, $iso, 21.0, false, tenantIsVatPayer: false
+        );
+
+        $this->assertSame('mimo', $f(21.0), 'tuzemská základní sazba');
+        $this->assertSame('mimo', $f(12.0), 'tuzemská snížená sazba');
+        $this->assertSame('mimo', $f(19.0, 'DE'), 'cizí sazba bez samovyměření');
+        $this->assertSame('24e', $f(0.0, 'IE'), 'služba z EU se samovyměřuje dál (ř. 5)');
+        $this->assertSame('24', $f(21.0, 'US', true), 'služba ze 3. země s přenesením (ř. 12)');
+        $this->assertSame('23', PurchaseInvoiceRepository::defaultClassificationCode(
+            21.0, true, 'DE', 21.0, false, tenantIsVatPayer: false, isGoods: true
+        ), 'pořízení zboží z EU (ř. 3)');
+        $this->assertNull(PurchaseInvoiceRepository::defaultClassificationCode(
+            0.0, false, 'CZ', 21.0, true, tenantIsVatPayer: false
+        ), 'poplatek orgánu veřejné moci zůstává bez kódu');
+        // Plátce beze změny.
+        $this->assertSame('40', PurchaseInvoiceRepository::defaultClassificationCode(21.0, false, 'CZ'));
+    }
+
+    public function testForeignReverseChargeReducedRateSelfAssesses(): void
+    {
+        // Zahraniční plnění s přenesením a sníženou sazbou se samovyměřuje (ř. 4/6/13),
+        // dřív dostalo tuzemské '41' = odpočet bez daně na výstupu.
+        $f = fn (string $iso, ?bool $goods, bool $payer = true) => PurchaseInvoiceRepository::defaultClassificationCode(
+            12.0, true, $iso, 21.0, false, $payer, $goods
+        );
+
+        $this->assertSame('24e', $f('DE', null));
+        $this->assertSame('23', $f('DE', true));
+        $this->assertSame('24', $f('US', false));
+        $this->assertSame('25', $f('US', true));
+        $this->assertSame('24e', $f('DE', null, false), 'identifikovaná osoba také');
+        $this->assertNull(PurchaseInvoiceRepository::defaultClassificationCode(19.0, true, 'DE'), 'cizí sazba se nemapuje');
     }
 }
