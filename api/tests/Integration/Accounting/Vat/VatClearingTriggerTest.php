@@ -207,6 +207,26 @@ final class VatClearingTriggerTest extends TestCase
         self::assertSame('B', $status['run']['submission_variant']);
     }
 
+    /**
+     * Firma, která dnes už plátcem není, zúčtuje přiznání za období svého plátcovství:
+     * rozhoduje stav v období, ne dnešní stav.
+     */
+    public function testFormerPayerStillClearsPeriodOfRegistration(): void
+    {
+        $pdo = $this->db->pdo();
+        $this->setVatPayerAt($pdo, $this->supplierId, '1900-01-01', true);
+        $this->setVatPayerAt($pdo, $this->supplierId, self::YEAR . '-06-01', false);
+        self::assertSame(0, (int) $pdo->query('SELECT is_vat_payer FROM supplier WHERE id = ' . $this->supplierId)->fetchColumn());
+
+        $this->bookOutputVat(4000.00, self::YEAR . '-03-10', 910051);
+        $submissionId = $this->makeSubmission(3);
+        $this->archiver->markSubmitted($submissionId, $this->supplierId, self::YEAR . '-04-20 09:00:00', 'REF-F', null);
+
+        $status = $this->clearing->status($this->supplierId, self::YEAR, 3);
+        self::assertNotNull($status['entry_id'], 'Přiznání za období plátcovství zúčtování založí.');
+        self::assertEqualsWithDelta(4000.00, $status['posted']['output_vat'], 0.001);
+    }
+
     /** Kontrolní hlášení daň nestanovuje — zúčtování nespouští. */
     public function testControlStatementDoesNotTriggerClearing(): void
     {

@@ -142,6 +142,27 @@ final class VatStatusService
     }
 
     /**
+     * Byla firma kdykoli během intervalu plátcem NEBO identifikovanou osobou? Obojí podává
+     * přiznání DPH a účtuje daň na 343, takže obojí zakládá zúčtování DPH za období.
+     */
+    public static function registeredDuring(\PDO $pdo, int $supplierId, string $from, string $to): bool
+    {
+        $atStart = self::flagsAt($pdo, $supplierId, $from);
+        if ($atStart['is_vat_payer'] || $atStart['is_identified']) {
+            return true;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT 1 FROM supplier_vat_status_history
+              WHERE supplier_id = ? AND effective_from > ? AND effective_from <= ?
+                AND (is_vat_payer = 1 OR is_identified = 1)
+              LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $from, $to]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
      * Korelovaný SQL výraz "plátce k datu" pro použití uvnitř větších dotazů.
      *
      * Všechny tři argumenty jsou SQL fragmenty vkládané doslova — volající ručí,

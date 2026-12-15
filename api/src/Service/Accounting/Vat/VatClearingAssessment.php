@@ -101,7 +101,7 @@ final class VatClearingAssessment
             $lockException = true;
         }
 
-        $applicable = $this->clearing->isCandidate($supplierId)
+        $applicable = $this->clearing->isCandidate($supplierId, (string) $status['period_start'], (string) $status['period_end'])
             && $status['freshness'] !== VatClearingService::FRESHNESS_NOT_APPLICABLE;
         $foreign = $applicable ? $this->foreignClearings($supplierId, $status, $settlementAccount) : [];
 

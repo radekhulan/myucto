@@ -16,6 +16,7 @@ use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Report\Vat343Turnover;
+use MyInvoice\Service\Vat\VatStatusService;
 use PDO;
 
 /**
@@ -266,8 +267,19 @@ final class VatClearingService
      * {@see candidateSupplierIds()} — cesta „přepočet při podání přiznání" se ptá
      * na jednu firmu, ne na seznam.
      */
-    public function isCandidate(int $supplierId): bool
+    public function isCandidate(int $supplierId, ?string $from = null, ?string $to = null): bool
     {
+        if ($from !== null && $to !== null) {
+            // Za konkrétní období rozhoduje plátcovství (nebo identifikace) v tom období,
+            // ne dnešní stav: firma po zrušení registrace zúčtovává i dřívější období.
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT 1 FROM supplier WHERE id = ? AND accounting_mode = 'double_entry'"
+            );
+            $stmt->execute([$supplierId]);
+
+            return $stmt->fetchColumn() !== false
+                && VatStatusService::registeredDuring($this->db->pdo(), $supplierId, $from, $to);
+        }
         $stmt = $this->db->pdo()->prepare(
             "SELECT 1 FROM supplier
               WHERE id = ? AND accounting_mode = 'double_entry'
@@ -284,7 +296,7 @@ final class VatClearingService
      *
      * @return 'monthly'|'quarterly'
      */
-    public function vatPeriodFor(int $supplierId): string
+    public function vatPeriodFor(int $supplierId, ?string $at = null): string
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT vat_period, is_vat_payer, is_identified FROM supplier WHERE id = ?'
@@ -294,7 +306,11 @@ final class VatClearingService
         if ($row === false) {
             return 'monthly';
         }
-        if ((bool) ($row['is_identified'] ?? false) && !(bool) ($row['is_vat_payer'] ?? false)) {
+        // Identifikovaná osoba k datu období (ne dnes) podává měsíčně.
+        $flags = $at !== null
+            ? VatStatusService::flagsAt($this->db->pdo(), $supplierId, $at)
+            : ['is_vat_payer' => (bool) ($row['is_vat_payer'] ?? false), 'is_identified' => (bool) ($row['is_identified'] ?? false)];
+        if ($flags['is_identified'] && !$flags['is_vat_payer']) {
             return 'monthly';
         }
         $period = (string) ($row['vat_period'] ?? 'monthly');
@@ -321,7 +337,8 @@ final class VatClearingService
      */
     public function preview(int $supplierId, int $year, int $month, ?string $periodType = null): array
     {
-        $periodType = self::normalizePeriodType($periodType) ?? $this->vatPeriodFor($supplierId);
+        $periodType = self::normalizePeriodType($periodType)
+            ?? $this->vatPeriodFor($supplierId, sprintf('%04d-%02d-01', $year, max(1, min(12, $month))));
         [$start, $end] = self::periodBounds($year, $month, $periodType);
         $sourceId = self::sourceIdFor($year, $month, $periodType);
 
