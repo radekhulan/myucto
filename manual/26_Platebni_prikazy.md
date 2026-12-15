@@ -365,7 +365,8 @@ se nenabízejí.
   položky.
 - **Účet příjemce** je účet protistrany z položky, **variabilní symbol** číslice z jejího
   VS a zpráva pro příjemce číslo dokladu, název a pořadí splátky. Ručně se nic nezadává,
-  účet nebo VS opravíte v detailu položky.
+  účet nebo VS opravíte v detailu položky tlačítkem **Upravit** u příslušného pole, i u potvrzené
+  nebo zaúčtované položky a bez přeúčtování.
 - Závazek **bez účtu protistrany** je v tabulce, ale vybrat nejde (**Chybí účet
   protistrany**). Účet doplníte v detailu položky a stránku obnovíte.
 

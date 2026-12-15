@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   unallocate: vi.fn(),
   noWrite: [] as string[],
   updateCounterpartyAccount: vi.fn(),
+  updateVariableSymbol: vi.fn(),
   updateText: vi.fn(),
   updateAccrual: vi.fn(),
   removePosted: vi.fn(),
@@ -38,7 +39,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/api/otherItems', () => ({
   otherItemsApi: { get: m.get, allocations: m.allocations, paymentCandidates: m.paymentCandidates,
     allocate: m.allocate, matchBankTransaction: m.matchBankTransaction, unallocate: m.unallocate,
-    updateCounterpartyAccount: m.updateCounterpartyAccount, updateText: m.updateText, updateAccrual: m.updateAccrual, removePosted: m.removePosted, post: m.post, list: m.list, remove: m.remove },
+    updateCounterpartyAccount: m.updateCounterpartyAccount, updateVariableSymbol: m.updateVariableSymbol, updateText: m.updateText, updateAccrual: m.updateAccrual, removePosted: m.removePosted, post: m.post, list: m.list, remove: m.remove },
 }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.listAccounts, accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) } }))
 vi.mock('@/composables/useWindowRefresh', async (importOriginal) => {
@@ -309,6 +310,27 @@ describe('OtherItemDetail', () => {
     expect(wrapper.get('[data-test="counterparty-account"]').text()).toBe('1000000005 / 0100')
   })
 
+  it('upraví variabilní symbol potvrzeného dokladu bez přeúčtování', async () => {
+    m.updateVariableSymbol.mockResolvedValue({
+      id: 9, side: 'payable', kind: 'loan', title: 'Syntetický úvěr', partner_name: null, issued_on: '2099-01-01',
+      due_on: '2099-03-10', currency: 'CZK', amount: 3000, paid_amount: 1000, remaining_amount: 2000, status: 'confirmed',
+      variable_symbol: '2099888', counterparty_account: '1000000005', counterparty_bank_code: '0100',
+    })
+    const wrapper = shallowMount(OtherItemDetail)
+    await flushPromises()
+
+    await wrapper.get('[data-test="variable-symbol-edit"]').trigger('click')
+    const input = wrapper.get('[data-test="variable-symbol-form"] input')
+    await input.setValue(' 2099888 ')
+    await wrapper.get('[data-test="variable-symbol-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(m.updateVariableSymbol).toHaveBeenCalledWith(9, '2099888')
+    expect(m.post).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="variable-symbol-form"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="variable-symbol"]').text()).toBe('2099888')
+  })
+
   it('koncept účet protistrany samostatně neupravuje', async () => {
     m.get.mockResolvedValue({ id: 9, side: 'payable', kind: 'loan', title: 'Koncept', partner_name: null,
       issued_on: '2099-01-01', due_on: '2099-03-10', currency: 'CZK', amount: 3000, paid_amount: 0, remaining_amount: 3000,
@@ -316,6 +338,7 @@ describe('OtherItemDetail', () => {
     const wrapper = shallowMount(OtherItemDetail)
     await flushPromises()
     expect(wrapper.find('[data-test="counterparty-edit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="variable-symbol-edit"]').exists()).toBe(false)
   })
 
   it('zápočet nabídne v liště a u úhrad rozliší storno vlastního zápočtu a odebrání přiřazeného zápisu', async () => {

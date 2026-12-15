@@ -648,6 +648,8 @@
     "counterparty_account_invalid": "Enter the counterparty account as prefix-number/bank code or IBAN.",
     "counterparty_saved": "Counterparty account saved.",
     "counterparty_edit_hint": "The counterparty account is used only to match payments, it does not change the posting.",
+    "variable_symbol_saved": "Variable symbol saved.",
+    "variable_symbol_edit_hint": "The variable symbol is used to match payments and in payment orders, it does not change the posting.",
     "match_reason": {
       "variable_symbol": "Reference",
       "counterparty_account": "Counterparty account",

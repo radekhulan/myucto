@@ -417,6 +417,8 @@ export const otherItemsApi = {
   /** Účet protistrany potvrzeného či zaúčtovaného dokladu (`číslo/kód` nebo IBAN, prázdné = smazat). */
   updateCounterpartyAccount: (id: number, counterpartyAccount: string | null) =>
     api.put<OtherItem>(`/accounting/other-items/${id}/counterparty-account`, { counterparty_account: counterpartyAccount }).then(r => r.data),
+  updateVariableSymbol: (id: number, variableSymbol: string | null) =>
+    api.put<OtherItem>(`/accounting/other-items/${id}/variable-symbol`, { variable_symbol: variableSymbol }).then(r => r.data),
   remove: (id: number) => api.delete(`/accounting/other-items/${id}`).then(r => r.data),
   /** Poznámka vystaveného dokladu (popisný údaj mimo účetnictví). */
   updateText: (id: number, note: string | null) =>

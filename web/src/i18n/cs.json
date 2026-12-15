@@ -648,6 +648,8 @@
     "counterparty_account_invalid": "Zadejte účet protistrany ve tvaru předčíslí-číslo/kód banky nebo IBAN.",
     "counterparty_saved": "Účet protistrany uložen.",
     "counterparty_edit_hint": "Účet protistrany slouží jen k párování úhrad, zaúčtování dokladu nemění.",
+    "variable_symbol_saved": "Variabilní symbol uložen.",
+    "variable_symbol_edit_hint": "Variabilní symbol slouží k párování úhrad a do platebního příkazu, zaúčtování dokladu nemění.",
     "match_reason": {
       "variable_symbol": "VS",
       "counterparty_account": "Účet protistrany",

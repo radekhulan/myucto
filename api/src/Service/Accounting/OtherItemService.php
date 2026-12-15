@@ -280,6 +280,47 @@ final class OtherItemService
     }
 
     /**
+     * Variabilní symbol potvrzeného či zaúčtovaného dokladu. Slouží k párování úhrad a do
+     * platebního příkazu, částky ani účty zápisu nemění, takže jde změnit bez přeúčtování.
+     * Popis už zaúčtovaného zápisu ze šablony se zástupným znakem {variable_symbol} zůstává,
+     * dokud se doklad nepřeúčtuje.
+     *
+     * @return array{item: array<string,mixed>, before: ?string, after: ?string}
+     */
+    public function updateVariableSymbol(int $supplierId, int $id, array $input): array
+    {
+        $pdo = $this->db->pdo();
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) $pdo->beginTransaction();
+        try {
+            $existing = $this->items->find($supplierId, $id, true)
+                ?? throw new OtherItemException('not_found', 'Doklad nebyl nalezen.', 404);
+            if (!in_array($existing['status'], ['confirmed', 'posted'], true)) {
+                throw new OtherItemException('variable_symbol_not_editable',
+                    'Variabilní symbol lze takto změnit jen u potvrzeného nebo zaúčtovaného dokladu.', 409);
+            }
+            $raw = $input['variable_symbol'] ?? null;
+            if ($raw !== null && !is_scalar($raw)) {
+                throw new OtherItemException('invalid_variable_symbol', 'Variabilní symbol smí obsahovat jen číslice.');
+            }
+            $vs = trim((string) $raw);
+            if ($vs !== '' && !preg_match('/^[0-9]{1,20}$/', $vs)) {
+                throw new OtherItemException('invalid_variable_symbol', 'Variabilní symbol smí obsahovat jen číslice.');
+            }
+            $after = $vs === '' ? null : $vs;
+            $before = isset($existing['variable_symbol']) && $existing['variable_symbol'] !== '' ? (string) $existing['variable_symbol'] : null;
+            $pdo->prepare('UPDATE other_items SET variable_symbol = ?, row_version = row_version + 1
+                WHERE id = ? AND supplier_id = ? AND deleted_at IS NULL')
+                ->execute([$after, $id, $supplierId]);
+            if ($ownTx) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        return ['item' => $this->get($supplierId, $id), 'before' => $before, 'after' => $after];
+    }
+
+    /**
      * Částečná úprava: chybějící klíč = uložená hodnota, explicitní null/'' = smazat.
      * Rozpad protiúčtů (2+ řádky) bez klíče posting_lines zůstává, ledaže tělo posílá
      * jiný neprázdný protiúčet — to je přepnutí na jednu kontaci. Jediný uložený
