@@ -9,6 +9,7 @@ use MyInvoice\Repository\Section74bCorrectionRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Report\VatLedgerService;
+use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 
 /**
@@ -453,7 +454,8 @@ final class Section74bService
 
     /**
      * Kandidáti §74b: tuzemská přijatá zdanitelná plnění s uplatnitelným odpočtem, jejichž
-     * splatnost je do konce období. Reverse-charge (samovyměření) a stornované vyloučeny.
+     * splatnost je do konce období. Reverse-charge (samovyměření), stornované a doklady
+     * z doby, kdy firma k DUZP nebyla plátcem (odpočet neuplatnila), vyloučeny.
      *
      * @return list<array<string,mixed>>
      */
@@ -462,6 +464,11 @@ final class Section74bService
         // Zápočty posuzujeme k rozhodnému dni stejným pravidlem jako v saldokontu.
         $offsetPaid = PurchaseSettledExpr::offsetSettledAsOf('pi');
         $vendorDic = VatLedgerService::purchaseCounterpartyDicExpr($this->db, 'pi', 'c');
+        $payerAtTaxDate = VatStatusService::payerAtExpr(
+            'pi.supplier_id',
+            'COALESCE(pi.tax_date, pi.issue_date)',
+            '(SELECT s.is_vat_payer FROM supplier s WHERE s.id = pi.supplier_id)',
+        );
         $sql =
             "SELECT pi.id, pi.vendor_id, pi.tax_date, pi.issue_date, pi.due_date,
                     pi.total_vat, pi.total_with_vat, pi.advance_paid_amount,
@@ -508,6 +515,8 @@ final class Section74bService
                 AND pi.reverse_charge = 0
                 AND pi.total_vat > 0
                 AND pi.due_date <= ?
+                -- Odpočet vznikl jen u dokladu z doby plátcovství (k DUZP), jinak není co korigovat.
+                AND {$payerAtTaxDate} = 1
            ORDER BY pi.due_date, pi.id";
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute([...array_fill(0, 5, $periodEnd), $supplierId, $supplierId, $periodEnd]);
