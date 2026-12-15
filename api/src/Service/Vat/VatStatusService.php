@@ -63,6 +63,22 @@ final class VatStatusService
         return (bool) $stmt->fetchColumn();
     }
 
+    /** Strojový kód odmítnutí dokladu s DPH u firmy, která k jeho datu není plátcem. */
+    public const NOT_PAYER_AT_DATE = 'not_vat_payer_at_date';
+
+    /**
+     * Jednotná hláška odmítnutí dokladu s DPH u neplátce (i identifikované osoby) k datu
+     * dokladu. Sdílí ji vystavení faktury i pokladna, `$hint` radí konkrétní nápravu.
+     */
+    public static function notPayerAtDateMessage(string $date, string $hint): string
+    {
+        return sprintf(
+            'Firma není k rozhodnému datu dokladu (%s) plátcem DPH — doklad s DPH nelze vystavit. %s',
+            date('j. n. Y', (int) strtotime($date)),
+            $hint,
+        );
+    }
+
     /** Stav obou flagů (plátce + identifikovaná osoba) k danému datu. @return array{is_vat_payer:bool,is_identified:bool} */
     public function statusAt(int $supplierId, string $date): array
     {

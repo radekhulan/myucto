@@ -1800,6 +1800,20 @@ final class CashDocumentService
             if (!in_array($purpose, ['sale', 'purchase'], true)) {
                 throw new CashException('vat_purpose_not_allowed', 'Daňový režim je povolen jen pro prodej a nákup.');
             }
+            // Daňový režim (odpočet/odvod přes 343) má jen plátce k datu plnění. Neplátce
+            // i identifikovaná osoba vedou hotovostní nákup i tržbu v celé částce bez DPH.
+            $vatDate = (string) (($doc['tax_date'] ?? null) ?: $doc['issue_date']);
+            if (!$this->vatStatus->isVatPayerAt($supplierId, $vatDate)) {
+                throw new CashException(
+                    VatStatusService::NOT_PAYER_AT_DATE,
+                    VatStatusService::notPayerAtDateMessage(
+                        $vatDate,
+                        'Přepněte doklad na režim bez DPH, nebo opravte datum zdanitelného plnění.',
+                    ),
+                    422,
+                    ['date' => $vatDate],
+                );
+            }
             $this->validateVatLines($doc, $vatLines);
             // Nad prahem KH spadá doklad do B.2, kam patří evidenční číslo
             // dodavatele, ne interní číslo VPD. Přesně 10 000 Kč je ještě B.3.

@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\Cash\CashRulePresets;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\CashDocumentPdfRenderer;
+use MyInvoice\Service\Vat\VatStatusService;
 use Psr\Http\Message\ResponseInterface as Response;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\DocumentList\DocumentListQuery;
@@ -26,6 +27,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   POST   /api/accounting/cash-documents             — nový doklad (default post:true)
  *   GET    /api/accounting/cash-documents/unpaid      — našeptávač nezaplacených FV/PF
  *   GET    /api/accounting/cash-documents/rule-presets— nabídka kontací pro purpose=other
+ *   GET    /api/accounting/cash-documents/vat-status — plátcovství firmy k datu dokladu
  *   GET    /api/accounting/cash-documents/{id}        — detail
  *   PUT    /api/accounting/cash-documents/{id}        — úprava draftu
  *   DELETE /api/accounting/cash-documents/{id}        — smazání draftu
@@ -51,6 +53,7 @@ final class CashDocumentAction
         private readonly \MyInvoice\Service\Logbook\CashFuelingService $cashFuelings,
         private readonly \MyInvoice\Service\Document\AttachmentCheck\AttachmentCheckService $attachmentChecks,
         private readonly DimensionService $dimensions,
+        private readonly VatStatusService $vatStatus,
     ) {}
 
     /**
@@ -78,6 +81,26 @@ final class CashDocumentAction
             $docType = null;
         }
         return Json::ok($response, ['items' => $this->rulePresets->listForOther($supplierId, $docType)]);
+    }
+
+    /**
+     * GET /api/accounting/cash-documents/vat-status?date=YYYY-MM-DD
+     * Plátcovství firmy k datu dokladu: editor podle něj nabídne daňový režim jen plátci.
+     */
+    public function vatStatus(Request $request, Response $response): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        $date = (string) ($request->getQueryParams()['date'] ?? '');
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
+            return Json::error($response, 'validation', 'Parametr date musí být datum ve tvaru YYYY-MM-DD.', 422);
+        }
+        $status = $this->vatStatus->statusAt($supplierId, $date);
+        return Json::ok($response, [
+            'date'          => $date,
+            'is_vat_payer'  => $status['is_vat_payer'],
+            'is_identified' => $status['is_identified'],
+        ]);
     }
 
     public function list(Request $request, Response $response): Response

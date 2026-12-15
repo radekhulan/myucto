@@ -27,6 +27,7 @@ const m = vi.hoisted(() => ({
   docUpload: vi.fn(),
   docAddLink: vi.fn(),
   docRemove: vi.fn(),
+  vatStatusAt: vi.fn(),
 }))
 
 vi.mock('@/api/cash', () => ({
@@ -38,6 +39,7 @@ vi.mock('@/api/cash', () => ({
     updateDocument: m.updateDocument,
     postDocument: m.postDocument,
     searchUnpaid: m.searchUnpaid,
+    vatStatusAt: m.vatStatusAt,
   },
   UNPAID_PAGE_SIZE: 20,
 }))
@@ -140,6 +142,37 @@ describe('CashDocumentEditor.vue', () => {
     m.createDocument.mockResolvedValue({ id: 1, doc_number: 'PPD-1', journal_entry_id: 1, status: 'posted', warnings: [] })
     m.searchUnpaid.mockResolvedValue({ items: [], truncated: false })
     m.byEntity.mockResolvedValue([])
+    m.vatStatusAt.mockImplementation((date: string) => Promise.resolve({ date, is_vat_payer: true, is_identified: false }))
+  })
+
+  it('neplátce k datu dokladu přepínač DPH nedostane a koncept s DPH se přepne na doklad bez DPH', async () => {
+    m.vatStatusAt.mockImplementation((date: string) => Promise.resolve({ date, is_vat_payer: false, is_identified: true }))
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as any
+    vm.form.purpose = 'purchase'
+    await flushPromises()
+    expect(wrapper.find('[data-test="cash-vat-mode"]').exists()).toBe(false)
+
+    vm.form.vat_mode = 'vat'
+    await flushPromises()
+    expect(vm.form.vat_mode).toBe('none')
+    expect(wrapper.text()).not.toContain('cash.form.purchase_over_10k_hint')
+  })
+
+  it('plátce k datu dokladu přepínač DPH dostane podle data, ne podle dnešního stavu', async () => {
+    m.vatStatusAt.mockImplementation((date: string) =>
+      Promise.resolve({ date, is_vat_payer: date < '2030-01-01', is_identified: false }))
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as any
+    vm.form.purpose = 'sale'
+    vm.form.issue_date = '2029-06-15'
+    await flushPromises()
+    expect(wrapper.find('[data-test="cash-vat-mode"]').exists()).toBe(true)
+    expect(m.vatStatusAt).toHaveBeenCalledWith('2029-06-15')
+
+    vm.form.issue_date = '2031-06-15'
+    await flushPromises()
+    expect(wrapper.find('[data-test="cash-vat-mode"]').exists()).toBe(false)
   })
 
   it('nový příjmový doklad nenabídne kuchyň ani jako namapovanou nebo výchozí stanici', async () => {

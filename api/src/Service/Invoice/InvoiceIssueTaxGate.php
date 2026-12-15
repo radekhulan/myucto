@@ -312,11 +312,10 @@ final class InvoiceIssueTaxGate
             return null;
         }
         return self::rejection(
-            'not_vat_payer_at_date',
-            sprintf(
-                'Firma není k rozhodnému datu dokladu (%s) plátcem DPH — doklad s DPH nelze vystavit. '
-                    . 'Přepněte položky na sazbu 0 %%, nebo opravte datum zdanitelného plnění.',
-                date('j. n. Y', (int) strtotime($date)),
+            VatStatusService::NOT_PAYER_AT_DATE,
+            VatStatusService::notPayerAtDateMessage(
+                $date,
+                'Přepněte položky na sazbu 0 %, nebo opravte datum zdanitelného plnění.',
             ),
         );
     }
