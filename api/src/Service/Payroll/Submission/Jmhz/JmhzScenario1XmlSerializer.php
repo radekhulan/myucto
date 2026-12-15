@@ -666,19 +666,11 @@ final class JmhzScenario1XmlSerializer
             );
         }
         $node = $this->node($dom, JmhzSchemaCatalog::NS_PVPOJ, 'pvpoj:PVPOJ');
-        $contributions = $this->object($values['pojistne'] ?? null);
+        $contributions = JmhzPvpojContributions::withUnusedEmployerBases(
+            $this->object($values['pojistne'] ?? null),
+        );
         $group = $this->node($dom, JmhzSchemaCatalog::NS_PVPOJ, 'pvpoj:pojistne');
-        foreach ([
-            'zakladZamestnavateleA' => '10023',
-            'pojistneZamestnavateleA' => '10024',
-            'zakladZamestnavateleB' => '10025',
-            'pojistneZamestnavateleB' => '10026',
-            'zakladZamestnavateleC' => '10483',
-            'pojistneZamestnavateleC' => '10484',
-            'pojistneZamestnavateleCelkem' => '10027',
-            'pojistneZamestnance' => '10028',
-            'pojistneCelkem' => '10029',
-        ] as $field => $attributeId) {
+        foreach (JmhzPvpojContributions::XML_ATTRIBUTES as $field => $attributeId) {
             if (!array_key_exists($field, $contributions)) {
                 continue;
             }

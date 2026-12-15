@@ -228,6 +228,10 @@ Lhůta: 20. den následujícího měsíce (na pracovní den se posouvá).
 9. Aplikace se ČSSZ na výsledek doptává sama. Stav sledujte na záložce
    **Odesláno**.
 
+V pojistné části XML (PVPOJ) aplikace vykazuje všechny tři vyměřovací základy
+zaměstnavatele. Za kategorie bez vyměřovacího základu, například za
+zdravotnické záchranáře, členy HZS podniku nebo riziková zaměstnání, uvádí 0.
+
 Nejde-li hlášení při odeslání nebo zmrazení připravit, aplikace pod chybou
 vypíše nálezy seskupené podle důvodu a u každého jméno zaměstnance nebo název
 mzdové účtárny. Tlačítko **Opravit** otevře přímo místo, kde se údaj opravuje

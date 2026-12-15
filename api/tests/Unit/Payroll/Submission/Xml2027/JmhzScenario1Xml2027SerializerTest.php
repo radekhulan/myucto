@@ -54,6 +54,8 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::assertStringContainsString('verze="' . JmhzSchemaCatalog::DATA_VERSION_2027 . '"', $xml);
         self::assertStringContainsString('<form:formularZamestnani', $xml);
         self::assertStringNotContainsString('formularOsoby', $xml);
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>', $xml);
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>', $xml);
         $xpath = self::xpath($xml);
         foreach ([
             '/p:jmhz/p:formulareZamestnani/f:formularZamestnani/f:hlavicka/f:primarniPpv' => 'true',

@@ -1422,7 +1422,7 @@ final class JmhzScenario1ControlEvaluator
     {
         $pvpoj = $projection->pvpoj();
         $bases = [];
-        foreach (['10023', '10025', '10483'] as $attributeId) {
+        foreach (JmhzPvpojContributions::EMPLOYER_BASES as $attributeId) {
             $value = $pvpoj->integer($attributeId);
             if ($value !== null) {
                 $bases[$attributeId] = $value;
@@ -1442,14 +1442,15 @@ final class JmhzScenario1ControlEvaluator
                 'Pojistná část neuvádí ani jeden vyměřovací základ zaměstnavatele.',
             )];
         }
-        $positive = array_filter($bases, static fn (int $value): bool => $value > 0);
-        $allZero = array_filter($bases, static fn (int $value): bool => $value !== 0) === [];
-        if ($positive === [] && !$allZero) {
+        $maxBase = max($bases);
+        $allZero = count($bases) === count(JmhzPvpojContributions::EMPLOYER_BASES)
+            && min($bases) === 0 && $maxBase === 0;
+        if ($maxBase <= 0 && !$allZero) {
             return [JmhzControlVerdict::failed(
                 JmhzAttributeProjection::PART_PVPOJ,
                 null,
-                'Vyměřovací základy zaměstnavatele musí být buď všechny nulové,'
-                    . ' nebo alespoň jeden kladný.',
+                'Uveďte všechny tři vyměřovací základy zaměstnavatele jako nuly'
+                    . ' nebo alespoň jeden základ v kladné výši.',
             )];
         }
 
@@ -4237,8 +4238,8 @@ final class JmhzScenario1ControlEvaluator
      * a 10483 = Σ 10480 (písm. c), rizikové zaměstnání).
      *
      * Stejná konstrukce jako kontrola 209: neuvedený úhrn i neuvedený dílčí
-     * základ součásti jsou nula (XSD je vede `minOccurs="0"` a pojistná část je
-     * nese jen tehdy, když takový základ vznikl). Kontrola se nevyhodnocuje,
+     * základ součásti se počítají jako nula (XSD je vede `minOccurs="0"`).
+     * Kontrola se nevyhodnocuje,
      * když v podání není ani úhrn, ani jediný dílčí základ.
      *
      * @return list<JmhzControlVerdict>

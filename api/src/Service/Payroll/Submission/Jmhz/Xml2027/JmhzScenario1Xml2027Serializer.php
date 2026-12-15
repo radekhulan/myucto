@@ -12,6 +12,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzBlockerExplainer;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzContentCorrectionPlan;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPackageSplitter;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshotBuilder;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPvpojContributions;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzReportedWorkHours;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1NormalizedDocument;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
@@ -447,19 +448,11 @@ final class JmhzScenario1Xml2027Serializer
             $this->invalid('jmhz_xml_pvpoj_missing', 'Řádné podání musí obsahovat pojistnou část.');
         }
         $node = $this->node($dom, Jmhz2027Schema::NS_PVPOJ, 'pvpoj:PVPOJ');
-        $contributions = $this->object($values['pojistne'] ?? null);
+        $contributions = JmhzPvpojContributions::withUnusedEmployerBases(
+            $this->object($values['pojistne'] ?? null),
+        );
         $group = $this->node($dom, Jmhz2027Schema::NS_PVPOJ, 'pvpoj:pojistne');
-        foreach ([
-            'zakladZamestnavateleA' => '10023',
-            'pojistneZamestnavateleA' => '10024',
-            'zakladZamestnavateleB' => '10025',
-            'pojistneZamestnavateleB' => '10026',
-            'zakladZamestnavateleC' => '10483',
-            'pojistneZamestnavateleC' => '10484',
-            'pojistneZamestnavateleCelkem' => '10027',
-            'pojistneZamestnance' => '10028',
-            'pojistneCelkem' => '10029',
-        ] as $field => $attributeId) {
+        foreach (JmhzPvpojContributions::XML_ATTRIBUTES as $field => $attributeId) {
             if (!array_key_exists($field, $contributions)) {
                 continue;
             }

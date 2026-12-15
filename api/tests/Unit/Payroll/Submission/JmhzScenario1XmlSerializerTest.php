@@ -27,6 +27,18 @@ use PHPUnit\Framework\TestCase;
 
 final class JmhzScenario1XmlSerializerTest extends TestCase
 {
+    public function testPvpojWritesZeroBasesForUnusedEmployerCategories(): void
+    {
+        $result = (new JmhzScenario1XmlValidator())->dryRun(
+            $this->resolution(),
+            $this->envelope(),
+        );
+
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleA>1000</pvpoj:zakladZamestnavateleA>', $result['xml']);
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>', $result['xml']);
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>', $result['xml']);
+    }
+
     public function testAcceptedFormCorrectionKeepsBothGuidsAndEmitsCompleteBody(): void
     {
         $result = (new JmhzScenario1XmlValidator())->dryRunCorrection(
@@ -4548,6 +4560,8 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
                 <pvpoj:pojistne>
                   <pvpoj:zakladZamestnavateleA>1000</pvpoj:zakladZamestnavateleA>
                   <pvpoj:pojistneZamestnavateleA>248</pvpoj:pojistneZamestnavateleA>
+                  <pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>
+                  <pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>
                   <pvpoj:pojistneZamestnavateleCelkem>248</pvpoj:pojistneZamestnavateleCelkem>
                   <pvpoj:pojistneZamestnance>71</pvpoj:pojistneZamestnance>
                   <pvpoj:pojistneCelkem>319</pvpoj:pojistneCelkem>

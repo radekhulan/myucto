@@ -462,6 +462,24 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertFails(307, $noCode('<form:vymerovaciZaklad>1000</form:vymerovaciZaklad>'));
     }
 
+    public function testZeroEmployerBaseRequiresAllThreeCategories(): void
+    {
+        $ordinaryBase = '<pvpoj:zakladZamestnavateleA>0</pvpoj:zakladZamestnavateleA>';
+        $partial = str_replace(
+            '<pvpoj:zakladZamestnavateleA>1000</pvpoj:zakladZamestnavateleA>',
+            $ordinaryBase,
+            JmhzXmlSample::minimal(),
+        );
+        $this->assertFails(162, $partial);
+        $this->assertPasses(162, str_replace(
+            '</pvpoj:pojistneZamestnavateleA>',
+            '</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>'
+                . '<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>',
+            $partial,
+        ));
+    }
+
     /** Kontroly 159, 162, 113, 112, 124, 310 a 60: podmíněně povinné údaje. */
     public function testConditionallyRequiredAndForbiddenAttributes(): void
     {
