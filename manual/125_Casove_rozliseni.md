@@ -72,7 +72,9 @@ upozornění: uzávěrka by fakturu s obdobím od–do odložila znovu.
 3. Vyplňte název, základ, období od a do, metodu rozpouštění a **protiúčet** (nákladový nebo výnosový
    účet, na který se rozpouští). Volitelně doplňte protiúčet ukončení, partnera, číslo smlouvy
    a středisko ([§ 125.10.1](#125101-pole-polozky)).
-4. Zkontrolujte **náhled plánu** pod formulářem. Přepočítává se při každé změně základu, období a metody.
+4. Zkontrolujte **náhled plánu** pod formulářem. Přepočítává se při každé změně základu, období a metody
+   a počítá stejně jako uložení: řádky v uzavřeném účetním roce sloučí do prvního otevřeného řádku a u upravované
+   položky ukáže zaúčtované a převzaté řádky se stavem a zbývající zůstatek rozloží do nezaúčtovaných řádků.
 5. Nechte zaškrtnuté **Aktivovat hned**, nebo položku uložte jako koncept a aktivujte později.
    Aktivovat jde jen položku s navázaným **zápisem vzniku** (kromě ruční metody), jinak by plán neměl
    z čeho rozpouštět.
@@ -105,9 +107,11 @@ druh podle účtu, účet, základ ve výši nenavázané části a zápis vznik
 
 1. Otevřete detail položky. Splatné řádky plánu (datum řádku je dnes nebo dřív a řádek není zaúčtovaný)
    nabízejí akci **Zaúčtovat**. Seznam položek lze seřadit podle nejbližšího rozpuštění.
-2. Před zaúčtováním se zobrazí **náhled zápisu**: datum, účty, strany a částka. Náhled hlásí, je-li datum
-   v uzavřeném či uzavíraném období nebo za zámkem účtování k datu
-   ([§ 52.11](52_Ucetni_denik.md#5211-krok-za-krokem-zamek-uctovani-k-datu)). Takový řádek zaúčtovat nejde.
+2. Před zaúčtováním se zobrazí **náhled zápisu**: datum, účty, strany a částka přesně tak, jak se zapíšou
+   (syntetika s jedinou analytikou je už na analytice, částka je snížená na zůstatek položky v deníku).
+   Náhled hlásí, je-li datum v uzavřeném či uzavíraném období nebo za zámkem účtování k datu
+   ([§ 52.11](52_Ucetni_denik.md#5211-krok-za-krokem-zamek-uctovani-k-datu)), a také, když položka nemá
+   zůstatek k rozpuštění nebo má přednost starší řádek. Takový řádek zaúčtovat nejde.
 3. Potvrďte zaúčtování. Vznikne zápis k poslednímu dni úseku (u měsíční metody ke konci měsíce),
    s číslem dokladu podle čísla položky.
 

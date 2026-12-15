@@ -174,7 +174,10 @@ final class AccrualItemService
     }
 
     /**
-     * Náhled plánu bez uložení (editor, živý výpočet ze serveru).
+     * Náhled plánu bez uložení (editor, živý výpočet ze serveru). Počítá stejnou metodou
+     * jako uložení ({@see composePlan()}): u upravované položky (`id`) bere její zaúčtované
+     * a navázané řádky, převzatý zůstatek i vazby na zápisy, takže editor ukáže přesně plán,
+     * který po uložení vznikne. Zaúčtované a navázané řádky vrací se stavem pro přehled.
      *
      * @param array<string,mixed> $input
      * @return list<array<string,mixed>>
@@ -191,11 +194,72 @@ final class AccrualItemService
         if ($to < $from) {
             throw new AccrualException('invalid_period', 'Konec období je před jeho začátkem.', 422, 'period_to');
         }
-        $covered = isset($input['opening_as_of']) && IsoDate::isValid((string) $input['opening_as_of'])
-            ? AccrualPlanBuilder::dayBefore((string) $input['opening_as_of']) : null;
-        $target = isset($input['opening_balance']) && $input['opening_balance'] !== null && $input['opening_balance'] !== ''
-            ? self::amount($input['opening_balance'], 'opening_balance') : null;
-        return AccrualPlanBuilder::build($method, $basis, $from, $to, $covered, $target, $this->fiscalYearEnd($supplierId));
+        $existing = isset($input['id']) && (int) $input['id'] > 0 ? $this->items->find($supplierId, (int) $input['id']) : null;
+        if ($existing !== null) {
+            $item = ['method' => $method, 'basis_amount' => $basis, 'period_from' => $from, 'period_to' => $to] + $existing;
+            $done = self::doneRows($this->items->schedule($supplierId, (int) $existing['id']));
+            $target = $this->remainingTarget($supplierId, $item);
+        } else {
+            $openingAsOf = isset($input['opening_as_of']) && IsoDate::isValid((string) $input['opening_as_of']) ? (string) $input['opening_as_of'] : null;
+            $opening = isset($input['opening_balance']) && $input['opening_balance'] !== null && $input['opening_balance'] !== ''
+                ? self::amount($input['opening_balance'], 'opening_balance') : null;
+            $item = ['method' => $method, 'basis_amount' => $basis, 'period_from' => $from, 'period_to' => $to, 'opening_as_of' => $openingAsOf];
+            $origin = isset($input['origin_amount']) && $input['origin_amount'] !== null && $input['origin_amount'] !== ''
+                ? abs(self::amount($input['origin_amount'], 'origin_amount')) : null;
+            $done = [];
+            // Stejný cíl jako remainingTarget() po založení: vazba vzniku, jinak převzatý zůstatek, jinak základ.
+            $target = $origin ?? $opening ?? $basis;
+        }
+        $planned = array_map(static fn (array $r): array => $r + ['status' => 'planned'],
+            $this->composePlan($supplierId, $item, $done, $target));
+        $shown = array_map(static fn (array $r): array => [
+            'kind' => 'release', 'due_on' => (string) $r['due_on'], 'from_on' => $r['from_on'] ?? null, 'to_on' => $r['to_on'] ?? null,
+            'days' => $r['days'] ?? null, 'amount_planned' => round((float) $r['amount_planned'], 2), 'status' => (string) $r['status'],
+        ], $done);
+        $rows = [...$shown, ...$planned];
+        usort($rows, static fn (array $a, array $b): int => [$a['due_on'], $a['status'] === 'planned' ? 1 : 0] <=> [$b['due_on'], $b['status'] === 'planned' ? 1 : 0]);
+        return $rows;
+    }
+
+    /**
+     * Sestavení nezaúčtovaných řádků plánu: jediný výpočet pro náhled v editoru
+     * ({@see previewPlan()}) i uložení ({@see rebuildPlan()}). Plán se sestaví od začátku
+     * období (u převzaté položky ode dne převzatého zůstatku); řádky, které už pokrývá
+     * zaúčtovaný nebo navázaný zápis, se vynechají. Cíl (zbývající zůstatek) se rozloží
+     * poměrem částek, řádky v uzavřeném období se sloučí do prvního otevřeného
+     * a nulové řádky vypadnou.
+     *
+     * @param array<string,mixed> $item method, basis_amount, period_from, period_to, opening_as_of
+     * @param list<array<string,mixed>> $done zaúčtované a navázané řádky rozpuštění
+     * @return list<array<string,mixed>>
+     */
+    public function composePlan(int $supplierId, array $item, array $done, float $target): array
+    {
+        $start = ($item['opening_as_of'] ?? null) !== null ? AccrualPlanBuilder::dayBefore((string) $item['opening_as_of']) : null;
+        $rows = AccrualPlanBuilder::build((string) $item['method'], (float) $item['basis_amount'],
+            (string) $item['period_from'], (string) $item['period_to'], $start, null, $this->fiscalYearEnd($supplierId));
+        $rows = array_values(array_filter($rows, static function (array $r) use ($done): bool {
+            foreach ($done as $d) {
+                if ($d['due_on'] === $r['due_on']
+                    || ((string) ($d['from_on'] ?? $d['due_on']) <= $r['from_on'] && (string) ($d['to_on'] ?? $d['due_on']) >= $r['to_on'])) {
+                    return false;
+                }
+            }
+            return true;
+        }));
+        $rows = (int) round($target * 100) > 0 ? AccrualPlanBuilder::spreadTo($rows, $target) : [];
+        $rows = $this->mergeClosedPeriodRows($supplierId, $rows);
+        return array_values(array_filter($rows, static fn (array $r): bool => (int) round($r['amount_planned'] * 100) !== 0));
+    }
+
+    /**
+     * @param list<array<string,mixed>> $schedule
+     * @return list<array<string,mixed>>
+     */
+    private static function doneRows(array $schedule): array
+    {
+        return array_values(array_filter($schedule, static fn (array $row): bool => $row['kind'] === 'release'
+            && in_array($row['status'], ['posted', 'linked'], true)));
     }
 
     /**
@@ -437,30 +501,8 @@ final class AccrualItemService
             $this->items->replacePlanned($supplierId, $id, []);
             return;
         }
-        $schedule = $this->items->schedule($supplierId, $id);
-        $start = $item['opening_as_of'] !== null ? AccrualPlanBuilder::dayBefore((string) $item['opening_as_of']) : null;
-        $rows = AccrualPlanBuilder::build((string) $item['method'], (float) $item['basis_amount'],
-            (string) $item['period_from'], (string) $item['period_to'], $start, null, $this->fiscalYearEnd($supplierId));
-        $done = [];
-        foreach ($schedule as $row) {
-            if ($row['kind'] === 'release' && in_array($row['status'], ['posted', 'linked'], true)) {
-                $done[] = $row;
-            }
-        }
-        $rows = array_values(array_filter($rows, static function (array $r) use ($done): bool {
-            foreach ($done as $d) {
-                if ($d['due_on'] === $r['due_on']
-                    || ((string) ($d['from_on'] ?? $d['due_on']) <= $r['from_on'] && (string) ($d['to_on'] ?? $d['due_on']) >= $r['to_on'])) {
-                    return false;
-                }
-            }
-            return true;
-        }));
-        $target = $this->remainingTarget($supplierId, $item);
-        $rows = (int) round($target * 100) > 0 ? AccrualPlanBuilder::spreadTo($rows, $target) : [];
-        $rows = $this->mergeClosedPeriodRows($supplierId, $rows);
-        $this->items->replacePlanned($supplierId, $id, array_values(array_filter($rows,
-            static fn (array $r): bool => (int) round($r['amount_planned'] * 100) !== 0)));
+        $rows = $this->composePlan($supplierId, $item, self::doneRows($this->items->schedule($supplierId, $id)), $this->remainingTarget($supplierId, $item));
+        $this->items->replacePlanned($supplierId, $id, $rows);
     }
 
     /**

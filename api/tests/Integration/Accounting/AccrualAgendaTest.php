@@ -646,6 +646,43 @@ final class AccrualAgendaTest extends TestCase
         self::assertSame(count($this->planned($after)), $pending);
     }
 
+    /** Náhled plánu v editoru nové položky sloučí řádky uzavřeného roku stejně jako uložení. */
+    public function testPlanPreviewMatchesSavedPlanAcrossClosedYear(): void
+    {
+        $this->db->pdo()->exec("UPDATE accounting_periods SET status = 'closed' WHERE supplier_id = {$this->supplierId} AND fiscal_year = 2091");
+        $input = ['basis_amount' => 12_000.00, 'period_from' => '2091-07-01', 'period_to' => '2092-06-30', 'method' => 'monthly_days'];
+        $preview = $this->items->previewPlan($this->supplierId, $input);
+        $origin = $this->manualEntry('2092-01-05', '311', '384', 12_000.00, 'FV-PRV-1');
+        $item = $this->items->create($this->supplierId, $this->input($input + ['origin_entry_id' => $origin, 'activate' => true]), $this->userId);
+        self::assertSame($this->planShape($this->planned($item)), $this->planShape($preview));
+        self::assertSame(0.0, $this->sumPlannedIn(['schedule' => $preview], '2091'));
+    }
+
+    /** Náhled plánu upravované položky vynechá zaúčtované řádky a rozloží zbývající zůstatek jako uložení. */
+    public function testPlanPreviewOfEditedItemMatchesSavedPlan(): void
+    {
+        $item = $this->revenueItem(12_000.00, '2091-01-01', '2091-12-31');
+        foreach (range(1, 3) as $_) {
+            $item = $this->accrualPosting->postRow($this->supplierId, $item['id'], $this->planned($item)[0]['id'], $this->meta());
+        }
+        $input = ['id' => $item['id'], 'basis_amount' => 12_000.00, 'period_from' => '2091-01-01', 'period_to' => '2092-03-31', 'method' => 'monthly_days'];
+        $preview = $this->items->previewPlan($this->supplierId, $input);
+        self::assertCount(3, array_filter($preview, static fn (array $r): bool => $r['status'] === 'posted'));
+        $after = $this->items->update($this->supplierId, $item['id'], ['period_to' => '2092-03-31', 'row_version' => $item['row_version']], $this->userId);
+        $planned = array_values(array_filter($preview, static fn (array $r): bool => $r['status'] === 'planned'));
+        self::assertSame($this->planShape($this->planned($after)), $this->planShape($planned));
+        self::assertSame($after['balance_after_all'], round(array_sum(array_column($planned, 'amount_planned')), 2));
+    }
+
+    /**
+     * @param list<array<string,mixed>> $rows
+     * @return list<string>
+     */
+    private function planShape(array $rows): array
+    {
+        return array_map(static fn (array $r): string => $r['due_on'] . '|' . $r['from_on'] . '|' . number_format((float) $r['amount_planned'], 2, '.', ''), $rows);
+    }
+
     /** N2: aktivní položka s plánem musí mít zápis vzniku, jinak by blokovala uzavření roku. */
     public function testN2NoOrigin(): void
     {
