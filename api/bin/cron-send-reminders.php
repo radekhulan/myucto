@@ -24,6 +24,10 @@ declare(strict_types=1);
  *
  * Pro proformu se použije šablona `proforma_reminder` (jiný tón — "zaplaťte zálohu,
  * obratem zašleme finální fakturu"), pro běžnou fakturu `invoice_reminder`.
+ *
+ * Stejný běh odešle i automatické upomínky neuhrazených členských předpisů spolků, které je mají zapnuté
+ * v nastavení členství (MembershipAutoReminderService: vlastní práh dní po splatnosti, interval a nejvyšší
+ * počet; --days ani --cooldown se na ně nevztahují, --dry-run ano).
  */
 
 if (PHP_SAPI !== 'cli') exit("CLI only.\n");
@@ -32,6 +36,8 @@ require __DIR__ . '/../vendor/autoload.php';
 use MyInvoice\Bootstrap;
 use MyInvoice\Service\Cron\CronRun;
 use MyInvoice\Service\Invoice\ReminderService;
+use MyInvoice\Service\Nonprofit\Membership\MembershipAutoReminderService;
+use MyInvoice\Service\Nonprofit\Membership\MembershipReminderService;
 use MyInvoice\Support\Sql\RetentionSql;
 
 // Parse args
@@ -56,6 +62,17 @@ $pdo = $conn->pdo();
 
 $run = CronRun::start($pdo, 'cron-send-reminders');
 $startedAt = microtime(true);
+
+// Členské příspěvky spolků: vlastní nastavení firmy, chyba nezastaví upomínky faktur.
+try {
+    $activity = $container->get(\MyInvoice\Service\ActivityLogger::class);
+    $membershipReminders = new MembershipReminderService($conn, $container->get(\MyInvoice\Service\Mail\Mailer::class),
+        $container->get(\MyInvoice\Service\Mail\RecipientResolver::class), $container->get(\MyInvoice\Service\Qr\QrPaymentGenerator::class), $activity);
+    $membershipReport = (new MembershipAutoReminderService($conn, $membershipReminders, $activity))->run(null, $dryRun);
+} catch (\Throwable $e) {
+    $membershipReport = ['errors' => 1, 'error' => mb_substr($e->getMessage(), 0, 500)];
+}
+echo "[" . date('Y-m-d H:i:s') . "] membership reminders: " . json_encode($membershipReport, JSON_UNESCAPED_UNICODE) . "\n";
 
 $sql = "SELECT i.id, i.varsymbol, i.invoice_type, i.due_date, i.amount_to_pay, cur.code AS currency,
                c.company_name AS client_name, c.main_email,
@@ -86,14 +103,15 @@ $daysLabel = $daysOverride === null ? 'per-supplier' : (string) $daysOverride;
 echo "[" . date('Y-m-d H:i:s') . "] cron-send-reminders --days={$daysLabel} --cooldown={$cooldown}"
     . ($dryRun ? ' --dry-run' : '') . " — found " . count($candidates) . " candidates\n";
 
-$report = ['days' => $daysOverride, 'cooldown' => $cooldown, 'dry_run' => $dryRun, 'candidates' => count($candidates), 'sent' => 0, 'skipped_no_email' => 0, 'errors' => 0];
+$report = ['days' => $daysOverride, 'cooldown' => $cooldown, 'dry_run' => $dryRun, 'candidates' => count($candidates), 'sent' => 0, 'skipped_no_email' => 0,
+    'errors' => (int) ($membershipReport['errors'] ?? 0) + (int) ($membershipReport['failed'] ?? 0), 'membership' => $membershipReport];
 
 if (empty($candidates)) {
     $ms = (int) ((microtime(true) - $startedAt) * 1000);
     echo "  (nothing to do, {$ms} ms)\n";
     $pdo->prepare("INSERT INTO activity_log (action, payload) VALUES ('cron.send_reminders', ?)")
         ->execute([json_encode($report, JSON_UNESCAPED_UNICODE)]);
-    $run->finish('ok', $report);
+    $run->finish($report['errors'] > 0 ? 'error' : 'ok', $report);
     exit(0);
 }
 

@@ -205,6 +205,7 @@ export interface ReminderSendResult {
   skipped: ReminderSkipped[]
   failed: { member_id: number; message: string }[]
 }
+export interface ReminderSettings { auto_enabled: boolean; days_after_due: number; interval_days: number; max_count: number }
 export type ReminderPreviewBody = { member_ids: number[] } | { filters: Pick<MembershipListFilters, 'search' | 'year' | 'title_key'> }
 
 export interface MembershipErasureExecution { proposal: MembershipErasureProposal; processed: number; remaining: number; summary: Record<'done' | 'skipped_changed' | 'skipped_hold', number> }
@@ -259,6 +260,8 @@ export const membershipApi = {
   member: (supplier: number, id: number, afterClaimId = 0, limit = 50) => api.get<MemberDetail>(`${base}/members/${id}`, { ...options(supplier), params: { after_claim_id: afterClaimId, limit } }).then(r => r.data),
   updateMemberContact: (supplier: number, member: number, body: MemberContactInput) => api.put<MemberContact>(`${base}/members/${member}/contact`, body, options(supplier)).then(r => r.data),
   reminderPreview: (supplier: number, body: ReminderPreviewBody) => api.post<ReminderPreview>(`${base}/reminders/preview`, body, options(supplier)).then(r => r.data),
+  reminderSettings: (supplier: number) => api.get<ReminderSettings>(`${base}/reminder-settings`, options(supplier)).then(r => r.data),
+  saveReminderSettings: (supplier: number, body: ReminderSettings) => api.put<ReminderSettings>(`${base}/reminder-settings`, body, options(supplier)).then(r => r.data),
   sendReminders: (supplier: number, memberIds: number[]) => api.post<ReminderSendResult>(`${base}/reminders/send`, { member_ids: memberIds }, options(supplier)).then(r => r.data),
   claim: (supplier: number, id: number) => api.get<ClaimRow>(`${base}/claims/${id}`, options(supplier)).then(r => r.data),
   classificationOptions: (supplier: number) => api.get<DimensionOverview>('/accounting/dimensions', options(supplier)).then(r => r.data),

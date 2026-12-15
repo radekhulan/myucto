@@ -3521,6 +3521,8 @@ final class Routes
             $g->put('/nonprofit-membership/members/{id:[0-9]+}/contact', [\MyInvoice\Action\Nonprofit\MembershipReminderAction::class, 'updateContact']);
             $g->post('/nonprofit-membership/reminders/preview', [\MyInvoice\Action\Nonprofit\MembershipReminderAction::class, 'preview']);
             $g->post('/nonprofit-membership/reminders/send', [\MyInvoice\Action\Nonprofit\MembershipReminderAction::class, 'send']);
+            $g->get('/nonprofit-membership/reminder-settings', [\MyInvoice\Action\Nonprofit\MembershipReminderAction::class, 'settings']);
+            $g->put('/nonprofit-membership/reminder-settings', [\MyInvoice\Action\Nonprofit\MembershipReminderAction::class, 'saveSettings']);
             // Výmaz osobních údajů bývalých členů (#321, krok 10); konkrétní cesty před `{id}`.
             $g->get('/nonprofit-membership/erasure/assessment', [\MyInvoice\Action\Nonprofit\MembershipErasureAction::class, 'assessment']);
             $g->get('/nonprofit-membership/erasure', [\MyInvoice\Action\Nonprofit\MembershipErasureAction::class, 'proposals']);

@@ -25,7 +25,7 @@ use PDO;
  * je v náhledu i výsledku „přeskočený“.
  *
  * Odeslání se zapíše do nonprofit_membership_reminders (bez adres a textu) a do aktivity. Automatické
- * upomínky cronem tu nejsou: dluh je výsledek párování účetních řádků, ne stav dokladu jako u faktur.
+ * upomínky z cronu ({@see MembershipAutoReminderService}) jdou stejnou cestou s příznakem is_automatic.
  */
 final class MembershipReminderService
 {
@@ -91,8 +91,9 @@ final class MembershipReminderService
      * Odeslání vybraným členům (typicky ID z náhledu). Dluh i příjemce se počítají znovu, takže člen, který mezitím
      * zaplatil nebo přišel o e-mail, se přeskočí. Chyba odeslání jednomu členovi ostatní nezastaví.
      * @param list<int> $memberIds
+     * @param ?int $actor uživatel; null u automatické upomínky z cronu
      */
-    public function send(int $supplier, array $memberIds, int $actor, ?string $ip = null, string $agent = ''): array
+    public function send(int $supplier, array $memberIds, ?int $actor, ?string $ip = null, string $agent = '', bool $automatic = false): array
     {
         $ids = self::ids($memberIds);
         if ($ids === []) throw new MembershipException('nonprofit_membership_reminder_invalid', 'Vyberte členy, kterým se má poslat upomínka.');
@@ -114,7 +115,7 @@ final class MembershipReminderService
             $claims = array_map(self::claimView(...), $debts[$id]);
             $open = array_sum(array_column($claims, 'open_cents'));
             $recipientCount = count($resolved['to']) + count($resolved['cc']) + count($resolved['bcc']);
-            $audit = ['member_id' => $id, 'claim_ids' => array_column($claims, 'claim_id'), 'open_cents' => $open, 'recipients' => $recipientCount];
+            $audit = ['member_id' => $id, 'claim_ids' => array_column($claims, 'claim_id'), 'open_cents' => $open, 'recipients' => $recipientCount, 'automatic' => $automatic];
             try {
                 $locale = $member['language'] === 'en' ? 'en' : 'cs';
                 $this->mailer->sendTemplate(self::TEMPLATE, $locale, $resolved['to'], $this->vars($member, $claims, $open, $context, $payment, $locale),
@@ -124,8 +125,8 @@ final class MembershipReminderService
                 $failed[] = ['member_id' => $id, 'message' => mb_substr($e->getMessage(), 0, 300)];
                 continue;
             }
-            $this->db->pdo()->prepare('INSERT INTO nonprofit_membership_reminders(supplier_id,member_id,sent_by,claim_count,open_cents,recipient_count) VALUES(?,?,?,?,?,?)')
-                ->execute([$supplier, $id, $actor, count($claims), $open, min($recipientCount, 65535)]);
+            $this->db->pdo()->prepare('INSERT INTO nonprofit_membership_reminders(supplier_id,member_id,sent_by,claim_count,open_cents,recipient_count,is_automatic) VALUES(?,?,?,?,?,?,?)')
+                ->execute([$supplier, $id, $actor, count($claims), $open, min($recipientCount, 65535), $automatic ? 1 : 0]);
             $this->activity->log(self::AUDIT_SENT, $actor, 'nonprofit_member', $id, $audit, $ip, $agent, $supplier);
             $sent[] = ['member_id' => $id, 'recipients' => count($resolved['to']), 'open_cents' => $open];
         }
