@@ -319,6 +319,8 @@ export interface PostingPreview {
   lines: PostingPreviewLine[]
   editable_lines?: PostingPreviewLine[]
   balanced: boolean
+  /** Syntetiky, pod kterými má osnova víc analytik — zápis na ně je podezřelý (varování). */
+  synthetic_with_analytics?: string[]
   /** Účet z AI klasifikace, pokud ji doklad má — návrh z ní vychází. */
   ai_override: string | null
   /** Účtotvorná dimenze: kam zaúčtování přesune výsledkové syntetiky návrhu. */
@@ -350,6 +352,8 @@ export interface DraftPostingPreview {
   /** Id živého zápisu, když je doklad už zaúčtovaný (pak se nesimuluje a `lines` je prázdné). */
   already_posted: number | null
   item_defaults?: Array<{ order_index: number, account_code: string }>
+  /** Syntetiky, pod kterými má osnova víc analytik — zápis na ně je podezřelý (varování). */
+  synthetic_with_analytics?: string[]
 }
 
 /**
@@ -1215,6 +1219,8 @@ export interface LedgerReportParams {
    * účetní by k rozvahovému dni neviděla žádné zůstatky.
    */
   after_closing?: 0 | 1
+  /** Skrýt účty s nulovým obratem i zůstatkem (pohyby se v období vyrušily) — jen General ledger. */
+  hide_zero?: 1
   /**
    * Filtr na hodnoty dimenzí (Firma → Dimenze), víc hodnot oddělených čárkou; bere jen řádky
    * deníku, které nesou všechny vybrané typy (u stejného typu kteroukoli z hodnot).

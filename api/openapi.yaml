@@ -20735,6 +20735,7 @@ paths:
         - { in: query, name: to, schema: { type: string, format: date } }
         - { in: query, name: analytics, description: "1 = rozpad po analytikách", schema: { type: integer, enum: [0, 1], default: 0 } }
         - { in: query, name: after_closing, description: "1 = zahrnout technické uzavírací a otevírací zápisy", schema: { type: integer, enum: [0, 1], default: 0 } }
+        - { in: query, name: hide_zero, description: "1 = skrýt účty s nulovým počátečním i konečným zůstatkem a vyrovnanými obraty (pohyby se v období vyrušily); totals se přepočtou", schema: { type: integer, enum: [0, 1], default: 0 } }
         - { in: query, name: vendor, schema: { type: string, maxLength: 100 } }
         - { in: query, name: client, schema: { type: string, maxLength: 100 } }
         - { in: query, name: item, schema: { type: string, maxLength: 100 } }
@@ -20764,6 +20765,7 @@ paths:
         - { in: query, name: to, schema: { type: string, format: date } }
         - { in: query, name: analytics, schema: { type: integer, enum: [0, 1], default: 0 } }
         - { in: query, name: after_closing, schema: { type: integer, enum: [0, 1], default: 0 } }
+        - { in: query, name: hide_zero, description: "1 = skrýt účty s nulovým počátečním i konečným zůstatkem a vyrovnanými obraty (pohyby se v období vyrušily); totals se přepočtou", schema: { type: integer, enum: [0, 1], default: 0 } }
         - { in: query, name: vendor, schema: { type: string, maxLength: 100 } }
         - { in: query, name: client, schema: { type: string, maxLength: 100 } }
         - { in: query, name: item, schema: { type: string, maxLength: 100 } }

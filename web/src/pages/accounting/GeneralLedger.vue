@@ -55,6 +55,8 @@ const filters = reactive({
   to: '',
   analytics: false,
   after_closing: false,
+  // Skrýt účty, na kterých se pohyby v období vyrušily (nulový obrat i zůstatek).
+  hide_zero: false,
   // Hledání dle protistrany/položky zdrojového dokladu (§ hlavní kniha, vzor Journal.vue).
   vendor: '',
   client: '',
@@ -89,6 +91,7 @@ function queryParams() {
     to: filters.to || undefined,
     analytics: filters.analytics ? (1 as const) : undefined,
     after_closing: filters.after_closing ? (1 as const) : undefined,
+    hide_zero: filters.hide_zero ? (1 as const) : undefined,
     vendor: filters.vendor || undefined,
     client: filters.client || undefined,
     item: filters.item || undefined,
@@ -514,6 +517,7 @@ function buildQuery(includeAfterClosing = false): Record<string, string> {
   if (filters.to) q.to = filters.to
   q.analytics = filters.analytics ? '1' : '0'
   if (includeAfterClosing && filters.after_closing) q.after_closing = '1'
+  if (filters.hide_zero) q.hide_zero = '1'
   if (filters.vendor) q.vendor = filters.vendor
   if (filters.client) q.client = filters.client
   if (filters.item) q.item = filters.item
@@ -532,6 +536,7 @@ function applyQueryToPage(q: Record<string, string>) {
   filters.to = q.to ?? ''
   filters.analytics = q.analytics === '1'
   filters.after_closing = q.after_closing === '1'
+  filters.hide_zero = q.hide_zero === '1'
   filters.vendor = q.vendor ?? ''
   filters.client = q.client ?? ''
   filters.item = q.item ?? ''
@@ -653,6 +658,7 @@ onMounted(async () => {
   }
   if (q.analytics === '1' || q.analytics === '0') filters.analytics = q.analytics === '1'
   if (q.after_closing === '1') filters.after_closing = true
+  if (q.hide_zero === '1') filters.hide_zero = true
   if (typeof q.vendor === 'string') filters.vendor = q.vendor
   if (typeof q.client === 'string') filters.client = q.client
   if (typeof q.item === 'string') filters.item = q.item
@@ -756,6 +762,12 @@ onMounted(async () => {
           <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
             <input v-model="filters.after_closing" type="checkbox" @change="load" class="rounded border-neutral-300" />
             {{ t('accounting.reports.after_closing') }}
+          </label>
+        </div>
+        <div class="flex items-end pb-2">
+          <label class="inline-flex items-center gap-2 text-sm cursor-pointer" data-test="general-ledger-hide-zero">
+            <input v-model="filters.hide_zero" type="checkbox" @change="load" class="rounded border-neutral-300" />
+            {{ t('accounting.general_ledger.filter_hide_zero') }}
           </label>
         </div>
         <div>

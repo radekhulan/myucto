@@ -45,6 +45,7 @@ final class ReportsApiTest extends TestCase
     private FinancialStatementAction $financialStatementAction;
     private EntityCategoryAction $entityCategoryAction;
     private ReportingSettingsAction $reportingSettingsAction;
+    private PostingService $posting;
 
     private int $supplierId = 0;
     private int $userId = 0;
@@ -67,6 +68,7 @@ final class ReportsApiTest extends TestCase
             $this->entityCategoryAction     = $container->get(EntityCategoryAction::class);
             $this->reportingSettingsAction  = $container->get(ReportingSettingsAction::class);
             $posting                        = $container->get(PostingService::class);
+            $this->posting                  = $posting;
             $periods                        = $container->get(AccountingPeriodRepository::class);
             $seeder                         = $container->get(ChartOfAccountsSeeder::class);
         } catch (\Throwable $e) {
@@ -164,6 +166,31 @@ final class ReportsApiTest extends TestCase
                 self::assertSame(422, $early['status'], $method . ' ' . json_encode($bad));
             }
         }
+    }
+
+    /** „Skrýt účty s nulovým obratem i zůstatkem": účet, na kterém se zápis a storno vyrušily, zmizí. */
+    public function testGeneralLedgerHidesAccountsWithZeroTurnoverAndBalance(): void
+    {
+        foreach ([['518', '321'], ['321', '518']] as [$debit, $credit]) {
+            $this->posting->postDocument($this->supplierId, 'manual', null, [
+                ['account_code' => $debit, 'side' => 'debit', 'amount' => 500.00],
+                ['account_code' => $credit, 'side' => 'credit', 'amount' => 500.00],
+            ], ['entry_date' => self::YEAR . '-07-01', 'posted_by' => $this->userId]);
+        }
+        $query = ['period_id' => (string) $this->periodId];
+        $all = $this->call($this->generalLedgerAction, 'get', 'GET', 'readonly', $query);
+        $hidden = $this->call($this->generalLedgerAction, 'get', 'GET', 'readonly', $query + ['hide_zero' => '1']);
+
+        self::assertSame(200, $hidden['status']);
+        self::assertContains('518', array_column($all['body']['accounts'], 'account_code'));
+        self::assertNotContains('518', array_column($hidden['body']['accounts'], 'account_code'));
+        self::assertContains('602', array_column($hidden['body']['accounts'], 'account_code'));
+        // 518 i 321 mají MD 500 = D 500 a nulové zůstatky, součty knihy je vynechají celé.
+        self::assertEqualsWithDelta((float) $all['body']['totals']['turnover_md'] - 1000.0, (float) $hidden['body']['totals']['turnover_md'], 0.001);
+        self::assertEqualsWithDelta((float) $hidden['body']['totals']['turnover_md'], (float) $hidden['body']['totals']['turnover_d'], 0.001);
+
+        $pdf = $this->raw($this->generalLedgerAction, 'export', 'GET', 'readonly', $query + ['hide_zero' => '1', 'format' => 'pdf']);
+        self::assertSame(200, $pdf->getStatusCode());
     }
 
     public function testGeneralLedgerReturnsAllPeriodsWithoutPeriodId(): void

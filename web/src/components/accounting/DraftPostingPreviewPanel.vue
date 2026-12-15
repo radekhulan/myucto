@@ -182,6 +182,14 @@ defineExpose({ refresh: load })
             <span class="shrink-0 font-mono whitespace-nowrap">{{ formatMoney(l.amount, 'CZK') }}</span>
           </li>
         </ul>
+        <p v-if="preview?.synthetic_with_analytics?.length" role="alert"
+          class="mt-2 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-700"
+          data-test="draft-posting-synthetic-analytics">
+          {{ t('accounting.posting_preview.synthetic_with_analytics', { accounts: preview.synthetic_with_analytics.join(', ') }) }}
+          <RouterLink :to="{ path: '/utilities', query: { section: 'posting-rules' } }" class="ml-1 underline hover:text-warning-800">
+            {{ t('accounting.posting_preview.open_posting_rules') }}
+          </RouterLink>
+        </p>
         <p class="mt-2 text-xs text-neutral-500">
           {{ t('accounting.editor_posting.hint') }}
           <span v-if="preview?.entry_date">{{ t('accounting.editor_posting.entry_date', { date: preview.entry_date }) }}</span>

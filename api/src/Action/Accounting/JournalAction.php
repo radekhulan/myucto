@@ -883,6 +883,12 @@ final class JournalAction
             'lines'         => $this->describeLines($supplierId, $previewLines),
             ...($sourceLinesRequired ? ['editable_lines' => $this->describeLines($supplierId, $lines)] : []),
             'balanced'      => self::linesBalanced($previewLines),
+            // Pojistka: řádek na syntetice, která má analytiky (zápis ji nepřesměruje).
+            'synthetic_with_analytics' => $this->posting->syntheticsWithAnalytics(
+                $supplierId,
+                array_map(static fn (array $l): string => (string) $l['account_code'], $previewLines),
+                $entryDate,
+            ),
             'ai_override'   => $aiOverride,
             // Účtotvorná dimenze: kam zaúčtování přesune výsledkové syntetiky (návrh je nese dál).
             'dimension_routing' => $this->dimensionRouting($supplierId, $sourceType, $docId, $lines, $entryDate),

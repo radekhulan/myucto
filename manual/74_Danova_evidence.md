@@ -231,7 +231,8 @@ Hlavní tabulka řadí všechny pohyby chronologicky a pro každý zobrazuje bě
 | Sloupec | Význam |
 |---|---|
 | Datum | Datum pohybu (úhrady) |
-| Doklad | Číslo dokladu, pokud má vazbu na fakturu nebo přijatou fakturu, je proklikatelné na její detail |
+| Doklad | Naše číslo dokladu, pokud má vazbu na fakturu nebo přijatou fakturu, je proklikatelné na její detail. U přijaté faktury je to interní číslo (bez něj číslo dodavatele), i u bankovního pohybu spárovaného s přijatou fakturou |
+| Číslo dodavatele *(skrytý)* | Číslo dokladu dodavatele u přijaté faktury; v exportu XLSX je to poslední sloupec |
 | Protistrana | Partner (odběratel nebo dodavatel) |
 | Popis | Popis pohybu |
 | Příjem / Výdaj | Částka v příslušném směru |

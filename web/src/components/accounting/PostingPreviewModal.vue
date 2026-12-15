@@ -521,6 +521,15 @@ async function confirmPost(): Promise<void> {
           {{ t('accounting.posting_preview.unbalanced') }}
         </p>
 
+        <p v-if="!editing && preview.synthetic_with_analytics?.length" role="alert"
+          class="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-sm text-warning-700"
+          data-test="posting-preview-synthetic-analytics">
+          {{ t('accounting.posting_preview.synthetic_with_analytics', { accounts: preview.synthetic_with_analytics.join(', ') }) }}
+          <RouterLink :to="{ path: '/utilities', query: { section: 'posting-rules' } }" class="ml-1 underline hover:text-warning-800">
+            {{ t('accounting.posting_preview.open_posting_rules') }}
+          </RouterLink>
+        </p>
+
         <div v-if="preview.dimension_routing?.length" class="text-xs text-neutral-600 space-y-1" data-test="posting-preview-dimension-routing">
           <p class="text-neutral-500">{{ t('accounting.posting_preview.dimension_routing') }}</p>
           <p v-for="(r, i) in preview.dimension_routing" :key="i" class="font-mono">

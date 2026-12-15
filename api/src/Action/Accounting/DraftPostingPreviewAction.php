@@ -203,6 +203,11 @@ final class DraftPostingPreviewAction
             InvoicePostingProposal::balanced($lines),
             null,
             $this->itemDefaultAccounts($supplierId, $isPurchase, $id, $entryDate),
+            $this->posting->syntheticsWithAnalytics(
+                $supplierId,
+                array_map(static fn (array $l): string => (string) $l['account_code'], $lines),
+                $entryDate,
+            ),
         ));
     }
 
@@ -245,7 +250,8 @@ final class DraftPostingPreviewAction
      * @param list<array{order_index:int, account_code:string}> $itemDefaults
      * @return array<string,mixed>
      */
-    private static function payload(string $sourceType, ?int $docId, ?string $entryDate, array $lines, bool $balanced, ?int $alreadyPosted, array $itemDefaults = []): array
+    /** @param list<string> $syntheticWithAnalytics */
+    private static function payload(string $sourceType, ?int $docId, ?string $entryDate, array $lines, bool $balanced, ?int $alreadyPosted, array $itemDefaults = [], array $syntheticWithAnalytics = []): array
     {
         return [
             'source_type'    => $sourceType,
@@ -255,6 +261,7 @@ final class DraftPostingPreviewAction
             'balanced'       => $balanced,
             'already_posted' => $alreadyPosted,
             'item_defaults'  => $itemDefaults,
+            'synthetic_with_analytics' => $syntheticWithAnalytics,
         ];
     }
 

@@ -139,3 +139,19 @@ it('zobrazí výsledné dvojice a při editaci odešle nerozdělené řádky pro
   })
   wrapper.unmount()
 })
+
+it('varuje před zápisem na syntetiku s analytikami a odkáže na Předkontace', async () => {
+  const wrapper = open('purchase-invoices', () => ({ lines: pairedLines, synthetic_with_analytics: ['518'] }))
+  await flushPromises()
+  const warning = wrapper.get('[data-test="posting-preview-synthetic-analytics"]')
+  expect(warning.text()).toContain('accounting.posting_preview.synthetic_with_analytics')
+  expect(warning.text()).toContain('accounting.posting_preview.open_posting_rules')
+  wrapper.unmount()
+})
+
+it('bez syntetik s analytikami varování neukáže', async () => {
+  const wrapper = open('purchase-invoices', () => ({ lines: pairedLines, synthetic_with_analytics: [] }))
+  await flushPromises()
+  expect(wrapper.find('[data-test="posting-preview-synthetic-analytics"]').exists()).toBe(false)
+  wrapper.unmount()
+})
