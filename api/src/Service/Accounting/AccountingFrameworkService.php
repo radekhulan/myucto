@@ -139,6 +139,7 @@ final class AccountingFrameworkService
             if (!$chartEmpty) {
                 $pristine->replaceWithFrameworkTemplate($supplierId, date('Y-m-d'));
             }
+            $this->ensureSystemDimensions($supplierId, date('Y-m-d'), $userId);
             $this->finishTransaction($ownsTransaction);
             return true;
         } catch (\Throwable $e) {
@@ -290,6 +291,10 @@ final class AccountingFrameworkService
             if ($replaceSeededChart) {
                 (new PristineChart500($this->db))->replaceWithFrameworkTemplate($supplierId, $effectiveFrom);
             }
+            // Řízený převod zakládá systémové dimenze sám, s vlastními kontrolami převodu.
+            if ($fromSettings && $framework === self::CZ_504) {
+                $this->ensureSystemDimensions($supplierId, $effectiveFrom, $userId);
+            }
             $this->finishTransaction($ownsTransaction);
             return true;
         } catch (\Throwable $e) {
@@ -303,6 +308,24 @@ final class AccountingFrameworkService
                 $pdo->exec('RELEASE SAVEPOINT accounting_framework_change');
             }
             throw $e;
+        }
+    }
+
+    /**
+     * Rámec 504 vede výkazy po činnostech: firma potřebuje systémové dimenze (Činnost, Druh
+     * činnosti, Předběžné daňové zařazení) od prvního dne rámce, jinak rozvaha a výkaz zisku
+     * a ztráty hlásí chybějící zařazení činnosti a v Nastavení dimenzí je nejde zapnout.
+     * Řízený převod rámce je zakládá sám ({@see Conversion\FrameworkConversionWorkflow}).
+     * Kolize kódu s vlastním typem změnu rámce zastaví s vysvětlením, aby firma nezůstala
+     * v rámci 504 bez systémových dimenzí.
+     */
+    private function ensureSystemDimensions(int $supplierId, string $date, ?int $userId): void
+    {
+        try {
+            (new Dimension\SystemDimensionCatalog($this->db))->ensureForFramework($supplierId, $date, $userId);
+        } catch (Dimension\DimensionException $e) {
+            throw new AccountingFrameworkException($e->errorCode, $e->getMessage()
+                . ' Přejmenujte kód vlastního typu dimenze ve Firma → Dimenze a změnu rámce opakujte.', $e->httpStatus, $e);
         }
     }
 

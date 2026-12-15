@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\Allocation\JointAllocationException;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
+use MyInvoice\Service\Accounting\Dimension\DimensionImplicationService;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleEngine;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
@@ -32,6 +33,12 @@ use PDO;
  *   - řádek osu nese s doloženým původem → nic se nemění (rozhodnutí se nepřebíjí).
  * Řádky společné alokace a rozdělené řádky se přeskočí, ty řeší společná alokace.
  *
+ * Režim `derive` doplní činnost řádkům bez ní z implikací hodnot jiné dimenze, typicky
+ * střediska ({@see DimensionImplicationService}): rozpad střediska dá rozpad činnosti
+ * ve stejném poměru, přiřazení nese původ `derived` a odkaz `j6_bulk:<id>:implication:…`.
+ * Implikace má přednost před pravidlem dimenze i zvolenou hodnotou, ty doplní jen řádky,
+ * kterým implikace činnost neurčí.
+ *
  * Zápis jde po zápisech přes {@see DimensionService::classifyEntryLines()}, tedy stejnými
  * pojistkami jako ruční úprava zápisu (uzavřené a zmrazené období, povinné dimenze, účtotvorná
  * dimenze, moduly vlastnící řádky). Odmítnutý zápis se přeskočí s důvodem. Přiřazení nese
@@ -40,6 +47,7 @@ use PDO;
 final class NonprofitSourceClassificationService
 {
     public const AXES = ['activity', 'activity_kind', 'tax_regime'];
+    public const MODES = ['values', 'derive'];
     private const PAGE = 500;
     private const SAMPLE = 20;
     private const PARTNER_SOURCES = ['invoice' => ['invoices', 'client_id'], 'purchase_invoice' => ['purchase_invoices', 'vendor_id'],
@@ -50,7 +58,13 @@ final class NonprofitSourceClassificationService
         private readonly J6CurrentProviderFactory $current,
         private readonly DimensionService $dimensions,
         private readonly DimensionRuleService $rules,
+        private readonly ?DimensionImplicationService $implications = null,
     ) {}
+
+    private function implications(): DimensionImplicationService
+    {
+        return $this->implications ?? new DimensionImplicationService($this->db);
+    }
 
     /**
      * Náhled: kolik řádků a jak se změní. `plan_hash` potvrzuje přesně tento plán při provedení.
@@ -90,7 +104,7 @@ final class NonprofitSourceClassificationService
         }
         $this->db->pdo()->prepare('INSERT INTO nonprofit_source_classification_batches (supplier_id, period_id, filter, assignments, reason, created_by)
             VALUES (?, ?, ?, ?, ?, ?)')->execute([$supplierId, $periodId, json_encode($request['filter'], JSON_THROW_ON_ERROR),
-            json_encode(['values' => $request['values'], 'apply_rules' => $request['apply_rules']], JSON_THROW_ON_ERROR), $reason, $userId]);
+            json_encode(['values' => $request['values'], 'apply_rules' => $request['apply_rules'], 'mode' => $request['mode']], JSON_THROW_ON_ERROR), $reason, $userId]);
         $batchId = (int) $this->db->pdo()->lastInsertId();
         $reference = 'j6_bulk:' . $batchId;
         $changed = $documented = 0;
@@ -99,8 +113,14 @@ final class NonprofitSourceClassificationService
             $assignments = [];
             foreach ($lines as $lineId => $axes) {
                 foreach ($axes as $assignment) {
-                    $assignments[$lineId][$assignment['type_id']] = ['value_id' => $assignment['value_id'], 'origin' => $assignment['origin'],
-                        'ref' => $assignment['rule_id'] === null ? $reference : $reference . ':rule:' . $assignment['rule_id']];
+                    $ref = match (true) {
+                        $assignment['implication'] !== null => $reference . ':' . $assignment['implication'],
+                        $assignment['rule_id'] !== null => $reference . ':rule:' . $assignment['rule_id'],
+                        default => $reference,
+                    };
+                    $assignments[$lineId][$assignment['type_id']] = ($assignment['shares'] !== null
+                        ? ['shares' => $assignment['shares']] : ['value_id' => $assignment['value_id']])
+                        + ['origin' => $assignment['origin'], 'ref' => $ref];
                 }
             }
             try {
@@ -184,10 +204,23 @@ final class NonprofitSourceClassificationService
         $systemTypes = array_flip($types);
         $rules = array_values(array_filter($this->rules->usableRules($supplierId),
             static fn (array $rule): bool => isset($systemTypes[$rule['dimension_type_id']]) && $rule['default_value_id'] !== null));
-        if ($values === [] && !($applyRules && $rules !== [])) {
+        $mode = (string) ($body['mode'] ?? 'values');
+        if (!in_array($mode, self::MODES, true)) throw new \InvalidArgumentException('Invalid classification mode.');
+        $map = null;
+        if ($mode === 'derive') {
+            if (!isset($types['activity'])) {
+                throw new NonprofitTaxAssessmentException('nonprofit_source_classification_type', 'Firma nemá systémovou dimenzi této osy. Zapněte ji v Nastavení dimenzí.', 422);
+            }
+            $map = $this->implications()->map($supplierId);
+            if ($map['by_value'] === []) {
+                throw new NonprofitTaxAssessmentException('nonprofit_source_classification_no_implications',
+                    'Žádná hodnota dimenze nemá nastavenou odvozenou činnost. Nastavte ji u hodnot střediska ve Firma → Dimenze (pole Činnost (Rámec 504)).', 422);
+            }
+        }
+        if ($values === [] && !($applyRules && $rules !== []) && $mode !== 'derive') {
             throw new NonprofitTaxAssessmentException('nonprofit_source_classification_nothing', 'Zvolte alespoň jednu hodnotu nebo použití pravidel dimenzí.', 422);
         }
-        return ['filter' => $filter, 'values' => $values, 'apply_rules' => $applyRules, 'types' => $types, 'rules' => $rules];
+        return ['filter' => $filter, 'values' => $values, 'apply_rules' => $applyRules, 'types' => $types, 'rules' => $rules, 'mode' => $mode, 'map' => $map];
     }
 
     /**
@@ -201,11 +234,11 @@ final class NonprofitSourceClassificationService
     {
         $filter = $request['filter'];
         $byAxis = [];
-        foreach (self::AXES as $axis) $byAxis[$axis] = ['set' => 0, 'replace' => 0, 'document' => 0, 'from_rule' => 0, 'kept' => 0];
+        foreach (self::AXES as $axis) $byAxis[$axis] = ['set' => 0, 'replace' => 0, 'document' => 0, 'from_rule' => 0, 'derived' => 0, 'kept' => 0];
         $entries = $accounts = $sample = [];
         $lineCount = $assignmentCount = $untouched = 0;
         $hash = hash_init('sha256');
-        hash_update($hash, json_encode([$filter, $request['values'], $request['apply_rules']], JSON_THROW_ON_ERROR));
+        hash_update($hash, json_encode([$filter, $request['values'], $request['apply_rules'], $request['mode']], JSON_THROW_ON_ERROR));
         $cursor = null;
         do {
             $page = $this->current->page($supplierId, $periodId, $cursor, self::PAGE);
@@ -219,9 +252,11 @@ final class NonprofitSourceClassificationService
                 $candidates[] = $row + ['codes' => $lineCodes];
             }
             $partners = $filter['partner_id'] === null ? [] : $this->partners($supplierId, $candidates);
+            $derived = $request['map'] === null ? [] : $this->implications()->deriveForLines($supplierId, array_values(array_map(static fn (array $row): int => (int) $row['line_id'],
+                array_filter($candidates, static fn (array $row): bool => isset($row['codes']['missing_activity'])))), $request['map']);
             foreach ($candidates as $row) {
                 if ($filter['partner_id'] !== null && ($partners[$row['source_type'] . ':' . $row['source_id']] ?? null) !== $filter['partner_id']) continue;
-                $axes = $this->lineAssignments($row, $request, $byAxis);
+                $axes = $this->lineAssignments($row, $request, $byAxis, $derived[(int) $row['line_id']] ?? null);
                 if ($axes === []) { ++$untouched; continue; }
                 ++$lineCount;
                 $assignmentCount += count($axes);
@@ -233,7 +268,8 @@ final class NonprofitSourceClassificationService
                 if (count($sample) < self::SAMPLE) {
                     $sample[] = ['line_id' => (int) $row['line_id'], 'entry_id' => (int) $row['entry_id'], 'date' => $row['date'],
                         'account_code' => $row['account_code'], 'amount_cents' => (int) $row['amount_cents'], 'source_type' => $row['source_type'],
-                        'axes' => array_map(static fn (array $a): array => ['axis' => $a['axis'], 'action' => $a['action'], 'value_id' => $a['value_id'], 'rule_id' => $a['rule_id']], $axes)];
+                        'axes' => array_map(static fn (array $a): array => ['axis' => $a['axis'], 'action' => $a['action'], 'value_id' => $a['value_id'],
+                            'shares' => $a['shares'], 'rule_id' => $a['rule_id'], 'implication' => $a['implication']], $axes)];
                 }
                 hash_update($hash, json_encode([(int) $row['line_id'], (int) $row['entry_id'], $axes], JSON_THROW_ON_ERROR));
             }
@@ -245,12 +281,14 @@ final class NonprofitSourceClassificationService
     }
 
     /**
-     * Přiřazení jednoho řádku po osách podle zjištění. Hodnota z pravidla má přednost před
-     * zvolenou hodnotou, protože ji firma pro účet výslovně určila.
+     * Přiřazení jednoho řádku po osách podle zjištění. Činnost odvozená implikací (režim `derive`)
+     * má přednost před pravidlem i zvolenou hodnotou, hodnota z pravidla před zvolenou hodnotou,
+     * protože obojí firma pro hodnotu nebo účet výslovně určila.
      *
-     * @return list<array{axis:string, type_id:int, value_id:int, origin:string, rule_id:?int, action:string}>
+     * @param array<string,mixed>|null $derived odvozená činnost řádku ({@see DimensionImplicationService::derive()})
+     * @return list<array{axis:string, type_id:int, value_id:?int, shares:?array<int,float>, origin:string, rule_id:?int, implication:?string, action:string}>
      */
-    private function lineAssignments(array $row, array $request, array &$byAxis): array
+    private function lineAssignments(array $row, array $request, array &$byAxis, ?array $derived = null): array
     {
         $out = [];
         foreach (self::AXES as $axis) {
@@ -259,6 +297,19 @@ final class NonprofitSourceClassificationService
             $missing = isset($row['codes']['missing_' . $axis]) || isset($row['codes']['invalid_' . $axis]);
             $unknown = isset($row['codes']['unknown_' . $axis . '_origin']);
             if (!$missing && !$unknown) continue;
+            if ($axis === 'activity' && $derived !== null && isset($row['codes']['missing_activity'])) {
+                $single = $derived['dimensions'][$typeId] ?? null;
+                $shares = $derived['dimension_splits'][$typeId] ?? null;
+                $origin = $derived['dimension_origins'][$typeId] ?? (is_array($shares) ? reset($derived['dimension_split_origins'][$typeId]) : null);
+                if (($single !== null || is_array($shares)) && is_array($origin)) {
+                    ++$byAxis[$axis]['set'];
+                    ++$byAxis[$axis]['derived'];
+                    $out[] = ['axis' => $axis, 'type_id' => $typeId, 'value_id' => $single === null ? null : (int) $single,
+                        'shares' => is_array($shares) ? array_map('floatval', $shares) : null, 'origin' => 'derived', 'rule_id' => null,
+                        'implication' => (string) $origin['ref'], 'action' => 'set'];
+                    continue;
+                }
+            }
             $current = $missing ? null : (int) ($row['axes'][$axis]['value_id'] ?? 0);
             $rule = $request['apply_rules'] ? $this->ruleValue($request['rules'], $typeId, (string) $row['account_code'], (string) $row['date']) : null;
             $target = $rule ?? (isset($request['values'][$axis]) ? ['value_id' => $request['values'][$axis]['value_id'], 'rule_id' => null] : null);
@@ -266,8 +317,8 @@ final class NonprofitSourceClassificationService
             $action = $current === null ? 'set' : ($current === $target['value_id'] ? 'document' : 'replace');
             ++$byAxis[$axis][$action];
             if ($target['rule_id'] !== null) ++$byAxis[$axis]['from_rule'];
-            $out[] = ['axis' => $axis, 'type_id' => $typeId, 'value_id' => $target['value_id'],
-                'origin' => $target['rule_id'] === null ? 'explicit' : 'rule_default', 'rule_id' => $target['rule_id'], 'action' => $action];
+            $out[] = ['axis' => $axis, 'type_id' => $typeId, 'value_id' => $target['value_id'], 'shares' => null,
+                'origin' => $target['rule_id'] === null ? 'explicit' : 'rule_default', 'rule_id' => $target['rule_id'], 'implication' => null, 'action' => $action];
         }
         return $out;
     }

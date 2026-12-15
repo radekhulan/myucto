@@ -21267,7 +21267,9 @@ paths:
 
         zařazení není potvrzeným daňovým posouzením. Změny číselníku přes token nejdou
 
-        (účetní vrstva je jednosměrná).
+        (účetní vrstva je jednosměrná). `implications` jsou činnosti odvozené z hodnot
+
+        vlastních dimenzí, `system` stav systémových dimenzí rámce 504.
 
         '
       parameters:
@@ -65209,6 +65211,28 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DimensionValue'
+        implications:
+          type: array
+          description: 'Implikace firmy: hodnota vlastní dimenze (typicky Středisko) určuje hodnotu
+            systémové Činnosti rámce 504. Zaúčtování doplní činnost řádku, který ji nemá, s původem `derived`.'
+          items:
+            type: object
+            required: [id, source_value_id, target_type_id, target_value_id, updated_at]
+            properties:
+              id: { type: integer }
+              source_value_id: { type: integer }
+              target_type_id: { type: integer }
+              target_value_id: { type: integer }
+              updated_at: { type: string }
+        system:
+          type: object
+          description: Systémové dimenze rámce 504 — zda firma k dnešku účtuje podle vyhlášky 504 a které systémové typy jí chybí.
+          required: [framework_504, missing]
+          properties:
+            framework_504: { type: boolean }
+            missing:
+              type: array
+              items: { type: string, enum: [activity, activity_kind, tax_regime] }
     SupplierGroup:
       type: object
       required:

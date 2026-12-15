@@ -13,6 +13,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Dimension\DimensionAccountMapService;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
+use MyInvoice\Service\Accounting\Dimension\DimensionImplicationService;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleAudit;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
@@ -29,6 +30,8 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET    /api/accounting/dimensions                          — přehled (zapnuto, skupina, typy, hodnoty)
  *   PUT    /api/accounting/dimensions/settings                 — zapnout/vypnout sekci (nastavení firmy)
  *   POST   /api/accounting/dimensions/defaults                 — založit výchozí typy
+ *   POST   /api/accounting/dimensions/system                   — založit systémové dimenze rámce 504 (Činnost …)
+ *   PUT    /api/accounting/dimensions/values/{id}/implication  — činnost odvozená z hodnoty vlastní dimenze
  *   POST   /api/accounting/dimensions/types                    — nový typ
  *   PATCH  /api/accounting/dimensions/types/{id}               — úprava typu
  *   DELETE /api/accounting/dimensions/types/{id}               — smazat (použitý se jen deaktivuje)
@@ -49,7 +52,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   PUT    /api/accounting/dimensions/values/{id}/account-map  — nahradit mapu hodnoty (firma)
  *
  * Čtení = `accounting` READ, zápisy = `accounting` WRITE (RoutePermissionMap i tady),
- * zapnutí sekce a skupina firem = správa firmy.
+ * zapnutí sekce, systémové dimenze a skupina firem = správa firmy.
  */
 final class DimensionAction
 {
@@ -81,6 +84,7 @@ final class DimensionAction
         private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
         private readonly Connection $db,
         private readonly \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $purchaseApprovals,
+        private readonly DimensionImplicationService $implications,
     ) {}
 
     // ── účtotvorná dimenze ──────────────────────────────────────────────────
@@ -235,6 +239,41 @@ final class DimensionAction
             $ids = $this->dimensions->ensureDefaultTypes($supplierId);
             $this->log($request, 'dimension.defaults_created', null, $ids);
             return $this->dimensions->overview($supplierId);
+        });
+    }
+
+    /**
+     * Založí systémové dimenze rámce 504 (Činnost, Druh činnosti, Předběžné daňové zařazení)
+     * firmě, která účtuje podle vyhlášky 504 a nemá je. Zapne i sekci dimenzí, proto stejné
+     * oprávnění jako zapnutí sekce v nastavení.
+     */
+    public function systemDimensions(Request $request, Response $response): Response
+    {
+        if (!$this->requirePermission($request, $response, 'settings.company.write', AccessLevel::WRITE, $err)) return $err;
+        return $this->run($request, $response, function (int $supplierId) use ($request): array {
+            $before = $this->dimensions->systemStatus($supplierId)['missing'];
+            $catalog = $this->dimensions->ensureSystemDimensions($supplierId, $this->userId($request));
+            $this->log($request, 'dimension.system_created', null, ['created' => $before,
+                'types' => array_map(static fn (array $type): int => $type['id'], $catalog)]);
+            return $this->dimensions->overview($supplierId);
+        });
+    }
+
+    /** PUT …/values/{id}/implication — `{target_value_id: int|null}` (hodnota Činnosti, null = zrušit). */
+    public function saveImplication(Request $request, Response $response, array $args): Response
+    {
+        return $this->run($request, $response, function (int $supplierId) use ($request, $args): array {
+            $valueId = (int) ($args['id'] ?? 0);
+            $body = (array) ($request->getParsedBody() ?? []);
+            $raw = $body['target_value_id'] ?? null;
+            if ($raw !== null && (!is_numeric($raw) || (int) $raw <= 0)) {
+                throw new DimensionException('validation_failed', 'target_value_id musí být id hodnoty Činnosti nebo null.', 422);
+            }
+            $result = $this->implications->set($supplierId, $valueId, $raw === null ? null : (int) $raw, $this->userId($request));
+            if ($result['before'] !== $result['after']) {
+                $this->log($request, 'dimension.implication_updated', $valueId, $result);
+            }
+            return ['source_value_id' => $valueId] + $result + ['implications' => $this->implications->list($supplierId)];
         });
     }
 

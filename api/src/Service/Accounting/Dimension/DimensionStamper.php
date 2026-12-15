@@ -76,6 +76,8 @@ final class DimensionStamper
 
     private ?DimensionDefaults $defaults = null;
 
+    private ?DimensionImplicationService $implications = null;
+
     /**
      * Zdroje z Účtování podle dimenzí F4. Přerazítkování jejich zápisů přepisuje jen typy,
      * které určuje doklad (nebo které doklad dřív určoval), ruční dimenze řádků ostatních
@@ -99,6 +101,23 @@ final class DimensionStamper
     public function rules(): DimensionRuleService
     {
         return $this->rules ??= new DimensionRuleService($this->db);
+    }
+
+    public function implications(): DimensionImplicationService
+    {
+        return $this->implications ??= new DimensionImplicationService($this->db);
+    }
+
+    /**
+     * Implikace firmy pro jedno razítkování, nebo `null`, když žádné nejsou. Čte se pokaždé
+     * znovu (jeden dotaz po indexu firmy): změna v Firma → Dimenze platí hned pro další zápis.
+     *
+     * @return array{type_id:?int, by_value:array<int,int>, by_cost_center:array<string,int>}|null
+     */
+    private function implicationMap(int $supplierId): ?array
+    {
+        $map = $this->implications()->map($supplierId);
+        return $map['type_id'] === null || $map['by_value'] === [] ? null : $map;
     }
 
     /**
@@ -143,6 +162,13 @@ final class DimensionStamper
             // Pravidlo účtování popisuje tento druh pohybu, proto před pravidly dimenzí podle účtu.
             $resolved = self::fillBankAccount($resolved, $bankRule, $this->lineAccountCodes($supplierId, $resolved), $this->transferCodes($supplierId));
         }
+        // Činnost odvozená z hodnoty jiné dimenze (implikace) patří k hodnotě dokladu, proto
+        // před výchozími hodnotami pravidel podle účtu; druhé kolo na konci doplní řádky, kterým
+        // hodnotu s implikací dalo až pravidlo nebo bankovní účet.
+        $implications = $enabled ? $this->implicationMap($supplierId) : null;
+        if ($implications !== null) {
+            $resolved = $this->implications()->apply($supplierId, $resolved, $implications);
+        }
         if ($enabled && $entryDate !== null) {
             // Výchozí hodnoty pravidel dimenzí až po dokladu — doklad má vždy přednost.
             $resolved = $this->rules()->applyDefaults($supplierId, $sourceType, $sourceId, $resolved, $entryDate);
@@ -155,6 +181,9 @@ final class DimensionStamper
             // výchozí dimenze cílového bankovního účtu vyúčtování, stejně jako protiúčet
             // bankovního pohybu, který nehradí doklad. Saldokonto zůstává bez nich.
             $resolved = self::fillResultLines($resolved, $this->defaults()->gopayAccountLayer($supplierId, $sourceId), $this->accountTypes($supplierId));
+        }
+        if ($implications !== null) {
+            $resolved = $this->implications()->apply($supplierId, $resolved, $implications);
         }
         return $this->syncLinkedColumns($supplierId, $resolved);
     }
@@ -407,6 +436,10 @@ final class DimensionStamper
             );
             if ($bankAccount !== null) {
                 $restamped = self::fillBankAccount($restamped, $bankAccount, $this->lineAccountCodes($supplierId, $restamped), $this->transferCodes($supplierId));
+            }
+            // Činnost z implikace jako při zaúčtování: hodnota dokladu, která ji určuje, se mohla změnit.
+            if (($implications = $this->implicationMap($supplierId)) !== null) {
+                $restamped = $this->implications()->apply($supplierId, $restamped, $implications);
             }
             // Výsledné dimenze řádku (u zachovaných ručních typů po sloučení s řádkem).
             foreach ($restamped as $i => $line) {
