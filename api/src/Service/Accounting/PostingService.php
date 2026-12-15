@@ -3527,7 +3527,14 @@ final class PostingService
             $deductibleVat = self::allocationDeductibleVat($allocation, $vat);
             $accountAmount = round($base + ($vat - $deductibleVat), 2);
             if ($accountAmount !== 0.0) {
-                $accountCode = (string) $allocation['account_code'];
+                $accountCode = (string) ($allocation['account_code'] ?? '');
+                if ($accountCode === '') {
+                    $accountCode = match ((string) ($allocation['usage_type'] ?? '')) {
+                        'personal' => '355',
+                        'non_deductible' => '513',
+                        default => '518',
+                    };
+                }
                 if (!(bool) ($pi['tax_deductible'] ?? true)
                     || (string) ($allocation['tax_treatment'] ?? '') === 'non_deductible') {
                     $accountCode = $this->nonDeductibleExpenseAccount($supplierId, $accountCode, $entryDate, $currentRead);

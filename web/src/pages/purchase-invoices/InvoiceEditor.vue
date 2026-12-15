@@ -1791,8 +1791,9 @@ function removeVatAllocation(allocation: PurchaseVatAllocation): void {
   syncAllocationResidual(rate)
 }
 
+const allocationNeedsAccount = computed(() => supplierStore.currentSupplier?.accounting_mode === 'double_entry')
 const allocationInvalid = computed(() => hasVatAllocations.value && vatAllocations.value.some(a =>
-  !a.description.trim() || !a.account_code.trim() || a.base_amount < -0.01 || a.vat_amount < -0.01 || a.total_amount < -0.01,
+  !a.description.trim() || (allocationNeedsAccount.value && !a.account_code.trim()) || a.base_amount < -0.01 || a.vat_amount < -0.01 || a.total_amount < -0.01,
 ))
 
 // Řádky pro UI: merge vypočtené rekapitulace s overridy (+ příznak „ručně upraveno").
@@ -3518,7 +3519,7 @@ const tipDismissed = ref(false)
               <div class="space-y-2">
                 <div v-for="(a, ai) in allocationsForRate(r.rate)" :key="a.id ?? ai"
                   class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end rounded-md bg-neutral-50 p-3">
-                  <div class="sm:col-span-3">
+                  <div :class="allocationNeedsAccount ? 'sm:col-span-3' : 'sm:col-span-5'">
                     <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.vat_allocation.description') }}</label>
                     <input v-model="a.description" type="text" class="w-full h-9 px-2 border border-neutral-300 rounded text-sm" />
                   </div>
@@ -3559,7 +3560,7 @@ const tipDismissed = ref(false)
                     <input v-if="a.vat_deduction === 'proportional'" v-model.number="a.vat_deduction_percent"
                       type="number" min="0" max="100" step="0.01" class="w-full h-8 mt-1 px-2 border border-neutral-300 rounded text-xs text-right" />
                   </div>
-                  <div class="sm:col-span-2">
+                  <div v-if="allocationNeedsAccount" class="sm:col-span-2" data-test="allocation-account">
                     <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.vat_allocation.account') }}</label>
                     <input v-model="a.account_code" :list="`${pageId}-purchase-allocation-accounts`" type="text"
                       class="w-full h-9 px-2 border border-neutral-300 rounded text-sm font-mono" />

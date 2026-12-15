@@ -1339,7 +1339,8 @@
         "2433_bank_connection_sync_notice.sql",
         "2434_stock_receipt_import.sql",
         "2435_invoice_rounding_whole_czk_advance.sql",
-        "2436_email_profile_invoice_sender.sql"
+        "2436_email_profile_invoice_sender.sql",
+        "2437_purchase_vat_allocation_account_optional.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -25534,7 +25535,7 @@
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
-                "account_code": "varchar(10) NOT NULL",
+                "account_code": "varchar(10) NULL DEFAULT NULL",
                 "base_amount": "decimal(12,2) NOT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "description": "varchar(190) NOT NULL",
