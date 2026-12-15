@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import BillingTemplateSelect from '@/components/work-reports/BillingTemplateSelect.vue'
 import EntityDimensionDefaults from '@/components/dimensions/EntityDimensionDefaults.vue'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 /**
  * V `embedded` módu komponenta nečte route a vrací výsledek přes `@created`.
@@ -114,7 +115,12 @@ const projectDuePreset = computed<ProjectDuePreset>({
   },
 })
 
+const formReady = ref(false)
 onMounted(async () => {
+  try { await prepareForm() } finally { formReady.value = true }
+})
+
+async function prepareForm() {
   currencies.value = await codebooksApi.currencies()
   if (!auth.isClientRole) revenueCategories.value = await revenueCategoriesApi.list(false).catch(() => [] as RevenueCategory[])
   if (form.value.currency_id === 0) {
@@ -155,6 +161,12 @@ onMounted(async () => {
       router.push('/clients')
     }
   }
+}
+
+// Vložený formulář (modál nové zakázky) hlídá modál, samostatná stránka sama.
+const unsaved = props.embedded ? null : useUnsavedGuard({
+  ready: () => formReady.value,
+  state: () => ({ form: form.value, billing: billingEmailInput.value }),
 })
 
 function sanitize(p: Project): Partial<ProjectPayload> {
@@ -205,6 +217,7 @@ async function submit() {
         toast.success(t('project.default_revenue_category_backfilled', { count: revBackfilled }))
       }
       if (props.embedded) { emit('created', updated); return }
+      unsaved?.markSaved()
       router.push(`/projects/${projectId.value}`)
     } else {
       const payload = { ...form.value }
@@ -212,6 +225,7 @@ async function submit() {
       const created = await projectsApi.create(payload)
       await dimensionDefaults.value?.save(created.id)
       if (props.embedded) { emit('created', created); return }
+      unsaved?.markSaved()
       router.push(`/projects/${created.id}`)
     }
   } catch (e: any) {

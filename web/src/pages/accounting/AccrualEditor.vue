@@ -18,6 +18,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import ClientSearchSelect from '@/components/ui/ClientSearchSelect.vue'
 import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -207,6 +208,7 @@ async function save() {
   try {
     const saved = isEdit.value ? await accrualsApi.update(editId.value, payload()) : await accrualsApi.create(payload())
     toast.success(t(isEdit.value ? 'accruals.editor.saved' : 'accruals.editor.created'))
+    unsaved.markSaved()
     await router.push({ name: 'accounting-accrual-detail', params: { id: saved.id } })
   } catch (e: any) {
     error.value = errorText(e)
@@ -300,7 +302,11 @@ async function load() {
   void loadSourceLines()
 }
 
-onMounted(load)
+const formReady = ref(false)
+const unsaved = useUnsavedGuard({ ready: () => formReady.value && !loading.value, state: () => ({ ...form }) })
+onMounted(async () => {
+  try { await load() } finally { formReady.value = true }
+})
 </script>
 
 <template>
