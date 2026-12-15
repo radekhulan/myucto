@@ -18,6 +18,7 @@ import TopProjectsBarChart from '@/components/charts/TopProjectsBarChart.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import SendWorkReportLinkModal from '@/components/modals/SendWorkReportLinkModal.vue'
+import ClientMergeDialog from '@/components/clients/ClientMergeDialog.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formatAccountNumber } from '@/utils/bankAccount'
@@ -411,6 +412,14 @@ async function unarchive() {
   await load()
 }
 
+// Sloučení s jinou kartou téhož partnera; zůstat může tahle i vybraná karta.
+const showMergeDialog = ref(false)
+function onMerged(targetId: number) {
+  showMergeDialog.value = false
+  if (client.value && targetId !== client.value.id) void router.push(`/clients/${targetId}`).then(() => load())
+  else void load()
+}
+
 async function deleteClient() {
   if (!client.value) return
   if (!confirm(t('client.delete_warning', { name: client.value.company_name }))) return
@@ -471,6 +480,8 @@ const clientActions = computed<ActionItem[]>(() => {
       tier: 'secondary', variant: 'primary', show: !!c.dic, disabled: vatInfoLoading.value, run: loadVatPayerDetails },
     { key: 'wr-link', label: t('workReportTracking.button'), icon: 'link', tier: 'secondary', variant: 'primary',
       show: auth.canWrite('clients.public_links'), run: () => { showWrLinkModal.value = true } },
+    { key: 'merge', label: t('client.merge.action'), icon: 'link', tier: 'overflow', variant: 'warning',
+      show: w && auth.canWrite('clients.archive') && !c.merged_into_client_id, run: () => { showMergeDialog.value = true } },
     { key: 'archive', label: t('common.archive'), icon: 'archive', tier: 'overflow', variant: 'warning',
       show: auth.canWrite('clients.archive') && !c.archived_at, run: archive },
     { key: 'unarchive', label: t('common.restore'), icon: 'uturn', tier: 'overflow', variant: 'success',
@@ -500,7 +511,7 @@ useWindowRefresh(async () => {
   recurringTemplates.value = rec.data
   purchaseInvoices.value = purchased.data.flatMap(group => group.invoices)
 }, () => !loading.value && !invoicesLoadingMore.value && !bankAccountSaving.value && !bankRegistrySyncing.value
-  && !bankAccountNumber.value && !bankCode.value && !showWrLinkModal.value)
+  && !bankAccountNumber.value && !bankCode.value && !showWrLinkModal.value && !showMergeDialog.value)
 </script>
 
 <template>
@@ -524,6 +535,17 @@ useWindowRefresh(async () => {
       </div>
       <ActionBar :actions="clientActions" />
     </div>
+
+    <div v-if="client.merged_into_client_id" data-test="client-merged-notice"
+      class="px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-lg flex flex-wrap items-center gap-2 text-sm">
+      <span class="text-neutral-700">{{ t('client.merge.merged_notice') }}</span>
+      <RouterLink :to="`/clients/${client.merged_into_client_id}`" class="ml-auto text-primary-600 font-medium hover:underline whitespace-nowrap">
+        {{ t('client.merge.open_target') }}
+      </RouterLink>
+    </div>
+    <ClientMergeDialog v-if="showMergeDialog" searchable
+      :cards="[{ id: client.id, company_name: client.company_name, ic: client.ic ?? null, dic: client.dic ?? null, archived: !!client.archived_at }]"
+      @close="showMergeDialog = false" @merged="onMerged" />
 
     <div v-if="showPhoneQuickActions" class="grid grid-flow-col auto-cols-fr gap-2" data-test="client-phone-actions">
       <a v-if="telHref(client.phone)" :href="telHref(client.phone)" :class="btnOutline('success')" class="h-12 justify-center" data-test="client-phone-call">

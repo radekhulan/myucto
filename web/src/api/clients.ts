@@ -114,6 +114,8 @@ export interface Client {
   /** Samostatný ISDOC v e-mailu; null = zdědit nastavení dodavatele. */
   email_attach_isdoc?: boolean | null
   archived_at?: string | null
+  /** Karta, do které byla tato karta sloučena (zdroj sloučení je archivovaný). */
+  merged_into_client_id?: number | null
   active_projects_count?: number
   invoices_count?: number
   purchase_invoices_count?: number
@@ -160,7 +162,42 @@ export interface ClientDuplicateMatch {
 export interface ClientDuplicateGroup {
   key_type: 'ic' | 'dic'
   key_value: string
-  clients: Array<{ id: number; company_name: string; ic: string | null; dic: string | null }>
+  clients: Array<{ id: number; company_name: string; ic: string | null; dic: string | null; archived?: boolean }>
+}
+
+export interface ClientMergeCard {
+  id: number
+  company_name: string
+  ic: string | null
+  dic: string | null
+  archived: boolean
+}
+
+export interface ClientMergeReference {
+  table: string
+  column: string
+  rows: number
+  merged: number
+  discarded: number
+  mode: 'move' | 'block' | 'keep' | 'custom'
+}
+
+export interface ClientMergeIssue {
+  code: string
+  message: string
+  params?: Record<string, string | number>
+}
+
+/** Náhled sloučení karty `source` do karty `target` (nic nemění). */
+export interface ClientMergePlan {
+  source: ClientMergeCard
+  target: ClientMergeCard
+  references: ClientMergeReference[]
+  total: number
+  fill: Record<string, string | number | null>
+  conflicts: ClientMergeIssue[]
+  warnings: ClientMergeIssue[]
+  can_merge: boolean
 }
 
 export interface ProjectSummary {
@@ -356,8 +393,17 @@ export const clientsApi = {
   get: (id: number) => api.get<Client>(`/clients/${id}`).then((r) => r.data),
 
   /** Report existujících duplicitních karet (stejné IČO/DIČ po normalizaci) — FR 2. */
-  duplicates: () =>
-    api.get<{ groups: ClientDuplicateGroup[]; count: number }>('/clients/duplicates').then((r) => r.data),
+  duplicates: (includeArchived = false) =>
+    api.get<{ groups: ClientDuplicateGroup[]; count: number }>('/clients/duplicates', {
+      params: includeArchived ? { include_archived: 1 } : undefined,
+    }).then((r) => r.data),
+
+  /** Náhled sloučení duplicitní karty `sourceId` do karty `targetId`, která zůstává. */
+  mergePreview: (targetId: number, sourceId: number) =>
+    api.get<ClientMergePlan>(`/clients/${targetId}/merge-preview`, { params: { source_id: sourceId } }).then((r) => r.data),
+
+  merge: (targetId: number, sourceId: number) =>
+    api.post<{ ok: boolean; target_id: number; source_id: number; total: number }>(`/clients/${targetId}/merge`, { source_id: sourceId }).then((r) => r.data),
 
   /** Online ověření plátcovství DPH dodavatele (ARES dle IČO / VIES dle DIČ); uloží na klienta. */
   getVatStatus: (id: number) =>
