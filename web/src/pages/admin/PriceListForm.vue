@@ -14,6 +14,7 @@ import { useToast } from '@/composables/useToast'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { appIsoDate } from '@/utils/date'
 import { unitPriceText } from '@/utils/unitPrice'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -154,6 +155,7 @@ async function save() {
     if (isEdit.value) await priceListApi.update(itemId.value, form.value)
     else await priceListApi.create(form.value)
     toast.success(t('price_list.saved'))
+    unsaved.markSaved()
     await router.push({ name: 'admin-price-list' })
   } catch (e) {
     error.value = apiErrorMessage(e)
@@ -243,6 +245,8 @@ async function loadPreview() {
 function priceSourceLabel(source: ResolvedPriceListItem['catalog_price_source']) {
   return t(`price_list.price_source.${source}`)
 }
+
+const unsaved = useUnsavedGuard({ ready: () => !loading.value && !readOnly.value, state: () => form.value })
 
 onMounted(async () => {
   try {

@@ -3596,6 +3596,7 @@ async function deleteDraft() {
   if (!confirm(t('invoice.delete_draft_confirm'))) return
   try {
     await invoicesApi.delete(invoiceId.value)
+    workEditor.allowLeave()
     router.push('/invoices')
   } catch (e: any) {
     error.value = apiErrorMessage(e, t('common.delete_failed'))

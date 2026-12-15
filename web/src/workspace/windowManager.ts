@@ -15,6 +15,8 @@ import { manualSwitchDestination } from '@/composables/useSupplierSwitch'
 import { changedAreas, isWindowAffected } from './dataDependencies'
 import { NEW_TAB_PATH } from './windowTabs'
 import { forgetSharedResource, sharedSeedFor } from '@/api/sharedSeed'
+import { hasUnsavedChanges } from './unsavedChanges'
+import { confirmUnsavedWindows } from '@/composables/useConfirmDialog'
 export { getWindowManager } from './windowRegistry'
 
 interface WindowRuntime {
@@ -51,6 +53,10 @@ interface WindowManagerOptions {
   frameContainer?: () => HTMLElement | null
   /** Agenda stránky (položka hlavního menu); okna jedné agendy sdílejí záložku. */
   agendaFor?: (fullPath: string) => string
+  /** Potvrzení zahození neuložených změn v zavíraných nebo obnovovaných oknech; `true` = zahodit. */
+  confirmDiscard?: (titles: string[], action: 'close' | 'reload') => Promise<boolean>
+  /** Limit oken je plný a všechna skrytá okna drží neuložené změny, nové okno se neotevře. */
+  onWindowLimit?: () => void
 }
 
 /** Záložky otevřené uživatelem; ostatní záložky odpovídají agendě a firmě. */
@@ -304,9 +310,14 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
       if (await authorized(existing)) await display(existing, paneId)
       return
     }
-    const oldest = [...workspace.windows].reverse().find(window => !window.paneId)
-    if (runtimes.size >= MAX_WORKSPACE_WINDOWS && !oldest) return
     const currentGeneration = generation
+    // Nejstarší skryté okno se při plném limitu zavře, ale ne okno s rozepsanou prací.
+    const oldest = runtimes.size >= MAX_WORKSPACE_WINDOWS ? await oldestDisposableWindow() : undefined
+    if (destroyed || currentGeneration !== generation) return
+    if (runtimes.size >= MAX_WORKSPACE_WINDOWS && !oldest) {
+      if ([...workspace.windows].some(window => !window.paneId)) options.onWindowLimit?.()
+      return
+    }
     if (useFrame) {
       if (!resolved.matched.length || !await options.authorize(resolver, { id: '', fullPath, title: fullPath, paneId: null, supplierId: supplier.id })) return
     } else {
@@ -316,7 +327,7 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
     }
     if (destroyed || currentGeneration !== generation) return
     if (capture && (options.currentSupplier?.().id !== capture.supplierId || !useFrame && resolver.currentRoute.value.name !== 'purchase-invoice-ai-import')) return
-    if (oldest && runtimes.size >= MAX_WORKSPACE_WINDOWS) remove(runtimes.get(oldest.id)!)
+    if (oldest && runtimes.size >= MAX_WORKSPACE_WINDOWS && runtimes.get(oldest.state.id) === oldest && oldest.state.paneId === null) remove(oldest)
     const state: WorkspaceWindowState = {
       id: `window-${++sequence}`,
       order: sequence,
@@ -518,7 +529,37 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
     if (runtime && await authorized(runtime)) await display(runtime, workspace.activePaneId, visit)
   }
 
+  /** Drží okno neuložené změny? Okno v iframe se zeptá zprávou (krátký timeout, bez odpovědi = ano). */
+  async function unsaved(runtime: WindowRuntime): Promise<boolean> {
+    if (runtime.surface) return await runtime.surface.unsaved()
+    return hasUnsavedChanges(runtime.root)
+  }
+
+  async function oldestDisposableWindow(): Promise<WindowRuntime | undefined> {
+    for (const window of [...workspace.windows].reverse()) {
+      const runtime = window.paneId ? undefined : runtimes.get(window.id)
+      if (runtime && !await unsaved(runtime) && runtimes.get(window.id) === runtime && runtime.state.paneId === null) return runtime
+    }
+    return undefined
+  }
+
+  /** Okna, jejichž neuložené změny uživatel nechce zahodit; prázdné = lze pokračovat. */
+  async function keptUnsaved(candidates: WindowRuntime[], action: 'close' | 'reload'): Promise<Set<WindowRuntime>> {
+    const flags = await Promise.all(candidates.map(runtime => unsaved(runtime)))
+    const dirty = candidates.filter((runtime, index) => flags[index] && runtimes.get(runtime.state.id) === runtime)
+    if (!dirty.length) return new Set()
+    const confirm = options.confirmDiscard ?? confirmUnsavedWindows
+    const discard = await confirm(dirty.map(runtime => runtime.state.title), action)
+    return discard ? new Set() : new Set(dirty)
+  }
+
   async function closeWindow(id: string): Promise<void> {
+    const runtime = runtimes.get(id)
+    if (!runtime || (await keptUnsaved([runtime], 'close')).size) return
+    await closeWindowNow(id)
+  }
+
+  async function closeWindowNow(id: string): Promise<void> {
     const runtime = runtimes.get(id)
     if (!runtime) return
     const paneId = runtime.state.paneId
@@ -532,7 +573,7 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
 
   async function reloadPane(paneId: PaneId): Promise<void> {
     const runtime = windowFor(paneId)
-    if (!runtime) return
+    if (!runtime || (await keptUnsaved([runtime], 'reload')).size || windowFor(paneId) !== runtime) return
     const fullPath = runtime.state.fullPath
     const { order, tab } = runtime.state
     remove(runtime)
@@ -559,7 +600,9 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
   async function closeWindows(ids: string[]): Promise<void> {
     const ordered = ids.map(id => runtimes.get(id)).filter((runtime): runtime is WindowRuntime => !!runtime)
       .sort((a, b) => Number(a.state.paneId !== null) - Number(b.state.paneId !== null))
-    for (const runtime of ordered) await closeWindow(runtime.state.id)
+    // Okna s neuloženými změnami, které uživatel nechce zahodit, zůstanou; ostatní se zavřou.
+    const kept = await keptUnsaved(ordered, 'close')
+    for (const runtime of ordered) if (!kept.has(runtime)) await closeWindowNow(runtime.state.id)
   }
 
   async function traverse(direction: number): Promise<void> {

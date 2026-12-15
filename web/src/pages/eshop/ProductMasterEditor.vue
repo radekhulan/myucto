@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { eshopApi, type Attribute, type AttributeOption, type EshopLocale, type Manufacturer } from '@/api/eshop'
 import { productMastersApi, type ProductMaster, type ProductMasterI18nRow, type ProductMasterPayload } from '@/api/productMasters'
@@ -12,6 +12,7 @@ import ProductMasterVariants from '@/components/stock/ProductMasterVariants.vue'
 import ProductContentTransfer from '@/components/stock/ProductContentTransfer.vue'
 import MarkdownEditor from '@/components/ui/MarkdownEditor.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -134,8 +135,7 @@ function acceptUpdated(value: ProductMaster) {
   markSaved()
 }
 
-function confirmDiscard() { return !dirty.value || confirm(t('stock.items.editor_ux.discard_changes')) }
-onBeforeRouteLeave(() => confirmDiscard())
+useUnsavedGuard(() => savedSnapshot !== '' && dirty.value, { message: () => t('stock.items.editor_ux.discard_changes') })
 watch(() => supplier.currentSupplierId, () => { generation++; controller?.abort(); master.value = null; void router.replace('/eshop?tab=masters') })
 watch(masterId, () => { generation++; controller?.abort(); void load() })
 onMounted(load)

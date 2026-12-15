@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { useRoute, useRouter, type RouteLocationRaw, type Router } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -8,6 +8,8 @@ import { getPagePrefs, patchPagePrefs } from '@/composables/useUserPrefs'
 import { documentWorkId, documentWorkMode, documentWorkQuery, type DocumentWorkMode } from '@/composables/documentAppearancePreferences'
 import { documentWorkEditorKey, type DocumentWorkEditorHost } from '@/composables/useDocumentWorkEditor'
 import { createPaneRouter } from '@/router/createPaneRouter'
+import { registerUnsavedChanges } from '@/workspace/unsavedChanges'
+import { windowContextKey } from '@/workspace/windowContext'
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import DocumentWorkRoute from './DocumentWorkRoute.vue'
@@ -84,6 +86,9 @@ function canLeave(): boolean {
   return !editor.value?.dirty() || window.confirm(t('common.document_work.discard'))
 }
 
+// Zavření nebo obnova okna pracovní plochy se na rozepsaný doklad zeptá stejně jako odchod.
+const unregisterUnsaved = registerUnsavedChanges(() => editor.value?.dirty() === true, inject(windowContextKey, null)?.root ?? null)
+
 function protectPageClose(event: BeforeUnloadEvent): void {
   if (!editor.value?.dirty() && !editor.value?.busy()) return
   event.preventDefault()
@@ -101,6 +106,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   epoch++
+  unregisterUnsaved()
   removeNavigationGuard?.()
   window.removeEventListener('beforeunload', protectPageClose)
 })

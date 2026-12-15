@@ -1,5 +1,6 @@
 import { inject, onBeforeUnmount, watch, type InjectionKey } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
+import { useUnsavedGuard, type UnsavedGuard } from '@/composables/useUnsavedGuard'
 
 interface DocumentWorkEditor {
   dirty: () => boolean
@@ -22,6 +23,8 @@ export function useDocumentWorkEditor(options: {
   state: () => unknown
   busy: () => boolean
   saveAndNew?: () => Promise<void>
+  /** Mimo pracovní zobrazení hlídat neuložené změny (výchozí). */
+  standaloneGuard?: boolean
 }) {
   const host = inject(documentWorkEditorKey, null)
   let baseline: string | null = null
@@ -45,10 +48,20 @@ export function useDocumentWorkEditor(options: {
     onBeforeUnmount(detach)
     watch(options.ready, ready => { if (!ready) baseline = null })
   }
+  // Samostatně otevřený editor chrání rozepsanou práci sám; v pracovním zobrazení to dělá hostitel.
+  const guard: UnsavedGuard | null = host || options.standaloneGuard === false ? null : useUnsavedGuard({ state: options.state, ready: options.ready })
 
   return {
     get active() { return host !== null },
+    /** Další odchod (po smazání, po uložení mimo `saved`) se už neptá na neuložené změny. */
+    allowLeave(): void { guard?.allowLeave() },
+    /** Uložený stav bez přechodu na detail (koncept uložený, zaúčtování selhalo). */
+    markSaved(): void {
+      guard?.markSaved()
+      baseline = null
+    },
     saved(id: number, allowNew = true): boolean {
+      guard?.markSaved()
       if (!host) return false
       baseline = null
       host.afterSave(id, savingFromHost && allowNew)

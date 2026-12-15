@@ -161,6 +161,31 @@ export function shortcutAllowedInEditable(actionId: string): boolean {
   return actionId === 'search.global' || actionId.startsWith('windows.')
 }
 
+export interface ShortcutContext {
+  /** Stisk vznikl v poli (okno v iframe posílá příznak zvlášť, cíl události je pak `window`). */
+  editable?: boolean
+  /** Akce zkratky: v poli platí jen ty, které to dovolují (`shortcutAllowedInEditable`). */
+  actionId?: string
+  apple?: boolean
+}
+
+/**
+ * Sdílené rozhodnutí, zda stisk patří zkratce (AppLayout, WorkspaceHost a jeho panely, useHotkey,
+ * okno v iframe). Mimo pole platí každá zkratka. V poli nikdy nevezme stisk, který píše znak:
+ * Option+písmeno nebo číslice na Macu (ani u přepínání oken), ani obyčejný znak bez modifikátoru.
+ */
+export function shouldHandleShortcut(
+  event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'key' | 'target' | 'isComposing'>,
+  context: ShortcutContext = {},
+): boolean {
+  if (event.isComposing) return false
+  const editable = context.editable ?? isEditableShortcutTarget(event.target)
+  if (!editable) return true
+  if (shortcutTypesCharacter(event, context.apple ?? isApplePlatform())) return false
+  if (!event.altKey && !event.ctrlKey && !event.metaKey && [...event.key].length === 1) return false
+  return context.actionId === undefined || shortcutAllowedInEditable(context.actionId)
+}
+
 export function formatShortcut(combo: string, apple = isApplePlatform()): string {
   if (!combo) return '—'
   const labels: Record<string, string> = {

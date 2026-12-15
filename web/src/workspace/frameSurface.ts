@@ -3,6 +3,10 @@ import type { PaneId } from '@/stores/workspace'
 import type { ShortcutAction } from '@/composables/useKeyboardShortcuts'
 import { readStorageQuotaHeaders } from '@/api/storageQuota'
 import { isWorkspaceWindowId, type WorkspaceMenuItem, type WorkspaceOpenTab } from './newTabData'
+import { UNSAVED_QUERY, UNSAVED_REPLY } from './unsavedChanges'
+
+/** Okno, které na dotaz neodpoví (zamrzlé), se bere jako rozepsané: zeptat se je bezpečnější než ztratit práci. */
+export const UNSAVED_QUERY_TIMEOUT_MS = 400
 
 export interface FrameKeyboardEvent {
   key: string
@@ -74,6 +78,8 @@ export function createFrameSurface(options: FrameSurfaceOptions, purchaseCapture
   let initialized = false
   let restoreSequence = 0
   let restore: { request: number; finish: (fullPath?: string) => void } | undefined
+  let unsavedSequence = 0
+  const unsavedRequests = new Map<number, (dirty: boolean) => void>()
   function send(type: string, extra: Record<string, unknown> = {}): void {
     iframe.contentWindow?.postMessage({ type, id: options.id, ...options.appearance(), ...extra }, window.location.origin)
   }
@@ -81,6 +87,11 @@ export function createFrameSurface(options: FrameSurfaceOptions, purchaseCapture
     if (destroyed || event.origin !== window.location.origin || event.source !== iframe.contentWindow) return
     const data = event.data
     if (!data || typeof data !== 'object' || data.id !== options.id) return
+    if (data.type === UNSAVED_REPLY) {
+      const finish = Number.isSafeInteger(data.request) ? unsavedRequests.get(data.request) : undefined
+      finish?.(data.dirty === true)
+      return
+    }
     if (data.type === 'myucto-window-ready') {
       initialized = true
       const seed = options.seed?.()
@@ -137,9 +148,26 @@ export function createFrameSurface(options: FrameSurfaceOptions, purchaseCapture
         send('myucto-window-state', { navigateTo: fullPath, restoreRequest: request })
       })
     },
+    /** Drží okno neuložené změny? Okno, které se ještě nepřihlásilo, nic rozepsaného nemá. */
+    unsaved: (timeoutMs = UNSAVED_QUERY_TIMEOUT_MS): Promise<boolean> => {
+      const target = iframe.contentWindow
+      if (!initialized || destroyed || !target) return Promise.resolve(false)
+      return new Promise(resolve => {
+        const request = ++unsavedSequence
+        const timer = setTimeout(() => finish(true), timeoutMs)
+        function finish(dirty: boolean): void {
+          clearTimeout(timer)
+          unsavedRequests.delete(request)
+          resolve(dirty)
+        }
+        unsavedRequests.set(request, finish)
+        target.postMessage({ type: UNSAVED_QUERY, id: options.id, request }, window.location.origin)
+      })
+    },
     focus: () => iframe.contentWindow?.focus(),
     destroy: () => {
       destroyed = true
+      for (const finish of [...unsavedRequests.values()]) finish(false)
       restore?.finish()
       restore = undefined
       window.removeEventListener('message', onMessage)

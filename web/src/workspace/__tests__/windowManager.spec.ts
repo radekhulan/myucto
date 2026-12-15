@@ -20,6 +20,7 @@ import { useWorkspaceStore, type PaneCount, type PaneId } from '@/stores/workspa
 import { createWindowManager, type WorkspaceWindowManager } from '@/workspace/windowManager'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
 import { useHotkey } from '@/composables/useHotkey'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 let editorInstanceSequence = 0
 
@@ -53,6 +54,23 @@ const TestEditor = defineComponent({
         },
       }),
       h(WorkspaceTeleport, {}, { default: () => h('div', { 'data-editor-portal': String(route.params.id) }, 'Popup') }),
+    ])
+  },
+})
+
+const GuardedEditor = defineComponent({
+  name: 'GuardedEditor',
+  setup() {
+    const route = useRoute()
+    const draft = ref('')
+    useUnsavedGuard(() => draft.value !== '')
+    return () => h('article', { 'data-testid': 'editor', 'data-editor-id': `g${String(route.params.id ?? '')}` }, [
+      h('h1', `Guarded ${String(route.params.id ?? '')}`),
+      h('input', {
+        'data-testid': 'draft',
+        value: draft.value,
+        onInput: (event: Event) => { draft.value = (event.target as HTMLInputElement).value },
+      }),
     ])
   },
 })
@@ -92,6 +110,7 @@ function testRouter(slowGate?: { entered: Deferred<void>, release: Deferred<bool
       { path: '/editor/:id', name: 'editor', component: TestEditor },
       { path: '/slow/:id', name: 'slow-editor', component: TestEditor },
       { path: '/list', name: 'list', component: TestEditor },
+      { path: '/guarded/:id', name: 'guarded', component: GuardedEditor },
       { path: '/purchase-invoices/ai-import', name: 'purchase-invoice-ai-import', component: TestEditor },
       { path: '/new-tab', name: 'new-tab', component: TestEditor },
       { path: '/', name: 'home', component: TestEditor },
@@ -117,6 +136,8 @@ function createHarness(options: {
   routerFactory?: () => Router
   globalNavigate?: (to: RouteLocationRaw) => void
   agendaFor?: (fullPath: string) => string
+  confirmDiscard?: (titles: string[], action: 'close' | 'reload') => Promise<boolean>
+  onWindowLimit?: () => void
 } = {}): Harness {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -137,6 +158,8 @@ function createHarness(options: {
     globalNavigate: options.globalNavigate,
     frameContainer: () => frameContainer,
     agendaFor: options.agendaFor,
+    confirmDiscard: options.confirmDiscard,
+    onWindowLimit: options.onWindowLimit,
   })
 
   function attachPane(id: PaneId): PaneMount {
@@ -214,6 +237,63 @@ afterEach(() => {
 })
 
 describe('workspace window manager', () => {
+  describe('neuložené změny', () => {
+    it('zavření okna s rozepsaným formulářem se zeptá a po odmítnutí okno nechá', async () => {
+      const confirmDiscard = vi.fn().mockResolvedValue(false)
+      const harness = createHarness({ confirmDiscard })
+      harness.attachPane('primary')
+      await harness.manager.open('/guarded/1', 'primary')
+      await typeDraft(editor('g1'), 'rozepsáno')
+
+      await harness.manager.closeWindow(windowIdFor(harness.store, '/guarded/1'))
+      expect(confirmDiscard).toHaveBeenCalledWith(['Guarded 1'], 'close')
+      expect(editor('g1').isConnected).toBe(true)
+      expect(harness.store.windows.map(window => window.fullPath)).toEqual(['/guarded/1'])
+
+      confirmDiscard.mockResolvedValue(true)
+      await harness.manager.closeWindow(windowIdFor(harness.store, '/guarded/1'))
+      expect(harness.store.windows).toEqual([])
+    })
+
+    it('čisté okno zavře bez dotazu', async () => {
+      const confirmDiscard = vi.fn().mockResolvedValue(false)
+      const harness = createHarness({ confirmDiscard })
+      harness.attachPane('primary')
+      await harness.manager.open('/guarded/1', 'primary')
+      await harness.manager.closeWindow(windowIdFor(harness.store, '/guarded/1'))
+      expect(confirmDiscard).not.toHaveBeenCalled()
+      expect(harness.store.windows).toEqual([])
+    })
+
+    it('obnova okna s rozepsaným formulářem se zeptá a po odmítnutí obsah zachová', async () => {
+      const confirmDiscard = vi.fn().mockResolvedValue(false)
+      const harness = createHarness({ confirmDiscard })
+      harness.attachPane('primary')
+      await harness.manager.open('/guarded/2', 'primary')
+      const before = editor('g2')
+      await typeDraft(before, 'zůstane')
+      await harness.manager.reloadPane('primary')
+      expect(confirmDiscard).toHaveBeenCalledWith(['Guarded 2'], 'reload')
+      expect(editor('g2')).toBe(before)
+      expect((before.querySelector('[data-testid="draft"]') as HTMLInputElement).value).toBe('zůstane')
+    })
+
+    it('„Zavřít ostatní“ při odmítnutí zavře jen čistá okna', async () => {
+      const confirmDiscard = vi.fn().mockResolvedValue(false)
+      const harness = createHarness({ confirmDiscard })
+      harness.attachPane('primary')
+      await harness.manager.open('/guarded/1', 'primary')
+      await typeDraft(editor('g1'), 'rozepsáno')
+      await harness.manager.open('/editor/2', 'primary')
+      await harness.manager.open('/editor/3', 'primary')
+
+      await harness.manager.closeWindows(harness.store.windows.filter(window => window.fullPath !== '/editor/3').map(window => window.id))
+      expect(confirmDiscard).toHaveBeenCalledTimes(1)
+      expect(confirmDiscard).toHaveBeenCalledWith(['Guarded 1'], 'close')
+      expect(harness.store.windows.map(window => window.fullPath).sort()).toEqual(['/editor/3', '/guarded/1'])
+    })
+  })
+
   it('otevření globálního cíle napravo nerozdělí pracovní plochu', async () => {
     const globalNavigate = vi.fn()
     const { manager, store } = createHarness({ globalNavigate })

@@ -56,7 +56,7 @@ import type { AccessLevel, PermissionKey } from '@/security/permissions'
 import { useSessionSecurityStore } from '@/stores/sessionSecurity'
 import { useToast } from '@/composables/useToast'
 import { ssoErrorCode, takeSsoNotice } from '@/security/oidc'
-import { formatShortcut, isEditableShortcutTarget, shortcutAllowedInEditable, shortcutTypesCharacter, useKeyboardShortcuts, type ShortcutAction } from '@/composables/useKeyboardShortcuts'
+import { formatShortcut, shouldHandleShortcut, useKeyboardShortcuts, type ShortcutAction } from '@/composables/useKeyboardShortcuts'
 import { usesClientNavigation } from '@/security/clientRoutePolicy'
 import { useWorkspaceNavigation } from '@/composables/useWorkspaceNavigation'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -1441,15 +1441,15 @@ function onGlobalShortcut(event: KeyboardEvent): void {
   if (event.repeat || event.isComposing || sessionSecurity.privacyCurtain) return
   const target = event.target instanceof HTMLElement ? event.target : null
   if (target?.closest('[data-shortcut-capture]')) return
-  const editable = isEditableShortcutTarget(event.target)
-  if (editable && shortcutTypesCharacter(event)) return
+  // Stisk, který v poli píše znak (Option+W na Macu), zkratkou není, ani pro přepínání oken.
+  if (!shouldHandleShortcut(event)) return
   const action = keyboardShortcuts.actionForEvent(event)
   if (!action) return
   const windowAction = action.id.startsWith('windows.')
   const modalOpen = [...document.querySelectorAll('[role="dialog"][aria-modal="true"], dialog[open]')]
     .some(dialog => !dialog.closest('[hidden], [aria-hidden="true"]'))
   if (modalOpen && !(windowAction && (workspace.windowSwitcherOpen || favoritesStore.open))) return
-  if (editable && !shortcutAllowedInEditable(action.id)) return
+  if (!shouldHandleShortcut(event, { actionId: action.id })) return
 
   event.preventDefault()
   if (windowAction) {

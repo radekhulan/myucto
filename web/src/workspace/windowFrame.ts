@@ -18,9 +18,11 @@ import { installFrameNavigation, internalAnchorNavigation, type FrameHistoryStat
 import { windowContextKey } from '@/workspace/windowContext'
 import { setWindowVisible } from '@/workspace/windowActivity'
 import { installWindowDataRefresh } from '@/workspace/windowDataRefresh'
+import { installUnsavedResponder } from '@/workspace/unsavedChanges'
 import { documentWorkLinks } from '@/composables/useDocumentWorkEditor'
 import WindowStaleNotice from '@/components/workspace/WindowStaleNotice.vue'
 import Toaster from '@/components/Toaster.vue'
+import ConfirmDialogHost from '@/components/ui/ConfirmDialogHost.vue'
 import WebAuthnCeremonyPrompt from '@/components/WebAuthnCeremonyPrompt.vue'
 import TableViewportScrollbars from '@/components/ui/TableViewportScrollbars.vue'
 import PayrollAgendaTabs from '@/components/payroll/PayrollAgendaTabs.vue'
@@ -112,6 +114,7 @@ async function initialMessage(frame: WindowFrameBootstrap): Promise<WindowFrameI
 }
 
 export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<void> {
+  installUnsavedResponder(frame.id)
   const init = await initialMessage(frame)
   installRateLimitNotice()
   let purchaseCapture = init.purchaseCapture
@@ -234,6 +237,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
           h(RouterView, { key: viewKey.value }),
           dataRefresh.showNotice.value ? h(WindowStaleNotice, { onReload: dataRefresh.reload }) : null,
           h(Toaster),
+          h(ConfirmDialogHost),
           h(WebAuthnCeremonyPrompt),
           h(TableViewportScrollbars),
         ])

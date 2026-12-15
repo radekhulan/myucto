@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Toaster from '@/components/Toaster.vue'
+import ConfirmDialogHost from '@/components/ui/ConfirmDialogHost.vue'
 import SessionLockOverlay from '@/components/SessionLockOverlay.vue'
 import WebAuthnCeremonyPrompt from '@/components/WebAuthnCeremonyPrompt.vue'
 import TableViewportScrollbars from '@/components/ui/TableViewportScrollbars.vue'
@@ -65,5 +66,6 @@ const showColdStartGate = computed(() => protectedPrivateRoute.value
   </div>
   <SessionLockOverlay />
   <WebAuthnCeremonyPrompt />
+  <ConfirmDialogHost />
   <TableViewportScrollbars v-if="showRoutedContent && !privateContentCovered" />
 </template>

@@ -24,6 +24,7 @@ import { formatDate } from '@/composables/useFormat'
 import { addDaysIso, appIsoDate } from '@/utils/date'
 import NumberTemplateInput from '@/components/ui/NumberTemplateInput.vue'
 import { numberTemplateState, type NumberTemplateOptions } from '@/utils/numberTemplate'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import {
   CLIENT_EMAIL_DEFAULT_ATTACHMENT_NAME,
   CLIENT_EMAIL_DEFAULT_SUBJECT,
@@ -368,7 +369,12 @@ async function loadVatPayerDetails() {
   }
 }
 
+const formReady = ref(false)
 onMounted(async () => {
+  try { await prepareForm() } finally { formReady.value = true }
+})
+
+async function prepareForm() {
   void loadPriceLevels()
   void loadAdvanceAccountOptions()
   const [c, cur, ec, rc, bp] = await Promise.all([
@@ -413,6 +419,13 @@ onMounted(async () => {
   } else if (props.embedded && props.defaults) {
     Object.assign(form.value, props.defaults)
   }
+}
+
+// Vložený formulář (modál nového klienta) hlídá modál, samostatná stránka sama.
+const unsaved = props.embedded ? null : useUnsavedGuard({
+  ready: () => formReady.value,
+  state: () => ({ form: form.value, contacts: emailContacts.value, priceLevel: priceLevelId.value,
+    advance: advanceAccounts.value, settlement: settlementAccounts.value, member: nonprofitMember.value }),
 })
 
 // Při přepnutí mezi „Klient" (/clients/new) a „Dodavatel" (/clients/new?role=vendor)
@@ -647,6 +660,7 @@ async function submit() {
       warnDuplicateCandidates(updated._duplicate_candidates)
       await offerDocumentDicSync(clientId.value, updated._dic_change)
       if (props.embedded) { emit('created', updated); return }
+      unsaved?.markSaved()
       router.push(`/clients/${clientId.value}`)
     } else {
       const created = await clientsApi.create(payload)
@@ -656,6 +670,7 @@ async function submit() {
       }
       warnDuplicateCandidates(created._duplicate_candidates)
       if (props.embedded) { emit('created', created); return }
+      unsaved?.markSaved()
       router.push(`/clients/${created.id}`)
     }
   } catch (e: any) {

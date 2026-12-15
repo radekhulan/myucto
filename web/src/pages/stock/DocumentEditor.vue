@@ -24,6 +24,7 @@ import ReceiptInvoiceModal from '@/components/stock/ReceiptInvoiceModal.vue'
 import ReceiptImportModal from '@/components/stock/ReceiptImportModal.vue'
 import { insufficientStockItems, type InsufficientStockItem } from '@/components/stock/insufficientStock'
 import StockScanBar from '@/components/stock/StockScanBar.vue'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import {
   parseScanInput, scannedBaseQty, scanTarget, formatQty, stepQty, scanFeedback, matchLocation, addTrackingScan, type ScanLocations,
 } from './stockScan'
@@ -652,6 +653,7 @@ async function saveDocument(): Promise<number> {
       if (row) row.extra_cost = line.extra_cost == null ? '' : String(line.extra_cost)
     })
   }
+  unsaved.markSaved()
   if (!id) router.replace(`/stock/documents/${saved.id}`)
   return saved.id
 }
@@ -780,7 +782,17 @@ const actions = computed<ActionItem[]>(() => [
   },
 ])
 
+const formReady = ref(false)
+const unsaved = useUnsavedGuard({
+  ready: () => formReady.value && !loading.value && !readOnly.value,
+  state: () => ({ form, lines: lines.value.map(({ option: _option, ...line }) => line), landedCosts: landedCosts.value }),
+})
+
 onMounted(async () => {
+  try { await prepareForm() } finally { formReady.value = true }
+})
+
+async function prepareForm() {
   await loadRefData()
   if (isEdit.value) {
     await loadDocument()
@@ -803,7 +815,7 @@ onMounted(async () => {
       } catch { /* ignore */ }
     }
   }
-})
+}
 </script>
 
 <template>

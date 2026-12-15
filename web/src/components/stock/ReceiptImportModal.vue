@@ -480,7 +480,7 @@ onBeforeUnmount(() => { generation++ })
 </script>
 
 <template>
-  <Modal :title="appending ? t('stock.receipt_import.title_append') : t('stock.receipt_import.title')" width-class="max-w-6xl" @close="closeAll">
+  <Modal :title="appending ? t('stock.receipt_import.title_append') : t('stock.receipt_import.title')" width-class="max-w-6xl" :dirty="step !== 'upload' && !confirming" @close="closeAll">
     <div class="space-y-4">
       <ol class="flex flex-wrap gap-2 text-xs" :aria-label="t('stock.receipt_import.steps_label')">
         <li v-for="(s, index) in (['upload', 'mapping', 'preview'] as const)" :key="s"
@@ -596,7 +596,7 @@ onBeforeUnmount(() => { generation++ })
           </div>
           <p v-if="sample.attributes.length === 0" class="text-xs text-neutral-500">
             {{ t('stock.receipt_import.no_attributes') }}
-            <RouterLink to="/eshop?tab=attributes" class="text-primary-700 underline">{{ t('stock.receipt_import.link_attributes') }}</RouterLink>
+            <RouterLink to="/eshop?tab=attributes" class="text-primary-700 underline" data-workspace-open="tab">{{ t('stock.receipt_import.link_attributes') }}</RouterLink>
           </p>
           <div v-for="(row, index) in config.attributes" :key="index" class="flex flex-wrap items-end gap-2">
             <label :class="formLabel" class="min-w-48 flex-1">
@@ -744,7 +744,7 @@ onBeforeUnmount(() => { generation++ })
                   <td class="px-3 py-2 font-mono text-xs">{{ line.ean }}</td>
                   <td class="px-3 py-2">{{ line.name }}</td>
                   <td class="px-3 py-2">
-                    <RouterLink v-if="line.stock_item" :to="`/stock/items/${line.stock_item.id}`" class="text-primary-700 hover:underline">{{ line.stock_item.sku }} - {{ line.stock_item.name }}</RouterLink>
+                    <RouterLink v-if="line.stock_item" :to="`/stock/items/${line.stock_item.id}`" class="text-primary-700 hover:underline" data-workspace-open="tab">{{ line.stock_item.sku }} - {{ line.stock_item.name }}</RouterLink>
                     <span v-else-if="line.status === 'new'" class="text-primary-700">{{ t('stock.receipt_import.new_card', { sku: line.sku ?? line.ean ?? '' }) }}</span>
                     <span v-if="line.match_source" class="block text-xs text-neutral-500">{{ t(`stock.receipt_import.match.${line.match_source}`) }}</span>
                     <span v-if="!line.stock_item && line.model_code" class="block text-xs text-neutral-500">
@@ -817,7 +817,7 @@ onBeforeUnmount(() => { generation++ })
             </div>
             <div class="mt-0.5 font-medium">{{ line.name }}</div>
             <div class="text-xs">
-              <RouterLink v-if="line.stock_item" :to="`/stock/items/${line.stock_item.id}`" class="text-primary-700">{{ line.stock_item.sku }} - {{ line.stock_item.name }}</RouterLink>
+              <RouterLink v-if="line.stock_item" :to="`/stock/items/${line.stock_item.id}`" class="text-primary-700" data-workspace-open="tab">{{ line.stock_item.sku }} - {{ line.stock_item.name }}</RouterLink>
               <span v-else-if="line.status === 'new'" class="text-primary-700">{{ t('stock.receipt_import.new_card', { sku: line.sku ?? line.ean ?? '' }) }}</span>
             </div>
             <div class="mt-1.5 flex items-center justify-between text-sm">

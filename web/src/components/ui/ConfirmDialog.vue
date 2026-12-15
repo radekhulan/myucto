@@ -11,6 +11,7 @@ withDefaults(defineProps<{
   title: string
   message: string
   confirmLabel: string
+  cancelLabel?: string
   variant?: ActionVariant
   busy?: boolean
 }>(), { variant: 'primary', busy: false })
@@ -28,7 +29,7 @@ const { t } = useI18n()
       <div class="flex flex-wrap justify-end gap-2">
         <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="confirm-cancel" @click="$emit('cancel')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
-          {{ t('common.cancel') }}
+          {{ cancelLabel || t('common.cancel') }}
         </button>
         <button type="button" :class="btnFilled(variant)" class="whitespace-nowrap" :disabled="busy" data-test="confirm-ok" @click="$emit('confirm')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>

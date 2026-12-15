@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, inject, onMounted, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { usePaneActivity, usePaneId } from '@/workspace/paneActivity'
 import { lockBodyScroll, unlockBodyScroll } from '@/utils/bodyScrollLock'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
 import { closesOnEscape, pushModal, removeModal } from './modalStack'
 import { provideModalFooter } from './modalFooter'
+import { confirmDiscardChanges } from '@/composables/useConfirmDialog'
+import { registerUnsavedChanges } from '@/workspace/unsavedChanges'
+import { windowContextKey } from '@/workspace/windowContext'
 
 /**
  * Generic modal — backdrop, ESC close, click-outside close, sticky header/footer.
@@ -14,8 +17,11 @@ import { provideModalFooter } from './modalFooter'
 const props = withDefaults(defineProps<{
   title: string
   widthClass?: string
+  /** Rozepsaný formulář: zavření křížkem, Escapem a podkladem se nejdřív zeptá. */
+  dirty?: boolean
 }>(), {
   widthClass: 'max-w-3xl',
+  dirty: false,
 })
 
 const emit = defineEmits<{
@@ -33,6 +39,34 @@ const footer = provideModalFooter()
 // Zařazení do pořadí oken už při vytvoření: setup rodiče běží před vnořeným oknem, onMounted naopak.
 pushModal(stackId, () => paneId.value, () => paneActive.value)
 function setFooter(el: unknown) { footer.target.value = el instanceof HTMLElement ? el : null }
+
+/**
+ * Zavření křížkem, Escapem nebo podkladem. S rozepsaným formulářem (`dirty`) se nejdřív zeptá.
+ * Podklad zavírá jen klik, který na něm i začal: tažení výběru textu z pole, puštěné nad
+ * podkladem, okno nezavře.
+ */
+let confirming = false
+async function requestClose(): Promise<void> {
+  if (confirming) return
+  if (props.dirty) {
+    confirming = true
+    try {
+      if (!await confirmDiscardChanges()) return
+    } finally { confirming = false }
+  }
+  emit('close')
+}
+let pressedOnBackdrop = false
+function onBackdropDown(event: MouseEvent): void {
+  pressedOnBackdrop = event.target === event.currentTarget
+}
+function onBackdropClick(event: MouseEvent): void {
+  const close = pressedOnBackdrop && event.target === event.currentTarget
+  pressedOnBackdrop = false
+  if (close) void requestClose()
+}
+const windowContext = inject(windowContextKey, null)
+const unregisterUnsaved = registerUnsavedChanges(() => props.dirty === true, windowContext?.root ?? null)
 
 /**
  * Otevřený náhled originálu vedle formuláře (DocumentPreviewSplit) modál nezakrývá: backdrop
@@ -61,7 +95,7 @@ function onKey(e: KeyboardEvent) {
   if (!paneActive.value || e.key !== 'Escape' || !closesOnEscape(stackId, e)) return
   // Escape spotřebovalo toto okno: okno pod ním (i ručně psané přes useHotkey) se nezavře.
   e.preventDefault()
-  emit('close')
+  void requestClose()
 }
 
 onMounted(() => {
@@ -72,6 +106,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   removeModal(stackId)
+  unregisterUnsaved()
   document.removeEventListener('keydown', onKey)
   window.removeEventListener('resize', measurePreview)
   syncBodyScrollLock(false)
@@ -90,11 +125,11 @@ void props
     -->
     <div v-show="paneActive" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-900/45 backdrop-blur-[3px]"
       role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-hidden="paneActive ? undefined : true" :data-workspace-pane="paneId ?? undefined"
-      :style="backdropStyle" @click.self="emit('close')">
+      :style="backdropStyle" @mousedown="onBackdropDown" @click="onBackdropClick">
       <div class="rise-in flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-xl bg-surface-raised shadow-2xl ring-1 ring-neutral-200" :class="widthClass">
         <header class="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between shrink-0">
           <h2 :id="titleId" class="text-lg font-semibold">{{ title }}</h2>
-          <button type="button" @click="emit('close')" aria-label="Close"
+          <button type="button" @click="requestClose()" aria-label="Close"
             class="cursor-pointer w-8 h-8 inline-flex items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />

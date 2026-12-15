@@ -32,6 +32,7 @@ import { OTHER_ITEM_DEFAULT_FOLDER, otherItemSettingsApi, resolveOtherItemFolder
 import { DRAFT_ACCRUAL_ERRORS, accrualErrorKey, accrualPeriodErrorKey } from './accrualError'
 import AccrualSuggestionHint from '@/components/accounting/AccrualSuggestionHint.vue'
 import { detectAccrualPeriod } from '@/utils/accrualPeriod'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -422,6 +423,7 @@ async function save() {
       if (failed > 0) toast.error(t('pending_documents.failed', { count: failed }))
     }
     toast.success(t('common.saved'))
+    unsaved.markSaved()
     await router.push({ name: 'other-item-detail', params: { id: result.source_id || result.id } })
   } catch (error: any) {
     const key = accrualErrorKey(error, DRAFT_ACCRUAL_ERRORS)
@@ -432,7 +434,15 @@ async function save() {
   }
 }
 
-onMounted(load)
+const formReady = ref(false)
+const unsaved = useUnsavedGuard({
+  ready: () => formReady.value && !loading.value,
+  state: () => ({ form, split: splitPosting.value, lines: postingLines.value,
+    documents: [pendingDocuments.value.files.map(file => [file.name, file.size]), pendingDocuments.value.existing] }),
+})
+onMounted(async () => {
+  try { await load() } finally { formReady.value = true }
+})
 </script>
 
 <template>

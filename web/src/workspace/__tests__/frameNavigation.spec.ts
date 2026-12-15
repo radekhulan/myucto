@@ -177,6 +177,15 @@ describe('navigace uvnitř pracovního okna', () => {
     delete anchor.dataset.workspaceOpen
     expect(internalAnchorNavigation(router, click(), true)).toEqual({ to: '/bank/7?tx=42&detail=1' })
   })
+  it('odkaz z dialogu s rozepsanou prací otevře novou záložku a okno s dialogem nechá', () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }] })
+    const anchor = document.createElement('a')
+    anchor.href = '/stock/items/5'
+    anchor.dataset.workspaceOpen = 'tab'
+    const event = new MouseEvent('click', { button: 0 })
+    Object.defineProperty(event, 'target', { value: anchor })
+    expect(internalAnchorNavigation(router, event, true)).toEqual({ to: '/stock/items/5', placement: 'tab' })
+  })
   it('na začátku a konci místní historie předá Zpět a Vpřed správci oken', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }] })
     await router.push('/projects/new')

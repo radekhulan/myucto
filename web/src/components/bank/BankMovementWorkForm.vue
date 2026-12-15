@@ -24,6 +24,7 @@ useDocumentWorkEditor({
   ready: () => true,
   state: () => props.actions.matchingTx.value === props.transaction.id,
   busy: () => props.actions.matchBusy.value || props.actions.purchaseShortfall.value !== null,
+  standaloneGuard: false,
 })
 onBeforeUnmount(() => {
   if (props.actions.matchingTx.value === props.transaction.id) props.actions.closeMatch()

@@ -105,7 +105,7 @@ async function acknowledge(row: AttachmentCheckRow) {
         <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
           <div class="min-w-0">
             <span class="text-neutral-500 mr-1">{{ t('attachment_check.attachment') }}:</span>
-            <RouterLink v-if="row.document_id" :to="`/documents/${row.document_id}`" class="text-primary-600 hover:underline break-all">
+            <RouterLink v-if="row.document_id" :to="`/documents/${row.document_id}`" class="text-primary-600 hover:underline break-all" data-workspace-open="tab">
               {{ row.document_name || '#' + row.document_id }}
             </RouterLink>
             <span v-else>{{ t('attachment_check.pdf_slot') }}</span>
