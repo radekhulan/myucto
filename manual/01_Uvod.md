@@ -67,8 +67,8 @@ Datum zadáváte ve formátu jazyka aplikace: česky `d. m. rrrr` (`1. 9. 2026`,
 
 Nainstalovaná aplikace požaduje režim celé obrazovky. Pokud jej prohlížeč
 nepodporuje, spustí se v samostatném okně; telefon může zobrazit svůj stavový řádek.
-Ikona **Znovu načíst okno** vedle ikony **Okna** obnoví aktivní okno a jeho
-neuložené změny zahodí. Ovládání na telefonu popisuje
+Ikona **Znovu načíst okno** vedle ikony **Okna** obnoví aktivní okno; má-li okno
+neuložené změny, nejdřív se zeptá (viz [§ 1.3.4](#134-neulozene-zmeny)). Ovládání na telefonu popisuje
 [§ 10.10.8](10_Prehled.md#10108-navigace-a-rozlozeni-menu).
 
 ### 1.3.3 Široké tabulky
@@ -89,6 +89,26 @@ která se do šířky vejde, se nezobrazuje. Při tisku se nezobrazuje.
 Nabídka **Další akce** se při posouvání drží svého řádku, dokud je tlačítko
 vidět. Pokud je nabídka delší než okno, posouvejte její obsah. Klávesou **Esc**
 nabídku zavřete a vrátíte se na tlačítko v řádku.
+
+### 1.3.4 Neuložené změny
+
+Rozepsaný formulář (faktura, doklad, klient, karta, zápis a další editory)
+se neztratí bez upozornění. Aplikace se zeptá, zda změny zahodit, když:
+
+- přejdete na jinou stránku nebo zavřete či obnovíte kartu prohlížeče,
+- zavřete záložku nebo okno (křížkem, prostředním tlačítkem, **Alt+Shift+X**,
+  **Zavřít ostatní**, z přepínače oken) nebo okno znovu načtete,
+- zavřete dialog s rozepsaným formulářem křížkem, klávesou **Esc** nebo kliknutím
+  vedle dialogu.
+
+Volbou **Pokračovat v úpravách** zůstanete ve formuláři. Při zavírání více oken
+naráz se zavřou jen okna bez neuložených změn. Dialog se kliknutím vedle zavře,
+jen když na podklad kliknete; tažení výběru textu z pole, které skončí mimo dialog,
+ho nezavře. Odkazy v dialozích s rozepsanou prací (například na skladovou kartu
+z importu příjemky) otevírají cíl v nové záložce, dialog zůstane otevřený.
+
+Klávesové zkratky s Option na Macu v poli nikdy nepřepínají okna: Option+písmeno
+nebo číslice v poli napíše znak.
 
 ## 1.4 Když něco nejde
 
