@@ -2168,6 +2168,8 @@ final class InvoiceImportService
 
         $client = $this->ossDeriver->clientContext($clientId, $documentClient);
         $domestic = $this->ossDeriver->domesticCountry($supplierId);
+        // Neplátce a identifikovaná osoba k DUZP: tuzemský řádek bez kódu dostane „mimo".
+        $payerAtTaxDate = $taxDate === '' || \MyInvoice\Service\Vat\VatStatusService::flagsAt($this->db->pdo(), $supplierId, $taxDate)['is_vat_payer'];
         $seen = [];
         $signSum = 0.0;
 
@@ -2261,6 +2263,11 @@ final class InvoiceImportService
                         // 21 by po změně sazby přeřadil plnění na špatný řádek přiznání.
                         $this->taxConstants->vatRateStandard(
                             (int) substr((string) ($taxDate ?: date('Y-m-d')), 0, 4)
+                        ),
+                    )
+                    ?? InvoiceRepository::outsideScopeCodeIf(
+                        !$payerAtTaxDate && InvoiceRepository::tenantSalesOutsideVat(
+                            $this->db->pdo(), $supplierId, $taxDate, $reverseCharge, $this->classificationCountry($client, $rate),
                         ),
                     );
             }

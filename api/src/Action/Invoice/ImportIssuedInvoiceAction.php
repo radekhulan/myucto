@@ -676,6 +676,13 @@ final class ImportIssuedInvoiceAction
     {
         $standardRate = $this->taxConstants->vatRateStandard((int) substr($taxDate, 0, 4));
         $iso = trim((string) ($client['country_iso2'] ?? ''));
+        $tenantOutsideVat = InvoiceRepository::tenantSalesOutsideVat(
+            $this->db->pdo(),
+            $supplierId,
+            $taxDate,
+            (bool) $doc['reverse_charge'],
+            $iso !== '' ? $iso : null,
+        );
         foreach ($items as &$item) {
             if ($item['vat_classification_code'] !== null) {
                 continue;
@@ -686,7 +693,7 @@ final class ImportIssuedInvoiceAction
                 $iso !== '' ? $iso : null,
                 $item['unit'] !== '' ? $item['unit'] : null,
                 $standardRate,
-            );
+            ) ?? InvoiceRepository::outsideScopeCodeIf($tenantOutsideVat);
         }
         unset($item);
 

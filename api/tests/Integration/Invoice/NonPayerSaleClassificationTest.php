@@ -24,6 +24,7 @@ final class NonPayerSaleClassificationTest extends TestCase
 
     private Connection $db;
     private InvoiceRepository $repo;
+    private \MyInvoice\Service\Invoice\InvoiceCreditNoteDraft $creditNotes;
 
     private int $supplierId = 0;
     private int $currencyId = 0;
@@ -40,6 +41,7 @@ final class NonPayerSaleClassificationTest extends TestCase
             $container = Bootstrap::buildContainer();
             $this->db = $container->get(Connection::class);
             $this->repo = $container->get(InvoiceRepository::class);
+            $this->creditNotes = $container->get(\MyInvoice\Service\Invoice\InvoiceCreditNoteDraft::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
         }
@@ -83,6 +85,25 @@ final class NonPayerSaleClassificationTest extends TestCase
         self::assertNull($this->itemCode('CZ'), 'osvobozené plnění nebo mimo předmět si plátce volí sám');
     }
 
+    /**
+     * Dobropis zapisuje položky sám, mimo replaceItems: řádek bez kódu (starší faktura)
+     * dostane u firmy mimo DPH k datu původního plnění také „mimo".
+     */
+    public function testCreditNoteOfNonPayerGetsOutsideCodeForUnclassifiedLine(): void
+    {
+        $this->tenantStatus(payer: false, identified: false);
+        $invoiceId = $this->invoiceId('CZ');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE invoice_items SET vat_classification_code = NULL WHERE invoice_id = ?')->execute([$invoiceId]);
+
+        $invoice = $this->repo->find($invoiceId);
+        self::assertNotNull($invoice);
+        $cnId = $this->creditNotes->create($invoice, $this->userId, 'test', self::DATE);
+
+        $code = $pdo->query('SELECT vat_classification_code FROM invoice_items WHERE invoice_id = ' . $cnId . " AND item_kind = 'standard'")->fetchColumn();
+        self::assertSame('mimo', $code);
+    }
+
     private function tenantStatus(bool $payer, bool $identified): void
     {
         $this->db->pdo()->prepare(
@@ -92,7 +113,7 @@ final class NonPayerSaleClassificationTest extends TestCase
         )->execute([$this->supplierId, '2093-01-01', $payer ? 1 : 0, $identified ? 1 : 0]);
     }
 
-    private function itemCode(string $iso2): ?string
+    private function invoiceId(string $iso2): int
     {
         $pdo = $this->db->pdo();
         $countryId = (int) $pdo->query("SELECT id FROM countries WHERE iso2 = " . $pdo->quote($iso2) . ' LIMIT 1')->fetchColumn();
@@ -118,7 +139,13 @@ final class NonPayerSaleClassificationTest extends TestCase
             'unit_price_without_vat' => 1000, 'vat_rate_id' => $this->rate0,
         ]]);
 
-        $code = $pdo->query('SELECT vat_classification_code FROM invoice_items WHERE invoice_id = ' . $id)->fetchColumn();
+        return $id;
+    }
+
+    private function itemCode(string $iso2): ?string
+    {
+        $id = $this->invoiceId($iso2);
+        $code = $this->db->pdo()->query('SELECT vat_classification_code FROM invoice_items WHERE invoice_id = ' . $id)->fetchColumn();
         return $code === false || $code === null ? null : (string) $code;
     }
 }
