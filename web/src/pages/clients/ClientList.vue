@@ -6,6 +6,8 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { clientsApi, type Client, type ClientDuplicateGroup } from '@/api/clients'
 import Modal from '@/components/ui/Modal.vue'
+import ClientMergeDialog from '@/components/clients/ClientMergeDialog.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { expenseCategoriesApi, type ExpenseCategory } from '@/api/expenseCategories'
 import { formatMoney, formatDate, paymentDueLabel } from '@/composables/useFormat'
 import { useSupplierStore } from '@/stores/supplier'
@@ -20,7 +22,7 @@ import SortableTh from '@/components/ui/SortableTh.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
 import { useSavedFilters, savedFilterTone, type SavedFilterTone } from '@/composables/useSavedFilters'
 import type { SavedFilter } from '@/api/preferences'
-import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { eshopApi, type PriceLevel } from '@/api/eshop'
 
 type RoleFilter = 'all' | 'customers' | 'vendors'
@@ -81,17 +83,47 @@ const roleCounts = ref<{ all: number; customers: number; vendors: number }>({
 })
 
 // FR 2 (vendor bugreport 2026-08-06) — report existujících duplicit (stejné IČO/DIČ
-// po normalizaci). Nezávislé na aktuálním filtru/stránkování seznamu — počítá se
-// přes všechny aktivní karty tenanta, banner se zobrazí jen když nějaké najde.
+// po normalizaci). Nezávislé na stránkování seznamu — počítá se přes všechny aktivní
+// karty tenanta (s filtrem archivovaných i přes archivované), banner se zobrazí jen
+// když nějaké najde. Ve skupině lze karty sloučit (ClientMergeDialog).
 const duplicateGroups = ref<ClientDuplicateGroup[]>([])
 const showDuplicatesModal = ref(false)
+// Přepínač v okně duplicit: i archivované karty, aby šla sloučit i archivovaná duplicita.
+const duplicatesIncludeArchived = ref(false)
+const modalDuplicateGroups = ref<ClientDuplicateGroup[]>([])
+const mergeGroup = ref<ClientDuplicateGroup | null>(null)
+const canMergeClients = computed(() => auth.canWrite('clients') && auth.canWrite('clients.archive'))
 async function loadDuplicates() {
   try {
-    const r = await clientsApi.duplicates()
+    // S filtrem archivovaných karet počítá pruh i archivované duplicity.
+    const r = await clientsApi.duplicates(showArchived.value)
     duplicateGroups.value = r.groups
   } catch {
     duplicateGroups.value = []
   }
+  await loadModalDuplicates()
+}
+async function loadModalDuplicates() {
+  if (duplicatesIncludeArchived.value === showArchived.value) {
+    modalDuplicateGroups.value = duplicateGroups.value
+    return
+  }
+  try {
+    modalDuplicateGroups.value = (await clientsApi.duplicates(duplicatesIncludeArchived.value)).groups
+  } catch {
+    modalDuplicateGroups.value = duplicateGroups.value
+  }
+}
+watch(duplicatesIncludeArchived, () => { void loadModalDuplicates() })
+function openDuplicates() {
+  showDuplicatesModal.value = true
+  if (duplicatesIncludeArchived.value !== showArchived.value) duplicatesIncludeArchived.value = showArchived.value
+  else void loadModalDuplicates()
+}
+function onMerged() {
+  mergeGroup.value = null
+  void loadDuplicates()
+  void load()
 }
 function duplicateGroupLabel(g: ClientDuplicateGroup): string {
   return g.key_type === 'ic'
@@ -208,7 +240,7 @@ onMounted(async () => {
   if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
   load(true)
 })
-watch(showArchived, () => load(true))
+watch(showArchived, () => { load(true); void loadDuplicates() })
 watch(sort, () => load(true))
 watch(roleFilter, () => load(true))
 watch(categoryFilter, () => load(true))
@@ -247,7 +279,7 @@ function formatPaymentDue(c: Client): string {
 function cardActivityEmpty(c: Client): boolean {
   return !c.last_invoice_date && !(roleFilter.value === 'vendors' && c.purchase_count) && !c.invoice_count
 }
-useWindowRefresh(() => load(), () => !showDuplicatesModal.value)
+useWindowRefresh(() => load(), () => !showDuplicatesModal.value && !mergeGroup.value)
 </script>
 
 <template>
@@ -272,20 +304,33 @@ useWindowRefresh(() => load(), () => !showDuplicatesModal.value)
       </svg>
       <span class="text-warning-800 font-medium max-md:truncate max-md:min-w-0">{{ t('client.duplicates.banner_title', { count: duplicateGroups.length }) }}</span>
       <span class="text-warning-700 max-md:hidden">{{ t('client.duplicates.banner_hint') }}</span>
-      <button type="button" @click="showDuplicatesModal = true"
+      <button type="button" @click="openDuplicates"
         class="cursor-pointer ml-auto shrink-0 text-warning-800 font-medium underline hover:no-underline whitespace-nowrap">
         {{ t('client.duplicates.view_link') }}
       </button>
     </div>
 
-    <Modal v-if="showDuplicatesModal" :title="t('client.duplicates.modal_title')" @close="showDuplicatesModal = false">
-      <div v-if="!duplicateGroups.length" class="text-sm text-neutral-500">{{ t('client.duplicates.no_duplicates') }}</div>
+    <Modal v-if="showDuplicatesModal && !mergeGroup" :title="t('client.duplicates.modal_title')" @close="showDuplicatesModal = false">
+      <div class="mb-3 flex items-center gap-2 text-sm text-neutral-700">
+        <ToggleSwitch v-model="duplicatesIncludeArchived" :label="t('client.duplicates.show_archived')" data-test="client-duplicates-archived" />
+        <span>{{ t('client.duplicates.show_archived') }}</span>
+      </div>
+      <div v-if="!modalDuplicateGroups.length" class="text-sm text-neutral-500">{{ t('client.duplicates.no_duplicates') }}</div>
       <div v-else class="space-y-4">
-        <div v-for="(g, gi) in duplicateGroups" :key="gi" class="border border-neutral-200 rounded-lg p-3">
-          <div class="text-sm font-medium text-neutral-700 mb-2">{{ duplicateGroupLabel(g) }}</div>
+        <div v-for="(g, gi) in modalDuplicateGroups" :key="gi" class="border border-neutral-200 rounded-lg p-3" data-test="client-duplicate-group">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="text-sm font-medium text-neutral-700">{{ duplicateGroupLabel(g) }}</div>
+            <button v-if="canMergeClients" type="button" :class="btnOutline('warning')" class="whitespace-nowrap" data-test="client-duplicate-merge" @click="mergeGroup = g">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+              {{ t('client.duplicates.merge') }}
+            </button>
+          </div>
           <ul class="space-y-1">
             <li v-for="c in g.clients" :key="c.id" class="flex items-center justify-between gap-2 text-sm">
-              <span class="truncate">{{ c.company_name }}</span>
+              <span class="truncate">
+                {{ c.company_name }}
+                <span v-if="c.archived" class="ml-1 rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600">{{ t('client.duplicates.archived') }}</span>
+              </span>
               <RouterLink :to="`/clients/${c.id}`" class="shrink-0 text-primary-600 hover:underline" @click="showDuplicatesModal = false">
                 {{ t('client.duplicates.open_card') }}
               </RouterLink>
@@ -294,6 +339,7 @@ useWindowRefresh(() => load(), () => !showDuplicatesModal.value)
         </div>
       </div>
     </Modal>
+    <ClientMergeDialog v-if="mergeGroup" :cards="mergeGroup.clients" @close="mergeGroup = null" @merged="onMerged" />
 
     <!-- Řádek pohledů. Bez jediného uloženého pohledu se nevykresluje vůbec —
          osamocené „Vše" nad seznamem nic neříká a jen ubírá výšku. -->

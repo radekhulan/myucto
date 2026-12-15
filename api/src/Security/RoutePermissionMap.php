@@ -236,6 +236,7 @@ final class RoutePermissionMap
         ['GET', '#^/api/clients/[0-9]+/projects$#', 'projects', AccessLevel::READ],
         ['DELETE', '#^/api/clients/[0-9]+$#', 'clients.archive', AccessLevel::WRITE],
         ['*', '#^/api/clients/[0-9]+/(archive|unarchive|restore)$#', 'clients.archive', AccessLevel::WRITE],
+        ['POST', '#^/api/clients/[0-9]+/merge$#', 'clients.archive', AccessLevel::WRITE],
         ['GET', '#^/api/clients/[0-9]+/work-report-link(/|$)#', 'clients.public_links', AccessLevel::READ],
         ['*', '#^/api/clients/[0-9]+/work-report-link(/|$)#', 'clients.public_links', AccessLevel::WRITE],
         ['GET', '#^/api/clients(/|$)#', 'clients', AccessLevel::READ],

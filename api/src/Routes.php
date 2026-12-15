@@ -695,6 +695,8 @@ final class Routes
         $app->put   ('/api/clients/{id:[0-9]+}',     UpdateClientAction::class);
         $app->post  ('/api/clients/{id:[0-9]+}/archive',   ArchiveClientAction::class);
         $app->post  ('/api/clients/{id:[0-9]+}/unarchive', ArchiveClientAction::class);
+        $app->get   ('/api/clients/{id:[0-9]+}/merge-preview', [\MyInvoice\Action\Client\ClientMergeAction::class, 'preview']);  // náhled sloučení duplicitní karty do {id}
+        $app->post  ('/api/clients/{id:[0-9]+}/merge',         [\MyInvoice\Action\Client\ClientMergeAction::class, 'merge']);
         $app->delete('/api/clients/{id:[0-9]+}',           DeleteClientAction::class);
         $app->get   ('/api/clients/{id:[0-9]+}/bank-accounts', [ClientBankAccountAction::class, 'list']);
         $app->post  ('/api/clients/{id:[0-9]+}/bank-accounts', [ClientBankAccountAction::class, 'create']);

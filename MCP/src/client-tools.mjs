@@ -35,8 +35,9 @@ export const CLIENT_TOOLS = [
     'Všechny zakázky jednoho klienta včetně archivovaných (stav, sazba, rozpočet). Nic nemění.',
     { id: id('ID klienta.') }, (a) => `/clients/${seg(a.id)}/projects`, { required: ['id'] }),
   read('list_client_duplicates', 'Duplicitní karty partnerů',
-    'Skupiny karet odběratelů a dodavatelů se shodným IČO nebo DIČ, kandidáti na sloučení. Karty neslučuje ani nemaže.',
-    {}, '/clients/duplicates'),
+    'Skupiny karet odběratelů a dodavatelů se shodným IČO nebo DIČ, kandidáti na sloučení (sloučení se dělá v aplikaci). '
+    + 'S `include_archived: true` i archivované karty (příznak `archived`). Karty neslučuje ani nemaže.',
+    { include_archived: bool('true = zahrnout i archivované karty.') }, '/clients/duplicates', { query: ['include_archived'] }),
   custom('set_client_archived', 'Archivovat kartu partnera',
     '`archived: true` kartu archivuje (zmizí z nabídek pro nové doklady, doklady i historie zůstávají), '
     + '`archived: false` ji vrátí mezi aktivní. Kartu nemaže.', {

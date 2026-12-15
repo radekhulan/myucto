@@ -409,7 +409,7 @@ final class MyuctoImportProfile
      * vykáže v protokolu, nic se nezahodí potichu.
      */
     public const DETACHED_REFERENCES = [
-        'clients' => ['price_level_id'],
+        'clients' => ['price_level_id', 'merged_into_client_id'],
         'projects' => ['billing_template_id'],
         'work_reports' => ['billing_template_id'],
         'invoices' => ['price_level_id'],

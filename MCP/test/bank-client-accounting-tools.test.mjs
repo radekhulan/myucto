@@ -122,6 +122,8 @@ test('karta partnera a archivace', async () => {
     ['list_client_projects', '/clients/3/projects'],
   ]) assert.equal((await run(name, { id: 3 })).client.calls[0].path, path, name);
   assert.equal((await run('list_client_duplicates', {})).client.calls[0].path, '/clients/duplicates');
+  assert.deepEqual((await run('list_client_duplicates', { include_archived: true })).client.calls[0],
+    { method: 'GET', path: '/clients/duplicates', payload: { include_archived: true } });
   assert.equal((await run('set_client_archived', { id: 3, archived: true })).client.calls[0].path, '/clients/3/archive');
   assert.equal((await run('set_client_archived', { id: 3, archived: false })).client.calls[0].path, '/clients/3/unarchive');
 });
