@@ -56,7 +56,7 @@ final readonly class J6FundingResolver
      * tohoto posouzení: čerpání v testu (`pending`) a čerpání s přijetím v testu ({@see deferReceiptTests()}). Krátí náklad
      * (§ 25 odst. 1 písm. i) ZDP) ve stejném pořadí jako vazba financování z přímého daru v testu: je hranou činností
      * ({@see testDependentLinksSql()}), náklad jiné činnosti se krátí před jejím testem, náklad téže činnosti přes podmíněné
-     * řešení kruhové závislosti. Krácení v testu počítá {@see capitalCostSql()} stejně jako výpočet po testu
+     * řešení kruhové závislosti. Krácení v testu počítá {@see testCostSql()} stejně jako výpočet po testu
      * (J6AuthoritativeCalculator::exemptFundedCost: uznatelná část nejvýše náklad bez čerpání). Volá se před {@see prepare()}.
      *
      * @param array<string,array{cost:string, amount:int, base:int}> $releases čerpání => náklad, částka čerpání a náklad

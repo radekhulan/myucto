@@ -91,13 +91,15 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCapitalReleaseOverCostFailsWithTheSameCodeInsideAndOutsideCycle(): void
     {
-        foreach ([[1, 50000, 'téže činnosti'], [2, 50000, 'jiné činnosti'], [2, 500000, 'jiné činnosti, čerpání zdanitelné']] as [$activity, $revenue, $case]) {
-            $this->start();
-            $this->source('line:1', 'revenue', $revenue, 1, ['title' => 'nonbusiness']);
-            $this->source('line:6', 'expense', 100000, 1, $this->cost(100000));
-            $this->source('line:5', 'expense', 10000, $activity, $this->cost(10000));
-            $this->gift('capital', 'prior', 1, 'line:5', 20000);
-            self::assertSame('nonprofit_tax_facts_incomplete', $this->failure(), $case);
+        foreach ([['prior', null], ['tested', null], ['takeover', null], ['takeover', 'out_of_scope']] as [$receipt, $declared]) {
+            foreach ([[1, 50000, 'téže činnosti'], [2, 50000, 'jiné činnosti'], [2, 500000, 'jiné činnosti, čerpání zdanitelné']] as [$activity, $revenue, $case]) {
+                $this->start();
+                $this->source('line:1', 'revenue', $revenue, 1, ['title' => 'nonbusiness']);
+                $this->source('line:6', 'expense', 100000, 1, $this->cost(100000));
+                $this->source('line:5', 'expense', 10000, $activity, $this->cost(10000));
+                $this->gift('capital', $receipt, 1, 'line:5', 20000, $declared);
+                self::assertSame('nonprofit_tax_facts_incomplete', $this->failure(), $receipt . ' ' . ($declared ?? '') . ': ' . $case);
+            }
         }
     }
 
@@ -108,20 +110,22 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCapitalReleaseWithFundingLinkOverCostFailsOnlyWhenCostStaysDeductible(): void
     {
-        foreach ([2 => 'nonprofit_tax_facts_incomplete', 1 => 'bez chyby'] as $activity => $expected) {
-            $this->start();
-            $this->source('line:1', 'revenue', 50000, 1, ['title' => 'nonbusiness']);
-            $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
-            $this->source('line:4', 'revenue', 500000, 2, ['title' => 'nonbusiness']);
-            $this->source('line:5', 'expense', 100000, $activity, $this->cost(100000));
-            $this->gift('capital', 'prior', 1, 'line:5', 60000);
-            $facts = ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'nonbusiness_activity',
-                'income_attribution_evidence' => self::EVIDENCE];
-            $this->source('line:7', 'revenue', 50000, 1, ['title' => 'gift', 'facts' => $facts]);
-            $this->assessment['funding'][] = ['source_id' => 'line:7', 'cost_id' => 'line:5', 'amount_cents' => 50000, 'evidence' => self::EVIDENCE];
-            self::assertSame($expected, $this->failure(), (string) $activity);
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
+            foreach ([2 => 'nonprofit_tax_facts_incomplete', 1 => 'bez chyby'] as $activity => $expected) {
+                $this->start();
+                $this->source('line:1', 'revenue', 50000, 1, ['title' => 'nonbusiness']);
+                $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
+                $this->source('line:4', 'revenue', 500000, 2, ['title' => 'nonbusiness']);
+                $this->source('line:5', 'expense', 100000, $activity, $this->cost(100000));
+                $this->gift('capital', $receipt, 1, 'line:5', 60000);
+                $facts = ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'nonbusiness_activity',
+                    'income_attribution_evidence' => self::EVIDENCE];
+                $this->source('line:7', 'revenue', 50000, 1, ['title' => 'gift', 'facts' => $facts]);
+                $this->assessment['funding'][] = ['source_id' => 'line:7', 'cost_id' => 'line:5', 'amount_cents' => 50000, 'evidence' => self::EVIDENCE];
+                self::assertSame($expected, $this->failure(), $receipt . ' ' . $activity);
+            }
+            self::assertSame(['out_of_scope', 0], array_slice($this->outcome(1, 'line:5'), 2), $receipt);
         }
-        self::assertSame(['out_of_scope', 0], array_slice($this->outcome(1, 'line:5'), 2));
     }
 
     /**
@@ -170,14 +174,16 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCostOverdrawnByCapitalReleaseAndFundingCountsAsZeroInTest(): void
     {
-        $this->start();
-        $this->source('line:1', 'revenue', 10000, 1, ['title' => 'nonbusiness']);
-        $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
-        $this->source('line:8', 'expense', 5000, 2, $this->cost(5000));
-        $this->source('line:5', 'expense', 100000, 2, $this->cost(100000));
-        $this->gift('capital', 'prior', 1, 'line:5', 60000);
-        $this->edge('direct', 1, 'line:5', 50000, 7, 0);
-        self::assertSame(['out_of_scope', 5000, 'out_of_scope', 0], $this->outcome(2, 'line:5'));
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
+            $this->start();
+            $this->source('line:1', 'revenue', 10000, 1, ['title' => 'nonbusiness']);
+            $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
+            $this->source('line:8', 'expense', 5000, 2, $this->cost(5000));
+            $this->source('line:5', 'expense', 100000, 2, $this->cost(100000));
+            $this->gift('capital', $receipt, 1, 'line:5', 60000);
+            $this->edge('direct', 1, 'line:5', 50000, 7, 0);
+            self::assertSame(['out_of_scope', 5000, 'out_of_scope', 0], $this->outcome(2, 'line:5'), $receipt);
+        }
     }
 
     /**
@@ -187,13 +193,15 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCostOverdrawnInCycleCountsAsZeroInTest(): void
     {
-        $this->start();
-        $this->source('line:1', 'revenue', 85000, 1, ['title' => 'nonbusiness']);
-        $this->source('line:6', 'expense', 200000, 1, $this->cost(200000));
-        $this->source('line:5', 'expense', 100000, 1, $this->cost(100000));
-        $this->gift('capital', 'prior', 1, 'line:5', 60000);
-        $this->edge('direct', 1, 'line:5', 50000, 7, 0);
-        self::assertSame(['out_of_scope', 200000, 'out_of_scope', 0], $this->outcome(1, 'line:5'));
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
+            $this->start();
+            $this->source('line:1', 'revenue', 85000, 1, ['title' => 'nonbusiness']);
+            $this->source('line:6', 'expense', 200000, 1, $this->cost(200000));
+            $this->source('line:5', 'expense', 100000, 1, $this->cost(100000));
+            $this->gift('capital', $receipt, 1, 'line:5', 60000);
+            $this->edge('direct', 1, 'line:5', 50000, 7, 0);
+            self::assertSame(['out_of_scope', 200000, 'out_of_scope', 0], $this->outcome(1, 'line:5'), $receipt);
+        }
     }
 
     /**
@@ -221,9 +229,9 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      * Dar činnosti v testu hradící náklad: přímo do výnosů s vazbou financování, nebo čerpání modulu fondů na náklad.
      * Čerpání je dar na majetek, jehož výnos jde do testu tohoto roku; přijetí na fond je z dřívějšího roku (`prior`),
      * nebo řádek téhož posouzení (`tested`). U `takeover` je čerpání neosvobozený dar mimo majetek s přijetím v témže
-     * posouzení, jehož výsledek testu převezme.
+     * posouzení, jehož výsledek testu převezme; `$declared` je u něj uvedený výsledek testu přijetí (`receipt.regime`).
      */
-    private function gift(string $variant, string $receipt, int $activity, string $cost, int $amount): void
+    private function gift(string $variant, string $receipt, int $activity, string $cost, int $amount, ?string $declared = null): void
     {
         $facts = ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'nonbusiness_activity',
             'income_attribution_evidence' => self::EVIDENCE];
@@ -236,7 +244,7 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
         if ($receipt === 'takeover') {
             $this->source('line:2', 'receipt', $amount, $activity, ['title' => 'gift', 'facts' => $facts]);
             $this->source('line:3', 'revenue', $amount, $activity, ['title' => 'gift', 'facts' => ['claim_exemption' => false,
-                'asset_purpose' => false, 'receipt' => ['line_id' => 2]]], $release);
+                'asset_purpose' => false, 'receipt' => ['line_id' => 2] + ($declared === null ? [] : ['regime' => $declared])]], $release);
             return;
         }
         $facts = ['asset_purpose' => true] + $facts;
