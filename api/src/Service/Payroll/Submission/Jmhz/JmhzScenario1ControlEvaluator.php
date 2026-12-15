@@ -193,6 +193,26 @@ final class JmhzScenario1ControlEvaluator
             'absent' => [],
             'not_type' => ['S'],
         ],
+        123 => [
+            'reason' => 'Specifická právní skutečnost (10408) se nevykazuje.',
+            'absent' => ['10408', '10409'],
+            'not_type' => [],
+        ],
+        130 => [
+            'reason' => 'Průběh studia se v podání nevykazuje.',
+            'absent' => ['10263', '10264'],
+            'not_type' => [],
+        ],
+        148 => [
+            'reason' => 'Specifická právní skutečnost (10408) se nevykazuje.',
+            'absent' => ['10408'],
+            'not_type' => [],
+        ],
+        259 => [
+            'reason' => 'Směny v hlubinném hornictví se v podání nevykazují.',
+            'absent' => ['10270', '10271', '10272'],
+            'not_type' => [],
+        ],
         336 => [
             'reason' => 'Podání neobsahuje formulář odloženého příjmu.',
             'absent' => ['10548'],
@@ -296,10 +316,21 @@ final class JmhzScenario1ControlEvaluator
             204, 207, 208, 209, 213, 214, 215,
             191, 192, 193, 211, 216, 227, 229, 230, 232, 233, 235,
             236, 237, 240, 244, 248, 251, 258,
-            253, 255, 260, 265, 267, 269, 270, 271, 272, 273, 275, 276, 277, 278, 282, 283, 284, 286, 290,
+            253, 255, 260, 265, 267, 269, 270, 271, 272, 273, 275, 276, 277, 278, 280, 282, 283, 284, 286, 290,
             292, 296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307, 309, 310, 312, 315, 328, 329, 330, 331, 332,
             333, 335, 336, 337, 338, 339, 341, 342, 343, 354, 355, 368, 369,
         ];
+    }
+
+    /**
+     * Kontroly mimo vykazovaný profil: důvod, atributy, jejichž přítomnost
+     * kontrolu vrací do hry, a typy podání, na které dopadá.
+     *
+     * @return array<int, array{reason:string,absent:list<string>,not_type:list<string>}>
+     */
+    public function outOfProfileControls(): array
+    {
+        return self::OUT_OF_PROFILE;
     }
 
     /** @return array<int, string> */
@@ -560,6 +591,7 @@ final class JmhzScenario1ControlEvaluator
             ),
             208 => $this->onlyWithFlag($projection, '10491', '10490'),
             209 => $this->employeeDiscountMatchesForms($projection),
+            280 => $this->employeeDiscountMatchesForms($projection, '10545', '10547'),
             213 => $this->employeeDiscountBaseMatchesForms($projection),
             215 => $this->monthlyChildUnderTwentySix($projection),
             216 => $this->assessmentBaseSum($projection),
@@ -4308,15 +4340,21 @@ final class JmhzScenario1ControlEvaluator
      * Neuvedený blok `slevyZamestnancu` je doloženě nula: pojistná část ho
      * nese jen tehdy, když se sleva uplatňuje (viz `insurancePayable()`).
      *
+     * Kontrola 280 je totéž pro slevu v ovocnářství a pěstování zeleniny:
+     * 10545 = Σ 10547.
+     *
      * @return list<JmhzControlVerdict>
      */
-    private function employeeDiscountMatchesForms(JmhzAttributeProjection $projection): array
-    {
-        $total = $projection->pvpoj()->integer('10487');
+    private function employeeDiscountMatchesForms(
+        JmhzAttributeProjection $projection,
+        string $totalId = '10487',
+        string $partId = '10491',
+    ): array {
+        $total = $projection->pvpoj()->integer($totalId);
         $sum = 0;
         $seen = 0;
         foreach ($projection->forms() as $form) {
-            $amount = $form->integer('10491');
+            $amount = $form->integer($partId);
             if ($amount === null) {
                 continue;
             }

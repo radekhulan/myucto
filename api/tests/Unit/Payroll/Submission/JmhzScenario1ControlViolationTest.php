@@ -265,6 +265,19 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertPasses(271, $orchard('true', 71, 'T', 1000));
         $this->assertFails(271, $orchard('true', 71, 'T', 10_000_000));
         $this->assertPasses(271, $orchard('false', null, 'T', 10_000_000));
+
+        // Kontrola 280: úhrn slev v ovocnářství (10545) = součet 10547.
+        $withTotal = static fn (string $xml, int $total): string => str_replace(
+            '<pvpoj:pojistneUhrada>',
+            '<pvpoj:slevyZamestnancuOvoZel><pvpoj:pocetZamestnancu>1</pvpoj:pocetZamestnancu>'
+                . '<pvpoj:uhrnVymerovacichZakladu>1000</pvpoj:uhrnVymerovacichZakladu>'
+                . "<pvpoj:pojistneSleva>{$total}</pvpoj:pojistneSleva></pvpoj:slevyZamestnancuOvoZel>"
+                . '<pvpoj:pojistneUhrada>',
+            $xml,
+        );
+        $this->assertPasses(280, $withTotal($orchard('true', 71), 71));
+        $this->assertFails(280, $withTotal($orchard('true', 71), 70));
+        $this->assertFails(280, $orchard('true', 71));
     }
 
     /** Kontroly 129, 93, 240 a 88: metadatová hlavička podání. */
