@@ -26,6 +26,7 @@ final class NumberSeriesKinds
         'proforma'         => ['space' => 'invoices', 'selectable' => true,  'register' => false, 'group' => 'issued'],
         'credit_note'      => ['space' => 'invoices', 'selectable' => true,  'register' => false, 'group' => 'issued'],
         'simplified'       => ['space' => 'invoices', 'selectable' => false, 'register' => false, 'group' => 'issued'],
+        'payment_tax_document' => ['space' => 'invoices', 'selectable' => true, 'register' => false, 'group' => 'issued'],
         'purchase'         => ['space' => 'purchase', 'selectable' => true,  'register' => false, 'group' => 'purchase'],
         'cash_in'          => ['space' => 'cash',     'selectable' => true,  'register' => true,  'group' => 'cash'],
         'cash_out'         => ['space' => 'cash',     'selectable' => true,  'register' => true,  'group' => 'cash'],
@@ -64,7 +65,8 @@ final class NumberSeriesKinds
      */
     private const KIND_NAMES = [
         'invoice' => 'Faktury', 'proforma' => 'Zálohové faktury', 'credit_note' => 'Dobropisy',
-        'simplified' => 'Zjednodušené daňové doklady', 'purchase' => 'Přijaté doklady',
+        'simplified' => 'Zjednodušené daňové doklady', 'payment_tax_document' => 'Daňové doklady k přijaté platbě',
+        'purchase' => 'Přijaté doklady',
         'cash_in' => 'Příjmové pokladní doklady', 'cash_out' => 'Výdajové pokladní doklady',
         'manual' => 'Interní doklady', 'stock_in' => 'Příjemky', 'stock_out' => 'Výdejky',
         'stock_transfer' => 'Převodky', 'purchase_order' => 'Objednávky',
@@ -78,8 +80,25 @@ final class NumberSeriesKinds
         'other_item_kind' => 'druh', 'bank_account' => 'účet',
     ];
 
+    /**
+     * Druhy bez vlastní převedené řady, které bez nastavené výchozí řady čerpají z jiného
+     * druhu. Daňový doklad k přijaté platbě (vydaný, `invoices.invoice_type = 'tax_document'`)
+     * se čísluje řadou faktur, dokud si firma nezaloží výchozí řadu tohoto druhu.
+     * Nezaměňovat s řadou přijatých daňových dokladů k platbě (`purchase:tax_document`).
+     */
+    private const FALLBACK_KINDS = ['payment_tax_document' => 'invoice'];
+
     /** Šablona nové řady, dokud ji uživatel nezmění (`HP260001`). */
     public const DEFAULT_NATIVE_TEMPLATE = '{PREFIX}{YY}{CCCC}';
+
+    /**
+     * Výchozí tvar čísla a období nové řady druhu, který má vlastní zvyklost (`DD20261201`).
+     *
+     * @var array<string, array{template: string, period: string}>
+     */
+    public const KIND_DEFAULTS = [
+        'payment_tax_document' => ['template' => 'DD{YYYY}{MM}{CC}', 'period' => 'month'],
+    ];
 
     /**
      * Zobrazovaný název řady: vlastní název, jinak (převedená řada má `name` prázdné)
@@ -100,6 +119,12 @@ final class NumberSeriesKinds
         $scope = self::SCOPE_NAMES[$scopeType] ?? '';
 
         return $kindName . ' - ' . ($scope !== '' ? $scope . ' ' : '') . $scopeLabel;
+    }
+
+    /** Druh, ze kterého druh čerpá, když nemá výchozí řadu (null = žádný). */
+    public static function fallbackKind(string $kind): ?string
+    {
+        return self::FALLBACK_KINDS[$kind] ?? null;
     }
 
     public static function exists(string $kind): bool
@@ -129,15 +154,18 @@ final class NumberSeriesKinds
     }
 
     /**
-     * Druh řady pro vydaný doklad podle typu. Daňový doklad k platbě, penále a kalendáře
-     * splátek jedou v řadě faktur stejně jako v {@see \MyInvoice\Service\Invoice\VarsymbolGenerator}.
+     * Druh řady pro vydaný doklad podle typu. Daňový doklad k přijaté platbě má vlastní
+     * druh, který bez výchozí řady čerpá z řady faktur ({@see self::fallbackKind()}).
+     * Penále a kalendáře splátek jedou v řadě faktur stejně jako
+     * v {@see \MyInvoice\Service\Invoice\VarsymbolGenerator}.
      */
     public static function issuedKind(string $invoiceType): string
     {
         return match ($invoiceType) {
-            'proforma'    => 'proforma',
-            'credit_note' => 'credit_note',
-            default       => 'invoice',
+            'proforma'     => 'proforma',
+            'credit_note'  => 'credit_note',
+            'tax_document' => 'payment_tax_document',
+            default        => 'invoice',
         };
     }
 

@@ -1301,9 +1301,12 @@ final class InvoiceRepository
                 'i.payment_variable_symbol LIKE ?',
                 'c.company_name LIKE ?',
                 'i.supplier_order_number LIKE ?',
+                'i.note_above_items LIKE ?',
+                'i.note_below_items LIKE ?',
                 'EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.invoice_id = i.id AND ii.description LIKE ?)',
             ];
-            array_push($params, $q . '%', $q . '%', '%' . $q . '%', '%' . $q . '%', '%' . $q . '%');
+            $contains = '%' . $q . '%';
+            array_push($params, $q . '%', $q . '%', $contains, $contains, $contains, $contains, $contains);
             // Platební VS bez vlastního payment_variable_symbol = číslice z čísla dokladu
             // (VariableSymbolNormalizer::forInvoicePayment) — „20260001" najde „2026-0001".
             $rawQ = trim((string) $filters['q']);
@@ -1394,9 +1397,10 @@ final class InvoiceRepository
             $sortSql = "DATE_FORMAT(i.effective_tax_date, '%Y-%m') {$monthDir}, " . $sortSql;
         }
 
+        $simplified = $this->supportsSimplified() ? 'i.is_simplified' : '0 AS is_simplified';
         $sql = "SELECT $ossReviewSelect
                        i.id, i.varsymbol, i.payment_variable_symbol, i.supplier_order_number,
-                       i.invoice_type, i.parent_invoice_id, i.calendar_id, i.recurring_template_id,
+                       i.invoice_type, {$simplified}, i.parent_invoice_id, i.calendar_id, i.recurring_template_id,
                        i.client_id, i.project_id, i.supplier_id,
                        i.issue_date, i.tax_date, i.due_date,
                        i.currency_id, cur.code AS currency, cur.symbol AS currency_symbol, cur.decimals AS currency_decimals,

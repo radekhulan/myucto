@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Stock;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -281,6 +282,22 @@ final class StockReportXlsxExporter
         if ($fifo !== null) {
             $headers = [...$headers, ...$fifoHeaders];
         }
+        // Připojovat až za dosavadní sloupce, aby se neposunuly odkazy ve výkazech.
+        $extra = [];
+        if (array_filter(array_column($data['items'], 'card_vin'), static fn ($v) => $v !== null)) {
+            $extra['card_vin'] = 'VIN (parametr karty)';
+        }
+        if (array_diff(array_column($data['items'], 'currency'), ['CZK']) !== []) {
+            $extra['unit_czk'] = 'Cena/MJ bez DPH v Kč';
+            $extra['total_czk'] = 'Celkem bez DPH v Kč';
+        }
+        if (!empty($data['include_costs'])) {
+            $extra['stock_unit'] = 'MJ skladu';
+            $extra['receipt_price'] = 'Nákup/MJ z příjemky v Kč';
+            $extra['issue_price'] = 'Skladová cena/MJ při výdeji v Kč';
+        }
+        $firstExtra = count($headers) + 1;
+        $headers = [...$headers, ...array_values($extra)];
         $cols = count($headers);
         $head = 3;
         $this->headerRow($sheet, $head, $headers);
@@ -312,6 +329,17 @@ final class StockReportXlsxExporter
                 };
                 $this->salesFifoCells($sheet, $r, $firstFifoCol, $margin, $coverage);
             }
+            $col = $firstExtra;
+            foreach ($extra as $key => $_label) {
+                if (isset($row[$key])) {
+                    if ($key === 'card_vin' || $key === 'stock_unit') {
+                        $sheet->setCellValueExplicit([$col, $r], (string) $row[$key], DataType::TYPE_STRING);
+                    } else {
+                        $sheet->setCellValue([$col, $r], (float) $row[$key]);
+                    }
+                }
+                $col++;
+            }
             $r++;
         }
         $t = $data['totals'] ?? [];
@@ -331,7 +359,15 @@ final class StockReportXlsxExporter
             $this->boldRow($sheet, $r, $cols);
             $r++;
         }
-        $this->finishTable($sheet, $head, $r - 1, $cols, 8, $fifo === null ? null : $cols - 1);
+        // Bez FIFO končí zarovnání doprava sloupcem Měna, s FIFO před textovým Pokrytím.
+        $this->finishTable($sheet, $head, $r - 1, $cols, 8, $fifo === null ? $firstExtra - 1 : $firstExtra - 2);
+        $col = $firstExtra;
+        foreach (array_keys($extra) as $key) {
+            $letter = Coordinate::stringFromColumnIndex($col++);
+            $sheet->getStyle("{$letter}{$head}:{$letter}" . max($head, $r - 1))->getAlignment()->setHorizontal(
+                in_array($key, ['card_vin', 'stock_unit'], true) ? Alignment::HORIZONTAL_LEFT : Alignment::HORIZONTAL_RIGHT,
+            );
+        }
 
         if (($data['groups'] ?? []) !== []) {
             $byClient = ($f['group_by'] ?? '') === 'client';

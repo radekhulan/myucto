@@ -417,7 +417,7 @@ export interface InvoiceTotals {
   discount_amount?: number
 }
 
-export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk' | 'whole_czk_card'
+export type InvoiceRoundingMode = 'auto' | 'none' | 'whole_czk' | 'whole_czk_card' | 'whole_czk_advance'
 
 /** Pozastávka (zádržné): zadaná procentem z „Celkem" nebo pevnou částkou. */
 export type RetentionMode = 'percent' | 'amount'
@@ -811,6 +811,7 @@ export interface ExchangeRateMeta {
 }
 
 export interface InvoiceListItem {
+  is_simplified?: boolean
   tags?: EntityTag[]
   country?: string | null
   note_above_items?: string | null

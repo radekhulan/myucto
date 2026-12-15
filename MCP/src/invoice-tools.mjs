@@ -889,7 +889,8 @@ export const INVOICE_TOOLS = [
     description:
       'K přijaté platbě zálohové faktury založí KONCEPT daňového dokladu k přijaté úplatě '
       + '(§ 28 ZDPH, DUZP = den platby). Opakované volání vrátí už existující doklad. '
-      + 'Daňový dopad nastane až vystavením (`issue_invoice`).',
+      + 'Daňový dopad nastane až vystavením (`issue_invoice`). Číslo dostane při vystavení z výchozí řady '
+      + 'daňových dokladů k přijaté platbě, má-li ji firma, jinak z řady faktur.',
     inputSchema: schema({
       id: id('ID zálohové faktury.'),
       payment_id: id('ID platby z `list_invoice_payments`.'),

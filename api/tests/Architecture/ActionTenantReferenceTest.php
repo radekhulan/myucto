@@ -181,6 +181,10 @@ final class ActionTenantReferenceTest extends TestCase
         // úloha vznikne. Dvoutenantní protějšek:
         // StockValuationCategoryGroupsTest::testApiAndExportsWithCategory().
         'StockReportAction.php:category_id' => 'StockCategoryRepository::find($supplierId, …) v StockValuationJobService::enqueue() (StockValuationJobService:49)',
+
+        // Příjem dodávky ze souboru — `vendor_id` profilu ověřuje ReceiptImportProfileStore::save()
+        // a `vendor_id` náhledu ReceiptImportPlanner::header(), obojí dotazem na clients se supplier_id (jinak vendor_not_found).
+        'ReceiptImportAction.php:vendor_id' => 'ReceiptImportProfileStore::save() a ReceiptImportPlanner::header() ověřují clients.supplier_id',
     ];
 
     private const METHOD_ALTERNATIVE_GUARDS = [

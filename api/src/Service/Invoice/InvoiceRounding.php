@@ -13,9 +13,9 @@ final class InvoiceRounding
 {
     /**
      * `auto` jen hotovost, `whole_czk` každý způsob úhrady kromě karty, `whole_czk_card`
-     * každý včetně karty (prodejna zadává částku do terminálu ručně, migrace 2406).
+     * každý včetně karty, `whole_czk_advance` navíc i u zálohových faktur.
      */
-    public const MODES = ['auto', 'none', 'whole_czk', 'whole_czk_card'];
+    public const MODES = ['auto', 'none', 'whole_czk', 'whole_czk_card', 'whole_czk_advance'];
 
     /** Výchozí režim nového dokladu, když firma nic nezvolila nebo volba chybí. */
     public const DEFAULT_MODE = 'auto';
@@ -52,7 +52,8 @@ final class InvoiceRounding
     {
         self::normalize($mode);
         if ($currency !== 'CZK'
-            || !in_array($invoiceType, ['invoice', 'credit_note'], true)
+            || (!in_array($invoiceType, ['invoice', 'credit_note'], true)
+                && !($invoiceType === 'proforma' && $mode === 'whole_czk_advance'))
             || $mode === 'none' || ($mode === 'auto' && $paymentMethod !== 'cash')
             || ($mode === 'whole_czk' && $paymentMethod === 'card')) {
             return 0.0;

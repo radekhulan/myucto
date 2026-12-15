@@ -1128,6 +1128,12 @@ final class RbacHttpRoleMatrixTest extends TestCase
         self::assertSame(403, $sendmail->getStatusCode());
         self::assertSame('field_not_delegable', $this->json($sendmail)['error']['code'] ?? null);
 
+        $personal = $this->request('PUT', '/api/settings/client/email-profiles/' . $profileId, $session, [
+            'invoice_sender_by_login' => true,
+        ]);
+        self::assertSame(403, $personal->getStatusCode());
+        self::assertSame('field_not_delegable', $this->json($personal)['error']['code'] ?? null);
+
         $broad = $this->request('PUT', '/api/settings/supplier', $session, [
             'company_name' => '__TEST forbidden legal change',
         ]);

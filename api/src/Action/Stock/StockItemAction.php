@@ -631,12 +631,34 @@ final class StockItemAction
             'to'           => $to,
         ], static fn ($v): bool => $v !== null);
 
-        // Počáteční bilance = součet qty_signed VŠECH řádků PŘED touto stránkou
-        // (stejné filtry) jedním SUM v DB; dřív se řádky načítaly přes ledgerForItem,
-        // jehož strop 500 řádků bilanci od sedmé stránky tiše uřízl.
-        $openingT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $baseOpts, $offset));
-
-        $rows = $this->withDocumentAccess($request, $this->levels->ledgerForItem($supplierId, $itemId, $baseOpts + ['limit' => $limit, 'offset' => $offset]));
+        $order = $q['order'] ?? 'asc';
+        if (!in_array($order, ['asc', 'desc'], true)) {
+            return Json::error($response, 'validation_failed', 'Řazení pohybů musí být asc nebo desc.', 400);
+        }
+        if ($order === 'desc') {
+            // Nejnovější nahoře: stránka se čte po indexu od konce a počáteční stav
+            // před jejím nejstarším řádkem = součet celé knihy ve filtru − novější
+            // řádky před stránkou − řádky stránky. Celá kniha se neřadí.
+            $totals = $this->levels->ledgerTotals($supplierId, $itemId, $baseOpts);
+            $pageOpts = $baseOpts + ['order' => 'desc', 'transfer_in' => $totals['transfer_in'] > 0];
+            $rows = $offset >= $totals['count'] ? [] : $this->withDocumentAccess($request, $this->levels->ledgerForItem(
+                $supplierId, $itemId, $pageOpts + ['limit' => $limit, 'offset' => $offset],
+            ));
+            $newerT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $pageOpts, min($offset, $totals['count'])));
+            $openingT = StockValuation::qtyToT($totals['qty']) - $newerT;
+            foreach ($rows as $r) {
+                $openingT -= StockValuation::qtyToT((string) $r['qty_signed']);
+            }
+            $rows = array_reverse($rows);
+        } else {
+            // Počáteční bilance = součet qty_signed VŠECH řádků PŘED touto stránkou
+            // (stejné filtry) jedním SUM v DB; dřív se řádky načítaly přes ledgerForItem,
+            // jehož strop 500 řádků bilanci od sedmé stránky tiše uřízl.
+            $openingT = StockValuation::qtyToT($this->levels->ledgerQtyBefore($supplierId, $itemId, $baseOpts, $offset));
+            $rows = $this->withDocumentAccess($request, $this->levels->ledgerForItem(
+                $supplierId, $itemId, $baseOpts + ['limit' => $limit, 'offset' => $offset],
+            ));
+        }
         $runningT = $openingT;
         foreach ($rows as &$r) {
             $runningT += StockValuation::qtyToT((string) $r['qty_signed']);
@@ -645,7 +667,7 @@ final class StockItemAction
         unset($r);
 
         return Json::ok($response, [
-            'items'           => $rows,
+            'items'           => $order === 'desc' ? array_reverse($rows) : $rows,
             'opening_balance' => StockValuation::tToDecimal($openingT),
             'limit'           => $limit,
             'offset'          => $offset,

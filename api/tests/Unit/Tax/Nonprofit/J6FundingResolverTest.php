@@ -230,8 +230,86 @@ final class J6FundingResolverTest extends TestCase
         }
     }
 
-    /** @param array<string,string> $releases @return array<string,array<string,mixed>> výsledky skupin podle skupiny */
-    private function groupResults(array $releases): array
+    /**
+     * Výnos s pevným zařazením ve skupině kruhu (zdanitelný 300) do testu nevstupuje a předpoklad kruhu ho nepřepíše:
+     * dar 200, výnos 500, náklad 1 000 hrazený darem → mimo předmět daně (700 < 800), pevný výnos zůstane zdanitelný.
+     */
+    public function testCycleDoesNotOverwriteFixedRevenueOfItsGroup(): void
+    {
+        $this->row('gift-X', 'revenue', 20000, 0, 'gift', 'pending', 'X');
+        $this->row('revenue-X', 'revenue', 50000, 0, 'nonbusiness', 'pending', 'X');
+        $this->row('fixed-X', 'revenue', 30000, 0, 'nonbusiness', 'subject', 'X');
+        $this->row('cost-X', 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', 'X');
+        $this->link('gift-X', 'cost-X', 20000);
+        $out = $this->resolve();
+        self::assertSame(['regime' => 'out_of_scope', 'cost_cents' => 80000], $out['X']);
+        self::assertSame('subject', $out['regimes']['fixed-X']);
+        self::assertSame('out_of_scope', $out['regimes']['gift-X']);
+    }
+
+    /**
+     * Více kruhů po sobě: dva nezávislé kruhy jedné činnosti (id 9 a 10, řetězcově v opačném pořadí) a kruh D↔E pod
+     * kruhem B↔C (dar C hradí i náklad D). Kruh B↔C: B předmět daně (náklad 600 − 200), C mimo předmět daně (1 000).
+     * Kruh D↔E po něm s nákladem D krácený darem C: D předmět daně (600 − 100 − 200), E mimo předmět daně (1 000).
+     */
+    public function testIndependentCyclesAndCycleBelowCycleAreResolvedInTurn(): void
+    {
+        foreach (['9', '10'] as $activity) {
+            $this->row('gift-' . $activity, 'revenue', 20000, 0, 'gift', 'pending', $activity);
+            $this->row('revenue-' . $activity, 'revenue', 50000, 0, 'nonbusiness', 'pending', $activity);
+            $this->row('cost-' . $activity, 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', $activity);
+            $this->link('gift-' . $activity, 'cost-' . $activity, 20000);
+        }
+        foreach ([['B', 'C'], ['D', 'E']] as [$first, $second]) {
+            $this->row('revenue-' . $first, 'revenue', 50000, 0, 'nonbusiness', 'pending', $first);
+            $this->row('gift-' . $first, 'revenue', 20000, 0, 'gift', 'pending', $first);
+            $this->row('cost-' . $first, 'expense', 60000, 60000, 'nonbusiness_cost', 'pending', $first);
+            $this->row('revenue-' . $second, 'revenue', 50000, 0, 'nonbusiness', 'pending', $second);
+            $this->row('gift-' . $second, 'revenue', 20000, 0, 'gift', 'pending', $second);
+            $this->row('cost-' . $second, 'expense', 100000, 100000, 'nonbusiness_cost', 'pending', $second);
+            $this->link('gift-' . $first, 'cost-' . $second, 20000);
+            $this->link('gift-' . $second, 'cost-' . $first, 20000);
+        }
+        $this->row('gift2-C', 'revenue', 10000, 0, 'gift', 'pending', 'C');
+        $this->link('gift2-C', 'cost-D', 10000);
+        $groups = $this->groupResults();
+        $out = array_map(static fn (array $group): array => [$group['regime'], $group['cost_cents']], $groups);
+        self::assertSame(['10:' => ['out_of_scope', 80000], '9:' => ['out_of_scope', 80000], 'B:' => ['subject', 40000],
+            'C:' => ['out_of_scope', 100000], 'D:' => ['subject', 30000], 'E:' => ['out_of_scope', 100000]], $out);
+    }
+
+    /**
+     * Kruh jedné činnosti s 11 kohortami, z nichž každá krátí náklad činnosti (přímým darem i čerpáním modulu fondů), má
+     * víc než deset podmíněných předpokladů: samostatné posouzení u obou druhů hran stejně.
+     */
+    public function testCycleWithMoreThanTenConditionalGroupsNeedsReviewForGiftAndCapitalRelease(): void
+    {
+        foreach (['direct', 'capital'] as $variant) {
+            $this->store->closeAndDelete();
+            $this->store = new J6WorkingStore(J6CalculatorFactory::connection()->pdo());
+            $this->row('revenue-X', 'revenue', 10000000, 0, 'nonbusiness', 'pending', 'X');
+            $releases = [];
+            foreach (range(1, 11) as $i) {
+                $cohort = 'k' . $i;
+                $this->row('gift-' . $cohort, 'revenue', 10000, 0, 'gift', 'pending', 'X', $cohort);
+                $this->row('cost-' . $cohort, 'expense', 20000, 20000, 'nonbusiness_cost', 'pending', 'X', $cohort);
+                if ($variant === 'direct') $this->link('gift-' . $cohort, 'cost-' . $cohort, 10000);
+                else $releases['gift-' . $cohort] = ['cost' => 'cost-' . $cohort, 'amount' => 10000, 'base' => 20000];
+            }
+            $resolver = new J6FundingResolver($this->store);
+            $resolver->deferCapitalReleases($releases);
+            $resolver->prepare($variant === 'direct');
+            try {
+                $resolver->resolveActivities();
+                self::fail($variant . ': očekáváno samostatné posouzení');
+            } catch (NonprofitTaxAssessmentException $failure) {
+                self::assertSame('nonprofit_tax_review_required', $failure->errorCode, $variant);
+            }
+        }
+    }
+
+    /** @param array<string,string> $releases zúčtování => přijetí v testu @return array<string,array<string,mixed>> výsledky skupin podle skupiny */
+    private function groupResults(array $releases = []): array
     {
         $resolver = new J6FundingResolver($this->store);
         $resolver->deferReceiptTests($releases);
@@ -272,7 +350,7 @@ final class J6FundingResolverTest extends TestCase
      * @param array<string,string> $releases zúčtování => přijetí v testu
      * @return array<string,mixed>
      */
-    private function resolve(array $releases): array
+    private function resolve(array $releases = []): array
     {
         $resolver = new J6FundingResolver($this->store);
         $resolver->deferReceiptTests($releases);

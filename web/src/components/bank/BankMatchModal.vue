@@ -178,12 +178,16 @@ function candidateBadgeClass(c: MatchCandidate): string {
           <li v-for="c in matchCandidates" :key="`${c.type}-${c.id}`">
             <button type="button" @click="pickCandidate(c)" :disabled="matchingCandidate || !actions.canMatchDocument(c.type)"
               class="bank-match-option w-full text-left px-3 py-2 hover:bg-primary-50 flex items-center justify-between gap-2 disabled:opacity-50"
-              :class="{ 'bg-neutral-50 text-neutral-500 opacity-70': c.paid }" :data-test="c.paid ? 'match-candidate-row-paid' : 'match-candidate-row'">
+              :class="{ 'bg-neutral-50 text-neutral-500 opacity-70': c.paid || c.settled }" :data-test="c.paid || c.settled ? 'match-candidate-row-paid' : 'match-candidate-row'">
               <span class="min-w-0">
                 <span class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold" :class="candidateBadgeClass(c)">
                   {{ candidateLabel(c) }}
                 </span>
-                <span v-if="c.paid" class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-neutral-200 text-neutral-600 ml-1">
+                <span v-if="c.settled" :title="t('bank.candidate_settled_hint')" data-test="match-candidate-settled"
+                  class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-warning-50 text-warning-600 ml-1">
+                  {{ t('bank.candidate_settled') }}
+                </span>
+                <span v-else-if="c.paid" class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-neutral-200 text-neutral-600 ml-1">
                   {{ t('bank.candidate_paid') }}
                 </span>
                 <span v-if="c.currency_mismatch" :title="t('bank.candidate_currency_mismatch_hint')"

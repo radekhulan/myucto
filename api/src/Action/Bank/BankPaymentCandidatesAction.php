@@ -219,6 +219,9 @@ final class BankPaymentCandidatesAction
             if (!empty($body['force_advance_final'])) {
                 $input['force_advance_final'] = true;
             }
+            if (!empty($body[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD])) {
+                $input[\MyInvoice\Service\Bank\DuplicatePaymentGuard::FORCE_FIELD] = true;
+            }
             $result = $this->bank->manualMatch($request->withParsedBody($input), $response, $args);
             if ($result->getStatusCode() >= 400) {
                 if ($own) $pdo->rollBack();

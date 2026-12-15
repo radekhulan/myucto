@@ -239,6 +239,10 @@ export function statusLabel(status: string): string {
   return v === key ? status : v
 }
 
+export function invoiceTypeLabel(type: string, simplified = false): string {
+  return type === 'invoice' && simplified ? i18n.global.t('invoice.simplified_document_short') : typeLabel(type)
+}
+
 export function typeLabel(type: string): string {
   const t = i18n.global.t
   const key = `type.${type}`
@@ -276,7 +280,9 @@ export function statusBadgeClass(status: string): string {
  * Badge stav k zobrazení: lifecycle status, přepsaný odvozeným platebním stavem
  * (partially_paid / overpaid), pokud nese informaci navíc (#89).
  */
-export function displayStatus(status: string, paymentStatus?: string | null): string {
+export function displayStatus(status: string, paymentStatus?: string | null, invoiceType?: string): string {
+  // Interní storno nemá vlastní úhradu, i když má historicky stav paid.
+  if (invoiceType === 'cancellation') return 'cancelled'
   if (paymentStatus === 'partially_paid') return 'partially_paid'
   if (paymentStatus === 'overpaid') return 'overpaid'
   return status

@@ -87,7 +87,7 @@ import { useAccountingPeriodToast } from '@/composables/useAccountingPeriodToast
 import { useItemAccountingView } from '@/composables/useItemAccountingView'
 import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToast'
 import { accountingApi, type DraftPostingPreview, type PostingRule } from '@/api/accounting'
-import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnIconSm, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { isFeeRow, useRecyclingFeeRows } from './invoiceRecyclingFees'
 import { documentVatInputs, itemVatInputs, loadedItemVatCode, type LoadedItemVat } from './itemVatClassification'
 import { useResultAccounts } from '@/composables/useResultAccounts'
@@ -122,6 +122,9 @@ import {
   quoteQuantity,
   rowUnitOptions,
   planContextRepricing,
+  unresolvedStockPrice,
+  stockPriceBlocksSave,
+  hadValidQuotedPrice,
   rowsToConfirmRepricing,
   clientHasPriceLevel,
   usesStockQuote,
@@ -161,6 +164,7 @@ const editedVarsymbol = ref<string | null>(null)
 // Původní typ načtené faktury — pro detekci změny typu u vystavené (force-edit),
 // která backend přečísluje (uvolní staré číslo z řady, přidělí nové v řadě cílového typu).
 const editedType = ref<string>('invoice')
+const editedSimplified = ref(false)
 // True, když u VYSTAVENÉ faktury (force-edit) uživatel přepnul typ → backend přečísluje.
 const typeWillRenumber = computed(() =>
   isForce.value && editedStatus.value !== 'draft' && form.value.invoice_type !== editedType.value)
@@ -646,7 +650,14 @@ function onStockSelect(rowIndex: number, itemId: number | null) {
     item.description = si.name
     // Sazba karty před cenou: v režimu „ceny s DPH" se podle ní dopočte cena řádku.
     if (si.vat_rate_id != null && vatRates.value.some(v => v.id === si.vat_rate_id)) item.vat_rate_id = si.vat_rate_id
-    if (!usesStockPricingFeatures(si) && !pricingHasLevel.value) {
+    if (form.value.currency !== 'CZK') {
+      // Našeptávač vrací CZK. Ani po dobu čekání na nacenění je nevkládat jako cizí měnu.
+      item.unit = initialStockUnit(si)
+      item.unit_price_without_vat = 0
+      item.list_unit_price = null
+      stockQuoteStates.set(item, { seq: ++stockQuoteSeq, autoPrice: 0, source: null, discountPct: null })
+      void quoteStockRows([item], 'select', item.unit)
+    } else if (!usesStockPricingFeatures(si) && !pricingHasLevel.value) {
       // Karta bez balení a bez individuálních cen, odběratel bez hladiny: původní chování
       // beze změny. Doplněná cena se jen zapamatuje (bez requestu), aby šla přecenit,
       // když uživatel vybere odběratele s cenovou hladinou.
@@ -711,19 +722,43 @@ function onItemUnitChange(item: InvoiceItem): void {
  * i odpověď na řádek, kterému mezitím uživatel přepsal cenu, se zahodí. false = nacenění
  * selhalo a řádek si nechal dosavadní cenu.
  */
+const STOCK_PRICE_FX_KEYS = {
+  pending: 'invoice.stock_price_pending',
+  missing: 'invoice.stock_price_missing',
+  stale: 'invoice.stock_price_stale',
+} as const
+
+/** Varování k ceně skladového řádku v měně dokladu (čeká, chybí, nepodařilo se aktualizovat). */
+function stockPriceFxKey(item: InvoiceItem): string | null {
+  const fx = unresolvedStockPrice(stockQuoteStates.get(item), item.unit_price_without_vat)
+  return fx ? STOCK_PRICE_FX_KEYS[fx] : null
+}
+
+/** Ruční zápis ceny skladového řádku: cena přestává být automatická, i kdyby byla stejná. */
+function markStockPriceManual(item: InvoiceItem): void {
+  const state = stockQuoteStates.get(item)
+  if (state && !state.manual) stockQuoteStates.set(item, { ...state, manual: true })
+}
+
 async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?: string, priceUnit?: string): Promise<boolean> {
   if (!stockEnabled.value) return true
   const targets = rows.filter(row => row.stock_item_id != null && (mode === 'select' || canRepriceStockPrice(row.unit_price_without_vat)))
   if (targets.length === 0) return true
   const currency = currencies.value.find(c => c.id === form.value.currency_id)?.code ?? form.value.currency ?? 'CZK'
   const date = (form.value.invoice_type === 'proforma' ? form.value.issue_date : form.value.tax_date) || form.value.issue_date || null
-  const pending = new Map<string, { item: InvoiceItem; quote: PendingQuote; priceUnit: string }>()
+  const foreign = currency !== 'CZK'
+  const pending = new Map<string, { item: InvoiceItem; quote: PendingQuote; priceUnit: string; keep: StockQuoteState | null }>()
   const lines = targets.map((item) => {
     const seq = ++stockQuoteSeq
     const previous = stockQuoteStates.get(item)
+    // Platnou cenu v měně dokladu výpadek nacenění nesmaže, jen ji označí k ověření.
+    const keep = hadValidQuotedPrice(previous, item.unit_price_without_vat, currency, mode)
+      ? { ...(previous ?? { autoPrice: null, source: null, discountPct: null, priceLevel: null }), seq, fx: 'stale' as const, priceCurrency: currency, manual: false }
+      : null
     stockQuoteStates.set(item, {
       seq,
       autoPrice: previous?.autoPrice ?? null,
+      fx: foreign || previous?.fx ? 'pending' : undefined,
       source: previous?.source ?? null,
       discountPct: previous?.discountPct ?? null,
       priceLevel: previous?.priceLevel ?? null,
@@ -740,11 +775,15 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
         priceAtRequest: Number(item.unit_price_without_vat),
       },
       priceUnit: priceUnit ?? item.unit,
+      keep,
     })
     return { key, stock_item_id: item.stock_item_id!, unit: unit || null, quantity: quoteQuantity(item.quantity) }
   })
   try {
-    const res = await stockApi.quoteItems({ client_id: form.value.client_id ?? null, price_level_id: form.value.price_level_id ?? null, currency, date, lines })
+    const res = await stockApi.quoteItems({
+      client_id: form.value.client_id ?? null, price_level_id: form.value.price_level_id ?? null, currency, date, lines,
+      ...(foreign ? { convert_from_czk: true, exchange_rate: userChangedExchangeRate() ? form.value.exchange_rate : null } : {}),
+    })
     for (const line of res.lines ?? []) {
       const target = pending.get(line.key)
       if (!target) continue
@@ -753,6 +792,7 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
       const unit = unitAfterQuote(mode, quote.requestUnit, line)
       const quoted = quotedUnitPrice(line)
       if (quoted === null) {
+        if (stockQuoteStates.get(item)?.fx) continue
         // Karta bez ceny v měně dokladu: jednotka (balení) se přepne i tak a dosavadní
         // cena se jen přepočte na novou jednotku. Změna zákazníka / měny řádek nemění.
         if (mode === 'context') continue
@@ -781,6 +821,7 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
         source: line.price_source ?? null,
         discountPct: line.discount_pct ?? null,
         priceLevel: line.price_level ?? null,
+        priceCurrency: currency,
       })
       if (mode === 'select' && line.price_source === 'promo') {
         toast.info(t('invoice.promo_price_applied', {
@@ -792,6 +833,20 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
     return true
   } catch {
     return false
+  } finally {
+    // I chybějící řádek odpovědi a výpadek sítě musí skončit bez falešné ceny. Řádek, který
+    // už měl platnou cenu v měně dokladu, si ji nechá s varováním. Nula jen bez platné ceny.
+    for (const { item, quote, keep } of pending.values()) {
+      const state = stockQuoteStates.get(item)
+      if (state?.fx !== 'pending' || !canApplyQuote(quote, item, state)) continue
+      if (keep) {
+        stockQuoteStates.set(item, { ...keep, autoPrice: Number(item.unit_price_without_vat) })
+        continue
+      }
+      item.unit_price_without_vat = 0
+      item.list_unit_price = null
+      stockQuoteStates.set(item, { seq: quote.seq, autoPrice: 0, source: null, discountPct: null, fx: 'missing' })
+    }
   }
 }
 
@@ -1697,14 +1752,18 @@ watch(
 // → nacenění; karta bez funkcí u odběratele bez hladiny → zpět původní cena karty.
 // Ruční přepis ani ceny načteného dokladu se tu nemění (uložený doklad se zeptá, viz níže).
 watch(
-  () => [form.value.client_id, form.value.currency_id, form.value.price_level_id] as const,
+  () => [form.value.client_id, form.value.currency_id, form.value.price_level_id,
+    form.value.currency === 'CZK' ? null : form.value.exchange_rate,
+    form.value.currency === 'CZK' ? null : (form.value.invoice_type === 'proforma' ? form.value.issue_date : form.value.tax_date || form.value.issue_date),
+  ] as const,
   () => {
     const plan = planContextRepricing(form.value.items, row => stockQuoteStates.get(row), {
       stockEnabled: stockEnabled.value,
       loaded: loaded.value,
       clientHasLevel: pricingHasLevel.value,
     }, row => row.stock_item_id != null && stockFeaturesById[row.stock_item_id] === true)
-    for (const row of plan.legacy) restoreLegacyStockPrice(row)
+    if (form.value.currency !== 'CZK') plan.quote.push(...plan.legacy)
+    else for (const row of plan.legacy) restoreLegacyStockPrice(row)
     if (plan.quote.length > 0) void quoteStockRows(plan.quote, 'context')
   },
 )
@@ -1833,6 +1892,7 @@ onMounted(async () => {
     editedVarsymbol.value = inv.varsymbol
     storedItemQuantities.value = inv.items.filter(i => i.item_kind !== 'discount').map(i => ({ quantity: i.quantity, unit: i.unit }))
     editedType.value = inv.invoice_type
+    editedSimplified.value = inv.is_simplified === true
     clientSimplifiedOnly.value = inv.client_simplified_only === true
     Object.assign(form.value, {
       invoice_type: (inv.invoice_type === 'proforma' || inv.invoice_type === 'credit_note'
@@ -1878,6 +1938,7 @@ onMounted(async () => {
       calendar_contract_ref: inv.calendar_contract_ref ?? '',
     })
     retention.value = retentionFromInvoice(inv)
+    loadedRoundingMode.value = form.value.rounding_mode
     const status = inv.status === 'draft' ? null : invoiceVatStatusFromSnapshot(inv.supplier_snapshot)
     loadedVatStatus.value = status ? { date: form.value.tax_date || form.value.issue_date, status } : null
     numberSeriesId.value = inv.status === 'draft' ? (inv.number_series_id ?? undefined) : undefined
@@ -2244,10 +2305,19 @@ function itemRowMenuActions(index: number): RowAction[] {
 }
 
 const roundingAvailable = computed(() =>
-  ['invoice', 'credit_note'].includes(form.value.invoice_type)
+  ['invoice', 'credit_note', 'proforma'].includes(form.value.invoice_type)
   && form.value.currency === 'CZK')
 
-// Platbu kartou zaokrouhlí jen `whole_czk_card` (InvoiceRounding::adjustment()).
+// Režim `whole_czk_advance` se volí jen ve výchozím nastavení firmy. Editor ho nabídne,
+// jen když ho doklad už má (z výchozího nastavení firmy nebo z převzatého dokladu),
+// aby select nezůstal prázdný a uložení režim nezměnilo.
+const loadedRoundingMode = ref<InvoiceRoundingMode | null>(null)
+const roundingAdvanceOptionVisible = computed(() =>
+  form.value.rounding_mode === 'whole_czk_advance'
+  || loadedRoundingMode.value === 'whole_czk_advance'
+  || supplierStore.currentSupplier?.default_rounding_mode === 'whole_czk_advance')
+
+// Stejné podmínky jako v InvoiceRounding::adjustment().
 const cardNotRounded = computed(() =>
   form.value.payment_method === 'card' && ['auto', 'whole_czk'].includes(form.value.rounding_mode))
 
@@ -2325,7 +2395,9 @@ const computed_totals = computed(() => {
 
   const unroundedPayable = round2(totalBase + totalVat - form.value.advance_paid_amount)
   const shouldRound = roundingAvailable.value
-    && (form.value.rounding_mode === 'whole_czk_card'
+    && (form.value.invoice_type !== 'proforma' || form.value.rounding_mode === 'whole_czk_advance')
+    && (form.value.rounding_mode === 'whole_czk_advance'
+      || form.value.rounding_mode === 'whole_czk_card'
       || (form.value.rounding_mode === 'whole_czk' && form.value.payment_method !== 'card')
       || (form.value.rounding_mode === 'auto' && form.value.payment_method === 'cash'))
   const roundedPayable = shouldRound
@@ -2590,6 +2662,7 @@ function setItemGross(item: InvoiceItem, raw: string): void {
   if (gross === null) return
   const qty = itemQuantity(item)
   if (qty === 0) return
+  markStockPriceManual(item)
   if (form.value.prices_include_vat && supplierIsVatPayer.value) {
     // unit_price_without_vat nese cenu S DPH → ulož gross jako jednotkovou cenu.
     item.unit_price_without_vat = isTimeItem(item) ? round6(gross / qty) : unitPriceForAmount(gross, qty)
@@ -3139,6 +3212,13 @@ async function submit() {
   // submit event vyvolá i tak — bez této pojistky by druhý stisk během
   // rozběhnutého requestu založil doklad dvakrát (stejně jako v editoru přijatých).
   if (submitting.value) return
+  for (const item of form.value.items) {
+    const fx = unresolvedStockPrice(stockQuoteStates.get(item), item.unit_price_without_vat)
+    if (stockPriceBlocksSave(fx)) {
+      toast.warning(t(fx === 'pending' ? 'invoice.stock_price_pending' : 'invoice.stock_price_missing', { currency: form.value.currency }))
+      return
+    }
+  }
   flushLineDiscountDrafts()
   if (!validateDurationInputs(paneDom.root())) return
   // Tiše vyhoď prázdné řádky (bez popisu i bez ceny) — uživatel přidal řádek a nezapsal ho.
@@ -3575,6 +3655,9 @@ const tipDismissed = ref(false)
         <div class="text-sm text-warning-600">
           <div class="font-semibold mb-1">{{ t('invoice.edit_issued_warning') }}</div>
           <p>{{ t('invoice.edit_issued_body', { varsymbol: editedVarsymbol, status: editedStatus }) }}</p>
+          <p v-if="editedType === 'invoice' && form.invoice_type === 'invoice' && form.is_simplified !== editedSimplified" class="mt-1 font-medium">
+            {{ t('invoice.simplified_series_change') }}
+          </p>
         </div>
       </div>
     </div>
@@ -3794,7 +3877,7 @@ const tipDismissed = ref(false)
             </button>
             <div v-show="showDocOptions" data-density-flow :class="compactDensity ? 'flex flex-col' : 'space-y-3'">
             <Teleport :to="compactRounding" :disabled="!compactDensity || !compactRounding">
-            <div data-density-field data-density-wide-control>
+            <div v-if="form.invoice_type !== 'proforma'" data-density-field data-density-wide-control>
               <label :for="`${pageId}-rounding`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.rounding.label') }}</label>
               <select :id="`${pageId}-rounding`" v-model="form.rounding_mode" :disabled="!roundingAvailable" data-density-control
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface disabled:opacity-50">
@@ -3802,6 +3885,7 @@ const tipDismissed = ref(false)
                 <option value="none">{{ t('invoice.rounding.none') }}</option>
                 <option value="whole_czk">{{ t('invoice.rounding.whole_czk') }}</option>
                 <option value="whole_czk_card">{{ t('invoice.rounding.whole_czk_card') }}</option>
+                <option v-if="roundingAdvanceOptionVisible" value="whole_czk_advance">{{ t('invoice.rounding.whole_czk_advance_company') }}</option>
               </select>
               <p class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t(!roundingAvailable ? 'invoice.rounding.unavailable' : cardNotRounded ? 'invoice.rounding.card_not_rounded' : 'invoice.rounding.hint') }}</p>
             </div>
@@ -4119,11 +4203,11 @@ const tipDismissed = ref(false)
               <!-- w-20: do 64 px se select s vlastní šipkou nevejde tak, aby byla
                    vidět vybraná jednotka. -->
               <th class="px-3 py-2 text-left font-medium w-20">{{ t('invoice.items_table.unit') }}</th>
-              <th class="px-3 py-2 text-right font-medium w-32">{{ unitPriceHeaderLabel }}</th>
+              <th class="px-3 py-2 text-right font-medium min-w-44">{{ unitPriceHeaderLabel }}</th>
               <th v-if="showLineDiscountInput" class="px-3 py-2 text-right font-medium w-20">{{ t('invoice.line_discount.column') }}</th>
               <th v-if="supplierIsVatPayer" class="px-3 py-2 text-center font-medium w-24">{{ t('invoice.totals.vat') }}</th>
-              <th class="px-3 py-2 text-right font-medium w-32">{{ supplierIsVatPayer ? t('invoice.items_table.total_incl_vat') : nonPayerTotalLabel }}</th>
-              <th class="px-3 py-2" :class="ossAvailable ? 'w-24' : 'w-12'"></th>
+              <th class="px-3 py-2 text-right font-medium min-w-44">{{ supplierIsVatPayer ? t('invoice.items_table.total_incl_vat') : nonPayerTotalLabel }}</th>
+              <th class="sticky right-0 bg-neutral-50 px-3 py-2" :class="ossAvailable ? 'w-24' : 'w-12'"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-200">
@@ -4139,9 +4223,12 @@ const tipDismissed = ref(false)
                   :placeholder="t('invoice.text_row_placeholder')" :title="t('invoice.text_row_hint')" :aria-label="t('invoice.text_row')"
                   class="w-full min-h-9 px-2 py-1.5 border border-neutral-300 rounded text-sm font-medium bg-surface resize-y" />
               </td>
-              <td class="px-2 py-2">
+              <td class="sticky right-0 bg-[color-mix(in_srgb,var(--color-neutral-50)_60%,var(--color-surface))] px-2 py-2 border-l border-neutral-200">
                 <div class="flex items-center justify-end gap-2">
-                  <button type="button" @click="removeItem(i)" class="text-danger-500 hover:text-danger-600 text-lg leading-none">×</button>
+                  <button type="button" @click="removeItem(i)" :title="t('common.delete')" :aria-label="t('common.delete')"
+                    :class="btnIconSm('danger')" data-test="item-remove">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
+                  </button>
                 </div>
               </td>
             </tr>
@@ -4236,9 +4323,12 @@ const tipDismissed = ref(false)
                 </select>
               </td>
               <td class="px-3 py-2">
-                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal"
+                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)"
                   :class="['w-full h-9 px-2 border rounded text-right font-mono text-sm', itemHasBothNegative(item) ? 'border-danger-400' : 'border-neutral-300']" />
-                <p v-if="item.manual_price && !Number(item.unit_price_without_vat)" data-test="manual-price" class="mt-1 text-xs font-medium text-warning-600 text-right">{{ t('invoice.manual_price') }}</p>
+                <p v-if="stockPriceFxKey(item)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600 text-right">
+                  {{ t(stockPriceFxKey(item)!, { currency: form.currency }) }}
+                </p>
+                <p v-else-if="item.manual_price && !Number(item.unit_price_without_vat)" data-test="manual-price" class="mt-1 text-xs font-medium text-warning-600 text-right">{{ t('invoice.manual_price') }}</p>
                 <p v-if="lineDiscountHint(item)" data-test="line-discount-hint" :title="t('invoice.line_discount.title')"
                   class="mt-1 text-xs text-neutral-500 text-right">{{ lineDiscountHint(item) }}</p>
               </td>
@@ -4258,7 +4348,7 @@ const tipDismissed = ref(false)
                   type="text" inputmode="decimal" :title="t('invoice.items_table.gross_edit_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm" />
               </td>
-              <td class="px-2 py-2">
+              <td class="sticky right-0 px-2 py-2 border-l border-neutral-200" :class="itemHasBothNegative(item) ? 'bg-danger-50' : 'bg-surface'" data-test="item-actions-cell">
                 <div class="flex items-center justify-end gap-2">
                   <label v-if="ossAvailable || item.oss_applicable"
                     class="inline-flex shrink-0 items-center gap-1 text-xs text-neutral-600" :title="t('invoice.oss.enabled')">
@@ -4277,7 +4367,10 @@ const tipDismissed = ref(false)
                     @click="toggleItemDetails(item)">
                     <svg class="w-4 h-4 transition-transform" :class="itemDetailsOpen.has(item) ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
                   </button>
-                  <button type="button" @click="removeItem(i)" class="text-danger-500 hover:text-danger-600 text-lg leading-none">×</button>
+                  <button type="button" @click="removeItem(i)" :title="t('common.delete')" :aria-label="t('common.delete')"
+                    :class="btnIconSm('danger')" data-test="item-remove">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
+                  </button>
                 </div>
               </td>
             </tr>
@@ -4648,9 +4741,12 @@ const tipDismissed = ref(false)
             <div :class="supplierIsVatPayer || showLineDiscountInput ? 'grid grid-cols-2 gap-2' : ''">
               <div>
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ unitPriceHeaderLabel }}</label>
-                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal"
+                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)"
                   :class="['w-full h-10 px-3 border rounded text-right font-mono text-sm', itemHasBothNegative(item) ? 'border-danger-400' : 'border-neutral-300']" />
-                <p v-if="item.manual_price && !Number(item.unit_price_without_vat)" data-test="manual-price" class="mt-1 text-xs font-medium text-warning-600 text-right">{{ t('invoice.manual_price') }}</p>
+                <p v-if="stockPriceFxKey(item)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600 text-right">
+                  {{ t(stockPriceFxKey(item)!, { currency: form.currency }) }}
+                </p>
+                <p v-else-if="item.manual_price && !Number(item.unit_price_without_vat)" data-test="manual-price" class="mt-1 text-xs font-medium text-warning-600 text-right">{{ t('invoice.manual_price') }}</p>
                 <p v-if="lineDiscountHint(item)" data-test="line-discount-hint" :title="t('invoice.line_discount.title')"
                   class="mt-1 text-xs text-neutral-500 text-right">{{ lineDiscountHint(item) }}</p>
               </div>

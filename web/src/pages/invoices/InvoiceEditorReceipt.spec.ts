@@ -7,6 +7,11 @@ import type { SupplierBrief } from '@/api/auth'
 import { invoicesApi, type Invoice } from '@/api/invoices'
 import { useSupplierStore } from '@/stores/supplier'
 
+vi.mock('@/api/clients', () => ({ clientsApi: { get: vi.fn().mockResolvedValue({ id: 8, company_name: 'Test' }) } }))
+vi.mock('@/api/projects', () => ({ projectsApi: { listForClient: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/preferences', () => ({
+  preferencesApi: { getPreferences: vi.fn().mockResolvedValue({}), listFilters: vi.fn().mockResolvedValue([]) },
+}))
 vi.mock('@/api/codebooks', () => ({
   codebooksApi: {
     vatRates: vi.fn().mockResolvedValue([]),
@@ -140,6 +145,24 @@ describe('Účtenka v editoru faktury', () => {
     setAmount(vm.form, 500)
     expect(vm.simplifiedBlockedReason).toBe('invoice.simplified_blocked_reverse_charge')
     expect(vm.form.reverse_charge).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('při přepnutí vystavené faktury upozorní na možnou změnu číselné řady', async () => {
+    const { wrapper, vm } = await mountReceipt(true, false, {
+      id: 33, status: 'issued', invoice_type: 'invoice', varsymbol: 'TEST-31',
+      issue_date: '2026-07-01', tax_date: '2026-07-01', due_date: '2026-07-01',
+      currency: 'CZK', currency_id: 1, client_id: 8, is_simplified: false,
+      items: [], supplier_snapshot: '{"is_vat_payer":true}',
+    } as unknown as Invoice)
+    const hint = () => wrapper.text().includes('invoice.simplified_series_change')
+    expect(hint()).toBe(false)
+    vm.form.is_simplified = true
+    await flushPromises()
+    expect(hint()).toBe(true)
+    vm.form.is_simplified = false
+    await flushPromises()
+    expect(hint()).toBe(false)
     wrapper.unmount()
   })
 

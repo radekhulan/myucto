@@ -513,6 +513,7 @@ final class Routes
             $g->delete('/oidc/identities/{id:[0-9]+}',    [\MyInvoice\Action\Auth\OidcAction::class, 'unlink']);
             $g->post('/logout',          LogoutAction::class);
             $g->get ('/me',              MeAction::class);
+            $g->get ('/myeet/checkout',  [\MyInvoice\Action\Auth\MyeetCheckoutOidcAction::class, 'account']);
             $g->post('/myeet/renew',     \MyInvoice\Action\Auth\MyeetRenewalAction::class);
             $g->get ('/api-me',          ApiMeAction::class);  // connection-test pro bearer i session
             $g->post('/change-password', ChangePasswordAction::class);
@@ -4982,6 +4983,16 @@ final class Routes
             $g->post  ('/documents/{id:[0-9]+}/reverse',[\MyInvoice\Action\Stock\StockDocumentAction::class, 'reverse']);
             $g->get   ('/documents/{id:[0-9]+}/pdf',    [\MyInvoice\Action\Stock\StockDocumentAction::class, 'pdf']);
             $g->post  ('/documents/{id:[0-9]+}/invoice', [\MyInvoice\Action\Stock\ReceiptInvoiceAction::class, 'create']);
+
+            // Příjem dodávky ze souboru: náhled a potvrzení zakládají jen KONCEPT příjemky.
+            $g->post  ('/receipt-import/sources',       [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'upload']);
+            $g->get   ('/receipt-import/sources/{id:[0-9]+}/sample', [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'sample']);
+            $g->get   ('/receipt-import/profiles',      [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'listProfiles']);
+            $g->post  ('/receipt-import/profiles',      [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'createProfile']);
+            $g->put   ('/receipt-import/profiles/{id:[0-9]+}', [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'updateProfile']);
+            $g->delete('/receipt-import/profiles/{id:[0-9]+}', [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'deleteProfile']);
+            $g->post  ('/receipt-import/preview',       [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'preview']);
+            $g->post  ('/receipt-import/confirm',       [\MyInvoice\Action\Stock\ReceiptImportAction::class, 'confirm']);
 
             $g->post  ('/opening-import/sources',       [\MyInvoice\Action\Stock\OpeningStockImportAction::class, 'upload']);
             $g->get   ('/opening-import/sources/{id:[0-9]+}/sample', [\MyInvoice\Action\Stock\OpeningStockImportAction::class, 'sample']);

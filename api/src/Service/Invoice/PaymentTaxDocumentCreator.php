@@ -26,7 +26,8 @@ use PDO;
  *     sazbě). DPH se počítá SHORA koeficientem (§ 37) — prices_include_vat = 1.
  *   - advance_paid_amount = brutto platby → amount_to_pay = 0 → při vystavení se
  *     doklad auto-označí jako zaplacený (paid_at = tax_date), viz InvoiceAmountPolicy.
- *   - čísluje se v řadě faktur (VarsymbolGenerator alias tax_document → invoice).
+ *   - čísluje se při vystavení výchozí řadou druhu `payment_tax_document` z číselníku,
+ *     má-li ji firma, jinak v řadě faktur (VarsymbolGenerator alias tax_document → invoice).
  *
  * Nevztahuje se na: neplátce DPH (doklad nedává smysl) a reverse-charge plnění
  * (u RC vzniká povinnost přiznat daň až k DUZP plnění, záloha se nedaní — § 24/§ 92a).

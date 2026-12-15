@@ -352,6 +352,48 @@ final class PriceLevelTest extends StockTestCase
         }
     }
 
+    public function testOptionalInvoiceRateOnlyConvertsMissingForeignPrices(): void
+    {
+        $sid = $this->createSupplier();
+        $item = $this->pricedItem($sid, 'FX-BASE');
+        $other = $this->pricedItem($sid, 'FX-NATIVE');
+        $level = $this->priceLevel($sid, 'FX', 'FX', '10');
+        $this->rule($sid, $level, 'product', $other, 'fixed', null, '32.00', 'EUR');
+        $quotes = $this->container->get(StockItemQuoteService::class);
+        $body = ['price_level_id' => $level, 'currency' => 'EUR', 'date' => self::TODAY, 'lines' => [
+            ['key' => 'a', 'stock_item_id' => $item, 'quantity' => '2'],
+            ['key' => 'b', 'stock_item_id' => $other, 'quantity' => '1'],
+        ]];
+        self::assertNull($quotes->quote($sid, $body)['lines'][0]['unit_price']);
+        $lines = $quotes->quote($sid, $body + ['convert_from_czk' => true, 'exchange_rate' => 25])['lines'];
+        self::assertSame('36.00', $lines[0]['unit_price']);
+        self::assertSame('36.00', $lines[0]['base_unit_price']);
+        self::assertSame('40.00', $lines[0]['list_unit_price']);
+        self::assertSame('32.00', $lines[1]['unit_price']);
+        $this->expectException(StockException::class);
+        $quotes->quote($sid, $body + ['convert_from_czk' => true, 'exchange_rate' => 0]);
+    }
+
+    public function testForeignQuoteUsesRateForDocumentDate(): void
+    {
+        $sid = $this->createSupplier();
+        $item = $this->pricedItem($sid, 'FX-DATE', '125.00');
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES ('2095-06-07','EUR',24.5)
+                ON DUPLICATE KEY UPDATE rate = VALUES(rate)");
+            $line = $this->container->get(StockItemQuoteService::class)->quote($sid, [
+                'currency' => 'EUR', 'date' => '2095-06-07', 'convert_from_czk' => true,
+                'lines' => [['stock_item_id' => $item, 'quantity' => '3']],
+            ])['lines'][0];
+            self::assertSame('5.102041', $line['unit_price']);
+            self::assertSame($line['unit_price'], $line['list_unit_price']);
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
     public function testQuoteCarriesPriceLevel(): void
     {
         $sid = $this->createSupplier();

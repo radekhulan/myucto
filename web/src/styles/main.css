@@ -891,6 +891,14 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
     width: 0;
     min-width: 100%;
   }
+  /* Boční lišta rozbaleného řádku a jeho detailu. Svislý rámeček by v tabulce
+     s border-collapse rozšířil tabulku o polovinu své šíře a seznam by dostal
+     vodorovný posuvník, stín se do rozměrů nepočítá. */
+  .list-expanded-edge {
+    box-shadow:
+      inset 2px 0 0 color-mix(in oklab, var(--color-primary-500) 60%, transparent),
+      inset -2px 0 0 color-mix(in oklab, var(--color-primary-500) 60%, transparent);
+  }
 
   @media (min-width: 768px) {
     .singleline-list-table:not(.multirow-table) > thead > tr > th,
@@ -929,6 +937,11 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
     }
     .singleline-list-table:not(.adaptive-table) > tbody > tr:not(.table-detail-row) > td.wrap-cell .adaptive-text-cap {
       max-width: calc(var(--adaptive-text-max, 100vw) - 1.5rem);
+    }
+    /* Volné místo jednořádkové tabulky patří celé sloupci s textem. Bez spodní meze by ho
+       prohlížeč u kratších popisů rozdělil mezi všechny sloupce a mezi nimi by zely mezery. */
+    .singleline-list-table:not(.adaptive-table):not(.multirow-table) > tbody > tr:not(.table-detail-row) > td.wrap-cell:has(> .adaptive-text-cap) {
+      min-width: var(--adaptive-text-max, 14rem);
     }
   }
 
@@ -1148,6 +1161,11 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
       white-space: normal;
       overflow-wrap: anywhere;
       max-width: 20rem;
+    }
+    /* Uvnitř stropu z useAdaptiveTableRows platí jen ten. Pevných 20rem by text zalomilo
+       do dvou řádků i ve sloupci, který dostal všechno volné místo. */
+    .singleline-list-table .adaptive-text-cap > .adaptive-primary-text {
+      max-width: none;
     }
     .singleline-list-table.adaptive-table .adaptive-primary-text {
       display: block;

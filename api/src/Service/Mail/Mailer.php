@@ -363,7 +363,10 @@ final class Mailer
         $globalFromEmail = (string) ($this->instanceSmtp()['from_email'] ?? $this->config->get('smtp.from_email'));
         $globalFromName  = (string) $this->config->get('smtp.from_name');
         $supplier = is_array($vars['supplier'] ?? null) ? $vars['supplier'] : null;
-        $emailProfile = $managedSystemMail ? null : ($emailProfileOverride ?? $this->defaultEmailProfile($supplier));
+        // Ve frontě zůstává jen příznak ručního odeslání a ID uživatele. Oprávněný
+        // profil i aktuální adresu načteme až při doručení, stejně jako firemní profil.
+        $senderId = $code === 'invoice_send' && ($vars['invoice_sender_by_login'] ?? false) === true ? $userId : null;
+        $emailProfile = $managedSystemMail ? null : ($emailProfileOverride ?? $this->defaultEmailProfile($supplier, $senderId));
         $fromName = $globalFromName;
         if ($supplier !== null) {
             $supName = (string) ($supplier['display_name'] ?? $supplier['company_name'] ?? '');
@@ -976,7 +979,7 @@ final class Mailer
      * @param array<string,mixed>|null $supplier
      * @return array<string,mixed>|null
      */
-    private function defaultEmailProfile(?array $supplier): ?array
+    private function defaultEmailProfile(?array $supplier, ?int $invoiceSenderId = null): ?array
     {
         if ($this->emailProfiles === null || $supplier === null || empty($supplier['id'])) {
             return null;
@@ -991,6 +994,10 @@ final class Mailer
                     true,
                 );
                 if ($selected !== null && !empty($selected['is_active'])) return $selected;
+            }
+            if ($invoiceSenderId !== null) {
+                $personal = $this->emailProfiles->invoiceSenderProfile((int) $supplier['id'], $invoiceSenderId, true);
+                if ($personal !== null) return $personal;
             }
             return $this->emailProfiles->defaultProfile((int) $supplier['id'], true);
         } catch (\Throwable $e) {

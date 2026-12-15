@@ -74,9 +74,14 @@ final class CatalogImportWorker
     {
         $checkpoint = $job['checkpoint'];
         $profile = $job['input']['profile'];
+        $batch = [];
         for ($i = 0; $i < 100 && $rows->valid(); $i++, $rows->next()) {
-            $checkpoint = $rows->key() - 1;
-            $raw = $rows->current();
+            $batch[$rows->key()] = $rows->current();
+        }
+        $this->writer->resetCache();
+        $eanIndex = $this->eanIndex($supplierId, $profile, $header, $batch);
+        foreach ($batch as $sourceRow => $raw) {
+            $checkpoint = $sourceRow - 1;
             $before = null;
             $after = null;
             $values = [];
@@ -84,6 +89,7 @@ final class CatalogImportWorker
             $productChanged = false;
             $identity = null;
             $error = null;
+            $errorDetails = [];
             $status = 'failed';
             $redactedRaw = $this->redactMediaCell($profile, $header, $raw);
             try {
@@ -92,19 +98,23 @@ final class CatalogImportWorker
                 unset($values['media_urls']);
                 $media = $this->mediaImports->sealUrls($supplierId, $job['id'], $checkpoint, $mediaUrls);
                 $identity = $profile['identity'] === 'sku' ? $values['sku'] : hash('sha256', (string) $values[$profile['identity']]);
-                $existing = $this->writer->identify($supplierId, $profile, $values);
+                $existing = $this->writer->identify($supplierId, $profile, $values, $eanIndex);
                 if ($existing === null && $profile['mode'] === 'update') {
                     // Režim jen aktualizace: neznámá karta není chyba, jen se nezakládá.
                     $status = 'skipped';
                 } else {
-                    $before = $existing === null ? null : $this->writer->state($supplierId, (int) $existing['id']);
+                    $before = $existing === null ? null : $this->writer->state($supplierId, (int) $existing['id'], CatalogImportWriter::displayNames($profile));
                     $after = $this->trial($supplierId, $profile, $values, $before);
-                    $productChanged = $before === null || $this->writer->comparable($before) !== $this->writer->comparable($after);
+                    $productChanged = $before === null
+                        || $this->writer->comparable($before, $after['import_refs'] ?? []) !== $this->writer->comparable($after);
                     $status = $media === [] && !$productChanged ? 'unchanged' : 'ready';
                 }
             } catch (CatalogMediaFetchException $e) {
                 $error = $e->errorCode;
-            } catch (EshopException|PricingInputException $e) {
+            } catch (EshopException $e) {
+                $error = $e->errorCode;
+                $errorDetails = $e->details;
+            } catch (PricingInputException $e) {
                 $error = $e->errorCode;
             } catch (\InvalidArgumentException $e) {
                 $error = preg_match('/^[a-z0-9_]{1,100}$/D', $e->getMessage()) ? $e->getMessage() : 'import_validation_failed';
@@ -115,11 +125,15 @@ final class CatalogImportWorker
                 }
                 $error = 'import_database_validation_failed';
             }
+            $input = ['raw' => $redactedRaw, 'values' => $values, 'identity' => $identity,
+                'media' => $media, 'product_changed' => $productChanged];
+            if ($errorDetails !== []) {
+                // Podrobnosti chyby (které karty, který výrobce či parametr) pro odkaz v náhledu.
+                $input['error_details'] = $errorDetails;
+            }
             $this->items->append($supplierId, $job['id'], [['ordinal' => $checkpoint,
-                'source_row' => $rows->key(), 'stock_item_id' => $before['id'] ?? null,
-                'expected_version' => $before['row_version'] ?? null,
-                'input' => ['raw' => $redactedRaw, 'values' => $values, 'identity' => $identity,
-                    'media' => $media, 'product_changed' => $productChanged]]]);
+                'source_row' => $sourceRow, 'stock_item_id' => $before['id'] ?? null,
+                'expected_version' => $before['row_version'] ?? null, 'input' => $input]]);
             $this->items->finish($supplierId, $job['id'], $checkpoint, $status, $before, $after, $error);
         }
         $done = !$rows->valid();
@@ -160,6 +174,7 @@ final class CatalogImportWorker
     private function apply(int $supplierId, array $job): array
     {
         $batch = $this->items->batch($supplierId, $job['id'], $job['checkpoint'], 100);
+        $this->writer->resetCache();
         foreach ($batch as $item) {
             if ($item['status'] !== 'pending') {
                 continue;
@@ -167,15 +182,16 @@ final class CatalogImportWorker
             $pdo = $this->db->pdo();
             $pdo->exec('SAVEPOINT catalog_import_apply');
             try {
+                $refs = is_array($item['after']['import_refs'] ?? null) ? $item['after']['import_refs'] : [];
                 if (($item['input']['product_changed'] ?? true) === false && $item['stock_item_id'] !== null) {
-                    $after = $this->writer->state($supplierId, $item['stock_item_id']);
+                    $after = $this->writer->state($supplierId, $item['stock_item_id'], CatalogImportWriter::displayNames($job['input']['profile']));
                     if ((int) $after['row_version'] !== (int) $item['expected_version']) {
                         throw new EshopException('version_conflict', 'Karta se od náhledu změnila.', 409);
                     }
                 } else {
                     $after = $this->writer->write($supplierId, $job['input']['profile'], $item['input']['values'], $item['stock_item_id'], $item['expected_version']);
                 }
-                if ($this->writer->comparable($after) !== $this->writer->comparable($item['after'])) {
+                if ($this->writer->comparable($after, $refs) !== $this->writer->comparable($item['after'])) {
                     throw new EshopException('import_input_changed', 'Výsledek již neodpovídá náhledu. Vytvořte nový náhled.', 409);
                 }
                 $this->items->finish($supplierId, $job['id'], $item['ordinal'], 'applied', $item['before'], $after);
@@ -185,7 +201,7 @@ final class CatalogImportWorker
                 }
                 $pdo->exec('ROLLBACK TO SAVEPOINT catalog_import_apply');
                 $code = $e instanceof EshopException || $e instanceof PricingInputException ? $e->errorCode : 'import_write_failed';
-                $this->items->finish($supplierId, $job['id'], $item['ordinal'], in_array($code, ['version_conflict', 'import_input_changed'], true) ? 'conflict' : 'failed', $item['before'], $item['after'], $code);
+                $this->items->finish($supplierId, $job['id'], $item['ordinal'], in_array($code, ['version_conflict', 'import_input_changed', 'import_model_conflict'], true) ? 'conflict' : 'failed', $item['before'], $item['after'], $code);
             } finally {
                 if ($pdo->inTransaction()) {
                     $pdo->exec('RELEASE SAVEPOINT catalog_import_apply');
@@ -198,6 +214,28 @@ final class CatalogImportWorker
         return ['checkpoint' => $checkpoint, 'done' => $done,
             'report' => ['processed' => $checkpoint, 'counts' => $this->items->counts($supplierId, $job['id']),
                 'media_job_id' => $mediaJobId]];
+    }
+
+    /**
+     * Karty podle EANu pro celou dávku jedním dotazem; řádek s neplatnou hodnotou se přeskočí
+     * (chybu ohlásí jeho vlastní zpracování).
+     *
+     * @param array<int,array<int,string>> $batch
+     */
+    private function eanIndex(int $supplierId, array $profile, array $header, array $batch): ?array
+    {
+        if ($profile['identity'] !== 'ean' || $batch === []) {
+            return null;
+        }
+        $eans = [];
+        foreach ($batch as $raw) {
+            try {
+                $eans[] = (string) (CatalogImportProfile::map($profile, $header, $raw)['ean'] ?? '');
+            } catch (\InvalidArgumentException) {
+                continue;
+            }
+        }
+        return $this->writer->eanIndex($supplierId, $eans);
     }
 
     private function redactMediaCell(array $profile, array $header, array $raw): array

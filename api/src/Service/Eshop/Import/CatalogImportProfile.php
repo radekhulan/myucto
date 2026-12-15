@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Eshop\Import;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
 use MyInvoice\Support\LocaleNumber;
 
@@ -15,18 +16,30 @@ final class CatalogImportProfile
         'warranty_months', 'delivery_days', 'weight_g', 'weight_kg', 'export_eshop', 'is_stocked',
         'pricing_base', 'categories', 'tag_ids', 'i18n', 'attributes', 'fees', 'price', 'prices',
         'master_id', 'master_external_id', 'variant_options', 'inheritance', 'relations', 'media_urls',
-        'category_code',
+        'category_code', 'vat_rate', 'manufacturer_name', 'model_code',
+    ];
+
+    /** Sloupec přiřazený k parametru karty: klíč mapování `attr:<attribute_id>`. */
+    public const ATTRIBUTE_PREFIX = 'attr:';
+    private const MAX_ATTRIBUTE_COLUMNS = 50;
+    private const OPTIONS = ['identity', 'source_key', 'mode', 'mapping', 'blank', 'operations', 'reader',
+        'create_missing_manufacturers', 'create_missing_attribute_options', 'variant_attributes', 'vat_date'];
+    /** Dvojice polí, která popisují tutéž hodnotu karty a nesmí se mapovat současně. */
+    private const EXCLUSIVE = [
+        ['categories', 'category_code'], ['weight_g', 'weight_kg'], ['vat_rate', 'vat_rate_id'],
+        ['manufacturer_name', 'manufacturer_code'], ['manufacturer_name', 'manufacturer_id'],
+        ['model_code', 'master_id'], ['model_code', 'master_external_id'], ['model_code', 'variant_options'],
     ];
 
     public static function normalize(array $input): array
     {
-        if (array_diff(array_keys($input), ['identity', 'source_key', 'mode', 'mapping', 'blank', 'operations', 'reader']) !== []) {
+        if (array_diff(array_keys($input), self::OPTIONS) !== []) {
             throw new \InvalidArgumentException('import_profile_unknown_field');
         }
         $identity = $input['identity'] ?? 'sku';
         $mode = $input['mode'] ?? 'upsert';
         $blank = $input['blank'] ?? 'preserve';
-        if (!in_array($identity, ['id', 'sku', 'external_id'], true)
+        if (!in_array($identity, ['id', 'sku', 'external_id', 'ean'], true)
             || !in_array($mode, ['create', 'update', 'upsert'], true)
             || !in_array($blank, ['preserve', 'clear'], true)) {
             throw new \InvalidArgumentException('import_profile_invalid');
@@ -36,13 +49,19 @@ final class CatalogImportProfile
             throw new \InvalidArgumentException('import_source_key_required');
         }
         $mapping = $input['mapping'] ?? null;
-        if (!is_array($mapping) || !isset($mapping[$identity]) || array_diff(array_keys($mapping), self::FIELDS) !== []) {
+        if (!is_array($mapping) || !isset($mapping[$identity]) || !self::validKeys(array_keys($mapping))) {
             throw new \InvalidArgumentException('import_mapping_invalid');
         }
         if (isset($mapping['master_external_id']) && (!is_string($source) || !preg_match('/^[a-z0-9][a-z0-9_.-]{0,99}$/D', $source))) {
             throw new \InvalidArgumentException('import_source_key_required');
         }
-        if (isset($mapping['categories'], $mapping['category_code'])) {
+        foreach (self::EXCLUSIVE as [$first, $second]) {
+            if (isset($mapping[$first], $mapping[$second])) {
+                throw new \InvalidArgumentException('import_mapping_invalid');
+            }
+        }
+        $attributeIds = self::attributeIds(array_keys($mapping));
+        if (count($attributeIds) > self::MAX_ATTRIBUTE_COLUMNS || ($attributeIds !== [] && isset($mapping['attributes']))) {
             throw new \InvalidArgumentException('import_mapping_invalid');
         }
         foreach ($mapping as $header) {
@@ -50,16 +69,13 @@ final class CatalogImportProfile
                 throw new \InvalidArgumentException('import_mapping_invalid');
             }
         }
-        if (isset($mapping['weight_g'], $mapping['weight_kg'])) {
-            throw new \InvalidArgumentException('import_mapping_invalid');
-        }
         $operations = $input['operations'] ?? [];
-        if (!is_array($operations) || array_diff(array_keys($operations), self::FIELDS) !== []) {
+        if (!is_array($operations) || !self::validKeys(array_keys($operations))) {
             throw new \InvalidArgumentException('import_operations_invalid');
         }
         foreach ($operations as $field => $operation) {
             if (!in_array($operation, ['set', 'preserve', 'clear'], true)
-                || (in_array($field, ['id', 'external_id', 'sku', 'name', 'unit', 'item_type', 'media_urls'], true) && $operation === 'clear')
+                || (in_array($field, ['id', 'external_id', 'sku', 'name', 'unit', 'item_type', 'media_urls', 'model_code'], true) && $operation === 'clear')
                 || ($field === $identity && $operation !== 'set')) {
                 throw new \InvalidArgumentException('import_operations_invalid');
             }
@@ -71,11 +87,82 @@ final class CatalogImportProfile
             || !is_int($reader['sheet'] ?? 0) || ($reader['sheet'] ?? 0) < 0) {
             throw new \InvalidArgumentException('import_reader_invalid');
         }
+        foreach (['create_missing_manufacturers', 'create_missing_attribute_options'] as $flag) {
+            if (!is_bool($input[$flag] ?? false)) {
+                throw new \InvalidArgumentException('import_profile_invalid');
+            }
+        }
+        $variantAttributes = $input['variant_attributes'] ?? [];
+        if (!is_array($variantAttributes) || !array_is_list($variantAttributes) || count($variantAttributes) > 8) {
+            throw new \InvalidArgumentException('import_profile_invalid');
+        }
+        foreach ($variantAttributes as $attributeId) {
+            if (!is_int($attributeId) || !in_array($attributeId, $attributeIds, true) || !isset($mapping['model_code'])) {
+                throw new \InvalidArgumentException('import_profile_invalid');
+            }
+        }
+        $variantAttributes = array_values(array_unique($variantAttributes));
+        $vatDate = $input['vat_date'] ?? null;
+        if ($vatDate !== null && (!is_string($vatDate) || !IsoDate::isValid($vatDate))) {
+            throw new \InvalidArgumentException('import_profile_invalid');
+        }
         ksort($mapping);
         ksort($operations);
         return ['identity' => $identity, 'source_key' => ($identity === 'external_id' || isset($mapping['master_external_id'])) ? $source : null,
             'mode' => $mode, 'mapping' => $mapping, 'blank' => $blank, 'operations' => $operations,
-            'reader' => ['encoding' => $reader['encoding'] ?? 'UTF-8', 'delimiter' => $reader['delimiter'] ?? ';', 'sheet' => $reader['sheet'] ?? 0]];
+            'reader' => ['encoding' => $reader['encoding'] ?? 'UTF-8', 'delimiter' => $reader['delimiter'] ?? ';', 'sheet' => $reader['sheet'] ?? 0],
+            'create_missing_manufacturers' => $input['create_missing_manufacturers'] ?? false,
+            'create_missing_attribute_options' => $input['create_missing_attribute_options'] ?? false,
+            'variant_attributes' => $variantAttributes,
+            'vat_date' => $vatDate];
+    }
+
+    /**
+     * Sazbu DPH v procentech („21", „12 %", „0", 21) převede na řetězec se dvěma desetinnými místy.
+     * Sdílí ji mapování sloupce i zápis karty, aby přímé volání writeru přijalo stejné tvary.
+     */
+    public static function vatPercent(mixed $value): string
+    {
+        if (is_int($value) || is_float($value)) {
+            $value = (string) $value;
+        }
+        if (!is_string($value)) {
+            throw new \InvalidArgumentException('import_vat_rate_invalid');
+        }
+        $value = trim((string) preg_replace('/\s*%$/u', '', trim($value)));
+        $parsed = LocaleNumber::parse($value) ?? '';
+        if (!preg_match('/^\d{1,2}(?:\.\d{1,4})?$/D', $parsed)) {
+            throw new \InvalidArgumentException('import_vat_rate_invalid');
+        }
+        return bcadd($parsed, '0', 2);
+    }
+
+    /** @param list<int|string> $keys */
+    private static function validKeys(array $keys): bool
+    {
+        foreach ($keys as $key) {
+            if (!in_array($key, self::FIELDS, true) && self::attributeId((string) $key) === null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @param list<int|string> $keys
+     * @return list<int>
+     */
+    private static function attributeIds(array $keys): array
+    {
+        return array_values(array_filter(array_map(static fn ($key): ?int => self::attributeId((string) $key), $keys)));
+    }
+
+    public static function attributeId(string $key): ?int
+    {
+        if (!preg_match('/^attr:([1-9]\d{0,9})$/D', $key, $match) || (int) $match[1] > 2147483647) {
+            return null;
+        }
+        return (int) $match[1];
     }
 
     public static function map(array $profile, array $header, array $cells): array
@@ -101,6 +188,10 @@ final class CatalogImportProfile
             if ($value === '' && $field === $profile['identity']) {
                 throw new \InvalidArgumentException('import_identity_required');
             }
+            if ($value === '' && $field === 'model_code') {
+                // Prázdný kód modelu = samostatná karta, existující vazbu na master import neruší.
+                continue;
+            }
             if ($operation === 'clear' || ($value === '' && $profile['blank'] === 'clear')) {
                 $result[$field] = self::empty($field);
             } elseif ($value !== '') {
@@ -111,6 +202,16 @@ final class CatalogImportProfile
             if ($operation === 'clear') {
                 $result[$field] = self::empty($field);
             }
+        }
+        foreach (array_keys($result) as $field) {
+            $attributeId = self::attributeId((string) $field);
+            if ($attributeId !== null) {
+                $result['attribute_values'][$attributeId] = $result[$field];
+                unset($result[$field]);
+            }
+        }
+        if (isset($result['attribute_values'])) {
+            ksort($result['attribute_values']);
         }
         if (array_key_exists('weight_kg', $result)) {
             $result['weight_g'] = $result['weight_kg'];
@@ -127,11 +228,24 @@ final class CatalogImportProfile
         if ($field === 'inheritance') {
             return [];
         }
+        if ($field === 'model_code') {
+            throw new \InvalidArgumentException('import_required_value');
+        }
         return in_array($field, ['categories', 'tag_ids', 'i18n', 'attributes', 'fees', 'prices', 'variant_options', 'relations'], true) ? [] : null;
     }
 
     private static function value(string $field, string $value): mixed
     {
+        if (self::attributeId($field) !== null) {
+            // Typ parametru zná až zápis (číselník firmy); tady jen délka a řídicí znaky.
+            if (mb_strlen($value) > 500 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value)) {
+                throw new \InvalidArgumentException('import_text_invalid');
+            }
+            return $value;
+        }
+        if ($field === 'vat_rate') {
+            return self::vatPercent($value);
+        }
         if ($field === 'inheritance') {
             try {
                 $decoded = json_decode($value, true, 32, JSON_THROW_ON_ERROR);
@@ -191,6 +305,8 @@ final class CatalogImportProfile
         $limit = match ($field) {
             'sku', 'manufacturer_code', 'category_code' => 50,
             'master_external_id' => 255,
+            'model_code' => 100,
+            'manufacturer_name' => 150,
             'unit', 'ean' => 20,
             'note' => 10000,
             default => 255,

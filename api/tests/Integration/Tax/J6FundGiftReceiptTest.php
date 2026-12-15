@@ -2710,9 +2710,12 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * N4: čerpání daru na majetek v ročním testu činnosti krátí náklad jen podle výsledku testu, v obou cestách výpočtu.
-     * Náklad téže činnosti se krátí v testu (podmíněné řešení jako u přímého daru): čerpání 600, náklad 1 600 → mimo
-     * předmět daně 600 < 1 000 (potvrdí se), předmět daně 600 < 1 600 (spor). S výnosem 1 000: předmět daně 1 600 = 1 600.
+     * N4: čerpání daru na majetek v ročním testu činnosti krátí náklad téže činnosti v testu (§ 18a odst. 1 písm. a)
+     * a odst. 3 ZDP: výdaje „podle tohoto zákona“), podmíněným řešením kruhové závislosti jako přímý dar, v obou cestách
+     * výpočtu. Čerpání 600, náklad 800, bez dalšího výnosu: mimo předmět daně 600 > 800 − 600 (spor), předmět daně
+     * 600 < 800 (spor) → bez jediného řešení samostatné posouzení (dřív test bez krácení 600 < 800 vyšel mimo předmět
+     * daně a náklad se krátil až po něm). Náklad 1 600: mimo předmět daně 600 < 1 000 (potvrdí se), předmět daně
+     * 600 < 1 600 (spor) → mimo předmět daně a krácení o 600. S výnosem 1 000: předmět daně 1 600 = 1 600, náklad nekrácen.
      */
     public function testPendingCapitalReleaseRestrictsFundedCostOnlyWhenActivityIsOutOfScope(): void
     {
@@ -2720,21 +2723,28 @@ final class J6FundGiftReceiptTest extends TestCase
         $decision = $this->receiptDecision($receipt, false, true);
         unset($decision['payload']['facts']['income_treatment'], $decision['payload']['facts']['income_attribution_evidence']);
         $this->confirm(2025, 'broad_vpp', [$decision]);
-        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '1600.00', 60000);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '800.00', 60000);
         $nonbusiness = $this->releaseDecision($release, $receipt, false, ['income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => self::EVIDENCE]);
         $nonbusiness['payload']['facts']['asset_purpose'] = true;
         $paths = ['memory' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]];
         foreach ($paths as $key => $pools) {
-            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 160000)], 'out-' . $key, null, $pools));
+            $this->expectFailure('nonprofit_tax_review_required', fn () => $this->confirm(2026, 'narrow_vpp',
+                [$nonbusiness, $this->nonbusinessCost($cost, 80000)], 'cycle-' . $key, null, $pools), 'Kruhová závislost');
+        }
+        $more = $this->lineOf($this->entryOf($this->post('2026-06-02', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        foreach ($paths as $key => $pools) {
+            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 80000), $this->nonbusinessCost($more, 80000)],
+                'out-' . $key, null, $pools));
             self::assertSame('out_of_scope', $rows['line:' . $release]['classification']['regime'], $key);
             self::assertSame(60000, $rows['line:' . $cost]['fund_exempt_cents'] ?? null, $key . ': čerpání mimo předmět daně krátí náklad.');
         }
         $revenue = $this->lineOf($this->entryOf($this->post('2026-03-01', [['221', 'debit', '1000.00'], ['602', 'credit', '1000.00']])), '602');
         $income = ['source_id' => 'line:' . $revenue, 'payload' => ['title' => 'nonbusiness', 'evidence' => self::EVIDENCE]];
         foreach ($paths as $key => $pools) {
-            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 160000), $income], 'subject-' . $key, null, $pools));
+            $rows = $this->rows($this->confirm(2026, 'narrow_vpp', [$nonbusiness, $this->nonbusinessCost($cost, 80000), $this->nonbusinessCost($more, 80000), $income],
+                'subject-' . $key, null, $pools));
             self::assertSame('subject', $rows['line:' . $release]['classification']['regime'], $key);
-            self::assertSame([160000, 0], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? 0],
+            self::assertSame([80000, 0], [$rows['line:' . $cost]['deductible_cents'], $rows['line:' . $cost]['fund_exempt_cents'] ?? 0],
                 $key . ': zdaněné čerpání náklad nekrátí.');
         }
     }

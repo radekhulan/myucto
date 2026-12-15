@@ -102,6 +102,7 @@ describe('InvoiceDetail: tisk', () => {
     const print = actions.find(a => a.key === 'print')
     expect(print).toBeDefined()
     expect(print!.show).toBe(view.show)
+    expect(print!.tier).toBe('overflow')
     expect(actions.indexOf(print!)).toBe(actions.indexOf(view) + 1)
 
     m.printPdf.mockResolvedValue('printed')

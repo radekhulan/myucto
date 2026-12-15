@@ -413,6 +413,63 @@ final class StockSalesTraceabilityTest extends StockTestCase
         $page = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['offset' => '501', 'limit' => '10'], ['id' => (string) $itemId]);
         self::assertSame('501.000', $page['opening_balance']);
         self::assertSame('502.000', $page['items'][0]['balance_after']);
+
+        $newest = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['order' => 'desc', 'limit' => '2'], ['id' => (string) $itemId]);
+        self::assertSame(['505.000', '504.000'], array_column($newest['items'], 'balance_after'));
+        self::assertSame('503.000', $newest['opening_balance']);
+        $last = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['order' => 'desc', 'offset' => '503', 'limit' => '10'], ['id' => (string) $itemId]);
+        self::assertSame(['2.000', '1.000'], array_column($last['items'], 'balance_after'));
+        self::assertSame('0.000', $last['opening_balance']);
+        $empty = $this->callJson(StockItemAction::class, 'movements', $supplierId, ['order' => 'desc', 'offset' => '505'], ['id' => (string) $itemId]);
+        self::assertSame([], $empty['items']);
+        $bad = $this->call(StockItemAction::class, 'movements', $supplierId, ['order' => 'unknown'], ['id' => (string) $itemId]);
+        self::assertSame(400, $bad->getStatusCode());
+    }
+
+    public function testNewestFirstLedgerMatchesChronologicalBalancesForFilters(): void
+    {
+        $supplierId = $this->createSupplier();
+        $main = $this->warehouse($supplierId);
+        $other = $this->warehouse($supplierId, 'DRUHY', false);
+        $itemId = $this->item($supplierId, 'LEDGER-DESC');
+        $this->receiveStock($supplierId, $main, $itemId, '10.000', 5.0, '2099-01-05');
+        $this->receiveStock($supplierId, $other, $itemId, '4.000', 5.0, '2099-01-06');
+        $this->postedMovement($supplierId, 'transfer', $main, $itemId, '3.000', '2099-01-08', $other);
+        $this->postedMovement($supplierId, 'issue', $main, $itemId, '2.000', '2099-01-10');
+        $this->postedMovement($supplierId, 'issue', $other, $itemId, '1.000', '2099-01-12');
+        $this->receiveStock($supplierId, $main, $itemId, '6.000', 5.0, '2099-01-15');
+        $this->postedMovement($supplierId, 'transfer', $other, $itemId, '2.000', '2099-01-20', $main);
+        $this->postedMovement($supplierId, 'issue', $main, $itemId, '5.000', '2099-01-25');
+
+        $filters = [
+            'vše'                   => [],
+            'hlavní sklad'          => ['warehouse_id' => (string) $main],
+            'druhý sklad'           => ['warehouse_id' => (string) $other],
+            'období'                => ['from' => '2099-01-08', 'to' => '2099-01-20'],
+            'druhý sklad od data'   => ['warehouse_id' => (string) $other, 'from' => '2099-01-07'],
+            'hlavní sklad do data'  => ['warehouse_id' => (string) $main, 'to' => '2099-01-10'],
+        ];
+        $args = ['id' => (string) $itemId];
+        foreach ($filters as $label => $filter) {
+            $chronological = $this->callJson(StockItemAction::class, 'movements', $supplierId, $filter + ['limit' => '500'], $args);
+            self::assertSame('0.000', $chronological['opening_balance'], $label);
+            self::assertNotSame([], $chronological['items'], $label);
+            $expected = array_reverse(array_map(
+                static fn (array $r): string => "{$r['line_id']}/{$r['warehouse_id']}={$r['balance_after']}",
+                $chronological['items'],
+            ));
+            $balances = array_map(static fn (string $key): string => substr($key, strpos($key, '=') + 1), $expected);
+
+            $newest = [];
+            for ($offset = 0; $offset <= count($expected); $offset += 3) {
+                $page = $this->callJson(StockItemAction::class, 'movements', $supplierId, $filter + ['order' => 'desc', 'limit' => '3', 'offset' => (string) $offset], $args);
+                foreach ($page['items'] as $r) {
+                    $newest[] = "{$r['line_id']}/{$r['warehouse_id']}={$r['balance_after']}";
+                }
+                self::assertSame($balances[$offset + count($page['items'])] ?? '0.000', $page['opening_balance'], "{$label}, offset {$offset}");
+            }
+            self::assertSame($expected, $newest, $label);
+        }
     }
 
     public function testLedgerVendorNameFallsBackToPersonName(): void
@@ -511,6 +568,157 @@ final class StockSalesTraceabilityTest extends StockTestCase
         $issueRow = array_values(array_filter($sheet, static fn (array $r): bool => ($r[3] ?? null) === '2099990077'));
         self::assertCount(1, $issueRow);
         self::assertSame('Exportní odběratel', $issueRow[0][4]);
+    }
+
+    public function testSalesWorkbookAddsCardVinAndCzkWithoutChangingForeignAmounts(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $item = $this->item($sid, 'EXPORT-FX');
+        $this->attributeValue($sid, $item, $this->attribute($sid, 'vin', 'text'), '001TEST0000000001');
+        $this->receiveStock($sid, $wh, $item, '1.000', 125.25);
+        $sale = $this->issuedInvoice($sid, $this->client($sid, 'Příklad'), [[$item, $wh, '1.000', 12.5]]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default)
+                       VALUES (?, 'EUR', 'Euro', '€', 'Euro', 'Euro', 2, 1, 0)")->execute([$sid]);
+        $eur = (int) $pdo->lastInsertId();
+        $pdo->prepare('UPDATE invoices SET currency_id = ?, exchange_rate = 25.11 WHERE id = ?')
+            ->execute([$eur, $sale]);
+        $this->receiveStock($sid, $wh, $item, '1.000', 999.0, '2099-08-12');
+        $query = ['invoice_id' => (string) $sale, 'format' => 'xlsx'];
+        $read = function (?EffectiveRole $role = null) use ($sid, $query): array {
+            $r = $this->call(StockReportAction::class, 'export', $sid, $query, ['name' => 'sales'], $role);
+            self::assertSame(200, $r->getStatusCode(), substr((string) $r->getBody(), 0, 300));
+            $sheet = $this->xlsxRows($r, 'Řádky');
+            return array_combine($sheet[2], $sheet[3]);
+        };
+        $row = $read();
+        self::assertSame('001TEST0000000001', $row['VIN (parametr karty)'] ?? null);
+        self::assertEmpty($row['Sériová čísla / šarže']);
+        self::assertSame('EUR', $row['Měna']);
+        self::assertEquals(12.5, $row['Cena/MJ']);
+        self::assertEquals(313.88, $row['Cena/MJ bez DPH v Kč']);
+        self::assertEquals(313.88, $row['Celkem bez DPH v Kč']);
+        self::assertEquals(125.25, $row['Nákup/MJ z příjemky v Kč']);
+        self::assertEquals(125.25, $row['Skladová cena/MJ při výdeji v Kč']);
+        $align = $this->xlsxAlignments($this->call(StockReportAction::class, 'export', $sid, $query, ['name' => 'sales']), 'Řádky', 3, 4);
+        self::assertSame('right', $align['Měna']);
+        self::assertSame('left', $align['VIN (parametr karty)']);
+        self::assertSame('left', $align['MJ skladu']);
+        foreach (['Cena/MJ bez DPH v Kč', 'Celkem bez DPH v Kč', 'Nákup/MJ z příjemky v Kč', 'Skladová cena/MJ při výdeji v Kč'] as $numeric) {
+            self::assertSame('right', $align[$numeric], $numeric);
+        }
+        $restricted = $read(new EffectiveRole(10, 'Prodej', 'staff', true, ['stock' => 1, 'invoices' => 1]));
+        self::assertArrayNotHasKey('Nákup/MJ z příjemky v Kč', $restricted);
+        self::assertArrayNotHasKey('Skladová cena/MJ při výdeji v Kč', $restricted);
+        self::assertEquals(313.88, $restricted['Celkem bez DPH v Kč']);
+        $this->db->pdo()->prepare('UPDATE invoices SET exchange_rate = NULL WHERE id = ?')->execute([$sale]);
+        $missing = $read();
+        self::assertNull($missing['Cena/MJ bez DPH v Kč']);
+        self::assertNull($missing['Celkem bez DPH v Kč']);
+    }
+
+    public function testSalesWorkbookDoesNotGuessPurchasePriceFromDifferentReceipts(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $item = $this->item($sid, 'EXPORT-AVERAGE');
+        $this->receiveStock($sid, $wh, $item, '1.000', 80);
+        $this->receiveStock($sid, $wh, $item, '1.000', 120);
+        $id = $this->issuedInvoice($sid, $this->client($sid, 'Ukázka'), [[$item, $wh, '1.000', 220]]);
+        $query = ['invoice_id' => (string) $id, 'format' => 'xlsx'];
+        $r = $this->call(StockReportAction::class, 'export', $sid, $query, ['name' => 'sales']);
+        $sheet = $this->xlsxRows($r, 'Řádky');
+        $row = array_combine($sheet[2], $sheet[3]);
+        self::assertArrayHasKey('Nákup/MJ z příjemky v Kč', $row);
+        self::assertNull($row['Nákup/MJ z příjemky v Kč']);
+        self::assertEquals(100, $row['Skladová cena/MJ při výdeji v Kč']);
+        self::assertArrayNotHasKey('VIN (parametr karty)', $row);
+        self::assertSame('CZK', $row['Měna']);
+        self::assertEquals(220, $row['Cena/MJ']);
+        self::assertArrayNotHasKey('Cena/MJ bez DPH v Kč', $row);
+    }
+
+    public function testSalesExportUsesImportedCzkBaseLikeFifo(): void
+    {
+        $sid = $this->createSupplier();
+        $this->item($sid, 'IMP-FX');
+        $client = $this->client($sid, 'Převzatý zahraniční');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default)
+                       VALUES (?, 'EUR', 'Euro', '€', 'Euro', 'Euro', 2, 1, 0)")->execute([$sid]);
+        $eur = (int) $pdo->lastInsertId();
+        $sale = $this->importedInvoice($sid, $client, [['IMP-FX', '2.000', 12.5]], date: '2099-05-03');
+        $note = $this->importedInvoice($sid, $client, [['IMP-FX', '1.000', 12.5]], 'credit_note', '2099-05-04', $sale);
+        $pdo->prepare('UPDATE invoices SET currency_id = ?, exchange_rate = NULL WHERE id IN (?, ?)')->execute([$eur, $sale, $note]);
+        $pdo->prepare('UPDATE invoice_items SET import_tax_base_czk = ? WHERE invoice_id = ?')->execute(['625.50', $sale]);
+        $pdo->prepare('UPDATE invoice_items SET import_tax_base_czk = ? WHERE invoice_id = ?')->execute(['312.75', $note]);
+
+        $export = $this->container->get(StockSalesReportService::class)->export($sid, StockSalesReportService::normalizeFilters([
+            'date_from' => '2099-05-01', 'date_to' => '2099-05-31', 'include_imported' => '1',
+        ]));
+        $rows = array_column($export['items'], null, 'invoice_id');
+        self::assertSame(['312.75', '625.50'], [(string) $rows[$sale]['unit_czk'], (string) $rows[$sale]['total_czk']]);
+        self::assertSame(['312.75', '-312.75'], [(string) $rows[$note]['unit_czk'], (string) $rows[$note]['total_czk']]);
+    }
+
+    public function testSalesExportReceiptPriceIsUniqueReceiptPriceUpToIssueDate(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $client = $this->client($sid, 'Odběratel cen');
+        $steps = $this->item($sid, 'EXPORT-STEPS');
+        $sameDay = $this->item($sid, 'EXPORT-SAMEDAY');
+        $later = $this->item($sid, 'EXPORT-LATER');
+        $pdo = $this->db->pdo();
+
+        $this->receiveStock($sid, $wh, $steps, '5.000', 100.0, '2099-01-10');
+        $stockTake = $this->receiveStock($sid, $wh, $steps, '1.000', 55.0, '2099-01-11');
+        $pdo->prepare("UPDATE stock_documents SET origin = 'inventory' WHERE id = ?")->execute([(int) $stockTake['id']]);
+        $reversed = $this->receiveStock($sid, $wh, $steps, '1.000', 66.0, '2099-01-11');
+        $this->documents->reverse($sid, (int) $reversed['id'], [], $this->userId);
+        $this->receiveStock($sid, $wh, $steps, '5.000', 100.0, '2099-01-15');
+        $this->receiveStock($sid, $wh, $steps, '5.000', 120.0, '2099-01-20');
+        $this->receiveStock($sid, $wh, $sameDay, '1.000', 50.0, '2099-01-10');
+        $this->receiveStock($sid, $wh, $sameDay, '1.000', 60.0, '2099-01-10');
+        $this->receiveStock($sid, $wh, $later, '1.000', 70.0, '2099-01-10');
+        $this->receiveStock($sid, $wh, $later, '1.000', 80.0, '2099-01-25');
+
+        $sales = [
+            'S-0112' => [$steps, '2099-01-12', '100.000000'],
+            'S-0116' => [$steps, '2099-01-16', '100.000000'],
+            'S-0120' => [$steps, '2099-01-20', null],
+            'S-0122' => [$steps, '2099-01-22', null],
+            'D-0112' => [$sameDay, '2099-01-12', null],
+            'L-0112' => [$later, '2099-01-12', '70.000000'],
+            'L-0125' => [$later, '2099-01-25', null],
+        ];
+        foreach ($sales as $number => [$itemId, $date]) {
+            $this->issuedInvoice($sid, $client, [[$itemId, $wh, '1.000', 200]], 'invoice', $date, null, $number);
+        }
+
+        $export = $this->container->get(StockSalesReportService::class)
+            ->export($sid, StockSalesReportService::normalizeFilters(['date_from' => '2099-01-01', 'date_to' => '2099-01-31']), true);
+        $actual = array_column(array_map(static fn (array $r): array => [$r['invoice_number'], $r['receipt_price']], $export['items']), 1, 0);
+        ksort($actual);
+        $expected = array_map(static fn (array $sale): ?string => $sale[2], $sales);
+        ksort($expected);
+        self::assertSame($expected, $actual);
+
+        // Původní korelovaný poddotaz jako referenční výpočet pro každý řádek.
+        $reference = $pdo->prepare(
+            "SELECT CASE WHEN MIN(l.unit_cost) = MAX(l.unit_cost) THEN MIN(l.unit_cost) END
+               FROM stock_document_lines l
+               JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+              WHERE l.supplier_id = ? AND l.stock_item_id = ? AND l.doc_date <= ? AND d.doc_type = 'receipt'
+                AND d.origin IN ('manual', 'purchase_invoice', 'purchase_order') AND d.status = 'posted'
+                AND NOT EXISTS (SELECT 1 FROM stock_documents orig WHERE orig.supplier_id = d.supplier_id AND orig.reversal_document_id = d.id)"
+        );
+        foreach ($export['items'] as $row) {
+            $reference->execute([$sid, $row['stock_item_id'], $sales[$row['invoice_number']][1]]);
+            $value = $reference->fetchColumn();
+            self::assertSame($value === null ? null : (string) $value, $row['receipt_price'], $row['invoice_number']);
+        }
     }
 
     public function testSalesExportIsXlsxOnlyAndNeedsInvoiceAccess(): void
@@ -733,6 +941,16 @@ final class StockSalesTraceabilityTest extends StockTestCase
 
     // ── pomocníci ────────────────────────────────────────────────────────────
 
+    private function postedMovement(int $supplierId, string $type, int $warehouseId, int $itemId, string $qty, string $date, ?int $toWarehouseId = null): void
+    {
+        $draft = $this->documents->create($supplierId, array_filter([
+            'doc_type' => $type, 'origin' => 'manual', 'warehouse_id' => $warehouseId, 'warehouse_to_id' => $toWarehouseId,
+            'doc_date' => $date, 'description' => 'Pohyb karty',
+            'lines' => [['stock_item_id' => $itemId, 'qty' => $qty]],
+        ], static fn ($v): bool => $v !== null), $this->userId);
+        $this->documents->post($supplierId, (int) $draft['id'], $this->userId);
+    }
+
     private function serialItem(int $supplierId, string $sku): int
     {
         $id = $this->item($supplierId, $sku);
@@ -864,6 +1082,23 @@ final class StockSalesTraceabilityTest extends StockTestCase
     }
 
     /** @return list<list<mixed>> řádky listu XLSX (bez názvu aktivního) */
+    /** @return array<string,string> záhlaví sloupce => vodorovné zarovnání buňky v řádku `$row` */
+    private function xlsxAlignments(\Psr\Http\Message\ResponseInterface $response, string $sheet, int $headRow, int $row): array
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'stocktest_') . '.xlsx';
+        file_put_contents($tmp, (string) $response->getBody());
+        try {
+            $ws = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmp)->getSheetByNameOrThrow($sheet);
+            $out = [];
+            for ($col = 1; ($label = $ws->getCell([$col, $headRow])->getValue()) !== null; $col++) {
+                $out[(string) $label] = $ws->getStyle([$col, $row])->getAlignment()->getHorizontal();
+            }
+            return $out;
+        } finally {
+            @unlink($tmp);
+        }
+    }
+
     private function xlsxRows(\Psr\Http\Message\ResponseInterface $response, ?string $sheet = null): array
     {
         $tmp = tempnam(sys_get_temp_dir(), 'stocktest_') . '.xlsx';

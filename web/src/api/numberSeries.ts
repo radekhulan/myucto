@@ -1,17 +1,25 @@
 import { api } from './client'
 
+export type NumberSeriesPeriod = 'year' | 'month' | 'none'
+
 /** Druh dokladu v číselníku řad (NumberSeriesKinds v PHP). */
 export type NumberSeriesKind =
-  | 'invoice' | 'proforma' | 'credit_note' | 'simplified' | 'purchase'
+  | 'invoice' | 'proforma' | 'credit_note' | 'simplified' | 'payment_tax_document' | 'purchase'
   | 'cash_in' | 'cash_out' | 'manual'
   | 'stock_in' | 'stock_out' | 'stock_transfer' | 'purchase_order'
   | 'other_receivable' | 'other_payable' | 'offset'
   | 'closing' | 'opening' | 'fx' | 'transfer' | 'bank'
 
 /** Druhy, pro které jde založit další řadu a vybrat ji při zakládání dokladu. */
-export const SELECTABLE_KINDS: NumberSeriesKind[] = ['invoice', 'proforma', 'credit_note', 'purchase', 'cash_in', 'cash_out', 'manual']
+export const SELECTABLE_KINDS: NumberSeriesKind[] = ['invoice', 'proforma', 'credit_note', 'payment_tax_document', 'purchase', 'cash_in', 'cash_out', 'manual']
 
-export type NumberSeriesPeriod = 'year' | 'month' | 'none'
+/**
+ * Výchozí tvar čísla nové řady podle druhu (NumberSeriesKinds::KIND_DEFAULTS v PHP).
+ * Daňový doklad k přijaté platbě má zavedenou předponu DD.
+ */
+export const KIND_DEFAULT_TEMPLATES: Partial<Record<NumberSeriesKind, { template: string; period: NumberSeriesPeriod }>> = {
+  payment_tax_document: { template: 'DD{YYYY}{MM}{CC}', period: 'month' },
+}
 
 export interface NumberSeries {
   id: number
@@ -95,7 +103,7 @@ export interface NumberSeriesCompleteness {
 
 /** Kde editor dokladu bere řady: modul dokladu (právo modulu) a druh. */
 export type NumberSeriesScope =
-  | { module: 'invoices'; type: 'invoice' | 'proforma' | 'credit_note' }
+  | { module: 'invoices'; type: 'invoice' | 'proforma' | 'credit_note' | 'tax_document' }
   | { module: 'purchase-invoices' }
   | { module: 'cash-documents'; docType: 'in' | 'out'; registerId: number }
   | { module: 'internal-documents' }

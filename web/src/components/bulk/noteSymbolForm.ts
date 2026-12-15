@@ -24,6 +24,8 @@ export interface BulkSymbolForm {
   mode: 'constant' | 'pattern'
   value: string
   pattern: string
+  /** Maska čísla ve zprávě pro značku {zprava}: `?` jedna číslice, `*` libovolný počet. */
+  mask: string
 }
 
 export const NOTE_FIELDS: NoteField[] = ['note_above_items', 'note_below_items']
@@ -31,6 +33,7 @@ export const NOTE_MODES: NoteMode[] = ['replace', 'append', 'clear']
 export const NOTE_TEXT_MAX = 2000
 export const VS_PATTERN_MAX = 40
 export const VS_TOKENS = ['{ss}', '{ks}', '{vs}', '{zprava}'] as const
+export const VS_MESSAGE_MASK_MAX = 20
 
 /** Popisky polí sdílí editor faktury. */
 export function noteFieldLabelKey(field: NoteField): string {
@@ -42,7 +45,7 @@ export function emptyNoteForm(): BulkNoteForm {
 }
 
 export function emptySymbolForm(): BulkSymbolForm {
-  return { mode: 'constant', value: '', pattern: '' }
+  return { mode: 'constant', value: '', pattern: '', mask: '' }
 }
 
 /** Platný VS: jen číslice, 1 až 10. */
@@ -57,6 +60,16 @@ export function isValidVsPattern(pattern: string): boolean {
   let rest = p
   for (const token of VS_TOKENS) rest = rest.split(token).join('')
   return rest !== p && /^[0-9]*$/.test(rest)
+}
+
+/** Maska čísla ve zprávě: číslice, `?` a `*`, alespoň jeden zástupný znak (odpovídá serveru). */
+export function isValidMessageMask(mask: string): boolean {
+  const m = mask.trim()
+  return m !== '' && m.length <= VS_MESSAGE_MASK_MAX && /^[0-9?*]+$/.test(m) && /[?*]/.test(m)
+}
+
+export function usesMessageToken(pattern: string): boolean {
+  return pattern.includes('{zprava}')
 }
 
 export function noteTextError(form: BulkNoteForm): 'required' | 'too_long' | null {
@@ -77,7 +90,11 @@ export function buildSymbolParams(form: BulkSymbolForm): SetVariableSymbolParams
   if (form.mode === 'constant') {
     return isValidVariableSymbol(form.value) ? { vs_mode: 'constant', vs_value: form.value.trim() } : null
   }
-  return isValidVsPattern(form.pattern) ? { vs_mode: 'pattern', vs_pattern: form.pattern.trim() } : null
+  if (!isValidVsPattern(form.pattern)) return null
+  const pattern = form.pattern.trim()
+  const mask = usesMessageToken(pattern) ? (form.mask ?? '').trim() : ''
+  if (mask !== '' && !isValidMessageMask(mask)) return null
+  return mask === '' ? { vs_mode: 'pattern', vs_pattern: pattern } : { vs_mode: 'pattern', vs_pattern: pattern, vs_message_mask: mask }
 }
 
 // ── Důvody ─────────────────────────────────────────────────────────────────

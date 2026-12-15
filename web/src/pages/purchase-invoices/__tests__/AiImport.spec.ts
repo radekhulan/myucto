@@ -91,6 +91,23 @@ describe('klientský AI import přijatých faktur', () => {
     w.unmount()
   })
 
+  it('tabulku dodávky nepošle do AI a odkáže na příjem dodávky ze souboru', async () => {
+    const auth = setupRole(false)
+    auth.permissions = { ...auth.permissions, stock: 2, 'stock.documents.write': 2 }
+    const w = await mountPage()
+    expect(w.find('[data-test="ai-spreadsheet-hint"]').exists()).toBe(false)
+    await pickFiles(w, ['dodavka.xlsx'])
+    await flushPromises()
+    const hint = w.get('[data-test="ai-spreadsheet-hint"]')
+    expect(hint.find('[to="/stock/documents?receipt_import=1"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('dodavka.xlsx')
+    await pickFiles(w, ['synthetic.pdf'])
+    await flushPromises()
+    expect(w.find('[data-test="ai-spreadsheet-hint"]').exists()).toBe(false)
+    expect(w.text()).toContain('synthetic.pdf')
+    w.unmount()
+  })
+
   it('odděluje vícedokladový PDF import a kontroluje rozsahy před vytěžením', async () => {
     setupRole(false)
     const w = await mountPage()

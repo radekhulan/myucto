@@ -923,6 +923,7 @@ export interface EmailProfile {
   imap_mark_seen: boolean
   imap_timeout: number
   imap_on_failure: 'log_only' | 'fail_send'
+  invoice_sender_by_login?: boolean
   is_default: boolean
   is_active: boolean
   created_by: number | null
@@ -975,6 +976,7 @@ export interface EmailProfilePayload {
   imap_mark_seen?: boolean
   imap_timeout?: number | null
   imap_on_failure?: 'log_only' | 'fail_send'
+  invoice_sender_by_login?: boolean
   is_default?: boolean
   is_active?: boolean
 }

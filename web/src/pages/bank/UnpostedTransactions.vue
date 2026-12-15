@@ -40,11 +40,14 @@ import BankBatchMatchModal from '@/components/bank/BankBatchMatchModal.vue'
 import BankCreatePurchaseModal from '@/components/bank/BankCreatePurchaseModal.vue'
 import BankRequestDocModal from '@/components/bank/BankRequestDocModal.vue'
 import { bankPostingApi, type UnpostedBankTransaction } from '@/api/bankPosting'
-import { BANK_BATCH_MATCH_LIMIT, bankApi, type BankAccountOption, type MatchSuggestion } from '@/api/bank'
+import { BANK_BATCH_MATCH_LIMIT, bankApi, type BankAccountOption, type BankTransactionSortKey, type MatchSuggestion } from '@/api/bank'
 import { useBankTransactionActions } from '@/composables/useBankTransactionActions'
 import { useBankTransactionSort } from '@/composables/useBankTransactionSort'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
+import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
+import { BANK_TRANSACTION_COLUMN_SORT, type BankTransactionColumnKey } from '@/components/bank/bankTransactionColumns'
+import { useBankTransactionColumns } from '@/composables/useBankTransactionColumns'
 import BankTransactionSortSelect from '@/components/bank/BankTransactionSortSelect.vue'
 
 // scope='all' → záložka „Všechny pohyby": tatáž tabulka, ale i zaúčtované pohyby, napříč účty.
@@ -100,7 +103,24 @@ const bankActions = useBankTransactionActions({ reload: () => changed(), refresh
 // jen podvojné účetnictví s komerčními funkcemi (stejná podmínka jako detail výpisu).
 const isDoubleEntry = computed(() => !auth.isClientRole && auth.hasCommercialFeatures && supplierStore.currentSupplier?.accounting_mode === 'double_entry'
   && supplierStore.currentSupplier?.accounting_enabled !== false)
-const colspan = computed(() => 7 + (props.scope === 'all' ? 1 : 0) + (isDoubleEntry.value ? 1 : 0) + (showSelection.value ? 1 : 0))
+// Volba sloupců sdílí definici s detailem výpisu; preference zvlášť pro každou záložku.
+const { tbl: txColumns, columnDrag, visibleKeys: txColumnKeys, labelKey: txColumnLabel } = useBankTransactionColumns(`bank-movements-${props.scope}`, {
+  account: () => props.scope === 'all',
+  counterAccount: () => isDoubleEntry.value,
+})
+const colspan = computed(() => txColumnKeys.value.length + 1 + (showSelection.value ? 1 : 0))
+function columnSortKey(key: BankTransactionColumnKey): BankTransactionSortKey | undefined {
+  if (key === 'status') return isDoubleEntry.value ? 'posting' : 'status'
+  return BANK_TRANSACTION_COLUMN_SORT[key]
+}
+function columnHeaderLabel(key: BankTransactionColumnKey): string {
+  return t(key === 'status' && isDoubleEntry.value ? 'bank.posting_state' : txColumnLabel(key))
+}
+const COLUMN_FILTER_FIELDS: Partial<Record<BankTransactionColumnKey, string>> = { date: 'booked', amount: 'amount', variable_symbol: 'variable_symbol', counterparty: 'partner' }
+function columnFilterField(key: BankTransactionColumnKey): string | undefined {
+  if (key === 'status') return isDoubleEntry.value ? undefined : 'status'
+  return COLUMN_FILTER_FIELDS[key]
+}
 // Řazení podle sloupce — seznam je stránkovaný na serveru, řadí se tam (výchozí = nejnovější nahoře).
 const txSort = useBankTransactionSort(['posted_at', 'amount', 'account', 'variable_symbol', 'counterparty', 'invoice', 'posting', 'status'])
 const sortKeys = computed(() => txSort.keys.filter(k =>
@@ -450,7 +470,8 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
       <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <DocumentWorkMenu :page="`bank-movements-${scope}`" compact-trigger :appearance="appearance" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+        <DocumentWorkMenu :page="`bank-movements-${scope}`" compact-trigger :appearance="appearance" :columns="txColumns" :table-mode="workTable"
+          :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
         <ActionBar v-if="toolbarActions.some(a => a.show)" :actions="toolbarActions" data-test="bank-more-actions" />
         <span class="hidden whitespace-nowrap text-xs text-neutral-500 md:inline">{{ t('bank.posting.count_found', { n: total }) }}</span>
       </template>
@@ -475,38 +496,29 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
     <EmptyState v-else-if="items.length === 0" boxed icon="checkCircle" accent="success" :title="t('bank.posting.unposted_empty')" />
     <div v-else class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
       <div ref="listBox" class="hidden md:block overflow-auto scrollbar-slim" @scroll.passive="onListScroll">
-        <table class="w-full text-sm">
+        <table v-column-labels="txColumns" class="w-full text-sm">
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide sticky top-0 z-20 shadow-sm">
             <tr>
               <th v-if="showSelection" class="pl-3 py-2 w-6">
                 <input type="checkbox" class="h-4 w-4 cursor-pointer" :checked="allLoadedSelected"
                   :aria-label="t('common.select_all')" data-test="bank-select-all" @change="toggleAllLoaded" />
               </th>
-              <SortableTh :label="t('bank.date')" sort-key="posted_at" :sort="txSort.sort.value" @toggle="txSort.toggle" >
-                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="booked" /></template>
-              </SortableTh>
-              <SortableTh :label="t('bank.amount')" sort-key="amount" :sort="txSort.sort.value" align="right" @toggle="txSort.toggle" >
-                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="amount" /></template>
-              </SortableTh>
-              <SortableTh v-if="scope === 'all'" :label="t('bank.posting.col_account')" sort-key="account" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-              <SortableTh :label="t('bank.vs_ks')" sort-key="variable_symbol" :sort="txSort.sort.value" @toggle="txSort.toggle" >
-                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="variable_symbol" /></template>
-              </SortableTh>
-              <SortableTh :label="t('bank.counterparty')" sort-key="counterparty" :sort="txSort.sort.value" @toggle="txSort.toggle" >
-                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="partner" /></template>
-              </SortableTh>
-              <SortableTh :label="t('bank.invoice')" sort-key="invoice" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-              <SortableTh v-if="isDoubleEntry" :label="t('bank.posting_state')" sort-key="posting" :sort="txSort.sort.value" @toggle="txSort.toggle" />
-              <SortableTh v-else :label="t('invoice.status_label')" sort-key="status" :sort="txSort.sort.value" @toggle="txSort.toggle" >
-                <template #trailing><DocumentListColumnFilter :controller="documentFilters" field="status" /></template>
-              </SortableTh>
-              <th v-if="isDoubleEntry" class="px-3 py-2">{{ t('bank.counter_account') }}</th>
-              <th class="px-3 py-2 w-32"></th>
+              <template v-for="key in txColumnKeys" :key="key">
+                <SortableTh v-if="columnSortKey(key)" v-bind="columnDrag.headerAttrs(key)" reorderable
+                  :label="columnHeaderLabel(key)" :sort-key="columnSortKey(key)!" :sort="txSort.sort.value"
+                  :align="key === 'amount' ? 'right' : 'left'" @toggle="txSort.toggle">
+                  <template v-if="columnFilterField(key)" #trailing><DocumentListColumnFilter :controller="documentFilters" :field="columnFilterField(key)!" /></template>
+                </SortableTh>
+                <th v-else scope="col" class="px-3 py-2 text-left font-medium whitespace-nowrap" v-bind="columnDrag.headerAttrs(key)">
+                  <ColumnDragHandle /> {{ columnHeaderLabel(key) }}
+                </th>
+              </template>
+              <th class="px-3 py-2 w-32" data-column-key="actions"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100">
             <BankTransactionRow v-for="tx in items" :key="tx.id" :filter-controller="documentFilters"
-              layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry"
+              layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry" :columns="txColumnKeys"
               fallback-currency="CZK" :show-account="scope === 'all'" :show-statement-link="true" :show-counter-account="isDoubleEntry"
               :colspan="colspan" :actions="bankActions"
               :selectable="showSelection" :selection-disabled="!summaryOpen && !bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"

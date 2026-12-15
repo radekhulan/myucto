@@ -267,6 +267,32 @@ final class EmailProfileRepository
     }
 
     /**
+     * Jediný správcem povolený profil firmy pro adresu přihlášeného uživatele.
+     * Pojistka navíc: uživatel musí být členem firmy (user_suppliers), jinak se použije
+     * běžný firemní odesílatel.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function invoiceSenderProfile(int $supplierId, int $userId, bool $includeSecret = false): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ep.*, sp.name AS signing_profile_name, sp.code AS signing_profile_code
+               FROM email_profiles ep
+               JOIN users u ON u.id = ? AND u.is_active = 1
+               JOIN user_suppliers us ON us.user_id = u.id AND us.supplier_id = ep.supplier_id
+          LEFT JOIN signing_profiles sp ON sp.id = ep.signing_profile_id
+              WHERE ep.supplier_id = ? AND ep.deleted_at IS NULL AND ep.is_active = 1
+                AND ep.invoice_sender_by_login = 1
+                AND BINARY LOWER(ep.from_email) = BINARY LOWER(u.email)
+              LIMIT 2'
+        );
+        $stmt->execute([$userId, $supplierId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        return count($rows) === 1 ? $this->hydrate($rows[0], $includeSecret) : null;
+    }
+
+    /**
      * @param array<string,mixed> $data
      */
     public function createProfile(int $supplierId, array $data, ?int $createdBy = null): int
@@ -288,8 +314,8 @@ final class EmailProfileRepository
                  sendmail_command, imap_sent_enabled, imap_host, imap_port, imap_encryption,
                  imap_validate_cert, imap_username, imap_password_enc, imap_folder, imap_create_folder,
                  imap_mark_seen, imap_timeout, imap_on_failure, imap_auth_mode, imap_oauth_tenant_id, imap_oauth_client_id,
-                 is_default, is_active, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 invoice_sender_by_login, is_default, is_active, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $supplierId,
@@ -333,6 +359,7 @@ final class EmailProfileRepository
             $normalized['imap_auth_mode'],
             $normalized['imap_oauth_tenant_id'],
             $normalized['imap_oauth_client_id'],
+            $normalized['invoice_sender_by_login'] ? 1 : 0,
             $normalized['is_default'] ? 1 : 0,
             $normalized['is_active'] ? 1 : 0,
             $createdBy,
@@ -402,7 +429,7 @@ final class EmailProfileRepository
                     imap_folder = ?, imap_create_folder = ?, imap_mark_seen = ?,
                     imap_timeout = ?, imap_on_failure = ?, imap_auth_mode = ?,
                     imap_oauth_tenant_id = ?, imap_oauth_client_id = ?, imap_oauth_client_secret_enc = ?,
-                    is_default = ?, is_active = ?
+                    invoice_sender_by_login = ?, is_default = ?, is_active = ?
               WHERE supplier_id = ? AND id = ? AND deleted_at IS NULL'
         );
         $stmt->execute([
@@ -447,6 +474,7 @@ final class EmailProfileRepository
             $normalized['imap_oauth_tenant_id'],
             $normalized['imap_oauth_client_id'],
             ImapAuthSettings::encryptedSecret($this->secrets, $normalized, $supplierId, $profileId, ImapAuthSettings::SENT, 'imap_'),
+            $normalized['invoice_sender_by_login'] ? 1 : 0,
             $normalized['is_default'] ? 1 : 0,
             $normalized['is_active'] ? 1 : 0,
             $supplierId,
@@ -609,7 +637,7 @@ final class EmailProfileRepository
      *   imap_validate_cert:bool,imap_username:?string,imap_password_enc:?string,
      *   imap_password:?string,imap_folder:?string,imap_create_folder:bool,
      *   imap_mark_seen:bool,imap_timeout:int,imap_on_failure:string,
-     *   is_default:bool,is_active:bool
+     *   invoice_sender_by_login:bool,is_default:bool,is_active:bool
      * }
      */
     private function normalize(int $supplierId, array $data, bool $updating, ?int $profileId = null, array $current = []): array
@@ -720,7 +748,16 @@ final class EmailProfileRepository
         }
 
         $isActive = (bool) ($data['is_active'] ?? true);
-        $isDefault = (bool) ($data['is_default'] ?? (!$updating && $isActive && !$this->hasAnyActiveProfile($supplierId)));
+        $byLogin = filter_var($data['invoice_sender_by_login'] ?? false, FILTER_VALIDATE_BOOL);
+        $isDefault = (bool) ($data['is_default'] ?? (!$byLogin && !$updating && $isActive && !$this->hasAnyActiveProfile($supplierId)));
+        // Výchozí profil nese upomínky a automatické e-maily firmy. Kdyby se přepnul na osobní,
+        // firma by zůstala bez výchozího profilu a pošta by tiše přešla na globální SMTP.
+        if ($byLogin && $updating && !empty($current['is_default'])) {
+            throw new \InvalidArgumentException('Profil je výchozí pro celou firmu. Nejdřív nastavte jako výchozí jiný profil, potom u tohoto zapněte odesílání faktur podle přihlášení.');
+        }
+        if ($byLogin && $isDefault) {
+            throw new \InvalidArgumentException('Osobní profil pro odesílání faktur nemůže být výchozí pro celou firmu.');
+        }
         if ($isDefault && !$isActive) {
             throw new \InvalidArgumentException('Neaktivní e-mailový profil nemůže být výchozí.');
         }
@@ -765,6 +802,7 @@ final class EmailProfileRepository
             'imap_mark_seen' => $imapMarkSeen,
             'imap_timeout' => $imapTimeout,
             'imap_on_failure' => $imapOnFailure,
+            'invoice_sender_by_login' => $byLogin,
             'is_default' => $isDefault,
             'is_active' => $isActive,
         ] + $imapAuth;
@@ -1009,6 +1047,7 @@ final class EmailProfileRepository
             'imap_mark_seen' => (int) ($row['imap_mark_seen'] ?? 1) === 1,
             'imap_timeout' => (int) ($row['imap_timeout'] ?? 30),
             'imap_on_failure' => (string) ($row['imap_on_failure'] ?? 'log_only'),
+            'invoice_sender_by_login' => !empty($row['invoice_sender_by_login']),
             'is_default' => (int) $row['is_default'] === 1,
             'is_active' => (int) $row['is_active'] === 1,
             'created_by' => $row['created_by'] !== null ? (int) $row['created_by'] : null,

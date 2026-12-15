@@ -3,10 +3,11 @@ import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { i18nMessages } from '../../../../tests/locales'
 import MyeetSubscriptionNotice from '../MyeetSubscriptionNotice.vue'
+import { authApi, type MyeetRenewalCompany } from '@/api/auth'
 
 const m = vi.hoisted(() => ({
-  auth: { myeetCompanyBlocked: false, myeetRenewalAvailable: false, refresh: vi.fn() },
-  supplier: { hasSupplier: true, currentSupplier: null as null | { myeet_readonly_until?: number | null } },
+  auth: { myeetCompanyBlocked: false, myeetRenewalCompanies: [] as MyeetRenewalCompany[], refresh: vi.fn() },
+  supplier: { hasSupplier: true, currentSupplier: null as null | { id: number; myeet_readonly_until?: number | null } },
 }))
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => m.auth }))
@@ -22,14 +23,14 @@ function mountNotice() {
 
 beforeEach(() => {
   m.auth.myeetCompanyBlocked = false
-  m.auth.myeetRenewalAvailable = false
+  m.auth.myeetRenewalCompanies = []
   m.supplier.currentSupplier = null
 })
 
 describe('MyeetSubscriptionNotice v ochranné lhůtě', () => {
   it('plátci ukáže lhůtu jen pro čtení s tlačítkem obnovy', () => {
-    m.auth.myeetRenewalAvailable = true
-    m.supplier.currentSupplier = { myeet_readonly_until: Date.UTC(2027, 0, 15, 12) / 1000 }
+    m.auth.myeetRenewalCompanies = [{ id: 1, name: 'Firma A', ic: '12345678', expired: false }]
+    m.supplier.currentSupplier = { id: 1, myeet_readonly_until: Date.UTC(2027, 0, 15, 12) / 1000 }
     const wrapper = mountNotice()
 
     const text = wrapper.get('[data-myeet-subscription="readonly"]').text()
@@ -40,19 +41,26 @@ describe('MyeetSubscriptionNotice v ochranné lhůtě', () => {
   })
 
   it('ostatním členům vysvětlí, koho požádat, a obnovu nenabídne', () => {
-    m.supplier.currentSupplier = { myeet_readonly_until: Date.UTC(2027, 0, 15, 12) / 1000 }
+    m.supplier.currentSupplier = { id: 1, myeet_readonly_until: Date.UTC(2027, 0, 15, 12) / 1000 }
     const wrapper = mountNotice()
 
     expect(wrapper.get('[data-myeet-subscription="readonly"]').text()).toContain(texts.readonly_member_message)
     expect(wrapper.text()).not.toContain(texts.renew)
   })
 
-  it('zablokovaná firma má přednost před lhůtou', () => {
+  it('posílá ID firmy vybrané k obnovení předplatného', async () => {
     m.auth.myeetCompanyBlocked = true
-    m.supplier.currentSupplier = { myeet_readonly_until: Date.UTC(2027, 0, 15, 12) / 1000 }
+    m.auth.myeetRenewalCompanies = [
+      { id: 1, name: 'Firma A', ic: '12345678', expired: true },
+      { id: 2, name: 'Firma B', ic: '87654321', expired: true },
+    ]
+    vi.mocked(authApi.renewMyeetSubscription).mockRejectedValueOnce(new Error('test'))
     const wrapper = mountNotice()
 
-    expect(wrapper.find('[data-myeet-subscription="readonly"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain(texts.title)
+    const buttons = wrapper.findAll('button')
+    expect(buttons[0].text()).toContain('Firma A')
+    expect(buttons[1].text()).toContain('Firma B')
+    await buttons[1].trigger('click')
+    expect(authApi.renewMyeetSubscription).toHaveBeenCalledWith(2)
   })
 })

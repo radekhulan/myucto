@@ -95,7 +95,7 @@ describe('Bankovní pohyby – hromadné akce', () => {
     expect(firstTh.find('[data-test="bank-select-all"]').exists()).toBe(true)
     const row = wrapper.findAll('tr.row-stub')[0]!
     expect(row.findAll('td')[0]!.find('[data-test="row-select"]').exists()).toBe(true)
-    expect(wrapper.getComponent(Row).props('colspan')).toBe(10)
+    expect(wrapper.getComponent(Row).props('colspan')).toBe(11)
 
     await wrapper.findAll('[data-test="row-select"]')[1]!.trigger('change')
     await wrapper.get('[data-test="action-bulk-actions"]').trigger('click')
@@ -169,7 +169,7 @@ describe('Bankovní pohyby – hromadné akce', () => {
     expect(wrapper.find('[data-test="bank-select-all"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="row-select"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="action-bulk-actions"]').exists()).toBe(false)
-    expect(wrapper.getComponent(Row).props('colspan')).toBe(9)
+    expect(wrapper.getComponent(Row).props('colspan')).toBe(10)
   })
 
   it('bez práva hromadných změn se server ani neptá', async () => {

@@ -306,6 +306,20 @@ final class BulkNoteAndSymbolTest extends BankPostingTestCase
         self::assertSame(['111', 'unmatched'], $this->tx($free), 'Vrácení obnoví původní symbol.');
     }
 
+    public function testMessageNumberSkipsExchangeRateDateAndHonoursMask(): void
+    {
+        $statement = $this->statement();
+        $sepa = $this->transaction($statement, 100.0, ['description' => 'Kurz ze dne 03.11.2026 SEPA ref 77 FV 202610617']);
+
+        $plain = $this->bySource($this->dryRun('set_variable_symbol', 'bank_transaction', [$sepa], ['vs_mode' => 'pattern', 'vs_pattern' => '{zprava}']))[$sepa];
+        self::assertSame('77', $plain['after']['variable_symbol'], 'Datum kurzu se přeskočí, vezme se první další číslo.');
+
+        $masked = $this->bySource($this->dryRun('set_variable_symbol', 'bank_transaction', [$sepa],
+            ['vs_mode' => 'pattern', 'vs_pattern' => '{zprava}', 'vs_message_mask' => '2026?????']))[$sepa];
+        self::assertSame('would_change', $masked['status'], json_encode($masked));
+        self::assertSame('202610617', $masked['after']['variable_symbol'], 'Maska vybere číslo faktury.');
+    }
+
     public function testVariableSymbolValidation(): void
     {
         $operation = $this->container->get(BulkOperations::class)->get('set_variable_symbol', 'bank_transaction');
@@ -316,6 +330,8 @@ final class BulkNoteAndSymbolTest extends BankPostingTestCase
             ['vs_mode' => 'pattern', 'vs_pattern' => '2099'],
             ['vs_mode' => 'pattern', 'vs_pattern' => 'FA{zprava}'],
             ['vs_mode' => 'pattern', 'vs_pattern' => '{neznama}'],
+            ['vs_mode' => 'pattern', 'vs_pattern' => '{zprava}', 'vs_message_mask' => '2026'],
+            ['vs_mode' => 'pattern', 'vs_pattern' => '{zprava}', 'vs_message_mask' => '20A6?'],
             ['vs_mode' => 'other'],
         ] as $raw) {
             try {
@@ -325,6 +341,8 @@ final class BulkNoteAndSymbolTest extends BankPostingTestCase
                 self::assertSame('validation_failed', $e->errorCode);
             }
         }
+        self::assertNull($operation->normalizeParams($this->supplierId, 'bank_transaction', ['vs_mode' => 'pattern', 'vs_pattern' => '{vs}', 'vs_message_mask' => '26??'])['vs_message_mask'],
+            'Maska bez značky {zprava} nemá smysl a zahodí se.');
         self::assertSame('0012345678', $operation->normalizeParams($this->supplierId, 'bank_transaction', ['vs_mode' => 'constant', 'vs_value' => ' 0012345678 '])['vs_value']);
 
         $tx = $this->transaction($this->statement(), 1.0, ['variable_symbol' => '123456', 'description' => 'x']);

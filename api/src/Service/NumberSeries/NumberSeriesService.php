@@ -91,6 +91,11 @@ final class NumberSeriesService
             throw new NumberSeriesException('kind_invalid', 'Pro tento druh dokladu se řada nevybírá.');
         }
         $this->catalog->sync($supplierId);
+        // Druh bez vlastní výchozí řady čísluje řadou záložního druhu, takže editor nabízí ty.
+        $fallback = NumberSeriesKinds::fallbackKind($kind);
+        if ($fallback !== null && !$forRenumber && $this->allocator->resolveOwn($supplierId, $kind, $registerId, $userId) === null) {
+            return $this->options($supplierId, $fallback, $registerId, $userId);
+        }
         $today = date('Y-m-d');
         $scopeNames = $this->scopeNames($supplierId);
         $usable = [];
@@ -180,8 +185,9 @@ final class NumberSeriesService
             'scope_id'   => $scopeId,
             'name'       => self::name($input['name'] ?? ''),
             'prefix'     => self::prefix($input['prefix'] ?? null),
-            'template'   => NumberTemplateRules::normalize(trim((string) ($input['template'] ?? ''))) ?: NumberSeriesKinds::DEFAULT_NATIVE_TEMPLATE,
-            'period'     => (string) ($input['period'] ?? 'year'),
+            'template'   => NumberTemplateRules::normalize(trim((string) ($input['template'] ?? '')))
+                ?: (NumberSeriesKinds::KIND_DEFAULTS[$kind]['template'] ?? NumberSeriesKinds::DEFAULT_NATIVE_TEMPLATE),
+            'period'     => (string) ($input['period'] ?? (NumberSeriesKinds::KIND_DEFAULTS[$kind]['period'] ?? 'year')),
             'valid_to'   => self::validTo($input['valid_to'] ?? null),
             'sort_order' => (int) ($input['sort_order'] ?? 0),
         ];
@@ -196,7 +202,11 @@ final class NumberSeriesService
             if (isset($input['next_number']) && (int) $input['next_number'] > 1) {
                 $this->allocator->setNextNumber($row, (int) $input['next_number'], new \DateTimeImmutable('today'));
             }
-            if (!empty($input['is_default'])) {
+            // Druh se záložním druhem nemá převedenou výchozí řadu; jeho první řada se stává
+            // výchozí, jinak by z ní nevzniklo žádné číslo a doklady by šly dál záložní řadou.
+            $firstOfFallbackKind = NumberSeriesKinds::fallbackKind($kind) !== null
+                && $this->allocator->resolveOwn($supplierId, $kind, $scopeId) === null;
+            if (!empty($input['is_default']) || $firstOfFallbackKind) {
                 $this->series->setDefault($supplierId, $row);
             }
             if ($ownTx) $pdo->commit();
@@ -329,7 +339,8 @@ final class NumberSeriesService
     private function deleteNativeSeries(int $supplierId, array $row): void
     {
         $id = (int) $row['id'];
-        if ($row['is_default']) {
+        // Výchozí řadu druhu se záložním druhem smazat jde: doklady pak čerpají ze záložní řady.
+        if ($row['is_default'] && NumberSeriesKinds::fallbackKind((string) $row['doc_kind']) === null) {
             throw new NumberSeriesException('default_cannot_delete', 'Výchozí řadu nejde smazat. Nejdřív nastavte výchozí jinou řadu.', 409);
         }
         if ($this->series->hasCounters($id) || $this->hasDocuments($supplierId, $row)) {
@@ -423,7 +434,7 @@ final class NumberSeriesService
                 'template' => reset($report['template_by_type']) ?: '', 'buckets' => $report['buckets']];
         }
         foreach ($this->series->listForSupplier($supplierId) as $row) {
-            if ($row['storage'] !== 'native' || in_array($row['doc_kind'], ['invoice', 'credit_note'], true)) {
+            if ($row['storage'] !== 'native' || in_array($row['doc_kind'], InvoiceSeriesCompletenessService::NATIVE_KINDS, true)) {
                 continue;
             }
             $buckets = $this->nativeCompleteness->buckets($supplierId, $row, $year);
@@ -495,7 +506,8 @@ final class NumberSeriesService
             'can_edit_template' => $row['storage'] === 'native' && !isset($documented[$row['id']]),
             'can_set_next'      => $d['can_set_next'] && !$orphanCashSeries,
             'can_end'           => $selectableRow && !$row['is_default'],
-            'can_delete'        => $deletableOrphan || ($row['storage'] === 'native' && !$row['is_default'] && !isset($documented[$row['id']])),
+            'can_delete'        => $deletableOrphan || ($row['storage'] === 'native' && !isset($documented[$row['id']])
+                && (!$row['is_default'] || NumberSeriesKinds::fallbackKind($kind) !== null)),
             'edit_target'       => $d['edit_target'],
         ];
     }

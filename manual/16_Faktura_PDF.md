@@ -250,7 +250,8 @@ Akční tlačítka vpravo nahoře závisí na stavu faktury:
 
 V liště stojí hlavní krok podle stavu (např. **Označit zaplaceno**), hned za ním **Upravit**
 (u konceptu) nebo **Upravit vystavenou** (u vystavené faktury, má-li na ni uživatel právo)
-a další časté akce. Co se do lišty nevejde, je v nabídce **Další akce (…)** rozdělené do skupin
+a další časté akce, v liště jsou nejvýš tři tlačítka. Odkaz do deníku vyžaduje právo číst
+účetnictví. Co se do lišty nevejde, je v nabídce **Další akce (…)** rozdělené do skupin
 **Platby a párování**, **Komunikace**, **Účetnictví**, **Doklady a export** a **Vytvořit**.
 Vzácné správcovské zásahy jsou ve sbalené části **Pokročilé** a **Storno / dobropis** se
 smazáním stojí vždy úplně dole červeně.
@@ -328,8 +329,10 @@ automaticky (bankovní párování) nebo na klik (zaškrtávátko v okně Část
 
 - DPH se počítá **shora koeficientem** (§ 37) a platba se rozdělí mezi sazby DPH
   zálohy poměrně podle jejich vah,
-- doklad se čísluje v řadě faktur, do výkazů DPH, KH a Knihy DPH vstupuje
-  v měsíci platby a vystavením je rovnou zaplacený,
+- doklad se čísluje ve vlastní řadě daňových dokladů k přijaté platbě, má-li ji firma
+  v číselníku řad ([§ 95.6.1](95_Multi_supplier.md#9561-ciselnik-rad-vic-rad-pro-jeden-druh-dokladu)),
+  jinak v řadě faktur; do výkazů DPH, KH a Knihy DPH vstupuje v měsíci platby
+  a vystavením je rovnou zaplacený,
 - u **neplátce DPH** a u plnění v **přenesené daňové povinnosti** se nevystavuje
   (u reverse charge se záloha nedaní, daň vzniká až k DUZP plnění).
 

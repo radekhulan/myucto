@@ -39,7 +39,7 @@ import EetCreditNoteRefundDialog from '@/components/eet/EetCreditNoteRefundDialo
 import { eetApi, type EetCreditNoteRefundInfo, type EetInvoiceSummaryItem } from '@/api/eet'
 import { useEetCapabilities } from '@/composables/useEetCapabilities'
 import { stockApi, type StockDocument, type StockFifoLine, type StockSalesReport } from '@/api/stock'
-import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, typeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
+import { formatPeriod, formatMoney, formatHourlyRate, formatUnitPrice, formatDate, formatUtcDateTime, formatNumber, formatPercent, statusLabel, invoiceTypeLabel, statusBadgeClass, displayStatus } from '@/composables/useFormat'
 import { durationTotal, formatDuration, isPreciseUnitPrice, isTimeItem, itemQuantity, workRowTotal } from '@/utils/timeBilling'
 import { invoiceIssuedBy } from '@/pages/invoices/invoiceIssuedBy'
 import { useAuthStore } from '@/stores/auth'
@@ -2208,6 +2208,7 @@ const canDrawdownIssued = computed(() => !!invoice.value && invoice.value.invoic
   && (isAdmin.value || (auth.canWrite('invoices.edit_issued') && auth.canWrite('accounting.journal.post'))))
 const hasPositiveAmountToPay = computed(() => {
   if (!invoice.value) return false
+  if (invoice.value.invoice_type === 'cancellation') return false
   if (!['invoice', 'proforma'].includes(invoice.value.invoice_type)) return true
   return Number(invoice.value.amount_to_pay ?? 0) > 0
 })
@@ -2676,7 +2677,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
     { key: 'post', label: t('common.post_document'), icon: 'clipboardCheck', tier: 'secondary', group: groups.accounting, variant: 'primary',
       show: canPostToJournal.value, disabled: b, loading: busy.value === 'post', run: postToJournal },
     { key: 'journal', label: t('common.view_in_journal'), icon: 'chart', tier: 'secondary', group: groups.accounting, variant: 'neutral',
-      show: isDoubleEntry.value && !!inv.locked?.journal_entry_id,
+      show: isDoubleEntry.value && auth.canRead('accounting') && !!inv.locked?.journal_entry_id,
       to: { name: 'accounting-journal', query: { source_type: 'invoice', source_id: String(inv.id) } } },
     { key: 'client-from-card', label: t('client.partner_identity.take_client_menu'), icon: 'user', tier: 'secondary', group: groups.accounting, variant: 'warning',
       show: canTakeClientFromCard.value, disabled: b || !!clientFromCardBlocked.value,
@@ -2734,7 +2735,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
       to: { name: 'recurring-new', query: { from_invoice: inv.id } } },
     // ── Pokročilé (sbalené): vzácné a správcovské zásahy ──
     { key: 'unmark-paid', label: t('invoice.unmark_paid'), icon: 'uturn', tier: 'advanced', variant: 'warning',
-      show: isAdmin.value && inv.status === 'paid', disabled: b, loading: busy.value === 'unmark-paid', run: unmarkPaid },
+      show: isAdmin.value && inv.status === 'paid' && inv.invoice_type !== 'cancellation', disabled: b, loading: busy.value === 'unmark-paid', run: unmarkPaid },
     { key: 'rebuild-snapshots', label: t('invoice.rebuild_snapshots'), icon: 'cycle', tier: 'advanced', variant: 'warning',
       show: isAdmin.value && !isDraft.value && inv.status !== 'cancelled',
       disabled: b, loading: busy.value === 'rebuild-snapshots', run: rebuildSnapshots },
@@ -2765,7 +2766,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
   return [...actions, ...messageActions.value]
 })
 useWindowTitle(
-  () => invoice.value ? [typeLabel(invoice.value.invoice_type), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
+  () => invoice.value ? [invoiceTypeLabel(invoice.value.invoice_type, !!invoice.value.is_simplified), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
   () => invoice.value?.client_company_name ?? null,
 )
 useWindowRefresh(async () => {
@@ -2814,12 +2815,12 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
       <div class="flex flex-wrap items-start justify-between gap-3 md:gap-4" data-test="detail-header">
         <h1 data-density-title class="text-2xl font-semibold flex items-center gap-x-3 gap-y-2 flex-wrap min-w-0 flex-[1_1_20rem] *:whitespace-nowrap *:max-w-full">
           <span v-if="invoice.varsymbol" class="font-mono">{{ invoice.varsymbol }}</span>
-          <span v-else class="text-neutral-400 font-mono">{{ t('invoice.draft_id', { id: invoice.id }) }}</span>
-          <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status))">
-            {{ statusLabel(displayStatus(invoice.status, invoice.payment_status)) }}
+          <span v-else class="text-neutral-400 font-mono">{{ t(invoice.invoice_type === 'cancellation' ? 'invoice.cancellation_id' : 'invoice.draft_id', { id: invoice.id }) }}</span>
+          <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type))">
+            {{ statusLabel(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type)) }}
           </span>
-          <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600">
-            {{ typeLabel(invoice.invoice_type) }}
+          <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600" data-test="invoice-type-badge">
+            {{ invoiceTypeLabel(invoice.invoice_type, !!invoice.is_simplified) }}
           </span>
           <PostingBadge v-if="invoice.locked?.journal_entry_id"
             :booked-at="invoice.booked_at" :journal-entry-id="invoice.locked.journal_entry_id" />
@@ -2927,8 +2928,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             <div class="text-sm text-neutral-600 mt-0.5">{{ t('invoice.due_date') }}: {{ formatDate(invoice.due_date) }}</div>
           </div>
           <span class="shrink-0 text-sm font-medium px-3 py-1 rounded-full" data-test="invoice-phone-status"
-            :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status))">
-            {{ statusLabel(displayStatus(invoice.status, invoice.payment_status)) }}
+            :class="statusBadgeClass(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type))">
+            {{ statusLabel(displayStatus(invoice.status, invoice.payment_status, invoice.invoice_type)) }}
           </span>
         </div>
         <div v-if="canPdf" class="flex flex-wrap gap-2">
@@ -2944,7 +2945,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
       </div>
 
       <!-- Označit jako uhrazené — evidenčně / pokladnou / zápočtem -->
-      <PaymentMethodModal v-if="markPaidOpen && invoice" doc-type="invoice"
+      <PaymentMethodModal v-if="markPaidOpen && invoice" doc-type="invoice" :is-proforma="invoice.invoice_type === 'proforma'"
         :doc-id="invoice.id" :doc-number="invoice.varsymbol || `#${invoice.id}`"
         :amount="remainingToPay" :partner-name="invoice.client_company_name" :default-date="markPaidDefaultDate"
         :thanks="{ enabled: thanksEnabled, hasRecipient: thanksHasRecipient, defaultChecked: sendThanks }"
@@ -3951,7 +3952,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <dd class="font-mono text-2xl font-semibold text-primary-700 tabular-nums">{{ formatMoney(invoice.totals.with_vat, invoice.currency) }}</dd>
             </div>
             <div v-if="invoice.advance_paid_amount > 0" class="flex justify-between text-sm text-neutral-600 pt-2">
-              <dt>{{ t('invoice.totals.advance_deduction') }}</dt>
+              <dt>{{ invoice.invoice_type === 'tax_document' ? t('invoice.totals.payment_received') : t('invoice.totals.advance_deduction') }}</dt>
               <dd class="font-mono">−{{ formatMoney(invoice.advance_paid_amount, invoice.currency) }}</dd>
             </div>
             <div v-if="invoice.advance_paid_amount > 0" class="flex justify-between text-base font-semibold">

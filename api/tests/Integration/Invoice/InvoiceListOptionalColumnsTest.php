@@ -77,6 +77,39 @@ final class InvoiceListOptionalColumnsTest extends TestCase
         if (isset($this->db)) $this->db->close();
     }
 
+    public function testListDistinguishesSimplifiedInvoicesWithoutChangingTheirType(): void
+    {
+        $simple = $this->document('invoice', 'LC-SIMPLE', 'Alpha', '200');
+        $regular = $this->document('invoice', 'LC-REGULAR', 'Zulu', '100');
+        $this->db->pdo()->prepare('UPDATE invoices SET is_simplified = 1 WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $simple]);
+        $repo = $this->container->get(InvoiceRepository::class);
+        foreach ([true, false] as $grouped) {
+            $result = $repo->listGroupedByMonth(['supplier_id' => $this->supplierId, 'group_by_month' => $grouped]);
+            $rows = array_column($result['data'][0]['invoices'], null, 'id');
+            self::assertSame('invoice', $rows[$simple]['invoice_type']);
+            self::assertTrue($rows[$simple]['is_simplified']);
+            self::assertFalse($rows[$regular]['is_simplified']);
+        }
+    }
+
+    public function testIssuedSearchIncludesBothPrintedNotesAndEscapesWildcards(): void
+    {
+        $top = $this->document('invoice', 'SEARCH01', 'Servis TEST-A_99% v dílně', '111');
+        $bottom = $this->document('invoice', 'SEARCH02', '', '222');
+        $both = $this->document('invoice', 'SEARCH03', 'TEST-A_99%', '333');
+        $this->document('invoice', 'SEARCH04', 'TEST-AB993', '444');
+        $this->db->pdo()->prepare('UPDATE invoices SET note_below_items = ? WHERE id IN (?, ?)')
+            ->execute(['Doplňující údaj TEST-A_99% zde', $bottom, $both]);
+
+        $repo = $this->container->get(InvoiceRepository::class);
+        $filter = ['supplier_id' => $this->supplierId, 'q' => 'TEST-A_99%'];
+        self::assertSame(['total' => 3, 'ids' => [$top, $bottom, $both]], $repo->listIds($filter, 5));
+        self::assertSame(['total' => 3, 'ids' => [$top]], $repo->listIds($filter, 1));
+        $filter['supplier_id'] = (int) $this->db->pdo()->query('SELECT MIN(id) FROM supplier')->fetchColumn();
+        self::assertSame(0, $repo->listIds($filter, 5)['total']);
+    }
+
     public function testNewSortFieldsApplyBeforePaginationAndKeepDeterministicTies(): void
     {
         foreach (['invoice', 'purchase_invoice'] as $source) {

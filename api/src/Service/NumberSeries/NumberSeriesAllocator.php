@@ -11,9 +11,10 @@ use MyInvoice\Repository\NumberSeriesRepository;
  * Volba řady pro nový doklad a výdej čísla z nové (nativní) řady číselníku.
  *
  * Volba ({@see self::resolve()}): výslovně vybraná řada dokladu, výchozí řada uživatele,
- * výchozí řada pokladny, výchozí řada druhu. Vrátí-li převedenou řadu nebo nic, číslo
- * přidělí dosavadní generátor druhu beze změny; volající proto pracuje jen s výsledkem
- * {@see self::nativeFor()}.
+ * výchozí řada pokladny, výchozí řada druhu, u druhu se záložním druhem (daňový doklad
+ * k přijaté platbě) pak stejná volba v záložním druhu (řada faktur). Vrátí-li převedenou
+ * řadu nebo nic, číslo přidělí dosavadní generátor druhu beze změny; volající proto
+ * pracuje jen s výsledkem {@see self::nativeFor()}.
  *
  * Výchozí řadu uživatele bere v úvahu jen výběr v editoru ({@see NumberSeriesService::options()}),
  * který ji pošle na doklad výslovně. Přidělení čísla uživatele nepředává: doklady z API,
@@ -46,12 +47,34 @@ final class NumberSeriesAllocator
         if (!$this->db->hasTable('number_series')) {
             return null;
         }
+        $fallback = NumberSeriesKinds::fallbackKind($kind);
         if ($explicitId !== null && $explicitId > 0) {
             $row = $this->series->find($supplierId, $explicitId);
-            if ($row === null || !self::usableFor($row, $kind, $registerId)) {
+            // Koncept druhu se záložním druhem může nést řadu záložního druhu (vybranou dřív,
+            // než firma založila vlastní řadu druhu); ta zůstává platnou volbou.
+            if ($row === null || !(self::usableFor($row, $kind, $registerId)
+                || ($fallback !== null && self::usableFor($row, $fallback, $registerId)))) {
                 throw new NumberSeriesException('series_invalid', 'Vybraná číselná řada nepatří k tomuto druhu dokladu.');
             }
             return $row;
+        }
+        $own = $this->resolveOwn($supplierId, $kind, $registerId, $userId);
+        if ($own === null && $fallback !== null) {
+            return $this->resolve($supplierId, $fallback, null, $registerId, $userId);
+        }
+        return $own;
+    }
+
+    /**
+     * Výchozí řada druhu bez záložního druhu ({@see NumberSeriesKinds::fallbackKind()}):
+     * výchozí řada uživatele, pokladny, druhu, jinak null.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function resolveOwn(int $supplierId, string $kind, int $registerId = 0, ?int $userId = null): ?array
+    {
+        if (!$this->db->hasTable('number_series')) {
+            return null;
         }
         $rows = $this->series->listForKind($supplierId, $kind);
         if ($rows === []) {

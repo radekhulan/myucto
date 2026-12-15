@@ -5,9 +5,12 @@ import type { ActionItem } from '@/components/ui/ActionBar.vue'
 
 // Nabídka „…“ detailu vydané faktury: Upravit (i Upravit vystavenou) stojí v liště hned za
 // hlavním krokem, ostatní akce jsou v pojmenovaných skupinách a storno je vždy úplně dole.
+// V hlavičce jsou nejvýš tři tlačítka (včetně hlavní akce), zbytek je v „…“.
 
 const m = vi.hoisted(() => ({
   isCompanyAdmin: false,
+  accounting: false,
+  doubleEntry: false,
   isClientRole: false,
   writable: new Set<string>(),
   listPayments: vi.fn(),
@@ -36,7 +39,7 @@ vi.mock('@/api/accounting', () => ({ accountingApi: emptyApi(), postingErrorI18n
 vi.mock('@/api/vatClassifications', () => ({ vatClassificationsApi: emptyApi() }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    canRead: () => true,
+    canRead: (key: string) => key !== 'accounting' || m.accounting,
     canWrite: (key: string) => m.writable.has(key),
     get isClientRole() { return m.isClientRole },
     isSuperadmin: false,
@@ -46,7 +49,7 @@ vi.mock('@/stores/auth', () => ({
   }),
 }))
 vi.mock('@/stores/supplier', () => ({
-  useSupplierStore: () => ({ currentSupplier: { accounting_mode: 'tax_records', stock_enabled: false } }),
+  useSupplierStore: () => ({ currentSupplier: { accounting_mode: m.doubleEntry ? 'double_entry' : 'tax_records', stock_enabled: false } }),
 }))
 vi.mock('@/composables/useUserPrefs', () => ({
   ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined),
@@ -110,6 +113,8 @@ describe('nabídka akcí detailu vydané faktury', () => {
     m.isCompanyAdmin = true
     m.isClientRole = false
     m.writable = new Set(['invoices', 'invoices.send', 'invoices.cancel', 'invoices.clone', 'invoices.delete', 'invoices.mark_paid'])
+    m.accounting = false
+    m.doubleEntry = false
     m.invoice.status = 'sent'
     m.invoice.invoice_type = 'invoice'
     m.invoice.due_date = '2099-12-31'
@@ -131,6 +136,28 @@ describe('nabídka akcí detailu vydané faktury', () => {
 
     const { inline } = await renderedMenu(items)
     expect(inline).toEqual(['invoice.mark_paid', 'invoice.edit_admin', 'invoice.send_to_client', ''])
+  })
+
+  // Stránka předává ActionBaru :desktop-inline="3": hlavní krok + nejvýš dvě sekundární akce.
+  it.each([
+    ['draft', ['invoice.issue', 'common.edit', 'invoice.advance_drawdown.action', '']],
+    ['sent', ['invoice.mark_paid', 'invoice.edit_admin', 'invoice.send_to_client', '']],
+    ['paid', ['invoice.edit_admin', 'invoice.send_to_client', 'invoice.advance_drawdown.action', '']],
+  ])('v hlavičce jsou nejvýš tři tlačítka, zbytek v „…“ (%s)', async (status, expected) => {
+    m.invoice.status = status
+    if (status === 'draft') { m.invoice.items = [{ id: 1 }]; m.writable.add('invoices.issue') }
+    const items = await invoiceActions()
+    m.invoice.items = []
+    const { inline } = await renderedMenu(items)
+    expect(inline).toEqual(expected)
+  })
+
+  it.each([true, false])('deník je vidět jen s právem čtení účetnictví %s', async allowed => {
+    m.invoice.locked = { journal_entry_id: 3 }
+    m.doubleEntry = true
+    m.accounting = allowed
+    const items = await invoiceActions()
+    expect(items.find(a => a.key === 'journal')?.show).toBe(allowed)
   })
 
   it('u konceptu je první sekundární akcí běžné Upravit a Smazat je úplně dole', async () => {

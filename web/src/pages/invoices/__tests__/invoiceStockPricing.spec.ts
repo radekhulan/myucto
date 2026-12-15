@@ -3,6 +3,9 @@ import {
   availabilityQuantity,
   availabilityUnit,
   quotedUnitPrice,
+  unresolvedStockPrice,
+  stockPriceBlocksSave,
+  hadValidQuotedPrice,
   shouldRequoteOnUnitChange,
   usesStockPricingFeatures,
   canApplyQuote,
@@ -319,4 +322,34 @@ describe('invoice stock pricing: přecenění uloženého dokladu po změně hla
     expect(rowsToConfirmRepricing([stored], () => undefined, { ...on, stockEnabled: false })).toEqual([])
     expect(rowsToConfirmRepricing([stored], () => undefined, { ...on, loaded: false })).toEqual([])
   })
+})
+
+it('nepustí nevyřešenou cenu v měně dokladu, ruční přepis ponechá', () => {
+  const state = { seq: 1, autoPrice: 0, source: null, discountPct: null }
+  expect(unresolvedStockPrice({ ...state, fx: 'pending' }, '0')).toBe('pending')
+  expect(unresolvedStockPrice({ ...state, fx: 'missing' }, 0)).toBe('missing')
+  expect(unresolvedStockPrice({ ...state, fx: 'missing' }, 34)).toBeNull()
+  expect(unresolvedStockPrice(state, 0)).toBeNull()
+})
+
+it('ručně zadaná nula už není automatická cena a uložení neblokuje', () => {
+  const state = { seq: 1, autoPrice: 0, source: null, discountPct: null, fx: 'missing' as const }
+  expect(unresolvedStockPrice(state, 0)).toBe('missing')
+  expect(unresolvedStockPrice({ ...state, manual: true }, 0)).toBeNull()
+  expect(isPriceStillAuto({ ...state, manual: true }, 0)).toBe(false)
+  expect(stockPriceBlocksSave('stale')).toBe(false)
+  expect(stockPriceBlocksSave('missing')).toBe(true)
+  expect(stockPriceBlocksSave('pending')).toBe(true)
+})
+
+it('platnou cenu v měně dokladu pozná jen u nacenění v téže měně nebo u ceny bez stavu', () => {
+  const quoted = { seq: 1, autoPrice: 48.4, source: null, discountPct: null, priceCurrency: 'EUR' }
+  expect(hadValidQuotedPrice(quoted, 48.4, 'EUR', 'context')).toBe(true)
+  expect(hadValidQuotedPrice({ ...quoted, fx: 'stale' }, 48.4, 'EUR', 'context')).toBe(true)
+  expect(hadValidQuotedPrice(quoted, 48.4, 'USD', 'context')).toBe(false)
+  expect(hadValidQuotedPrice({ ...quoted, priceCurrency: undefined }, 1000, 'EUR', 'context')).toBe(false)
+  expect(hadValidQuotedPrice({ ...quoted, fx: 'missing' }, 48.4, 'EUR', 'context')).toBe(false)
+  expect(hadValidQuotedPrice(undefined, 120, 'EUR', 'context')).toBe(true)
+  expect(hadValidQuotedPrice(undefined, 0, 'EUR', 'context')).toBe(false)
+  expect(hadValidQuotedPrice(quoted, 48.4, 'EUR', 'select')).toBe(false)
 })

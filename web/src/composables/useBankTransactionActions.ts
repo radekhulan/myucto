@@ -705,6 +705,34 @@ export function useBankTransactionActions(opts: {
     }
   }
 
+  type MatchReference = { invoiceId?: number; purchaseInvoiceId?: number; varsymbol?: string; forceAdvanceFinal?: boolean; forceDuplicatePayment?: boolean }
+
+  /**
+   * Server odmítá párování, které je nejspíš omyl: platbu neuhrazené zálohy na konečnou
+   * fakturu a druhou úhradu dokladu, který už kryje jiná platba. Jen vědomé potvrzení
+   * párování provede.
+   */
+  async function sendConfirmed<T>(reference: MatchReference, send: (ref: MatchReference) => Promise<T>): Promise<T> {
+    for (;;) {
+      try {
+        return await send(reference)
+      } catch (e: any) {
+        const err = e?.response?.data?.error
+        if (err?.code === 'advance_payment_belongs_to_advance' && !reference.forceAdvanceFinal
+          && confirm(`${err.message}\n\n${t('bank.advance_final_force_confirm')}`)) {
+          reference.forceAdvanceFinal = true
+          continue
+        }
+        if (err?.code === 'document_already_paid' && !reference.forceDuplicatePayment
+          && confirm(`${err.message}\n\n${t('bank.duplicate_payment_force_confirm')}`)) {
+          reference.forceDuplicatePayment = true
+          continue
+        }
+        throw e
+      }
+    }
+  }
+
   async function matchCandidate(txId: number, c: Pick<MatchCandidate, 'id' | 'type' | 'ref'>, fromDocument = false, split?: OtherItemBankMatchPayload): Promise<boolean> {
     if (matchBusy.value || !canMatchDocument(c.type)) return false
     if (c.type === 'other_item') return !fromDocument && matchOtherItem(txId, c, split)
@@ -713,21 +741,8 @@ export function useBankTransactionActions(opts: {
     const supplierId = matchSupplier.currentSupplierId
     matchError.value = ''
     try {
-      const reference: { invoiceId?: number; purchaseInvoiceId?: number; forceAdvanceFinal?: boolean } =
-        c.type === 'invoice' ? { invoiceId: c.id } : { purchaseInvoiceId: c.id }
-      const send = () => (fromDocument ? bankApi.matchDocument(txId, reference) : bankApi.matchManual(txId, reference))
-      let r: Awaited<ReturnType<typeof send>>
-      try {
-        r = await send()
-      } catch (e: any) {
-        // Platba neuhrazené zálohy na konečnou fakturu: server ji odmítne a radí zálohu.
-        // Jen vědomé potvrzení (opravdu doplatek faktury) párování provede.
-        const err = e?.response?.data?.error
-        if (err?.code !== 'advance_payment_belongs_to_advance'
-          || !confirm(`${err.message}\n\n${t('bank.advance_final_force_confirm')}`)) throw e
-        reference.forceAdvanceFinal = true
-        r = await send()
-      }
+      const reference: MatchReference = c.type === 'invoice' ? { invoiceId: c.id } : { purchaseInvoiceId: c.id }
+      const r = await sendConfirmed(reference, ref => (fromDocument ? bankApi.matchDocument(txId, ref) : bankApi.matchManual(txId, ref)))
       if (supplierId !== matchSupplier.currentSupplierId) return true
       if (matchingTx.value === txId) { detailReturnTarget.value = null; dismissMatch() }
       toastPosting(r.posting)
@@ -757,7 +772,8 @@ export function useBankTransactionActions(opts: {
     matchError.value = ''
     try {
       const vs = matchVarsymbol.value.trim()
-      const r = await bankApi.matchManual(matchingTx.value, { varsymbol: vs })
+      const txId = matchingTx.value
+      const r = await sendConfirmed({ varsymbol: vs }, ref => bankApi.matchManual(txId, ref))
       detailReturnTarget.value = null
       matchingTx.value = null
       toastPosting(r.posting)

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Modal from '@/components/ui/Modal.vue'
 import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
-import { numberSeriesApi, SELECTABLE_KINDS, type NumberSeries, type NumberSeriesCompleteness, type NumberSeriesKind, type NumberSeriesPeriod } from '@/api/numberSeries'
+import { numberSeriesApi, KIND_DEFAULT_TEMPLATES, SELECTABLE_KINDS, type NumberSeries, type NumberSeriesCompleteness, type NumberSeriesKind, type NumberSeriesPeriod } from '@/api/numberSeries'
 import { cashApi, type CashRegister } from '@/api/cash'
 import { numberSeriesLabel } from '@/utils/numberSeries'
 import { normalizeInputBrackets, numberTemplateMessage, validateNumberTemplate, type NumberTemplateOptions } from '@/utils/numberTemplate'
@@ -102,6 +102,17 @@ function openEdit(s: NumberSeries) {
 }
 
 const isRegisterKind = computed(() => form.doc_kind === 'cash_in' || form.doc_kind === 'cash_out')
+
+/** Nová řada druhu s vlastní zvyklostí převezme jeho tvar čísla, dokud ho uživatel nezměnil. */
+const GENERIC_TEMPLATE = { template: '{PREFIX}{YY}{CCCC}', period: 'year' as NumberSeriesPeriod }
+watch(() => form.doc_kind, (kind, previous) => {
+  if (editing.value !== null) return
+  const before = KIND_DEFAULT_TEMPLATES[previous] ?? GENERIC_TEMPLATE
+  if (form.template !== before.template || form.period !== before.period) return
+  const next = KIND_DEFAULT_TEMPLATES[kind] ?? GENERIC_TEMPLATE
+  form.template = next.template
+  form.period = next.period
+})
 
 /** Pravidla tvaru čísla stejná jako na backendu: {PREFIX} jen v řadě, {PP} u přijatých dokladů, období řady. */
 const templateOptions = computed<NumberTemplateOptions>(() => ({
@@ -209,6 +220,7 @@ function userScope(s: NumberSeries) {
   switch (s.doc_kind) {
     case 'invoice': case 'proforma': case 'credit_note':
       return { module: 'invoices' as const, type: s.doc_kind }
+    case 'payment_tax_document': return { module: 'invoices' as const, type: 'tax_document' as const }
     case 'purchase': return { module: 'purchase-invoices' as const }
     case 'cash_in': case 'cash_out':
       return { module: 'cash-documents' as const, docType: s.doc_kind === 'cash_in' ? 'in' as const : 'out' as const,
@@ -438,6 +450,7 @@ const completenessRows = computed(() => (completeness.value?.series ?? []).map(c
           <select v-model="form.doc_kind" :disabled="editing !== null" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface disabled:bg-neutral-50">
             <option v-for="k in (editing ? [form.doc_kind] : creatableKinds)" :key="k" :value="k">{{ t(`number_series.kinds.${k}`) }}</option>
           </select>
+          <p v-if="form.doc_kind === 'payment_tax_document'" class="text-xs text-neutral-500 mt-1" data-test="ddkp-hint">{{ t('number_series.payment_tax_document_hint') }}</p>
         </div>
         <div v-if="isRegisterKind">
           <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('number_series.field_register') }}</label>

@@ -242,6 +242,45 @@ final class TypeChangeRenumberTest extends TestCase
         self::assertSame(1, $this->counterFor('proforma'));
     }
 
+    public function testSwitchingIssuedInvoiceToSimplifiedAndBackUsesTheRightSeries(): void
+    {
+        $this->useSimplifiedSeries('ZS{YYYY}{CCCC}');
+        [$id] = $this->insertIssuedProforma(1);
+        $body = $this->body('invoice');
+        self::assertSame(200, $this->forcePut($id, $body)->getStatusCode());
+        $number = fn (): string => (string) $this->db->pdo()->query("SELECT varsymbol FROM invoices WHERE id = {$id}")->fetchColumn();
+        $invoiceNumber = $number();
+        $res = $this->forcePut($id, $body + ['is_simplified' => true]);
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+        self::assertSame('ZS20990001', $number());
+        self::assertSame(0, $this->counterFor('invoice'));
+        self::assertSame(1, $this->counterFor('simplified'));
+
+        self::assertSame(200, $this->forcePut($id, $body + ['is_simplified' => true])->getStatusCode());
+        self::assertSame('ZS20990001', $number(), 'Opakované uložení nesmí spotřebovat další číslo.');
+        unset($body['invoice_type']);
+        $res = $this->forcePut($id, $body + ['is_simplified' => false]);
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+        self::assertSame($invoiceNumber, $number());
+        self::assertSame(0, $this->counterFor('simplified'));
+        self::assertSame(1, $this->counterFor('invoice'));
+    }
+
+    public function testSharedSeriesKeepsNumberOnSimplifiedChange(): void
+    {
+        $this->useSimplifiedSeries('');
+        [$id] = $this->insertIssuedProforma(1);
+        $body = $this->body('invoice');
+        self::assertSame(200, $this->forcePut($id, $body)->getStatusCode());
+        $pdo = $this->db->pdo();
+        $number = $pdo->query("SELECT varsymbol FROM invoices WHERE id = {$id}")->fetchColumn();
+        $res = $this->forcePut($id, $body + ['is_simplified' => true]);
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+        self::assertSame($number, $pdo->query("SELECT varsymbol FROM invoices WHERE id = {$id}")->fetchColumn());
+        self::assertSame(1, $this->counterFor('invoice'));
+        self::assertSame(0, $this->counterFor('simplified'));
+    }
+
     public function testLinkedFinalBlocksConversion(): void
     {
         [$id, $oldVs] = $this->insertIssuedProforma(1);

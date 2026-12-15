@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Stock;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\StockItemCustomerPriceRepository;
+use MyInvoice\Service\Currency\ExchangeRateApplier;
 use MyInvoice\Service\Eshop\Pricing\EffectivePriceResolver;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
 use PDO;
@@ -30,6 +31,7 @@ final class StockItemQuoteService
         private readonly EffectivePriceResolver $resolver,
         private readonly StockItemCustomerPriceRepository $customerPrices,
         private readonly StockPriceLevelService $priceLevels,
+        private readonly ExchangeRateApplier $rates,
     ) {}
 
     /**
@@ -102,6 +104,12 @@ final class StockItemQuoteService
 
         // Resolver bere množství per karta; víc řádků téže karty (různé jednotky
         // nebo množství) se proto nacení v samostatných dávkách.
+        $convert = $currency !== 'CZK' && ($body['convert_from_czk'] ?? false) === true;
+        $override = $body['exchange_rate'] ?? null;
+        if ($convert && $override !== null && (!is_numeric($override) || !is_finite((float) $override) || (float) $override <= 0)) {
+            throw new StockException('validation_failed', 'Kurz musí být kladné číslo.', 422, ['field' => 'exchange_rate']);
+        }
+        $rate = $override === null ? null : (float) $override;
         $prices = [];
         $buckets = [];
         $occurrence = [];
@@ -115,6 +123,22 @@ final class StockItemQuoteService
                 $qtyMap[$itemId] = ltrim($baseQty[$index], '-');
             }
             $resolved = $this->resolver->resolveMany($supplierId, array_values($bucket), $currency, $qtyMap, $date, $clientId, $priceLevelId);
+            // Přímá cena v měně dokladu má přednost, včetně nulové. Chybějící ceny
+            // dopočítáme dávkově ze stejného ceníku v CZK, se stejnou akcí a hladinou.
+            if ($convert) {
+                $missing = array_filter($bucket, static fn(int $id): bool => !isset($resolved[$id]['unit_price']));
+                if ($missing !== []) {
+                    $rate ??= (float) ($this->rates->resolveFor($supplierId, $currency, $date)['rate'] ?? 0);
+                    if ($rate > 0) {
+                        $czk = $this->resolver->resolveMany($supplierId, array_values($missing), 'CZK', $qtyMap, $date, $clientId, $priceLevelId);
+                        foreach ($missing as $id) {
+                            if (isset($czk[$id]['unit_price'])) {
+                                $resolved[$id] = self::inDocumentCurrency($czk[$id], $rate, $currency);
+                            }
+                        }
+                    }
+                }
+            }
             foreach ($bucket as $index => $itemId) {
                 $prices[$index] = $resolved[$itemId] ?? null;
             }
@@ -168,6 +192,21 @@ final class StockItemQuoteService
             ];
         }
         return ['lines' => $out];
+    }
+
+    /** @param array<string,mixed> $price @return array<string,mixed> */
+    private static function inDocumentCurrency(array $price, float $rate, string $currency): array
+    {
+        $price['currency_code'] = $currency;
+        foreach (['unit_price', 'base_price', 'standard_price'] as $key) {
+            if (isset($price[$key])) {
+                $price[$key] = UnitPricePrecision::toDecimalString((float) $price[$key] / $rate);
+            }
+        }
+        if (isset($price['promo']['promo_price'])) {
+            $price['promo']['promo_price'] = UnitPricePrecision::toDecimalString((float) $price['promo']['promo_price'] / $rate);
+        }
+        return $price;
     }
 
     private static function unitPrice(string $price): string

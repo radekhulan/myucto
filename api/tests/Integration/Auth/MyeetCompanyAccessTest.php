@@ -78,6 +78,52 @@ final class MyeetCompanyAccessTest extends TestCase
         }
     }
 
+    public function testCheckoutHandoffUsesTheSignedChallengeAndBrowserAccount(): void
+    {
+        $session = $this->session($this->owner);
+        $challenge = bin2hex(random_bytes(32));
+        $expires = time() + 300;
+        $signature = hash_hmac('sha256', "myeet:checkout:start:v1\naccount\n$challenge\n$expires", $this->syncToken);
+        $path = '/api/auth/myeet/checkout?' . http_build_query(compact('challenge', 'expires', 'signature'));
+        self::assertSame(401, $this->request('GET', $path)->getStatusCode());
+
+        $response = $this->request('GET', $path, $session);
+        self::assertSame(303, $response->getStatusCode(), (string) $response->getBody());
+        $location = $response->getHeaderLine('Location');
+        self::assertStringStartsWith('https://myeet.cz/payment/authorized?code=', $location);
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $params);
+        $raw = sodium_base642bin($params['code'], SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
+        $nonce = substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        $key = hash_hmac('sha256', 'myeet:checkout:identity:v1', $this->syncToken, true);
+        $claims = json_decode(sodium_crypto_secretbox_open(substr($raw, strlen($nonce)), $nonce, $key), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($this->owner, $claims['user_id']);
+        self::assertSame($challenge, $claims['challenge']);
+        self::assertSame('account', $claims['provider']);
+
+        $rejected = $this->request('GET', str_replace($signature, str_repeat('0', 64), $path), $session);
+        self::assertSame('https://myeet.cz/payment/authorized', $rejected->getHeaderLine('Location'));
+    }
+
+    public function testRenewalRequiresTheSelectedCompanyWhenTwoSubscriptionsHaveExpired(): void
+    {
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$this->owner, $this->other]);
+        $this->pdo->prepare('UPDATE myeet_checkouts SET license_valid_until = ? WHERE order_id = ?')->execute([time() - 1, $this->order]);
+        $otherOrder = 'ME' . bin2hex(random_bytes(12));
+        $this->pdo->prepare('INSERT INTO myeet_checkouts (order_id, payment_id, payload_hash, user_id, supplier_id, sale_managed, license_valid_until) VALUES (?, ?, ?, ?, ?, 1, ?)')
+            ->execute([$otherOrder, (string) random_int(1000000000, 9999999999), str_repeat('7', 64), $this->owner, $this->other, time() - 1]);
+        $session = $this->session($this->owner);
+
+        $me = $this->body($this->request('GET', '/api/auth/me', $session), 200);
+        self::assertSame([$this->company, $this->other], array_column($me['myeet_renewal_companies'], 'id'));
+        $request = (new ServerRequestFactory())->createServerRequest('POST', self::ORIGIN . '/api/auth/myeet/renew')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->owner]);
+        $renewal = $this->app()->getContainer()->get(MyeetRenewal::class);
+        self::assertNull($renewal->order($request));
+        self::assertSame($this->order, $renewal->order($request, [$this->company])['order_id']);
+        self::assertSame($otherOrder, $renewal->order($request, [$this->other])['order_id']);
+        self::assertNull($renewal->order($request->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->member]), [$this->other]));
+    }
+
     public function testExpiryBlocksAllMembersAndExistingTokensUntilVerifiedRenewal(): void
     {
         $ownerSession = $this->session($this->owner);
@@ -311,7 +357,8 @@ final class MyeetCompanyAccessTest extends TestCase
         $current = $container->get(Config::class);
         $container->set(Config::class, new Config(array_replace_recursive($current->all(), [
             'app' => ['url' => self::ORIGIN],
-            'myeet' => ['sale_managed' => true, 'sandbox' => false, 'license_sync_token' => $this->syncToken],
+            'myeet' => ['sale_managed' => true, 'sandbox' => false, 'license_sync_token' => $this->syncToken,
+                'checkout_origin' => 'https://myeet.cz', 'checkout_token' => $this->syncToken],
         ]), $current->dataDir()));
         return $app;
     }

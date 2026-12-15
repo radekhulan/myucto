@@ -72,7 +72,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
       </div>
     </div>
     <!-- Proklik do deníku na zápis tohoto pokladního dokladu (§4). -->
-    <div v-if="doc.journal_entry_id" class="mt-3 pt-3 border-t border-neutral-200">
+    <div v-if="doc.journal_entry_id && auth.canRead('accounting')" class="mt-3 pt-3 border-t border-neutral-200">
       <RouterLink :to="{ name: 'accounting-journal', query: { entry_id: String(doc.journal_entry_id) } }"
         class="inline-flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700 hover:underline">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chart" /></svg>

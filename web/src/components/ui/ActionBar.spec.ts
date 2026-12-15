@@ -90,6 +90,17 @@ describe('ActionBar — počet akcí v hlavičce', () => {
     expect(desktopOnly(wrapper)).toEqual(['C', 'D'])
   })
 
+  it('limit tří akcí platí včetně hlavních, zbytek je v nabídce', () => {
+    const wrapper = mount(ActionBar, {
+      props: { desktopInline: 3, actions: [
+        ...four.map(action => ({ ...action, tier: 'primary' as const })),
+        { key: 'e', label: 'E', run: () => {} },
+      ] },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.findAll('button').map(button => button.text())).toEqual(['A', 'B', 'C', ''])
+  })
+
   it('při limitu dvou akcí přesune do nabídky i další primární akce', async () => {
     const openConversation = vi.fn()
     const wrapper = mount(ActionBar, {

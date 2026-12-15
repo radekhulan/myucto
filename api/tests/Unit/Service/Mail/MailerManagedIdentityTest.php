@@ -31,6 +31,11 @@ final class MailerManagedIdentityTest extends TestCase
             yield $code . ' false string' => ['false', $code, false];
         }
         yield 'managed invoice' => [true, 'invoice_send', false];
+        yield 'manual invoice with match' => [false, 'invoice_send', false, false, null, true, true];
+        yield 'manual invoice without match' => [false, 'invoice_send', false, false, null, true, false];
+        yield 'manual invoice with override' => [false, 'invoice_send', false, true, null, true, true];
+        yield 'automated invoice with audit user' => [false, 'invoice_send', false, false, null, false, true];
+        yield 'other template' => [false, 'email_profile_test', false, false, null, true, true];
         yield 'managed profile test' => [true, 'email_profile_test', false];
         yield 'managed system ignores explicit profile' => [true, 'password_reset', true, true];
         yield 'self hosted respects explicit profile' => [false, 'password_reset', false, true];
@@ -42,7 +47,7 @@ final class MailerManagedIdentityTest extends TestCase
     }
 
     #[DataProvider('identities')]
-    public function testSenderIdentity(bool|string $managed, string $code, bool $system, bool $override = false, ?string $fileLocale = null): void
+    public function testSenderIdentity(bool|string $managed, string $code, bool $system, bool $override = false, ?string $fileLocale = null, bool $manual = false, bool $match = false): void
     {
         $db = $this->createStub(Connection::class);
         $db->method('pdo')->willReturn($this->createStub(\PDO::class));
@@ -59,7 +64,12 @@ final class MailerManagedIdentityTest extends TestCase
             'reply_to_name' => 'Company reply', 'transport_type' => 'global',
         ];
         $profiles = $this->createMock(EmailProfileRepository::class);
-        $profiles->expects($system || $override ? self::never() : self::once())
+        $lookup = $manual && $code === 'invoice_send' && !$override;
+        $personal = $lookup && $match;
+        $profiles->expects($lookup ? self::once() : self::never())
+            ->method('invoiceSenderProfile')->with(1, 42, true)
+            ->willReturn($match ? ['from_email' => 'user@company.example'] + $profile : null);
+        $profiles->expects($system || $override || $personal ? self::never() : self::once())
             ->method('defaultProfile')->willReturn($profile);
         $config = new Config([
             'app' => ['managed' => $managed, 'url' => 'https://tenant.host.example'],
@@ -90,11 +100,12 @@ final class MailerManagedIdentityTest extends TestCase
             (new \ReflectionProperty(Mailer::class, 'supplierFooter'))->setValue($mailer, $vars['supplier']);
             unset($vars['supplier']);
         }
+        if ($manual) $vars['invoice_sender_by_login'] = true;
         $mailer->sendTemplate($code, $fileLocale ?? 'cs', ['recipient@example.test'], $vars,
-            emailProfileOverride: $override ? $profile : null);
+            userId: 42, emailProfileOverride: $override ? $profile : null);
         $email = $transport->message;
         self::assertInstanceOf(Email::class, $email);
-        self::assertSame($system ? 'noreply@host.example' : 'sender@company.example', $email->getFrom()[0]->getAddress());
+        self::assertSame($system ? 'noreply@host.example' : ($personal ? 'user@company.example' : 'sender@company.example'), $email->getFrom()[0]->getAddress());
         self::assertSame($system ? 'Hosted application' : 'Company profile', $email->getFrom()[0]->getName());
         if ($system) {
             self::assertSame([], $email->getReplyTo());

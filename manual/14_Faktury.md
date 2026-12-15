@@ -44,7 +44,7 @@ Kapitolu otevřete, když:
 
 1. Otevřete `Prodej → Vydané faktury`.
 2. Do pole **Hledat** napište část čísla faktury, variabilního symbolu, čísla objednávky,
-   jména klienta nebo popisu položky (viz [§ 14.11.9](#14119-vyhledavani)).
+   jména klienta, popisu položky nebo poznámky nad či pod položkami (viz [§ 14.11.9](#14119-vyhledavani)).
 3. Chcete-li výsledek zúžit, použijte filtry: stav, typ, klient, zakázka, měna, období
    nebo **Kategorie tržby** (viz [§ 14.11.4](#14114-filtry)).
 4. Kliknutím na záhlaví sloupce seřadíte celý výsledek.
@@ -291,7 +291,7 @@ Menu: `Prodej → Vydané faktury`.
 |---|---|
 | ☐ | Políčko pro hromadnou akci |
 | Číslo | Variabilní symbol, například `2605001` (formát YYMMNNN) |
-| Typ | 🟦 Faktura / 🟨 Zálohová / 🟥 Dobropis / ⚫ Storno / 🧾 Daňový doklad k platbě |
+| Typ | 🟦 Faktura / Zjednodušený daňový doklad / 🟨 Zálohová / 🟥 Dobropis / ⚫ Storno / 🧾 Daňový doklad k platbě |
 | Klient | Jméno klienta (klikatelné) |
 | Vystaveno | Datum vystavení |
 | Splatnost | Datum splatnosti, červeně pokud je po dni splatnosti a faktura není zaplacená |
@@ -376,7 +376,7 @@ KH). Po výběru sestavy lze sloupce dále jednotlivě upravit.
 | Filtr | Hodnoty |
 |---|---|
 | Stav | Koncept / Vystaveno / Odesláno / Po splatnosti / Upomínka / Zaplaceno / Částečně uhrazeno / Přeplaceno / Storno |
-| Typ | Faktura / Zálohová / Dobropis / Storno |
+| Typ | Faktura / Zálohová / Daňový doklad k platbě / Storno / Dobropis / Nájemní kalendář / Zálohový kalendář |
 | Klient | Výběr ze všech klientů |
 | Zakázka | Závisí na vybraném klientovi |
 | Měna | CZK / EUR / ... |
@@ -480,7 +480,7 @@ Jak oba stavy vznikají a co s každým z nich dělat, popisuje
 | 💰 **Zaplaceno** | Platba přišla a byla spárována | (konečný stav) |
 | 🟠 **Částečně uhrazeno** | Přišla jen část peněz (evidence plateb), zbytek je dál pohledávka | Doplatit, částečná úhrada, upomínka |
 | 🟣 **Přeplaceno** | Evidované platby převyšují částku k úhradě | Řeší se ručně (vratka nebo dobropis) |
-| ⚫ **Storno** | Interní storno, faktura ztratila platnost | **Zrušit storno** (viz [kapitola 16](16_Faktura_PDF.md)), smazat (správce) |
+| ⚫ **Storno** | Interní storno bez čísla se zobrazuje jako **Storno #ID**. Zůstává součástí historie původního dokladu. | **Zrušit storno** (viz [kapitola 16](16_Faktura_PDF.md)), smazat (správce) |
 
 > [!TIP]
 > **Dobropis** není stav, ale typ dokladu (opravný daňový doklad vystavený k původní
@@ -588,7 +588,8 @@ Pole **Hledat** hledá v:
   faktury (`20260001` najde fakturu `2026-0001`),
 - čísle objednávky (kdekoli v textu),
 - jménu klienta,
-- popisu položek.
+- popisu položek,
+- poznámce nad položkami i pod nimi. Stačí část textu, třeba výrobní číslo.
 
 Číslo faktury, variabilní symbol i číslo objednávky hledá také společné hledání ve spodní
 liště.

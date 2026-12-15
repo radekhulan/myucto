@@ -141,7 +141,7 @@ function deriveClientRouteParity(): ClientRouteParitySnapshot {
     ...routes.filter(route => route.meta.mfaSetupOnly === true).map(route => String(route.name)),
   ])
   const directSelfServiceRoutes = semanticSelfService
-    .filter(name => !byName.get(name)?.redirect)
+    .filter(name => !byName.get(name)?.redirect && byName.get(name)?.meta.canonicalOnly !== true)
 
   const allRedirects = new Map(
     routes
@@ -347,6 +347,13 @@ describe('sdílená klientská plocha vlastní domény', () => {
       router_redirect: 8,
       self_service: 4,
     })
+  })
+
+  it('pokračování platby myEET zůstává jen na canonical originu', () => {
+    const route = router.resolve('/myeet/checkout')
+    expect(route.meta.canonicalOnly).toBe(true)
+    expect(isClientDomainRouteName(route.name)).toBe(false)
+    expect(routePolicy.routes.map(item => item.name)).not.toContain('myeet-checkout')
   })
 
   it('OAuth pokračování vyžaduje canonical origin i pro klientský účet', () => {

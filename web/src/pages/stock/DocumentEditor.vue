@@ -21,6 +21,7 @@ import { codebooksApi, type Unit } from '@/api/codebooks'
 import { useUnitDecimals } from '@/composables/useUnitDecimals'
 import InsufficientStockDialog from '@/components/stock/InsufficientStockDialog.vue'
 import ReceiptInvoiceModal from '@/components/stock/ReceiptInvoiceModal.vue'
+import ReceiptImportModal from '@/components/stock/ReceiptImportModal.vue'
 import { insufficientStockItems, type InsufficientStockItem } from '@/components/stock/insufficientStock'
 import StockScanBar from '@/components/stock/StockScanBar.vue'
 import {
@@ -144,6 +145,7 @@ const rowLoading = reactive<Record<number, boolean>>({})
 const itemsCache = new Map<number, StockItemSearchResult>()
 
 const invoiceOpen = ref(false)
+const receiptImportOpen = ref(false)
 const isPosted = computed(() => doc.value?.status === 'posted')
 const isReversed = computed(() => doc.value?.status === 'reversed')
 /** Převzatý doklad (import historie skladu): storno backend odmítne, opravuje se vrácením importu. */
@@ -520,6 +522,7 @@ async function loadDocument() {
     lastScannedIndex.value = null
     trackingCaptureIndex.value = null
     landedCosts.value = landedCostRows(d)
+    savedSignature.value = draftSignature()
     await refreshAvailability()
   } catch (e: any) {
     error.value = e?.response?.data?.error?.message || t('common.error')
@@ -715,6 +718,38 @@ async function reverse() {
   }
 }
 
+/** Otisk formuláře pro poznání neuložených změn před připojením řádků ze souboru. */
+const savedSignature = ref('')
+function draftSignature(): string {
+  return JSON.stringify(buildPayload(lines.value.filter(l => l.stock_item_id != null && Number(l.qty) > 0)))
+}
+
+/**
+ * Server připojí řádky ze souboru k uložené verzi konceptu a editor pak doklad znovu načte.
+ * Neuložené úpravy proto nejdřív uložíme, jinak by se ztratily.
+ */
+async function openReceiptImport() {
+  if (draftSignature() !== savedSignature.value) {
+    if (!validate()) return
+    saving.value = true
+    try {
+      await saveDocument()
+      await loadDocument()
+    } catch (e: any) {
+      error.value = mapError(e)
+      return
+    } finally {
+      saving.value = false
+    }
+  }
+  receiptImportOpen.value = true
+}
+
+async function onReceiptImported() {
+  receiptImportOpen.value = false
+  await loadDocument()
+}
+
 const actions = computed<ActionItem[]>(() => [
   {
     key: 'post', label: t('stock.documents.post'), icon: 'check', tier: 'primary', variant: 'primary',
@@ -723,6 +758,12 @@ const actions = computed<ActionItem[]>(() => [
   {
     key: 'save-draft', label: t('stock.documents.save_draft'), icon: 'doc', tier: 'secondary', variant: 'neutral',
     show: auth.canWrite('stock.documents.write') && !readOnly.value, loading: saving.value, run: saveDraft,
+  },
+  {
+    // Řádky ze souboru dodavatele jdou připojit jen do uloženého konceptu příjemky.
+    key: 'receipt-import', label: t('stock.receipt_import.action_append'), icon: 'upload', tier: 'secondary', variant: 'primary',
+    show: auth.canWrite('stock.documents.write') && !!docId.value && doc.value?.doc_type === 'receipt' && doc.value?.status === 'draft',
+    loading: saving.value, run: openReceiptImport,
   },
   {
     key: 'print', label: t('stock.documents.print_pdf'), icon: 'download', tier: 'secondary', variant: 'neutral',
@@ -893,7 +934,10 @@ onMounted(async () => {
             :class="['p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-12 gap-2 sm:gap-3 items-start transition-colors', lastScannedIndex === i && !readOnly ? 'bg-success-50/70' : '']">
             <div class="col-span-2 sm:col-span-4">
               <label class="block text-xs font-medium text-neutral-500 mb-1 sm:hidden">{{ t('stock.documents.col_item') }}</label>
-              <SearchableSelect
+              <RouterLink v-if="readOnly && row.stock_item_id && row.option && auth.canRead('stock')"
+                :to="`/stock/items/${row.stock_item_id}`"
+                class="flex min-h-10 items-center text-sm break-words text-primary-600 hover:text-primary-700">{{ row.option.label }}</RouterLink>
+              <SearchableSelect v-else
                 :model-value="row.stock_item_id"
                 :options="rowOptions[i] ?? []"
                 remote
@@ -1133,6 +1177,7 @@ onMounted(async () => {
       </div>
 
       <ReceiptInvoiceModal v-if="invoiceOpen && doc" :document="doc" @close="invoiceOpen = false" />
+      <ReceiptImportModal v-if="receiptImportOpen && doc" :document-id="doc.id" :document-date="doc.doc_date" @close="receiptImportOpen = false" @created="onReceiptImported" />
 
       <div v-if="!readOnly" class="flex justify-end">
         <RouterLink to="/stock/documents" class="text-sm text-neutral-500 hover:text-neutral-700">{{ t('common.cancel') }}</RouterLink>

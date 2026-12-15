@@ -472,8 +472,15 @@ Editor je rozdělený na tři bloky:
 | **Dobropis (opravný daňový doklad)** | Záporné částky, opravuje původní fakturu | `7` + YYMMNNN - `72605001` |
 | **Storno (interní)** | Pouze interní označení, nevystavuje se klientovi | bez předpony |
 
-Změna typu rozpracovaného dokladu ho přečísluje: stávající číslo se uvolní z původní řady
-a uloží se nové číslo z řady cílového typu.
+U konceptu vyberte typ před vystavením. Pokud jste číslo nezadali ručně,
+přidělí se při vystavení. Při povolené změně typu už vystaveného dokladu
+se při uložení přidělí číslo z cílové řady. Původní číslo lze uvolnit,
+jen když je v řadě poslední.
+
+Při přepnutí mezi fakturou a zjednodušeným dokladem v obou směrech se číslo
+změní jen tehdy, když má firma pro zjednodušené doklady samostatnou řadu.
+Při společné řadě i při opakovaném uložení beze změny zůstává stejné.
+Dříve uložené doklady se zpětně nepřečíslují.
 
 Dobropis vztahující se k jiné faktuře nezakládejte ručně přes **Typ dokladu**, ale akcí
 **Storno / dobropis** v detailu té faktury.
@@ -590,26 +597,35 @@ Zálohová faktura nemá DUZP, daňový doklad k záloze se vystaví po platbě.
 
 #### Zaokrouhlení úhrady
 
-U pole **Zaokrouhlení** lze zvolit **Automaticky pro hotovost v Kč**, **Nezaokrouhlovat**,
-**Na celé Kč** nebo **Na celé Kč včetně karty**. Pro dobírku nebo převod lze celé koruny zapnout ručně
-volbou **Na celé Kč**. U dobírky tuto volbu používejte pouze při hotovostní úhradě. Platbu kartou
-zaokrouhlí jen **Na celé Kč včetně karty**, například když prodejna zadává částku do platebního
-terminálu ručně. Do terminálu pak zadávejte zaokrouhlenou částku k úhradě.
+U faktury a dobropisu lze v poli **Zaokrouhlení** zvolit **Automaticky pro hotovost v Kč**,
+**Nezaokrouhlovat**, **Na celé Kč** nebo **Na celé Kč včetně karty**. Režim **Automaticky pro
+hotovost v Kč** zaokrouhluje jen hotovost. Volba **Nezaokrouhlovat** ponechá haléře.
+**Na celé Kč** zahrnuje i převod a dobírku. U dobírky si ověřte, jak zákazník zaplatí. Platbu
+kartou zaokrouhlí jen **Na celé Kč včetně karty**, například když prodejna zadává částku do
+platebního terminálu ručně. Do terminálu pak zadávejte zaokrouhlenou částku k úhradě.
 
 Nová faktura dostane režim podle nastavení firmy: `Nastavení`, záložka **Fakturace**, volba
 **Zaokrouhlení nových faktur** (výchozí **Automaticky pro hotovost v Kč**). Stejný režim dostanou
 faktury založené přes API nebo MCP bez pole `rounding_mode`, faktury z pravidelné fakturace
 a faktury z objednávky. Změna volby firmy se netýká už založených dokladů.
 
-Zaokrouhlení platí pro faktury a dobropisy v CZK, nikoli pro zálohové faktury a daňové
-doklady k přijaté platbě. Při každém uložení se částka po odečtení zálohy matematicky
-zaokrouhlí na nejbližší korunu: 916,44 Kč na 916 Kč, 9,70 Kč na 10 Kč. Rozdíl je uveden
+Zálohové faktury se zaokrouhlují jen tehdy, když má firma v nastavení zvolený režim
+**Na celé Kč včetně karty a záloh**. Zálohová faktura pole **Zaokrouhlení** nemá. Řídí se režimem,
+který dostala při založení z nastavení firmy, a v sumáři ukáže řádek zaokrouhlení, jen když nějaké
+nastane. Faktura nebo dobropis s tímto režimem z nastavení firmy ho v poli **Zaokrouhlení** ukážou
+jako **Na celé Kč včetně karty a záloh (nastavení firmy)**. U faktury a dobropisu funguje stejně jako
+**Na celé Kč včetně karty**.
+
+Zaokrouhlení platí pro korunové faktury včetně zjednodušených dokladů, dobropisy a podle
+nastavení firmy i zálohové faktury. Daňové doklady k přijaté platbě přebírají skutečnou platbu.
+U cizích měn zůstává přesnost měny. Při uložení se částka po odečtení zálohy matematicky zaokrouhlí
+na nejbližší korunu, například 916,44 Kč na 916 Kč nebo 9,70 Kč na 10 Kč. Rozdíl je uveden
 samostatně v sumáři i PDF a je zahrnut v celkové částce. Základy položek, DPH a výkazy DPH
 se nemění.
 
-Režim je uložený na faktuře a přenáší se při kopírování i tvorbě dobropisu. Výpočet se řídí
-jen uloženým režimem, ne aktuálním nastavením firmy. Existující doklady mají zaokrouhlení
-vypnuté, dokud ho výslovně nezměníte.
+Režim je uložený na dokladu a přenáší se při kopírování, tvorbě dobropisu i při vystavení faktury
+ze zálohové faktury. Výpočet se řídí jen uloženým režimem, ne aktuálním nastavením firmy.
+Existující doklady mají zaokrouhlení vypnuté, dokud ho výslovně nezměníte.
 
 #### Číslo dokladu - ruční zadání (volitelné)
 
@@ -684,6 +700,15 @@ hlášení, kniha DPH) ukazují stejné číslo.
   editor při výběru karty i při přecenění (změna odběratele, měny nebo hladiny) přičte DPH
   podle sazby řádku, karta za 1 000 Kč při 21 % se tak vloží jako 1 210,00. Stejně se převede
   i ceníková cena řádku. U přenesené daňové povinnosti zůstává cena bez DPH.
+- **Smazání položky:** tlačítko s košem zůstává u pravého okraje tabulky i při vodorovném
+  posunu. Na telefonu vyberte v nabídce řádku **Smazat**.
+- **Sklad v cizí měně:** přednost má cena v měně dokladu. Když chybí, přepočte se korunová
+  cena i ceníková cena kurzem dokladu (ručně zadaným, pevným nebo z ČNB). Například při kurzu
+  25 Kč za euro se 1 000 Kč bez daně vloží jako 40 EUR bez daně. Dokud cenu nelze získat,
+  editor vyžádá ruční zadání nebo nový výběr karty. Když se nepodaří jen aktualizovat cenu,
+  kterou už řádek v měně dokladu má (například po změně kurzu), zůstane dosavadní cena
+  s upozorněním ke kontrole. Automatika nepřepisuje ruční změny. Ručně zadanou nulu bere
+  jako záměrně bezplatnou položku a doklad jde uložit.
 - **Zobrazení jednotkové ceny:** v detailu, PDF i exportech (ISDOC, Pohoda) se „Cena/MJ“ vždy
   ukazuje jako **netto** (bez DPH), i v režimu s DPH, kde se netto dopočítá z řádkového základu.
 - **Předvyplnění per dodavatel:** výchozí režim nové faktury nastavíte v `Nastavení`, záložce

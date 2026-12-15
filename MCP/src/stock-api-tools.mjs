@@ -209,6 +209,73 @@ export const API_STOCK_TOOLS = [
     },
     params: { id: { type: 'integer', description: 'ID záznamu.', minimum: 1 } },
   }),
+  endpoint('preview_stock_receipt_import', 'Náhled příjmu dodávky z řádků',
+    'Náhled příjmu dodávky (např. z dodacího listu v CSV nebo XLSX přepsaného do řádků). Každý řádek je jedna varianta s EAN, množstvím a nákupní cenou v Kč bez DPH. '
+      + 'Řádky se párují s kartami podle kódu dodavatele a EAN, opakované EAN se sečtou (cena je vážený průměr). Vrátí spárované řádky, nové karty, chyby a `token`. '
+      + 'Nic se nezakládá; ukažte náhled uživateli a po souhlasu zavolejte `confirm_stock_receipt_import` s tokenem (platí 24 hodin). '
+      + 'Řádek s chybou (`errors`) potvrzení blokuje, upozornění (`warnings`) ne.',
+    '/stock/receipt-import/preview', {
+    method: 'POST',
+    body: {
+      rows: {
+        type: 'array',
+        description: 'Řádky dodávky, nejvýš 5000.',
+        maxItems: 5000,
+        items: {
+          type: 'object',
+          properties: {
+            ean: { type: 'string', description: 'EAN varianty (8, 12, 13 nebo 14 číslic).' },
+            quantity: { type: ['number', 'string'], description: 'Množství větší než nula, nejvýš 3 desetinná místa.' },
+            unit: { type: 'string', description: 'Měrná jednotka; u nové karty výchozí `ks`.' },
+            purchase_price: { type: ['number', 'string'], description: 'Nákupní cena za MJ v Kč bez DPH (ocenění příjemky).' },
+            sale_price: { type: ['number', 'string'], description: 'Prodejní cena za MJ v Kč bez DPH pro novou kartu.' },
+            vat_rate: { type: ['number', 'string'], description: 'Sazba DPH v procentech, například 21.' },
+            model_code: { type: 'string', description: 'Kód modelu výrobce. Nové karty se stejným kódem se seskupí jako varianty jednoho hlavního produktu (chybějící se založí); varianty rozliší výběrové parametry z `attribute_values`.' },
+            manufacturer_name: { type: 'string', description: 'Název výrobce.' },
+            name: { type: 'string', description: 'Název nové karty; u nového EAN povinný.' },
+            sku: { type: 'string', description: 'Kód nové karty; bez zadání se použije EAN.' },
+            vendor_sku: { type: 'string', description: 'Kód zboží u dodavatele.' },
+            note: { type: 'string', description: 'Poznámka nové karty.' },
+            attribute_values: {
+              type: 'object',
+              description: 'Hodnoty parametrů nové karty: ID parametru => hodnota (např. velikost, barva).',
+              additionalProperties: { type: 'string' },
+            },
+          },
+          required: ['ean', 'quantity', 'purchase_price'],
+        },
+      },
+      warehouse_id: { type: 'integer', description: 'ID skladu. Povinné, pokud se nedoplňuje existující koncept.', minimum: 1 },
+      doc_date: { type: 'string', description: 'Datum příjemky (RRRR-MM-DD); výchozí dnes.', format: 'date' },
+      vendor_id: { type: 'integer', description: 'ID dodavatele z adresáře.', minimum: 1 },
+      document_id: { type: 'integer', description: 'ID konceptu příjemky, do kterého se řádky přidají.', minimum: 1 },
+      description: { type: 'string', description: 'Popis příjemky.', maxLength: 255 },
+      options: {
+        type: 'object',
+        description: 'Volby zápisu; všechny jsou výchozí vypnuté.',
+        properties: {
+          create_missing_manufacturers: { type: 'boolean', description: 'Založí chybějící výrobce.' },
+          create_missing_attribute_options: { type: 'boolean', description: 'Založí chybějící hodnoty výběrových parametrů.' },
+          fill_empty_card_fields: { type: 'boolean', description: 'Doplní u spárovaných karet jen prázdné údaje (EAN, DPH, výrobce, prodejní cena).' },
+          remember_vendor_sku: { type: 'boolean', description: 'Zapamatuje kód dodavatele u karty (vyžaduje vendor_id).' },
+          update_vendor_offers: { type: 'boolean', description: 'Uloží nákupní cenu jako nabídku dodavatele (vyžaduje vendor_id).' },
+        },
+        additionalProperties: false,
+      },
+    },
+    required: ['rows'],
+  }),
+  endpoint('confirm_stock_receipt_import', 'Vytvoří koncept příjemky z náhledu',
+    'Potvrdí náhled z `preview_stock_receipt_import`: založí nové karty (případně výrobce, hodnoty parametrů a hlavní produkty modelů) a vytvoří koncept příjemky, nebo řádky přidá do zadaného konceptu. '
+      + 'Příjemka zůstane rozpracovaná a stav zásob se nemění; naskladní až `post_stock_document`. '
+      + 'Opakované volání se stejným tokenem vrátí původní výsledek (`already_applied: true`). Když se data mezitím změnila (409 `preview_stale`), vytvořte nový náhled.',
+    '/stock/receipt-import/confirm', {
+    method: 'POST',
+    body: {
+      token: { type: 'string', description: 'Token z náhledu.', pattern: '^[0-9a-f]{64}$' },
+    },
+    required: ['token'],
+  }),
   endpoint('list_eshop_price_matrix_items', 'Položky cenové matice',
     'Položky cenové matice.',
     '/eshop/pricing/matrix/{id}/items', {

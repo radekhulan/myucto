@@ -7,7 +7,7 @@ const { t } = useI18n()
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { projectsApi, type Project, type ProjectProfitDetail } from '@/api/projects'
 import { invoicesApi, type InvoiceListItem } from '@/api/invoices'
-import { formatMoney, formatDate, statusLabel, typeLabel, statusBadgeClass, isOverdue, invoiceRowClass } from '@/composables/useFormat'
+import { formatMoney, formatDate, statusLabel, invoiceTypeLabel, statusBadgeClass, isOverdue, invoiceRowClass } from '@/composables/useFormat'
 import MonthlyRevenueChart from '@/components/charts/MonthlyRevenueChart.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
@@ -411,7 +411,7 @@ const projectActions = computed<ActionItem[]>(() => {
             <td class="px-4 py-2.5 font-mono">
               <RouterLink class="row-link" :to="`/invoices/${inv.id}`" @click.stop @auxclick.stop>{{ inv.varsymbol || `#${inv.id}` }}</RouterLink>
             </td>
-            <td class="px-4 py-2.5 text-neutral-600">{{ typeLabel(inv.invoice_type) }}</td>
+            <td class="px-4 py-2.5 text-neutral-600">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</td>
             <td class="px-4 py-2.5 text-neutral-600">{{ formatDate(inv.issue_date) }}</td>
             <td class="px-4 py-2.5">
               <span :class="isOverdue(inv.due_date, inv.status) ? 'text-danger-600 font-medium' : 'text-neutral-600'">
@@ -443,7 +443,7 @@ const projectActions = computed<ActionItem[]>(() => {
             </div>
           </div>
           <div class="flex items-baseline justify-between gap-2 mt-1 text-xs text-neutral-500">
-            <span>{{ typeLabel(inv.invoice_type) }}</span>
+            <span>{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</span>
             <span>
               <span>{{ formatDate(inv.issue_date) }}</span>
               <span class="text-neutral-400 mx-1"> → </span>

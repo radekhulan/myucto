@@ -92,6 +92,8 @@ Většina plateb se spáruje sama (podle variabilního symbolu, částky a čís
 6. Do pole **Vyhledat jiný doklad** zadejte číslo dokladu, platební VS, dodavatele či odběratele nebo přesnou částku (můžete psát `1 234,50`).
 7. Doklad vyberte a potvrďte.
 
+**Doklad uhrazený jinou platbou** (bankovní, pokladní nebo zápočtem) se mezi návrhy podle částky nenabízí. Vyhledávání ho najde se štítkem **Uhrazeno platbou** a jeho výběr se nejdřív zeptá, jestli jde opravdu o druhou úhradu, například dvojí stržení platby kartou. Po potvrzení se pohyb spáruje a doklad je přeplacený. Faktura jen ručně označená jako zaplacená, bez evidované platby, se nabízí dál se štítkem **Zaplaceno** a pohyb její úhradu doloží.
+
 Okno nabízí vedle vydaných a přijatých faktur i **ostatní pohledávky a závazky** (štítek **Ostatní pohledávka** nebo **Ostatní závazek**): příchozí platbu pohledávkám, odchozí závazkům. Nezaúčtovaný pohyb se při potvrzení zaúčtuje proti účtu položky (například 221 / 315 nebo 325 / 221), podrobnosti v [§ 29.13.8](#29138-rucni-parovani-pravidla-a-nesparovane-platby).
 
 Párování můžete zahájit i z detailu vydané či přijaté faktury akcí **Spárovat s bankou**: vyberte volný pohyb správného směru a potvrďte přiřazení. U ostatních pohledávek a závazků můžete platbu přiřadit i z jejich detailu akcí **Připojit úhradu**.
@@ -348,6 +350,8 @@ ho rozbalí volba **Formulář**. Pohyb mezi položkami respektuje aktuální fi
 
 Tlačítkem **Změnit vzhled** přepnete detail pohybu, ruční párování, zaúčtování i rozúčtování. Rozepsané hodnoty se při přepnutí zachovají. Detail výpisu si pamatuje vlastní volbu.
 
+Sloupec **Zpráva** ukazuje zprávu pro příjemce zalomenou nejvýše na tři řádky, celý text uvidíte po najetí myší. V nabídce **Zobrazení** volbou **Sloupce** sloupce skryjete nebo zobrazíte a přetažením hlavičky změníte jejich pořadí. Detail výpisu, **Všechny pohyby** i **K zaúčtování** si volbu pamatují zvlášť. Když sloupec **Zpráva** skryjete, zpráva se zkráceně ukáže pod protistranou. Na telefonu je zpráva v kartě pohybu také nejvýše na tři řádky.
+
 Záložka **Všechny pohyby** je společný přehled transakcí napříč výpisy, účty a roky. Má ji každá firma bez ohledu na způsob vedení účetnictví, stačí nahrané výpisy. Ukazuje i již spárované a ignorované pohyby. U každého řádku vidíte náš zdrojový účet, účet protistrany, výpis a párování. Firma s podvojným účetnictvím navíc vidí stav zaúčtování a protiúčet a na rozdíl od fronty **K zaúčtování** i zaúčtované pohyby. Filtr **Stav** nabízí stejné stavy párování jako detail výpisu. Pod **Nespárováno** jsou pouze pohyby čekající na fakturu; vlastní převody, mzdy a pohyby zaúčtované mimo saldokonto se vynechají. Filtr **Ignorováno** ukáže i dříve ignorované položky.
 
 Akce jsou stejné jako v detailu konkrétního výpisu: otevření nebo zrušení párování, rozdělené párování, vytvoření dokladu, přiložení podkladu, vyžádání dokladu, ignorování a v podvojném účetnictví i ruční zaúčtování. Po provedené akci se aktualizuje tentýž řádek; není nutné dohledávat původní výpis. Filtry podle našeho účtu, data, částky, protistrany, párování a v podvojném účetnictví i zaúčtování lze kombinovat.
@@ -358,7 +362,7 @@ Na záložkách **Všechny pohyby** a **K zaúčtování** jde opravit variabiln
 
 1. Nastavte filtr tak, aby seznam ukazoval jen pohyby, které chcete opravit, například stav **Nespárováno** a hledaný text. Případně pohyby zaškrtněte v prvním sloupci; políčko v záhlaví zaškrtne všechny načtené řádky.
 2. V nabídce **…** zvolte **Hromadné akce** a v ní **Opravit variabilní symbol**. Zvolte **Vybrané (N)**, nebo **Všech N podle filtru** (nejvýš 500 pohybů).
-3. Zadejte **Stálou hodnotu**, nebo zvolte **Podle vzoru** a zadejte **Vzor**, například `{zprava}` (první skupina číslic ze zprávy pro příjemce).
+3. Zadejte **Stálou hodnotu**, nebo zvolte **Podle vzoru** a zadejte **Vzor**, například `{zprava}` (číslo ze zprávy pro příjemce). Když je ve zprávě víc čísel, zadejte **Masku čísla ve zprávě**, například `2026?????` pro devítimístné číslo faktury začínající 2026.
 4. Klikněte na **Spustit nanečisto**, zkontrolujte nové symboly a důvody vynechání a klikněte na **Provést**.
 
 Po provedení se opravené pohyby hned automaticky párují, jako po **Přepárovat** u výpisu. Spárované, ignorované a zaúčtované pohyby se nemění. Provedení jde vrátit u pohybů, které zůstaly nespárované. Pravidla a značky vzoru jsou v [§ 52.14.18](52_Ucetni_denik.md#521418-hromadne-akce-v-seznamech). Akci spustí správce firmy nebo role s právem **Hromadné změny dokladů a zápisů**, která smí bankovní pohyby párovat.

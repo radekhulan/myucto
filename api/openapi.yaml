@@ -5744,7 +5744,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - in: query
           name: q
-          description: Fulltextové vyhledávání (číslo dokladu, platební VS včetně odvozeného z čísla dokladu, číslo objednávky, klient, popis položek)
+          description: Fulltextové vyhledávání (číslo dokladu, platební VS včetně odvozeného z čísla dokladu, číslo objednávky, klient, popis položek, poznámky nad a pod položkami)
           schema: { type: string }
         - in: query
           name: filter[status]
@@ -6045,11 +6045,15 @@ paths:
         Řady z číselníku, ze kterých jde vybrat při zakládání dokladu, a výchozí řada
         (výchozí řada uživatele, pokladny nebo druhu). `multiple = false` znamená jedinou
         řadu, editor pak výběr neukazuje. Ukončené řady se nenabízejí.
+
+        `type=tax_document` (daňový doklad k přijaté platbě) vrací řady druhu
+        `payment_tax_document`, má-li firma jeho výchozí řadu. Bez ní se tyto doklady číslují
+        řadou faktur a odpověď je stejná jako pro `type=invoice` (`kind = invoice`).
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - in: query
           name: type
-          schema: { type: string, enum: [invoice, proforma, credit_note], default: invoice }
+          schema: { type: string, enum: [invoice, proforma, credit_note, tax_document], default: invoice }
       responses:
         '200':
           description: OK
@@ -6070,14 +6074,16 @@ paths:
         výchozí konfigurace`, takže náhled odpovídá skutečnosti jen tehdy, když
         se předá i `client_id` a `revenue_category_id` rozpracované faktury.
         Zjednodušený daňový doklad (`simplified=1`) má přednost vlastní řada
-        firmy (`simplified_number_format`), je-li nastavená.
+        firmy (`simplified_number_format`), je-li nastavená. Daňový doklad k přijaté
+        platbě (`type=tax_document`) dostane číslo z výchozí řady druhu
+        `payment_tax_document`, má-li ji firma, jinak z řady faktur.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - in: query
           name: type
           schema:
             type: string
-            enum: [invoice, proforma, credit_note]
+            enum: [invoice, proforma, credit_note, tax_document]
             default: invoice
         - in: query
           name: simplified
@@ -6367,7 +6373,8 @@ paths:
         hlášení nebo OSS přiznání (a u faktury, která vstupuje do souhrnného hlášení, tedy EU
         plnění s kódem 20, 22 nebo 31, i podané souhrnné hlášení) vrací při změně částek, dat
         nebo položek vždy 409 `period_filed`, i když je vlastník tokenu správce. Změna
-        `invoice_type` nebo `varsymbol` vrací 422 `token_force_renumber_forbidden`, nastavení,
+        `invoice_type`, `varsymbol` nebo přepnutí `is_simplified` vedoucí k přečíslování
+        vrací 422 `token_force_renumber_forbidden`. Nastavení,
         změna nebo zrušení `cash_register_id` 422 `token_force_cash_register_forbidden`. Faktura s úhradou, zálohou,
         zápočtem nebo platebním dokladem vrací 409 `invoice_has_payments` (opravuje se
         dobropisem). Zaúčtovanou fakturu v otevřeném období token přeúčtuje jen tehdy, když
@@ -6377,6 +6384,9 @@ paths:
         do historie faktury jako `invoice.force_updated` s `via_api_token: true` a
         identifikací tokenu (id, název, prefix).
         Vystavený doklad upraví správce firmy nebo role s právem `invoices.edit_issued`.
+        Při přepnutí `is_simplified` u vystavené faktury s oddělenými řadami se přidělí
+        nové číslo z cílové řady i při vynechaném `invoice_type`. Při společné řadě
+        se samotným přepnutím číslo nemění.
         Taková role mění částky, DPH nebo položky zaúčtovaného dokladu jen s právem
         `accounting.journal.post` (jinak 403 `journal_post_forbidden`) a v období, za které
         je podané přiznání k DPH, kontrolní hlášení nebo u OSS dokladu OSS přiznání, je
@@ -6466,6 +6476,7 @@ paths:
           description: |
             `items: []` by nedraftový doklad připravilo o všechny položky (`no_items`), nebo API token
             se schopností `allow_issued_invoice_edit` mění typ dokladu či číslo
+            včetně přepnutí `is_simplified` mezi oddělenými řadami
             (`token_force_renumber_forbidden`) nebo inkaso do pokladny `cash_register_id`
             (`token_force_cash_register_forbidden`).
           content:
@@ -29825,6 +29836,10 @@ paths:
       tags: [Stock]
       summary: Skladová kniha karty (pohyby)
       description: |
+        Pohyby jsou seřazené podle data, okamžiku zaúčtování, dokladu a řádku (stejně
+        jako ocenění zásob). Volba `order=desc` vrátí nejnovější pohyby jako první.
+        Bilance se počítá chronologicky a počáteční stav patří před nejstarší pohyb
+        na dané stránce.
         Stránkovaný výpis pohybů karty s běžnou bilancí (`balance_after` po každém
         řádku) a počáteční bilancí (`opening_balance`) k dané stránce.
         Převodky mezi lokacemi téhož skladu jsou v seznamu `/stock/documents`.
@@ -29853,8 +29868,12 @@ paths:
         - in: query
           name: offset
           schema: { type: integer, default: 0, minimum: 0 }
+        - in: query
+          name: order
+          schema: { type: string, enum: [asc, desc], default: asc }
       responses:
         '200': { description: OK }
+        '400': { description: Neplatný směr řazení }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/stock/items/{id}/movements/export:
     parameters:
@@ -30915,6 +30934,158 @@ paths:
       responses:
         '200': { description: Aktualizovaný stav, content: { application/json: { schema: { $ref: '#/components/schemas/CatalogJob' } } } }
         '409': { description: Operace není dostupná v aktuálním stavu }
+
+  /api/v1/stock/receipt-import/sources:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Stock]
+      summary: Nahraje CSV nebo XLSX dodávky pro příjem ze souboru
+      description: Jen pro přihlášenou relaci. API token a MCP posílají řádky přímo do náhledu (`rows`).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary } }
+      responses:
+        '201': { description: Uložený zdroj importu, content: { application/json: { schema: { type: object } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/sources/{id}/sample:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      tags: [Stock]
+      summary: Vrátí hlavičku, vzorek řádků a návrh mapování sloupců
+      parameters:
+      - { in: query, name: encoding, schema: { type: string, enum: [UTF-8, Windows-1250, ISO-8859-2] } }
+      - { in: query, name: delimiter, schema: { type: string } }
+      - { in: query, name: sheet, schema: { type: integer, minimum: 0 } }
+      - { in: query, name: vendor_id, schema: { type: integer, minimum: 1 }, description: Dodavatel, jehož výchozí profil se nabídne }
+      responses:
+        '200': { description: Vzorek souboru, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportSample' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/profiles:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Seznam mapovacích profilů příjmu ze souboru
+      responses:
+        '200':
+          description: Profily firmy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportProfile' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Stock]
+      summary: Uloží nový mapovací profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockReceiptImportProfileInput' }
+      responses:
+        '201': { description: Uložený profil, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportProfile' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'Profil se stejným názvem už existuje (profile_name_taken), nebo souběžný požadavek (concurrent_request)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/profiles/{id}:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+    put:
+      tags: [Stock]
+      summary: Upraví mapovací profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/StockReceiptImportProfileInput'
+              - type: object
+                required: [version]
+                properties:
+                  version: { type: integer, minimum: 1, description: Verze načteného profilu (optimistický zámek) }
+      responses:
+        '200': { description: Uložený profil, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportProfile' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Název je obsazený nebo profil mezitím upravil někdo jiný (profile_name_taken, profile_version_conflict, concurrent_request)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Stock]
+      summary: Smaže mapovací profil
+      responses:
+        '200':
+          description: Profil smazán
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/stock/receipt-import/preview:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Stock]
+      summary: Náhled příjmu dodávky ze souboru nebo z řádků JSON
+      description: >-
+        Spáruje řádky s kartami podle kódu dodavatele a EAN, sloučí opakované EAN (množství se sečte,
+        cena je vážený průměr) a vrátí, co se při potvrzení vytvoří. Nic nezapisuje kromě tokenu náhledu
+        platného 24 hodin. Pošlete buď `source_id` s `config`, nebo `rows`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockReceiptImportPreviewRequest' }
+      responses:
+        '200': { description: Náhled s tokenem pro potvrzení, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportPreview' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Doklad k doplnění není ručně založený koncept příjemky (document_not_draft_receipt, document_not_manual), nebo souběžný požadavek (concurrent_request)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/stock/receipt-import/confirm:
+    parameters:
+    - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Stock]
+      summary: Potvrdí náhled a vytvoří nebo doplní koncept příjemky
+      description: >-
+        V jedné transakci založí nové karty (případně výrobce a hodnoty parametrů) a vytvoří koncept
+        příjemky, nebo řádky přidá do existujícího konceptu. Doklad se nezaúčtuje a sklad se nemění.
+        Opakované potvrzení stejného tokenu vrátí původní výsledek (`already_applied: true`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '200': { description: Výsledek potvrzení, content: { application/json: { schema: { $ref: '#/components/schemas/StockReceiptImportConfirmResult' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Náhled vypršel, obsahuje chyby nebo se data mezitím změnila (preview_expired, preview_has_errors, preview_stale), nebo souběžný požadavek nad stejnými daty (concurrent_request, zkuste znovu)' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/stock/history-import:
     parameters:
@@ -32206,7 +32377,10 @@ paths:
       - Stock
       summary: Export sestavy (PDF/XLSX)
       description: Export sestavy `status`, `valuation` nebo `value-trend` (PDF i XLSX) a `sales` (jen
-        XLSX, nejvýše 20 000 řádků; vyžaduje i čtení vydaných faktur). Filtry jsou
+        XLSX, nejvýše 20 000 řádků; vyžaduje i čtení vydaných faktur). List Řádky
+        podle dat přidává VIN z parametru karty a přepočet cizích měn do Kč.
+        Se čtením účetnictví uvádí i skladovou cenu při výdeji a jednoznačnou
+        nákupní cenu z příjemky v Kč za skladovou jednotku. Filtry jsou
         stejné jako u dat sestavy.
       parameters:
       - in: query
@@ -51626,7 +51800,7 @@ components:
       type: object
       required: [kind, multiple, default_id, series]
       properties:
-        kind: { type: string, enum: [invoice, proforma, credit_note, purchase, cash_in, cash_out, manual] }
+        kind: { type: string, enum: [invoice, proforma, credit_note, payment_tax_document, purchase, cash_in, cash_out, manual], description: "Druh řad v odpovědi. `payment_tax_document` = vydané daňové doklady k přijaté platbě; bez jejich výchozí řady se vrací `invoice`." }
         multiple: { type: boolean, description: Druh má víc řad na výběr }
         default_id: { type: [integer, "null"], description: Řada předvybraná pro nový doklad }
         user_default_id:
@@ -53580,6 +53754,14 @@ components:
           description: Cenová hladina dokladu; přepíše hladinu odběratele a platí i bez odběratele. Individuální cena zákazníka má přednost. Neexistující nebo neaktivní hladina = 422 `invalid_price_level`.
         currency: { type: string, minLength: 3, maxLength: 3, default: CZK }
         date: { type: [string, 'null'], format: date, description: Default dnes. }
+        convert_from_czk:
+          type: boolean
+          default: false
+          description: Chybí-li cena v měně dokladu, přepočítá se korunová cena i ceníková cena. Bez kurzu zůstanou prázdné.
+        exchange_rate:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+          description: CZK za jednotku cizí měny pro convert_from_czk. Bez ručního kurzu se použije kurz firmy k datu nacenění jako na faktuře.
         lines:
           type: array
           maxItems: 500
@@ -55312,6 +55494,198 @@ components:
                 Vlastní stav na skladě napříč sklady. Karta bez jediného pohybu
                 nemá řádek ve `stock_levels` a vrací `0`, ne prázdno.
             updated_at: { type: string }
+    StockReceiptImportConfig:
+      type: object
+      description: Mapování sloupců souboru dodávky na pole příjmu.
+      properties:
+        mapping:
+          type: object
+          description: Pole příjmu => název sloupce. Povinné jsou ean, quantity a purchase_price.
+          properties:
+            ean: { type: string }
+            quantity: { type: string }
+            unit: { type: string }
+            purchase_price: { type: string, description: Nákupní cena za MJ v Kč bez DPH }
+            sale_price: { type: string, description: Prodejní cena za MJ v Kč bez DPH }
+            vat_rate: { type: string, description: Sazba DPH v procentech }
+            model_code: { type: string }
+            manufacturer_name: { type: string }
+            name: { type: string }
+            sku: { type: string, description: Kód nové karty; bez mapování se použije EAN }
+            vendor_sku: { type: string }
+            note: { type: string }
+          additionalProperties: false
+        attributes:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [attribute_id, header]
+            properties:
+              attribute_id: { type: integer, minimum: 1 }
+              header: { type: string }
+        reader:
+          type: object
+          properties:
+            encoding: { type: string, enum: [UTF-8, Windows-1250, ISO-8859-2] }
+            delimiter: { type: string }
+            sheet: { type: integer, minimum: 0 }
+        options: { $ref: '#/components/schemas/StockReceiptImportOptions' }
+    StockReceiptImportOptions:
+      type: object
+      properties:
+        create_missing_manufacturers: { type: boolean, default: false }
+        create_missing_attribute_options: { type: boolean, default: false }
+        fill_empty_card_fields: { type: boolean, default: false, description: Doplní u spárovaných karet jen prázdné údaje }
+        remember_vendor_sku: { type: boolean, default: false }
+        update_vendor_offers: { type: boolean, default: false, description: Uloží nákupní cenu jako nabídku dodavatele }
+    StockReceiptImportProfileInput:
+      type: object
+      required: [name, config]
+      properties:
+        name: { type: string, maxLength: 120 }
+        vendor_id: { type: [integer, 'null'], minimum: 1 }
+        is_vendor_default: { type: boolean, default: false }
+        config: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+    StockReceiptImportProfile:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        vendor_id: { type: [integer, 'null'] }
+        vendor_name: { type: [string, 'null'] }
+        is_vendor_default: { type: boolean }
+        version: { type: integer }
+        config: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+        updated_at: { type: string }
+    StockReceiptImportSample:
+      type: object
+      properties:
+        source: { type: object }
+        header: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: array, items: { type: string } } }
+        fields: { type: array, items: { type: string } }
+        required: { type: array, items: { type: string } }
+        attributes: { type: array, items: { type: object } }
+        suggestion: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+        vendor_profile:
+          oneOf:
+          - $ref: '#/components/schemas/StockReceiptImportProfile'
+          - type: 'null'
+    StockReceiptImportPreviewRequest:
+      type: object
+      properties:
+        source_id: { type: integer, minimum: 1, description: Nahraný soubor (jen relace); vylučuje se s rows }
+        config: { $ref: '#/components/schemas/StockReceiptImportConfig' }
+        rows:
+          type: array
+          maxItems: 5000
+          description: Řádky dodávky jako objekty s klíči polí příjmu (ean, quantity, purchase_price, ...); attribute_values = {attribute_id => hodnota}
+          items:
+            type: object
+            required: [ean, quantity, purchase_price]
+            properties:
+              ean: { type: string }
+              quantity: { type: [number, string] }
+              unit: { type: string }
+              purchase_price: { type: [number, string] }
+              sale_price: { type: [number, string] }
+              vat_rate: { type: [number, string] }
+              model_code: { type: string }
+              manufacturer_name: { type: string }
+              name: { type: string }
+              sku: { type: string }
+              vendor_sku: { type: string }
+              note: { type: string }
+              attribute_values: { type: object, additionalProperties: { type: string } }
+        options: { $ref: '#/components/schemas/StockReceiptImportOptions' }
+        warehouse_id: { type: integer, minimum: 1, description: Povinné, pokud se nedoplňuje existující koncept }
+        doc_date: { type: string, format: date }
+        vendor_id: { type: integer, minimum: 1 }
+        document_id: { type: integer, minimum: 1, description: Koncept příjemky, do kterého se řádky přidají }
+        description: { type: string, maxLength: 255 }
+    StockReceiptImportIssue:
+      type: object
+      properties:
+        code: { type: string, description: Kód chyby nebo upozornění (např. ean_ambiguous, vat_rate_unknown, duplicate_ean_merged) }
+        message: { type: string }
+        params: { type: object }
+    StockReceiptImportLine:
+      type: object
+      properties:
+        line_no: { type: integer }
+        source_rows: { type: array, items: { type: integer } }
+        status: { type: string, enum: [matched, new, error] }
+        ean: { type: string }
+        name: { type: [string, 'null'] }
+        quantity: { type: string }
+        unit: { type: string }
+        unit_cost: { type: string }
+        value: { type: string }
+        sale_price: { type: [string, 'null'] }
+        vat_rate: { type: [string, 'null'] }
+        vat_rate_id: { type: [integer, 'null'] }
+        model_code: { type: [string, 'null'], description: Kód modelu; nové karty se stejným kódem se seskupí jako varianty jednoho hlavního produktu }
+        model_create: { type: boolean, description: Hlavní produkt modelu se při potvrzení založí }
+        manufacturer_name: { type: [string, 'null'] }
+        manufacturer_id: { type: [integer, 'null'] }
+        manufacturer_create: { type: boolean }
+        sku: { type: [string, 'null'] }
+        vendor_sku: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        attribute_values: { type: array, items: { type: object } }
+        stock_item:
+          type: [object, 'null']
+          properties:
+            id: { type: integer }
+            sku: { type: string }
+            name: { type: string }
+            unit: { type: string }
+        match_source: { type: [string, 'null'] }
+        card_fill: { type: object, description: Údaje, které se doplní na spárovanou kartu }
+        errors: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportIssue' } }
+        warnings: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportIssue' } }
+    StockReceiptImportPreview:
+      type: object
+      properties:
+        token: { type: string }
+        expires_in_hours: { type: integer }
+        source: { type: [object, 'null'] }
+        header: { type: object }
+        lines: { type: array, items: { $ref: '#/components/schemas/StockReceiptImportLine' } }
+        counts:
+          type: object
+          properties:
+            all: { type: integer }
+            matched: { type: integer }
+            new: { type: integer }
+            error: { type: integer }
+            warning: { type: integer }
+        total_value: { type: string }
+        manufacturers_to_create: { type: array, items: { type: string } }
+        attribute_options_to_create: { type: array, items: { type: object } }
+        masters_to_create: { type: array, items: { type: string }, description: Kódy modelů, pro které se založí hlavní produkt }
+        options: { $ref: '#/components/schemas/StockReceiptImportOptions' }
+        can_confirm: { type: boolean }
+    StockReceiptImportConfirmResult:
+      type: object
+      properties:
+        document: { $ref: '#/components/schemas/StockDocument' }
+        already_applied: { type: boolean }
+        appended: { type: boolean, description: Řádky se přidaly do existujícího konceptu }
+        line_count: { type: integer }
+        created_items: { type: array, items: { type: object } }
+        created_manufacturers: { type: array, items: { type: object } }
+        created_masters:
+          type: array
+          description: Nově založené hlavní produkty (modely) s variantami z příjemky
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              model_code: { type: string }
+              name: { type: [string, 'null'] }
+        filled_items: { type: array, items: { type: object } }
     StockVendorOfferImportReport:
       type: object
       required: [ok, dry_run, created, updated, skipped, failed, rows]
@@ -58073,7 +58447,7 @@ components:
       type: object
       required: [types, client_id, revenue_category_id, period, template_by_type, buckets]
       properties:
-        types: { type: array, items: { type: string, enum: [invoice, credit_note] } }
+        types: { type: array, items: { type: string, enum: [invoice, credit_note, simplified, payment_tax_document] }, description: "`payment_tax_document` = vlastní řada daňových dokladů k přijaté platbě z číselníku (vždy s `number_series_id`)." }
         inferred: { type: boolean, description: "Přítomno a true, pokud byla řada rozpoznána z čísel importovaných dokladů mimo současné šablony." }
         client_id: { type: integer }
         client_name: { type: [string, "null"] }
@@ -59457,6 +59831,7 @@ components:
         client_id: { type: integer }
         client_company_name: { type: string, description: "Denormalizováno z klienta pro pohodlí výpisů" }
         client_main_email: { type: [string, "null"], format: email }
+        is_simplified: { type: boolean, description: "Zjednodušený doklad v seznamu i detailu. Typ invoice_type zůstává beze změny." }
         client_is_walk_in: { type: boolean, description: "Odběratelem je systémový koncový zákazník (zjednodušený doklad bez údajů o odběrateli, § 30 ZDPH)." }
         client_simplified_only: { type: boolean, description: "Odběratel je drobný zákazník bez adresy (`Client.simplified_only`), vystavit lze jen zjednodušený daňový doklad do limitu § 30 ZDPH." }
         project_id: { type: [integer, "null"] }
@@ -59549,8 +59924,8 @@ components:
         total_with_vat: { type: number, format: float }
         rounding_mode:
           type: string
-          enum: [auto, none, whole_czk, whole_czk_card]
-          description: "Režim zaokrouhlení; auto jen hotovost v CZK, whole_czk každý způsob úhrady kromě karty, whole_czk_card i kartu. Podporuje faktury a dobropisy."
+          enum: [auto, none, whole_czk, whole_czk_card, whole_czk_advance]
+          description: "Režim zaokrouhlení; auto jen hotovost v CZK, whole_czk každý způsob úhrady kromě karty, whole_czk_card i kartu. Pro faktury a dobropisy, whole_czk_advance zahrnuje i zálohové faktury v CZK."
         rounding: { type: number, format: float, description: "Zaokrouhlovací rozdíl, již zahrnutý v total_with_vat; nemění základ ani DPH." }
         advance_paid_amount: { type: number, format: float, description: "Záloha k odečtení (u faktury vystavované po proforme)" }
         amount_to_pay: { type: number, format: float, description: "total_with_vat − advance_paid_amount (total_with_vat již zahrnuje rounding)" }
@@ -59929,13 +60304,13 @@ components:
             `invoice_pdf_bank_always` může na PDF přidat informativní bankovní spojení.
         rounding_mode:
           type: string
-          enum: [auto, none, whole_czk, whole_czk_card]
+          enum: [auto, none, whole_czk, whole_czk_card, whole_czk_advance]
           description: |
             Chybí-li při založení, platí výchozí volba firmy (supplier.default_rounding_mode,
             bez volby auto). auto zaokrouhlí hotovost v CZK na nejbližší celou korunu,
             none zaokrouhlení vypne, whole_czk ho zapne i pro dobírku nebo převod (card ne),
             whole_czk_card pro každý způsob úhrady včetně card.
-            Platí jen pro invoice/credit_note v CZK. Zaokrouhluje
+            Platí pro invoice/credit_note v CZK. Režim whole_czk_advance zahrnuje i proforma v CZK a všechny úhrady včetně karty. Zaokrouhluje
             částku po odečtení zálohy, rozdíl je součást total_with_vat, mimo základ a DPH.
             PUT bez klíče zachová uložený režim. Pole rounding je pouze vypočtený výstup.
         cash_register_id:
@@ -61803,8 +62178,8 @@ components:
         default_prices_include_vat: { type: boolean }
         default_rounding_mode:
           type: string
-          enum: [auto, none, whole_czk, whole_czk_card]
-          description: "Režim zaokrouhlení, který dostane nová faktura bez pole rounding_mode (migrace 2031)."
+          enum: [auto, none, whole_czk, whole_czk_card, whole_czk_advance]
+          description: "Režim zaokrouhlení, který dostane nová faktura, dobropis nebo zálohová faktura bez pole rounding_mode (migrace 2031). Zálohové faktury v CZK zaokrouhlí jen whole_czk_advance, u faktur a dobropisů se chová jako whole_czk_card."
         credit_note_auto_offset: { type: boolean, default: false, description: "Vydaný dobropis k nezaplacené faktuře se při vystavení hned započte s fakturou i v podvojném účetnictví (migrace 2410). V daňové evidenci se započítává vždy." }
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura s aspoň jedním kladným řádkem smí skončit zápornou částkou k úhradě (dlužíme zákazníkovi). Proforma nikdy." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
@@ -62019,9 +62394,9 @@ components:
         default_prices_include_vat: { type: boolean, description: "Default pro nové doklady (migrace 0083)" }
         default_rounding_mode:
           type: string
-          enum: [auto, none, whole_czk, whole_czk_card]
+          enum: [auto, none, whole_czk, whole_czk_card, whole_czk_advance]
           default: auto
-          description: "Režim zaokrouhlení nových faktur a dobropisů, když ho volající nepošle: API, MCP, pravidelná fakturace, faktura z objednávky; editor ho předvyplní (migrace 2031)."
+          description: "Režim zaokrouhlení nových faktur, dobropisů a zálohových faktur, když ho volající nepošle: API, MCP, pravidelná fakturace, faktura z objednávky; editor ho předvyplní (migrace 2031). Zálohové faktury v CZK zaokrouhlí jen whole_czk_advance (editor u nich volbu nenabízí), u faktur a dobropisů se chová jako whole_czk_card."
         credit_note_auto_offset: { type: boolean, default: false, description: "Vydaný dobropis k nezaplacené faktuře se při vystavení hned započte s fakturou i v podvojném účetnictví (migrace 2410). V daňové evidenci se započítává vždy." }
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura smí skončit zápornou částkou k úhradě, pokud má aspoň jeden kladný řádek." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
@@ -65467,7 +65842,7 @@ components:
         finished_at: { type: [string, "null"] }
         params:
           type: object
-          description: 'Parametry operace (účty, dimenze s režimem set/fill/clear, předkontace, členění DPH `vat_classification_code` a sazba `vat_rate_id`, volba u smazání, poznámka note_field/note_mode/note_text/include_issued, symbol vs_mode/vs_value/vs_pattern).'
+          description: 'Parametry operace (účty, dimenze s režimem set/fill/clear, předkontace, členění DPH `vat_classification_code` a sazba `vat_rate_id`, volba u smazání, poznámka note_field/note_mode/note_text/include_issued, symbol vs_mode/vs_value/vs_pattern/vs_message_mask, maska čísla ve zprávě pro značku {zprava}, např. 2026?????).'
           additionalProperties: true
         dry_run_job_id: { type: [integer, "null"] }
         rollback_of_job_id: { type: [integer, "null"] }
@@ -72707,6 +73082,7 @@ components:
           - sku
           - id
           - external_id
+          - ean
         source_key:
           anyOf:
           - type: string
@@ -72719,6 +73095,7 @@ components:
           - upsert
         mapping:
           type: object
+          description: Klíč je pole importu (např. sku, ean, vat_rate, manufacturer_name, model_code) nebo parametr karty ve tvaru attr:<attribute_id>, hodnota je název sloupce souboru.
           additionalProperties:
             type: string
         blank:
@@ -72726,6 +73103,23 @@ components:
           enum:
           - preserve
           - clear
+        create_missing_manufacturers:
+          type: boolean
+          description: Neznámého výrobce z pole manufacturer_name založit, jinak je řádek chybný.
+        create_missing_attribute_options:
+          type: boolean
+          description: Chybějící volbu výběrového parametru založit, jinak je řádek chybný.
+        variant_attributes:
+          type: array
+          description: Parametry, které tvoří osy hlavního produktu nově založeného podle model_code.
+          items:
+            type: integer
+        vat_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          description: Datum, ke kterému se páruje sazba DPH z pole vat_rate; bez něj dnešek.
         operations:
           type: object
           additionalProperties:

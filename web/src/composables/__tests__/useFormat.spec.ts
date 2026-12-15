@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { i18n } from '@/i18n'
 import { setOverdueIncludesToday } from '@/utils/invoiceOverdue'
 import { overdueDays } from '@/utils/date'
@@ -16,6 +18,8 @@ import {
   formatUtcDate,
   formatUtcDateTime,
   isOverdue,
+  typeLabel,
+  invoiceTypeLabel,
 } from '@/composables/useFormat'
 
 afterEach(() => {
@@ -23,6 +27,18 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
   i18n.global.locale.value = 'cs'
+})
+
+it('rozliší zjednodušenou fakturu a zachová typ dobropisu', () => {
+  for (const locale of ['cs', 'en'] as const) {
+    const { invoice, type } = JSON.parse(readFileSync(resolve(process.cwd(), 'src/i18n/' + locale + '.json'), 'utf8'))
+    i18n.global.mergeLocaleMessage(locale, { invoice, type })
+  }
+  expect(invoiceTypeLabel('invoice', true)).toBe('Zjednodušený daňový doklad')
+  expect(invoiceTypeLabel('invoice', false)).toBe(typeLabel('invoice'))
+  expect(invoiceTypeLabel('credit_note', true)).toBe(typeLabel('credit_note'))
+  i18n.global.locale.value = 'en'
+  expect(invoiceTypeLabel('invoice', true)).toBe('Simplified tax document')
 })
 
 describe('formatMoney', () => {

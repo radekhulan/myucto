@@ -138,6 +138,8 @@ useFillViewportHeight(listBox)
 // Tabulka deníku je `w-max` a při užším okně se posouvá vodorovně; rozbalený detail (colspan přes
 // celou tabulku) by pak byl široký jako celá tabulka a jeho pravá část (akce, částky) by zůstala
 // mimo obrazovku. Detail proto drží šířku viditelné plochy a při posunu zůstává na místě.
+// Pevná šířka je až na vnořeném divu: obal s nulovou vlastní šířkou (main.css, table-detail-row)
+// nedovolí, aby detail ovlivnil šířku tabulky nebo rozdělení sloupců.
 const listBoxWidth = ref(0)
 let listBoxObserver: ResizeObserver | null = null
 watch(listBox, el => {
@@ -150,9 +152,9 @@ watch(listBox, el => {
   listBoxObserver.observe(el)
 })
 onBeforeUnmount(() => listBoxObserver?.disconnect())
-/** Šířka obsahu detailu = viditelná plocha bez vnitřního odsazení buňky (px-3). */
+/** Šířka obsahu detailu = viditelná plocha bez vnitřního odsazení buňky (px-3), nejvýš šířka buňky. */
 const detailViewportStyle = computed(() => listBoxWidth.value > 48
-  ? { position: 'sticky', left: '0.75rem', width: `${listBoxWidth.value - 24}px`, minWidth: `${listBoxWidth.value - 24}px` } as const
+  ? { position: 'sticky', left: '0.75rem', width: `${listBoxWidth.value - 24}px`, maxWidth: '100%' } as const
   : undefined)
 const total = ref(0)
 const perPage = ref(50)
@@ -1652,7 +1654,7 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
                     e.reversed_by && !colors.hasColors.value ? 'opacity-60' : '',
                     entryIdFilter === e.id ? 'ring-2 ring-inset ring-primary-500' : '',
                     isExpanded(e.id)
-                      ? 'bg-primary-50/60 border-x-2 border-t-2 border-primary-500/60'
+                      ? 'bg-primary-50/60 list-expanded-edge border-t-2 border-primary-500/60'
                       : entryIdFilter === e.id ? 'bg-primary-50' : 'hover:bg-neutral-50',
                   ]" @click="onRowClick(e, rowIndex)">
                 <td class="px-3 py-2 text-neutral-400 whitespace-nowrap">
@@ -1768,10 +1770,12 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
               <!-- Detail (rozbalený) -->
               <tr v-if="isExpanded(e.id)" class="table-detail-row">
                 <td :colspan="visibleColCount"
-                  class="px-3 py-3 bg-primary-50/60 border-x-2 border-b-2 border-primary-500/60">
+                  class="px-3 py-3 bg-primary-50/60 list-expanded-edge border-b-2 border-primary-500/60">
+                  <div>
                   <div data-test="journal-detail-viewport" :style="detailViewportStyle" :data-document-density="detailDensity">
                   <div v-if="isDetailLoading(e.id)" class="text-center text-neutral-500 py-4 text-sm">{{ t('common.loading') }}</div>
                   <ReuseJournalDetail v-else-if="details[e.id]" :entry="details[e.id]!" />
+                  </div>
                   </div>
                 </td>
               </tr>

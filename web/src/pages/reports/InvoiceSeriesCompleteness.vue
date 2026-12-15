@@ -31,6 +31,7 @@ async function load() {
 
 function typeLabel(type: string): string {
   if (type === 'simplified') return t('reports.series_completeness.type_simplified')
+  if (type === 'payment_tax_document') return t('reports.series_completeness.type_payment_tax_document')
   return type === 'credit_note' ? t('reports.series_completeness.type_credit_note') : t('reports.series_completeness.type_invoice')
 }
 

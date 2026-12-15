@@ -59,7 +59,7 @@ final class BulkActionAction
     private const HISTORY = 10;
     private const PARAMS = [
         'from_account', 'to_account', 'side', 'mode', 'dimensions', 'scope', 'account_prefixes', 'rule_key', 'journal_fallback',
-        'note_field', 'note_mode', 'note_text', 'include_issued', 'vs_mode', 'vs_value', 'vs_pattern',
+        'note_field', 'note_mode', 'note_text', 'include_issued', 'vs_mode', 'vs_value', 'vs_pattern', 'vs_message_mask',
         'vat_classification_code', 'vat_rate_id',
     ];
 

@@ -296,12 +296,20 @@ final class J6AuthoritativeCalculator
 
             // Čerpání modulu fondů v testu krátí náklad podle pořadí činností (hrany a kruhy J6FundingResolver), proto jde
             // výpočtem resolveru i bez financování. Krácení se v testu počítá z nákladu bez čerpání známého předem.
-            $capitalReleases = [];
+            $capitalReleases = $pendingByCost = $capitalCosts = [];
             foreach ($pendingFunded as $releaseId => $pending) {
-                $cost = $working->currentSource($pending['cost']);
+                $cost = $capitalCosts[$pending['cost']] ??= $working->currentSource($pending['cost']);
                 if ($cost === null || $cost['kind'] !== 'expense') continue;
                 $capitalReleases[$releaseId] = ['cost' => $pending['cost'], 'amount' => $pending['amount'],
                     'base' => $cost['amount_cents'] - (int) ($cost['fund_exempt_cents'] ?? 0)];
+                $pendingByCost[$pending['cost']] = ($pendingByCost[$pending['cost']] ?? 0) + $pending['amount'];
+            }
+            // Čerpání nad náklad odmítne výpočet hned, nezávisle na výsledku testu: v kruhové závislosti by jinak podle
+            // předpokladu dalo samostatné posouzení místo téže chyby jako mimo kruh (exemptFundedCost po testu).
+            foreach ($pendingByCost as $costId => $funded) {
+                if ($funded === 0) continue;
+                $cost = $capitalCosts[$costId];
+                self::exemptFundedCost($cost, (int) ($cost['fund_exempt_cents'] ?? 0) + $funded);
             }
             if ($hasFunding || $pendingFunded !== []) {
                 $fundingDecisionPage = [];

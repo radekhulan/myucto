@@ -43,6 +43,10 @@ vi.mock('vue-i18n', async importOriginal => ({
 import InvoiceList from '../InvoiceList.vue'
 
 type State = {
+  typeFilter: string
+  listParams: () => { type?: string }
+  rowNumber: (inv: Record<string, unknown>) => string
+  rowStatus: (inv: Record<string, unknown>) => string
   rowMenuActions: (inv: Record<string, unknown>) => RowAction[]
   rowMarkPaid: (inv: Record<string, unknown>) => Promise<void>
   rowSend: (inv: Record<string, unknown>) => Promise<void>
@@ -65,6 +69,17 @@ describe('InvoiceList — nabídka „…" na kartě', () => {
     mocks.markPaid.mockClear()
     mocks.send.mockClear()
     mocks.canWrite.mockImplementation(() => true)
+  })
+
+  it('storno bez čísla není koncept ani příchozí platba', async () => {
+    const { wrapper, vm } = await open()
+    const cancelled = { ...issued, varsymbol: null, invoice_type: 'cancellation', status: 'paid' }
+    expect(vm.rowNumber(cancelled)).toBe('invoice.cancellation_id')
+    expect(vm.rowStatus(cancelled)).toBe('cancelled')
+    expect(vm.rowNumber({ ...issued, varsymbol: null, status: 'draft' })).toBe('invoice.draft_id_short')
+    vm.typeFilter = 'tax_document'
+    expect(vm.listParams().type).toBe('tax_document')
+    wrapper.unmount()
   })
 
   it('u odeslané faktury nabídne PDF, odeslání i označení úhrady', async () => {
