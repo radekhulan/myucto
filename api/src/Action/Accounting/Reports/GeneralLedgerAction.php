@@ -64,6 +64,7 @@ final class GeneralLedgerAction
                 ? $this->ledger->buildAllPeriods($supplierId, $params['from'], $params['to'], $params['analytics'], $params['filters'], $params['after_closing'])
                 : $this->ledger->build($supplierId, $params['period_id'], $params['from'], $params['to'], $params['analytics'], $params['filters'], $params['after_closing']);
             $data = GeneralLedgerDetailService::selectAccounts($data, $params['account_from'], $params['account_to']);
+            if ($params['hide_zero']) $data = GeneralLedgerDetailService::hideZeroAccounts($data);
         } catch (ReportException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
@@ -121,6 +122,7 @@ final class GeneralLedgerAction
                     : $this->ledger->build($supplierId, $params['period_id'], $params['from'], $params['to'], $params['analytics'], $params['filters'], $params['after_closing'], $forDetail);
                 $periodLabel = $params['all_periods'] ? 'vse' : (string) ($data['period']['fiscal_year'] ?? '');
                 $data = GeneralLedgerDetailService::selectAccounts($data, $params['account_from'], $params['account_to']);
+                if ($params['hide_zero']) $data = GeneralLedgerDetailService::hideZeroAccounts($data);
                 if ($includeDocuments === '1') {
                     $this->details->checkExportSize($data);
                     $supplier = $this->details->supplierIdentity($supplierId);
@@ -189,7 +191,7 @@ final class GeneralLedgerAction
     }
 
     /**
-     * @return array{period_id:?int, all_periods:bool, from:?string, to:?string, analytics:bool, after_closing:bool, filters:array{vendor?:string, client?:string, item?:string}, account_from:string, account_to:string}|null
+     * @return array{period_id:?int, all_periods:bool, from:?string, to:?string, analytics:bool, after_closing:bool, hide_zero:bool, filters:array{vendor?:string, client?:string, item?:string}, account_from:string, account_to:string}|null
      */
     private function validateParams(Request $request, Response $response, int $supplierId, ?Response &$err): ?array
     {
@@ -276,6 +278,8 @@ final class GeneralLedgerAction
             // Výchozí je stav PŘED uzavřením knih — po uzavření jsou rozvahové účty
             // vynulované a účetní by k rozvahovému dni neviděla žádné zůstatky.
             'after_closing' => (string) ($q['after_closing'] ?? '') === '1',
+            // Skrýt účty s nulovým obratem i zůstatkem (pohyby se v období vyrušily).
+            'hide_zero' => (string) ($q['hide_zero'] ?? '') === '1',
             'filters'   => $filters,
             // Rozsah účtů (prefixový včetně krajů, AccountCodeRange) filtruje knihu i export.
             'account_from' => $accounts->from,

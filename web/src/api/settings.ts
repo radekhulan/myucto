@@ -388,6 +388,8 @@ export interface Supplier {
   receipt_payable_account_code?: string | null
   /** Účet závazku pro dodavatele z jiné země než firma (migrace 2353); null = předkontace. */
   foreign_payable_account_code?: string | null
+  /** Datum zápisu přijatého dokladu (migrace 2459): DUZP/vystavení, nebo datum přijetí. */
+  purchase_entry_date_basis?: 'tax_date' | 'received'
   // Tax settings pro EPO výkazy DPH/KH (migrace 0038, fáze 6)
   taxpayer_type?: 'fo' | 'po' | null
   vat_period?: 'monthly' | 'quarterly' | null

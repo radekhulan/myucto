@@ -37,6 +37,7 @@ use MyInvoice\Service\Accounting\JournalHistoryService;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\JournalLinkService;
 use MyInvoice\Service\Accounting\JournalRelatedAccess;
+use MyInvoice\Service\Accounting\DocumentEntryDate;
 use MyInvoice\Service\Accounting\InvoicePostingProposal;
 use MyInvoice\Service\Accounting\InternalDocumentException;
 use MyInvoice\Service\Accounting\InternalDocumentService;
@@ -861,13 +862,13 @@ final class JournalAction
             $entryForm = $this->entryForms->formAt($supplierId, $entryDate);
             $previewLines = $lines;
             $sourceLinesRequired = false;
-            if ($entryForm->isSingle()) {
-                try {
-                    $previewLines = $this->proposal->prepared($supplierId, $sourceType, $docId, $lines, $entryDate, $sourceLinesRequired);
-                } catch (PostingException $e) {
-                    if (!in_array($e->errorCode, [PostingService::AUTOMATIC_PAIRING_FAILED, 'unknown_account', 'account_inactive'], true)) {
-                        throw $e;
-                    }
+            // Náhled ukazuje kódy tak, jak je zápis uloží, v OBOU formách: přesměr syntetiky
+            // s jedinou analytikou i účtotvorná dimenze platí i pro složenou formu.
+            try {
+                $previewLines = $this->proposal->prepared($supplierId, $sourceType, $docId, $lines, $entryDate, $sourceLinesRequired);
+            } catch (PostingException $e) {
+                if (!in_array($e->errorCode, [PostingService::AUTOMATIC_PAIRING_FAILED, 'unknown_account', 'account_inactive'], true)) {
+                    throw $e;
                 }
             }
         } catch (\Throwable $e) {
@@ -883,6 +884,16 @@ final class JournalAction
             'lines'         => $this->describeLines($supplierId, $previewLines),
             ...($sourceLinesRequired ? ['editable_lines' => $this->describeLines($supplierId, $lines)] : []),
             'balanced'      => self::linesBalanced($previewLines),
+            // Pojistka: řádek na syntetice, která má analytiky (zápis ji nepřesměruje).
+            'synthetic_with_analytics' => $this->posting->syntheticsWithAnalytics(
+                $supplierId,
+                array_map(static fn (array $l): string => (string) $l['account_code'], $previewLines),
+                $entryDate,
+            ),
+            // Datum zápisu podle data přijetí v jiném měsíci než DPH: jen upozornění.
+            'vat_period_mismatch' => $sourceType === 'purchase_invoice'
+                ? (new DocumentEntryDate($this->db))->previewVatMismatch($supplierId, $docId, $entryDate)
+                : null,
             'ai_override'   => $aiOverride,
             // Účtotvorná dimenze: kam zaúčtování přesune výsledkové syntetiky (návrh je nese dál).
             'dimension_routing' => $this->dimensionRouting($supplierId, $sourceType, $docId, $lines, $entryDate),

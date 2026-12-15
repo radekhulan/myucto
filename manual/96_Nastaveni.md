@@ -460,6 +460,11 @@ vůbec nezobrazí) jsou dva přepínače. Nová právnická osoba je má od zalo
 | **Automaticky účtovat vydané faktury** | Po vystavení faktury ji aplikace rovnou zaúčtuje do deníku, stejným mechanismem jako ruční tlačítko Zaúčtovat ([Faktura PDF](16_Faktura_PDF.md#16103-zauctovani-do-deniku)). |
 | **Automaticky účtovat přijaté faktury** | Po přechodu přijaté faktury na stav Přijatá ji aplikace rovnou zaúčtuje ([§ 23.11.18](23_Prijate_faktury.md#231118-zauctovani-do-deniku-a-tlacitko-zauctovat)). Na další přechody stavu (uhrazená, stornovaná…) auto-post nereaguje. |
 
+Přepínače jsou totéž nastavení jako řádky **Vystavené faktury** a **Přijaté faktury** v boxu **Automatika účtování**
+([§ 96.16.8](#96168-automaticke-uctovani-podrobnosti)): zaškrtnutý přepínač nastaví řádek na **automaticky**, odškrtnutý
+na **návrh** (řádek nastavený na **vypnuto** odškrtnutí ponechá). Změna řádku nebo presetu v boxu se naopak promítne
+do přepínače, který tak vždy ukazuje, zda se faktury opravdu účtují samy.
+
 Pod přepínači je pole **Účet závazku pro účtenky / paragony**. Zadáte-li závazkový účet třídy 3 z účtové osnovy
 firmy (typicky **325** Ostatní závazky), zaúčtují se přijaté doklady druhu **Účtenka / paragon** na tento účet místo
 závazku z předkontace (321). Ručně zvolená předkontace s jiným závazkem má přednost. Prázdné pole znamená závazek
@@ -471,6 +476,12 @@ firmy, na tento účet. Přednost má účet závazku na kartě dodavatele, prot
 a ručně zvolená předkontace (viz [§ 23.11.6](23_Prijate_faktury.md#23116-polozky-a-druh-vydaje)).
 Syntetický účet s více analytikami zadat nejde, vyberte analytiku. Prázdné pole znamená závazek
 z předkontace.
+
+Pole **Datum zápisu přijatého dokladu** určuje, ke kterému dni návrh zaúčtování a automatické zaúčtování
+zapíše přijatý doklad. Výchozí **DUZP, jinak datum vystavení** je dosavadní chování. Volba **Datum přijetí**
+zapisuje ke dni přijetí dokladu. Období DPH se tím nemění: odpočet patří dál do období podle DUZP a data
+přijetí jako v evidenci DPH. Když zápis podle data přijetí padne do jiného měsíce než DPH, náhled zaúčtování
+na to upozorní. Datum zápisu jde v náhledu před zaúčtováním vždy ručně změnit.
 
 Úhrady přijatých dokladů z pokladny, banky, platby kartou i zápočty vždy vyrovnávají účet, na kterém závazek dokladu
 skutečně vznikl. Účtenka zaúčtovaná na 325 se tedy uhradí 325/211 nebo 325/221 a saldo zůstane na jednom účtu.

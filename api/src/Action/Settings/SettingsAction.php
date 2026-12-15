@@ -159,6 +159,8 @@ final class SettingsAction
         private readonly \MyInvoice\Service\Tenant\SupplierAccessResolver $supplierAccess,
         private readonly \MyInvoice\Service\System\CompanyPurgeService $companyPurge,
         private readonly \Psr\Log\LoggerInterface $diagnostics,
+        // Zaškrtávátka auto_post_* ovládají úroveň document.* v Automatice účtování.
+        private readonly \MyInvoice\Service\Accounting\AutoPostingPolicyService $autoPostingPolicy,
     ) {}
 
     /**
@@ -803,6 +805,8 @@ final class SettingsAction
             'receipt_payable_account_code',
             // Účet závazku pro zahraniční dodavatele (migrace 2353), viz PartnerSettlementAccount.
             'foreign_payable_account_code',
+            // Datum zápisu přijatého dokladu (migrace 2459), viz DocumentEntryDate.
+            'purchase_entry_date_basis',
             // F7 — AI provider selection (NON-secret; secrety `*_enc` jdou VÝHRADNĚ přes
             // AiProviderCredentialsAction, NIKDY tady — mustFix #11).
             'ai_provider', 'ai_data_region', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'client_ai_extraction_monthly_limit',
@@ -842,6 +846,12 @@ final class SettingsAction
                 "purchase_import_received_at musí být 'issue_date' nebo 'import_date'.",
                 400,
             );
+        }
+
+        if (array_key_exists('purchase_entry_date_basis', $body)
+            && !in_array($body['purchase_entry_date_basis'], \MyInvoice\Service\Accounting\DocumentEntryDate::BASES, true)
+        ) {
+            return Json::error($response, 'validation_failed', "purchase_entry_date_basis musí být 'tax_date' nebo 'received'.", 400);
         }
 
         // F7 — ENUM validace AI provider selection (§3.8).
@@ -1385,6 +1395,19 @@ final class SettingsAction
                     );
                 }
             }
+            foreach ([
+                'auto_post_invoices' => \MyInvoice\Service\Accounting\OperationType::DOCUMENT_INVOICE,
+                'auto_post_purchases' => \MyInvoice\Service\Accounting\OperationType::DOCUMENT_PURCHASE,
+            ] as $flag => $operation) {
+                if (array_key_exists($flag, $body)) {
+                    $this->autoPostingPolicy->setDocumentAutoPost(
+                        $id,
+                        $operation,
+                        (bool) $body[$flag],
+                        (int) (((array) $request->getAttribute(AuthMiddleware::ATTR_USER, []))['id'] ?? 0) ?: null,
+                    );
+                }
+            }
             if ($settlesEmployerIdentifiers) {
                 $settled = $this->employerIdentifiers->settle(
                     $id,
@@ -1726,8 +1749,9 @@ final class SettingsAction
         // jiný stav, než podle kterého se doopravdy počítá.
         $row['stock_in_transit_from']    = (string) ($row['stock_in_transit_from'] ?? 'sent');
         // Auto-post hook (A2, migrace 1035) — opt-in auto-zaúčtování; FE gatuje na double_entry.
-        $row['auto_post_invoices']       = (bool) ($row['auto_post_invoices'] ?? false);
-        $row['auto_post_purchases']      = (bool) ($row['auto_post_purchases'] ?? false);
+        // Efektivní stav: úroveň document.* v Automatice účtování, podle které se opravdu účtuje.
+        $row['auto_post_invoices']       = $this->autoPostingPolicy->documentAutoPostEnabled($id, \MyInvoice\Service\Accounting\OperationType::DOCUMENT_INVOICE);
+        $row['auto_post_purchases']      = $this->autoPostingPolicy->documentAutoPostEnabled($id, \MyInvoice\Service\Accounting\OperationType::DOCUMENT_PURCHASE);
         $row['auto_match_other_items']   = (bool) ($row['auto_match_other_items'] ?? false);
         // Datum přijetí u importu (migrace 1848). Chybějící hodnota = nedoběhlá migrace;
         // fallback drží VÝCHOZÍ režim a hlavně nenechá FE select bez vybrané položky.

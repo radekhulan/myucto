@@ -293,6 +293,27 @@ final class CreditCardPurchaseModeTest extends BankPostingTestCase
         }
     }
 
+    /** Náhled ukazuje protiúčet, jak ho zápis uloží: syntetika s jedinou analytikou → analytika. */
+    public function testOpeningPreviewShowsSingleAnalyticContraAsPosted(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("DELETE c FROM chart_of_accounts c JOIN chart_of_accounts p ON p.id = c.parent_id WHERE c.supplier_id = ? AND p.account_code = '379'")
+            ->execute([$this->supplierId]);
+        $pdo->prepare(
+            "INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, parent_id, tax_deductibility, is_active)
+             SELECT supplier_id, '379.001', 'Synthetic only analytic', account_type, normal_side, id, 'deductible', 1
+               FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '379'"
+        )->execute([$this->supplierId]);
+        $this->ccStatement(-1000.00);
+
+        $preview = $this->cc->openingPreview($this->supplierId, $this->ccId);
+        self::assertSame('379.001', $preview['contra_account_code']);
+
+        $res = $this->cc->postOpening($this->supplierId, $this->ccId, null, null, $this->userId);
+        self::assertSame('379.001', $res['contra_account_code']);
+        self::assertArrayHasKey('379.001', $this->linesByAccountCode($res['entry_id']));
+    }
+
     /** Dluh převzatý jinou cestou (ruční zápis na 231.x) se neúčtuje podruhé - jen rozdíl. */
     public function testOpeningCountsOnlyWhatIsNotInLedgerYet(): void
     {

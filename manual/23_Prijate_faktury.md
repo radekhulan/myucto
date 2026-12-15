@@ -1404,6 +1404,12 @@ kvůli které by se doklad neuložil nebo nezaúčtoval (zamčené období, poda
 rovnou v boxu. U zaúčtovaného dokladu náhled jen odkáže na zápis v deníku, změnu kontace pak udělejte
 přes **Přeúčtovat** (viz [§ 23.11.19](#231119-nakladove-pravidlo-a-preuctovani)).
 
+Náhled zápisu i potvrzovací dialog **Zaúčtovat** ukazují účty už po přesměrování syntetiky
+s jedinou analytikou (například **325** na **325.000**) v jednoduché i složené formě zápisu.
+Míří-li řádek na syntetický účet, pod kterým má účtová osnova víc analytik, náhled zobrazí
+varování s odkazem **Otevřít Předkontace**. Zápis by jinak zůstal na syntetice a v přehledech
+po analytikách by chyběl. Upravte kontaci v dialogu, nebo předkontaci, ať míří na analytiku.
+
 **Uložit a zaúčtovat.** Tlačítko je ve výchozím stavu vypnuté. Zapíná ho volba instalace
 `accounting.save_and_post` v `cfg.php` (proměnná prostředí `MYINVOICE_ACCOUNTING_SAVE_AND_POST=1`).
 Při zapnuté volbě je vedle tlačítka Uložit v editoru, jen v podvojném účetnictví a jen s právem zaúčtovat. Uloží doklad,

@@ -189,6 +189,44 @@ final class PayrollDeclarationTest extends TestCase
     }
 
     /**
+     * Náhled mezd ukazoval syntetiku z kontace (521), zaúčtování ji ale přesměruje na
+     * jedinou analytiku (521.001). Náhled musí ukázat účty, jak se zapíšou.
+     */
+    public function testPreviewShowsSingleAnalyticAsPosted(): void
+    {
+        $employeeId = $this->employee(creditClaimed: true, declarationSigned: true);
+        // Bez dotazu na náhled předem: mapa analytik se v rámci požadavku drží v cache.
+        $synthetic = '521';
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "DELETE c FROM chart_of_accounts c JOIN chart_of_accounts p ON p.id = c.parent_id
+              WHERE c.supplier_id = ? AND p.account_code = ?"
+        )->execute([$this->supplierId, $synthetic]);
+        $pdo->prepare(
+            "INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, parent_id, tax_deductibility, is_active)
+             SELECT supplier_id, ?, 'Synthetic only analytic', account_type, normal_side, id, 'deductible', 1
+               FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?"
+        )->execute([$synthetic . '.001', $this->supplierId, $synthetic]);
+
+        $preview = $this->payroll->preview(
+            self::YEAR, self::MONTH, self::GROSS, 'employee',
+            supplierId: $this->supplierId, employeeId: $employeeId,
+        );
+        $codes = array_values(array_unique(array_column($preview['lines'], 'account_code')));
+        self::assertContains($synthetic . '.001', $codes);
+        self::assertNotContains($synthetic, $codes);
+
+        $posted = $this->payroll->post(
+            $this->supplierId, self::YEAR, self::MONTH, self::GROSS, 'employee',
+            ['user_id' => $this->userId], $employeeId, true,
+        );
+        $postedCodes = array_keys($this->accountSums((int) $posted['journal_entry_id']));
+        sort($codes);
+        sort($postedCodes);
+        self::assertSame(array_map('strval', $postedCodes), array_map('strval', $codes));
+    }
+
+    /**
      * REGRESE: `tax_declaration_signed` musí z repository chodit jako BOOLEAN.
      * TINYINT bez castu leze z PDO jako `1`, přes JSON dorazí jako číslo a checkbox
      * ve frontendu (`v-model` porovnává s `true`) ho vykreslil jako NEzaškrtnutý —

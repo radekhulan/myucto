@@ -207,6 +207,8 @@ final class CashJournalService
                 'purchase_invoice_id' => $r['purchase_invoice_id'] !== null ? (int) $r['purchase_invoice_id'] : null,
                 'date'                => (string) $r['movement_date'],
                 'doc_no'              => (string) $r['doc_no'],
+                // Číslo dokladu dodavatele (přijatá faktura); `doc_no` nese naše interní číslo.
+                'vendor_doc_no'       => (string) ($r['vendor_doc_no'] ?? ''),
                 'partner'             => (string) $r['partner'],
                 'description'         => (string) $r['description'],
                 'direction'           => (string) $r['direction'],

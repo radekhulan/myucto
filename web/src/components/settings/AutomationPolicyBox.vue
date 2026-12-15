@@ -15,6 +15,7 @@ const { t } = useI18n()
 const props = defineProps<{
   saveAdditional?: () => Promise<void>
 }>()
+const emit = defineEmits<{ saved: [policy: AutoPostingPolicy] }>()
 
 const loading = ref(true)
 const saving = ref(false)
@@ -92,6 +93,7 @@ async function save() {
     initialPreset.value = policy.value.automation_level
     changedRows.clear()
     saved.value = true
+    emit('saved', policy.value)
   } catch (e) {
     error.value = apiErrorMessage(e, t('settings.automation.save_error'))
   } finally {

@@ -169,7 +169,11 @@ onMounted(load)
             </thead>
             <tbody class="divide-y divide-neutral-100">
               <tr v-for="r in report.receivables" :key="r.id">
-                <td class="px-2 py-1.5 font-mono whitespace-nowrap">{{ r.doc_no }}</td>
+                <td class="px-2 py-1.5 font-mono whitespace-nowrap">
+                  {{ r.doc_no }}
+                  <span v-if="r.vendor_doc_no && r.vendor_doc_no !== r.doc_no" class="block text-xs text-neutral-500"
+                    :title="t('accounting.transition.col.vendor_doc')">{{ r.vendor_doc_no }}</span>
+                </td>
                 <td class="px-2 py-1.5">{{ r.partner }}</td>
                 <td class="px-2 py-1.5 font-mono whitespace-nowrap">{{ fmtDate(r.issue_date) }}</td>
                 <td class="px-2 py-1.5 font-mono whitespace-nowrap">{{ fmtDate(r.due_date) }}</td>
@@ -202,7 +206,11 @@ onMounted(load)
             </thead>
             <tbody class="divide-y divide-neutral-100">
               <tr v-for="r in report.payables" :key="r.id">
-                <td class="px-2 py-1.5 font-mono whitespace-nowrap">{{ r.doc_no }}</td>
+                <td class="px-2 py-1.5 font-mono whitespace-nowrap">
+                  {{ r.doc_no }}
+                  <span v-if="r.vendor_doc_no && r.vendor_doc_no !== r.doc_no" class="block text-xs text-neutral-500"
+                    :title="t('accounting.transition.col.vendor_doc')">{{ r.vendor_doc_no }}</span>
+                </td>
                 <td class="px-2 py-1.5">{{ r.partner }}</td>
                 <td class="px-2 py-1.5 font-mono whitespace-nowrap">{{ fmtDate(r.issue_date) }}</td>
                 <td class="px-2 py-1.5 font-mono whitespace-nowrap">{{ fmtDate(r.due_date) }}</td>

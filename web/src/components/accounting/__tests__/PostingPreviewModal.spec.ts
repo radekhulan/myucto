@@ -6,7 +6,7 @@ import type { PostingPreview } from '@/api/accounting'
 const api = vi.hoisted(() => ({ postingPreview: vi.fn(), postPurchase: vi.fn(), postInvoice: vi.fn(), listAccounts: vi.fn() }))
 vi.mock('@/api/accounting', () => ({ accountingApi: api, postingErrorMessage: () => 'error' }))
 vi.mock('@/api/expenseRules', () => ({ expenseRulesApi: {} }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: String }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatDate: String }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
 
@@ -137,5 +137,39 @@ it('zobrazí výsledné dvojice a při editaci odešle nerozdělené řádky pro
       { account_code: '321', side: 'credit', amount: 200, line_text: undefined, pair_no: undefined, cost_center: undefined, is_red_storno: undefined },
     ],
   })
+  wrapper.unmount()
+})
+
+it('varuje před zápisem na syntetiku s analytikami a odkáže na Předkontace', async () => {
+  const wrapper = open('purchase-invoices', () => ({ lines: pairedLines, synthetic_with_analytics: ['518'] }))
+  await flushPromises()
+  const warning = wrapper.get('[data-test="posting-preview-synthetic-analytics"]')
+  expect(warning.text()).toContain('accounting.posting_preview.synthetic_with_analytics')
+  expect(warning.text()).toContain('accounting.posting_preview.open_posting_rules')
+  wrapper.unmount()
+})
+
+it('bez syntetik s analytikami varování neukáže', async () => {
+  const wrapper = open('purchase-invoices', () => ({ lines: pairedLines, synthetic_with_analytics: [] }))
+  await flushPromises()
+  expect(wrapper.find('[data-test="posting-preview-synthetic-analytics"]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('upozorní, že zápis ke dni přijetí padne do jiného měsíce než DPH', async () => {
+  const wrapper = open('purchase-invoices', () => ({
+    lines: pairedLines,
+    vat_period_mismatch: { entry_date: '2026-04-03', vat_date: '2026-03-28' },
+  }))
+  await flushPromises()
+  const warning = wrapper.get('[data-test="posting-preview-vat-period-mismatch"]')
+  expect(warning.text()).toContain('accounting.posting_preview.vat_period_mismatch')
+  wrapper.unmount()
+})
+
+it('bez rozdílu měsíce zápisu a DPH upozornění neukáže', async () => {
+  const wrapper = open('purchase-invoices', () => ({ lines: pairedLines, vat_period_mismatch: null }))
+  await flushPromises()
+  expect(wrapper.find('[data-test="posting-preview-vat-period-mismatch"]').exists()).toBe(false)
   wrapper.unmount()
 })

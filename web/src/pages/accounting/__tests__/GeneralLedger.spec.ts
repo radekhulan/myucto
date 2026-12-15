@@ -727,4 +727,40 @@ describe('GeneralLedger period navigation', () => {
     expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ analytics: '0' }) })
     wrapper.unmount()
   })
+  it('volba Skrýt účty s nulovým obratem i zůstatkem jde do knihy, adresy i exportu', async () => {
+    m.exportReport.mockResolvedValue({ data: new Blob(['test']) })
+    URL.createObjectURL = vi.fn(() => 'blob:test')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const wrapper = mount(GeneralLedger, {
+      global: { stubs: {
+        ActivationBanner: true, SavedFiltersMenu: true, ColumnPicker: true,
+        DensityToggle: true, EmptyState: true,
+      } },
+    })
+    await flushPromises()
+    await wrapper.get('[data-test="general-ledger-hide-zero"] input').setValue(true)
+    await flushPromises()
+    expect(m.getGeneralLedger).toHaveBeenLastCalledWith(expect.objectContaining({ hide_zero: 1 }))
+    expect(m.replace).toHaveBeenLastCalledWith({ query: expect.objectContaining({ hide_zero: '1' }) })
+    await wrapper.findAll('button').find(b => b.text() === 'accounting.general_ledger.export_open')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'accounting.general_ledger.export_submit')!.trigger('click')
+    await flushPromises()
+    expect(m.exportReport.mock.calls.at(-1)![1]).toEqual(expect.objectContaining({ hide_zero: 1 }))
+    wrapper.unmount()
+    vi.restoreAllMocks()
+  })
+
+  it('obnoví volbu Skrýt účty s nulovým obratem z adresy', async () => {
+    routeQuery.hide_zero = '1'
+    const wrapper = mount(GeneralLedger, {
+      global: { stubs: {
+        ActivationBanner: true, SavedFiltersMenu: true, ColumnPicker: true,
+        DensityToggle: true, EmptyState: true,
+      } },
+    })
+    await flushPromises()
+    expect(m.getGeneralLedger).toHaveBeenCalledWith(expect.objectContaining({ hide_zero: 1 }))
+    wrapper.unmount()
+  })
 })

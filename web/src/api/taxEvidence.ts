@@ -22,7 +22,10 @@ export interface CashJournalRow {
   invoice_id: number | null
   purchase_invoice_id: number | null
   date: string
+  /** Naše číslo dokladu (u přijaté faktury interní číslo, ne číslo dodavatele). */
   doc_no: string
+  /** Číslo dokladu dodavatele (přijatá faktura), jinak prázdné. */
+  vendor_doc_no?: string
   partner: string
   description: string
   direction: string
@@ -310,6 +313,8 @@ export type TransitionDirection = 'tax_to_accounting' | 'accounting_to_tax'
 export interface TransitionDocRow {
   id: number
   doc_no: string
+  /** Číslo dodavatele u přijatého dokladu; `doc_no` je naše interní číslo. */
+  vendor_doc_no?: string
   partner: string
   currency: string
   amount: number

@@ -5219,6 +5219,43 @@ final class PostingService
     }
 
     /**
+     * Syntetiky z náhledu zápisu, pod kterými má osnova víc běžných analytik — pro
+     * VAROVÁNÍ v náhledu. Syntetiku s jedinou analytikou zápis přesměruje sám
+     * ({@see singleAnalyticMap()}), u více analytik ale zůstane na syntetice a účetní
+     * ji pak v přehledech po analytikách nenajde. Typicky předkontace míří na syntetiku,
+     * kterou firma mezitím rozdělila; opravuje se v Předkontacích. Běžná analytika je
+     * tatáž jako u přesměru: tečkovaná, daňově uznatelná a ne účelová (321D, 518.990
+     * ani analytiky karet varování nespouštějí).
+     *
+     * @param list<string> $codes kódy účtů z náhledu (po přesměrování)
+     * @return list<string> syntetiky s analytikami, seřazené
+     */
+    public function syntheticsWithAnalytics(int $supplierId, array $codes, string $date): array
+    {
+        $codes = array_values(array_unique(array_filter($codes, static fn (string $c): bool => preg_match('/^[0-9]{3}$/', $c) === 1)));
+        if ($codes === []) {
+            return [];
+        }
+        $defs = \MyInvoice\Repository\AccountDefinitionRepository::relation($date, $supplierId);
+        $ph = implode(',', array_fill(0, count($codes), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT p.account_code
+               FROM {$defs} p
+               JOIN {$defs} c ON c.supplier_id = p.supplier_id AND c.parent_id = p.id AND c.is_active = 1
+              WHERE p.supplier_id = ? AND p.account_code IN ({$ph})
+                AND c.tax_deductibility = 'deductible'
+                AND c.account_code REGEXP '^[0-9]{3}[.][0-9]{1,6}$'
+                AND NOT " . self::dedicatedAnalyticSql('c', 'p') . "
+              GROUP BY p.id, p.account_code
+             HAVING COUNT(*) >= 2
+              ORDER BY p.account_code"
+        );
+        $stmt->execute([$supplierId, ...$codes]);
+
+        return array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
      * Náhled účtotvorné dimenze pro návrh kontace: které výsledkové řádky zaúčtování
      * přesune ze syntetiky na analytiky a s jakými částkami. Počítá se TOUŽ cestou jako
      * {@see postDocument()} (překlad účtů, razítko dimenzí, mapa), nic se nezapisuje.

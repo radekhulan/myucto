@@ -33,6 +33,26 @@ final class GeneralLedgerDetailTest extends TestCase
         self::assertCount(6, GeneralLedgerDetailService::selectAccounts($this->data())['accounts']);
     }
 
+    public function testHideZeroDropsAccountsWhoseMovementsCancelledOut(): void
+    {
+        $row = static fn (string $code, float $psMd, float $psD, float $tMd, float $tD, float $ksMd, float $ksD): array => [
+            'account_id' => crc32($code), 'account_code' => $code, 'opening_md' => $psMd, 'opening_d' => $psD,
+            'turnover_md' => $tMd, 'turnover_d' => $tD, 'closing_md' => $ksMd, 'closing_d' => $ksD,
+        ];
+        $data = ['analytics' => false, 'accounts' => [
+            $row('321', 0, 0, 1210, 1210, 0, 0),      // zápis a storno opačnou stranou
+            $row('501', 0, 0, 1000, 0, 1000, 0),
+            $row('211', 500, 0, 0, 500, 0, 0),        // vybraná pokladna, PS nenulový
+        ], 'totals' => ['opening_md' => 500, 'opening_d' => 0, 'turnover_md' => 2210, 'turnover_d' => 1710, 'closing_md' => 1000, 'closing_d' => 0]];
+
+        $out = GeneralLedgerDetailService::hideZeroAccounts($data);
+
+        self::assertSame(['501', '211'], array_column($out['accounts'], 'account_code'));
+        self::assertSame(1000.0, (float) $out['totals']['turnover_md']);
+        self::assertSame(500.0, (float) $out['totals']['turnover_d']);
+        self::assertTrue($out['hide_zero']);
+    }
+
     public function testInvalidRangeIsValidationError(): void
     {
         $this->expectException(ReportException::class);

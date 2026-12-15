@@ -166,6 +166,11 @@ majetku, mezd, uzávěrky nebo ručního zápisu. Hlavní kniha mezi těmito zdr
   pohled jej vynechává, aby zůstatky k poslednímu dni uzavřeného roku nebyly
   závěrkovým zápisem vynulované. Otevírací zápis a skladové uzávěrkové pohyby
   zůstávají součástí účetních hodnot.
+- **Skrýt účty s nulovým obratem i zůstatkem** vynechá účty, jejichž počáteční
+  i konečný zůstatek je nulový a obraty MD a D se rovnají, typicky účet, na kterém
+  je jen zápis a jeho storno. Řádek **Součty** sečte jen zobrazené účty a volba
+  platí i pro export do PDF a XLSX. Vynechání stornovaných zápisů v rozpisu
+  dokladů je samostatná volba exportu.
 - **Dodavatel**, **Odběratel** a **Položka faktury** filtrují zápisy podle
   protistrany nebo položky zdrojové přijaté či vydané faktury. Filtr se
   uplatní na počáteční stav, obraty i měsíční rozpad vybraného výřezu.

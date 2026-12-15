@@ -244,6 +244,80 @@ final class PostingPreviewTest extends TestCase
         self::assertSame($realLines, $previewLines);
     }
 
+    /**
+     * Složená forma: syntetika s jedinou analytikou se při zápisu přesměruje na analytiku.
+     * Náhled ukazoval syrový kód z pravidla („321"), deník pak dostal „321.001".
+     */
+    public function testCompositePreviewShowsSingleAnalyticAsPosted(): void
+    {
+        $id = $this->purchase(12_100.0);
+        $raw = array_column($this->posting->buildFromPurchaseInvoice($this->supplierId, $id), 'account_code');
+        $synthetic = null;
+        foreach ($raw as $code) {
+            if (preg_match('/^3\d\d$/', (string) $code) === 1 && !in_array($code, ['343', '345'], true)) {
+                $synthetic = (string) $code;
+                break;
+            }
+        }
+        self::assertNotNull($synthetic, 'Návrh přijaté faktury má syntetický účet závazku.');
+        $this->db->pdo()->prepare(
+            "INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, parent_id, tax_deductibility, is_active)
+             SELECT supplier_id, ?, 'Synthetic only analytic', account_type, normal_side, id, 'deductible', 1
+               FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?"
+        )->execute([$synthetic . '.001', $this->supplierId, $synthetic]);
+        $this->db->pdo()->prepare(
+            "DELETE c FROM chart_of_accounts c JOIN chart_of_accounts p ON p.id = c.parent_id
+              WHERE c.supplier_id = ? AND p.account_code = ? AND c.account_code <> ?"
+        )->execute([$this->supplierId, $synthetic, $synthetic . '.001']);
+
+        $data = $this->preview($id);
+        self::assertSame('composite', $data['entry_form']);
+        $codes = array_column($data['lines'], 'account_code');
+        self::assertContains($synthetic . '.001', $codes, 'Náhled ukazuje analytiku, na kterou zápis opravdu půjde.');
+        self::assertNotContains($synthetic, $codes);
+
+        $res = $this->action->postPurchase($this->request("POST", "/api/accounting/journal/post-purchase/" . $id)->withParsedBody([]), new Psr7Response(), ["id" => (string) $id]);
+        self::assertLessThan(300, $res->getStatusCode(), (string) $res->getBody());
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT c.account_code FROM journal_entry_lines l
+               JOIN journal_entries e ON e.id = l.entry_id
+               JOIN chart_of_accounts c ON c.id = l.account_id
+              WHERE e.supplier_id = ? AND e.source_type = "purchase_invoice" AND e.source_id = ?'
+        );
+        $stmt->execute([$this->supplierId, $id]);
+        $posted = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+        sort($posted);
+        sort($codes);
+        self::assertSame($posted, $codes, 'Náhled a deník mají tytéž účty.');
+    }
+
+    /** Pojistka: zápis na syntetiku, pod kterou má osnova víc analytik, náhled ohlásí. */
+    public function testPreviewWarnsAboutSyntheticWithAnalytics(): void
+    {
+        $id = $this->purchase(12_100.0);
+        $clean = $this->preview($id);
+        self::assertSame([], $clean['synthetic_with_analytics']);
+        $expense = null;
+        foreach ($clean['lines'] as $line) {
+            if (preg_match('/^5\d\d$/', (string) $line['account_code']) === 1) {
+                $expense = (string) $line['account_code'];
+                break;
+            }
+        }
+        self::assertNotNull($expense, 'Návrh přijaté faktury má nákladovou syntetiku.');
+        foreach (['.801', '.802'] as $suffix) {
+            $this->db->pdo()->prepare(
+                "INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, parent_id, tax_deductibility, is_active)
+                 SELECT supplier_id, ?, 'Synthetic analytic', account_type, normal_side, id, 'deductible', 1
+                   FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?"
+            )->execute([$expense . $suffix, $this->supplierId, $expense]);
+        }
+
+        $data = $this->preview($id);
+        self::assertContains($expense, array_column($data['lines'], 'account_code'));
+        self::assertSame([$expense], $data['synthetic_with_analytics']);
+    }
+
     public function testEditedPairsKeepTheirCounteraccountsAndSeparateCostCenters(): void
     {
         $this->setSingleFrom('2026-03-01');

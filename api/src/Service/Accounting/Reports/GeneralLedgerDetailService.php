@@ -61,6 +61,35 @@ final class GeneralLedgerDetailService
         $syntheticOnly = empty($data['analytics']);
         $data['accounts'] = array_values(array_filter($data['accounts'],
             static fn (array $a): bool => $range->contains((string) $a['account_code'], $syntheticOnly)));
+        return self::recountTotals($data);
+    }
+
+    /**
+     * Volba „Skrýt účty s nulovým obratem i zůstatkem": vynechá účty, jejichž počáteční
+     * i konečný zůstatek je nulový, takže se jejich pohyby v období vyrušily (typicky
+     * zápis a jeho storno opačnou stranou). Obraty takového účtu jsou MD = D, součty
+     * knihy proto zůstanou vyrovnané.
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    public static function hideZeroAccounts(array $data): array
+    {
+        $cents = static fn (mixed $v): int => (int) round(((float) $v) * 100);
+        $data['accounts'] = array_values(array_filter($data['accounts'], static fn (array $a): bool =>
+            $cents($a['opening_md']) !== $cents($a['opening_d'])
+            || $cents($a['closing_md']) !== 0 || $cents($a['closing_d']) !== 0
+            || $cents($a['turnover_md']) !== $cents($a['turnover_d'])));
+        $data['hide_zero'] = true;
+        return self::recountTotals($data);
+    }
+
+    /**
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    private static function recountTotals(array $data): array
+    {
         foreach ($data['totals'] as $key => $_) {
             $cents = 0;
             foreach ($data['accounts'] as $a) $cents += (int) round($a[$key] * 100);
