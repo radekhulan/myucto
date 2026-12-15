@@ -224,6 +224,34 @@ final class ClientResolverDuplicateNormalizationTest extends TestCase
         self::assertTrue($result['created'], 'Jiné IČO musí založit novou kartu, ne se napárovat na cizí.');
     }
 
+    /**
+     * Dodavatel nalezený podle DIČ na kartě bez IČO: doplněné IČO i IČO, které na kartu
+     * nepatří, vrací resolveVendor ve varováních - import je připíše k dokladu.
+     */
+    public function testVendorFoundByVatIdReportsFilledOrRefusedIco(): void
+    {
+        $filledId = $this->clients->create([
+            'company_name' => 'Dodavatel jen s DIČ s.r.o.', 'dic' => 'CZ87654321',
+            'street' => 'Ulice 4', 'city' => 'Brno', 'zip' => '60200',
+        ], $this->supplierId);
+        $filled = $this->resolver->resolveVendor(['company_name' => 'Dodavatel jen s DIČ s.r.o.', 'ic' => '87654321', 'dic' => 'CZ87654321'], $this->supplierId);
+        self::assertSame($filledId, $filled['id']);
+        self::assertCount(1, $filled['warnings']);
+        self::assertStringContainsString('doplnili IČO 87654321', $filled['warnings'][0]);
+
+        $foreignId = $this->clients->create([
+            'company_name' => 'Synthetic Supplier GmbH', 'dic' => 'DE123456789',
+            'street' => 'Straße 1', 'city' => 'Berlin', 'zip' => '10115', 'country_iso2' => 'DE',
+        ], $this->supplierId);
+        $refused = $this->resolver->resolveVendor(['company_name' => 'Synthetic Supplier GmbH', 'ic' => '12345679', 'dic' => 'DE123456789'], $this->supplierId);
+        self::assertSame($foreignId, $refused['id']);
+        self::assertCount(1, $refused['warnings']);
+        self::assertStringContainsString('nemá IČO', $refused['warnings'][0]);
+
+        $plain = $this->resolver->resolveVendor(['company_name' => 'Synthetic Supplier GmbH', 'dic' => 'DE123456789'], $this->supplierId);
+        self::assertSame([$foreignId, []], [$plain['id'], $plain['warnings']]);
+    }
+
     private function countClientsByIc(string $ic): int
     {
         $stmt = $this->db->pdo()->prepare(

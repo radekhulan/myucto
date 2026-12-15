@@ -54,6 +54,18 @@ final class AiExtractionWithoutItemsTest extends StockTestCase
         yield 'bez položek' => [true, 3];
     }
 
+    public function testVendorCardWarningGoesToDocumentExtractionWarning(): void
+    {
+        [$extractor] = $this->prepare(['Karta #1 („Syntetický dodavatel") nalezená podle DIČ nemá IČO.']);
+
+        $res = $extractor->extractAndCreate($this->sid, $this->userId, self::pdf(), null, 'faktura.pdf');
+        self::assertTrue($res['ok'], (string) ($res['error'] ?? ''));
+
+        $stmt = $this->db->pdo()->prepare('SELECT extraction_warning FROM purchase_invoices WHERE id = ?');
+        $stmt->execute([(int) $res['purchase_invoice_id']]);
+        self::assertStringContainsString('nalezená podle DIČ nemá IČO', (string) $stmt->fetchColumn());
+    }
+
     public function testSubmissionExtractionPassesWithoutItems(): void
     {
         [$extractor] = $this->prepare();
@@ -66,8 +78,11 @@ final class AiExtractionWithoutItemsTest extends StockTestCase
         $this->assertDraft($result['purchase_invoice_id'], 3);
     }
 
-    /** @return array{AiPdfExtractor} */
-    private function prepare(): array
+    /**
+     * @param list<string> $vendorWarnings varování ClientResolver::resolveVendor()
+     * @return array{AiPdfExtractor}
+     */
+    private function prepare(array $vendorWarnings = []): array
     {
         $this->db->pdo()->beginTransaction();
         $this->sid = $this->createSupplier();
@@ -104,7 +119,7 @@ final class AiExtractionWithoutItemsTest extends StockTestCase
             ],
         ]);
         $resolver = $this->createStub(ClientResolver::class);
-        $resolver->method('resolveVendor')->willReturn(['id' => $vendorId, 'created' => false, 'role_added' => false, 'is_vat_payer' => true]);
+        $resolver->method('resolveVendor')->willReturn(['id' => $vendorId, 'created' => false, 'role_added' => false, 'is_vat_payer' => true, 'warnings' => $vendorWarnings]);
 
         return [$this->container->make(AiPdfExtractor::class, ['anthropic' => $llm, 'clientResolver' => $resolver])];
     }

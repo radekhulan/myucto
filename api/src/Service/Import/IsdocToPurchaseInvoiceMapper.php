@@ -227,6 +227,10 @@ final class IsdocToPurchaseInvoiceMapper
         if ($receivedAt['fell_back']) {
             $this->repo->appendExtractionWarning($id, $supplierId, ImportedReceivedDatePolicy::fallbackWarning());
         }
+        // Karta dodavatele nalezená podle DIČ bez IČO, nebo s IČO doplněným z dokladu.
+        foreach ($resolved['warnings'] ?? [] as $vendorWarning) {
+            $this->repo->appendExtractionWarning($id, $supplierId, $vendorWarning);
+        }
         $this->repo->replaceItems($id, $items);
         $this->calc->recompute($id);
 
