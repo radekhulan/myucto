@@ -7,7 +7,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { authApi } from '@/api/auth'
-import { isEditableShortcutTarget, shortcutAllowedInEditable, shortcutTypesCharacter, useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { shortcutAllowedInEditable, shouldHandleShortcut, useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useTheme } from '@/composables/useTheme'
 import { useWorkspaceStore, type PaneId } from '@/stores/workspace'
 import { useWorkspaceNavigation } from '@/composables/useWorkspaceNavigation'
@@ -76,9 +76,11 @@ const windows = createWindowManager({
       .filter(([id, combo]) => combo && shortcutAllowedInEditable(id)).map(([, combo]) => combo) }),
   keyboard: event => {
     const keyboardEvent = new KeyboardEvent('keydown', { ...event, bubbles: true, cancelable: true })
-    if (event.editable && shortcutTypesCharacter(keyboardEvent)) return
+    // Okno v iframe posílá, zda stisk vznikl v poli; cíl přeposlané události je až `window`.
+    const editable = event.editable === true
+    if (!shouldHandleShortcut(keyboardEvent, { editable })) return
     const action = shortcuts.actionForEvent(keyboardEvent)
-    if (event.editable && action && !shortcutAllowedInEditable(action.id)) return
+    if (action && !shouldHandleShortcut(keyboardEvent, { editable, actionId: action.id })) return
     window.dispatchEvent(keyboardEvent)
   },
   globalNavigate: globalNavigation,
@@ -227,9 +229,9 @@ function resizeWithKeyboard(index: number, event: KeyboardEvent): void {
 }
 
 function activatePanelShortcut(event: KeyboardEvent): void {
-  if (event.repeat || event.isComposing || event.getModifierState?.('AltGraph')
+  if (event.repeat || event.getModifierState?.('AltGraph')
     || (event.target instanceof Element && event.target.closest('[data-shortcut-capture]'))
-    || (isEditableShortcutTarget(event.target) && shortcutTypesCharacter(event))) return
+    || !shouldHandleShortcut(event)) return
   const index = panelIndexFromShortcut(event)
   if (index !== null) {
     const pane = workspace.panes[index]

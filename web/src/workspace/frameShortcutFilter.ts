@@ -1,4 +1,4 @@
-import { isEditableShortcutTarget, shortcutFromEvent, shortcutTypesCharacter } from '@/composables/useKeyboardShortcuts'
+import { isEditableShortcutTarget, shortcutFromEvent, shouldHandleShortcut } from '@/composables/useKeyboardShortcuts'
 import { isApplePlatform } from '@/utils/clientPlatform'
 import { paneCountFromShortcut, panelIndexFromShortcut } from './panelShortcuts'
 
@@ -18,7 +18,7 @@ export interface FrameShortcutContext {
 export function frameShouldCaptureShortcut(event: KeyboardEvent, context: FrameShortcutContext): boolean {
   const apple = context.apple ?? isApplePlatform()
   const editable = isEditableShortcutTarget(event.target)
-  if (editable && shortcutTypesCharacter(event, apple)) return false
+  if (!shouldHandleShortcut(event, { editable, apple })) return false
   const shortcut = shortcutFromEvent(event)
   if (!shortcut) return false
   if (panelIndexFromShortcut(event, apple) !== null || paneCountFromShortcut(event) !== null) return true
