@@ -177,6 +177,16 @@ final class CreditNoteOffsetTargetTest extends BankPostingTestCase
         $this->assertPurchaseRefused($f['cn'], $f['b'], self::AGREEMENT_ON, 'saldo_account_mismatch');
     }
 
+    /** Dobropis zaúčtovaný přímo na syntetiku 321 a faktura na analytice 321001 se zápočtem nevyrovnají. */
+    public function testSyntheticAgainstAnalyticSaldoIsRefused(): void
+    {
+        $this->analyticAccount($this->supplierId, '321001', 'Dodavatelé tuzemsko');
+        $this->analyticAccount($this->supplierId, '321002', 'Dodavatelé zahraničí');
+        $f = $this->purchaseCase('CNT-P11', creditNotePayable: '321', targetPayable: '321001');
+
+        $this->assertPurchaseRefused($f['cn'], $f['b'], self::AGREEMENT_ON, 'saldo_account_mismatch');
+    }
+
     public function testIssuedTargetOfOtherClientIsRefused(): void
     {
         $f = $this->issuedCase('2099772');

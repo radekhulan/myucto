@@ -527,9 +527,11 @@ final class CreditNoteOffsetService
     }
 
     /**
-     * Dobropis a cílová faktura zaúčtované na různé saldokontní analytiky (321001 proti
-     * 321002) se bez účetního zápisu nevyrovnají: každá analytika by zůstala otevřená.
-     * Nezaúčtovaný doklad účet ještě nemá a kontrolu nezastaví.
+     * Dobropis a cílová faktura zaúčtované na různé saldokontní účty (321001 proti 321002,
+     * ale i syntetika 321 proti analytice 321001) se bez účetního zápisu nevyrovnají: každý
+     * účet by zůstal otevřený. Nezaúčtovaný doklad účet ještě nemá a kontrolu nezastaví;
+     * pozná se podle zaúčtovaného předpisu, ne podle shody s výchozím účtem (doklad
+     * zaúčtovaný přímo na syntetiku by se jinak tvářil jako nezaúčtovaný).
      */
     private function saldoAccountMismatch(int $supplierId, string $docType, int $creditNoteId, int $targetId): bool
     {
@@ -538,13 +540,15 @@ final class CreditNoteOffsetService
         }
         $fallback = $docType === 'invoice' ? '311' : '321';
         try {
-            $accounts = $this->settlementPosting->saldoAccountsOrFallback($supplierId, $docType, [$creditNoteId, $targetId], $fallback);
+            $posted = [];
+            $accounts = $this->settlementPosting->saldoAccountsOrFallback($supplierId, $docType, [$creditNoteId, $targetId], $fallback, $posted);
         } catch (PostingException) {
             return true;
         }
-        $a = $accounts[$creditNoteId] ?? $fallback;
-        $b = $accounts[$targetId] ?? $fallback;
-        return $a !== $fallback && $b !== $fallback && $a !== $b;
+        if (!isset($posted[$creditNoteId], $posted[$targetId])) {
+            return false;
+        }
+        return ($accounts[$creditNoteId] ?? $fallback) !== ($accounts[$targetId] ?? $fallback);
     }
 
     /**

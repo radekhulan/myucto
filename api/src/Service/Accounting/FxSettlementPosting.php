@@ -312,9 +312,12 @@ final class FxSettlementPosting
      *
      * @param 'invoice'|'purchase_invoice' $docType
      * @param list<int> $docIds
+     * @param array<int,true>|null $posted doklady se zaúčtovaným předpisem (výstup): u ostatních
+     *                                     je v návratu jen `$fallback`, který se jinak nedá
+     *                                     rozeznat od předpisu zaúčtovaného přímo na syntetiku
      * @return array<int,string>
      */
-    public function saldoAccountsOrFallback(int $supplierId, string $docType, array $docIds, string $fallback): array
+    public function saldoAccountsOrFallback(int $supplierId, string $docType, array $docIds, string $fallback, ?array &$posted = null): array
     {
         $groups = new DocumentPostingGroup($this->db);
         $active = $groups->activeMany($supplierId, $docType, $docIds);
@@ -339,6 +342,7 @@ final class FxSettlementPosting
         }
 
         $accounts = array_fill_keys($docIds, $fallback);
+        $posted = array_fill_keys(array_keys($predpisy), true);
         foreach ($predpisy as $docId => $predpis) {
             if ($predpis['grouped']) {
                 $lines = [];
