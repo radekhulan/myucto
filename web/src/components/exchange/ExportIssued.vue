@@ -3,6 +3,7 @@ import { requestSupplierId } from '@/workspace/supplierContext'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { useYearQuery } from '@/composables/useTaxYear'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { useAuthStore } from '@/stores/auth'
 import PohodaSchedulePanel from './PohodaSchedulePanel.vue'
@@ -23,7 +24,7 @@ const defMonth = prev.getMonth() + 1
 const format = ref<Format>('pdf-zip')
 const periodType = ref<PeriodType>('monthly')
 const month = ref(`${defYear}-${String(defMonth).padStart(2, '0')}`) // YYYY-MM
-const year = ref(defYear)
+const year = useYearQuery({ fallback: () => defYear })
 const quarter = ref(Math.ceil(defMonth / 3))
 const type = ref<'' | 'invoice' | 'proforma' | 'credit_note'>('')
 const dateBy = ref<'issue' | 'tax'>('issue')

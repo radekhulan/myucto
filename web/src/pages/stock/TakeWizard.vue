@@ -17,6 +17,7 @@ import { eshopApi, type Category } from '@/api/eshop'
 import { indentedCategoryLabel } from '@/utils/categoryLabel'
 import StockScanBar from '@/components/stock/StockScanBar.vue'
 import { parseScanInput, scannedBaseQty, countScanTarget, addCountedQty, formatQty, stepQty, scanFeedback } from './stockScan'
+import { codeLabel } from '@/utils/codeLabel'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -511,7 +512,7 @@ const STATUS_BADGE: Record<string, string> = {
                 <div v-if="tk.location_id != null" class="text-xs text-neutral-500">{{ locationName(tk.location_id) }}</div>
               </td>
               <td class="px-3 py-2 text-center">
-                <span class="text-xs px-2 py-0.5 rounded font-medium" :class="STATUS_BADGE[tk.status]">{{ t(`stock.take_status.${tk.status}`) }}</span>
+                <span class="text-xs px-2 py-0.5 rounded font-medium" :class="STATUS_BADGE[tk.status]">{{ codeLabel(t, 'stock.take_status', tk.status) }}</span>
               </td>
             </tr>
           </tbody>
@@ -640,7 +641,7 @@ const STATUS_BADGE: Record<string, string> = {
               {{ formatDate(take.take_date) }}<template v-if="take.location_id != null"> · {{ locationName(take.location_id) }}</template>
             </p>
           </div>
-          <span class="text-xs px-2 py-0.5 rounded font-medium" :class="STATUS_BADGE[take.status]">{{ t(`stock.take_status.${take.status}`) }}</span>
+          <span class="text-xs px-2 py-0.5 rounded font-medium" :class="STATUS_BADGE[take.status]">{{ codeLabel(t, 'stock.take_status', take.status) }}</span>
         </div>
 
         <!-- Stepper -->

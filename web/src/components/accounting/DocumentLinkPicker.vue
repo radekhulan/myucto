@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import { accountingApi, type LinkCandidate, type LinkableDocType } from '@/api/accounting'
 import { ICONS } from '@/components/ui/buttonStyles'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 /**
  * Našeptávač dokladu k navázání na účetní zápis.
@@ -76,9 +77,7 @@ function pick(c: LinkCandidate): void {
 }
 
 function typeLabel(type: LinkableDocType): string {
-  const key = `accounting.journal.source.${type}`
-  const v = t(key)
-  return v === key ? type : v
+  return journalSourceLabel(t, type)
 }
 
 onBeforeUnmount(() => { if (timer) clearTimeout(timer) })

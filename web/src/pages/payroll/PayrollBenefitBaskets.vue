@@ -44,6 +44,7 @@ import PayrollFoodServiceTipsPanel from '@/pages/payroll/PayrollFoodServiceTipsP
 import { formatMoneyMinor as money } from '@/composables/useFormat'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
 import { payrollQueryPeriod } from './payrollComponentsUi'
+import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -63,7 +64,7 @@ const failed = ref(false)
 const error = ref('')
 
 const tab = ref<BasketTab>('annual')
-const year = ref(new Date().getFullYear())
+const year = useYearQuery({ fallback: () => currentAppYear() })
 const period = ref(payrollQueryPeriod(route.query))
 watch(() => route.query.period, () => { period.value = payrollQueryPeriod(route.query, period.value) })
 const basket = ref<PayrollBenefitExemptionBasket | ''>('')
@@ -164,7 +165,7 @@ function goToPage(next: number) {
 function resetFilters() {
   basket.value = ''
   search.value = ''
-  year.value = new Date().getFullYear()
+  year.value = currentAppYear()
   period.value = payrollQueryPeriod(route.query)
 }
 

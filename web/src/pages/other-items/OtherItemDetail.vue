@@ -377,6 +377,32 @@ async function saveCounterparty() {
   }
 }
 
+// Variabilní symbol jde u potvrzeného či zaúčtovaného dokladu změnit samostatně (párování,
+// platební příkaz); zápis v deníku nemění, stejná pravidla jako účet protistrany.
+const variableSymbolEditing = ref(false)
+const variableSymbolInput = ref('')
+function startVariableSymbolEdit() {
+  variableSymbolInput.value = item.value?.variable_symbol ?? ''
+  variableSymbolEditing.value = true
+}
+async function saveVariableSymbol() {
+  if (!item.value || busy.value || loading.value) return
+  busy.value = true
+  const seq = ++loadSeq
+  const itemId = Number(item.value.id)
+  try {
+    const saved = await otherItemsApi.updateVariableSymbol(itemId, variableSymbolInput.value.trim() || null)
+    if (seq !== loadSeq || itemId !== id.value) return
+    item.value = saved
+    variableSymbolEditing.value = false
+    toast.success(t('other_items.variable_symbol_saved'))
+  } catch (error: any) {
+    toast.error(error?.response?.data?.error?.message || t('common.error'))
+  } finally {
+    busy.value = false
+  }
+}
+
 // Období časového rozlišení výnosu zaúčtované pohledávky: zápis se nemění, čte ho uzávěrka.
 // V daňové evidenci jen ke čtení, a jen s uloženým obdobím (z dřívějšího podvojného účetnictví).
 const showAccrual = computed(() => !!item.value && (isDoubleEntry.value || !!item.value.accrual_from))
@@ -870,7 +896,32 @@ onMounted(load)
         <div class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm">
           <h3 class="mb-3 text-sm font-medium text-neutral-700">{{ t('other_items.details') }}</h3>
           <dl class="space-y-2 text-sm">
-            <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.variable_symbol') }}</dt><dd class="font-mono">{{ item.variable_symbol || '—' }}</dd></div>
+            <div>
+              <div class="flex justify-between gap-3">
+                <dt class="text-neutral-500">{{ t('other_items.variable_symbol') }}</dt>
+                <dd v-if="!variableSymbolEditing" class="flex flex-wrap items-center justify-end gap-1">
+                  <span class="font-mono" data-test="variable-symbol">{{ item.variable_symbol || '—' }}</span>
+                  <button v-if="canEditCounterparty" type="button" data-test="variable-symbol-edit" class="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-400 hover:bg-neutral-100 hover:text-primary-700"
+                    :title="`${t('common.edit')}: ${t('other_items.variable_symbol')}`" :aria-label="`${t('common.edit')}: ${t('other_items.variable_symbol')}`" @click="startVariableSymbolEdit">
+                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                  </button>
+                </dd>
+              </div>
+              <div v-if="variableSymbolEditing" class="mt-2">
+                <form class="flex flex-wrap items-center gap-2" data-test="variable-symbol-form" @submit.prevent="saveVariableSymbol">
+                  <input v-model="variableSymbolInput" type="text" inputmode="numeric" maxlength="20" :aria-label="t('other_items.variable_symbol')" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-2 font-mono text-sm" />
+                  <button type="submit" :disabled="busy || loading" :class="btnFilled('primary')" class="whitespace-nowrap" data-test="variable-symbol-save">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+                    {{ t('common.save') }}
+                  </button>
+                  <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" @click="variableSymbolEditing = false">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+                    {{ t('common.cancel') }}
+                  </button>
+                </form>
+                <p class="mt-1 text-xs text-neutral-500">{{ t('other_items.variable_symbol_edit_hint') }}</p>
+              </div>
+            </div>
             <template v-if="item.currency !== 'CZK'">
               <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.exchange_rate') }}</dt><dd class="font-mono" data-test="item-exchange-rate">{{ formatNumber(item.exchange_rate == null ? null : Number(item.exchange_rate), { maximumFractionDigits: 8 }) }}</dd></div>
               <div class="flex justify-between gap-3"><dt class="text-neutral-500">{{ t('other_items.amount_czk') }}</dt><dd class="font-mono" data-test="item-amount-czk">{{ formatMoney(item.amount_czk, 'CZK') }}</dd></div>

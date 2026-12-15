@@ -20,6 +20,7 @@ const stubs = {
   RepostModal: true,
   WorkspaceTeleport: true,
   RouterLink: true,
+  LinkedDocumentsPanel: { name: 'LinkedDocumentsPanel', props: ['entityType', 'entityId'], template: '<div data-test="source-docs" />' },
 }
 
 function detail(extra: Partial<JournalEntryDetail> = {}): JournalEntryDetail {
@@ -72,6 +73,23 @@ describe('JournalEntryDetailPanel', () => {
   it('převzaté otevření z migrace (bez source_id) jde stornovat', () => {
     const w = mountPanel(detail({ source_type: 'opening', source_id: null }), true)
     expect(w.findAll('button').some(b => b.text().includes('accounting.journal.reverse'))).toBe(true)
+    w.unmount()
+  })
+
+  it.each([
+    ['invoice', 'invoice'],
+    ['bank', 'bank_transaction'],
+    ['other_item', 'other_item'],
+  ])('zápis zdroje %s ukáže přílohy zdrojového dokladu %s', (source, entityType) => {
+    const w = mount(JournalEntryDetailPanel, {
+      props: { detail: detail({ source_type: source, source_id: 44 }), relatedKey: 0, canWrite: false, canDelete: false, canDeletePair: false, dateFrom: '', dateTo: '' },
+      global: { stubs: { ...stubs, CollapsibleSection: { template: '<div><slot /></div>' }, JournalEntryExtras: true } },
+    })
+    const panel = w.findAllComponents({ name: 'LinkedDocumentsPanel' }).find(p => p.props('entityType') !== 'journal_entry')
+    expect(panel?.exists()).toBe(true)
+    if (!panel) return
+    expect(panel.props('entityType')).toBe(entityType)
+    expect(panel.props('entityId')).toBe(44)
     w.unmount()
   })
 })

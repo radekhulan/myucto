@@ -57,6 +57,8 @@ import LegalProvisions504 from '@/components/accounting/LegalProvisions504.vue'
 import FxRevaluation504 from '@/components/accounting/FxRevaluation504.vue'
 import FxBalanceDayRateNotice from '@/components/accounting/FxBalanceDayRateNotice.vue'
 import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
+import { codeLabel } from '@/utils/codeLabel'
+import { accountingPeriodStatusClass } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -947,13 +949,10 @@ function revertStep(key: ClosingStepKey) {
 
 // ── UI helpery ─────────────────────────────────────────────────────────────
 function statusLabel(status: string): string {
-  return t(`accounting.closing.status.${status}`)
+  return codeLabel(t, 'accounting.closing.status', status)
 }
 function statusBadge(status: string): string {
-  if (status === 'open') return 'bg-success-50 text-success-600'
-  if (status === 'closing') return 'bg-warning-50 text-warning-600'
-  if (status === 'approved') return 'bg-purple-50 text-purple-700'
-  return 'bg-neutral-100 text-neutral-500'
+  return accountingPeriodStatusClass(status)
 }
 function stepIcon(key: ClosingStepKey): string {
   if (!stepApplicable(key)) return '–'

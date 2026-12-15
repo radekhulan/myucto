@@ -160,7 +160,7 @@ final class UnsupportedCaseDetector
                 'severity' => self::SEVERITY_WARNING,
                 'message' => 'Typ poplatníka „' . $code . '" není v číselníku atributu typ_popldpp '
                     . '(přípustné hodnoty 0-9). EPO takové podání odmítne kritickou kontrolou.',
-                'action' => 'Opravte typ poplatníka v nastavení firmy (Nastavení → Účetnictví → Daně a EPO).',
+                'action' => 'Opravte typ poplatníka v nastavení firmy (Nastavení → Daně a účetnictví → Přiznání k dani z příjmů - povaha poplatníka).',
             ];
 
             return;

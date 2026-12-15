@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   routeQuery: {} as Record<string, string>,
+  replace: vi.fn(),
   canRead: vi.fn((permission: string) =>
     permission === 'payroll.reports' || permission === 'reports.export'),
 }))
@@ -29,7 +30,8 @@ vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.download }))
 // Panel čte z adresy jen rok z prokliku hlídače termínů; plný router by sem
 // přitáhl celý strom rout kvůli jedné hodnotě v dotazu.
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: m.routeQuery }),
+  useRoute: () => ({ path: '/payroll', query: m.routeQuery }),
+  useRouter: () => ({ replace: m.replace }),
   RouterLink: { props: ['to'], template: '<a><slot /></a>' },
 }))
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -131,6 +133,20 @@ describe('PayrollTaxStatementPanel', () => {
     await flushPromises()
 
     expect(m.preview).toHaveBeenCalledWith(2025, 'B')
+  })
+
+  it('writes a chosen year into its own address key, keeping keys of the other panels', async () => {
+    m.routeQuery = { annualReportYear: '2024' }
+    const wrapper = mount(PayrollTaxStatementPanel, { props: { initialYear: 2026 } })
+    await flushPromises()
+    // Samotné otevření přehledu adresu nemění.
+    expect(m.replace).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="tax-statement-year"]').setValue('2022')
+    await flushPromises()
+
+    expect(m.preview).toHaveBeenLastCalledWith(2022, 'B')
+    expect(m.replace).toHaveBeenCalledWith({ query: { annualReportYear: '2024', taxStatementYear: '2022' } })
   })
 
   it('defaults to the previous year, because the statement is filed after the year ends', async () => {

@@ -9,6 +9,7 @@ import { accountingApi, type JournalRelatedItem, type JournalLine, type JournalN
 import { ICONS } from '@/components/ui/buttonStyles'
 import JournalLinesTable from '@/components/accounting/JournalLinesTable.vue'
 import type { PermissionKey } from '@/security/permissions'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 /**
  * Panel „Souvisí" — protějšky zápisu v grafu doklad ↔ úhrada.
@@ -119,9 +120,7 @@ watch(() => props.entryId, id => {
 }, { immediate: true })
 
 function typeLabel(type: string): string {
-  const key = `accounting.journal.source.${type}`
-  const v = t(key)
-  return v === key ? type : v
+  return journalSourceLabel(t, type)
 }
 
 /**

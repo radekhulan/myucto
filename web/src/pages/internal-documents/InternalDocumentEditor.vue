@@ -33,6 +33,7 @@ import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import DocumentLinkPicker from '@/components/accounting/DocumentLinkPicker.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import NumberSeriesSelect from '@/components/numberSeries/NumberSeriesSelect.vue'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -152,9 +153,7 @@ function removeLink(index: number) {
 }
 
 function docTypeLabel(type: string): string {
-  const key = `accounting.journal.source.${type}`
-  const value = t(key)
-  return value === key ? type : value
+  return journalSourceLabel(t, type)
 }
 
 // Řada z číselníku. undefined = beze změny, null = výchozí řada interních dokladů.

@@ -235,6 +235,35 @@ final class OtherItemAutoMatchingTest extends TestCase
         }
     }
 
+    public function testVariableSymbolOfConfirmedItemCanBeChangedAndThenMatches(): void
+    {
+        $item = $this->confirmed(['variable_symbol' => '2099111', 'counterparty_account' => self::PARTNER_ACCOUNT . '/' . self::PARTNER_BANK]);
+        $result = $this->items->updateVariableSymbol($this->supplierId, $item, ['variable_symbol' => ' ' . self::VS . ' ']);
+
+        self::assertSame(self::VS, $result['item']['variable_symbol']);
+        self::assertSame(['2099111', self::VS], [$result['before'], $result['after']]);
+        self::assertSame('confirmed', $result['item']['status'], 'Změna symbolu doklad nepřeúčtuje ani nevrátí do konceptu.');
+
+        $txId = $this->transaction(-1200, '2099-03-12', self::VS, true);
+        self::assertSame($item, $this->matcher->matchBatch([$txId])[$txId]['other_item_id'] ?? null,
+            'Opravený symbol se hned použije při párování úhrady.');
+
+        $draft = (int) $this->items->create($this->supplierId, $this->input([]), null)['id'];
+        try {
+            $this->items->updateVariableSymbol($this->supplierId, $draft, ['variable_symbol' => '123']);
+            self::fail('Koncept se upravuje celý, ne touto cestou.');
+        } catch (\MyInvoice\Service\Accounting\OtherItemException $e) {
+            self::assertSame('variable_symbol_not_editable', $e->errorCode);
+        }
+        try {
+            $this->items->updateVariableSymbol($this->supplierId, $item, ['variable_symbol' => '12A']);
+            self::fail('Symbol s písmenem je validační chyba.');
+        } catch (\MyInvoice\Service\Accounting\OtherItemException $e) {
+            self::assertSame('invalid_variable_symbol', $e->errorCode);
+        }
+        self::assertNull($this->items->updateVariableSymbol($this->supplierId, $item, ['variable_symbol' => ''])['item']['variable_symbol']);
+    }
+
     /** @return array{0:string,1:int} vlastní účet firmy a výpis na něm */
     private function ownStatement(int $supplierId): array
     {

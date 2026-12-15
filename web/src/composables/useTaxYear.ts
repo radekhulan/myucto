@@ -42,6 +42,12 @@ export interface YearQueryOptions {
   remember?: string
   /** Název parametru v adrese. */
   queryKey?: string
+  /**
+   * Zapsat do adresy i výchozí rok hned po otevření (výchozí `true`). Panel vložený
+   * do cizí stránky (přehled mezd) píše rok až po změně, aby samotné otevření
+   * stránky nezaplnilo adresu roky všech panelů.
+   */
+  writeDefault?: boolean
 }
 
 /**
@@ -52,14 +58,14 @@ export interface YearQueryOptions {
 export function useYearQuery(options: YearQueryOptions): Ref<number> {
   const route = useRoute()
   const router = useRouter()
-  const auth = useAuthStore()
-  const supplier = useSupplierStore()
   const queryKey = options.queryKey ?? 'year'
   const group = options.remember ?? ''
 
+  // Úložiště firmy a uživatele jen pro pamatovaný rok; bez skupiny stránka store nepotřebuje.
   function scope(): string {
-    const userId = Number(auth.user?.id)
-    const supplierId = Number(getWindowSupplierScope()?.supplierId ?? supplier.currentSupplierId)
+    if (!group) return ''
+    const userId = Number(useAuthStore().user?.id)
+    const supplierId = Number(getWindowSupplierScope()?.supplierId ?? useSupplierStore().currentSupplierId)
     return Number.isSafeInteger(userId) && userId > 0 && Number.isSafeInteger(supplierId) && supplierId > 0
       ? `${userId}.${supplierId}` : ''
   }
@@ -77,15 +83,16 @@ export function useYearQuery(options: YearQueryOptions): Ref<number> {
   const ownPath = route.path
   const year = ref(reportYearFromQuery(route.query[queryKey]) ?? fallbackYear())
 
+  // Rozepsaný rok v číselném poli („20") do adresy nepatří; zapíše se až platný.
   function writeQuery(value: number): void {
-    if (route.path !== ownPath || route.query[queryKey] === String(value)) return
+    if (route.path !== ownPath || reportYearFromQuery(String(value)) === null || route.query[queryKey] === String(value)) return
     void Promise.resolve(router.replace({ query: { ...route.query, [queryKey]: String(value) } })).catch(() => {})
   }
 
   watch(year, value => {
     rememberYear(group, scope(), value)
     writeQuery(value)
-  }, { immediate: true })
+  }, { immediate: options.writeDefault !== false })
 
   // Stránka v KeepAlive vidí i cizí routy; reaguje jen na změnu vlastní adresy.
   watch(() => [route.path, route.query[queryKey]] as const, ([path, requested]) => {

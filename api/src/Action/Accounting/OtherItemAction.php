@@ -144,6 +144,24 @@ final class OtherItemAction
         });
     }
 
+    /** Variabilní symbol potvrzeného či zaúčtovaného dokladu (párování a platební příkaz), s auditem před a po. */
+    public function updateVariableSymbol(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requirePermission($request, $response, 'other_items', AccessLevel::WRITE, $err)) return $err;
+        return $this->run($response, function () use ($request, $args) {
+            $id = (int) $args['id'];
+            $supplierId = $this->currentSupplierId($request);
+            $result = $this->service->updateVariableSymbol($supplierId, $id, (array) ($request->getParsedBody() ?? []));
+            if ($result['before'] !== $result['after']) {
+                $this->logger->log('other_item.variable_symbol_changed', $this->userId($request), 'other_item', $id,
+                    ['before' => $result['before'], 'after' => $result['after']],
+                    $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
+                    $request->getHeaderLine('User-Agent'), $supplierId);
+            }
+            return $result['item'];
+        });
+    }
+
     /**
      * Poznámka vystaveného dokladu (popisný údaj mimo účetnictví), s auditem před a po.
      * API token ji nemění (ApiScopeMiddleware), token upravuje jen koncepty.

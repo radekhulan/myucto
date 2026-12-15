@@ -290,6 +290,22 @@ describe('Roční zúčtování', () => {
     wrapper.unmount()
   })
 
+  /* Obnovení okna nesmí skočit zpět na výchozí rok. */
+  it('zvolený rok zapíše do adresy a zachová ostatní parametry', async () => {
+    m.routeQuery = { state: 'request_undecided' }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(m.routerReplace).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="annual-settlement-year"]').setValue('2023')
+    await flushPromises()
+
+    expect(m.listAnnualSettlements.mock.calls.at(-1)?.[0]).toBe(2023)
+    expect(m.routerReplace).toHaveBeenCalledWith({ query: { state: 'request_undecided', year: '2023' } })
+    m.routeQuery = {}
+    wrapper.unmount()
+  })
+
   it('při selhání načtení ukáže stav „nepovedlo se", ne prázdno', async () => {
     m.listAnnualSettlements.mockRejectedValue(new Error('boom'))
     const wrapper = mountPage()

@@ -50,6 +50,8 @@ import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import { useSavedFilters } from '@/composables/useSavedFilters'
 import { payrollQueryId } from '@/pages/payroll/payrollAgendaLinks'
 import DateInput from '@/components/ui/DateInput.vue'
+import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
+import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -61,12 +63,13 @@ const toast = useToast()
  */
 // Rok z odkazu (hlídač termínů vede rovnou na zúčtování konkrétního roku).
 const routeQuery = useRoute().query
-const queryYear = Number(routeQuery.year)
-const hasQueryYear = Number.isInteger(queryYear) && queryYear >= 2000 && queryYear <= 2199
+const hasQueryYear = reportYearFromQuery(routeQuery.year) !== null
 // Zúžení z odkazu: kontrola mzdového běhu sem vede na nerozhodnuté žádosti.
 const LIST_STATES: PayrollAnnualSettlementListState[] = ['all', 'requested', 'unsettled', 'settled', 'request_undecided']
 const queryState = LIST_STATES.find(item => item === routeQuery.state) ?? null
-const year = ref(hasQueryYear ? queryYear : new Date().getFullYear() - 1)
+// Zvolený rok se drží v `?year=`, obnovení okna ho zachová. Výchozí rok se do adresy
+// nepíše hned: po prvním načtení se ještě může srovnat na začátek vedení mezd.
+const year = useYearQuery({ fallback: () => currentAppYear() - 1, writeDefault: false })
 /** Rok z odkazu se respektuje; výchozí se jednou srovná na začátek vedení mezd. */
 let defaultYearResolved = hasQueryYear
 const data = ref<PayrollAnnualSettlementList | null>(null)

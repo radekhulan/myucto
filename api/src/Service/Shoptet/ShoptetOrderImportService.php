@@ -855,7 +855,7 @@ final class ShoptetOrderImportService
         if ($id === false) {
             throw new ShoptetImportException(
                 'shoptet_currency_missing',
-                sprintf('Měna %s není ve firmě aktivní. Přidejte ji v Nastavení → Měny a import opakujte.', strtoupper($code)),
+                sprintf('Měna %s není ve firmě aktivní. Přidejte ji v Peníze → Bankovní účty v části Měny + bankovní účty a import opakujte.', strtoupper($code)),
             );
         }
 

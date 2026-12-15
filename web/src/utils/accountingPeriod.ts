@@ -22,3 +22,12 @@ export function allAccountingPeriodsRange(
     to: periods.reduce((max, period) => period.ends_on > max ? period.ends_on : max, periods[0]!.ends_on),
   }
 }
+
+/** Třída odznaku stavu účetního období (seznam období i uzávěrka). */
+export function accountingPeriodStatusClass(status: string): string {
+  if (status === 'open') return 'bg-success-50 text-success-600'
+  if (status === 'closing') return 'bg-warning-50 text-warning-600'
+  if (status === 'reviewed') return 'bg-primary-50 text-primary-700'
+  if (status === 'approved') return 'bg-purple-50 text-purple-700'
+  return 'bg-neutral-100 text-neutral-500'
+}

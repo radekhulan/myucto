@@ -7,6 +7,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 import { kindSettingLabel } from '@/utils/otherItemKind'
+import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
 
 // embedded = vykresleno jako záložka uvnitř ToolsPage.vue (Nástroje); hlavičku dodává obálka.
 defineProps<{ embedded?: boolean }>()
@@ -28,7 +29,7 @@ const DEFAULT_TEMPLATE = '{PREFIX}-{YYYY}-{CCCC}'
 
 const stored = ref<DocumentSeries[]>([])
 const loading = ref(false)
-const year = ref(new Date().getFullYear())
+const year = useYearQuery({ fallback: () => currentAppYear() })
 const saving = ref(false)
 // `DocumentSeriesAction::update` chce jen `accounting` WRITE. Gate na
 // `accounting.periods.manage` byl přísnější než API a systémová role „účetní" ho

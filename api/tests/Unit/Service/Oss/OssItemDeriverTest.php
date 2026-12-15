@@ -651,7 +651,7 @@ final class OssItemDeriverTest extends TestCase
     {
         return [
             'vypnutý OSS u firmy' => [
-                self::SUP_NO_OSS, null, OssDerivationReason::SupplierOssDisabled, 'Nastavení → DPH → OSS',
+                self::SUP_NO_OSS, null, OssDerivationReason::SupplierOssDisabled, 'Nastavení → Daně a účetnictví → OSS režim',
             ],
             'odběratel s DIČ (B2B)' => [
                 self::SUP_CZ, ['client' => self::CLI_PL_VAT], OssDerivationReason::ClientHasVatId, 'odeberte DIČ',
@@ -860,7 +860,7 @@ final class OssItemDeriverTest extends TestCase
         self::assertStringContainsString('1152', (string) $decision->rejectionMessage);
         self::assertStringContainsString('migrate.php', (string) $decision->rejectionMessage);
         self::assertStringNotContainsString(
-            'Nastavení → DPH → OSS',
+            'Nastavení → Daně a účetnictví → OSS režim',
             (string) $decision->rejectionMessage,
             'příčina je neproběhlá migrace, ne vypnutý přepínač',
         );

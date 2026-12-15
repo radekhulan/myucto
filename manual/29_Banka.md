@@ -463,7 +463,7 @@ Ostatní pohledávky a závazky v okně **Spárovat**:
 - Automaticky přiřazený pohyb má ve výpisu stav **Ostatní položka**, v detailu položky má úhrada štítek **automaticky** s důvodem shody a přiřazení je v aktivitě položky. Opakované párování výpisu přiřazení nezdvojí.
 - Přiřazení, které v detailu položky zrušíte, nebo které zrušení párování či smazání výpisu stornuje, automatika už neobnoví. Pohyb pak přiřadíte ručně.
 
-Účet protistrany jde u potvrzené i zaúčtované položky doplnit nebo opravit přímo v jejím detailu tlačítkem **Upravit** u pole **Účet protistrany**. Změna zaúčtování nemění, zapíše se do aktivity položky.
+Účet protistrany a variabilní symbol jde u potvrzené i zaúčtované položky doplnit nebo opravit přímo v jejím detailu tlačítkem **Upravit** u pole **Účet protistrany**, resp. **Variabilní symbol**. Změna zaúčtování nemění a zapíše se do aktivity položky. Popis zaúčtovaného zápisu, který podle šablony druhu obsahuje variabilní symbol, se změní až přeúčtováním.
 
 U CZK platby cizoměnové faktury, která odpovídá celému zbytku v devizové toleranci, se faktura vyrovná celým zbytkem v její měně; přesný CZK pohyb zůstane na bankovní transakci. Výrazně nižší částka je částečná úhrada.
 

@@ -96,7 +96,7 @@ enum OssDerivationReason: string
             self::MissingTaxDate => 'Doklad nemá použitelné datum plnění (očekává se tvar RRRR-MM-DD) — '
                 . 'bez něj nelze ověřit, komu sazba patří',
             self::OssSchemaMissing => 'Chybí databázová migrace OSS (0137_oss_foundation.sql) — spusťte php api/bin/migrate.php',
-            self::SupplierOssDisabled => 'Firma nemá zapnutý režim OSS (Nastavení → DPH → OSS)',
+            self::SupplierOssDisabled => 'Firma nemá zapnutý režim OSS (Nastavení → Daně a účetnictví → OSS režim)',
             self::SupplierOssNotValidOnDate => 'Datum plnění je mimo platnost registrace firmy do OSS',
             self::HeaderReverseCharge => 'Doklad je v režimu přenesené daňové povinnosti, OSS se na něj neuplatní',
             self::ClientCountryUnknown => 'Odběratel nemá vyplněnou zemi — země spotřeby by byla dohad, OSS se neodvozuje',
@@ -217,10 +217,10 @@ enum OssDerivationReason: string
                 . 'případně datum vystavení, ve tvaru RRRR-MM-DD',
             self::OssSchemaMissing => 'chybí databázová migrace OSS (0137_oss_foundation.sql) — '
                 . 'spusťte php api/bin/migrate.php a import opakujte',
-            self::SupplierOssDisabled => 'firma nemá zapnutý režim OSS — zapněte ho v Nastavení → DPH → OSS, '
+            self::SupplierOssDisabled => 'firma nemá zapnutý režim OSS — zapněte ho v Nastavení → Daně a účetnictví → OSS režim, '
                 . 'nebo opravte sazbu na dokladu',
             self::SupplierOssNotValidOnDate => 'datum plnění je mimo platnost registrace firmy do OSS — '
-                . 'upravte platnost v Nastavení → DPH → OSS, nebo opravte sazbu na dokladu',
+                . 'upravte platnost v Nastavení → Daně a účetnictví → OSS režim, nebo opravte sazbu na dokladu',
             self::HeaderReverseCharge => 'doklad je v režimu přenesené daňové povinnosti — zrušte ho, '
                 . 'jde-li o plnění do jiného členského státu, jinak opravte sazbu na dokladu',
             self::ClientCountryUnknown => 'odběratel nemá vyplněnou zemi — doplňte ji na dokladu nebo v kartě '

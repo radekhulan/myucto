@@ -1208,7 +1208,7 @@ final class InvoiceImporter
             if ($rateId === null) {
                 $p->difference($step, 'unknown_vat_rate', sprintf(
                     'Doklad %s: sazba DPH %s %% není v číselníku sazeb firmy, nepřevzat. Založte ji '
-                        . 'v Nastavení → Číselníky → DPH sazby (u zahraniční sazby nezapomeňte na sloupec '
+                        . 'v Systém → Sazby a číselníky → Sazby DPH (u zahraniční sazby nezapomeňte na sloupec '
                         . 'Stát, formulář ho předvyplňuje na CZ) a převod zopakujte.',
                     $doc['number'],
                     rtrim(rtrim(number_format((float) $item['rate'], 2, ',', ''), '0'), ','),

@@ -22,6 +22,7 @@ import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.v
 import InternalDocumentScheduleModal from '@/components/accounting/InternalDocumentScheduleModal.vue'
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -72,9 +73,7 @@ function statusClass(status: string): string {
 }
 
 function docTypeLabel(type: string): string {
-  const key = `accounting.journal.source.${type}`
-  const value = t(key)
-  return value === key ? type : value
+  return journalSourceLabel(t, type)
 }
 
 function linkRoute(link: InternalDocumentLink): RouteLocationRaw | null {

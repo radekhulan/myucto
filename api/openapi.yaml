@@ -25703,6 +25703,36 @@ paths:
         '409': { description: Doklad není potvrzený ani zaúčtovaný (`other_items.error.counterparty_not_editable`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: Neplatný účet protistrany (`other_items.error.invalid_counterparty_account`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /api/v1/accounting/other-items/{id}/variable-symbol:
+    put:
+      tags: [Accounting]
+      summary: Změní variabilní symbol potvrzeného nebo zaúčtovaného dokladu
+      description: |
+        Variabilní symbol slouží k párování úhrad a do platebního příkazu, částky ani účty zápisu
+        nemění, takže se doklad nepřeúčtovává. Popis zaúčtovaného zápisu ze šablony se zástupným
+        znakem `{variable_symbol}` zůstává do přeúčtování. Koncept se upravuje přes
+        `PUT /accounting/other-items/{id}`, stornovaný a zrušený doklad vrací
+        `409 other_items.error.variable_symbol_not_editable`.
+        Změna se zapíše do aktivity dokladu (`other_item.variable_symbol_changed`).
+        Přes API token nedostupné (403 token_write_forbidden).
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                variable_symbol: { type: [string, 'null'], pattern: '^[0-9]{0,20}$', description: Jen číslice; prázdná hodnota symbol smaže. }
+      responses:
+        '200': { description: Upravený doklad, content: { application/json: { schema: { $ref: '#/components/schemas/OtherItem' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Doklad není potvrzený ani zaúčtovaný (`other_items.error.variable_symbol_not_editable`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: Variabilní symbol obsahuje jiné znaky než číslice (`other_items.error.invalid_variable_symbol`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /api/v1/accounting/other-items/{id}/text:
     put:
       tags: [Accounting]

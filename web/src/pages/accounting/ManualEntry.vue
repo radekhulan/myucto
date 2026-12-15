@@ -28,6 +28,7 @@ import { useDimensions } from '@/composables/useDimensions'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 const { t } = useI18n()
 const dims = useDimensions()
@@ -198,9 +199,7 @@ function addPickedLink(c: LinkCandidate) {
 }
 function removePickedLink(i: number) { pickedLinks.value.splice(i, 1) }
 function docTypeLabel(type: string): string {
-  const key = `accounting.journal.source.${type}`
-  const v = t(key)
-  return v === key ? type : v
+  return journalSourceLabel(t, type)
 }
 
 // Jen aktivní, neaktivní se v novém zápisu nenabízí; syntetika i analytika lze účtovat.

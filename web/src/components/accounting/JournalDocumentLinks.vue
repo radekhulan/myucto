@@ -11,6 +11,7 @@ import DocumentLinkPicker from '@/components/accounting/DocumentLinkPicker.vue'
 import { ICONS, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import CollapsibleSection from '@/components/ui/CollapsibleSection.vue'
 import type { PermissionKey } from '@/security/permissions'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 /**
  * Správa měkkých vazeb účetního zápisu na doklady (migrace 1514).
@@ -112,9 +113,7 @@ async function remove(link: JournalDocumentLink): Promise<void> {
 }
 
 function typeLabel(type: string): string {
-  const key = `accounting.journal.source.${type}`
-  const v = t(key)
-  return v === key ? type : v
+  return journalSourceLabel(t, type)
 }
 
 function canOpen(link: JournalDocumentLink): boolean {

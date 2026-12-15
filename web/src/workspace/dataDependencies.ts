@@ -54,8 +54,11 @@ const EFFECTS: Record<DataArea, readonly DataArea[]> = {
 /** Zapisující metodou se volají i výpočty, které nic nemění. */
 const NON_WRITE = /(?:^|[/-])(?:preview|dry-run|quote|test|lookup|estimate)(?:[/-]|$)|\/exports?$/
 
-/** První shoda vyhrává, konkrétnější cesty proto stojí před obecnými. */
-const MUTATION_RULES: readonly (readonly [RegExp, AreaSet])[] = [
+/**
+ * Cesta, agendy, kam patří, a volitelně další agendy, které zápis na ní změní nad rámec EFFECTS.
+ * První shoda vyhrává, konkrétnější cesty proto stojí před obecnými.
+ */
+const MUTATION_RULES: readonly (readonly [RegExp, AreaSet, (readonly DataArea[])?])[] = [
   [/^\/(?:auth|user|license|mcp|ai|instance-admin)(?:\/|$)/, []],
   [/^\/accounting\/cash-/, ['cash']],
   [/^\/accounting\/(?:small-)?assets(?:\/|$)/, ['assets']],
@@ -87,6 +90,8 @@ const MUTATION_RULES: readonly (readonly [RegExp, AreaSet])[] = [
   [/^\/property(?:\/|$)/, ['property']],
   [/^\/logbook(?:\/|$)/, ['logbook']],
   [/^\/(?:tax|tax-return|reports)(?:\/|$)/, ['tax']],
+  // Plátcovství DPH a údaje firmy mění výpočet daní a výkazů.
+  [/^\/settings\/(?:supplier|vat-status-history)(?:\/|$)/, ['settings'], ['tax']],
   [/^\/(?:settings|suppliers|admin|codebooks|vat-classifications|revenue-categories|expense-categories)(?:\/|$)/, ['settings']],
 ]
 
@@ -108,18 +113,22 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^invoices\/(?:export|import|ai-import)$/, NOTHING, 'manual'],
   [/^invoices\/\d+\/edit$/, ['sales', 'clients', 'assets', 'settings'], 'manual'],
   [/^invoices(?:\/\d+)?$/, ['sales']],
-  [/^sales-quotes\/\d+$/, ['quotes', 'sales'], 'manual'],
+  [/^sales-quotes\/\d+$/, ['quotes', 'sales', 'clients', 'projects'], 'manual'],
   [/^sales-quotes$/, ['quotes', 'sales']],
-  [/^purchase-invoices\/(?:export|import|ai-import|renumber|payment-orders)$/, ['purchases'], 'manual'],
+  // Kandidáti příkazu k úhradě jsou i ostatní závazky, DPH a zálohy na daň a vratky dobropisů.
+  [/^purchase-invoices\/payment-orders$/, ['purchases', 'other-items', 'tax', 'sales'], 'manual'],
+  [/^purchase-invoices\/(?:export|import|ai-import|renumber)$/, ['purchases'], 'manual'],
   [/^purchase-invoices\/\d+\/edit$/, ['purchases', 'clients', 'settings'], 'manual'],
   [/^(?:purchase-invoices(?:\/\d+|\/incoming|\/email)?|purchase-approvals)$/, ['purchases']],
   [/^recurring\/\d+\/edit$/, ['recurring', 'clients', 'stock', 'settings'], 'manual'],
   [/^recurring(?:\/\d+)?$/, ['recurring']],
   [/^clients\/\d+\/edit$/, ['clients'], 'manual'],
-  [/^clients\/\d+$/, ['clients', 'quotes']],
+  [/^clients\/\d+$/, ['clients', 'quotes', 'documents']],
   [/^clients$/, ['clients']],
   [/^projects\/\d+\/edit$/, ['projects'], 'manual'],
-  [/^projects(?:\/\d+)?$/, ['projects']],
+  // Ekonomiku zakázky počítá server z dokladů, deníku a pokladny (ProjectProfitService).
+  [/^projects\/\d+$/, ['projects', 'sales', 'purchases', 'ledger', 'cash', 'documents']],
+  [/^projects$/, ['projects']],
   [/^other-items\/\d+\/edit$/, ['other-items'], 'manual'],
   [/^other-items(?:\/\d+)?$/, ['other-items']],
   [/^documents\/messages$/, ['messages'], 'manual'],
@@ -131,7 +140,11 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^(?:bank|gopay|payment-cards|credit-cards)(?:\/\d+)?$/, ['bank', 'cash', 'settings']],
   [/^eet\/settings$/, ['settings', 'eet', 'cash', 'stock'], 'manual'],
   [/^eet\/records/, ['eet']],
+  [/^accounting\/cash\/\d+\/edit$/, ['cash', 'documents'], 'manual'],
+  [/^accounting\/assets\/\d+\/edit$/, ['assets'], 'manual'],
+  [/^accounting\/internal-documents\/\d+\/edit$/, ['ledger', 'documents'], 'manual'],
   [/^accounting\/cash(?:\/|$)/, ['cash']],
+  [/^accounting\/internal-documents\/\d+$/, ['ledger', 'documents']],
   [/^accounting\/(?:small-)?assets(?:\/|$)/, ['assets']],
   [/^accounting\/(?:journal|account-statement|general-ledger|trial-balance|balance-sheet|balance-inventory|income-statement|income-statement-by-function|saldo|offsets|monthly-report|monthly-check|document-completeness|manual-posting-queue|transition-report|dimension-profit|reports|archive|internal-documents)(?:\/|$)/, LEDGER_READ],
   [/^accounting\/accruals(?:\/\d+)?$/, LEDGER_READ],
@@ -154,12 +167,13 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^payroll\/submissions(?:\/|$)/, ['payroll', 'tax', 'settings', 'documents'], 'manual'],
   [/^payroll(?:\/|$)/, ['payroll', 'settings'], 'manual'],
   [/^property(?:\/|$)/, ['property'], 'manual'],
-  [/^logbook$/, ['logbook'], 'manual'],
+  // Tankování se páruje s přijatými a pokladními doklady, pokladní doklad ho umí i založit.
+  [/^logbook$/, ['logbook', 'purchases', 'cash'], 'manual'],
   [/^admin\/databox$/, 'all'],
   [/^admin\/approvals$/, ['purchases', 'settings']],
   [/^admin\/price-list(?:\/|$)/, ['stock', 'settings'], 'manual'],
   [/^admin\/settings$/, ['settings', 'ledger', 'cash', 'stock'], 'manual'],
-  [/^company\/dimensions$/, ['settings', 'ledger', 'logbook'], 'manual'],
+  [/^company\/dimensions$/, ['settings', 'ledger', 'projects', 'logbook'], 'manual'],
   [/^admin\/work-report-billing-templates$/, ['projects'], 'manual'],
   [/^(?:admin|company)(?:\/|$)/, ['settings'], 'manual'],
   [/^portfolio$/, 'all'],
@@ -187,7 +201,22 @@ export function changedAreas(apiPath: string): AreaSet {
   if (!rule) return 'all'
   const areas = rule[1]
   if (areas === 'all') return 'all'
-  return [...new Set(areas.flatMap(area => [area, ...EFFECTS[area]]))]
+  return [...new Set([...areas.flatMap(areaWithEffects), ...(rule[2] ?? [])])]
+}
+
+/** Agendy, které zápis do agendy změní: ona sama a její přímé vazby. */
+export function areaWithEffects(area: DataArea): readonly DataArea[] {
+  return [area, ...EFFECTS[area]]
+}
+
+/**
+ * Agendy, kam API cesta patří, bez přímých vazeb; `null` = cesta nemá pravidlo.
+ * Slouží testu, který hlídá, že okno čte agendy všech API, ze kterých stránka načítá.
+ */
+export function apiPathAreas(apiPath: string): AreaSet | null {
+  const path = normalize(apiPath)
+  const rule = MUTATION_RULES.find(([pattern]) => pattern.test(path))
+  return rule ? rule[1] : null
 }
 
 /** Neznámá adresa čte cokoli a nesmí se načíst sama, protože může držet rozepsanou práci. */

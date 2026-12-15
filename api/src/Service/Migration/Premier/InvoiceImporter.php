@@ -584,7 +584,7 @@ final class InvoiceImporter
             $rateId = $this->rateId((float) $item['rate'], $taxDate);
             if ($rateId === null) {
                 $ctx->protocol->difference($step, 'unknown_vat_rate', sprintf(
-                    'Doklad %s: sazba DPH %s %% není v číselníku sazeb, nepřevzat. Založte ji v Nastavení → Číselníky → DPH sazby a převod zopakujte.',
+                    'Doklad %s: sazba DPH %s %% není v číselníku sazeb, nepřevzat. Založte ji v Systém → Sazby a číselníky → Sazby DPH a převod zopakujte.',
                     $label, rtrim(rtrim(number_format((float) $item['rate'], 2, ',', ''), '0'), ',')
                 ), ['document_no' => $label, 'rate' => $item['rate']]);
                 return false;
