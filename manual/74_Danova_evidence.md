@@ -97,7 +97,9 @@ v souhrnu klesne položka **Nezařazeno**.
 
 **Jak poznáte, že je hotovo:** víte, které doklady jsou po splatnosti, a znáte ukazatele DSO, DPO a platební morálky za posledních 12 měsíců.
 
-Jiné neuhrazené případy než faktury vedete v `Daňová evidence → Ostatní pohledávky a závazky`. Potvrzení položky v daňové evidenci
+Přehled obsahuje jen faktury, ručně do něj nic nepřidáte. Jiné neuhrazené případy (půjčky, nájemné, zálohy a podobně) vedete
+v `Daňová evidence → Ostatní pohledávky a závazky`; novou položku založíte přímo z přehledu tlačítkem **Nová ostatní položka**
+(vidí ho uživatel s oprávněním k ostatním pohledávkám a závazkům). Potvrzení položky v daňové evidenci
 nevytvoří podvojný účetní zápis ani samo o sobě nezakládá daňový příjem či výdaj. Přiřazená bankovní nebo pokladní úhrada sníží
 otevřený zůstatek, daňové zařazení platby se dál řídí pravidly peněžního deníku.
 

@@ -35335,7 +35335,10 @@
       "kpi_punctuality": "Payment punctuality (on time)",
       "kpi_days": "{n} days",
       "kpi_sample": "sample {n}",
-      "partial_payables_note": "Payables are recorded as a whole (no partial payments) — a partially paid received invoice shows its full amount until marked as paid."
+      "partial_payables_note": "Payables are recorded as a whole (no partial payments) — a partially paid received invoice shows its full amount until marked as paid.",
+      "new_other_item": "New other item",
+      "other_items_hint": "This overview shows only unpaid issued and received invoices. Record loans, rent, advances, payroll and other receivables and payables outside invoices in",
+      "other_items_link": "Other receivables and payables"
     },
     "tax_estimate": {
       "title": "Tax and insurance estimate",

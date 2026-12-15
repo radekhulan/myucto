@@ -35335,7 +35335,10 @@
       "kpi_punctuality": "Platební morálka (včas)",
       "kpi_days": "{n} dní",
       "kpi_sample": "vzorek {n}",
-      "partial_payables_note": "Závazky jsou evidovány jako celek (bez částečných úhrad) - částečně zaplacená přijatá faktura se zobrazuje v plné výši, dokud není označena jako zaplacená."
+      "partial_payables_note": "Závazky jsou evidovány jako celek (bez částečných úhrad) - částečně zaplacená přijatá faktura se zobrazuje v plné výši, dokud není označena jako zaplacená.",
+      "new_other_item": "Nová ostatní položka",
+      "other_items_hint": "Přehled ukazuje jen nezaplacené vydané a přijaté faktury. Půjčky, nájemné, zálohy, mzdové a jiné pohledávky a závazky mimo faktury zapisujte v agendě",
+      "other_items_link": "Ostatní pohledávky a závazky"
     },
     "tax_estimate": {
       "title": "Odhad daně a pojistného",
