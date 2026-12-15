@@ -17462,7 +17462,7 @@
     "register_deactivate_hint": "Pokladnu s doklady nelze smazat - deaktivujte ji.",
     "register_nothing_to_save": "Zatím není co uložit - upravte pokladnu nebo vyplňte novou.",
     "register_delete_pending": "Ke smazání: {names}. Provede se až uložením.",
-    "register_account_placeholder": "211.500",
+    "register_account_placeholder": "např. 211.500",
     "register_account_manage": "Spravovat analytické účty",
     "print": "Tisk PDF",
     "book_pdf": "PDF knihy",
