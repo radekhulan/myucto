@@ -80,6 +80,33 @@ final class PayrollPostingService
         ?int $supplierId = null,
         ?int $employeeId = null,
     ): array {
+        $preview = $this->buildPreview($year, $month, $gross, $taxpayerType, $taxpayerCredit, $childCount, $ytdSocialBase, $supplierId, $employeeId);
+        if ($supplierId === null) {
+            return $preview;
+        }
+        // Náhled ukazuje účty tak, jak je zápis uloží: syntetika s jedinou analytikou
+        // přejde při zaúčtování na analytiku ({@see PostingService::redirectedAccountCode()}).
+        $date = (string) $preview['entry_date'];
+        $preview['lines'] = array_map(function (array $line) use ($supplierId, $date): array {
+            $line['account_code'] = $this->posting->redirectedAccountCode($supplierId, (string) $line['account_code'], $date);
+            return $line;
+        }, $preview['lines']);
+
+        return $preview;
+    }
+
+    /** @return array<string,mixed> */
+    private function buildPreview(
+        int $year,
+        int $month,
+        float $gross,
+        string $taxpayerType,
+        bool $taxpayerCredit,
+        int $childCount,
+        ?float $ytdSocialBase,
+        ?int $supplierId,
+        ?int $employeeId,
+    ): array {
         $this->assertPeriod($year, $month);
         $this->assertType($taxpayerType);
 

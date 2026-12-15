@@ -207,6 +207,11 @@ final class CreditCardPostingService
         $settings = $this->settings->find($supplierId);
         $defaultCode = (string) $settings['opening_account_code'];
         $posted = $this->liveOpeningEntry($supplierId, $account);
+        $entryDate = $first !== null ? $this->openingDate($first) : null;
+        // Protiúčet ukazuj tak, jak ho zápis uloží (syntetika s jedinou analytikou → analytika).
+        if ($defaultCode !== '') {
+            $defaultCode = $this->posting->redirectedAccountCode($supplierId, $defaultCode, $entryDate);
+        }
 
         $base = [
             'account_code'         => $code,
@@ -216,7 +221,7 @@ final class CreditCardPostingService
                 'statement_number' => (string) ($first['statement_number'] ?? ''),
                 'prev_balance'   => round((float) $first['prev_balance'], 2),
             ] : null,
-            'entry_date'           => $first !== null ? $this->openingDate($first) : null,
+            'entry_date'           => $entryDate,
             'contra_account_code'  => $defaultCode,
             'contra_account_id'    => $settings['opening_account_id'],
             'posted_entry_id'      => $posted,
@@ -305,7 +310,7 @@ final class CreditCardPostingService
             if ($ownTx) {
                 $pdo->commit();
             }
-            return ['entry_id' => $entryId, 'amount' => $amount, 'contra_account_code' => $contra, 'entry_date' => $date];
+            return ['entry_id' => $entryId, 'amount' => $amount, 'contra_account_code' => $this->posting->redirectedAccountCode($supplierId, $contra, $date), 'entry_date' => $date];
         } catch (\Throwable $e) {
             if ($ownTx && $pdo->inTransaction()) {
                 $pdo->rollBack();
