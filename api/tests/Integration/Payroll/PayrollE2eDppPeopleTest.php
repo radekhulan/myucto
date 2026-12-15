@@ -195,6 +195,18 @@ final class PayrollE2eDppPeopleTest extends TestCase
         self::assertStringContainsString('<form:mzdaZuctovana>8000</form:mzdaZuctovana>', $xml);
         self::assertStringContainsString('<form:nahrady><form:mzdyZuctovane>1600</form:mzdyZuctovane><form:dovolena>1600</form:dovolena></form:nahrady>', $xml);
         self::assertStringContainsString('<form:zakladDane>9600</form:zakladDane>', $xml);
+        // Obě dohody jsou pod limitem, nikdo není účasten pojištění. ePortál
+        // ČSSZ takové hlášení s jediným blokem A = 0 odmítl (DIS 20162);
+        // kontrola 162 žádá všechny tři základy vyplněné nulou.
+        self::assertStringContainsString(
+            '<pvpoj:pojistne><pvpoj:zakladZamestnavateleA>0</pvpoj:zakladZamestnavateleA>'
+                . '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>'
+                . '<pvpoj:pojistneZamestnavateleB>0</pvpoj:pojistneZamestnavateleB>'
+                . '<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>'
+                . '<pvpoj:pojistneZamestnavateleC>0</pvpoj:pojistneZamestnavateleC>',
+            $xml,
+        );
     }
 
     /**
