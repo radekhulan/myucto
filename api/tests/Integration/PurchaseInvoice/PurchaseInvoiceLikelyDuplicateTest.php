@@ -92,7 +92,7 @@ final class PurchaseInvoiceLikelyDuplicateTest extends StockTestCase
     public function testStructuredImportStaysDraftWithWarning(): void
     {
         $parsed = (new IsdocParser())->parse((string) file_get_contents(__DIR__ . '/../../Fixtures/Shoptet/isdoc-faktura.isdoc'))['invoices'][0];
-        $parsed['varsymbol'] = 'DUP-' . bin2hex(random_bytes(3));
+        $parsed['varsymbol'] = 'DUP-2098-0042';
         $existingDate = (new \DateTimeImmutable((string) $parsed['issue_date']))->modify('+2 days')->format('Y-m-d');
         $existing = $this->existing((string) $parsed['varsymbol'], $existingDate);
 
@@ -111,7 +111,7 @@ final class PurchaseInvoiceLikelyDuplicateTest extends StockTestCase
     public function testAiExtractionAddsWarningToDraft(): void
     {
         $this->db->pdo()->prepare("UPDATE supplier SET ic = '11223344' WHERE id = ?")->execute([$this->supplierId]);
-        $number = 'FV-' . bin2hex(random_bytes(3));
+        $number = 'FV-2098-0042';
         $this->existing($number, '2098-09-23');
         $item = ['quantity' => 1, 'unit' => 'ks', 'unit_price_without_vat' => 1000.0, 'line_total_without_vat' => 1000.0, 'vat_rate' => 21];
         $llm = new FakeLlmGateway(static fn (string $bytes): array => [
