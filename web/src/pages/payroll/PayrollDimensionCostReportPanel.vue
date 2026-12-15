@@ -8,6 +8,7 @@ import {
 } from '@/api/payroll'
 import { useAuthStore } from '@/stores/auth'
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
+import { useYearQuery } from '@/composables/useTaxYear'
 
 /*
  * Náklady na zaměstnance po dimenzi. Deník se po zaměstnanci neúčtuje, report
@@ -17,7 +18,8 @@ import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 const props = defineProps<{ initialYear: number }>()
 const { t, locale } = useI18n()
 const auth = useAuthStore()
-const year = ref(props.initialYear)
+// Panel sdílí přehled mezd s dalšími ročními panely, proto vlastní parametr adresy.
+const year = useYearQuery({ fallback: () => props.initialYear, queryKey: 'dimensionCostYear', writeDefault: false })
 const data = ref<PayrollDimensionCostReport | null>(null)
 const loading = ref(false)
 const loadError = ref('')

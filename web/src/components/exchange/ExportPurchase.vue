@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { useYearQuery } from '@/composables/useTaxYear'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 
 const { t, tm, rt } = useI18n()
@@ -24,7 +25,7 @@ const format = ref<Format>('pdf-zip')
 const dateBy = ref<DateBy>('issue')
 const periodType = ref<PeriodType>('monthly')
 const month = ref<string>(`${defYear}-${String(defMonth).padStart(2, '0')}`)
-const year = ref(defYear)
+const year = useYearQuery({ fallback: () => defYear })
 const quarter = ref(Math.ceil(defMonth / 3))
 const yearOptions = useYearOptions('purchase_invoices', year)
 const quarterOptions = [1, 2, 3, 4]

@@ -5,6 +5,7 @@ import { reportsApi, type MonthlyExportPreview, type MonthlyExportPart, type Mon
 import { apiErrorMessage } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { useYearQuery } from '@/composables/useTaxYear'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
 
@@ -21,7 +22,7 @@ type PeriodType = 'monthly' | 'quarterly'
 const now = new Date()
 const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1)
 const periodType = ref<PeriodType>('monthly')
-const year = ref(prevMonth.getFullYear())
+const year = useYearQuery({ fallback: () => prevMonth.getFullYear() })
 const month = ref(prevMonth.getMonth() + 1)
 const quarter = ref(Math.ceil((prevMonth.getMonth() + 1) / 3))
 const quarterOptions = [1, 2, 3, 4]

@@ -6,12 +6,14 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formatPeriod } from '@/composables/useFormat'
+import { useYearQuery } from '@/composables/useTaxYear'
 
 const props = defineProps<{ initialYear: number }>()
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
-const year = ref(props.initialYear)
+// Panel sdílí přehled mezd s dalšími ročními panely, proto vlastní parametr adresy.
+const year = useYearQuery({ fallback: () => props.initialYear, queryKey: 'annualReportYear', writeDefault: false })
 const data = ref<PayrollAnnualReport | null>(null)
 const loading = ref(false)
 /*
