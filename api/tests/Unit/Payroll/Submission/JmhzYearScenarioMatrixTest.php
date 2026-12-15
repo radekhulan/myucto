@@ -217,7 +217,14 @@ final class JmhzYearScenarioMatrixTest extends TestCase
     private function stoppers(JmhzControlEvaluationReport $report, string $year): array
     {
         $stoppers = [];
-        foreach ([...$report->blocking(), ...$report->coverageGaps()] as $finding) {
+        // Kontrola 341 (povinnost položek podle matice) podání neblokuje, ale
+        // poctivě sestavené podání ji splnit musí.
+        $matrix = array_filter(
+            $report->findings,
+            static fn (JmhzControlFinding $finding): bool => $finding->controlId === 341
+                && $finding->outcome === JmhzControlOutcome::Failed,
+        );
+        foreach ([...$report->blocking(), ...$report->coverageGaps(), ...$matrix] as $finding) {
             if ($year === '2027'
                 && $finding->outcome === JmhzControlOutcome::Unverifiable
                 && in_array($finding->controlId, self::UNPINNED_CODEBOOK_CONTROLS_2027, true)

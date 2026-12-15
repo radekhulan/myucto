@@ -788,6 +788,47 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertFails(270, $orchard(1000));
     }
 
+    /**
+     * Kontrola 341: povinnost položek podle matice datového scénáře
+     * a interakcí. Příznaky slev jsou nepodmíněně povinné (CORE DATA),
+     * výsledek ročního zúčtování povinný při 10320 = ANO (IN09) a při nulovém
+     * zúčtovaném příjmu (IN34) se osvobozené příjmy nevyplňují.
+     */
+    #[JmhzRejects([341])]
+    public function testMatrixRequirementsOfTheScenario(): void
+    {
+        $minimal = JmhzXmlSample::minimal();
+        $this->assertPasses(341, $minimal);
+        $this->assertFails(341, (string) preg_replace(
+            '~<form:slevaZamestnavatele>.*?</form:slevaZamestnavatele>~s',
+            '',
+            $minimal,
+        ));
+
+        $annual = static fn (string $result): string => str_replace(
+            '<form:zdravPojZamestnavatel>',
+            '<form:rocniUhrny><form:rocniZuctovaniProvedeno>true</form:rocniZuctovaniProvedeno>'
+                . "<form:vysledekRocnihoZuctovani>{$result}</form:vysledekRocnihoZuctovani></form:rocniUhrny>"
+                . '<form:zdravPojZamestnavatel>',
+            $minimal,
+        );
+        $this->assertPasses(341, $annual(
+            '<form:preplatekRok>0</form:preplatekRok><form:danPreplatekRok>0</form:danPreplatekRok>'
+                . '<form:danBonusPreplatekRok>0</form:danBonusPreplatekRok>'
+                . '<form:uplatnenaSlevaNaPartnera>false</form:uplatnenaSlevaNaPartnera>'
+                . '<form:uplatnenoZvyhodneniNaDeti>false</form:uplatnenoZvyhodneniNaDeti>',
+        ));
+        $this->assertFails(341, $annual('<form:preplatekRok>0</form:preplatekRok>'));
+
+        $income = static fn (int $total): string => str_replace(
+            '<form:zuctovanoCelkem>1000</form:zuctovanoCelkem>',
+            "<form:zuctovanoCelkem>{$total}</form:zuctovanoCelkem><form:osvobozenoCelkem>0</form:osvobozenoCelkem>",
+            $minimal,
+        );
+        $this->assertPasses(341, $income(1000));
+        $this->assertFails(341, $income(0));
+    }
+
     private static function compactPvpoj(string $xml): string
     {
         return (string) preg_replace('/>\s+</', '><', $xml);

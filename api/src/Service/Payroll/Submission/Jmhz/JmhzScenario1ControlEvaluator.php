@@ -652,7 +652,10 @@ final class JmhzScenario1ControlEvaluator
             236 => $this->regularSubmissionHasOnlyRegularForms($projection),
             237 => $this->cancelledFormsHaveHeaderOnly($projection),
             240 => $this->packageMetadataPresent($projection),
-            341, 342 => $this->schemaValidated($context),
+            // Povinnost položek podle matice datových scénářů a interakcí; katalog
+            // ji vede jen pro ePortál, proto nález 341 podání neblokuje.
+            341 => JmhzMatrixRequirementCheck::forVersion($this->version)->evaluate($projection),
+            342 => $this->schemaValidated($context),
             343 => $this->formTypeMatchesActivity($projection),
             244 => $this->noCreditsWithoutDeclaration($projection),
             248 => $this->summaryDataOnlyOnPrimary($projection),

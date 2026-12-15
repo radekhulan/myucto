@@ -572,6 +572,47 @@ final class JmhzScenario1Control2027Test extends TestCase
         self::assertStringContainsString('10417', $failed->message);
     }
 
+    /**
+     * Kontrola 341 ve verzi 2027 stojí na matici slovníku 1.5.0.3: místo
+     * výkonu mimo ČR (IN41) odebírá adresu v ČR a provedené roční zúčtování
+     * (IN09) vyžaduje celý výsledek.
+     */
+    #[JmhzRejects([341], JmhzSpecVersion::V2027)]
+    public function testMatrixRequirementsFollowTheDictionaryOf2027(): void
+    {
+        // Ruční vzorek nenese všechny povinné položky matice (daň, rozpad mzdy,
+        // pojistné); úplné podání ze serializéru kryje JmhzYearScenarioMatrixTest.
+        // Tady se proto porovnává jen nález proti kontrolní variantě.
+        $workplace = fn (string $address): JmhzControlFinding => $this->finding($this->validate(
+            Sample::document(Sample::form(Sample::bezPriznaku(['workplace' => $address]))),
+        ), 341);
+        $abroad = $workplace(
+            '<form:cisloPopisne>1</form:cisloPopisne><form:obec>Wien</form:obec>'
+                . '<form:kodObce>111111</form:kodObce><form:kodStatu>AT</form:kodStatu>',
+        );
+        self::assertSame(JmhzControlOutcome::Failed, $abroad->outcome);
+        self::assertStringContainsString('10552 ', $abroad->message);
+        self::assertStringContainsString('(IN41)', $abroad->message);
+        self::assertStringNotContainsString('(IN41)', $workplace(
+            '<form:obec>Wien</form:obec><form:kodObce>111111</form:kodObce><form:kodStatu>AT</form:kodStatu>',
+        )->message);
+
+        $annual = fn (string $annual, bool $schemaValid): JmhzControlFinding => $this->finding($this->validate(
+            Sample::document(Sample::form(Sample::bezPriznaku([
+                'souhrnDataZec' => Sample::souhrnDataZec(['annual' => $annual]),
+            ]))),
+            $schemaValid,
+        ), 341);
+        $complete = Sample::annual();
+        self::assertStringNotContainsString('10454', $annual($complete, true)->message);
+        $missing = $annual(
+            (string) preg_replace('~<form:uplatnenoZvyhodneniNaDeti>.*?</form:uplatnenoZvyhodneniNaDeti>~', '', $complete),
+            false,
+        );
+        self::assertSame(JmhzControlOutcome::Failed, $missing->outcome);
+        self::assertStringContainsString('10454', $missing->message);
+    }
+
     private function validate(string $xml, bool $schemaValid = true): JmhzControlEvaluationReport
     {
         if ($schemaValid) {
