@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Accounting\Bank;
 
+use MyInvoice\Action\Invoice\CancelInvoiceAction;
 use MyInvoice\Action\PurchaseInvoice\CreatePurchaseInvoiceAction;
+use MyInvoice\Action\PurchaseInvoice\TransitionPurchaseInvoiceStatusAction;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Service\Accounting\InvoiceSettlementService;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
@@ -13,6 +17,8 @@ use MyInvoice\Service\Invoice\CreditNoteOffsetService;
 use MyInvoice\Support\Sql\PayablePredicate;
 use MyInvoice\Support\Sql\ReceivablePredicate;
 use PHPUnit\Framework\Attributes\Group;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response as Psr7Response;
 
 /**
  * Zápočet dobropisu proti JINÉ faktuře téhož partnera podle dohody o zápočtu (podvojné
@@ -211,6 +217,37 @@ final class CreditNoteOffsetTargetTest extends BankPostingTestCase
         self::assertTrue($this->offsets->revertBlockedByPeriod($this->supplierId, 'purchase_invoice', $f['b']));
     }
 
+    /** „Zrušit úhradu" dobropisu vyrovnaného zápočtem nesmí zápočet zrušit v uzavřeném období. */
+    public function testPurchaseUnpayInClosedPeriodKeepsOffset(): void
+    {
+        $f = $this->purchaseCase('CNT-P11');
+        $this->offsets->applyForPurchase($this->supplierId, $f['cn'], $this->userId, $f['b'], self::AGREEMENT_ON);
+        $this->closePeriod();
+
+        $res = $this->invokeAction(TransitionPurchaseInvoiceStatusAction::class, ['id' => (string) $f['cn']], ['target' => 'received']);
+
+        self::assertSame(409, $res['status']);
+        self::assertSame('credit_note_offset_period_closed', $res['body']['error']['code'] ?? $res['body']['code'] ?? null);
+        self::assertSame(1, (int) $this->scalar("SELECT COUNT(*) FROM credit_note_offsets WHERE doc_type = 'purchase_invoice' AND credit_note_id = ?", [$f['cn']]));
+        self::assertSame('paid', (string) $this->scalar('SELECT status FROM purchase_invoices WHERE id = ?', [$f['cn']]));
+    }
+
+    /** Storno faktury s vynuceným přebitím uzavřeného období nesmí zrušit zápočet z uzavřeného období. */
+    public function testIssuedCancelInClosedPeriodKeepsOffset(): void
+    {
+        $f = $this->issuedCase('2099772', postTarget: false);
+        $result = $this->offsets->applyForInvoice($this->supplierId, $f['cn'], $this->userId, $f['b'], self::AGREEMENT_ON);
+        self::assertNotNull($result['offset_id'], (string) $result['reason']);
+        $this->closePeriod();
+
+        $res = $this->invokeAction(CancelInvoiceAction::class, ['id' => (string) $f['b']], ['mode' => 'internal', 'reason' => 'test'], ['force' => '1']);
+
+        self::assertSame(409, $res['status']);
+        self::assertSame('credit_note_offset_period_closed', $res['body']['error']['code'] ?? $res['body']['code'] ?? null);
+        self::assertSame(1, (int) $this->scalar("SELECT COUNT(*) FROM credit_note_offsets WHERE doc_type = 'invoice' AND credit_note_id = ?", [$f['cn']]));
+        self::assertSame('paid', $this->invoiceStatus($f['b']));
+    }
+
     /** Zápočet proti účtu by u dobropisu účtoval opačně (321 MD podruhé místo vyrovnání). */
     public function testSettlementAgainstAccountRefusesCreditNote(): void
     {
@@ -303,7 +340,7 @@ final class CreditNoteOffsetTargetTest extends BankPostingTestCase
      *
      * @return array{client:int, a:int, cn:int, b:int}
      */
-    private function issuedCase(string $varsymbol): array
+    private function issuedCase(string $varsymbol, bool $postTarget = true): array
     {
         $client = $this->client('Odběratel ' . $varsymbol);
         $a = $this->saleInvoice($varsymbol . '1', $client, 10000.00);
@@ -320,7 +357,9 @@ final class CreditNoteOffsetTargetTest extends BankPostingTestCase
         $this->postLines('invoice', $cn, '602', '311', 2520.00, self::YEAR . '-07-01');
 
         $b = $this->saleInvoice($varsymbol . '3', $client, 2520.00);
-        $this->postLines('invoice', $b, '311', '602', 2520.00, self::YEAR . '-06-10');
+        if ($postTarget) {
+            $this->postLines('invoice', $b, '311', '602', 2520.00, self::YEAR . '-06-10');
+        }
         return ['client' => $client, 'a' => $a, 'cn' => $cn, 'b' => $b];
     }
 
@@ -377,6 +416,34 @@ final class CreditNoteOffsetTargetTest extends BankPostingTestCase
             }
         }
         return $items;
+    }
+
+    private function closePeriod(): void
+    {
+        $this->db->pdo()->prepare("UPDATE accounting_periods SET status = 'closed' WHERE id = ? AND supplier_id = ?")
+            ->execute([$this->periodId, $this->supplierId]);
+    }
+
+    /**
+     * @param class-string $class
+     * @param array<string,string> $args
+     * @param array<string,mixed> $body
+     * @param array<string,string> $query
+     * @return array{status:int, body:array<mixed>}
+     */
+    private function invokeAction(string $class, array $args, array $body, array $query = []): array
+    {
+        $req = (new ServerRequestFactory())
+            ->createServerRequest('POST', '/api/test')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withParsedBody($body)
+            ->withQueryParams($query);
+        $resp = ($this->container->get($class))($req, new Psr7Response(), $args);
+        $resp->getBody()->rewind();
+        $decoded = json_decode((string) $resp->getBody(), true);
+        return ['status' => $resp->getStatusCode(), 'body' => is_array($decoded) ? $decoded : []];
     }
 
     private function closing(): ClosingRepository

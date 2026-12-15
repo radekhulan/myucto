@@ -183,6 +183,18 @@ final class TransitionPurchaseInvoiceStatusAction
             }
         }
 
+        $revertsOffset = $target === 'cancelled'
+            || ($currentStatus === 'paid' && $target === 'received'
+                && (string) ($existing['document_kind'] ?? '') === 'credit_note');
+        if ($revertsOffset && $this->creditNoteOffsets->revertBlockedByPeriod($supplierId, 'purchase_invoice', $id)) {
+            return Json::error(
+                $response,
+                'credit_note_offset_period_closed',
+                'Zápočet leží v uzavřeném nebo zamčeném účetním období, jeho zrušení by změnilo saldokonto uzavřeného období.',
+                409,
+            );
+        }
+
         $workflowReceived = false;
         // Schvalování manažerem střediska (F6): doklad, který schválení vyžaduje a ještě
         // ho nemá, se nepřijme — místo toho vznikne kolo schvalování a doklad zůstane
