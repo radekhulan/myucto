@@ -898,7 +898,10 @@ final class AiPdfExtractor
         }
 
         if ((!$vendorNonPayer || $preserveDocumentVat) && $recapOnlyRates === null && $matchedRecapItems === null) {
-            if (!$pricesIncludeVat && count($items) > 1 && self::linesAreGrossSingleRate($items, $data, $isCredit)) {
+            // Platí i pro doklad s cenami s DPH už od vytěžení (účtenka): bez toho by
+            // authoritativeRecapBaseLine porovnal brutto řádky s netto základem a všechny
+            // položky nahradil jedním řádkem s popisem první z nich.
+            if (count($items) > 1 && self::linesAreGrossSingleRate($items, $data, $isCredit)) {
                 $this->logger->info('AI extractor: víceřádkové brutto ceny dle rekapitulace → režim ceny s DPH, řádky zachovány', [
                     'vendor_invoice_number' => $data['vendor_invoice_number'] ?? null,
                     'lines'                 => count($items),
@@ -1209,8 +1212,9 @@ final class AiPdfExtractor
         // Seed rekapitulace běží v režimu ZDOLA, a navíc v režimu SHORA, do kterého jsme
         // přepnuli kvůli víceřádkovým brutto cenám ($grossLinesPricesInclVat) — tam DPH
         // sice sedí koeficientem, ale doklad může DPH zaokrouhlit o haléř jinak (§ 73),
-        // takže rekapitulaci dokladu připneme i tady. Genuine účtenky (receipt s ceny-s-DPH
-        // od začátku) seed nepotřebují (celek sedí koeficientem) → ty se neseedují.
+        // takže rekapitulaci dokladu připneme i tady (i u víceřádkové účtenky, jejíž brutto
+        // řádky sedí na jednosazbovou rekapitulaci). Ostatní účtenky s cenami s DPH seed
+        // nepotřebují (celek sedí koeficientem) → ty se neseedují.
         $vatRecapWarning = null;
         if (!$pricesIncludeVat || $grossLinesPricesInclVat) {
             $vatRecapWarning = $this->seedVatOverridesFromDocument($id, $supplierId, $data, $isCredit);
