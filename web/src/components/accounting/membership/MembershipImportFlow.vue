@@ -76,7 +76,8 @@ function reset() {
 }
 
 const hasErrors = computed(() => (report.value?.counts.error ?? 0) > 0)
-const writable = computed(() => (report.value?.counts.new_revision ?? 0) + (report.value?.counts.new_member ?? 0))
+const writable = computed(() => (report.value?.counts.new_revision ?? 0) + (report.value?.counts.new_member ?? 0) + (report.value?.counts.contact_update ?? 0))
+const summaryCounts = computed(() => ({ contact_update: 0, ...(report.value?.counts ?? {}) }))
 const rows = computed<MembershipImportRow[]>(() => {
   const all = report.value?.rows ?? []
   return onlyProblems.value ? all.filter(row => row.status === 'error' || row.outcome === 'failed') : all
@@ -96,6 +97,7 @@ function statusClass(row: MembershipImportRow): string {
   if (row.outcome === 'failed' || row.status === 'error') return loudBadge('danger')
   if (row.status === 'new_member') return quietBadge('success')
   if (row.status === 'new_revision') return quietBadge('primary')
+  if (row.status === 'contact_update') return quietBadge('neutral')
   return quietBadge('neutral')
 }
 function detail(row: MembershipImportRow): string {
@@ -109,13 +111,16 @@ function detail(row: MembershipImportRow): string {
     return te(key) ? t(key, params) : t('nonprofitMembership.error')
   }
   const change = row.new_status && row.effective_from ? t('nonprofitMembership.import.change', { status: t(`nonprofitMembership.status_${row.new_status}`), date: formatDate(row.effective_from) }) : ''
+  const fields = (list?: string[]) => (list ?? []).map(field => t(`nonprofitMembership.import.contactField_${field}`)).join(', ')
+  const fill = row.contact_fill?.length ? t('nonprofitMembership.import.contactFill', { fields: fields(row.contact_fill) }) : ''
+  const kept = row.contact_kept?.length ? t('nonprofitMembership.import.contactKept', { fields: fields(row.contact_kept) }) : ''
   if (row.status === 'new_member') {
     const contact = row.contact === 'create'
       ? (row.contact_ic ? t('nonprofitMembership.import.contactCreateIc', { ic: row.contact_ic }) : t('nonprofitMembership.import.contactCreate'))
       : row.contact_name ? t('nonprofitMembership.import.contactExistingNamed', { name: row.contact_name }) : t('nonprofitMembership.import.contactExisting')
-    return [change, contact].filter(Boolean).join(' · ')
+    return [change, contact, fill, kept].filter(Boolean).join(' · ')
   }
-  return change
+  return [change, fill, kept].filter(Boolean).join(' · ')
 }
 </script>
 
@@ -143,7 +148,7 @@ function detail(row: MembershipImportRow): string {
     <p v-if="busy" role="status" class="text-sm text-neutral-500">{{ t('common.loading') }}</p>
 
     <template v-if="report && step !== 'upload'">
-      <p class="text-sm" data-section="import-summary">{{ t('nonprofitMembership.import.summary', report.counts) }}</p>
+      <p class="text-sm" data-section="import-summary">{{ t('nonprofitMembership.import.summary', summaryCounts) }}</p>
       <p v-if="step === 'preview' && hasErrors" :class="warningBox" data-section="import-has-errors">{{ t('nonprofitMembership.import.fixErrors') }}</p>
       <label class="inline-flex items-center gap-2 text-sm">
         <input v-model="onlyProblems" type="checkbox" data-field="import-only-problems" />{{ t('nonprofitMembership.import.onlyProblems') }}

@@ -10,9 +10,9 @@ import ClientSearchSelect from '@/components/ui/ClientSearchSelect.vue'
 import ClientFormModal from '@/components/modals/ClientFormModal.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
-import { membershipApi, type MemberRow, type MembershipListFilters } from '@/api/nonprofitMembership'
+import { membershipApi, type MemberRow, type MembershipListFilters, type ReminderSendResult } from '@/api/nonprofitMembership'
 import type { Client } from '@/api/clients'
-import { formatDate, formatMoneyMinor } from '@/composables/useFormat'
+import { formatDate, formatDateTime, formatMoneyMinor } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
 import { errorBox, loudBadge, quietBadge, membershipError, memberStatusBadge, membershipMemberLabel } from './membershipFormat'
 import { clearListHandoff, MEMBERSHIP_LIST_PATH, memberDetailPath, readListHandoff, saveListHandoff } from './membershipPage'
@@ -23,6 +23,7 @@ import MembershipReconciliation from './MembershipReconciliation.vue'
 import MembershipRates from './MembershipRates.vue'
 import MembershipBatchFlow from './MembershipBatchFlow.vue'
 import MembershipImportFlow from './MembershipImportFlow.vue'
+import MembershipReminderFlow from './MembershipReminderFlow.vue'
 import MembershipErasure from './MembershipErasure.vue'
 import TableSkeleton from '@/components/ui/TableSkeleton.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -200,10 +201,12 @@ function focusMember(id: number) {
 const COLUMNS: ColumnDef[] = [
   { key: 'member', labelKey: 'nonprofitMembership.listColumns.name', required: true },
   { key: 'membership', labelKey: 'nonprofitMembership.listColumns.membership' },
+  { key: 'email', labelKey: 'nonprofitMembership.listColumns.email' },
   { key: 'payment', labelKey: 'nonprofitMembership.listColumns.payment' },
   { key: 'prescribed', labelKey: 'nonprofitMembership.listColumns.prescribed' },
   { key: 'paid', labelKey: 'nonprofitMembership.listColumns.paid' },
   { key: 'open', labelKey: 'nonprofitMembership.listColumns.open' },
+  { key: 'reminder', labelKey: 'nonprofitMembership.listColumns.lastReminder' },
 ]
 const tbl = useTablePrefs('nonprofit-members', COLUMNS)
 const hasListFilters = computed(() => !!appliedFilters.value.search || !!appliedFilters.value.title_key || appliedFilters.value.payment_status !== 'all')
@@ -367,6 +370,19 @@ onActivated(() => {
 })
 
 const importOpen = ref(false), importLocked = ref(false), exporting = ref(false)
+/** Upomínky: výběr ze seznamu (ID), jinak všichni dlužníci po splatnosti podle použitého filtru. */
+const reminderTarget = ref<{ memberIds: number[] | null; filters: MembershipListFilters | null } | null>(null)
+const reminderLocked = ref(false)
+function openReminders(selected: boolean) {
+  reminderTarget.value = selected && checkedMembers.value.length
+    ? { memberIds: [...checkedMembers.value], filters: null }
+    : { memberIds: null, filters: { ...appliedFilters.value } }
+}
+function closeReminders() { if (!reminderLocked.value) reminderTarget.value = null }
+function remindersSent(result: ReminderSendResult) {
+  reminderLocked.value = false
+  if (result.sent.length) void load()
+}
 /**
  * Export použije filtry, podle kterých je seznam právě načtený, ne rozepsaný formulář.
  * Chyba exportu má vlastní hlášku: nesmí smazat chybu načtení seznamu (ta blokuje hromadný předpis) ani ji zastoupit.
@@ -398,6 +414,7 @@ function importChanged() {
 const actions = computed<ActionItem[]>(() => [
   { key: 'create-open', label: t('nonprofitMembership.createTitle'), icon: 'plus', tier: 'primary', variant: 'primary', show: props.canManage, disabled: batchLocked.value, run: openCreate },
   { key: 'batch-open', label: t('nonprofitMembership.batchTitle'), icon: 'doc', variant: 'primary', show: props.canManage, disabled: batchLocked.value || loading.value || !!error.value, run: openBatch },
+  { key: 'reminders-open', label: t('nonprofitMembership.reminders.open'), icon: 'send', variant: 'warning', show: props.canManage, disabled: batchLocked.value || loading.value || !!error.value || reminderTarget.value !== null, run: () => openReminders(false) },
   { key: 'import-open', label: t('nonprofitMembership.import.open'), icon: 'upload', show: props.canManage, disabled: importOpen.value, run: () => { draft.reset(); importOpen.value = true } },
   { key: 'export-xlsx', label: t('nonprofitMembership.exportXlsx'), icon: 'download', tier: 'overflow', disabled: exporting.value || loading.value, run: () => { void exportMembers('xlsx') } },
   { key: 'export-csv', label: t('nonprofitMembership.exportCsv'), icon: 'download', tier: 'overflow', disabled: exporting.value || loading.value, run: () => { void exportMembers('csv') } },
@@ -604,10 +621,12 @@ watch(batchLocked, locked => {
               <tr>
                 <th scope="col" class="px-3 py-2.5 text-left font-medium">{{ t('nonprofitMembership.listColumns.name') }}</th>
                 <th v-if="tbl.isVisible('membership')" scope="col" class="px-3 py-2.5 text-left font-medium">{{ t('nonprofitMembership.listColumns.membership') }}</th>
+                <th v-if="tbl.isVisible('email')" scope="col" class="px-3 py-2.5 text-left font-medium">{{ t('nonprofitMembership.listColumns.email') }}</th>
                 <th v-if="tbl.isVisible('payment')" scope="col" class="px-3 py-2.5 text-left font-medium">{{ t('nonprofitMembership.listColumns.payment') }}</th>
                 <th v-if="tbl.isVisible('prescribed')" scope="col" class="px-3 py-2.5 text-right font-medium">{{ t('nonprofitMembership.listColumns.prescribed') }}</th>
                 <th v-if="tbl.isVisible('paid')" scope="col" class="px-3 py-2.5 text-right font-medium">{{ t('nonprofitMembership.listColumns.paid') }}</th>
                 <th v-if="tbl.isVisible('open')" scope="col" class="px-3 py-2.5 text-right font-medium">{{ t('nonprofitMembership.listColumns.open') }}</th>
+                <th v-if="tbl.isVisible('reminder')" scope="col" class="px-3 py-2.5 text-left font-medium">{{ t('nonprofitMembership.listColumns.lastReminder') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-100">
@@ -632,6 +651,9 @@ watch(batchLocked, locked => {
                     <span v-else class="text-warning-700" :title="rev.full" data-field="member-revision">{{ rev.short }}<span class="sr-only">. {{ rev.full }}</span></span>
                   </template>
                 </td>
+                <td v-if="tbl.isVisible('email')" class="max-w-[14rem] truncate px-3 py-2.5 text-xs" :title="row.main_email ?? undefined" data-field="member-email">
+                  <span v-if="row.main_email">{{ row.main_email }}</span><span v-else class="text-neutral-300">—</span>
+                </td>
                 <td v-if="tbl.isVisible('payment')" class="px-3 py-2.5 text-xs">
                   <template v-if="row.contribution">
                     <span :class="contributionBadge(row.contribution.status)" :title="t(`nonprofitMembership.listStatus_${row.contribution.status}`)" data-field="contribution-status">{{ row.contribution.status === 'none' ? t('nonprofitMembership.listColumns.statusNone') : t(`nonprofitMembership.listStatus_${row.contribution.status}`) }}</span>
@@ -642,6 +664,7 @@ watch(batchLocked, locked => {
                 <td v-if="tbl.isVisible('prescribed')" class="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums" data-field="contribution-prescribed">{{ row.contribution?.claim_count ? money(row.contribution.prescribed_cents) : '—' }}</td>
                 <td v-if="tbl.isVisible('paid')" class="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums" data-field="contribution-paid">{{ row.contribution?.claim_count ? money(row.contribution.paid_cents) : '—' }}</td>
                 <td v-if="tbl.isVisible('open')" class="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums" data-field="contribution-open">{{ row.contribution?.claim_count ? money(row.contribution.open_cents) : '—' }}</td>
+                <td v-if="tbl.isVisible('reminder')" class="whitespace-nowrap px-3 py-2.5 text-xs text-neutral-600" data-field="member-last-reminder">{{ row.last_reminder_at ? formatDateTime(row.last_reminder_at) : '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -659,6 +682,7 @@ watch(batchLocked, locked => {
               </label>
               <div class="min-w-0 flex-1 space-y-1 text-sm">
                 <p class="break-words font-medium text-neutral-900"><span class="font-mono text-xs text-neutral-500">{{ row.member_number }}</span> · <RouterLink class="row-link text-neutral-900" :to="memberDetailPath(row.id)" data-field="member-name" @click.stop.prevent="openMember(row, $event)" @auxclick.stop>{{ labelOf(row) }}</RouterLink></p>
+                <p v-if="row.main_email" class="break-all text-xs text-neutral-500" data-field="member-email">{{ row.main_email }}</p>
                 <template v-for="rev in [revisionState(row)]" :key="rev.kind">
                   <p v-if="rev.kind === 'current'" class="flex flex-wrap items-center gap-2 text-xs" data-field="member-revision"><span :class="memberStatusBadge(rev.status)" data-field="member-status">{{ t(`nonprofitMembership.status_${rev.status}`) }}</span><span class="text-neutral-500">{{ t('nonprofitMembership.sinceDate', { date: rev.date }) }}</span></p>
                   <p v-else class="text-xs text-warning-700" data-field="member-revision">{{ rev.full }}</p>
@@ -705,6 +729,9 @@ watch(batchLocked, locked => {
       <button type="button" :class="[btnFilled('primary'), 'whitespace-nowrap']" data-action="bulk-batch-open" :disabled="batchLocked || loading || !!error" @click="openBatch">
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>{{ t('nonprofitMembership.batchTitle') }}
       </button>
+      <button type="button" :class="[btnOutline('warning'), 'whitespace-nowrap']" data-action="bulk-reminders-open" :disabled="batchLocked || loading || reminderTarget !== null" @click="openReminders(true)">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.send" /></svg>{{ t('nonprofitMembership.reminders.openSelected') }}
+      </button>
     </BulkActionBar>
 
     <Modal v-if="createOpen && canManage" :title="t('nonprofitMembership.createTitle')" width-class="max-w-xl" @close="closeCreate">
@@ -742,6 +769,10 @@ watch(batchLocked, locked => {
     <Modal v-if="batchOpen" :title="t('nonprofitMembership.batchTitle')" width-class="max-w-4xl" @close="closeBatch">
       <MembershipBatchFlow :key="supplier" :supplier="supplier" :can-manage="canManage" :periods="periods" :selected-member-ids="checkedMembers"
         @changed="batchChanged" @lock="batchLocked = $event" @close="closeBatch" @input="draft.mark" @change="draft.mark" />
+    </Modal>
+    <Modal v-if="reminderTarget && canManage" :title="t('nonprofitMembership.reminders.title')" width-class="max-w-3xl" @close="closeReminders">
+      <MembershipReminderFlow :key="`reminders-${supplier}`" :supplier="supplier" :can-send="canManage" :member-ids="reminderTarget.memberIds" :filters="reminderTarget.filters"
+        @done="remindersSent" @lock="reminderLocked = $event" @close="closeReminders" />
     </Modal>
     <Modal v-if="importOpen && canManage" :title="t('nonprofitMembership.import.title')" width-class="max-w-3xl" @close="closeImport">
       <MembershipImportFlow :key="`import-${supplier}`" :supplier="supplier" :can-manage="canManage" @changed="importChanged" @lock="importLocked = $event" @close="closeImport" @input="draft.mark" @change="draft.mark" />

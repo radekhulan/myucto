@@ -75,6 +75,8 @@ export interface Client {
   is_fuel_station?: boolean
   /** Drobný zákazník bez adresy (#310): jen zjednodušené daňové doklady (§ 30 ZDPH). */
   simplified_only?: boolean
+  /** Kontakt je členem spolku: adresa není povinná (stačí jméno, doporučený e-mail nebo telefon). Vrací jen detail kontaktu. */
+  is_nonprofit_member?: boolean
   auto_send_reminders: boolean
   payment_due_default?: number | null
   payment_due_unit?: 'days' | 'month' | null
