@@ -3,8 +3,11 @@ import {
   defaultShortcutFor,
   formatShortcut,
   normalizeShortcut,
+  isEditableShortcutTarget,
+  shortcutAllowedInEditable,
   shortcutFromEvent,
   shortcutProblem,
+  shortcutTypesCharacter,
 } from '@/composables/useKeyboardShortcuts'
 
 describe('keyboard shortcut helpers', () => {
@@ -70,5 +73,25 @@ describe('keyboard shortcut helpers', () => {
       code: 'KeyQ',
       altKey: true,
     }))).toBe('alt+q')
+  })
+
+  it('treats macOS Option+key that types a character as text, not a shortcut', () => {
+    const at = new KeyboardEvent('keydown', { key: '@', code: 'Digit2', altKey: true })
+    expect(shortcutFromEvent(at)).toBe('alt+2')
+    expect(shortcutTypesCharacter(at, true)).toBe(true)
+    expect(shortcutTypesCharacter(new KeyboardEvent('keydown', { key: 'Dead', code: 'KeyN', altKey: true }), true)).toBe(true)
+    expect(shortcutTypesCharacter(at, false)).toBe(false)
+    expect(shortcutTypesCharacter(new KeyboardEvent('keydown', { key: 'PageUp', code: 'PageUp', altKey: true }), true)).toBe(false)
+    expect(shortcutTypesCharacter(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: true, altKey: true }), true)).toBe(false)
+  })
+
+  it('recognizes editable targets and the actions allowed in them', () => {
+    expect(isEditableShortcutTarget(document.createElement('input'))).toBe(true)
+    expect(isEditableShortcutTarget(document.createElement('textarea'))).toBe(true)
+    expect(isEditableShortcutTarget(document.createElement('button'))).toBe(false)
+    expect(isEditableShortcutTarget(null)).toBe(false)
+    expect(shortcutAllowedInEditable('search.global')).toBe(true)
+    expect(shortcutAllowedInEditable('windows.switcher')).toBe(true)
+    expect(shortcutAllowedInEditable('new:/purchase-invoices/new')).toBe(false)
   })
 })

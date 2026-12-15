@@ -136,6 +136,31 @@ export function shortcutFromEvent(event: KeyboardEvent): string {
   ].filter(Boolean).join('+')
 }
 
+/** Pole, do kterého uživatel píše; zkratky v něm nesmí brát běžné znaky. */
+export function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement
+    && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+}
+
+/**
+ * Option+klávesa na Macu píše znak (česká klávesnice: Option+2 = @, Option+V = ...).
+ * Option je přitom `altKey` a AltGraph hlásí false, takže by ho zkratka alt+2
+ * v poli spolkla. Takový stisk v poli zkratkou nikdy není. Dead key (akcent
+ * čekající na další klávesu) je totéž.
+ */
+export function shortcutTypesCharacter(
+  event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'key'>,
+  apple = isApplePlatform(),
+): boolean {
+  if (!apple || !event.altKey || event.ctrlKey || event.metaKey) return false
+  return event.key === 'Dead' || [...event.key].length === 1
+}
+
+/** Akce, které fungují i s kurzorem v poli: hledání a přepínání oken. */
+export function shortcutAllowedInEditable(actionId: string): boolean {
+  return actionId === 'search.global' || actionId.startsWith('windows.')
+}
+
 export function formatShortcut(combo: string, apple = isApplePlatform()): string {
   if (!combo) return '—'
   const labels: Record<string, string> = {

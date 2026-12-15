@@ -12,8 +12,8 @@ import { createPaneRouter } from '@/router/createPaneRouter'
 import { setForbiddenPermissionHandler } from '@/api/client'
 import { installRateLimitNotice } from '@/api/rateLimitNotice'
 import { primeSharedSeed } from '@/api/sharedSeed'
-import { shortcutFromEvent, useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
-import { paneCountFromShortcut, panelIndexFromShortcut } from '@/workspace/panelShortcuts'
+import { isEditableShortcutTarget, useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { frameShouldCaptureShortcut } from '@/workspace/frameShortcutFilter'
 import { installFrameNavigation, internalAnchorNavigation, type FrameHistoryState } from '@/workspace/frameNavigation'
 import { windowContextKey } from '@/workspace/windowContext'
 import { setWindowVisible } from '@/workspace/windowActivity'
@@ -94,7 +94,7 @@ function keyboardPayload(event: KeyboardEvent) {
     shiftKey: event.shiftKey,
     isComposing: event.isComposing,
     repeat: event.repeat,
-    editable: event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)),
+    editable: isEditableShortcutTarget(event.target),
   }
 }
 
@@ -126,6 +126,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
   const canOpenRight = ref(init.canOpenRight === true)
   const canOpenRightWithSplit = ref(init.canOpenRightWithSplit === true)
   const globalShortcuts = ref(new Set(init.globalShortcuts ?? []))
+  const editableShortcuts = ref(new Set(init.editableShortcuts ?? []))
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore(pinia)
@@ -283,6 +284,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
       postWindowFrameMessage({ type: 'myucto-window-error', id: frame.id, code: 'locale-failed' })
     })
     if (state.globalShortcuts) globalShortcuts.value = new Set(state.globalShortcuts)
+    if (state.editableShortcuts) editableShortcuts.value = new Set(state.editableShortcuts)
     if (state.shortcutActions) shortcuts.registerActions(state.shortcutActions)
     if (state.menuItems) workspaceMenuItems.value = sanitizeMenuItems(state.menuItems)
     if (state.openTabs) workspaceOpenTabs.value = sanitizeOpenTabs(state.openTabs)
@@ -309,9 +311,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
     if (event.target instanceof Element && event.target.closest('[data-shortcut-capture]')) return
     if ([...document.querySelectorAll('[role="dialog"][aria-modal="true"], dialog[open]')]
       .some(dialog => !dialog.closest('[hidden], [aria-hidden="true"]'))) return
-    const shortcut = shortcutFromEvent(event)
-    const panelShortcut = panelIndexFromShortcut(event) !== null || paneCountFromShortcut(event) !== null
-    if (!panelShortcut && shortcut !== 'ctrl+k' && !globalShortcuts.value.has(shortcut)) return
+    if (!frameShouldCaptureShortcut(event, { globalShortcuts: globalShortcuts.value, editableShortcuts: editableShortcuts.value })) return
     event.preventDefault()
     event.stopImmediatePropagation()
     postWindowFrameMessage({ type: 'myucto-window-key', id: frame.id, event: keyboardPayload(event) })

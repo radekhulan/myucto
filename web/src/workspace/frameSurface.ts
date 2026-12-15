@@ -21,6 +21,7 @@ export interface FrameAppearance {
   theme: 'dark' | 'light'
   locale: string
   globalShortcuts: string[]
+  editableShortcuts?: string[]
   paneId?: PaneId | null
   canOpenRight?: boolean
   canOpenRightWithSplit?: boolean

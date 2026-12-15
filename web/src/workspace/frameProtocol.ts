@@ -32,6 +32,8 @@ export interface WindowFrameInitMessage {
   theme: WindowFrameTheme
   locale: WindowFrameLocale
   globalShortcuts?: string[]
+  /** Zkratky, které platí i v poli (hledání, okna); ostatní v poli nechají psát. */
+  editableShortcuts?: string[]
   paneId?: WindowFramePaneId | null
   canOpenRight?: boolean
   canOpenRightWithSplit?: boolean
@@ -52,6 +54,8 @@ export interface WindowFrameStateMessage {
   theme: WindowFrameTheme
   locale: WindowFrameLocale
   globalShortcuts?: string[]
+  /** Zkratky, které platí i v poli (hledání, okna); ostatní v poli nechají psát. */
+  editableShortcuts?: string[]
   refreshAuth?: boolean
   paneId?: WindowFramePaneId | null
   canOpenRight?: boolean
@@ -110,6 +114,8 @@ export function isWindowFrameParentMessage(value: unknown, id: string): value is
     || (message.locale !== 'cs' && message.locale !== 'en')) return false
   if (message.globalShortcuts !== undefined
     && (!Array.isArray(message.globalShortcuts) || !message.globalShortcuts.every(item => typeof item === 'string'))) return false
+  if (message.editableShortcuts !== undefined
+    && (!Array.isArray(message.editableShortcuts) || !message.editableShortcuts.every(item => typeof item === 'string'))) return false
   if (message.paneId !== undefined && message.paneId !== null
     && !['primary', 'secondary-2', 'secondary-3'].includes(String(message.paneId))) return false
   if (message.canOpenRightWithSplit !== undefined && typeof message.canOpenRightWithSplit !== 'boolean') return false
