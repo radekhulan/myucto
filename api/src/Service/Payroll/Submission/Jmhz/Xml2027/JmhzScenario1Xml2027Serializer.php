@@ -79,6 +79,9 @@ final class JmhzScenario1Xml2027Serializer
     /** Kategorizace rizika (10274) z číselníku ČSSZ. */
     private const RISK_CODES = ['1', '6', '7'];
 
+    /** Typy odloženého příjmu bez měsíce a roku odloženého příjmu (kontrola 351). */
+    private const DEFERRED_TYPES_WITHOUT_PERIOD = ['1', '4', '5'];
+
     public function __construct(
         private readonly JmhzPackageSplitter $packageSplitter = new JmhzPackageSplitter(),
     ) {}
@@ -1668,14 +1671,15 @@ final class JmhzScenario1Xml2027Serializer
                     'Měsíc odloženého příjmu musí být 1 až 12.',
                 );
             }
-            $this->text($dom, $period, Jmhz2027Schema::NS_FORM, 'form:mesic', (string) $month);
-            $this->text(
-                $dom,
-                $period,
-                Jmhz2027Schema::NS_FORM,
-                'form:rok',
-                (string) $this->int($periods[0]['year'] ?? null, '10538'),
-            );
+            $year = $this->int($periods[0]['year'] ?? null, '10538');
+            // Kontrola 351 (katalog 1.5.0.4): u typů 1, 4 a 5 nesmí 10537
+            // a 10538 nabývat hodnot, ELDP se váže k vykazovanému měsíci.
+            // Verze 2026 je u těchto typů uváděla (Pravidla podání 1.4.5,
+            // kap. 6 bod 3 c), XSD 1.5.0.3 je má `minOccurs="0"`.
+            if (!in_array($this->string($deferred['type'] ?? null, '10548'), self::DEFERRED_TYPES_WITHOUT_PERIOD, true)) {
+                $this->text($dom, $period, Jmhz2027Schema::NS_FORM, 'form:mesic', (string) $month);
+                $this->text($dom, $period, Jmhz2027Schema::NS_FORM, 'form:rok', (string) $year);
+            }
             $period->appendChild($list);
             $block->appendChild($period);
             $node->appendChild($block);

@@ -112,6 +112,26 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::assertStringContainsString('<form:' . $element . '>', $xml);
     }
 
+    /**
+     * Kontrola 351 (katalog 1.5.0.4): typy 1, 4 a 5 nesmějí uvádět měsíc
+     * a rok odloženého příjmu (10537, 10538), typy 2, 3 a 6 je uvádějí.
+     */
+    public function testDeferredIncomePeriodIsReportedOnlyForInvalidTerminationTypes(): void
+    {
+        foreach (['1' => false, '4' => false, '5' => false, '2' => true] as $type => $withPeriod) {
+            $payload = self::payloadFor('scenario_8');
+            $payload['people'][0]['employments'][0]['eldp']['deferred_income'] = [
+                'type' => (string) $type,
+                'periods' => [['month' => 12, 'year' => 2026]],
+            ];
+            $xpath = self::xpath($this->validator()->dryRun(self::resolution($payload), self::envelope())['xml']);
+
+            self::assertSame(1, $xpath->query('//f:odlozenyPrijem/f:pojisteni/f:eldpObdobi/f:obdobi/f:eldpSeznam')?->length);
+            self::assertSame($withPeriod ? '12' : null, self::value($xpath, '//f:eldpObdobi/f:obdobi/f:mesic'), "typ {$type}");
+            self::assertSame($withPeriod ? '2026' : null, self::value($xpath, '//f:eldpObdobi/f:obdobi/f:rok'), "typ {$type}");
+        }
+    }
+
     public function testStateProsecutorCarriesWorkCourseAndWage(): void
     {
         $payload = self::payloadFor('scenario_3');
