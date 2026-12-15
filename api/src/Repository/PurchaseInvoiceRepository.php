@@ -218,6 +218,16 @@ final class PurchaseInvoiceRepository
         $row['corrected_by'] = ($row['document_kind'] ?? '') !== 'credit_note'
             ? $this->correctedByFor($id, $supplierId)
             : [];
+        // Zápočet dobropisu, kterého se doklad účastní (i jako cíl dohody o zápočtu bez
+        // vazby dobropisu na tuto fakturu): detail podle něj ukáže oznámení zápočtu.
+        $q = $this->db->pdo()->prepare(
+            "SELECT EXISTS (SELECT 1 FROM credit_note_offsets
+                             WHERE supplier_id = ? AND doc_type = 'purchase_invoice' AND invoice_id = ?)
+                 OR EXISTS (SELECT 1 FROM credit_note_offsets
+                             WHERE doc_type = 'purchase_invoice' AND credit_note_id = ? AND supplier_id = ?)"
+        );
+        $q->execute([$supplierId, $id, $id, $supplierId]);
+        $row['has_credit_note_offset'] = (bool) $q->fetchColumn();
 
         // Příznaky pro UI tlačítka „spárovat" (zobrazit jen když existuje protějšek):
         //  - has_advance_candidates    = vyúčtovací faktura bez vazby a existuje nespárovaná záloha

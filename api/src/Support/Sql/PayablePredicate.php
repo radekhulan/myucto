@@ -53,10 +53,18 @@ final class PayablePredicate
         return PurchaseSettledExpr::remaining($alias);
     }
 
-    /** Podmínka, že na přijaté faktuře zbývá k úhradě více než půl haléře. */
+    /**
+     * Podmínka, že na přijaté faktuře zbývá k úhradě více než půl haléře.
+     *
+     * Dobropis závazek k úhradě nezakládá nikdy, ani když je omylem zadaný s kladnými
+     * částkami: rozhoduje druh dokladu, ne znaménko. Kladný dobropis by jinak ve
+     * splatných závazcích a v příkazu k úhradě vypadal jako další platba dodavateli.
+     * Záporný (správný) dobropis vypadl už podmínkou na zbytek.
+     */
     public static function outstandingBalanceCondition(string $alias = 'pi'): string
     {
-        return '(' . self::remainingExpression($alias) . ') > 0.005';
+        $prefix = $alias === '' ? '' : $alias . '.';
+        return sprintf("(COALESCE(%sdocument_kind, '') <> 'credit_note' AND (%s) > 0.005)", $prefix, self::remainingExpression($alias));
     }
 
     /** SQL fragment vylučující plně vyrovnané přijaté faktury. */

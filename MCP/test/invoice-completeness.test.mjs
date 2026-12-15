@@ -305,6 +305,19 @@ test('zápočet dobropisu: započtení bez potvrzení, zrušení s potvrzením',
   ]);
 });
 
+test('zápočet dobropisu proti jiné faktuře podle dohody: cíl a datum jen s potvrzením', async () => {
+  const client = new FakeClient();
+  const args = { id: 41, action: 'apply', target_invoice_id: 77, offset_on: '2026-11-25' };
+  await assert.rejects(run(client, 'set_purchase_credit_note_offset', args), /NEPROVEDENO/);
+  await assert.rejects(run(client, 'set_invoice_credit_note_offset', { id: 43, action: 'apply', target_invoice_id: 78 }), /NEPROVEDENO/);
+  await run(client, 'set_purchase_credit_note_offset', { ...args, confirm: true });
+  await run(client, 'set_invoice_credit_note_offset', { id: 43, action: 'apply', offset_on: '2026-11-25', confirm: true });
+  assert.deepEqual(client.writes().map(({ method, path, body }) => [method, path, body]), [
+    ['POST', '/purchase-invoices/41/credit-note-offset', { target_invoice_id: 77, offset_on: '2026-11-25' }],
+    ['POST', '/invoices/43/credit-note-offset', { offset_on: '2026-11-25' }],
+  ]);
+});
+
 test('přidání a odebrání práce zachovává přesnou délku stávajících řádků výkazu', async () => {
   const retained = { description: 'Práce', hours: 0.02, duration_minutes: 1, rate: 1500, work_date: '2026-02-01' };
   const report = { title: 'Syntetický výkaz', items: [retained, { description: 'Další práce', hours: 1, rate: 1500 }] };

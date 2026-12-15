@@ -464,6 +464,7 @@ final class InvoiceSettlementService
         if ($inv === null) {
             throw new SettlementException('doc_not_found', 'Faktura nenalezena.', 404);
         }
+        self::assertNotCreditNote($inv['kind']);
         if (in_array($inv['status'], ['draft', 'cancelled'], true)) {
             throw new SettlementException('doc_not_payable', 'Zápočet lze provést jen u vystavené faktury.');
         }
@@ -491,6 +492,7 @@ final class InvoiceSettlementService
         if ($pf === null) {
             throw new SettlementException('doc_not_found', 'Přijatá faktura nenalezena.', 404);
         }
+        self::assertNotCreditNote($pf['kind']);
         // Zbytek k úhradě zamčený `FOR UPDATE` (viz lockPurchase) — dvě souběžné žádosti
         // o zápočet téhož dokladu se serializují a druhá vidí zbytek už snížený první.
         $remaining = round((float) $pf['remaining'], 2);
@@ -591,6 +593,25 @@ final class InvoiceSettlementService
             $payable,
             ['account_code' => $accountCode, 'side' => 'credit', 'amount' => $czk],
         ];
+    }
+
+    /**
+     * Dobropis se zápočtem proti účtu nevyrovnává. Kontace {@see buildLines()} uzavírá
+     * pohledávku (účet MD / 311 D) nebo závazek (321 MD / účet D), dobropis ale saldo
+     * snižuje opačně: přijatý dobropis je pohledávka za dodavatelem (321 MD), vydaný
+     * závazek vůči odběrateli (311 D). Zápis by saldo zdvojil místo vyrovnání, u kladně
+     * zadaného dobropisu, který zbytkem vypadá jako faktura, i bez varování. Dobropis
+     * se vyrovná zápočtem s fakturou ({@see \MyInvoice\Service\Invoice\CreditNoteOffsetService})
+     * nebo vrácením peněz.
+     */
+    private static function assertNotCreditNote(string $kind): void
+    {
+        if ($kind === 'credit_note') {
+            throw new SettlementException(
+                'credit_note_not_supported',
+                'Dobropis nelze vyrovnat zápočtem proti účtu. Započtěte ho s fakturou téhož partnera, nebo ho vraťte penězi.',
+            );
+        }
     }
 
     private function ruleAccount(int $supplierId, string $ruleKey, string $side, string $fallback): string

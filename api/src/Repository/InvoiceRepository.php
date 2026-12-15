@@ -1200,6 +1200,8 @@ final class InvoiceRepository
             // Dobropisy (záporný total) ponecháváme. Částečné úhrady (#89): dlužná
             // částka = amount_to_pay - paid_total.
             $where[] = "(i.invoice_type NOT IN ('rent_calendar','advance_calendar','cancellation') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))";
+            // Kladně zadaný dobropis pohledávkou není (druh dokladu, ne znaménko).
+            $where[] = "NOT (i.invoice_type = 'credit_note' AND i.amount_to_pay - i.paid_total > 0)";
         }
         if (!empty($filters['overdue'])) {
             $operator = $this->overduePolicy->comparisonOperator();
@@ -1208,6 +1210,8 @@ final class InvoiceRepository
             $where[] = "(i.invoice_type != 'proforma'"
                 . ' OR NOT ' . AdvanceSettledSql::proforma('i') . ')';
             $where[] = "(i.invoice_type NOT IN ('rent_calendar','advance_calendar','cancellation') AND (i.invoice_type NOT IN ('invoice','proforma','tax_document') OR i.amount_to_pay - i.paid_total > 0))";
+            // Kladně zadaný dobropis pohledávkou není (druh dokladu, ne znaménko).
+            $where[] = "NOT (i.invoice_type = 'credit_note' AND i.amount_to_pay - i.paid_total > 0)";
             // Zbývá-li jen pozastávka ještě nesplatná, doklad po splatnosti není.
             $where[] = RetentionSql::overdueGuard('i', $operator);
         }

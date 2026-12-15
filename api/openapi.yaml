@@ -8713,17 +8713,30 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CreditNoteOffsetState' } } } }
     post:
       tags: [InvoiceOps]
-      summary: Započte dobropis s opravovanou fakturou
-      description: Jen v plné výši dobropisu a jen když ho zbytek faktury pokryje. `{id}` je dobropis.
+      summary: Započte dobropis s opravovanou nebo jinou fakturou téhož odběratele
+      description: |
+        Jen v plné výši dobropisu a jen když ho zbytek cílové faktury pokryje. `{id}` je dobropis.
+        Bez těla se dobropis započte s opravovanou fakturou k datu svého vystavení. Podle dohody
+        o zápočtu jde v podvojném účetnictví zvolit jinou otevřenou fakturu téhož odběratele ve
+        stejné měně (`target_invoice_id`, nabídka v `targets`) a datum účinnosti dohody
+        (`offset_on`, nesmí ležet v uzavřeném období ani předcházet dokladům). Vazba dobropisu
+        na opravovanou fakturu zůstává. Daňová evidence vrací `credit_note_offset_custom_offset_tax_evidence`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreditNoteOffsetRequest' }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CreditNoteOffsetState' } } } }
         '409': { description: 'Zápočet nejde (`credit_note_offset_<reason>`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatná cílová faktura nebo datum (`credit_note_offset_invalid_target`, `credit_note_offset_invalid_offset_on`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     delete:
       tags: [InvoiceOps]
       summary: Zruší zápočty dobropisu, kterých se doklad účastní
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CreditNoteOffsetState' } } } }
         '404': { description: Doklad nemá zápočet dobropisu, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Zápočet leží v uzavřeném období (`credit_note_offset_period_closed`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/invoices/{id}/penalty/preview:
     get:
@@ -13522,16 +13535,29 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CreditNoteOffsetState' } } } }
     post:
       tags: [Purchase invoices]
-      summary: Započte přijatý dobropis s opravovanou fakturou
+      summary: Započte přijatý dobropis s opravovanou nebo jinou fakturou téhož dodavatele
+      description: |
+        Jen v plné výši dobropisu. Bez těla se započte s opravovanou fakturou k datu vystavení
+        dobropisu. Podle dohody o zápočtu jde v podvojném účetnictví zvolit jinou otevřenou
+        fakturu téhož dodavatele (`target_invoice_id`) a datum účinnosti dohody (`offset_on`).
+        Vazba dobropisu na opravovanou fakturu zůstává; nic se neúčtuje, obojí visí na 321
+        téhož dodavatele.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreditNoteOffsetRequest' }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CreditNoteOffsetState' } } } }
         '409': { description: 'Zápočet nejde (`credit_note_offset_<reason>`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatná cílová faktura nebo datum (`credit_note_offset_invalid_target`, `credit_note_offset_invalid_offset_on`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     delete:
       tags: [Purchase invoices]
       summary: Zruší zápočty dobropisu, kterých se doklad účastní
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CreditNoteOffsetState' } } } }
         '404': { description: Doklad nemá zápočet dobropisu, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'Zápočet leží v uzavřeném období (`credit_note_offset_period_closed`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/purchase-invoices/{id}/transition:
     post:
@@ -64292,6 +64318,17 @@ components:
         hit_count: { type: integer }
         last_hit_at: { type: [string, "null"], format: date-time }
 
+    CreditNoteOffsetRequest:
+      type: object
+      properties:
+        target_invoice_id:
+          type: [integer, "null"]
+          description: Cílová faktura zápočtu (výchozí opravovaná). Jiná faktura jen v podvojném účetnictví, téhož partnera a měny.
+        offset_on:
+          type: [string, "null"]
+          format: date
+          description: Datum účinnosti dohody o zápočtu (výchozí datum vystavení dobropisu).
+
     CreditNoteOffsetState:
       type: object
       required: [offsets, can_offset, reason]
@@ -64304,18 +64341,36 @@ components:
             properties:
               id: { type: integer }
               doc_type: { type: string, enum: [invoice, purchase_invoice] }
-              invoice_id: { type: integer, description: Opravovaná faktura }
+              invoice_id: { type: integer, description: 'Faktura, se kterou je dobropis započtený (opravovaná, nebo cíl dohody o zápočtu)' }
               credit_note_id: { type: integer }
               amount: { type: number, description: Započtená částka v měně dokladu }
-              offset_on: { type: string, format: date }
+              offset_on: { type: string, format: date, description: 'Datum zápočtu (účinnost dohody, výchozí datum dobropisu)' }
               invoice_number: { type: [string, "null"] }
               credit_note_number: { type: [string, "null"] }
-        can_offset: { type: boolean }
+        can_offset: { type: boolean, description: Jde započíst s opravovanou fakturou k datu dobropisu }
         reason:
           type: [string, "null"]
+          description: Proč nejde zápočet s opravovanou fakturou.
           enum: [not_credit_note, no_parent, credit_note_not_open, credit_note_not_negative, already_offset,
                  parent_not_invoice, parent_not_open, currency_mismatch, exchange_rate_mismatch,
                  parent_remaining_too_low, null]
+        can_choose_target: { type: boolean, description: 'Podvojné účetnictví: existuje otevřená faktura partnera, proti které jde dobropis započíst' }
+        targets:
+          type: array
+          description: Otevřené faktury téhož partnera a měny, jejichž zbytek dobropis pokryje (nejvýš 50).
+          items:
+            type: object
+            required: [id, number, issue_date, remaining, is_parent]
+            properties:
+              id: { type: integer }
+              number: { type: string }
+              issue_date: { type: string, format: date }
+              due_date: { type: [string, "null"], format: date }
+              remaining: { type: number, description: Zbývá uhradit v měně dokladu }
+              is_parent: { type: boolean, description: Opravovaná faktura dobropisu }
+        amount: { type: [number, "null"], description: Částka dobropisu k započtení (kladná) }
+        default_offset_on: { type: [string, "null"], format: date }
+        default_target_id: { type: [integer, "null"] }
 
     PurchaseInvoicePayload:
       allOf:

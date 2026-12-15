@@ -18,6 +18,8 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *
  *   GET    /api/invoices/{id}/credit-note-offset            — zápočty dokladu + zda jde započíst
  *   POST   /api/invoices/{id}/credit-note-offset            — započíst dobropis {id}
+ *          tělo (volitelně): target_invoice_id = cílová faktura podle dohody o zápočtu,
+ *          offset_on = datum účinnosti dohody (výchozí opravovaná faktura a datum dobropisu)
  *   DELETE /api/invoices/{id}/credit-note-offset            — zrušit zápočty dokladu
  *   (totéž pod /api/purchase-invoices/{id}/credit-note-offset)
  *
@@ -26,6 +28,29 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 final class CreditNoteOffsetAction
 {
+    /** Srozumitelná hláška k důvodu, proč zápočet nejde (UI má vlastní překlad podle kódu). */
+    private const REASON_MESSAGES = [
+        'not_credit_note'            => 'Doklad není dobropis.',
+        'no_parent'                  => 'Dobropis nemá opravovanou fakturu. Vyberte fakturu, proti které se má započíst.',
+        'credit_note_not_open'       => 'Dobropis není otevřený (je uhrazený, vrácený nebo stornovaný).',
+        'credit_note_not_negative'   => 'Dobropis má kladnou částku k úhradě. Otočte znaménko položek (záporné množství nebo cena), jinak ho nelze započíst.',
+        'already_offset'             => 'Dobropis už je započtený.',
+        'parent_not_invoice'         => 'Opravovaný doklad není faktura.',
+        'parent_not_open'            => 'Opravovaná faktura už je uhrazená. Dobropis vraťte penězi, nebo ho započtěte proti jiné otevřené faktuře téhož partnera.',
+        'parent_remaining_too_low'   => 'Zbytek opravované faktury je nižší než dobropis.',
+        'target_not_invoice'         => 'Cílový doklad zápočtu není faktura.',
+        'target_not_open'            => 'Cílová faktura není otevřená.',
+        'target_partner_mismatch'    => 'Cílová faktura patří jinému partnerovi než dobropis.',
+        'target_remaining_too_low'   => 'Zbytek cílové faktury je nižší než dobropis.',
+        'currency_mismatch'          => 'Dobropis a faktura mají různou měnu.',
+        'exchange_rate_mismatch'     => 'Dobropis a faktura mají různý kurz; v podvojném účetnictví by na saldokontu zůstal kurzový rozdíl.',
+        'saldo_account_mismatch'     => 'Dobropis a cílová faktura jsou zaúčtované na různých saldokontních účtech, zápočet bez účetního zápisu by je nevyrovnal.',
+        'custom_offset_tax_evidence' => 'V daňové evidenci jde dobropis započíst jen s opravovanou fakturou k datu dobropisu. Zápočet s jinou fakturou je nepeněžní úhrada, kterou peněžní deník zatím neeviduje.',
+        'invalid_offset_on'          => 'Datum zápočtu musí být platné datum ve tvaru RRRR-MM-DD.',
+        'offset_before_documents'    => 'Datum zápočtu nesmí předcházet datu vystavení dobropisu ani faktury.',
+        'period_closed'              => 'Datum zápočtu leží v uzavřeném nebo zamčeném účetním období.',
+    ];
+
     public function __construct(
         private readonly CreditNoteOffsetService $offsets,
         private readonly ActivityLogger $logger,
@@ -78,18 +103,34 @@ final class CreditNoteOffsetAction
             return Json::error($response, 'invalid_id', 'Neplatné ID', 400);
         }
         $userId = $this->userId($request);
+        $body = (array) ($request->getParsedBody() ?? []);
+        $rawTarget = $body['target_invoice_id'] ?? null;
+        if ($rawTarget !== null && $rawTarget !== '' && (!is_numeric($rawTarget) || (int) $rawTarget <= 0)) {
+            return Json::error($response, 'credit_note_offset_invalid_target', 'Neplatná cílová faktura zápočtu.', 422);
+        }
+        $targetId = $rawTarget === null || $rawTarget === '' ? null : (int) $rawTarget;
+        $rawDate = $body['offset_on'] ?? null;
+        if ($rawDate !== null && !is_string($rawDate)) {
+            return Json::error($response, 'credit_note_offset_invalid_offset_on', self::REASON_MESSAGES['invalid_offset_on'], 422);
+        }
+        $offsetOn = $rawDate === null || trim($rawDate) === '' ? null : trim($rawDate);
         $result = $docType === 'invoice'
-            ? $this->offsets->applyForInvoice($supplierId, $id, $userId)
-            : $this->offsets->applyForPurchase($supplierId, $id, $userId);
+            ? $this->offsets->applyForInvoice($supplierId, $id, $userId, $targetId, $offsetOn)
+            : $this->offsets->applyForPurchase($supplierId, $id, $userId, $targetId, $offsetOn);
         if ($result['offset_id'] === null) {
+            $reason = (string) $result['reason'];
             return Json::error(
                 $response,
-                'credit_note_offset_' . $result['reason'],
-                'Dobropis nelze započíst s fakturou.',
-                409,
+                'credit_note_offset_' . $reason,
+                self::REASON_MESSAGES[$reason] ?? 'Dobropis nelze započíst s fakturou.',
+                $reason === 'invalid_offset_on' ? 422 : 409,
             );
         }
-        $this->log($request, $docType, $id, 'credit_note_offset.applied', ['offset_id' => $result['offset_id']]);
+        $this->log($request, $docType, $id, 'credit_note_offset.applied', array_filter([
+            'offset_id'         => $result['offset_id'],
+            'target_invoice_id' => $targetId,
+            'offset_on'         => $offsetOn,
+        ], static fn (mixed $v): bool => $v !== null));
         return Json::ok($response, $this->offsets->forDocument($supplierId, $docType, $id));
     }
 
@@ -98,6 +139,14 @@ final class CreditNoteOffsetAction
         $supplierId = SupplierGuard::currentId($request);
         if ($supplierId === 0 || $id <= 0) {
             return Json::error($response, 'invalid_id', 'Neplatné ID', 400);
+        }
+        if ($this->offsets->revertBlockedByPeriod($supplierId, $docType, $id)) {
+            return Json::error(
+                $response,
+                'credit_note_offset_period_closed',
+                'Zápočet leží v uzavřeném nebo zamčeném účetním období, jeho zrušení by změnilo saldokonto uzavřeného období.',
+                409,
+            );
         }
         $count = $this->offsets->revertForDocument($supplierId, $docType, $id);
         if ($count === 0) {
