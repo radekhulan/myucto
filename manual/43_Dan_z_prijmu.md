@@ -124,6 +124,15 @@ Použijte u firmy převedené z jiného programu nebo od účetní kanceláře, 
 3. Klikněte na **Porovnat**. Uvidíte shody, rozdíly a hodnoty přítomné jen v podaném souboru. Pod řádky II. oddílu je
    zvlášť **tabulka B přílohy č. 1** (odpisy podle odpisových skupin, fotovoltaika § 30b, nehmotný majetek). Rozdíl v ní
    opravíte na kartě majetku: odpisová skupina, příznak fotovoltaiky § 30b, datum pořízení nehmotného majetku.
+   Příznak fotovoltaiky jde změnit kdykoli. Odpisová skupina je po prvním potvrzeném daňovém odpisu zamčená a datum
+   pořízení po zařazení do užívání (viz [§ 28.12.3](28_Majetek.md#28123-zamky-po-zarazeni-a-potvrzeni)); u karty
+   s převzatým odpisovým plánem je zamčená celá běžná editace. Chybu z převodu proto opravte takto:
+   - Karta má potvrzené odpisy jen v otevřeném období: v plánu odpisů smažte zaúčtované roky od posledního
+     (viz [§ 28.5](28_Majetek.md#285-krok-za-krokem-zkontrolovat-plan-odpisu)), opravte skupinu a roky zaúčtujte znovu.
+   - Chybné datum pořízení nebo převzatý odpisový plán: smažte zaúčtované roky, kartu smažte (smazat jde jen karta
+     bez potvrzených odpisů) a založte ji znovu jako historický majetek se správnými údaji
+     (viz [§ 28.3.3](28_Majetek.md#2833-historicky-majetek-prevzaty-z-jineho-programu)).
+   - Leží-li potvrzené odpisy v uzavřeném období, smazat je půjde až po jeho znovuotevření.
 4. Chcete-li převzít vstupy, klikněte na **Náhled převzetí do vstupů** a zkontrolujte navržené vstupy.
 5. Klikněte na **Převzít do vstupů přiznání** a potvrďte případné přepsání ručních položek.
 6. Roky převádějte od nejstaršího.
