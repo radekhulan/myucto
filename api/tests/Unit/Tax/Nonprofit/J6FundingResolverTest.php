@@ -279,24 +279,33 @@ final class J6FundingResolverTest extends TestCase
     }
 
     /**
-     * Kruh jedné činnosti s 11 kohortami, z nichž každá krátí náklad činnosti (přímým darem i čerpáním modulu fondů), má
-     * víc než deset podmíněných předpokladů: samostatné posouzení u obou druhů hran stejně.
+     * Kruh jedné činnosti s 11 kohortami, z nichž každá krátí náklad činnosti (přímým darem, čerpáním modulu fondů
+     * i zúčtováním s převzetím výsledku přijetí, `takeover`), má víc než deset podmíněných předpokladů: samostatné
+     * posouzení u všech druhů hran stejně. U převzetí vstupuje do kruhu skupina přijetí.
      */
-    public function testCycleWithMoreThanTenConditionalGroupsNeedsReviewForGiftAndCapitalRelease(): void
+    public function testCycleWithMoreThanTenConditionalGroupsNeedsReviewForEveryEdgeKind(): void
     {
-        foreach (['direct', 'capital'] as $variant) {
+        foreach (['direct', 'capital', 'takeover'] as $variant) {
             $this->store->closeAndDelete();
             $this->store = new J6WorkingStore(J6CalculatorFactory::connection()->pdo());
             $this->row('revenue-X', 'revenue', 10000000, 0, 'nonbusiness', 'pending', 'X');
-            $releases = [];
+            $releases = $takeovers = [];
             foreach (range(1, 11) as $i) {
                 $cohort = 'k' . $i;
-                $this->row('gift-' . $cohort, 'revenue', 10000, 0, 'gift', 'pending', 'X', $cohort);
+                if ($variant === 'takeover') {
+                    // Přijetí v testu kohorty, zúčtování nese režim až od něj (do převzetí pevný, mimo test).
+                    $this->row('gift-' . $cohort . '-receipt', 'receipt', 10000, 0, 'gift', 'pending', 'X', $cohort);
+                    $this->row('gift-' . $cohort, 'revenue', 10000, 0, 'gift', 'out_of_scope', 'X', $cohort);
+                    $takeovers['gift-' . $cohort] = 'gift-' . $cohort . '-receipt';
+                } else {
+                    $this->row('gift-' . $cohort, 'revenue', 10000, 0, 'gift', 'pending', 'X', $cohort);
+                }
                 $this->row('cost-' . $cohort, 'expense', 20000, 20000, 'nonbusiness_cost', 'pending', 'X', $cohort);
                 if ($variant === 'direct') $this->link('gift-' . $cohort, 'cost-' . $cohort, 10000);
                 else $releases['gift-' . $cohort] = ['cost' => 'cost-' . $cohort, 'amount' => 10000, 'base' => 20000];
             }
             $resolver = new J6FundingResolver($this->store);
+            $resolver->deferReceiptTests($takeovers);
             $resolver->deferCapitalReleases($releases);
             $resolver->prepare($variant === 'direct');
             try {

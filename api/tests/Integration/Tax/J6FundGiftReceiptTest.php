@@ -770,8 +770,9 @@ final class J6FundGiftReceiptTest extends TestCase
     /**
      * Zúčtování neosvobozeného daru úzkého VPP mimo majetek v nepodnikatelské činnosti, přijatého v tomtéž posouzení:
      * přijetí jde do ročního testu činnosti a výpočet převezme jeho vyřešený výsledek do zúčtování sám (uživatel ho nemusí
-     * uvádět). Uvedený shodný výsledek projde, neshodný se odmítne. Nabídka výsledek testu nezná a kvůli `receipt.regime`
-     * přijetí neodmítá. Ruční zúčtování (911/648).
+     * uvádět). Uvedený shodný výsledek projde, neshodný se odmítne, u výsledku mimo předmět daně i předmět daně. Nabídka
+     * výsledek testu nezná a kvůli `receipt.regime` přijetí neodmítá. Ruční zúčtování (911/648) bez nákladu jde výpočtem
+     * bez resolveru (externí řazení).
      */
     public function testReleaseTakesOverAnnualTestResultOfReceiptInTheSameDraft(): void
     {
@@ -796,6 +797,19 @@ final class J6FundGiftReceiptTest extends TestCase
                 $rows['line:' . $release]['classification']['legal_basis']], $key);
             self::assertSame(-20000, $rows['line:' . $release]['adjustment_cents'], $key);
         }
+        // Výnos 1 000 téže činnosti: přijetí vyjde předmětem daně (500 + 1 000 ≥ 800).
+        $revenue = $this->lineOf($this->entryOf($this->post('2025-06-01', [['221', 'debit', '1000.00'], ['602', 'credit', '1000.00']])), '602');
+        $others[] = ['source_id' => 'line:' . $revenue, 'payload' => ['title' => 'nonbusiness', 'evidence' => self::EVIDENCE]];
+        foreach (['plain' => $plain, 'declared' => $declared('subject')] as $key => $decision) {
+            $rows = $this->rows($this->confirm(2025, 'narrow_vpp', [...$others, $decision], 'same-year-subject-' . $key));
+            // Přijetí se zdaní v roce přijetí (přičtení), zúčtování se podruhé nezahrnuje (§ 23 odst. 4 písm. d) ZDP).
+            self::assertSame(['subject', 'unbooked_addition', 'subject', 'already_taxed', 'zdp_23_4d', -20000], [
+                $rows['line:' . $receipt]['classification']['regime'], $rows['line:' . $receipt]['classification']['method'],
+                $rows['line:' . $release]['classification']['regime'], $rows['line:' . $release]['classification']['method'],
+                $rows['line:' . $release]['classification']['legal_basis'], $rows['line:' . $release]['adjustment_cents']], $key);
+        }
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2025, 'narrow_vpp', [...$others, $declared('out_of_scope')],
+            'same-year-subject-mismatch'), 'souhlasit s výsledkem testu jeho přijetí');
     }
 
     /**
@@ -809,8 +823,8 @@ final class J6FundGiftReceiptTest extends TestCase
         [$cost, $release] = $this->releaseThroughCapital($receipt, '2025-04-01', '800.00', 20000);
         $decisions = [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($cost, 80000),
             $this->releaseDecision($release, $receipt, false)];
-        // Výpočet bez financování i s ním (J6FundingResolver).
-        foreach (['memory' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]] as $key => $pools) {
+        // Bez fondů financování i s nimi; čerpání na náklad jde v obou případech výpočtem resolveru (J6FundingResolver).
+        foreach (['resolver-bez-fondu' => [], 'funding' => [['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]]] as $key => $pools) {
             $rows = $this->rows($this->confirm(2025, 'narrow_vpp', $decisions, 'capital-same-year-' . $key, null, $pools));
             self::assertSame(['out_of_scope', 'out_of_scope', 'none'], [$rows['line:' . $receipt]['classification']['regime'],
                 $rows['line:' . $release]['classification']['regime'], $rows['line:' . $release]['classification']['method']], $key);
