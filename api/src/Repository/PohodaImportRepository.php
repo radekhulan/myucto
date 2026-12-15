@@ -108,12 +108,48 @@ final class PohodaImportRepository extends AbstractMigrationImportRepository
               WHERE e.supplier_id = ? AND e.entry_date >= ? AND e.entry_date < ?
                 AND e.source_type NOT IN ('opening', 'closing') AND e.reversed_by IS NULL
                 AND l.side = 'credit' AND (ca.account_code = '331' OR ca.account_code LIKE '331.%')
+                AND EXISTS (SELECT 1 FROM journal_entry_lines d
+                              JOIN chart_of_accounts da ON da.id = d.account_id AND da.supplier_id = d.supplier_id
+                             WHERE d.entry_id = e.id AND d.supplier_id = e.supplier_id AND d.side = 'debit'
+                               AND da.account_code LIKE '52%')
                 AND EXISTS (SELECT 1 FROM pohoda_import_map m
                              WHERE m.supplier_id = e.supplier_id AND m.kind = 'journal_entry' AND m.target_id = e.id)
               LIMIT 1"
         );
         $stmt->execute([$supplierId, $from, $until]);
         return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Zápis převedený z POHODY, který už nese pohledávku z mezd (typicky daňový bonus
+     * MD 342 / Dal 331) v téže částce a měsíci.
+     *
+     * @param list<int> $exclude zápisy už přiřazené jiné pohledávce téhož souboru
+     * @return array{id:int,document_no:string}|null
+     */
+    public function convertedPayrollReceivable(int $supplierId, string $from, string $until, string $debitSynthetic, string $creditSynthetic, float $amount, array $exclude = []): ?array
+    {
+        $excluded = $exclude === [] ? '' : ' AND e.id NOT IN (' . implode(',', array_map('intval', $exclude)) . ')';
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT e.id, e.document_no FROM journal_entries e
+              WHERE e.supplier_id = ? AND e.entry_date >= ? AND e.entry_date < ?
+                AND e.source_type NOT IN ('opening', 'closing') AND e.reversed_by IS NULL{$excluded}
+                AND EXISTS (SELECT 1 FROM journal_entry_lines d
+                              JOIN chart_of_accounts da ON da.id = d.account_id AND da.supplier_id = d.supplier_id
+                             WHERE d.entry_id = e.id AND d.supplier_id = e.supplier_id AND d.side = 'debit'
+                               AND da.account_code LIKE ? AND ABS(d.amount - ?) < 0.005)
+                AND EXISTS (SELECT 1 FROM journal_entry_lines c
+                              JOIN chart_of_accounts ca ON ca.id = c.account_id AND ca.supplier_id = c.supplier_id
+                             WHERE c.entry_id = e.id AND c.supplier_id = e.supplier_id AND c.side = 'credit'
+                               AND ca.account_code LIKE ? AND ABS(c.amount - ?) < 0.005)
+                AND EXISTS (SELECT 1 FROM pohoda_import_map m
+                             WHERE m.supplier_id = e.supplier_id AND m.kind = 'journal_entry' AND m.target_id = e.id)
+              ORDER BY e.entry_date, e.id
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $from, $until, $debitSynthetic . '%', $amount, $creditSynthetic . '%', $amount]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : ['id' => (int) $row['id'], 'document_no' => (string) $row['document_no']];
     }
 
     protected function runsTable(): string

@@ -91,7 +91,33 @@ final class PamicaPostingImportService
     /** @return array<string,mixed> */
     private function parse(int $supplierId, string $bytes): array
     {
-        return $this->parser->parse($bytes, $this->codeMap->forSupplier($supplierId, self::APPLICATION));
+        $parsed = $this->parser->parse($bytes, $this->codeMap->forSupplier($supplierId, self::APPLICATION));
+        return $this->markConvertedReceivables($supplierId, $parsed);
+    }
+
+    /**
+     * Pohledávka z mezd (daňový bonus), kterou už do deníku převzal převod z POHODY
+     * (zápis MD 342 / Dal 331 v téže částce a měsíci), se znovu nezaúčtuje. V kontrole
+     * účtu hrubých mezd se dál počítá, protože na něm převedený zápis leží.
+     *
+     * @param array<string,mixed> $parsed
+     * @return array<string,mixed>
+     */
+    private function markConvertedReceivables(int $supplierId, array $parsed): array
+    {
+        $used = [];
+        foreach ($parsed['internal_documents'] as $i => $doc) {
+            if (($doc['source'] ?? null) !== 'receivable' || count($doc['lines']) !== 1) continue;
+            $line = $doc['lines'][0];
+            $monthStart = substr((string) $doc['accounting_date'], 0, 7) . '-01';
+            $monthEnd = (new \DateTimeImmutable($monthStart))->modify('+1 month')->format('Y-m-d');
+            $entry = $this->pohoda->convertedPayrollReceivable($supplierId, $monthStart, $monthEnd,
+                substr((string) $line['debit'], 0, 3), substr((string) $line['credit'], 0, 3), (float) $doc['amount'], $used);
+            if ($entry === null) continue;
+            $used[] = $entry['id'];
+            $parsed['internal_documents'][$i]['converted_entry'] = $entry;
+        }
+        return $parsed;
     }
 
     /**
@@ -149,6 +175,7 @@ final class PamicaPostingImportService
                 $internalIds = [];
                 $internalNumbers = [];
                 foreach ($parsed['internal_documents'] as $doc) {
+                    if (isset($doc['converted_entry'])) continue;
                     $posted = $this->postInternalDocument($supplierId, $doc, $parsed, $map, $audit, $activity);
                     $internalIds[] = (int) $posted['id'];
                     $internalNumbers[] = (string) $posted['document_no'];
@@ -363,6 +390,13 @@ final class PamicaPostingImportService
         // Pohledávka z mezd (daňový bonus) jde do deníku interním dokladem, ostatní pohledávka nevzniká.
         foreach ($parsed['internal_documents'] as $doc) {
             if (($doc['source'] ?? null) !== 'receivable') continue;
+            if (isset($doc['converted_entry'])) {
+                $checks[] = self::check('receivable_already_converted', 'info',
+                    'Pohledávka „' . $doc['title'] . '" (' . self::money($doc['amount']) . ' Kč) už je v deníku z převodu POHODY (zápis '
+                    . $doc['converted_entry']['document_no'] . '). Znovu se nezaúčtuje.',
+                    ['item_id' => $doc['item_id'], 'journal_entry_id' => $doc['converted_entry']['id']]);
+                continue;
+            }
             $pairs = array_values(array_unique(array_map(static fn (array $l): string => ($resolved[$l['debit']] ?? $l['debit']) . ' / ' . ($resolved[$l['credit']] ?? $l['credit']), $doc['lines'])));
             $checks[] = self::check('receivable_internal_document', 'info',
                 'Pohledávka „' . $doc['title'] . '" (' . self::money($doc['amount']) . ' Kč) se zaúčtuje interním dokladem MD/Dal '
@@ -413,7 +447,7 @@ final class PamicaPostingImportService
             'internal_documents' => array_map(static fn (array $d): array => [
                 'item_id' => $d['item_id'], 'source' => $d['source'] ?? 'internal', 'title' => $d['title'], 'document_date' => $d['document_date'],
                 'accounting_date' => $d['accounting_date'], 'lines' => $d['lines'], 'amount' => $d['amount'],
-            ], $parsed['internal_documents']),
+            ], array_values(array_filter($parsed['internal_documents'], static fn (array $d): bool => !isset($d['converted_entry'])))),
             'commitments' => $commitments,
             'accounts' => $accounts,
             'totals' => $totals,
@@ -734,7 +768,7 @@ final class PamicaPostingImportService
         $without = 0;
         $clearing = [];
         foreach ($parsed['internal_documents'] as $doc) {
-            $internal += $cents($doc['amount']);
+            if (!isset($doc['converted_entry'])) $internal += $cents($doc['amount']);
             foreach ($doc['lines'] as $line) {
                 $k = $key((string) $line['credit']);
                 $clearing[$k]['credit'] = ($clearing[$k]['credit'] ?? 0) + $cents($line['amount']);

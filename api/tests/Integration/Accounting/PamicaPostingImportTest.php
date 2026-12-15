@@ -248,6 +248,28 @@ final class PamicaPostingImportTest extends TestCase
      */
     public function testTaxBonusReceivableIsPostedByInternalDocument(): void
     {
+        $xml = $this->taxBonusXml();
+
+        $preview = $this->service->preview($this->supplierId, $xml);
+        self::assertSame(['internal', 'receivable'], array_column($preview['internal_documents'], 'source'));
+        self::assertSame('Mzdy 2099/03, daňový bonus', $preview['internal_documents'][1]['title']);
+        self::assertSame('info', array_column($preview['checks'], 'level', 'code')['receivable_internal_document']);
+        self::assertSame(0.0, $preview['totals']['clearing']['331000']['difference']);
+        self::assertCount(6, $preview['commitments']);
+
+        $result = $this->service->apply($this->supplierId, $xml, 'mzdy.xml', true, $this->audit());
+        self::assertCount(2, $result['internal_documents']);
+        $bonus = $this->row('SELECT * FROM internal_documents WHERE id = ? AND supplier_id = ?', [$result['internal_documents'][1]['id'], $this->supplierId]);
+        self::assertSame('posted', $bonus['status']);
+        self::assertSame(['331:credit:300.00', '342.000:debit:300.00'], $this->entryLines((int) $bonus['journal_entry_id']));
+        self::assertCount(6, $this->items());
+        self::assertSame([], array_values(array_filter(array_column($this->items(), 'side'), static fn (string $s): bool => $s === 'receivable')));
+        // Hrubé mzdy 30 000 + bonus 300 - srážky 6 480 = čisté mzdy k úhradě 23 820.
+        self::assertSame('23820.00', $this->balance('331'));
+    }
+
+    private function taxBonusXml(): string
+    {
         $declaration = '<dat:dataPackItem id="098"><lst:createAccountingDoubleEntry>'
             . '<lst:createAccounting code="342000/331000" accounting="342000/331000" agenda="claim" debit="342000" credit="331000"/>'
             . '<lst:createAccounting code="342000/366000" accounting="342000/366000" agenda="claim" debit="342000" credit="366000"/>'
@@ -266,21 +288,43 @@ final class PamicaPostingImportTest extends TestCase
             $this->xml,
         );
 
+        return $xml;
+    }
+
+    /**
+     * Převod z POHODY, který za měsíc převzal jen daňový bonus (MD 342 / Dal 331) bez
+     * předpisu mezd, načtení z PAMICY neblokuje. Bonus se ale znovu nezaúčtuje: převedený
+     * zápis ho už nese a účet 331 zůstane vyrovnaný.
+     */
+    public function testTaxBonusConvertedFromPohodaIsNotPostedTwice(): void
+    {
+        $xml = $this->taxBonusXml();
+        $periodId = (int) $this->row('SELECT id FROM accounting_periods WHERE supplier_id = ? AND fiscal_year = 2099', [$this->supplierId])['id'];
+        $credit = (int) $this->row("SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '331'", [$this->supplierId])['id'];
+        $debit = (int) ($this->row("SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND account_code LIKE '342%' ORDER BY account_code LIMIT 1", [$this->supplierId])['id'] ?? 0);
+        self::assertGreaterThan(0, $debit);
+        $this->pdo->prepare("INSERT INTO journal_entries (supplier_id, period_id, entry_date, document_no, description, source_type, posted_at)
+            VALUES (?, ?, '2099-03-31', '250900006', 'Daňový bonus', 'manual', NOW())")->execute([$this->supplierId, $periodId]);
+        $entryId = (int) $this->pdo->lastInsertId();
+        $line = $this->pdo->prepare('INSERT INTO journal_entry_lines (supplier_id, entry_id, line_no, account_id, side, amount) VALUES (?, ?, ?, ?, ?, 300)');
+        $line->execute([$this->supplierId, $entryId, 1, $debit, 'debit']);
+        $line->execute([$this->supplierId, $entryId, 2, $credit, 'credit']);
+        $this->pdo->prepare("INSERT INTO pohoda_import_map (supplier_id, kind, pohoda_key, target_id) VALUES (?, 'journal_entry', ?, ?)")
+            ->execute([$this->supplierId, '2099|Účetní deník|250900006|2099-03-31', $entryId]);
+
         $preview = $this->service->preview($this->supplierId, $xml);
-        self::assertSame(['internal', 'receivable'], array_column($preview['internal_documents'], 'source'));
-        self::assertSame('Mzdy 2099/03, daňový bonus', $preview['internal_documents'][1]['title']);
-        self::assertSame('info', array_column($preview['checks'], 'level', 'code')['receivable_internal_document']);
+        $levels = array_column($preview['checks'], 'level', 'code');
+        self::assertArrayNotHasKey('converted_month', $levels, 'Samotný bonus není předpis mezd.');
+        self::assertSame('info', $levels['receivable_already_converted'] ?? null);
+        self::assertArrayNotHasKey('receivable_internal_document', $levels);
+        self::assertSame(['internal'], array_column($preview['internal_documents'], 'source'));
         self::assertSame(0.0, $preview['totals']['clearing']['331000']['difference']);
-        self::assertCount(6, $preview['commitments']);
+        self::assertTrue($preview['can_apply_with_new_accounts'] || $preview['can_apply']);
 
         $result = $this->service->apply($this->supplierId, $xml, 'mzdy.xml', true, $this->audit());
-        self::assertCount(2, $result['internal_documents']);
-        $bonus = $this->row('SELECT * FROM internal_documents WHERE id = ? AND supplier_id = ?', [$result['internal_documents'][1]['id'], $this->supplierId]);
-        self::assertSame('posted', $bonus['status']);
-        self::assertSame(['331:credit:300.00', '342.000:debit:300.00'], $this->entryLines((int) $bonus['journal_entry_id']));
+        self::assertCount(1, $result['internal_documents']);
         self::assertCount(6, $this->items());
-        self::assertSame([], array_values(array_filter(array_column($this->items(), 'side'), static fn (string $s): bool => $s === 'receivable')));
-        // Hrubé mzdy 30 000 + bonus 300 - srážky 6 480 = čisté mzdy k úhradě 23 820.
+        // Převedený bonus 300 + hrubé mzdy 30 000 - srážky 6 480 = čisté mzdy k úhradě 23 820.
         self::assertSame('23820.00', $this->balance('331'));
     }
 
