@@ -371,6 +371,9 @@ const navSections = computed<NavSection[]>(() => {
         accent: 'primary',
         items: [
           { to: '/invoices',  label: t('nav.invoices'),  icon: ICONS.invoices,  newTo: '/invoices/new' },
+          ...(auth.hasCommercialFeatures && auth.canWrite('invoices.create') && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid')
+            ? [{ to: '/pos', label: t('pos.title'), icon: ICONS.cash, external: true }]
+            : []),
           { to: '/recurring', label: t('nav.recurring'), icon: ICONS.recurring, newTo: '/recurring/new' },
           { to: '/projects', label: t('nav.projects'), icon: ICONS.projects, newTo: '/projects/new' },
           ...(!isStockEnabled ? [{ to: '/admin/price-list', label: t('nav.price_list'), icon: ICONS.price_list, permission: 'price_list' as PermissionKey }] : []),

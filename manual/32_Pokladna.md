@@ -10,6 +10,18 @@ Pokladnu najdete v menu `Peníze → Pokladna` (hned za položkou Bankovní úč
 > [!TIP]
 > V podvojném účetnictví může být pokladna vedena v **CZK, EUR, USD nebo GBP**. Valutová pokladna eviduje cizí částku i její korunový ekvivalent a nese cizoměnovou stopu pro závěrkové přecenění. V režimu daňové evidence zůstává pokladna korunová, protože tento režim nemá účetní deník ani analytiky 211.
 
+## Rychlý prodej na telefonu nebo tabletu
+
+V menu **Prodej → Prodejní pokladna** otevřete dotykové rozhraní na adrese `/pos` své instance. Pokladna použije aktuální firmu a účet MyÚčta. Potřebujete práva k vytvoření, vystavení a úhradě faktury. Pokud firma eviduje tržby, potřebujete také právo **Přijmout tržbu**.
+
+Pokladna otevřená bez přihlášení nabídne přihlášení účtem MyÚčta a pak se vrátí rovnou do prodeje. Pokud instalace umožňuje přihlašování přístupovým klíčem, můžete použít otisk, obličej nebo ověření zařízení. **Zamknout** se nabízí pro relaci s přístupovým klíčem. **Vyměnit obsluhu** ukončí aktuální relaci a otevře přihlášení další osoby. Rozpracované košíky zůstávají pod původní obsluhou.
+
+1. Vyhledejte položku ve skladu nebo v ceníku, případně přidejte položku bez karty s vlastní cenou a sazbou DPH. Čtečka, která zadává kód stejně jako klávesnice, funguje v poli hledání.
+2. Upravte množství v košíku. Pro souběžnou obsluhu můžete rozpracovaný košík odložit a vrátit se k němu na stejném zařízení. Pro prodej nad 10 000 Kč vystavte běžnou fakturu.
+3. Pro hotovost vyberte korunovou účetní pokladnu nebo zařízení EET s přiřazenou korunovou pokladnou. Zadejte přijatou hotovost a zkontrolujte částku k vrácení. Kartu potvrďte až po schválení na externím terminálu. QR platbu potvrďte po ověření připsání na účet.
+4. Výsledek otevřete jako PDF pro tisk nebo použijte odkaz pro zákazníka, pokud je ve firmě povolený. Stav evidence tržby se řídí [nastavením EET](121_EET.md).
+5. Při výpadku zůstane rozpracovaný košík uložený v prohlížeči. Pro vystavení dokladu je potřeba připojení. Pokud se výsledek platby nepodaří ověřit, použijte **Zkusit znovu** u rozpracovaného prodeje. Je-li platba uložená a doklad čeká na dořešení, nejprve odstraňte uvedenou příčinu a zvolte **Dokončit doklad**.
+
 ## 32.1 Kdy to potřebujete
 
 - Firma začíná vést hotovost a potřebuje založit první pokladnu.

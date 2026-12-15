@@ -30,6 +30,7 @@
     "nonprofitMembership",
     "passkeys",
     "payment_cards",
+    "pos",
     "purchase_approval",
     "scan_attach",
     "search",
