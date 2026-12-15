@@ -236,6 +236,29 @@ final class ClientMergeServiceTest extends TestCase
         self::assertSame(0, $this->col('SELECT COUNT(*) FROM client_email_contacts WHERE client_id = ?', $source));
     }
 
+    public function testSettingWithUniqueKeyKeepsTargetRowAndMovesTheRest(): void
+    {
+        $pdo = $this->db->pdo();
+        $source = $this->client('Obchod E', ['ic' => '25596641']);
+        $target = $this->client('Obchod E s.r.o.', ['ic' => '25596641']);
+        $insert = $pdo->prepare('INSERT INTO bank_card_merchant_map (supplier_id, merchant_key, client_id, manual_count) VALUES (?, ?, ?, ?)');
+        $insert->execute([$this->supplierId, 'obchod-e', $source, 1]);
+        $clash = (int) $pdo->lastInsertId();
+        $insert->execute([$this->supplierId, 'obchod-e-online', $source, 1]);
+        $moved = (int) $pdo->lastInsertId();
+        $insert->execute([$this->supplierId, 'obchod-e', $target, 5]);
+        $kept = (int) $pdo->lastInsertId();
+
+        $refs = self::refs($this->merge->preview($this->supplierId, $source, $target)['references']);
+        self::assertSame(1, $refs['bank_card_merchant_map']['rows']);
+        self::assertSame(1, $refs['bank_card_merchant_map']['discarded']);
+
+        $this->merge->merge($this->supplierId, $source, $target, $this->userId);
+        self::assertSame(0, $this->col('SELECT COUNT(*) FROM bank_card_merchant_map WHERE id = ?', $clash));
+        self::assertSame($target, $this->col('SELECT client_id FROM bank_card_merchant_map WHERE id = ?', $moved));
+        self::assertSame(5, $this->col('SELECT manual_count FROM bank_card_merchant_map WHERE id = ?', $kept));
+    }
+
     public function testArchivedDuplicateIsListedOnlyWithArchivedSwitchAndCanBeMerged(): void
     {
         $active = $this->client('Firma D', ['ic' => '1234567']);

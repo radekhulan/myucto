@@ -65,6 +65,9 @@ final class DeleteClientAction
                 $supplier = (int) $client['supplier_id'];
                 (new \MyInvoice\Service\Property\PropertyCatalog($this->db))->lockContext($supplier);
                 if ((new \MyInvoice\Service\Property\PropertyHistoryUseGuard($this->db))->clientHasHistory($supplier, $id, true)) return false;
+                // Karty dříve sloučené do mazané karty zůstanou archivované, jen bez odkazu na ni.
+                $this->db->pdo()->prepare('UPDATE clients SET merged_into_client_id = NULL WHERE supplier_id = ? AND merged_into_client_id = ?')
+                    ->execute([$supplier, $id]);
                 $stmt = $this->db->pdo()->prepare('DELETE FROM clients WHERE id = ? AND supplier_id = ?');
                 $stmt->execute([$id, $supplier]);
                 return $stmt->rowCount() === 1;

@@ -174,6 +174,56 @@ statistiky zůstávají zachovány.
 
 Smazat lze jen klienta bez faktur a zakázek, jinak použijte archivaci.
 
+### 18.5.1 Duplicitní karty a jejich sloučení
+
+Vznikne-li pro jednoho partnera víc karet (typicky IČO jednou s úvodní nulou
+a jednou bez ní, nebo DIČ s mezerou), ukáže seznam klientů žlutý pruh
+**Nalezené duplicity dodavatelů** s odkazem **Zobrazit**. Okno **Duplicitní
+karty dodavatele** seskupí karty se shodným IČO nebo DIČ. Přepínač **Včetně
+archivovaných** zahrne i archivované karty, aby šla sloučit i duplicita, kterou
+jste dřív jen archivovali. Se zaškrtnutým **Zobrazit archivované** v seznamu
+počítá archivované karty i žlutý pruh.
+
+Sloučení skupiny:
+
+1. V okně **Duplicitní karty dodavatele** klikněte u skupiny na **Sloučit**.
+2. Ve sloupci **Zůstane** vyberte kartu, která má zůstat. Ve sloupci **Sloučit**
+   jsou zaškrtnuté ostatní karty skupiny, kartu můžete ze sloučení vynechat.
+3. Zkontrolujte náhled: pro každou slučovanou kartu vidíte, kolik dokladů
+   a dalších vazeb přejde, které prázdné údaje se na zůstávající kartu doplní
+   a případné překážky.
+4. Potvrďte tlačítkem **Sloučit (N)**.
+
+Sloučení z detailu klienta: v nabídce dalších akcí zvolte **Sloučit s jinou
+kartou…**, vyhledejte druhou kartu téhož partnera a vyberte, která z obou
+zůstane. Dál se postupuje stejně.
+
+Co sloučení udělá:
+
+- Vystavené i přijaté doklady, objednávky, nabídky, zápočty, ostatní pohledávky
+  a závazky, interní doklady, zakázky, opakované faktury, ceny pro zákazníka,
+  výchozí dimenze, připojené dokumenty a párování banky přejdou na kartu, která
+  zůstane. Saldo partnera se tím sečte na jedné kartě.
+- Doklady si ponechají údaje partnera, se kterými byly vystaveny. Kniha DPH,
+  kontrolní hlášení i tisk se nemění, mění se jen vazba na kartu. Účetní deník
+  zůstává beze změny.
+- Bankovní účty a e-mailové kontakty se sjednotí: účet nebo adresa, kterou
+  zůstávající karta už má, se nezdvojí.
+- Na zůstávající kartu se doplní údaje, které jí chybějí (IČO, DIČ, adresa,
+  e-mail, telefon, splatnost a další). Vyplněné údaje se nepřepisují.
+- Ceny, výchozí dimenze a další nastavení, které má zůstávající karta vlastní,
+  platí dál. Náhled ukáže, kolik nastavení slučované karty se nepřevezme.
+- Slučovaná karta se archivuje a v jejím detailu je odkaz **Otevřít kartu,
+  která zůstala**. Sloučení se zapíše do historie obou karet.
+
+Sloučit nelze karty s rozdílným IČO nebo DIČ, karty, na kterých je přijatý
+doklad se stejným číslem dodavatele a datem (nejdříve duplicitní doklad zrušte),
+ani kartu vedenou v evidenci SVJ nebo v neměnné evidenci spolku (předpisy
+příspěvků, kapitálové zdroje). Vlastní číslování dokladů slučované karty zůstává
+u archivované karty, vydaná čísla se nemění.
+
+Ke sloučení potřebujete právo upravovat klienty i archivovat klienta.
+
 ## 18.6 Když něco nejde
 
 <!-- cols: 34 30 36 -->
@@ -182,6 +232,9 @@ Smazat lze jen klienta bez faktur a zakázek, jinak použijte archivaci.
 | Fakturu ani upomínku nejde odeslat, chybí příjemce | Klient nemá hlavní e-mail ani kontakt s příslušným účelem | V **Upravit** doplňte hlavní e-mail nebo kontakt s účelem **Doklady** či **Upomínky** |
 | Upomínka nebo faktura jde jen na kontakty, ne na hlavní e-mail | Účel má přiřazený aktivní kontakt, hlavní e-mail se nepřidává | Přidejte hlavní e-mail jako kontakt (**Převzít hlavní e-mail**) |
 | Smazání klienta se nepodaří | Klient má faktury nebo zakázky | Použijte **Archivovat** |
+| Sloučení karet hlásí rozdílné IČO nebo DIČ | Karty patří různým subjektům, nebo je na jedné z nich překlep | Opravte údaj na chybné kartě v **Upravit** a sloučení zopakujte |
+| Sloučení zastaví duplicitní přijatý doklad | Obě karty mají doklad se stejným číslem dodavatele a datem | Duplicitní doklad zrušte nebo opravte, pak karty slučte |
+| Archivovaná duplicita v okně duplicit chybí | Okno ukazuje jen aktivní karty | Zapněte **Včetně archivovaných** |
 | ARES klienta nenašel | ARES funguje jen pro česká IČO | Zadejte údaje ručně |
 | Ověření ve VIES chvíli trvá nebo selže | VIES je pomalý a občas nedostupný | Zkuste to za chvíli |
 | Změna klienta se neprojevila na vystavené faktuře | Vystavené doklady mají vlastní kopii údajů | Je to záměr. Opravené IČO nebo DIČ převezměte na dokladu akcí **Převzít údaje z karty** (jen v nepodaném a neuzavřeném období) |

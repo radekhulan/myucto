@@ -300,7 +300,11 @@ final class ClientMergeService
                 $entry['merged'] = $this->customDuplicates($table, $sourceId, $targetId);
                 $entry['rows'] -= $entry['merged'];
             }
-            $references[] = $entry;
+            // Zablokované vazby hlásí překážka, ponechané (čítače řady) varování; nepřecházejí.
+            // Cache obratů se jen přepočte.
+            if (($definition['mode'] === self::MOVE || $definition['mode'] === self::CUSTOM) && $table !== 'client_revenue_cache') {
+                $references[] = $entry;
+            }
         }
 
         if (($counts['nonprofit_members.client_id'] ?? 0) > 0 && $this->memberHasCharges($supplierId, $sourceId)) {
