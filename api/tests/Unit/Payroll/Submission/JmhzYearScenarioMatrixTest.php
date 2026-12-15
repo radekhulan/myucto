@@ -5,6 +5,12 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Payroll\Submission;
 
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzCancellationRequest;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzCancellationXmlSerializer;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzComponentCancellation;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzComponentCancellationXmlSerializer;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzContentCorrectionForm;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzContentCorrectionPlan;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlContext;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlEvaluationReport;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlFinding;
@@ -18,6 +24,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1XmlValidator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzVerifiedPreparationSnapshot;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzZeroAmendmentXmlSerializer;
 use MyInvoice\Service\Payroll\Submission\Jmhz\Xml2027\Jmhz2027DocumentContract;
 use MyInvoice\Service\Payroll\Submission\Jmhz\Xml2027\Jmhz2027Schema;
 use MyInvoice\Tests\Support\JmhzControlValidatorFactory;
@@ -50,6 +57,9 @@ final class JmhzYearScenarioMatrixTest extends TestCase
         '2026' => ['period' => '2026-07-01', 'checked_on' => '2026-08-14', 'filled_at' => '2026-08-05T09:30:00Z'],
         '2027' => ['period' => '2027-04-01', 'checked_on' => '2027-05-12', 'filled_at' => '2027-05-05T09:30:00Z'],
     ];
+
+    private const SUBMISSION_GUID = '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E0F';
+    private const FORM_GUID = '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E10';
 
     private const FORM_BODY = [
         'scenario_1' => 'bezPriznaku',
@@ -133,6 +143,74 @@ final class JmhzYearScenarioMatrixTest extends TestCase
         }
 
         return $overridden;
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function years(): iterable
+    {
+        foreach (array_keys(self::PERIODS) as $year) {
+            yield (string) $year => [(string) $year];
+        }
+    }
+
+    /**
+     * Opravné (typ O), nulové opravné a stornovací podání (celé i po
+     * součástech) projdou XSD i celým katalogem kontrol svého ročníku.
+     */
+    #[DataProvider('years')]
+    public function testCorrectiveAndCancellationSubmissionsPassFullControlReport(string $year): void
+    {
+        $period = self::PERIODS[$year]['period'];
+        $validator = $this->validator();
+        $existing = JmhzSubmissionEnvelope::createForExistingSubmission(
+            self::SUBMISSION_GUID,
+            [101 => self::FORM_GUID],
+            self::PERIODS[$year]['filled_at'],
+            'MyÚčto.cz',
+            '6.0.0',
+        );
+        [$payload, $pvpoj] = $this->scenario('participating_employee', $period);
+        $submissions = [];
+        $submissions['obsahová oprava'] = $validator->dryRunCorrection(
+            $this->resolveForSubmission($payload, $period, $pvpoj),
+            $existing,
+            JmhzContentCorrectionPlan::create([
+                JmhzContentCorrectionForm::amendAccepted(101, self::FORM_GUID, affectsSummary: true, affectsPvpoj: true),
+            ]),
+        )['xml'];
+
+        [$zeroPayload, $zeroPvpoj] = $this->scenario('parental_leave_month', $period);
+        $original = $validator->dryRun(
+            $this->resolveForSubmission($zeroPayload, $period, $zeroPvpoj),
+            $this->envelope($year),
+        )['xml'];
+        $zero = new JmhzZeroAmendmentXmlSerializer();
+        self::assertSame([self::FORM_GUID => null], $zero->assess($original));
+        $submissions['nulová oprava'] = $zero->serialize(
+            $original,
+            [self::FORM_GUID],
+            JmhzSubmissionEnvelope::createForExistingSubmission(self::SUBMISSION_GUID, [], self::PERIODS[$year]['filled_at'], 'MyÚčto.cz', '0'),
+        );
+
+        // Storno se testuje tvarem, nezávisle na lhůtě (kalendář lhůt 2027 není připnutý).
+        $request = \Closure::bind(
+            static fn (string $guid, int $year, int $month): JmhzCancellationRequest
+                => new JmhzCancellationRequest($guid, '1234567890', $year, $month),
+            null,
+            JmhzCancellationRequest::class,
+        )(self::SUBMISSION_GUID, (int) substr($period, 0, 4), (int) substr($period, 5, 2));
+        $cancellationEnvelope = JmhzSubmissionEnvelope::create(self::SUBMISSION_GUID, [], self::PERIODS[$year]['filled_at'], 'MyÚčto.cz', '6.0.0');
+        $submissions['storno'] = (new JmhzCancellationXmlSerializer())->serialize($request, $cancellationEnvelope);
+        $submissions['storno součásti'] = (new JmhzComponentCancellationXmlSerializer())->serialize(
+            $request,
+            [JmhzComponentCancellation::create(self::FORM_GUID, '1000000001', '2000000000000000000001')],
+            $cancellationEnvelope,
+        );
+
+        foreach ($submissions as $kind => $xml) {
+            $validator->validateFrozen($xml);
+            self::assertSame([], $this->stoppers($this->report($xml, $year), $year), "{$year} {$kind}");
+        }
     }
 
     /** @return list<string> */

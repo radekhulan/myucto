@@ -6,12 +6,15 @@ namespace MyInvoice\Tests\Unit\Payroll\Submission;
 
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzAttributeProjection;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzCancellationRequest;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzCancellationXmlSerializer;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlContext;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlOutcome;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlVerdict;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlEvaluator;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -305,6 +308,28 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertFails(88, str_replace('2026-08-05T09:30:00Z', '2026-08-15T00:00:00Z', $minimal));
     }
 
+    /** Kontroly 190 a 308: storno celého podání jen v lhůtě a bez částí podání. */
+    public function testWholeSubmissionCancellationWindowAndParts(): void
+    {
+        $cancellation = static fn (int $month): string => (new JmhzCancellationXmlSerializer())->serialize(
+            \Closure::bind(
+                static fn (): JmhzCancellationRequest
+                    => new JmhzCancellationRequest('0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E0F', '1234567890', 2026, $month),
+                null,
+                JmhzCancellationRequest::class,
+            )(),
+            JmhzSubmissionEnvelope::create('0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E0F', [], '2026-08-05T09:30:00Z', 'MyÚčto.cz', '6.0.0'),
+        );
+
+        $this->assertPasses(190, $cancellation(7));
+        // Lhůta storna za 05/2026 skončila v červnu; za 03/2026 ČSSZ storno nepřipouští.
+        $this->assertFails(190, $cancellation(5));
+        $this->assertFails(190, $cancellation(3));
+
+        $this->assertPasses(308, $cancellation(7));
+        $this->assertFails(308, str_replace('<typPodani>R</typPodani>', '<typPodani>S</typPodani>', JmhzXmlSample::minimal()));
+    }
+
     /** Kontroly 43, 44, 56, 58 a 99: data a dny proti hlášenému měsíci. */
     public function testDatesAndDayCountsAgainstPeriodAndFilling(): void
     {
@@ -443,8 +468,12 @@ final class JmhzScenario1ControlViolationTest extends TestCase
             '<typFormulare>S</typFormulare>',
             $twoForms,
         );
-        $this->assertPasses(211, $cancelSecond);
-        $this->assertFails(211, str_replace('<typFormulare>R</typFormulare>', '<typFormulare>S</typFormulare>', $minimal));
+        // Kontrola 211 se z jednoho podání rozhodnout nedá: opravné podání
+        // storna součástí nese jen stornované hlavičky. Hlídá ji
+        // JmhzCorrectiveSubmissionService proti platným součástem originálu.
+        foreach ([$cancelSecond, str_replace('<typFormulare>R</typFormulare>', '<typFormulare>S</typFormulare>', $minimal)] as $xml) {
+            self::assertSame([JmhzControlOutcome::NotEvaluable], $this->outcomes(211, $xml));
+        }
 
         $this->assertPasses(303, $minimal);
         $this->assertFails(303, str_replace('</form:bezPriznaku>', '</form:bezPriznaku><form:vezen></form:vezen>', $minimal));

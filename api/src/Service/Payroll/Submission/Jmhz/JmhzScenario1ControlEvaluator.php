@@ -54,6 +54,15 @@ final class JmhzScenario1ControlEvaluator
      * v pokrytí — rozhodne o nich až protokol o zpracování.
      */
     private const NOT_EVALUABLE = [
+        // Storno součástí posílá opravné podání jen s hlavičkami stornovaných
+        // formulářů, takže z jednoho XML nikdy nevyplývá, kolik součástí
+        // v hlášení zůstane. Lokální vyhodnocení nad samotným podáním proto
+        // odmítalo každé storno součásti. Pravidlo vynucuje
+        // JmhzCorrectiveSubmissionService proti dosud platným součástem
+        // původního hlášení (jmhz_cancellation_would_leave_no_valid_form).
+        211 => 'Zda po stornu součástí zůstane v měsíčním hlášení platná součást,'
+            . ' rozhoduje evidence původního hlášení a jeho přijatých oprav, ne'
+            . ' obsah jednoho opravného podání.',
         // Nová DIS kontrola katalogu 1.4.2.10. Zda už idPodani ČSSZ zná s jiným
         // variabilním symbolem nebo obdobím, případně zda shodné R nebo S už
         // přijala, ví jen evidence ČSSZ. Lokálně za ni drží pořádek
@@ -313,11 +322,11 @@ final class JmhzScenario1ControlEvaluator
             59, 60, 61, 62, 72, 74, 78, 79, 81, 82, 84, 87, 88, 90, 93, 94, 95, 96, 97, 98, 99, 100,
             103, 109, 110, 111, 112, 113, 114, 115, 118, 121, 124, 126, 127, 128, 129, 131, 132, 134, 135, 137, 138, 142, 144, 145, 152,
             150, 151, 153, 154, 155, 156, 157, 158, 159, 162, 165, 167, 168, 170, 188, 194,
-            204, 207, 208, 209, 213, 214, 215,
-            191, 192, 193, 211, 216, 227, 229, 230, 232, 233, 235,
+            190, 204, 207, 208, 209, 213, 214, 215,
+            191, 192, 193, 216, 227, 229, 230, 232, 233, 235,
             236, 237, 240, 244, 248, 251, 258,
             253, 255, 260, 265, 267, 269, 270, 271, 272, 273, 275, 276, 277, 278, 280, 282, 283, 284, 286, 290,
-            292, 296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307, 309, 310, 312, 315, 328, 329, 330, 331, 332,
+            292, 296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307, 308, 309, 310, 312, 315, 328, 329, 330, 331, 332,
             333, 335, 336, 337, 338, 339, 341, 342, 343, 354, 355, 368, 369,
         ];
     }
@@ -632,10 +641,11 @@ final class JmhzScenario1ControlEvaluator
             ),
             135 => $this->insuranceDaysAgainstEldpCode($projection),
             157 => $this->eldpCodeFromCodebook($projection),
+            190 => $this->cancellationWindow($projection, $context),
             204 => $this->componentCancellationWindow($projection, $context),
-            211 => $this->cancelledFormsLeaveAtLeastOne($projection),
             232 => $this->regularStructureComplete($projection),
             233 => $this->amendmentStructureNonEmpty($projection),
+            308 => $this->cancellationWithoutParts($projection),
             235 => $this->declaredFormCountMatchesReality($projection),
             227 => $this->totalFormCountMatchesReality($projection),
             229 => $this->monthlyChildOrdersDoNotCollide($projection),
@@ -2735,6 +2745,68 @@ final class JmhzScenario1ControlEvaluator
         return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_FORM)];
     }
 
+    /**
+     * Kontrola 190: storno celého řádného podání jen od 1. dne měsíce po
+     * rozhodném období do konce lhůty pro řádné podání (20. den, posunutý
+     * na pracovní den). Den přijetí (10006) zná až ČSSZ, lokálně se bere
+     * den vyhodnocení.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function cancellationWindow(JmhzAttributeProjection $projection, JmhzControlContext $context): array
+    {
+        if ($projection->submission()->value('10007') !== 'S') {
+            return [JmhzControlVerdict::notApplicable(JmhzAttributeProjection::PART_SUBMISSION)];
+        }
+        $periodStart = $this->periodStart($projection);
+        if (!$this->deadlines->cancellationAllowed($periodStart)) {
+            return [JmhzControlVerdict::failed(
+                JmhzAttributeProjection::PART_SUBMISSION,
+                null,
+                'ČSSZ nepovoluje storno podání za leden až březen 2026.',
+            )];
+        }
+        $window = $this->deadlines->forPeriod($periodStart);
+        if (strcmp($context->evaluatedOn, $window->earliestSubmissionOn) < 0
+            || strcmp($context->evaluatedOn, $window->dueOn) > 0
+        ) {
+            return [JmhzControlVerdict::failed(
+                JmhzAttributeProjection::PART_SUBMISSION,
+                null,
+                "Storno celého podání lze podat jen od {$window->earliestSubmissionOn} do {$window->dueOn}.",
+            )];
+        }
+
+        return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_SUBMISSION)];
+    }
+
+    /**
+     * Kontrola 308: podání typu storno nese jen hlavičku, žádnou pojistnou,
+     * souhrnnou ani individualizovanou část.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function cancellationWithoutParts(JmhzAttributeProjection $projection): array
+    {
+        if ($projection->submission()->value('10007') !== 'S') {
+            return [JmhzControlVerdict::notApplicable(JmhzAttributeProjection::PART_SUBMISSION)];
+        }
+        $parts = array_keys(array_filter([
+            'pvpoj' => $projection->pvpoj()->attributeIds() !== [],
+            'souhrn' => $projection->summary()->attributeIds() !== [],
+            'individualizovaná' => $projection->forms() !== [],
+        ]));
+        if ($parts !== []) {
+            return [JmhzControlVerdict::failed(
+                JmhzAttributeProjection::PART_SUBMISSION,
+                null,
+                'Podání typu storno nesmí obsahovat části: ' . implode(', ', $parts) . '.',
+            )];
+        }
+
+        return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_SUBMISSION)];
+    }
+
     /** @return list<JmhzControlVerdict> */
     private function amendmentStructureNonEmpty(JmhzAttributeProjection $projection): array
     {
@@ -2803,31 +2875,6 @@ final class JmhzScenario1ControlEvaluator
 
             return "Řádné hlášení nesmí obsahovat formulář typu {$type}.";
         });
-    }
-
-    /** @return list<JmhzControlVerdict> */
-    private function cancelledFormsLeaveAtLeastOne(JmhzAttributeProjection $projection): array
-    {
-        $types = [];
-        foreach ($projection->forms() as $form) {
-            $type = $form->value('10016');
-            if ($type !== null) {
-                $types[] = $type;
-            }
-        }
-        if ($types === [] || !in_array('S', $types, true)) {
-            return [JmhzControlVerdict::notApplicable(JmhzAttributeProjection::PART_FORM)];
-        }
-        $remaining = array_filter($types, static fn (string $type): bool => $type !== 'S');
-        if ($remaining === []) {
-            return [JmhzControlVerdict::failed(
-                JmhzAttributeProjection::PART_FORM,
-                null,
-                'Po stornu součástí nezbyla v hlášení žádná platná součást.',
-            )];
-        }
-
-        return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_FORM)];
     }
 
     /** @return list<JmhzControlVerdict> */
