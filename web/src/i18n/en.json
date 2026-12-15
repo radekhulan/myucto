@@ -25835,7 +25835,35 @@
     "revert_confirm": "Cancel the credit note set-off? The invoice returns to its original amount due and the credit note stays open for a refund.",
     "applied": "The credit note is set off against the invoice.",
     "reverted": "The credit note set-off is cancelled.",
-    "failed": "The credit note set-off failed."
+    "failed": "The credit note set-off failed.",
+    "choose_target_hint": "The credit note ({amount}) is not set off yet. Under a set-off agreement it can be set off against an open invoice of the same partner as of the agreement date. The link to the corrected invoice stays, nothing is posted.",
+    "target_label": "Invoice to set off",
+    "target_remaining": "{amount} due",
+    "target_parent": "corrected",
+    "offset_on_label": "Agreement date",
+    "apply_target": "Set off",
+    "reason": {
+      "not_credit_note": "The document is not a credit note.",
+      "no_parent": "The credit note has no corrected invoice. Choose the invoice to set it off against.",
+      "credit_note_not_open": "The credit note is not open (paid, refunded or cancelled).",
+      "credit_note_not_negative": "The credit note has a positive amount due, so it cannot be set off and the VAT return would add the supply. Use Flip sign when editing the document (negative quantity or negative price).",
+      "already_offset": "The credit note is already set off.",
+      "parent_not_invoice": "The corrected document is not an invoice.",
+      "parent_not_open": "The corrected invoice is already paid. Refund the credit note, or set it off against another open invoice of the same partner.",
+      "parent_remaining_too_low": "The remaining amount of the corrected invoice is lower than the credit note.",
+      "target_not_invoice": "The selected document is not an invoice.",
+      "target_not_open": "The selected invoice is not open.",
+      "target_partner_mismatch": "The selected invoice belongs to a different partner than the credit note.",
+      "target_remaining_too_low": "The remaining amount of the selected invoice is lower than the credit note.",
+      "currency_mismatch": "The credit note and the invoice have different currencies.",
+      "exchange_rate_mismatch": "The credit note and the invoice have different exchange rates; an FX difference would remain in the subledger.",
+      "saldo_account_mismatch": "The credit note and the invoice are posted to different subledger accounts; a set-off without a journal entry would not settle them.",
+      "custom_offset_tax_evidence": "In tax records a credit note can only be set off against the corrected invoice as of the credit note date. A set-off against another invoice is a non-cash payment the cash journal does not record yet.",
+      "invalid_offset_on": "Enter a valid set-off agreement date.",
+      "invalid_target": "Choose a valid invoice to set off.",
+      "offset_before_documents": "The agreement date cannot precede the issue date of the credit note or the invoice.",
+      "period_closed": "The date falls into a closed or locked accounting period."
+    }
   },
   "purchase_invoice": {
     "title": "Received invoices",
@@ -26420,7 +26448,9 @@
       "pick_vendor": "Select a vendor first.",
       "no_candidates": "No invoices from this vendor to link.",
       "corrects": "Corrects invoice",
-      "corrected_by": "Corrected by credit note"
+      "corrected_by": "Corrected by credit note",
+      "positive_total": "The credit note has a positive total. The VAT return and control statement would add the supply instead of deducting it, and it cannot be set off against an invoice.",
+      "flip_sign": "Flip sign"
     },
     "tax_document_link": {
       "label": "Paid advance",
@@ -28927,6 +28957,7 @@
       "done": "The payment was posted.",
       "error": {
         "foreign_currency": "This payment method currently supports CZK documents only.",
+        "credit_note_not_supported": "A credit note cannot be settled against an account. Set it off against an invoice of the same partner, or refund it.",
         "amount_over_remaining": "The amount exceeds the remaining balance.",
         "partial_not_supported": "A purchase invoice can only be paid in full.",
         "account_same_as_document": "The counter account cannot be the account the document sits on.",

@@ -17,6 +17,9 @@ namespace MyInvoice\Support\Sql;
  * Doklad, kterému zbývá uhradit jen pozastávka ještě nesplatná, po splatnosti není
  * ({@see RetentionSql::overdueGuard()}). `$todaySql` se proto v dotazu objeví víckrát:
  * předávej literál nebo výraz, ne placeholder `?`.
+ *
+ * Dobropis zadaný s kladnou částkou pohledávkou není (rozhoduje druh dokladu, ne
+ * znaménko); záporný dobropis zůstává jako odpočet stejně jako v seznamu.
  */
 final class ReceivablePredicate
 {
@@ -40,6 +43,7 @@ final class ReceivablePredicate
                          AND NOT " . AdvanceDrawSql::advanceHasDrawLines($alias) . "))
                 AND $alias.invoice_type NOT IN ('rent_calendar','advance_calendar')
                 AND ($alias.invoice_type NOT IN ('invoice','proforma','tax_document') OR $alias.amount_to_pay - $alias.paid_total > 0)
+                AND NOT ($alias.invoice_type = 'credit_note' AND $alias.amount_to_pay - $alias.paid_total > 0)
                 AND " . RetentionSql::overdueGuard($alias, $operator, $todaySql);
     }
 }

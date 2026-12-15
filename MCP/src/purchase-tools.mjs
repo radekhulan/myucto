@@ -946,17 +946,32 @@ export const PURCHASE_TOOLS = [
     description:
       '`action: "apply"` započte PŘIJATÝ dobropis (`id`) proti faktuře, kterou opravuje: dodavateli se pak '
       + 'zaplatí jen rozdíl. Jen v plné výši dobropisu; jinak server vrátí důvod (`credit_note_offset_*`). '
+      + 'Podle dohody o zápočtu jde v podvojném účetnictví dobropis započíst proti JINÉ otevřené faktuře téhož '
+      + 'dodavatele ve stejné měně (`target_invoice_id`, nabídku vrací `get_purchase_credit_note_offset` v `targets`) '
+      + 'k datu účinnosti dohody (`offset_on`, nesmí být v uzavřeném období). Vazba na opravovanou fakturu zůstává. '
+      + 'Se zadaným cílem nebo datem vyžaduje `confirm: true`.\n'
       + '`action: "revert"` zápočty dokladu zruší; vyžaduje `confirm: true`.',
     inputSchema: schema({
       id: id('ID přijatého dobropisu (u `revert` i opravované faktury).'),
       action: str('Započíst (`apply`), nebo zápočet zrušit (`revert`).', { enum: ['apply', 'revert'] }),
+      target_invoice_id: id('Jen `apply`: cílová faktura téhož dodavatele podle dohody o zápočtu (výchozí opravovaná).'),
+      offset_on: date('Jen `apply`: datum účinnosti dohody o zápočtu (výchozí datum vystavení dobropisu).'),
       confirm: CONFIRM,
     }, ['id', 'action']),
     write: true,
     destructive: true,
     run: async (c, a, tool) => {
       const path = `${BASE}/${seg(a.id)}/credit-note-offset`;
-      if (a.action === 'apply') return c.post(path, {}, tool);
+      if (a.action === 'apply') {
+        const body = {};
+        if (a.target_invoice_id !== undefined && a.target_invoice_id !== null) body.target_invoice_id = a.target_invoice_id;
+        if (a.offset_on) body.offset_on = a.offset_on;
+        if (Object.keys(body).length > 0) {
+          requireConfirm(a, 'Dobropis se má započíst podle dohody o zápočtu',
+            `#${a.id}${body.target_invoice_id ? ` proti faktuře #${body.target_invoice_id}` : ''}${body.offset_on ? ` k ${body.offset_on}` : ''}`);
+        }
+        return c.post(path, body, tool);
+      }
       requireConfirm(a, 'Zrušit se má zápočet přijatého dobropisu u dokladu', `#${a.id}`);
       return c.del(path, tool);
     },

@@ -331,10 +331,19 @@ final class UpdatePurchaseInvoiceAction
         }
 
         // Vazba dobropisu na opravovanou fakturu (migrace 1096) — validace tenanta/druhu/self.
+        // Změna dodavatele ověří i dosavadní vazbu: rodič musí patřit novému dodavateli.
+        if (!array_key_exists('parent_purchase_invoice_id', $body)
+            && array_key_exists('vendor_id', $body)
+            && (int) $body['vendor_id'] !== (int) ($existing['vendor_id'] ?? 0)
+            && (int) ($existing['parent_purchase_invoice_id'] ?? 0) > 0
+        ) {
+            $body['parent_purchase_invoice_id'] = $existing['parent_purchase_invoice_id'];
+        }
         if (array_key_exists('parent_purchase_invoice_id', $body)) {
             $body['parent_purchase_invoice_id'] = CreatePurchaseInvoiceAction::sanitizeParentLink(
                 $this->db, $body['parent_purchase_invoice_id'] ?? null,
                 (string) ($body['document_kind'] ?? $existing['document_kind'] ?? ''), $supplierId, $id,
+                (int) ($body['vendor_id'] ?? $existing['vendor_id'] ?? 0),
             );
         }
 

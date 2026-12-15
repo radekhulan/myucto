@@ -52,6 +52,11 @@ const props = defineProps<{
   currency?: string
   /** Předvolený protiúčet místo předvolby z kontací (např. 648 / 663 u vyrovnání zbytku). */
   defaultAccountCode?: string
+  /**
+   * Dobropis: zápočet proti účtu nenabízet. Kontace uzavírá pohledávku/závazek, dobropis
+   * saldo snižuje opačně (server ho odmítne `credit_note_not_supported`).
+   */
+  isCreditNote?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -85,7 +90,7 @@ const activeRegisters = computed(() => registers.value.filter(r => r.is_active))
 const methods = computed<{ key: Method; label: string; hint: string }[]>(() => [
   { key: 'plain', label: t('invoice.pay_method.plain'), hint: t('invoice.pay_method.plain_hint') },
   { key: 'cash', label: t('invoice.pay_method.cash'), hint: t('invoice.pay_method.cash_hint') },
-  { key: 'settlement', label: t('invoice.pay_method.settlement'), hint: t('invoice.pay_method.settlement_hint') },
+  ...(props.isCreditNote ? [] : [{ key: 'settlement' as const, label: t('invoice.pay_method.settlement'), hint: t('invoice.pay_method.settlement_hint') }]),
 ])
 
 const postingHint = computed(() => {

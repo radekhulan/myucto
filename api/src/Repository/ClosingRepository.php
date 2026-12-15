@@ -2060,14 +2060,20 @@ final class ClosingRepository
             ), settled_manual AS (
                 " . self::linkedManualSettledSql('invoice', '311', 'credit') . "
             ), doc AS (
-                -- Doklad + jeho peněžní vyrovnání; dobropis patří do skupiny svého RODIČE.
+                -- Doklad + jeho peněžní vyrovnání; dobropis patří do skupiny svého RODIČE,
+                -- po zápočtu k rozvahovému dni do skupiny CÍLE zápočtu (dohoda o zápočtu
+                -- s jinou fakturou téhož odběratele, credit_note_offsets.invoice_id).
                 -- Zdůvodnění skupiny viz {@see paidPurchasesOpenSaldo} — na výnosové straně
                 -- platí zrcadlově (dobropis snižuje pohledávku na 311 i bez pohybu peněz).
                 -- DDKP k proformě patří do skupiny konečné faktury téže proformy: jeho
                 -- 311 MD / 343 D a její zúčtování DPH ze zálohy se na 311 potkají až spolu.
                 SELECT i.id,
-                       CASE WHEN i.invoice_type = 'credit_note' AND i.parent_invoice_id IS NOT NULL
-                            THEN i.parent_invoice_id
+                       CASE WHEN i.invoice_type = 'credit_note'
+                            THEN COALESCE((
+                                SELECT cno.invoice_id FROM credit_note_offsets cno
+                                 WHERE cno.doc_type = 'invoice' AND cno.credit_note_id = i.id
+                                   AND cno.supplier_id = i.supplier_id AND cno.offset_on <= ?
+                            ), i.parent_invoice_id, i.id)
                             WHEN i.invoice_type = 'tax_document' AND i.parent_invoice_id IS NOT NULL
                             THEN COALESCE(CASE WHEN dpp.proforma_id IS NULL THEN ff.final_id END, i.id)
                             ELSE i.id END AS group_id,
@@ -2131,6 +2137,7 @@ final class ClosingRepository
             $supplierId, $asOf, $asOf,          // settled_gopay
             $supplierId, $asOf, $asOf,          // settled_manual (vazba bez částky)
             $supplierId, $asOf, $asOf,          // settled_manual (rozpad řádků)
+            $asOf,                              // doc (cíl zápočtu dobropisu)
             $supplierId,                        // doc
             $supplierId, $asOf, $asOf,          // final SELECT
         ]);
@@ -2487,9 +2494,17 @@ final class ClosingRepository
                 -- Přijatý DDKP k záloze placené na 321 patří do skupiny konečné faktury téže
                 -- zálohy (zrcadlo paidInvoicesOpenSaldo): úhradu nese záloha a konečná faktura
                 -- ji přebírá přes settled_advance.
+                -- Dobropis započtený k rozvahovému dni proti JINÉ faktuře téhož dodavatele
+                -- (dohoda o zápočtu, credit_note_offsets.invoice_id) patří do skupiny cíle
+                -- zápočtu: tam se jeho 321 MD potká s předpisem, který vyrovnal. Opravovaná
+                -- faktura zůstává vyrovnaná svou úhradou.
                 SELECT pi.id,
-                       CASE WHEN pi.document_kind = 'credit_note' AND pi.parent_purchase_invoice_id IS NOT NULL
-                            THEN pi.parent_purchase_invoice_id
+                       CASE WHEN pi.document_kind = 'credit_note'
+                            THEN COALESCE((
+                                SELECT cno.invoice_id FROM credit_note_offsets cno
+                                 WHERE cno.doc_type = 'purchase_invoice' AND cno.credit_note_id = pi.id
+                                   AND cno.supplier_id = pi.supplier_id AND cno.offset_on <= ?
+                            ), pi.parent_purchase_invoice_id, pi.id)
                             WHEN pi.document_kind = 'tax_document' AND pi.parent_purchase_invoice_id IS NOT NULL
                             THEN COALESCE((
                                 SELECT MIN(fin.id) FROM purchase_invoices fin
@@ -2573,6 +2588,7 @@ final class ClosingRepository
             $asOf, $asOf,                       // settled_advance (guard nad skupinou zaúčtování)
             $supplierId, $asOf, $asOf,          // settled_manual (vazba bez částky)
             $supplierId, $asOf, $asOf,          // settled_manual (rozpad řádků)
+            $asOf,                              // doc (cíl zápočtu dobropisu)
             $supplierId,                        // doc
             $supplierId, $asOf, $asOf,          // final SELECT
         ]);

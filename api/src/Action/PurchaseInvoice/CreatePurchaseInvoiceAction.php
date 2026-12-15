@@ -202,6 +202,7 @@ final class CreatePurchaseInvoiceAction
             $body['parent_purchase_invoice_id'] = self::sanitizeParentLink(
                 $this->db, $body['parent_purchase_invoice_id'] ?? null,
                 (string) ($body['document_kind'] ?? 'invoice'), $supplierId, 0,
+                (int) ($body['vendor_id'] ?? 0),
             );
         }
 
@@ -476,11 +477,12 @@ final class CreatePurchaseInvoiceAction
      * document_kind, jako parent_invoice_id na vydané straně). Vrací platné ID rodiče, nebo NULL:
      *   • dobropis (credit_note, migrace 1096) → opravovaná běžná faktura (document_kind='invoice'),
      *   • DDKP (tax_document, migrace 1138)   → poskytnutá záloha (document_kind='advance').
-     * Rodič musí patřit témuž tenantovi, mít správný druh a nesmí to být tentýž doklad. Jiný
-     * druh vazbu vyčistí. Neplatnou vazbu tiše zahazuje na NULL — je to nepovinné vodítko,
-     * nesmí blokovat uložení.
+     * Rodič musí patřit témuž tenantovi i dodavateli, mít správný druh a nesmí to být tentýž
+     * doklad. Dobropis cizího dodavatele by na saldokontu opravoval závazek jiného partnera
+     * a zápočet i kontrola uzávěrky by ho párovaly s jeho fakturou. Jiný druh vazbu vyčistí.
+     * Neplatnou vazbu tiše zahazuje na NULL — je to nepovinné vodítko, nesmí blokovat uložení.
      */
-    public static function sanitizeParentLink(Connection $db, mixed $raw, string $documentKind, int $supplierId, int $selfId): ?int
+    public static function sanitizeParentLink(Connection $db, mixed $raw, string $documentKind, int $supplierId, int $selfId, ?int $vendorId = null): ?int
     {
         $requiredParentKind = match ($documentKind) {
             'credit_note'  => 'invoice',
@@ -495,11 +497,18 @@ final class CreatePurchaseInvoiceAction
             return null;
         }
         $stmt = $db->pdo()->prepare(
-            "SELECT 1 FROM purchase_invoices
+            "SELECT vendor_id FROM purchase_invoices
               WHERE id = ? AND supplier_id = ? AND document_kind = ? LIMIT 1"
         );
         $stmt->execute([$parentId, $supplierId, $requiredParentKind]);
-        return $stmt->fetchColumn() !== false ? $parentId : null;
+        $parentVendor = $stmt->fetchColumn();
+        if ($parentVendor === false) {
+            return null;
+        }
+        if ($vendorId !== null && $vendorId > 0 && (int) $parentVendor !== $vendorId) {
+            return null;
+        }
+        return $parentId;
     }
 
     /**

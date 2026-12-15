@@ -566,6 +566,8 @@ export interface PurchaseInvoice {
   has_parent_candidates?: boolean
   /** Reverzní pohled: dobropisy, které tuto fakturu opravují (migrace 1096). */
   corrected_by?: PurchaseInvoiceBrief[] | null
+  /** Doklad se účastní zápočtu dobropisu (i jako cíl dohody o zápočtu). */
+  has_credit_note_offset?: boolean
   /** Shrnutí AI-navržené zálohy (suggest & confirm). */
   advance_link_suggestion?: PurchaseInvoiceBrief | null
   /** U zálohy (advance): finální faktura, která ji vyúčtovává (reverzní pohled). */

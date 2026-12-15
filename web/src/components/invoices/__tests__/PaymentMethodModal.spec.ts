@@ -54,4 +54,15 @@ describe('PaymentMethodModal', () => {
     expect(request.createDocument).toHaveBeenCalledWith(expect.objectContaining({ purchase_invoice_id: 7, total_amount: 101 }))
     expect(wrapper.emitted('done')).toHaveLength(1)
   })
+
+  // Zápočet proti účtu uzavírá pohledávku/závazek, dobropis saldo snižuje opačně.
+  it.each([true, false])('dobropis (%s) nenabízí zápočet proti účtu', async isCreditNote => {
+    const wrapper = mount(PaymentMethodModal, {
+      props: { docType: 'purchase_invoice', docId: 9, docNumber: 'SYN-D', amount: 100, currency: 'CZK', isCreditNote },
+      global: { stubs: { DateInput: true } },
+    })
+    const hasSettlement = wrapper.findAll('button').some(button => button.text() === 'invoice.pay_method.settlement')
+    expect(hasSettlement).toBe(!isCreditNote)
+    wrapper.unmount()
+  })
 })
