@@ -588,6 +588,13 @@ async function loadJmhzPreviews() {
   }
 }
 
+function jmhzPreviewBase(preview: PayrollJmhzPvpojPreview): number {
+  const contributions = preview.pvpoj.pojistne
+  return (contributions.zakladZamestnavateleA ?? 0)
+    + (contributions.zakladZamestnavateleB ?? 0)
+    + (contributions.zakladZamestnavateleC ?? 0)
+}
+
 function jmhzPreviewKey(preview: PayrollJmhzPvpojPreview): string {
   return `${preview.revision_id}-${preview.office.office_id}`
 }
@@ -1739,7 +1746,7 @@ useWindowRefresh(load, () => !loading.value && expandedId.value === null && sett
                   {{ t('payroll.submissions.overview.jmhz_preview_base') }}
                 </dt>
                 <dd class="mt-0.5 font-medium text-neutral-900">
-                  {{ formatCzk(preview.pvpoj.pojistne.zakladZamestnavateleA) }}
+                  {{ formatCzk(jmhzPreviewBase(preview)) }}
                 </dd>
               </div>
               <div>

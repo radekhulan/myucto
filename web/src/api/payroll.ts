@@ -4981,8 +4981,12 @@ export interface PayrollJmhzPvpojPreview {
   }
   pvpoj: {
     pojistne: {
-      zakladZamestnavateleA: number
-      pojistneZamestnavateleA: number
+      zakladZamestnavateleA?: number
+      pojistneZamestnavateleA?: number
+      zakladZamestnavateleB?: number
+      pojistneZamestnavateleB?: number
+      zakladZamestnavateleC?: number
+      pojistneZamestnavateleC?: number
       pojistneZamestnavateleCelkem: number
       pojistneZamestnance: number
       pojistneCelkem: number

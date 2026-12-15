@@ -952,6 +952,40 @@ describe('PayrollSubmissions', () => {
     )
   })
 
+  it('PVPOJ náhled sčítá vyměřovací základ ze všech bloků § 5a', async () => {
+    const original = m.jmhzPreview.getMockImplementation()
+    m.jmhzPreview.mockImplementation(async (revisionId: number, officeId?: number | null) => {
+      const preview = await original!(revisionId, officeId)
+      return {
+        ...preview,
+        pvpoj: {
+          ...preview.pvpoj,
+          pojistne: {
+            zakladZamestnavateleA: 10_000,
+            pojistneZamestnavateleA: 2_480,
+            zakladZamestnavateleC: 7_000,
+            pojistneZamestnavateleC: 1_946,
+            pojistneZamestnavateleCelkem: 4_426,
+            pojistneZamestnance: 1_207,
+            pojistneCelkem: 5_633,
+          },
+        },
+      }
+    })
+    const wrapper = mount(PayrollSubmissions)
+    await flushPromises()
+
+    await clickTab(wrapper, 'jmhz')
+    await flushPromises()
+
+    const expected = new Intl.NumberFormat('cs-CZ', {
+      style: 'currency',
+      currency: 'CZK',
+      maximumFractionDigits: 0,
+    }).format(17_000)
+    expect(wrapper.get('[data-test="jmhz-pvpoj-previews"] article dl').text()).toContain(expected)
+  })
+
   it('stará immutable ordinary evidence vede účetní k nové revizi, ne k editaci vztahu', async () => {
     m.jmhzOrdinaryEvidence.mockResolvedValue({
       scopes: [{
