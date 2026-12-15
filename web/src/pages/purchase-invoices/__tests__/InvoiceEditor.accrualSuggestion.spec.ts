@@ -278,6 +278,27 @@ describe('InvoiceEditor.vue — návrh časového rozlišení z textu položky',
     expect(payload.items.map((row: PurchaseInvoiceItem) => row.unit_price_without_vat)).toEqual([100, 100])
   })
 
+  it('identifikovaná osoba: Členění DPH bez kódů odpočtu a bez varování o rozporu', async () => {
+    m.vatClassifications.mockResolvedValueOnce([
+      { id: 1, code: '40', label: 'Odpočet', supplier_id: null, is_reverse_charge: false, dphdp3_line: '40', kh_section: 'B.2' },
+      { id: 2, code: '41', label: 'Odpočet snížená', supplier_id: null, is_reverse_charge: false, dphdp3_line: '41', kh_section: 'B.2' },
+      { id: 3, code: 'mimo', label: 'Mimo', supplier_id: null, is_reverse_charge: false, dphdp3_line: null, kh_section: null },
+      { id: 4, code: '24e', label: 'Přijetí služby z EU', supplier_id: null, is_reverse_charge: true, dphdp3_line: '5', kh_section: 'A.2' },
+    ])
+    const wrapper = await mountEditor([
+      { ...item(1, 'Nákup'), vat_classification_code: '40' },
+      { ...item(2, 'Služba'), vat_classification_code: null },
+    ], {
+      vat_deduction: 'none',
+      vat_treatment: { source: 'header', effective: 'none', parts: [], items: [], warnings: [], tenant_is_vat_payer: false },
+    } as unknown as Partial<PurchaseInvoice>)
+    await openItemDetails(wrapper)
+    const options = wrapper.findAll('[data-test="item-vat-classification"]')[1].findAll('option').slice(1).map(o => o.attributes('value'))
+    expect(options).toEqual(['40', 'mimo', '24e'])
+    expect(wrapper.find('[data-test="item-vat-conflict"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="items-conflict-with-header"]').exists()).toBe(false)
+  })
+
   it('kód zboží a EAN jdou v detailu položky opravit a chybný EAN se ohlásí', async () => {
     const wrapper = await mountEditor([{ ...item(1, 'Díl'), seller_item_code: 'SPATNE', item_ean: '8590000000015' } as ReturnType<typeof item>])
     await openItemDetails(wrapper)

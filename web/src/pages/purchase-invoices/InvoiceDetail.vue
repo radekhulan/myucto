@@ -44,6 +44,7 @@ import DocumentPostingPanel from '@/components/accounting/DocumentPostingPanel.v
 import DocumentDimensionsPanel from '@/components/dimensions/DocumentDimensionsPanel.vue'
 import { stockApi, type StockDocument, type StockReceiptProposal } from '@/api/stock'
 import { vatClassificationsApi, type VatClassification } from '@/api/vatClassifications'
+import { isClaimCode } from './purchaseVatTreatment'
 import WhyChip from '@/components/automation/WhyChip.vue'
 import { useSidePreview } from '@/composables/useSidePreview'
 import { appIsoDate } from '@/utils/date'
@@ -361,6 +362,14 @@ const id = computed(() => Number(route.params.id))
 // takže ho detail dotáhne jednou vedle dokladu; selhání načtení není fatální —
 // zůstane samotný kód.
 const vatClassifications = ref<VatClassification[]>([])
+// Neplátce / identifikovaná osoba k datu dokladu: oprava zařazení nenabízí kódy tuzemského
+// odpočtu (40, 41 …). Kód, který doklad už nese, zůstává, ať výběr nezmizí.
+const treatmentClassifications = computed(() => {
+  const inv = invoice.value
+  if (!inv || inv.vat_treatment?.tenant_is_vat_payer !== false) return vatClassifications.value
+  const used = new Set([inv.vat_classification_code ?? null, ...(inv.items ?? []).map(i => i.vat_classification_code ?? null)])
+  return vatClassifications.value.filter(vc => used.has(vc.code) || !isClaimCode(vc.code, vatClassifications.value))
+})
 const vatClassificationLabel = computed(() => {
   const code = invoice.value?.vat_classification_code
   if (!code) return null
@@ -1566,7 +1575,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         :amount="Number(invoice.total_with_vat)" :currency="invoice.currency" @close="paymentCalendarOpen = false" />
       <PartnerFromCardDialog v-if="partnerFromCardOpen" kind="purchase" :invoice-id="invoice.id"
         @close="partnerFromCardOpen = false" @applied="load" />
-      <PurchaseVatTreatmentModal v-if="vatTreatmentOpen" :invoice="invoice" :vat-classifications="vatClassifications"
+      <PurchaseVatTreatmentModal v-if="vatTreatmentOpen" :invoice="invoice" :vat-classifications="treatmentClassifications"
         :is-admin="auth.isCompanyAdminRole" @close="vatTreatmentOpen = false" @saved="onVatTreatmentSaved" />
       <PurchaseForceModeDialog v-if="forceModeOpen" @close="forceModeOpen = false" @choose="onForceModeChosen" />
 

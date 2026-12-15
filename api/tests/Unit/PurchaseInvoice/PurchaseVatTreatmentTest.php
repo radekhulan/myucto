@@ -61,6 +61,46 @@ final class PurchaseVatTreatmentTest extends TestCase
         self::assertSame(['40', '42'], array_column($summary['items'], 'effective_code'));
     }
 
+    public function testReverseChargeItemUnderNoClaimHeaderIsSelfAssessedWithoutDeduction(): void
+    {
+        // Hlavička „bez nároku" u samovyměření: daň na výstupu zůstává, odpadá jen ř. 43.
+        // Stav no_claim_header („do DPH nejde") by tvrdil nepravdu.
+        $summary = PurchaseVatTreatment::summarize([
+            'vat_deduction' => 'none', 'reverse_charge' => 1,
+            'items' => [['id' => 1, 'vat_classification_code' => '24e'], ['id' => 2, 'vat_classification_code' => '42']],
+        ], self::MAP);
+
+        self::assertSame(['rc_no_claim', 'no_claim_header'], array_column($summary['items'], 'state'));
+        self::assertTrue($summary['tenant_is_vat_payer']);
+        self::assertTrue(PurchaseVatTreatment::isReverseChargeCode('24e', self::MAP));
+        self::assertFalse(PurchaseVatTreatment::isReverseChargeCode('40', self::MAP));
+    }
+
+    public function testIdentifiedPersonSelfAssessmentHasNoDeductionAndNoClaimWarnings(): void
+    {
+        // Identifikovaná osoba: samovyměření i pod hlavičkou s nárokem je bez odpočtu a
+        // starý tuzemský kód 40 pod hlavičkou „bez nároku" se jako rozpor nehlásí.
+        $summary = PurchaseVatTreatment::summarize([
+            'vat_deduction' => 'full', 'reverse_charge' => 1,
+            'items' => [['id' => 1, 'vat_classification_code' => '24e']],
+        ], self::MAP, false);
+        self::assertSame('rc_no_claim', $summary['items'][0]['state']);
+        self::assertFalse($summary['tenant_is_vat_payer']);
+
+        $domestic = PurchaseVatTreatment::summarize([
+            'vat_deduction' => 'none',
+            'items' => [['id' => 1, 'vat_classification_code' => '40']],
+        ], self::MAP, false);
+        self::assertSame([], $domestic['warnings']);
+        self::assertSame('no_claim_header', $domestic['items'][0]['state']);
+
+        $payer = PurchaseVatTreatment::summarize([
+            'vat_deduction' => 'none',
+            'items' => [['id' => 1, 'vat_classification_code' => '40']],
+        ], self::MAP);
+        self::assertSame(['items_claim_code_without_header_claim'], $payer['warnings'], 'plátci se rozpor hlásí dál');
+    }
+
     public function testSyncLeavesAllocationsAloneWhenHeaderDoesNotChangeOrUserEditedThem(): void
     {
         $full = ['vat_deduction' => 'full', 'vat_deduction_percent' => 100];

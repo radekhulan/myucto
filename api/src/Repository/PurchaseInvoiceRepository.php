@@ -143,9 +143,11 @@ final class PurchaseInvoiceRepository
         $row['vat_allocations'] = $this->vatAllocationsFor($id, $supplierId);
         // Nárok a členění, se kterými doklad do evidence DPH opravdu jde (rozpis má přednost
         // před hlavičkou) — detail i editor je ukazují místo samotné hodnoty v hlavičce.
+        $treatmentDate = (string) (($row['tax_date'] ?? null) ?: ($row['issue_date'] ?? ''));
         $row['vat_treatment'] = PurchaseVatTreatment::summarize(
             $row,
             \MyInvoice\Service\Report\VatLedgerService::classificationMapFor($this->db->pdo(), $supplierId),
+            $treatmentDate === '' || VatStatusService::flagsAt($this->db->pdo(), $supplierId, $treatmentDate)['is_vat_payer'],
         );
         $row['totals'] = [
             'without_vat'         => $row['total_without_vat'],

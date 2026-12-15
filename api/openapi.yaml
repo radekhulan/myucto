@@ -64154,6 +64154,9 @@ components:
       required: [source, effective, parts, items, warnings]
       properties:
         source: { type: string, enum: [header, allocations] }
+        tenant_is_vat_payer:
+          type: boolean
+          description: "Firma je k datu dokladu (DUZP, jinak vystavení) plátcem DPH. Neplátce ani identifikovaná osoba tuzemský odpočet nemá."
         effective:
           type: string
           enum: [full, none, proportional, reduced, mixed]
@@ -64176,7 +64179,8 @@ components:
               effective_code: { type: [string, "null"] }
               state:
                 type: string
-                enum: [allocations, no_claim_header, no_claim_code, claim, unclassified]
+                enum: [allocations, no_claim_header, no_claim_code, claim, unclassified, rc_no_claim]
+                description: "`rc_no_claim` = samovyměření bez nároku na odpočet (hlavička bez nároku nebo firma není k datu dokladu plátcem): daň na výstupu se přizná, odpočet ř. 43 ne."
         warnings:
           type: array
           items:

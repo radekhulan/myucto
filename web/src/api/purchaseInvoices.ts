@@ -292,7 +292,8 @@ export type PurchaseVatTreatmentWarning =
   | 'items_claim_code_without_header_claim'
   | 'header_no_claim_code_with_claim_items'
 
-export type PurchaseVatItemState = 'allocations' | 'no_claim_header' | 'no_claim_code' | 'claim' | 'unclassified'
+/** `rc_no_claim` = samovyměření bez nároku na odpočet: daň na výstupu se přizná, odpočet ř. 43 ne. */
+export type PurchaseVatItemState = 'allocations' | 'no_claim_header' | 'no_claim_code' | 'claim' | 'unclassified' | 'rc_no_claim'
 
 /**
  * Režim vynucené úpravy zaúčtovaného dokladu v uzavřeném období: `reconcile` = storno
@@ -317,6 +318,8 @@ export interface PurchaseVatTreatment {
   parts: { vat_deduction: VatDeduction; vat_deduction_percent: number; base_amount: number; vat_amount: number }[]
   items: { id: number; effective_code: string | null; state: PurchaseVatItemState }[]
   warnings: PurchaseVatTreatmentWarning[]
+  /** Firma je k datu dokladu plátcem DPH (neplátce ani identifikovaná osoba tuzemský odpočet nemá). */
+  tenant_is_vat_payer?: boolean
 }
 
 /** Stručné shrnutí navázané přijaté faktury (záloha ↔ vyúčtovací). */
