@@ -188,6 +188,8 @@ final class TenantPredicateTest extends TestCase
         'dimension_defaults',
         // Účtotvorná dimenze — mapa hodnota × syntetika → analytika je per firma (1952).
         'dimension_account_map',
+        // Činnost odvozená z hodnoty jiné dimenze (2458).
+        'dimension_value_implications',
     ];
 
     /**

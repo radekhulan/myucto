@@ -28,6 +28,7 @@ final class SharedDimensionReferences
         'dimension_account_map' => 'dimension_value_id',
         'dimension_account_rules' => 'default_value_id',
         'bank_posting_rule_dimensions' => 'dimension_value_id',
+        'dimension_value_implications' => 'source_value_id',
         'dimension_values' => 'parent_id',
     ];
 

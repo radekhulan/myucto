@@ -276,7 +276,7 @@ final class GlobalSeedTables
         'bank_posting_rules', 'bank_posting_rule_dimensions', 'bank_rule_templates', 'tax_evidence_bank_rules',
         'statement_account_overrides', 'statement_function_map',
         'cost_centers', 'dimension_types', 'dimension_values', 'dimension_account_rules',
-        'dimension_account_map',
+        'dimension_account_map', 'dimension_value_implications',
         'joint_allocation_keys', 'joint_allocation_key_versions',
         // Per-supplier číselníky.
         'expense_categories', 'revenue_categories', 'trip_categories',
