@@ -1116,7 +1116,7 @@ final class JmhzPvpojPreviewBuilder
                 );
             }
 
-            return [
+            return $this->withZeroCategoryBlocks([
                 'zakladZamestnavateleA' => $this->toCzk(
                     $share['capped_base_minor'],
                     'zakladZamestnavateleA',
@@ -1125,7 +1125,7 @@ final class JmhzPvpojPreviewBuilder
                     $share['employer_before_discount_minor'],
                     'pojistneZamestnavateleA',
                 ),
-            ];
+            ]);
         }
 
         $blocks = [];
@@ -1192,7 +1192,35 @@ final class JmhzPvpojPreviewBuilder
             );
         }
 
-        return $blocks;
+        return $this->withZeroCategoryBlocks($blocks);
+    }
+
+    /**
+     * Kontrola 162 ČSSZ (DIS 20162): vyměřovací základy 10023, 10025 a 10483
+     * musí být buď všechny vyplněné nulou, nebo aspoň jeden kladný. Firma bez
+     * účasti na pojištění (např. jen DPP pod limitem) má jediný blok A = 0
+     * a ePortál takové podání odmítne. Bez kladného základu se proto uvádějí
+     * všechny tři bloky s nulou, včetně pojistného, které je ze základu 0
+     * nulové. Pořadí elementů určuje serializer podle XSD.
+     *
+     * @param array<string,int> $blocks
+     * @return array<string,int>
+     */
+    private function withZeroCategoryBlocks(array $blocks): array
+    {
+        foreach (['A', 'B', 'C'] as $letter) {
+            if (($blocks["zakladZamestnavatele{$letter}"] ?? 0) > 0) {
+                return $blocks;
+            }
+        }
+        $complete = [];
+        foreach (['A', 'B', 'C'] as $letter) {
+            foreach (['zakladZamestnavatele', 'pojistneZamestnavatele'] as $prefix) {
+                $complete[$prefix . $letter] = $blocks[$prefix . $letter] ?? 0;
+            }
+        }
+
+        return $complete;
     }
 
     /**

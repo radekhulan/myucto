@@ -647,7 +647,9 @@ final class JmhzScenario1ControlValidatorTest extends TestCase
                 && !$evaluator->handles($finding->controlId),
         ));
 
-        self::assertNotSame([], $notApplicable);
+        // Každá kontrola katalogu už má vědomé rozhodnutí (viz
+        // JmhzControlCatalogCoverageTest), takže odvození z přítomnosti
+        // atributů zůstává jen jako pojistka pro případnou novou kontrolu.
         foreach ($notApplicable as $finding) {
             foreach ($finding->attributeIds as $attributeId) {
                 self::assertFalse(

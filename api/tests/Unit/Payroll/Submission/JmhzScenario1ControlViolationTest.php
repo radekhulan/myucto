@@ -265,6 +265,19 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertPasses(271, $orchard('true', 71, 'T', 1000));
         $this->assertFails(271, $orchard('true', 71, 'T', 10_000_000));
         $this->assertPasses(271, $orchard('false', null, 'T', 10_000_000));
+
+        // Kontrola 280: úhrn slev v ovocnářství (10545) = součet 10547.
+        $withTotal = static fn (string $xml, int $total): string => str_replace(
+            '<pvpoj:pojistneUhrada>',
+            '<pvpoj:slevyZamestnancuOvoZel><pvpoj:pocetZamestnancu>1</pvpoj:pocetZamestnancu>'
+                . '<pvpoj:uhrnVymerovacichZakladu>1000</pvpoj:uhrnVymerovacichZakladu>'
+                . "<pvpoj:pojistneSleva>{$total}</pvpoj:pojistneSleva></pvpoj:slevyZamestnancuOvoZel>"
+                . '<pvpoj:pojistneUhrada>',
+            $xml,
+        );
+        $this->assertPasses(280, $withTotal($orchard('true', 71), 71));
+        $this->assertFails(280, $withTotal($orchard('true', 71), 70));
+        $this->assertFails(280, $orchard('true', 71));
     }
 
     /** Kontroly 129, 93, 240 a 88: metadatová hlavička podání. */
@@ -486,6 +499,33 @@ final class JmhzScenario1ControlViolationTest extends TestCase
             '<pvpoj:zakladZamestnavateleA>-1</pvpoj:zakladZamestnavateleA>',
             $minimal,
         ));
+        // ePortál ČSSZ (DIS 20162) odmítl spolek, kde nikdo neměl účast na
+        // pojištění a podání neslo jen blok A s nulou. Bez kladného základu
+        // musí být nulou vyplněné všechny tři základy.
+        $onlyZeroA = str_replace(
+            '<pvpoj:zakladZamestnavateleA>1000</pvpoj:zakladZamestnavateleA>'
+                . '<pvpoj:pojistneZamestnavateleA>248</pvpoj:pojistneZamestnavateleA>',
+            '<pvpoj:zakladZamestnavateleA>0</pvpoj:zakladZamestnavateleA>'
+                . '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>',
+            self::compactPvpoj($minimal),
+        );
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleA>0<', $onlyZeroA);
+        $this->assertFails(162, $onlyZeroA);
+        $this->assertFails(162, str_replace(
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>',
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>',
+            $onlyZeroA,
+        ));
+        $this->assertPasses(162, str_replace(
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>',
+            '<pvpoj:pojistneZamestnavateleA>0</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>'
+                . '<pvpoj:pojistneZamestnavateleB>0</pvpoj:pojistneZamestnavateleB>'
+                . '<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>'
+                . '<pvpoj:pojistneZamestnavateleC>0</pvpoj:pojistneZamestnavateleC>',
+            $onlyZeroA,
+        ));
 
         $caregiver = static fn (string $birth): string => str_replace(
             '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
@@ -534,6 +574,76 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         );
         $this->assertPasses(60, $legalFact('2026-08-04'));
         $this->assertFails(60, $legalFact('2026-08-05'));
+    }
+
+    /**
+     * Kontroly 111, 115, 276, 277, 278 a 292: sleva na manžela v ročním
+     * zúčtování (§ 35bb ZDP). Serializér blok vypisuje, kontroly ale dřív
+     * implementaci neměly, takže každé takové únorové hlášení skončilo
+     * mezerou v pokrytí a nešlo odeslat.
+     */
+    public function testAnnualSpouseCreditControls(): void
+    {
+        $spouse = static fn (
+            string $identity = '<form:datumNarozeni>1990-01-01</form:datumNarozeni>',
+            string $child = '<form:datumNarozeni>2024-05-10</form:datumNarozeni>',
+            string $ztp = 'false',
+            string $months = '12',
+            string $ztpMonths = '',
+        ): string => JmhzXmlSample::document(
+            str_replace(
+                '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
+                '<form:rocniUhrny><form:rocniZuctovaniProvedeno>true</form:rocniZuctovaniProvedeno>'
+                    . '<form:vysledekRocnihoZuctovani>'
+                    . '<form:uplatnenaSlevaNaPartnera>true</form:uplatnenaSlevaNaPartnera>'
+                    . '<form:slevaNaPartnera><form:partner><form:partnerUdaje>'
+                    . "<form:jmeno>Eva</form:jmeno><form:prijmeni>Nováková</form:prijmeni>{$identity}"
+                    . '</form:partnerUdaje><form:deti><form:dite>'
+                    . "<form:jmeno>Jan</form:jmeno><form:prijmeni>Novák</form:prijmeni>{$child}"
+                    . "</form:dite></form:deti><form:prukazZtpp>{$ztp}</form:prukazZtpp>"
+                    . "<form:slevaPocetMesicu>{$months}</form:slevaPocetMesicu>{$ztpMonths}"
+                    . '</form:partner></form:slevaNaPartnera>'
+                    . '</form:vysledekRocnihoZuctovani></form:rocniUhrny>'
+                    . '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
+                JmhzXmlSample::form('1000000001', '2000000000000000000001'),
+            ),
+            month: '2',
+            year: '2027',
+        );
+
+        foreach ([111, 115, 276, 277, 278, 292] as $controlId) {
+            $this->assertPasses($controlId, $spouse());
+        }
+        $this->assertFails(115, $spouse(identity: ''));
+
+        $this->assertPasses(111, $spouse(ztp: 'true', ztpMonths: '<form:slevaPocetMesicuZtpp>3</form:slevaPocetMesicuZtpp>'));
+        $this->assertFails(111, $spouse(ztp: 'true'));
+        $this->assertFails(111, $spouse(ztp: 'true', ztpMonths: '<form:slevaPocetMesicuZtpp>13</form:slevaPocetMesicuZtpp>'));
+
+        $this->assertFails(276, $spouse(months: '0'));
+        $this->assertFails(276, $spouse(months: '13'));
+
+        $this->assertFails(277, $spouse(child: ''));
+        $this->assertPasses(277, $spouse(child: '<form:rodneCislo>2405100005</form:rodneCislo>'));
+
+        // Rok podání 2027: dítě z roku 2022 už v roce zúčtování 2026 tři
+        // roky mělo, dítě z roku 2023 je dovrší až během roku 2026.
+        $this->assertFails(278, $spouse(child: '<form:datumNarozeni>2022-12-31</form:datumNarozeni>'));
+        $this->assertPasses(278, $spouse(child: '<form:datumNarozeni>2023-01-01</form:datumNarozeni>'));
+
+        // Narozené 1. 9. 2026 (počítá se září) dává 4 měsíce, 2. 9. 2026 jen 3.
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2026-09-01</form:datumNarozeni>', months: '4'));
+        $this->assertFails(292, $spouse(child: '<form:datumNarozeni>2026-09-02</form:datumNarozeni>', months: '4'));
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2026-09-02</form:datumNarozeni>', months: '3'));
+        // Tři roky 1. 4. 2026: duben se nepočítá, zbývá leden až březen.
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2023-04-01</form:datumNarozeni>', months: '3'));
+        $this->assertFails(292, $spouse(child: '<form:datumNarozeni>2023-04-01</form:datumNarozeni>', months: '4'));
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2023-04-02</form:datumNarozeni>', months: '4'));
+    }
+
+    private static function compactPvpoj(string $xml): string
+    {
+        return (string) preg_replace('/>\s+</', '><', $xml);
     }
 
     private static function withHours(string $breakdown): string
