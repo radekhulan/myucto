@@ -1116,6 +1116,28 @@ DPH než celá faktura. Úhrada zaplacená ještě před zápočtem se dělí po
 v uzavřeném roce. Rozdíl ukáže peněžní deník ke dni zápočtu řádkem **Oprava rozdělení dřívějších úhrad po zápočtu
 dobropisu** s nulovou částkou, který o rozdíl upraví daňový výdaj a opačně DPH.
 
+**Zápočet s jinou fakturou podle dohody o zápočtu.** Opravuje-li dobropis fakturu, kterou už
+jste zaplatili, a dodavatel s vámi uzavřel dohodu o zápočtu, započtete ho v podvojném
+účetnictví s jinou otevřenou fakturou téhož dodavatele. V detailu dobropisu vyberte **Fakturu
+k zápočtu** (nabízí se jen otevřené faktury téhož dodavatele ve stejné měně se zbytkem alespoň
+ve výši dobropisu), zadejte **Datum dohody** a potvrďte **Započíst**. Nic se neúčtuje: dobropis
+i faktura jsou na účtu 321 téhož dodavatele a od data dohody jsou v saldokontu oba vyrovnané.
+Uzávěrková kontrola K3 je od toho dne vede jako jednu skupinu s cílovou fakturou. Vazba na
+opravovanou fakturu zůstává. Zápočet se odmítne pro cizího dodavatele, jinou měnu nebo kurz,
+jiný saldokontní účet, nízký zbytek, datum dřív než doklady a pro uzavřené nebo zamčené období
+(v něm nejde ani zrušit). Daňová evidence zápočet s jinou fakturou nepodporuje. Totéž umí API
+(`POST /api/v1/purchase-invoices/{id}/credit-note-offset` s `target_invoice_id` a `offset_on`)
+a MCP nástroj `set_purchase_credit_note_offset` s potvrzením uživatele.
+
+**Kladný dobropis.** Dobropis musí mít zápornou částku. Když ho zadáte kladně, editor ukáže
+varování a u konceptu tlačítko **Otočit znaménko**, které otočí znaménko ceny u kladných řádků.
+Změna se projeví až uložením konceptu. Přijatý nebo zaúčtovaný dobropis tlačítko nemá, opravte
+ho stornem a novým dokladem. Kladný dobropis nejde započíst a mezi závazky k úhradě se
+nezobrazuje.
+
+**Zápočet proti účtu** se u dobropisu nenabízí ani nepovolí, dobropis se vyrovná zápočtem
+s fakturou nebo vrácením peněz.
+
 ### 23.11.12 Kurz cizí měny a jeho přenačítání
 
 Kurz na dokladu se váže k **rozhodnému dni**, tím je DUZP, a když na dokladu není, datum vystavení. Tentýž den používá

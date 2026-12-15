@@ -1565,11 +1565,33 @@ a zůstane k započtení nebo k vrácení peněz.
   vrácení peněz. Dobropis vystavený dřív se dá započíst tlačítkem **Započíst s fakturou**.
 - V podvojném účetnictví nejde započíst cizoměnový dobropis s jiným kurzem, než má faktura. Po
   zápočtu by na saldokontu zůstal kurzový rozdíl, který zápočet nezaúčtuje. Takový dobropis
-  vraťte penězi, nebo ho vyrovnejte zápočtem proti účtu.
+  vraťte penězi, nebo ho započtěte s fakturou se stejným kurzem (viz níže).
+- Zápočet proti účtu se u dobropisu nenabízí ani nepovolí. Dobropis je částka, kterou dlužíte
+  vy, a vyrovnává se jen zápočtem s fakturou téhož partnera nebo vrácením peněz.
 - Zápočet ani zápočet proti účtu se při párování banky nenabízí k navázání na pohyb. Pohyb se
   páruje se zbytkem, který odběratel skutečně platí.
 - Zápočet není platba: v [peněžním deníku](74_Danova_evidence.md) se neobjeví, příjmem je až
   skutečně přijatý zbytek. DPH se nemění, dobropis je v evidenci DPH sám za sebe.
+
+**Zápočet s jinou fakturou podle dohody o zápočtu.** Dobropis k už zaplacené faktuře jde v
+podvojném účetnictví započíst i s jinou otevřenou fakturou téhož odběratele, typicky podle
+písemné dohody o vzájemném zápočtu. V detailu dobropisu vyberte v poli **Faktura k zápočtu**
+cílovou fakturu (nabídnou se jen otevřené faktury téhož partnera ve stejné měně a se zbytkem
+alespoň ve výši dobropisu, opravovaná faktura je označená), zadejte **Datum dohody** a
+potvrďte tlačítkem **Započíst**. Výchozí datum je datum vystavení dobropisu.
+
+- Nic se neúčtuje. Dobropis i cílová faktura jsou na saldokontním účtu téhož partnera, zápočet
+  je jen vyrovná. Od data dohody jsou v saldokontu oba doklady vyrovnané a uzávěrková kontrola
+  K3 je posuzuje jako jednu skupinu s cílovou fakturou. Před datem dohody zůstávají otevřené.
+- Vazba dobropisu na opravovanou fakturu zůstává beze změny, kontrolní hlášení i DPH se nemění.
+- Zápočet se odmítne, když cílová faktura patří jinému partnerovi, má jinou měnu nebo kurz, je
+  zaúčtovaná na jiném saldokontním účtu, nemá dost velký zbytek, když je datum dohody dřív než
+  dobropis nebo faktura, nebo když padne do uzavřeného či zamčeného období. Ze stejného důvodu
+  nejde v uzavřeném období zápočet ani zrušit.
+- V daňové evidenci se dobropis započítává jen s opravovanou fakturou k datu vystavení.
+- Totéž umí veřejné API (`POST /api/v1/invoices/{id}/credit-note-offset` s `target_invoice_id`
+  a `offset_on`) a MCP nástroj `set_invoice_credit_note_offset`, který zápočet s jinou fakturou
+  nebo k jinému datu provede až po potvrzení uživatele.
 
 ### 15.9.10 Výkaz materiálu
 

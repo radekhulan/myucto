@@ -1197,11 +1197,20 @@ Vazbu jde založit i rovnou při zakládání [ručního zápisu](#52145-rucni-z
 Vazba na doklad je i ve formuláři nového zápisu a uloží se jedním krokem se zápisem.
 Při akci **Kopírovat jako nový** se vazby zkopírují spolu s řádky.
 
-Co vazba **není**: doklad se jí nezaúčtuje ani neoznačí za vyřízený. Zápis zůstává
-ručním zápisem, doklad si dál vede vlastní zaúčtování a nic se nemění na kontrolách
-salda ani na tom, které doklady systém považuje za nezaúčtované. Je to čistě
-dohledávací informace - zato obousměrná: navázaný doklad se objeví v panelu
-**Souvisí** u zápisu i naopak, včetně prokliku na doklad a na jeho zaúčtování.
+Co vazba **není**: doklad se jí nezaúčtuje. Zápis zůstává ručním zápisem, doklad si
+dál vede vlastní zaúčtování a nemění se ani to, které doklady systém považuje za
+nezaúčtované. Vazba je obousměrná: navázaný doklad se objeví v panelu **Souvisí**
+u zápisu i naopak, včetně prokliku na doklad a na jeho zaúčtování.
+
+**Vazba ale mění saldo dokladu.** Pokud ruční zápis pohne saldokontním účtem dokladu
+(311, 321 a jejich analytiky) na straně, která saldo snižuje, saldokonto i uzávěrková
+kontrola K3 ho počítají jako vyrovnání dokladu: typicky kurzový rozdíl 563/311, odpis
+321/648 nebo přeúčtování zbytku. Doklad se tím může stát vyrovnaným a zmizí z otevřených
+položek. Vyrovnáním naopak není zápis navázaný na víc dokladů téhož druhu (vazba nenese
+rozpad částky, doklady zůstanou k ručnímu posouzení), zápis s rozpadem na doklady (částky
+nese rozpad) a zápis, který k dokladu eviduje zápočet (částku nese zápočet). Vazbu na
+doklad, jehož saldo zápis měnit nemá, proto zakládejte jen u zápisů mimo jeho
+saldokontní účet.
 
 Jeden zápis může být navázaný na víc dokladů a jeden doklad na víc zápisů. Vazbu
 zrušíte tlačítkem **Zrušit vazbu**; zápisu ani dokladu se tím nic nestane. Pokud byl

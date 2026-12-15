@@ -17,8 +17,9 @@ const phoneRef = ref(false)
 
 vi.mock('@/composables/useIsPhone', () => ({ useIsPhone: () => phoneRef, installPhoneViewport: () => {} }))
 
+const routeQuery: Record<string, string> = {}
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: '301' }, query: {} }),
+  useRoute: () => ({ params: { id: '301' }, query: routeQuery }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
 }))
@@ -177,6 +178,19 @@ describe('InvoiceEditor.vue (přijaté) - kladný dobropis', () => {
       .map(i => (i.element as HTMLInputElement).value)
     expect(prices).toContain('-100')
     wrapper.unmount()
+  })
+
+  it('vynucená úprava přijatého dobropisu varuje, ale znaménko otočit nenabídne', async () => {
+    routeQuery.force = '1'
+    try {
+      const invoice = { ...makeInvoice(), document_kind: 'credit_note', status: 'received' } as unknown as PurchaseInvoice
+      const wrapper = await mounted(invoice)
+      expect(wrapper.find('[data-test="credit-note-positive"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="credit-note-flip-sign"]').exists()).toBe(false)
+      wrapper.unmount()
+    } finally {
+      delete routeQuery.force
+    }
   })
 
   it('záporný dobropis ani faktura varování nemají', async () => {

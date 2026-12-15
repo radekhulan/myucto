@@ -943,7 +943,7 @@ Kromě konceptu umí asistent s vydanými doklady totéž, co detail faktury v a
 | `delete_invoice_draft` | smaže koncept; vystavený doklad odmítne |
 | `cancel_invoice` | interní storno nezaúčtovaného dokladu, nebo koncept dobropisu se zápornými položkami |
 | `uncancel_invoice` | zruší interní storno omylem stornované faktury nebo zálohy, která nebyla zaúčtovaná |
-| `get_invoice_credit_note_offset`, `set_invoice_credit_note_offset` | zápočet dobropisu s opravovanou fakturou, nebo jeho zrušení |
+| `get_invoice_credit_note_offset`, `set_invoice_credit_note_offset` | zápočet dobropisu s opravovanou fakturou, v podvojném účetnictví i s jinou otevřenou fakturou téhož partnera k datu dohody (`target_invoice_id`, `offset_on`, jen s potvrzením), nebo jeho zrušení |
 | `prefill_invoice_refund_order`, `create_invoice_refund_order` | vratka přeplatku nebo dobropisu odběrateli jako příkaz k úhradě (do banky nic neodesílá) |
 | `preview_work_report_billing`, `transfer_work_report_billing` | cenová rekapitulace výkazu práce a její přenos do položek konceptu |
 | `set_invoice_project` | zařadí i vystavenou fakturu k zakázce |
@@ -1077,7 +1077,7 @@ smazat.
 | `add_purchase_invoice_item`, `update_purchase_invoice_item`, `remove_purchase_invoice_item` | přidá, změní nebo odebere jednu položku konceptu |
 | `set_purchase_invoice_dimensions` | nastaví dimenze hlavičce nebo položkám konceptu |
 | `set_purchase_invoice_vat_treatment` | opraví nárok na odpočet a členění DPH přijatého, ještě nezaúčtovaného dokladu |
-| `get_purchase_credit_note_offset`, `set_purchase_credit_note_offset` | zápočet přijatého dobropisu s fakturou, nebo jeho zrušení |
+| `get_purchase_credit_note_offset`, `set_purchase_credit_note_offset` | zápočet přijatého dobropisu s fakturou, v podvojném účetnictví i s jinou otevřenou fakturou téhož dodavatele k datu dohody (`target_invoice_id`, `offset_on`, jen s potvrzením), nebo jeho zrušení |
 | `delete_purchase_invoice` | smaže koncept |
 | `receive_purchase_invoice` | přijme doklad; také zruší označení úhrady nebo obnoví stornovaný doklad |
 | `mark_purchase_invoice_paid` | zaeviduje úhradu, která nepřišla z výpisu ani z pokladny |
