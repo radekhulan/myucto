@@ -51,6 +51,8 @@ final class IssueInvoiceAction
     use HandlesVarsymbolDuplicate;
     use GuardsDocumentLock;
 
+    public const CASH_SETTLEMENT_EET_DEVICE_ID = 'invoice.cash_settlement_eet_device_id';
+
     public function __construct(
         private readonly InvoiceRepository $repo,
         private readonly Connection $db,
@@ -549,6 +551,7 @@ final class IssueInvoiceAction
             isset($user['id']) ? (int) $user['id'] : null,
             $ip,
             $request->getHeaderLine('User-Agent'),
+            $request->getAttribute(self::CASH_SETTLEMENT_EET_DEVICE_ID),
         );
 
         // Dobropis navázaný na nezaplacenou fakturu se s ní hned započte — faktuře klesne

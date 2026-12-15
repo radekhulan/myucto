@@ -1340,7 +1340,9 @@
         "2434_stock_receipt_import.sql",
         "2435_invoice_rounding_whole_czk_advance.sql",
         "2436_email_profile_invoice_sender.sql",
-        "2437_purchase_vat_allocation_account_optional.sql"
+        "2437_purchase_vat_allocation_account_optional.sql",
+        "2438_pos_receipt_returns.sql",
+        "2439_quick_receipt_staff_cash_tip.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -23389,6 +23391,35 @@
                 "chk_portfolio_agenda_reminder": "`reminder_days` <= 60"
             }
         },
+        "pos_receipt_returns": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "channel": "enum('cash','card_terminal','bank_transfer') NOT NULL",
+                "credit_note_id": "bigint(20) unsigned NOT NULL",
+                "draft_fingerprint": "char(64) NOT NULL COLLATE ascii_bin",
+                "idempotency_key": "varchar(80) NOT NULL COLLATE ascii_bin",
+                "quantities_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "receipt_id": "bigint(20) unsigned NOT NULL",
+                "request_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (credit_note_id)",
+                "fk_pos_return_receipt": "BTREE (receipt_id)",
+                "ix_pos_return_receipt": "BTREE (supplier_id, receipt_id)",
+                "uq_pos_return_request": "UNIQUE BTREE (supplier_id, idempotency_key)"
+            },
+            "foreign_keys": {
+                "fk_pos_return_credit": "(credit_note_id) -> invoices (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_pos_return_receipt": "(receipt_id) -> quick_receipts (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_pos_return_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "quantities_json": "json_valid(`quantities_json`)"
+            }
+        },
         "posting_rules": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -25869,12 +25900,14 @@
                 "received_amount": "decimal(14,2) NULL DEFAULT NULL",
                 "request_hash": "char(64) NOT NULL COLLATE ascii_bin",
                 "sale_content_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
+                "staff_cash_tip": "decimal(14,2) unsigned NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_quick_receipts_user": "BTREE (created_by)",
                 "ix_quick_receipts_created": "BTREE (supplier_id, created_at, id)",
+                "ix_quick_receipts_device_created": "BTREE (supplier_id, device_id, created_at, id)",
                 "ix_quick_receipts_parent_issue": "BTREE (supplier_id, parent_receipt_id, document_issue_code)",
                 "uq_quick_receipts_cancel_key": "UNIQUE BTREE (supplier_id, cancel_idempotency_key)",
                 "uq_quick_receipts_idempotency": "UNIQUE BTREE (supplier_id, idempotency_key)",

@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppBrand from '@/components/layout/AppBrand.vue'
 import EetRecordBadge from '@/components/eet/EetRecordBadge.vue'
+import PosReceiptHistory from './PosReceiptHistory.vue'
+import PosStaffCashTip from './PosStaffCashTip.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { apiErrorMessage } from '@/api/errors'
 import { posApi, type PosCapabilities, type PosChannel, type PosReceipt } from '@/api/pos'
@@ -46,6 +48,7 @@ const section = ref<'catalog' | 'cart'>('catalog')
 const catalogSource = ref<'stock' | 'priceList'>('priceList')
 const checkout = ref(false)
 const history = ref(false)
+const refundBusy = ref(false)
 const manual = ref(false)
 const selectedReceipt = ref<PosReceipt | null>(null)
 const busy = ref(false)
@@ -57,6 +60,8 @@ const error = ref('')
 const catalogError = ref('')
 const channel = ref<PosChannel>('cash')
 const received = ref('')
+const staffCashTip = ref('')
+const staffCashTipCents = computed(() => staffCashTip.value.trim() ? moneyInput(staffCashTip.value) : 0)
 const manualName = ref('')
 const manualPrice = ref('')
 const manualVat = ref(0)
@@ -68,6 +73,7 @@ const canSell = computed(() => auth.canWrite('invoices.create')
   && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid'))
 const canUseStock = computed(() => supplier.value?.stock_enabled === true && auth.canRead('stock'))
 const canUseEet = computed(() => auth.canWrite('eet.accept_payment'))
+const canReturn = computed(() => canSell.value && auth.canWrite('invoices.cancel'))
 const activeDevices = computed(() => capabilities.value?.devices.filter(entry => posDeviceAvailable(entry)) ?? [])
 const device = computed(() => choosePosDevice(activeDevices.value, route.query.device_id,
   desk.value.deviceId, capabilities.value?.default_device_id ?? null))
@@ -122,7 +128,8 @@ const connectionBlocked = computed(() => companyMismatch.value || !canSell.value
 const checkoutBlocked = computed(() => connectionBlocked.value || (needsDevice.value && !device.value))
 const overLimit = computed(() => subtotal.value > receiptLimitCents || payable.value > receiptLimitCents)
 const validPayment = computed(() => payable.value > 0 && !overLimit.value && channelAllowed(channel.value)
-  && (channel.value !== 'cash' || (!!registerId.value && cashReceived.value !== null && cashReceived.value >= payable.value)))
+  && (channel.value !== 'cash' || (!!registerId.value && cashReceived.value !== null
+    && cashReceived.value >= payable.value && staffCashTipCents.value !== null)))
 const vatChoices = computed(() => supplier.value?.is_vat_payer
   ? [...new Set(vatRates.value.filter(rate => !rate.is_reverse_charge).map(rate => rate.rate_percent))] : [0])
 
@@ -370,6 +377,7 @@ function openCheckout() {
   if (checkoutBlocked.value || cartLocked.value || !desk.value.lines.length) return
   channel.value = channelAllowed('cash') ? 'cash' : 'card_terminal'
   received.value = ''
+  staffCashTip.value = ''
   checkout.value = true
 }
 
@@ -424,6 +432,9 @@ function submit() {
   const observed = desk.value
   const body = saleRequest(observed.lines, { channel: channel.value, amount: payable.value, received: cashReceived.value,
     deviceId: device.value?.id, registerId: registerId.value, receivedAt: new Date().toISOString() })
+  if (channel.value === 'cash' && staffCashTipCents.value) {
+    body.staff_cash_tip = (staffCashTipCents.value / 100).toFixed(2)
+  }
   void runSale(async (id, key) => {
     const current = readDesk(key)
     if (current.pending || JSON.stringify(current) !== JSON.stringify(observed)) {
@@ -478,7 +489,7 @@ function resolveQr(operation: 'confirm' | 'cancel') {
 }
 
 async function lockCheckout() {
-  if (busy.value) return
+  if (busy.value || refundBusy.value) return
   busy.value = true
   try { await security.lock() }
   catch { error.value = t('pos.lock_failed') }
@@ -486,7 +497,7 @@ async function lockCheckout() {
 }
 
 async function switchOperator() {
-  if (busy.value || pending.value) return
+  if (busy.value || refundBusy.value || pending.value) return
   busy.value = true
   try {
     const returnTo = route.fullPath
@@ -521,15 +532,15 @@ function startManual() {
         </div>
         <div v-if="!companyMismatch" class="flex flex-wrap items-center gap-2">
           <span v-if="!online" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" role="status">{{ t('pos.offline') }}</span>
-          <button type="button" :class="[btnOutline('neutral'), 'min-h-11']" :aria-pressed="history" @click="history = !history">
+          <button type="button" :class="[btnOutline('neutral'), 'min-h-11']" :aria-pressed="history" :disabled="busy || refundBusy" @click="history = !history">
             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clock" /></svg>
             {{ t('pos.history_short') }}
           </button>
-          <button v-if="canLock" type="button" :class="[btnOutline('neutral'), 'min-h-11']" :disabled="busy" @click="lockCheckout">
+          <button v-if="canLock" type="button" :class="[btnOutline('neutral'), 'min-h-11']" :disabled="busy || refundBusy" @click="lockCheckout">
             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.lock" /></svg>
             {{ t('pos.lock') }}
           </button>
-          <button type="button" :class="[btnOutline('neutral'), 'min-h-11']" :disabled="busy || !!pending"
+          <button type="button" :class="[btnOutline('neutral'), 'min-h-11']" :disabled="busy || refundBusy || !!pending"
             :title="pending ? t('pos.pending_switch') : undefined" @click="switchOperator">
             {{ t('pos.switch_operator') }}
           </button>
@@ -551,23 +562,15 @@ function startManual() {
       <p v-if="message" role="status" class="rounded-lg border border-success-200 bg-success-50 p-3 text-success-800">{{ message }}</p>
       <p v-if="!canSell || (capabilities?.enabled && !canUseEet)" role="status" class="rounded-lg bg-warning-50 p-3 text-warning-800">{{ t('pos.permission') }}</p>
 
-      <section v-if="history" class="rounded-xl border border-neutral-200 bg-surface p-4" :aria-label="t('pos.history')">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold">{{ t('pos.history') }}</h2>
-          <RouterLink to="/invoices" :class="[btnOutline('neutral'), 'min-h-11']">{{ t('pos.invoices') }}</RouterLink>
-        </div>
-        <p v-if="!desk.recent.length" class="py-2 text-sm text-neutral-600">{{ t('pos.no_history') }}</p>
-        <ul v-else class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <li v-for="receipt in desk.recent" :key="receipt.receipt_id">
-            <button type="button" class="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg border border-neutral-200 px-3 text-left hover:bg-neutral-50" @click="selectedReceipt = receipt">
-              <span>{{ receipt.invoice?.number ?? '#' + receipt.receipt_id }}</span>
-              <strong class="tabular-nums">{{ currency(Number(receipt.payment.amount) * 100) }}</strong>
-            </button>
-          </li>
-        </ul>
-      </section>
+      <PosReceiptHistory v-if="history" :key="storageKey" :supplier-id="supplierId" :storage-key="storageKey"
+        :device-id="device?.id" :cash-register-id="registerId" :fixed-register="linkedRegister !== undefined"
+        :can-return="canReturn" :can-return-cash="!linkedRegisterUnavailable && auth.canWrite('cash.document.write')"
+        :registers="registers" :recent="desk.recent" :online="online"
+        :blocked="cartLocked || checkout"
+        @busy="refundBusy = $event" @close="history = false"
+        @open-local="selectedReceipt = $event; history = false" />
 
-      <section v-if="selectedReceipt" class="rounded-xl border border-success-200 bg-surface p-4" aria-live="polite">
+      <section v-if="selectedReceipt && !history" class="rounded-xl border border-success-200 bg-surface p-4" aria-live="polite">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="font-semibold">{{ t('pos.receipt_saved', { number: selectedReceipt.invoice?.number ?? selectedReceipt.receipt_id }) }}</h2>
@@ -576,6 +579,9 @@ function startManual() {
               <EetRecordBadge :status="receiptEetRecord" :empty-key="receiptEetDecision" />
             </div>
             <p v-if="Number(selectedReceipt.payment.change_amount) > 0" class="text-sm font-semibold">{{ t('pos.change', { amount: currency(Number(selectedReceipt.payment.change_amount) * 100) }) }}</p>
+            <p v-if="selectedReceipt.payment.staff_cash_tip" class="mt-1 text-sm text-neutral-600">
+              {{ t('pos.staff_cash_tip.recorded', { amount: currency(Number(selectedReceipt.payment.staff_cash_tip) * 100) }) }}
+            </p>
             <p v-for="warning in selectedReceipt.warnings" :key="warning.message" class="text-sm text-warning-800">{{ warning.message }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -586,7 +592,7 @@ function startManual() {
         </div>
       </section>
 
-      <div class="grid min-w-0 gap-4 min-[900px]:grid-cols-[minmax(0,1.35fr)_minmax(21rem,1fr)]">
+      <div v-show="!history" class="grid min-w-0 gap-4 min-[900px]:grid-cols-[minmax(0,1.35fr)_minmax(21rem,1fr)]">
         <section :class="['min-w-0 space-y-3', section === 'cart' || pending ? 'hidden min-[900px]:block' : '']" :aria-label="t('pos.catalog')">
           <div class="rounded-xl border border-neutral-200 bg-surface p-3 sm:p-4">
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -733,6 +739,7 @@ function startManual() {
                     <input v-model="received" class="pos-control tabular-nums" inputmode="decimal" :placeholder="(payable / 100).toFixed(2)" />
                   </label>
                   <p class="self-end pb-2 text-sm font-semibold tabular-nums">{{ t('pos.change', { amount: currency(change) }) }}</p>
+                  <PosStaffCashTip v-model="staffCashTip" class="sm:col-span-2" :disabled="busy" />
                 </div>
                 <p v-else-if="channel === 'card_terminal'" class="text-sm text-neutral-600">{{ t('pos.card_hint') }}</p>
                 <p v-else-if="channel === 'stored_value'" class="text-sm text-neutral-600">{{ t('pos.voucher_hint') }}</p>
@@ -755,7 +762,7 @@ function startManual() {
           </template>
         </section>
       </div>
-      <div v-if="section === 'catalog' && !pending" class="pos-cart-bar sticky bottom-0 mt-auto flex items-center justify-end border-t border-neutral-200 bg-surface/95 p-2 min-[900px]:hidden">
+      <div v-if="!history && section === 'catalog' && !pending" class="pos-cart-bar sticky bottom-0 mt-auto flex items-center justify-end border-t border-neutral-200 bg-surface/95 p-2 min-[900px]:hidden">
         <button type="button" :class="[btnFilled('primary'), 'min-h-14 w-full justify-between px-4']" @click="section = 'cart'">
           <span>{{ t('pos.cart') }} ({{ desk.lines.length }})</span><strong class="tabular-nums">{{ currency(subtotal) }}</strong>
         </button>

@@ -177,7 +177,7 @@ final class InvoiceIssueTaxGate
     {
         return ($original['invoice_type'] ?? '') === 'invoice'
             && !empty($original['is_simplified'])
-            && !empty($original['client_simplified_only']);
+            && (!empty($original['client_simplified_only']) || !empty($original['client_is_walk_in']));
     }
 
     /**

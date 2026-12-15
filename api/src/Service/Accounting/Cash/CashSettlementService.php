@@ -108,13 +108,15 @@ final class CashSettlementService
         ?int $userId = null,
         ?string $ip = null,
         ?string $userAgent = null,
+        ?int $eetDeviceId = null,
+        ?string $refundDate = null,
     ): array {
         $pdo = $this->db->pdo();
         $foreign = $pdo->inTransaction();
         try {
             // Storno starého a založení nového dokladu je jedna jednotka. Odvolanou
             // transakci (1020/1213) zopakuje vlastník; jinak by vyrovnání tiše chybělo.
-            $result = TransactionFailure::retrying($pdo, fn (): array => $this->syncAtomically($supplierId, $kind, $documentId, $userId));
+            $result = TransactionFailure::retrying($pdo, fn (): array => $this->syncAtomically($supplierId, $kind, $documentId, $userId, $eetDeviceId, $refundDate));
         } catch (CashException $e) {
             $this->logFailure($supplierId, $kind, $documentId, $userId, $e->errorCode, $e->getMessage(), $ip, $userAgent);
 
@@ -152,7 +154,7 @@ final class CashSettlementService
     }
 
     /** @return array{status:string, cash_document_id:?int, doc_number:?string, reason:?string} */
-    private function syncAtomically(int $supplierId, string $kind, int $documentId, ?int $userId): array
+    private function syncAtomically(int $supplierId, string $kind, int $documentId, ?int $userId, ?int $eetDeviceId, ?string $refundDate): array
     {
         $pdo = $this->db->pdo();
         $own = !$pdo->inTransaction();
@@ -161,7 +163,7 @@ final class CashSettlementService
         }
         try {
             $result = $kind === 'invoice'
-                ? $this->syncInvoice($supplierId, $documentId, $userId)
+                ? $this->syncInvoice($supplierId, $documentId, $userId, $eetDeviceId, refundDate: $refundDate)
                 : $this->syncPurchase($supplierId, $documentId, $userId);
             if ($own) {
                 $pdo->commit();
@@ -302,6 +304,7 @@ final class CashSettlementService
         ?string $receivedAt = null,
         ?int $existingEventId = null,
         ?string $receiptContactContext = null,
+        ?string $refundDate = null,
     ): array
     {
         $invoice = $this->invoices->find($invoiceId, includeImportedCzk: true);
@@ -338,6 +341,7 @@ final class CashSettlementService
         $refund = RefundDocument::isRefundDocument($invoice)
             && RefundDocument::enabledForSupplier($this->db->pdo(), $supplierId);
         if ($refund) {
+            $issueDate = $refundDate ?? $issueDate;
             $docType = 'out';
             $remaining = RefundDocument::refundAmount($invoice);
         } else {

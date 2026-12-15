@@ -30,7 +30,7 @@ final class InvoiceCalculator
      *
      * @return array{totals:array, vat_breakdown:array}
      */
-    public function recompute(int $invoiceId): array
+    public function recompute(int $invoiceId, ?int $roundingOverrideCents = null): array
     {
         $pdo = $this->db->pdo();
 
@@ -74,6 +74,9 @@ final class InvoiceCalculator
             (string) $header['payment_method'],
             (string) $header['invoice_type'],
         );
+        if ($roundingOverrideCents !== null) {
+            $rounding = $roundingOverrideCents / 100;
+        }
         $computed['totals']['rounding'] = $rounding;
         $computed['totals']['with_vat'] = round($computed['totals']['with_vat'] + $rounding, 2);
 

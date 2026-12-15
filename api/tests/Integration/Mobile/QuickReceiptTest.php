@@ -12,6 +12,7 @@ use MyInvoice\Action\Invoice\PublicReceiptAction;
 use MyInvoice\Action\Invoice\ReceiptLinkAction;
 use MyInvoice\Action\Mobile\CancelQuickReceiptAction;
 use MyInvoice\Action\Mobile\QuickReceiptAction;
+use MyInvoice\Action\Mobile\PosReceiptReturnAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -180,6 +181,57 @@ final class QuickReceiptTest extends TestCase
         self::assertSame('card_terminal', $json['payment']['event']['channel']);
     }
 
+    public function testCashTipHandedToStaffDoesNotChangePaymentOrChange(): void
+    {
+        $body = [
+            'payment_received' => true,
+            'confirmed_amount' => '298.00',
+            'received_at' => '2026-11-02T09:50:00+01:00',
+            'staff_cash_tip' => '22,50',
+        ] + $this->cashBody();
+        $response = $this->post($body, 'rcpt-staff-tip-01');
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $receipt = $this->json($response);
+        self::assertSame('298.00', $receipt['payment']['amount']);
+        self::assertSame('500.00', $receipt['payment']['received_amount']);
+        self::assertSame('202.00', $receipt['payment']['change_amount']);
+        self::assertSame('22.50', $receipt['payment']['staff_cash_tip']);
+        self::assertSame('48.00', $receipt['invoice']['total_vat']);
+        self::assertSame('298.00', $this->scalar('SELECT total_amount FROM cash_documents WHERE id = ?', [$receipt['cash_document']['id']]));
+        self::assertSame('298.00', $this->scalar('SELECT total_amount FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+        self::assertSame('22.50', $this->scalar('SELECT staff_cash_tip FROM quick_receipts WHERE id = ?', [$receipt['receipt_id']]));
+
+        $replay = $this->post(['staff_cash_tip' => '22.50'] + $body, 'rcpt-staff-tip-01');
+        self::assertSame(200, $replay->getStatusCode());
+        self::assertSame('22.50', $this->json($replay)['payment']['staff_cash_tip']);
+        self::assertSame(409, $this->post(['staff_cash_tip' => '23.50'] + $body, 'rcpt-staff-tip-01')->getStatusCode());
+        self::assertSame(1, $this->rows('payment_events'));
+    }
+
+    public function testCashTipRejectsUnsupportedAmountsAndPayments(): void
+    {
+        $paid = ['payment_received' => true, 'confirmed_amount' => '298.00', 'received_at' => '2026-11-02T09:50:00+01:00'];
+        $cash = $paid + $this->cashBody();
+        $tip = ['staff_cash_tip' => '10.00'];
+        $invalid = [
+            ['staff_cash_tip' => '-1.00'] + $cash,
+            ['staff_cash_tip' => '100000000.00'] + $cash,
+            ['staff_cash_tip' => '1.001'] + $cash,
+            ['staff_cash_tip' => 1.001] + $cash,
+            $tip + $this->cashBody(),
+            $tip + $paid + $this->cashBody(withReceived: false),
+            ['channel' => 'card_terminal'] + $tip + $paid + $this->cashBody(withReceived: false),
+            ['channel' => 'qr_in_person'] + $tip + $this->cashBody(withReceived: false),
+        ];
+        foreach ($invalid as $i => $request) {
+            $response = $this->post($request, 'rcpt-invalid-staff-tip-' . $i);
+            self::assertSame(422, $response->getStatusCode(), (string) $response->getBody());
+            self::assertSame('staff_cash_tip', $this->json($response)['error']['field']);
+        }
+        self::assertSame(0, $this->rows('quick_receipts'));
+        self::assertSame(0, $this->rows('payment_events'));
+    }
+
     public function testRepeatedKeyReturnsOriginalReceiptAndDifferentBodyConflicts(): void
     {
         $first = $this->json($this->post($this->cashBody(), 'rcpt-repeat-01'));
@@ -188,6 +240,8 @@ final class QuickReceiptTest extends TestCase
         $replayJson = $this->json($replay);
         self::assertTrue($replayJson['idempotent_replay']);
         self::assertSame($first['invoice']['id'], $replayJson['invoice']['id']);
+        self::assertArrayNotHasKey('staff_cash_tip', $replayJson['payment']);
+        self::assertSame(200, $this->post(['staff_cash_tip' => '0.00'] + $this->cashBody(), 'rcpt-repeat-01')->getStatusCode());
         self::assertSame(1, $this->rows('invoices'));
         self::assertSame(1, $this->rows('eet_records'));
         self::assertSame(1, $this->rows('cash_documents'));
@@ -646,12 +700,16 @@ final class QuickReceiptTest extends TestCase
         $pdo->prepare("UPDATE accounting_periods SET status = 'closed' WHERE supplier_id = ?")->execute([$this->supplierId]);
         $locks->reset();
         $resume = ['resume_receipt_id' => $original['receipt_id']] + $this->cashBody();
-        $asserted = ['payment_received' => true, 'confirmed_amount' => '298.00', 'received_at' => '2026-11-02T09:50:00+01:00'] + $resume;
+        $asserted = [
+            'payment_received' => true, 'confirmed_amount' => '298.00',
+            'received_at' => '2026-11-02T09:50:00+01:00', 'staff_cash_tip' => '15.00',
+        ] + $resume;
         $payment = $this->post($asserted, 'rcpt-qr-cash-pending');
         self::assertSame(201, $payment->getStatusCode(), (string) $payment->getBody());
         $pending = $this->json($payment);
         self::assertSame($original['receipt_id'], $pending['receipt_id']);
         self::assertSame('period_closed', $pending['document_issue']['code']);
+        self::assertSame('15.00', $pending['payment']['staff_cash_tip']);
         self::assertSame(1, $this->rows('invoices'));
         self::assertSame(0, $this->rows('invoice_payments'));
         self::assertSame(1, $this->rows('eet_records'));
@@ -661,6 +719,8 @@ final class QuickReceiptTest extends TestCase
         $completion = $this->post($resume, 'rcpt-qr-cash-complete');
         self::assertSame(201, $completion->getStatusCode(), (string) $completion->getBody());
         self::assertSame($original['invoice']['id'], $this->json($completion)['invoice']['id']);
+        self::assertSame('15.00', $this->json($completion)['payment']['staff_cash_tip']);
+        self::assertSame('15.00', $this->scalar('SELECT SUM(staff_cash_tip) FROM quick_receipts WHERE supplier_id = ?', [$this->supplierId]));
         self::assertSame(1, $this->rows('invoices'));
         self::assertSame(1, $this->rows('cash_documents'));
         self::assertSame(1, $this->rows('eet_records'));
@@ -696,6 +756,44 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(1, $this->rows('payment_events'));
         self::assertSame(1, $this->rows('eet_records'));
         self::assertStringStartsWith('2026-11-02 09:50:00', (string) $this->scalar('SELECT sale_at FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+    }
+
+    public function testCashTipStaysOnTheOriginalPaymentDuringDocumentRecovery(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+            VALUES (?, 2026, '2026-01-01', '2026-12-31', 'closed')")->execute([$this->supplierId]);
+        $body = $this->cashBody();
+        $confirmed = [
+            'payment_received' => true,
+            'confirmed_amount' => '298.00',
+            'received_at' => '2026-11-02T09:50:00+01:00',
+            'staff_cash_tip' => '25.00',
+        ] + $body;
+        $response = $this->post($confirmed, 'rcpt-tip-pending');
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $pending = $this->json($response);
+        self::assertSame('action_required', $pending['states']['document']);
+        self::assertSame('25.00', $pending['payment']['staff_cash_tip']);
+        self::assertSame('202.00', $pending['payment']['change_amount']);
+
+        $pdo->prepare("UPDATE accounting_periods SET status = 'open' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        $this->container->get(\MyInvoice\Service\Accounting\DocumentLockService::class)->reset();
+        $resume = ['resume_receipt_id' => $pending['receipt_id']];
+        self::assertSame(409, $this->post(['staff_cash_tip' => '26.00'] + $resume + $confirmed, 'rcpt-tip-changed')->getStatusCode());
+        self::assertSame(409, $this->post(['received_amount' => '501.00'] + $resume + $confirmed, 'rcpt-cash-changed')->getStatusCode());
+
+        $response = $this->post($resume + $this->cashBody(withReceived: false), 'rcpt-tip-complete');
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $done = $this->json($response);
+        self::assertSame('paid', $done['states']['document']);
+        self::assertSame('500.00', $done['payment']['received_amount']);
+        self::assertSame('202.00', $done['payment']['change_amount']);
+        self::assertSame('25.00', $done['payment']['staff_cash_tip']);
+        self::assertSame('25.00', $this->scalar('SELECT SUM(staff_cash_tip) FROM quick_receipts WHERE supplier_id = ?', [$this->supplierId]));
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
     }
 
     public function testActualPaymentKeepsVoucherTopupWhileTheDocumentIsBlocked(): void
@@ -1029,6 +1127,158 @@ final class QuickReceiptTest extends TestCase
 
         $bad = $this->container->get(EetRecordAction::class)->summary($this->request('GET', [], [], ['date' => '2026-02-31']), new Psr7Response());
         self::assertSame(422, $bad->getStatusCode());
+    }
+
+    public function testPosPartialCashReturnCreatesOneCreditNoteCashExpenseAndNegativeSale(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET allow_refund_invoices = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $sale = $this->json($this->post($this->cashBody(), 'pos-return-sale-cash'));
+        $action = $this->container->get(PosReceiptReturnAction::class);
+        $args = ['id' => (string) $sale['receipt_id']];
+        $detail = $action->detail($this->request('GET'), new Psr7Response(), $args);
+        $summary = $this->json($detail);
+        self::assertTrue($summary['allow_return']);
+        self::assertSame(['2.000', '1.000'], array_column($summary['items'], 'available_quantity'));
+
+        $body = ['items' => [['id' => $summary['items'][0]['id'], 'quantity' => '1']], 'channel' => 'cash',
+            'cash_register_id' => $this->registerId];
+        $request = $this->request('POST', $body, ['Idempotency-Key' => 'pos-return-first-part']);
+        $prepared = $action->prepare($request, new Psr7Response(), $args);
+        self::assertSame(200, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $return = $this->json($prepared);
+        self::assertSame('draft', $return['status']);
+        self::assertSame('121.00', $return['amount']);
+        self::assertSame($return, $this->json($action->prepare($request, new Psr7Response(), $args)));
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+
+        $changed = $request->withParsedBody(['items' => [['id' => $summary['items'][0]['id'], 'quantity' => '2']]] + $body);
+        self::assertSame(409, $action->prepare($changed, new Psr7Response(), $args)->getStatusCode());
+        $request = $this->request('POST', ['device_id' => $this->deviceId]);
+        $complete = $action->complete($request, new Psr7Response(), $args + ['credit' => (string) $return['invoice_id']]);
+        self::assertSame(200, $complete->getStatusCode(), (string) $complete->getBody());
+        self::assertSame('paid', $this->json($complete)['status']);
+        self::assertSame('-121.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
+        self::assertSame($this->deviceId, (int) $this->scalar("SELECT device_id FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
+        self::assertSame('121.00', $this->scalar("SELECT total_amount FROM cash_documents WHERE supplier_id = ? AND doc_type = 'out'", [$this->supplierId]));
+        self::assertSame(200, $action->complete($request, new Psr7Response(), $args + ['credit' => (string) $return['invoice_id']])->getStatusCode());
+        self::assertSame(2, $this->rows('cash_documents'));
+        self::assertSame(2, $this->rows('eet_records'));
+
+        $fresh = $this->json($action->detail($this->request('GET'), new Psr7Response(), $args));
+        self::assertSame('1.000', $fresh['items'][0]['available_quantity']);
+        $bad = $action->prepare($changed->withHeader('Idempotency-Key', 'pos-return-over-quantity'), new Psr7Response(), $args);
+        self::assertSame(409, $bad->getStatusCode(), (string) $bad->getBody());
+        self::assertSame('pos_return_quantity', $this->json($bad)['error']['code']);
+        $list = $this->json($action->list($this->request('GET', query: ['device_id' => (string) $this->deviceId,
+            'q' => (string) $sale['invoice']['number']]), new Psr7Response()));
+        self::assertSame('121.00', $list['items'][0]['returned_amount']);
+
+        $foreign = $this->request('GET')->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->otherSupplierId);
+        self::assertSame(404, $action->detail($foreign, new Psr7Response(), $args)->getStatusCode());
+    }
+
+    public function testPosCardReturnIgnoresCardTransferAndAddsOnlyOneAccountingCorrection(): void
+    {
+        $sale = $this->json($this->post(['channel' => 'card_terminal'] + $this->cashBody(withReceived: false), 'pos-return-sale-card'));
+        $action = $this->container->get(PosReceiptReturnAction::class);
+        $args = ['id' => (string) $sale['receipt_id']];
+        $detail = $this->json($action->detail($this->request('GET'), new Psr7Response(), $args));
+        self::assertTrue($detail['allow_return']);
+        $items = array_map(static fn (array $row): array => ['id' => $row['id'], 'quantity' => $row['quantity']], $detail['items']);
+        $request = $this->request('POST', ['items' => $items, 'channel' => 'card_terminal'], ['Idempotency-Key' => 'pos-return-full-card']);
+        $prepared = $action->prepare($request, new Psr7Response(), $args);
+        self::assertSame(200, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $return = $this->json($prepared);
+        self::assertSame('298.00', $return['amount']);
+        $request = $this->request('POST', ['device_id' => $this->deviceId]);
+        $args['credit'] = (string) $return['invoice_id'];
+        $completed = $action->complete($request, new Psr7Response(), $args);
+        self::assertSame(200, $completed->getStatusCode(), (string) $completed->getBody());
+        self::assertSame('paid', $this->json($completed)['status']);
+        self::assertSame('-298.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
+        self::assertSame(0, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('invoice_payments'));
+    }
+
+    public function testPosReturnsPreserveWholeCashRoundoffAcrossPartialAndExactTransfer(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET default_rounding_mode = 'auto', allow_refund_invoices = 1 WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $sale = $this->json($this->post([
+            'channel' => 'cash', 'items' => [
+                ['description' => 'Položka A', 'quantity' => 1, 'unit_price' => '100.40', 'vat_rate' => 21, 'prices_include_vat' => true],
+                ['description' => 'Položka B', 'quantity' => 1, 'unit_price' => '1.49', 'vat_rate' => 12, 'prices_include_vat' => true],
+            ],
+        ], 'pos-return-sale-rounding'));
+        self::assertSame('102.00', $sale['payment']['amount']);
+        $action = $this->container->get(PosReceiptReturnAction::class);
+        $args = ['id' => (string) $sale['receipt_id']];
+        $detail = $this->json($action->detail($this->request('GET'), new Psr7Response(), $args));
+
+        $part = $this->request('POST', [
+            'items' => [['id' => $detail['items'][0]['id'], 'quantity' => '1']],
+            'channel' => 'bank_transfer',
+        ], ['Idempotency-Key' => 'pos-return-mixed-first']);
+        $this->assertPosRefundPaid($action, $args, $part, '100.40');
+
+        $part = $this->request('POST', [
+            'items' => [['id' => $detail['items'][1]['id'], 'quantity' => '1']],
+            'channel' => 'bank_transfer',
+        ], ['Idempotency-Key' => 'pos-return-mixed-last']);
+        $this->clock->modify('+1 day');
+        $this->assertPosRefundPaid($action, $args, $part, '1.60');
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame('-102.00', $this->scalar("SELECT SUM(amount_to_pay) FROM invoices WHERE supplier_id = ? AND invoice_type = 'credit_note'", [$this->supplierId]));
+    }
+
+    public function testPosPartialReturnRestoresOriginalStockAtOriginalCost(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1, stock_auto_issue = 1 WHERE id = ?')
+            ->execute([$this->supplierId]);
+        $warehouse = $this->container->get(WarehouseRepository::class)->insert($this->supplierId, [
+            'code' => 'POS-TEST', 'name' => 'Syntetický sklad', 'is_default' => true, 'is_active' => true,
+        ]);
+        $item = $this->container->get(StockItemRepository::class)->insert($this->supplierId, [
+            'sku' => 'POS-TEST', 'name' => 'Syntetické zboží', 'item_type' => 'goods', 'unit' => 'ks', 'is_active' => true,
+        ]);
+        $documents = $this->container->get(StockDocumentService::class);
+        $source = $documents->create($this->supplierId, [
+            'doc_type' => 'receipt', 'origin' => 'manual', 'warehouse_id' => $warehouse, 'doc_date' => '2026-11-01',
+            'description' => 'Syntetický příjem na sklad',
+            'lines' => [['stock_item_id' => $item, 'qty' => '10.000', 'unit_cost' => '20.000000']],
+        ], $this->userId);
+        $documents->post($this->supplierId, (int) $source['id'], $this->userId);
+        $sale = $this->post(['channel' => 'cash', 'items' => [[
+            'stock_item_id' => $item, 'quantity' => 4, 'unit_price' => '121', 'vat_rate' => 21, 'prices_include_vat' => true,
+        ]]], 'pos-sale-stock-01');
+        self::assertSame(201, $sale->getStatusCode(), (string) $sale->getBody());
+        $levels = $this->container->get(StockLevelService::class);
+        self::assertSame(6000, $levels->current($this->supplierId, $warehouse, $item)['qtyT']);
+
+        $action = $this->container->get(PosReceiptReturnAction::class);
+        $args = ['id' => (string) $this->json($sale)['receipt_id']];
+        $detail = $this->json($action->detail($this->request('GET'), new Psr7Response(), $args));
+        $this->assertPosRefundPaid($action, $args, $this->request('POST', [
+            'items' => [['id' => $detail['items'][0]['id'], 'quantity' => '1.500']], 'channel' => 'bank_transfer',
+        ], ['Idempotency-Key' => 'pos-return-stock-partial']), '181.50');
+        $level = $levels->current($this->supplierId, $warehouse, $item);
+        self::assertSame(7500, $level['qtyT']);
+        self::assertSame(15000, $level['valueC']);
+    }
+
+    private function assertPosRefundPaid(PosReceiptReturnAction $action, array $args, ServerRequestInterface $request, string $amount): void
+    {
+        $prepared = $action->prepare($request, new Psr7Response(), $args);
+        self::assertSame(200, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $return = $this->json($prepared);
+        self::assertSame($amount, $return['amount']);
+        $response = $action->complete($this->request('POST'), new Psr7Response(),
+            $args + ['credit' => (string) $return['invoice_id']]);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('paid', $this->json($response)['status']);
     }
 
     /** @return array<string,mixed> */

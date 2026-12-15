@@ -17,6 +17,7 @@ export interface PosReceiptRequest {
   device_id?: number
   cash_register_id?: number
   received_amount?: string
+  staff_cash_tip?: string
   payment_received?: true
   confirmed_amount?: string
   received_at?: string
@@ -39,11 +40,66 @@ export interface PosReceipt {
   payment: {
     amount: string
     change_amount: string | null
+    staff_cash_tip?: string
     intent: { public_id: string; status: string; qr?: { image_data_uri?: string | null } | null } | null
   }
   states: { money: string; document: string; eet: string }
   warnings?: Array<{ message: string }>
   public_receipt_url: string | null
+}
+
+export type PosReturnChannel = 'cash' | 'card_terminal' | 'bank_transfer'
+
+export interface PosReceiptHistoryItem {
+  receipt_id: number
+  invoice_id: number | null
+  number: string | null
+  created_at: string
+  channel: PosChannel
+  amount: string
+  status: string
+  returned_amount: string
+  staff_cash_tip?: string | null
+}
+
+export interface PosReceiptReturn {
+  invoice_id: number
+  number: string | null
+  status: string
+  amount: string
+  channel: PosReturnChannel
+  cash_register_id?: number | null
+  cash_document_id?: number | null
+}
+
+export interface PosReceiptReturnItem {
+  id: number
+  description: string
+  unit: string | null
+  quantity: string
+  available_quantity: string
+  unit_price: string
+}
+
+export interface PosReceiptReturnDetail {
+  receipt_id: number
+  invoice_id: number | null
+  number: string | null
+  channel: PosChannel
+  amount: string
+  staff_cash_tip?: string | null
+  items: PosReceiptReturnItem[]
+  returns: PosReceiptReturn[]
+  allow_return: boolean
+  cash_available: boolean
+  requires_eet_device: boolean
+  may_correct_eet: boolean
+}
+
+export interface PosReceiptReturnRequest {
+  items: Array<{ id: number; quantity: string }>
+  channel: PosReturnChannel
+  cash_register_id?: number
 }
 
 const scope = (supplierId: number, key?: string) => ({
@@ -52,6 +108,15 @@ const scope = (supplierId: number, key?: string) => ({
 })
 
 export const posApi = {
+  receiptHistory: (id: number, params: { q?: string; device_id?: number }, signal?: AbortSignal) =>
+    api.get<{ items: PosReceiptHistoryItem[] }>('/pos/receipts', { headers: scope(id), params, signal }).then(r => r.data.items),
+  returnDetail: (id: number, receiptId: number, signal?: AbortSignal) =>
+    api.get<PosReceiptReturnDetail>(`/pos/receipts/${receiptId}/returns`, { headers: scope(id), signal }).then(r => r.data),
+  prepareReturn: (id: number, receiptId: number, body: PosReceiptReturnRequest, key: string) =>
+    api.post<PosReceiptReturn>(`/pos/receipts/${receiptId}/returns`, body, { headers: scope(id, key) }).then(r => r.data),
+  completeReturn: (id: number, receiptId: number, invoiceId: number, deviceId?: number) =>
+    api.post<PosReceiptReturn>(`/pos/receipts/${receiptId}/returns/${invoiceId}/complete`,
+      { device_id: deviceId }, { headers: scope(id) }).then(r => r.data),
   capabilities: (id: number) => api.get<PosCapabilities>('/eet/capabilities', { headers: scope(id) }).then(r => r.data),
   registers: (id: number) => api.get<CashRegister[]>('/accounting/cash-registers', { headers: scope(id) }).then(r => r.data),
   vatRates: (id: number) => api.get<VatRate[]>('/codebooks/vat-rates', { headers: scope(id), params: { country: 'CZ' } }).then(r => r.data),
@@ -71,6 +136,7 @@ export const posApi = {
       payment: {
         amount: data.payment.amount,
         change_amount: data.payment.change_amount,
+        staff_cash_tip: data.payment.staff_cash_tip,
         intent: data.payment.intent ? {
           status: data.payment.intent.status,
           public_id: data.payment.intent.public_id,

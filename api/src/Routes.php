@@ -1035,6 +1035,11 @@ final class Routes
         // Rychlá účtenka z mobilní aplikace: doklad + úhrada + pokladna + EET v jedné transakci
         $app->post   ('/api/mobile/receipts',                             \MyInvoice\Action\Mobile\QuickReceiptAction::class);
         $app->post   ('/api/mobile/receipts/{id:[0-9]+}/cancel',            \MyInvoice\Action\Mobile\CancelQuickReceiptAction::class);
+        $posReceipts = \MyInvoice\Action\Mobile\PosReceiptReturnAction::class;
+        $app->get('/api/pos/receipts', [$posReceipts, 'list']);
+        $app->get('/api/pos/receipts/{id:[0-9]+}/returns', [$posReceipts, 'detail']);
+        $app->post('/api/pos/receipts/{id:[0-9]+}/returns', [$posReceipts, 'prepare']);
+        $app->post('/api/pos/receipts/{id:[0-9]+}/returns/{credit:[0-9]+}/complete', [$posReceipts, 'complete']);
 
         // Public schvalovací endpointy (bez auth, jen token)
         $app->get    ('/api/public/approval/{token:[a-f0-9]{32,128}}',          PublicApprovalGetAction::class);

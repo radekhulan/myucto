@@ -158,9 +158,17 @@ final class QuickReceiptService
                         && ($in['channel'] === self::QR_CHANNEL || !$this->appDemo->lockReceiptEnvironment($pdo, $supplierId))) {
                         throw new QuickReceiptException('app_demo_read_only', 'Ukázkový účet může vystavit pouze testovací rychlou účtenku.', 403);
                     }
-                    $receiptId = $this->insertAttempt($supplierId, $userId, $key, $hash, $in, $device['id'] ?? null);
                     $parent = isset($in['resume_receipt_id']) ? $this->lockOriginalReceipt($supplierId, $in['resume_receipt_id']) : null;
                     $recovery = $parent !== null ? $this->pendingRecovery($supplierId, $parent) : null;
+                    if ($recovery !== null && (isset($in['staff_cash_tip']) || $recovery['staff_cash_tip'] !== null)) {
+                        if ((isset($in['staff_cash_tip']) && $in['staff_cash_tip'] !== $recovery['staff_cash_tip'])
+                            || ($in['received_amount'] !== null && $in['received_amount'] !== $recovery['received_amount'])) {
+                            throw new QuickReceiptException('receipt_cash_changed', 'Při doplnění dokladu zachovejte původní přijatou hotovost a spropitné obsluze.', 409);
+                        }
+                        $in['received_amount'] = $recovery['received_amount'];
+                        unset($in['staff_cash_tip']);
+                    }
+                    $receiptId = $this->insertAttempt($supplierId, $userId, $key, $hash, $in, $device['id'] ?? null);
                     $canRecover = ($in['payment_received'] ?? false)
                         && ($parent === null || ($parent['channel'] === self::QR_CHANNEL && $recovery === null));
                     if ($canRecover) {
@@ -445,9 +453,9 @@ final class QuickReceiptService
         $pdo = $this->db->pdo();
         $pdo->prepare(
             'INSERT INTO quick_receipts
-             (supplier_id, idempotency_key, request_hash, device_id, channel, received_amount, note, created_by, parent_receipt_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        )->execute([$supplierId, $key, $hash, $deviceId, $in['channel'], $in['received_amount'], $in['note'],
+             (supplier_id, idempotency_key, request_hash, device_id, channel, received_amount, staff_cash_tip, note, created_by, parent_receipt_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$supplierId, $key, $hash, $deviceId, $in['channel'], $in['received_amount'], $in['staff_cash_tip'] ?? null, $in['note'],
             $userId > 0 ? $userId : null, $in['resume_receipt_id'] ?? null]);
 
         return (int) $pdo->lastInsertId();
@@ -685,6 +693,29 @@ final class QuickReceiptService
         return $this->present($supplierId, $userId, $row, true, $publicLink);
     }
 
+    /** @param array<string,mixed> $row @param array<string,mixed>|null $original */
+    private function receiptStaffCashTip(int $supplierId, array $row, ?array $original): ?string
+    {
+        if ($row['staff_cash_tip'] !== null) {
+            return EetValues::amount((string) $row['staff_cash_tip']);
+        }
+        if ($row['channel'] !== 'cash' || $row['parent_receipt_id'] === null || $row['payment_event_id'] === null) {
+            return null;
+        }
+        if (($original['payment_event_id'] ?? null) === $row['payment_event_id'] && ($original['staff_cash_tip'] ?? null) !== null) {
+            return EetValues::amount((string) $original['staff_cash_tip']);
+        }
+        if (($original['channel'] ?? null) !== self::QR_CHANNEL) {
+            return null;
+        }
+        $query = $this->db->pdo()->prepare('SELECT staff_cash_tip FROM quick_receipts
+            WHERE supplier_id = ? AND parent_receipt_id = ? AND payment_event_id = ? AND staff_cash_tip IS NOT NULL LIMIT 1');
+        $query->execute([$supplierId, $row['parent_receipt_id'], $row['payment_event_id']]);
+        $tip = $query->fetchColumn();
+
+        return $tip !== false ? EetValues::amount((string) $tip) : null;
+    }
+
     /**
      * Odpověď: doklad, úhrada, pokladní doklad a oddělené stavy peněz, dokladu a EET.
      *
@@ -733,6 +764,7 @@ final class QuickReceiptService
         $pending = $row['document_issue_code'] ?? $original['document_issue_code'] ?? null;
         $pendingMessage = $row['document_issue_message'] ?? $original['document_issue_message'] ?? null;
         $paymentAmount = $pending === null && $invoiceId > 0 ? EetValues::amount((string) ($invoice['amount_to_pay'] ?? '0')) : (string) ($event['amount'] ?? '0.00');
+        $staffCashTip = $this->receiptStaffCashTip($supplierId, $row, $original);
         $intent = $row['channel'] === self::QR_CHANNEL && $row['payment_event_id'] !== null
             ? $this->payments->receiptIntent($supplierId, (int) $row['payment_event_id']) : null;
         return [
@@ -759,7 +791,7 @@ final class QuickReceiptService
                 'change_amount' => $received !== null
                     ? EetValues::fromCents(max(0, EetValues::toCents($received) - EetValues::toCents($paymentAmount))) : null,
                 'event' => $intent === null ? $event : null,
-            ] + ($intent !== null ? ['intent' => $intent] : []),
+            ] + ($intent !== null ? ['intent' => $intent] : []) + ($staffCashTip !== null ? ['staff_cash_tip' => $staffCashTip] : []),
             'cash_document' => $cashDocument,
             'states' => [
                 'money' => $event['payment_order_status'] ?? 'settled',
@@ -857,6 +889,15 @@ final class QuickReceiptService
         if (!is_bool($paid) || ($paid && $channel === self::QR_CHANNEL)) {
             throw QuickReceiptException::validation('Uveďte potvrzení skutečně přijaté platby pouze u okamžité úhrady.', 'payment_received');
         }
+        $staffCashTip = $input['staff_cash_tip'] ?? null;
+        $staffCashTip = $staffCashTip === null ? null
+            : EetValues::amount(is_float($staffCashTip) ? (string) $staffCashTip : $staffCashTip, 'staff_cash_tip');
+        if ($staffCashTip !== null && $staffCashTip !== '0.00') {
+            $tipCents = EetValues::toCents($staffCashTip);
+            if ($tipCents < 0 || $tipCents > EetValues::MAX_ABS_CENTS || $channel !== 'cash' || !$paid || $received === null) {
+                throw QuickReceiptException::validation('Zadejte platné hotovostní spropitné přímo obsluze a potvrďte přijatou hotovost bez spropitného.', 'staff_cash_tip');
+            }
+        }
         $payment = [];
         if ($paid) {
             $confirmed = EetValues::amount($input['confirmed_amount'] ?? null, 'confirmed_amount');
@@ -883,7 +924,8 @@ final class QuickReceiptService
             'received_amount' => $received,
             'note' => $note === '' ? null : mb_substr($note, 0, 255),
             'public_link' => filter_var($input['public_link'] ?? true, FILTER_VALIDATE_BOOLEAN),
-        ] + $payment + ($resumeId !== null ? ['resume_receipt_id' => $resumeId] : []);
+        ] + $payment + ($resumeId !== null ? ['resume_receipt_id' => $resumeId] : [])
+            + ($staffCashTip !== null && $staffCashTip !== '0.00' ? ['staff_cash_tip' => $staffCashTip] : []);
     }
 
     /**

@@ -24,6 +24,22 @@ V **Nastavení EET → Pokladní zařízení** použijte u svého zařízení **
 4. Výsledek otevřete jako PDF pro tisk nebo použijte odkaz pro zákazníka, pokud je ve firmě povolený. Stav evidence tržby se řídí [nastavením EET](121_EET.md).
 5. Při výpadku zůstane rozpracovaný košík uložený v prohlížeči. Pro vystavení dokladu je potřeba připojení. Pokud se výsledek platby nepodaří ověřit, použijte **Zkusit znovu** u rozpracovaného prodeje. Je-li platba uložená a doklad čeká na dořešení, nejprve odstraňte uvedenou příčinu a zvolte **Dokončit doklad**.
 
+### Historie prodejních účtenek a vratky
+
+V dotykové pokladně otevřete **Účtenky**. Účtenku vyhledejte podle čísla nebo použijte filtr aktuálního pokladního zařízení. Historie se načítá z firmy, takže ji může obsluha s oprávněním otevřít i na jiném zařízení.
+
+1. Otevřete uhrazenou účtenku. Zadejte množství jednotlivých položek nebo klikněte na **Vybrat vše dostupné**. U každého řádku vidíte množství, které je ještě možné vrátit.
+2. Vyberte původní způsob úhrady (hotově nebo kartou na terminálu), případně zadokumentujte samostatný převod na účet zákazníka. U platby QR se vratka dokládá převodem. Hotovost vyžaduje aktivní korunovou pokladnu a nastavení firmy **Povolit vyúčtování s částkou k vyplacení**.
+3. Klikněte na **Připravit vratku** a ověřte částku. U hotovosti zkontrolujte účetní pokladnu. U karty nebo převodu proveďte vrácení na terminálu nebo v bankovnictví, poté potvrďte provedenou platbu v MyÚčtu.
+4. Po **Potvrdit vyplacení** MyÚčto vystaví opravný doklad, vrátí skladové množství podle původního výdeje a u hotovosti zapíše výdajový pokladní doklad. Je-li vratka předmětem EET, vytvoří záporný záznam na zvoleném pokladním zařízení. U karty a převodu MyÚčto zaznamenává potvrzení obsluhy.
+5. Pokud se po vyplacení přeruší spojení, použijte **Ověřit stav** u téže vratky a peníze znovu neposílejte. Rozpracovaný nebo vystavený dobropis uvidíte v části **Vratky k účtence**.
+
+Vratku po změně dokladu v účetnictví, na účtence s jiným dobropisem nebo částečnou vratku položek s účetními dimenzemi či sériovým číslem dokončete v účetnictví. Pokud zbylá částka po dřívějších vratkách není v celých korunách, lze ji vrátit převodem.
+
+### Spropitné zaplacené přímo obsluze
+
+Při hotovostní úhradě otevřete **Přidat spropitné obsluze**. Zadejte dobrovolnou částku, kterou zákazník předal přímo zaměstnanci a která zůstává mimo firemní pokladnu. Pole **Přijato v hotovosti** vyplňte jen částkou předanou do pokladny. Zadané spropitné uvidíte odděleně ve výsledku účtenky. Výše prodeje, DPH, pokladní doklad ani odeslaná tržba EET toto spropitné nezahrnují. Podmínky pro vykázání ve mzdách jsou v kapitole [Koše benefitů](89_Kose_benefitu.md). [Finanční správa k evidenci a daňovému posouzení spropitného](https://app.fs.gov.cz/dotazy-verejnosti/dotaz/jaka-pravidla-plati-pro-spropitne-z-hlediska-evidence-trzeb-a-jeho-danoveho-posouzeni-5435)
+
 ## 32.1 Kdy to potřebujete
 
 - Firma začíná vést hotovost a potřebuje založit první pokladnu.
