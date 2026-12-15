@@ -82,6 +82,7 @@ final class EetCapabilitiesAction
                 static fn (array $d): array => [
                     'id' => $d['id'], 'code' => $d['code'], 'name' => $d['name'],
                     'unit_id' => $d['unit_id'], 'unit_number' => $d['unit_number'], 'unit_name' => $d['unit_name'],
+                    'unit_valid_from' => $d['unit_valid_from'], 'unit_valid_to' => $d['unit_valid_to'],
                     'cash_register_id' => $d['cash_register_id'],
                     'delegation' => $d['delegation'], 'delegating_eic' => $d['delegating_eic'],
                     'last_sequence_number' => $lastSales[$d['id']]['sequence_number'] ?? null,

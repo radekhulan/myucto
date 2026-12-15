@@ -16,6 +16,8 @@ export interface EetCapabilityDevice {
   unit_id: number
   unit_number: number
   unit_name: string
+  unit_valid_from?: string
+  unit_valid_to?: string | null
   /** Účetní pokladna namapovaná na zařízení (tržby z jejích příjmových dokladů jdou na něj). */
   cash_register_id: number | null
   delegation?: EetDelegationMode

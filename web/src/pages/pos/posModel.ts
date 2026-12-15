@@ -30,6 +30,7 @@ export interface PosDesk {
   recent: PosReceipt[]
   deviceId?: number
   registerId?: number
+  registerDeviceId?: number
 }
 export function emptyDesk(): PosDesk {
   return { lines: [], parked: [], pending: null, recent: [] }

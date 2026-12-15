@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppBrand from '@/components/layout/AppBrand.vue'
 import EetRecordBadge from '@/components/eet/EetRecordBadge.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
@@ -12,6 +12,8 @@ import type { VatRate } from '@/api/codebooks'
 import type { EetRecordStatus } from '@/api/eet'
 import type { StockItemSearchResult } from '@/api/stock'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierSwitch } from '@/composables/useSupplierSwitch'
+import { choosePosDevice, posDeviceAvailable, posDeviceId } from '@/utils/posEetDevice'
 import { useSupplierStore } from '@/stores/supplier'
 import { useSessionSecurityStore } from '@/stores/sessionSecurity'
 import {
@@ -22,14 +24,21 @@ import {
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 const security = useSessionSecurityStore()
 const suppliers = useSupplierStore()
 const supplier = computed(() => suppliers.currentSupplier)
 const supplierId = computed(() => supplier.value?.id ?? 0)
+const { switching, switchTo } = useSupplierSwitch()
+const linkedSupplier = computed(() => posDeviceId(route.query.supplier_id))
+const companyMismatch = computed(() => route.query.supplier_id !== undefined && linkedSupplier.value !== supplierId.value)
+const switchTarget = computed(() => suppliers.domainLocked ? undefined
+  : suppliers.availableSuppliers.find(entry => entry.id === linkedSupplier.value))
 const storageKey = computed(() => `myucto.pos.v1.${auth.user?.id ?? 0}.${supplierId.value}`)
 const desk = ref<PosDesk>(emptyDesk())
 const capabilities = ref<PosCapabilities>()
 const registers = ref<CashRegister[]>([])
+const listedRegisters = ref<CashRegister[]>()
 const vatRates = ref<VatRate[]>([])
 const products = ref<PosProduct[]>([])
 const search = ref('')
@@ -59,8 +68,41 @@ const canSell = computed(() => auth.canWrite('invoices.create')
   && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid'))
 const canUseStock = computed(() => supplier.value?.stock_enabled === true && auth.canRead('stock'))
 const canUseEet = computed(() => auth.canWrite('eet.accept_payment'))
-const device = computed(() => capabilities.value?.devices.find(d => d.id === desk.value.deviceId))
-const registerId = computed(() => device.value?.cash_register_id ?? desk.value.registerId)
+const activeDevices = computed(() => capabilities.value?.devices.filter(entry => posDeviceAvailable(entry)) ?? [])
+const device = computed(() => choosePosDevice(activeDevices.value, route.query.device_id,
+  desk.value.deviceId, capabilities.value?.default_device_id ?? null))
+const needsDevice = computed(() => Boolean(capabilities.value?.enabled || route.query.device_id !== undefined))
+const canOpenEetSettings = computed(() => auth.canRead('eet.settings'))
+const eetSettingsHref = '/eet/settings?section=devices'
+const linkedRegister = computed(() => device.value?.cash_register_id ?? undefined)
+const linkedRegisterUnavailable = computed(() => linkedRegister.value !== undefined && listedRegisters.value !== undefined
+  && !registers.value.some(register => register.id === linkedRegister.value))
+const registerId = computed(() => {
+  if (linkedRegister.value !== undefined) return linkedRegister.value
+  if (needsDevice.value && desk.value.registerDeviceId !== device.value?.id) return undefined
+  return registers.value.find(register => register.id === desk.value.registerId)?.id
+})
+const registerName = computed(() => registers.value.find(register => register.id === linkedRegister.value)?.name
+  ?? t('pos.register_id', { id: linkedRegister.value }))
+const deviceIssue = computed(() => {
+  if (!capabilities.value || device.value) return ''
+  if (route.query.device_id !== undefined || (capabilities.value.enabled && desk.value.deviceId !== undefined)) {
+    return t('pos.device_unavailable')
+  }
+  if (!capabilities.value.enabled) return ''
+  return t(activeDevices.value.length ? 'pos.device_required' : 'pos.device_missing')
+})
+
+function deviceLabel(entry: (typeof activeDevices.value)[number]) {
+  return entry.name ? `${entry.code} · ${entry.name}` : entry.code
+}
+
+function deviceUnitLabel(entry: (typeof activeDevices.value)[number]) {
+  const unit = t('pos.device_unit', { number: entry.unit_number, name: entry.unit_name })
+  const delegation = entry.delegation === 'single' ? t('pos.device_delegated', { eic: entry.delegating_eic })
+    : entry.delegation === 'multiple' ? t('pos.device_delegated_multiple') : ''
+  return delegation ? `${unit} · ${delegation}` : unit
+}
 const subtotal = computed(() => desk.value.lines.reduce((sum, line) => sum + lineCents(line), 0))
 const payable = computed(() => amountDue(subtotal.value, channel.value, supplier.value?.default_rounding_mode))
 const cashReceived = computed(() => received.value.trim() ? moneyInput(received.value) : payable.value)
@@ -75,8 +117,9 @@ const receiptEetDecision = computed(() => {
 })
 const qr = computed(() => pending.value?.receipt?.payment.intent)
 const cartLocked = computed(() => !!pending.value || busy.value)
-const checkoutBlocked = computed(() => !canSell.value || !online.value || !capabilities.value
+const connectionBlocked = computed(() => companyMismatch.value || !canSell.value || !online.value || !capabilities.value
   || (capabilities.value.enabled && !canUseEet.value))
+const checkoutBlocked = computed(() => connectionBlocked.value || (needsDevice.value && !device.value))
 const overLimit = computed(() => subtotal.value > receiptLimitCents || payable.value > receiptLimitCents)
 const validPayment = computed(() => payable.value > 0 && !overLimit.value && channelAllowed(channel.value)
   && (channel.value !== 'cash' || (!!registerId.value && cashReceived.value !== null && cashReceived.value >= payable.value)))
@@ -171,11 +214,12 @@ watch([search, catalogSource], (_, __, onCleanup) => {
 
 async function initialize() {
   const id = supplierId.value
-  if (!id || !auth.user) return
+  if (!id || !auth.user || companyMismatch.value) return
   loading.value = true
   error.value = ''
   capabilities.value = undefined
   registers.value = []
+  listedRegisters.value = undefined
   vatRates.value = []
   selectedReceipt.value = null
   products.value = []
@@ -184,17 +228,21 @@ async function initialize() {
     desk.value = readDesk(storageKey.value)
     const [cap, rates, cash] = await Promise.all([
       posApi.capabilities(id), posApi.vatRates(id),
-      posApi.registers(id).catch(() => [] as CashRegister[]),
+      posApi.registers(id).catch(() => undefined),
     ])
-    if (id !== supplierId.value) return
+    if (id !== supplierId.value || companyMismatch.value) return
     capabilities.value = cap
     vatRates.value = rates
-    registers.value = cash.filter(register => register.is_active && register.currency_code === 'CZK')
-    const deviceId = cap.devices.some(d => d.id === desk.value.deviceId)
-      ? desk.value.deviceId : (cap.default_device_id ?? cap.devices[0]?.id)
-    const chosenRegister = registers.value.find(r => r.id === desk.value.registerId)
-      ?? registers.value.find(r => r.is_default) ?? registers.value[0]
-    await editDesk(current => ({ ...current, deviceId, registerId: chosenRegister?.id }))
+    listedRegisters.value = cash
+    registers.value = (cash ?? []).filter(register => register.is_active && register.currency_code === 'CZK')
+    if (!cap.enabled && route.query.device_id === undefined) {
+      await editDesk(current => ({
+        ...current,
+        registerId: (registers.value.find(r => r.id === current.registerId)
+          ?? registers.value.find(r => r.is_default) ?? registers.value[0])?.id,
+        registerDeviceId: undefined,
+      }))
+    }
     catalogSource.value = canUseStock.value ? 'stock' : 'priceList'
     await loadProducts()
   } catch (issue) {
@@ -203,7 +251,7 @@ async function initialize() {
     if (id === supplierId.value) loading.value = false
   }
 }
-watch(storageKey, initialize, { immediate: true })
+watch([storageKey, companyMismatch], initialize, { immediate: true })
 onMounted(() => {
   window.addEventListener('storage', syncStorage)
   window.addEventListener('online', syncOnline)
@@ -297,18 +345,24 @@ function restore(id: string) {
       ? { ...current, lines: parked.lines, parked: current.parked.filter(cart => cart.id !== id) } : null
   })
 }
-function selectDevice(event: Event) {
-  const deviceId = Number((event.target as HTMLSelectElement).value) || undefined
-  void editDesk(current => ({ ...current, deviceId }))
+async function selectDevice(event: Event) {
+  const selected = activeDevices.value.find(entry => entry.id === posDeviceId((event.target as HTMLSelectElement).value))
+  if (!selected || cartLocked.value || checkout.value) return
+  if (route.query.device_id !== undefined || (selected.delegation && selected.delegation !== 'none')) {
+    await router.replace({ query: { ...route.query, supplier_id: String(supplierId.value), device_id: String(selected.id) } })
+  } else {
+    await editDesk(current => ({ ...current, deviceId: selected.id }))
+  }
 }
 function selectRegister(event: Event) {
   const registerId = Number((event.target as HTMLSelectElement).value) || undefined
-  void editDesk(current => ({ ...current, registerId }))
+  const registerDeviceId = device.value?.id
+  void editDesk(current => ({ ...current, registerId, registerDeviceId }))
 }
 
 function channelAllowed(method: PosChannel) {
   if (!capabilities.value?.mobile_receipt_channels?.includes(method)) return false
-  if (method === 'cash') return !!registerId.value
+  if (method === 'cash') return !!registerId.value && !linkedRegisterUnavailable.value
   return method !== 'qr_in_person' || canUseEet.value
 }
 
@@ -340,7 +394,7 @@ function showResult(receipt: PosReceipt, key: string, remoteDesk: PosDesk) {
 }
 
 async function runSale(action: (id: number, key: string) => Promise<void>) {
-  if (busy.value || checkoutBlocked.value) return
+  if (busy.value || connectionBlocked.value) return
   const id = supplierId.value
   const key = storageKey.value
   busy.value = true
@@ -361,10 +415,15 @@ async function runSale(action: (id: number, key: string) => Promise<void>) {
 }
 
 function submit() {
-  if (pending.value || !validPayment.value) return
+  if (pending.value || checkoutBlocked.value || !validPayment.value) return
+  if (device.value && !posDeviceAvailable(device.value)) {
+    checkout.value = false
+    void initialize()
+    return
+  }
   const observed = desk.value
   const body = saleRequest(observed.lines, { channel: channel.value, amount: payable.value, received: cashReceived.value,
-    deviceId: observed.deviceId, registerId: registerId.value, receivedAt: new Date().toISOString() })
+    deviceId: device.value?.id, registerId: registerId.value, receivedAt: new Date().toISOString() })
   void runSale(async (id, key) => {
     const current = readDesk(key)
     if (current.pending || JSON.stringify(current) !== JSON.stringify(observed)) {
@@ -430,9 +489,10 @@ async function switchOperator() {
   if (busy.value || pending.value) return
   busy.value = true
   try {
+    const returnTo = route.fullPath
     await auth.logout()
     security.clear()
-    await router.replace({ name: 'login', query: { return_to: '/pos' } })
+    await router.replace({ name: 'login', query: { return_to: returnTo } })
   } catch {
     security.markLocked()
     security.error = 'logout_failed'
@@ -459,7 +519,7 @@ function startManual() {
             <p class="truncate text-xs text-neutral-600">{{ supplier?.company_name }}</p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div v-if="!companyMismatch" class="flex flex-wrap items-center gap-2">
           <span v-if="!online" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" role="status">{{ t('pos.offline') }}</span>
           <button type="button" :class="[btnOutline('neutral'), 'min-h-11']" :aria-pressed="history" @click="history = !history">
             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clock" /></svg>
@@ -477,7 +537,13 @@ function startManual() {
       </div>
     </header>
 
-    <main class="mx-auto flex w-full max-w-[100rem] flex-1 flex-col gap-3 px-3 py-4 sm:px-6">
+    <main v-if="companyMismatch" class="mx-auto w-full max-w-xl space-y-3 px-4 py-8">
+      <p role="status">{{ t(switchTarget ? 'pos.device_other_company' : 'pos.device_company_unavailable') }}</p>
+      <button v-if="switchTarget" type="button" :class="[btnFilled('primary'), 'min-h-11']" :disabled="switching"
+        @click="switchTo(switchTarget.id, route.fullPath)">{{ t('pos.device_switch_company', { name: switchTarget.company_name }) }}</button>
+      <RouterLink v-else to="/pos" :class="[btnOutline('neutral'), 'min-h-11']">{{ t('pos.current_company_checkout') }}</RouterLink>
+    </main>
+    <main v-else class="mx-auto flex w-full max-w-[100rem] flex-1 flex-col gap-3 px-3 py-4 sm:px-6">
       <div v-if="error" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700">
         {{ error }}
         <button v-if="!capabilities" type="button" :class="[btnOutline('neutral'), 'min-h-11']" @click="initialize">{{ t('pos.retry') }}</button>
@@ -602,14 +668,29 @@ function startManual() {
           </div>
           <template v-else>
             <div class="space-y-3 p-3 sm:p-4">
-              <div v-if="!checkout && (capabilities?.devices.length || registers.length)" class="grid gap-2 sm:grid-cols-2">
-                <label v-if="capabilities?.devices.length" class="grid gap-1 text-xs text-neutral-600">{{ t('pos.device') }}
-                  <select :value="desk.deviceId" class="pos-control" @change="selectDevice">
-                    <option v-for="entry in capabilities.devices" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
+              <div v-if="!checkout && capabilities && (needsDevice || activeDevices.length || registers.length)"
+                class="space-y-2 border-b border-neutral-200 pb-3">
+                <div v-if="needsDevice || activeDevices.length" class="space-y-1">
+                  <div class="flex flex-wrap items-center justify-between gap-x-2">
+                    <label for="pos-eet-device" class="text-xs font-medium text-neutral-700">{{ t('pos.device') }}</label>
+                    <a v-if="canOpenEetSettings" :href="eetSettingsHref" target="_blank" rel="noopener"
+                      class="inline-flex min-h-11 items-center text-sm text-primary-700 hover:underline">{{ t('pos.device_settings') }}</a>
+                  </div>
+                  <select id="pos-eet-device" :value="device?.id ?? ''" :disabled="!activeDevices.length" class="pos-control min-w-0 w-full"
+                    :aria-describedby="deviceIssue ? 'pos-eet-device-issue' : undefined" @change="selectDevice">
+                    <option value="" disabled>{{ t('pos.device_choose') }}</option>
+                    <option v-for="entry in activeDevices" :key="entry.id" :value="entry.id">{{ deviceLabel(entry) }}</option>
                   </select>
-                </label>
-                <label v-if="registers.length" class="grid gap-1 text-xs text-neutral-600">{{ t('pos.cash_register') }}
-                  <select :value="registerId" :disabled="!!device?.cash_register_id" class="pos-control" @change="selectRegister">
+                  <p v-if="device" class="break-words text-xs text-neutral-600" data-test="pos-eet-device-detail">{{ deviceUnitLabel(device) }}</p>
+                  <p v-if="deviceIssue" id="pos-eet-device-issue" role="status" class="text-sm text-warning-800">{{ deviceIssue }}</p>
+                </div>
+                <div v-if="linkedRegister !== undefined" class="break-words text-sm text-neutral-700">
+                  <span class="font-medium">{{ t('pos.cash_register') }}</span> · {{ registerName }}
+                  <p v-if="linkedRegisterUnavailable" role="status" class="mt-1 text-warning-800">{{ t('pos.register_unavailable') }}</p>
+                </div>
+                <label v-else-if="registers.length" class="grid gap-1 text-xs font-medium text-neutral-700">{{ t('pos.cash_register') }}
+                  <select :value="registerId ?? ''" class="pos-control min-w-0 w-full" @change="selectRegister">
+                    <option value="" disabled>{{ t('pos.register_choose') }}</option>
                     <option v-for="register in registers" :key="register.id" :value="register.id">{{ register.name }}</option>
                   </select>
                 </label>

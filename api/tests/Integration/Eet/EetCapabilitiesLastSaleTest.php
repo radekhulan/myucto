@@ -129,6 +129,17 @@ final class EetCapabilitiesLastSaleTest extends TestCase
         }
     }
 
+    public function testDevicesIncludeValidityOfTheirReportingUnit(): void
+    {
+        $this->db->pdo()->prepare('UPDATE eet_units SET valid_to = ? WHERE supplier_id = ?')
+            ->execute(['2026-12-31', $this->supplierId]);
+
+        $device = $this->devices()['front'];
+        self::assertSame(11, $device['unit_number']);
+        self::assertSame('2026-01-01', $device['unit_valid_from']);
+        self::assertSame('2026-12-31', $device['unit_valid_to']);
+    }
+
     public function testLastSaleIsTheHighestNumberOfTheDeviceIncludingCorrection(): void
     {
         $command = $this->command();

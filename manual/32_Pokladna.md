@@ -16,9 +16,11 @@ V menu **Prodej → Prodejní pokladna** otevřete dotykové rozhraní na adrese
 
 Pokladna otevřená bez přihlášení nabídne přihlášení účtem MyÚčta a pak se vrátí rovnou do prodeje. Pokud instalace umožňuje přihlašování přístupovým klíčem, můžete použít otisk, obličej nebo ověření zařízení. **Zamknout** se nabízí pro relaci s přístupovým klíčem. **Vyměnit obsluhu** ukončí aktuální relaci a otevře přihlášení další osoby. Rozpracované košíky zůstávají pod původní obsluhou.
 
+V **Nastavení EET → Pokladní zařízení** použijte u svého zařízení **Otevřít prodejní pokladnu**. Odkaz obsahuje firmu a zařízení. Uložte si ho jako záložku na konkrétním tabletu nebo telefonu. V košíku uvidíte kód zařízení a evidenční jednotku. Při otevření obecné adresy `/pos` se použije uložená volba obsluhy nebo výchozí zařízení EET; pokud je k dispozici právě jedno běžné zařízení, může se zvolit automaticky. Při více možnostech bez výchozího zařízení nebo po vyřazení uloženého zařízení vybírá obsluha z dostupných zařízení.
+
 1. Vyhledejte položku ve skladu nebo v ceníku, případně přidejte položku bez karty s vlastní cenou a sazbou DPH. Čtečka, která zadává kód stejně jako klávesnice, funguje v poli hledání.
 2. Upravte množství v košíku. Pro souběžnou obsluhu můžete rozpracovaný košík odložit a vrátit se k němu na stejném zařízení. Pro prodej nad 10 000 Kč vystavte běžnou fakturu.
-3. Pro hotovost vyberte korunovou účetní pokladnu nebo zařízení EET s přiřazenou korunovou pokladnou. Zadejte přijatou hotovost a zkontrolujte částku k vrácení. Kartu potvrďte až po schválení na externím terminálu. QR platbu potvrďte po ověření připsání na účet.
+3. Pro hotovost se použije korunová účetní pokladna přiřazená zařízení v nastavení EET. U zařízení bez přiřazení vyberte korunovou pokladnu přímo v košíku. Zadejte přijatou hotovost a zkontrolujte částku k vrácení. Kartu potvrďte až po schválení na externím terminálu. QR platbu potvrďte po ověření připsání na účet.
 4. Výsledek otevřete jako PDF pro tisk nebo použijte odkaz pro zákazníka, pokud je ve firmě povolený. Stav evidence tržby se řídí [nastavením EET](121_EET.md).
 5. Při výpadku zůstane rozpracovaný košík uložený v prohlížeči. Pro vystavení dokladu je potřeba připojení. Pokud se výsledek platby nepodaří ověřit, použijte **Zkusit znovu** u rozpracovaného prodeje. Je-li platba uložená a doklad čeká na dořešení, nejprve odstraňte uvedenou příčinu a zvolte **Dokončit doklad**.
 
