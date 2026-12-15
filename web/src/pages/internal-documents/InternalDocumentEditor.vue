@@ -218,7 +218,10 @@ async function save(post = false) {
   } catch (e: any) {
     error.value = errorMessage(e)
     // Koncept už uložený, jen se nezaúčtoval: další pokus musí jít jako úprava.
-    if (post && id > 0 && !isEdit.value) await router.replace({ name: 'accounting-internal-document-edit', params: { id } })
+    if (post && id > 0 && !isEdit.value) {
+      workEditor.markSaved()
+      await router.replace({ name: 'accounting-internal-document-edit', params: { id } })
+    }
   } finally {
     saving.value = false
   }

@@ -57,4 +57,36 @@ describe('window frame shell bridges', () => {
       post.mockRestore()
     }
   })
+
+  it('zjistí neuložené změny okna zprávou, nepřihlášené okno je čisté a mlčící okno rozepsané', async () => {
+    const src = vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => undefined)
+    const root = document.createElement('div')
+    document.body.append(root)
+    const surface = createFrameSurface({ id: 'window-unsaved', supplierId: 11, to: '/invoices/new', root,
+      appearance: () => ({ active: true, theme: 'light', locale: 'cs', globalShortcuts: [] }),
+      route: vi.fn(), navigate: vi.fn(), activate: vi.fn(), keyboard: vi.fn(), globalNavigate: vi.fn(),
+      error: vi.fn(), accessRevoked: vi.fn(), switchCompany: vi.fn() })
+    const post = vi.spyOn(surface.iframe.contentWindow!, 'postMessage').mockImplementation(() => undefined)
+    const message = (type: string, extra = {}) => window.dispatchEvent(new MessageEvent('message', {
+      origin: window.location.origin, source: surface.iframe.contentWindow, data: { type, id: 'window-unsaved', ...extra } }))
+    try {
+      await expect(surface.unsaved()).resolves.toBe(false)
+      message('myucto-window-ready')
+      const answered = surface.unsaved()
+      const query = post.mock.calls.map(call => call[0] as Record<string, unknown>).find(data => data.type === 'myucto-window-unsaved-query')
+      expect(query).toBeTruthy()
+      message('myucto-window-unsaved', { request: query!.request, dirty: true })
+      await expect(answered).resolves.toBe(true)
+      const clean = surface.unsaved()
+      const second = post.mock.calls.map(call => call[0] as Record<string, unknown>).filter(data => data.type === 'myucto-window-unsaved-query').at(-1)
+      message('myucto-window-unsaved', { request: second!.request, dirty: false })
+      await expect(clean).resolves.toBe(false)
+      await expect(surface.unsaved(5)).resolves.toBe(true)
+    } finally {
+      surface.destroy()
+      root.remove()
+      src.mockRestore()
+      post.mockRestore()
+    }
+  })
 })

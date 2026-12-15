@@ -1953,6 +1953,7 @@
     "record_in_other_company": "Konkrétní záznam z jiné firmy v aktuální firmě neexistuje, otevřel se nejbližší seznam."
   },
   "workspace": {
+    "window_limit_unsaved": "Je otevřeno příliš mnoho oken a skrytá okna mají neuložené změny. Uložte je nebo některé okno zavřete.",
     "layout_label": "Rozložení pracovního prostoru",
     "layout_1": "Jeden panel",
     "layout_2": "Dva panely",
@@ -28206,6 +28207,15 @@
     }
   },
   "common": {
+    "unsaved": {
+      "title": "Neuložené změny",
+      "message": "Formulář má neuložené změny. Chcete je zahodit a pokračovat?",
+      "close_message": "Okno {title} má neuložené změny. Zavřením se ztratí.",
+      "close_many_message": "Některá zavíraná okna mají neuložené změny ({titles}). Zavřením se ztratí.",
+      "reload_message": "Okno {title} má neuložené změny. Opětovným načtením se ztratí.",
+      "discard": "Zahodit změny",
+      "keep": "Pokračovat v úpravách"
+    },
     "rate_limited": "Příliš mnoho požadavků, zkuste to za chvíli.",
     "renumber_by_date": "Přečíslovat podle data",
     "window_data_changed": "Data se mezitím změnila.",

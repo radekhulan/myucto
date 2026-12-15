@@ -1953,6 +1953,7 @@
     "record_in_other_company": "The specific record from another company does not exist in the current company, the nearest list was opened."
   },
   "workspace": {
+    "window_limit_unsaved": "Too many windows are open and the hidden ones have unsaved changes. Save them or close a window first.",
     "layout_label": "Workspace layout",
     "layout_1": "One panel",
     "layout_2": "Two panels",
@@ -28206,6 +28207,15 @@
     }
   },
   "common": {
+    "unsaved": {
+      "title": "Unsaved changes",
+      "message": "The form has unsaved changes. Do you want to discard them and continue?",
+      "close_message": "Window {title} has unsaved changes. They will be lost when it is closed.",
+      "close_many_message": "Some of the windows being closed have unsaved changes ({titles}). They will be lost.",
+      "reload_message": "Window {title} has unsaved changes. They will be lost when it is reloaded.",
+      "discard": "Discard changes",
+      "keep": "Keep editing"
+    },
     "rate_limited": "Too many requests, please try again in a moment.",
     "renumber_by_date": "Renumber by date",
     "window_data_changed": "The data has changed in the meantime.",

@@ -94,6 +94,7 @@ const windows = createWindowManager({
     return result === true
   },
   onError: () => toast.error(t('workspace.load_error')),
+  onWindowLimit: () => toast.warning(t('workspace.window_limit_unsaved')),
   onMutation: (supplierId, path) => emit('dataMutation', supplierId, path),
 })
 function sourcePaneForClick(event: MouseEvent): PaneId {

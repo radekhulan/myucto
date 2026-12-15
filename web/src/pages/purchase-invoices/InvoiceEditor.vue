@@ -1904,12 +1904,14 @@ async function onPdfDropped(file: File) {
       // Faktura patřila jiné firmě uživatele a vznikla v ní: přepni do ní a otevři ji.
       if (imported.target_supplier_id) {
         toast.success(t('purchase_invoice.extraction.isdoc_other_company', { company: imported.target_supplier_name ?? '' }))
+        workEditor.allowLeave()
         await supplierSwitch.switchTo(imported.target_supplier_id, `/purchase-invoices/${imported.purchase_invoice_id}/edit`)
         return
       }
       toast.success(t(imported.duplicate
         ? 'purchase_invoice.extraction.isdoc_duplicate'
         : 'purchase_invoice.extraction.isdoc_found'))
+      workEditor.markSaved()
       await router.replace(`/purchase-invoices/${imported.purchase_invoice_id}/edit`)
       // /new i /:id/edit používají tutéž komponentu, takže Vue ji při navigaci
       // nere-mountuje a onMounted() se znovu nespustí. Importovaný draft proto
@@ -1961,6 +1963,7 @@ async function handoffPendingDocument() {
     toast.success(t(result.duplicates > 0 && result.created === 0
       ? 'purchase_submissions.editor_handoff_duplicate'
       : 'purchase_submissions.editor_handoff_success'))
+    workEditor.allowLeave()
     await router.push('/portal/purchase-invoice-submissions')
   } catch (e) {
     toast.error(apiErrorMessage(e))
