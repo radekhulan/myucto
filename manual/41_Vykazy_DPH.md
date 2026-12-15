@@ -69,7 +69,7 @@ Lhůta: zpravidla 25. den po skončení měsíce, u čtvrtletního plátce po sk
 
 ## 41.4 Krok za krokem: kontrolní hlášení (DPHKH1)
 
-Lhůta: stejná jako u přiznání. Identifikovaná osoba kontrolní hlášení nepodává.
+Lhůta: stejná jako u přiznání. Identifikovaná osoba kontrolní hlášení nepodává: položka **Kontrolní hlášení** se jí v menu nenabízí, hromadný měsíční export ho za období bez plátcovství nevytváří a křížová kontrola přiznání se srovnáním s hlášením ho přeskakuje.
 
 1. Otevřete `Daně → Kontrolní hlášení`.
 2. Zvolte období. Právnická osoba má jen měsíc a rok. Fyzická osoba může přepínačem **Měsíčně / Kvartálně** zvolit čtvrtletí.
