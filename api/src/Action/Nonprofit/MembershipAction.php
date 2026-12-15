@@ -31,6 +31,7 @@ use MyInvoice\Service\Nonprofit\Membership\MembershipException;
 use MyInvoice\Service\Nonprofit\Membership\MembershipChargeRequest;
 use MyInvoice\Service\Nonprofit\Membership\MembershipMemberService;
 use MyInvoice\Service\Nonprofit\Membership\MembershipReconciliationService;
+use MyInvoice\Service\Nonprofit\Membership\MembershipReminderService;
 use MyInvoice\Service\Nonprofit\Membership\MembershipImportService;
 use MyInvoice\Service\Nonprofit\Membership\MembershipListExporter;
 use MyInvoice\Service\Accounting\Codebooks\CodebookImportException;
@@ -339,8 +340,9 @@ final class MembershipAction
             // Detail je samostatná stránka (i v novém panelu), jméno kontaktu proto nese sám, jako řádek seznamu.
             // Vymazaný člen jméno nenese, stejně jako jeho řádek v seznamu.
             $erased = MembershipErasureService::isErasedMember($member);
-            $contact = $erased ? ['company_name' => null, 'first_name' => null, 'last_name' => null] : $this->members->contactName($supplier, $member['client_id']);
-            $detail = ['member' => $member + $contact, 'history' => $history, 'erased' => $erased];
+            $contact = $erased ? ['company_name' => null, 'first_name' => null, 'last_name' => null, 'main_email' => null, 'phone' => null] : $this->members->contactName($supplier, $member['client_id']);
+            $detail = ['member' => $member + $contact + ['last_reminder_at' => MembershipReminderService::lastReminders($this->db, $supplier, [$member['id']])[$member['id']] ?? null],
+                'history' => $history, 'erased' => $erased];
             // Dostupnost oprav čte předpisy, důkazy operací a dávky člena; počítá se jen pro toho, kdo smí opravovat.
             if (RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE)) {
                 $detail['corrections'] = $this->corrections->availability($supplier, $member, $history);

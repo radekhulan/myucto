@@ -53,7 +53,8 @@ final class UpdateClientAction
         // Validuje se karta po sloučení s uloženými hodnotami — chybějící klíč = beze změny (#113).
         $merged = $this->repo->mergeWithStored($existing, $body);
         $merged['is_vendor'] = array_key_exists('is_vendor', $body) ? $body['is_vendor'] : $existing['is_vendor'];
-        $errors = Validation::client($merged);
+        // Kontakt člena spolku (import seznamu členů zakládá jen jméno a IČO) jde uložit bez adresy.
+        $errors = Validation::client($merged, $this->repo->isNonprofitMember($id, (int) $existing['supplier_id']));
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
         }

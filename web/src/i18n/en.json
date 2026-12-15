@@ -33553,6 +33553,7 @@
       "work_report_link": "Work report tracking link",
       "work_report_access_code": "Verification code for work report preview",
       "document_request_reminder": "Missing document reminder",
+      "membership_reminder": "Membership fee reminder (association)",
       "purchase_invoice_approval": "Received document approval (cost centre manager)",
       "user_invite": "New user invitation",
       "user_sso_invite": "Invitation to sign in with your organisation account",

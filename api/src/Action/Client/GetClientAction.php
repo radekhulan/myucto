@@ -45,6 +45,8 @@ final class GetClientAction
         $client['projects_count'] = $this->repo->projectsCountForClient($id);
         $client['email_contacts'] = $this->emailContacts->listForClient($id, $sid);
         $client['bank_accounts'] = $this->bankAccounts->listForClient($id, $sid);
+        // Formulář karty u člena spolku nevyžaduje adresu (stejné pravidlo jako UpdateClientAction).
+        $client['is_nonprofit_member'] = $this->repo->isNonprofitMember($id, $sid);
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare('SELECT COUNT(*) FROM invoices WHERE client_id = ?');
         $stmt->execute([$id]);

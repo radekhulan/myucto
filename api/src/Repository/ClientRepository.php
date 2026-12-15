@@ -375,6 +375,17 @@ final class ClientRepository
     }
 
     /**
+     * Kontakt je členem spolku (nonprofit_members) v této firmě: karta pak nepotřebuje adresu
+     * ({@see \MyInvoice\Service\Validation::client()}). Jeden dotaz přes uq_nm_client.
+     */
+    public function isNonprofitMember(int $clientId, int $supplierId): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM nonprofit_members WHERE supplier_id = ? AND client_id = ? LIMIT 1');
+        $stmt->execute([$supplierId, $clientId]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
      * FR 2 (vendor bugreport 2026-08-06) — non-blocking guard při zakládání/editaci
      * karty: existuje už v tomtéž tenantovi karta se stejným IČO/DIČ po normalizaci
      * (bez mezer, bez úvodní nuly)? `$excludeClientId` vyřadí editovanou kartu samotnou.

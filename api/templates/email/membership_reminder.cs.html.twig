@@ -1,0 +1,74 @@
+{% extends '_layout.html.twig' %}
+
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#15131D;">
+  Upomínka — neuhrazený členský příspěvek
+</h1>
+
+<p style="margin:0 0 12px;">Dobrý den,</p>
+
+<p style="margin:0 0 16px;">
+  dovolujeme si Vás upozornit, že evidujeme neuhrazený členský příspěvek{% if member_number %} (členské číslo <strong>{{ member_number }}</strong>){% endif %},
+  který je <strong style="color:#C2410C;">{{ days_overdue }} {% if days_overdue == 1 %}den{% elseif days_overdue < 5 %}dny{% else %}dní{% endif %} po splatnosti</strong>.
+</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#FEF3E7;border:1px solid #FBC78A;border-radius:8px;margin:16px 0;">
+  <tr>
+    <td style="padding:16px 20px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:14px;color:#403B52;">
+        <tr>
+          <td style="padding:4px 0;color:#7A748C;">Příspěvek</td>
+          <td style="padding:4px 0;color:#7A748C;">Splatnost</td>
+          <td style="padding:4px 0;color:#7A748C;">VS</td>
+          <td style="padding:4px 0;color:#7A748C;text-align:right;">Zbývá uhradit</td>
+        </tr>
+        {% for claim in claims %}
+        <tr>
+          <td style="padding:4px 0;">{{ claim.title }} ({{ claim.period_from|date('j.n.Y') }} – {{ claim.period_to|date('j.n.Y') }})</td>
+          <td style="padding:4px 0;font-weight:600;color:#C2410C;">{{ claim.due_date|date('j.n.Y') }}</td>
+          <td style="padding:4px 0;font-family:monospace;">{{ claim.variable_symbol|default('—') }}</td>
+          <td style="padding:4px 0;text-align:right;font-family:monospace;">{{ claim.open_amount|number_format(2, ',', ' ') }} Kč</td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <td colspan="3" style="padding:8px 0 0;color:#7A748C;border-top:1px solid #FBC78A;">Celkem k úhradě</td>
+          <td style="padding:8px 0 0;border-top:1px solid #FBC78A;text-align:right;font-size:18px;font-weight:700;color:{{ accent }};font-family:monospace;">
+            {{ amount_to_pay|number_format(2, ',', ' ') }} Kč
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+
+{% if bank_account or iban %}
+<p style="margin:0 0 8px;font-size:14px;color:#403B52;">
+  Platbu prosím pošlete na účet {% if bank_account %}<strong style="font-family:monospace;">{{ bank_account }}</strong>{% endif %}{% if bank_account and iban %} (IBAN {{ iban }}){% elseif iban %}<strong style="font-family:monospace;">{{ iban }}</strong>{% endif %}{% if payment_varsymbol %} s variabilním symbolem <strong style="font-family:monospace;">{{ payment_varsymbol }}</strong>{% else %} s variabilním symbolem uvedeným u příspěvku{% endif %}.
+</p>
+{% endif %}
+
+{% if qr_data_uri %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:24px 0 8px;">
+  <tr>
+    <td align="center">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
+        <tr>
+          <td style="text-align:center;padding:12px;background:#fff;border:1px solid #E7E3EE;border-radius:8px;">
+            <img src="{{ qr_data_uri }}" alt="QR platba" width="180" height="180" style="display:block;margin:0 auto;">
+            <div style="font-size:11px;color:#7A748C;letter-spacing:1px;margin-top:6px;text-transform:uppercase;">QR pro platbu</div>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+{% endif %}
+
+<p style="margin:16px 0 8px;font-size:14px;color:#5A5470;">
+  Pokud byla platba odeslána v posledních dnech, považujte prosím tuto upomínku za bezpředmětnou.
+</p>
+
+<p style="margin:24px 0 0;font-size:13px;color:#7A748C;">
+  Děkujeme za vyřízení.
+</p>
+{% endblock %}

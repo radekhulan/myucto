@@ -47,6 +47,21 @@ final class MembershipListColumns
         ];
     }
 
+    /**
+     * Nepovinné kontaktní sloupce, které čte jen import (export kontakty nenese). Nový kontakt je dostane,
+     * existujícímu se doplní jen prázdné pole; vyplněný e-mail ani telefon import nepřepíše.
+     * @return array<string,array{header:string, aliases:list<string>, required:string, note:string}>
+     */
+    public static function contactColumns(): array
+    {
+        return [
+            'email' => ['header' => 'E-mail', 'aliases' => ['email', 'mail', 'e mail'], 'required' => 'ne',
+                'note' => 'Hlavní e-mail kontaktu (upomínky). Existujícímu kontaktu se doplní jen tehdy, když e-mail nemá.'],
+            'phone' => ['header' => 'Telefon', 'aliases' => ['phone', 'tel', 'telefonni cislo', 'mobil'], 'required' => 'ne',
+                'note' => 'Telefon kontaktu, nejvýše 40 znaků. Existujícímu kontaktu se doplní jen tehdy, když telefon nemá.'],
+        ];
+    }
+
     /** @return list<string> */
     public static function headers(): array
     {

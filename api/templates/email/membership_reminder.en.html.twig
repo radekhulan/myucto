@@ -1,0 +1,74 @@
+{% extends '_layout.html.twig' %}
+
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#15131D;">
+  Reminder — unpaid membership fee
+</h1>
+
+<p style="margin:0 0 12px;">Hello,</p>
+
+<p style="margin:0 0 16px;">
+  this is a friendly reminder that your membership fee{% if member_number %} (member number <strong>{{ member_number }}</strong>){% endif %}
+  is <strong style="color:#C2410C;">{{ days_overdue }} day{% if days_overdue != 1 %}s{% endif %} overdue</strong> and has not been paid yet.
+</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#FEF3E7;border:1px solid #FBC78A;border-radius:8px;margin:16px 0;">
+  <tr>
+    <td style="padding:16px 20px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:14px;color:#403B52;">
+        <tr>
+          <td style="padding:4px 0;color:#7A748C;">Fee</td>
+          <td style="padding:4px 0;color:#7A748C;">Due date</td>
+          <td style="padding:4px 0;color:#7A748C;">Variable symbol</td>
+          <td style="padding:4px 0;color:#7A748C;text-align:right;">Amount due</td>
+        </tr>
+        {% for claim in claims %}
+        <tr>
+          <td style="padding:4px 0;">{{ claim.title }} ({{ claim.period_from|date('j.n.Y') }} – {{ claim.period_to|date('j.n.Y') }})</td>
+          <td style="padding:4px 0;font-weight:600;color:#C2410C;">{{ claim.due_date|date('j.n.Y') }}</td>
+          <td style="padding:4px 0;font-family:monospace;">{{ claim.variable_symbol|default('—') }}</td>
+          <td style="padding:4px 0;text-align:right;font-family:monospace;">{{ claim.open_amount|number_format(2, '.', ',') }} CZK</td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <td colspan="3" style="padding:8px 0 0;color:#7A748C;border-top:1px solid #FBC78A;">Total due</td>
+          <td style="padding:8px 0 0;border-top:1px solid #FBC78A;text-align:right;font-size:18px;font-weight:700;color:{{ accent }};font-family:monospace;">
+            {{ amount_to_pay|number_format(2, '.', ',') }} CZK
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+
+{% if bank_account or iban %}
+<p style="margin:0 0 8px;font-size:14px;color:#403B52;">
+  Please send the payment to account {% if bank_account %}<strong style="font-family:monospace;">{{ bank_account }}</strong>{% endif %}{% if bank_account and iban %} (IBAN {{ iban }}){% elseif iban %}<strong style="font-family:monospace;">{{ iban }}</strong>{% endif %}{% if payment_varsymbol %} with variable symbol <strong style="font-family:monospace;">{{ payment_varsymbol }}</strong>{% else %} with the variable symbol shown for each fee{% endif %}.
+</p>
+{% endif %}
+
+{% if qr_data_uri %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:24px 0 8px;">
+  <tr>
+    <td align="center">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
+        <tr>
+          <td style="text-align:center;padding:12px;background:#fff;border:1px solid #E7E3EE;border-radius:8px;">
+            <img src="{{ qr_data_uri }}" alt="QR payment" width="180" height="180" style="display:block;margin:0 auto;">
+            <div style="font-size:11px;color:#7A748C;letter-spacing:1px;margin-top:6px;text-transform:uppercase;">QR payment</div>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+{% endif %}
+
+<p style="margin:16px 0 8px;font-size:14px;color:#5A5470;">
+  If you have sent the payment in the last few days, please disregard this reminder.
+</p>
+
+<p style="margin:24px 0 0;font-size:13px;color:#7A748C;">
+  Thank you.
+</p>
+{% endblock %}

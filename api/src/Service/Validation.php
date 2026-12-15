@@ -15,9 +15,11 @@ use MyInvoice\Service\Mail\ClientIsdocPreference;
 final class Validation
 {
     /**
+     * @param bool $addressOptional kontakt člena spolku (nonprofit_members): adresa ani e-mail nejsou
+     *                              povinné, stačí jméno. Fakturaci adresu dál hlídá vystavení dokladu.
      * @return array<string, string[]>
      */
-    public static function client(array $data): array
+    public static function client(array $data, bool $addressOptional = false): array
     {
         $err = [];
 
@@ -28,7 +30,7 @@ final class Validation
         // doklady (§ 30 ZDPH), hlídá to InvoiceIssueTaxGate::simplifiedOnlyClientRejection().
         // Místo adresy musí mít kontakt, kam doklad poslat.
         $simplifiedOnly = !empty($data['simplified_only']) && filter_var($data['simplified_only'], FILTER_VALIDATE_BOOLEAN);
-        if (!$simplifiedOnly) {
+        if (!$simplifiedOnly && !$addressOptional) {
             if (empty($data['street']) || trim((string) $data['street']) === '') {
                 $err['street'][] = 'Ulice je povinná';
             }
@@ -38,7 +40,7 @@ final class Validation
             if (empty($data['zip']) || trim((string) $data['zip']) === '') {
                 $err['zip'][] = 'PSČ je povinné';
             }
-        } else {
+        } elseif ($simplifiedOnly) {
             if (trim((string) ($data['main_email'] ?? '')) === '' && trim((string) ($data['phone'] ?? '')) === '') {
                 $err['main_email'][] = 'Drobný zákazník musí mít e-mail nebo telefon';
             }

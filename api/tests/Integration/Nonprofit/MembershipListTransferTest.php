@@ -78,7 +78,7 @@ final class MembershipListTransferTest extends MembershipBatchReviewFixture
             $file = (new MembershipListExporter($this->db, '2026-06-01'))->export($this->supplier, MembershipListFilter::parse(['year' => '2026']), $format);
             self::assertSame('clenove-2026-06-01.' . $format, $file['filename']);
             $report = $this->import->run($this->supplier, $this->actor, $file['bytes'], $file['filename'], true);
-            self::assertSame(['new_revision' => 0, 'new_member' => 0, 'unchanged' => 3, 'error' => 0], $report['counts'], $format);
+            self::assertSame(['new_revision' => 0, 'new_member' => 0, 'contact_update' => 0, 'unchanged' => 3, 'error' => 0], $report['counts'], $format);
             self::assertSame(['no_change', 'no_change', 'no_change'], array_column($report['rows'], 'reason'));
             self::assertContains('=042', array_column($report['rows'], 'member_number'), $format);
         }
@@ -159,7 +159,7 @@ final class MembershipListTransferTest extends MembershipBatchReviewFixture
         self::assertSame('existing', $rows['NEW-IC']['contact'], 'IČO z buňky čísla bez úvodních nul se doplní na 8 míst.');
         self::assertSame(['date' => '2026-01-01'], $rows['SYN-PRE-EARLY']['params']);
         self::assertFalse($report['ok']);
-        self::assertSame(['new_revision' => 1, 'new_member' => 3, 'unchanged' => 2, 'error' => 16], $report['counts']);
+        self::assertSame(['new_revision' => 1, 'new_member' => 3, 'contact_update' => 0, 'unchanged' => 2, 'error' => 16], $report['counts']);
     }
 
     public function testConfirmWritesRowsAndRepeatedImportByAnotherUserChangesNothing(): void
@@ -198,7 +198,7 @@ final class MembershipListTransferTest extends MembershipBatchReviewFixture
         // Totéž znovu jiným uživatelem: vše beze změny, nic se nezdvojí a nepíše.
         $other = $this->otherActor();
         $again = $this->import->run($this->supplier, $other, $csv, 'clenove.csv', true, canCreateContacts: true);
-        self::assertSame(['new_revision' => 0, 'new_member' => 0, 'unchanged' => 3, 'error' => 0], $again['counts']);
+        self::assertSame(['new_revision' => 0, 'new_member' => 0, 'contact_update' => 0, 'unchanged' => 3, 'error' => 0], $again['counts']);
         $repeat = $this->import->run($this->supplier, $other, $csv, 'clenove.csv', false, $again['preview_hash'], canCreateContacts: true);
         self::assertSame(0, $repeat['written']);
         self::assertCount(count($history), $this->repository->history($this->supplier, $existing));
@@ -407,7 +407,7 @@ final class MembershipListTransferTest extends MembershipBatchReviewFixture
         }
         $q = $this->pdo->prepare('SELECT payload FROM activity_log WHERE supplier_id=? AND action=?');
         $q->execute([$this->supplier, MembershipImportService::AUDIT_IMPORT]);
-        self::assertSame(['new_members' => 0, 'new_revisions' => 1, 'failed' => 0], json_decode((string) $q->fetchColumn(), true));
+        self::assertSame(['new_members' => 0, 'new_revisions' => 1, 'contact_updates' => 0, 'failed' => 0], json_decode((string) $q->fetchColumn(), true));
     }
 
     public function testTooManyRowsHasOwnCodeAndCsvCountIsWholeNumber(): void
@@ -723,6 +723,61 @@ final class MembershipListTransferTest extends MembershipBatchReviewFixture
         $q = $this->pdo->prepare('SELECT c.company_name FROM clients c JOIN nonprofit_members m ON m.client_id=c.id AND m.supplier_id=c.supplier_id WHERE m.supplier_id=? AND m.member_number=?');
         $q->execute([$this->supplier, 'NL-NEW']);
         self::assertSame('Synthetic Newline Person', $q->fetchColumn());
+    }
+
+    public function testEmailAndPhoneColumnsFillOnlyEmptyContactFieldsAndNewContact(): void
+    {
+        $kept = $this->member('MAIL-KEPT');
+        $empty = $this->member('MAIL-EMPTY');
+        $erased = $this->member('MAIL-REV');
+        $emptyClient = $this->repository->member($this->supplier, $empty)['client_id'];
+        $this->pdo->prepare("UPDATE clients SET main_email=NULL,phone='' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $emptyClient]);
+        $revClient = $this->repository->member($this->supplier, $erased)['client_id'];
+        $this->pdo->prepare('UPDATE clients SET main_email=NULL WHERE supplier_id=? AND id=?')->execute([$this->supplier, $revClient]);
+        $linked = $this->client('mail-link', 'Synthetic Link Contact', null);
+        $this->pdo->prepare('UPDATE clients SET phone=NULL WHERE supplier_id=? AND id=?')->execute([$this->supplier, $linked]);
+        $csv = self::HEADER . ";E-mail;Telefon\n" . implode("\n", [
+            'SYN-MAIL-KEPT;;;;;;;;other@example.test;',
+            'SYN-MAIL-EMPTY;;;;;;;;filled@example.test;+420 000 000 001',
+            'SYN-MAIL-REV;;;;ended;2026-06-30;Synthetic decision;;rev@example.test;',
+            'MAIL-NEW;;;Synthetic Mail Person;active;2026-02-01;Synthetic application;;new@example.test;000 000 002',
+            'MAIL-LINK;' . $linked . ';;;active;2026-02-01;Synthetic application;;mail-link@example.test;000 000 003',
+            'MAIL-BAD;;;Synthetic Bad Mail;active;2026-02-01;Synthetic application;;not-an-email;',
+            'MAIL-LONGPHONE;;;Synthetic Long Phone;active;2026-02-01;Synthetic application;;;' . str_repeat('1', 41),
+        ]) . "\n";
+        $preview = $this->import->run($this->supplier, $this->actor, $csv, 'clenove.csv', true, canCreateContacts: true);
+        $rows = array_column($preview['rows'], null, 'member_number');
+        self::assertSame(['unchanged', ['main_email']], [$rows['SYN-MAIL-KEPT']['status'], $rows['SYN-MAIL-KEPT']['contact_kept']], 'Vyplněný e-mail se nepřepíše.');
+        self::assertArrayNotHasKey('contact_fill', $rows['SYN-MAIL-KEPT']);
+        self::assertSame(['contact_update', ['main_email', 'phone']], [$rows['SYN-MAIL-EMPTY']['status'], $rows['SYN-MAIL-EMPTY']['contact_fill']]);
+        self::assertSame(['new_revision', ['main_email']], [$rows['SYN-MAIL-REV']['status'], $rows['SYN-MAIL-REV']['contact_fill']]);
+        self::assertSame(['new_member', 'create', ['main_email', 'phone']], [$rows['MAIL-NEW']['status'], $rows['MAIL-NEW']['contact'], $rows['MAIL-NEW']['contact_fill']]);
+        // Kontakt odkazem: stejný e-mail není konflikt, prázdný telefon se doplní.
+        self::assertSame(['new_member', ['phone']], [$rows['MAIL-LINK']['status'], $rows['MAIL-LINK']['contact_fill']]);
+        self::assertArrayNotHasKey('contact_kept', $rows['MAIL-LINK']);
+        self::assertSame(['error', 'email_invalid'], [$rows['MAIL-BAD']['status'], $rows['MAIL-BAD']['reason']]);
+        self::assertSame(['error', 'phone_too_long'], [$rows['MAIL-LONGPHONE']['status'], $rows['MAIL-LONGPHONE']['reason']]);
+        self::assertSame(1, $preview['counts']['contact_update']);
+
+        $valid = self::HEADER . ";E-mail;Telefon\n" . implode("\n", array_slice(explode("\n", trim($csv)), 1, 5)) . "\n";
+        $preview = $this->import->run($this->supplier, $this->actor, $valid, 'clenove.csv', true, canCreateContacts: true);
+        $result = $this->import->run($this->supplier, $this->actor, $valid, 'clenove.csv', false, $preview['preview_hash'], canCreateContacts: true);
+        self::assertSame([4, 0], [$result['written'], $result['failed_writes']]);
+        $contact = fn (int $client): array => (function () use ($client): array {
+            $q = $this->pdo->prepare('SELECT main_email,phone FROM clients WHERE supplier_id=? AND id=?');
+            $q->execute([$this->supplier, $client]);
+            return $q->fetch(\PDO::FETCH_ASSOC);
+        })();
+        self::assertSame('mail-kept@example.test', $contact($this->repository->member($this->supplier, $kept)['client_id'])['main_email']);
+        self::assertSame(['main_email' => 'filled@example.test', 'phone' => '+420 000 000 001'], $contact($emptyClient));
+        self::assertSame('rev@example.test', $contact($revClient)['main_email']);
+        self::assertSame(['main_email' => 'new@example.test', 'phone' => '000 000 002'], $contact($this->memberByNumber('MAIL-NEW')['client_id']));
+        self::assertSame(['main_email' => 'mail-link@example.test', 'phone' => '000 000 003'], $contact($linked));
+        self::assertSame(3, $this->auditCount('client.updated'), 'Doplnění kontaktu se audituje u každého doplněného kontaktu.');
+
+        // Opakování: kontakty už vyplněné, nic k doplnění.
+        $again = $this->import->run($this->supplier, $this->actor, $valid, 'clenove.csv', true, canCreateContacts: true);
+        self::assertSame(['new_revision' => 0, 'new_member' => 0, 'contact_update' => 0, 'unchanged' => 5, 'error' => 0], $again['counts']);
     }
 
     /** @return array<string,array<string,mixed>> členské číslo => sloupec => hodnota */
