@@ -174,7 +174,7 @@ a záložku **Podpisové profily**.
    **Nahrát certifikát**. Certifikát musí být chráněný heslem, které se ukládá šifrovaně.
 3. V části **Konfigurace podpisů** vyberte pro PDF výstup profil, zapněte **Podepisovat** a nastavte **Při chybě**.
    Změny uložte a pak spusťte test PDF. PDF výstup může mít také důvod podpisu a TSA časového razítka.
-4. Pro e-mail otevřete záložku **E-mailové profily** a u příslušného firemního profilu vyberte **Podpisový profil**.
+4. Pro e-mail otevřete záložku **Odesílací profily** a u příslušného firemního profilu vyberte **Podpisový profil**.
    Ověřte, že certifikát obsahuje adresu odpovídající odesílateli; test S/MIME proveďte testovacím e-mailem z profilu.
 
 Klientský portál nabízí pouze firemní profily s nativním backendem a politikou šifrovaně uloženého hesla. Použít lze

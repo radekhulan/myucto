@@ -277,7 +277,7 @@ zkoušku.
 | Doklad je ve stavu **chyba**, protože nemá položky | Doklad bez jediné položky se nezakládá | Doplňte položky ve zdrojovém systému a importujte znovu |
 | Dobropis má poznámku **VS nahrazen** | Dobropis měl stejný VS jako faktura, nelze mít dva pod jedním symbolem | Dobropis hledejte pod odvozeným symbolem (viz [§ 21.9.6](#2196-dobropis-se-stejnym-variabilnim-symbolem-jako-faktura)) |
 | Import zahraničních dokladů se vůbec nerozběhne, hláška žádá spustit migrace | Chybí číselník sazeb států OSS | Správce spustí `php api/bin/migrate.php` a import zopakujete |
-| Doklad se zahraniční sazbou se odmítl | Sazba v zemi dodavatele k datu plnění není v číselníku, nebo je u sazby špatná země | Opravte zemi v `Nastavení → Číselníky → DPH sazby` a import zopakujte (viz [§ 21.9.7.2](#21972-jak-se-import-rozhoduje)) |
+| Doklad se zahraniční sazbou se odmítl | Sazba v zemi dodavatele k datu plnění není v číselníku, nebo je u sazby špatná země | Opravte zemi v `Systém → Sazby a číselníky → Sazby DPH` a import zopakujte (viz [§ 21.9.7.2](#21972-jak-se-import-rozhoduje)) |
 | "PDF neobsahuje ISDOC přílohu" | Běžné PDF nemá strukturovaná data | Stáhněte ISDOC samostatně ve zdrojovém systému, použijte `Nákup → AI import`, nebo doklad zadejte ručně |
 | Šifrované PDF se nenačte | Extraktor šifrovaná PDF neumí | Otevřete PDF v Adobe Readeru, uložte bez šifrování a nahrajte znovu |
 | iDoklad nebo Fakturoid vrací "Neplatné credentials" nebo 401 | Mezera při vkládání Client Secret nebo tokenu | Vložte údaje znovu bez okolních mezer a zkuste **Uložit a otestovat** |
@@ -430,7 +430,7 @@ proklikávat ručně.
    zahraničních dokladů **vůbec nerozběhne**: raději neudělá nic, než aby
    doklady zařadil naslepo.
 2. **Zkontrolujte zemi u zahraničních sazeb** v
-   `Nastavení → Číselníky → DPH sazby`. Formulář zemi předvyplňuje na `CZ`, takže
+   `Systém → Sazby a číselníky → Sazby DPH`. Formulář zemi předvyplňuje na `CZ`, takže
    sazba `PL-23` bývá založená se zemí `CZ`. Import ji v takovém stavu nepřijme.
 3. **Zapněte OSS** na kartě `Nastavení → Daně a účetnictví → Režim OSS (One Stop
    Shop)` a vyplňte platnost registrace. Doklady s datem plnění před začátkem

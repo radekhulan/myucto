@@ -1816,7 +1816,7 @@ final class InvoiceImporter
         }
         $rate = (float) ($e->context['rate'] ?? 0);
         $ctx->protocol->difference($step, 'unknown_vat_rate', sprintf(
-            'Doklad %s (%d): sazba DPH %s %% není v číselníku sazeb firmy, nepřevzat. Založte ji v Nastavení → Číselníky → DPH sazby a převod zopakujte.',
+            'Doklad %s (%d): sazba DPH %s %% není v číselníku sazeb firmy, nepřevzat. Založte ji v Systém → Sazby a číselníky → Sazby DPH a převod zopakujte.',
             $docNo, $year, rtrim(rtrim(number_format($rate, 2, ',', ''), '0'), ','),
         ), ['document_no' => $docNo, 'year' => $year, 'rate' => $rate]);
     }

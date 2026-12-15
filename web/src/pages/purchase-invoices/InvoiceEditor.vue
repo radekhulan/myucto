@@ -854,7 +854,7 @@ async function addCurrency() {
     // bankovní účet, nepoužívá se pro vystavované faktury. Proto is_active=false
     // (skryje ji z dropdownů u vystavených). V editoru přijatých ji ukážeme s badgem.
     // Pokud user chce měnu aktivovat pro vystavené (mám v ní reálný bankovní účet),
-    // přejde do Nastavení → Měny a vyplní bankovní detaily + označí is_active=true.
+    // přejde do Peníze → Bankovní účty (Měny + bankovní účty) a vyplní bankovní detaily + označí is_active=true.
     await settingsApi.createCurrency({
       code,
       label: `${code} — jen pro nákup`,
