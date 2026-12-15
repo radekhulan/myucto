@@ -34,11 +34,12 @@ final class DimensionRuleService
 
     /**
      * Automatické zápisy modulů bez vlastního dokladu (poplatek GoPay, uzavření platby kartou
-     * bez dokladu, cestovní náhrada vypořádaná pokladnou). Výchozí hodnoty pravidel dostávají
-     * stejně jako doklady, jinak by u 504 skončily na povinné činnosti nákladů a výnosů.
-     * Vynucení vlastních pravidel ({@see check()}) se na ně nevztahuje.
+     * bez dokladu, cestovní náhrada vypořádaná pokladnou, mzdový předpis a zákonné pojištění
+     * odpovědnosti zaměstnavatele). Výchozí hodnoty pravidel dostávají stejně jako doklady,
+     * jinak by u 504 skončily na povinné činnosti nákladů a výnosů. U mezd má přednost
+     * dimenze z mzdové karty a implikace, pravidlo doplní jen chybějící typ. Vynucení vlastních pravidel ({@see check()}) se na ně nevztahuje.
      */
-    public const DEFAULT_SOURCES = ['gopay', 'card_writeoff', 'payroll_travel'];
+    public const DEFAULT_SOURCES = ['gopay', 'card_writeoff', 'payroll_travel', 'payroll', 'payroll_accident_insurance'];
 
     /** Třída, se kterou se maska pravidla porovnává u příjmu daňové evidence. */
     public const CASH_INCOME_CODE = '6';
