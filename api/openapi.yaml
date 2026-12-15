@@ -5299,9 +5299,14 @@ paths:
         bez úvodní nuly u IČO) — typicky vzniklé před zavedením kontroly duplicit
         při zakládání karty (mezera v DIČ, chybějící úvodní nula v IČO).
         Zakládání nové karty samo o sobě takové duplicitě předchází; tento report
-        pokrývá karty založené dřív.
+        pokrývá karty založené dřív. Karty sloučené do jiné karty duplicitou nejsou.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
+        - in: query
+          name: include_archived
+          required: false
+          description: "`1` = zahrnout i archivované karty (aby šla sloučit i archivovaná duplicita)."
+          schema: { type: string, enum: ['0', '1'] }
       responses:
         '200':
           description: OK
@@ -5331,6 +5336,7 @@ paths:
                               company_name: { type: string }
                               ic: { type: string, nullable: true }
                               dic: { type: string, nullable: true }
+                              archived: { type: boolean, description: Karta je archivovaná }
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -5493,6 +5499,105 @@ paths:
                   skipped: { type: integer }
         '400':
           description: Chybí `old_dic`, nebo karta DIČ nemá
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/clients/{id}/merge-preview:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        description: Cílová karta, která po sloučení zůstává.
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Clients]
+      summary: Náhled sloučení duplicitní karty partnera
+      description: |
+        Spočítá, co se při sloučení karty `source_id` do karty `{id}` přesune (po tabulkách),
+        které prázdné údaje cíle se doplní ze zdroje a co sloučení brání. Nic nemění.
+        Obě karty musí patřit aktuální firmě, jinak 404.
+      parameters:
+        - in: query
+          name: source_id
+          required: true
+          description: Duplicitní karta, která se sloučí a archivuje.
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientMergePlan' }
+        '400':
+          description: Chybí karta nebo je zdroj totožný s cílem (`validation_failed`, `same_client`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Karta nenalezena nebo patří jiné firmě (`not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/clients/{id}/merge:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        description: Cílová karta, která po sloučení zůstává.
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Clients]
+      summary: Sloučí duplicitní kartu partnera do karty `{id}`
+      description: |
+        V jedné transakci přepne všechny vazby zdrojové karty na cíl (doklady, objednávky,
+        zápočty, ostatní položky, zakázky, ceny, bankovní účty, kontakty, dokumenty…), doplní
+        prázdné údaje cíle, zdrojovou kartu archivuje a označí `merged_into_client_id`.
+        Doklady si ponechávají snapshot partnera. Vyžaduje zápis klientů i právo archivace.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_id]
+              properties:
+                source_id: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  target_id: { type: integer, format: int64 }
+                  source_id: { type: integer, format: int64 }
+                  total: { type: integer }
+                  references: { type: array, items: { $ref: '#/components/schemas/ClientMergeReference' } }
+                  fill: { type: array, items: { type: string } }
+        '400':
+          description: Chybí karta nebo je zdroj totožný s cílem (`validation_failed`, `same_client`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: "Chybí právo zápisu klientů a archivace (`forbidden`), nebo token nemá scope `read_write`"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Karta nenalezena nebo patří jiné firmě (`not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: |
+            Sloučení brání překážka (`merge_conflict` se seznamem `conflicts`: rozdílné IČO/DIČ,
+            duplicitní přijatý doklad, neměnná evidence SVJ nebo spolku, archivovaný cíl…),
+            nebo neměnná evidence odmítla změnu (`immutable_reference`).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -59875,6 +59980,8 @@ components:
         price_level_id: { type: [integer, "null"], description: "Cenová hladina odběratele (skladový modul). NULL = bez hladiny (v UI „Default“) — skladové položky se naceňují standardní cenou." }
         price_level_name: { type: [string, "null"], readOnly: true, description: "Název přiřazené cenové hladiny (jen čtení)." }
         archived_at: { type: [string, "null"], format: date-time, description: "NULL = aktivní; vyplněno = archivováno" }
+        merged_into_client_id: { type: [integer, "null"], format: int64, description: "Karta, do které byla tato (archivovaná) karta sloučena; NULL = nesloučená" }
+        merged_at: { type: [string, "null"], format: date-time, description: Okamžik sloučení karty }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         _warnings:
@@ -59891,6 +59998,55 @@ components:
               company_name: { type: string }
               match_field: { type: string, enum: [ic, dic] }
 
+    ClientMergeReference:
+      type: object
+      properties:
+        table: { type: string, description: Tabulka s vazbou na kartu }
+        column: { type: string, description: Sloupec vazby }
+        rows: { type: integer, description: Počet řádků, které se přepnou na cílovou kartu }
+        merged: { type: integer, description: Řádky sjednocené s existujícím záznamem cíle (bankovní účet, e-mail, dokument) }
+        discarded: { type: integer, description: Nastavení zdroje zahozené, protože cíl má vlastní (ceny, dimenze) }
+        mode: { type: string, enum: [move, block, keep, custom] }
+    ClientMergePlan:
+      type: object
+      properties:
+        source:
+          type: object
+          properties:
+            id: { type: integer, format: int64 }
+            company_name: { type: string }
+            ic: { type: [string, "null"] }
+            dic: { type: [string, "null"] }
+            archived: { type: boolean }
+        target:
+          type: object
+          properties:
+            id: { type: integer, format: int64 }
+            company_name: { type: string }
+            ic: { type: [string, "null"] }
+            dic: { type: [string, "null"] }
+            archived: { type: boolean }
+        references: { type: array, items: { $ref: '#/components/schemas/ClientMergeReference' } }
+        total: { type: integer, description: Počet přepínaných vazeb celkem }
+        fill: { type: object, additionalProperties: true, description: Prázdné údaje cílové karty doplněné ze zdroje (pole => hodnota) }
+        conflicts:
+          type: array
+          description: Překážky sloučení (prázdné = lze sloučit)
+          items:
+            type: object
+            properties:
+              code: { type: string, enum: [walk_in, already_merged, target_merged, target_archived, identity_mismatch, immutable_reference, duplicate_document, duplicate_member, unique_conflict, unknown_reference, forbidden] }
+              message: { type: string }
+              params: { type: object, additionalProperties: true }
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string, enum: [own_numbering, discarded] }
+              message: { type: string }
+              params: { type: object, additionalProperties: true }
+        can_merge: { type: boolean }
     ClientEmailContact:
       type: object
       description: "E-mailový kontakt odběratele dle účelu (#86). Účely: communication (běžná komunikace), documents (faktury/dobropisy/poděkování za platbu), reminders (upomínky; bez nich fallback na documents), approvals (schvalování výkazů). Jakmile má klient aktivní kontakt s daným účelem, main_email se pro tento typ zprávy přestane automaticky přidávat (zůstává jen fallback)."

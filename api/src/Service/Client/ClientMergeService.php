@@ -103,19 +103,13 @@ final class ClientMergeService
     ];
 
     /**
-     * Celočíselné sloupce, které se jménem podobají vazbě na klienta, ale na kartu
-     * partnera neodkazují (test pokrytí je proto nepovažuje za vazbu).
+     * Celočíselné sloupce bez cizího klíče, které se jménem podobají vazbě na klienta
+     * (`client_id`, `*_client_id`, `vendor_id`, `partner_id`…), ale na kartu partnera
+     * neodkazují. Klíč `tabulka.sloupec`, hodnota = důvod.
      *
      * @var array<string, string>
      */
-    public const NOT_CLIENT_REFERENCES = [
-        'bank_email_account_mappings.provider_id' => 'Poskytovatel bankovních e-mailových notifikací.',
-        'bank_email_notice_provider_overrides.provider_id' => 'Poskytovatel bankovních e-mailových notifikací.',
-        'bank_email_processed_messages.provider_id' => 'Poskytovatel bankovních e-mailových notifikací.',
-        'mcp_oauth_clients.client_id' => 'OAuth klient MCP serveru.',
-        'mcp_oauth_codes.client_id' => 'OAuth klient MCP serveru.',
-        'mcp_oauth_grants.client_id' => 'OAuth klient MCP serveru.',
-    ];
+    public const NOT_CLIENT_REFERENCES = [];
 
     /**
      * Vazby bez sloupce s cizím klíčem: polymorfní řádky (druh v jiném sloupci)
