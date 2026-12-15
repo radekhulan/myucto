@@ -1852,6 +1852,78 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
                 => "{$finding->controlId} {$finding->outcome->value}: {$finding->message}",
             array_merge($report->blocking(), $report->coverageGaps()),
         ));
+
+        // Kontrola 341 (povinné položky podle matice datových scénářů) se
+        // lokálně vykazuje jen validací XSD, která podmíněnou povinnost nezná.
+        // Nepodmíněně povinné položky jádra matice proto hlídá výstup.
+        $matrixKey = $payload['scope']['scenario_set'][0] ?? 'scenario_1';
+        $body = ['scenario_1' => 'bezPriznaku', 'scenario_5' => 'jinyPrijem', 'scenario_6' => 'mezinarodniPronajemSily'][$matrixKey];
+        $dom = new \DOMDocument();
+        $dom->loadXML($result['xml'], LIBXML_NONET | LIBXML_NOBLANKS);
+        $emitted = self::emittedLeafPathsUnder($dom, $body);
+        self::assertSame(
+            [],
+            array_diff_key(self::requiredCorePaths($matrixKey), $emitted),
+            "Ve formuláři {$body} chybí nepodmíněně povinná položka matice {$matrixKey}.",
+        );
+    }
+
+    /** @return array<string, string> cesta XSD => atribut */
+    private static function requiredCorePaths(string $matrixKey): array
+    {
+        $manifest = json_decode(
+            (string) file_get_contents(
+                dirname(__DIR__, 4) . '/resources/payroll/jmhz/dictionary-1.4.1.6/scenario-requirement-manifest.json',
+            ),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        self::assertIsArray($manifest);
+        $required = [];
+        foreach ($manifest['payload']['matrices'] as $matrix) {
+            if (($matrix['matrix_key'] ?? null) !== $matrixKey) {
+                continue;
+            }
+            foreach ($matrix['requirements'] as $requirement) {
+                $mapping = $requirement['xsd_mapping_raw'] ?? null;
+                if (($requirement['requirement_kind'] ?? null) !== 'required'
+                    || ($requirement['translation_raw'] ?? null) !== 'CORE DATA'
+                    || !is_string($mapping)
+                ) {
+                    continue;
+                }
+                $required[(string) preg_replace('/\s*\(ID \d+\)$/D', '', $mapping)] = (string) $requirement['attribute_id'];
+            }
+        }
+        self::assertNotSame([], $required, "Matice {$matrixKey} nemá nepodmíněně povinné položky.");
+
+        return $required;
+    }
+
+    /** @return array<string, true> */
+    private static function emittedLeafPathsUnder(\DOMDocument $dom, string $body): array
+    {
+        $xpath = new \DOMXPath($dom);
+        $xpath->registerNamespace('n', 'http://schemas.cssz.cz/JMHZ/podani/1.0');
+        $xpath->registerNamespace('form', 'http://schemas.cssz.cz/JMHZ/form/1.0');
+        $paths = [];
+        foreach (['hlavicka' => '/n:jmhz/n:hlavicka//*[not(*)]', $body => "//form:{$body}//form:*[not(*)]"] as $root => $query) {
+            $leaves = $xpath->query($query);
+            self::assertInstanceOf(\DOMNodeList::class, $leaves);
+            foreach ($leaves as $leaf) {
+                self::assertInstanceOf(\DOMElement::class, $leaf);
+                $segments = [];
+                for ($node = $leaf; $node instanceof \DOMElement && $node->localName !== $root; $node = $node->parentNode) {
+                    array_unshift($segments, $node->localName);
+                }
+                if ($root === 'hlavicka') {
+                    array_unshift($segments, 'hlavicka');
+                }
+                $paths[implode('.', $segments)] = true;
+            }
+        }
+
+        return $paths;
     }
 
     /**
