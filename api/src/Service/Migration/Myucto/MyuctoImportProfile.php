@@ -52,8 +52,9 @@ final class MyuctoImportProfile
         // před úhrady: úhrada zápočtem na rozpad odkazuje (migrace 2351).
         'other_item_kinds', 'other_items', 'other_item_installments', 'journal_settlement_allocations', 'other_item_allocations',
         'other_item_schedules', 'other_item_schedule_occurrences', 'other_item_posting_profiles', 'other_item_posting_overrides',
-        // Nastavení dimenzí firmy: pravidla povinnosti, mapa účtotvorné dimenze, výchozí dimenze karet.
-        'dimension_account_rules', 'dimension_account_map', 'dimension_defaults',
+        // Nastavení dimenzí firmy: pravidla povinnosti, mapa účtotvorné dimenze, výchozí dimenze karet
+        // a Činnost odvozená z hodnoty jiné dimenze.
+        'dimension_account_rules', 'dimension_account_map', 'dimension_defaults', 'dimension_value_implications',
         'accounting_corrections', 'accounting_closing_steps',
         'number_series', 'accounting_document_series',
         // Výkazy: kategorie účetní jednotky zmrazená uzávěrkou, výjimky mapování účtů a přílohy.
@@ -312,6 +313,7 @@ final class MyuctoImportProfile
         // Typ hodnoty je součástí složeného FK (type_id, id) na dimension_values.
         'dimension_account_map' => ['dimension_type_id' => 'dimension_types'],
         'dimension_defaults' => ['dimension_type_id' => 'dimension_types'],
+        'dimension_value_implications' => ['created_by' => 'users', 'updated_by' => 'users'],
         // Řádek recyklačního příspěvku odkazuje na řádek zboží téže faktury.
         'invoice_items' => ['parent_item_id' => 'invoice_items'],
     ];

@@ -70,7 +70,42 @@ final class DimensionService
             'group' => $group === null ? null : $group + ['members' => $this->repo->groupMembers($groupId)],
             'types' => $this->repo->listTypes($supplierId),
             'values' => $this->repo->listValues($supplierId),
+            'implications' => (new DimensionImplicationService($this->db))->list($supplierId),
+            'system' => $this->systemStatus($supplierId),
         ];
+    }
+
+    /**
+     * Systémové dimenze rámce 504: zda firma k dnešku účtuje podle vyhlášky 504 a které
+     * systémové typy jí chybí (tlačítko Založit systémové dimenze ve Firma → Dimenze).
+     *
+     * @return array{framework_504:bool, missing:list<string>}
+     */
+    public function systemStatus(int $supplierId): array
+    {
+        $framework = (new \MyInvoice\Service\Accounting\AccountingFrameworkService($this->db, new \MyInvoice\Repository\AccountingFrameworkRepository($this->db)))
+            ->forDate($supplierId, date('Y-m-d'));
+        $stmt = $this->db->pdo()->prepare('SELECT system_key FROM dimension_types WHERE supplier_id = ? AND system_key IS NOT NULL');
+        $stmt->execute([$supplierId]);
+        $present = array_flip(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        return [
+            'framework_504' => $framework === \MyInvoice\Service\Accounting\AccountingFrameworkService::CZ_504,
+            'missing' => array_values(array_filter(array_keys(SystemDimensionCatalog::DEFINITIONS), static fn (string $key): bool => !isset($present[$key]))),
+        ];
+    }
+
+    /**
+     * Založí systémové dimenze rámce 504 firmě, která účtuje podle vyhlášky 504, ale nemá je
+     * (nativní 504 od založení, starší změna rámce). Jen 504 k dnešku; zapne i sekci dimenzí.
+     *
+     * @return array<string,array{id:int, values:array<string,int>}>
+     */
+    public function ensureSystemDimensions(int $supplierId, ?int $actor = null): array
+    {
+        if (!$this->systemStatus($supplierId)['framework_504']) {
+            throw new DimensionException('system_dimensions_not_504', 'Systémové dimenze patří jen k účetnictví podle vyhlášky 504. Firma k dnešnímu dni účtuje v jiném rámci.', 409);
+        }
+        return (new SystemDimensionCatalog($this->db))->ensureForFramework($supplierId, date('Y-m-d'), $actor);
     }
 
     public function enabled(int $supplierId): bool
@@ -1186,7 +1221,7 @@ final class DimensionService
                 }
             }
             if ($lines !== []) {
-                $this->applyEntryLines($supplierId, $entryId, $lines, $splits);
+                $this->applyEntryLines($supplierId, $entryId, $lines, $splits, derive: true);
             }
             $after = $this->entrySnapshot($supplierId, $entryId);
             return [
@@ -1603,7 +1638,7 @@ final class DimensionService
     {
         $this->requireEnabled($supplierId);
         return (new DimensionPeriodGuard($this->db))->transaction(
-            fn (): int => $this->applyEntryLines($supplierId, $entryId, $lines, $splits),
+            fn (): int => $this->applyEntryLines($supplierId, $entryId, $lines, $splits, derive: true),
         );
     }
 
@@ -1614,7 +1649,10 @@ final class DimensionService
      * účtotvorná dimenze, moduly vlastnící řádky), jen s původem z rozhodnutí. Hodnota, kterou
      * řádek už nese s neznámým původem, se nepřepisuje: rozhodnutí jí jen doloží původ.
      *
-     * @param array<int,array<int,array{value_id:int, origin:string, ref:?string}>> $assignments řádek => typ => hodnota s původem
+     * Přiřazení s `shares` (hodnota => podíl) místo `value_id` zapíše rozpad typu (činnost odvozená
+     * z rozpadu střediska); řádek, který typ už nese, ho nemění.
+     *
+     * @param array<int,array<int,array{value_id?:int, shares?:array<int,float>, origin:string, ref:?string}>> $assignments řádek => typ => hodnota (nebo rozpad) s původem
      * @return array{changed:int, documented:int}
      */
     public function classifyEntryLines(int $supplierId, int $entryId, array $assignments): array
@@ -1628,11 +1666,23 @@ final class DimensionService
             }
             $guard->assertMutable($entries[$entryId]);
             $current = $this->assignments->entryLineDimensions($supplierId, $entryId, true);
+            $currentSplits = $this->assignments->entryLineSplits($supplierId, $entryId, true);
             $origins = $this->assignments->entryLineOrigins($supplierId, $entryId, true);
-            $lines = $lineOrigins = $documented = [];
+            $lines = $lineOrigins = $documented = $splits = $splitOrigins = [];
             foreach ($assignments as $lineId => $byType) {
                 foreach ($byType as $typeId => $assignment) {
                     $origin = DimensionAssignmentOrigin::normalize(['origin' => $assignment['origin'], 'ref' => $assignment['ref']]);
+                    if (isset($assignment['shares'])) {
+                        if (isset($current[$lineId][$typeId]) || isset($currentSplits[$lineId][$typeId])) {
+                            continue;
+                        }
+                        $splits[$lineId] ??= self::splitsForApi($currentSplits[$lineId] ?? []);
+                        foreach ($assignment['shares'] as $valueId => $share) {
+                            $splits[$lineId][(int) $typeId][] = ['value_id' => (int) $valueId, 'share' => (float) $share];
+                            $splitOrigins[$lineId][(int) $typeId][(int) $valueId] = $origin;
+                        }
+                        continue;
+                    }
                     $valueId = (int) $assignment['value_id'];
                     if (($current[$lineId][$typeId] ?? null) === $valueId) {
                         if (($origins[$lineId][$typeId]['origin'] ?? 'unknown') === 'unknown') $documented[$lineId][$typeId] = ['value_id' => $valueId] + $origin;
@@ -1643,7 +1693,10 @@ final class DimensionService
                     $lineOrigins[$lineId][$typeId] = $origin;
                 }
             }
-            $changed = $lines === [] ? 0 : $this->applyEntryLines($supplierId, $entryId, $lines, null, $lineOrigins);
+            foreach (array_keys($splits) as $lineId) {
+                $lines[$lineId] ??= $current[$lineId] ?? [];
+            }
+            $changed = $lines === [] ? 0 : $this->applyEntryLines($supplierId, $entryId, $lines, $splits === [] ? null : $splits, $lineOrigins, $splitOrigins);
             $count = 0;
             foreach ($documented as $lineId => $byType) {
                 if (!array_key_exists($lineId, $current)) {
@@ -1655,8 +1708,12 @@ final class DimensionService
         });
     }
 
-    /** @param array<int,array<int,array{origin:string, ref:?string}>> $origins řádek => typ => původ nově přiřazené hodnoty (jinak ruční volba v zápisu) */
-    private function applyEntryLines(int $supplierId, int $entryId, array $lines, ?array $splits, array $origins = []): int
+    /**
+     * @param array<int,array<int,array{origin:string, ref:?string}>> $origins řádek => typ => původ nově přiřazené hodnoty (jinak ruční volba v zápisu)
+     * @param array<int,array<int,array<int,array{origin:string, ref:?string}>>> $splitOrigins řádek => typ => hodnota => původ nového podílu rozpadu
+     * @param bool $derive upraveným řádkům bez Činnosti ji doplní implikace ({@see DimensionImplicationService})
+     */
+    private function applyEntryLines(int $supplierId, int $entryId, array $lines, ?array $splits, array $origins = [], array $splitOrigins = [], bool $derive = false): int
     {
         (new SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
         (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->lockClaims($supplierId);
@@ -1665,7 +1722,7 @@ final class DimensionService
         $entries = $guard->lockEntries($supplierId, [$entryId]);
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare(
-            'SELECT l.id, l.account_id, l.side, l.amount, je.source_type, je.entry_date
+            'SELECT l.id, l.account_id, l.side, l.amount, l.cost_center, je.source_type, je.entry_date
                FROM journal_entry_lines l
                JOIN journal_entries je ON je.id = l.entry_id AND je.supplier_id = l.supplier_id
               WHERE l.supplier_id = ? AND l.entry_id = ?
@@ -1704,6 +1761,30 @@ final class DimensionService
             }
             $newSplits[$lineId] = $this->normalizeSplits($supplierId, $byType, $currentIds);
             $newDims[$lineId] = array_diff_key($newDims[$lineId] ?? [], $newSplits[$lineId]);
+        }
+        if ($derive) {
+            $requested = array_values(array_unique(array_map('intval', [...array_keys($lines), ...array_keys($splits ?? [])])));
+            $derived = (new DimensionImplicationService($this->db))->apply($supplierId, array_map(static fn (int $id): array => [
+                'id' => $id,
+                'account_id' => (int) $rows[$id]['account_id'],
+                'cost_center' => $rows[$id]['cost_center'],
+                'dimensions' => $newDims[$id] ?? [],
+                'dimension_splits' => $newSplits[$id] ?? [],
+            ], array_values(array_filter($requested, static fn (int $id): bool => isset($rows[$id])))));
+            foreach ($derived as $line) {
+                $id = (int) $line['id'];
+                foreach ($line['dimension_origins'] ?? [] as $typeId => $origin) {
+                    $newDims[$id][$typeId] = (int) $line['dimensions'][$typeId];
+                    ksort($newDims[$id]);
+                    $origins[$id][$typeId] = $origin;
+                }
+                foreach ($line['dimension_split_origins'] ?? [] as $typeId => $byValue) {
+                    $newSplits[$id][$typeId] = $line['dimension_splits'][$typeId];
+                    ksort($newSplits[$id]);
+                    $splitOrigins[$id][$typeId] = $byValue;
+                    $splits ??= [];
+                }
+            }
         }
 
         // Kontrolují se jen upravované řádky — starší řádek bez povinné dimenze
@@ -1787,7 +1868,10 @@ final class DimensionService
                     ($origins[$lineId] ?? []) + self::explicitOrigins($newDims[$lineId], 'journal:' . $entryId . ':' . $lineId));
             $splitsChanged = ($splits !== null || isset($currentSplits[$lineId]))
                 && $this->assignments->replaceLineSplits($supplierId, $lineId, $newSplits[$lineId] ?? [],
-                    array_map(static fn (array $values): array => self::explicitOrigins($values, 'journal:' . $entryId . ':' . $lineId), $newSplits[$lineId] ?? []));
+                    array_replace(
+                        array_map(static fn (array $values): array => self::explicitOrigins($values, 'journal:' . $entryId . ':' . $lineId), $newSplits[$lineId] ?? []),
+                        $splitOrigins[$lineId] ?? [],
+                    ));
             if ($dimsChanged || $splitsChanged) {
                 $changed++;
             }

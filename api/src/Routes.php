@@ -3184,6 +3184,7 @@ final class Routes
             $g->get   ('/dimensions',                                    [\MyInvoice\Action\Accounting\DimensionAction::class, 'overview']);
             $g->put   ('/dimensions/settings',                           [\MyInvoice\Action\Accounting\DimensionAction::class, 'settings']);
             $g->post  ('/dimensions/defaults',                           [\MyInvoice\Action\Accounting\DimensionAction::class, 'defaults']);
+            $g->post  ('/dimensions/system',                             [\MyInvoice\Action\Accounting\DimensionAction::class, 'systemDimensions']);
             $g->get   ('/dimensions/rules',                              [\MyInvoice\Action\Accounting\DimensionAction::class, 'listRules']);
             $g->post  ('/dimensions/rules',                              [\MyInvoice\Action\Accounting\DimensionAction::class, 'createRule']);
             $g->get   ('/dimensions/rules/audit',                        [\MyInvoice\Action\Accounting\DimensionAction::class, 'auditRules']);
@@ -3199,6 +3200,7 @@ final class Routes
             $g->get   ('/dimensions/account-map',                        [\MyInvoice\Action\Accounting\DimensionAction::class, 'accountMap']);
             $g->get   ('/dimensions/types/{id:[0-9]+}/account-candidates', [\MyInvoice\Action\Accounting\DimensionAction::class, 'accountCandidates']);
             $g->put   ('/dimensions/values/{id:[0-9]+}/account-map',     [\MyInvoice\Action\Accounting\DimensionAction::class, 'saveAccountMap']);
+            $g->put   ('/dimensions/values/{id:[0-9]+}/implication',     [\MyInvoice\Action\Accounting\DimensionAction::class, 'saveImplication']);
             $g->get   ('/dimensions/responsible-candidates',             [\MyInvoice\Action\Accounting\DimensionAction::class, 'responsibleCandidates']);
             $g->get   ('/dimensions/documents/{doc:purchase-invoices|invoices|cash-documents|bank-transactions|journal-templates|recurring-templates|other-items|assets}/{id:[0-9]+}',
                 [\MyInvoice\Action\Accounting\DimensionAction::class, 'getDocument']);

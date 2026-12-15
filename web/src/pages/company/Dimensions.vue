@@ -126,6 +126,32 @@ async function enable() {
   await loadGroup()
 }
 
+// ── systémové dimenze rámce 504 a odvozená Činnost ───────────────────────
+
+const systemStatus = computed(() => dims.overview.value?.system ?? null)
+const systemMissing = computed(() => (systemStatus.value?.framework_504 ? systemStatus.value.missing : []))
+const activityType = computed(() => dims.types.value.find(ty => ty.system_key === 'activity' && ty.is_active) ?? null)
+const activityValues = computed(() => (activityType.value
+  ? dims.values.value.filter(v => v.type_id === activityType.value?.id && v.is_active && (v.semantic_key === 'main' || v.semantic_key === 'economic'))
+  : []))
+/** Hodnota vlastní dimenze → hodnota Činnosti, kterou řádku doplní. */
+const implicationOf = computed(() => new Map((dims.overview.value?.implications ?? [])
+  .filter(i => i.target_type_id === activityType.value?.id)
+  .map(i => [i.source_value_id, i.target_value_id])))
+const canImply = computed(() => Boolean(activityType.value && selectedType.value && !selectedType.value.system_key))
+
+function activityName(valueId: number | undefined): string {
+  const value = valueId === undefined ? undefined : dims.values.value.find(v => v.id === valueId)
+  return value ? dims.nameOf(value) : ''
+}
+
+async function createSystemDimensions() {
+  const data = await run(() => dimensionsApi.createSystemDimensions(), t('dimensions.system_created'))
+  if (!data) return
+  dims.setOverview(data)
+  await load()
+}
+
 async function createDefaults() {
   const data = await run(() => dimensionsApi.createDefaults(), t('dimensions.defaults_created'))
   if (!data) return
@@ -269,6 +295,7 @@ const valueForm = reactive({
   project_id: null as number | null,
   cost_center_id: null as number | null,
   note: '',
+  activity_value_id: null as number | null,
 })
 
 const candidates = ref<{ id: number; name: string }[]>([])
@@ -351,7 +378,7 @@ function newValue(parentId: number | null = null) {
   closeForms()
   Object.assign(valueForm, {
     id: null, code: '', name: '', parent_id: parentId, is_active: true, responsible_user_id: null,
-    responsible_note: '', car_id: null, project_id: null, cost_center_id: null, note: '',
+    responsible_note: '', car_id: null, project_id: null, cost_center_id: null, note: '', activity_value_id: null,
   })
   valueSlug.init('')
   if (parentId !== null) expanded.value = new Set([...expanded.value, parentId])
@@ -439,6 +466,7 @@ function editValue(value: DimensionValue) {
     id: value.id, code: value.code, name: value.name, parent_id: value.parent_id, is_active: value.is_active,
     responsible_user_id: value.responsible_user_id, responsible_note: value.responsible_note ?? '',
     car_id: value.car_id, project_id: value.project_id, cost_center_id: value.cost_center_id, note: value.note ?? '',
+    activity_value_id: implicationOf.value.get(value.id) ?? null,
   })
   mapRows.value = mapOf(value.id).map(r => ({
     ...emptyMapRow(),
@@ -491,6 +519,14 @@ async function saveValue() {
       }))
     const saved = await run(() => dimensionsApi.saveAccountMap(valueForm.id as number, rows))
     if (!saved) return
+  }
+  // Odvozená Činnost se ukládá týmž tlačítkem; nová hodnota ji dostane hned po založení.
+  if (canImply.value && (implicationOf.value.get(result.id) ?? null) !== valueForm.activity_value_id) {
+    const implied = await run(() => dimensionsApi.saveImplication(result.id, valueForm.activity_value_id))
+    if (!implied) {
+      await load()
+      return
+    }
   }
   valueFormOpen.value = false
   await load()
@@ -599,6 +635,17 @@ function valueCount(typeId: number) {
       <DimensionRulesPanel v-if="showRules" :can-write="canWrite" />
 
       <template v-else>
+      <section v-if="systemMissing.length > 0" class="bg-warning-50 border border-warning-300 rounded-lg p-4 mb-4" data-test="dimensions-system-missing">
+        <h2 class="text-sm font-semibold text-warning-600">{{ t('dimensions.system_missing_title') }}</h2>
+        <p class="text-sm text-neutral-700 mt-1">
+          {{ t('dimensions.system_missing_hint', { missing: systemMissing.map(key => t(`dimensions.system_keys.${key}`)).join(', ') }) }}
+        </p>
+        <button v-if="canManageCompany" type="button" :disabled="busy" :class="btnFilledSm('primary')" class="mt-3 whitespace-nowrap"
+                data-test="dimensions-system-create" @click="createSystemDimensions">
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+          {{ t('dimensions.system_create') }}
+        </button>
+      </section>
       <!-- Skupina firem: jen u globálních dimenzí. -->
       <section v-if="level === 'global'" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-4 mb-4" data-test="dimensions-group">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-2">{{ t('dimensions.group_title') }}</h2>
@@ -730,6 +777,8 @@ function valueCount(typeId: number) {
                 <span v-if="!value.is_active" class="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-500">{{ t('dimensions.closed') }}</span>
                 <span v-if="value.car_registration" class="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600">{{ value.car_registration }}</span>
                 <span v-if="value.cost_center_code" class="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600">{{ t('dimensions.cost_center_short') }} {{ value.cost_center_code }}</span>
+                <span v-if="canImply && implicationOf.has(value.id)" class="rounded bg-primary-50 px-1.5 py-0.5 text-xs text-primary-700 whitespace-nowrap"
+                      :data-test="`dimension-implication-${value.code}`">{{ t('dimensions.implication_badge', { activity: activityName(implicationOf.get(value.id)) }) }}</span>
                 <span v-if="selectedType.requires_approval && value.responsible_user_id && !canWrite" class="rounded bg-success-50 px-1.5 py-0.5 text-xs text-success-600 whitespace-nowrap"
                       :data-test="`dimension-approver-${value.code}`">
                   {{ t('dimensions.approver_badge') }}: {{ value.responsible_user_name }}
@@ -922,6 +971,14 @@ function valueCount(typeId: number) {
               </select>
             </div>
           </template>
+          <div v-if="canImply" class="sm:col-span-2" data-test="dimension-value-implication">
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('dimensions.implication_label') }}</label>
+            <select v-model="valueForm.activity_value_id" class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+              <option :value="null">{{ t('dimensions.implication_none') }}</option>
+              <option v-for="a in activityValues" :key="a.id" :value="a.id">{{ dims.nameOf(a) }}</option>
+            </select>
+            <p class="text-xs text-neutral-400 mt-1">{{ t('dimensions.implication_hint') }}</p>
+          </div>
           <div class="sm:col-span-2">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('dimensions.note') }}</label>
             <input v-model="valueForm.note" type="text" maxlength="500" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />

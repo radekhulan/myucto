@@ -6,6 +6,8 @@
 
 Výkaz respektuje účetní rámec platný ve zvoleném období. Pro vyhlášku 504/2002 Sb. zobrazuje počáteční a konečný stav, oprávky jako záporné položky a výsledek hospodaření pouze v konečném sloupci. Rozvaha obsahuje výsledek ve schvalovacím řízení pouze na počátku období. Pokud není do rozvahového dne vypořádán, použijte průběžný přehled zůstatků a doplňte rozhodnutí o výsledku před sestavením závěrkového formuláře. Při volbě budoucího období 504 a prázdného data výkazu se použije první den tohoto období. Editor mapování 500 se pro tento rámec nepoužívá. Následující popis brutto, korekcí a minulého období se týká vyhlášky 500.
 
+Výsledek hospodaření v rámci 504 se dělí na hlavní a hospodářskou činnost, proto výkaz potřebuje systémovou dimenzi Činnost na každém zaúčtovaném řádku tříd 5 a 6. Hlásí-li výkaz chybějící nebo neplatné zařazení činnosti, založte systémové dimenze ve `Firma → Dimenze`, u středisek nastavte **Činnost (Rámec 504)** a zaúčtované řádky doplňte hromadně ([§ 114](114_Dimenze.md#zalozeni-systemovych-dimenzi-a-cinnost-odvozena-ze-strediska)).
+
 Kapitolu otevřete, když:
 
 - potřebujete rozvahu k určitému dni pro klienta, banku nebo finanční úřad,

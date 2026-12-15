@@ -73,7 +73,7 @@ final class NonprofitSourceClassificationAction
                 (string) ($body['reason'] ?? ''), $this->userId($request));
             $this->logger->log('nonprofit_tax.source_classification', $this->userId($request), 'accounting_period', $periodId, [
                 'batch_id' => $result['batch_id'], 'filter' => $body['filter'] ?? null, 'values' => $body['values'] ?? null,
-                'apply_rules' => (bool) ($body['apply_rules'] ?? false), 'changed_lines' => $result['changed_lines'],
+                'apply_rules' => (bool) ($body['apply_rules'] ?? false), 'mode' => (string) ($body['mode'] ?? 'values'), 'changed_lines' => $result['changed_lines'],
                 'documented_assignments' => $result['documented_assignments'], 'skipped_lines' => $result['skipped_lines'],
             ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'), $supplierId);
             return $result;

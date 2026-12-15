@@ -124,8 +124,10 @@ export interface J6SourceFindingPage { rows: J6SourceFindingLine[]; after: strin
 /** Osy členění, které hromadné rozhodnutí doplňuje. */
 export type J6ClassificationAxis = 'activity' | 'activity_kind' | 'tax_regime'
 export interface J6ClassificationFilter { accounts?: string[]; source_types?: string[]; partner_id?: number | null; date_from?: string | null; date_to?: string | null }
-export interface J6ClassificationRequest { filter: J6ClassificationFilter; values: Partial<Record<J6ClassificationAxis, number | null>>; apply_rules: boolean }
-export interface J6ClassificationAxisCounts { set: number; replace: number; document: number; from_rule: number; kept: number }
+/** `values` = zvolené hodnoty os, `derive` = Činnost odvozená z implikací hodnot jiné dimenze (Středisko). */
+export type J6ClassificationMode = 'values' | 'derive'
+export interface J6ClassificationRequest { filter: J6ClassificationFilter; values: Partial<Record<J6ClassificationAxis, number | null>>; apply_rules: boolean; mode?: J6ClassificationMode }
+export interface J6ClassificationAxisCounts { set: number; replace: number; document: number; from_rule: number; derived: number; kept: number }
 export interface J6ClassificationPreview {
   line_count: number
   assignment_count: number
@@ -149,7 +151,7 @@ export interface J6ClassificationResult {
 export interface J6ClassificationBatch {
   id: number
   filter: J6ClassificationFilter
-  assignments: { values: Partial<Record<J6ClassificationAxis, { type_id: number; value_id: number }>>; apply_rules: boolean }
+  assignments: { values: Partial<Record<J6ClassificationAxis, { type_id: number; value_id: number }>>; apply_rules: boolean; mode?: J6ClassificationMode }
   reason: string
   result: J6ClassificationResult | null
   created_at: string

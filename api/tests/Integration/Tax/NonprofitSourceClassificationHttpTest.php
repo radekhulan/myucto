@@ -77,7 +77,7 @@ final class NonprofitSourceClassificationHttpTest extends TestCase
         [$status, $preview] = $this->http('POST', '/source-classification/preview', $body);
         self::assertSame(200, $status, json_encode($preview));
         self::assertSame(3, $preview['line_count']);
-        self::assertSame(['set' => 2, 'replace' => 0, 'document' => 1, 'from_rule' => 0, 'kept' => 0], $preview['by_axis']['activity']);
+        self::assertSame(['set' => 2, 'replace' => 0, 'document' => 1, 'from_rule' => 0, 'derived' => 0, 'kept' => 0], $preview['by_axis']['activity']);
         self::assertSame(3, $preview['by_axis']['activity_kind']['set']);
         self::assertSame(3, $preview['by_axis']['tax_regime']['set']);
         self::assertNull($preview['blocked']);
@@ -187,6 +187,51 @@ final class NonprofitSourceClassificationHttpTest extends TestCase
         }
     }
 
+    public function testDeriveModeFillsActivityFromCostCenterImplications(): void
+    {
+        $dimensions = $this->container->get(\MyInvoice\Service\Accounting\Dimension\DimensionService::class);
+        $center = $dimensions->ensureDefaultTypes($this->supplier, ['stredisko'])['cost_center'];
+        $hc = (int) $dimensions->createValue($this->supplier, $center, ['code' => 'HC', 'name' => 'Hlavní'], $this->actor)['id'];
+        $vc = (int) $dimensions->createValue($this->supplier, $center, ['code' => 'VC', 'name' => 'Vedlejší'], $this->actor)['id'];
+        $none = (int) $dimensions->createValue($this->supplier, $center, ['code' => 'XX', 'name' => 'Bez implikace'], $this->actor)['id'];
+        [$status, $error] = $this->http('POST', '/source-classification/preview', ['filter' => [], 'values' => [], 'mode' => 'derive']);
+        self::assertSame(422, $status, 'Bez implikací není z čeho odvodit.');
+        self::assertSame('nonprofit_source_classification_no_implications', $error['error']['code']);
+
+        $implications = $this->container->get(\MyInvoice\Service\Accounting\Dimension\DimensionImplicationService::class);
+        $main = $this->catalog['activity']['values']['main'];
+        $economic = $this->catalog['activity']['values']['economic'];
+        $implications->set($this->supplier, $hc, $main, $this->actor);
+        $implications->set($this->supplier, $vc, $economic, $this->actor);
+
+        $single = $this->entry('2025-02-01', '518', 'debit', 'manual', []);
+        $this->lineDimension($single, $center, $vc);
+        $split = $this->entry('2025-03-01', '518', 'debit', 'manual', []);
+        foreach ([$hc, $vc] as $value) {
+            $this->pdo->prepare('INSERT INTO journal_entry_line_dimension_splits(supplier_id,line_id,dimension_type_id,dimension_value_id,share) VALUES(?,?,?,?,0.5)')
+                ->execute([$this->supplier, $this->line($split), $center, $value]);
+        }
+        $without = $this->entry('2025-04-01', '518', 'debit', 'manual', []);
+        $this->lineDimension($without, $center, $none);
+
+        $body = ['filter' => [], 'values' => [], 'mode' => 'derive'];
+        [$status, $preview] = $this->http('POST', '/source-classification/preview', $body);
+        self::assertSame(200, $status, json_encode($preview));
+        self::assertSame(['set' => 2, 'replace' => 0, 'document' => 0, 'from_rule' => 0, 'derived' => 2, 'kept' => 1], $preview['by_axis']['activity']);
+        [$status, $result] = $this->http('POST', '/source-classification', $body + ['plan_hash' => $preview['plan_hash'], 'reason' => 'Odvození ze střediska', 'confirm' => true]);
+        self::assertSame(200, $status, json_encode($result));
+        self::assertSame(2, $result['changed_lines']);
+
+        $assigned = $this->assignments($single)['activity'];
+        self::assertSame([$economic, 'derived', 'j6_bulk:' . $result['batch_id'] . ':implication:' . $vc],
+            [(int) $assigned['dimension_value_id'], $assigned['assignment_origin'], $assigned['assignment_origin_ref']]);
+        $stmt = $this->pdo->prepare('SELECT dimension_value_id, share, assignment_origin FROM journal_entry_line_dimension_splits WHERE line_id=? AND dimension_type_id=? ORDER BY dimension_value_id');
+        $stmt->execute([$this->line($split), $this->catalog['activity']['id']]);
+        self::assertSame([[$main, 0.5, 'derived'], [$economic, 0.5, 'derived']],
+            array_map(static fn (array $r): array => [(int) $r['dimension_value_id'], round((float) $r['share'], 6), $r['assignment_origin']], $stmt->fetchAll(PDO::FETCH_ASSOC)));
+        self::assertSame([], array_intersect_key($this->assignments($without), ['activity' => true]), 'Středisko bez implikace zůstane k rozhodnutí.');
+    }
+
     /** @return array<string,mixed> */
     private function body(array $filter = []): array
     {
@@ -228,6 +273,17 @@ final class NonprofitSourceClassificationHttpTest extends TestCase
             WHERE l.entry_id=? AND l.line_no=1 AND t.system_key IS NOT NULL');
         $stmt->execute([$entry]);
         return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'system_key');
+    }
+
+    private function line(int $entry): int
+    {
+        return (int) $this->scalar('SELECT id FROM journal_entry_lines WHERE entry_id=? AND line_no=1', [$entry]);
+    }
+
+    private function lineDimension(int $entry, int $typeId, int $valueId): void
+    {
+        $this->pdo->prepare('INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id) VALUES(?,?,?,?)')
+            ->execute([$this->supplier, $this->line($entry), $typeId, $valueId]);
     }
 
     private function scalar(string $sql, array $params): mixed

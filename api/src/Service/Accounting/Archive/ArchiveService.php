@@ -84,6 +84,8 @@ final class ArchiveService
         'dimension_account_rules',
         'dimension_account_map',
         'dimension_defaults',
+        // Činnost odvozená z hodnoty jiné dimenze (2458).
+        'dimension_value_implications',
     ];
 
     /**

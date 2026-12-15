@@ -66,6 +66,7 @@ final class ArchiveRestoreService
         'dimension_values',
         'dimension_account_rules',
         'dimension_account_map',
+        'dimension_value_implications',
         'nonprofit_membership_rates',
         'accounting_supplier_settings',
         'accounting_document_series',

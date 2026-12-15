@@ -290,6 +290,10 @@ final class AccountingFrameworkService
             if ($replaceSeededChart) {
                 (new PristineChart500($this->db))->replaceWithFrameworkTemplate($supplierId, $effectiveFrom);
             }
+            // Řízený převod zakládá systémové dimenze sám, s vlastními kontrolami převodu.
+            if ($fromSettings && $framework === self::CZ_504) {
+                $this->ensureSystemDimensions($supplierId, $effectiveFrom, $userId);
+            }
             $this->finishTransaction($ownsTransaction);
             return true;
         } catch (\Throwable $e) {
@@ -303,6 +307,28 @@ final class AccountingFrameworkService
                 $pdo->exec('RELEASE SAVEPOINT accounting_framework_change');
             }
             throw $e;
+        }
+    }
+
+    /**
+     * Rámec 504 vede výkazy po činnostech: firma, která na něj přejde v nastavení, dostane
+     * systémové dimenze (Činnost, Druh činnosti, Předběžné daňové zařazení) od prvního dne
+     * rámce, jinak výkaz zisku a ztráty hlásí chybějící zařazení činnosti. Řízený převod
+     * rámce je zakládá sám ({@see Conversion\FrameworkConversionWorkflow}). Kolize kódu
+     * s vlastním typem změnu rámce zastaví s vysvětlením.
+     *
+     * Výchozí rámec nové firmy ({@see adoptCz504BaselineForNewSupplier()}) je nezakládá:
+     * převody z jiných systémů (Money S3) zapisují historii deníku bez činnosti a činnost
+     * doplní až v závěru převodu; s existující Činností by zápis nákladů a výnosů odmítl
+     * deník. Nová firma je založí tlačítkem ve Firma → Dimenze nebo je založí uzávěrka.
+     */
+    private function ensureSystemDimensions(int $supplierId, string $date, ?int $userId): void
+    {
+        try {
+            (new Dimension\SystemDimensionCatalog($this->db))->ensureForFramework($supplierId, $date, $userId);
+        } catch (Dimension\DimensionException $e) {
+            throw new AccountingFrameworkException($e->errorCode, $e->getMessage()
+                . ' Přejmenujte kód vlastního typu dimenze ve Firma → Dimenze a změnu rámce opakujte.', $e->httpStatus, $e);
         }
     }
 

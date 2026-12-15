@@ -222,6 +222,7 @@ Podrobnosti v [§ 114.11.10](#1141110-pravidla-dimenzi-podle-uctu).
 | Zaúčtování skončilo chybou s názvem účtu produktu | Účet produktu zmizel z rozvrhu nebo se deaktivoval | Opravte účet na kartě produktu nebo ho znovu aktivujte |
 | Změna dimenze v uzavřeném období je odmítnutá | Dimenzované závěrkové a počáteční zůstatky musí navazovat | Nejprve znovu otevřete účetní knihy v průvodci uzávěrkou; ochrana platí i pro řádky deníku a podíly rozpadů |
 | Rozvaha po dimenzi nesedí | Hodnotu nenesou obě strany zápisů, například úhrada v bance bez projektu | Doplňte dimenzi na bankovní pohyb |
+| Výkaz 504 nebo zaúčtování hlásí chybějící Činnost | Firma nemá systémové dimenze nebo řádek Činnost nemá | Založte systémové dimenze a u středisek nastavte **Činnost (Rámec 504)**, viz [Založení systémových dimenzí](#zalozeni-systemovych-dimenzi-a-cinnost-odvozena-ze-strediska) |
 
 ## 114.11 Podrobnosti a pravidla
 
@@ -1135,6 +1136,35 @@ s účtem a chybějící dimenzí. Doplňte ji na doklad nebo zápis, případn�
 pravidlo dimenze s výchozí hodnotou (**Firma → Dimenze → Pravidla**). Nezávislé procentní rozpady
 více systémových os na jednom řádku se odmítnou, protože neurčují jejich
 společné kombinace.
+
+#### Založení systémových dimenzí a Činnost odvozená ze střediska
+
+Firma, která v nastavení přejde na rámec 504, dostane systémové dimenze hned.
+Firmě účtující podle vyhlášky 504, které chybí (například spolek založený před
+touto úpravou), nabídne stránka `Firma → Dimenze` upozornění a tlačítko
+**Založit systémové dimenze**. Tlačítko smí použít správce firmy. Založení je
+bezpečné opakovat.
+
+Po založení vyžaduje deník Činnost na každém řádku tříd 5 a 6 ze všech zdrojů,
+tedy i u mezd. Aby se nemusela zadávat ručně, nastavte ji u hodnot vlastní
+dimenze, typicky Střediska:
+
+1. Otevřete `Firma → Dimenze`, typ **Středisko** a u hodnoty klikněte na úpravu.
+2. V poli **Činnost (Rámec 504)** zvolte hlavní nebo hospodářskou činnost a uložte.
+3. Řádek hodnoty ukáže štítek **Činnost: …**.
+
+Řádek nákladů nebo výnosů s touto hodnotou pak Činnost dostane sám při zaúčtování
+dokladu, banky, pokladny, ruční úpravě dimenzí i u mezd (také podle textového
+střediska mzdového řádku). Rozpad střediska 50 : 50 na hlavní a hospodářskou
+činnost se přenese ve stejném poměru. Výslovně zadaná Činnost má přednost. Když
+dvě dimenze řádku ukazují na různou Činnost nebo některá hodnota rozpadu Činnost
+nemá, nedoplní se nic a rozhodne účetní. Přiřazení nese původ **odvozeno**
+s odkazem na hodnotu, ze které vzniklo.
+
+Už zaúčtované řádky doplníte v `Uzávěrka → Daňové posouzení činností` tlačítkem
+**Hromadně doplnit členění** na záložce **Odvodit ze střediska**
+([§ 72](72_Uzaverka.md)). Celou firmu najednou nastaví také příkaz serveru
+`api/bin/setup-nonprofit-activity.php` (bez `--apply` jen ukáže, co udělá).
 
 ### 114.11.18 Společné alokace
 
