@@ -292,13 +292,9 @@ final class DocumentAutoPoster
     }
 
     /** Datum účetního případu z dokladu (DUZP / vystavení). NULL = doklad neexistuje. */
+    /** Datum zápisu dokladu ze sdíleného pravidla ({@see DocumentEntryDate}), stejné jako náhled. */
     private function fetchDocDate(string $table, int $supplierId, int $id): ?string
     {
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT COALESCE(tax_date, issue_date) AS d FROM {$table} WHERE id = ? AND supplier_id = ?"
-        );
-        $stmt->execute([$id, $supplierId]);
-        $d = $stmt->fetchColumn();
-        return $d === false || $d === null ? null : (string) $d;
+        return (new DocumentEntryDate($this->db))->forDocument($supplierId, $table === 'invoices' ? 'invoice' : 'purchase_invoice', $id);
     }
 }

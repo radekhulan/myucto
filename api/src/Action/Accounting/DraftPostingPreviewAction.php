@@ -16,6 +16,7 @@ use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
+use MyInvoice\Service\Accounting\DocumentEntryDate;
 use MyInvoice\Service\Accounting\InvoicePostingProposal;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
@@ -208,6 +209,7 @@ final class DraftPostingPreviewAction
                 array_map(static fn (array $l): string => (string) $l['account_code'], $lines),
                 $entryDate,
             ),
+            $isPurchase ? (new DocumentEntryDate($this->db))->previewVatMismatch($supplierId, $id, $entryDate) : null,
         ));
     }
 
@@ -250,8 +252,11 @@ final class DraftPostingPreviewAction
      * @param list<array{order_index:int, account_code:string}> $itemDefaults
      * @return array<string,mixed>
      */
-    /** @param list<string> $syntheticWithAnalytics */
-    private static function payload(string $sourceType, ?int $docId, ?string $entryDate, array $lines, bool $balanced, ?int $alreadyPosted, array $itemDefaults = [], array $syntheticWithAnalytics = []): array
+    /**
+     * @param list<string> $syntheticWithAnalytics
+     * @param array{entry_date:string, vat_date:string}|null $vatPeriodMismatch
+     */
+    private static function payload(string $sourceType, ?int $docId, ?string $entryDate, array $lines, bool $balanced, ?int $alreadyPosted, array $itemDefaults = [], array $syntheticWithAnalytics = [], ?array $vatPeriodMismatch = null): array
     {
         return [
             'source_type'    => $sourceType,
@@ -262,6 +267,7 @@ final class DraftPostingPreviewAction
             'already_posted' => $alreadyPosted,
             'item_defaults'  => $itemDefaults,
             'synthetic_with_analytics' => $syntheticWithAnalytics,
+            'vat_period_mismatch' => $vatPeriodMismatch,
         ];
     }
 

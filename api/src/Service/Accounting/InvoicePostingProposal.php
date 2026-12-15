@@ -23,20 +23,14 @@ final class InvoicePostingProposal
 
     /**
      * Datum zápisu dokladu, se kterým účtuje „Zaúčtovat" bez vlastního data: DUZP,
-     * jinak datum vystavení. NULL = doklad ve firmě neexistuje.
+     * jinak datum vystavení; u přijatého dokladu podle firemní volby i datum přijetí
+     * ({@see DocumentEntryDate}). NULL = doklad ve firmě neexistuje.
      *
      * @param 'invoice'|'purchase_invoice' $sourceType
      */
     public function documentDate(int $supplierId, string $sourceType, int $docId): ?string
     {
-        $table = $sourceType === 'invoice' ? 'invoices' : 'purchase_invoices';
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT COALESCE(tax_date, issue_date) AS d FROM {$table} WHERE id = ? AND supplier_id = ?"
-        );
-        $stmt->execute([$docId, $supplierId]);
-        $d = $stmt->fetchColumn();
-
-        return $d === false || $d === null ? null : (string) $d;
+        return (new DocumentEntryDate($this->db))->forDocument($supplierId, $sourceType, $docId);
     }
 
     /**

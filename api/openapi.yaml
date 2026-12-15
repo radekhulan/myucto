@@ -62460,6 +62460,7 @@ components:
         dimensions_enabled: { type: boolean, description: "Zapnutí dimenzí vyžaduje platnou licenci účetnictví nebo zkušební dobu. Vypnutí a uložení již zapnuté hodnoty ji nevyžaduje." }
         receipt_payable_account_code: { type: [string, "null"], maxLength: 10, description: "Účet závazku pro účtenky a paragony (document_kind=receipt), např. 325. Musí být aktivní závazkový účet třídy 3 z osnovy firmy; prázdná hodnota nebo null = závazek z předkontace (321)." }
         foreign_payable_account_code: { type: [string, "null"], maxLength: 10, description: "Účet závazku pro dodavatele z jiné země, než je země firmy, např. 321.300. Platí, když karta dodavatele nenese vlastní účet závazku (`payable_account_code`). Musí být aktivní závazkový účet třídy 3 z osnovy firmy, na který lze účtovat; prázdná hodnota nebo null = závazek z předkontace." }
+        purchase_entry_date_basis: { type: string, enum: [tax_date, received], description: "Datum zápisu přijatého dokladu v návrhu zaúčtování a při automatickém zaúčtování: `tax_date` = DUZP, jinak datum vystavení (výchozí); `received` = datum přijetí. Období DPH se tím nemění." }
         oss_valid_from: { type: [string, "null"], format: date }
         oss_valid_to: { type: [string, "null"], format: date }
         oss_identification_country: { type: [string, "null"], minLength: 2, maxLength: 2 }
@@ -62646,6 +62647,7 @@ components:
         auto_match_other_items: { type: boolean, default: false, description: "Automatické párování bankovních pohybů s ostatními pohledávkami a závazky. Pohyb, který nespárovala žádná faktura, se přiřadí položce jen při jisté shodě (VS s účtem protistrany, příští splátkou nebo celým zbytkem; nebo účet protistrany s příští splátkou v okně splatnosti). V daňové evidenci se úhrada jen přiřadí, v podvojném účetnictví se nezaúčtovaný pohyb zaúčtuje na účet položky." }
         receipt_payable_account_code: { type: [string, "null"], description: "Účet závazku pro účtenky a paragony (document_kind=receipt); null = závazek z předkontace (321). Úhrady odúčtují účet, na kterém závazek dokladu vznikl." }
         foreign_payable_account_code: { type: [string, "null"], description: "Účet závazku pro dodavatele z jiné země než firma, pokud jejich karta nenese vlastní účet závazku; null = závazek z předkontace." }
+        purchase_entry_date_basis: { type: string, enum: [tax_date, received], default: tax_date, description: "Datum zápisu přijatého dokladu: `tax_date` = DUZP, jinak datum vystavení; `received` = datum přijetí. Období DPH se nemění." }
         vat_status_history:
           type: array
           readOnly: true

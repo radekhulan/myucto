@@ -805,6 +805,8 @@ final class SettingsAction
             'receipt_payable_account_code',
             // Účet závazku pro zahraniční dodavatele (migrace 2353), viz PartnerSettlementAccount.
             'foreign_payable_account_code',
+            // Datum zápisu přijatého dokladu (migrace 2459), viz DocumentEntryDate.
+            'purchase_entry_date_basis',
             // F7 — AI provider selection (NON-secret; secrety `*_enc` jdou VÝHRADNĚ přes
             // AiProviderCredentialsAction, NIKDY tady — mustFix #11).
             'ai_provider', 'ai_data_region', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'client_ai_extraction_monthly_limit',
@@ -844,6 +846,12 @@ final class SettingsAction
                 "purchase_import_received_at musí být 'issue_date' nebo 'import_date'.",
                 400,
             );
+        }
+
+        if (array_key_exists('purchase_entry_date_basis', $body)
+            && !in_array($body['purchase_entry_date_basis'], \MyInvoice\Service\Accounting\DocumentEntryDate::BASES, true)
+        ) {
+            return Json::error($response, 'validation_failed', "purchase_entry_date_basis musí být 'tax_date' nebo 'received'.", 400);
         }
 
         // F7 — ENUM validace AI provider selection (§3.8).

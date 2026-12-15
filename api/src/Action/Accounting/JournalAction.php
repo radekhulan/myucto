@@ -37,6 +37,7 @@ use MyInvoice\Service\Accounting\JournalHistoryService;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\JournalLinkService;
 use MyInvoice\Service\Accounting\JournalRelatedAccess;
+use MyInvoice\Service\Accounting\DocumentEntryDate;
 use MyInvoice\Service\Accounting\InvoicePostingProposal;
 use MyInvoice\Service\Accounting\InternalDocumentException;
 use MyInvoice\Service\Accounting\InternalDocumentService;
@@ -889,6 +890,10 @@ final class JournalAction
                 array_map(static fn (array $l): string => (string) $l['account_code'], $previewLines),
                 $entryDate,
             ),
+            // Datum zápisu podle data přijetí v jiném měsíci než DPH: jen upozornění.
+            'vat_period_mismatch' => $sourceType === 'purchase_invoice'
+                ? (new DocumentEntryDate($this->db))->previewVatMismatch($supplierId, $docId, $entryDate)
+                : null,
             'ai_override'   => $aiOverride,
             // Účtotvorná dimenze: kam zaúčtování přesune výsledkové syntetiky (návrh je nese dál).
             'dimension_routing' => $this->dimensionRouting($supplierId, $sourceType, $docId, $lines, $entryDate),

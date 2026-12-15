@@ -477,6 +477,12 @@ a ručně zvolená předkontace (viz [§ 23.11.6](23_Prijate_faktury.md#23116-po
 Syntetický účet s více analytikami zadat nejde, vyberte analytiku. Prázdné pole znamená závazek
 z předkontace.
 
+Pole **Datum zápisu přijatého dokladu** určuje, ke kterému dni návrh zaúčtování a automatické zaúčtování
+zapíše přijatý doklad. Výchozí **DUZP, jinak datum vystavení** je dosavadní chování. Volba **Datum přijetí**
+zapisuje ke dni přijetí dokladu. Období DPH se tím nemění: odpočet patří dál do období podle DUZP a data
+přijetí jako v evidenci DPH. Když zápis podle data přijetí padne do jiného měsíce než DPH, náhled zaúčtování
+na to upozorní. Datum zápisu jde v náhledu před zaúčtováním vždy ručně změnit.
+
 Úhrady přijatých dokladů z pokladny, banky, platby kartou i zápočty vždy vyrovnávají účet, na kterém závazek dokladu
 skutečně vznikl. Účtenka zaúčtovaná na 325 se tedy uhradí 325/211 nebo 325/221 a saldo zůstane na jednom účtu.
 Úhrada dokladu, který ještě není zaúčtovaný, jde na závazek z kontace úhrady (321), proto účtenku zaúčtujte dřív,

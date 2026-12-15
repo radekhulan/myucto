@@ -321,6 +321,8 @@ export interface PostingPreview {
   balanced: boolean
   /** Syntetiky, pod kterými má osnova víc analytik — zápis na ně je podezřelý (varování). */
   synthetic_with_analytics?: string[]
+  /** Zápis ke dni přijetí v jiném měsíci, než do kterého doklad patří v DPH (jen upozornění). */
+  vat_period_mismatch?: { entry_date: string; vat_date: string } | null
   /** Účet z AI klasifikace, pokud ji doklad má — návrh z ní vychází. */
   ai_override: string | null
   /** Účtotvorná dimenze: kam zaúčtování přesune výsledkové syntetiky návrhu. */
@@ -354,6 +356,8 @@ export interface DraftPostingPreview {
   item_defaults?: Array<{ order_index: number, account_code: string }>
   /** Syntetiky, pod kterými má osnova víc analytik — zápis na ně je podezřelý (varování). */
   synthetic_with_analytics?: string[]
+  /** Zápis ke dni přijetí v jiném měsíci, než do kterého doklad patří v DPH (jen upozornění). */
+  vat_period_mismatch?: { entry_date: string; vat_date: string } | null
 }
 
 /**

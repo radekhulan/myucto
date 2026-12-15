@@ -701,6 +701,8 @@ async function saveSupplier() {
             receipt_payable_account_code: (supplier.value.receipt_payable_account_code ?? '').trim() || null,
             // Účet závazku pro zahraniční dodavatele (2353), vedle účtu pro účtenky.
             foreign_payable_account_code: (supplier.value.foreign_payable_account_code ?? '').trim() || null,
+            // Datum zápisu přijatého dokladu (2459), vedle účtu pro účtenky.
+            purchase_entry_date_basis: supplier.value.purchase_entry_date_basis ?? 'tax_date',
           }
         : {}),
       taxpayer_type: (supplier.value as any).taxpayer_type ?? null,
@@ -1849,6 +1851,15 @@ async function confirmTaxRepDelete() {
                 </span>
               </label>
               <p class="text-xs text-neutral-500" data-test="settings-auto-post-policy-note">{{ t('settings.auto_post_policy_note') }}</p>
+              <div class="max-w-md pt-2" data-test="settings-purchase-entry-date-basis">
+                <label for="purchase-entry-date-basis" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.purchase_entry_date_basis') }}</label>
+                <select id="purchase-entry-date-basis" v-model="supplier.purchase_entry_date_basis"
+                  class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+                  <option value="tax_date">{{ t('settings.purchase_entry_date_basis_tax_date') }}</option>
+                  <option value="received">{{ t('settings.purchase_entry_date_basis_received') }}</option>
+                </select>
+                <p class="text-xs text-neutral-500 mt-1">{{ t('settings.purchase_entry_date_basis_hint') }}</p>
+              </div>
               <div class="max-w-md pt-2" data-test="settings-receipt-payable">
                 <label for="receipt-payable-account" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.receipt_payable_account') }}</label>
                 <input id="receipt-payable-account" v-model="supplier.receipt_payable_account_code" type="text" maxlength="10" inputmode="numeric" placeholder="321"

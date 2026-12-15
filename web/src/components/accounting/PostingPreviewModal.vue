@@ -21,7 +21,7 @@ import Modal from '../ui/Modal.vue'
 import DateInput from '../ui/DateInput.vue'
 import JournalLinesEditor, { type EditorLine } from './JournalLinesEditor.vue'
 import { btnOutline, btnFilled } from '../ui/buttonStyles'
-import { formatMoney } from '@/composables/useFormat'
+import { formatDate, formatMoney } from '@/composables/useFormat'
 import { expenseRulesApi, type ExpenseKind } from '@/api/expenseRules'
 import { useToast } from '@/composables/useToast'
 import { purchaseInvoicesApi } from '@/api/purchaseInvoices'
@@ -528,6 +528,12 @@ async function confirmPost(): Promise<void> {
           <RouterLink :to="{ path: '/utilities', query: { section: 'posting-rules' } }" class="ml-1 underline hover:text-warning-800">
             {{ t('accounting.posting_preview.open_posting_rules') }}
           </RouterLink>
+        </p>
+
+        <p v-if="!editing && preview.vat_period_mismatch" role="alert"
+          class="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-sm text-warning-700"
+          data-test="posting-preview-vat-period-mismatch">
+          {{ t('accounting.posting_preview.vat_period_mismatch', { entry: formatDate(preview.vat_period_mismatch.entry_date), vat: formatDate(preview.vat_period_mismatch.vat_date) }) }}
         </p>
 
         <div v-if="preview.dimension_routing?.length" class="text-xs text-neutral-600 space-y-1" data-test="posting-preview-dimension-routing">
