@@ -130,6 +130,22 @@ final class TimeBillingTest extends TestCase
         ]));
     }
 
+    public function testInvoiceQuantityRoundsExactHalfCentBothWays(): void
+    {
+        self::assertSame(54.38, TimeBilling::invoiceAmount([
+            'quantity' => '375.000', 'unit_price_without_vat' => '0.145000',
+        ]));
+        self::assertSame(-54.38, TimeBilling::invoiceAmount([
+            'quantity' => -375, 'unit_price_without_vat' => 0.145,
+        ]));
+        self::assertSame(54.38, TimeBilling::invoiceAmount([
+            'quantity' => '0.375', 'unit_price_without_vat' => '145.00',
+        ]));
+        self::assertSame(0.0, TimeBilling::invoiceAmount([
+            'quantity' => 5e-14, 'unit_price_without_vat' => '1.00',
+        ]));
+    }
+
     public function testHighPrecisionImportQuantityCanInferWholeMinutes(): void
     {
         self::assertSame(1, TimeBilling::inferDurationMinutes('0.016666666667', 'h'));
