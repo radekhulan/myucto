@@ -98,6 +98,22 @@ final class ProjectProfitTest extends TestCase
         }
     }
 
+    /** Přijatý doklad zakázky nese naše číslo (varsymbol), číslo dodavatele jen bez něj. */
+    public function testPurchaseDocumentShowsOurNumberFirst(): void
+    {
+        $organizer = $this->client('Pořadatel čísla s.r.o.', true, false);
+        $projectId = $this->project($organizer, 'Akce čísla 2098', 'AKCE-NUM');
+        $vendor = $this->client('Dodavatel čísla s.r.o.', false, true);
+
+        $own = $this->purchase('DOD-77', $vendor, 1_000.00, 210.00, $projectId);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET varsymbol = ? WHERE id = ?')->execute(['PF2098077', $own]);
+        $plain = $this->purchase('DOD-78', $vendor, 500.00, 105.00, $projectId);
+
+        $numbers = array_column($this->profit->detail($this->supplierId, $projectId)['documents'] ?? [], 'number', 'id');
+        self::assertSame('PF2098077', $numbers[$own] ?? null);
+        self::assertSame('DOD-78', $numbers[$plain] ?? null);
+    }
+
     /**
      * Jádro issue #29: akce se dvěma odběrateli a dvěma dodavateli dá jednu marži.
      */
