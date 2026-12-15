@@ -21,6 +21,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftAvailability;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
@@ -81,6 +82,7 @@ final class J6NonprofitTaxAction
         private readonly J6SourcePageContext $sourceContext,
         private readonly J6SourceFilterScan $filterScan,
         private readonly J6SourceGroupScan $groupScan,
+        private readonly J6GroupTemplateCheck $groupCheck,
         private readonly J6ReceiptCandidates $receiptCandidates,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
@@ -308,6 +310,31 @@ final class J6NonprofitTaxAction
             $this->queries->assertCurrent($context);
             return ['revision' => $draft['revision_no'], 'rows' => $page['rows'],
                 'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
+        });
+    }
+
+    /**
+     * Ověření šablony rozhodnutí skupiny nad dávkou nejvýše 500 řádků ({@see J6GroupTemplateCheck}): tělo `revision`
+     * (revize, ze které klient řádky načetl; jiná = 409), `group`, `template` (rozhodnutí bez uznatelné části),
+     * `deductible` (`full` / `none` u nákladu, jinak null) a `source_ids` (nerozhodnuté řádky skupiny bez výjimky, z jedné
+     * stránky seznamu skupiny). Vrací počet ověřených a odmítnutých řádků, prvních 20 chyb pravidel a rozhodnutí
+     * přijatých řádků k zápisu. Jen čte; zápis jde přes PATCH decisions.
+     */
+    public function sourceGroupCheck(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $body = $this->body($request, ['revision', 'group', 'template', 'deductible', 'source_ids'], ['revision', 'group', 'template', 'source_ids']);
+            if (!is_string($body['group']) || !is_array($body['template']) || ($body['template'] !== [] && array_is_list($body['template']))
+                || !is_array($body['source_ids']) || !(($body['deductible'] ?? null) === null || is_string($body['deductible']))) {
+                throw new \InvalidArgumentException('Group check fields are invalid.');
+            }
+            $key = J6SourceGroupKey::decode($body['group']);
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft, $this->positive($body['revision']));
+            $result = $this->groupCheck->check($context, $draft, $this->queries->sourceChunks($context), $key, $body['template'],
+                $body['deductible'] ?? null, $body['source_ids']);
+            $this->queries->assertCurrent($context);
+            return ['revision' => $draft['revision_no']] + $result;
         });
     }
 

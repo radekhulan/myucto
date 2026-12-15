@@ -19,6 +19,9 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftSourceStaleness;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupScan;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tenant\TenantDomainContext;
@@ -32,8 +35,9 @@ use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * Souhrn skupin a seznam řádků skupiny konceptu J6 přes HTTP (#402 bod 6): parita s podkladem, stav rozhodnutí,
- * kurzor vázaný na revizi a skupinu, oprávnění a počet dotazů na chunk. Syntetický spolek, rok 2026.
+ * Souhrn skupin, seznam řádků skupiny a ověření šablony skupiny konceptu J6 přes HTTP (#402 bod 6): parita s podkladem
+ * a s náhledem, stav rozhodnutí, kurzor vázaný na revizi a skupinu, oprávnění a počet dotazů na chunk. Syntetický spolek,
+ * rok 2026.
  */
 final class J6SourceGroupsHttpTest extends TestCase
 {
@@ -284,6 +288,192 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertContains($plan['type'], ['range', 'ref', 'eq_ref'], json_encode($plan));
     }
 
+    /**
+     * Šablona, kterou ověření přijme, projde náhledem; odmítnutou odmítne náhled na prvním řádku podkladu stejnou chybou
+     * (kód, pole, zpráva). Uznatelná část `full` = částka řádku, `none` = 0; pevnou nulu s `full` odmítnou pravidla.
+     */
+    public function testCheckAgreesWithThePreview(): void
+    {
+        $this->bulk(6, fn (int $index): array => [['602', '501', '518'][$index % 3], $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $groups = $this->summary($path);
+        $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
+        $cost = 'expense|' . $this->accounts['501'] . '|main|' . $this->kind . '|out_of_scope';
+        $zero = 'expense:zero|' . $this->accounts['518'] . '|main|' . $this->kind . '|out_of_scope';
+        self::assertSame([2, 2, 2], [$groups[$revenue]['rows'], $groups[$cost]['rows'], $groups[$zero]['rows']]);
+        $ids = fn (string $group): array => array_column($this->rows($path, $group, true), 'source_id');
+
+        $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true], 'cohort' => ''];
+        [$status, $checked] = $this->check($path, $revision, $revenue, $membership, null, $ids($revenue));
+        self::assertSame(200, $status, json_encode($checked));
+        self::assertSame([2, 0, []], [$checked['checked'], $checked['refused'], $checked['errors']]);
+        $expected = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
+        self::assertSame([$expected, $expected], array_column($checked['decisions'], 'payload'), 'Rozhodnutí bez prázdných polí, jak je uloží PATCH.');
+        $costTemplate = ['title' => 'nonbusiness_cost', 'evidence' => 'Syntetický účel', 'legal_basis' => 'Syntetický podklad'];
+        [$status, $full] = $this->check($path, $revision, $cost, $costTemplate, 'full', $ids($cost));
+        self::assertSame([200, 0, [1000, 1000]], [$status, $full['refused'], array_column(array_column($full['decisions'], 'payload'), 'deductible_cents')]);
+        [$status, $fixed] = $this->check($path, $revision, $zero, $costTemplate, 'full', $ids($zero));
+        self::assertSame([200, 2, 'deductible_cents', []], [$status, $fixed['refused'], $fixed['errors'][0]['field'], $fixed['decisions']], json_encode($fixed));
+        [$status, $none] = $this->check($path, $revision, $zero, $costTemplate, 'none', $ids($zero));
+        self::assertSame([200, 0, [0, 0]], [$status, $none['refused'], array_column(array_column($none['decisions'], 'payload'), 'deductible_cents')]);
+
+        // Přijatá rozhodnutí zapsaná tak, jak je ověření vrátilo, náhled pustí.
+        $revision = $this->patch($path, 'decisions', $revision, [...$checked['decisions'], ...$full['decisions'], ...$none['decisions']]);
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        self::assertSame(200, $status, json_encode($preview));
+
+        // Odmítnutá šablona: náhled skončí na prvním řádku podkladu stejnou chybou, jakou ověření hlásí u téhož řádku.
+        [$status, $refused] = $this->check($path, $revision, $zero, $costTemplate, 'full', array_column($none['decisions'], 'source_id'));
+        self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $refused['error']['code']], 'Rozhodnuté řádky do dávky nepatří.');
+        $revision = $this->patch($path, 'decisions', $revision, [], array_map(static fn (array $item): array => ['source_id' => $item['source_id']], $none['decisions']));
+        [, $refused] = $this->check($path, $revision, $zero, $costTemplate, 'full', $ids($zero));
+        $revision = $this->patch($path, 'decisions', $revision, array_map(static fn (string $id): array => ['source_id' => $id,
+            'payload' => $costTemplate + ['deductible_cents' => 1000]], $ids($zero)));
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        self::assertSame(422, $status, json_encode($preview));
+        $error = array_column($refused['errors'], null, 'source_id')[$preview['error']['source_id']] ?? null;
+        self::assertNotNull($error, 'Řádek, na kterém náhled skončil, ověření odmítlo.');
+        self::assertSame([$error['code'], $error['field'], $error['message']], [$preview['error']['code'], $preview['error']['field'], $preview['error']['message']]);
+    }
+
+    /**
+     * Šablona s polem na řádek (úrok úzkého VPP mimo nadační jistinu: hrubý úrok a srážka) a skupina rozhodovaná po řádku
+     * jsou 422 `group_template_per_row`; úrok z nadační jistiny pole na řádek nemá. Řádek cizí skupiny, rozhodnutý nebo
+     * mimo snímek je 422, jiná revize 409, chybný tvar 400. Nedoložený druh činnosti řádek odmítne (ne chyba serveru).
+     */
+    public function testCheckRefusesPerRowTemplatesAndForeignRows(): void
+    {
+        $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
+            ->execute([$this->catalog['tax_regime']['id'], $this->supplier, 'JINY', 'Syntetický režim bez významu']);
+        $odd = (int) $this->pdo->lastInsertId();
+        $this->bulk(6, fn (int $index): array => [$index < 2 ? '644' : '602', $index === 1 ? $this->camp : $this->kind, $index >= 4 ? $odd : null]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $interest = 'revenue|' . $this->accounts['644'] . '|main|' . $this->kind . '|out_of_scope';
+        $camp = 'revenue|' . $this->accounts['644'] . '|main|' . $this->camp . '|out_of_scope';
+        $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
+        $ids = fn (string $group): array => array_column($this->rows($path, $group, true), 'source_id');
+        $bank = ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis', 'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false]];
+        [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
+        self::assertSame([422, 'group_template_per_row', 'facts.gross_interest_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);
+        $bank['facts'] = ['domestic_bank_account' => true, 'foundation_endowment' => true, 'foundation_purpose_only' => true];
+        [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
+        self::assertSame([200, 0], [$status, $body['refused']], json_encode($body));
+        [$status, $body] = $this->check($path, $revision, 'fund_release|' . $this->accounts['644'] . '|main|' . $this->kind . '|out_of_scope', $bank, null, $ids($interest));
+        self::assertSame([422, 'group_template_per_row'], [$status, $body['error']['code']]);
+        // Druh činnosti tábora koncept nedokládá: pravidla řádek odmítnou, server neselže.
+        [$status, $body] = $this->check($path, $revision, $camp, $bank, null, $ids($camp));
+        self::assertSame([200, 1, 'nonprofit_tax_facts_incomplete', 'Druh činnosti řádku nemá v konceptu doložení.'], [$status, $body['refused'],
+            $body['errors'][0]['code'], $body['errors'][0]['message']], json_encode($body));
+
+        $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
+        $own = $ids($revenue);
+        // Režim bez významu dá řádku zjištění (invalid_tax_regime); řádek zůstává ve skupině, ale jen na rozhodnutí po řádku.
+        $odd = array_values(array_filter($this->summary($path), static fn (array $group): bool => $group['exceptions'] !== []));
+        self::assertSame([2, ['finding' => 2]], [$odd[0]['rows'] ?? null, $odd[0]['exceptions'] ?? null]);
+        $finding = array_column($this->rows($path, $odd[0]['key'], true), 'source_id');
+        [$status, $body] = $this->check($path, $revision, $odd[0]['key'], $membership, null, $finding);
+        self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $body['error']['code']], 'Řádek se zjištěním do skupinového zápisu nejde.');
+        foreach ([[...$own, $ids($interest)[0]], ['line:999999999999']] as $batch) {
+            [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, $batch);
+            self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $body['error']['code']], json_encode($batch));
+        }
+        [$status, $body] = $this->check($path, $revision + 1, $revenue, $membership, null, $own);
+        self::assertSame([409, 'nonprofit_tax_draft_changed'], [$status, $body['error']['code']]);
+        foreach ([
+            'duplicitní řádek' => [$revenue, $membership, null, [$own[0], $own[0]]],
+            'prázdná dávka' => [$revenue, $membership, null, []],
+            'nad strop dávky' => [$revenue, $membership, null, array_map(static fn (int $line): string => 'line:' . $line, range(1, J6GroupTemplateCheck::MAX_ROWS + 1))],
+            'uznatelná část u výnosu' => [$revenue, $membership, 'full', $own],
+            'uznatelná část v šabloně' => [$revenue, $membership + ['deductible_cents' => 0], null, $own],
+            'šablona jako seznam' => [$revenue, ['membership'], null, $own],
+            'neplatný klíč' => ['revenue|x', $membership, null, $own],
+            'neplatné id' => [$revenue, $membership, null, ['row:1']],
+        ] as $case => [$group, $template, $deductible, $batch]) {
+            [$status, $body] = $this->check($path, $revision, $group, $template, $deductible, $batch);
+            self::assertSame([400, 'invalid_input'], [$status, $body['error']['code']], $case);
+        }
+        [$status, $body] = $this->check($path, $revision, 'expense|' . $this->accounts['501'] . '|main|' . $this->kind . '|out_of_scope', $membership, null, $own);
+        self::assertSame(400, $status, 'Náklad bez volby uznatelné části.');
+    }
+
+    /**
+     * Dávka smí zasáhnout jen rozpočet chunků (dávka ze stránky seznamu skupiny se do něj vejde). Řádek, který ve snímku
+     * chybí, protože se deník od snímku změnil, je zastaralý koncept (409), ne chyba dávky.
+     */
+    public function testCheckStaysWithinTheChunkBudgetAndDetectsStaleSources(): void
+    {
+        $this->bulk(1300, fn (int $index): array => ['602', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
+        $all = array_column($this->rows($path, $revenue, true), 'source_id');
+        $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
+        [$status, $body] = $this->check($path, $revision, $revenue, ['title' => 'membership', 'evidence' => 'Syntetické stanovy'], null, array_slice($all, 0, 500));
+        self::assertSame([200, 500, 500, J6GroupTemplateCheck::MAX_ERRORS], [$status, $body['checked'], $body['refused'], count($body['errors'])],
+            'Všechny odmítnuté řádky se spočítají, chyb se vrátí jen strop.');
+        $spread = [$all[0], $all[1299]];
+        [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, $spread);
+        self::assertSame([200, 2], [$status, $body['checked']], json_encode($body));
+        $this->container->set(J6GroupTemplateCheck::class, new J6GroupTemplateCheck($this->db, $this->container->get(J6SourceFilterScan::class),
+            $this->container->get(J6DraftSourceStaleness::class), 1));
+        $this->container->set(\MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction::class, \DI\autowire());
+        $this->boot();
+        [$status] = $this->check($path, $revision, $revenue, $membership, null, $spread);
+        self::assertSame(400, $status, 'Dva chunky přes rozpočet jednoho.');
+        [$status] = $this->check($path, $revision, $revenue, $membership, null, [$all[0], $all[1]]);
+        self::assertSame(200, $status, 'Jeden chunk se vejde.');
+
+        $this->bulk(1, fn (int $index): array => ['602', $this->kind]);
+        $line = (int) $this->pdo->query('SELECT MAX(id) FROM journal_entry_lines WHERE supplier_id=' . $this->supplier . ' AND line_no=1')->fetchColumn();
+        [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, ['line:' . $line]);
+        self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
+    }
+
+    /** Ověření šablony jen čte (čtení účetnictví stačí), ale jen v přihlášené relaci: API token ho nedostane. */
+    public function testCheckIsASessionOnlyRead(): void
+    {
+        $this->bulk(2, fn (int $index): array => ['602', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
+        $ids = array_column($this->rows($path, $revenue, true), 'source_id');
+        $template = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
+        [$status, $body] = $this->check($path, $draft['revision_no'], $revenue, $template, null, $ids, ['accounting' => 1]);
+        self::assertSame(200, $status, json_encode($body));
+        [$status] = $this->check($path, $draft['revision_no'], $revenue, $template, null, $ids, []);
+        self::assertSame(403, $status);
+        [$status, $body] = $this->http('POST', $path . '/source-groups/check', ['revision' => $draft['revision_no'], 'group' => $revenue,
+            'template' => $template, 'source_ids' => $ids], 'bearer', ['accounting' => 1]);
+        self::assertSame([403, 'nonprofit_tax_session_only'], [$status, $body['error']['code']]);
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/accounting' . $path . '/source-groups/check')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer')->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write']);
+        $response = (new ApiScopeMiddleware(new ResponseFactory()))->process($request, new class implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface { throw new \LogicException('Middleware pustil token k ověření šablony.'); }
+        });
+        self::assertSame(403, $response->getStatusCode());
+        $permission = (new RoutePermissionMap())->match('POST', '/api/accounting' . $path . '/source-groups/check');
+        self::assertSame(['accounting', AccessLevel::READ], [$permission?->key, $permission?->minimum]);
+    }
+
+    private function check(string $path, int $revision, string $group, array $template, ?string $deductible, array $ids, ?array $permissions = null): array
+    {
+        return $this->http('POST', $path . '/source-groups/check', ['revision' => $revision, 'group' => $group, 'template' => $template]
+            + ($deductible === null ? [] : ['deductible' => $deductible]) + ['source_ids' => $ids], permissions: $permissions);
+    }
+
+    /** @return int nová revize konceptu */
+    private function patch(string $path, string $collection, int $revision, array $upserts, array $deletes = []): int
+    {
+        [$status, $body] = $this->http('PATCH', $path . '/' . $collection, ['expected_revision' => $revision, 'upserts' => $upserts, 'deletes' => $deletes]);
+        self::assertSame(200, $status, json_encode($body));
+        return $body['draft']['revision_no'];
+    }
+
     private function boot(): void
     {
         $this->app = \Slim\Factory\AppFactory::create(new ResponseFactory(), $this->container);
@@ -350,7 +540,7 @@ final class J6SourceGroupsHttpTest extends TestCase
     /**
      * Zápisy hromadně (výsledkový řádek s osami + protiřádek 221).
      *
-     * @param callable(int):array{0:string,1:int} $shape účet a druh činnosti podle pořadí zápisu
+     * @param callable(int):array{0:string,1:int,2?:?int} $shape účet, druh činnosti a volitelně hodnota daňového režimu podle pořadí zápisu
      */
     private function bulk(int $count, callable $shape): void
     {
@@ -361,8 +551,8 @@ final class J6SourceGroupsHttpTest extends TestCase
             $first = (int) $this->pdo->lastInsertId();
             $lines = $dimensions = [];
             foreach ($chunk as $position => $index) {
-                [$account] = $shape($index);
-                $side = $account === '602' ? 'credit' : 'debit';
+                $account = $shape($index)[0];
+                $side = in_array($account, ['602', '644'], true) ? 'credit' : 'debit';
                 array_push($lines, $this->supplier, $first + $position, 1, $this->accounts[$account], $side, '10.00');
                 array_push($lines, $this->supplier, $first + $position, 2, $this->accounts['221'], $side === 'debit' ? 'credit' : 'debit', '10.00');
             }
@@ -371,9 +561,9 @@ final class J6SourceGroupsHttpTest extends TestCase
             $stmt = $this->pdo->prepare('SELECT entry_id, id FROM journal_entry_lines WHERE supplier_id=? AND line_no=1 AND entry_id BETWEEN ? AND ?');
             $stmt->execute([$this->supplier, $first, $first + count($chunk) - 1]);
             foreach ($stmt->fetchAll(PDO::FETCH_KEY_PAIR) as $entry => $line) {
-                [, $kind] = $shape($chunk[(int) $entry - $first]);
+                [, $kind] = $shaped = $shape($chunk[(int) $entry - $first]);
                 foreach (['activity' => $this->catalog['activity']['values']['main'], 'activity_kind' => $kind,
-                    'tax_regime' => $this->catalog['tax_regime']['values']['out_of_scope']] as $axis => $value) {
+                    'tax_regime' => $shaped[2] ?? $this->catalog['tax_regime']['values']['out_of_scope']] as $axis => $value) {
                     array_push($dimensions, $this->supplier, (int) $line, $this->catalog[$axis]['id'], $value);
                 }
             }
@@ -395,10 +585,10 @@ final class J6SourceGroupsHttpTest extends TestCase
         $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
             ->execute([$catalog['activity_kind']['id'], $supplier, $kindCode, $kindName]);
         $kind = (int) $this->pdo->lastInsertId();
-        $stmt = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','501','518','602')");
+        $stmt = $this->pdo->prepare("SELECT account_code,id FROM chart_of_accounts WHERE supplier_id=? AND account_code IN ('221','501','518','602','644')");
         $stmt->execute([$supplier]);
         $accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        self::assertCount(4, $accounts);
+        self::assertCount(5, $accounts);
         // Syntetická osnova zakládá nákladové účty jako daňově neuznatelné (pevná nula); 501 je tu uznatelný, 518 zůstává s nulou.
         $this->pdo->prepare("UPDATE chart_of_accounts SET tax_deductibility='deductible' WHERE supplier_id=? AND id=?")->execute([$supplier, $accounts['501']]);
         $this->pdo->prepare("UPDATE accounting_account_definition_history SET tax_deductibility='deductible' WHERE supplier_id=? AND account_id=?")->execute([$supplier, $accounts['501']]);

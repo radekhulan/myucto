@@ -927,6 +927,8 @@ final class RoutePermissionMap
         // Hromadné členění podkladů J6 mění dimenze řádků deníku jako úprava zápisu: zápis do účetnictví.
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-tax/source-classification(/preview)?$#', 'accounting', AccessLevel::WRITE],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-tax/preview$#', 'accounting', AccessLevel::READ],
+        // Ověření šablony skupiny jen čte (tělo nese šablonu a dávku řádků); zápis rozhodnutí jde přes PATCH decisions.
+        ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-tax/drafts/[0-9]+/source-groups/check$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-tax/(confirm|withdraw)$#', 'accounting.periods.close', AccessLevel::WRITE],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-tax/(draft|drafts/[0-9]+/(reset|legal-profile|preview|confirm|restore-preview|restore|proposals/resolve))$#', 'accounting.periods.close', AccessLevel::WRITE],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-tax/assessments/[0-9]+/(withdraw|convert)$#', 'accounting.periods.close', AccessLevel::WRITE],

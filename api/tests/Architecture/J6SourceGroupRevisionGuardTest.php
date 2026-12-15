@@ -8,8 +8,8 @@ use MyInvoice\Action\Accounting\Closing\J6NonprofitTaxAction;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Souhrn skupin a seznam řádků skupiny (#402 bod 6) čtou koncept a manifest jednou na volání a rozhodnutí po chuncích;
- * revizi konceptu proto ověří až po průchodu (J6AssessmentDraftQueryService::assertCurrent). Bez toho by uložení
+ * Souhrn skupin, seznam řádků skupiny a ověření šablony skupiny (#402 bod 6) čtou koncept a manifest jednou na volání
+ * a rozhodnutí po chuncích (ověření: rozhodnuté řádky dávky); revizi konceptu proto ověří až po průchodu (J6AssessmentDraftQueryService::assertCurrent). Bez toho by uložení
  * rozhodnutí v jiné záložce během průchodu dalo souhrn smíchaný ze dvou revizí s kurzorem staré revize. Souběh v jednom
  * procesu integrační test nenasimuluje, proto strážce pořadí v kódu akcí (komentář ho nesplní); chování samotného
  * ověření drží J6SourceGroupsHttpTest::testRevisionChangedDuringTheWalkIsAConflict.
@@ -18,10 +18,10 @@ final class J6SourceGroupRevisionGuardTest extends TestCase
 {
     public function testGroupRoutesCheckTheRevisionAfterTheWalk(): void
     {
-        foreach (['sourceGroups' => '->summary(', 'sourceGroupRows' => '->rows('] as $method => $walk) {
+        foreach (['sourceGroups' => 'groupScan->summary(', 'sourceGroupRows' => 'groupScan->rows(', 'sourceGroupCheck' => 'groupCheck->check('] as $method => $walk) {
             $code = self::code(new \ReflectionMethod(J6NonprofitTaxAction::class, $method));
             $chunks = strpos($code, '$this->queries->sourceChunks($context)');
-            $scan = strpos($code, '$this->groupScan' . $walk);
+            $scan = strpos($code, '$this->' . $walk);
             $check = strpos($code, '$this->queries->assertCurrent($context);');
             $result = strpos($code, 'return [');
             self::assertNotFalse($chunks, $method);

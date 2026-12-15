@@ -25,7 +25,7 @@ final class J6SourceGroupKey
      * platba SVJ má titul daný podkladem řádku, přijetí na fond potřebuje výsledek testu roku přijetí a neznámý druh
      * pravidla odmítnou.
      */
-    private const array ROW_ONLY_BRANCHES = ['fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'];
+    public const array ROW_ONLY_BRANCHES = ['fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'];
 
     /** Tvar sémantického klíče osy (činnost, režim). Neplatnou hodnotu osy nese řádek se zjištěním, i ten má svou skupinu. */
     private const string AXIS = '/^[a-z_]{1,32}$/D';
