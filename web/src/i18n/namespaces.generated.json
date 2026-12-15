@@ -1482,6 +1482,7 @@
       "reports"
     ],
     "reports-income-tax": [
+      "tax",
       "taxReturn"
     ],
     "reports-cnb-rate-audit": [

@@ -36722,6 +36722,7 @@
     "pension_hint": "odčitatelná částka z potvrzení penzijní společnosti (ne hrubá roční platba), odpočet max 48 000 Kč",
     "save": "Uložit profil",
     "saved": "Daňový profil uložen.",
+    "saved_for_year": "Daňový profil uložen pro rok {year}.",
     "tag_retro": "retrospektiva",
     "tag_forecast": "predikce",
     "income_label": "Příjem",

@@ -36722,6 +36722,7 @@
     "pension_hint": "deductible amount from the pension company's certificate (not the gross annual payment), deduction max 48,000 CZK",
     "save": "Save profile",
     "saved": "Tax profile saved.",
+    "saved_for_year": "Tax profile saved for {year}.",
     "tag_retro": "retrospective",
     "tag_forecast": "forecast",
     "income_label": "Income",

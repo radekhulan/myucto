@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { computed } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { currentAppYear } from '@/composables/useTaxYear'
 import TaxEstimate from '@/pages/tax-evidence/TaxEstimate.vue'
 import type { TaxEstimate as Estimate, TaxEstimateVariant } from '@/api/taxEvidence'
 
@@ -16,7 +18,10 @@ vi.mock('@/composables/useYearOptions', () => ({
   useYearOptions: () => computed(() => [2099, 2098]),
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canRead: () => true }),
+  useAuthStore: () => ({ canRead: () => true, user: { id: 5 } }),
+}))
+vi.mock('@/stores/supplier', () => ({
+  useSupplierStore: () => ({ currentSupplierId: 3 }),
 }))
 vi.mock('@/composables/useFormat', () => ({
   formatMoney: (v: number) => String(v),
@@ -57,19 +62,28 @@ function estimate(patch: Partial<Estimate> = {}): Estimate {
   }
 }
 
-function mountPage() {
-  return mount(TaxEstimate, { global: { stubs: { RouterLink: RouterLinkStub } } })
+let router: Router
+
+async function mountPage(path = '/tax-evidence/tax-estimate') {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/tax-evidence/tax-estimate', component: { render: () => null } }],
+  })
+  await router.push(path)
+  await router.isReady()
+  return mount(TaxEstimate, { global: { plugins: [router], stubs: { RouterLink: RouterLinkStub } } })
 }
 
 describe('TaxEstimate (daňová evidence)', () => {
-  beforeEach(() => taxEstimate.mockReset())
+  beforeEach(() => { taxEstimate.mockReset(); localStorage.clear() })
 
   it('compares actual and flat-rate expenses and marks the better one', async () => {
     taxEstimate.mockResolvedValue(estimate())
-    const w = mountPage()
+    const w = await mountPage()
     await flushPromises()
 
-    expect(taxEstimate).toHaveBeenCalledWith(new Date().getFullYear())
+    expect(taxEstimate).toHaveBeenCalledWith(currentAppYear())
+    expect(router.currentRoute.value.query.year).toBe(String(currentAppYear()))
     expect(w.find('[data-test="source-pending"]').text()).toContain('44500')
     expect(w.find('[data-test="row-s7_base"]').text()).toContain('655500')
     expect(w.find('[data-test="row-s7_base"]').text()).toContain('400000')
@@ -82,16 +96,33 @@ describe('TaxEstimate (daňová evidence)', () => {
 
   it('reloads for another year', async () => {
     taxEstimate.mockResolvedValue(estimate())
-    const w = mountPage()
+    const w = await mountPage()
     await flushPromises()
     await w.find('[data-test="estimate-year"]').setValue('2098')
     await flushPromises()
     expect(taxEstimate).toHaveBeenLastCalledWith(2098)
+    // Rok je v adrese, obnovení okna ho zachová; ostatní daňové stránky firmy otevřou stejný rok.
+    expect(router.currentRoute.value.query.year).toBe('2098')
+    expect(localStorage.getItem('myinvoice.year.tax.5.3')).toBe('2098')
+  })
+
+  it('keeps the year from the address and falls back to the remembered year of the company', async () => {
+    taxEstimate.mockResolvedValue(estimate())
+    await mountPage('/tax-evidence/tax-estimate?year=2098')
+    await flushPromises()
+    expect(taxEstimate).toHaveBeenLastCalledWith(2098)
+
+    taxEstimate.mockClear()
+    localStorage.setItem('myinvoice.year.tax.5.3', '2097')
+    await mountPage()
+    await flushPromises()
+    expect(taxEstimate).toHaveBeenLastCalledWith(2097)
+    expect(router.currentRoute.value.query.year).toBe('2097')
   })
 
   it('explains why the estimate does not apply', async () => {
     taxEstimate.mockResolvedValue({ applicable: false, reason: 'taxpayer_po', year: 2099 })
-    const w = mountPage()
+    const w = await mountPage()
     await flushPromises()
     expect(w.text()).toContain('tax_evidence.tax_estimate.reason_taxpayer_po')
     expect(w.find('[data-test="estimate-compare"]').exists()).toBe(false)
@@ -99,7 +130,7 @@ describe('TaxEstimate (daňová evidence)', () => {
 
   it('shows the API error', async () => {
     taxEstimate.mockRejectedValueOnce({ response: { status: 403, data: { error: { message: 'Jen daňová evidence.' } } } })
-    const w = mountPage()
+    const w = await mountPage()
     await flushPromises()
     expect(w.find('[data-test="estimate-error"]').text()).toContain('Jen daňová evidence.')
   })

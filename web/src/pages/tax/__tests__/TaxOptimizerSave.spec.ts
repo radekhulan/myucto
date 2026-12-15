@@ -8,12 +8,13 @@ const m = vi.hoisted(() => ({
   analysis: vi.fn(),
   projectEetOff: vi.fn(),
   saveProfile: vi.fn(),
+  success: vi.fn(),
 }))
 
 vi.mock('@/api/tax', () => ({
   taxApi: { analysis: m.analysis, projectEetOff: m.projectEetOff, saveProfile: m.saveProfile },
 }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn() }) }))
 vi.mock('@/composables/useTaxEngine', () => ({
   compare: () => null,
   predict: () => null,
@@ -23,7 +24,7 @@ vi.mock('@/composables/useTaxEngine', () => ({
 }))
 vi.mock('vue-i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-i18n')>()
-  return { ...actual, useI18n: () => ({ t: (key: string) => key, locale: { value: 'cs' } }) }
+  return { ...actual, useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key, locale: { value: 'cs' } }) }
 })
 
 import TaxOptimizer from '@/pages/tax/TaxOptimizer.vue'
@@ -67,6 +68,8 @@ describe('TaxOptimizer – uložení profilu', () => {
       expect(payload).not.toHaveProperty('spouse_claim')
       expect(payload).toMatchObject({ year: 2025, children_count: 1, spouse_credit: true })
     }
+    // Hláška říká, pro který rok se profil uložil (profil je roční).
+    expect(m.success).toHaveBeenLastCalledWith('tax.saved_for_year:{"year":2025}')
   })
 })
 

@@ -23,6 +23,7 @@ import {
 } from '@/api/reports'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { useYearOptions } from '@/composables/useYearOptions'
+import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatMoney } from '@/composables/useFormat'
@@ -35,7 +36,7 @@ const auth = useAuthStore()
 const toast = useToast()
 
 const tab = ref<'s43' | 's79'>('s43')
-const year = ref(new Date().getFullYear())
+const year = useYearQuery({ fallback: () => currentAppYear() })
 const yearOptions = useYearOptions('combined', year)
 
 const s43Rows = ref<S43Correction[]>([])
