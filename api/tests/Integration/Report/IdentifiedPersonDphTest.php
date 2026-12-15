@@ -220,6 +220,25 @@ final class IdentifiedPersonDphTest extends TestCase
         );
     }
 
+    /**
+     * Identifikovaná osoba KH nepodává, smír přiznání s KH se proto přeskočí a podání
+     * přiznání nezablokuje (dříve tuzemská faktura s kódem 1 vyrobila blokující rozdíl).
+     */
+    public function testCrossCheckSkipsKontrolniHlaseniForIdentifiedPerson(): void
+    {
+        $d = fn (int $day) => sprintf('%04d-%02d-%02d', self::YEAR, self::MONTH, $day);
+        // Neplatný tvar českého DIČ: u plátce blokující nález kvůli KH, IO ho nepodává.
+        $czCust = $this->client('CZ odběratel IO smír', $this->czId, 'CZ12', customer: true);
+        $czVend = $this->client('CZ dodavatel IO smír', $this->czId, 'CZ40404047', vendor: true);
+        $this->sale('2097060020', $czCust, '1', $d(12), $d(12), [[5000, 1050, 21]]);
+        $this->purchase('IO-2097-020', $czVend, '40', false, $d(13), $d(13), [[2000, 420, 21]]);
+
+        $checks = array_column($this->crossCheck->check($this->supplierId, self::YEAR, self::MONTH, 'monthly'), 'check');
+        self::assertNotContains('dphdp3_vs_kh_domestic', $checks);
+        self::assertNotContains('dphdp3_vs_kh_reverse_charge', $checks);
+        self::assertNotContains('counterparty_dic_invalid', $checks);
+    }
+
     public function testPayerKeepsTypePAndDeduction(): void
     {
         // Kontrola, že IO režim NEprosákl plátcům: přepni zpět na plátce a ověř P + Veta4.

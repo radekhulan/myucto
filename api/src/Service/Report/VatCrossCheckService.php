@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Invoice\TakenOverPayment;
 use MyInvoice\Service\Vat\CounterpartyDic;
 use MyInvoice\Service\Vat\DocumentCounterpartyDicService;
+use MyInvoice\Service\Vat\VatStatusService;
 
 /**
  * Křížová kontrola DPHDP3 ↔ KH ↔ SH ↔ obrat účtu 343 (audit 2026-07, C8').
@@ -84,9 +85,14 @@ final class VatCrossCheckService
         $findings = array_merge($findings, $this->pendingApprovalFindings($supplierId, $start, $end));
         $findings = array_merge($findings, $this->checkDraftAdvanceTaxDocuments($supplierId, $start, $end));
         $findings = array_merge($findings, $this->checkReverseChargeDomesticCodes($rows));
-        $findings = array_merge($findings, $this->checkCounterpartyDic($supplierId, $year, $month, $period));
-        $findings = array_merge($findings, $this->checkDomesticVsKh($supplierId, $year, $month, $period, $rows));
-        $findings = array_merge($findings, $this->checkReverseChargeVsKh($supplierId, $year, $month, $period, $rows));
+        // Kontrolní hlášení podává jen plátce (§ 101c ZDPH). Identifikovaná osoba ani
+        // neplátce ho za období bez plátcovství nepodávají, smír přiznání s KH je tam
+        // bezpředmětný a nesmí blokovat podání přiznání.
+        if (VatStatusService::payerDuring($this->db->pdo(), $supplierId, $start, $end)) {
+            $findings = array_merge($findings, $this->checkCounterpartyDic($supplierId, $year, $month, $period));
+            $findings = array_merge($findings, $this->checkDomesticVsKh($supplierId, $year, $month, $period, $rows));
+            $findings = array_merge($findings, $this->checkReverseChargeVsKh($supplierId, $year, $month, $period, $rows));
+        }
         $findings = array_merge($findings, $this->checkEuSuppliesVsSh($supplierId, $year, $month, $period, $rows));
         $findings = array_merge($findings, $this->checkAccount343($supplierId, $year, $month, $period, $start, $end, $rows));
 

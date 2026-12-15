@@ -18,6 +18,7 @@ use MyInvoice\Service\Report\DphBookBuilder;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\Signing\Pdf\PdfSigningService;
+use MyInvoice\Service\Vat\VatStatusService;
 use ZipArchive;
 
 /**
@@ -353,22 +354,27 @@ final class MonthlyExportService
             // 6) Kontrolní hlášení, měsíční nebo čtvrtletní XML podle zvoleného
             // ExportPeriod. Nearchivuje se jako podání (to je vedlejší efekt ručního
             // downloadu); tady jde o reprodukovatelný podklad uvnitř hromadného ZIPu.
+            // KH podává jen plátce (§ 101c ZDPH): neplátce ani identifikovaná osoba ho za
+            // období, ve kterém plátcem nebyli ani zčásti, nedostanou.
             if (in_array('vat_control_statement', $parts, true)) {
-                try {
-                    $khPeriod = $period->type === 'quarterly' ? 'quarterly' : 'monthly';
-                    $kh = $this->vatControlStatement->build(
-                        $supplierId,
-                        $period->year,
-                        $period->type === 'quarterly' ? (((int) $period->quarter - 1) * 3) + 1 : (int) $period->month,
-                        $khPeriod,
-                    );
-                    $zip->addFromString(
-                        sprintf('Kontrolni-hlaseni/dphkh1-%s.xml', $period->label),
-                        (string) $kh['xml'],
-                    );
-                    $added++; $summary['vat_control_statement'] = 1;
-                } catch (\Throwable $e) {
-                    $warnings[] = 'Kontrolní hlášení: ' . $e->getMessage();
+                $lastDay = (new \DateTimeImmutable($period->dateToExclusive))->modify('-1 day')->format('Y-m-d');
+                if (VatStatusService::payerDuring($this->db->pdo(), $supplierId, $period->dateFrom, $lastDay)) {
+                    try {
+                        $khPeriod = $period->type === 'quarterly' ? 'quarterly' : 'monthly';
+                        $kh = $this->vatControlStatement->build(
+                            $supplierId,
+                            $period->year,
+                            $period->type === 'quarterly' ? (((int) $period->quarter - 1) * 3) + 1 : (int) $period->month,
+                            $khPeriod,
+                        );
+                        $zip->addFromString(
+                            sprintf('Kontrolni-hlaseni/dphkh1-%s.xml', $period->label),
+                            (string) $kh['xml'],
+                        );
+                        $added++; $summary['vat_control_statement'] = 1;
+                    } catch (\Throwable $e) {
+                        $warnings[] = 'Kontrolní hlášení: ' . $e->getMessage();
+                    }
                 }
                 $bump('Kontrolní hlášení');
             }

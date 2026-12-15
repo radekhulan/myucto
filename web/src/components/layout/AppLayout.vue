@@ -647,7 +647,10 @@ const navSections = computed<NavSection[]>(() => {
       items: [
         // 1) DPH.
         { to: '/reports/dph',         label: t('nav.reports_dph'),         icon: ICONS.tax_dph },
-        { to: '/reports/kh',          label: t('nav.reports_kh'),          icon: ICONS.tax_kh },
+        // Identifikovaná osoba kontrolní hlášení nepodává (§ 101c ZDPH jen plátci).
+        ...(supplierStore.currentSupplier?.is_identified === true ? [] : [
+          { to: '/reports/kh',        label: t('nav.reports_kh'),          icon: ICONS.tax_kh },
+        ]),
         { to: '/reports/dph-book',    label: t('nav.reports_dph_book'),    icon: ICONS.tax_book },
         // DPH podle dimenze: rozpad evidence DPH po hodnotách dimenze, jen se zapnutými dimenzemi.
         ...(dimensionsEnabled ? [{ to: '/reports/vat-by-dimension', label: t('nav.reports_vat_by_dimension'), icon: ICONS.tax_book }] : []),
