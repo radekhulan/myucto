@@ -132,4 +132,75 @@ final class StockReceiptVatStatusTest extends StockTestCase
             'DUZP (tax_date) v období plátcovství → PC bez DPH bez ohledu na issue_date.',
         );
     }
+
+    /**
+     * Plátce bez nároku na odpočet (vat_deduction=none, např. reprezentace): DPH je
+     * součástí pořizovací ceny stejně jako v zápisu dokladu.
+     */
+    public function testPayerWithoutDeductionIncludesVatInCost(): void
+    {
+        $supplierId = $this->createSupplier();
+        $itemId     = $this->item($supplierId, 'VAT-DED-NONE');
+        $vendorId   = $this->client($supplierId, 'Dodavatel bez odpočtu');
+        $this->setVatPayerAt($this->db->pdo(), $supplierId, '1900-01-01', true);
+
+        $piId = $this->purchaseInvoice($supplierId, $vendorId, ['issue_date' => '2099-06-01']);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET vat_deduction = 'none' WHERE id = ?")->execute([$piId]);
+        $this->purchaseInvoiceItem($piId, $itemId, '1.000', 1000.0);
+
+        $withVat = round(1000.0 + 1000.0 * ((float) $this->vatRatePercent) / 100, 2);
+        $proposal = $this->receipts->proposeForPurchaseInvoice($supplierId, $piId);
+        self::assertEqualsWithDelta($withVat, (float) $proposal['lines'][0]['unit_cost'], 0.0001);
+    }
+
+    /** Poměrný odpočet (§ 75): do ceny patří neodpočitatelná část daně. */
+    public function testProportionalDeductionAddsNonDeductibleShare(): void
+    {
+        $supplierId = $this->createSupplier();
+        $itemId     = $this->item($supplierId, 'VAT-DED-PROP');
+        $vendorId   = $this->client($supplierId, 'Dodavatel poměrný');
+        $this->setVatPayerAt($this->db->pdo(), $supplierId, '1900-01-01', true);
+
+        $piId = $this->purchaseInvoice($supplierId, $vendorId, ['issue_date' => '2099-06-01']);
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoices SET vat_deduction = 'proportional', vat_deduction_percent = 40 WHERE id = ?"
+        )->execute([$piId]);
+        $this->purchaseInvoiceItem($piId, $itemId, '2.000', 500.0);
+
+        $vat = round(1000.0 * ((float) $this->vatRatePercent) / 100, 2);
+        $expectedUnit = (1000.0 + round($vat * 0.6, 2)) / 2;
+        $proposal = $this->receipts->proposeForPurchaseInvoice($supplierId, $piId);
+        self::assertEqualsWithDelta($expectedUnit, (float) $proposal['lines'][0]['unit_cost'], 0.0001);
+    }
+
+    /**
+     * Identifikovaná osoba při pořízení zboží z JČS daň samovyměří, ale odpočet nemá:
+     * samovyměřená daň je součástí pořizovací ceny (zápis ji dává do nákladu).
+     */
+    public function testIdentifiedPersonSelfAssessedVatIsPartOfCost(): void
+    {
+        $supplierId = $this->createSupplier();
+        $itemId     = $this->item($supplierId, 'VAT-IO-RC');
+        $vendorId   = $this->client($supplierId, 'Dodavatel z EU');
+        $pdo = $this->db->pdo();
+        $this->setVatPayerAt($pdo, $supplierId, '1900-01-01', false, true);
+        $deId = (int) ($pdo->query("SELECT id FROM countries WHERE iso2 = 'DE' LIMIT 1")->fetchColumn() ?: 0);
+        if ($deId === 0) {
+            self::markTestSkipped('Číselník zemí nemá DE.');
+        }
+        $pdo->prepare("UPDATE clients SET country_id = ?, dic = 'DE123456789' WHERE id = ?")->execute([$deId, $vendorId]);
+
+        $piId = $this->purchaseInvoice($supplierId, $vendorId, ['issue_date' => '2099-06-01']);
+        $pdo->prepare("UPDATE purchase_invoices SET reverse_charge = 1, vat_classification_code = '23', tax_date = '2099-06-01' WHERE id = ?")
+            ->execute([$piId]);
+        $piItemId = $this->purchaseInvoiceItem($piId, $itemId, '1.000', 1000.0);
+        $pdo->prepare("UPDATE purchase_invoice_items SET total_vat = 0, total_with_vat = total_without_vat, vat_classification_code = '23' WHERE id = ?")
+            ->execute([$piItemId]);
+        $pdo->prepare('UPDATE purchase_invoices SET total_without_vat = 1000, total_vat = 0, total_with_vat = 1000 WHERE id = ?')
+            ->execute([$piId]);
+
+        $selfAssessed = round(1000.0 * ((float) $this->vatRatePercent) / 100, 2);
+        $proposal = $this->receipts->proposeForPurchaseInvoice($supplierId, $piId);
+        self::assertEqualsWithDelta(1000.0 + $selfAssessed, (float) $proposal['lines'][0]['unit_cost'], 0.0001);
+    }
 }

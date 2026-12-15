@@ -307,6 +307,13 @@ final class BulkReissueAction
                 (int) $source['supplier_id'],
                 array_map(static fn (array $it): int => (int) ($it['stock_item_id'] ?? 0), $source['items']),
             );
+            $tenantOutsideVat = \MyInvoice\Repository\InvoiceRepository::tenantSalesOutsideVat(
+                $pdo,
+                (int) $source['supplier_id'],
+                $taxDate ?? $issueDate,
+                (bool) ($source['reverse_charge'] ?? false),
+                $clientCountryIso2,
+            );
             $newItemIds = [];
             foreach ($source['items'] as $item) {
                 $kind = (string) ($item['item_kind'] ?? 'standard');
@@ -326,7 +333,8 @@ final class BulkReissueAction
                         $clientCountryIso2,
                         (string) ($item['unit'] ?? '') ?: null,
                         $standardRate,
-                    );
+                    )
+                    ?? \MyInvoice\Repository\InvoiceRepository::outsideScopeCodeIf($tenantOutsideVat);
                 $params = [
                     $newId,
                     $description,

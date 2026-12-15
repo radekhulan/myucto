@@ -26726,6 +26726,30 @@ paths:
       responses:
         '200': { description: "OK {items}", content: { application/json: { schema: { type: object } } } }
 
+  /api/v1/accounting/cash-documents/vat-status:
+    get:
+      tags: [Accounting]
+      summary: Plátcovství firmy k datu pokladního dokladu
+      description: |
+        Stav podle historie plátcovství k zadanému datu (DUZP, jinak datum vystavení). Daňový
+        režim `vat_mode=vat` přijme pokladna jen u plátce k tomuto datu, jinak vrací 422
+        `not_vat_payer_at_date`.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: query, name: date, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date: { type: string, format: date }
+                  is_vat_payer: { type: boolean }
+                  is_identified: { type: boolean }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/cash-documents/{id}:
     get:
       tags: [Accounting]

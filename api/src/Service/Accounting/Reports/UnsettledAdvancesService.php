@@ -10,6 +10,7 @@ use MyInvoice\Repository\SaldoRepository;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
+use MyInvoice\Service\Vat\VatStatusService;
 use PDO;
 
 /**
@@ -108,7 +109,7 @@ final class UnsettledAdvancesService
         $filter = $this->normalize($filter);
         $perPage = max(1, min(self::MAX_PER_PAGE, $perPage));
         $page = max(1, $page);
-        $supplier = $this->supplier($supplierId);
+        $supplier = $this->supplier($supplierId, $filter['as_of']);
 
         $rows = $this->query($supplierId, $filter, $supplier, $perPage, ($page - 1) * $perPage);
         $totals = $this->totals($supplierId, $filter, $supplier);
@@ -145,7 +146,7 @@ final class UnsettledAdvancesService
     public function exportData(int $supplierId, array $filter): array
     {
         $filter = $this->normalize($filter);
-        $supplier = $this->supplier($supplierId);
+        $supplier = $this->supplier($supplierId, $filter['as_of']);
         $rows = $this->query($supplierId, $filter, $supplier, self::EXPORT_MAX_ROWS + 1, 0);
         $truncated = count($rows) > self::EXPORT_MAX_ROWS;
         if ($truncated) {
@@ -193,15 +194,15 @@ final class UnsettledAdvancesService
         ];
     }
 
-    /** @return array{accounting_mode:string, vat_payer:bool} */
-    private function supplier(int $supplierId): array
+    /** @return array{accounting_mode:string, vat_payer:bool} plátce k datu přehledu */
+    private function supplier(int $supplierId, string $asOf): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT accounting_mode, is_vat_payer FROM supplier WHERE id = ?');
+        $stmt = $this->db->pdo()->prepare('SELECT accounting_mode FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
         return [
             'accounting_mode' => (string) ($row['accounting_mode'] ?? 'tax_evidence'),
-            'vat_payer'       => (int) ($row['is_vat_payer'] ?? 0) === 1,
+            'vat_payer'       => VatStatusService::payerAt($this->db->pdo(), $supplierId, $asOf),
         ];
     }
 
@@ -218,8 +219,13 @@ final class UnsettledAdvancesService
                  LIMIT ' . max(1, $limit) . ' OFFSET ' . max(0, $offset);
         $stmt = $this->db->pdo()->query($sql);
         $out = [];
+        // Povinnost daňového dokladu k platbě vzniká dnem úplaty: rozhoduje registrace
+        // k první úhradě zálohy (bez úhrady k datu vystavení), ne k datu přehledu.
+        $payerAt = [];
         while (($row = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
-            $out[] = $this->mapRow($row, $filter['side'], $supplier['vat_payer']);
+            $date = substr((string) ($row['first_paid_on'] ?? $row['issue_date'] ?? $filter['as_of']), 0, 10);
+            $payerAt[$date] ??= VatStatusService::payerAt($this->db->pdo(), $supplierId, $date);
+            $out[] = $this->mapRow($row, $filter['side'], $payerAt[$date]);
         }
         return $out;
     }

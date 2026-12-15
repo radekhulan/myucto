@@ -185,7 +185,16 @@ export interface CashRulePreset {
   doc_type: 'in' | 'out'
 }
 
+/** Plátcovství firmy k datu pokladního dokladu (GET /cash-documents/vat-status). */
+export interface CashVatStatus {
+  date: string
+  is_vat_payer: boolean
+  is_identified: boolean
+}
+
 export const cashApi = {
+  vatStatusAt: (date: string) =>
+    api.get<CashVatStatus>('/accounting/cash-documents/vat-status', { params: { date } }).then(r => r.data),
   listRulePresets: (docType?: 'in' | 'out') =>
     api.get<{ items: CashRulePreset[] }>('/accounting/cash-documents/rule-presets',
       { params: docType ? { doc_type: docType } : undefined }).then(r => r.data.items),

@@ -101,6 +101,22 @@ final class VatPeriodEntitlementTest extends TestCase
         self::assertEqualsWithDelta(5000000.0, $r['prior_year_turnover'], 0.01);
     }
 
+    /** Plátcovství se posuzuje v daném roce z historie, ne podle dnešního stavu firmy. */
+    public function testPayerInEvaluatedYearIsJudgedEvenIfNotPayerToday(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM supplier_vat_status_history WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->setVatPayerAt($pdo, $this->supplierId, '1900-01-01', true);
+        $this->setVatPayerAt($pdo, $this->supplierId, (self::YEAR + 1) . '-01-01', false);
+        $pdo->prepare('UPDATE supplier SET is_vat_payer = 0 WHERE id = ?')->execute([$this->supplierId]);
+        $this->sale(16000000.0, (self::YEAR - 1) . '-06-15');
+
+        $r = $this->service->evaluate($this->supplierId, self::YEAR);
+
+        self::assertFalse($r['ok'], 'V posuzovaném roce byla firma plátcem nad limitem.');
+        self::assertTrue($r['over_limit']);
+    }
+
     /** Nad limitem → čtvrtletní období nelze, hlásí se to jako chyba. */
     public function testTurnoverOverLimitIsNotOk(): void
     {

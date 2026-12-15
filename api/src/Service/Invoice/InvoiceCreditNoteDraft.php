@@ -147,6 +147,14 @@ final class InvoiceCreditNoteDraft
                 (int) $invoice['supplier_id'],
                 array_map(static fn (array $it): int => (int) ($it['stock_item_id'] ?? 0), $invoice['items']),
             );
+            // Opravuje původní plnění: firma mimo DPH k jeho datu dá řádku bez kódu „mimo".
+            $tenantOutsideVat = \MyInvoice\Repository\InvoiceRepository::tenantSalesOutsideVat(
+                $pdo,
+                (int) $invoice['supplier_id'],
+                (string) (($invoice['tax_date'] ?? null) ?: ($invoice['issue_date'] ?? '')),
+                (bool) ($invoice['reverse_charge'] ?? false),
+                $clientCountryIso2,
+            );
             $newItemIds = [];
             foreach ($invoice['items'] as $item) {
                 // Textový řádek jde na dobropis jako textový, bez částky a bez klasifikace.
@@ -160,7 +168,8 @@ final class InvoiceCreditNoteDraft
                         $clientCountryIso2,
                         (string) ($item['unit'] ?? '') ?: null,
                         $standardRate,
-                    );
+                    )
+                    ?? \MyInvoice\Repository\InvoiceRepository::outsideScopeCodeIf($tenantOutsideVat);
                 $params = [
                     $creditNoteId,
                     $item['description'],

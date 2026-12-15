@@ -10,6 +10,7 @@ use MyInvoice\Service\License\LicenseConsistency;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Vat\VatStatusService;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /** Pojmenovaná pravidla manifestu včetně dílčích akcí; frontend matici práv neopisuje. */
@@ -24,9 +25,18 @@ final class DashboardWidgetAccess
 
     public function supplier(Request $request): array
     {
+        // Widget DPH patří firmě registrované k DPH v aktuálním období (plátce i identifikovaná
+        // osoba, i když registrace během měsíce skončila), ne podle dnešního živého příznaku.
+        $vatRegistered = VatStatusService::registeredDuringExpr(
+            'supplier.id',
+            "DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')",
+            'CURRENT_DATE',
+            '(supplier.is_vat_payer = 1 OR supplier.is_identified = 1)',
+        );
         $stmt = $this->db->pdo()->prepare('SELECT id, is_vat_payer, taxpayer_type, accounting_mode,
             (EXISTS (SELECT 1 FROM invoices activity_invoice WHERE activity_invoice.supplier_id=supplier.id)
-                OR EXISTS (SELECT 1 FROM purchase_invoices activity_purchase WHERE activity_purchase.supplier_id=supplier.id)) AS has_documents
+                OR EXISTS (SELECT 1 FROM purchase_invoices activity_purchase WHERE activity_purchase.supplier_id=supplier.id)) AS has_documents,
+            ' . $vatRegistered . ' AS vat_registered
             FROM supplier WHERE id = ?');
         $stmt->execute([SupplierGuard::currentId($request)]);
         return $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
@@ -39,7 +49,7 @@ final class DashboardWidgetAccess
             && !$this->commercialAvailable($request)) return false;
         $scope = match ($widget['scope']) {
             'company' => true,
-            'vat_payer' => (bool) ($supplier['is_vat_payer'] ?? false),
+            'vat_payer' => (bool) ($supplier['vat_registered'] ?? $supplier['is_vat_payer'] ?? false),
             'self_employed' => ($supplier['taxpayer_type'] ?? '') === 'fo',
             'double_entry' => ($supplier['accounting_mode'] ?? '') === 'double_entry',
             default => false,

@@ -1967,6 +1967,16 @@ final class VatLedgerService
             ? 'AND COALESCE(cd.tax_date, cd.issue_date) BETWEEN ? AND ?'
             : '';
         $periodParams = $periodWhere !== '' ? [$start, $end] : [];
+        // § 72: odpočet z hotovostního nákupu má jen plátce k DUZP, stejně jako fetchPurchases.
+        // Tržba (doc_type 'in') filtr nemá, stejně jako fetchSales: daň uvedená na dokladu
+        // se odvádí vždy a nový doklad s DPH u neplátce odmítne už CashDocumentService.
+        $payerFilter = '';
+        if ($this->db->hasTable('supplier_vat_status_history')) {
+            $payerAtDuzp = \MyInvoice\Service\Vat\VatStatusService::payerAtExpr(
+                'cd.supplier_id', 'COALESCE(cd.tax_date, cd.issue_date)', '1'
+            );
+            $payerFilter = "AND (cd.doc_type = 'in' OR {$payerAtDuzp} = 1)";
+        }
         $stmt = $this->db->pdo()->prepare("
             SELECT cd.id AS invoice_id, cd.doc_number, cd.doc_number AS vendor_invoice_number,
                    'cash' AS document_kind, cd.status, cd.doc_type,
@@ -2000,6 +2010,7 @@ final class VatLedgerService
                -- Výjimka pro reverse charge tu není potřeba: hotovostní doklad je
                -- z konstrukce tuzemské zdanitelné plnění (rc_flag = 0, viz komentář výše).
                AND (cd.doc_type = 'in' OR cl.vat_deduction <> 'none')
+               {$payerFilter}
                AND {$statusFilter}
                {$idWhere}
                {$periodWhere}

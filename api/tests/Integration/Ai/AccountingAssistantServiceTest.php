@@ -91,7 +91,7 @@ final class AccountingAssistantServiceTest extends TestCase
             $c->get(DocumentStorage::class),
             new DocumentTextExtractor(),
             $c->get(ChartOfAccountsRepository::class),
-            $c->get(VatStatusService::class),
+            new VatStatusService($this->conn),
             $c->get(AiInternalDocumentValidator::class),
             $c->get(OtherItemKindService::class),
             new ManualSearchService(),
@@ -286,6 +286,34 @@ final class AccountingAssistantServiceTest extends TestCase
     }
 
     /** Rozvrh označí účty s analytikami a návrh na takovou syntetiku dostane upozornění. */
+    /** Identifikovaná osoba: AI dostane, že samovyměřuje bez odpočtu a KH nepodává. */
+    public function testContextTellsIdentifiedPersonStatus(): void
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $today = (new \DateTimeImmutable('today'))->format('Y-m-d');
+            $this->pdo->prepare(
+                'INSERT INTO supplier_vat_status_history (supplier_id, effective_from, is_vat_payer, is_identified)
+                 VALUES (?, ?, 0, 1)
+                 ON DUPLICATE KEY UPDATE is_vat_payer = 0, is_identified = 1'
+            )->execute([$this->supplierId, $today]);
+            $this->pdo->prepare('DELETE FROM supplier_vat_status_history WHERE supplier_id = ? AND effective_from > ?')
+                ->execute([$this->supplierId, $today]);
+
+            $service = $this->service([self::toolResponse([
+                'answer' => 'Odpověď.', 'other_items' => [], 'document_suggestions' => [], 'warnings' => [],
+                'journal_entries' => [],
+            ])]);
+            $service->ask($this->supplierId, DocumentViewerContext::admin(), 'Jak zaúčtovat službu z EU?', [], [], [], true);
+
+            $user = $this->sentUserText();
+            self::assertStringContainsString('Plátce DPH k dnešnímu dni: ne', $user);
+            self::assertStringContainsString('Identifikovaná osoba k DPH', $user);
+        } finally {
+            $this->pdo->rollBack();
+        }
+    }
+
     public function testChartMarksAnalyticsAndWarnsOnSyntheticAccount(): void
     {
         $this->pdo->beginTransaction();

@@ -17656,6 +17656,7 @@
       "vat_rate_invalid": "Invalid VAT rate for the given year.",
       "vat_lines_mismatch": "The sum of bases and VAT must exactly equal the total amount.",
       "purchase_vat_over_10k": "Record a taxable purchase above CZK 10,000 as a received invoice.",
+      "not_vat_payer_at_date": "The company is not a VAT payer on the tax point date, so a document with VAT cannot be saved. Switch the document to the mode without VAT, or correct the date.",
       "counter_account_invalid": "Invalid counter account or posting rule.",
       "reason_required": "A reversal reason is required.",
       "period_not_open": "The document's accounting period is not open — only documents in an open period can be changed or deleted.",

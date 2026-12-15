@@ -2557,9 +2557,13 @@ final class InvoiceRepository
         // Neplátce ani identifikovaná osoba tuzemské plnění do přiznání nedává: řádek bez
         // kódu, pro který výchozí klasifikace nic nenašla (sazba 0 %), dostane „mimo".
         // Bez kódu by ho přiznání hlásilo jako „neklasifikovaný řádek, nezahrnut na ř. 50".
-        $tenantOutsideVat = !$reverseCharge && strtoupper((string) ($meta['iso2'] ?? 'CZ')) === 'CZ'
-            && (int) ($meta['supplier_id'] ?? 0) > 0 && !empty($meta['doc_date'])
-            && !\MyInvoice\Service\Vat\VatStatusService::flagsAt($pdo, (int) $meta['supplier_id'], (string) $meta['doc_date'])['is_vat_payer'];
+        $tenantOutsideVat = self::tenantSalesOutsideVat(
+            $pdo,
+            (int) ($meta['supplier_id'] ?? 0),
+            !empty($meta['doc_date']) ? (string) $meta['doc_date'] : null,
+            $reverseCharge,
+            (string) ($meta['iso2'] ?? 'CZ'),
+        );
         // Příznak „cenu zadá člověk" (2265) nese jen koncept, viz InvoiceAmountPolicy.
         $isDraft = ($meta['status'] ?? 'draft') === 'draft';
         $countryIso = (string) ($meta['iso2'] ?? 'CZ');
@@ -2641,7 +2645,7 @@ final class InvoiceRepository
                     $countryIso,
                     (string) ($item['unit'] ?? '') ?: null,
                     $standardRate,
-                ) ?? ($tenantOutsideVat ? \MyInvoice\Service\Migration\Shared\VatReturnLineClassifier::PURCHASE_OUTSIDE_SCOPE_CODE : null),
+                ) ?? self::outsideScopeCodeIf($tenantOutsideVat),
             };
             $assetId = self::positiveIdOrNull($item['asset_id'] ?? null);
             // § 76/4 ZDPH: prodej DLOUHODOBÉHO majetku se vylučuje z výpočtu koeficientu —
@@ -3054,6 +3058,37 @@ final class InvoiceRepository
             throw new \InvalidArgumentException('Číslo objednávky dodavatele má max 80 znaků.');
         }
         return $number;
+    }
+
+    /**
+     * Prodává firma k datu dokladu tuzemskému odběrateli mimo DPH? Neplátce ani
+     * identifikovaná osoba tuzemské plnění do přiznání nedává: řádek, pro který výchozí
+     * klasifikace nic nenašla (sazba 0 %), dostane kód „mimo" ({@see outsideScopeCodeIf()}).
+     * Bez kódu by ho přiznání hlásilo jako „neklasifikovaný řádek, nezahrnut na ř. 50".
+     * Sdílí ho uložení položek i cesty, které položky vydaných dokladů zapisují samy
+     * (dobropis, kopie, import).
+     */
+    public static function tenantSalesOutsideVat(
+        \PDO $pdo,
+        int $supplierId,
+        ?string $docDate,
+        bool $reverseCharge,
+        ?string $clientCountryIso2,
+    ): bool {
+        if ($reverseCharge || $supplierId <= 0 || $docDate === null || $docDate === '') {
+            return false;
+        }
+        $iso = strtoupper(trim((string) ($clientCountryIso2 ?? 'CZ')));
+        if ($iso !== '' && $iso !== 'CZ') {
+            return false;
+        }
+        return !\MyInvoice\Service\Vat\VatStatusService::flagsAt($pdo, $supplierId, $docDate)['is_vat_payer'];
+    }
+
+    /** Kód „mimo" pro řádek bez výchozí klasifikace u firmy mimo DPH, jinak null. */
+    public static function outsideScopeCodeIf(bool $tenantOutsideVat): ?string
+    {
+        return $tenantOutsideVat ? \MyInvoice\Service\Migration\Shared\VatReturnLineClassifier::PURCHASE_OUTSIDE_SCOPE_CODE : null;
     }
 
     /**

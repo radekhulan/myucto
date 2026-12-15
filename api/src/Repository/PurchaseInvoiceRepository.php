@@ -320,7 +320,13 @@ final class PurchaseInvoiceRepository
                     }
                 }
                 if ($candidate !== null) {
+                    // Neplátce k DUZP daňového dokladu daň ze zálohy neuplatňuje, není co doúčtovat.
                     $remainingVat = $documentKind === 'tax_document'
+                        && VatStatusService::payerAt(
+                            $this->db->pdo(),
+                            $supplierId,
+                            (string) ($row['tax_date'] ?? $row['issue_date'] ?? date('Y-m-d')),
+                        )
                         ? round((float) $candidate['total_vat'] - (float) $row['total_vat'], 2)
                         : null;
                     $label = $candidate['varsymbol'] ?? $candidate['vendor_invoice_number'] ?? ('#' . $candidate['id']);

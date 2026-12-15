@@ -126,10 +126,11 @@ final class VatClearingTrigger
         if ($supplierId <= 0 || $period === null) {
             return null;
         }
-        if (!$this->clearing->isCandidate($supplierId)) {
+        [$year, $month, $periodType] = $period;
+        [$periodStart, $periodEnd] = VatClearingService::periodBounds($year, $month, $periodType);
+        if (!$this->clearing->isCandidate($supplierId, $periodStart, $periodEnd)) {
             return null;
         }
-        [$year, $month, $periodType] = $period;
         $userId = isset($meta['user_id']) ? (int) $meta['user_id'] : null;
         if (in_array(self::submissionSource($submission), self::OUTSIDE_SOURCES, true)) {
             return $this->report($supplierId, $submission, $trigger, [

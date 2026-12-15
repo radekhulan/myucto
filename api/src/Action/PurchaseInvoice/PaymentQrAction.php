@@ -61,6 +61,7 @@ final class PaymentQrAction
         private readonly VatRegistryAccountCheck $vatRegistry,
         private readonly PaymentOrderRepository $orders,
         private readonly ?\MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals = null,
+        private readonly ?\MyInvoice\Service\Vat\VatStatusService $vatStatus = null,
     ) {}
 
     /** GET — QR z uloženého účtu, jinak needs_account / fallback obrázek. */
@@ -267,6 +268,12 @@ final class PaymentQrAction
         $check = $this->vatRegistry->checkInvoice($invoice);
         $status = $check['account_verified'];
         if (!VatRegistryAccountCheck::requiresConfirmation($status)) {
+            return $payload;
+        }
+        // Neplátce k DUZP za daň dodavatele neručí (§ 109 ZDPH), potvrzení rizika nedostane.
+        $liabilityDate = VatRegistryAccountCheck::liabilityDate($invoice);
+        if ($liabilityDate !== null && $this->vatStatus !== null
+            && !$this->vatStatus->isVatPayerAt((int) $invoice['supplier_id'], $liabilityDate)) {
             return $payload;
         }
 

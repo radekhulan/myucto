@@ -307,6 +307,13 @@ odpočet zálohy −735,54 a −154,46 DPH, celkem −84,55 Kč. Za říjen jde 
 V deníku je náklad 665,66, MD 343 139,79, D 343 154,46, D 321 650,99 a zúčtování MD 321 / D 314 735,54.
 Na 321 zůstane přeplatek 84,55 Kč, který vám dodavatel vrátí (po zaokrouhlení dokladu 84,38 Kč).
 
+**Neplátce DPH.** Firma, která k DUZP konečné faktury není plátcem DPH, daň z DDKP neuplatňuje. DDKP se jí neúčtuje
+(zaúčtování skončí hláškou, že firma není k jeho DUZP plátcem) a upozornění na chybějící odpočet zálohy se jí
+nezobrazuje. Konečnou fakturu zadejte buď s odpočtovým řádkem, nebo se zálohou v hlavičce jako **Uhrazenou zálohu**.
+S odpočtovým řádkem jde do nákladu celé plnění s DPH a zúčtuje se celá zaplacená záloha (MD 321 / D 314), bez účtu 343.
+V příkladu výše: náklad 805,45, D 321 805,45 a zúčtování MD 321 / D 314 890,00. DDKP zaúčtovaný z doby, kdy firma
+plátcem byla, se posuzuje jako u plátce.
+
 ## 23.9 Krok za krokem: automatický import ze složky (scan inbox)
 
 Tento postup je pro správce. Dodavatelé vám posílají PDF e-mailem nebo máte sdílenou složku dokladů.

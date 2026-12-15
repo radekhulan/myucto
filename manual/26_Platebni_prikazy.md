@@ -91,6 +91,9 @@ U rizikových dokladů se otevře dialog **Rizikové platby** s číslem dokladu
 příkaz se nevytvoří. Potvrzení se uloží k příkazu.
 Při zobrazení samostatného QR kódu si aplikace u rizikového dokladu také vyžádá
 potvrzení. Pokud už k dokladu existuje dělený příkaz, použijte jeho položky z historie.
+Ručení za DPH dodavatele (§ 109) se týká jen příjemce, který je k DUZP faktury (bez DUZP
+k datu vystavení) plátcem DPH. Firma, která k tomu datu plátcem není, potvrzení rizika
+nedostává a volba rozdělení podle § 109a se jí nenabízí.
 
 Volba **Rozdělit podle § 109a** zobrazí částku pro dodavatele a DPH pro finanční
 úřad dodavatele. Tato volba je dostupná u plně neuhrazené tuzemské faktury s DPH v Kč,

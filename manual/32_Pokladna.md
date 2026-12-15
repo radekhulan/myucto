@@ -194,7 +194,7 @@ Rozepsaný doklad (**Rozpracován**) nemá číslo ani zaúčtování. Vystavít
 
 ## 32.5 Krok za krokem: doklad s DPH
 
-DPH lze zapnout jen u účelů **Prodej** a **Nákup**. U úhrad faktur, převodů a ostatního je DPH vypnuté (u úhrady faktury nese daň sama faktura).
+DPH lze zapnout jen u účelů **Prodej** a **Nákup**. U úhrad faktur, převodů a ostatního je DPH vypnuté (u úhrady faktury nese daň sama faktura). Přepínač **S DPH** se nabízí jen firmě, která je k DUZP dokladu (bez DUZP k datu vystavení) plátcem DPH. Neplátce a identifikovaná osoba ho nevidí a aplikace doklad s DPH k takovému datu odmítne.
 
 1. V dokladu přepněte na **S DPH**.
 2. Zkontrolujte **DUZP** (výchozí shodné s datem vystavení).
@@ -277,6 +277,7 @@ Zaúčtovaný doklad nelze opravit ani smazat. Opravuje se stornem.
 | „Pokladnu s doklady nelze smazat – deaktivujte ji." | Pokladna už má doklady | V okně **Správa pokladen** odškrtněte **Aktivní** a uložte. |
 | Chybí nabídka Pokladna v menu | Firma nemá podvojné účetnictví ani daňovou evidenci | Pokladna se zobrazuje jen v těchto režimech. |
 | Doklad nejde vystavit, červená hláška o součtu | Rozpad DPH se liší od celkové částky | Opravte základ, sazbu nebo částku, aby se součet přesně shodoval. |
+| Přepínač **S DPH** chybí nebo doklad hlásí, že firma není k rozhodnému datu plátcem | Firma není k DUZP dokladu plátcem DPH | Přepněte doklad na režim bez DPH, nebo opravte DUZP. |
 | Daňový nákup nad 10 000 Kč se nevystaví | Hranice zjednodušeného dokladu | Zaevidujte ho jako přijatou fakturu a uhraďte účelem **Úhrada přijaté faktury**. |
 | Částku přijaté faktury nejde upravit | Přijatá faktura se hradí v plné zbývající výši | Pro částečnou úhradu použijte banku. |
 | Přijatá faktura se v nabídce neobjeví | Po záloze a dřívějších úhradách nezbývá nic, nebo jsou shody nad 20 | Upřesněte hledání celým číslem dokladu. |

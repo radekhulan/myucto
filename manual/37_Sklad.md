@@ -2240,7 +2240,9 @@ v objednávce zůstává to, co jste objednali.
 Pořizovací cenu na příjemce systém určuje v tomto pořadí:
 
 1. **Z řádku přijaté faktury** navázaného na řádek objednávky (jednotková cena =
-   částka řádku bez DPH ÷ množství). Cena je pak skutečná.
+   částka řádku bez DPH ÷ množství). Cena je pak skutečná. Neodpočitatelná DPH
+   (neplátce k DUZP faktury, faktura bez nároku, poměrný nárok, samovyměřená daň
+   identifikované osoby) je součástí pořizovací ceny stejně jako v zaúčtování faktury.
 2. **Odhad z objednávky**: cena za jednotku z objednávky přepočtená kurzem
    z hlavičky. Řádek dostane v dialogu i na dokladu příznak **Odhad** a nahoře svítí
    varování „Cena je odhad z objednávky - po doručení faktury přeceňte.“

@@ -63,6 +63,22 @@ final class VatStatusService
         return (bool) $stmt->fetchColumn();
     }
 
+    /** Strojový kód odmítnutí dokladu s DPH u firmy, která k jeho datu není plátcem. */
+    public const NOT_PAYER_AT_DATE = 'not_vat_payer_at_date';
+
+    /**
+     * Jednotná hláška odmítnutí dokladu s DPH u neplátce (i identifikované osoby) k datu
+     * dokladu. Sdílí ji vystavení faktury i pokladna, `$hint` radí konkrétní nápravu.
+     */
+    public static function notPayerAtDateMessage(string $date, string $hint): string
+    {
+        return sprintf(
+            'Firma není k rozhodnému datu dokladu (%s) plátcem DPH — doklad s DPH nelze vystavit. %s',
+            date('j. n. Y', (int) strtotime($date)),
+            $hint,
+        );
+    }
+
     /** Stav obou flagů (plátce + identifikovaná osoba) k danému datu. @return array{is_vat_payer:bool,is_identified:bool} */
     public function statusAt(int $supplierId, string $date): array
     {
@@ -126,6 +142,27 @@ final class VatStatusService
     }
 
     /**
+     * Byla firma kdykoli během intervalu plátcem NEBO identifikovanou osobou? Obojí podává
+     * přiznání DPH a účtuje daň na 343, takže obojí zakládá zúčtování DPH za období.
+     */
+    public static function registeredDuring(\PDO $pdo, int $supplierId, string $from, string $to): bool
+    {
+        $atStart = self::flagsAt($pdo, $supplierId, $from);
+        if ($atStart['is_vat_payer'] || $atStart['is_identified']) {
+            return true;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT 1 FROM supplier_vat_status_history
+              WHERE supplier_id = ? AND effective_from > ? AND effective_from <= ?
+                AND (is_vat_payer = 1 OR is_identified = 1)
+              LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $from, $to]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
      * Korelovaný SQL výraz "plátce k datu" pro použití uvnitř větších dotazů.
      *
      * Všechny tři argumenty jsou SQL fragmenty vkládané doslova — volající ručí,
@@ -149,6 +186,21 @@ final class VatStatusService
                 OR EXISTS (SELECT 1 FROM supplier_vat_status_history hd
                             WHERE hd.supplier_id = {$supplierIdSql} AND hd.effective_from > {$fromSql}
                               AND hd.effective_from <= {$toSql} AND hd.is_vat_payer = 1))";
+    }
+
+    /**
+     * SQL varianta {@see registeredDuring()}: plátce nebo identifikovaná osoba k prvnímu dni
+     * intervalu, nebo se jím stala kdykoli během něj. Argumenty jako u {@see payerAtExpr()},
+     * `$fallbackSql` je výraz 0/1 pro firmu bez řádku historie.
+     */
+    public static function registeredDuringExpr(string $supplierIdSql, string $fromSql, string $toSql, string $fallbackSql): string
+    {
+        return "(COALESCE((SELECT (hr.is_vat_payer = 1 OR hr.is_identified = 1) FROM supplier_vat_status_history hr
+                    WHERE hr.supplier_id = {$supplierIdSql} AND hr.effective_from <= {$fromSql}
+                    ORDER BY hr.effective_from DESC, hr.id DESC LIMIT 1), {$fallbackSql}) = 1
+                OR EXISTS (SELECT 1 FROM supplier_vat_status_history hrd
+                            WHERE hrd.supplier_id = {$supplierIdSql} AND hrd.effective_from > {$fromSql}
+                              AND hrd.effective_from <= {$toSql} AND (hrd.is_vat_payer = 1 OR hrd.is_identified = 1)))";
     }
 
     /**

@@ -176,6 +176,57 @@ final class PaymentQrProductionWiringTest extends TestCase
         self::assertSame('data:image/png;base64,dGVzdA==', $body['qr_data_uri'] ?? null);
     }
 
+    /** Neplátce k DUZP za daň dodavatele neručí (§ 109): QR bez potvrzení rizika účtu. */
+    public function testNonPayerRecipientGetsQrWithoutVatRiskConfirmation(): void
+    {
+        $invoice = [
+            'id' => 74, 'supplier_id' => 41, 'currency' => 'CZK', 'total_with_vat' => 1210.0,
+            'paid_total' => 0.0, 'rounding' => 0.0, 'vendor_invoice_number' => 'SYN-2026-74',
+            'vendor_company_name' => 'Syntetický dodavatel', 'due_date' => '2026-09-23',
+            'issue_date' => '2026-09-01', 'tax_date' => '2026-09-01',
+            'payment_account_number' => '1000000005', 'payment_bank_code' => '0100',
+            'payment_iban' => null, 'payment_bic' => null, 'payment_variable_symbol' => '740026',
+            'payment_account_source' => 'manual', 'payment_registry_check' => ['status' => 'not_listed'],
+        ];
+        $repo = $this->createMock(PurchaseInvoiceRepository::class);
+        $repo->method('find')->with(74, 41)->willReturn($invoice);
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->exec('CREATE TABLE payment_orders (id INT, supplier_id INT, archived_at TEXT)');
+        $pdo->exec('CREATE TABLE payment_order_items (payment_order_id INT, purchase_invoice_id INT, vat_security_payment INT)');
+        $pdo->exec('CREATE TABLE supplier (id INT, is_vat_payer INT, is_identified INT)');
+        $pdo->exec('CREATE TABLE supplier_vat_status_history (id INT, supplier_id INT, effective_from TEXT, is_vat_payer INT, is_identified INT)');
+        $pdo->exec('INSERT INTO supplier VALUES (41, 1, 0)');
+        $pdo->exec("INSERT INTO supplier_vat_status_history VALUES (1, 41, '1900-01-01', 0, 0), (2, 41, '2027-01-01', 1, 0)");
+        $db = $this->withoutConstructor(Connection::class);
+        (new \ReflectionProperty(Connection::class, 'pdo'))->setValue($db, $pdo);
+        $action = new PaymentQrAction(
+            $repo,
+            $this->qrExpecting('2026-09-23', false),
+            new BankAccountParser(),
+            new Config([]),
+            $this->withoutConstructor(PdfIsdocExtractor::class),
+            $this->withoutConstructor(IsdocParser::class),
+            $this->createStub(LlmGatewayInterface::class),
+            $this->withoutConstructor(PdfImageExtractor::class),
+            $this->withoutConstructor(DocumentLockService::class),
+            $this->withoutConstructor(ActivityLogger::class),
+            $this->withoutConstructor(IpMatcher::class),
+            $this->settings(null),
+            new VatRegistryAccountCheck($this->withoutConstructor(CrpDphClient::class)),
+            new PaymentOrderRepository($db),
+            null,
+            new VatStatusService($db),
+        );
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/api/purchase-invoices/74/payment-qr')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 41);
+
+        $body = json_decode((string) $action($request, new Response(), ['id' => '74'])->getBody(), true);
+
+        self::assertArrayNotHasKey('vat_risk', $body);
+        self::assertSame('data:image/png;base64,dGVzdA==', $body['qr_data_uri'] ?? null);
+    }
+
     /** @return QrPaymentGenerator&MockObject */
     private function qrExpecting(string $dueDate, bool $includeDueDate, int $calls = 1): QrPaymentGenerator
     {

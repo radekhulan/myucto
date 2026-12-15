@@ -218,6 +218,26 @@ const eetDeviceToSend = computed<number | null>(() =>
   eetSale.value && eetMappedDevice.value === null ? eetSelectedDeviceId.value : null)
 
 const isTaxDoc = computed(() => form.purpose === 'sale' || form.purpose === 'purchase')
+
+// Daňový režim (rozpad DPH, 343) má jen plátce k datu plnění, ne podle dnešního stavu
+// firmy. Neplátce i identifikovaná osoba vedou doklad v celé částce, server jinak
+// odmítne `not_vat_payer_at_date`.
+const vatStatusDate = computed(() => form.vat_mode === 'vat' ? (form.tax_date || form.issue_date) : form.issue_date)
+const payerByDate = reactive<Record<string, boolean>>({})
+const vatPayerAtDate = computed<boolean>(() =>
+  payerByDate[vatStatusDate.value] ?? (supplierStore.currentSupplier?.is_vat_payer ?? true))
+watch(vatStatusDate, async (date) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || date in payerByDate) return
+  try {
+    payerByDate[date] = (await cashApi.vatStatusAt(date)).is_vat_payer
+  } catch {
+    // Bez odpovědi zůstane dnešní stav firmy; o doklad rozhodne server.
+  }
+}, { immediate: true })
+const vatModeAvailable = computed(() => isTaxDoc.value && vatPayerAtDate.value)
+watch([vatPayerAtDate, () => form.vat_mode, hydrating], ([payer, mode, loading]) => {
+  if (!loading && !payer && isDraft.value && mode === 'vat') form.vat_mode = 'none'
+})
 const isPayment = computed(() => form.purpose === 'invoice_payment' || form.purpose === 'purchase_payment')
 const hasPartner = computed(() => isTaxDoc.value || isPayment.value)
 const isTransfer = computed(() => form.purpose === 'transfer')
@@ -1125,7 +1145,7 @@ const tipDismissed = ref(false)
               :class="{ 'bg-neutral-100': amountReadonly }" />
             <p v-if="isForeign" class="mt-1 text-xs text-neutral-500">{{ t('cash.form.foreign_hint') }}</p>
           </div>
-          <div v-if="isTaxDoc">
+          <div v-if="vatModeAvailable || (isTaxDoc && form.vat_mode === 'vat')" data-test="cash-vat-mode">
             <label class="block text-sm font-medium text-neutral-700 mb-1">&nbsp;</label>
             <div class="inline-flex rounded-md border border-neutral-300 overflow-hidden w-full">
               <button type="button" @click="form.vat_mode = 'none'"

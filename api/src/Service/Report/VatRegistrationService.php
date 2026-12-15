@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Report;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\CzkAmountExpr;
 use PDO;
 
@@ -55,9 +56,10 @@ final class VatRegistrationService
         $low = (float) ($c['vat_limit_low'] ?? 0);
         $high = (float) ($c['vat_limit_high'] ?? $low);
 
-        $stmt = $this->db->pdo()->prepare('SELECT is_vat_payer FROM supplier WHERE id = ?');
-        $stmt->execute([$supplierId]);
-        $isPayer = (bool) $stmt->fetchColumn();
+        // Stav ke konci posuzovaného roku (u běžného roku k dnešku), ne dnešní stav:
+        // firma odregistrovaná později byla v minulém roce plátcem, registrovaná později ne.
+        $asOf = min(sprintf('%04d-12-31', $year), date('Y-m-d'));
+        $isPayer = VatStatusService::payerAt($this->db->pdo(), $supplierId, $asOf);
 
         $turnover = $this->turnoverForYear($supplierId, $year);
 

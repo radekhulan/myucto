@@ -6,6 +6,7 @@ namespace MyInvoice\Service\PurchaseInvoice;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
+use MyInvoice\Service\Vat\VatStatusService;
 use PDO;
 
 /**
@@ -89,6 +90,34 @@ final class PurchaseAdvanceDeduction
         return '(' . self::advanceHasTaxDocumentSql($advance) . ' OR ' . self::advanceFromOpeningSql($advance) . ')';
     }
 
+    /**
+     * Musí konečná faktura `$final` odečíst zálohu `$advance` odpočtovým řádkem? Jako
+     * {@see advanceRequiresDeductionLineSql()}, jen neplátce k DUZP konečné faktury daň
+     * z DDKP neuplatnil (DDKP se mu neúčtuje), takže zálohu odečte v plné výši bez řádku.
+     * Zaúčtovaný DDKP z doby registrace daň uplatnil a odpočet dál vyžaduje
+     * (shodně s PostingService::nonPayerIgnoresTaxDocuments).
+     */
+    public static function finalRequiresDeductionLineSql(string $final, string $advance): string
+    {
+        self::assertAlias($final);
+        self::assertAlias($advance);
+        $payer = VatStatusService::payerAtExpr(
+            "{$final}.supplier_id",
+            "COALESCE({$final}.tax_date, {$final}.issue_date)",
+            "(SELECT req_s.is_vat_payer FROM supplier req_s WHERE req_s.id = {$final}.supplier_id)",
+        );
+        return '(' . self::advanceFromOpeningSql($advance) . '
+                 OR (' . self::advanceHasTaxDocumentSql($advance) . "
+                     AND ({$payer} = 1
+                          OR EXISTS (SELECT 1 FROM purchase_invoices req_td
+                                      WHERE req_td.supplier_id = {$advance}.supplier_id
+                                        AND req_td.document_kind = 'tax_document'
+                                        AND req_td.status NOT IN ('draft', 'cancelled')
+                                        AND req_td.booked_at IS NOT NULL
+                                        AND (req_td.parent_purchase_invoice_id = {$advance}.id
+                                             OR (req_td.id = {$advance}.id AND req_td.parent_purchase_invoice_id IS NULL))))))";
+    }
+
     /** Je záloha zálohou z počátečních stavů ({@see advanceFromOpeningSql()})? */
     public function isOpeningAdvance(int $supplierId, int $advanceId): bool
     {
@@ -142,7 +171,7 @@ final class PurchaseAdvanceDeduction
                JOIN purchase_invoices f ON f.id = l.final_id
                JOIN purchase_invoices a ON a.id = l.advance_id AND a.supplier_id = f.supplier_id
               WHERE f.supplier_id = ? AND f.document_kind = 'invoice' AND f.status NOT IN ('draft', 'cancelled'){$where}
-                AND " . self::advanceRequiresDeductionLineSql('a') . '
+                AND " . self::finalRequiresDeductionLineSql('f', 'a') . '
                 AND NOT ' . self::finalDeductsAdvanceSql('f', 'a.id') . '
               ORDER BY f.tax_date, f.id, a.id'
         );
@@ -180,7 +209,7 @@ final class PurchaseAdvanceDeduction
                JOIN purchase_invoices f ON f.id = l.final_id
                JOIN purchase_invoices a ON a.id = l.advance_id AND a.supplier_id = f.supplier_id
               WHERE l.final_id = ? AND f.supplier_id = ? AND f.document_kind = 'invoice'
-                AND " . self::advanceRequiresDeductionLineSql('a') . '
+                AND " . self::finalRequiresDeductionLineSql('f', 'a') . '
                 AND NOT ' . self::finalDeductsAdvanceSql('f', 'a.id') . '
               LIMIT 1'
         );

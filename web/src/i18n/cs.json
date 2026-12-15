@@ -17656,6 +17656,7 @@
       "vat_rate_invalid": "Neplatná sazba DPH pro daný rok.",
       "vat_lines_mismatch": "Součet základů a daně se musí přesně rovnat celkové částce.",
       "purchase_vat_over_10k": "Daňový nákup nad 10 000 Kč zaevidujte jako přijatou fakturu.",
+      "not_vat_payer_at_date": "Firma není k datu zdanitelného plnění plátcem DPH, doklad s DPH proto nelze uložit. Přepněte doklad na režim bez DPH, nebo opravte datum.",
       "counter_account_invalid": "Neplatný protiúčet nebo kontace.",
       "reason_required": "Důvod storna je povinný.",
       "period_not_open": "Účetní období dokladu není otevřené - měnit ani mazat lze jen doklad v otevřeném období.",

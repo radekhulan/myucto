@@ -41,6 +41,7 @@ vi.mock('@/api/cash', () => ({
     updateDocument: m.updateDocument,
     postDocument: m.postDocument,
     searchUnpaid: m.searchUnpaid,
+    vatStatusAt: (date: string) => Promise.resolve({ date, is_vat_payer: true, is_identified: false }),
   },
   UNPAID_PAGE_SIZE: 20,
 }))
