@@ -64,6 +64,9 @@ final class ImportContext
      */
     public ?array $openingCandidates = null;
 
+    /** Řádky deníku, kterým převod hlavní činnost nastavil už při zápisu (firma 504 se systémovou Činností). */
+    public int $nonprofitLines = 0;
+
     /** @var array<string,int> doklady počátečního stavu: "rok|číslo dokladu" => invoices.id */
     public array $openingIssued = [];
 

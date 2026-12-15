@@ -109,8 +109,11 @@ final class PartnerImporter
             $s['email'] = PohodaXml::text($h, 'email');
             $s['phone'] = PohodaXml::text($h, 'mobil') ?: PohodaXml::text($h, 'phone');
             $s['note'] = 'Převzato z Pohody (adresář č. ' . $id . ')';
+            // Karta bez IČO (zahraniční partner, fyzická osoba) se páruje stejně jako partner
+            // dokladu bez IČO ({@see resolvePartner()}): podle DIČ, jinak podle přesného názvu.
             $existing = match (true) {
-                $s['ico'] === '' => null,
+                $s['ico'] === '' => $this->identity->clientByVatId($ctx->supplierId, $s['dic'])
+                    ?? $this->identity->clientByName($ctx->supplierId, mb_substr($s['name'], 0, 190)),
                 $byName => $ctx->clientsByIcoName[$s['ico']][$nameKey] ?? $existingByName[$s['ico']][$nameKey] ?? null,
                 default => $ctx->clientsByIco[$s['ico']] ?? null,
             };
@@ -239,8 +242,8 @@ final class PartnerImporter
     }
 
     /**
-     * Partner dokladu: podle vazby na adresář Pohody (`typ:id`), IČO, názvu, jinak se
-     * založí z údajů na dokladu.
+     * Partner dokladu: podle vazby na adresář Pohody (`typ:id`), IČO, DIČ, u partnera bez IČO
+     * podle názvu, jinak se založí z údajů na dokladu.
      *
      * @param array{pohoda_id:string,name:string,ico:string,dic:string,street:string,city:string,zip:string,country:string} $s
      */
@@ -253,12 +256,10 @@ final class PartnerImporter
             return $mapped;
         }
         $key = PartnerIdentityMatcher::documentKey($s['ico'], $name);
-        if ($s['ico'] === '') {
-            $found = $this->identity->clientByName($ctx->supplierId, mb_substr($name, 0, 190));
-            if ($found !== null) {
-                $this->map->put($ctx->supplierId, PohodaImportRepository::KIND_CLIENT_MATCH, $key, $found, $ctx->runId);
-                return $found;
-            }
+        $found = $this->knownByIdentity($ctx, $s, $name);
+        if ($found !== null) {
+            $this->map->put($ctx->supplierId, PohodaImportRepository::KIND_CLIENT_MATCH, $key, $found, $ctx->runId);
+            return $found;
         }
         $clientId = $this->insertClient($ctx, $s + ['name' => $name, 'email' => '', 'phone' => '', 'note' => 'Převzato z Pohody (podle dokladu)']);
         $this->map->put($ctx->supplierId, PohodaImportRepository::KIND_CLIENT, $key, $clientId, $ctx->runId);
@@ -278,10 +279,22 @@ final class PartnerImporter
     public function knownPartner(PohodaContext $ctx, array $s): ?int
     {
         $mapped = $this->mappedPartner($ctx, $s, $s['name']);
-        if ($mapped !== null || $s['ico'] !== '' || $s['name'] === '') {
+        if ($mapped !== null || ($s['ico'] === '' && $s['name'] === '' && $s['dic'] === '')) {
             return $mapped;
         }
-        return $this->identity->clientByName($ctx->supplierId, mb_substr($s['name'], 0, 190));
+        return $this->knownByIdentity($ctx, $s, $s['name']);
+    }
+
+    /**
+     * Kontakt firmy, který převod neindexoval: podle DIČ (kontakt bez konfliktního IČO,
+     * {@see PartnerIdentityMatcher::clientByVatId()}), partner bez IČO podle přesného názvu.
+     *
+     * @param array{ico:string,dic:string} $s
+     */
+    private function knownByIdentity(PohodaContext $ctx, array $s, string $name): ?int
+    {
+        return $this->identity->clientByVatId($ctx->supplierId, $s['dic'], $s['ico'])
+            ?? ($s['ico'] === '' && $name !== '' ? $this->identity->clientByName($ctx->supplierId, mb_substr($name, 0, 190)) : null);
     }
 
     /**

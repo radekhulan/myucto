@@ -40,6 +40,8 @@ use MyInvoice\Service\Migration\Shared\MigratedPurchaseDocument;
 use PDO;
 use Throwable;
 use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
+use MyInvoice\Service\Migration\Shared\PartnerIdentityMatcher;
+use MyInvoice\Support\CompanyIdNormalizer;
 
 /**
  * Incrementální převod účetnictví ABRA Flexi.
@@ -74,6 +76,7 @@ final class AbraAccountingImporter
         private readonly OtherItemService $otherItems,
         private readonly PostingService $posting,
         private readonly MigrationExchangeRates $fxRates,
+        private readonly PartnerIdentityMatcher $partners,
     ) {}
 
     /**
@@ -2725,22 +2728,24 @@ final class AbraAccountingImporter
             $this->failed($report, 'partners', ['partner_country_missing']);
             return null;
         }
-        $find = $this->db->pdo()->prepare('SELECT id FROM clients WHERE supplier_id = ? AND ((ic IS NOT NULL AND ic = ?) OR (dic IS NOT NULL AND dic = ?)) ORDER BY id LIMIT 1');
-        $find->execute([$supplierId, $partner['ic'], $partner['dic']]);
-        $id = $find->fetchColumn();
-        if ($id === false || ($partner['ic'] === null && $partner['dic'] === null)) {
+        // IČO a DIČ v kanonickém tvaru: ABRA vede IČO i bez vodicí nuly a DIČ s mezerami.
+        // Kontakt se páruje podle IČO, bez shody podle DIČ (bez konfliktního IČO).
+        $ic = CompanyIdNormalizer::ic($partner['ic']);
+        $dic = CompanyIdNormalizer::dic($partner['dic']);
+        $id = ($ic !== null ? $this->partners->clientByIco($supplierId, $ic)['id'] ?? null : null)
+            ?? ($dic !== null ? $this->partners->clientByVatId($supplierId, $dic, $ic ?? '') : null);
+        if ($id === null) {
             $vat = $this->vatRateId(21.0, sprintf('%04d-01-01', $year));
             $this->db->pdo()->prepare('INSERT INTO clients
                 (supplier_id, company_name, ic, dic, street, city, zip, country_id, main_email, phone,
                  language, currency_default_id, vat_rate_default_id, reverse_charge, auto_send_reminders)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "cs", ?, ?, 0, 0)')->execute([
-                $supplierId, $partner['name'], $partner['ic'], $partner['dic'], $partner['street'], $partner['city'],
+                $supplierId, $partner['name'], $ic, $dic !== null ? mb_substr($dic, 0, 20) : null, $partner['street'], $partner['city'],
                 $partner['zip'], $country, $partner['email'], $partner['phone'] ?: null, $currencyId, $vat,
             ]);
             $id = (int) $this->db->pdo()->lastInsertId();
             $this->created($report, 'partners');
         } else {
-            $id = (int) $id;
             $report['counts']['partners_adopted'] = ($report['counts']['partners_adopted'] ?? 0) + 1;
         }
         $this->imports->remember($supplierId, 'adresar', $key, $hash, 'client', $id, $year);

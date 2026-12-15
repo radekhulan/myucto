@@ -578,6 +578,14 @@ final class StereoNxImporter
                 return;
             }
         }
+        // Bez shody IČO (zahraniční partner z EU IČO nemá) kontakt se stejným DIČ bez
+        // konfliktního IČO.
+        $byVatId = $this->identity->clientByVatId($ctx['supplier_id'], (string) ($record['dic'] ?? ''), $ico);
+        if ($byVatId !== null) {
+            $this->put($ctx, 'client', $key, $hash, $byVatId);
+            $ctx['ids']['client'][$key] = $byVatId;
+            return;
+        }
         $name = trim((string) ($record['name'] ?? ''));
         if ($name === '') throw new StereoNxException('client_name_missing', 'Adresář obsahuje partnera bez názvu.');
         $country = strtoupper(trim((string) ($record['country_code'] ?? '')));

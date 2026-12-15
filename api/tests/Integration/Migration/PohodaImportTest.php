@@ -1658,6 +1658,52 @@ final class PohodaImportTest extends TestCase
     }
 
     /**
+     * Zahraniční dodavatel z EU bez IČO, kterého firma už má pod jiným názvem: doklad bez vazby
+     * na adresář ho najde podle DIČ (uloženého s mezerou) a nezaloží duplicitní kontakt.
+     */
+    public function testForeignVendorWithoutIcoIsMatchedByVatId(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO clients (supplier_id, company_name, dic, street, city, zip, country_id, currency_default_id)
+            SELECT ?, 'Lieferant Test Gesellschaft', 'DE 999999999', 'Teststraße 1', 'Berlin', '10115', ?, default_currency_id FROM supplier WHERE id = ?")
+            ->execute([$supplierId, $this->czId, $supplierId]);
+        $existing = (int) $pdo->lastInsertId();
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        SyntheticPohodaExport::withSelfAssessedForeignPurchase($dir);
+
+        $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(1, $this->rows('purchase_invoices', $supplierId, sprintf("varsymbol = '%s' AND vendor_id = %d",
+            SyntheticPohodaExport::SELF_ASSESSED_PURCHASE, $existing)), $this->explain($protocol));
+        self::assertSame(0, $this->rows('clients', $supplierId, "company_name = 'Lieferant Test GmbH'"));
+    }
+
+    /**
+     * Karta adresáře bez IČO se páruje stejně jako partner dokladu bez IČO: kontakt firmy se
+     * stejným názvem karta znovu nezakládá.
+     */
+    public function testAddressbookCardWithoutIcoIsMatchedLikeDocumentPartner(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO clients (supplier_id, company_name, street, city, zip, country_id, currency_default_id)
+            SELECT ?, 'Lieferant Test GmbH', '-', '-', '-', ?, default_currency_id FROM supplier WHERE id = ?")
+            ->execute([$supplierId, $this->czId, $supplierId]);
+        $existing = (int) $pdo->lastInsertId();
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        SyntheticPohodaExport::withForeignVendorWithoutVatIdInAddressbook($dir);
+
+        $protocol = $this->importer->run($supplierId, $this->userId, PohodaExport::open($dir), false);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(1, $this->rows('clients', $supplierId, "company_name = 'Lieferant Test GmbH'"), $this->explain($protocol));
+        self::assertSame(1, $this->rows('purchase_invoices', $supplierId, sprintf("varsymbol = '%s' AND vendor_id = %d",
+            SyntheticPohodaExport::SELF_ASSESSED_PURCHASE, $existing)));
+        $card = $pdo->query("SELECT c.city, c.dic FROM clients c WHERE c.id = {$existing}")->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame(['city' => 'Berlin', 'dic' => 'DE999999999'], $card, 'karta doplní chybějící údaje kontaktu');
+    }
+
+    /**
      * Samovyměření vedené jen dvojicí interních dokladů (vyměření `DD…` + odpočet `PD…`)
      * u faktury v členění mimo přiznání nebo u smíšené tuzemské faktury. Převod dřív tyto
      * interní doklady nepřiřadil („doplňte ručně") a ř. 3–13 i 43, 44 zůstaly prázdné.
