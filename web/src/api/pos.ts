@@ -123,6 +123,9 @@ export const posApi = {
   priceList: (id: number, q: string) => api.get<PriceListResponse>('/price-list-items', {
     headers: scope(id), params: { q, currency: 'CZK', per_page: 48 },
   }).then(r => r.data.data),
+  scanPriceList: (id: number, code: string) => api.get<PriceListResponse>('/price-list-items', {
+    headers: scope(id), params: { code, currency: 'CZK', per_page: 2 },
+  }).then(r => r.data.data),
   stock: (id: number, q: string) => api.get<StockItemSearchResult[]>('/stock/items/search', {
     headers: scope(id), params: { q, limit: 48 },
   }).then(r => r.data),

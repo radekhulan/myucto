@@ -28279,6 +28279,10 @@ paths:
           schema: { type: string }
           description: Hledání v kódu, názvu a popisu.
         - in: query
+          name: code
+          schema: { type: string, minLength: 1, maxLength: 50 }
+          description: Přesný kód položky v rámci firmy, například kód načtený čtečkou. Lze kombinovat s ostatními filtry.
+        - in: query
           name: include_archived
           schema: { type: boolean, default: false }
         - in: query

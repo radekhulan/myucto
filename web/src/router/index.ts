@@ -22,7 +22,7 @@ import { switchSupplierForDeepLink } from './supplierDeepLink'
 import { isInstanceAdminRouteName } from '@/security/instanceAdminRoutePolicy'
 import { beginSsoRenewal, ssoRenewalDue, ssoRenewalPending } from '@/security/ssoRenewal'
 import { isMobileAuthorizeReturn } from '@/security/oidc'
-import { isMyeetCheckoutReturn } from '@/utils/returnPath'
+import { isMyeetCheckoutReturn, isPosReturn } from '@/utils/returnPath'
 import { getWindowSupplierScope } from '@/workspace/supplierContext'
 import { payrollStartPeriodGuard } from './payrollStartPeriodGuard'
 import {
@@ -600,7 +600,7 @@ export async function authorizationGuard(
   const mfaSetupRoute = to.matched.some((r) => r.meta.mfaSetupOnly)
   const mustSetupMfa = auth.mustSetupMfa || auth.mustSetupTotp
   if (auth.isAuthenticated && mustSetupMfa && !mfaSetupRoute && requiresAuth) {
-    return isMobileAuthorizeReturn(to.fullPath) || isMyeetCheckoutReturn(to.fullPath)
+    return isMobileAuthorizeReturn(to.fullPath) || isMyeetCheckoutReturn(to.fullPath) || isPosReturn(to.fullPath)
       ? { name: 'setup-mfa', query: { return_to: to.fullPath } }
       : { name: 'setup-mfa' }
   }

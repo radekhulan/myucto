@@ -90,6 +90,12 @@ describe('router guard vynuceného nastavení MFA', () => {
     expect(await authorizationGuard(foreign)).toEqual({ name: 'setup-mfa' })
   })
 
+  it('po nastavení MFA zachová firmu a zařízení z odkazu na pokladnu', async () => {
+    signIn({ must_setup_mfa: true })
+    const pos = resolveTarget('/pos?supplier_id=7&device_id=13')
+    expect(await authorizationGuard(pos)).toEqual({ name: 'setup-mfa', query: { return_to: pos.fullPath } })
+  })
+
   it('pustí účet s must_setup_mfa na setup-mfa a nevrátí ho domů', async () => {
     signIn({ must_setup_mfa: true })
 

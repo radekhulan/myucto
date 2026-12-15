@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, markRaw, onMounted, onUnmounted, nextTick } from 'vue'
-import { isMyeetCheckoutReturn, safeReturnPath } from '@/utils/returnPath'
+import { isMyeetCheckoutReturn, isPosReturn, safeReturnPath } from '@/utils/returnPath'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { clearLoginBounces, loginRedirectLoopDetected } from '@/router'
@@ -56,7 +56,7 @@ const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const posLogin = computed(() => !auth.domainContext?.locked
-  && safeReturnPath(route.query.return_to, '/').split(/[?#]/, 1)[0] === '/pos')
+  && isPosReturn(route.query.return_to))
 const loginTitle = computed(() => t(posLogin.value ? 'pos.login_title' : 'auth.login_title'))
 
 // Přihlášení přes účet organizace (OpenID Connect). `sso_required` přichází
@@ -302,6 +302,11 @@ function postLoginTarget(fallback: string): string {
   if (mobile !== null) return mobile
   if (!auth.domainContext?.locked && !auth.isInstanceAdmin && isMyeetCheckoutReturn(fallback)) {
     return auth.mustSetupMfa || auth.mustSetupTotp
+      ? `/setup-mfa?${new URLSearchParams({ return_to: fallback })}`
+      : fallback
+  }
+  if (!auth.domainContext?.locked && !auth.isInstanceAdmin && isPosReturn(fallback)) {
+    return auth.mustSetupMfa || auth.mustSetupTotp || auth.shouldOfferMfa
       ? `/setup-mfa?${new URLSearchParams({ return_to: fallback })}`
       : fallback
   }
