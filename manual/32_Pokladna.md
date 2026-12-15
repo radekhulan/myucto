@@ -10,6 +10,36 @@ Pokladnu najdete v menu `Peníze → Pokladna` (hned za položkou Bankovní úč
 > [!TIP]
 > V podvojném účetnictví může být pokladna vedena v **CZK, EUR, USD nebo GBP**. Valutová pokladna eviduje cizí částku i její korunový ekvivalent a nese cizoměnovou stopu pro závěrkové přecenění. V režimu daňové evidence zůstává pokladna korunová, protože tento režim nemá účetní deník ani analytiky 211.
 
+## Rychlý prodej na telefonu nebo tabletu
+
+V menu **Prodej → Prodejní pokladna** otevřete dotykové rozhraní na adrese `/pos` své instance. Pokladna použije aktuální firmu a účet MyÚčta. Potřebujete práva k vytvoření, vystavení a úhradě faktury. Pokud firma eviduje tržby, potřebujete také právo **Přijmout tržbu**.
+
+Pokladna otevřená bez přihlášení nabídne přihlášení účtem MyÚčta a pak se vrátí rovnou do prodeje. Pokud instalace umožňuje přihlašování přístupovým klíčem, můžete použít otisk, obličej nebo ověření zařízení. **Zamknout** se nabízí pro relaci s přístupovým klíčem. **Vyměnit obsluhu** ukončí aktuální relaci a otevře přihlášení další osoby. Rozpracované košíky zůstávají pod původní obsluhou.
+
+V **Nastavení EET → Pokladní zařízení** použijte u svého zařízení **Otevřít prodejní pokladnu**. Odkaz obsahuje firmu a zařízení. Uložte si ho jako záložku na konkrétním tabletu nebo telefonu. Použité zařízení vidíte v záhlaví. Při otevření obecné adresy `/pos` se použije volba uložená pro firmu v tomto prohlížeči nebo výchozí zařízení EET. Jediné dostupné zařízení může pokladna zvolit automaticky. Zařízení, spojenou účetní pokladnu a výměnu obsluhy najdete pod ozubeným kolem **Nastavení pokladny**. Tam lze zapnout i režim celé obrazovky, pokud ho prohlížeč podporuje.
+
+1. Pro běžný prodej načtěte kód čtečkou nastavenou jako klávesnice s potvrzením klávesou Enter. Kód můžete také zapsat do pole **Načtěte nebo zadejte kód** nebo položku vyhledat v **Katalogu**. Opakované načtení stejného produktu zvýší množství.
+2. Pro prodej bez katalogové položky zvolte **Částka**, zadejte cenu včetně DPH nebo ji sečtěte na kalkulačce a u plátce zkontrolujte sazbu DPH. Popis přidáte ikonou tužky. Stiskněte **Přidat do účtu**. V účtu upravíte množství nebo prodej odložíte. Pro částky nad 10 000 Kč vystavte běžnou fakturu.
+3. Zvolte **Hotovost**, **Karta** nebo **Další způsoby platby**. Při hotovosti lze vybrat **Přesně**, nabízenou bankovku nebo zadat přijatou částku a zkontrolovat částku k vrácení. Korunovou účetní pokladnu převezme prodej z přiřazeného zařízení. U zařízení bez přiřazení lze pokladnu nastavit pod ozubeným kolem. Kartu potvrďte až po schválení na externím terminálu. QR platbu potvrďte po ověření připsání na účet.
+4. Výsledek otevřete jako PDF pro tisk nebo použijte odkaz pro zákazníka, pokud je ve firmě povolený. Stav evidence tržby se řídí [nastavením EET](121_EET.md).
+5. Při výpadku zůstane rozpracovaný košík uložený v prohlížeči. Pro vystavení dokladu je potřeba připojení. Pokud se výsledek platby nepodaří ověřit, použijte **Zkusit znovu** u rozpracovaného prodeje. Je-li platba uložená a doklad čeká na dořešení, nejprve odstraňte uvedenou příčinu a zvolte **Dokončit doklad**.
+
+### Historie prodejních účtenek a vratky
+
+V dotykové pokladně otevřete **Účtenky**. Účtenku vyhledejte podle čísla nebo použijte filtr aktuálního pokladního zařízení. Historie se načítá z firmy, takže ji může obsluha s oprávněním otevřít i na jiném zařízení.
+
+1. Otevřete uhrazenou účtenku. Zadejte množství jednotlivých položek nebo klikněte na **Vybrat vše dostupné**. U každého řádku vidíte množství, které je ještě možné vrátit.
+2. Vyberte původní způsob úhrady (hotově nebo kartou na terminálu), případně zadokumentujte samostatný převod na účet zákazníka. U platby QR se vratka dokládá převodem. Hotovost vyžaduje aktivní korunovou pokladnu a nastavení firmy **Povolit vyúčtování s částkou k vyplacení**.
+3. Klikněte na **Připravit vratku** a ověřte částku. U hotovosti zkontrolujte účetní pokladnu. U karty nebo převodu proveďte vrácení na terminálu nebo v bankovnictví, poté potvrďte provedenou platbu v MyÚčtu.
+4. Po **Potvrdit vyplacení** MyÚčto vystaví opravný doklad, vrátí skladové množství podle původního výdeje a u hotovosti zapíše výdajový pokladní doklad. Je-li vratka předmětem EET, vytvoří záporný záznam na zvoleném pokladním zařízení. U karty a převodu MyÚčto zaznamenává potvrzení obsluhy.
+5. Pokud se po vyplacení přeruší spojení, použijte **Ověřit stav** u téže vratky a peníze znovu neposílejte. Rozpracovaný nebo vystavený dobropis uvidíte v části **Vratky k účtence**.
+
+Vratku po změně dokladu v účetnictví, na účtence s jiným dobropisem nebo částečnou vratku položek s účetními dimenzemi či sériovým číslem dokončete v účetnictví. Pokud zbylá částka po dřívějších vratkách není v celých korunách, lze ji vrátit převodem.
+
+### Spropitné zaplacené přímo obsluze
+
+Při hotovostní úhradě otevřete **Přidat spropitné obsluze**. Zadejte dobrovolnou částku, kterou zákazník předal přímo zaměstnanci a která zůstává mimo firemní pokladnu. Pole **Přijato v hotovosti** vyplňte jen částkou předanou do pokladny. Zadané spropitné uvidíte odděleně ve výsledku účtenky. Výše prodeje, DPH, pokladní doklad ani odeslaná tržba EET toto spropitné nezahrnují. Podmínky pro vykázání ve mzdách jsou v kapitole [Koše benefitů](89_Kose_benefitu.md). [Finanční správa k evidenci a daňovému posouzení spropitného](https://app.fs.gov.cz/dotazy-verejnosti/dotaz/jaka-pravidla-plati-pro-spropitne-z-hlediska-evidence-trzeb-a-jeho-danoveho-posouzeni-5435)
+
 ## 32.1 Kdy to potřebujete
 
 - Firma začíná vést hotovost a potřebuje založit první pokladnu.

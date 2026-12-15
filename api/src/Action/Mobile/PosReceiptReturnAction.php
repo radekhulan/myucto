@@ -1,0 +1,222 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Action\Mobile;
+
+use MyInvoice\Action\Invoice\IssueInvoiceAction;
+use MyInvoice\Action\Invoice\MarkPaidAction;
+use MyInvoice\Http\Json;
+use MyInvoice\Http\SupplierGuard;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Security\AccessLevel;
+use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\Cash\CashSettlementService;
+use MyInvoice\Service\Eet\EetCommandException;
+use MyInvoice\Service\Eet\EetCorrectionService;
+use MyInvoice\Service\Eet\EetDeviceRepository;
+use MyInvoice\Service\Eet\EetValues;
+use MyInvoice\Service\Eet\IdempotencyConflictException;
+use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Mobile\PosReceiptReturns;
+use MyInvoice\Service\Mobile\QuickReceiptException;
+use Psr\Clock\ClockInterface;
+use Psr\Http\Message\ResponseInterface as Response;
+use Psr\Http\Message\ServerRequestInterface as Request;
+use Slim\Psr7\Response as ActionResponse;
+
+final class PosReceiptReturnAction
+{
+    public function __construct(
+        private readonly PosReceiptReturns $returns,
+        private readonly IssueInvoiceAction $issue,
+        private readonly MarkPaidAction $markPaid,
+        private readonly CashSettlementService $cash,
+        private readonly EetCorrectionService $corrections,
+        private readonly EetDeviceRepository $devices,
+        private readonly ClockInterface $clock,
+        private readonly IpMatcher $ipMatcher,
+    ) {}
+
+    public function list(Request $request, Response $response): Response
+    {
+        if (RequestAuthorization::isClientType($request) || RequestAuthorization::isBearerAuth($request)) {
+            return self::forbidden($response);
+        }
+        $query = $request->getQueryParams();
+        $search = is_string($query['q'] ?? null) ? mb_substr(trim($query['q']), 0, 60) : '';
+        $deviceId = filter_var($query['device_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (array_key_exists('device_id', $query) && $deviceId === false) {
+            return Json::error($response, 'validation', 'Neplatné pokladní zařízení.', 422);
+        }
+        return Json::ok($response, ['items' => $this->returns->list(
+            SupplierGuard::currentId($request), $search, $deviceId ?: null,
+        )]);
+    }
+
+    public function detail(Request $request, Response $response, array $args): Response
+    {
+        if (RequestAuthorization::isClientType($request) || RequestAuthorization::isBearerAuth($request)) {
+            return self::forbidden($response);
+        }
+        try {
+            $data = $this->returns->detail(SupplierGuard::currentId($request), (int) $args['id']);
+            $data['allow_return'] = $data['allow_return'] && self::mayReturn($request);
+            $data['cash_available'] = $data['cash_available'] && self::mayPayCash($request);
+            $data['requires_eet_device'] = $this->requiresEetDevice(SupplierGuard::currentId($request), $data['invoice_id']);
+            $data['may_correct_eet'] = RequestAuthorization::allows($request, 'eet.correct', AccessLevel::WRITE);
+            return Json::ok($response, $data);
+        } catch (QuickReceiptException $e) {
+            return self::failure($response, $e);
+        }
+    }
+
+    public function prepare(Request $request, Response $response, array $args): Response
+    {
+        if (!self::mayReturn($request)) {
+            return self::forbidden($response);
+        }
+        $body = (array) $request->getParsedBody();
+        if (($body['channel'] ?? null) === 'cash' && !self::mayPayCash($request)) {
+            return self::forbidden($response);
+        }
+        try {
+            return Json::ok($response, $this->returns->prepare(SupplierGuard::currentId($request), self::userId($request),
+                (int) $args['id'], $request->getHeaderLine('Idempotency-Key'), $body,
+                EetValues::local($this->clock->now())->format('Y-m-d')));
+        } catch (QuickReceiptException | EetCommandException $e) {
+            return self::failure($response, $e);
+        } catch (IdempotencyConflictException $e) {
+            return Json::error($response, 'idempotency_conflict', $e->getMessage(), 409);
+        }
+    }
+
+    public function complete(Request $request, Response $response, array $args): Response
+    {
+        if (!self::mayReturn($request)) {
+            return self::forbidden($response);
+        }
+        try {
+            return $this->returns->synchronized((int) $args['id'], fn (): Response => $this->completeLocked(
+                $request, $response, (int) $args['id'], (int) $args['credit'],
+            ));
+        } catch (QuickReceiptException | EetCommandException $e) {
+            return self::failure($response, $e);
+        }
+    }
+
+    private function completeLocked(Request $request, Response $response, int $receiptId, int $creditId): Response
+    {
+        $supplierId = SupplierGuard::currentId($request);
+        $prepared = $this->returns->prepared($supplierId, $receiptId, $creditId);
+        $channel = $prepared['channel'];
+        if ($channel === 'cash' && !self::mayPayCash($request)) {
+            return self::forbidden($response);
+        }
+        if ($prepared['status'] === 'paid') {
+            return Json::ok($response, PosReceiptReturns::present($prepared));
+        }
+
+        $now = EetValues::local($this->clock->now());
+        $body = (array) $request->getParsedBody();
+        $deviceId = $this->deviceId($request, $supplierId, $receiptId, $channel, $body, $now->format('Y-m-d'));
+        if ($channel === 'cash' && $deviceId !== null) {
+            $mapped = $this->devices->find($supplierId, $deviceId)['cash_register_id'] ?? null;
+            if ($mapped !== null && $mapped !== (int) $prepared['cash_register_id']) {
+                throw QuickReceiptException::validation('Vybrané zařízení EET používá jinou účetní pokladnu než vratka.', 'device_id');
+            }
+        }
+        $internal = new ActionResponse();
+        $cashDocumentId = null;
+        if ($prepared['status'] === 'draft') {
+            $this->returns->useCurrentDraftDate($supplierId, $creditId, $now->format('Y-m-d'));
+            $issued = ($this->issue)($request->withAttribute(IssueInvoiceAction::CASH_SETTLEMENT_EET_DEVICE_ID, $deviceId),
+                $internal, ['id' => $creditId]);
+            if ($issued->getStatusCode() >= 400) {
+                return $issued;
+            }
+            $data = json_decode((string) $issued->getBody(), true, flags: JSON_THROW_ON_ERROR);
+            $cashDocumentId = $data['_cash_settlement']['cash_document_id'] ?? null;
+            $prepared = $this->returns->prepared($supplierId, $receiptId, $creditId);
+            if ($prepared['status'] === 'paid') {
+                return Json::ok($response, PosReceiptReturns::present($prepared) + ['cash_document_id' => $cashDocumentId]);
+            }
+        }
+
+        if ($channel === 'cash') {
+            $settlement = $this->cash->maybeSettle($supplierId, 'invoice', $creditId, self::userId($request),
+                $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'), $deviceId, $now->format('Y-m-d'));
+            $cashDocumentId = $settlement['cash_document_id'];
+            if (!in_array($settlement['status'], [CashSettlementService::CREATED, CashSettlementService::UNCHANGED], true)) {
+                return Json::error($response, 'pos_return_cash_incomplete',
+                    'Dobropis je vystavený, výdaj z pokladny se nepodařilo zapsat. Neopakujte fyzické vyplacení.',
+                    409, ['credit_note_id' => $creditId, 'reason' => $settlement['reason']]);
+            }
+        } else {
+            $paymentBody = $channel === 'bank_transfer'
+                ? ['eet_context' => 'remote_transfer']
+                : ['channel' => 'card_terminal', 'contact_context' => 'in_person', 'eet_device_id' => $deviceId];
+            $paid = ($this->markPaid)($request->withParsedBody($paymentBody + ['paid_at' => $now->format('Y-m-d')]),
+                new ActionResponse(), ['id' => $creditId]);
+            if ($paid->getStatusCode() >= 400) {
+                return $paid;
+            }
+        }
+        $result = $this->returns->prepared($supplierId, $receiptId, $creditId);
+        return Json::ok($response, PosReceiptReturns::present($result) + ['cash_document_id' => $cashDocumentId]);
+    }
+
+    private function deviceId(Request $request, int $supplierId, int $receiptId, string $channel, array $body, string $today): ?int
+    {
+        if ($channel === 'bank_transfer') {
+            return null;
+        }
+        $original = $this->returns->detail($supplierId, $receiptId);
+        if (!$this->requiresEetDevice($supplierId, $original['invoice_id'])) {
+            return null;
+        }
+        if (!RequestAuthorization::allows($request, 'eet.correct', AccessLevel::WRITE)) {
+            throw new QuickReceiptException('forbidden', 'K vrácení evidované tržby chybí oprávnění oprav EET.', 403);
+        }
+        $id = filter_var($body['device_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $device = $id ? $this->devices->find($supplierId, $id) : null;
+        if ($device === null || !$device['active'] || $device['unit_number'] <= 0 || $device['unit_valid_from'] > $today
+            || ($device['unit_valid_to'] !== null && $device['unit_valid_to'] < $today)) {
+            throw QuickReceiptException::validation('Vyberte platné pokladní zařízení EET pro vratku.', 'device_id');
+        }
+        return $id;
+    }
+
+    private function requiresEetDevice(int $supplierId, int $originalId): bool
+    {
+        $refundable = $this->corrections->refundableForInvoice($supplierId, $originalId);
+        return EetValues::toCents((string) $refundable['remaining_czk']) > 0;
+    }
+
+    private static function userId(Request $request): int
+    {
+        $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        return (int) ($user['id'] ?? 0);
+    }
+
+    private static function mayReturn(Request $request): bool
+    {
+        return !RequestAuthorization::isBearerAuth($request) && RequestAuthorization::canIssueQuickReceipt($request)
+            && RequestAuthorization::allows($request, 'invoices.cancel', AccessLevel::WRITE);
+    }
+
+    private static function mayPayCash(Request $request): bool
+    {
+        return RequestAuthorization::allows($request, 'cash.document.write', AccessLevel::WRITE);
+    }
+
+    private static function forbidden(Response $response): Response
+    {
+        return Json::error($response, 'forbidden', 'K vratce chybí potřebné oprávnění.', 403);
+    }
+
+    private static function failure(Response $response, QuickReceiptException|EetCommandException $e): Response
+    {
+        return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->extra);
+    }
+}

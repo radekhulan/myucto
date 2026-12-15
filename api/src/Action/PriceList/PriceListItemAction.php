@@ -41,6 +41,13 @@ final class PriceListItemAction
         $supplierId = SupplierGuard::currentId($request);
         if ($unavailable = $this->unavailableForStock($supplierId, $response)) return $unavailable;
         $q = $request->getQueryParams();
+        $code = null;
+        if (array_key_exists('code', $q)) {
+            $code = is_string($q['code']) ? trim($q['code']) : '';
+            if ($code === '' || mb_strlen($code) > 50) {
+                return Json::error($response, 'validation_failed', 'Kód ceníkové položky musí mít 1 až 50 znaků.', 400);
+            }
+        }
         $page = max(1, (int) ($q['page'] ?? 1));
         $perPage = min(200, max(1, (int) ($q['per_page'] ?? 50)));
         $currency = isset($q['currency']) && trim((string) $q['currency']) !== ''
@@ -70,6 +77,7 @@ final class PriceListItemAction
             $currency,
             $clientId > 0 ? $clientId : null,
             $pricesIncludeVatFilter,
+            $code,
         );
         if ($contextualResolution) {
             $candidates = $result['data'];
@@ -84,6 +92,7 @@ final class PriceListItemAction
                     $currency,
                     $clientId > 0 ? $clientId : null,
                     $pricesIncludeVatFilter,
+                    $code,
                 );
                 if ($next['data'] === []) break;
                 array_push($candidates, ...$next['data']);

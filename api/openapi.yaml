@@ -8009,7 +8009,10 @@ paths:
         Firma bez aktivní EET dostane doklad a úhradu bez tržby (`eet.decision =
         inactive`). Tržba se odesílá až po uložení; odpověď nese oddělené stavy
         peněz, dokladu a EET (`states`) jako `/api/eet/payments`. `received_amount`
-        (jen hotovost) slouží jen k výpočtu vráceno (`payment.change_amount`).
+        (jen hotovost) slouží k výpočtu vráceno (`payment.change_amount`).
+        Dobrovolné hotovostní spropitné předané přímo obsluze mimo pokladnu lze
+        evidovat odděleně v `staff_cash_tip`. Do `received_amount` ani
+        `confirmed_amount` se nezahrnuje, neovlivní úhradu, DPH, pokladnu ani EET.
         `public_receipt_url` = odkaz na veřejnou účtenku pro zákazníka (QR).
 
         Vyžaduje `invoices.create`, `invoices.issue`, `invoices.mark_paid`
@@ -28276,6 +28279,10 @@ paths:
           schema: { type: string }
           description: Hledání v kódu, názvu a popisu.
         - in: query
+          name: code
+          schema: { type: string, minLength: 1, maxLength: 50 }
+          description: Přesný kód položky v rámci firmy, například kód načtený čtečkou. Lze kombinovat s ostatními filtry.
+        - in: query
           name: include_archived
           schema: { type: boolean, default: false }
         - in: query
@@ -45213,7 +45220,8 @@ components:
         cash_register_id: { type: [integer, "null"], format: int64, description: "Pokladna pro hotovost; výchozí pokladna zařízení" }
         client_id: { type: [integer, "null"], format: int64, description: "Odběratel; bez něj zjednodušený doklad na koncového zákazníka" }
         currency: { type: string, enum: [CZK], default: CZK }
-        received_amount: { type: [number, string, "null"], description: "Přijatá hotovost (jen cash), informativně" }
+        received_amount: { type: [number, string, "null"], description: "Přijatá hotovost do firemní pokladny bez spropitného předaného přímo obsluze (jen cash)." }
+        staff_cash_tip: { type: [number, string, "null"], description: "Dobrovolné hotovostní spropitné předané přímo obsluze mimo pokladnu. Kladná částka vyžaduje cash, payment_received: true a received_amount. Při dokončení rozpracovaného dokladu zachovejte původní hodnotu nebo pole vynechejte." }
         note: { type: [string, "null"], maxLength: 255, description: "Interní poznámka obsluhy, na doklad se netiskne" }
         public_link: { type: boolean, default: true, description: "Vytvořit odkaz na veřejnou účtenku" }
         items:
@@ -45256,6 +45264,7 @@ components:
             amount: { type: string }
             received_amount: { type: [string, "null"] }
             change_amount: { type: [string, "null"], description: "Vráceno = přijato − k úhradě" }
+            staff_cash_tip: { type: string, description: "Evidované hotovostní spropitné předané přímo obsluze mimo firmu. Pole je uvedeno jen u účtenek s touto evidencí." }
             intent:
               oneOf:
                 - $ref: '#/components/schemas/QuickReceiptQrIntent'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, markRaw, onMounted, onUnmounted, nextTick } from 'vue'
-import { isMyeetCheckoutReturn, safeReturnPath } from '@/utils/returnPath'
+import { isMyeetCheckoutReturn, isPosReturn, safeReturnPath } from '@/utils/returnPath'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { clearLoginBounces, loginRedirectLoopDetected } from '@/router'
@@ -55,6 +55,9 @@ import { ssoButtonClass } from '@/components/security/ssoProviderStyles'
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const posLogin = computed(() => !auth.domainContext?.locked
+  && isPosReturn(route.query.return_to))
+const loginTitle = computed(() => t(posLogin.value ? 'pos.login_title' : 'auth.login_title'))
 
 // Přihlášení přes účet organizace (OpenID Connect). `sso_required` přichází
 // z odmítnutého hesla nebo z interceptoru, když firma vyžaduje přihlášení přes
@@ -299,6 +302,11 @@ function postLoginTarget(fallback: string): string {
   if (mobile !== null) return mobile
   if (!auth.domainContext?.locked && !auth.isInstanceAdmin && isMyeetCheckoutReturn(fallback)) {
     return auth.mustSetupMfa || auth.mustSetupTotp
+      ? `/setup-mfa?${new URLSearchParams({ return_to: fallback })}`
+      : fallback
+  }
+  if (!auth.domainContext?.locked && !auth.isInstanceAdmin && isPosReturn(fallback)) {
+    return auth.mustSetupMfa || auth.mustSetupTotp || auth.shouldOfferMfa
       ? `/setup-mfa?${new URLSearchParams({ return_to: fallback })}`
       : fallback
   }
@@ -666,12 +674,12 @@ async function resendCode() {
 </script>
 
 <template>
-  <AppShell :title="t('auth.login_title')">
+  <AppShell :title="loginTitle">
     <div class="w-full max-w-sm">
       <MaintenanceNoticeBanner />
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-6">
-        <h2 class="text-xl font-semibold mb-1">{{ t('auth.login_title') }}</h2>
-        <p class="text-sm text-neutral-500 mb-6">{{ t('auth.login_subtitle') }}</p>
+        <h2 class="text-xl font-semibold mb-1">{{ loginTitle }}</h2>
+        <p class="text-sm text-neutral-500 mb-6">{{ t(posLogin ? 'pos.login_subtitle' : 'auth.login_subtitle') }}</p>
 
         <div v-if="sessionSuperseded" role="status" class="mb-5 rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-sm text-warning-700">
           {{ t('auth.session_superseded') }}
@@ -768,6 +776,7 @@ async function resendCode() {
               :disabled="passwordlessBusy || auth.loading || (captchaRequired && !turnstile.token.value)"
               autofocus
               class="w-full h-10 bg-primary-600 hover:bg-primary-700 active:bg-primary-800 disabled:bg-neutral-300 disabled:cursor-not-allowed text-white font-medium rounded-md transition"
+              :class="{ 'min-h-12': posLogin }"
               @click="loginWithPasskey"
             >
               {{ passwordlessBusy ? t('auth.passkey_verifying') : t('auth.passwordless_passkey_login') }}
@@ -791,7 +800,8 @@ async function resendCode() {
             <input
               v-model="email"
               type="email"
-              autocomplete="email"
+              :autocomplete="posLogin ? 'username' : 'email'"
+              :class="{ 'min-h-12': posLogin }"
               required
               :autofocus="!auth.setupStatus?.passwordless_login_enabled"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none"
@@ -804,6 +814,7 @@ async function resendCode() {
               v-model="password"
               type="password"
               autocomplete="current-password"
+              :class="{ 'min-h-12': posLogin }"
               required
               class="w-full h-10 px-3 border border-neutral-300 rounded-md focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none"
             />
@@ -911,6 +922,7 @@ async function resendCode() {
             v-if="passwordLoginVisible || ssoTicket"
             type="submit"
             :disabled="auth.loading || passwordlessBusy || !!passkeyFlow || (!ssoTicket && captchaRequired && !turnstile.token.value)"
+            :class="{ 'min-h-12': posLogin }"
             class="w-full h-10 bg-primary-600 hover:bg-primary-700 active:bg-primary-800 disabled:bg-neutral-300 disabled:cursor-not-allowed text-white font-medium rounded-md transition"
           >
             {{ auth.loading ? '…' : t('auth.login') }}

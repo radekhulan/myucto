@@ -21,6 +21,7 @@ final class PriceListItemRepository
         ?string $currencyCode = null,
         ?int $clientId = null,
         ?bool $pricesIncludeVat = null,
+        ?string $code = null,
     ): array {
         $where = ['pli.supplier_id = ?'];
         $params = [$supplierId];
@@ -28,6 +29,10 @@ final class PriceListItemRepository
         if ($pricesIncludeVat !== null) {
             $where[] = 'pli.prices_include_vat = ?';
             $params[] = $pricesIncludeVat ? 1 : 0;
+        }
+        if ($code !== null) {
+            $where[] = 'pli.code = ?';
+            $params[] = $code;
         }
         if ($query !== '') {
             $where[] = '(pli.code LIKE ? OR pli.name LIKE ? OR pli.description LIKE ?)';

@@ -29,7 +29,9 @@ vi.mock('@/api/settings', () => ({ settingsApi: { searchNaceCodes: m.searchNaceC
 vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: m.listRegisters } }))
 vi.mock('@/api/auth', () => ({ authApi: {} }))
 vi.mock('@/security/webauthn', () => ({ getCredential: vi.fn(), isWebAuthnAvailable: () => false }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, canRead: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, canRead: () => true, hasCommercialFeatures: true }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 7 }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (s: string) => s, formatDateTime: (s: string) => s }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key) }) }))
@@ -183,4 +185,13 @@ describe('pověření pokladního zařízení EET', () => {
 
     expect(m.updateDevice).toHaveBeenCalledWith(5, expect.objectContaining({ delegation: 'multiple', cash_register_id: null }))
   })
+})
+
+it('odkaz do prodejní pokladny obsahuje správnou firmu a jen dostupná zařízení', async () => {
+  m.devices.mockResolvedValue([
+    device(), device({ id: 6, active: false }), device({ id: 8, unit_valid_from: '2999-01-01' }),
+  ])
+  const wrapper = await render()
+  const links = wrapper.findAll('[data-test="eet-devices"] a').map(link => link.attributes('href'))
+  expect(links).toEqual(['/pos?supplier_id=7&device_id=5', '/pos?supplier_id=7&device_id=5'])
 })

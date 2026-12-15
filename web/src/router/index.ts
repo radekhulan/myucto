@@ -22,7 +22,7 @@ import { switchSupplierForDeepLink } from './supplierDeepLink'
 import { isInstanceAdminRouteName } from '@/security/instanceAdminRoutePolicy'
 import { beginSsoRenewal, ssoRenewalDue, ssoRenewalPending } from '@/security/ssoRenewal'
 import { isMobileAuthorizeReturn } from '@/security/oidc'
-import { isMyeetCheckoutReturn } from '@/utils/returnPath'
+import { isMyeetCheckoutReturn, isPosReturn } from '@/utils/returnPath'
 import { getWindowSupplierScope } from '@/workspace/supplierContext'
 import { payrollStartPeriodGuard } from './payrollStartPeriodGuard'
 import {
@@ -82,6 +82,7 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
     children: workspaceShellRoutes(createWorkspaceRoutes()),
   },
+  { path: '/pos', name: 'pos', component: () => import('@/pages/pos/PosCheckout.vue'), meta: { requiresAuth: true, requiresSupplier: true, staffOnly: true, commercialOnly: true } },
   { path: '/login',  name: 'login',  component: () => import('@/pages/Login.vue'),          meta: { public: true } },
   { path: '/oauth/continue', name: 'mcp-oauth-continue', component: () => import('@/pages/McpOAuthContinue.vue'), meta: { requiresAuth: true, canonicalOnly: true } },
   { path: '/myeet/checkout', name: 'myeet-checkout', component: () => import('@/pages/MyeetCheckoutContinue.vue'), meta: { requiresAuth: true, canonicalOnly: true } },
@@ -114,6 +115,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[], AccessLevel?]> = {
+  pos: ['invoices.create', 'write'],
   'admin-work-report-billing-templates': ['price_list'],
   'admin-price-list': ['price_list'], 'admin-price-list-view': ['price_list'],
   'admin-price-list-new': ['price_list', 'write'], 'admin-price-list-edit': ['price_list', 'write'],
@@ -598,7 +600,7 @@ export async function authorizationGuard(
   const mfaSetupRoute = to.matched.some((r) => r.meta.mfaSetupOnly)
   const mustSetupMfa = auth.mustSetupMfa || auth.mustSetupTotp
   if (auth.isAuthenticated && mustSetupMfa && !mfaSetupRoute && requiresAuth) {
-    return isMobileAuthorizeReturn(to.fullPath) || isMyeetCheckoutReturn(to.fullPath)
+    return isMobileAuthorizeReturn(to.fullPath) || isMyeetCheckoutReturn(to.fullPath) || isPosReturn(to.fullPath)
       ? { name: 'setup-mfa', query: { return_to: to.fullPath } }
       : { name: 'setup-mfa' }
   }

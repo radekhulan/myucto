@@ -1680,7 +1680,7 @@ final class InvoiceRepository
         $clientId = (int) $data['client_id'];
         $stmt = $pdo->prepare(
             'SELECT c.supplier_id, c.default_branding_profile_id, s.default_branding_profile_id AS supplier_branding_profile_id,
-                    s.branding_profiles_enabled, c.simplified_only, s.is_vat_payer AS supplier_is_vat_payer
+                    s.branding_profiles_enabled, c.simplified_only, c.is_walk_in, s.is_vat_payer AS supplier_is_vat_payer
                FROM clients c JOIN supplier s ON s.id = c.supplier_id WHERE c.id = ?'
         );
         $stmt->execute([$clientId]);
@@ -1716,14 +1716,14 @@ final class InvoiceRepository
             // (CancelInvoiceAction). Výslovně poslaná hodnota má přednost.
             if (!array_key_exists('is_simplified', $data)
                 && ($data['invoice_type'] ?? 'invoice') === 'credit_note'
-                && !empty($client['simplified_only'])
+                && (!empty($client['simplified_only']) || !empty($client['is_walk_in']))
                 && $this->supportsSimplified()
             ) {
                 $original = $pdo->prepare('SELECT invoice_type, is_simplified FROM invoices WHERE id = ?');
                 $original->execute([$parentInvoiceId]);
                 $originalRow = $original->fetch(PDO::FETCH_ASSOC) ?: [];
                 if (\MyInvoice\Service\Invoice\InvoiceIssueTaxGate::creditNoteInheritsSimplified(
-                    $originalRow + ['client_simplified_only' => true],
+                    $originalRow + ['client_simplified_only' => $client['simplified_only'], 'client_is_walk_in' => $client['is_walk_in']],
                 )) {
                     $data['is_simplified'] = true;
                 }

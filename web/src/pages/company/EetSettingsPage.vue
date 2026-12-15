@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import RuianAddressSelect from '@/components/ui/RuianAddressSelect.vue'
-import { computed, onActivated, onMounted, reactive, ref, useId } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, useId, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
+import { posDeviceAvailable, posDeviceUrl } from '@/utils/posEetDevice'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -38,6 +41,9 @@ import { formatDate, formatDateTime } from '@/composables/useFormat'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const suppliers = useSupplierStore()
+const route = useRoute()
+const deviceSection = ref<HTMLElement>()
 const toast = useToast()
 
 const FS_URL = 'https://www.mojedane.cz'
@@ -49,6 +55,11 @@ const ADDRESS_KINDS: EetUnitKind[] = ['premises', 'vending', 'taxpayer']
 const REGIMES: EetRegime[] = ['standard', 'exempt', 'eet_off']
 
 const canWrite = computed(() => auth.canWrite('eet.settings'))
+const canOpenPos = computed(() => auth.hasCommercialFeatures && !!suppliers.currentSupplierId && auth.canRead('eet')
+  && auth.canWrite('invoices.create') && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid'))
+watch([deviceSection, () => route.query.section], ([section, query]) => {
+  if (query === 'devices') section?.scrollIntoView()
+}, { flush: 'post' })
 const canReadCerts = computed(() => auth.canRead('eet.certificates'))
 const canWriteCerts = computed(() => auth.canWrite('eet.certificates'))
 
@@ -828,11 +839,12 @@ const th = 'px-3 py-2 text-left font-medium'
       </section>
 
       <!-- Zařízení -->
-      <section :class="[formBox, 'mb-4']" data-test="eet-devices">
+      <section :class="[formBox, 'mb-4']" ref="deviceSection" data-test="eet-devices">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-semibold">{{ t('eet.devices.title') }}</h2>
             <p class="text-xs text-neutral-500">{{ t('eet.devices.hint') }}</p>
+            <p v-if="canOpenPos" class="mt-1 text-xs text-neutral-500">{{ t('eet.devices.pos_hint') }}</p>
           </div>
           <button v-if="canWrite" type="button" :class="btnFilled('primary')" :disabled="numberedUnits.length === 0"
             :title="numberedUnits.length === 0 ? t('eet.devices.need_unit') : undefined" @click="openDevice()">
@@ -842,7 +854,7 @@ const th = 'px-3 py-2 text-left font-medium'
         </div>
         <EmptyState v-if="devices.length === 0" dense icon="coin" :title="t('eet.devices.empty')" :message="t('eet.devices.empty_hint')" />
         <div v-else class="rounded-lg border border-neutral-200 overflow-hidden">
-          <div class="hidden md:block overflow-x-auto">
+          <div class="hidden lg:block overflow-x-auto">
             <table class="w-full text-sm">
               <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
                 <tr>
@@ -851,7 +863,7 @@ const th = 'px-3 py-2 text-left font-medium'
                   <th :class="th">{{ t('eet.devices.col_unit') }}</th>
                   <th :class="th">{{ t('eet.devices.col_register') }}</th>
                   <th :class="th">{{ t('eet.devices.col_status') }}</th>
-                  <th v-if="canWrite" :class="[th, 'text-right']">{{ t('eet.col_actions') }}</th>
+                  <th v-if="canWrite || canOpenPos" :class="[th, canWrite && canOpenPos ? 'min-w-[19rem] text-right' : 'text-right']">{{ t('eet.col_actions') }}</th>
                 </tr>
               </thead>
               <tbody :class="divider">
@@ -861,23 +873,25 @@ const th = 'px-3 py-2 text-left font-medium'
                     {{ d.name || '-' }}
                     <span v-if="d.delegation !== 'none'" :class="[BADGE, BADGE_CLASS.info, 'ml-1']" data-test="eet-device-delegation-badge">{{ delegationBadge(d) }}</span>
                   </td>
-                  <td class="px-3 py-2 whitespace-nowrap">{{ d.unit_number }} - {{ d.unit_name }}</td>
-                  <td class="px-3 py-2 whitespace-nowrap">{{ registerLabel(d.cash_register_id) || '-' }}</td>
+                  <td class="break-words px-3 py-2">{{ d.unit_number }} - {{ d.unit_name }}</td>
+                  <td class="break-words px-3 py-2">{{ registerLabel(d.cash_register_id) || '-' }}</td>
                   <td class="px-3 py-2">
                     <span :class="[BADGE, d.active ? BADGE_CLASS.ok : BADGE_CLASS.off]">{{ t(d.active ? 'eet.devices.status_active' : 'eet.devices.status_inactive') }}</span>
                     <span v-if="settings.default_device_id === d.id" :class="[BADGE, BADGE_CLASS.ok, 'ml-1']">{{ t('eet.devices.default') }}</span>
                   </td>
-                  <td v-if="canWrite" class="px-3 py-2">
+                  <td v-if="canWrite || canOpenPos" class="px-3 py-2">
                     <div class="flex flex-wrap justify-end gap-1">
-                      <button v-if="d.active && d.delegation === 'none' && settings.default_device_id !== d.id" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
-                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-                        {{ t('eet.devices.make_default') }}
-                      </button>
-                      <button type="button" :class="btnOutlineSm('primary')" @click="openDevice(d)">
+                      <a v-if="canOpenPos && d.active && posDeviceAvailable(d)" :href="posDeviceUrl(suppliers.currentSupplierId, d.id)"
+                        target="_blank" rel="noopener" :class="btnOutlineSm('primary')">{{ t('eet.devices.open_pos') }}</a>
+                      <button v-if="canWrite" type="button" :class="btnOutlineSm('primary')" @click="openDevice(d)">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
                         {{ t('common.edit') }}
                       </button>
-                      <button v-if="d.active" type="button" :class="btnOutlineSm('danger')" @click="deactivateDevice(d)">
+                      <button v-if="canWrite && d.active && d.delegation === 'none' && settings.default_device_id !== d.id" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+                        {{ t('eet.devices.make_default') }}
+                      </button>
+                      <button v-if="canWrite && d.active" type="button" :class="btnOutlineSm('danger')" @click="deactivateDevice(d)">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.pause" /></svg>
                         {{ t('eet.devices.deactivate') }}
                       </button>
@@ -887,7 +901,7 @@ const th = 'px-3 py-2 text-left font-medium'
               </tbody>
             </table>
           </div>
-          <div class="md:hidden" :class="divider">
+          <div class="lg:hidden" :class="divider">
             <div v-for="d in devices" :key="`m-${d.id}`" class="px-4 py-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <span class="font-medium font-mono">{{ d.code }}</span>
@@ -899,16 +913,18 @@ const th = 'px-3 py-2 text-left font-medium'
               <div class="text-xs text-neutral-600">{{ d.name || '-' }} · {{ d.unit_number }} - {{ d.unit_name }}</div>
               <div v-if="d.cash_register_id !== null" class="text-xs text-neutral-600">{{ t('eet.devices.register') }}: {{ registerLabel(d.cash_register_id) }}</div>
               <div v-if="d.delegation !== 'none'"><span :class="[BADGE, BADGE_CLASS.info]">{{ delegationBadge(d) }}</span></div>
-              <div v-if="canWrite" class="flex flex-wrap gap-1">
-                <button v-if="d.active && d.delegation === 'none' && settings.default_device_id !== d.id" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
-                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-                  {{ t('eet.devices.make_default') }}
-                </button>
-                <button type="button" :class="btnOutlineSm('primary')" @click="openDevice(d)">
+              <div v-if="canWrite || canOpenPos" class="flex flex-wrap gap-1">
+                <a v-if="canOpenPos && d.active && posDeviceAvailable(d)" :href="posDeviceUrl(suppliers.currentSupplierId, d.id)"
+                  target="_blank" rel="noopener" :class="btnOutlineSm('primary')">{{ t('eet.devices.open_pos') }}</a>
+                <button v-if="canWrite" type="button" :class="btnOutlineSm('primary')" @click="openDevice(d)">
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
                   {{ t('common.edit') }}
                 </button>
-                <button v-if="d.active" type="button" :class="btnOutlineSm('danger')" @click="deactivateDevice(d)">
+                <button v-if="canWrite && d.active && d.delegation === 'none' && settings.default_device_id !== d.id" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
+                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+                  {{ t('eet.devices.make_default') }}
+                </button>
+                <button v-if="canWrite && d.active" type="button" :class="btnOutlineSm('danger')" @click="deactivateDevice(d)">
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.pause" /></svg>
                   {{ t('eet.devices.deactivate') }}
                 </button>
