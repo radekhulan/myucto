@@ -340,6 +340,39 @@ describe('PayrollQuickInputs', () => {
     expect(m.success).toHaveBeenCalledWith('payroll.quick_inputs.zero_income.saved')
   })
 
+  it('řadí podle příjmení, osobního čísla nebo nástupu a volbu uloží do preferencí tabulky', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(m.load).toHaveBeenCalledTimes(1)
+    expect(m.load.mock.calls[0]).toHaveLength(4)
+    expect(wrapper.get('[data-testid="quick-sort-last_name"]').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.get('[data-testid="quick-sort-code"]').trigger('click')
+    await flushPromises()
+    expect(m.patchPrefs).toHaveBeenLastCalledWith('payroll-quick-inputs', { sort: { key: 'code', dir: 'asc' } })
+    expect(m.load).toHaveBeenCalledTimes(2)
+    expect(m.load.mock.calls[1]![1]).toEqual({ limit: 25, offset: 0 })
+    expect(m.load.mock.calls[1]![5]).toEqual({ key: 'code', dir: 'asc' })
+
+    await wrapper.get('[data-testid="quick-sort-code"]').trigger('click')
+    await flushPromises()
+    expect(m.load.mock.calls[2]![5]).toEqual({ key: 'code', dir: 'desc' })
+    expect(wrapper.get('[data-testid="quick-sort-code"]').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.get('[data-testid="quick-sort-last_name"]').trigger('click')
+    await flushPromises()
+    expect(m.patchPrefs).toHaveBeenLastCalledWith('payroll-quick-inputs', { sort: null })
+    expect(m.load.mock.calls[3]).toHaveLength(4)
+  })
+
+  it('uložené řazení použije při načtení stránky', async () => {
+    m.pagePrefs.value = { sort: { key: 'start_date', dir: 'desc' } }
+    mountPage()
+    await flushPromises()
+    expect(m.load).toHaveBeenCalledTimes(1)
+    expect(m.load.mock.calls[0]![5]).toEqual({ key: 'start_date', dir: 'desc' })
+  })
+
   it('keeps two employments of one person separate and labels statutory income correctly', async () => {
     m.load.mockImplementation(async period => ({
       period,

@@ -27,6 +27,7 @@ vi.mock('@/api/payroll', () => ({
     correctEmploymentTerms: vi.fn(),
     updateEmploymentChecklist: vi.fn(),
     confirmEmploymentStart: vi.fn(),
+    correctEmploymentActualStart: vi.fn(),
     deleteEmployment: vi.fn(),
     // Panel zásad příplatků se na kartě montuje taky — bez tovární funkce by
     // spadl do chybové větve a test by měřil něco jiného, než chce měřit.
@@ -2408,6 +2409,39 @@ describe('EmploymentCard', () => {
     await flushPromises()
 
     expect(payrollApi.renameEmployment).toHaveBeenCalledWith(10, 1, 'DOCHAZKA-7')
+  })
+
+  /*
+   * Skutečný nástup šel jen přečíst; oprava překlepu v datu aktivace neměla
+   * na kartě žádnou cestu, přestože ji manuál sliboval.
+   */
+  it('skutečný nástup nastoupeného vztahu jde opravit z Dalších akcí', async () => {
+    const started = { ...employment(), relation_type: 'dpp' as const, status: 'active' as const, actual_start_date: '2026-03-10', allowed_transitions: [] }
+    const planned = await mountCard(employment(), {
+      props: { employment: employment(), canWrite: true },
+      global: { stubs: actionBarStub },
+    })
+    expect(planned.get('[data-test="action-correct-actual-start"]').isVisible()).toBe(false)
+
+    const wrapper = await mountCard(started, {
+      props: { employment: started, canWrite: true },
+      global: { stubs: actionBarStub },
+    })
+    await wrapper.get('[data-test="action-correct-actual-start"]').trigger('click')
+    const form = wrapper.get('[data-test="employment-actual-start-correction"]')
+    expect(form.text()).toContain('payroll.people.actual_start_correction.hint')
+    const dateInput = wrapper.findAllComponents({ name: 'DateInput' })
+      .find(component => form.element.contains(component.element))
+    dateInput!.vm.$emit('update:modelValue', '2026-01-05')
+    await wrapper.get('[data-test="employment-actual-start-note"]').setValue('Překlep v datu')
+
+    vi.mocked(payrollApi.correctEmploymentActualStart).mockResolvedValue({ ...started, actual_start_date: '2026-01-05', row_version: 2 })
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(payrollApi.correctEmploymentActualStart).toHaveBeenCalledWith(10, 1, '2026-01-05', 'Překlep v datu')
+    expect(wrapper.emitted('updated')?.at(-1)?.[0]).toMatchObject({ actual_start_date: '2026-01-05' })
+    expect(wrapper.find('[data-test="employment-actual-start-correction"]').exists()).toBe(false)
   })
 
   it('opraví druh vztahu a důvod blokace ze serveru ukáže u formuláře', async () => {

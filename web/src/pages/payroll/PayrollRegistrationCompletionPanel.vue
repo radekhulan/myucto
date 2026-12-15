@@ -121,8 +121,9 @@ function profileBadge(item: PayrollRegistrationCompletionCandidate): string {
 }
 
 const KNOWN_STATES = [
-  'none', 'approved', 'ready', 'submitted', 'processing', 'accepted',
-  'partially_accepted', 'rejected',
+  'none', 'approved', 'draft', 'validated', 'prepared', 'ready', 'submitted',
+  'processing', 'accepted', 'partially_accepted', 'rejected',
+  'waiting_for_identity', 'correction_required', 'superseded', 'cancelled_in_time',
 ]
 
 function completionState(item: PayrollRegistrationCompletionCandidate): string {

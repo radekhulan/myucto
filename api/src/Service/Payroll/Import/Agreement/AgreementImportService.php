@@ -226,6 +226,7 @@ final class AgreementImportService
             '_number_ambiguous' => $person['_number_ambiguous'] ?? false,
             'relation_type' => $agreement['relation_type'],
             'planned_start_on' => $agreement['start_on'],
+            'actual_start_on' => $agreement['actual_start_on'] ?? null,
             'fixed_term_end_on' => $agreement['end_on'],
             'hourly_rate' => $agreement['hourly_rate'],
             'monthly_gross' => $agreement['monthly_gross'],
@@ -495,11 +496,19 @@ final class AgreementImportService
                 ? "Nástup „{$values['start_date']}“ nejde přečíst. Zapište ho jako den. měsíc. rok."
                 : 'Chybí den nástupu.';
         }
+        $actualStart = isset($values['actual_start_date']) ? AttendancePersonAggregator::isoDate($values['actual_start_date']) : null;
+        if (isset($values['actual_start_date']) && $actualStart === null) {
+            $errors[] = "Skutečný nástup „{$values['actual_start_date']}“ nejde přečíst. Zapište ho jako den. měsíc. rok.";
+        } elseif ($actualStart !== null && $start !== null && $actualStart < $start) {
+            $errors[] = 'Skutečný nástup je před dnem nástupu podle smlouvy. Zkontrolujte rok i den.';
+        }
         $end = isset($values['end_date']) ? AttendancePersonAggregator::isoDate($values['end_date']) : null;
         if (isset($values['end_date']) && $end === null) {
             $errors[] = "Konec „{$values['end_date']}“ nejde přečíst. Zapište ho jako den. měsíc. rok.";
         } elseif ($end !== null && $start !== null && $end < $start) {
             $errors[] = 'Konec dohody je před nástupem.';
+        } elseif ($end !== null && $actualStart !== null && $end < $actualStart) {
+            $errors[] = 'Konec dohody je před skutečným nástupem.';
         }
         $monthly = null;
         if (isset($values['monthly_wage'])) {
@@ -530,6 +539,7 @@ final class AgreementImportService
             'relation_type' => $relationType,
             'relation_label' => $values['relation_label'] ?? null,
             'start_on' => $start,
+            'actual_start_on' => $actualStart !== null && $actualStart !== $start ? $actualStart : null,
             'end_on' => $end,
             'hourly_rate' => $values['hourly_rate'] ?? null,
             'monthly_gross' => $monthly,
@@ -631,6 +641,7 @@ final class AgreementImportService
                     'relation_type' => $agreement['relation_type'],
                     'relation_label' => $agreement['relation_label'],
                     'start_on' => $agreement['start_on'],
+                    'actual_start_on' => $agreement['actual_start_on'],
                     'end_on' => $agreement['end_on'],
                     'status' => $status,
                     'note' => $agreement['note'],

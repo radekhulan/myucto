@@ -3830,6 +3830,7 @@
       "enter_actual_hours": "Zadat skutečně odpracované hodiny",
       "enter_overtime": "Doplnit přesčas",
       "enter_premiums": "Zadat příplatky a náhrady",
+      "approved_incomplete": "Hodiny jsou schválené, ale náhled mzdy zatím není úplný. Doplňte nebo potvrďte příplatky a náhrady k aktuálním hodinám, ostatní chybějící údaje uvádí náhled mzdy níže.",
       "premiums_after_hours_hint": "Zadejte hodiny výše. Po uložení se tady otevřou příplatky.",
       "check_work_summary": "Zkontrolovat souhrn pro schválení",
       "check_hourly_rate": "Otevřít hodinovou sazbu",
@@ -3888,6 +3889,7 @@
         "premium_attention": "Před schválením zkontrolujte podklady příplatků níže.",
         "quick_failed": "Měsíc se nepodařilo schválit. Uložené podklady zůstaly zachované.",
         "quick_needs_detail": "Tento měsíc vyžaduje kontrolu podkladů příplatků nebo souhrnu docházky. Uložené hodiny zůstaly zachované.",
+        "quick_resave_reason": "Nulové příplatky a náhrady potvrzené k opraveným hodinám",
         "open_details": "Otevřít celé schválení v docházce",
         "changed": "Docházka se mezitím změnila. Obnovte seznam a znovu zkontrolujte podklady."
       },
@@ -5800,7 +5802,10 @@
           "exclude_employee": "Osoba vyřazena z běhu",
           "include_employee": "Osoba vrácena do běhu",
           "validation_overrides_carried": "Výjimky převzaté z předchozí revize",
-          "compensation_recalculated": "Náhrady přepočítané z nového průměru"
+          "compensation_recalculated": "Náhrady přepočítané z nového průměru",
+          "unsent_submissions_cancelled": "Neodeslaná podání předchozí revize zrušena",
+          "takeover_rebuilt": "Převzatý běh znovu sestaven",
+          "takeover_discarded": "Převzatý běh zahozen"
         }
       },
       "validation": {
@@ -5988,6 +5993,35 @@
           "association_member_counting_income_met": "Člen družstva nebo SVJ dosáhl v měsíci započitatelného příjmu, je zaměstnancem pro zdravotní pojištění",
           "association_member_below_counting_income": "Člen družstva nebo SVJ nedosáhl v měsíci započitatelného příjmu, zaměstnancem pro zdravotní pojištění není",
           "participation_component_manual_review": "U mzdové složky {component} je nutné ověřit zařazení do účasti na pojištění",
+          "activity_outside_insurance": "Činnost nezakládá účast na pojištění",
+          "social_jurisdiction_evidence_missing": "Chybí doklad o příslušnosti k sociálnímu pojištění",
+          "social_security_jurisdiction_unverified": "Není ověřeno, ve kterém státě je zaměstnanec sociálně pojištěn",
+          "foreign_social_security_regime_verified": "Zaměstnanec je doloženě sociálně pojištěn v cizině",
+          "foreign_health_insurance_regime_verified": "Zaměstnanec je doloženě zdravotně pojištěn v cizině",
+          "health_insurance_jurisdiction_unverified": "Není ověřeno, ve kterém státě je zaměstnanec zdravotně pojištěn",
+          "health_insurer_snapshot_unverified": "Není ověřena zdravotní pojišťovna zaměstnance",
+          "health_coverage_evidence_missing": "Chybí zdravotní pojištění (pojišťovna), ačkoli osobě vzniká účast na pojištění",
+          "foreign_regime_requires_non_applicable_czech_insurer_snapshot": "Zaměstnanec je pojištěn v cizině, ale má zadanou českou zdravotní pojišťovnu pro odvod",
+          "annual_accumulator_missing": "Chybí počáteční roční úhrny zaměstnance",
+          "minimum_reduction_unverified": "Snížení minima zdravotního pojištění není platně doložené",
+          "minimum_reduction_requires_whole_month": "Výjimka z minima zdravotního pojištění není doložena po celý měsíc",
+          "negative_assessment_base_requires_period_revision": "Záporný vyměřovací základ vyžaduje opravnou revizi původního období",
+          "negative_participation_income_requires_period_revision": "Záporný příjem pro účast na pojištění vyžaduje opravnou revizi původního období",
+          "selected_top_up_employer_unverified": "Není ověřen zaměstnavatel, který doplácí do minima zdravotního pojištění",
+          "working_pensioner_discount_unverified": "Sleva pracujícího důchodce není platně doložená",
+          "part_time_discount_unverified": "Nárok na slevu zaměstnavatele za zkrácený úvazek není ověřen",
+          "part_time_discount_relationship_kind_unsupported": "Slevu za zkrácený úvazek nelze uplatnit u tohoto druhu vztahu",
+          "part_time_discount_worked_hours_missing": "Pro slevu za zkrácený úvazek chybí odpracované hodiny",
+          "part_time_discount_weekly_working_time_missing": "Pro slevu za zkrácený úvazek chybí sjednaná týdenní pracovní doba",
+          "part_time_discount_employment_length_missing": "Pro slevu za zkrácený úvazek chybí délka pracovního poměru v měsíci",
+          "part_time_discount_may_select_only_one_relationship_per_person": "Slevu za zkrácený úvazek lze uplatnit jen u jednoho vztahu osoby",
+          "employer_rate_category_unverified": "Není ověřena kategorie sazby pojistného zaměstnavatele",
+          "agriculture_dpp_discount_requires_manual_review": "Slevu u zemědělské dohody o provedení práce je nutné ověřit ručně",
+          "foster_reward_only_exception_relationships_mismatch": "Výjimka pro samotnou odměnu pěstouna neodpovídá evidovaným vztahům",
+          "assessment_component_manual_review": "U mzdové složky {component} je nutné ověřit zařazení do vyměřovacího základu",
+          "correction_period_unverified": "U mzdové složky {component} není ověřeno období, ke kterému se oprava vztahuje",
+          "prior_period_correction_requires_period_revision": "Oprava dřívějšího období u mzdové složky {component} vyžaduje opravnou revizi",
+          "other_employer_base_outside_calculation_month": "Potvrzení vyměřovacího základu od jiného zaměstnavatele patří jinému měsíci",
           "manual_review": "Účast na pojištění nelze bez kontroly podkladů určit",
           "unknown": "Výpočet účasti vyžaduje kontrolu vstupních podkladů"
         },
@@ -6391,6 +6425,11 @@
       }
     },
     "quick_inputs": {
+      "sort": {
+        "last_name": "Příjmení",
+        "code": "Osobní číslo",
+        "start_date": "Nástup"
+      },
       "conversion": {
         "title": "Přepočítat z hodin",
         "original": "Odměna z importu",
@@ -8909,6 +8948,13 @@
       "effective_from": "Účinnost podmínek od",
       "new_terms_effective_hint": "Poslední verze platí od {date}. Nová může začít nejdříve {min}.",
       "planned_start": "Plánovaný nástup",
+      "actual_start_correction": {
+        "action": "Opravit skutečný nástup",
+        "title": "Oprava skutečného nástupu",
+        "hint": "Skutečný nástup smí být kterýkoli den od vzniku vztahu ({origin}). Měsíc, za který je mzda schválená nebo uzavřená, nejdřív otevřete k opravě v Mzdových bězích. Nové datum se použije v hlášení JMHZ jako datum nástupu.",
+        "note": "Důvod opravy (nepovinný)",
+        "saved": "Skutečný nástup je opravený."
+      },
       "actual_start": "Skutečný nástup",
       "fixed_end": "Doba určitá do",
       "weekly_hours": "Týdenní hodiny",
@@ -14538,6 +14584,13 @@
         "accepted": "Přijato ČSSZ",
         "partially_accepted": "Přijato částečně",
         "rejected": "Odmítnuto",
+        "draft": "Rozpracované podání",
+        "validated": "Podání zkontrolováno",
+        "prepared": "Podání připraveno",
+        "waiting_for_identity": "Čeká na identitu odesílatele",
+        "correction_required": "Vyžaduje opravu",
+        "superseded": "Nahrazeno novějším podáním",
+        "cancelled_in_time": "Včas zrušeno",
         "other": "Jiný stav podání"
       },
       "filter": {
@@ -43118,6 +43171,7 @@
         "small_scale_employment": "Zaměstnání malého rozsahu"
       },
       "open_ended": "od {date}, na dobu neurčitou",
+      "actual_start": "skutečný nástup {date}",
       "source_row": "{sheet}, řádek {row}",
       "apply_hint": "Založí se jen řádky ve stavu „Založí se“. Dohody, které osoba už má, ani řádky s chybou se nezakládají; stejný soubor můžete po opravě nahrát znovu.",
       "apply": "Založit dohody ({count})",

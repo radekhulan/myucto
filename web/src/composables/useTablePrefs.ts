@@ -157,6 +157,9 @@ export function useTablePrefs(pageKey: string, columns: ColumnDef[]) {
   function clearSort(): void {
     patchPagePrefs(pageKey, { sort: null })
   }
+  function setSort(next: SortPref | null): void {
+    patchPagePrefs(pageKey, { sort: next })
+  }
 
   return {
     columns,
@@ -164,7 +167,7 @@ export function useTablePrefs(pageKey: string, columns: ColumnDef[]) {
     isVisible, toggleColumn, resetColumns, setVisibleColumns,
     isDynamicShown, setDynamicShown,
     density, setDensity, densityClass,
-    sort, toggleSort, clearSort,
+    sort, toggleSort, clearSort, setSort,
     flag, setFlag,
     option, setOption,
     columnLabelsDefault, showColumnLabels, setColumnLabels,

@@ -72,13 +72,22 @@ vi.mock('@/composables/useToast', () => ({
 }))
 // `useFormat` (sdílené formátování) táhne @/i18n, které volá skutečné
 // `createI18n` — továrna proto musí původní modul rozprostřít, ne nahradit.
-vi.mock('vue-i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({ locale: { value: 'cs' },
-    t: (key: string, params?: Record<string, unknown>) =>
-      params ? `${key}:${JSON.stringify(params)}` : key,
-  }),
-}))
+// `te` se ptá skutečného cs.json, aby test odhalil popisek, který chybí v překladech.
+vi.mock('vue-i18n', async (importOriginal) => {
+  const cs = (await import('@/i18n/cs.json')).default as Record<string, unknown>
+  const te = (key: string) => key.split('.').reduce<unknown>(
+    (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
+    cs,
+  ) !== undefined
+  return {
+    ...(await importOriginal<typeof import('vue-i18n')>()),
+    useI18n: () => ({ locale: { value: 'cs' },
+      t: (key: string, params?: Record<string, unknown>) =>
+        params ? `${key}:${JSON.stringify(params)}` : key,
+      te,
+    }),
+  }
+})
 
 // Preference tabulek jdou přes Pinii a API; v testu stačí prázdné výchozí.
 vi.mock('@/composables/useUserPrefs', async () => {
@@ -634,6 +643,55 @@ describe('PayrollPayments', () => {
     expect(rowCheckboxes[2].attributes('disabled')).toBeDefined()
     expect(rowCheckboxes[3].attributes('disabled')).toBeUndefined()
     expect(rowCheckboxes[4].attributes('disabled')).toBeUndefined()
+  })
+
+  it('popíše každý druh závazku z backendového výčtu, neznámý druh jen náhradou', async () => {
+    const base = {
+      id: 70,
+      run_id: 11,
+      revision_id: 12,
+      revision_no: 1,
+      employee_id: null,
+      employee_name: null,
+      recipient_name: 'Syntetický příjemce',
+      institution_type: null,
+      institution_code: null,
+      liability_kind: 'net_wage',
+      direction: 'outgoing',
+      recipient_kind: 'bank',
+      payment_target_status: 'ready',
+      payment_target_masked: '••••0005/0100',
+      batch_eligibility: 'ready',
+      batch_block_reason: null,
+      revision_kind: 'regular',
+      due_on: '2026-08-20',
+      currency_code: 'CZK',
+      amount_minor: 100_000,
+      allocated_minor: 0,
+      settled_minor: 0,
+      state: 'open',
+      created_at: '2026-08-03 08:00:00',
+    }
+    const kinds = [
+      'net_wage', 'social_insurance', 'health_insurance',
+      'advance_tax', 'withholding_tax', 'deduction',
+      'enforcement', 'insolvency', 'benefit',
+      'statutory_insurance', 'risky_savings', 'other',
+    ]
+    m.liabilities.mockResolvedValue(liabilityList([
+      ...kinds.map((kind, index) => ({ ...base, id: 70 + index, liability_kind: kind })),
+      { ...base, id: 99, liability_kind: 'future_kind' },
+    ]))
+
+    const wrapper = mount(PayrollPayments)
+    await flushPromises()
+
+    const text = wrapper.get('[data-layout="desktop"]').text()
+    for (const kind of kinds) {
+      expect(text).toContain(`payroll.payments.kind.${kind}`)
+    }
+    expect(text).not.toContain('payroll.payments.kind.future_kind')
+    expect(text.split('payroll.payments.preparation.unknown_kind')).toHaveLength(2)
   })
 
   it('materializes only the approved current revision and safely replays it', async () => {

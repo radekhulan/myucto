@@ -90,7 +90,7 @@ vi.mock('@/composables/useToast', () => ({
 // `createI18n` — továrna proto musí původní modul rozprostřít, ne nahradit.
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({ t: (key: string) => key, locale: ref('cs-CZ') }),
+  useI18n: () => ({ t: (key: string) => key, te: () => true, locale: ref('cs-CZ') }),
 }))
 
 import PayrollRuns from '@/pages/payroll/PayrollRuns.vue'

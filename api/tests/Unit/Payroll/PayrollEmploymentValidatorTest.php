@@ -36,6 +36,20 @@ final class PayrollEmploymentValidatorTest extends TestCase
         }
     }
 
+    /** Překlep v roce (2016 místo 2026) se zachytí u pole, ne uloží. */
+    public function testActualStartMustNotPrecedeOrigin(): void
+    {
+        self::assertSame('2026-01-05', $this->validator()->terms(['actual_start_on' => '2026-01-05'] + $this->terms())['actual_start_on']);
+        try {
+            $this->validator()->terms(['actual_start_on' => '2016-01-05'] + $this->terms());
+            self::fail('Skutečný nástup před vznikem vztahu musí neprojít.');
+        } catch (PayrollFieldValidationException $e) {
+            self::assertSame('actual_start_on', $e->field);
+        }
+        $correction = $this->validator()->actualStartCorrection(['row_version' => 3, 'actual_start_on' => '2026-02-01', 'note' => ' Překlep ']);
+        self::assertSame(['row_version' => 3, 'actual_start_on' => '2026-02-01', 'note' => 'Překlep'], $correction);
+    }
+
     public function testHourlyValidationRejectsInvalidCombinations(): void
     {
         $valid = $this->terms() + ['remuneration_type' => 'hourly', 'hourly_rate_minor' => 20000, 'remuneration_basis_kind' => 'agreement', 'remuneration_basis' => 'Dohoda'];

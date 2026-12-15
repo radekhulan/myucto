@@ -378,6 +378,22 @@ describe('HealthInsurerAccounts', () => {
     wrapper.unmount()
   })
 
+  it('účet finančního úřadu s kódem malými písmeny otevře v editaci nabídku druhu daně', async () => {
+    const wrapper = await mountComponent([account({
+      institution_type: 'tax_office',
+      institution_code: 'advance_tax',
+      institution_name: 'Syntetický finanční úřad',
+    })])
+
+    const edit = wrapper.findAll('button').find(button => button.text() === 'common.edit')
+    await edit!.trigger('click')
+
+    expect(wrapper.find('[data-testid="health-edit-code"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="health-edit-code-picker"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
   it('existující účet s kódem mimo číselník zůstane čitelný i editovatelný', async () => {
     m.updateInstitutionAccount.mockResolvedValue(account({
       institution_name: 'Přejmenovaná pojišťovna',

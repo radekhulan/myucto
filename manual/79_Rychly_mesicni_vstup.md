@@ -318,6 +318,10 @@ Boční panel se otevře u vybraného zaměstnance a po zavření zůstanete na
 stejném místě v tabulce. Ve filtru **Stav podkladů hodin** přepnete na chybějící
 hodiny, podklady ke kontrole, schválené nebo uzavřené. Počty zahrnují všechny
 stránky aktuálního výběru.
+Tabulka je seřazená podle příjmení. V záhlaví sloupce se zaměstnanci můžete
+přepnout na řazení podle **Osobního čísla** nebo **Nástupu** (skutečného,
+jinak dne vzniku vztahu); druhým kliknutím obrátíte směr. Zvolené řazení
+platí pro všechny stránky seznamu a aplikace si ho zapamatuje.
 
 Pro postupné zadávání zvolte **Jednoduchý vstup**. Nabídne stejný formulář,
 výběr osoby a přechod na dalšího zaměstnance ve filtru. U hodinového HPP
@@ -327,6 +331,11 @@ můžete přepnout na měsíční souhrn, u hodinové dohody se souhrn nabízí 
 Pokud byly příplatky, zvolte **Zadat příplatky nebo náhrady**. Zadané hodiny
 se uloží a otevřou se pole pro příplatky. Pokud hodiny ještě nemáte vyplněné,
 formulář vás přesune přímo na jejich zadání.
+Po opravě hodin dohody, ke které byly dříve potvrzené nulové příplatky,
+je schválení potvrdí znovu k opraveným hodinám. Příplatky zadané k původním
+hodinám schválení měsíce nepustí, dokud je v **Zadat příplatky a náhrady**
+nepotvrdíte k aktuálním hodinám. Jsou-li hodiny schválené, ale náhled mzdy
+není úplný, panel to výslovně uvede a nabídne stejné tlačítko.
 
 Tlačítko **Zadat nepřítomnost** otevře formulář pro vybraného zaměstnance
 a měsíc přímo nad zadáním hodin. Nepřítomnost můžete uložit a schválit

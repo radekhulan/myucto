@@ -91,10 +91,18 @@ vi.mock('@/composables/useToast', () => ({
 }))
 // `useFormat` (sdílené formátování) táhne @/i18n, které volá skutečné
 // `createI18n` — továrna proto musí původní modul rozprostřít, ne nahradit.
-vi.mock('vue-i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({ t: (key: string) => key, locale: ref('cs-CZ') }),
-}))
+// `te` se ptá skutečného cs.json, aby test odhalil popisek, který chybí v překladech.
+vi.mock('vue-i18n', async (importOriginal) => {
+  const cs = (await import('@/i18n/cs.json')).default as Record<string, unknown>
+  const te = (key: string) => key.split('.').reduce<unknown>(
+    (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
+    cs,
+  ) !== undefined
+  return {
+    ...(await importOriginal<typeof import('vue-i18n')>()),
+    useI18n: () => ({ t: (key: string) => key, te, locale: ref('cs-CZ') }),
+  }
+})
 
 import PayrollRuns from '@/pages/payroll/PayrollRuns.vue'
 
@@ -607,7 +615,16 @@ describe('PayrollRuns', () => {
         reason: 'Oprava syntetického vstupu.',
         actor_name: 'Syntetická účetní',
         created_at: '2026-08-21 09:30:00',
-      }],
+      }, ...['review', 'unsent_submissions_cancelled', 'takeover_rebuilt', 'future_event'].map((eventType, index) => ({
+        id: 102 + index,
+        revision_id: 10,
+        event_type: eventType,
+        from_status: null,
+        to_status: null,
+        reason: null,
+        actor_name: 'Syntetická účetní',
+        created_at: '2026-08-21 09:40:00',
+      }))],
     })
 
     const wrapper = mount(PayrollRuns)
@@ -624,6 +641,11 @@ describe('PayrollRuns', () => {
     expect(history.text()).toContain('payroll.runs.history.ruleset_unchanged')
     expect(history.text()).toContain('payroll.runs.history.actor')
     expect(history.text()).toContain('Oprava syntetického vstupu.')
+    for (const eventType of ['approve', 'review', 'unsent_submissions_cancelled', 'takeover_rebuilt']) {
+      expect(history.text()).toContain(`payroll.runs.history.event.${eventType}`)
+    }
+    expect(history.text()).not.toContain('payroll.runs.history.event.future_event')
+    expect(history.text().split('payroll.runs.history.event.unknown')).toHaveLength(2)
     expect(history.html()).not.toContain('input_snapshot')
     expect(history.html()).not.toContain('result_snapshot')
   })

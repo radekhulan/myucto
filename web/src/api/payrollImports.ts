@@ -1064,6 +1064,7 @@ export interface AgreementImportAgreement {
   relation_type: AgreementRelationType | null
   relation_label: string | null
   start_on: string | null
+  actual_start_on?: string | null
   end_on: string | null
   status: AgreementImportStatus
   note: string | null

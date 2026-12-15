@@ -18,7 +18,8 @@ final class PayrollAgreementImportRepository
     }
 
     /**
-     * Nearchivované vztahy osob jedním dotazem.
+     * Nearchivované vztahy osob jedním dotazem. Začátek je den vzniku vztahu,
+     * ne pozdější skutečný nástup: dohoda ze souboru ho uvádí ve sloupci Nástup.
      *
      * @param list<int> $employeeIds
      * @return array<int,list<array{employment_id:int,code:string,relation_type:string,status:string,start_on:?string,end_on:?string}>>
@@ -31,7 +32,8 @@ final class PayrollAgreementImportRepository
         }
         $stmt = $this->db->pdo()->prepare(
             'SELECT id, employee_id, code, relation_type, status,
-                    COALESCE(actual_start_date, start_date) AS start_on, end_date
+                    LEAST(COALESCE(start_date, actual_start_date), COALESCE(actual_start_date, start_date)) AS start_on,
+                    end_date
                FROM payroll_employments
               WHERE supplier_id = ? AND is_legacy_projection = 0 AND status NOT IN ("archived", "no_show")
                 AND employee_id IN (' . implode(',', array_fill(0, count($employeeIds), '?')) . ')

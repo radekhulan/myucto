@@ -90,6 +90,9 @@ final class PayrollEnumContractTest extends TestCase
         // Řazení přehledu osob ve spočítaném běhu (`sort` z URL)
         'payroll.ts::PayrollRunPeopleSortKey'
             => 'const:MyInvoice\Repository\Payroll\PayrollRunPeopleRepository::SORT_KEYS',
+        // Řazení rychlého měsíčního vstupu (`sort` z URL)
+        'payroll.ts::PayrollQuickInputSortKey'
+            => 'const:MyInvoice\Repository\Payroll\PayrollQuickInputRepository::LIST_SORTS',
         // Zaúčtování mzdového předpisu souhrnně, nebo po zaměstnancích
         'payroll.ts::PayrollPostingGranularity'
             => 'const:MyInvoice\Service\Payroll\PayrollEmployerSettingsValidator::POSTING_GRANULARITIES',

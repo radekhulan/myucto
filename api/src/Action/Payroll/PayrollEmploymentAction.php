@@ -7,6 +7,7 @@ namespace MyInvoice\Action\Payroll;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\Payroll\PayrollActualStartSettledException;
 use MyInvoice\Repository\Payroll\PayrollDeletionException;
 use MyInvoice\Repository\Payroll\PayrollEmploymentConflictException;
 use MyInvoice\Repository\Payroll\PayrollEmploymentDeletionRepository;
@@ -543,6 +544,35 @@ final class PayrollEmploymentAction
         return Json::ok($response, ['employment' => $employment]);
     }
 
+    /**
+     * Oprava skutečného nástupu už nastoupeného vztahu (překlep v datu aktivace).
+     *
+     * @param array{id:string} $args
+     */
+    public function correctActualStart(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize($request, $response)) !== null) {
+            return $error;
+        }
+        try {
+            $data = $this->validator->actualStartCorrection($this->body($request));
+            $employment = $this->employments->correctActualStart(
+                $this->currentSupplierId($request),
+                (int) $args['id'],
+                $data['actual_start_on'],
+                $data['row_version'],
+                $data['note'],
+                $this->userId($request),
+                $this->ip($request),
+                $request->getHeaderLine('User-Agent'),
+            );
+        } catch (\Throwable $e) {
+            return $this->domainError($response, $e);
+        }
+
+        return Json::ok($response, ['employment' => $employment]);
+    }
+
     /** @param array{id:string,target:string} $args */
     public function transition(Request $request, Response $response, array $args): Response
     {
@@ -889,6 +919,13 @@ final class PayrollEmploymentAction
             $e instanceof PayrollTermsSettledException => Json::error(
                 $response,
                 'payroll_terms_settled',
+                $e->getMessage(),
+                409,
+                ['settled_period' => $e->settledPeriod],
+            ),
+            $e instanceof PayrollActualStartSettledException => Json::error(
+                $response,
+                'payroll_actual_start_settled',
                 $e->getMessage(),
                 409,
                 ['settled_period' => $e->settledPeriod],

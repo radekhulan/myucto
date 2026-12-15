@@ -97,8 +97,9 @@ function institutionCodeName(type: PayrollInstitutionType, code: string): string
   if (code === '') return ''
   if (type === 'health_insurer') return healthInsurerName(code) ?? ''
   if (type === 'tax_office') {
-    return (TAX_OFFICE_CODES as readonly string[]).includes(code)
-      ? t(`payroll.employer.health_accounts.tax_office_codes.${code}`)
+    const upper = code.toUpperCase()
+    return (TAX_OFFICE_CODES as readonly string[]).includes(upper)
+      ? t(`payroll.employer.health_accounts.tax_office_codes.${upper}`)
       : ''
   }
   if (type === 'social_security') {
@@ -495,9 +496,11 @@ function startEdit(account: PayrollInstitutionAccount) {
   showCreate.value = false
   // Kód, který v nabídce není (typicky ten, kvůli kterému se účet opravuje),
   // se nesmí ztratit — formulář se pro něj rovnou otevře v ruční větvi.
+  // Server kódy porovnává bez ohledu na velikost písmen (`advance_tax` = `ADVANCE_TAX`).
   const options = institutionCodeOptions(account.institution_type)
-  manualEditCode.value = options === null
-    || !options.some(option => option.value === account.institution_code)
+  const matched = options?.find(option => option.value === account.institution_code.toUpperCase())
+  if (matched) editForm.institution_code = matched.value
+  manualEditCode.value = matched === undefined
 }
 
 function cancelEdit() {

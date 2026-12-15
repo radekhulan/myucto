@@ -28,7 +28,7 @@ final class AgreementImportServiceTest extends TestCase
     private const HEADERS = [
         'A' => 'Příjmení', 'B' => 'Jméno', 'C' => 'Rodné číslo', 'D' => 'Datum narození', 'E' => 'Druh vztahu',
         'F' => 'Nástup', 'G' => 'Konec dohody', 'H' => 'Hodinová sazba (Kč/h)', 'I' => 'Zdravotní pojišťovna',
-        'J' => 'Osobní číslo', 'K' => 'CZ-ISCO',
+        'J' => 'Osobní číslo', 'K' => 'CZ-ISCO', 'L' => 'Skutečný nástup',
     ];
 
     private Connection $db;
@@ -95,7 +95,7 @@ final class AgreementImportServiceTest extends TestCase
         self::assertSame(['created' => 2, 'existing' => 0, 'skipped' => 0, 'failed' => 0], $applied['counts'], json_encode($applied, JSON_UNESCAPED_UNICODE) ?: '');
         $byName = array_column($applied['results'], null, 'display_name');
         self::assertSame(
-            [['dpp', '2026-12-01', '2026-12-31']],
+            [['dpp', '2026-12-03', '2026-12-31']],
             $this->employments((int) $byName['Ukázková Eva']['employee_id']),
         );
         self::assertSame(
@@ -160,6 +160,40 @@ final class AgreementImportServiceTest extends TestCase
             }
         }
         self::assertSame([['dpp', '2026-12-01', '2026-12-15'], ['dpc', '2026-12-01', null]], $this->employments((int) $petr));
+    }
+
+    /**
+     * Skutečný nástup je nepovinný: prázdný znamená den vzniku dohody, jinak
+     * se dohoda aktivuje ke skutečnému nástupu (jde do JMHZ jako datum nástupu).
+     * Den před vznikem dohody je překlep a řádek se nezaloží.
+     */
+    public function testActualStartColumnActivatesAgreementAndRejectsDayBeforeOrigin(): void
+    {
+        $file = $this->file([
+            ['A' => 'Skutečná', 'B' => 'Eva', 'C' => AttendanceFixture::birthNumber('1997-03-03', 'female', 5), 'E' => 'DPP', 'F' => '1. 10. 2026', 'G' => '31. 10. 2026', 'L' => '6. 10. 2026'],
+            ['A' => 'Prázdný', 'B' => 'Jan', 'C' => AttendanceFixture::birthNumber('1996-04-04', 'male', 6), 'E' => 'DPP', 'F' => '1. 10. 2026', 'G' => '31. 10. 2026'],
+            ['A' => 'Překlep', 'B' => 'Ivo', 'C' => AttendanceFixture::birthNumber('1995-05-05', 'male', 7), 'E' => 'DPP', 'F' => '1. 10. 2026', 'L' => '6. 10. 2016'],
+        ]);
+        $preview = $this->service->preview($this->supplierId, [$file]);
+        $persons = array_column($preview['persons'], null, 'display_name');
+        self::assertSame('2026-10-06', $persons['Skutečná Eva']['agreements'][0]['actual_start_on']);
+        self::assertNull($persons['Prázdný Jan']['agreements'][0]['actual_start_on']);
+        self::assertSame('error', $persons['Překlep Ivo']['agreements'][0]['status']);
+        self::assertStringContainsString('před dnem nástupu', implode(' ', $persons['Překlep Ivo']['agreements'][0]['errors']));
+
+        $applied = $this->service->apply($this->supplierId, [$file], [], null, $this->userId, null, null);
+        self::assertSame(['created' => 2, 'existing' => 0, 'skipped' => 1, 'failed' => 0], $applied['counts'], json_encode($applied, JSON_UNESCAPED_UNICODE) ?: '');
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT employee.full_name, employment.status, employment.start_date, employment.actual_start_date
+               FROM payroll_employments employment
+               JOIN payroll_employees employee ON employee.supplier_id = employment.supplier_id AND employee.id = employment.employee_id
+              WHERE employment.supplier_id = ?
+              ORDER BY employee.full_name',
+        );
+        $stmt->execute([$this->supplierId]);
+        $rows = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'full_name');
+        self::assertSame(['active', '2026-10-01', '2026-10-06'], [$rows['Eva Skutečná']['status'], $rows['Eva Skutečná']['start_date'], $rows['Eva Skutečná']['actual_start_date']]);
+        self::assertSame(['active', '2026-10-01', '2026-10-01'], [$rows['Jan Prázdný']['status'], $rows['Jan Prázdný']['start_date'], $rows['Jan Prázdný']['actual_start_date']]);
     }
 
     public function testMatchByNameAndBirthDateRequiresConfirmation(): void

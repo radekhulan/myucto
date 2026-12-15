@@ -281,7 +281,10 @@ vazby na měsíc. Potřebujete oprávnění k zápisu osob.
    šablonu XLSX**. List **Dohody** má jeden řádek na jednu dohodu nebo pracovní
    poměr, list **Návod** popisuje sloupce. Dva ukázkové řádky smažte.
 2. Vyplňte povinné **Příjmení**, **Jméno** (nebo jeden sloupec **Příjmení
-   a jméno**), **Druh vztahu** (DPP, DPČ, HPP) a **Nástup**. Dále **Rodné
+   a jméno**), **Druh vztahu** (DPP, DPČ, HPP) a **Nástup** (den vzniku
+   dohody). Nepovinný **Skutečný nástup** vyplňte, jen když osoba začala
+   pracovat jindy než v den vzniku dohody; prázdný znamená den vzniku a den
+   před ním import odmítne jako překlep. Dále **Rodné
    číslo** jako text, **Konec dohody**, **Hodinová sazba**, **Měsíční odměna**,
    **Zdravotní pojišťovna**, **Číslo účtu** a údaje pro registraci a přihlášku
    A1 se stejnými sloupci jako šablona docházky (viz § 90.14.11). Jedna osoba
@@ -297,8 +300,8 @@ vazby na měsíc. Potřebujete oprávnění k zápisu osob.
 
 Osoba z evidence dostane jen nový pracovní vztah, nová karta ani druhé rodné
 číslo nevznikne; účet a pojišťovnu má z karty. Nová osoba dostane kartu
-i vztah. Dohoda s nástupem dnes nebo dřív je aktivní, budoucí zůstane
-plánovaná. Údaje pro registraci se nové osobě zapíší celé, existující jen ty,
+i vztah. Dohoda se skutečným nástupem (bez něj s nástupem) dnes nebo dřív je
+aktivní ke dni skutečného nástupu, budoucí zůstane plánovaná. Údaje pro registraci se nové osobě zapíší celé, existující jen ty,
 které jí chybí.
 
 **Opakovaný import.** Dohodu, kterou osoba už má (stejný druh vztahu platný
@@ -717,7 +720,8 @@ nový tvar i začátek pojistného vztahu a bližší určení činnosti.
   (a u dosavadního tvaru) se vezme z hlášení v dávce: nejdřívější datum nástupu
   z formulářů, jinak nejdřívější začátek pojištění v hlášeném měsíci. Vyjde-li
   na první den nejstaršího měsíce, náhled upozorní, že pojištění mohlo začít
-  dřív. Skutečný nástup ověřte podle smlouvy a případně opravte na kartě vztahu.
+  dřív. Skutečný nástup ověřte podle smlouvy a případně opravte na kartě vztahu
+  tlačítkem **Další akce vztahu → Opravit skutečný nástup**.
 - **Konec pojistného vztahu** nový vztah k tomu dni ukončí. U trvajícího
   evidovaného vztahu nabídne zaškrtávátko **Ukončit vztah k …**; po zaškrtnutí
   se náhled přepočítá, u věty přibude změna Skončení vztahu a při použití se

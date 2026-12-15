@@ -781,6 +781,136 @@ final class PayrollEmploymentLifecycleApiTest extends TestCase
     }
 
     /**
+     * Skutečný nástup dohody šel dřív jen zapsat aktivací a opravit nešel:
+     * karta ho ukazovala jen ke čtení a oprava podmínek ho přepsala uloženou
+     * hodnotou. Oprava smí jakýkoli den od vzniku dohody a nese ho vztah,
+     * první verze podmínek i událost aktivace (z ní se čte stav v čase).
+     */
+    public function testActualStartCorrectionMovesStartAnywhereFromAgreementOrigin(): void
+    {
+        $dpp = $this->create($this->employeeId, 'DPP-START', 'dpp', false);
+        $dpp = $this->transition($dpp, 'active', '2026-03-10');
+        self::assertSame('2026-03-10', $dpp['actual_start_date']);
+
+        $response = $this->correctActualStartResponse($dpp, '2026-01-05');
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $corrected = $this->json($response)['employment'];
+        self::assertSame('2026-01-05', $corrected['actual_start_date']);
+        self::assertSame('2026-01-01', $corrected['start_date']);
+        self::assertSame('2026-01-05', $corrected['terms'][count($corrected['terms']) - 1]['actual_start_on']);
+        self::assertSame('active', $this->effectiveStatusAt((int) $dpp['id'], '2026-01-06'));
+        self::assertSame('planned', $this->effectiveStatusAt((int) $dpp['id'], '2026-01-04'));
+        self::assertSame(
+            ['from' => '2026-03-10', 'to' => '2026-01-05'],
+            $corrected['timeline'][0]['diff']['actual_start_on'] ?? null,
+        );
+
+        $later = $this->json($this->correctActualStartResponse($corrected, '2026-02-02'))['employment'];
+        self::assertSame('2026-02-02', $later['actual_start_date']);
+        self::assertSame('planned', $this->effectiveStatusAt((int) $dpp['id'], '2026-01-06'));
+    }
+
+    /** Překlep v roce (2010 místo 2020) se zachytí, ne uloží. */
+    public function testActualStartBeforeAgreementOriginIsRejectedEverywhere(): void
+    {
+        $dpp = $this->create($this->employeeId, 'DPP-TYPO', 'dpp', false);
+
+        $early = $this->action->transition(
+            $this->request('POST', "/api/payroll/employments/{$dpp['id']}/transitions/active", [
+                'row_version' => $dpp['row_version'],
+                'effective_on' => '2016-01-05',
+            ]),
+            new Response(),
+            ['id' => (string) $dpp['id'], 'target' => 'active'],
+        );
+        self::assertSame(409, $early->getStatusCode(), (string) $early->getBody());
+        self::assertStringContainsString('dni vzniku', $this->json($early)['error']['message']);
+
+        $dpp = $this->transition($dpp, 'active', '2026-01-05');
+        $typo = $this->correctActualStartResponse($dpp, '2016-01-05');
+        self::assertSame(422, $typo->getStatusCode(), (string) $typo->getBody());
+        self::assertStringContainsString('1. 1. 2026', $this->json($typo)['error']['message']);
+        self::assertSame('2026-01-05', $this->storedActualStart((int) $dpp['id']));
+
+        $origin = $this->action->correctTerms(
+            $this->request('PATCH', "/api/payroll/employments/{$dpp['id']}/terms/current", [
+                'row_version' => $dpp['row_version'],
+                ...$this->termsPayload(false, '2026-01-01', 'dpp'),
+                'planned_start_on' => '2026-02-01',
+            ]),
+            new Response(),
+            ['id' => (string) $dpp['id']],
+        );
+        self::assertSame(422, $origin->getStatusCode(), (string) $origin->getBody());
+        self::assertStringContainsString('Opravit skutečný nástup', $this->json($origin)['error']['message']);
+    }
+
+    public function testActualStartCorrectionRefusesMonthCoveredByApprovedPayroll(): void
+    {
+        $dpp = $this->create($this->employeeId, 'DPP-RUN', 'dpp', false);
+        $dpp = $this->transition($dpp, 'active', '2026-01-05');
+        $this->approvedRunFor((int) $dpp['id'], '2026-02-01');
+
+        $settled = $this->correctActualStartResponse($dpp, '2026-03-02');
+        self::assertSame(409, $settled->getStatusCode(), (string) $settled->getBody());
+        $error = $this->json($settled)['error'];
+        self::assertSame('payroll_actual_start_settled', $error['code']);
+        self::assertStringContainsString('2/2026', $error['message']);
+        self::assertSame('2026-01-05', $this->storedActualStart((int) $dpp['id']));
+
+        // Měsíc, který žádná schválená mzda nepokrývá, opravit jde.
+        $open = $this->correctActualStartResponse($dpp, '2026-01-20');
+        self::assertSame(200, $open->getStatusCode(), (string) $open->getBody());
+    }
+
+    /** @param array<string,mixed> $employment */
+    private function correctActualStartResponse(array $employment, string $actualStart): Response
+    {
+        return $this->action->correctActualStart(
+            $this->request('POST', "/api/payroll/employments/{$employment['id']}/actual-start", [
+                'row_version' => $employment['row_version'],
+                'actual_start_on' => $actualStart,
+                'note' => 'Oprava překlepu',
+            ]),
+            new Response(),
+            ['id' => (string) $employment['id']],
+        );
+    }
+
+    private function storedActualStart(int $employmentId): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT actual_start_date FROM payroll_employments WHERE supplier_id = ? AND id = ?'
+        );
+        $stmt->execute([$this->supplierId, $employmentId]);
+        $value = $stmt->fetchColumn();
+
+        return is_string($value) ? $value : null;
+    }
+
+    private function approvedRunFor(int $employmentId, string $periodStart): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO payroll_runs (supplier_id, period_start, payment_date, status)
+             VALUES (?, ?, ?, 'approved')"
+        )->execute([$this->supplierId, $periodStart, substr($periodStart, 0, 8) . '15']);
+        $runId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            "INSERT INTO payroll_run_revisions
+                (supplier_id, run_id, revision_no, status, schema_version,
+                 ruleset_manifest_hash, input_snapshot_hash, input_snapshot_json, idempotency_key_hash)
+             VALUES (?, ?, 1, 'approved', 'test', ?, ?, '{}', ?)"
+        )->execute([$this->supplierId, $runId, str_repeat('a', 64), str_repeat('b', 64), random_bytes(32)]);
+        $revisionId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            "INSERT INTO payroll_run_employments
+                (supplier_id, revision_id, period_start, employee_id, employment_id, input_hash, input_json)
+             VALUES (?, ?, ?, ?, ?, ?, '{}')"
+        )->execute([$this->supplierId, $revisionId, $periodStart, $this->employeeId, $employmentId, str_repeat('c', 64)]);
+    }
+
+    /**
      * Zpětná kompatibilita CZ-ISCO na úrovni API: uložený kód mimo klasifikaci
      * nesmí zablokovat uložení, dokud na něj uživatel nesáhne — ale nová
      * hodnota mimo číselník projít nesmí. Kód, který validátor toleruje, mu

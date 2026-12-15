@@ -997,10 +997,13 @@ final class PayrollTimeRepository
                     PayrollTimeValue::int($draftEntry['id'] ?? null, 'id'),
                 ]);
             }
-            } elseif ($this->manualSummary($supplierId, $employmentId, $periodStart) === null) {
-                throw new \InvalidArgumentException('Pracovní měsíc nemá ruční souhrn hodin.');
             } else {
+                $summary = $this->manualSummary($supplierId, $employmentId, $periodStart);
+                if ($summary === null) {
+                    throw new \InvalidArgumentException('Pracovní měsíc nemá ruční souhrn hodin.');
+                }
                 $this->assertManualSourceHasNoMaterializedAmounts($supplierId, $employmentId, $periodStart);
+                $this->assertHourlyEvidenceCurrent($supplierId, $employmentId, $periodStart, $summary['content_sha256']);
             }
             $confirmedJmhzSummary = null;
             $jmhzSpecPackageId = null;
@@ -1498,6 +1501,21 @@ final class PayrollTimeRepository
     private static function publicReason(string $reason): ?string
     {
         return $reason === self::MANUAL_SUMMARY_INITIAL_REASON ? null : $reason;
+    }
+
+    private function assertHourlyEvidenceCurrent(int $supplierId, int $employmentId, string $periodStart, string $sourceHash): void
+    {
+        $evidence = (new PayrollHourlyEvidenceRepository($this->db))->latestMany($supplierId, [$employmentId], $periodStart)[$employmentId] ?? null;
+        if ($evidence === null || hash_equals((string) $evidence['work_source_hash'], $sourceHash)) {
+            return;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT relation_type FROM payroll_employments WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([$supplierId, $employmentId]);
+        if (in_array($stmt->fetchColumn(), ['dpp', 'dpc'], true)) {
+            throw new \InvalidArgumentException(
+                'Příplatky a náhrady jsou doložené k dřívější verzi hodin. Otevřete „Zadat příplatky a náhrady“, potvrďte je k aktuálním hodinám a teprve potom měsíc schvalte.'
+            );
+        }
     }
 
     private function assertManualSourceHasNoMaterializedAmounts(int $supplierId, int $employmentId, string $periodStart): void

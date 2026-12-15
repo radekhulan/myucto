@@ -88,6 +88,8 @@ final class AgreementImportColumns
             $from('birth_date', 'Jen u osoby bez rodného čísla (typicky cizinec). S jménem pak import nabídne shodu s osobou v evidenci k potvrzení.', [null, '1998-11-02']),
             $from('relation_label', 'Povinné. DPP = dohoda o provedení práce, DPČ = dohoda o pracovní činnosti, HPP = pracovní poměr.', ['DPP', 'DPČ']),
             $from('start_date', 'Povinné. Den nástupu podle smlouvy. Jedna osoba může mít v souboru víc řádků s různými dohodami.', ['2026-12-01', '2026-12-15']),
+            $column('Skutečný nástup', ['skutečný nástup*', 'datum skutečného nástupu'], 'actual_start_date', AttendanceMyUctoSampleProfile::FORMAT_DATE,
+                'Nepovinné. Den, kdy osoba skutečně začala pracovat, jde-li o jiný den než vznik dohody. Prázdný = den nástupu podle smlouvy. Nesmí být dřív než den nástupu.', ['2026-12-03', null]),
             $from('end_date', 'Sjednaný konec dohody nebo pracovního poměru na dobu určitou. Prázdný = na dobu neurčitou.', ['2026-12-31', null]),
             $from('hourly_rate', 'Sjednaná hodinová odměna v Kč (např. 180). Uloží se do podmínek vztahu jako pravděpodobný výdělek.', [180, null]),
             $column('Měsíční odměna (Kč)', ['měsíční odměna*', 'měsíční mzda*', 'sjednaná odměna*'], 'monthly_wage', AttendanceMyUctoSampleProfile::FORMAT_AMOUNT,

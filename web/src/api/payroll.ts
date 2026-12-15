@@ -2959,6 +2959,7 @@ export interface PayrollHourlyEvidence extends PayrollHourlyHolidayEvidence {
   id: number
   revision_no: number
   reason: string
+  work_source_hash?: string
   premium_segments: PayrollHourlyPremiumSegment[]
 }
 
@@ -3095,6 +3096,8 @@ export interface PayrollHourlyWagePreview {
 
 export type PayrollQuickHoursStatus = 'missing' | 'review' | 'approved' | 'closed'
 export type PayrollQuickHoursFilter = 'all' | 'hourly' | 'imported' | PayrollQuickHoursStatus
+export type PayrollQuickInputSortKey = 'last_name' | 'code' | 'start_date'
+export interface PayrollQuickInputSort { key: PayrollQuickInputSortKey; dir: 'asc' | 'desc' }
 
 export interface PayrollImportedHoursPreview {
   token: string
@@ -9654,6 +9657,17 @@ export const payrollApi = {
       `/payroll/employments/${employmentId}/statutory-partner`,
       { row_version: rowVersion, statutory_partner: statutoryPartner },
     ).then(response => response.data.employment),
+  /** Oprava skutečného nástupu vztahu, který už začal (jde do JMHZ jako datum nástupu). */
+  correctEmploymentActualStart: (
+    employmentId: number,
+    rowVersion: number,
+    actualStartOn: string,
+    note: string | null,
+  ) =>
+    api.post<{ employment: PayrollEmployment }>(
+      `/payroll/employments/${employmentId}/actual-start`,
+      { row_version: rowVersion, actual_start_on: actualStartOn, note },
+    ).then(response => response.data.employment),
   /** Nástup odhadnutý z hlášení je ověřený a platí beze změny. */
   confirmEmploymentStart: (employmentId: number, rowVersion: number) =>
     api.post<{ employment: PayrollEmployment }>(
@@ -11936,7 +11950,7 @@ export const payrollApi = {
    * Hranice historie chodí vedle `month`, ne v něm — přibalí se tedy k měsíci,
    * aby ji volající dostal bez druhého tvaru odpovědi.
    */
-  quickInputs: (period: string, page?: PayrollPageParams, employmentId?: number, q?: string, hoursStatus?: PayrollQuickHoursFilter) =>
+  quickInputs: (period: string, page?: PayrollPageParams, employmentId?: number, q?: string, hoursStatus?: PayrollQuickHoursFilter, sort?: PayrollQuickInputSort) =>
     api.get<{ month: PayrollQuickInputMonth } & PayrollHistoricalPeriodInfo>('/payroll/quick-inputs', {
       params: {
         period,
@@ -11944,6 +11958,7 @@ export const payrollApi = {
         ...(employmentId ? { employment_id: employmentId } : {}),
         ...(q ? { q } : {}),
         ...(hoursStatus && hoursStatus !== 'all' ? { hours_status: hoursStatus } : {}),
+        ...(sort ? { sort: sort.key, dir: sort.dir } : {}),
       },
     }).then(response => ({
       ...response.data.month,
@@ -11977,6 +11992,7 @@ export const payrollApi = {
     employmentId?: number,
     q?: string,
     hoursStatus?: PayrollQuickHoursFilter,
+    sort?: PayrollQuickInputSort,
   ) =>
     api.put<{ month: PayrollQuickInputMonth, failures?: PayrollQuickInputFailure[] }>(
       '/payroll/quick-inputs',
@@ -11987,6 +12003,7 @@ export const payrollApi = {
           ...(employmentId ? { employment_id: employmentId } : {}),
           ...(q ? { q } : {}),
           ...(hoursStatus && hoursStatus !== 'all' ? { hours_status: hoursStatus } : {}),
+          ...(sort ? { sort: sort.key, dir: sort.dir } : {}),
         },
       },
     ).then(response => ({

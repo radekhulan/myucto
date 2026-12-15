@@ -298,6 +298,13 @@ final class PayrollEmploymentValidator
             throw new PayrollFieldValidationException('Měsíční odměňování nesmí mít hodinovou sazbu.', 'hourly_rate_minor');
         }
         $plannedStart = $this->requiredDate($input, 'planned_start_on');
+        $actualStart = $this->optionalDate($input, 'actual_start_on');
+        if ($actualStart !== null && $actualStart < $plannedStart) {
+            throw new PayrollFieldValidationException(
+                'Skutečný nástup nesmí předcházet dni vzniku vztahu. Zkontrolujte rok i den.',
+                'actual_start_on',
+            );
+        }
         $fixedEnd = $this->optionalDate($input, 'fixed_term_end_on');
         if ($fixedEnd !== null && $fixedEnd < $plannedStart) {
             throw new PayrollFieldValidationException('Konec doby určité nesmí předcházet plánovanému nástupu.', 'fixed_term_end_on');
@@ -523,7 +530,7 @@ final class PayrollEmploymentValidator
             'effective_from' => $effectiveFrom,
             'contract_signed_on' => $this->optionalDate($input, 'contract_signed_on'),
             'planned_start_on' => $plannedStart,
-            'actual_start_on' => $this->optionalDate($input, 'actual_start_on'),
+            'actual_start_on' => $actualStart,
             'fixed_term_end_on' => $fixedEnd,
             'monthly_gross_minor' => $this->optionalMonthlyGrossMinor($input),
             'remuneration_type' => $remunerationType,
@@ -789,6 +796,18 @@ final class PayrollEmploymentValidator
         return [
             'row_version' => $this->rowVersion($input),
             'effective_on' => $this->requiredDate($input, 'effective_on'),
+            'note' => $this->optionalText($input, 'note', 500),
+        ];
+    }
+
+    /** @param array<string,mixed> $input
+     *  @return array{row_version:int,actual_start_on:string,note:?string}
+     */
+    public function actualStartCorrection(array $input): array
+    {
+        return [
+            'row_version' => $this->rowVersion($input),
+            'actual_start_on' => $this->requiredDate($input, 'actual_start_on'),
             'note' => $this->optionalText($input, 'note', 500),
         ];
     }

@@ -65,6 +65,8 @@ final class PayrollQuickInputsAction
                     $employmentId,
                     $search,
                     self::hoursFilter($query),
+                    self::listSort($query),
+                    self::listSortDirection($query),
                 );
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
@@ -120,6 +122,8 @@ final class PayrollQuickInputsAction
             // Uložení vrací stránku TOHO hledání, na kterém uživatel byl.
             $search = self::searchParam($query, 'q');
             $hoursFilter = self::hoursFilter($query);
+            $sort = self::listSort($query);
+            $direction = self::listSortDirection($query);
             $body = $request->getParsedBody();
             $data = $this->validator->validate(
                 is_array($body) ? PayrollTimeValue::row($body, 'request_body') : [],
@@ -136,6 +140,8 @@ final class PayrollQuickInputsAction
                 $failures,
                 $search,
                 $hoursFilter,
+                $sort,
+                $direction,
             );
         } catch (PayrollEmploymentConflictException $e) {
             return Json::error(
@@ -214,6 +220,28 @@ final class PayrollQuickInputsAction
         }
 
         return $status;
+    }
+
+    /** @param array<array-key,mixed> $query */
+    private static function listSort(array $query): string
+    {
+        $sort = $query['sort'] ?? PayrollQuickInputRepository::LIST_SORTS[0];
+        if (!in_array($sort, PayrollQuickInputRepository::LIST_SORTS, true)) {
+            throw new \InvalidArgumentException('Neplatné řazení seznamu.');
+        }
+
+        return $sort;
+    }
+
+    /** @param array<array-key,mixed> $query */
+    private static function listSortDirection(array $query): string
+    {
+        $direction = $query['dir'] ?? 'asc';
+        if (!in_array($direction, ['asc', 'desc'], true)) {
+            throw new \InvalidArgumentException('Neplatný směr řazení.');
+        }
+
+        return $direction;
     }
 
     /** @param array<array-key,mixed> $query */
