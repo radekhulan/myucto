@@ -1424,6 +1424,7 @@
       "post_row": "Zaúčtovat",
       "post_title": "Zaúčtovat rozpuštění",
       "post_intro": "Zápis ke dni {date} na částku {amount}:",
+      "post_capped": "Zápis je snížený na zůstatek položky v deníku: plán {planned}, zaúčtuje se {amount}.",
       "closed_period_part": "Obsahuje rozpuštění za uzavřené období ({amount}), účtuje se do běžného období; u významné částky zvažte opravu minulého období (426/428).",
       "posted": "Rozpuštění je zaúčtované.",
       "unpost_row": "Stornovat",

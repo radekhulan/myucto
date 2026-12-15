@@ -192,10 +192,20 @@ export interface AccrualLock {
   future_locked?: boolean
 }
 
+export interface AccrualPreviewBlocker {
+  code: string
+  message: string
+  details?: Record<string, unknown>
+}
+
 export interface AccrualRowPreview {
   row: AccrualScheduleRow
+  /** Částka zápisu po stropu na zůstatek položky (může být nižší než plán řádku). */
+  amount?: number
   entry_date: string
   lines: AccrualPostingLine[]
+  /** Důvod, proč by zaúčtování odmítlo (starší řádek má přednost, chybí zůstatek). */
+  blocker?: AccrualPreviewBlocker | null
   lock: AccrualLock
 }
 

@@ -86,11 +86,7 @@ final class PayrollPostingService
         }
         // Náhled ukazuje účty tak, jak je zápis uloží: syntetika s jedinou analytikou
         // přejde při zaúčtování na analytiku ({@see PostingService::redirectedAccountCode()}).
-        $date = (string) $preview['entry_date'];
-        $preview['lines'] = array_map(function (array $line) use ($supplierId, $date): array {
-            $line['account_code'] = $this->posting->redirectedAccountCode($supplierId, (string) $line['account_code'], $date);
-            return $line;
-        }, $preview['lines']);
+        $preview['lines'] = $this->posting->previewLines($supplierId, $preview['lines'], (string) $preview['entry_date']);
 
         return $preview;
     }

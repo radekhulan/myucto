@@ -43,23 +43,40 @@ final class AccrualPostingService
         return $this->today ?? date('Y-m-d');
     }
 
-    /** @return array<string,mixed> */
+    /**
+     * Náhled zápisu rozpuštění: stejný výpočet jako zaúčtování ({@see releaseDraft()}),
+     * jen bez zámku řádků. Částka je snížená na zůstatek položky v deníku a kódy účtů
+     * jsou po přesměrování syntetiky na jedinou analytiku, takže náhled ukáže přesně to,
+     * co se zapíše. Co by zaúčtování odmítlo (starší řádek má přednost, položka nemá
+     * zůstatek), vrátí v `blocker`.
+     *
+     * @return array<string,mixed>
+     */
     public function previewRow(int $supplierId, int $itemId, int $rowId): array
     {
         [$item, $row] = $this->itemAndRow($supplierId, $itemId, $rowId, false);
+        $amount = (float) $row['amount_planned'];
+        $blocker = null;
         if ($row['kind'] === 'release' && $row['status'] === 'planned') {
             try {
-                $row = $this->absorbEarlier($supplierId, $itemId, $row, false);
-            } catch (AccrualException) {
-                // Starší řádek jde zaúčtovat dřív: náhled ukáže řádek, jak je.
+                $draft = $this->releaseDraft($supplierId, $item, $row, false);
+                $row = $draft['row'];
+                $amount = $draft['amount'];
+            } catch (AccrualException $e) {
+                $blocker = ['code' => $e->errorCode, 'message' => $e->getMessage(), 'details' => $e->details];
             }
         }
         $row['closed_period_amount'] = AccrualItemService::closedPeriodAmount($row, $this->service->closedPeriods($supplierId));
+        $lines = $blocker === null || $blocker['code'] !== 'nothing_to_release'
+            ? AccrualKinds::releaseLines((string) $item['kind'], (string) $item['accrual_account_code'],
+                (string) $item['counter_account_code'], $amount, $item['cost_center'])
+            : [];
         return [
             'row' => $row,
+            'amount' => round($amount, 2),
             'entry_date' => $row['due_on'],
-            'lines' => AccrualKinds::releaseLines((string) $item['kind'], (string) $item['accrual_account_code'],
-                (string) $item['counter_account_code'], (float) $row['amount_planned'], $item['cost_center']),
+            'lines' => $this->posting->previewLines($supplierId, $lines, (string) $row['due_on']),
+            'blocker' => $blocker,
             'lock' => $this->lockInfo($supplierId, (string) $row['due_on']),
         ];
     }
@@ -106,16 +123,7 @@ final class AccrualPostingService
         if ($row['due_on'] > $this->today() && empty($meta['allow_future'])) {
             throw new AccrualException('row_not_due', 'Rozpuštění lze zaúčtovat nejdřív v den konce úseku.', 409);
         }
-        $row = $this->absorbEarlier($supplierId, $itemId, $row, !empty($meta['closing_step']));
-        $sign = AccrualKinds::normalSign((string) $item['kind']);
-        $balance = round(($this->items->balances($supplierId, [$itemId], '9999-12-31')[$itemId]['balance'] ?? 0.0) * $sign, 2);
-        $amount = (float) $row['amount_planned'];
-        if ($amount > 0 && $balance < $amount) {
-            if ($balance <= 0) {
-                throw new AccrualException('nothing_to_release', 'Položka nemá v deníku zůstatek k rozpuštění. Navažte zápis vzniku.', 409);
-            }
-            $amount = $balance;
-        }
+        ['row' => $row, 'amount' => $amount] = $this->releaseDraft($supplierId, $item, $row, !empty($meta['closing_step']));
         return [
             'item' => $item,
             'row' => $row,
@@ -134,6 +142,30 @@ final class AccrualPostingService
                 'user_agent' => $meta['user_agent'] ?? null,
             ],
         ];
+    }
+
+    /**
+     * Společný výpočet rozpuštění pro náhled i zaúčtování: převzetí starších řádků, které
+     * zaúčtovat nejde ({@see absorbEarlier()}), a strop na zůstatek položky v deníku.
+     *
+     * @param array<string,mixed> $item
+     * @param array<string,mixed> $row
+     * @return array{row: array<string,mixed>, amount: float}
+     */
+    private function releaseDraft(int $supplierId, array $item, array $row, bool $closingStep): array
+    {
+        $itemId = (int) $item['id'];
+        $row = $this->absorbEarlier($supplierId, $itemId, $row, $closingStep);
+        $sign = AccrualKinds::normalSign((string) $item['kind']);
+        $balance = round(($this->items->balances($supplierId, [$itemId], '9999-12-31')[$itemId]['balance'] ?? 0.0) * $sign, 2);
+        $amount = (float) $row['amount_planned'];
+        if ($amount > 0 && $balance < $amount) {
+            if ($balance <= 0) {
+                throw new AccrualException('nothing_to_release', 'Položka nemá v deníku zůstatek k rozpuštění. Navažte zápis vzniku.', 409);
+            }
+            $amount = $balance;
+        }
+        return ['row' => $row, 'amount' => $amount];
     }
 
     /**
@@ -240,7 +272,9 @@ final class AccrualPostingService
     public function terminationPreview(int $supplierId, int $itemId, string $date, ?string $terminationAccount = null): array
     {
         $item = $this->items->find($supplierId, $itemId) ?? throw new AccrualException('not_found', 'Položka časového rozlišení neexistuje.', 404);
-        return $this->terminationPlan($supplierId, $item, $this->items->schedule($supplierId, $itemId), $date, $terminationAccount);
+        $plan = $this->terminationPlan($supplierId, $item, $this->items->schedule($supplierId, $itemId), $date, $terminationAccount);
+        $plan['lines'] = $this->posting->previewLines($supplierId, $plan['lines'], $date);
+        return $plan;
     }
 
     /**
