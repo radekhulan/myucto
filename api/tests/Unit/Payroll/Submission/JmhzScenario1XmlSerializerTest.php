@@ -23,6 +23,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzVerifiedPreparationSnapshot;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzWholeHours;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
 use MyInvoice\Tests\Support\JmhzControlValidatorFactory;
+use MyInvoice\Tests\Support\JmhzRejects;
 use PHPUnit\Framework\TestCase;
 
 final class JmhzScenario1XmlSerializerTest extends TestCase
@@ -191,6 +192,7 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
      * složkami. Dny pojištění jsou interval minus odečtené doby, takže výstup
      * projde XSD i kontrolami 59, 98, 135, 307, 309 a 328.
      */
+    #[JmhzRejects([307, 309, 328])]
     public function testDeductedDaysAreReportedAfterExcludedDays(): void
     {
         $xml = (string) preg_replace('/>\s+</', '><', (new JmhzScenario1XmlValidator())->dryRun(
@@ -1155,6 +1157,7 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
      * s nižším pořadím nebo „N") a 127 (u 10453 = ANO jmenovaná osoba).
      * Protipříklad bez „N" ukazuje, že kontrola 110 stejné podání odmítne.
      */
+    #[JmhzRejects([110])]
     public function testChildClaimedByOtherIsSerializedAsNAndPassesControls110And127(): void
     {
         $payload = $this->payloadWithChildCredit();
@@ -3129,6 +3132,7 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
      * částky 10350 až 10353 neprojde. Dřív kontrola mezi implementovanými
      * nebyla vůbec.
      */
+    #[JmhzRejects([258])]
     public function testControl258RejectsFlaggedDeductionsWithoutAmounts(): void
     {
         $xml = $this->summaryMatrixXml(
@@ -3305,6 +3309,7 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
      * s týmiž údaji kontroly zamítnou na každém formuláři.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('summaryFormBodies')]
+    #[JmhzRejects([7, 191, 192, 193])]
     public function testAnnualSummaryDataAreAcceptedOnlyInTheirMonths(string $body): void
     {
         foreach ([1 => [], 2 => [193], 3 => [192, 193], 7 => [191, 192, 193]] as $month => $failed) {
@@ -3908,6 +3913,7 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
      * kontrola zamítne.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('codebookControlCases')]
+    #[JmhzRejects([153, 154, 156, 302, 331, 338])]
     public function testCodebookControlsJudgeTheSerializedValue(
         int $controlId,
         string $case,

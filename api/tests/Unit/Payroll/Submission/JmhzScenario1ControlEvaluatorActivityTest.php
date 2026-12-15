@@ -19,6 +19,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenarioSelectorResolver;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSchemaCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
 use MyInvoice\Tests\Support\JmhzControlValidatorFactory;
+use MyInvoice\Tests\Support\JmhzRejects;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -38,6 +39,7 @@ final class JmhzScenario1ControlEvaluatorActivityTest extends TestCase
     }
 
     /** `L` projde vzorem `druhCinnostiType`, ale v číselníku druhů činnosti není. */
+    #[JmhzRejects([155])]
     public function testActivityOutsideTheCodebookFailsControl155(): void
     {
         $verdicts = $this->verdicts(155, self::byName('L'));
@@ -86,6 +88,7 @@ final class JmhzScenario1ControlEvaluatorActivityTest extends TestCase
         }
     }
 
+    #[JmhzRejects([343])]
     public function testMismatchedFormTypeFailsControl343(): void
     {
         foreach ([
@@ -120,6 +123,7 @@ final class JmhzScenario1ControlEvaluatorActivityTest extends TestCase
         }
     }
 
+    #[JmhzRejects([343])]
     public function testDeferredIncomeFormFollowsItsOwnRule(): void
     {
         $withType = '<form:typ>A</form:typ>';

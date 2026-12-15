@@ -14,6 +14,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlVerdict;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlEvaluator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSchemaCatalog;
+use MyInvoice\Tests\Support\JmhzRejects;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -37,6 +38,7 @@ final class JmhzSpecialFormsControlTest extends TestCase
         $this->assertSchemaValid($this->document($this->internationalHireForm()));
     }
 
+    #[JmhzRejects([36])]
     public function testPrisonerOvertimeWithoutSurchargeIsIgnoredByControl36(): void
     {
         self::assertSame(

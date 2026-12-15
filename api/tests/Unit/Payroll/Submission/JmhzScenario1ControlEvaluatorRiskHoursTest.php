@@ -12,6 +12,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlVerdict;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlEvaluator;
+use MyInvoice\Tests\Support\JmhzRejects;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -28,6 +29,7 @@ final class JmhzScenario1ControlEvaluatorRiskHoursTest extends TestCase
         self::assertSame([JmhzControlOutcome::Passed], $this->outcomes('165.500', '166'));
     }
 
+    #[JmhzRejects([57])]
     public function testRiskHoursAboveRoundedWorkedHoursFailControl57(): void
     {
         self::assertSame([JmhzControlOutcome::Failed], $this->outcomes('165.500', '167'));
@@ -38,6 +40,7 @@ final class JmhzScenario1ControlEvaluatorRiskHoursTest extends TestCase
      * IN33 (Datové scénáře 1.4.0.2) a kontrola 282: nulové odpracované hodiny
      * 10268 odebírají rozpad 10269 až 10274, nesmí být vyplněný ani nulou.
      */
+    #[JmhzRejects([282])]
     public function testZeroWorkedHoursWithBreakdownFailControl282(): void
     {
         self::assertSame([JmhzControlOutcome::Failed], $this->outcomes('0.000', '0', 282));
