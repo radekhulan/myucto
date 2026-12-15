@@ -45,6 +45,8 @@ final class PayrollQuickInputRepository
 
     public const LIST_DEFAULT_LIMIT = 50;
 
+    public const LIST_SORTS = ['last_name', 'code', 'start_date'];
+
     public const CARD_PAGE_LIMIT = 25;
 
     public const CARD_STATUS_FILTERS = ['active', 'away', 'attention', 'all'];
@@ -237,6 +239,8 @@ final class PayrollQuickInputRepository
         ?int $employmentId = null,
         string $search = '',
         string $hoursFilter = 'all',
+        string $sort = self::LIST_SORTS[0],
+        string $direction = 'asc',
     ): array {
         if ($employmentId !== null && $employmentId <= 0) {
             throw new \InvalidArgumentException('Vztah musí být kladné číslo.');
@@ -256,6 +260,8 @@ final class PayrollQuickInputRepository
                 $cursor,
                 $employmentId,
                 $search,
+                $sort,
+                $direction,
             );
             array_push($all, ...$batch['items']);
             $total = $batch['total'];
@@ -316,6 +322,26 @@ final class PayrollQuickInputRepository
                 )),
             ],
         ];
+    }
+
+    private static function listOrderSql(string $sort, string $direction): string
+    {
+        $dir = $direction === 'desc' ? 'DESC' : 'ASC';
+        $key = match ($sort) {
+            'code' => "employment.code $dir",
+            'start_date' => "COALESCE(employment.actual_start_date, employment.start_date) $dir",
+            default => "COALESCE((
+                    SELECT NULLIF(TRIM(identity.last_name), '')
+                      FROM payroll_person_identity_history identity
+                     WHERE identity.supplier_id = employment.supplier_id
+                       AND identity.employee_id = employment.employee_id
+                       AND identity.effective_from <= ?
+                     ORDER BY identity.effective_from DESC
+                     LIMIT 1
+                ), SUBSTRING_INDEX(TRIM(employee.full_name), ' ', -1)) $dir",
+        };
+
+        return " ORDER BY $key, employee.full_name $dir, employment.is_primary DESC, employment.id $dir";
     }
 
     /** @param array<string,mixed> $item */
@@ -777,7 +803,12 @@ final class PayrollQuickInputRepository
         int $offset,
         ?int $focusEmploymentId = null,
         string $search = '',
+        string $sort = self::LIST_SORTS[0],
+        string $direction = 'asc',
     ): array {
+        if (!in_array($sort, self::LIST_SORTS, true) || !in_array($direction, ['asc', 'desc'], true)) {
+            throw new \InvalidArgumentException('Neplatné řazení seznamu.');
+        }
         $limit = max(1, min(self::LIST_MAX_LIMIT, $limit));
         $offset = max(0, $offset);
         $periodStart = $period . '-01';
@@ -881,7 +912,7 @@ final class PayrollQuickInputRepository
                 AND average.applicable_quarter = ?
               WHERE ' . PayrollEmploymentLifecycleSql::payrollPeriodMembershipSql()
             . $employmentFilter
-            . ' ORDER BY employee.full_name, employment.is_primary DESC, employment.id'
+            . self::listOrderSql($sort, $direction)
             . ($employmentIds === null ? ' LIMIT ? OFFSET ?' : '')
         );
         $params = [
@@ -901,6 +932,7 @@ final class PayrollQuickInputRepository
             ...PayrollEmploymentLifecycleSql::payrollPeriodMembershipParams($periodStart, $periodEnd),
             ...($employmentIds ?? ($focusEmploymentId === null ? [] : [$focusEmploymentId])),
             ...$searchClause['params'],
+            ...($sort === 'last_name' ? [$periodEnd] : []),
         ];
         $position = 1;
         foreach ($params as $param) {
@@ -1477,6 +1509,8 @@ final class PayrollQuickInputRepository
         ?array &$failures = null,
         string $search = '',
         string $hoursFilter = 'all',
+        string $sort = self::LIST_SORTS[0],
+        string $direction = 'asc',
     ): array {
         $collected = [];
         $pdo = $this->db->pdo();
@@ -1856,7 +1890,7 @@ final class PayrollQuickInputRepository
         // zúžením. Vracet natvrdo první stránku celého měsíce by ho odhodilo
         // na začátek a do formuláře nasypalo lidi, které při zúžení nevidí —
         // a právě obsah formuláře se posílá zpátky k uložení.
-        return $this->month($supplierId, $period, $limit, $offset, $focusEmploymentId, $search, $hoursFilter);
+        return $this->month($supplierId, $period, $limit, $offset, $focusEmploymentId, $search, $hoursFilter, $sort, $direction);
     }
 
     /**

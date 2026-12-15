@@ -6425,6 +6425,11 @@
       }
     },
     "quick_inputs": {
+      "sort": {
+        "last_name": "Surname",
+        "code": "Personal number",
+        "start_date": "Start"
+      },
       "conversion": {
         "title": "Recalculate from hours",
         "original": "Imported pay",

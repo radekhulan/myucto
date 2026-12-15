@@ -318,6 +318,10 @@ Boční panel se otevře u vybraného zaměstnance a po zavření zůstanete na
 stejném místě v tabulce. Ve filtru **Stav podkladů hodin** přepnete na chybějící
 hodiny, podklady ke kontrole, schválené nebo uzavřené. Počty zahrnují všechny
 stránky aktuálního výběru.
+Tabulka je seřazená podle příjmení. V záhlaví sloupce se zaměstnanci můžete
+přepnout na řazení podle **Osobního čísla** nebo **Nástupu** (skutečného,
+jinak dne vzniku vztahu); druhým kliknutím obrátíte směr. Zvolené řazení
+platí pro všechny stránky seznamu a aplikace si ho zapamatuje.
 
 Pro postupné zadávání zvolte **Jednoduchý vstup**. Nabídne stejný formulář,
 výběr osoby a přechod na dalšího zaměstnance ve filtru. U hodinového HPP

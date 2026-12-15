@@ -6,6 +6,8 @@ import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   payrollApi,
   type PayrollQuickHoursFilter,
+  type PayrollQuickInputSort,
+  type PayrollQuickInputSortKey,
   type PayrollQuickInputFailure,
   type PayrollQuickInputRef,
   type PayrollQuickInputRow,
@@ -198,6 +200,24 @@ const hoursCounts = ref<Awaited<ReturnType<typeof payrollApi.quickInputs>>['hour
 const importedHoursCount = ref(0)
 const showHours = computed(() => (hoursCounts.value?.hourly ?? 0) > 0 || rows.value.some(hasHourlyRow))
 const hoursArgs = (): [] | [PayrollQuickHoursFilter] => effectiveHoursFilter.value === 'all' ? [] : [effectiveHoursFilter.value]
+const QUICK_SORT_KEYS: PayrollQuickInputSortKey[] = ['last_name', 'code', 'start_date']
+const listSort = computed<PayrollQuickInputSort>(() => {
+  const saved = tbl.sort.value
+  const key = QUICK_SORT_KEYS.find(candidate => candidate === saved?.key)
+  return key === undefined ? { key: 'last_name', dir: 'asc' } : { key, dir: saved?.dir === 'desc' ? 'desc' : 'asc' }
+})
+const listSortKey = computed(() => `${listSort.value.key}:${listSort.value.dir}`)
+let requestedSortKey = listSortKey.value
+const listArgs = (): [PayrollQuickHoursFilter?, PayrollQuickInputSort?] =>
+  listSortKey.value === 'last_name:asc' ? hoursArgs() : [hoursArgs()[0], listSort.value]
+function sortBy(key: PayrollQuickInputSortKey): void {
+  if (!leaveHours()) return
+  const dir = listSort.value.key === key && listSort.value.dir === 'asc' ? 'desc' : 'asc'
+  tbl.setSort(key === 'last_name' && dir === 'asc' ? null : { key, dir })
+}
+function sortState(key: PayrollQuickInputSortKey): 'ascending' | 'descending' | 'none' {
+  return listSort.value.key !== key ? 'none' : listSort.value.dir === 'asc' ? 'ascending' : 'descending'
+}
 
 /**
  * Zúžení na jeden vztah z odkazu na kartě zaměstnance (`?employment=12`).
@@ -1474,6 +1494,9 @@ const surchargesVisible = ref(false)
 watch(() => tbl.ready.value, (ready) => {
   if (ready && tbl.flag(SURCHARGE_FLAG)) surchargesVisible.value = true
 }, { immediate: true })
+watch(listSortKey, (key) => {
+  if (key !== requestedSortKey) reload()
+})
 
 /** Řádek, který příplatek už drží (zadaný ručně i promítnutý z docházky). */
 function rowHasSurcharge(row: PayrollQuickInputRow): boolean {
@@ -1710,12 +1733,13 @@ async function load(preserveCurrent = false, selectAt = 0): Promise<boolean> {
   saveError.value = null
   saveConflict.value = false
   try {
+    requestedSortKey = listSortKey.value
     const month = await payrollApi.quickInputs(
       requestedPeriod,
       { limit: pageSize, offset: offset.value },
       focusEmploymentId.value ?? undefined,
       appliedSearch.value || undefined,
-      ...hoursArgs(),
+      ...listArgs(),
     )
     if (generation !== loadGeneration || period.value !== requestedPeriod
       || month.period !== requestedPeriod) return false
@@ -1881,7 +1905,7 @@ async function otherPageRows(requestedPeriod: string): Promise<UiRow[]> {
       { limit: FULL_MONTH_PAGE, offset: from },
       focusEmploymentId.value ?? undefined,
       appliedSearch.value || undefined,
-      ...hoursArgs(),
+      ...listArgs(),
     )
     for (const row of month.items) {
       if (!onPage.has(row.employment_id)) collected.push(applyPending(row))
@@ -1984,6 +2008,7 @@ async function save(showSuccess = true, selectedRow?: UiRow): Promise<void> {
   const generation = loadGeneration
   const search = appliedSearch.value || undefined
   const hours = hoursArgs()
+  const list = listArgs()
   const employmentId = focusEmploymentId.value ?? undefined
   const pagination = { limit: pageSize, offset: offset.value }
   saving.value = true
@@ -2027,7 +2052,7 @@ async function save(showSuccess = true, selectedRow?: UiRow): Promise<void> {
       const chunk = batch.slice(from, from + SAVE_CHUNK)
       last = await payrollApi.saveQuickInputs(
         payload(chunk, requestedPeriod), pagination, employmentId, search,
-        ...hours,
+        ...list,
       )
       failures.push(...last.failures)
     }
@@ -2719,7 +2744,24 @@ onMounted(() => {
           <table v-column-labels="tbl" class="min-w-[45rem] w-full divide-y divide-neutral-200 text-sm" :class="tbl.densityClass.value">
             <thead class="sticky top-0 z-20 bg-neutral-50">
               <tr class="text-left text-xs uppercase tracking-wide text-neutral-500">
-                <th v-if="tbl.isVisible('person')" class="sticky left-0 z-30 w-52 min-w-52 bg-neutral-50 px-3 py-2">{{ t('payroll.quick_inputs.person') }}</th>
+                <th v-if="tbl.isVisible('person')" class="sticky left-0 z-30 w-52 min-w-52 bg-neutral-50 px-3 py-2" :aria-sort="sortState(listSort.key)">
+                  <span class="block">{{ t('payroll.quick_inputs.person') }}</span>
+                  <span class="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 normal-case tracking-normal" data-testid="quick-sort">
+                    <button
+                      v-for="key in QUICK_SORT_KEYS"
+                      :key="key"
+                      type="button"
+                      class="inline-flex items-center gap-0.5 rounded hover:text-neutral-800"
+                      :class="listSort.key === key ? 'font-semibold text-neutral-800' : ''"
+                      :aria-pressed="listSort.key === key"
+                      :data-testid="`quick-sort-${key}`"
+                      @click="sortBy(key)"
+                    >
+                      {{ t(`payroll.quick_inputs.sort.${key}`) }}
+                      <span v-if="listSort.key === key" aria-hidden="true" class="text-[10px] text-primary-600 leading-none">{{ listSort.dir === 'asc' ? '▲' : '▼' }}</span>
+                    </button>
+                  </span>
+                </th>
                 <th v-if="showHours" class="px-2 py-2">{{ t('payroll.quick_inputs.hours_view.hours') }}</th>
                 <th v-if="tbl.isVisible('income_amount')" class="px-2.5 py-2"><span class="block max-w-32">{{ t('payroll.quick_inputs.income_amount') }}</span></th>
                 <th v-if="tbl.isVisible('overtime')" class="px-2.5 py-2">{{ t('payroll.quick_inputs.overtime') }}</th>

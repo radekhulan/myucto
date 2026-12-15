@@ -991,6 +991,47 @@ final class PayrollQuickInputsApiTest extends TestCase
         self::assertSame(4_210_000, $item['gross_preview_minor']);
     }
 
+    public function testListSortsBySurnameCodeOrStartAcrossPages(): void
+    {
+        $pdo = $this->db->pdo();
+        $second = $this->employment($this->supplierId, 'Zuzana Dvořáková', 'C-1');
+        $third = $this->employment($this->supplierId, 'Karel Ryba', 'A-1');
+        $pdo->prepare('UPDATE payroll_employments SET start_date = "2026-02-01", actual_start_date = NULL WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $second]);
+        $pdo->prepare('UPDATE payroll_employments SET start_date = "2026-03-01", actual_start_date = "2026-03-05" WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $third]);
+        $pdo->prepare(
+            'INSERT INTO payroll_person_identity_history (supplier_id, employee_id, full_name, first_name, last_name, effective_from)
+             SELECT supplier_id, employee_id, "Karel Burian", "Karel", "Burian", "2026-01-01"
+               FROM payroll_employments WHERE supplier_id = ? AND id = ?'
+        )->execute([$this->supplierId, $third]);
+
+        $order = function (array $query): array {
+            $response = $this->action->list(
+                $this->request('GET')->withQueryParams(['period' => '2026-06', ...$query]),
+                new Response(),
+            );
+            self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+            $items = PayrollTimeValue::row($this->json($response)['month'] ?? null, 'month')['items'];
+            self::assertIsArray($items);
+
+            return array_map(static fn (array $item): int => (int) $item['employment_id'], $items);
+        };
+
+        self::assertSame([$third, $second, $this->employmentId], $order([]));
+        self::assertSame([$this->employmentId, $second, $third], $order(['sort' => 'last_name', 'dir' => 'desc']));
+        self::assertSame([$third, $second, $this->employmentId], $order(['sort' => 'code']));
+        self::assertSame([$this->employmentId, $second, $third], $order(['sort' => 'start_date']));
+        self::assertSame([$third, $second], $order(['sort' => 'start_date', 'dir' => 'desc', 'limit' => '2']));
+        self::assertSame([$this->employmentId], $order(['sort' => 'start_date', 'dir' => 'desc', 'limit' => '2', 'offset' => '2']));
+
+        $invalid = $this->action->list(
+            $this->request('GET')->withQueryParams(['period' => '2026-06', 'sort' => 'full_name']),
+            new Response(),
+        );
+        self::assertSame(422, $invalid->getStatusCode());
+    }
+
     public function testListsHistoricallyEffectiveEmploymentAfterItWasArchived(): void
     {
         $this->employmentEvent($this->employmentId, 'created', null, 'planned', '2026-01-01');

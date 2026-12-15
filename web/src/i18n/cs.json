@@ -6425,6 +6425,11 @@
       }
     },
     "quick_inputs": {
+      "sort": {
+        "last_name": "Příjmení",
+        "code": "Osobní číslo",
+        "start_date": "Nástup"
+      },
       "conversion": {
         "title": "Přepočítat z hodin",
         "original": "Odměna z importu",

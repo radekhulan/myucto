@@ -3096,6 +3096,8 @@ export interface PayrollHourlyWagePreview {
 
 export type PayrollQuickHoursStatus = 'missing' | 'review' | 'approved' | 'closed'
 export type PayrollQuickHoursFilter = 'all' | 'hourly' | 'imported' | PayrollQuickHoursStatus
+export type PayrollQuickInputSortKey = 'last_name' | 'code' | 'start_date'
+export interface PayrollQuickInputSort { key: PayrollQuickInputSortKey; dir: 'asc' | 'desc' }
 
 export interface PayrollImportedHoursPreview {
   token: string
@@ -11944,7 +11946,7 @@ export const payrollApi = {
    * Hranice historie chodí vedle `month`, ne v něm — přibalí se tedy k měsíci,
    * aby ji volající dostal bez druhého tvaru odpovědi.
    */
-  quickInputs: (period: string, page?: PayrollPageParams, employmentId?: number, q?: string, hoursStatus?: PayrollQuickHoursFilter) =>
+  quickInputs: (period: string, page?: PayrollPageParams, employmentId?: number, q?: string, hoursStatus?: PayrollQuickHoursFilter, sort?: PayrollQuickInputSort) =>
     api.get<{ month: PayrollQuickInputMonth } & PayrollHistoricalPeriodInfo>('/payroll/quick-inputs', {
       params: {
         period,
@@ -11952,6 +11954,7 @@ export const payrollApi = {
         ...(employmentId ? { employment_id: employmentId } : {}),
         ...(q ? { q } : {}),
         ...(hoursStatus && hoursStatus !== 'all' ? { hours_status: hoursStatus } : {}),
+        ...(sort ? { sort: sort.key, dir: sort.dir } : {}),
       },
     }).then(response => ({
       ...response.data.month,
@@ -11985,6 +11988,7 @@ export const payrollApi = {
     employmentId?: number,
     q?: string,
     hoursStatus?: PayrollQuickHoursFilter,
+    sort?: PayrollQuickInputSort,
   ) =>
     api.put<{ month: PayrollQuickInputMonth, failures?: PayrollQuickInputFailure[] }>(
       '/payroll/quick-inputs',
@@ -11995,6 +11999,7 @@ export const payrollApi = {
           ...(employmentId ? { employment_id: employmentId } : {}),
           ...(q ? { q } : {}),
           ...(hoursStatus && hoursStatus !== 'all' ? { hours_status: hoursStatus } : {}),
+          ...(sort ? { sort: sort.key, dir: sort.dir } : {}),
         },
       },
     ).then(response => ({
