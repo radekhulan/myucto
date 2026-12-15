@@ -28547,7 +28547,7 @@
     "ruian": {
       "placeholder": "Napište adresu nebo kód adresního místa",
       "empty": "Adresa nenalezena, zkuste ulici, číslo a obec",
-      "error": "Registr adres ČÚZK teď neodpovídá, zadejte kód ručně",
+      "error": "Adresu se nepodařilo vyhledat. Kód adresního místa můžete zadat ručně.",
       "clear": "Zrušit adresní místo"
     }
   },

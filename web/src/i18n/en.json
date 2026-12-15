@@ -28547,7 +28547,7 @@
     "ruian": {
       "placeholder": "Type an address or the address point code",
       "empty": "Address not found, try street, number and municipality",
-      "error": "The ČÚZK address registry is not responding, enter the code manually",
+      "error": "The address search failed. You can enter the address point code manually.",
       "clear": "Clear address point"
     }
   },
