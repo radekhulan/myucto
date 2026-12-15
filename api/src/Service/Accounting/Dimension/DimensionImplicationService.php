@@ -115,7 +115,7 @@ final class DimensionImplicationService
         $stmt->execute([$supplierId]);
         $targetTypeId = (int) $stmt->fetchColumn();
         if ($targetTypeId === 0) {
-            throw new DimensionException('implication_target_missing', 'Firma nemá systémovou dimenzi Činnost. Založte systémové dimenze tlačítkem v Firma → Dimenze (jen účetnictví podle vyhlášky 504).', 409);
+            throw new DimensionException('implication_target_missing', 'Firma nemá systémovou dimenzi Činnost. Založte systémové dimenze tlačítkem ve Firma → Dimenze (jen účetnictví podle vyhlášky 504).', 409);
         }
         if ($targetValueId !== null) {
             $stmt = $this->db->pdo()->prepare('SELECT semantic_key, is_active FROM dimension_values WHERE id = ? AND type_id = ? AND supplier_id = ?');

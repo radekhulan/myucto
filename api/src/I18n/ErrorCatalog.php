@@ -670,6 +670,13 @@ final class ErrorCatalog
         'Údaje o přihlášení vypršely. Přihlaste se znovu.' => 'The sign-in details have expired. Sign in again.',
         'Ověření vypršelo. Přihlaste se znovu.' => 'The verification has expired. Sign in again.',
         'Příliš mnoho pokusů. Zkuste to později.' => 'Too many attempts. Try again later.',
+        // Činnost odvozená z hodnoty jiné dimenze a systémové dimenze rámce 504 (migrace 2458).
+        'Činnost lze odvodit jen z hodnoty vlastní dimenze, ne ze systémové.' => 'The activity can only be derived from a value of a custom dimension, not a system one.',
+        'Firma nemá systémovou dimenzi Činnost. Založte systémové dimenze tlačítkem ve Firma → Dimenze (jen účetnictví podle vyhlášky 504).' => 'The company has no Activity system dimension. Create the system dimensions with the button in Company → Dimensions (Decree 504 bookkeeping only).',
+        'Odvozená činnost musí být hlavní nebo hospodářská činnost firmy.' => 'The derived activity must be the company\'s main or economic activity.',
+        'Systémové dimenze patří jen k účetnictví podle vyhlášky 504. Firma k dnešnímu dni účtuje v jiném rámci.' => 'System dimensions belong to Decree 504 bookkeeping only. As of today the company keeps its books under another framework.',
+        'Žádná hodnota dimenze nemá nastavenou odvozenou činnost. Nastavte ji u hodnot střediska ve Firma → Dimenze (pole Činnost (Rámec 504)).' => 'No dimension value has a derived activity. Set it on cost centre values in Company → Dimensions (the Activity (Framework 504) field).',
+        'target_value_id musí být id hodnoty Činnosti nebo null.' => 'target_value_id must be the id of an Activity value or null.',
     ];
 
     /**
