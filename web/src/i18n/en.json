@@ -26605,6 +26605,7 @@
       "apply_to_items": "Apply to all items",
       "vat_deduction": "VAT deduction entitlement",
       "vat_deduction_hint": "“None” = invoice is excluded from the VAT ledger and DPHDP3/KH (accounting cost only). Self-assessment (reverse charge, services or goods from abroad) is the exception: output VAT (rows 3/5/12) is still reported, only the row 43 deduction is dropped. “Proportional” = partial deduction §75 — enter the % the deduction is reduced to.",
+      "vat_deduction_non_payer_hint": "The company is not a VAT payer at the document date: domestic VAT is not deducted, it is part of the expense and the document is not reported in the VAT return or control statement. Self-assessment of an identified person (services or goods from the EU) is reported as output VAT only, without deduction.",
       "tax_deductible": "Tax-deductible expense",
       "tax_deductible_hint": "Affects income tax (DPFO/DPPO) only, not VAT. Turn off for non-deductible costs (entertainment…).",
       "expense_rule": "Expense rule",

@@ -26605,6 +26605,7 @@
       "apply_to_items": "Použít na všechny položky",
       "vat_deduction": "Nárok na odpočet DPH",
       "vat_deduction_hint": "„Bez nároku“ = faktura nevstupuje do Knihy DPH ani DPHDP3/KH (jen účetní náklad). Výjimkou je samovyměření (přenesená daňová povinnost, služba nebo zboží ze zahraničí): daň na výstupu (ř. 3/5/12) se přizná dál, odpadá jen odpočet ř. 43. „Krácený“ = poměrný odpočet §75 - zadáte %, kterým se odpočet zkrátí.",
+      "vat_deduction_non_payer_hint": "Firma k datu dokladu není plátce DPH: tuzemskou daň neodpočítá, je součástí nákladu a doklad do přiznání ani kontrolního hlášení nejde. Samovyměření identifikované osoby (služba nebo zboží z EU) se přizná jen na výstupu, bez odpočtu.",
       "tax_deductible": "Daňově uznatelný náklad",
       "tax_deductible_hint": "Ovlivňuje jen daň z příjmů (DPFO/DPPO), ne DPH. Vypněte u neuznatelných nákladů (reprezentace…).",
       "expense_rule": "Nákladové pravidlo",

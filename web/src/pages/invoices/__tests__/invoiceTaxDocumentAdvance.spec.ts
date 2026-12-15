@@ -160,6 +160,20 @@ describe('vazba daňového dokladu k přijaté platbě na zálohu', () => {
     wrapper.unmount()
   })
 
+  it('souhrn vystaveného dokladu řídí plátcovství ze snapshotu, ne dnešní stav firmy', async () => {
+    m.supplierIsVatPayer = false
+    m.invoice = { ...m.invoice, invoice_type: 'invoice', supplier_snapshot: '{"is_vat_payer":true,"is_identified":false}' }
+    let wrapper = await detail()
+    expect(wrapper.text()).toContain('invoice.totals.vat_total')
+    wrapper.unmount()
+
+    m.supplierIsVatPayer = true
+    m.invoice = { ...m.invoice, supplier_snapshot: '{"is_vat_payer":false,"is_identified":false}' }
+    wrapper = await detail()
+    expect(wrapper.text()).not.toContain('invoice.totals.vat_total')
+    wrapper.unmount()
+  })
+
   it('nabídne zrušení vazby jen pokud ho server povolil', async () => {
     m.invoice = { ...m.invoice, parent_invoice: linkedAdvance, parent_invoice_id: 4, can_unlink_tax_document_advance: false }
     let wrapper = await detail()

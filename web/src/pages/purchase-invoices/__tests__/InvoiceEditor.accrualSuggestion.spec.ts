@@ -297,6 +297,7 @@ describe('InvoiceEditor.vue — návrh časového rozlišení z textu položky',
     expect(options).toEqual(['40', 'mimo', '24e'])
     expect(wrapper.find('[data-test="item-vat-conflict"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="items-conflict-with-header"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="header-vat-deduction-non-payer"]').exists()).toBe(true)
   })
 
   it('kód zboží a EAN jdou v detailu položky opravit a chybný EAN se ohlásí', async () => {

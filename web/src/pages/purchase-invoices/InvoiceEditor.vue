@@ -3728,6 +3728,9 @@ const tipDismissed = ref(false)
             <p v-else-if="form.vat_deduction === 'reduced'" class="text-xs text-neutral-500 mt-1">
               {{ t('purchase_invoice.vat_deduction_reduced_hint') }}
             </p>
+            <p v-else-if="!tenantIsVatPayer" class="text-xs text-neutral-500 mt-1" data-test="header-vat-deduction-non-payer">
+              {{ t('purchase_invoice.classification.vat_deduction_non_payer_hint') }}
+            </p>
             <p v-else class="text-xs text-neutral-500 mt-1">{{ t('purchase_invoice.classification.vat_deduction_hint') }}</p>
             <p v-if="headerDiffersFromRozpis && !mixedAllocationDeduction" class="text-xs text-warning-700 mt-1" data-test="header-differs-from-allocations">
               {{ t('purchase_invoice.vat_treatment.header_differs_editor') }}
