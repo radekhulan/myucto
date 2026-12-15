@@ -15,6 +15,7 @@ use MyInvoice\Service\Mobile\GastroOrders;
 use MyInvoice\Service\Mobile\GuestOrders;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\WithEnvironmentVariable;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -25,6 +26,7 @@ use Slim\Psr7\Response;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('integration')]
+#[WithEnvironmentVariable('MYINVOICE_APP_URL', 'https://ucto.local')]
 final class GuestOrdersTest extends TestCase
 {
     private PDO $pdo;
@@ -74,7 +76,7 @@ final class GuestOrdersTest extends TestCase
         $created = self::data($result);
         $token = parse_url($created['url'], PHP_URL_FRAGMENT);
         self::assertSame(64, strlen($token));
-        self::assertStringContainsString('/pos/order#', $created['url']);
+        self::assertStringStartsWith('https://ucto.local/pos/order#', $created['url']);
         self::assertStringStartsWith('data:image/png;base64,', $created['qr_data_uri']);
         $hash = $this->pdo->query('SELECT token_hash FROM pos_guest_order_links WHERE id = ' . (int) $created['id'])->fetchColumn();
         self::assertSame(hash('sha256', $token), $hash);
