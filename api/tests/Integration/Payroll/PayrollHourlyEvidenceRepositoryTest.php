@@ -31,6 +31,7 @@ final class PayrollHourlyEvidenceRepositoryTest extends TestCase
     private int $supplierId;
     private int $employmentId;
     private int $userId;
+    private PayrollTimeRepository $time;
 
     protected function setUp(): void
     {
@@ -53,7 +54,8 @@ final class PayrollHourlyEvidenceRepositoryTest extends TestCase
             (supplier_id, employment_id, effective_from, planned_start_on, actual_start_on, weekly_hours,
              remuneration_type, hourly_rate_minor, remuneration_basis_kind, remuneration_basis)
             VALUES (?, ?, "2026-01-01", "2026-01-01", "2026-01-01", 40, "hourly", 20000, "contract", "Syntetická smlouva")')->execute([$this->supplierId, $this->employmentId]);
-        $container->get(PayrollTimeRepository::class)->saveManualSummary($this->supplierId, $this->employmentId,
+        $this->time = $container->get(PayrollTimeRepository::class);
+        $this->time->saveManualSummary($this->supplierId, $this->employmentId,
             '2026-06-01', 0, 'Doložená práce', true, [['date_from' => '2026-06-01', 'date_to' => '2026-06-30',
                 'worked_duration_units' => 480053, 'overtime_duration_units' => 0, 'worked_days' => 21]], $this->userId);
         $this->repository = new PayrollHourlyEvidenceRepository($this->db);
@@ -98,6 +100,30 @@ final class PayrollHourlyEvidenceRepositoryTest extends TestCase
         $this->db->pdo()->prepare('UPDATE payroll_time_months SET status = "approved", approved_at = NOW(), row_version = row_version + 1 WHERE supplier_id = ? AND employment_id = ? AND period_start = "2026-06-01"')->execute([$this->supplierId, $this->employmentId]);
         $saved = $this->save($body);
         self::assertSame($body['work_source_hash'], $saved['work_source_hash']);
+    }
+
+    public function testAgreementMonthWithPremiumEvidenceForOlderHoursCannotBeApproved(): void
+    {
+        $time = $this->time;
+        $this->db->pdo()->prepare('UPDATE payroll_employments SET relation_type = "dpp" WHERE supplier_id = ? AND id = ?')->execute([$this->supplierId, $this->employmentId]);
+        $this->save($this->body());
+        $month = $time->monthState($this->supplierId, $this->employmentId, '2026-06-01');
+        $time->saveManualSummary($this->supplierId, $this->employmentId, '2026-06-01', (int) $month['row_version'],
+            'Opravené hodiny', false, [['date_from' => '2026-06-01', 'date_to' => '2026-06-30',
+                'worked_duration_units' => 450000, 'overtime_duration_units' => 0, 'worked_days' => 20]], $this->userId);
+        $month = $time->monthState($this->supplierId, $this->employmentId, '2026-06-01');
+        try {
+            $time->approveMonth($this->supplierId, $this->employmentId, '2026-06-01', (int) $month['row_version'], null, $this->userId);
+            self::fail('Měsíc se zastaralými příplatky se nesmí schválit.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString('Zadat příplatky a náhrady', $e->getMessage());
+        }
+        self::assertSame('open', $time->monthState($this->supplierId, $this->employmentId, '2026-06-01')['status']);
+        $body = $this->body();
+        $body['row_version'] = 1;
+        $this->save($body);
+        $approved = $time->approveMonth($this->supplierId, $this->employmentId, '2026-06-01', (int) $month['row_version'], null, $this->userId);
+        self::assertSame('approved', $approved['status']);
     }
 
     public function testHistoryIsBoundedAndStoredRevisionsCannotBeChanged(): void

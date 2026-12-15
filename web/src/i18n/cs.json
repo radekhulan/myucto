@@ -3830,6 +3830,7 @@
       "enter_actual_hours": "Zadat skutečně odpracované hodiny",
       "enter_overtime": "Doplnit přesčas",
       "enter_premiums": "Zadat příplatky a náhrady",
+      "approved_incomplete": "Hodiny jsou schválené, ale náhled mzdy zatím není úplný. Doplňte nebo potvrďte příplatky a náhrady k aktuálním hodinám, ostatní chybějící údaje uvádí náhled mzdy níže.",
       "premiums_after_hours_hint": "Zadejte hodiny výše. Po uložení se tady otevřou příplatky.",
       "check_work_summary": "Zkontrolovat souhrn pro schválení",
       "check_hourly_rate": "Otevřít hodinovou sazbu",
@@ -3888,6 +3889,7 @@
         "premium_attention": "Před schválením zkontrolujte podklady příplatků níže.",
         "quick_failed": "Měsíc se nepodařilo schválit. Uložené podklady zůstaly zachované.",
         "quick_needs_detail": "Tento měsíc vyžaduje kontrolu podkladů příplatků nebo souhrnu docházky. Uložené hodiny zůstaly zachované.",
+        "quick_resave_reason": "Nulové příplatky a náhrady potvrzené k opraveným hodinám",
         "open_details": "Otevřít celé schválení v docházce",
         "changed": "Docházka se mezitím změnila. Obnovte seznam a znovu zkontrolujte podklady."
       },

@@ -3830,6 +3830,7 @@
       "enter_actual_hours": "Enter actual hours worked",
       "enter_overtime": "Enter overtime",
       "enter_premiums": "Enter premiums and compensation",
+      "approved_incomplete": "The hours are approved, but the wage preview is not complete yet. Enter or confirm premiums and compensation for the current hours; any other missing data is listed in the wage preview below.",
       "premiums_after_hours_hint": "Enter the hours above. Saving them opens the premium fields here.",
       "check_work_summary": "Review the work summary for approval",
       "check_hourly_rate": "Open the hourly rate",
@@ -3888,6 +3889,7 @@
         "premium_attention": "Review the premium records below before approving.",
         "quick_failed": "The month could not be approved. The saved records were kept.",
         "quick_needs_detail": "Review the premium records or attendance summary for this month. The saved hours were kept.",
+        "quick_resave_reason": "Zero premiums and compensation confirmed for corrected hours",
         "open_details": "Open full approval in Attendance",
         "changed": "Attendance changed. Refresh the list and review the evidence again."
       },

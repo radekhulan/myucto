@@ -138,10 +138,10 @@ const approvalFields = [
   { key: 'worked_hours', label: 'worked' },
 ] as const
 const approvalHours = ref({ standard_fund_hours: '', agreed_fund_hours: '', weekly_work_hours: '', worked_hours: '' })
-const approvalBaseline = { ...approvalHours.value }
+const approvalBaseline = ref({ ...approvalHours.value })
 const hasLocalDrafts = computed(() => dirty.value || dailyEditor.value?.dirty || premiumsPanel.value?.dirty
   || reopenReason.value !== '' || restoreReason.value !== ''
-  || approvalFields.some(({ key }) => approvalHours.value[key] !== approvalBaseline[key]))
+  || approvalFields.some(({ key }) => approvalHours.value[key] !== approvalBaseline.value[key]))
 const protectLinkedDrafts = computed(() => Boolean(hasLocalDrafts.value || props.hasOtherDrafts))
 const relatedLinkAttrs = computed(() => protectLinkedDrafts.value
   ? { target: '_blank', rel: 'noopener', title: t('payroll.worked_hours.related_new_tab') }
@@ -177,6 +177,7 @@ const approveLabel = computed(() => t(finishingQuickApproval.value ? 'payroll.wo
 const blockerCodes = computed(() => props.hourlyPreview?.blockers.map(blocker => blocker.code) ?? [])
 const missingPremiums = computed(() => premiumsNeedAttention.value || blockerCodes.value.some(code =>
   /^hourly_(?:premium_|holiday_.*evidence|overtime_time_off_evidence)/.test(code)))
+const approvedIncomplete = computed(() => !props.closed && current.value.month?.status === 'approved' && props.hourlyPreview?.complete === false)
 const missingRate = computed(() => blockerCodes.value.includes('hourly_terms_missing'))
 const rateLink = computed(() => ({ name: 'payroll-people', query: { ...linkedQuery.value, panel: 'employment_terms', field: 'hourly_rate_minor' } }))
 const dailyVersion = computed(() => current.value.month?.row_version ?? 0)
@@ -295,7 +296,21 @@ watch(dailyEditor, editor => {
 watch([premiumsPanel, displayedWorked], ([panel, worked], [previousPanel, previousWorked]) => {
   if (premiumsRequested.value && worked !== null && (previousPanel !== panel || previousWorked === null)) panel?.openEditor()
 })
-watch(() => props.value, value => { if (!hasLocalDrafts.value && !busy.value) hydrate(value) })
+let deferredValue: PayrollWorkedTime | null = null
+watch(() => props.value, value => {
+  if (!hasLocalDrafts.value && !busy.value) {
+    deferredValue = null
+    hydrate(value)
+  } else if (busy.value) {
+    deferredValue = value
+  }
+})
+watch(busy, active => {
+  const value = deferredValue
+  if (active || value === null) return
+  deferredValue = null
+  if (value === props.value && !hasLocalDrafts.value) hydrate(value)
+})
 watch(segments, () => { segmentError.value = null }, { deep: true })
 watch(() => simpleApproval.value || loadDaily.value ? dailyVersion.value : null, (version) => {
   if (!loadDaily.value) approvalItem.value = null
@@ -328,8 +343,8 @@ async function loadApproval(preserveDraft = false): Promise<PayrollTimeOverviewI
     approvalItem.value = item
     for (const { key } of approvalFields) {
       const suggestion = item.jmhz_work_summary.preview?.suggestions[key] ?? ''
-      if (!preserveDraft || approvalHours.value[key] === approvalBaseline[key]) approvalHours.value[key] = suggestion
-      approvalBaseline[key] = suggestion
+      if (!preserveDraft || approvalHours.value[key] === approvalBaseline.value[key]) approvalHours.value[key] = suggestion
+      approvalBaseline.value[key] = suggestion
     }
     if (approvalNeedsDetail.value) approvalDetailOpen.value = true
     return item
@@ -510,10 +525,17 @@ async function approveOrdinaryMonth(): Promise<void> {
     || state.options.time_off_absences.length > 0) {
     throw new Error(t('payroll.worked_hours.inline.quick_needs_detail'))
   }
-  if (state.row_version === 0) {
+  const evidence = state.evidence
+  const zeroEvidence = evidence !== null && evidence.premium_segments.length === 1 && stored !== undefined
+    && stored.night_duration_units === 0 && stored.weekend_duration_units === 0 && stored.holiday_work_duration_units === 0
+    && stored.difficult_exposures?.length === 0 && stored.holiday_work_days.length === 0 && stored.overtime_work_days.length === 0
+    && !evidence.nonworked_holidays?.length && !evidence.holiday_time_off_grants?.length && !evidence.overtime_time_off_allocations?.length
+  const staleEvidence = evidence !== null && evidence.work_source_hash !== undefined && evidence.work_source_hash !== state.work_source_hash
+  if (state.row_version === 0 || (staleEvidence && zeroEvidence)) {
     await payrollApi.saveHourlyEvidence(props.employmentId, {
       period: props.period,
-      row_version: 0,
+      row_version: state.row_version,
+      ...(state.row_version > 0 ? { reason: t('payroll.worked_hours.inline.quick_resave_reason') } : {}),
       work_source_hash: state.work_source_hash,
       premium_segments: [{ date_from: segment.date_from, date_to: segment.date_to, night_duration_units: 0,
         weekend_duration_units: 0, holiday_work_duration_units: 0, holiday_work_days: [], overtime_work_days: [], difficult_exposures: [] }],
@@ -521,13 +543,7 @@ async function approveOrdinaryMonth(): Promise<void> {
       holiday_time_off_grants: null,
       overtime_time_off_allocations: null,
     })
-  } else if (state.evidence?.premium_segments.length !== 1 || !stored
-    || ('work_source_hash' in state.evidence && state.evidence.work_source_hash !== state.work_source_hash)
-    || stored.date_from !== segment.date_from || stored.date_to !== segment.date_to
-    || stored.night_duration_units !== 0 || stored.weekend_duration_units !== 0 || stored.holiday_work_duration_units !== 0
-    || stored.difficult_exposures?.length !== 0 || stored.holiday_work_days.length > 0 || stored.overtime_work_days.length > 0
-    || state.evidence.nonworked_holidays?.length || state.evidence.holiday_time_off_grants?.length
-    || state.evidence.overtime_time_off_allocations?.length) {
+  } else if (staleEvidence || !zeroEvidence || stored?.date_from !== segment.date_from || stored.date_to !== segment.date_to) {
     throw new Error(t('payroll.worked_hours.inline.quick_needs_detail'))
   }
   await approveMonth(item, preview)
@@ -583,6 +599,10 @@ async function reopen(): Promise<void> {
         </p>
         <p v-if="dailySource && !closed && displayedWorked === null" class="mt-1 text-sm text-neutral-700">{{ t('payroll.worked_hours.daily_missing_hint') }}</p>
         <p v-else-if="!editable && !closed && !reopenAvailable && !dailySource" class="text-sm text-neutral-600">{{ t('payroll.worked_hours.read_only') }}</p>
+        <div v-if="approvedIncomplete" role="status" class="mt-2 flex flex-wrap items-center gap-2 text-sm text-warning-800" data-test="worked-hours-approved-incomplete">
+          <span>{{ t('payroll.worked_hours.approved_incomplete') }}</span>
+          <button v-if="showPremiumEvidence && canWrite" type="button" :class="btnOutlineSm('warning')" :disabled="busy" data-test="worked-hours-approved-premiums" @click="requestPremiums">{{ t('payroll.worked_hours.enter_premiums') }}</button>
+        </div>
       </div>
       <div v-if="!reopenOpen && (reopenAvailable || dailySource || current.month?.work_source === 'import_summary')" class="flex flex-wrap items-center gap-2">
         <button v-if="reopenAvailable" type="button" :class="btnFilledSm('primary')" data-test="worked-hours-edit" @click="openReopen">{{ t(dailySource ? 'payroll.worked_hours.correct_attendance' : 'payroll.worked_hours.edit_hours') }}</button>
@@ -601,7 +621,7 @@ async function reopen(): Promise<void> {
         <button type="button" :class="btnOutlineSm('primary')" data-test="worked-hours-focus-input" @click="focusHours">{{ t(dailySource ? 'payroll.worked_hours.daily_add' : 'payroll.worked_hours.enter_actual_hours') }}</button>
       </template>
       <button v-else-if="showManualEditor && segments.length && blockerCodes.includes('hourly_overtime_not_provided')" type="button" class="text-sm font-semibold text-payroll-700 underline" @click="focusOvertime">{{ t('payroll.worked_hours.enter_overtime') }}</button>
-      <button v-else-if="displayedWorked !== null && missingPremiums && showPremiumEvidence" type="button" :class="btnOutlineSm('warning')" data-test="worked-hours-open-premiums" @click="requestPremiums">{{ t('payroll.worked_hours.enter_premiums') }}</button>
+      <button v-else-if="displayedWorked !== null && missingPremiums && showPremiumEvidence && !approvedIncomplete" type="button" :class="btnOutlineSm('warning')" data-test="worked-hours-open-premiums" @click="requestPremiums">{{ t('payroll.worked_hours.enter_premiums') }}</button>
       <button v-else-if="simpleApproval && approvalNeedsDetail" type="button" :class="btnOutlineSm('warning')" @click="openApprovalDetails">{{ t('payroll.worked_hours.check_work_summary') }}</button>
       <RouterLink v-else-if="missingRate" :to="rateLink" :class="btnOutlineSm('warning')" v-bind="relatedLinkAttrs" @click.capture="guardDeparture">{{ t('payroll.worked_hours.check_hourly_rate') }}</RouterLink>
     </div>

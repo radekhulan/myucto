@@ -2959,6 +2959,7 @@ export interface PayrollHourlyEvidence extends PayrollHourlyHolidayEvidence {
   id: number
   revision_no: number
   reason: string
+  work_source_hash?: string
   premium_segments: PayrollHourlyPremiumSegment[]
 }
 
