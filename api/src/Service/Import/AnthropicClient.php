@@ -273,7 +273,7 @@ final class AnthropicClient implements LlmGatewayInterface, PdfBundleBoundaryGat
         // Načti tenant info (název + IČ + DIČ) abychom AI mohli explicitně říct,
         // že tenant je odběratel (customer), NIKDY dodavatel. Bez tohoto AI občas
         // zamění vendor↔customer u faktur kde má dodavatel velkou vlastní hlavičku
-        // (NC Auto / BMW Service / mobilní operátoři) a tenanta dá do vendor pozice.
+        // (autoservisy, mobilní operátoři) a tenanta dá do vendor pozice.
         $tenantBlock = $this->buildTenantContextBlock($supplierId, $tenantRole);
 
         $systemPrompt = $tenantBlock . <<<'EOT'
@@ -512,7 +512,7 @@ DŮLEŽITÉ k poli `vendor.is_vat_payer` (plátcovství dodavatele):
 
 DŮLEŽITÉ k polím `vendor.dic` a `vendor.vat_dic` (doklad může nést DVĚ RŮZNÁ DIČ):
 - `dic` = DIČ SUBJEKTU, který doklad vystavil. Popisky: „DIČ", „IČ DPH", „VAT ID",
-  „Tax ID". U českého subjektu má tvar CZ + IČO (např. IČ 27597075 → DIČ CZ27597075).
+  „Tax ID". U českého subjektu má tvar CZ + IČO (DIČ = „CZ" + stejných 8 číslic jako IČO).
   Do `dic` patří VŽDY jen tohle DIČ — stojí na něm párování karty dodavatele.
 - `vat_dic` = DIČ K DPH / DIČ SKUPINOVÉ REGISTRACE, které doklad uvádí NAVÍC vedle
   `dic`. Popisky: „DIČ k DPH", „DIČ pro DPH", „DIČ skupiny", „DIČ skupinové
@@ -551,10 +551,11 @@ DŮLEŽITÉ k poli `corrected_invoice_number` (číslo opravované faktury — J
 
 DŮLEŽITÉ k poli `payment` (platební údaje DODAVATELE pro QR platbu):
 - `bank_account` = číslo bankovního účtu dodavatele v ČESKÉM formátu
-  „[předčíslí-]číslo/kód_banky" TAK JAK JE NA DOKLADU (např. „2900123456/2010",
-  „19-2000145399/0800"). Hledej u textu „Bankovní spojení", „Číslo účtu", „Účet",
-  „Account", „Bank account".
-- `iban` = IBAN dodavatele pokud je uveden (např. „CZ65 0800 0000 1920 0014 5399").
+  „[předčíslí-]číslo/kód_banky" (předčíslí až 6 číslic, číslo až 10 číslic, kód banky
+  4 číslice) TAK JAK JE NA DOKLADU. Hledej u textu „Bankovní spojení", „Číslo účtu",
+  „Účet", „Account", „Bank account". Opisuj jen číslice z dokladu, nikdy z tohoto návodu.
+- `iban` = IBAN dodavatele pokud je uveden (dvě písmena země, dvě kontrolní číslice
+  a národní část; u ČR celkem 24 znaků).
 - `variable_symbol` = variabilní symbol platby (VS) opsaný z pole „Variabilní symbol".
   Nedoplňuj ho z čísla dokladu — u dokladu k proformě nese VS proformy.
 - VŽDY jde o účet PŘÍJEMCE PLATBY = DODAVATELE (vendor), NIKDY odběratele/tenanta.
@@ -669,8 +670,7 @@ DŮLEŽITÉ k řádkům faktury (`items`):
   a do `items` NEPATŘÍ — jde jen o úhradu. Jeho číslo zálohy dej do `advance_reference`.
 - Když řádek odpočtu zálohy MÁ sazbu a částku DPH (záloha už byla zdaněna daňovým
   dokladem k přijaté platbě), vrať ho jako položku se ZÁPORNOU cenou a jeho sazbou.
-- U faktur s vícestupňovou strukturou (typicky autoservis — např. NC Auto
-  s.r.o. / BMW Service: skupina práce → jednotlivé úkony → "Celkem Práce" →
+- U faktur s vícestupňovou strukturou (typicky autoservis: skupina práce → jednotlivé úkony → "Celkem Práce" →
   "Celkem <název skupiny>") vrať POUZE jednotlivé úkony s reálnými qty
   a unit_price. NIKDY součtové meziřádky — ty by ti při sečtení nafoukly
   celkovou částku 2-5× nad reálný total.
@@ -683,7 +683,7 @@ DŮLEŽITÉ k poli `line_total_without_vat` (řádková částka bez DPH):
   dokladu se slevou i „Základ daně po slevě"), opiš ho do
   `line_total_without_vat` PŘESNĚ tak, jak je na dokladu.
 - Je to klíčové hlavně tam, kde `quantity × unit_price_without_vat` NEODPOVÍDÁ té
-  částce — typicky autoservisy (NC Auto / BMW Service): sloupec „Cena" u položky NENÍ
+  částce — typicky autoservisy: sloupec „Cena" u položky NENÍ
   jednotková cena k násobení množstvím (např. „AW 8,29 × 1 980" má řádkovou částku
   1 980, ne 16 414). Náš systém pak vezme řádkovou částku jako pravdu.
 - Pokud doklad takový sloupec NEMÁ (jen jednotková cena, nebo jen „Cena s DPH"),
@@ -723,7 +723,7 @@ DŮLEŽITÉ k poli `total_with_vat`:
   inkasem nebo platební kartou, kde je jen věta „Uhraďte na základě podkladu pro
   příkaz k úhradě"), ale MÁ daňovou rekapitulaci → vezmi celkem s DPH z rekapitulace.
 
-Příklad — faktura NC Auto s.r.o. (BMW Service), struktura:
+Příklad — faktura autoservisu, struktura:
   Sekce A: Práce
     Diagnostika              1 ks  500.00 Kč  →  ITEM
     Výměna oleje             1 ks  800.00 Kč  →  ITEM
@@ -1046,9 +1046,11 @@ Z PDF faktury vrátíš JEN platební údaje DODAVATELE (příjemce platby) ve f
 
 Schema: {"bank_account": string|null, "iban": string|null, "variable_symbol": string|null}
 - `bank_account` = číslo účtu dodavatele v ČESKÉM formátu „[předčíslí-]číslo/kód_banky"
-  TAK JAK JE NA DOKLADU (např. „2900123456/2010", „19-2000145399/0800"). Hledej
-  u textu „Bankovní spojení", „Číslo účtu", „Účet", „Account".
-- `iban` = IBAN dodavatele pokud je uveden (např. „CZ6508000000192000145399").
+  (předčíslí až 6 číslic, číslo až 10 číslic, kód banky 4 číslice) TAK JAK JE NA
+  DOKLADU. Hledej u textu „Bankovní spojení", „Číslo účtu", „Účet", „Account".
+  Opisuj jen číslice z dokladu, nikdy z tohoto návodu.
+- `iban` = IBAN dodavatele pokud je uveden (dvě písmena země, dvě kontrolní číslice
+  a národní část; u ČR celkem 24 znaků).
 - `variable_symbol` = variabilní symbol platby (VS) opsaný z pole „Variabilní symbol".
   Nedoplňuj ho z čísla dokladu — u dokladu k proformě nese VS proformy.
 - VŽDY jde o účet PŘÍJEMCE PLATBY = DODAVATELE, NIKDY odběratele.

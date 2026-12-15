@@ -698,7 +698,7 @@ useWindowRefresh(async () => {
         </label>
         <label class="w-32">
           <span class="block text-xs font-medium text-neutral-500 mb-1">{{ t('client.bank_accounts.bank_code') }}</span>
-          <input v-model="bankCode" inputmode="numeric" maxlength="11" placeholder="0100"
+          <input v-model="bankCode" inputmode="numeric" maxlength="11" :placeholder="t('common.format_placeholder.bank_code')"
             class="h-9 w-full px-3 border border-neutral-300 rounded-md bg-surface text-sm font-mono" />
         </label>
         <button type="submit" :disabled="bankAccountSaving || !bankAccountNumber.trim()" :class="btnFilled('primary')">

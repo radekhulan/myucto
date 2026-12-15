@@ -750,7 +750,7 @@ const th = 'px-3 py-2 text-left font-medium'
           </label>
           <label :class="formLabel">
             <span>{{ t('eet.profile.eic') }}</span>
-            <input v-model="draft.eic" type="text" maxlength="12" placeholder="CZ12345678" :class="formInput" :disabled="!canWrite" />
+            <input v-model="draft.eic" type="text" maxlength="12" :placeholder="t('common.format_placeholder.dic')" :class="formInput" :disabled="!canWrite" />
             <span class="text-xs text-neutral-500">{{ t('eet.profile.eic_hint') }}</span>
           </label>
           <label :class="formLabel">
@@ -1333,7 +1333,7 @@ const th = 'px-3 py-2 text-left font-medium'
         </label>
         <label v-if="deviceForm.delegation !== 'none'" :class="[formLabel, 'sm:col-span-2']">
           <span>{{ t(deviceForm.delegation === 'single' ? 'eet.devices.delegating_eic' : 'eet.devices.delegating_eic_optional') }}</span>
-          <input v-model="deviceForm.delegating_eic" type="text" maxlength="12" placeholder="CZ00000019" :class="formInput" data-test="eet-device-delegating-eic" />
+          <input v-model="deviceForm.delegating_eic" type="text" maxlength="12" :placeholder="t('common.format_placeholder.dic')" :class="formInput" data-test="eet-device-delegating-eic" />
           <span class="text-xs text-neutral-500">{{ t('eet.devices.delegating_eic_hint') }}</span>
         </label>
         <label class="flex items-center gap-2 text-sm sm:col-span-2">

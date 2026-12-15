@@ -2716,7 +2716,7 @@ const tipDismissed = ref(false)
             </div>
             <input :id="`${fieldHintId}-varsymbol-input`" v-model="form.varsymbol" type="text" maxlength="20"
                    class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono"
-                   placeholder="PF2605001" />
+                   :placeholder="t('purchase_invoice.fields.varsymbol_placeholder')" />
             <p v-show="fieldHintOpen.varsymbol" :id="`${fieldHintId}-varsymbol`" data-test="hint-varsymbol" class="text-xs text-neutral-500 mt-1">{{ t('purchase_invoice.fields.varsymbol_hint') }}</p>
           </div>
           <NumberSeriesSelect v-if="!form.varsymbol" class="sm:col-span-2" data-invoice-compact-number-series
@@ -3741,22 +3741,22 @@ const tipDismissed = ref(false)
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div data-density-field>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.qr.account') }}</label>
-            <input v-model="form.payment_account_number" type="text" placeholder="19-2000145399"
+            <input v-model="form.payment_account_number" type="text" :placeholder="t('common.format_placeholder.account_number')"
               class="w-full px-3 h-9 border border-neutral-300 rounded-md text-sm font-mono" />
           </div>
           <div>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.qr.bank_code') }}</label>
-            <input v-model="form.payment_bank_code" type="text" placeholder="0800"
+            <input v-model="form.payment_bank_code" type="text" :placeholder="t('common.format_placeholder.bank_code')"
               class="w-full px-3 h-9 border border-neutral-300 rounded-md text-sm font-mono" />
           </div>
           <div>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.qr.iban') }}</label>
-            <input v-model="form.payment_iban" type="text" placeholder="CZ65 0800 0000 1920 0014 5399"
+            <input v-model="form.payment_iban" type="text" :placeholder="t('common.format_placeholder.iban')"
               class="w-full px-3 h-9 border border-neutral-300 rounded-md text-sm font-mono" />
           </div>
           <div>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.qr.bic') }}</label>
-            <input v-model="form.payment_bic" type="text" placeholder="GIBACZPX"
+            <input v-model="form.payment_bic" type="text" :placeholder="t('common.format_placeholder.bic')"
               class="w-full px-3 h-9 border border-neutral-300 rounded-md text-sm font-mono" />
           </div>
           <div>

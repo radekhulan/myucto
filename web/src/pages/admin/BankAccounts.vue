@@ -1526,7 +1526,7 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
               </label>
               <div v-if="imapDraft.allow_forwarded">
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank_accounts.forwarded_from') }}</label>
-                <input v-model="imapDraft.forwarded_from" type="text" placeholder="jan@firma.cz"
+                <input v-model="imapDraft.forwarded_from" type="text" :placeholder="t('common.format_placeholder.email')"
                   class="w-full h-10 px-3 bg-surface border border-neutral-300 rounded-md text-sm font-mono" />
                 <p class="text-xs text-neutral-500 mt-1">{{ t('bank_accounts.forwarded_from_hint') }}</p>
               </div>
@@ -2007,7 +2007,7 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank_accounts.sender') }}</label>
                 <input v-model="providerDraft.sender_whitelist" type="text"
                   class="w-full h-10 px-3 bg-surface border border-neutral-300 rounded-md text-sm"
-                  placeholder="info@banka.cz" />
+                  :placeholder="t('common.format_placeholder.email')" />
               </div>
               <div>
                 <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank_accounts.subject_regex') }}</label>

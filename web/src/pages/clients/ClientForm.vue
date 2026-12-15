@@ -710,7 +710,7 @@ if (!props.embedded) {
             <div>
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('client.ic') }}</label>
               <div class="flex gap-2">
-                <input autocomplete="off" v-model="form.ic" :maxlength="isDomesticClient ? 8 : 20" :placeholder="isDomesticClient ? '12345678' : ''"
+                <input autocomplete="off" v-model="form.ic" :maxlength="isDomesticClient ? 8 : 20" :placeholder="isDomesticClient ? t('common.format_placeholder.ic') : ''"
                   @blur="checkDuplicateIc"
                   class="min-w-0 flex-1 h-9 px-3 border border-neutral-300 rounded-md font-mono text-sm max-md:h-10 max-md:text-base focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
                 <button type="button" @click="loadFromAres" :disabled="!form.ic || aresLoading"
@@ -730,7 +730,7 @@ if (!props.embedded) {
               <!-- U SK klienta nese pole `dic` IČ DPH (s prefixem SK) — label dle země (#120) -->
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ isSkClient ? t('client.ic_dph') : t('client.dic') }}</label>
               <div class="flex gap-2">
-                <input autocomplete="off" v-model="form.dic" :placeholder="isSkClient ? 'SK2022638992' : 'CZ12345678'"
+                <input autocomplete="off" v-model="form.dic" :placeholder="isSkClient ? t('common.format_placeholder.ic_dph_sk') : t('common.format_placeholder.dic')"
                   @blur="checkDuplicateDic"
                   class="min-w-0 flex-1 h-9 px-3 border border-neutral-300 rounded-md font-mono text-sm max-md:h-10 max-md:text-base focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
                 <button type="button" @click="checkVies" :disabled="!form.dic || viesLoading"
@@ -748,7 +748,7 @@ if (!props.embedded) {
             <!-- Národní daňové číslo (#120) — jen země z TAX_NUMBER_LABELS (SK/DE/AT/PL/HU) -->
             <div v-if="taxNumberLabel">
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ taxNumberLabel }}</label>
-              <input autocomplete="off" v-model="form.tax_number" :placeholder="isSkClient ? '2022638992' : ''"
+              <input autocomplete="off" v-model="form.tax_number" :placeholder="isSkClient ? t('common.format_placeholder.tax_number_sk') : ''"
                 class="w-full h-9 px-3 border border-neutral-300 rounded-md font-mono text-sm focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
               <p class="text-xs text-neutral-500 mt-1">{{ isSkClient ? t('client.tax_number_hint_sk') : t('client.tax_number_hint') }}</p>
             </div>

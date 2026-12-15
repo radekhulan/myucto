@@ -239,7 +239,7 @@ const INPUT = 'h-9 w-full px-3 border border-neutral-300 rounded-md text-sm bg-s
         <label class="block">
           <span class="text-xs font-medium text-neutral-600">{{ t('payment_cards.field_last4') }}</span>
           <input v-model="form.last4" type="text" inputmode="numeric" autocomplete="off" maxlength="23"
-            :class="[INPUT, 'font-mono']" placeholder="1234" required />
+            :class="[INPUT, 'font-mono']" :placeholder="t('common.format_placeholder.card_last4')" required />
           <span class="block text-xs text-neutral-500 mt-1">{{ t('payment_cards.field_last4_hint') }}</span>
           <span v-if="errors.last4" class="block text-xs text-danger-600 mt-1">{{ errors.last4 }}</span>
         </label>
