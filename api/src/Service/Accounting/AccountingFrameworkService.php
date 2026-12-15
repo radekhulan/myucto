@@ -139,7 +139,6 @@ final class AccountingFrameworkService
             if (!$chartEmpty) {
                 $pristine->replaceWithFrameworkTemplate($supplierId, date('Y-m-d'));
             }
-            $this->ensureSystemDimensions($supplierId, date('Y-m-d'), $userId);
             $this->finishTransaction($ownsTransaction);
             return true;
         } catch (\Throwable $e) {
@@ -312,12 +311,16 @@ final class AccountingFrameworkService
     }
 
     /**
-     * Rámec 504 vede výkazy po činnostech: firma potřebuje systémové dimenze (Činnost, Druh
-     * činnosti, Předběžné daňové zařazení) od prvního dne rámce, jinak rozvaha a výkaz zisku
-     * a ztráty hlásí chybějící zařazení činnosti a v Nastavení dimenzí je nejde zapnout.
-     * Řízený převod rámce je zakládá sám ({@see Conversion\FrameworkConversionWorkflow}).
-     * Kolize kódu s vlastním typem změnu rámce zastaví s vysvětlením, aby firma nezůstala
-     * v rámci 504 bez systémových dimenzí.
+     * Rámec 504 vede výkazy po činnostech: firma, která na něj přejde v nastavení, dostane
+     * systémové dimenze (Činnost, Druh činnosti, Předběžné daňové zařazení) od prvního dne
+     * rámce, jinak výkaz zisku a ztráty hlásí chybějící zařazení činnosti. Řízený převod
+     * rámce je zakládá sám ({@see Conversion\FrameworkConversionWorkflow}). Kolize kódu
+     * s vlastním typem změnu rámce zastaví s vysvětlením.
+     *
+     * Výchozí rámec nové firmy ({@see adoptCz504BaselineForNewSupplier()}) je nezakládá:
+     * převody z jiných systémů (Money S3) zapisují historii deníku bez činnosti a činnost
+     * doplní až v závěru převodu; s existující Činností by zápis nákladů a výnosů odmítl
+     * deník. Nová firma je založí tlačítkem ve Firma → Dimenze nebo je založí uzávěrka.
      */
     private function ensureSystemDimensions(int $supplierId, string $date, ?int $userId): void
     {
