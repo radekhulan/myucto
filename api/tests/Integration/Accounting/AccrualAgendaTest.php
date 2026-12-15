@@ -36,6 +36,7 @@ final class AccrualAgendaTest extends TestCase
     private AccrualPostingService $accrualPosting;
     private AccrualReconciliationService $reconciliation;
     private AccountingPeriodRepository $periods;
+    private \Psr\Container\ContainerInterface $container;
 
     private int $supplierId = 0;
     private int $userId = 0;
@@ -48,7 +49,7 @@ final class AccrualAgendaTest extends TestCase
         if (!is_file($rootDir . '/cfg.php')) {
             $this->markTestSkipped('cfg.php neexistuje — test vyžaduje DB connection.');
         }
-        $container = Bootstrap::buildContainer();
+        $container = $this->container = Bootstrap::buildContainer();
         $this->db = $container->get(Connection::class);
         $this->posting = $container->get(PostingService::class);
         $this->items = $container->get(AccrualItemService::class);
@@ -510,6 +511,75 @@ final class AccrualAgendaTest extends TestCase
         self::assertSame(500.00, $this->rowOn($after, '2091-01-31')['amount_planned']);
     }
 
+    /**
+     * Náhled rozpuštění ukáže přesně zápis, který zaúčtování vytvoří: částku sníženou na
+     * zůstatek položky a protiúčet po přesměrování syntetiky na její jedinou analytiku.
+     */
+    public function testRowPreviewMatchesPostedEntryWithCapAndAnalyticRedirect(): void
+    {
+        $item = $this->revenueItem(1_000.00, '2091-01-01', '2091-02-28');
+        $this->singleAnalytic('602', '602.100', 'revenue', 'credit');
+        $this->manualEntry('2091-01-20', '384', '602', 500.00, 'ID-SYN-PRV');
+        $this->reconciliation->assign($this->supplierId, $item['id'], (int) $this->db->pdo()->query("SELECT id FROM journal_entries WHERE supplier_id = {$this->supplierId} AND document_no = 'ID-SYN-PRV'")->fetchColumn(), '384', null, $this->userId);
+        $this->db->pdo()->prepare("UPDATE accrual_schedule SET amount_planned = 900 WHERE accrual_item_id = ? AND due_on = '2091-01-31' AND status = 'planned'")->execute([$item['id']]);
+        $row = $this->rowOn($this->items->get($this->supplierId, $item['id']), '2091-01-31');
+
+        $preview = $this->accrualPosting->previewRow($this->supplierId, $item['id'], $row['id']);
+        self::assertNull($preview['blocker']);
+        self::assertSame(500.00, $preview['amount']);
+        $previewLines = [];
+        foreach ($preview['lines'] as $line) {
+            $previewLines[$line['account_code'] . '|' . $line['side']] = round((float) $line['amount'], 2);
+        }
+        ksort($previewLines);
+
+        $after = $this->accrualPosting->postRow($this->supplierId, $item['id'], $row['id'], $this->meta());
+        $posted = $this->lines((int) $this->rowOn($after, '2091-01-31')['journal_entry_id']);
+        self::assertSame(['384|debit' => 500.00, '602.100|credit' => 500.00], $posted);
+        self::assertSame($posted, $previewLines);
+    }
+
+    /** Náhled řádku položky bez zůstatku v deníku hlásí, že zaúčtování neprojde. */
+    public function testRowPreviewReportsNothingToRelease(): void
+    {
+        $item = $this->revenueItem(1_000.00, '2091-01-01', '2091-02-28');
+        $this->manualEntry('2091-01-20', '384', '602', 1_000.00, 'ID-SYN-ALL');
+        $this->reconciliation->assign($this->supplierId, $item['id'], (int) $this->db->pdo()->query("SELECT id FROM journal_entries WHERE supplier_id = {$this->supplierId} AND document_no = 'ID-SYN-ALL'")->fetchColumn(), '384', null, $this->userId);
+        $this->db->pdo()->prepare("DELETE FROM accrual_schedule WHERE supplier_id = ? AND accrual_item_id = ? AND kind = 'release' AND status = 'planned'")
+            ->execute([$this->supplierId, $item['id']]);
+        $this->db->pdo()->prepare("INSERT INTO accrual_schedule (supplier_id, accrual_item_id, kind, due_on, from_on, to_on, amount_planned, status)
+                                   VALUES (?, ?, 'release', '2091-01-31', '2091-01-01', '2091-01-31', 500, 'planned')")->execute([$this->supplierId, $item['id']]);
+        $row = $this->rowOn($this->items->get($this->supplierId, $item['id']), '2091-01-31');
+
+        $preview = $this->accrualPosting->previewRow($this->supplierId, $item['id'], $row['id']);
+        self::assertSame('nothing_to_release', $preview['blocker']['code'] ?? null);
+        self::assertSame([], $preview['lines']);
+        $this->assertAccrualError('nothing_to_release', fn () => $this->accrualPosting->postRow($this->supplierId, $item['id'], $row['id'], $this->meta()));
+    }
+
+    /** Náhled ukončení ukazuje protiúčet po přesměrování na jedinou analytiku jako zápis. */
+    public function testTerminationPreviewRedirectsSyntheticLikePosting(): void
+    {
+        $item = $this->revenueItem(12_000.00, '2091-01-01', '2091-12-31');
+        $this->singleAnalytic('602', '602.100', 'revenue', 'credit');
+        $preview = $this->accrualPosting->terminationPreview($this->supplierId, $item['id'], '2091-06-30');
+        $codes = array_values(array_unique(array_column($preview['lines'], 'account_code')));
+        sort($codes);
+        self::assertSame(['384', '602.100'], $codes);
+        $after = $this->accrualPosting->terminate($this->supplierId, $item['id'], ['date' => '2091-06-30'], $this->meta());
+        self::assertSame(['384', '602.100'], array_values(array_unique(array_map(static fn (string $k): string => explode('|', $k)[0],
+            array_keys($this->lines((int) $after['termination_entry_id']))))));
+    }
+
+    private function singleAnalytic(string $synthetic, string $code, string $type, string $normalSide): void
+    {
+        $parent = (int) $this->db->pdo()->query('SELECT id FROM chart_of_accounts WHERE supplier_id = ' . $this->supplierId . " AND account_code = '{$synthetic}'")->fetchColumn();
+        $this->container->get(\MyInvoice\Repository\ChartOfAccountsRepository::class)->insert($this->supplierId, [
+            'account_code' => $code, 'name' => 'Syntetická analytika', 'account_type' => $type, 'normal_side' => $normalSide,
+            'tax_deductibility' => 'deductible', 'parent_id' => $parent, 'is_synthetic' => false,
+        ], self::YEAR . '-01-01', $this->userId);
+    }
+
     /** Druh ani účet položky s navázaným zápisem vzniku nejde změnit (vazby by zůstaly na starém účtu). */
     public function testKindChangeWithOriginLink(): void
     {
@@ -574,6 +644,43 @@ final class AccrualAgendaTest extends TestCase
         self::assertSame(round(12_000.00 - $jan['amount_planned'], 2), $after['balance_after_all']);
         $pending = (new AccrualAgendaGuard($this->db))->pendingRowsCount($this->supplierId, '2092-01-01', '2092-12-31');
         self::assertSame(count($this->planned($after)), $pending);
+    }
+
+    /** Náhled plánu v editoru nové položky sloučí řádky uzavřeného roku stejně jako uložení. */
+    public function testPlanPreviewMatchesSavedPlanAcrossClosedYear(): void
+    {
+        $this->db->pdo()->exec("UPDATE accounting_periods SET status = 'closed' WHERE supplier_id = {$this->supplierId} AND fiscal_year = 2091");
+        $input = ['basis_amount' => 12_000.00, 'period_from' => '2091-07-01', 'period_to' => '2092-06-30', 'method' => 'monthly_days'];
+        $preview = $this->items->previewPlan($this->supplierId, $input);
+        $origin = $this->manualEntry('2092-01-05', '311', '384', 12_000.00, 'FV-PRV-1');
+        $item = $this->items->create($this->supplierId, $this->input($input + ['origin_entry_id' => $origin, 'activate' => true]), $this->userId);
+        self::assertSame($this->planShape($this->planned($item)), $this->planShape($preview));
+        self::assertSame(0.0, $this->sumPlannedIn(['schedule' => $preview], '2091'));
+    }
+
+    /** Náhled plánu upravované položky vynechá zaúčtované řádky a rozloží zbývající zůstatek jako uložení. */
+    public function testPlanPreviewOfEditedItemMatchesSavedPlan(): void
+    {
+        $item = $this->revenueItem(12_000.00, '2091-01-01', '2091-12-31');
+        foreach (range(1, 3) as $_) {
+            $item = $this->accrualPosting->postRow($this->supplierId, $item['id'], $this->planned($item)[0]['id'], $this->meta());
+        }
+        $input = ['id' => $item['id'], 'basis_amount' => 12_000.00, 'period_from' => '2091-01-01', 'period_to' => '2092-03-31', 'method' => 'monthly_days'];
+        $preview = $this->items->previewPlan($this->supplierId, $input);
+        self::assertCount(3, array_filter($preview, static fn (array $r): bool => $r['status'] === 'posted'));
+        $after = $this->items->update($this->supplierId, $item['id'], ['period_to' => '2092-03-31', 'row_version' => $item['row_version']], $this->userId);
+        $planned = array_values(array_filter($preview, static fn (array $r): bool => $r['status'] === 'planned'));
+        self::assertSame($this->planShape($this->planned($after)), $this->planShape($planned));
+        self::assertSame($after['balance_after_all'], round(array_sum(array_column($planned, 'amount_planned')), 2));
+    }
+
+    /**
+     * @param list<array<string,mixed>> $rows
+     * @return list<string>
+     */
+    private function planShape(array $rows): array
+    {
+        return array_map(static fn (array $r): string => $r['due_on'] . '|' . $r['from_on'] . '|' . number_format((float) $r['amount_planned'], 2, '.', ''), $rows);
     }
 
     /** N2: aktivní položka s plánem musí mít zápis vzniku, jinak by blokovala uzavření roku. */

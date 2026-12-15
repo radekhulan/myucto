@@ -175,6 +175,8 @@ export interface AccrualPlanPreviewRow {
   to_on: string | null
   days: number | null
   amount_planned: number
+  /** planned = vznikne uložením; posted/linked = už zaúčtovaný či navázaný řádek upravované položky. */
+  status?: AccrualScheduleStatus
 }
 
 export interface AccrualPostingLine {
@@ -192,10 +194,20 @@ export interface AccrualLock {
   future_locked?: boolean
 }
 
+export interface AccrualPreviewBlocker {
+  code: string
+  message: string
+  details?: Record<string, unknown>
+}
+
 export interface AccrualRowPreview {
   row: AccrualScheduleRow
+  /** Částka zápisu po stropu na zůstatek položky (může být nižší než plán řádku). */
+  amount?: number
   entry_date: string
   lines: AccrualPostingLine[]
+  /** Důvod, proč by zaúčtování odmítlo (starší řádek má přednost, chybí zůstatek). */
+  blocker?: AccrualPreviewBlocker | null
   lock: AccrualLock
 }
 
@@ -454,7 +466,7 @@ export const accrualsApi = {
   remove: (id: number) => api.delete(`/accounting/accruals/${id}`).then(r => r.data),
   activate: (id: number) => api.post<AccrualDetail>(`/accounting/accruals/${id}/activate`).then(r => r.data),
   cancel: (id: number) => api.post<AccrualDetail>(`/accounting/accruals/${id}/cancel`).then(r => r.data),
-  planPreview: (payload: { method: AccrualMethod; basis_amount: number; period_from: string; period_to: string; opening_balance?: number | null; opening_as_of?: string | null }) =>
+  planPreview: (payload: { id?: number; origin_amount?: number | null; method: AccrualMethod; basis_amount: number; period_from: string; period_to: string; opening_balance?: number | null; opening_as_of?: string | null }) =>
     api.post<{ rows: AccrualPlanPreviewRow[] }>('/accounting/accruals/plan-preview', payload).then(r => r.data),
   activity: (id: number) => api.get<AccrualActivity[]>(`/accounting/accruals/${id}/activity`).then(r => r.data),
   rowPreview: (id: number, rowId: number) =>

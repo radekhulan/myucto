@@ -103,6 +103,12 @@ období zahájení je otevřené a že otevření nepatří uzávěrce předchoz
 **Otevřít deník** a **Otevřít předvahu** zkontrolujte výsledek. Tlačítkem **Skrýt z menu** můžete položku
 Aktivace a doúčtování z menu odebrat.
 
+Při prvním vstupu do podvojného účetnictví dostane firma stejné výchozí nastavení jako nově zřízená firma
+v podvojném účetnictví: směrnou osnovu, automatické zaúčtování vydaných i přijatých faktur a plnou automatiku
+v Automatice účtování (nejisté a AI návrhy zůstávají na návrhu). Totéž platí pro firmu bez dokladů, kterou
+přepnete na podvojné účetnictví přímo v Nastavení. Opakovaná aktivace už nastavení, které si účetní upravila,
+nepřepíše.
+
 > [!WARNING]
 > Před ostrým během uložte zálohu databáze a odsouhlaste přechodovou rozvahu. Idempotence chrání před
 > duplicitami, nikoli před věcně chybným počátečním zůstatkem.

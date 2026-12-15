@@ -68,7 +68,7 @@ describe('AccrualEditor', () => {
     expect((wrapper.get('[data-test="kind"]').element as HTMLSelectElement).value).toBe('deferred_revenue')
     expect(wrapper.findAllComponents(ChartAccountSelect)[0].props('modelValue')).toBe('384')
     expect(wrapper.find('[data-test="prefill-source"]').exists()).toBe(true)
-    expect(m.planPreview).toHaveBeenCalledWith({ method: 'monthly_days', basis_amount: 1200, period_from: '2099-01-01', period_to: '2099-02-28' })
+    expect(m.planPreview).toHaveBeenCalledWith({ origin_amount: 1200, method: 'monthly_days', basis_amount: 1200, period_from: '2099-01-01', period_to: '2099-02-28' })
     expect(wrapper.findAll('[data-test="plan-row"]')).toHaveLength(2)
     expect(wrapper.get('[data-test="plan-total"]').text()).toBe('1200 Kč')
 
@@ -122,6 +122,26 @@ describe('AccrualEditor', () => {
     expect(m.update.mock.calls[0][0]).toBe(5)
     expect(payload).toMatchObject({ row_version: 4, accrual_account_code: '381' })
     expect(payload).not.toHaveProperty('activate')
+  })
+
+  it('náhled plánu upravované položky pošle její id a ukáže zaúčtované řádky se stavem', async () => {
+    m.route = { params: { id: '5' }, query: {} }
+    m.get.mockResolvedValue({ id: 5, title: 'Syntetické pojištění', kind: 'prepaid_expense', accrual_account_code: '381',
+      counter_account_code: '548', termination_account_code: null, basis_amount: 1200, period_from: '2099-01-01', period_to: '2099-02-28',
+      method: 'monthly_days', partner_id: null, partner_name: null, contract_ref: null, cost_center: null, note: null,
+      source_type: 'manual', source_id: null, status: 'active', row_version: 4, can: { edit: true } })
+    m.planPreview.mockResolvedValue({ rows: [
+      { kind: 'release', due_on: '2099-01-31', from_on: '2099-01-01', to_on: '2099-01-31', days: 31, amount_planned: 600, status: 'posted' },
+      { kind: 'release', due_on: '2099-02-28', from_on: '2099-02-01', to_on: '2099-02-28', days: 28, amount_planned: 600, status: 'planned' },
+    ] })
+    const wrapper = mountEditor()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(450)
+    await flushPromises()
+    expect(m.planPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 5, basis_amount: 1200 }))
+    const status = wrapper.findAll('[data-test="plan-row-status"]')
+    expect(status).toHaveLength(1)
+    expect(status[0].text()).toBe('accruals.row_status.posted')
   })
 
   it('chyba načtení upravované položky neukáže prázdný formulář', async () => {

@@ -230,6 +230,14 @@ final class CancelInvoiceAction
         $requireUnbooked = RequestAuthorization::isClientType($request);
 
         $supplierId = (int) $invoice['supplier_id'];
+        if ($this->creditNoteOffsets->revertBlockedByPeriod($supplierId, 'invoice', (int) $invoice['id'])) {
+            return Json::error(
+                $response,
+                'credit_note_offset_period_closed',
+                'Zápočet leží v uzavřeném nebo zamčeném účetním období, jeho zrušení by změnilo saldokonto uzavřeného období.',
+                409,
+            );
+        }
         $stockEnabled = $this->stockIssue->isStockEnabled($supplierId);
         $ownTx = !$pdo->inTransaction();
         if ($stockEnabled && $ownTx) {

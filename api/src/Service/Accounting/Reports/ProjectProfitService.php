@@ -337,7 +337,7 @@ final class ProjectProfitService
 
         [$dateWhere, $dateParams] = self::dateClause('COALESCE(pi.tax_date, pi.issue_date)', $from, $to);
         $stmt = $pdo->prepare(
-            'SELECT pi.id, pi.vendor_invoice_number AS number, COALESCE(pi.tax_date, pi.issue_date) AS doc_date,
+            'SELECT pi.id, COALESCE(NULLIF(pi.varsymbol, \'\'), pi.vendor_invoice_number) AS number, COALESCE(pi.tax_date, pi.issue_date) AS doc_date,
                     pi.total_without_vat, pi.total_with_vat, pi.exchange_rate, pi.status, pi.booked_at,
                     cur.code AS currency, c.company_name AS partner_name
                FROM purchase_invoices pi

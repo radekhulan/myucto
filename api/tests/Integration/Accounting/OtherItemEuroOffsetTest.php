@@ -132,6 +132,24 @@ final class OtherItemEuroOffsetTest extends TestCase
         self::assertSame([['60.00', '120.00'], ['60.00', '30.00']], $this->proof($id));
     }
 
+    /** Náhled zápočtu ukazuje účet kurzového rozdílu po přesměrování na jedinou analytiku jako zápis. */
+    public function testPreviewShowsFxAccountRedirectedLikePosting(): void
+    {
+        $parent = $this->accountId('663');
+        $this->pdo->prepare("INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, tax_deductibility, parent_id, is_synthetic, is_active)
+                             SELECT supplier_id, '663.100', 'Syntetické kurzové zisky', account_type, normal_side, 'deductible', id, 0, 1 FROM chart_of_accounts WHERE id = ?")
+            ->execute([$parent]);
+        $id = $this->payable('325');
+        $preview = $this->offsets->preview($this->supplier, $id, ['date' => '2098-09-15', 'amount' => 40, 'account_id' => $this->accountId('395')]);
+        self::assertSame('663.100', $preview['fx_account']);
+        self::assertContains('663.100', array_column($preview['lines'], 'account_code'));
+        $first = $this->offsets->offset($this->supplier, $id, [
+            'account_id' => $this->accountId('395'), 'date' => '2098-09-15', 'amount' => 40,
+        ], ['user_id' => null]);
+        self::assertContains('325:debit:40.00:EUR:0.00', $this->lines($first['entry_id']));
+        self::assertContains('663.100:credit:40.00::', $this->lines($first['entry_id']));
+    }
+
     public function testReceivableOffsetInSingleEntryFormKeepsItemLineWhole(): void
     {
         $this->pdo->prepare("INSERT INTO accounting_entry_form_history (supplier_id, valid_from, entry_form) VALUES (?, '2098-01-01', 'single')")

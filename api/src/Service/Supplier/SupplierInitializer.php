@@ -308,6 +308,41 @@ final class SupplierInitializer
     }
 
     /**
+     * Vstup firmy do podvojného účetnictví: jediná sada výchozích kroků pro všechny cesty,
+     * kterými firma z daňové evidence přechází (zřízení firmy {@see finalizeProfile()},
+     * přepnutí režimu v Nastavení u firmy bez dokladů, dokončení aktivačního průvodce
+     * {@see \MyInvoice\Service\Accounting\Activation\BackfillService}). Všechny tak skončí
+     * ve stejném stavu: směrná osnova, výchozí automatika účetní jednotky (automatické
+     * účtování faktur, preset `full`, {@see AutoPostingPolicyService::applyAccountingUnitDefaults()})
+     * a výchozí forma zápisu instalace.
+     *
+     * Volá se jen při skutečném přechodu (firma předtím v podvojném nebyla): rozhodnutí
+     * patří volajícímu, který zná stav před svým UPDATE. Opakované volání by přepsalo
+     * automatiku, kterou si účetní mezitím nastavila. `$activating` = průvodce aktivací,
+     * který režim přepíná až po doúčtování historie.
+     */
+    public function enterDoubleEntry(int $supplierId, ?int $userId = null, bool $activating = false): void
+    {
+        $this->coaSeeder->seedForSupplier($supplierId);
+        $this->autoPosting->applyAccountingUnitDefaults($supplierId, $userId);
+        $this->applyEntryFormDefault($supplierId, $userId, $activating);
+    }
+
+    /**
+     * Výchozí forma účetního zápisu instalace pro firmu, která právě vstoupila do
+     * podvojného účetnictví. Best-effort jako zbytek dorovnání: chyba se zaloguje
+     * a firma zůstane ve složené formě.
+     */
+    public function applyEntryFormDefault(int $supplierId, ?int $userId = null, bool $activating = false): void
+    {
+        try {
+            $this->entryFormDefault->apply($supplierId, $userId, $activating);
+        } catch (\Throwable $e) {
+            $this->log->warning('supplier-init: výchozí formu zápisu se nepodařilo nastavit', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
      * Dorovná profil firmy podle hotového obrazu (po obohacení z registrů).
      *
      * ⚠️ Musí běžet AŽ ZA obohacením: právní formu, plátcovství i účet doplní teprve
@@ -323,20 +358,6 @@ final class SupplierInitializer
      *   - `vat_period` plátce zjištěného až z registru,
      *   - registr vlastních účtů pro účet doplněný z registru plátců.
      */
-    /**
-     * Výchozí forma účetního zápisu instalace pro firmu, která právě vstoupila do
-     * podvojného účetnictví (přepnutí režimu v nastavení). Best-effort jako zbytek
-     * dorovnání: chyba se zaloguje a firma zůstane ve složené formě.
-     */
-    public function applyEntryFormDefault(int $supplierId, ?int $userId = null): void
-    {
-        try {
-            $this->entryFormDefault->apply($supplierId, $userId);
-        } catch (\Throwable $e) {
-            $this->log->warning('supplier-init: výchozí formu zápisu se nepodařilo nastavit', ['error' => $e->getMessage()]);
-        }
-    }
-
     public function finalizeProfile(int $supplierId, ?int $userId = null): void
     {
         try {
@@ -360,10 +381,9 @@ final class SupplierInitializer
             );
 
             if ((string) $row['accounting_mode'] === 'double_entry') {
-                $this->autoPosting->applyAccountingUnitDefaults($supplierId, $userId);
-                // Výchozí forma zápisu instalace (jednoduchý zápis od začátku), dřív než
+                // Výchozí forma zápisu instalace (jednoduchý zápis od začátku) jde dřív, než
                 // převod z cizího programu začne účtovat. Výchozí složená forma nic nezapíše.
-                $this->entryFormDefault->apply($supplierId, $userId);
+                $this->enterDoubleEntry($supplierId, $userId);
             }
 
             if ((int) $row['is_vat_payer'] === 1 && ($row['vat_period'] ?? null) === null) {

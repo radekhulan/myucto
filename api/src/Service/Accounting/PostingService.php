@@ -5220,6 +5220,24 @@ final class PostingService
     }
 
     /**
+     * Řádky NÁHLEDU zápisu s kódy účtů po přesměrování syntetiky na její jedinou analytiku
+     * k datu zápisu ({@see redirectedAccountCode()}). Sdílený vstup pro všechny veřejné
+     * náhledy, které vracejí `lines[].account_code`; hlídá to `PreviewLinesRedirectGuardTest`.
+     *
+     * @param list<array<string,mixed>> $lines
+     * @return list<array<string,mixed>>
+     */
+    public function previewLines(int $supplierId, array $lines, ?string $date): array
+    {
+        return array_map(function (array $line) use ($supplierId, $date): array {
+            if (isset($line['account_code']) && is_string($line['account_code']) && $line['account_code'] !== '') {
+                $line['account_code'] = $this->redirectedAccountCode($supplierId, $line['account_code'], $date);
+            }
+            return $line;
+        }, array_values($lines));
+    }
+
+    /**
      * Syntetiky z náhledu zápisu, pod kterými má osnova víc běžných analytik — pro
      * VAROVÁNÍ v náhledu. Syntetiku s jedinou analytikou zápis přesměruje sám
      * ({@see singleAnalyticMap()}), u více analytik ale zůstane na syntetice a účetní

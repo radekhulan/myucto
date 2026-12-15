@@ -157,10 +157,12 @@ final class OtherItemOffsetService
             'counter_value'     => $plan['value_cents'] / 100.0,
             'fx_difference'     => ($plan['value_cents'] - $plan['carrying_cents']) / 100.0,
             'fx_kind'           => $plan['fx_kind'],
-            'fx_account'        => $plan['fx_account'],
+            'fx_account'        => $plan['fx_account'] === null || $plan['fx_account'] === '' ? $plan['fx_account']
+                : $this->posting->redirectedAccountCode($supplierId, (string) $plan['fx_account'], $date),
             'counter_foreign'   => $plan['counter_foreign'],
-            'lines'             => $counter === null ? [] : array_map(static fn (array $line): array =>
-                array_intersect_key($line, array_flip(['account_code', 'side', 'amount', 'pair_no'])), $plan['lines']),
+            // Náhled ukazuje účty, jak je zápis uloží (syntetika s jedinou analytikou k datu zápočtu).
+            'lines'             => $counter === null ? [] : $this->posting->previewLines($supplierId, array_map(static fn (array $line): array =>
+                array_intersect_key($line, array_flip(['account_code', 'side', 'amount', 'pair_no'])), $plan['lines']), $date),
         ];
     }
 

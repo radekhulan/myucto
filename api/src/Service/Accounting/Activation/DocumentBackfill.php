@@ -93,7 +93,7 @@ final class DocumentBackfill
         $invoices = $invStmt->fetchAll(PDO::FETCH_ASSOC);
 
         $piStmt = $pdo->prepare(
-            "SELECT pi.id, pi.vendor_invoice_number AS doc_no, pi.issue_date, pi.tax_date,
+            "SELECT pi.id, COALESCE(NULLIF(pi.varsymbol, ''), pi.vendor_invoice_number) AS doc_no, pi.issue_date, pi.tax_date,
                     COALESCE(pi.tax_date, pi.issue_date) AS entry_date
                FROM purchase_invoices pi
               WHERE pi.supplier_id = :sid{$dateWhere}

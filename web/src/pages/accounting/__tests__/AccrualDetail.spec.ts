@@ -168,6 +168,28 @@ describe('AccrualDetail', () => {
     expect(wrapper.get('[data-test="row-post-confirm"]').attributes('disabled')).toBeDefined()
   })
 
+  it('náhled zaúčtování ukáže částku sníženou na zůstatek a blokaci zaúčtování', async () => {
+    m.rowPreview.mockResolvedValue({ row: row(11, '2099-06-01', 'planned', { amount_planned: 900 }), amount: 500, entry_date: '2099-06-01',
+      lines: [{ account_code: '548.100', side: 'debit', amount: 500 }, { account_code: '381', side: 'credit', amount: 500 }],
+      blocker: null,
+      lock: { postable: true, closed: false, closing: false, date_locked: false, period_status: 'open' } })
+    const wrapper = mountDetail()
+    await flushPromises()
+    action(wrapper, 'post_release').run!()
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-preview-capped"]').text()).toContain('accruals.detail.post_capped')
+    expect(wrapper.get('[data-test="row-preview"]').text()).toContain('548.100')
+    expect(wrapper.get('[data-test="row-post-confirm"]').attributes('disabled')).toBeUndefined()
+
+    m.rowPreview.mockResolvedValue({ row: row(11, '2099-06-01'), amount: 100, entry_date: '2099-06-01', lines: [],
+      blocker: { code: 'nothing_to_release', message: 'Položka nemá v deníku zůstatek k rozpuštění.' },
+      lock: { postable: true, closed: false, closing: false, date_locked: false, period_status: 'open' } })
+    action(wrapper, 'post_release').run!()
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-preview-blocker"]').text()).toContain('zůstatek k rozpuštění')
+    expect(wrapper.get('[data-test="row-post-confirm"]').attributes('disabled')).toBeDefined()
+  })
+
   it('ukončení: protiúčet předvyplní, budoucí převzaté řádky vyžadují storno i potvrzení', async () => {
     m.terminationPreview.mockResolvedValue({
       item_id: 5, date: '2099-06-15', covered_through: '2099-05-31', balance: 700, release_amount: 50, remainder_amount: 650, total: 700,

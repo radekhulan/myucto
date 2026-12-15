@@ -24,7 +24,7 @@ final class BackfillService
         private readonly AccountingModeRepository $accountingModes,
         private readonly \MyInvoice\Service\Accounting\InvoiceSettlementService $settlements,
         private readonly ActivityLogger $logger,
-        private readonly \MyInvoice\Service\Accounting\AutoPostingPolicyService $autoPosting,
+        private readonly \MyInvoice\Service\Supplier\SupplierInitializer $supplierInitializer,
         private readonly \MyInvoice\Service\Accounting\EntryForm\EntryFormInstallationDefault $entryFormDefault,
     ) {}
 
@@ -370,7 +370,7 @@ final class BackfillService
         // Byla jednotka v podvojném účetnictví UŽ PŘED tímhle během? Odpověď musí
         // padnout před UPDATE níž — potom už je nerozeznatelný první průchod
         // průvodcem od opakovaného po neúspěchu, a výchozí nastavení by přepsalo,
-        // co si účetní mezitím nastavila ({@see AutoPostingPolicyService::applyAccountingUnitDefaults()}).
+        // co si účetní mezitím nastavila ({@see \MyInvoice\Service\Supplier\SupplierInitializer::enterDoubleEntry()}).
         $wasDoubleEntry = $pdo->prepare(
             "SELECT 1 FROM supplier WHERE id = ? AND accounting_mode = 'double_entry'"
         );
@@ -392,7 +392,8 @@ final class BackfillService
                   WHERE id = ?"
             )->execute([$supplierId]);
             if ($isFirstActivation) {
-                $this->autoPosting->applyAccountingUnitDefaults($supplierId, $userId);
+                // Stejný vstup do podvojného účetnictví jako zřízení firmy a přepnutí v Nastavení.
+                $this->supplierInitializer->enterDoubleEntry($supplierId, $userId, activating: true);
             }
             $this->accountingModes->record($supplierId, $startsOn, 'double_entry');
             $this->logger->log(

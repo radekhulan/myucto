@@ -139,6 +139,8 @@ async function loadPlan() {
   planLoading.value = true
   try {
     const result = await accrualsApi.planPreview({
+      ...(isEdit.value ? { id: editId.value } : {}),
+      ...(!isEdit.value && source.origin_entry_id && source.origin_amount ? { origin_amount: source.origin_amount } : {}),
       method: form.method, basis_amount: Number(form.basis_amount), period_from: form.period_from, period_to: form.period_to,
     })
     if (request !== planRequest) return
@@ -411,8 +413,11 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody class="divide-y divide-neutral-100">
-                <tr v-for="(row, index) in planRows" :key="index" data-test="plan-row">
-                  <td class="whitespace-nowrap px-3 py-1.5">{{ formatDate(row.due_on) }}</td>
+                <tr v-for="(row, index) in planRows" :key="index" data-test="plan-row" :class="{ 'text-neutral-500': row.status && row.status !== 'planned' }">
+                  <td class="whitespace-nowrap px-3 py-1.5">
+                    {{ formatDate(row.due_on) }}
+                    <span v-if="row.status && row.status !== 'planned'" class="ml-1 text-xs" data-test="plan-row-status">{{ t(`accruals.row_status.${row.status}`) }}</span>
+                  </td>
                   <td class="whitespace-nowrap px-3 py-1.5 text-xs text-neutral-600">
                     <template v-if="row.from_on && row.to_on">{{ formatDate(row.from_on) }} – {{ formatDate(row.to_on) }}</template>
                     <span v-if="row.days" class="ml-1 text-neutral-400">({{ t('accruals.detail.days', row.days) }})</span>

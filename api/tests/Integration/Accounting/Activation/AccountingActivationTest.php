@@ -13,6 +13,7 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingBackfillJobRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Activation\BackfillService;
+use MyInvoice\Tests\Support\DoubleEntryEntranceState;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceService;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
@@ -39,6 +40,7 @@ final class AccountingActivationTest extends TestCase
     private int $supplierId = 0;
     private int $userId = 0;
     private bool $inTx = false;
+    private \MyInvoice\Service\Supplier\SupplierInitializer $initializer;
 
     protected function setUp(): void
     {
@@ -54,6 +56,7 @@ final class AccountingActivationTest extends TestCase
             $this->jobs = $container->get(AccountingBackfillJobRepository::class);
             $this->opening = $container->get(OpeningBalanceService::class);
             $this->backfill = $container->get(BackfillService::class);
+            $this->initializer = $container->get(\MyInvoice\Service\Supplier\SupplierInitializer::class);
             $this->posting = $container->get(PostingService::class);
             $seeder = $container->get(ChartOfAccountsSeeder::class);
             $periods = $container->get(AccountingPeriodRepository::class);
@@ -168,6 +171,13 @@ final class AccountingActivationTest extends TestCase
         self::assertSame(1, $this->supplierFlag('auto_post_invoices'), 'Vydané faktury se mají účtovat samy.');
         self::assertSame(1, $this->supplierFlag('auto_post_purchases'), 'Přijaté faktury se mají účtovat samy.');
         self::assertSame('full', $this->automationLevel());
+        // Stejný stav jako ostatní cesty vstupu do podvojného účetnictví (SupplierInitializer::enterDoubleEntry()).
+        $pdo = $this->db->pdo();
+        $reference = $this->referenceSupplierInDoubleEntry();
+        self::assertSame(
+            array_diff_key(DoubleEntryEntranceState::of($pdo, $reference), ['entry_forms' => true]),
+            array_diff_key(DoubleEntryEntranceState::of($pdo, $this->supplierId), ['entry_forms' => true]),
+        );
 
         // Účetní si automatiku ztlumí.
         $this->db->pdo()->prepare('UPDATE supplier SET auto_post_purchases = 0 WHERE id = ?')
@@ -1147,4 +1157,19 @@ final class AccountingActivationTest extends TestCase
             'SELECT COUNT(*) FROM accounting_backfill_jobs WHERE supplier_id = ' . $this->supplierId
         )->fetchColumn();
     }
+
+    /** Syntetická firma převedená do podvojného účetnictví sdíleným vstupem (vzor stavu pro porovnání cest). */
+    private function referenceSupplierInDoubleEntry(): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO supplier (company_name, street, city, zip, country_id, email, default_currency_id, default_vat_rate_id, accounting_mode, taxpayer_type)
+             SELECT 'Vzor vstupu do podvojného', 'Testovací 1', 'Praha', '11000', country_id, 'vzor-vstupu@example.com', default_currency_id, default_vat_rate_id, 'double_entry', 'fo'
+               FROM supplier WHERE id = ?"
+        )->execute([$this->supplierId]);
+        $id = (int) $pdo->lastInsertId();
+        $this->initializer->enterDoubleEntry($id, $this->userId);
+        return $id;
+    }
+
 }

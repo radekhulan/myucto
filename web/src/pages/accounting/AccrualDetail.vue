@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
 import {
   accrualsApi, accrualErrorCode,
-  type AccrualActivity, type AccrualDetail, type AccrualLink, type AccrualRowPreview, type AccrualScheduleRow,
+  type AccrualActivity, type AccrualDetail, type AccrualLink, type AccrualPreviewBlocker, type AccrualRowPreview, type AccrualScheduleRow,
   type AccrualTerminationPreview,
 } from '@/api/accruals'
 import { useAuthStore } from '@/stores/auth'
@@ -64,6 +64,12 @@ function errorText(error: any): string {
     if (localized !== key) return localized
   }
   return error?.response?.data?.error?.message || t('common.error')
+}
+
+function blockerText(blocker: AccrualPreviewBlocker): string {
+  const key = `accruals.error.${blocker.code}`
+  const localized = t(key)
+  return localized !== key ? localized : blocker.message
 }
 
 const listNav = useListNavigation({
@@ -183,7 +189,7 @@ async function openRowPost(row: AccrualScheduleRow) {
 }
 async function confirmRowPost() {
   const preview = rowPreview.value
-  if (!preview || !preview.lock.postable) return
+  if (!preview || !preview.lock.postable || preview.blocker) return
   const ok = await mutate(() => accrualsApi.postRow(id.value, preview.row.id), t('accruals.detail.posted'))
   if (ok) rowPreviewOpen.value = false
 }
@@ -535,8 +541,15 @@ onMounted(load)
       <div class="space-y-3 text-sm" data-test="row-preview">
         <p v-if="rowPreviewLoading" class="text-neutral-500">{{ t('common.loading') }}</p>
         <template v-else-if="rowPreview">
-          <p class="text-neutral-600">{{ t('accruals.detail.post_intro', { date: formatDate(rowPreview.entry_date), amount: formatMoney(rowPreview.row.amount_planned) }) }}</p>
-          <table class="w-full text-sm">
+          <p class="text-neutral-600">{{ t('accruals.detail.post_intro', { date: formatDate(rowPreview.entry_date), amount: formatMoney(rowPreview.amount ?? rowPreview.row.amount_planned) }) }}</p>
+          <p v-if="rowPreview.amount != null && Math.round(rowPreview.amount * 100) !== Math.round(rowPreview.row.amount_planned * 100)" role="status"
+            class="rounded-md border border-info-500/40 bg-info-50 p-3 text-info-700" data-test="row-preview-capped">
+            {{ t('accruals.detail.post_capped', { planned: formatMoney(rowPreview.row.amount_planned), amount: formatMoney(rowPreview.amount) }) }}
+          </p>
+          <p v-if="rowPreview.blocker" role="alert" class="rounded-md border border-danger-500/40 bg-danger-50 p-3 text-danger-700" data-test="row-preview-blocker">
+            {{ blockerText(rowPreview.blocker) }}
+          </p>
+          <table v-if="rowPreview.lines.length" class="w-full text-sm">
             <thead class="text-xs text-neutral-500">
               <tr>
                 <th class="px-2 py-1 text-left font-medium">{{ t('accruals.account') }}</th>
@@ -564,7 +577,7 @@ onMounted(load)
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button type="button" data-test="row-post-confirm" :disabled="busy || !rowPreview || !rowPreview.lock.postable"
+          <button type="button" data-test="row-post-confirm" :disabled="busy || !rowPreview || !rowPreview.lock.postable || !!rowPreview.blocker"
             :class="[btnFilled('primary'), 'whitespace-nowrap']" @click="confirmRowPost">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('accruals.detail.post_row') }}

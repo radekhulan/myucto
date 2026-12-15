@@ -224,6 +224,32 @@ final class BankAnalyticResolverTest extends BankPostingTestCase
         self::assertFalse($unknown['resolved'], 'A náhled to musí přiznat, ať nevypadá jako výsledek.');
     }
 
+    /**
+     * Přesměrování protiúčtu platí podle osnovy ke dni pohybu, ne k dnešku: analytika
+     * založená až od pozdějšího dne starší pohyb nepřesměruje (zaúčtování k `posted_at`
+     * ji také nepoužije).
+     */
+    public function testPreviewRedirectsByChartAtTransactionDate(): void
+    {
+        $preview = $this->container->get(BankPostingPreview::class);
+        $today = date('Y-m-d');
+        $parent = $this->accounts->findByCode($this->supplierId, '261');
+        self::assertNotNull($parent);
+        $id = $this->accounts->insert($this->supplierId, [
+            'account_code' => '261.100', 'name' => 'Peníze na cestě', 'account_type' => (string) $parent['account_type'],
+            'normal_side' => (string) ($parent['normal_side'] ?? 'debit'), 'is_synthetic' => false, 'parent_id' => (int) $parent['id'], 'is_active' => false,
+        ], null, $this->userId);
+        $definitions = new \MyInvoice\Repository\AccountDefinitionRepository($this->db);
+        $definitions->change($this->supplierId, $id, $today, ['is_active' => 1], $definitions->stateHash($this->supplierId, $id, true), $this->userId, 'account_configuration');
+        $before = (new \DateTimeImmutable($today))->modify('-1 year')->format('Y-m-d');
+
+        self::assertSame('261', $preview->code($this->supplierId, ['posted_at' => $before . ' 00:00:00'], '261')['code'],
+            'Pohyb před založením analytiky zůstane na syntetice jako jeho zápis.');
+        self::assertSame('261.100', $preview->code($this->supplierId, ['posted_at' => $today], '261')['code']);
+        self::assertSame('261.100', $this->posting->redirectedAccountCode($this->supplierId, '261', $today));
+        self::assertSame('261', $this->posting->redirectedAccountCode($this->supplierId, '261', $before));
+    }
+
     /** Založí syntetice právě jednu tečkovanou analytiku (spouštěč přesměru z migrace 1326). */
     private function seedSingleAnalytic(string $synthetic, string $analytic, string $name): void
     {

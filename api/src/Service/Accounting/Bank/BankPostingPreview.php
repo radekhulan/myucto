@@ -57,12 +57,24 @@ final class BankPostingPreview
     public function code(int $supplierId, array $tx, string $code): array
     {
         if ($code !== BankAnalyticAssigner::BANK_SYNTHETIC) {
-            return ['code' => $this->posting->redirectedAccountCode($supplierId, $code), 'resolved' => true];
+            return ['code' => $this->posting->redirectedAccountCode($supplierId, $code, self::entryDate($tx)), 'resolved' => true];
         }
         $analytic = $this->bankAnalytics->existingAnalyticCodeFor($supplierId, $tx);
 
         return $analytic === null
             ? ['code' => $code, 'resolved' => false]
             : ['code' => $analytic, 'resolved' => true];
+    }
+
+    /**
+     * Datum zápisu pohybu (zaúčtování bere `posted_at`): přesměrování syntetiky platí podle
+     * osnovy k tomu dni, ne podle dnešní. Bez data dnešní osnova.
+     *
+     * @param array<string,mixed> $tx
+     */
+    private static function entryDate(array $tx): ?string
+    {
+        $date = substr((string) ($tx['posted_at'] ?? $tx['tx_date'] ?? ''), 0, 10);
+        return \MyInvoice\Http\IsoDate::isValid($date) ? $date : null;
     }
 }

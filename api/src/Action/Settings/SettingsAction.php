@@ -1476,10 +1476,13 @@ final class SettingsAction
             // počet se zaloguje do audit logu, FE si stav před přepnutím ověří přes
             // GET /api/settings/mode-switch-preview a nabídne uživateli instrukci k backfillu.
             if (array_key_exists('accounting_mode', $body) && $body['accounting_mode'] === 'double_entry') {
-                $this->coaSeeder->seedForSupplier($id);
                 if (($current['accounting_mode'] ?? null) !== 'double_entry') {
+                    // Stejný vstup do podvojného účetnictví jako zřízení firmy a aktivační
+                    // průvodce: osnova, výchozí automatika účetní jednotky a forma zápisu.
                     $actor = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
-                    $this->supplierInitializer->applyEntryFormDefault($id, (int) ($actor['id'] ?? 0));
+                    $this->supplierInitializer->enterDoubleEntry($id, (int) ($actor['id'] ?? 0) ?: null);
+                } else {
+                    $this->coaSeeder->seedForSupplier($id);
                 }
                 $pending = $this->pendingAccountingBackfillCounts($id);
                 if ($pending['total'] > 0) {

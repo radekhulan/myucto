@@ -718,7 +718,9 @@ Pravidla platí pro zaúčtování vystavených a přijatých faktur, pokladníc
 bankovních pohybů a ručních zápisů. Automatické zápisy (uzávěrka, otevření účtů,
 odpisy, mzdy, přeúčtování DPH, kurzové rozdíly) pravidla neblokují. Výchozí hodnotu
 pravidla dostanou navíc poplatky a dobropisy poplatků GoPay, uzavření platby kartou
-bez dokladu a nezdaněná část cestovní náhrady vypořádané pokladnou. Tyto zápisy
+bez dokladu, nezdaněná část cestovní náhrady vypořádané pokladnou, mzdový předpis
+a zákonné pojištění odpovědnosti zaměstnavatele. U mezd má přednost dimenze z mzdové
+karty a z ní odvozená činnost, pravidlo doplní jen typ, který řádek nemá. Tyto zápisy
 před pravidly přebírají i dimenze svého kontextu: GoPay výchozí dimenze bankovního
 účtu, na který chodí výplaty (jen náklady a výnosy), uzavření platby kartou dimenze
 pohybu a výchozí dimenze účtu výpisu, cestovní náhrada mzdové dimenze pracovního

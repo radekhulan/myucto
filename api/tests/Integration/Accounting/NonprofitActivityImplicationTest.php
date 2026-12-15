@@ -10,6 +10,7 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\Statement504DataRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionImplicationService;
+use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingException;
@@ -35,6 +36,7 @@ final class NonprofitActivityImplicationTest extends TestCase
     private PostingService $posting;
     private DimensionService $dimensions;
     private DimensionImplicationService $implications;
+    private DimensionRuleService $rules;
     private int $supplier;
     private int $actor;
     private int $centerType;
@@ -50,6 +52,7 @@ final class NonprofitActivityImplicationTest extends TestCase
         $this->posting = $container->get(PostingService::class);
         $this->dimensions = $container->get(DimensionService::class);
         $this->implications = $container->get(DimensionImplicationService::class);
+        $this->rules = $container->get(DimensionRuleService::class);
         $this->pdo->beginTransaction();
         $seed = (int) $this->pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn();
         $this->actor = (int) $this->pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
@@ -118,6 +121,49 @@ final class NonprofitActivityImplicationTest extends TestCase
         $rows = (new Statement504DataRepository($this->db, new \MyInvoice\Repository\LedgerReportRepository($this->db)))
             ->profitLines($this->supplier, '2025-01-01', '2025-12-31');
         self::assertNotEmpty($rows, 'Výkaz 504 spočítá bez chyby chybějící Činnosti.');
+    }
+
+    /** Mzdy: hodnota z karty > implikace > výchozí hodnota pravidla podle účtu. */
+    public function testPayrollTakesRuleDefaultOnlyWhereCardAndImplicationGiveNothing(): void
+    {
+        $catalog = $this->dimensions->ensureSystemDimensions($this->supplier, $this->actor);
+        $activityType = $catalog['activity']['id'];
+        $main = $catalog['activity']['values']['main'];
+        $economic = $catalog['activity']['values']['economic'];
+        $this->centers();
+        $this->implications->set($this->supplier, $this->hc, $main, $this->actor);
+        $this->rules->create($this->supplier, [
+            'dimension_type_id' => $activityType,
+            'account_mask' => '52',
+            'enforcement' => 'none',
+            'default_value_id' => $economic,
+        ]);
+
+        $revision = $this->payrollContext(5);
+        $entry = $this->posting->postDocument($this->supplier, 'payroll', $revision, [
+            ['account_code' => '521', 'side' => 'debit', 'amount' => 30000.0, 'dimensions' => [$this->centerType => $this->hc]],
+            ['account_code' => '524', 'side' => 'debit', 'amount' => 10140.0],
+            ['account_code' => '501', 'side' => 'debit', 'amount' => 500.0, 'dimensions' => [$activityType => $main]],
+            ['account_code' => '331', 'side' => 'credit', 'amount' => 40640.0],
+        ], [
+            'entry_date' => '2025-05-28',
+            'document_no' => 'MZ-202505-R1',
+            'description' => 'Syntetický mzdový předpis',
+            'posted' => true,
+            'posted_by' => $this->actor,
+            'user_id' => $this->actor,
+        ]);
+
+        self::assertSame($main, $this->activityOf($entry, '521')['value'], 'Implikace ze střediska má přednost před pravidlem.');
+        self::assertSame($economic, $this->activityOf($entry, '524')['value'], 'Řádek bez dimenze dostane výchozí hodnotu pravidla.');
+        self::assertSame($main, $this->activityOf($entry, '501')['value'], 'Hodnota z mezd má přednost.');
+        self::assertNull($this->activityOf($entry, '331')['value']);
+
+        $insurance = $this->posting->postDocument($this->supplier, 'payroll_accident_insurance', 990001, [
+            ['account_code' => '524', 'side' => 'debit', 'amount' => 420.0],
+            ['account_code' => '336', 'side' => 'credit', 'amount' => 420.0],
+        ], ['entry_date' => '2025-06-30', 'posted' => true, 'posted_by' => $this->actor, 'user_id' => $this->actor]);
+        self::assertSame($economic, $this->activityOf($insurance, '524')['value'], 'Zákonné pojištění dostane výchozí hodnotu pravidla.');
     }
 
     public function testConflictingOrIncompleteImplicationsAreNotApplied(): void
