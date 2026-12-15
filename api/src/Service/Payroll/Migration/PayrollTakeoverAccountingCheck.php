@@ -43,7 +43,9 @@ use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
  * pojistného a daně) koncem měsíce, za který se mzda zúčtovala; úhrady jdou
  * v dalším měsíci a na porovnávané strany nepadají. Zápis s pojistným za leden
  * zaúčtovaný až v únoru se proto ukáže jako rozdíl v obou měsících; součet za
- * rok ho vyrovná. Bez konceptů, počátečních stavů, uzávěrky a storno dvojic.
+ * rok ho vyrovná. Bez konceptů, počátečních stavů, uzávěrky, storno dvojic
+ * a peněžních pohybů (banka, pokladna, úhrady mezd), viz
+ * {@see PayrollTakeoverAccountingRepository::journalTurnovers()}.
  *
  * Proč ne {@see \MyInvoice\Service\Migration\MoneyS3\MoneyS3PayrollTotals}: ty
  * počítá převod z deníku Money S3 při převodu (před zápisem do MyÚčta) a podle

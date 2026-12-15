@@ -222,7 +222,9 @@ a první měsíční hlášení z MyÚčta navazuje na převzaté identifikátor
 
    Účty jsou podle předkontací mezd firmy a berou se včetně analytik.
    Započítají se zaúčtované zápisy s datem v měsíci mzdy, bez storno
-   dvojic, počátečních stavů a uzávěrky. U závazků se bere jen strana Dal,
+   dvojic, počátečních stavů a uzávěrky. Nepočítají se ani pohyby z banky,
+   pokladny a úhrad mezd, takže vratka přeplatku od finančního úřadu nebo
+   pojišťovny rozdíl nedělá. U závazků se bere jen strana Dal,
    protože na Má dáti jsou úhrady a daňový bonus. Rozdíl do 1 Kč je
    zaokrouhlení. Řádek **Převzaté měsíce celkem** vyrovná předpis
    zaúčtovaný v sousedním měsíci.

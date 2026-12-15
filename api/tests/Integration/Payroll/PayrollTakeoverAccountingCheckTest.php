@@ -12,7 +12,8 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Kontrola převzatých mezd proti účetnictví po měsících: leden sedí (i přes
- * úhrady, daňový bonus, storno dvojici, počáteční stav a haléřové zaokrouhlení),
+ * úhrady, vratky přeplatků z banky a pokladny, daňový bonus, storno dvojici,
+ * počáteční stav a haléřové zaokrouhlení),
  * únor má v nákladech mezd náhradu mzdy navíc a březen není zaúčtovaný vůbec.
  */
 #[Group('integration')]
@@ -94,6 +95,10 @@ final class PayrollTakeoverAccountingCheckTest extends TestCase
         // Úhrada pojistného a daňový bonus: MD závazkových účtů předpis nemění.
         $this->entry('2026-01-20', 'bank', [['336.100', 'debit', '9000.00'], ['221', 'credit', '9000.00']]);
         $this->entry('2026-01-31', 'manual', [['342', 'debit', '500.00'], ['331', 'credit', '500.00']]);
+        // Vratka přeplatku od finančního úřadu a od pojišťovny: peněžní pohyb na
+        // straně Dal závazku, žádný předpis mezd.
+        $this->entry('2026-01-25', 'bank', [['221', 'debit', '3000.00'], ['342', 'credit', '3000.00']]);
+        $this->entry('2026-01-26', 'cash', [['221', 'debit', '250.00'], ['336.100', 'credit', '250.00']]);
         // Stornovaný zápis a jeho storno (až v únoru) se nepočítají ani v jednom měsíci.
         $original = $this->entry('2026-01-31', 'manual', [['521.000', 'debit', '10000.00'], ['331', 'credit', '10000.00']]);
         $storno = $this->entry('2026-02-05', 'manual', [['521.000', 'debit', '10000.00', true], ['331', 'credit', '10000.00', true]]);

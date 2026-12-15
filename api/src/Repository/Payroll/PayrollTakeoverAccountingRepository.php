@@ -70,6 +70,12 @@ final class PayrollTakeoverAccountingRepository
      * a uzávěrky a bez storno dvojic (stornovaný zápis i jeho storno). Červené
      * storno uvnitř živého zápisu snižuje obrat přes `signed_amount`.
      *
+     * Bez peněžních pohybů z banky, pokladny a úhrad mezd: předpis mezd,
+     * pojistného a daně z nich nevzniká. Na porovnávané strany padá jen
+     * výjimečný pohyb, typicky vratka přeplatku od finančního úřadu nebo
+     * pojišťovny (D 342 / D 336 proti bance), který by se jinak ukázal jako
+     * rozdíl proti převzatým mzdám.
+     *
      * Plán: osnova firmy podle prefixu (malá množina účtů) → řádky deníku po
      * `ix_jel_closing_by_account (supplier_id, account_id, …)` → zápis po
      * primárním klíči s filtrem na datum. Storno dvojice přes
@@ -106,7 +112,7 @@ final class PayrollTakeoverAccountingRepository
                 AND entry.entry_date < ?
                 AND entry.posted_at IS NOT NULL
                 AND entry.reversed_by IS NULL
-                AND entry.source_type NOT IN ('opening', 'closing')
+                AND entry.source_type NOT IN ('opening', 'closing', 'bank', 'cash', 'payroll_payment')
                 AND NOT EXISTS (
                     SELECT 1 FROM journal_entries original
                      WHERE original.supplier_id = entry.supplier_id
