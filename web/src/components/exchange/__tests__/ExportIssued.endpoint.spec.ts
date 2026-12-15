@@ -37,4 +37,16 @@ describe('ExportIssued – endpoint stažení', () => {
     expect(String(url)).not.toContain('/api/admin/')
     expect(init.headers['X-Supplier-Id']).toBe('42')
   })
+
+  it('volba ABRA Flexi stáhne formát abra_flexi', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: { message: 'x' } }) })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const wrapper = mount(ExportIssued)
+    await wrapper.find('input[type="radio"][value="abra_flexi"]').setValue()
+    await wrapper.findAll('button').find(b => b.text().includes('export.download'))!.trigger('click')
+    await flushPromises()
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain('format=abra_flexi')
+  })
 })

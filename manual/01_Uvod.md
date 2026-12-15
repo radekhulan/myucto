@@ -508,6 +508,7 @@ Standardní formáty pro předání dokladů externí kanceláři nebo interním
   ručního opisu
 - **Stereo XML**: DocumentPack XML pro import vydaných faktur do Stereo
 - **Money S3 XML**: seznam vydaných faktur pro přímý import do Money S3
+- **ABRA Flexi XML**: vydané doklady pro import do ABRA Flexi (dříve FlexiBee)
 - **CSV**: tabulkový přehled dokladů pro Excel a další zpracování
 - Filtrování exportu podle období, typu dokladu (faktury / zálohové /
   dobropisy) a stavu (vystavené / zaplacené / vše)

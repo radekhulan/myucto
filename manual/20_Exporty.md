@@ -1,4 +1,4 @@
-# 20. Exporty (PDF ZIP, ISDOC, Pohoda, Stereo, Money S3, CSV)
+# 20. Exporty (PDF ZIP, ISDOC, Pohoda, Stereo, Money S3, ABRA Flexi, CSV)
 
 > Návod, jak předat vystavené faktury účetní nebo do účetního programu:
 > který formát zvolit, na co kliknout a jak soubor naimportovat u příjemce.
@@ -7,12 +7,12 @@
 ## 20.1 Kdy to potřebujete
 
 - Účetní chce vystavené faktury za uplynulý měsíc nebo čtvrtletí.
-- Účetní pracuje v Pohodě, Stereu nebo Money S3 a nechce doklady opisovat.
+- Účetní pracuje v Pohodě, Stereu, Money S3 nebo ABRA Flexi a nechce doklady opisovat.
 - Potřebujete archiv PDF faktur pro revizora, spis nebo e-mail.
 - Potřebujete tabulku vystavených dokladů za období do Excelu.
 - Faktury v cizí měně musí do účetního programu přijít i s kurzem.
 
-MyÚčto nabízí šest formátů hromadného exportu **vystavených faktur**.
+MyÚčto nabízí sedm formátů hromadného exportu **vystavených faktur**.
 Export **přijatých faktur** je popsaný zvlášť v kapitole
 [Export přijatých faktur](24_Export_prijatych.md).
 
@@ -24,6 +24,7 @@ Export **přijatých faktur** je popsaný zvlášť v kapitole
 | **Pohoda XML** | Stormware Pohoda, import bez ručního opisu | Sloučený dataPack XML soubor |
 | **Stereo XML** | Stereo for Windows, import vydaných faktur | Sloučený DocumentPack XML soubor |
 | **Money S3 XML** | Seyfor Money S3, import vydaných faktur | Sloučený XML soubor s agendou Faktury vydané |
+| **ABRA Flexi XML** | ABRA Flexi (dříve FlexiBee), import vydaných faktur | Sloučený XML soubor s doklady a jejich typy |
 | **CSV tabulka** | Excel, datová kontrola a další zpracování | Jeden UTF-8 tabulkový soubor za období |
 
 > [!TIP]
@@ -38,8 +39,9 @@ Export **přijatých faktur** je popsaný zvlášť v kapitole
 1. **Doklady jsou vystavené.** Export bere vystavené faktury, zálohové faktury
    a dobropisy za zvolené období.
 2. **Víte, co používá příjemce.** Pokud nevíte, zvolte **ISDOC**, otevřený
-   standard, který čtou různé účetní programy. Pohoda XML nebo Stereo XML
-   volte jen tehdy, když víte, že příjemce daný program používá.
+   standard, který čtou různé účetní programy. Formát konkrétního programu
+   (Pohoda, Stereo, Money S3, ABRA Flexi) volte jen tehdy, když víte, že ho
+   příjemce používá.
 3. **Pro Pohodu domluvte kódy s účetní.** Středisko, činnost, zakázku a předkontaci
    vyplníte v `Firma → Nastavení`, záložka **Daně a účetnictví**, sekce
    **Pohoda XML export (volitelné)**. Bez nich import není čistý, účetní
@@ -119,6 +121,10 @@ soubor.
 **Money S3 (XML):** před prvním ostrým převodem naimportujte zkušební období do
 testovací agendy a porovnejte součty, měny, sazby a číselné řady.
 
+**ABRA Flexi (XML):** soubor naimportujte do firmy ve Flexi jako import z XML.
+Před prvním ostrým převodem ho vyzkoušejte v testovací firmě. Podrobnosti jsou
+v [§ 20.7.6](#2076-abra-flexi-xml).
+
 **Jak poznáte, že je hotovo:** Počet a součet importovaných dokladů v účetním
 programu souhlasí s exportem z MyÚčta.
 
@@ -132,6 +138,8 @@ programu souhlasí s exportem z MyÚčta.
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
 | Export Pohody doklad odmítne a uvede režim OSS | Pohoda neumí zahraniční sazbu ani příznak OSS | Řádky v OSS vykažte přes `Daně → OSS přiznání` a doklady z exportu do Pohody vyřaďte (viz [§ 20.7.3.7](#20737-doklad-v-rezimu-oss-se-do-pohody-neexportuje)) |
+| Export do ABRA Flexi doklad odmítne a uvede režim OSS | Zahraniční sazba by do Flexi dorazila jako česká | Řádky v OSS vykažte přes `Daně → OSS přiznání` a doklad zadejte do Flexi ručně |
+| ABRA Flexi při importu hlásí, že doklad není vhodný pro odpočet zálohy | Zálohová faktura je ve Flexi už odečtená jinde nebo vyřízená ručně | Fakturu ve Flexi zadejte ručně, ostatní doklady ze souboru se naimportují |
 | Export Money S3 skončí validační chybou u dokladu | Doklad má tři různé nenulové sazby DPH, Money S3 umí jen dvě plus nulovou | Doklad upravte nebo ho do Money S3 zadejte ručně |
 | Export Sterea skončí validační chybou | Položky dokladu vycházejí na různé typy DPH a faktura nemá klasifikaci DPH v hlavičce | Doplňte klasifikaci DPH na hlavičce faktury, nebo doklad upravte, aby měly všechny položky stejný typ |
 | Podepsané PDF nelze stáhnout | Není aktivní podpisový profil pro PDF faktur | Nastavte profil, nebo volbu **Elektronicky podepsat výsledné PDF** vypněte |
@@ -440,13 +448,63 @@ Formát nemá veřejně dostupné oficiální XSD. Před prvním ostrým převod
 naimportujte zkušební období do testovací agendy Money S3 a porovnejte součty,
 měny, sazby a číselné řady. Pro archivaci současně stáhněte PDF ZIP.
 
-### 20.7.6 Faktury v cizí měně (EUR, USD, ...): kurz CZK v exportu
+### 20.7.6 ABRA Flexi XML
+
+Soubor `abra-flexi-{období}.xml` obsahuje vystavené faktury, zálohové faktury,
+dobropisy a daňové doklady k přijaté platbě. Storna a splátkové kalendáře se
+přeskakují.
+
+**Typy dokladů.** Soubor si ve Flexi založí vlastní typy: `MYUCTO_FAKTURA`,
+`MYUCTO_ZALOHA`, `MYUCTO_DOBROPIS` a `MYUCTO_DDPP`. Předkontaci nebo středisko
+k nim účetní ve Flexi doplní jednou, další import je nepřepíše.
+
+**Opakovaný import.** Doklad, který už Flexi má pod stejným číslem, se přeskočí
+a zůstane i s úpravami účetní. Opravu dokladu provedenou v MyÚčtu po importu
+proto zadejte ve Flexi ručně.
+
+**DPH.** Každá položka nese sazbu, částky z faktury, členění DPH podle klasifikace
+v MyÚčtu a řádek kontrolního hlášení:
+
+<!-- cols: 46 24 30 -->
+| Plnění | Členění DPH | Řádek kontrolního hlášení |
+|---|---|---|
+| Tuzemské plnění (ř. 1 a 2 přiznání) | `01-02` | `A.4-5.AUTO`, mezi A.4 a A.5 rozhodne Flexi. U faktury s odečtenou zálohovou fakturou rovnou `A.4.-0` nebo `A.5.` podle celé částky dokladu |
+| Přenesená povinnost, dodavatel (ř. 25) | `25` a kód předmětu plnění | `A.1.` |
+| Zboží a služby do EU, vývoz a ostatní (ř. 20 až 26, 31) | Číslo řádku přiznání | `0.0.` |
+| Osvobozené plnění (ř. 50) | `50` | `0.0.` |
+| Položka se sazbou 0 % bez klasifikace nebo s kódem na ř. 1 a 2, doklad neplátce, smluvní pokuta, zaokrouhlení | `000U` | `0.0.` |
+| Zvláštní režimy § 89 a § 90, investiční zlato | Podle řádku přiznání | Prázdný, doplní účetní |
+
+Doklady identifikované osoby mají také `000U`. Členění služeb do EU pro souhrnné
+hlášení u nich doplní účetní ve Flexi.
+
+**Zálohy.** Úhrada zálohové faktury odečtená na faktuře se přenese jako odpočet
+zálohy. Zálohová faktura je proto v souboru vždy, i když do zvoleného období
+nebo typu dokladu nespadá. Odpočet zálohy s daňovým dokladem k platbě se přenese
+jako záporné položky, stejně jako na faktuře.
+
+**Dobropis.** Číslo opravovaného dokladu je v poznámce, vazba na původní fakturu
+se ve Flexi nezakládá.
+
+**Cizí měna.** Částky jsou v měně dokladu s kurzem zafixovaným na faktuře. Pokud
+kurz na faktuře chybí, Flexi doplní svůj.
+
+**Dlouhé názvy položek.** Flexi dovolí v názvu 255 znaků. Delší název se zkrátí
+a celý text je v poznámce položky.
+
+**Kdy se soubor nevytvoří.** Když je ve výběru plnění v režimu OSS nebo
+klasifikace DPH, kterou nelze převést. Chybová hláška uvede číslo dokladu.
+
+**Co se nepřenáší.** Úhrady a bankovní účet dodavatele. Měrná jednotka
+nebo forma úhrady, jejíž kód ve Flexi chybí, zůstane nevyplněná.
+
+### 20.7.7 Faktury v cizí měně (EUR, USD, ...): kurz CZK v exportu
 
 U faktur v jiné měně než CZK MyÚčto automaticky přidává do exportů **kurz ČNB**
 zafixovaný na faktuře, viz
 [§ 15.9.4](15_Faktura_editor.md#1594-sumar-vpravo).
 
-#### 20.7.6.1 ISDOC: LocalCurrencyCode, CurrencyCode, CurrRate
+#### 20.7.7.1 ISDOC: LocalCurrencyCode, CurrencyCode, CurrRate
 
 ISDOC export pro fakturu v EUR obsahuje:
 
@@ -462,7 +520,7 @@ si CZK ekvivalent dopočítá z `CurrRate`. Nemá-li faktura zafixovaný kurz,
 například kvůli nedostupnosti ČNB při jeho načítání, export použije
 `CurrRate=1` a kurz je třeba v účetním programu doplnit ručně.
 
-#### 20.7.6.2 Pohoda XML: inv:foreignCurrency a inv:homeCurrency
+#### 20.7.7.2 Pohoda XML: inv:foreignCurrency a inv:homeCurrency
 
 Pohoda XML pro fakturu v EUR obsahuje **oba** bloky v `<inv:invoiceSummary>`:
 
@@ -486,7 +544,7 @@ Položky (`<inv:invoiceItem>`) u faktury mimo CZK používají
 `<inv:foreignCurrency>` místo `<inv:homeCurrency>`. Pohoda po importu položkové
 CZK hodnoty dopočítá z globálního kurzu.
 
-#### 20.7.6.3 Tipy k cizí měně
+#### 20.7.7.3 Tipy k cizí měně
 
 - **Domluvte kurz s účetní.** Některé účetní programy (zejména Pohoda) mají
   vlastní kurzovní lístek a mohou při importu kurz přepsat. Chcete-li mít
@@ -495,7 +553,7 @@ CZK hodnoty dopočítá z globálního kurzu.
   automaticky doplní (cache, ČNB, poslední známý kurz). Je-li ČNB nedostupná
   a žádný kurz není, dostanete v ISDOC `CurrRate=1` s varováním.
 
-### 20.7.7 Filtrování
+### 20.7.8 Filtrování
 
 | Volba | Použití |
 |---|---|
@@ -504,7 +562,7 @@ CZK hodnoty dopočítá z globálního kurzu.
 | **Typ dokladu = Pouze zálohové** | Pro samostatný přehled záloh |
 | **Filtrovat podle = Dle DUZP** | Doklady se řadí podle data zdanitelného plnění, u prázdné hodnoty se použije datum vystavení |
 
-### 20.7.8 Doporučení
+### 20.7.9 Doporučení
 
 - **Měsíční rytmus:** exportujte 1. den následujícího měsíce za měsíc, který
   skončil.
@@ -517,14 +575,14 @@ CZK hodnoty dopočítá z globálního kurzu.
 - **Před prvním exportem do Pohody** zjistěte od účetní, jaké chce kódy
   střediska, činnosti a předkontace.
 
-### 20.7.9 Přímý přenos do Fakturoidu
+### 20.7.10 Přímý přenos do Fakturoidu
 
 Vedle souborových formátů umí export přenést faktury přímo do Fakturoid.cz přes
 API token nastavený pro dodavatele. Na stránce `Prodej → Export` ho spustíte volbou
 **Fakturoid** v poli **Formát**. Nevzniká při něm žádný soubor ke stažení.
 Přihlašovací údaje k Fakturoidu se zadávají v `Firma → Externí integrace`.
 
-### 20.7.10 Textové řádky v exportech
+### 20.7.11 Textové řádky v exportech
 
 Textový řádek mezi položkami ([§ 15.9.3](15_Faktura_editor.md#1593-polozky)) nemá částku,
 proto ho každý formát přenáší jinak:
@@ -536,6 +594,7 @@ proto ho každý formát přenáší jinak:
 | ISDOC | Mezi řádky dokladu (`InvoiceLines`) není, řádky se číslují bez něj. Texty všech textových řádků jdou do poznámky dokladu (`Note`), každý na vlastní řádek |
 | Pohoda XML | Textová položka jen s `inv:text`, bez množství, sazby a cen. Text delší než 90 znaků se rozdělí do více textových položek |
 | Money S3 XML | Položka s nulovým množstvím, cenou a sazbou 0 %. Do souhrnu DPH ani do počtu sazeb dokladu nevstupuje |
+| ABRA Flexi XML | Textový řádek (`typPolozky.text`) jen s popisem |
 | Stereo XML | Vynechá se. Formát nemá ověřený tvar textového řádku a řádek nemá účetní význam |
 
 ## 20.8 Související kapitoly

@@ -33854,6 +33854,8 @@
     "format_stereo_hint": "DocumentPack XML pro import vydaných faktur do Stereo.",
     "format_money_s3": "Money S3 XML",
     "format_money_s3_hint": "XML seznam vydaných faktur pro přímý import do Money S3.",
+    "format_abra_flexi": "ABRA Flexi XML",
+    "format_abra_flexi_hint": "XML vydaných dokladů pro import do ABRA Flexi (FlexiBee).",
     "format_isdoc": "ISDOC",
     "format_isdoc_hint": "Standardní česká XML faktura (ISDOC 6.0.x), single-invoice nebo ZIP s více ISDOC.",
     "format_csv": "CSV tabulka",

@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Invoice;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\InvoiceRepository;
+use MyInvoice\Service\Export\AbraFlexiXmlExporter;
 use MyInvoice\Service\Export\IsdocExporter;
 use MyInvoice\Service\Export\MoneyS3XmlExporter;
 use MyInvoice\Service\Export\StereoXmlExporter;
@@ -28,6 +29,7 @@ final class InvoicePaymentVariableSymbolTest extends TestCase
     private IsdocExporter $isdoc;
     private MoneyS3XmlExporter $money;
     private StereoXmlExporter $stereo;
+    private AbraFlexiXmlExporter $abraFlexi;
     private int $clientId = 0;
     private int $currencyId = 0;
     private int $userId = 0;
@@ -49,6 +51,7 @@ final class InvoicePaymentVariableSymbolTest extends TestCase
             $this->isdoc = $c->get(IsdocExporter::class);
             $this->money = $c->get(MoneyS3XmlExporter::class);
             $this->stereo = $c->get(StereoXmlExporter::class);
+            $this->abraFlexi = $c->get(AbraFlexiXmlExporter::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI/DB nedostupné: ' . $e->getMessage());
         }
@@ -145,5 +148,6 @@ final class InvoicePaymentVariableSymbolTest extends TestCase
         self::assertStringContainsString('<VariableSymbol>16</VariableSymbol>', $this->isdoc->buildXml($invoice));
         self::assertStringContainsString('<VarSymbol>16</VarSymbol>', $this->money->buildXml([$invoice]));
         self::assertStringContainsString('<VariableSymbol>16</VariableSymbol>', $this->stereo->buildXml([$invoice]));
+        self::assertStringContainsString('<varSym>16</varSym>', $this->abraFlexi->buildXml([$invoice], []));
     }
 }

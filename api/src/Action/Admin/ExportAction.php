@@ -13,6 +13,7 @@ use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Export\AbraFlexiXmlExporter;
 use MyInvoice\Service\Export\CsvWriter;
 use MyInvoice\Service\Export\ExportFilename;
 use MyInvoice\Service\Export\ExportPeriod;
@@ -33,8 +34,8 @@ use ZipArchive;
 /**
  * Generický export faktur za měsíc nebo čtvrtletí do různých formátů:
  *
- *   GET /api/admin/export?format=pdf-zip|isdoc|pohoda|stereo|money_s3|csv&month=YYYY-MM[&type=invoice][&date_by=issue|tax]
- *   GET /api/admin/export?format=pdf-zip|isdoc|pohoda|stereo|money_s3|csv&period=quarterly&year=YYYY&quarter=1..4
+ *   GET /api/admin/export?format=pdf-zip|isdoc|pohoda|stereo|money_s3|abra_flexi|csv&month=YYYY-MM[&type=invoice][&date_by=issue|tax]
+ *   GET /api/admin/export?format=pdf-zip|isdoc|pohoda|stereo|money_s3|abra_flexi|csv&period=quarterly&year=YYYY&quarter=1..4
  *
  * Sdílený filter: period + type + date_by + supplier_id (z X-Supplier-Id middleware).
  * Per-format: výstup MIME a filename.
@@ -54,6 +55,7 @@ final class ExportAction
         private readonly StereoXmlExporter $stereo,
         private readonly MergedInvoicePdfExporter $mergedPdf,
         private readonly MoneyS3XmlExporter $moneyS3,
+        private readonly AbraFlexiXmlExporter $abraFlexi,
         private readonly ExportPeriodResolver $periodResolver,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
@@ -109,6 +111,7 @@ final class ExportAction
                 'stereo'  => $this->buildStereo($ids, $period),
                 'csv'     => $this->buildCsv($sid, $period, $dateBy, $type),
                 'money_s3' => $this->buildMoneyS3($ids, $period),
+                'abra_flexi' => $this->buildAbraFlexi($ids, $sid, $period),
                 default   => throw new \InvalidArgumentException("Neznámý formát: $format"),
             };
         } catch (\InvalidArgumentException $e) {
@@ -291,6 +294,16 @@ final class ExportAction
     private function buildStereo(array $ids, ExportPeriod $period): array
     {
         $r = $this->stereo->export($ids, $period->label);
+        return [$r['filename'], $r['content'], $r['mime']];
+    }
+
+    /**
+     * @param int[] $ids
+     * @return array{0:string,1:string,2:string}
+     */
+    private function buildAbraFlexi(array $ids, int $sid, ExportPeriod $period): array
+    {
+        $r = $this->abraFlexi->export($ids, $sid, $period->label);
         return [$r['filename'], $r['content'], $r['mime']];
     }
 

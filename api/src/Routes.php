@@ -753,7 +753,7 @@ final class Routes
         // Kniha vystavených faktur (PDF/XLSX) nad filtrem seznamu.
         $app->get    ('/api/invoices/book',         [\MyInvoice\Action\Invoice\InvoiceBookAction::class, 'issued']);
         // Veřejný alias admin exportu (bearer allowlist pokrývá /api/invoices/*):
-        // ?format=pdf-zip|isdoc|pohoda|stereo|money_s3|csv & month=YYYY-MM nebo period=quarterly&year&quarter
+        // ?format=pdf-zip|isdoc|pohoda|stereo|money_s3|abra_flexi|csv & month=YYYY-MM nebo period=quarterly&year&quarter
         $app->get    ('/api/invoices/export',       ExportAction::class);
         $app->get    ('/api/invoices/preview-varsymbol', PreviewVarsymbolAction::class);
         // Výběr řady z číselníku v editoru a výchozí řada uživatele (bod 4).
@@ -3799,7 +3799,7 @@ final class Routes
         $app->put    ('/api/admin/cron-jobs/schedule-mode', \MyInvoice\Action\Admin\SetCronScheduleModeAction::class);
         $app->post   ('/api/admin/cron-jobs/{script:cron-[a-z0-9-]+}/run', RunCronJobAction::class);
         $app->get    ('/api/admin/invoices-zip',    InvoicesZipAction::class);  // legacy — drží se kvůli historickým bookmark URL
-        $app->get    ('/api/admin/export',          ExportAction::class);       // generic export (?format=pdf-zip|isdoc|pohoda|stereo|money_s3|csv&month=YYYY-MM nebo period=quarterly)
+        $app->get    ('/api/admin/export',          ExportAction::class);       // generic export (?format=pdf-zip|isdoc|pohoda|stereo|money_s3|abra_flexi|csv&month=YYYY-MM nebo period=quarterly)
         $app->post   ('/api/admin/import',          ImportAction::class);       // import vystavených faktur z Pohoda XML / ISDOC (single nebo ZIP)
         // Tatáž dávka na pozadí: tisíce dokladů z jiného systému synchronní request
         // nepřežije a jeho utnutí uprostřed nechá doklady založené, ale nedorovná
