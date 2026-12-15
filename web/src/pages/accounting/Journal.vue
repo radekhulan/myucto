@@ -80,6 +80,7 @@ import { dimensionFilterChip, dimensionValueIdsParam, parseDimensionValueIds } f
 import VatBreakdownCell from '@/components/ui/VatBreakdownCell.vue'
 import { useDimensions } from '@/composables/useDimensions'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -1287,9 +1288,7 @@ async function onFocusEntry(entryId: number) {
 }
 
 function sourceLabel(type: string): string {
-  const key = `accounting.journal.source.${type}`
-  const v = t(key)
-  return v === key ? type : v
+  return journalSourceLabel(t, type)
 }
 /** Štítek s číslem dokladu stačí se zkratkou typu (FV, PF); plný název je v tooltipu. */
 function sourceBadgeLabel(entry: JournalEntry): string {

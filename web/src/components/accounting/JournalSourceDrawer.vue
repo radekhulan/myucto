@@ -14,6 +14,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import SourceBlockRenderer from '@/components/accounting/SourceBlockRenderer.vue'
 import JournalRelatedPanel from '@/components/accounting/JournalRelatedPanel.vue'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
+import { journalSourceLabel } from '@/utils/codeLabel'
 
 /**
  * Náhled zdrojového dokladu účetního zápisu.
@@ -77,9 +78,7 @@ watch(currentId, id => { void load(id) })
 const sourceTypeLabel = computed(() => {
   const type = summary.value?.source_type
   if (!type) return ''
-  const key = `accounting.journal.source.${type}`
-  const v = t(key)
-  return v === key ? type : v
+  return journalSourceLabel(t, type)
 })
 
 const title = computed(() => {

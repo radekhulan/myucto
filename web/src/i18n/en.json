@@ -1285,7 +1285,9 @@
       "release": "Release",
       "termination": "Termination",
       "adjustment": "Adjustment",
-      "opening": "Opening balance"
+      "opening": "Opening balance",
+      "deferral": "Deferral",
+      "closing_release": "Year-end release"
     },
     "matched_by": {
       "schedule": "agenda",
@@ -7235,7 +7237,8 @@
         "none": "No basis stated",
         "not_subject_to_tax": "Not subject to tax (§ 6(7))",
         "statutory_exempt": "Exempt without a limit (§ 6(9))",
-        "benefit_basket": "Annual exemption basket (§ 6(9)(d) and (m))"
+        "benefit_basket": "Annual exemption basket (§ 6(9)(d) and (m))",
+        "periodic_benefit_limit": "Exempt up to a per-shift or monthly limit (§ 6(9)(b) and (i))"
       },
       "jmhz_filter": {
         "missing": "Showing only components reported in JMHZ that have no mapping yet. Map them with Configure JMHZ.",
@@ -18012,7 +18015,8 @@
     "take_status": {
       "draft": "Created",
       "counting": "Counting in progress",
-      "closed": "Closed"
+      "closed": "Closed",
+      "preparing": "Preparing"
     },
     "vendor_offers": {
       "title": "At vendor",
@@ -21586,7 +21590,8 @@
         "open": "Open",
         "closing": "Closing",
         "closed": "Closed",
-        "approved": "Approved"
+        "approved": "Approved",
+        "reviewed": "Reviewed"
       }
     },
     "journal": {
@@ -21962,7 +21967,8 @@
         "nonprofit_capital": "Nonprofit capital",
         "nonprofit_membership": "Membership fees",
         "journal_entry": "Journal entry",
-        "unit_charge": "Owners association charge"
+        "unit_charge": "Owners association charge",
+        "partner_share": "Transfer of partners' share"
       },
       "source_short": {
         "invoice": "Inv.",
@@ -25183,7 +25189,8 @@
         "open": "Open",
         "closing": "Closing",
         "closed": "Closed",
-        "approved": "Approved"
+        "approved": "Approved",
+        "reviewed": "Reviewed"
       },
       "approve": {
         "button": "Approve statements",
@@ -29033,7 +29040,8 @@
         "legacy": "Historical",
         "cash": "Cash",
         "settlement": "Set-off",
-        "credit_note": "Credit note set-off"
+        "credit_note": "Credit note set-off",
+        "other_item": "Other receivable payment"
       },
       "taken_over": "Taken over",
       "locked_taken_over": "A payment taken over from the original system cannot be deleted - it carries a paid part that has no payment document in MyÚčto. Fix it by running the conversion again.",
@@ -29067,7 +29075,9 @@
         "gpc": "GPC",
         "pdf": "PDF statement",
         "email_notice": "Email notice",
-        "idoklad": "iDoklad"
+        "idoklad": "iDoklad",
+        "bank_api": "Bank connection",
+        "import": "Migrated from another program"
       },
       "imported_without_details": "The document is recorded as paid on {date}, but payment details are unavailable."
     },

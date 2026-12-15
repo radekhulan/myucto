@@ -109,6 +109,7 @@ const SOURCE_ENTITY_TYPES: Record<string, EntityType> = {
   purchase_invoice: 'purchase_invoice',
   bank: 'bank_transaction',
   cash: 'cash_document',
+  other_item: 'other_item',
 }
 const sourceEntityType = computed(() => props.detail.source_id ? SOURCE_ENTITY_TYPES[props.detail.source_type] ?? null : null)
 

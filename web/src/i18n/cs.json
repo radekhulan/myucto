@@ -1285,7 +1285,9 @@
       "release": "Rozpuštění",
       "termination": "Ukončení",
       "adjustment": "Úprava",
-      "opening": "Počáteční stav"
+      "opening": "Počáteční stav",
+      "deferral": "Časové rozlišení",
+      "closing_release": "Rozpuštění při uzávěrce"
     },
     "matched_by": {
       "schedule": "agenda",
@@ -7235,7 +7237,8 @@
         "none": "Bez uvedeného podkladu",
         "not_subject_to_tax": "Není předmětem daně (§ 6 odst. 7 ZDP)",
         "statutory_exempt": "Osvobozeno bez limitu (§ 6 odst. 9 ZDP)",
-        "benefit_basket": "Roční koš osvobození (§ 6 odst. 9 písm. d) a m))"
+        "benefit_basket": "Roční koš osvobození (§ 6 odst. 9 písm. d) a m))",
+        "periodic_benefit_limit": "Osvobozeno do limitu za směnu nebo měsíc (§ 6 odst. 9 písm. b) a i))"
       },
       "jmhz_filter": {
         "missing": "Zobrazeny jen složky, které se vykazují v JMHZ a nemají určené zařazení. Zařaďte je tlačítkem Nastavit JMHZ.",
@@ -18012,7 +18015,8 @@
     "take_status": {
       "draft": "Založena",
       "counting": "Probíhá sčítání",
-      "closed": "Uzavřena"
+      "closed": "Uzavřena",
+      "preparing": "Připravuje se"
     },
     "vendor_offers": {
       "title": "U dodavatele",
@@ -21586,7 +21590,8 @@
         "open": "Otevřené",
         "closing": "Uzavírá se",
         "closed": "Uzavřené",
-        "approved": "Schválené"
+        "approved": "Schválené",
+        "reviewed": "Zkontrolované"
       }
     },
     "journal": {
@@ -21962,7 +21967,8 @@
         "nonprofit_capital": "Kapitál neziskové organizace",
         "nonprofit_membership": "Členské příspěvky",
         "journal_entry": "Účetní zápis",
-        "unit_charge": "Předpis SVJ"
+        "unit_charge": "Předpis SVJ",
+        "partner_share": "Převod podílu společníkům"
       },
       "source_short": {
         "invoice": "FV",
@@ -25183,7 +25189,8 @@
         "open": "Otevřené",
         "closing": "Uzavírá se",
         "closed": "Uzavřené",
-        "approved": "Schválené"
+        "approved": "Schválené",
+        "reviewed": "Zkontrolované"
       },
       "approve": {
         "button": "Schválit závěrku",
@@ -29033,7 +29040,8 @@
         "legacy": "Historická",
         "cash": "Pokladna",
         "settlement": "Zápočet",
-        "credit_note": "Zápočet dobropisu"
+        "credit_note": "Zápočet dobropisu",
+        "other_item": "Úhrada ostatní pohledávky"
       },
       "taken_over": "Převzato",
       "locked_taken_over": "Úhrada převzatá z původního programu se nemaže - nese uhrazenou část, ke které v MyÚčtu není doklad úhrady. Opravte ji opakovaným převodem.",
@@ -29067,7 +29075,9 @@
         "gpc": "GPC",
         "pdf": "PDF výpis",
         "email_notice": "E-mailové avízo",
-        "idoklad": "iDoklad"
+        "idoklad": "iDoklad",
+        "bank_api": "Napojení na banku",
+        "import": "Převod z jiného programu"
       },
       "imported_without_details": "Doklad je evidován jako uhrazený dne {date}, ale podrobnosti platby nejsou k dispozici."
     },

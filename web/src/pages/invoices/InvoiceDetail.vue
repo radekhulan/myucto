@@ -89,13 +89,14 @@ import { useListNavigation } from '@/composables/useListNavigation'
 import { useOpeningBalanceDocument } from '@/composables/useOpeningBalanceDocument'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import PaymentTaxRateDialog from '@/components/invoices/PaymentTaxRateDialog.vue'
+import { codeLabel } from '@/utils/codeLabel'
 
 const PaymentMethodModal = defineAsyncComponent(() => import('@/components/invoices/PaymentMethodModal.vue'))
 const RefundPaymentDialog = defineAsyncComponent(() => import('@/components/invoices/RefundPaymentDialog.vue'))
 const RuleFormModal = defineAsyncComponent(() => import('@/components/bank/RuleFormModal.vue'))
 const InvoiceBankMatchModal = defineAsyncComponent(() => import('@/components/bank/InvoiceBankMatchModal.vue'))
 
-const { t, te, locale } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
 // Chybějící účetní období = nejčastější důvod, proč „Zaúčtovat" neprojde (import
 // historie). Toast k němu nese proklik na Uzávěrku, ne jen konstatování.
@@ -610,8 +611,7 @@ function loadPayments(invoiceId = invoice.value?.id ?? 0, generation = loadGener
 }
 
 function bankSourceLabel(source: RelatedBankTransaction['statement_source']): string {
-  const key = `invoice.payments.bank_sources.${source}`
-  return te(key) ? t(key) : source
+  return codeLabel(t, 'invoice.payments.bank_sources', source)
 }
 
 const unrecordedBankTransactions = computed(() => {

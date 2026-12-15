@@ -21,6 +21,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import EntryFormSettings from '@/components/accounting/EntryFormSettings.vue'
 import AverageEmployeesPanel from '@/components/accounting/AverageEmployeesPanel.vue'
+import { codeLabel } from '@/utils/codeLabel'
+import { accountingPeriodStatusClass } from '@/utils/accountingPeriod'
 
 // embedded = vykresleno jako záložka uvnitř ToolsPage.vue (Nástroje); hlavičku dodává obálka.
 defineProps<{ embedded?: boolean }>()
@@ -382,13 +384,10 @@ async function saveSettings() {
 }
 
 function statusLabel(status: string): string {
-  return t(`accounting.periods.status.${status}`)
+  return codeLabel(t, 'accounting.periods.status', status)
 }
 function statusBadge(status: string): string {
-  if (status === 'open') return 'bg-success-50 text-success-600'
-  if (status === 'closing') return 'bg-warning-50 text-warning-600'
-  if (status === 'approved') return 'bg-purple-50 text-purple-700'
-  return 'bg-neutral-100 text-neutral-500'
+  return accountingPeriodStatusClass(status)
 }
 </script>
 

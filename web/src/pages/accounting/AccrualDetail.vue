@@ -24,6 +24,7 @@ import Modal from '@/components/ui/Modal.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { codeLabel } from '@/utils/codeLabel'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -311,8 +312,7 @@ function accountText(code: string | null): string {
   return accountNames.value[code] ? `${code} ${accountNames.value[code]}` : code
 }
 function linkRoleLabel(role: string): string {
-  const key = `accruals.link_role.${role}`
-  return t(key) === key ? role : t(key)
+  return codeLabel(t, 'accruals.link_role', role)
 }
 function matchedByLabel(value: string): string {
   const key = `accruals.matched_by.${value}`
