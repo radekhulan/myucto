@@ -96,6 +96,8 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
             $this->source('line:5', 'expense', 10000, $activity, $this->cost(10000));
             $this->gift('capital', 'prior', 1, 'line:5', 20000);
             self::assertSame('nonprofit_tax_facts_incomplete', $this->failure(), $case);
+            // Neosvobozený dar v testu: hláška nesmí mluvit o osvobozeném daru.
+            self::assertSame('Čerpání daru z fondu přesahuje náklad, ke kterému patří.', $this->failureMessage(), $case);
         }
     }
 
@@ -256,6 +258,16 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
         $rows = array_column($out['rows'], null, 'id');
         self::assertArrayHasKey($activity, $groups, json_encode($out['activities']));
         return [$groups[$activity]['regime'], $groups[$activity]['cost_cents'], $rows[$cost]['classification']['regime'], $rows[$cost]['deductible_cents']];
+    }
+
+    private function failureMessage(): ?string
+    {
+        try {
+            J6CalculatorFactory::legacy()->calculate($this->snapshot, $this->assessment);
+        } catch (NonprofitTaxAssessmentException $failure) {
+            return $failure->getMessage();
+        }
+        return null;
     }
 
     private function failure(): string

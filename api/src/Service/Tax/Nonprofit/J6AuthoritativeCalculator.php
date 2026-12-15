@@ -574,7 +574,7 @@ final class J6AuthoritativeCalculator
         $amount = $row['amount_cents'];
         $remaining = $amount - $funded;
         if (($funded <=> 0) !== ($amount <=> 0) || ($remaining !== 0 && ($remaining <=> 0) !== ($amount <=> 0))) {
-            NonprofitTaxRules::invalid('Čerpání osvobozeného daru z fondu přesahuje náklad, ke kterému patří.');
+            NonprofitTaxRules::invalid('Čerpání daru z fondu přesahuje náklad, ke kterému patří.');
         }
         if (abs($row['deductible_cents']) > abs($remaining)) $row['deductible_cents'] = $remaining;
         $row['fund_exempt_cents'] = $funded;
