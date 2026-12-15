@@ -39,6 +39,26 @@ final class UnsettledAdvancesReportTest extends BankPostingTestCase
         $this->db->pdo()->prepare('UPDATE supplier SET is_vat_payer = 1 WHERE id = ?')->execute([$this->supplierId]);
     }
 
+    /**
+     * Povinnost daňového dokladu k platbě vzniká dnem úplaty: firma, která plátcem je dnes,
+     * ale k úhradě zálohy už nebyla, nemá u zálohy hlásit chybějící DDKP.
+     */
+    public function testAdvancePaidAfterDeregistrationIsNotMissingTaxDocument(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM supplier_vat_status_history WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->setVatPayerAt($pdo, $this->supplierId, '1900-01-01', true);
+        $this->setVatPayerAt($pdo, $this->supplierId, self::YEAR . '-01-01', false);
+        $client = $this->client('Odběratel po zrušení registrace');
+        $advance = $this->proforma('UA-PF-DEREG', $client, 1000.00);
+        $this->payment($advance, 1000.00);
+
+        $res = $this->report->build($this->supplierId, ['side' => 'issued', 'as_of' => self::END, 'partner_id' => $client]);
+        $byId = array_column($res['items'], null, 'id');
+        self::assertFalse($res['vat_payer'], 'K datu přehledu firma plátcem není.');
+        self::assertSame(UnsettledAdvancesService::STATE_PAID, $byId[$advance]['state'], 'Úhrada mimo registraci DDKP nevyžaduje.');
+    }
+
     public function testIssuedAdvancesAcrossAllDrawdownPaths(): void
     {
         $client = $this->client('Odběratel záloh UA');

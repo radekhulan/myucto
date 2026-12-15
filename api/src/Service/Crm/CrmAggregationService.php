@@ -151,6 +151,12 @@ final class CrmAggregationService
         return VatStatusService::payerDuring($pdo, $supplierId, $start, self::periodEndDate($p));
     }
 
+    /** Identifikovaná osoba k poslednímu dni období `$p` (historie stavu DPH, ne živý flag). */
+    private static function identifiedForPeriod(\PDO $pdo, int $supplierId, array $p): bool
+    {
+        return VatStatusService::flagsAt($pdo, $supplierId, self::periodEndDate($p))['is_identified'];
+    }
+
     /**
      * Zálohovou (advance) přijatou fakturu vyřaď z nákladů, pokud není zaplacená
      * NEBO je spárovaná s vyúčtovací fakturou (proti dvojímu započtení) — shodně
@@ -2213,9 +2219,8 @@ final class CrmAggregationService
         $pdo = $this->db->pdo();
         $dphPayer = self::payerForPeriod($pdo, $supplierId, $dphP);
         $khPayer  = self::payerForPeriod($pdo, $supplierId, $khP);
-        // is_identified historii zatím nemá — čte se ŽIVÝ flag; až historie o
-        // is_identified přibude, mění se JEN tenhle řádek.
-        $identified = !$dphPayer && !empty($row['is_identified']);
+        // Identifikovaná osoba také k poslednímu dni období (historie nese is_identified).
+        $identified = !$dphPayer && self::identifiedForPeriod($pdo, $supplierId, $this->periodForMonthlyDeadline($khDeadline));
         if (!$dphPayer && !$khPayer && !$identified) {
             return [];
         }
@@ -2594,7 +2599,7 @@ final class CrmAggregationService
         $shvDate = $this->nextPeriodicDeadline($now, 'monthly');
 
         // EPIC VH-04: povinnost se váže na stav plátcovství k POSLEDNÍMU DNI období
-        // příslušného termínu, ne na živý flag. is_identified historii nemá — živý flag.
+        // příslušného termínu, ne na živý flag. Identifikovaná osoba stejně (historie).
         $pdo = $this->db->pdo();
         $dphP = $vatPeriod === 'quarterly'
             ? $this->periodForQuarterlyDeadline($dphDate)
@@ -2604,7 +2609,8 @@ final class CrmAggregationService
             : $this->periodForQuarterlyDeadline($khDate);
         $dphPayer = self::payerForPeriod($pdo, $supplierId, $dphP);
         $khPayer  = self::payerForPeriod($pdo, $supplierId, $khP);
-        $identified = !$dphPayer && !empty($row['is_identified']);
+        $identified = !$dphPayer
+            && self::identifiedForPeriod($pdo, $supplierId, $this->periodForMonthlyDeadline($this->nextPeriodicDeadline($now, 'monthly')));
 
         if ($identified) {
             // Identifikovaná osoba: měsíční přiznání typu I jen za měsíce se vznikem
@@ -2848,12 +2854,12 @@ final class CrmAggregationService
 
         // EPIC VH-04: povinnost DPH/KH/SH se váže na stav plátcovství k POSLEDNÍMU DNI
         // období daného termínu (VatStatusService), ne na živý flag. Identifikovaná
-        // osoba (is_identified je živý flag — historii nemá): měsíční přiznání typu I
+        // osoba (k poslednímu dni období, historie): měsíční přiznání typu I
         // jen za měsíce se vznikem povinnosti, KH nikdy, SH při EU dodávkách.
         $pdo = $this->db->pdo();
         $monthlyDate = $this->nextPeriodicDeadline($now, 'monthly');
         $payerRecent = self::payerForPeriod($pdo, $supplierId, $this->periodForMonthlyDeadline($monthlyDate));
-        $ioMode = !$payerRecent && !empty($row['is_identified']);
+        $ioMode = !$payerRecent && self::identifiedForPeriod($pdo, $supplierId, $this->periodForMonthlyDeadline($monthlyDate));
         if ($ioMode) {
             $vatPeriod = 'monthly'; // IO podává vždy za kalendářní měsíc (§ 101/5)
         }

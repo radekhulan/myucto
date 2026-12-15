@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Report;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\CzkAmountExpr;
 
 /**
@@ -51,12 +52,13 @@ final class VatPeriodEntitlementService
      */
     public function evaluate(int $supplierId, int $year): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT vat_period, is_vat_payer FROM supplier WHERE id = ?');
+        $stmt = $this->db->pdo()->prepare('SELECT vat_period FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
 
-        $period = $row['vat_period'] !== null ? (string) $row['vat_period'] : null;
-        $isPayer = !empty($row['is_vat_payer']);
+        $period = ($row['vat_period'] ?? null) !== null ? (string) $row['vat_period'] : null;
+        // Plátcovství v posuzovaném roce (historie), ne dnešní stav.
+        $isPayer = VatStatusService::payerDuring($this->db->pdo(), $supplierId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year));
         $priorYear = $year - 1;
         $limit = (float) ($this->constants->forYear($year)['vat_quarterly_turnover_limit'] ?? 15000000);
         $turnover = $this->turnoverForYear($supplierId, $priorYear);

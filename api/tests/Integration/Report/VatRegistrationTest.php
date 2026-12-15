@@ -68,7 +68,8 @@ final class VatRegistrationTest extends TestCase
         $this->inTx = true;
         $this->supplierId = $this->createIsolatedSupplier($pdo, $source);
         // Neplátce — právě u něj má kontrola smysl.
-        $pdo->prepare('UPDATE supplier SET is_vat_payer = 0 WHERE id = ?')->execute([$this->supplierId]);
+        $pdo->prepare('DELETE FROM supplier_vat_status_history WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->setVatPayerAt($pdo, $this->supplierId, '1900-01-01', false);
 
         $pdo->prepare(
             'INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals)
@@ -201,9 +202,21 @@ final class VatRegistrationTest extends TestCase
      * tvrdila konkrétní datum vzniku plátcovství. Obrat a limity zůstávají — ty smysl
      * dávají pořád.
      */
+    /** Firma odregistrovaná až po posuzovaném roce byla v něm plátcem: znovu se registrovat nemá. */
+    public function testPayerOfEvaluatedYearIsJudgedByHistoryNotToday(): void
+    {
+        $pdo = $this->db->pdo();
+        $this->setVatPayerAt($pdo, $this->supplierId, '1900-01-01', true);
+        $this->setVatPayerAt($pdo, $this->supplierId, '2025-01-01', false);
+        $this->invoice('2024-05-10', 3_000_000.0);
+
+        $r = $this->service->evaluate($this->supplierId, 2024);
+        self::assertTrue($r['is_vat_payer'], 'V roce 2024 byla firma plátcem.');
+    }
+
     public function testExistingPayerIsNotToldToRegisterAgain(): void
     {
-        $this->db->pdo()->prepare('UPDATE supplier SET is_vat_payer = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $this->setVatPayerAt($this->db->pdo(), $this->supplierId, '1900-01-01', true);
         $this->invoice('2026-05-10', 3_000_000.0);
 
         $r = $this->service->evaluate($this->supplierId, self::YEAR);

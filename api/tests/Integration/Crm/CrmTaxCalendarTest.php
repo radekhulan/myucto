@@ -110,6 +110,52 @@ final class CrmTaxCalendarTest extends TestCase
         return null;
     }
 
+    /**
+     * Identifikovaná osoba se posuzuje k poslednímu dni období z historie stavu DPH, ne podle
+     * dnešního živého příznaku: firma, která byla v květnu IO a přijala službu z EU, má
+     * v červnu termín přiznání, i když dnes už IO není.
+     */
+    public function testIdentifiedPersonDeadlineFollowsVatStatusHistory(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET is_vat_payer = 0, is_identified = 0, vat_period = 'monthly', taxpayer_type = 'po', flat_tax_band = 'none' WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $pdo->prepare('DELETE FROM supplier_vat_status_history WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $history = $pdo->prepare(
+            'INSERT INTO supplier_vat_status_history (supplier_id, effective_from, is_vat_payer, is_identified) VALUES (?, ?, 0, ?)'
+        );
+        $history->execute([$this->supplierId, '1900-01-01', 0]);
+        $history->execute([$this->supplierId, '2026-05-01', 1]);
+        $history->execute([$this->supplierId, '2026-06-01', 0]);
+
+        $country = (int) $pdo->query("SELECT id FROM countries WHERE iso2 = 'DE' LIMIT 1")->fetchColumn();
+        $currency = (int) $pdo->query("SELECT id FROM currencies WHERE code = 'CZK' LIMIT 1")->fetchColumn();
+        $user = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        if ($country === 0 || $currency === 0 || $user === 0) {
+            self::markTestSkipped('Chybí země DE, měna CZK nebo uživatel.');
+        }
+        $pdo->prepare(
+            'INSERT INTO clients (supplier_id, company_name, street, city, zip, country_id, dic, main_email,
+                                  language, currency_default_id, is_customer, is_vendor)
+             VALUES (?, "Vendor DE IO", "Str 1", "Berlin", "10115", ?, "DE123456789", "io@example.com", "cs", ?, 0, 1)'
+        )->execute([$this->supplierId, $country, $currency]);
+        $vendor = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO purchase_invoices
+                (supplier_id, vendor_id, vendor_invoice_number, document_kind, issue_date, tax_date, due_date, received_at,
+                 currency_id, reverse_charge, vendor_snapshot, total_without_vat, total_vat, total_with_vat, status,
+                 vat_classification_code, created_by)
+             VALUES (?, ?, "IO-DE-1", "invoice", "2026-05-10", "2026-05-10", "2026-05-20", "2026-05-10", ?, 1, "{}",
+                     1000, 0, 1000, "received", "23", ?)'
+        )->execute([$this->supplierId, $vendor, $currency, $user]);
+
+        $items = $this->crm->taxCalendarItems($this->supplierId, new \DateTimeImmutable('2026-06-19'), 45);
+        $dph = $this->findByType($items, 'tax_deadline');
+        self::assertNotNull($dph, 'IO za květen má termín přiznání podle historie.');
+        self::assertSame(['year' => 2026, 'month' => 5], array_intersect_key($dph['period'], ['year' => 1, 'month' => 1]));
+        self::assertNull($this->findByType($items, 'kh_deadline'), 'IO kontrolní hlášení nepodává.');
+    }
+
     public function testMonthlyPayerListsDphAndKhSeparatelyWithSubmittedFalse(): void
     {
         $this->configure('monthly', 'po');

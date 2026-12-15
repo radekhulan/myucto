@@ -193,6 +193,20 @@ final class DashboardWidgetDataTest extends TestCase
         self::assertStringNotContainsString('Synthetic secret partner', json_encode($second, JSON_THROW_ON_ERROR));
     }
 
+    /** Widget DPH podle registrace v aktuálním období: identifikovaná osoba ano, neplátce ne. */
+    public function testVatWidgetFollowsVatRegistrationInCurrentPeriod(): void
+    {
+        $pdo = $this->db->pdo();
+        $access = $this->container->get(\MyInvoice\Service\Dashboard\DashboardWidgetAccess::class);
+        $types = fn (): array => array_column($access->catalog($this->request('admin'), 'home')['widgets'], 'type');
+        $pdo->prepare('UPDATE supplier SET is_vat_payer = 0, is_identified = 1 WHERE id = ?')->execute([$this->sid]);
+        $pdo->prepare('UPDATE supplier_vat_status_history SET is_vat_payer = 0, is_identified = 1 WHERE supplier_id = ?')->execute([$this->sid]);
+        self::assertContains('vat.current', $types(), 'Identifikovaná osoba podává přiznání DPH.');
+        $pdo->prepare('UPDATE supplier SET is_identified = 0 WHERE id = ?')->execute([$this->sid]);
+        $pdo->prepare('UPDATE supplier_vat_status_history SET is_identified = 0 WHERE supplier_id = ?')->execute([$this->sid]);
+        self::assertNotContains('vat.current', $types(), 'Neplátce widget DPH nemá.');
+    }
+
     public function testBusinessActivityDoesNotDependOnSelectedWidgets(): void
     {
         $service = $this->container->get(DashboardWidgetDataService::class);

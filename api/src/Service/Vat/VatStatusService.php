@@ -189,6 +189,21 @@ final class VatStatusService
     }
 
     /**
+     * SQL varianta {@see registeredDuring()}: plátce nebo identifikovaná osoba k prvnímu dni
+     * intervalu, nebo se jím stala kdykoli během něj. Argumenty jako u {@see payerAtExpr()},
+     * `$fallbackSql` je výraz 0/1 pro firmu bez řádku historie.
+     */
+    public static function registeredDuringExpr(string $supplierIdSql, string $fromSql, string $toSql, string $fallbackSql): string
+    {
+        return "(COALESCE((SELECT (hr.is_vat_payer = 1 OR hr.is_identified = 1) FROM supplier_vat_status_history hr
+                    WHERE hr.supplier_id = {$supplierIdSql} AND hr.effective_from <= {$fromSql}
+                    ORDER BY hr.effective_from DESC, hr.id DESC LIMIT 1), {$fallbackSql}) = 1
+                OR EXISTS (SELECT 1 FROM supplier_vat_status_history hrd
+                            WHERE hrd.supplier_id = {$supplierIdSql} AND hrd.effective_from > {$fromSql}
+                              AND hrd.effective_from <= {$toSql} AND (hrd.is_vat_payer = 1 OR hrd.is_identified = 1)))";
+    }
+
+    /**
      * Baseline řádek historie pro nově založenou firmu (effective_from 1900-01-01).
      *
      * Statická, aby ji mohly volat i bin skripty bez DI kontejneru; idempotentní
