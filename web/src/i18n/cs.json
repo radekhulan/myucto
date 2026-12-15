@@ -47248,6 +47248,7 @@
       }
     },
     "serverErrors": {
+      "nonprofit_membership_reminder_settings_invalid": "Nastavení upomínek není platné. Zkontrolujte hodnoty.",
       "nonprofit_membership_reminder_invalid": "Neplatný požadavek na upomínky. Načtěte náhled znovu.",
       "validation_failed": "Zkontrolujte vyplněné údaje.",
       "invalid_reference": "Vybraný kontakt už v této organizaci neexistuje. Obnovte stránku a vyberte kontakt znovu.",
@@ -47459,7 +47460,7 @@
       "sendOne": "Poslat upomínku",
       "title": "Upomínky neuhrazených příspěvků",
       "titleOne": "Upomínka neuhrazených příspěvků",
-      "help": "Upomínka se pošle členům s neuhrazeným předpisem po splatnosti. Obsahuje částku, splatnost, variabilní symbol, účet spolku a QR platbu. Hromadně se upomínají všichni dlužníci podle filtru hledání, roku a titulu (stav úhrady se nebere v úvahu). Automatické upomínky pro předpisy nejsou, posílají se jen ručně.",
+      "help": "Upomínka se pošle členům s neuhrazeným předpisem po splatnosti. Obsahuje částku, splatnost, variabilní symbol, účet spolku a QR platbu. Hromadně se upomínají všichni dlužníci podle filtru hledání, roku a titulu (stav úhrady se nebere v úvahu). Automatické upomínky nastavíte na záložce Upomínky.",
       "summary": "Upomínka půjde {count} členům, celkem k úhradě {total} (stav k {date}). Přeskočeno: {skipped}.",
       "send": "Odeslat upomínky ({count})",
       "nobody": "Žádnému členovi není co upomínat.",
@@ -47478,7 +47479,21 @@
       "last": "Poslední upomínka",
       "never": "Zatím neposlána"
     },
+    "reminderSettings": {
+      "title": "Automatické upomínky",
+      "help": "Upomínky neuhrazených předpisů po splatnosti může posílat denní automatický běh (spolu s upomínkami faktur, v pracovní dny ráno). Upomínají se stejní dlužníci jako v ručním náhledu: předpis bez spárované úhrady nebo zčásti uhrazený, ne předpis k prověření.",
+      "enabled": "Posílat automatické upomínky",
+      "daysAfterDue": "První upomínka (dní po splatnosti)",
+      "intervalDays": "Opakovat nejdříve po (dnech)",
+      "maxCount": "Nejvýše upomínek na jeden dluh",
+      "rules": "Počítá se od splatnosti nejstaršího neuhrazeného předpisu. Interval i počet berou v úvahu i ručně poslané upomínky; po úhradě a novém dluhu začíná počet znovu. Člen bez e-mailu se přeskočí.",
+      "invalid": "Dny po splatnosti a interval musí být 1 až 365, počet upomínek 1 až 10.",
+      "save": "Uložit nastavení",
+      "saved": "Nastavení upomínek je uložené.",
+      "readonly": "Nastavení může změnit jen uživatel s právem zaúčtovat do deníku."
+    },
     "tabs": {
+      "reminders": "Upomínky",
       "members": "Členové",
       "rates": "Sazby",
       "reconciliation": "Kontrola s účetnictvím",

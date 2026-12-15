@@ -15,6 +15,7 @@ use MyInvoice\Service\Client\ClientFieldLimits;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mail\Mailer;
 use MyInvoice\Service\Mail\RecipientResolver;
+use MyInvoice\Service\Nonprofit\Membership\MembershipAutoReminderService;
 use MyInvoice\Service\Nonprofit\Membership\MembershipErasureService;
 use MyInvoice\Service\Nonprofit\Membership\MembershipException;
 use MyInvoice\Service\Nonprofit\Membership\MembershipListFilter;
@@ -117,6 +118,31 @@ final class MembershipReminderAction
             return $this->service()->send($this->currentSupplierId($request), $body['member_ids'], $actor,
                 $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
         });
+    }
+
+    /** Nastavení automatických upomínek firmy (čtení členské evidence). */
+    public function settings(Request $request, Response $response): Response
+    {
+        if (!RequestAuthorization::actsAsSession($request)) return Json::sessionRequired($response, 'Nastavení upomínek vyžaduje přihlášenou relaci.');
+        if (!$this->requirePermission($request, $response, 'accounting', AccessLevel::READ, $error)) return $error;
+        return $this->run($response, fn (): array => $this->autoService()->settings($this->currentSupplierId($request)));
+    }
+
+    /** Uložení nastavení automatických upomínek. Stejné právo jako ruční odeslání. */
+    public function saveSettings(Request $request, Response $response): Response
+    {
+        if (!RequestAuthorization::actsAsSession($request)) return Json::sessionRequired($response, 'Nastavení upomínek vyžaduje přihlášenou relaci.');
+        if (!$this->requirePermission($request, $response, 'accounting.journal.post', AccessLevel::WRITE, $error)) return $error;
+        return $this->run($response, function () use ($request): array {
+            $actor = $this->userId($request) ?? throw new MembershipException('nonprofit_membership_actor_required', 'Uložení nastavení vyžaduje autora.', 403);
+            return $this->autoService()->saveSettings($this->currentSupplierId($request), $request->getParsedBody(), $actor,
+                $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+        });
+    }
+
+    private function autoService(): MembershipAutoReminderService
+    {
+        return new MembershipAutoReminderService($this->db, $this->service(), $this->activity);
     }
 
     private function run(Response $response, callable $work): Response

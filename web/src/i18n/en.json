@@ -47700,6 +47700,7 @@
       }
     },
     "serverErrors": {
+      "nonprofit_membership_reminder_settings_invalid": "The reminder settings are not valid. Check the values.",
       "nonprofit_membership_reminder_invalid": "Invalid reminder request. Reload the preview.",
       "validation_failed": "Check the entered details.",
       "invalid_reference": "The selected contact no longer exists in this organization. Reload the page and select the contact again.",
@@ -47911,7 +47912,7 @@
       "sendOne": "Send reminder",
       "title": "Unpaid fee reminders",
       "titleOne": "Unpaid fee reminder",
-      "help": "A reminder goes to members with an unpaid charge past its due date. It contains the amount, due date, variable symbol, the association's account and a QR payment. Bulk reminders cover all debtors matching the search, year and title filter (payment status is ignored). There are no automatic reminders for charges; they are sent manually only.",
+      "help": "A reminder goes to members with an unpaid charge past its due date. It contains the amount, due date, variable symbol, the association's account and a QR payment. Bulk reminders cover all debtors matching the search, year and title filter (payment status is ignored). Automatic reminders are set up on the Reminders tab.",
       "summary": "The reminder will go to {count} members, total due {total} (as of {date}). Skipped: {skipped}.",
       "send": "Send reminders ({count})",
       "nobody": "No member has anything to be reminded of.",
@@ -47930,7 +47931,21 @@
       "last": "Last reminder",
       "never": "Not sent yet"
     },
+    "reminderSettings": {
+      "title": "Automatic reminders",
+      "help": "Reminders of unpaid overdue charges can be sent by the daily automatic run (together with invoice reminders, on weekday mornings). The same debtors as in the manual preview are reminded: a charge without a matched payment or partly paid, not a charge to review.",
+      "enabled": "Send automatic reminders",
+      "daysAfterDue": "First reminder (days after due date)",
+      "intervalDays": "Repeat no sooner than after (days)",
+      "maxCount": "Maximum reminders per debt",
+      "rules": "Counted from the due date of the oldest unpaid charge. Both the interval and the count include manually sent reminders; after payment and a new debt the count starts again. Members without an e-mail are skipped.",
+      "invalid": "Days after due date and the interval must be 1 to 365, the reminder count 1 to 10.",
+      "save": "Save settings",
+      "saved": "Reminder settings saved.",
+      "readonly": "Only a user allowed to post to the journal can change the settings."
+    },
     "tabs": {
+      "reminders": "Reminders",
       "members": "Members",
       "rates": "Rates",
       "reconciliation": "Accounting check",

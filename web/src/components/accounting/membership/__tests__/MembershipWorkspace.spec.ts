@@ -71,7 +71,7 @@ function mounted(props: Record<string, unknown> = {}, locale = 'cs') {
     props: { supplier: 5, canManage: true, ...props },
     global: {
       plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })],
-      stubs: { ActionBar, SearchableSelect, ClientSearchSelect, ClientFormModal, MembershipReconciliation: Reconciliation, MembershipBatchFlow: true, MembershipImportFlow: ImportFlow, Modal, BulkActionBar, MembershipRates: true, MembershipErasure: true, MembershipReminderFlow: ReminderFlow },
+      stubs: { ActionBar, SearchableSelect, ClientSearchSelect, ClientFormModal, MembershipReconciliation: Reconciliation, MembershipBatchFlow: true, MembershipImportFlow: ImportFlow, Modal, BulkActionBar, MembershipRates: true, MembershipErasure: true, MembershipReminderFlow: ReminderFlow, MembershipReminderSettings: true },
     },
   })
 }
@@ -678,7 +678,7 @@ describe('Membership workspace', () => {
   it('splits the register, rates, accounting check and erasure into tabs kept in the address', async () => {
     const w = mounted()
     await flushPromises()
-    expect(w.findAll('[role="tab"]').map(tab => tab.attributes('data-tab'))).toEqual(['members', 'rates', 'reconciliation'])
+    expect(w.findAll('[role="tab"]').map(tab => tab.attributes('data-tab'))).toEqual(['members', 'rates', 'reminders', 'reconciliation'])
     expect(w.get('[data-tab="members"]').attributes('aria-selected')).toBe('true')
     expect((w.get('#membership-panel-reconciliation').element as HTMLElement).style.display).toBe('none')
     await w.get('[data-tab="reconciliation"]').trigger('click'); await flushPromises()

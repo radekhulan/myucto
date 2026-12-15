@@ -904,6 +904,8 @@ final class RoutePermissionMap
         ['PUT', '#^/api/accounting/nonprofit-membership/members/[0-9]+/contact$#', 'clients', AccessLevel::WRITE],
         ['POST', '#^/api/accounting/nonprofit-membership/reminders/preview$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/nonprofit-membership/reminders/send$#', 'accounting.journal.post', AccessLevel::WRITE],
+        ['GET', '#^/api/accounting/nonprofit-membership/reminder-settings$#', 'accounting', AccessLevel::READ],
+        ['PUT', '#^/api/accounting/nonprofit-membership/reminder-settings$#', 'accounting.journal.post', AccessLevel::WRITE],
         ['GET', '#^/api/accounting/nonprofit-membership/bank-candidates$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/nonprofit-membership/bank-match$#', 'accounting.journal.post', AccessLevel::WRITE],
         ['GET', '#^/api/accounting/nonprofit-membership/batches(/[0-9]+)?$#', 'accounting', AccessLevel::READ],

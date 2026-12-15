@@ -24,6 +24,7 @@ import MembershipRates from './MembershipRates.vue'
 import MembershipBatchFlow from './MembershipBatchFlow.vue'
 import MembershipImportFlow from './MembershipImportFlow.vue'
 import MembershipReminderFlow from './MembershipReminderFlow.vue'
+import MembershipReminderSettings from './MembershipReminderSettings.vue'
 import MembershipErasure from './MembershipErasure.vue'
 import TableSkeleton from '@/components/ui/TableSkeleton.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -64,17 +65,18 @@ const route = useRoute(), router = useRouter()
  * Stránka má záložky jako Uživatelé: seznam členů a vedle něj agendy, které se seznamem souvisí, ale nejsou jeho
  * součástí (sazby, kontrola s účetnictvím, výmaz údajů). Záložka je v adrese (?tab=), aby šla otevřít odkazem.
  */
-type WorkspaceTab = 'members' | 'rates' | 'reconciliation' | 'erasure'
+type WorkspaceTab = 'members' | 'rates' | 'reminders' | 'reconciliation' | 'erasure'
 const tab = ref<WorkspaceTab>('members')
 const tabs = computed(() => [
   { key: 'members' as const, label: t('nonprofitMembership.tabs.members'), icon: ICONS.user },
   { key: 'rates' as const, label: t('nonprofitMembership.tabs.rates'), icon: ICONS.coin },
+  { key: 'reminders' as const, label: t('nonprofitMembership.tabs.reminders'), icon: ICONS.send },
   ...(periods.value.length ? [{ key: 'reconciliation' as const, label: t('nonprofitMembership.tabs.reconciliation'), icon: ICONS.badgeCheck }] : []),
   ...(props.canReadErasure ? [{ key: 'erasure' as const, label: t('nonprofitMembership.tabs.erasure'), icon: ICONS.trash }] : []),
 ])
 function tabFromQuery(): WorkspaceTab {
   const value = route?.query.tab
-  return value === 'rates' || value === 'reconciliation' || value === 'erasure' ? value : 'members'
+  return value === 'rates' || value === 'reminders' || value === 'reconciliation' || value === 'erasure' ? value : 'members'
 }
 function setTab(next: WorkspaceTab) {
   if (tab.value === next) return
@@ -713,6 +715,10 @@ watch(batchLocked, locked => {
 
     <section v-if="tab === 'rates'" id="membership-panel-rates" class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm" role="tabpanel" aria-labelledby="membership-tab-rates" data-section="rates-management">
       <MembershipRates :key="supplier" :supplier="supplier" :can-manage="!!canManageRates" />
+    </section>
+
+    <section v-if="tab === 'reminders'" id="membership-panel-reminders" class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm" role="tabpanel" aria-labelledby="membership-tab-reminders" data-section="reminder-settings">
+      <MembershipReminderSettings :key="supplier" :supplier="supplier" :can-manage="canManage" />
     </section>
 
     <!-- v-show: zvolené období a výsledek kontroly přežijí přepnutí záložky. -->
