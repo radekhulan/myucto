@@ -137,6 +137,33 @@ describe('PayrollRegistrationCompletionPanel', () => {
     expect(wrapper.find('[data-test="registration-completion-queue-link"]').exists()).toBe(false)
   })
 
+  it('pojmenuje každý stav podání z databázového výčtu, neznámý jako jiný stav', async () => {
+    const statuses = [
+      'draft', 'validated', 'prepared', 'ready', 'submitted', 'processing', 'accepted',
+      'partially_accepted', 'rejected', 'waiting_for_identity', 'correction_required',
+      'superseded', 'cancelled_in_time',
+    ]
+    m.candidates.mockResolvedValue({
+      today: '2026-09-26',
+      items: [...statuses, 'future_status'].map((status, index) => candidate({
+        employment_id: 100 + index,
+        completion_submission_id: 200 + index,
+        completion_submission_status: status,
+      })),
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-completion-show-all"]').setValue(true)
+    await flushPromises()
+
+    const text = wrapper.text()
+    for (const status of statuses) {
+      expect(text).toContain(`payroll.registrationCompletion.state.${status}`)
+    }
+    expect(text).not.toContain('payroll.registrationCompletion.state.future_status')
+    expect(text.split('payroll.registrationCompletion.state.other')).toHaveLength(2)
+  })
+
   it('neukryje připravené dohlášení a navede do fronty ve stejném prostředí', async () => {
     m.candidates.mockResolvedValue({
       today: '2026-09-26',

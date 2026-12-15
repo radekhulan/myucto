@@ -6,14 +6,23 @@ import type { PayrollInsuranceBreakdown } from '@/api/payrollInsurance'
 
 // Sdílené formátování (`useFormat`) táhne @/i18n se skutečným `createI18n`,
 // proto továrna původní modul rozprostírá a přepisuje jen `useI18n`.
-vi.mock('vue-i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({
-    locale: ref('cs-CZ'),
-    t: (key: string, params?: Record<string, unknown>) =>
-      params ? `${key}:${JSON.stringify(params)}` : key,
-  }),
-}))
+// `te` se ptá skutečného cs.json, aby test odhalil kód výpočtu bez překladu.
+vi.mock('vue-i18n', async (importOriginal) => {
+  const cs = (await import('@/i18n/cs.json')).default as Record<string, unknown>
+  const te = (key: string) => key.split('.').reduce<unknown>(
+    (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
+    cs,
+  ) !== undefined
+  return {
+    ...(await importOriginal<typeof import('vue-i18n')>()),
+    useI18n: () => ({
+      locale: ref('cs-CZ'),
+      t: (key: string, params?: Record<string, unknown>) =>
+        params ? `${key}:${JSON.stringify(params)}` : key,
+      te,
+    }),
+  }
+})
 
 const breakdownMock = vi.fn()
 vi.mock('@/api/payrollInsurance', () => ({
@@ -262,6 +271,44 @@ describe('PayrollInsuranceBreakdown', () => {
       ?.trigger('click')
     expect(wrapper.text()).toContain('payroll.runs.insurance.reason.regular_relationship')
     expect(wrapper.text()).not.toContain('regular-employment')
+  })
+
+  it('pojmenuje nálezy vztahu, osoby i se složkou, neznámý kód jen obecně', async () => {
+    const base = fixture()
+    const wrapper = await mountWith(fixture({
+      social: {
+        ...base.social,
+        issues: [
+          'relationship:101:part_time_discount_worked_hours_missing',
+          'relationship:101:social_security_jurisdiction_unverified',
+          'working_pensioner_discount_unverified',
+          'annual_accumulator_missing',
+        ],
+      },
+      health: {
+        ...base.health,
+        issues: [
+          'health_insurer_snapshot_unverified',
+          'assessment_component_manual_review:BONUS',
+          'person:31:health_coverage_evidence_missing',
+          'future_issue_code',
+        ],
+      },
+    }))
+
+    const social = wrapper.get('[data-testid="social-issues"]').text()
+    expect(social).toContain('payroll.runs.insurance.reason.part_time_discount_worked_hours_missing')
+    expect(social).toContain('payroll.runs.insurance.reason.social_security_jurisdiction_unverified')
+    expect(social).toContain('payroll.runs.insurance.reason.working_pensioner_discount_unverified')
+    expect(social).toContain('payroll.runs.insurance.reason.annual_accumulator_missing')
+    expect(social).not.toContain('payroll.runs.insurance.reason.unknown')
+
+    const health = wrapper.get('[data-testid="health-issues"]').text()
+    expect(health).toContain('payroll.runs.insurance.reason.health_insurer_snapshot_unverified')
+    expect(health).toContain('payroll.runs.insurance.reason.assessment_component_manual_review')
+    expect(health).toContain('BONUS')
+    expect(health).toContain('payroll.runs.insurance.reason.health_coverage_evidence_missing')
+    expect(health.split('payroll.runs.insurance.reason.unknown')).toHaveLength(2)
   })
 
   /**

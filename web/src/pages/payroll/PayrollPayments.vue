@@ -59,7 +59,7 @@ const tabIcons = {
   batches: 'paperPlane',
   settlements: 'checkCircle',
 } as const
-const { t } = useI18n()
+const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -925,8 +925,9 @@ function reconciliationKey(scope: string): string {
 }
 
 function kindLabel(kind: string): string {
-  return ['net_wage', 'health_insurance', 'social_insurance', 'income_tax', 'insolvency', 'enforcement', 'risky_savings', 'statutory_insurance'].includes(kind)
-    ? t(`payroll.payments.kind.${kind}`)
+  const key = `payroll.payments.kind.${kind}`
+  return kind !== '' && te(key)
+    ? t(key)
     : t('payroll.payments.preparation.unknown_kind')
 }
 

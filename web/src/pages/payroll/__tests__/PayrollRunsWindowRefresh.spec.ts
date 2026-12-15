@@ -50,7 +50,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true })
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({ t: (key: string) => key, locale: ref('cs-CZ') }),
+  useI18n: () => ({ t: (key: string) => key, te: () => true, locale: ref('cs-CZ') }),
 }))
 
 import PayrollRuns from '@/pages/payroll/PayrollRuns.vue'

@@ -56,7 +56,7 @@ import {
 import { runRemediationHref } from './payrollRemediationQuery'
 import { annualSettlementRequestTarget } from './jmhzBlockerRemediation'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
@@ -1297,18 +1297,9 @@ function historyTotalDiffs(revision: PayrollRunRevisionHistory): Array<{
 }
 
 function historyEventLabel(event: PayrollRunHistoryEvent): string {
-  const known = new Set([
-    'created',
-    ...KNOWN_COMMANDS,
-    'validation_override',
-    'validation_override_revoked',
-    'validation_overrides_carried',
-    'compensation_recalculated',
-    'exclude_employee',
-    'include_employee',
-  ])
-  return known.has(event.event_type)
-    ? t(`payroll.runs.history.event.${event.event_type}`)
+  const key = `payroll.runs.history.event.${event.event_type}`
+  return event.event_type !== '' && te(key)
+    ? t(key)
     : t('payroll.runs.history.event.unknown')
 }
 

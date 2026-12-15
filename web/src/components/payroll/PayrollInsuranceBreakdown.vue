@@ -32,7 +32,7 @@ const props = withDefaults(defineProps<{
   personNames: () => ({}),
 })
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const selectedEmployeeId = ref<number | null>(null)
 const breakdown = ref<PayrollInsuranceBreakdown | null>(null)
 const loading = ref(false)
@@ -165,40 +165,34 @@ function issueLabel(code: string): string {
   return t('payroll.runs.insurance.issue', { code: participationReasonLabel(code) })
 }
 
-const PARTICIPATION_REASON_KEYS = new Set([
-  'inactive_without_attributable_income',
-  'income_month_attribution_unverified',
-  'dpp_group_contains_unresolved_relationship',
-  'dpp_group_threshold_met',
-  'dpp_group_below_threshold',
-  'regular_relationship',
-  'agreed_income_threshold_met',
-  'small_scale_group_contains_unresolved_relationship',
-  'small_scale_group_threshold_met',
-  'small_scale_group_below_threshold',
-  'dpc_group_contains_unresolved_relationship',
-  'dpc_group_negative_income_requires_period_revision',
-  'dpc_group_threshold_met',
-  'dpc_group_below_threshold',
-  'dpp_group_negative_income_requires_period_revision',
-  'dependent_income_relationship',
-  'association_member_counting_income_met',
-  'association_member_below_counting_income',
-  'manual_review',
+/** Kódy s doplňkem `kód:složka`, jejichž popisek složku jmenuje. */
+const COMPONENT_REASON_KINDS = new Set([
+  'participation_component_manual_review',
+  'assessment_component_manual_review',
+  'correction_period_unverified',
+  'prior_period_correction_requires_period_revision',
 ])
 
+/**
+ * Popisek se odvozuje z klíčů `payroll.runs.insurance.reason.*`, ne z pevného
+ * seznamu: kód, který výpočet přidá, se ukáže, jakmile má překlad. Nálezy
+ * vztahu a osoby chodí jako `relationship:{id}:{kód}` a `person:{id}:{kód}`.
+ */
 function participationReasonLabel(rawCode: string): string {
-  const [rawKind, detail] = rawCode.split(':', 2)
+  const parts = rawCode.split(':')
+  if ((parts[0] === 'relationship' || parts[0] === 'person') && parts.length >= 3) {
+    return participationReasonLabel(parts.slice(2).join(':'))
+  }
+  const [rawKind, detail] = [parts[0], parts.slice(1).join(':')]
   const kind = rawKind === 'regular-employment' ? 'regular_relationship' : rawKind
-  if (kind === 'participation_component_manual_review') {
-    return t('payroll.runs.insurance.reason.participation_component_manual_review', {
-      component: detail || t('payroll.runs.insurance.unknown_component'),
-    })
+  const key = `payroll.runs.insurance.reason.${kind}`
+  if (kind === '' || kind === 'unknown' || !te(key)) {
+    return t('payroll.runs.insurance.reason.unknown')
   }
-  if (PARTICIPATION_REASON_KEYS.has(kind)) {
-    return t(`payroll.runs.insurance.reason.${kind}`)
+  if (COMPONENT_REASON_KINDS.has(kind)) {
+    return t(key, { component: detail || t('payroll.runs.insurance.unknown_component') })
   }
-  return t('payroll.runs.insurance.reason.unknown')
+  return t(key)
 }
 
 function participationReasonList(codes: string[]): string {
