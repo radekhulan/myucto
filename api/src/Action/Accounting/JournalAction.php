@@ -861,13 +861,13 @@ final class JournalAction
             $entryForm = $this->entryForms->formAt($supplierId, $entryDate);
             $previewLines = $lines;
             $sourceLinesRequired = false;
-            if ($entryForm->isSingle()) {
-                try {
-                    $previewLines = $this->proposal->prepared($supplierId, $sourceType, $docId, $lines, $entryDate, $sourceLinesRequired);
-                } catch (PostingException $e) {
-                    if (!in_array($e->errorCode, [PostingService::AUTOMATIC_PAIRING_FAILED, 'unknown_account', 'account_inactive'], true)) {
-                        throw $e;
-                    }
+            // Náhled ukazuje kódy tak, jak je zápis uloží, v OBOU formách: přesměr syntetiky
+            // s jedinou analytikou i účtotvorná dimenze platí i pro složenou formu.
+            try {
+                $previewLines = $this->proposal->prepared($supplierId, $sourceType, $docId, $lines, $entryDate, $sourceLinesRequired);
+            } catch (PostingException $e) {
+                if (!in_array($e->errorCode, [PostingService::AUTOMATIC_PAIRING_FAILED, 'unknown_account', 'account_inactive'], true)) {
+                    throw $e;
                 }
             }
         } catch (\Throwable $e) {
