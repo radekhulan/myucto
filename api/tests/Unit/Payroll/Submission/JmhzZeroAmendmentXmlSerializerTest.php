@@ -51,6 +51,26 @@ final class JmhzZeroAmendmentXmlSerializerTest extends TestCase
         );
     }
 
+    /**
+     * Průměrný hodinový výdělek (10345) nese formulář rodičovské dovolené
+     * z rozhodného období. Není to příjem, anulaci nebrání a anulační
+     * formulář ho vykazuje nulou.
+     */
+    public function testAverageHourlyEarningDoesNotPreventAnnulment(): void
+    {
+        $original = str_replace(
+            '<form:vydelekPrumernyHod>0.00</form:vydelekPrumernyHod>',
+            '<form:vydelekPrumernyHod>275.50</form:vydelekPrumernyHod>',
+            self::regular(),
+        );
+        $serializer = new JmhzZeroAmendmentXmlSerializer();
+
+        self::assertSame([self::FORM_GUID => null], $serializer->assess($original));
+        $amendment = $serializer->serialize($original, [self::FORM_GUID], self::envelope());
+        (new JmhzScenario1XmlValidator())->validateFrozen($amendment);
+        self::assertStringContainsString('<form:vydelekPrumernyHod>0.00</form:vydelekPrumernyHod>', $amendment);
+    }
+
     public function testOriginalWithInsuranceContributionIsNotAnnulled(): void
     {
         $this->expectRefusal(

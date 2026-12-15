@@ -15,12 +15,14 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlValidator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Tests\Support\JmhzControlValidatorFactory;
+use MyInvoice\Tests\Support\JmhzRejects;
 use MyInvoice\Tests\Unit\Payroll\Submission\JmhzXmlSample;
 use MyInvoice\Tests\Unit\Payroll\Submission\JmhzXmlSample2027;
 use PHPUnit\Framework\TestCase;
 
 final class JmhzControlValidatorFactoryTest extends TestCase
 {
+    #[JmhzRejects([31])]
     public function testNewContainersRespectTheirOwnRulesetsAfterCatalogCacheWasWarmed(): void
     {
         $defaults = CzechPayrollRulesets2026::provider();

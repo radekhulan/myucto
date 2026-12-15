@@ -17,6 +17,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlEvaluator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlValidator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
+use MyInvoice\Tests\Support\JmhzRejects;
 use MyInvoice\Tests\Unit\Payroll\Submission\JmhzXmlSample2027 as Sample;
 use PHPUnit\Framework\TestCase;
 
@@ -132,6 +133,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 57 ve verzi 2027 sčítá hodiny všech rizikových prací ∑(10273). */
+    #[JmhzRejects([57], JmhzSpecVersion::V2027)]
     public function testRiskyHoursAreSummedAcrossRiskBlocks(): void
     {
         $xml = static fn (string $first, string $second): string => Sample::document(Sample::form(
@@ -148,6 +150,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 193 ve verzi 2027: úhrn vyplacených bonusů (10577) jen v lednu. */
+    #[JmhzRejects([193], JmhzSpecVersion::V2027)]
     public function testBonusTotalIsJanuaryOnly(): void
     {
         $xml = static fn (int $month): string => Sample::document(
@@ -172,6 +175,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 244 ve verzi 2027: bez prohlášení nesmí být ani datum jeho podpisu (10575). */
+    #[JmhzRejects([244], JmhzSpecVersion::V2027)]
     public function testSignatureDateIsForbiddenWithoutDeclaration(): void
     {
         $report = $this->validate(Sample::document(Sample::form(Sample::bezPriznaku([
@@ -188,6 +192,7 @@ final class JmhzScenario1Control2027Test extends TestCase
      * Vzorek záměrně vynechává povinné `prijmy`, aby v souhrnných datech
      * zůstal jen nový atribut; proti XSD proto neprochází.
      */
+    #[JmhzRejects([248], JmhzSpecVersion::V2027)]
     public function testNewSummaryAttributesBelongToThePrimaryEmploymentOnly(): void
     {
         $souhrn = (string) preg_replace('/<form:prijmy>.*?<\/form:prijmy>/s', '', Sample::souhrnDataZec());
@@ -201,6 +206,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 304 ve verzi 2027: příjem pro zálohu a podle § 6 odst. 4 ZDP nejsou kladné zároveň. */
+    #[JmhzRejects([304], JmhzSpecVersion::V2027)]
     public function testAdvanceAndSeparateIncomeAreExclusive(): void
     {
         $xml = static fn (int $advance, int $separate): string => Sample::document(Sample::form(Sample::bezPriznaku([
@@ -212,6 +218,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 369 ve verzi 2027: kód ELDP vyžaduje i vyměřovací základ (10245). */
+    #[JmhzRejects([369], JmhzSpecVersion::V2027)]
     public function testEldpCodeRequiresAssessmentBase(): void
     {
         $xml = Sample::document(Sample::form(Sample::bezPriznaku(['eldp' => Sample::eldp(base: null)])));
@@ -225,6 +232,7 @@ final class JmhzScenario1Control2027Test extends TestCase
         )->outcome);
     }
 
+    #[JmhzRejects([347, 350], JmhzSpecVersion::V2027)]
     public function testDeferredIncomePeriodsMustBeUniqueAndNotBefore2026(): void
     {
         $duplicate = $this->validate(Sample::document(Sample::form(Sample::odlozenyPrijem(
@@ -249,6 +257,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 351: měsíc odloženého příjmu podle typu. */
+    #[JmhzRejects([351], JmhzSpecVersion::V2027)]
     public function testDeferredIncomePeriodDependsOnType(): void
     {
         $withMonth = $this->validate(Sample::document(Sample::form(Sample::odlozenyPrijem(
@@ -277,6 +286,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontroly 362 a 363: příjem po skončení má jeden blok ELDP s nulovými dny a kódem „P". */
+    #[JmhzRejects([362, 363], JmhzSpecVersion::V2027)]
     public function testIncomeAfterTerminationHasOneEldpBlockWithoutDays(): void
     {
         $clean = $this->validate(Sample::document(Sample::form(Sample::odlozenyPrijem(
@@ -300,6 +310,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 366: sleva na studenta jen s prohlášením a do 26 (doktorand 28) let. */
+    #[JmhzRejects([366], JmhzSpecVersion::V2027)]
     public function testStudentCreditRespectsDeclarationAndAge(): void
     {
         $xml = static fn (string $birthDate, bool $doctoral, bool $declaration = true): string => Sample::document(
@@ -320,6 +331,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontroly 370, 379 a 383 berou meze z parametrů katalogu 1.5.0.4 (řádky 25 až 31). */
+    #[JmhzRejects([31, 370, 379, 383], JmhzSpecVersion::V2027)]
     public function testLimitsComeFromCatalogParameters(): void
     {
         $savings = static fn (int $amount): string => Sample::document(Sample::form(Sample::bezPriznaku([
@@ -344,6 +356,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 378: bez zvýhodnění na děti je doplatek daňového bonusu nulový. */
+    #[JmhzRejects([378], JmhzSpecVersion::V2027)]
     public function testBonusTopUpRequiresChildCredit(): void
     {
         $xml = static fn (bool $children): string => Sample::document(Sample::form(Sample::bezPriznaku([
@@ -355,6 +368,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 384: úhrn sražených záloh v souhrnu = ∑(10305) + ∑(10309). */
+    #[JmhzRejects([384], JmhzSpecVersion::V2027)]
     public function testWithheldTaxTotalMatchesTheForms(): void
     {
         $xml = static fn (int $total): string => Sample::document(
@@ -371,6 +385,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 385 a kód obce „Mimo ČR" (111111) z ZP 070. */
+    #[JmhzRejects([385], JmhzSpecVersion::V2027)]
     public function testWorkplaceAbroadNeedsCountryAndNoCzechAddress(): void
     {
         $abroad = $this->validate(Sample::document(Sample::form(Sample::bezPriznaku([
@@ -393,6 +408,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontroly 386 a 387: směny jen u kategorie 4 s hodinami a každá kategorie jednou. */
+    #[JmhzRejects([386, 387], JmhzSpecVersion::V2027)]
     public function testRiskShiftsAndUniqueCategories(): void
     {
         $xml = static fn (string ...$risks): string => Sample::document(Sample::form(Sample::bezPriznaku([
@@ -410,6 +426,7 @@ final class JmhzScenario1Control2027Test extends TestCase
     }
 
     /** Kontrola 388: státní zástupce vyžaduje dny, hodiny, tarif a průměrný výdělek. */
+    #[JmhzRejects([388], JmhzSpecVersion::V2027)]
     public function testStateAttorneyRequiresWorkAndWageDetails(): void
     {
         $missing = $this->finding($this->validate(Sample::document(Sample::form(Sample::cinnostKs(true, false)))), 388);
@@ -425,6 +442,7 @@ final class JmhzScenario1Control2027Test extends TestCase
      * vyplněny": platí jen ve formuláři cinnostKS s 10587 = NE. Běžný
      * formulář bez 10587 s tarifní mzdou kontrola neposuzuje.
      */
+    #[JmhzRejects([388], JmhzSpecVersion::V2027)]
     public function testNonStateAttorneyInCinnostKsMustNotCarryWorkAndWageDetails(): void
     {
         $forbidden = $this->finding($this->validate(Sample::document(Sample::form(Sample::cinnostKs(false, true)))), 388);
@@ -447,6 +465,7 @@ final class JmhzScenario1Control2027Test extends TestCase
      * formuláři právě při 10408 = 8 (úpadek), u jiného kódu ani bez
      * skutečnosti nesmí být. Aplikace IN13 nevykazuje; kontrola je pojistka.
      */
+    #[JmhzRejects([82], JmhzSpecVersion::V2027)]
     public function testPayoutDateOnlyForInsolvencyLegalFact(): void
     {
         $xml = static function (?string $fact, bool $payoutDate): string {
@@ -476,6 +495,122 @@ final class JmhzScenario1Control2027Test extends TestCase
         self::assertSame(JmhzControlOutcome::Failed, $this->finding($this->validate($xml('1', true)), 82)->outcome);
         self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($xml('1', false)), 82)->outcome);
         self::assertSame(JmhzControlOutcome::Failed, $this->finding($this->validate($xml(null, true)), 82)->outcome);
+    }
+
+    /**
+     * Kontroly 78 a 79 ve verzi 2027: výsledek ročního zúčtování nese místo
+     * přeplatku doplatek (10321) a při provedeném zúčtování je úplný.
+     */
+    #[JmhzRejects([78, 79], JmhzSpecVersion::V2027)]
+    public function testAnnualSettlementResultIsSumAndComplete(): void
+    {
+        $xml = static fn (string $annual): string => Sample::document(Sample::form(Sample::bezPriznaku([
+            'souhrnDataZec' => Sample::souhrnDataZec(['annual' => $annual]),
+        ])));
+        $consistent = Sample::annual(topUp: 1500, taxRefund: 1000, bonusTopUp: 500);
+
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($xml($consistent)), 78)->outcome);
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($xml($consistent)), 79)->outcome);
+        $wrongSum = $this->finding($this->validate($xml(Sample::annual(topUp: 1499, taxRefund: 1000, bonusTopUp: 500))), 78);
+        self::assertSame(JmhzControlOutcome::Failed, $wrongSum->outcome);
+        self::assertStringContainsString('10321', $wrongSum->message);
+
+        $incomplete = (string) preg_replace('~<form:uplatnenoZvyhodneniNaDeti>.*?</form:uplatnenoZvyhodneniNaDeti>~', '', $consistent);
+        $missing = $this->finding($this->validate($xml($incomplete), schemaValid: false), 79);
+        self::assertSame(JmhzControlOutcome::Failed, $missing->outcome);
+        self::assertStringContainsString('10454', $missing->message);
+    }
+
+    /** Kontrola 194 ve verzi 2027: údaje o zaměstnavateli k 31. 12. (10220) jen v prosinci. */
+    #[JmhzRejects([194], JmhzSpecVersion::V2027)]
+    public function testEmployerYearDataAreDecemberOnly(): void
+    {
+        $souhrn = str_replace(
+            '<so:kolektivniSmlouvy>',
+            '<so:zamestnavatelUdajeRok><so:formaVlastnictvi>1</so:formaVlastnictvi></so:zamestnavatelUdajeRok>'
+                . '<so:kolektivniSmlouvy>',
+            Sample::souhrn(0),
+        );
+        $xml = static fn (int $month): string => Sample::document(
+            Sample::form(Sample::bezPriznaku()),
+            souhrn: $souhrn,
+            month: $month,
+        );
+
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($xml(12)), 194)->outcome);
+        $failed = $this->finding($this->validate($xml(4)), 194);
+        self::assertSame(JmhzControlOutcome::Failed, $failed->outcome);
+        self::assertStringContainsString('10220', $failed->message);
+    }
+
+    /**
+     * Kontroly 282 a 283 ve verzi 2027: nulové odpracované hodiny (10268)
+     * a nulový zúčtovaný příjem (10286) nesmí nést rozpad.
+     */
+    #[JmhzRejects([282, 283], JmhzSpecVersion::V2027)]
+    public function testZeroTotalsCarryNoBreakdown(): void
+    {
+        $hours = static fn (string $count): string => Sample::document(Sample::form(Sample::bezPriznaku([
+            'hours' => $count,
+            'rozpad' => Sample::rozpad(),
+        ])));
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($hours('184.000')), 282)->outcome);
+        $failed = $this->finding($this->validate($hours('0.000')), 282);
+        self::assertSame(JmhzControlOutcome::Failed, $failed->outcome);
+        self::assertStringContainsString('10269', $failed->message);
+
+        $income = static fn (int $total): string => Sample::document(Sample::form(Sample::bezPriznaku([
+            'souhrnDataZec' => str_replace(
+                '<form:zuctovanoCelkem>30000</form:zuctovanoCelkem>',
+                "<form:zuctovanoCelkem>{$total}</form:zuctovanoCelkem>",
+                Sample::souhrnDataZec(['savings' => 500]),
+            ),
+        ])));
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($income(30000)), 283)->outcome);
+        $failed = $this->finding($this->validate($income(0)), 283);
+        self::assertSame(JmhzControlOutcome::Failed, $failed->outcome);
+        self::assertStringContainsString('10417', $failed->message);
+    }
+
+    /**
+     * Kontrola 341 ve verzi 2027 stojí na matici slovníku 1.5.0.3: místo
+     * výkonu mimo ČR (IN41) odebírá adresu v ČR a provedené roční zúčtování
+     * (IN09) vyžaduje celý výsledek.
+     */
+    #[JmhzRejects([341], JmhzSpecVersion::V2027)]
+    public function testMatrixRequirementsFollowTheDictionaryOf2027(): void
+    {
+        // Ruční vzorek nenese všechny povinné položky matice (daň, rozpad mzdy,
+        // pojistné); úplné podání ze serializéru kryje JmhzYearScenarioMatrixTest.
+        // Tady se proto porovnává jen nález proti kontrolní variantě.
+        $workplace = fn (string $address): JmhzControlFinding => $this->finding($this->validate(
+            Sample::document(Sample::form(Sample::bezPriznaku(['workplace' => $address]))),
+        ), 341);
+        $abroad = $workplace(
+            '<form:cisloPopisne>1</form:cisloPopisne><form:obec>Wien</form:obec>'
+                . '<form:kodObce>111111</form:kodObce><form:kodStatu>AT</form:kodStatu>',
+        );
+        self::assertSame(JmhzControlOutcome::Failed, $abroad->outcome);
+        self::assertStringContainsString('10552 ', $abroad->message);
+        self::assertStringContainsString('(IN41)', $abroad->message);
+        self::assertStringNotContainsString('(IN41)', $workplace(
+            '<form:obec>Wien</form:obec><form:kodObce>111111</form:kodObce><form:kodStatu>AT</form:kodStatu>',
+        )->message);
+
+        $annual = fn (string $annual, bool $schemaValid): JmhzControlFinding => $this->finding($this->validate(
+            Sample::document(Sample::form(Sample::bezPriznaku([
+                'souhrnDataZec' => Sample::souhrnDataZec(['annual' => $annual]),
+            ]))),
+            $schemaValid,
+        ), 341);
+        $complete = Sample::annual();
+        self::assertStringNotContainsString('10454', $annual($complete, true)->message);
+        $missing = $annual(
+            (string) preg_replace('~<form:uplatnenoZvyhodneniNaDeti>.*?</form:uplatnenoZvyhodneniNaDeti>~', '', $complete),
+            false,
+        );
+        self::assertSame(JmhzControlOutcome::Failed, $missing->outcome);
+        self::assertStringContainsString('10454', $missing->message);
     }
 
     private function validate(string $xml, bool $schemaValid = true): JmhzControlEvaluationReport

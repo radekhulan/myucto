@@ -58,7 +58,10 @@ final class JmhzZeroAmendmentXmlSerializer
         'f:pojisteni/f:pojisteniZamestnanec/f:socialniPojisteni',
         'f:pojisteni/f:pojisteniZamestnavatel/f:socialniPojisteni',
         'f:prijem/f:dan/f:zakladDane',
-        'f:mzda//*',
+        // Průměrný hodinový výdělek (10345) není příjem: souhrnnou ani pojistnou
+        // část nemění a anulační formulář ho stejně vykazuje nulou. Formulář
+        // rodičovské dovolené ho nese z rozhodného období.
+        'f:mzda//*[not(ancestor-or-self::f:vydelek)]',
     ];
 
     /**

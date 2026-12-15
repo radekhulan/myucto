@@ -14,6 +14,12 @@ namespace MyInvoice\Tests\Unit\Payroll\Submission;
  */
 final class JmhzXmlSample
 {
+    private const NO_EMPLOYER_DISCOUNT = <<<'XML'
+                      <form:slevaZamestnavatele>
+                        <form:slevaZamestnavateleEvidovana>false</form:slevaZamestnavateleEvidovana>
+                      </form:slevaZamestnavatele>
+        XML;
+
     public static function minimal(): string
     {
         return self::document(self::form('1000000001', '2000000000000000000001'));
@@ -244,8 +250,10 @@ final class JmhzXmlSample
         string $employeeDiscount = '',
     ): string {
         $primaryFlag = $primary ? 'true' : 'false';
-        $discount = $discount === '' ? '' : "\n{$discount}";
-        $employeeDiscount = $employeeDiscount === '' ? '' : "\n{$employeeDiscount}";
+        // Příznaky slev 10372, 10490 a 10546 vede matice scénáře jako
+        // nepodmíněně povinné (kontrola 341), i když je XSD dovoluje vynechat.
+        $discount = "\n" . ($discount === '' ? self::NO_EMPLOYER_DISCOUNT : $discount);
+        $employeeDiscount = "\n" . ($employeeDiscount === '' ? self::employeeDiscountBlock(null, false) : $employeeDiscount);
         $eldp ??= <<<'XML'
                       <form:eldp>
                         <form:kod>1++</form:kod>

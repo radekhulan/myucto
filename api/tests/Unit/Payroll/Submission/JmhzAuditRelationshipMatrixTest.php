@@ -16,6 +16,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1XmlValidator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzVerifiedPreparationSnapshot;
 use MyInvoice\Tests\Support\JmhzControlValidatorFactory;
+use MyInvoice\Tests\Support\JmhzRejects;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -111,6 +112,7 @@ final class JmhzAuditRelationshipMatrixTest extends TestCase
      * jinak by test jen opakoval předchozí případ a o kontrole 267 by
      * nedokazoval nic.
      */
+    #[JmhzRejects([267])]
     public function testControlGateRejectsZeroWageBreakdown(): void
     {
         $result = (new JmhzScenario1XmlValidator())->dryRun(
