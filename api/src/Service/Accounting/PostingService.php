@@ -2381,6 +2381,13 @@ final class PostingService
      *
      * @param array<string,mixed> $pi
      */
+    /** Je firma plátcem DPH k DUZP přijatého dokladu (bez DUZP k datu vystavení)? */
+    private function purchasePayerAtTaxDate(int $supplierId, array $pi): bool
+    {
+        $date = (string) ($pi['tax_date'] ?? $pi['issue_date'] ?? '');
+        return $date === '' || VatStatusService::payerAt($this->db->pdo(), $supplierId, $date);
+    }
+
     private function effectivePurchaseVatDeduction(int $supplierId, array $pi): string
     {
         $stored = (string) ($pi['vat_deduction'] ?? 'full');
@@ -2457,7 +2464,10 @@ final class PostingService
         // až vypořádacím koeficientem), takže zálohu vyúčtuje stejně. Poměrný nárok § 75,
         // bez nároku a přenesení povinnosti mění daň už v zápisu dokladu: zůstávají ruční.
         $deduction = $this->purchaseAdvanceDeduction($supplierId, $purchaseInvoiceId, $pi, $rate);
-        if ($deduction['active'] && ($isRc || !in_array($vatDeduction, ['full', 'reduced'], true))) {
+        // Neplátce k DUZP konečné faktury daňové doklady k zálohám neuplatňuje: záloha leží
+        // na 314 v plné výši a odpočet zálohy vrací do nákladu i závazku celou částku s DPH.
+        $nonPayerDeduction = $deduction['active'] && !$isRc && !$this->purchasePayerAtTaxDate($supplierId, $pi);
+        if ($deduction['active'] && !$nonPayerDeduction && ($isRc || !in_array($vatDeduction, ['full', 'reduced'], true))) {
             throw new PostingException(
                 'advance_settlement_ambiguous',
                 'Přijatá faktura #' . $purchaseInvoiceId . ' odečítá zálohu s daňovým dokladem k platbě, ale nemá plný ani krácený '
@@ -2465,7 +2475,7 @@ final class PostingService
                     . 'zaúčtujte ho ručně.',
             );
         }
-        $totalCzk = round($totalCzk + $deduction['base'], 2);
+        $totalCzk = round($totalCzk + ($nonPayerDeduction ? $deduction['gross'] : $deduction['base']), 2);
         $isCreditNote = ((string) ($pi['document_kind'] ?? 'invoice') === 'credit_note') || $totalCzk < 0.0;
 
         // Rozúčtování nároku podle druhu plnění má smysl jen u plátce; neplátci jde
@@ -2589,9 +2599,14 @@ final class PostingService
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
             $this->appendRounding($lines, $totalCzk, $net + $supplierVat, $cc, $totalOnCredit);
         } elseif ($vatDeduction === 'none') {
-            $expenseAmount = round($net + $vat, 2);
+            $expenseAmount = round($net + $vat + ($nonPayerDeduction ? $deduction['vat'] : 0.0), 2);
             $this->appendSplit($lines, $weights, $expense, self::sideBySign($expenseAmount, $expenseSide, $isCreditNote), $expenseAmount, $cc);
-            $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
+            $lines[] = $this->withForeign(
+                $this->line($payable, $payableSide, abs($totalCzk), $cc),
+                $pi,
+                $rate,
+                $nonPayerDeduction ? (float) $pi['total_with_vat'] + $deduction['foreign_gross'] : null,
+            );
             $this->appendRounding($lines, $totalCzk, $expenseAmount, $cc, $totalOnCredit);
         } elseif ($vatDeduction === 'proportional') {
             $deductibleVat    = round($vat * $pct, 2);
@@ -2663,6 +2678,13 @@ final class PostingService
                 'ddkp_reverse_charge_unsupported',
                 'Daňový doklad k poskytnuté záloze #' . $purchaseInvoiceId . ' v režimu přenesené daňové '
                     . 'povinnosti (reverse charge) se automaticky neúčtuje — zaúčtuj ho ručním zápisem.',
+            );
+        }
+        if (!$this->purchasePayerAtTaxDate($supplierId, $pi)) {
+            throw new PostingException(
+                'document_not_postable',
+                'Daňový doklad k poskytnuté záloze #' . $purchaseInvoiceId . ' se neúčtuje: firma není k jeho DUZP plátcem DPH '
+                    . 'a daň ze zálohy neuplatňuje. Zálohu vyúčtuje konečná faktura v plné výši.',
             );
         }
         $receivedAt = ((string) ($pi['received_at_source'] ?? '') === 'manual')
@@ -4022,11 +4044,17 @@ final class PostingService
         // jen výslovně označený odpočtový řádek ({@see PurchaseAdvanceDeduction}), nikdy
         // odhad z částek. Faktura bez něj nese daň zálohy v plné výši: v evidenci DPH by
         // se uplatnila podruhé a zúčtování nejde určit. Hláška spočítá, o kolik.
-        if ($this->purchaseTaxDocumentIds($supplierId, $advId, $advIsStandaloneDdkp) !== []) {
+        $taxDocsIgnored = $this->nonPayerIgnoresTaxDocuments($supplierId, $pi, $advId, $advIsStandaloneDdkp);
+        if (!$taxDocsIgnored && $this->purchaseTaxDocumentIds($supplierId, $advId, $advIsStandaloneDdkp) !== []) {
             $this->appendDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $advIsStandaloneDdkp, $lines, $documentSaldo, $deduction);
             return;
         }
+        if ($taxDocsIgnored && $deduction['active']) {
+            $this->appendNonPayerDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $deduction);
+            return;
+        }
         if ((new PurchaseAdvanceDeduction($this->db))->isOpeningAdvance($supplierId, $advId)) {
+            $this->assertOpeningAdvanceNotNonPayer($supplierId, $pi, $advId, $deduction);
             $this->appendOpeningAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $deduction);
             return;
         }
@@ -4282,11 +4310,17 @@ final class PostingService
                 continue;
             }
             $own = $deduction['by_advance'][$advId] ?? self::noPurchaseDeduction();
-            if ($this->purchaseTaxDocumentIds($supplierId, $advId, $advIsStandaloneDdkp) !== []) {
+            $taxDocsIgnored = $this->nonPayerIgnoresTaxDocuments($supplierId, $pi, $advId, $advIsStandaloneDdkp);
+            if (!$taxDocsIgnored && $this->purchaseTaxDocumentIds($supplierId, $advId, $advIsStandaloneDdkp) !== []) {
                 $this->appendDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $advIsStandaloneDdkp, $lines, $documentSaldo, $own, true);
                 continue;
             }
+            if ($taxDocsIgnored && $own['active']) {
+                $this->appendNonPayerDeductedAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $own, true);
+                continue;
+            }
             if ((new PurchaseAdvanceDeduction($this->db))->isOpeningAdvance($supplierId, $advId)) {
+                $this->assertOpeningAdvanceNotNonPayer($supplierId, $pi, $advId, $own);
                 $this->appendOpeningAdvanceSettlementPurchase($supplierId, $pi, $adv, $lines, $documentSaldo, $own, true);
                 continue;
             }
@@ -4886,7 +4920,7 @@ final class PostingService
     /** @return array{active:bool, base:float, foreign_base:float, vat:float, gross:float, item_ids:list<int>} */
     private static function noPurchaseDeduction(): array
     {
-        return ['active' => false, 'base' => 0.0, 'foreign_base' => 0.0, 'vat' => 0.0, 'gross' => 0.0, 'item_ids' => []];
+        return ['active' => false, 'base' => 0.0, 'foreign_base' => 0.0, 'foreign_gross' => 0.0, 'vat' => 0.0, 'gross' => 0.0, 'item_ids' => []];
     }
 
     /**
@@ -4922,6 +4956,7 @@ final class PostingService
         $linked = $headerAdvance > 0 ? [$headerAdvance] : (new PurchaseAdvanceLinks($this->db))->advanceIds($supplierId, $purchaseInvoiceId);
         $base = 0.0;
         $foreignBase = 0.0;
+        $foreignGross = 0.0;
         $vat = 0.0;
         $ids = [];
         $byAdvance = [];
@@ -4944,6 +4979,7 @@ final class PostingService
             $rowVat = round(-$row['total_vat'] * $rate, 2);
             $ids[] = $row['id'];
             $foreignBase += -$row['total_without_vat'];
+            $foreignGross += -$row['total_with_vat'];
             $base += $rowBase;
             $vat += $rowVat;
             $key = VatRateResolver::rateKey($row['vat_rate_snapshot']);
@@ -4960,6 +4996,7 @@ final class PostingService
             'active'       => true,
             'base'         => round($base, 2),
             'foreign_base' => round($foreignBase, 2),
+            'foreign_gross' => round($foreignGross, 2),
             'vat'          => round($vat, 2),
             'gross'        => round($base + $vat, 2),
             'item_ids'     => $ids,
@@ -5100,6 +5137,87 @@ final class PostingService
         $lines[] = $this->pairHint($this->line($draw, 'debit', $remaining, null), 'pair_group', 'advance');
         $lines[] = $this->pairHint($this->line($advAcc, 'credit', $remaining, null), 'pair_group', 'advance');
         $this->appendAdvanceVatTransfer($supplierId, $advId, $advIsStandaloneDdkp, $advAcc, $lines);
+    }
+
+    /**
+     * Neplátce k DUZP konečné faktury daňové doklady k zálohám neuplatňuje: DDKP zálohy se
+     * u něj neúčtují (nemají daň v evidenci) a záloha leží na 314 v plné zaplacené výši.
+     * Zaúčtovaný DDKP (z doby registrace) znamená uplatněnou daň, pak platí běžná pravidla.
+     */
+    private function nonPayerIgnoresTaxDocuments(int $supplierId, array $pi, int $advanceId, bool $advanceIsStandaloneDdkp): bool
+    {
+        $ids = $this->purchaseTaxDocumentIds($supplierId, $advanceId, $advanceIsStandaloneDdkp);
+        if ($ids === [] || $this->purchasePayerAtTaxDate($supplierId, $pi)) {
+            return false;
+        }
+        $groups = new DocumentPostingGroup($this->db);
+        foreach ($ids as $id) {
+            if ($groups->hasActive($supplierId, 'purchase_invoice', $id)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Záloha z počátečních stavů nese v předchozím programu uplatněnou daň. U neplátce
+     * k DUZP konečné faktury nejde poznat, jestli na 314 leží základ, nebo celá záloha.
+     */
+    private function assertOpeningAdvanceNotNonPayer(int $supplierId, array $pi, int $advanceId, array $deduction): void
+    {
+        if ($deduction['active'] && !$this->purchasePayerAtTaxDate($supplierId, $pi)) {
+            throw new PostingException(
+                'advance_settlement_ambiguous',
+                'Přijatá faktura #' . (int) $pi['id'] . ' odečítá řádkem zálohu #' . $advanceId . ' z počátečních stavů, '
+                    . 'ale firma není k jejímu DUZP plátcem DPH. Vyúčtování takové zálohy se automaticky neúčtuje, '
+                    . 'zaúčtujte ho ručně.',
+            );
+        }
+    }
+
+    /**
+     * Zúčtování zálohy na konečné faktuře neplátce, která zálohu odečítá odpočtovým řádkem.
+     * Odpočet vrátil do nákladu i závazku celou částku s DPH ({@see buildFromPurchaseInvoice}),
+     * zúčtuje se proto celá zaplacená záloha 321 MD / 314 D a musí s odpočtem sedět.
+     *
+     * @param array<string,mixed> $pi
+     * @param array<string,mixed> $adv
+     * @param list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}> $lines
+     * @param array{active:bool, base:float, foreign_base:float, vat:float, gross:float, item_ids:list<int>} $deduction
+     */
+    private function appendNonPayerDeductedAdvanceSettlementPurchase(int $supplierId, array $pi, array $adv, array &$lines, string $documentSaldo, array $deduction, bool $headerHoldsOtherAdvances = false): void
+    {
+        $advId = (int) $adv['id'];
+        $finalId = (int) $pi['id'];
+        if (!$headerHoldsOtherAdvances && self::cents((float) ($pi['advance_paid_amount'] ?? 0)) !== 0) {
+            throw new PostingException(
+                'advance_settlement_ambiguous',
+                'Konečná faktura #' . $finalId . ' odečítá zálohu odpočtovým řádkem a zároveň v hlavičce (Uhrazená záloha '
+                    . number_format((float) $pi['advance_paid_amount'], 2, ',', ' ') . '). Záloha by se odečetla dvakrát. '
+                    . 'Uhrazenou zálohu v hlavičce vynulujte.',
+            );
+        }
+        $paid = round($this->postedAdvancePaid($supplierId, $adv), 2);
+        if (abs($paid - $deduction['gross']) > self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
+            throw new PostingException(
+                'advance_settlement_ambiguous',
+                sprintf(
+                    'Záloha #%d: zaúčtovaná úhrada je %.2f Kč, ale konečná faktura #%d odečítá zálohu %.2f Kč s DPH. '
+                        . 'Část zálohy by na účtu záloh zůstala bez vyúčtování (nebo by se přečerpala). '
+                        . 'Zkontrolujte úhradu zálohy a odpočtový řádek, nebo zaúčtujte ručně.',
+                    $advId,
+                    $paid,
+                    $finalId,
+                    $deduction['gross'],
+                ),
+            );
+        }
+        ['debit' => $draw, 'credit' => $advAcc, 'on_saldo' => $onSaldo] = $this->purchaseAdvanceSettlementAccounts($supplierId, $advId, $documentSaldo);
+        if ($onSaldo || self::cents($deduction['gross']) <= 0) {
+            return;
+        }
+        $lines[] = $this->pairHint($this->line($draw, 'debit', $deduction['gross'], null), 'pair_group', 'advance');
+        $lines[] = $this->pairHint($this->line($advAcc, 'credit', $deduction['gross'], null), 'pair_group', 'advance');
     }
 
     /**

@@ -331,7 +331,91 @@ final class PurchaseAdvanceDeductionTest extends BankPostingTestCase
         ];
     }
 
+    /**
+     * Neplátce daňové doklady k zálohám neuplatňuje: DDKP se mu neúčtuje, záloha leží na 314
+     * v plné výši a konečná faktura s odpočtem zálohy vrátí do nákladu i závazku celou zálohu
+     * s DPH. Zúčtování 321 MD / 314 D je celá zaplacená záloha, žádná 343.
+     */
+    public function testNonPayerFinalWithDeductionSettlesFullAdvanceWithoutVat(): void
+    {
+        $this->makeNonPayer();
+        [$advance, $txEntry, $ddkp] = $this->paidAdvanceWithUnpostedDdkp('ZPF-NP');
+        try {
+            $this->posting->buildFromPurchaseInvoice($this->supplierId, $ddkp);
+            self::fail('DDKP neplátce se neúčtuje.');
+        } catch (PostingException $e) {
+            self::assertSame('document_not_postable', $e->errorCode);
+            self::assertStringContainsString('není k jeho DUZP plátcem DPH', $e->getMessage());
+        }
+        $final = $this->finalInvoice('PF-NP', $advance, true);
+
+        $entryId = $this->postFinal($final);
+        $byAcc = $this->linesByAccountCode($entryId);
+
+        $expense = $this->expenseAccount($byAcc);
+        self::assertSame(80545, self::cents($byAcc[$expense]['debit']), 'Náklad neplátce = spotřeba s DPH.');
+        self::assertSame(80545, self::cents($byAcc['321']['credit']), '321 D = celé plnění s DPH.');
+        self::assertSame(89000, self::cents($byAcc['321']['debit']), '321 MD = zúčtování celé zálohy.');
+        self::assertSame(89000, self::cents($byAcc['314']['credit']), '314 D = celá zaplacená záloha.');
+        foreach (array_keys($byAcc) as $code) {
+            self::assertFalse(str_starts_with((string) $code, '343'), 'Neplátce neúčtuje DPH: ' . $code);
+        }
+        $this->assertBalanced($entryId);
+
+        $sum = $this->accountSums([$txEntry, $entryId]);
+        self::assertSame(0, self::cents($sum['314'] ?? 0), 'Poskytnutá záloha 314 po vyúčtování na nule.');
+        self::assertSame(8455, self::cents($sum['321'] ?? 0), '321 MD = přeplatek zálohy.');
+
+        self::assertSame([], (new PurchaseAdvanceDeduction($this->db))->finalsMissingDeduction($this->supplierId, self::YEAR . '-12-31'));
+        self::assertFalse(CreatePurchaseInvoiceAction::finalRisksDoubleVatDeduction($this->db, $this->piRow($final), $this->supplierId));
+    }
+
+    /** Neplátce bez odpočtového řádku: varování „doplňte odpočet" nedostane, záloha se zúčtuje úhradou. */
+    public function testNonPayerFinalWithoutDeductionPostsAndDoesNotWarn(): void
+    {
+        $this->makeNonPayer();
+        [$advance, $txEntry] = $this->paidAdvanceWithUnpostedDdkp('ZPF-NPN');
+        $final = $this->finalInvoice('PF-NPN', $advance, false);
+
+        self::assertSame([], (new PurchaseAdvanceDeduction($this->db))->finalsMissingDeduction($this->supplierId, self::YEAR . '-12-31'));
+        self::assertFalse(CreatePurchaseInvoiceAction::finalRisksDoubleVatDeduction($this->db, $this->piRow($final), $this->supplierId));
+        self::assertFalse((bool) ($this->container->get(PurchaseInvoiceRepository::class)->find($final, $this->supplierId)['advance_deduction_missing'] ?? false));
+
+        $entryId = $this->postFinal($final);
+        $byAcc = $this->linesByAccountCode($entryId);
+        self::assertSame(80545, self::cents($byAcc['321']['credit']));
+        self::assertSame(80545, self::cents($byAcc['321']['debit']), 'Zúčtování zálohy do výše faktury.');
+        self::assertSame(80545, self::cents($byAcc['314']['credit']));
+        foreach (array_keys($byAcc) as $code) {
+            self::assertFalse(str_starts_with((string) $code, '343'), 'Neplátce neúčtuje DPH: ' . $code);
+        }
+        $this->assertBalanced($entryId);
+        self::assertSame(8455, self::cents($this->accountSums([$txEntry, $entryId])['314'] ?? 0), 'Zbytek zálohy zůstává na 314.');
+    }
+
     // ── fixtury ──────────────────────────────────────────────────────────────
+
+    private function makeNonPayer(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE supplier SET is_vat_payer = 0, is_identified = 0 WHERE id = ?')->execute([$this->supplierId]);
+        $pdo->prepare('DELETE FROM supplier_vat_status_history WHERE supplier_id = ?')->execute([$this->supplierId]);
+        \MyInvoice\Service\Vat\VatStatusService::seedInitialStatus($pdo, $this->supplierId, false);
+    }
+
+    /**
+     * Záloha 890 zaplacená v září a DDKP 735,54 + 154,46 bez zaúčtování (neplátce).
+     *
+     * @return array{0:int, 1:int, 2:int} záloha, zápis úhrady, DDKP
+     */
+    private function paidAdvanceWithUnpostedDdkp(string $number): array
+    {
+        $vendor = $this->client('Dodavatel ' . $number);
+        $advance = $this->purchase($number, $vendor, 'advance', null, null, '2099-09-05', [[890.00, 0.00]]);
+        $txEntry = $this->payAdvance($advance, 890.00, '2099-09-05');
+        $ddkp = $this->purchase('DDKP-' . $number, $vendor, 'tax_document', null, $advance, '2099-09-10', [[735.54, 154.46]]);
+        return [$advance, $txEntry, $ddkp];
+    }
 
     /**
      * Záloha 890 zaplacená v září, DDKP 735,54 + 154,46 v září, obojí zaúčtované.
