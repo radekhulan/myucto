@@ -369,7 +369,7 @@ function candidateBadgeClass(c: MatchCandidate): string {
         <label :for="variableSymbolId" class="bank-match-label block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.match_by_vs') }}</label>
         <div class="bank-match-vs-actions flex gap-2 mb-1">
           <input :id="variableSymbolId" v-model="matchVarsymbol" type="text" inputmode="numeric"
-            placeholder="2603001"
+            :placeholder="t('common.format_placeholder.variable_symbol')"
             @keyup.enter="confirmMatch"
             class="flex-1 min-w-0 h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
           <button type="button" @click="confirmMatch" :disabled="matchBusy || !matchVarsymbol.trim() || !actions.canMatchAnyDocument()"

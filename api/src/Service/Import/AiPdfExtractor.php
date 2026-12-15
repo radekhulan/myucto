@@ -898,7 +898,10 @@ final class AiPdfExtractor
         }
 
         if ((!$vendorNonPayer || $preserveDocumentVat) && $recapOnlyRates === null && $matchedRecapItems === null) {
-            if (!$pricesIncludeVat && count($items) > 1 && self::linesAreGrossSingleRate($items, $data, $isCredit)) {
+            // Platí i pro doklad s cenami s DPH už od vytěžení (účtenka): bez toho by
+            // authoritativeRecapBaseLine porovnal brutto řádky s netto základem a všechny
+            // položky nahradil jedním řádkem s popisem první z nich.
+            if (count($items) > 1 && self::linesAreGrossSingleRate($items, $data, $isCredit)) {
                 $this->logger->info('AI extractor: víceřádkové brutto ceny dle rekapitulace → režim ceny s DPH, řádky zachovány', [
                     'vendor_invoice_number' => $data['vendor_invoice_number'] ?? null,
                     'lines'                 => count($items),
@@ -1091,6 +1094,16 @@ final class AiPdfExtractor
         $fromAccount = $bankParser->parse((string) ($aiPayment['bank_account'] ?? ''));
         $fromIban = $bankParser->parse((string) ($aiPayment['iban'] ?? ''));
         $aiVs = $aiPayment['variable_symbol'] ?? ($data['varsymbol'] ?? null);
+        [$aiAccount, $exampleAccountDropped] = AiPromptExampleAccount::scrub([
+            'account_number' => $fromAccount['account_number'] ?? null,
+            'bank_code'      => $fromAccount['bank_code'] ?? null,
+            'iban'           => $fromAccount['iban'] ?? ($fromIban['iban'] ?? null),
+            'bic'            => null,
+        ]);
+        if ($aiAccount['iban'] === null && isset($fromIban['iban']) && !AiPromptExampleAccount::isExampleIban($fromIban['iban'])) {
+            $aiAccount['iban'] = $fromIban['iban'];
+        }
+        $foreignVendorCzechAccountWarning = $this->foreignVendorCzechAccountWarning($vendorId, $aiAccount);
 
         // Snapshot plátcovství dodavatele na dokladu (migrace 0133) — explicitně.
         // Snapshot odpovídá stavu použitému pro rozhodnutí o odpočtu výše.
@@ -1111,9 +1124,9 @@ final class AiPdfExtractor
             'vendor_document_dic'   => $data['vendor_document_dic'] ?? null,
             'vendor_invoice_number' => $this->sanitizeVendorNumber((string) $data['vendor_invoice_number']),
             'payment'               => [
-                'account_number'  => $fromAccount['account_number'] ?? null,
-                'bank_code'       => $fromAccount['bank_code'] ?? null,
-                'iban'            => $fromAccount['iban'] ?? ($fromIban['iban'] ?? null),
+                'account_number'  => $aiAccount['account_number'],
+                'bank_code'       => $aiAccount['bank_code'],
+                'iban'            => $aiAccount['iban'],
                 'bic'             => null,
                 'variable_symbol' => ($aiVs !== null && $aiVs !== '') ? (string) $aiVs : null,
                 'source'          => 'ai',
@@ -1199,8 +1212,9 @@ final class AiPdfExtractor
         // Seed rekapitulace běží v režimu ZDOLA, a navíc v režimu SHORA, do kterého jsme
         // přepnuli kvůli víceřádkovým brutto cenám ($grossLinesPricesInclVat) — tam DPH
         // sice sedí koeficientem, ale doklad může DPH zaokrouhlit o haléř jinak (§ 73),
-        // takže rekapitulaci dokladu připneme i tady. Genuine účtenky (receipt s ceny-s-DPH
-        // od začátku) seed nepotřebují (celek sedí koeficientem) → ty se neseedují.
+        // takže rekapitulaci dokladu připneme i tady (i u víceřádkové účtenky, jejíž brutto
+        // řádky sedí na jednosazbovou rekapitulaci). Ostatní účtenky s cenami s DPH seed
+        // nepotřebují (celek sedí koeficientem) → ty se neseedují.
         $vatRecapWarning = null;
         if (!$pricesIncludeVat || $grossLinesPricesInclVat) {
             $vatRecapWarning = $this->seedVatOverridesFromDocument($id, $supplierId, $data, $isCredit);
@@ -1315,6 +1329,16 @@ final class AiPdfExtractor
         if ($rcWarning !== null) {
             try {
                 $this->repo->appendExtractionWarning($id, $supplierId, $rcWarning);
+            } catch (\Throwable) {
+                // Varování je „nice to have" — faktura už je vytvořená správně.
+            }
+        }
+        foreach ([$exampleAccountDropped ? AiPromptExampleAccount::WARNING : null, $foreignVendorCzechAccountWarning] as $accountWarning) {
+            if ($accountWarning === null) {
+                continue;
+            }
+            try {
+                $this->repo->appendExtractionWarning($id, $supplierId, $accountWarning);
             } catch (\Throwable) {
                 // Varování je „nice to have" — faktura už je vytvořená správně.
             }
@@ -2725,6 +2749,31 @@ final class AiPdfExtractor
         }
         $country = $this->vendorCountryInfo($vendorId);
         return $country['iso2'] !== '' && $country['iso2'] !== 'CZ';
+    }
+
+    /**
+     * Zahraniční dodavatel s českým účtem z AI. Může to být pravda (česká pobočka, účet
+     * u české banky), ale častěji jde o účet opsaný odjinud, proto jen upozorníme.
+     *
+     * @param array<string,mixed> $account
+     */
+    private function foreignVendorCzechAccountWarning(int $vendorId, array $account): ?string
+    {
+        $number = trim((string) ($account['account_number'] ?? ''));
+        $iban = strtoupper(trim((string) ($account['iban'] ?? '')));
+        $czechNational = $number !== '' && trim((string) ($account['bank_code'] ?? '')) !== '';
+        if (!$czechNational && !str_starts_with($iban, 'CZ')) {
+            return null;
+        }
+        $iso2 = $this->vendorCountryInfo($vendorId)['iso2'];
+        if ($iso2 === '' || $iso2 === 'CZ') {
+            return null;
+        }
+        return sprintf(
+            'Dodavatel je ze zahraničí (%s), ale AI u něj vytěžila český bankovní účet. '
+            . 'Ověřte účet podle originálu dokladu, než podle něj zaplatíte.',
+            $iso2,
+        );
     }
 
     /** Aktuální clients.is_vat_payer dodavatele (null = nezjištěno). */

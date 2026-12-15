@@ -65,17 +65,23 @@ final class ImportedSubjectLinker
     {
         $ico = PartnerIdentityMatcher::ico((string) $ic);
         if ($ico !== '') {
-            return $this->partners->clientByIco($supplierId, $ico)['id'] ?? null;
+            $byIco = $this->partners->clientByIco($supplierId, $ico)['id'] ?? null;
+            if ($byIco !== null) {
+                return $byIco;
+            }
         }
 
         $dicNormalized = CompanyIdNormalizer::dic($dic);
         if ($dicNormalized === null) {
             return null;
         }
+        // IČO, které žádná karta nemá, hledání podle DIČ nezablokuje. Karta s jiným IČO se
+        // ale nespáruje: stejné DIČ skupinové registrace nese víc firem.
         $stmt = $this->db->pdo()->prepare(
             "SELECT id FROM clients
               WHERE supplier_id = ? AND archived_at IS NULL
-                AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) = ?
+                AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) = ?"
+                . ($ico !== '' ? " AND (ic IS NULL OR TRIM(ic) = '')" : '') . "
            ORDER BY id LIMIT 1"
         );
         $stmt->execute([$supplierId, $dicNormalized]);

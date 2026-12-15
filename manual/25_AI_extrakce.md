@@ -159,14 +159,16 @@ porovnáte s PDF bez přepínání; tlačítkem **Skrýt PDF** / **Zobrazit PDF*
 náhledu přepnete umístění vpravo nebo pod formulář a šířku změníte tažením rozhraní nebo šipkami na klávesnici. Volbu si aplikace
 pamatuje.
 
-1. Nahoře zkontrolujte dodavatele, číslo dokladu, datum, stav a částku. Odkaz **Otevřít doklad** otevře editor.
+1. Nahoře zkontrolujte dodavatele, číslo dokladu, datum, stav a částku. Odkaz **Otevřít doklad** otevře editor; druh nákladu,
+   účet a dimenze, které jste v okně už zvolili, se před otevřením uloží (body hlášení zůstanou ke kontrole).
 2. Projděte ostatní části hlášení (reverse charge, nesouhlasící součty apod.). U každé, kterou jste ověřili, klikněte na **Vyřešeno**.
 3. U **druhu nákladu po položkách** zkontrolujte položky orámované červeně (AI navrhuje druh, ale zatím není zvolený). Návrh
    převezmete tlačítkem **Použít**, všechny najednou tlačítkem **Použít návrhy AI**.
 4. Má-li firma zapnuté [dimenze](114_Dimenze.md), zkontrolujte sekci **Dimenze dokladu** nad položkami. Chybí-li povinná dimenze,
    je sekce orámovaná červeně a řekne, na kterém účtu ji pravidlo vyžaduje. Jinou dimenzi pro jednotlivou položku nastavíte
    štítkem u řádku.
-5. Klikněte na **Uložit a další** (u posledního dokladu **Uložit a dokončit**). Tlačítko **Přeskočit** nechá doklad beze změny.
+5. Klikněte na **Uložit a další** (u posledního dokladu **Uložit a dokončit**). Tlačítko **Přeskočit** nechá doklad beze změny;
+   máte-li v okně neuložené volby, aplikace se před jejich zahozením zeptá (stejně u **Zpět** a zavření okna).
 
 **Jak poznáte, že je hotovo:** upozornění z detailu dokladu zmizelo a doklad přestal být „ke kontrole".
 
@@ -349,6 +351,12 @@ doplňte řádky ručně. Doklady s uvedenými jednotkovými cenami se přebíra
   dokud datum přijetí nezadáte ručně (viz [Kniha DPH](42_Kniha_DPH.md)).
 - **IČO s vedoucí nulou zůstává osmimístné.** Vyhledání i párování dodavatele používá normalizovaný osmimístný tvar, takže
   například `01234567` není zaměněno za jiný identifikátor ani uloženo bez úvodní nuly.
+- **Karta bez IČO se najde podle DIČ.** Když doklad nese IČO, které žádná karta nemá, hledá se dál podle DIČ mezi kartami bez
+  IČO. IČO se na takovou kartu doplní, jen když jí odpovídá DIČ (`CZ` + IČO), jinak ho doplňte sami. Karta s jiným IČO se podle
+  DIČ nespáruje, protože stejné DIČ skupinové registrace nese víc firem. Číslice zahraničního DIČ ani identifikátor delší než
+  8 číslic se na nové kartě neuloží jako IČO; delší identifikátor se uloží jako daňové číslo.
+- **Účet dodavatele musí pocházet z dokladu.** Účet nebo IBAN, který se shoduje s ukázkovým číslem z návodu pro AI, se nevyplní
+  a doklad dostane žluté upozornění. Zahraniční dodavatel, u kterého AI vytěžila český účet, dostane upozornění k ověření účtu.
 
 ### 25.9.9 Dodavatel se skupinovou registrací k DPH (dvě DIČ na dokladu)
 

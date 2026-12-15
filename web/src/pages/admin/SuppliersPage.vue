@@ -618,7 +618,7 @@ async function switchSupplier(id: number) {
             <div class="bg-primary-50/50 border border-primary-200 rounded-md p-3">
               <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('supplier.ares_lookup') }}</label>
               <div class="flex gap-2">
-                <input v-model="supplierDraft.ic" type="text" placeholder="12345678" maxlength="8"
+                <input v-model="supplierDraft.ic" type="text" :placeholder="t('common.format_placeholder.ic')" maxlength="8"
                   @keydown.enter.prevent="supplierLookupAres"
                   class="min-w-0 flex-1 h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
                 <button type="button" @click="supplierLookupAres" :disabled="supplierAresLoading"
@@ -721,17 +721,17 @@ async function switchSupplier(id: number) {
                 <template v-if="supplierBank.currency === 'CZK'">
                   <div>
                     <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.currency_account_cz') }}</label>
-                    <input v-model="supplierBank.account_number" placeholder="1000000005" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
+                    <input v-model="supplierBank.account_number" :placeholder="t('common.format_placeholder.account_number')" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
                   </div>
                   <div>
                     <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.currency_bank_code') }}</label>
-                    <input v-model="supplierBank.bank_code" maxlength="4" placeholder="0100" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
+                    <input v-model="supplierBank.bank_code" maxlength="4" :placeholder="t('common.format_placeholder.bank_code')" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
                   </div>
                 </template>
                 <template v-else>
                   <div class="col-span-2">
                     <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.iban') }}</label>
-                    <input v-model="supplierBank.iban" placeholder="CZ65 0800 0000 1920 0014 5399" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
+                    <input v-model="supplierBank.iban" :placeholder="t('common.format_placeholder.iban')" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" />
                   </div>
                 </template>
               </div>

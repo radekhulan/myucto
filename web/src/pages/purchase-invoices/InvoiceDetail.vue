@@ -2154,22 +2154,22 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <div class="space-y-3">
                 <label class="block">
                   <span class="text-xs text-neutral-500">{{ t('purchase_invoice.qr.account') }}</span>
-                  <input v-model="qrForm.account_number" type="text" placeholder="19-2000145399"
+                  <input v-model="qrForm.account_number" type="text" :placeholder="t('common.format_placeholder.account_number')"
                     class="w-full mt-0.5 px-3 h-9 text-sm border border-neutral-300 rounded-md font-mono" />
                 </label>
                 <label class="block">
                   <span class="text-xs text-neutral-500">{{ t('purchase_invoice.qr.bank_code') }}</span>
-                  <input v-model="qrForm.bank_code" type="text" placeholder="0800"
+                  <input v-model="qrForm.bank_code" type="text" :placeholder="t('common.format_placeholder.bank_code')"
                     class="w-full mt-0.5 px-3 h-9 text-sm border border-neutral-300 rounded-md font-mono" />
                 </label>
                 <label class="block">
                   <span class="text-xs text-neutral-500">{{ t('purchase_invoice.qr.iban') }}</span>
-                  <input v-model="qrForm.iban" type="text" placeholder="CZ65 0800 0000 1920 0014 5399"
+                  <input v-model="qrForm.iban" type="text" :placeholder="t('common.format_placeholder.iban')"
                     class="w-full mt-0.5 px-3 h-9 text-sm border border-neutral-300 rounded-md font-mono" />
                 </label>
                 <label class="block">
                   <span class="text-xs text-neutral-500">{{ t('purchase_invoice.qr.bic') }}</span>
-                  <input v-model="qrForm.bic" type="text" placeholder="GIBACZPX"
+                  <input v-model="qrForm.bic" type="text" :placeholder="t('common.format_placeholder.bic')"
                     class="w-full mt-0.5 px-3 h-9 text-sm border border-neutral-300 rounded-md font-mono" />
                 </label>
                 <label class="block">

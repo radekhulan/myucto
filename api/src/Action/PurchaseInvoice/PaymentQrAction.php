@@ -13,6 +13,7 @@ use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\PaymentOrderRepository;
 use MyInvoice\Repository\SupplierPaymentQrSettingsRepository;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
+use MyInvoice\Service\Import\AiPromptExampleAccount;
 use MyInvoice\Service\Import\LlmGatewayInterface;
 use MyInvoice\Service\Import\IsdocParser;
 use MyInvoice\Service\Import\PdfIsdocExtractor;
@@ -128,13 +129,16 @@ final class PaymentQrAction
             if (!empty($ai['ok'])) {
                 $parsedA = $this->bankParser->parse((string) ($ai['bank_account'] ?? ''));
                 $parsedB = $this->bankParser->parse((string) ($ai['iban'] ?? ''));
-                $found = [
+                [$found, $exampleDropped] = AiPromptExampleAccount::scrub([
                     'account_number'  => $parsedA['account_number'] ?? null,
                     'bank_code'       => $parsedA['bank_code'] ?? null,
                     'iban'            => $parsedA['iban'] ?? ($parsedB['iban'] ?? null),
                     'bic'             => null,
                     'variable_symbol' => $ai['variable_symbol'] ?? null,
-                ];
+                ]);
+                if ($exampleDropped) {
+                    $this->repo->appendExtractionWarning($id, $supplierId, AiPromptExampleAccount::WARNING);
+                }
                 $source = 'ai_reextract';
             }
         }

@@ -70,6 +70,20 @@ final class ShoptetOrderImportTest extends StockTestCase
         parent::tearDown();
     }
 
+    /**
+     * IČO z objednávky, které žádná karta nemá, nesmí zablokovat párování podle DIČ na kartu
+     * bez IČO. Karta s jiným IČO a stejným DIČ (skupinová registrace) se nespáruje.
+     */
+    public function testCustomerMatchFallsBackToDicOnlyForCardWithoutIc(): void
+    {
+        $noIc = $this->client($this->sid, 'Odběratel jen s DIČ s.r.o.');
+        $this->db->pdo()->prepare('UPDATE clients SET ic = NULL, dic = ? WHERE id = ?')->execute(['CZ27000008', $noIc]);
+        $match = new \ReflectionMethod($this->import, 'customerMatch');
+
+        self::assertSame($noIc, $match->invoke($this->import, $this->sid, ['billing' => ['company_id' => '27000008', 'vat_id' => 'CZ27000008']]));
+        self::assertNull($match->invoke($this->import, $this->sid, ['billing' => ['company_id' => '27000009', 'vat_id' => 'CZ25596641']]));
+    }
+
     private function xml(): string
     {
         // Windows checkout s core.autocrlf dostane fixture s CRLF, víceřádkové náhrady

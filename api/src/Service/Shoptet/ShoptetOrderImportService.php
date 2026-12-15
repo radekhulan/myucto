@@ -745,17 +745,24 @@ final class ShoptetOrderImportService
             );
             $stmt->execute([$supplierId, $ic]);
             $id = $stmt->fetchColumn();
-            return $id !== false ? (int) $id : null;
+            if ($id !== false) {
+                return (int) $id;
+            }
         }
+        // IČO bez karty hledání podle DIČ nezablokuje; karta s jiným IČO se nespáruje.
         $dic = \MyInvoice\Support\CompanyIdNormalizer::dic((string) ($billing['vat_id'] ?? ''));
         if ($dic !== null) {
             $stmt = $this->db->pdo()->prepare(
                 "SELECT id FROM clients WHERE supplier_id = ? AND archived_at IS NULL
-                    AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) = ? LIMIT 1"
+                    AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) = ?"
+                    . ($ic !== null ? " AND (ic IS NULL OR TRIM(ic) = '')" : '') . " LIMIT 1"
             );
             $stmt->execute([$supplierId, $dic]);
             $id = $stmt->fetchColumn();
             return $id !== false ? (int) $id : null;
+        }
+        if ($ic !== null) {
+            return null;
         }
         $email = trim((string) ($order['email'] ?? ''));
         if ($email !== '') {

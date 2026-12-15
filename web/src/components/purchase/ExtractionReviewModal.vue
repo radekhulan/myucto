@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Modal from '@/components/ui/Modal.vue'
 import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.vue'
@@ -68,6 +68,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
 
@@ -337,32 +338,53 @@ async function saveDimensions(inv: PurchaseInvoice): Promise<boolean> {
   return true
 }
 
+function vatChanged(it: { id?: number; vat_classification_code?: string | null }): boolean {
+  return !!vatCodes[it.id as number] && (it.vat_classification_code ?? null) !== vatCodes[it.id as number]
+}
+function accountChanged(it: { id?: number; expense_account_code?: string | null }): boolean {
+  return (it.expense_account_code ?? null) !== (accounts[it.id as number]?.trim() || null)
+}
+/** Položky, u kterých se v okně změnil druh nákladu, účet nebo členění DPH. */
+const changedItems = computed(() => items.value
+  .filter((it) => (it.expense_kind ?? null) !== kinds[it.id as number] || accountChanged(it) || vatChanged(it))
+  .map((it) => ({ id: it.id as number, expense_kind: kinds[it.id as number] ?? null,
+    ...(accountChanged(it) ? { expense_account_code: accounts[it.id as number]?.trim() || null } : {}),
+    ...(vatChanged(it) ? { vat_classification_code: vatCodes[it.id as number] as string } : {}),
+  })))
+
+/** Dimenze změněné uživatelem; nedotčené předvyplnění (návrh) se za změnu nepočítá. */
+const userDimsChanged = computed(() => {
+  if (!dimsEditable.value) return false
+  const baseline: Record<number, number> = { ...dimLoadedHeader.value }
+  for (const [typeId, s] of Object.entries(suggestions.value)) baseline[Number(typeId)] = s.value
+  return !sameMap(compactDimensions(dimHeader.value), baseline) || itemDimsChanged.value
+})
+
+/** Rozpracované volby v okně, které by odchod (detail, přeskočení, zavření) zahodil. */
+const hasUnsavedChanges = computed(() => !readOnlyReason.value && (changedItems.value.length > 0 || userDimsChanged.value))
+
+/** Uloží volby okna k dokladu a vrátí doklad s přepočteným `review`. Hlášení nemaže. */
+async function persist(inv: PurchaseInvoice): Promise<PurchaseInvoice> {
+  let updated: PurchaseInvoice = inv
+  const changed = changedItems.value
+  // Odrážky hlášení u řádků, které teď druh mají, odebere backend sám.
+  if (changed.length && !readOnlyReason.value) {
+    const res = await purchaseInvoicesApi.setExpenseKinds(inv.id, changed)
+    if (res._repost) toast.info(t('purchase_invoice.extraction_review.reposted'))
+    updated = res
+  }
+  const dimsSaved = await saveDimensions(inv)
+  // Doklad i s přepočteným `review` — rodič (seznam, detail) nesmí ukazovat zastaralé upozornění.
+  if (changed.length || dimsSaved) updated = await purchaseInvoicesApi.get(inv.id).catch(() => updated)
+  return updated
+}
+
 async function save(): Promise<void> {
   const inv = invoice.value
   if (!inv || saving.value) return
   saving.value = true
   try {
-    let updated: PurchaseInvoice = inv
-    const vatChanged = (it: { id?: number; vat_classification_code?: string | null }) =>
-      !!vatCodes[it.id as number] && (it.vat_classification_code ?? null) !== vatCodes[it.id as number]
-    const changed = items.value
-      .filter((it) => (it.expense_kind ?? null) !== kinds[it.id as number]
-        || (it.expense_account_code ?? null) !== (accounts[it.id as number]?.trim() || null)
-        || vatChanged(it))
-      .map((it) => ({ id: it.id as number, expense_kind: kinds[it.id as number] ?? null,
-        ...((it.expense_account_code ?? null) !== (accounts[it.id as number]?.trim() || null)
-          ? { expense_account_code: accounts[it.id as number]?.trim() || null } : {}),
-        ...(vatChanged(it) ? { vat_classification_code: vatCodes[it.id as number] as string } : {}),
-      }))
-    // Odrážky hlášení u řádků, které teď druh mají, odebere backend sám.
-    if (changed.length && !readOnlyReason.value) {
-      const res = await purchaseInvoicesApi.setExpenseKinds(inv.id, changed)
-      if (res._repost) toast.info(t('purchase_invoice.extraction_review.reposted'))
-      updated = res
-    }
-    const dimsSaved = await saveDimensions(inv)
-    // Doklad i s přepočteným `review` — rodič (seznam, detail) nesmí ukazovat zastaralé upozornění.
-    if (changed.length || dimsSaved) updated = await purchaseInvoicesApi.get(inv.id).catch(() => updated)
+    let updated = await persist(inv)
     // Uložením uživatel potvrzuje, že doklad zkontroloval: body hlášení zobrazené v okně
     // jsou vyřízené. Návrhy druhu nákladu bez zvoleného druhu zůstávají.
     if (!readOnlyReason.value) {
@@ -378,6 +400,48 @@ async function save(): Promise<void> {
   } finally {
     saving.value = false
   }
+}
+
+/**
+ * Přechod na detail dokladu: rozpracované volby (druh nákladu, středisko…) se nejdřív
+ * uloží, jinak by je zavření okna zahodilo. Hlášení zůstává, kontrola tím nekončí.
+ */
+async function openInvoice(): Promise<void> {
+  const inv = invoice.value
+  if (!inv || saving.value) return
+  if (hasUnsavedChanges.value) {
+    saving.value = true
+    try {
+      const updated = await persist(inv)
+      queue.value[index.value] = updated
+      emit('updated', updated)
+    } catch (e) {
+      toast.error(apiErrorMessage(e))
+      return
+    } finally {
+      saving.value = false
+    }
+  }
+  void router.push(invoicePath(inv.id))
+  emit('close', true)
+}
+
+function invoicePath(id: number): string {
+  return `/purchase-invoices/${id}`
+}
+
+/** Odchod bez uložení (zpět, přeskočit, zavřít) se při rozpracovaných volbách potvrzuje. */
+function confirmDiscard(): boolean {
+  return !hasUnsavedChanges.value || window.confirm(t('purchase_invoice.extraction_review.discard_confirm'))
+}
+function back(): void {
+  if (confirmDiscard()) goTo(index.value - 1)
+}
+function skip(): void {
+  if (confirmDiscard()) next()
+}
+function close(): void {
+  if (confirmDiscard()) emit('close')
 }
 
 // Podle PDF zaplacený doklad zůstal po importu konceptem (aby šel upravit) — úhradu
@@ -458,7 +522,7 @@ onMounted(async () => {
 
 <template>
   <Modal v-if="!loading && invoice" :title="t('purchase_invoice.extraction_review.title')"
-    :width-class="previewWantsSide ? 'max-w-[112rem]' : 'max-w-5xl'" @close="emit('close')">
+    :width-class="previewWantsSide ? 'max-w-[112rem]' : 'max-w-5xl'" @close="close">
     <DocumentPreviewSplit :ctrl="preview" :show="previewShown" :src="previewSrc" :file-name="invoice.pdf_original_name"
       embedded form-class="space-y-4" side-class="sticky top-0 h-[calc(100dvh-13rem)] min-h-[24rem]">
       <!-- Hlavička dokladu -->
@@ -472,9 +536,10 @@ onMounted(async () => {
         </div>
         <div class="text-right">
           <div class="font-mono font-semibold">{{ formatMoney(invoice.total_with_vat, invoice.currency) }}</div>
-          <RouterLink :to="`/purchase-invoices/${invoice.id}`" class="text-sm text-primary-600 hover:underline" @click="emit('close', true)">
+          <a :href="router.resolve(invoicePath(invoice.id)).href" class="text-sm text-primary-600 hover:underline"
+            data-test="review-open-invoice" @click.prevent="openInvoice">
             {{ t('purchase_invoice.extraction_review.open_invoice') }}
-          </RouterLink>
+          </a>
         </div>
       </div>
 
@@ -497,9 +562,9 @@ onMounted(async () => {
         <DimensionFields v-model="dimHeader" compact :types="editableTypes(0)" :disabled="!dimsEditable" />
         <p v-if="hasHeaderSplits" class="text-xs text-neutral-600 flex flex-wrap items-center gap-1.5" data-test="review-dimension-splits">
           <DimensionChips :dimensions="{}" :splits="headerSplits" />
-          <RouterLink :to="`/purchase-invoices/${invoice.id}`" class="text-primary-600 hover:underline" @click="emit('close', true)">
+          <a :href="router.resolve(invoicePath(invoice.id)).href" class="text-primary-600 hover:underline" @click.prevent="openInvoice">
             {{ t('purchase_invoice.extraction_review.dimensions.split_in_detail') }}
-          </RouterLink>
+          </a>
         </p>
         <p v-for="m in missingRequired" :key="`missing-${m.type_id}`" class="text-xs text-danger-600" data-test="review-dimension-missing">
           {{ t('purchase_invoice.extraction_review.dimensions.required', { type: m.type_name, accounts: m.account_codes.join(', ') }) }}
@@ -599,11 +664,11 @@ onMounted(async () => {
           </button>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="index === 0 || saving" @click="goTo(index - 1)">
+          <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="index === 0 || saving" @click="back">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
             {{ t('purchase_invoice.extraction_review.back') }}
           </button>
-          <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="saving" @click="next">
+          <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="saving" @click="skip">
             {{ isLast ? t('purchase_invoice.extraction_review.close') : t('purchase_invoice.extraction_review.skip') }}
           </button>
           <button type="button" :class="btnFilled('success')" class="whitespace-nowrap"
