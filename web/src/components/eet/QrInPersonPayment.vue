@@ -14,7 +14,7 @@ import {
 } from '@/api/eet'
 import { apiErrorMessage } from '@/api/errors'
 import { formatMoney } from '@/composables/useFormat'
-import { loadEetDevices, newIdempotencyKey, rememberEetDevice, rememberedEetDevice } from '@/composables/useEetCapabilities'
+import { loadEetPaymentDevices, newIdempotencyKey, rememberEetDevice, rememberedEetDevice, selectEetPaymentDeviceId } from '@/composables/useEetCapabilities'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import EetPaymentStates from './EetPaymentStates.vue'
@@ -173,17 +173,8 @@ function regenerate() {
 onMounted(async () => {
   if (foreign.value) return
   loading.value = true
-  try {
-    devices.value = await loadEetDevices()
-  } catch {
-    devices.value = []
-  }
-  const ids = new Set(devices.value.map(d => d.id))
-  const remembered = rememberedEetDevice(supplierId.value)
-  const fallback = props.defaultDeviceId ?? null
-  form.deviceId = remembered && ids.has(remembered) ? remembered
-    : fallback && (ids.size === 0 || ids.has(fallback)) ? fallback
-      : devices.value[0]?.id ?? null
+  devices.value = await loadEetPaymentDevices()
+  form.deviceId = selectEetPaymentDeviceId(devices.value, props.defaultDeviceId, rememberedEetDevice(supplierId.value))
   ready = true
   if (remainingNumber.value > 0) {
     regenerate()

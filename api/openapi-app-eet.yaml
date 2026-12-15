@@ -89,7 +89,10 @@ paths:
       - EET – nastavení
       operationId: eetCapabilities
       summary: Schopnosti modulu EET, režim, prostředí a práva uživatele
-      description: Vyžaduje oprávnění `eet` (čtení).
+      description: >-
+        Plná odpověď vyžaduje oprávnění `eet` (čtení). Pokladní webová relace s oprávněním
+        `pos.gastro` nebo `pos.kitchen` ke čtení dostane i bez tohoto oprávnění stav a seznam
+        aktivních zařízení pro svůj režim, bez fiskální konfigurace a platebních kanálů.
       responses:
         '200':
           description: Schopnosti
@@ -401,7 +404,8 @@ paths:
 
         zůstávají beze změny. `active=false` zařízení deaktivuje a zruší ho jako výchozí
         zařízení firmy. Výchozí zařízení se nastavuje v `PUT /api/eet/settings`
-        (`default_device_id`). Úprava nemá kontrolu souběžné změny.
+        (`default_device_id`). Režim `kitchen` nelze zvolit pro výchozí zařízení,
+        zařízení s otevřenou směnou ani s nedokončenou platbou nebo stornem na terminálu.
 
         '
       requestBody:
@@ -1585,12 +1589,12 @@ components:
           - 'null'
         devices:
           type: array
-          description: Aktivní pokladní zařízení pro výběr při přijetí platby. Bez čítače řady
+          description: Aktivní pokladní zařízení a kuchyňské stanice. Bez čítače řady
             (příští číslo); s posledním přiděleným číslem a časem té tržby, které uživatel s
             právem `eet` ke čtení vidí i v seznamu tržeb.
           items:
             type: object
-            required: [id, code, name, unit_id, unit_number, unit_name, cash_register_id, delegation, delegating_eic]
+            required: [id, code, name, unit_id, unit_number, unit_name, cash_register_id, pos_profile, delegation, delegating_eic]
             properties:
               id:
                 type: integer
@@ -1604,11 +1608,19 @@ components:
                 type: integer
               unit_name:
                 type: string
+              pos_profile:
+                $ref: '#/components/schemas/EetPosProfile'
               cash_register_id:
                 type:
                 - integer
                 - 'null'
                 description: Účetní pokladna namapovaná na zařízení (tržba z jejích příjmových dokladů se eviduje na toto zařízení).
+              offline_cash_token:
+                type: string
+                description: Potvrzení možnosti přijmout hotovost bez připojení pro webovou pokladnu s přiřazenou účetní pokladnou.
+              offline_cash_token_expires_at:
+                type: string
+                format: date-time
               delegation:
                 $ref: '#/components/schemas/EetDelegationMode'
               delegating_eic:
@@ -1936,6 +1948,7 @@ components:
       - code
       - name
       - cash_register_id
+      - pos_profile
       - delegation
       - delegating_eic
       - active
@@ -1967,6 +1980,8 @@ components:
         name:
           type: string
           maxLength: 120
+        pos_profile:
+          $ref: '#/components/schemas/EetPosProfile'
         cash_register_id:
           type:
           - integer
@@ -2014,6 +2029,8 @@ components:
           type: string
           minLength: 1
           maxLength: 120
+        pos_profile:
+          $ref: '#/components/schemas/EetPosProfile'
         cash_register_id:
           type:
           - integer
@@ -2047,6 +2064,8 @@ components:
           type: string
           minLength: 1
           maxLength: 120
+        pos_profile:
+          $ref: '#/components/schemas/EetPosProfile'
         cash_register_id:
           type:
           - integer
@@ -2062,6 +2081,10 @@ components:
         active:
           type: boolean
           description: false zařízení deaktivuje a zruší ho jako výchozí zařízení firmy.
+    EetPosProfile:
+      type: string
+      enum: [standard, quick, retail, gastro, kitchen]
+      description: Předvolba obrazovky webové pokladny. Při založení je výchozí `standard`.
     EetCertificate:
       type: object
       required:

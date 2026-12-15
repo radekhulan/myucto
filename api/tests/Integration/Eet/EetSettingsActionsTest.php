@@ -14,6 +14,8 @@ use MyInvoice\Http\TenantReferenceGuard;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Eet\Certificate\EetCertificateInspector;
@@ -92,7 +94,8 @@ final class EetSettingsActionsTest extends TestCase
         $this->settingsAction = new EetSettingsAction($this->settings, $this->commercial, $logger);
         $this->certificatesAction = new EetCertificatesAction($this->vault, $this->settings, $c->get(EpoStepUpService::class), $logger);
         $this->capabilitiesAction = new EetCapabilitiesAction($this->settings, $this->vault, $this->commercial, $devices,
-            $c->get(\MyInvoice\Service\Demo\AppDemoAccess::class), $c->get(\MyInvoice\Service\Mobile\QuickReceiptService::class), $warehouses);
+            $c->get(\MyInvoice\Service\Demo\AppDemoAccess::class), $c->get(\MyInvoice\Service\Mobile\QuickReceiptService::class), $warehouses,
+            $c->get(\MyInvoice\Service\Mobile\PosOfflineAuthorization::class));
     }
 
     protected function tearDown(): void
@@ -103,6 +106,7 @@ final class EetSettingsActionsTest extends TestCase
         $pdo = $this->db->pdo();
         foreach ([$this->supplierA, $this->supplierB] as $supplierId) {
             if ($supplierId > 0) {
+                $pdo->prepare('DELETE FROM pos_shifts WHERE supplier_id = ?')->execute([$supplierId]);
                 $pdo->prepare('DELETE FROM supplier WHERE id = ?')->execute([$supplierId]);
             }
         }
@@ -395,6 +399,148 @@ final class EetSettingsActionsTest extends TestCase
         self::assertFalse($visible['body']['items'][0]['stock_warehouse_available']);
         self::assertSame($sellable, $visible['body']['items'][0]['stock_warehouse_id']);
         self::assertNull($this->decode($update(null))['body']['stock_warehouse_id']);
+    }
+
+    public function testPosProfilePreservesOmittedValuesAndRejectsUnsupportedModes(): void
+    {
+        [$unit, $device] = $this->createUnitAndDevice($this->supplierA);
+        self::assertSame('standard', $device['pos_profile']);
+
+        $updatedAt = $this->db->pdo()->prepare('SELECT pos_profile_changed_at FROM eet_devices WHERE supplier_id = ? AND id = ?');
+        $readChangedAt = function () use ($updatedAt, $device): ?string {
+            $updatedAt->execute([$this->supplierA, $device['id']]);
+            return $updatedAt->fetchColumn();
+        };
+        self::assertNull($readChangedAt());
+
+        $created = $this->decode($this->devicesAction->create($this->req('POST', 'admin', $this->supplierA, [
+            'unit_id' => $unit['id'], 'code' => 'POK-2', 'name' => 'Maloobchod', 'pos_profile' => 'retail',
+        ]), new Psr7Response()));
+        self::assertSame(201, $created['status']);
+        self::assertSame('retail', $created['body']['pos_profile']);
+        $updatedAt->execute([$this->supplierA, $created['body']['id']]);
+        self::assertNotNull($updatedAt->fetchColumn());
+
+        $args = ['id' => (string) $device['id']];
+        $update = fn (array $patch): array => $this->decode($this->devicesAction->update(
+            $this->req('PUT', 'admin', $this->supplierA, $patch), new Psr7Response(), $args,
+        ));
+        foreach ([null, '', 'other', 1, ['kitchen']] as $invalid) {
+            $bad = $update(['pos_profile' => $invalid]);
+            self::assertSame(422, $bad['status']);
+            self::assertSame('pos_profile', $bad['body']['error']['field'] ?? null);
+        }
+        self::assertNull($readChangedAt());
+        $changed = $update(['pos_profile' => 'gastro']);
+        self::assertSame(200, $changed['status']);
+        self::assertSame('gastro', $changed['body']['pos_profile']);
+        $stamp = $readChangedAt();
+        self::assertNotNull($stamp);
+        self::assertSame('gastro', $update(['name' => 'Obsluha stolů'])['body']['pos_profile']);
+        self::assertSame('gastro', $update(['pos_profile' => 'gastro'])['body']['pos_profile']);
+        self::assertSame($stamp, $readChangedAt());
+
+        $denied = $this->devicesAction->update(
+            $this->req('PUT', 'accountant', $this->supplierA, ['pos_profile' => 'kitchen']), new Psr7Response(), $args,
+        );
+        self::assertSame(403, $denied->getStatusCode());
+    }
+
+    public function testKitchenProfileCannotBeDefaultOrTakeOverAnOpenShiftOrPendingTerminal(): void
+    {
+        [, $device] = $this->createUnitAndDevice($this->supplierA);
+        $id = (int) $device['id'];
+        $args = ['id' => (string) $id];
+        $update = fn (array $patch): array => $this->decode($this->devicesAction->update(
+            $this->req('PUT', 'admin', $this->supplierA, $patch), new Psr7Response(), $args,
+        ));
+        $this->settings->update($this->supplierA, ['default_device_id' => $id], $this->userId);
+        self::assertSame(409, $update(['pos_profile' => 'kitchen'])['status']);
+        self::assertSame($id, $this->settings->get($this->supplierA)['default_device_id']);
+        $this->settings->update($this->supplierA, ['default_device_id' => null], $this->userId);
+
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO cash_registers (supplier_id, name, account_code) VALUES (?, 'Syntetická pokladna', '211')")
+            ->execute([$this->supplierA]);
+        $registerId = (int) $pdo->lastInsertId();
+        self::assertSame(200, $update(['cash_register_id' => $registerId])['status']);
+        $pdo->prepare(
+            "INSERT INTO pos_shifts (supplier_id, cash_register_id, device_id, opened_at, opening_amount, open_request_key, open_request_hash)
+             VALUES (?, ?, ?, UTC_TIMESTAMP(6), 0, 'synthetic-open', REPEAT('a', 64))",
+        )->execute([$this->supplierA, $registerId, $id]);
+        $shiftId = (int) $pdo->lastInsertId();
+        self::assertSame(409, $update(['pos_profile' => 'kitchen'])['status']);
+        $pdo->prepare('UPDATE pos_shifts SET closed_at = UTC_TIMESTAMP(6), counted_amount = 0, incoming_amount = 0, outgoing_amount = 0 WHERE id = ?')
+            ->execute([$shiftId]);
+
+        $pdo->prepare(
+            "INSERT INTO pos_terminal_attempts (supplier_id, device_id, operator_id, attempt_key, request_hash, sale_input, amount_cents, status)
+             VALUES (?, ?, ?, '00000000-0000-4000-8000-000000000042', UNHEX(REPEAT('a', 64)), '{}', 100, 'unknown')",
+        )->execute([$this->supplierA, $id, $this->userId]);
+        $attemptId = (int) $pdo->lastInsertId();
+        self::assertSame(409, $update(['pos_profile' => 'kitchen'])['status']);
+        $pdo->prepare("UPDATE pos_terminal_attempts SET status = 'cancelled' WHERE id = ?")->execute([$attemptId]);
+
+        $kitchen = $update(['pos_profile' => 'kitchen']);
+        self::assertSame(200, $kitchen['status']);
+        self::assertSame('kitchen', $kitchen['body']['pos_profile']);
+        try {
+            $this->settings->update($this->supplierA, ['default_device_id' => $id], $this->userId);
+            self::fail('Kuchyň nesmí být výchozí zařízení pro evidenci tržeb.');
+        } catch (EetException $exception) {
+            self::assertSame('default_device_id', $exception->details['field']);
+            self::assertNull($this->settings->get($this->supplierA)['default_device_id']);
+        }
+    }
+
+    public function testKitchenAndWaiterCapabilitiesAreRestrictedToTheirStationsWithoutEetRead(): void
+    {
+        [$unit, $standard] = $this->createUnitAndDevice($this->supplierA);
+        $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id = ?')->execute([$this->supplierA]);
+        $warehouse = (new \MyInvoice\Repository\WarehouseRepository($this->db))->insert($this->supplierA, [
+            'code' => 'POS-SKLAD', 'name' => 'Syntetický prodejní sklad',
+        ]);
+        $kitchen = $this->decode($this->devicesAction->create($this->req('POST', 'admin', $this->supplierA, [
+            'unit_id' => $unit['id'], 'code' => 'KUCHYN-1', 'name' => 'Kuchyně 1', 'pos_profile' => 'kitchen',
+            'stock_warehouse_id' => $warehouse,
+        ]), new Psr7Response()));
+        $gastro = $this->decode($this->devicesAction->create($this->req('POST', 'admin', $this->supplierA, [
+            'unit_id' => $unit['id'], 'code' => 'GASTRO-1', 'name' => 'Obsluha 1', 'pos_profile' => 'gastro',
+        ]), new Psr7Response()));
+        self::assertSame(201, $kitchen['status']);
+        self::assertSame(201, $gastro['status']);
+
+        $caps = fn (ServerRequestInterface $request): array => $this->decode(($this->capabilitiesAction)($request, new Psr7Response()));
+        $staff = $this->req('GET', 'admin', $this->supplierA);
+        $admin = array_column($caps($staff)['body']['devices'], null, 'id');
+        self::assertArrayHasKey('stock_warehouse_token', $admin[$standard['id']]);
+        self::assertArrayNotHasKey('stock_warehouse_token', $admin[$kitchen['body']['id']]);
+        self::assertSame($warehouse, $admin[$kitchen['body']['id']]['stock_warehouse_id']);
+
+        $map = new RoutePermissionMap();
+        self::assertSame(['pos.gastro', 'pos.kitchen'], $map->match('GET', '/api/eet/capabilities')?->alternativeKeys);
+        foreach ([
+            ['pos.kitchen' => 1], ['pos.gastro' => 1], ['pos.gastro' => 1, 'pos.kitchen' => 1],
+        ] as $permissions) {
+            $allowed = $staff->withAttribute('auth.effective_role', new EffectiveRole(1, 'Obsluha', 'staff', true, $permissions));
+            $result = $caps($allowed);
+            self::assertSame(200, $result['status']);
+            $restricted = $result['body'];
+            self::assertSame([], $restricted['mobile_receipt_channels']);
+            self::assertFalse($restricted['mobile_receipt_recovery']);
+            self::assertNull($restricted['default_device_id']);
+            self::assertNull($restricted['eic']);
+            self::assertSame(
+                array_map(static fn (string $key): string => substr($key, 4), array_keys($permissions)),
+                array_column($restricted['devices'], 'pos_profile'),
+            );
+            foreach ($restricted['devices'] as $station) {
+                self::assertNull($station['stock_warehouse_id']);
+                self::assertNull($station['last_sale_at']);
+                self::assertArrayNotHasKey('stock_warehouse_token', $station);
+            }
+            self::assertSame(403, $caps($allowed->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer'))['status']);
+        }
     }
 
     /** @return array{0:array<string,mixed>,1:array<string,mixed>} */

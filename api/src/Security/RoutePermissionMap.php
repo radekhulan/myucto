@@ -89,7 +89,6 @@ final class RoutePermissionMap
         // EET 2.0 — evidence tržeb. Bez obecného fallbacku: každá routa modulu má
         // vlastní pravidlo, nová routa bez něj spadne v RoutePermissionCoverageTest.
         ['GET', '#^/api/invoices/[0-9]+/eet$#', 'eet', AccessLevel::READ],
-        ['GET', '#^/api/eet/capabilities$#', 'eet', AccessLevel::READ],
         ['GET', '#^/api/eet/settings$#', 'eet.settings', AccessLevel::READ],
         ['PUT', '#^/api/eet/settings$#', 'eet.settings', AccessLevel::WRITE],
         ['GET', '#^/api/eet/(units|devices)(/[0-9]+)?$#', 'eet.settings', AccessLevel::READ],
@@ -117,6 +116,7 @@ final class RoutePermissionMap
         ['*', '#^/api/stock/pos-pricing/(?:levels|quotes(?:/[a-f0-9]{32}/authorize)?)$#', 'pos.price_levels', AccessLevel::WRITE],
         ['POST', '#^/api/pos/pricing/quotes/[a-f0-9]{32}/complete$#', 'invoices.create', AccessLevel::WRITE],
         ['GET', '#^/api/pos/sales-report$#', 'invoices', AccessLevel::READ],
+        ['POST', '#^/api/pos/comgate/payout-preview$#', 'accounting', AccessLevel::READ],
         ['*', '#^/api/stock/pos-weighted-barcodes(?:/(?:28|29)/[0-9]{4})?$#', 'stock.items.write', AccessLevel::WRITE],
         ['GET', '#^/api/pos/receipts(?:/[0-9]+/returns)?$#', 'invoices', AccessLevel::READ],
         ['POST', '#^/api/pos/receipts/[0-9]+/returns(?:/[0-9]+/complete)?$#', 'invoices.cancel', AccessLevel::WRITE],
@@ -1302,6 +1302,9 @@ final class RoutePermissionMap
     public function match(string $method, string $path): ?RoutePermission
     {
         $method = strtoupper($method);
+        if (in_array($method, ['GET', 'HEAD'], true) && $path === '/api/eet/capabilities') {
+            return new RoutePermission(self::PERMISSION, 'eet', AccessLevel::READ, ['pos.gastro', 'pos.kitchen']);
+        }
         // I čtecí POST musí vyřešit efektivní roli aktivní firmy.
         if ((in_array($method, ['GET', 'HEAD'], true) && $path === '/api/dashboard-widgets/catalog')
             || ($method === 'POST' && $path === '/api/dashboard-widgets/query')) {

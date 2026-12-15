@@ -49008,6 +49008,23 @@
       "saved": "Zařízení bylo uloženo.",
       "save_failed": "Zařízení se nepodařilo uložit.",
       "stock_warehouse": "Prodejní sklad",
+      "pos_profile": "Předvolba pokladny",
+      "pos_profiles": {
+        "standard": "Běžné nastavení",
+        "quick": "Rychlý prodej",
+        "retail": "Maloobchod",
+        "gastro": "Gastro",
+        "kitchen": "Kuchyně"
+      },
+      "pos_profile_hints": {
+        "standard": "Pokladna se otevře v naposledy použitém pohledu v tomto prohlížeči.",
+        "quick": "Otevře kalkulačku pro přímé zadání částky a platbu.",
+        "retail": "Otevře katalog s vyhledáváním a čtečkou. Částku lze zadat i ručně.",
+        "gastro": "Otevře přehled stolů a rozpracovaných účtů.",
+        "kitchen": "Otevře čekající bony, jejich tisk a označení k výdeji."
+      },
+      "pos_profile_default_kitchen": "Nejdřív v seznamu zvolte jiné výchozí zařízení EET. Poté lze nastavit předvolbu Kuchyně.",
+      "open_kitchen": "Otevřít kuchyň",
       "stock_warehouse_default": "Výchozí sklad",
       "stock_warehouse_unavailable": "Nedostupný pro výdej",
       "stock_warehouse_hint": "Sklad pro výdej zboží z účtenek tohoto zařízení. Bez přiřazení se použije výchozí sklad firmy.",
@@ -49031,7 +49048,7 @@
       "delegating_eic_hint": "CZ a 8 až 10 číslic, nesmí být shodné s EIČ firmy. U více poplatníků ho Finanční správa doporučuje uvést, když firmě tržba neplyne.",
       "delegation_badge_single": "Pověření: {eic}",
       "open_pos": "Otevřít prodejní pokladnu",
-      "pos_hint": "Odkaz otevře prodej na tomto zařízení. Přiřazená účetní pokladna se použije pro hotovost.",
+      "pos_hint": "Odkaz otevře zařízení v jeho předvolbě. Přiřazená účetní pokladna se použije pro hotovost.",
       "delegation_scope_note": "Zařízení v pověření nemůže být výchozí ani přiřazené pokladně, tržby na něj jdou jen při jeho výslovné volbě."
     },
     "certificates": {
@@ -51347,13 +51364,60 @@
       "next_page": "Další stránka",
       "tabs": {
         "summary": "Přehled",
-        "documents": "Doklady"
+        "documents": "Doklady",
+        "payout": "Výplaty Comgate"
       },
       "margin": {
         "show": "Spočítat marži FIFO",
         "fifo_disabled": "Firma nemá nastavené ocenění FIFO.",
         "no_costs": "Pro vybrané doklady nejsou k dispozici úplné skladové náklady FIFO.",
         "partial_costs": "Marže zahrnuje jen skladové položky s úplnými náklady FIFO. Položky bez skladové karty a s chybějícím oceněním jsou vynechané."
+      }
+    },
+    "payout": {
+      "title": "Výplaty Comgate",
+      "instructions": "V portálu Comgate otevřete Vyúčtování → Výplaty a stáhněte denní CSV k jedné výplatě. Náhled porovná platby z výpisu s pokladnou a nic nezaúčtuje.",
+      "csv": "Denní výpis CSV",
+      "choose_file": "Vybrat soubor",
+      "devices": "Hledat platby na zařízení",
+      "preview": "Porovnat výpis",
+      "payout_date": "Výplata {date}",
+      "reference": "VS {symbol}",
+      "matched": "Shoda s dokladem {matched} z {total}",
+      "gross": "Hrubá částka",
+      "fee": "Poplatek",
+      "net": "Čistá výplata",
+      "totals_scope": "Částky podle výpisu včetně vratek a dalších položek. Výběr zařízení omezuje hledání shod, součty zahrnují celou výplatu.",
+      "statement_total_missing": "CSV nemá součtový řádek. Výsledný součet porovnejte s detailem výplaty v Comgate.",
+      "row_filter": "Zobrazit položky",
+      "filter_all": "Všechny",
+      "filter_review": "Bez shody s dokladem",
+      "no_review": "Všechny položky mají shodu s dokladem.",
+      "row_number": "Řádek {row}",
+      "merchant": "Obchod {id}",
+      "receipt": "Doklad {number}",
+      "recorded": "V pokladně {amount}",
+      "status": {
+        "matched": "Shoda s dokladem",
+        "duplicate": "Duplicitní platba ve výpisu",
+        "unmatched": "Platba nenalezena",
+        "currency_mismatch": "Jiná měna",
+        "amount_mismatch": "Jiná částka",
+        "pending_receipt": "Čeká na doklad",
+        "unconfirmed": "Čeká na ověření platby",
+        "refund": "Vratka",
+        "fee": "Samostatný poplatek",
+        "other": "Jiný pohyb"
+      },
+      "errors": {
+        "no_file": "Vyberte denní výpis Comgate.",
+        "file_size": "Soubor může mít nejvýše 1 MB.",
+        "invalid_device": "Vyberte pokladní zařízení této firmy.",
+        "invalid_csv": "Obsah neodpovídá dennímu CSV výpisu jedné výplaty Comgate v CZK nebo EUR.",
+        "total_mismatch": "Součty položek nesouhlasí s výpisem. Stáhněte z portálu Comgate nový soubor.",
+        "row_limit": "Výpis může mít nejvýše 2 000 položek.",
+        "forbidden": "K náhledu výplaty chybí oprávnění.",
+        "generic": "Výpis se nepodařilo porovnat."
       }
     },
     "history_short": "Účtenky",
@@ -51432,6 +51496,7 @@
     "other_tab": "Prodej se mezitím změnil v jiné záložce. Ověřte aktuální stav košíku.",
     "payment_error": "Výsledek prodeje se nepodařilo ověřit.",
     "qr_cancelled": "Neuhrazený QR prodej byl zrušen. Položky zůstaly v košíku.",
+    "kitchen_permission": "K přístupu ke kuchyňským bonům potřebujete oprávnění Kuchyňské objednávky.",
     "permission": "Pro prodej je potřeba oprávnění k vystavení a úhradě dokladu. Při zapnuté evidenci také oprávnění přijmout tržbu.",
     "staff_cash_tip": {
       "add": "Přidat spropitné obsluze",

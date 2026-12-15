@@ -15,6 +15,7 @@ import NaceCodeSelect from '@/components/settings/NaceCodeSelect.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formBox } from '@/components/ui/formStyles'
 import {
+  EET_POS_PROFILES,
   eetApi,
   type EetActivationObstacle,
   type EetCertificate,
@@ -22,6 +23,7 @@ import {
   type EetDevice,
   type EetDiagnosticsResult,
   type EetEnvironment,
+  type EetPosProfile,
   type EetRegime,
   type EetSettings,
   type EetUnit,
@@ -57,8 +59,17 @@ const REGIMES: EetRegime[] = ['standard', 'exempt', 'eet_off']
 
 const canWrite = computed(() => auth.canWrite('eet.settings'))
 const canChooseWarehouse = computed(() => suppliers.currentSupplier?.stock_enabled === true && auth.canRead('stock'))
-const canOpenPos = computed(() => auth.hasCommercialFeatures && !!suppliers.currentSupplierId && auth.canRead('eet')
-  && auth.canWrite('invoices.create') && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid'))
+const canOpenSalesPos = computed(() => auth.canWrite('invoices.create') && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid'))
+const canOpenGastroPos = computed(() => auth.canRead('pos.gastro'))
+const canOpenKitchen = computed(() => auth.canRead('pos.kitchen'))
+function canOpenDevicePos(device: EetDevice): boolean {
+  if (!auth.hasCommercialFeatures || !suppliers.currentSupplierId || !auth.canRead('eet')
+    || !device.active || !posDeviceAvailable(device)) return false
+  if (device.pos_profile === 'kitchen') return canOpenKitchen.value
+  if (device.pos_profile === 'gastro') return canOpenGastroPos.value
+  return canOpenSalesPos.value
+}
+const canOpenPos = computed(() => devices.value.some(canOpenDevicePos))
 watch([deviceSection, () => route.query.section], ([section, query]) => {
   if (query === 'devices') section?.scrollIntoView()
 }, { flush: 'post' })
@@ -345,19 +356,31 @@ async function exportForDis(all: boolean) {
 interface DeviceForm {
   id: number | null; unit_id: number | null; code: string; name: string; cash_register_id: number | null
   stock_warehouse_id: number | null
+  pos_profile: EetPosProfile; initialPosProfile: EetPosProfile
   delegation: EetDelegationMode; delegating_eic: string; active: boolean
 }
 const deviceForm = ref<DeviceForm | null>(null)
 const deviceBusy = ref(false)
+const posProfileId = useId()
+const posProfileHintId = useId()
+const deviceDefaultKitchen = computed(() => {
+  const form = deviceForm.value
+  return form?.id != null && form.id === settings.value?.default_device_id && form.pos_profile === 'kitchen'
+})
 const DELEGATION_MODES: EetDelegationMode[] = ['none', 'single', 'multiple']
 function openDevice(d?: EetDevice) {
+  const posProfile = d?.pos_profile ?? 'standard'
   deviceForm.value = d
     ? {
         id: d.id, unit_id: d.unit_id, code: d.code, name: d.name ?? '', cash_register_id: d.cash_register_id,
-        stock_warehouse_id: d.stock_warehouse_id ?? null,
+        stock_warehouse_id: d.stock_warehouse_id ?? null, pos_profile: posProfile, initialPosProfile: posProfile,
         delegation: d.delegation ?? 'none', delegating_eic: d.delegating_eic ?? '', active: d.active,
       }
-    : { id: null, unit_id: numberedUnits.value[0]?.id ?? null, code: '', name: '', cash_register_id: null, stock_warehouse_id: null, delegation: 'none', delegating_eic: '', active: true }
+    : {
+        id: null, unit_id: numberedUnits.value[0]?.id ?? null, code: '', name: '', cash_register_id: null,
+        stock_warehouse_id: null, pos_profile: posProfile, initialPosProfile: posProfile,
+        delegation: 'none', delegating_eic: '', active: true,
+      }
 }
 // Situace 4 vyžaduje EIČ pověřujícího, situace 5 ho má nepovinně, bez pověření se neuvádí.
 const deviceDelegationIncomplete = computed(() =>
@@ -377,12 +400,13 @@ const currentWarehouseName = computed(() => {
 })
 async function saveDevice() {
   const f = deviceForm.value
-  if (!f || f.unit_id === null) return
+  if (!f || f.unit_id === null || deviceDefaultKitchen.value) return
   deviceBusy.value = true
   try {
     const payload = {
       unit_id: f.unit_id, code: f.code.trim(), name: f.name.trim() === '' ? null : f.name.trim(),
       cash_register_id: f.delegation === 'none' ? f.cash_register_id : null, active: f.active,
+      ...(f.id === null || f.pos_profile !== f.initialPosProfile ? { pos_profile: f.pos_profile } : {}),
       ...(canChooseWarehouse.value && f.stock_warehouse_id !== (devices.value.find(device => device.id === f.id)?.stock_warehouse_id ?? null)
         ? { stock_warehouse_id: f.stock_warehouse_id } : {}),
       delegation: f.delegation,
@@ -416,8 +440,11 @@ function deactivateDevice(d: EetDevice) {
     },
   })
 }
+function canSetDefaultDevice(d: EetDevice): boolean {
+  return canWrite.value && d.active && d.delegation === 'none' && d.pos_profile !== 'kitchen' && settings.value?.default_device_id !== d.id
+}
 async function setDefaultDevice(d: EetDevice) {
-  if (!settings.value) return
+  if (!settings.value || !canSetDefaultDevice(d)) return
   try {
     const res = await eetApi.saveSettings({ default_device_id: d.id, row_version: settings.value.row_version })
     settings.value = res.settings
@@ -886,8 +913,11 @@ const th = 'px-3 py-2 text-left font-medium'
                 <tr v-for="d in devices" :key="d.id">
                   <td class="px-3 py-2 font-mono whitespace-nowrap">{{ d.code }}</td>
                   <td class="px-3 py-2">
-                    {{ d.name || '-' }}
-                    <span v-if="d.delegation !== 'none'" :class="[BADGE, BADGE_CLASS.info, 'ml-1']" data-test="eet-device-delegation-badge">{{ delegationBadge(d) }}</span>
+                    <div class="break-words">{{ d.name || '-' }}</div>
+                    <div v-if="d.pos_profile && d.pos_profile !== 'standard'" class="mt-1 text-xs text-neutral-500" data-test="eet-device-profile">
+                      {{ t(`eet.devices.pos_profiles.${d.pos_profile}`) }}
+                    </div>
+                    <span v-if="d.delegation !== 'none'" :class="[BADGE, BADGE_CLASS.info, 'mt-1']" data-test="eet-device-delegation-badge">{{ delegationBadge(d) }}</span>
                   </td>
                   <td class="break-words px-3 py-2">{{ d.unit_number }} - {{ d.unit_name }}</td>
                   <td class="break-words px-3 py-2">{{ registerLabel(d.cash_register_id) || '-' }}</td>
@@ -901,13 +931,13 @@ const th = 'px-3 py-2 text-left font-medium'
                   </td>
                   <td v-if="canWrite || canOpenPos" class="px-3 py-2">
                     <div class="flex flex-wrap justify-end gap-1">
-                      <a v-if="canOpenPos && d.active && posDeviceAvailable(d)" :href="posDeviceUrl(suppliers.currentSupplierId, d.id)"
-                        target="_blank" rel="noopener" :class="btnOutlineSm('primary')">{{ t('eet.devices.open_pos') }}</a>
+                      <a v-if="canOpenDevicePos(d)" :href="posDeviceUrl(suppliers.currentSupplierId, d.id)"
+                        target="_blank" rel="noopener" :class="btnOutlineSm('primary')">{{ t(d.pos_profile === 'kitchen' ? 'eet.devices.open_kitchen' : 'eet.devices.open_pos') }}</a>
                       <button v-if="canWrite" type="button" :class="btnOutlineSm('primary')" @click="openDevice(d)">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
                         {{ t('common.edit') }}
                       </button>
-                      <button v-if="canWrite && d.active && d.delegation === 'none' && settings.default_device_id !== d.id" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
+                      <button v-if="canSetDefaultDevice(d)" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
                         {{ t('eet.devices.make_default') }}
                       </button>
@@ -930,7 +960,10 @@ const th = 'px-3 py-2 text-left font-medium'
                   <span v-if="settings.default_device_id === d.id" :class="[BADGE, BADGE_CLASS.ok]">{{ t('eet.devices.default') }}</span>
                 </span>
               </div>
-              <div class="text-xs text-neutral-600">{{ d.name || '-' }} · {{ d.unit_number }} - {{ d.unit_name }}</div>
+              <div class="break-words text-xs text-neutral-600">{{ d.name || '-' }} · {{ d.unit_number }} - {{ d.unit_name }}</div>
+              <div v-if="d.pos_profile && d.pos_profile !== 'standard'" class="text-xs text-neutral-600" data-test="eet-device-profile">
+                {{ t('eet.devices.pos_profile') }} · {{ t(`eet.devices.pos_profiles.${d.pos_profile}`) }}
+              </div>
               <div v-if="d.cash_register_id !== null" class="text-xs text-neutral-600">{{ t('eet.devices.register') }}: {{ registerLabel(d.cash_register_id) }}</div>
               <div v-if="canChooseWarehouse && d.stock_warehouse_id" class="break-words text-xs text-neutral-600">
                 {{ t('eet.devices.stock_warehouse') }} · {{ d.stock_warehouse_name }}
@@ -938,13 +971,13 @@ const th = 'px-3 py-2 text-left font-medium'
               </div>
               <div v-if="d.delegation !== 'none'"><span :class="[BADGE, BADGE_CLASS.info]">{{ delegationBadge(d) }}</span></div>
               <div v-if="canWrite || canOpenPos" class="flex flex-wrap gap-1">
-                <a v-if="canOpenPos && d.active && posDeviceAvailable(d)" :href="posDeviceUrl(suppliers.currentSupplierId, d.id)"
-                  target="_blank" rel="noopener" :class="btnOutlineSm('primary')">{{ t('eet.devices.open_pos') }}</a>
+                <a v-if="canOpenDevicePos(d)" :href="posDeviceUrl(suppliers.currentSupplierId, d.id)"
+                  target="_blank" rel="noopener" :class="btnOutlineSm('primary')">{{ t(d.pos_profile === 'kitchen' ? 'eet.devices.open_kitchen' : 'eet.devices.open_pos') }}</a>
                 <button v-if="canWrite" type="button" :class="btnOutlineSm('primary')" @click="openDevice(d)">
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
                   {{ t('common.edit') }}
                 </button>
-                <button v-if="canWrite && d.active && d.delegation === 'none' && settings.default_device_id !== d.id" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
+                <button v-if="canSetDefaultDevice(d)" type="button" :class="btnOutlineSm('success')" @click="setDefaultDevice(d)">
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
                   {{ t('eet.devices.make_default') }}
                 </button>
@@ -1256,6 +1289,21 @@ const th = 'px-3 py-2 text-left font-medium'
           <span>{{ t('eet.devices.name') }}</span>
           <input v-model="deviceForm.name" type="text" maxlength="120" :class="formInput" />
         </label>
+        <div :class="[formLabel, 'sm:col-span-2']">
+          <label :for="posProfileId">{{ t('eet.devices.pos_profile') }}</label>
+          <select :id="posProfileId" v-model="deviceForm.pos_profile" :class="formInput" :aria-describedby="posProfileHintId"
+            :aria-invalid="deviceDefaultKitchen || undefined" data-test="eet-device-pos-profile">
+            <option v-for="profile in EET_POS_PROFILES" :key="profile" :value="profile">
+              {{ t(`eet.devices.pos_profiles.${profile}`) }}
+            </option>
+          </select>
+          <span :id="posProfileHintId" class="text-xs text-neutral-600">
+            {{ t(`eet.devices.pos_profile_hints.${deviceForm.pos_profile}`) }}
+            <span v-if="deviceDefaultKitchen" class="mt-1 block text-danger-700" role="alert">
+              {{ t('eet.devices.pos_profile_default_kitchen') }}
+            </span>
+          </span>
+        </div>
         <label v-if="deviceForm.delegation === 'none' && (registers.length > 0 || deviceForm.cash_register_id !== null)" :class="[formLabel, 'sm:col-span-2']">
           <span>{{ t('eet.devices.register') }}</span>
           <select v-model="deviceForm.cash_register_id" :class="formInput" data-test="eet-device-register">
@@ -1296,7 +1344,7 @@ const th = 'px-3 py-2 text-left font-medium'
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2 px-5 py-3">
           <button type="button" :class="btnOutline('neutral')" @click="deviceForm = null">{{ t('common.cancel') }}</button>
-          <button type="button" :class="btnFilled('primary')" :disabled="deviceBusy || !deviceForm.code.trim() || deviceForm.unit_id === null || deviceDelegationIncomplete" @click="saveDevice">
+          <button type="button" :class="btnFilled('primary')" :disabled="deviceBusy || !deviceForm.code.trim() || deviceForm.unit_id === null || deviceDelegationIncomplete || deviceDefaultKitchen" @click="saveDevice">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('common.save') }}
           </button>

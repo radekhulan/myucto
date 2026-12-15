@@ -180,6 +180,59 @@ final class QuickReceiptTest extends TestCase
         self::assertStringContainsString('/r/', (string) $json['public_receipt_url']);
     }
 
+    public function testKitchenDeviceRejectsNewSalesAndRecoversEarlierCashOnce(): void
+    {
+        $body = ['device_id' => $this->deviceId] + $this->cashBody();
+        $original = $this->post($body, 'sale-before-kitchen');
+        self::assertSame(201, $original->getStatusCode());
+
+        $offline = $this->container->get(\MyInvoice\Service\Mobile\PosOfflineAuthorization::class);
+        $this->clock->modify('-10 minutes');
+        $lease = $offline->issue($this->supplierId, $this->userId, $this->deviceId, $this->registerId);
+        $otherDrawer = $offline->issue($this->supplierId, $this->userId, $this->deviceId, $this->registerId + 1);
+        $this->clock->modify('+10 minutes');
+
+        $this->db->pdo()->prepare("UPDATE eet_devices SET pos_profile = 'kitchen', pos_profile_changed_at = '2026-11-02 08:55:00.000000' WHERE id = ?")
+            ->execute([$this->deviceId]);
+        $blocked = $this->post($body, 'new-kitchen-sale');
+        self::assertSame(409, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertSame('pos_kitchen_only', $this->json($blocked)['error']['code']);
+        self::assertSame(200, $this->post($body, 'sale-before-kitchen')->getStatusCode());
+
+        $past = ['deferred_cash' => true, 'payment_received' => true, 'confirmed_amount' => '298.00',
+            'cash_register_id' => $this->registerId, 'received_at' => '2026-11-02T09:52:00+01:00'] + $body;
+        self::assertSame(409, $this->post($past, 'unsigned-kitchen-cash')->getStatusCode());
+        self::assertSame(409, $this->post($past + $otherDrawer, 'wrong-drawer-lease')->getStatusCode());
+        $expired = ['received_at' => '2026-11-01T09:52:00+01:00'] + $past + $lease;
+        self::assertSame(409, $this->post($expired, 'before-signed-lease')->getStatusCode());
+        $past += $lease;
+        $valid = $this->post($past, 'old-kitchen-cash');
+        self::assertSame(201, $valid->getStatusCode(), (string) $valid->getBody());
+        self::assertSame(200, $this->post($past, 'old-kitchen-cash')->getStatusCode());
+        $after = ['received_at' => '2026-11-02T09:57:00+01:00'] + $past;
+        self::assertSame(409, $this->post($after, 'late-kitchen-cash')->getStatusCode());
+        self::assertSame(2, $this->rows('payment_events'));
+
+        $shift = $this->container->get(PosShiftAction::class);
+        $opening = $shift->open($this->request('POST', [
+            'device_id' => $this->deviceId, 'cash_register_id' => $this->registerId, 'opening_amount' => '100.00',
+        ], ['Idempotency-Key' => 'open-kitchen-shift']), new Psr7Response());
+        self::assertSame(409, $opening->getStatusCode(), (string) $opening->getBody());
+        self::assertSame('pos_kitchen_only', $this->json($opening)['error']['code']);
+
+        $mock = new MockHandler([]);
+        $terminal = $this->terminalFixture($mock);
+        self::assertFalse($terminal->available($this->supplierId, $this->deviceId));
+        try {
+            $terminal->start($this->supplierId, $this->userId, 'a2345678-9876-4321-8712-a23456789123',
+                ['channel' => 'card_terminal'] + $body, true);
+            self::fail('Kuchyňské zařízení nesmí odeslat požadavek na terminál.');
+        } catch (\MyInvoice\Service\Mobile\QuickReceiptException $error) {
+            self::assertSame('pos_kitchen_only', $error->errorCode);
+        }
+        self::assertSame(0, $this->rows('pos_terminal_attempts'));
+    }
+
     public function testCashAndCardSplitOneInvoiceAndKeepDrawerAndEetAmountsSeparate(): void
     {
         $body = [
@@ -321,6 +374,17 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(200, $pending->getStatusCode(), (string) $pending->getBody());
         self::assertSame('pending', $this->json($pending)['terminal_reversal']);
         self::assertSame('pending', $this->terminalReturnState($action, $args));
+        $default = $this->db->pdo()->prepare('UPDATE eet_settings SET default_device_id = ? WHERE supplier_id = ?');
+        $default->execute([null, $this->supplierId]);
+        $devices = $this->container->get(\MyInvoice\Service\Eet\EetDeviceRepository::class);
+        try {
+            $devices->update($this->supplierId, $this->deviceId, ['pos_profile' => 'kitchen']);
+            self::fail('Zařízení během rozpracovaného storna nelze přepnout do kuchyně.');
+        } catch (\MyInvoice\Service\Eet\EetException $e) {
+            self::assertSame(409, $e->httpStatus);
+            self::assertStringContainsString('nedokončené storno', $e->getMessage());
+        }
+        $default->execute([$this->deviceId, $this->supplierId]);
         self::assertSame('draft', $this->scalar('SELECT status FROM invoices WHERE supplier_id = ? AND id = ?', [$this->supplierId, $creditId]));
         self::assertSame(1, $this->rows('payment_events'));
         self::assertSame(1, $this->rows('eet_records'));
@@ -842,6 +906,13 @@ final class QuickReceiptTest extends TestCase
         $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class)
             ->cancelIntent($this->supplierId, $this->userId, $created['payment']['intent']['public_id']);
         self::assertSame('issued', $this->scalar('SELECT status FROM invoices WHERE supplier_id = ?', [$this->supplierId]));
+        $changeProfile = $this->db->pdo()->prepare('UPDATE eet_devices SET pos_profile = ? WHERE id = ?');
+        $changeProfile->execute(['kitchen', $this->deviceId]);
+        $blocked = $this->post($cash, 'rcpt-qr-switch');
+        self::assertSame(409, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertSame('pos_kitchen_only', $this->json($blocked)['error']['code']);
+        self::assertSame(0, $this->rows('invoice_payments'));
+        $changeProfile->execute(['standard', $this->deviceId]);
         $paid = $this->post($cash, 'rcpt-qr-switch');
         self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
         $out = $this->json($paid);
@@ -866,6 +937,16 @@ final class QuickReceiptTest extends TestCase
         $created = $this->json($prepared);
         $command = $this->container->get(\MyInvoice\Service\Eet\EetPaymentCommand::class);
         $publicId = $created['payment']['intent']['public_id'];
+        $changeProfile = $this->db->pdo()->prepare('UPDATE eet_devices SET pos_profile = ? WHERE id = ?');
+        $changeProfile->execute(['kitchen', $this->deviceId]);
+        try {
+            $command->confirmIntent($this->supplierId, $this->userId, $publicId, 'rcpt-qr-confirm', []);
+            self::fail('Kuchyň nesmí potvrdit nový QR příkaz bez bankovní úhrady.');
+        } catch (\MyInvoice\Service\Eet\EetCommandException $e) {
+            self::assertSame(422, $e->httpStatus);
+        }
+        self::assertSame(0, $this->rows('eet_records'));
+        $changeProfile->execute(['standard', $this->deviceId]);
         $confirmed = $command->confirmIntent($this->supplierId, $this->userId, $publicId, 'rcpt-qr-confirm', []);
         self::assertSame('operator_confirmed', $confirmed['payment_order_status']);
         self::assertSame('pending', $confirmed['bank_verification_status']);

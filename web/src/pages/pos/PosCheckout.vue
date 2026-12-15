@@ -117,16 +117,8 @@ const history = ref(false)
 const gastroOpen = ref(false)
 const gastroInitialOrder = ref<number>()
 const receiptWithRemainder = ref<{ receiptId: number, orderId: number }>()
-const canReadGastro = computed(() => auth.canRead('pos.gastro'))
-const canReadKitchen = computed(() => auth.canRead('pos.kitchen'))
-const pickupAuthorized = computed(() => canReadKitchen.value && !companyMismatch.value
-  && security.state?.session_state === 'active' && !security.privacyCurtain)
-const pickupDisplay = usePosPickupDisplay(supplierId, pickupAuthorized)
-const pickupDisplayStatus = pickupDisplay.status
-const gastroPanel = computed(() => !gastroInitialOrder.value && canReadKitchen.value && (route.query.gastro === 'kitchen' || !canReadGastro.value) ? 'kitchen' : 'tables')
-watch([() => route.query.gastro, canReadKitchen, canReadGastro], ([query, kitchen, tables]) => {
-  if ((query === 'kitchen' && kitchen) || (query === 'tables' && tables)) gastroOpen.value = true
-}, { immediate: true })
+const mayReadGastro = computed(() => auth.canRead('pos.gastro'))
+const mayReadKitchen = computed(() => auth.canRead('pos.kitchen'))
 const refundBusy = ref(false)
 const salesView = ref<'amount' | 'catalog'>('amount')
 const stationOpen = ref(false)
@@ -197,14 +189,57 @@ const stationNotReady = computed(() => Boolean(deviceIssue.value || linkedRegist
 
 const canLock = computed(() => security.state?.session_state === 'active'
   && security.state.unlock_methods.includes('passkey'))
-const canSell = computed(() => auth.canWrite('invoices.create')
+const maySell = computed(() => auth.canWrite('invoices.create')
   && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid'))
 const canUseStock = computed(() => supplier.value?.stock_enabled === true && auth.canRead('stock'))
 const canUseEet = computed(() => auth.canWrite('eet.accept_payment'))
 const canReturn = computed(() => canSell.value && auth.canWrite('invoices.cancel'))
 const activeDevices = computed(() => capabilities.value?.devices.filter(entry => posDeviceAvailable(entry)) ?? [])
 const device = computed(() => choosePosDevice(activeDevices.value, route.query.device_id,
-  readyDeviceId.value ?? desk.value.deviceId, capabilities.value?.default_device_id ?? null))
+  readyDeviceId.value ?? desk.value.deviceId, capabilities.value?.default_device_id ?? null, !maySell.value && mayReadKitchen.value))
+const profile = computed(() => device.value?.pos_profile ?? 'standard')
+const kitchenOnly = computed(() => profile.value === 'kitchen')
+const canSell = computed(() => maySell.value && !kitchenOnly.value)
+const canUseCatalog = computed(() => profile.value !== 'quick' && !kitchenOnly.value)
+const canReadGastro = computed(() => mayReadGastro.value && (profile.value === 'standard' || profile.value === 'gastro'))
+const canReadKitchen = computed(() => mayReadKitchen.value && (kitchenOnly.value || profile.value === 'standard' || profile.value === 'gastro'))
+const pickupAuthorized = computed(() => canReadKitchen.value && !companyMismatch.value
+  && security.state?.session_state === 'active' && !security.privacyCurtain)
+const pickupDisplay = usePosPickupDisplay(supplierId, pickupAuthorized)
+const pickupDisplayStatus = pickupDisplay.status
+const gastroPanel = computed(() => !gastroInitialOrder.value && canReadKitchen.value && (route.query.gastro === 'kitchen' || !canReadGastro.value) ? 'kitchen' : 'tables')
+watch([() => route.query.gastro, mayReadKitchen, mayReadGastro, () => Boolean(capabilities.value)], ([query]) => {
+  if ((query === 'kitchen' && canReadKitchen.value) || (query === 'tables' && canReadGastro.value)) gastroOpen.value = true
+}, { immediate: true })
+watch([() => device.value?.id, profile], () => {
+  if (!capabilities.value) return
+  scanCode.value = ''
+  scanAlternatives.value = []
+  scanOutcome.value = undefined
+  history.value = false
+  if (kitchenOnly.value) {
+    gastroOpen.value = false
+    manualDescriptionOpen.value = false
+    shiftOpen.value = false
+    posSalesReportOpen.value = false
+    buyerOpen.value = false
+    pricePicker.value = false
+    clearPriceConfirmation.value = false
+    return
+  }
+  if (profile.value === 'standard') {
+    try { salesView.value = localStorage.getItem(`${machineKey.value}.view`) === 'catalog' ? 'catalog' : 'amount' }
+    catch { salesView.value = 'amount' }
+  } else {
+    salesView.value = profile.value === 'quick' ? 'amount' : 'catalog'
+  }
+  if (profile.value === 'gastro' && canReadGastro.value && !desk.value.pending && !desk.value.gastro && !checkout.value) {
+    stationOpen.value = false
+    gastroOpen.value = true
+  } else if (!canReadGastro.value && !canReadKitchen.value) {
+    gastroOpen.value = false
+  }
+})
 const needsDevice = computed(() => Boolean(capabilities.value?.enabled || route.query.device_id !== undefined))
 const hasStockLines = computed(() => desk.value.lines.some(line => line.stockId !== undefined && line.stockIsStocked !== false))
 const stockWarehouseUnavailable = computed(() => hasStockLines.value && device.value?.stock_warehouse_available === false)
@@ -266,7 +301,16 @@ const change = computed(() => channel.value === 'cash' && cashReceived.value !==
   ? Math.max(cashReceived.value - cashDue.value, 0) : 0)
 const pending = computed(() => desk.value.pending)
 const outbox = computed(() => desk.value.outbox ?? [])
-const offlineReady = computed(() => offlineDeviceId.value !== undefined && offlineDeviceId.value === device.value?.id
+const offlineCashCurrent = ref(false)
+watch(() => device.value?.offline_cash_token_expires_at, (expiry, _, onCleanup) => {
+  const validFor = Date.parse(expiry ?? '') - Date.now()
+  offlineCashCurrent.value = validFor > 0
+  if (!offlineCashCurrent.value) return
+  const timer = window.setTimeout(() => { offlineCashCurrent.value = false }, validFor)
+  onCleanup(() => window.clearTimeout(timer))
+}, { immediate: true })
+const offlineReady = computed(() => !kitchenOnly.value && offlineCashCurrent.value && Boolean(device.value?.offline_cash_token)
+  && offlineDeviceId.value !== undefined && offlineDeviceId.value === device.value?.id
   && linkedRegister.value !== undefined && registers.value.some(register => register.id === linkedRegister.value)
   && security.state?.session_state === 'active' && !security.privacyCurtain
   && capabilities.value?.mobile_receipt_channels.includes('cash') === true)
@@ -281,9 +325,9 @@ const qr = computed(() => pending.value?.receipt?.payment.intent)
 const terminalPending = computed(() => pending.value?.terminal?.status !== 'completed' ? pending.value?.terminal : undefined)
 const terminalCheckout = computed(() => !desk.value.gastro && !pricing.value && channel.value === 'card_terminal' && terminalAvailable.value && useTerminal.value)
 
-watch([supplierId, () => device.value?.id, online], async ([id, deviceId, connected], _, onCleanup) => {
+watch([supplierId, () => device.value?.id, online, canSell], async ([id, deviceId, connected, selling], _, onCleanup) => {
   terminalAvailable.value = false
-  if (!id || !deviceId || !connected) return
+  if (!id || !deviceId || !connected || !selling) return
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   try {
@@ -302,9 +346,11 @@ watch([() => terminalPending.value?.status, online, busy, error], ([status, conn
   onCleanup(() => window.clearTimeout(timer))
 })
 const cartLocked = computed(() => !!pending.value || busy.value)
-const stationBlocked = computed(() => companyMismatch.value || !canSell.value || !capabilities.value
+const authorizationBlocked = computed(() => companyMismatch.value || !maySell.value || !capabilities.value
   || (capabilities.value.enabled && !canUseEet.value))
+const stationBlocked = computed(() => authorizationBlocked.value || kitchenOnly.value)
 const connectionBlocked = computed(() => stationBlocked.value || !online.value)
+const outboxBlocked = computed(() => authorizationBlocked.value || !online.value)
 const checkoutBlocked = computed(() => stationBlocked.value || stockWarehouseUnavailable.value || (!online.value && !canQueueCash.value) || (needsDevice.value && !device.value)
   || scanJobs.value > 0 || scanAlternatives.value.length > 0)
 const paymentMethods: { id: PosChannel, icon: string }[] = [
@@ -331,9 +377,10 @@ const vatChoices = computed(() => supplier.value?.is_vat_payer
 
 const canAddAmount = computed(() => !saleCardControlsLocked.value && !loading.value && canSell.value
   && manualCents.value !== null && manualCents.value > 0 && vatChoices.value.includes(manualVat.value ?? -1))
-const canScan = computed(() => (online.value || canQueueCash.value) && !pricing.value?.approval && !pricePicker.value && !clearPriceConfirmation.value && !loading.value && !saleCardControlsLocked.value && !stationOpen.value
+const deskKeyboardReady = computed(() => (online.value || canQueueCash.value) && !pricing.value?.approval && !pricePicker.value && !clearPriceConfirmation.value && !loading.value && !saleCardControlsLocked.value && !stationOpen.value
   && !gastroOpen.value && !shiftOpen.value && !outboxOpen.value && !posSalesReportOpen.value && !buyerOpen.value
   && !companyMismatch.value && canSell.value && !!capabilities.value)
+const canScan = computed(() => canUseCatalog.value && deskKeyboardReady.value)
 
 watch(vatChoices, (choices) => {
   if (choices.includes(manualVat.value ?? -1)) return
@@ -421,7 +468,25 @@ function syncStorage(event: StorageEvent) {
   if (event.key !== storageKey.value) return
   try { desk.value = readDesk(storageKey.value) } catch { error.value = t('pos.storage_error') }
 }
-function syncOnline() { online.value = navigator.onLine }
+let offlineRefreshTimer: number | undefined
+let refreshingOfflineCash = false
+async function renewOfflineCash() {
+  const id = supplierId.value
+  const station = device.value
+  if (!id || !online.value || !canSell.value || companyMismatch.value || !station?.cash_register_id
+      || offlineDeviceId.value !== station.id || refreshingOfflineCash) return
+  if (Date.parse(station.offline_cash_token_expires_at ?? '') - Date.now() > 5 * 60_000) return
+  refreshingOfflineCash = true
+  try {
+    const cap = await posApi.capabilities(id)
+    if (supplierId.value === id && !companyMismatch.value && device.value?.id === station.id) capabilities.value = cap
+  } catch {
+  } finally { refreshingOfflineCash = false }
+}
+function syncOnline() {
+  online.value = navigator.onLine
+  if (online.value) void renewOfflineCash()
+}
 
 async function initialize() {
   const id = supplierId.value
@@ -436,8 +501,15 @@ async function initialize() {
   receiptWithRemainder.value = undefined
   gastroInitialOrder.value = undefined
   try {
-    if (!canSell.value) {
+    if (!maySell.value) {
       desk.value = emptyDesk()
+      if (mayReadKitchen.value || mayReadGastro.value) {
+        const cap = await posApi.capabilities(id).catch(() => undefined)
+        if (id === supplierId.value && !companyMismatch.value) {
+          capabilities.value = cap
+          try { readyDeviceId.value = posDeviceId(localStorage.getItem(machineKey.value)) } catch { readyDeviceId.value = undefined }
+        }
+      }
       return
     }
     desk.value = readDesk(storageKey.value)
@@ -466,7 +538,7 @@ async function initialize() {
         registerDeviceId: undefined,
       }))
     }
-    if (desk.value.gastro) {
+    if (desk.value.gastro && !kitchenOnly.value) {
       section.value = 'cart'
       if (!desk.value.gastro.loaded && !desk.value.pending && online.value) retryGastroReservation()
     }
@@ -476,14 +548,15 @@ async function initialize() {
     if (id === supplierId.value) loading.value = false
   }
 }
-watch([storageKey, companyMismatch, canSell], initialize, { immediate: true })
-watch([connectionBlocked, loading, () => outbox.value.length], ([blocked, initializing]) => {
+watch([storageKey, companyMismatch, maySell, mayReadKitchen, mayReadGastro], initialize, { immediate: true })
+watch([outboxBlocked, loading, () => outbox.value.length], ([blocked, initializing]) => {
   if (!blocked && !initializing) void syncOutbox()
 })
 onMounted(() => {
   window.addEventListener('storage', syncStorage)
   window.addEventListener('online', syncOnline)
   window.addEventListener('offline', syncOnline)
+  offlineRefreshTimer = window.setInterval(() => void renewOfflineCash(), 60_000)
   document.addEventListener('keydown', onDeskKey, true)
   document.addEventListener('focusin', resetScanBuffers)
   document.addEventListener('fullscreenchange', syncFullscreen)
@@ -492,6 +565,7 @@ onUnmounted(() => {
   window.removeEventListener('storage', syncStorage)
   window.removeEventListener('online', syncOnline)
   window.removeEventListener('offline', syncOnline)
+  window.clearInterval(offlineRefreshTimer)
   document.removeEventListener('keydown', onDeskKey, true)
   document.removeEventListener('focusin', resetScanBuffers)
   document.removeEventListener('fullscreenchange', syncFullscreen)
@@ -569,7 +643,9 @@ async function toggleManualDescription() {
 }
 
 function switchSalesView(view: 'amount' | 'catalog') {
+  if (!canUseCatalog.value && view === 'catalog') return
   salesView.value = view
+  if (profile.value !== 'standard') return
   try { localStorage.setItem(`${machineKey.value}.view`, view) }
   catch { /* The switch still applies for this visit. */ }
 }
@@ -580,7 +656,7 @@ function resetScanBuffers() {
   keypadScanStart = undefined
 }
 function onDeskKey(event: KeyboardEvent) {
-  if (!canScan.value || manualDescriptionOpen.value || stationOpen.value || event.isComposing
+  if (!deskKeyboardReady.value || manualDescriptionOpen.value || event.isComposing
       || event.repeat || event.ctrlKey || event.altKey || event.metaKey) {
     resetScanBuffers()
     return
@@ -590,6 +666,10 @@ function onDeskKey(event: KeyboardEvent) {
   if (event.key === 'F2' && !editing) {
     event.preventDefault()
     openCheckout()
+    return
+  }
+  if (!canScan.value) {
+    resetScanBuffers()
     return
   }
   if (event.key === 'F4') {
@@ -744,13 +824,14 @@ function restore(id: string) {
 }
 async function selectDevice(event: Event) {
   const selected = activeDevices.value.find(entry => entry.id === posDeviceId((event.target as HTMLSelectElement).value))
-  if (!selected || cartLocked.value || checkout.value || pricing.value?.approval || scanJobs.value) return
+  if (!selected || cartLocked.value || checkout.value || pricing.value?.approval || scanJobs.value
+    || (selected.pos_profile === 'kitchen' && (desk.value.gastro || outbox.value.length))) return
   if (!selected.delegation || selected.delegation === 'none') {
     readyDeviceId.value = selected.id
     try { localStorage.setItem(machineKey.value, String(selected.id)) }
     catch { /* The URL still holds the selected device. */ }
   }
-  if (route.query.device_id !== undefined || (selected.delegation && selected.delegation !== 'none')) {
+  if (!maySell.value || route.query.device_id !== undefined || (selected.delegation && selected.delegation !== 'none')) {
     await router.replace({ query: { ...route.query, supplier_id: String(supplierId.value), device_id: String(selected.id) } })
   } else {
     await editDesk(current => ({ ...current, deviceId: selected.id }))
@@ -986,7 +1067,10 @@ function submit() {
   }
   if (!deferred && buyer.value && !observed.gastro) body.client_id = buyer.value.value
   if (hasStockLines.value && activeWarehouseLease.value) body.stock_warehouse_token = activeWarehouseLease.value
-  if (deferred) body.deferred_cash = true
+  if (deferred) {
+    body.deferred_cash = true
+    if (device.value?.offline_cash_token) body.offline_cash_token = device.value.offline_cash_token
+  }
   void runSale(async (id, key) => {
     const current = readDesk(key)
     if (current.pending || JSON.stringify(current) !== JSON.stringify(observed)) {
@@ -996,7 +1080,10 @@ function submit() {
     }
     const requestId = crypto.randomUUID()
     if (deferred) {
-      if (!canQueueCash.value) return
+      if (!canQueueCash.value || !(Date.parse(device.value?.offline_cash_token_expires_at ?? '') > Date.now())) {
+        error.value = t('pos.offline')
+        return
+      }
       const next = queueCashSale(current, requestId, body)
       if (next && updateDesk(next, key)) {
         checkout.value = false
@@ -1070,14 +1157,14 @@ function toggleOfflineCash(event: Event) {
 }
 
 async function syncOutbox(repair = false) {
-  if (outboxSyncing.value || connectionBlocked.value || pending.value || !navigator.locks || !outbox.value.length) return
+  if (outboxSyncing.value || outboxBlocked.value || pending.value || !navigator.locks || !outbox.value.length) return
   const id = supplierId.value
   const key = storageKey.value
   outboxSyncing.value = true
   try {
     do {
       const shouldContinue = await navigator.locks.request(key, async () => {
-        if (storageKey.value !== key || connectionBlocked.value) return false
+        if (storageKey.value !== key || outboxBlocked.value) return false
         let current = readDesk(key)
         let sale = current.outbox?.[0]
         if (current.pending || !sale) return false
@@ -1206,11 +1293,11 @@ async function switchOperator() {
           </div>
         </div>
         <div v-if="!companyMismatch" class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <button type="button" class="pos-header-action" :aria-pressed="history" :disabled="refundBusy" @click="history = !history">
+          <button v-if="!kitchenOnly" type="button" class="pos-header-action" :aria-pressed="history" :disabled="refundBusy" @click="history = !history">
             <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clock" /></svg>
             <span class="max-[370px]:sr-only">{{ t('pos.history_short') }}</span>
           </button>
-          <button v-if="canReadGastro || canReadKitchen" type="button" class="pos-header-action"
+          <button v-if="!kitchenOnly && (canReadGastro || canReadKitchen)" type="button" class="pos-header-action"
             :disabled="cartLocked || checkout || !!pricing?.approval || scanJobs > 0 || !!desk.gastro" :aria-pressed="gastroOpen"
             :aria-label="t(canReadGastro ? 'pos.gastro.tables' : 'pos.gastro.kitchen')"
             :title="t(canReadGastro ? 'pos.gastro.tables' : 'pos.gastro.kitchen')" @click="gastroOpen = true">
@@ -1249,9 +1336,9 @@ async function switchOperator() {
         <button v-if="!capabilities" type="button" :class="[btnOutline('neutral'), 'min-h-11']" @click="initialize">{{ t('pos.retry') }}</button>
       </div>
       <p v-if="message" role="status" class="rounded-lg border border-success-200 bg-success-50 p-3 text-success-800">{{ message }}</p>
-      <p v-if="!canSell || (capabilities?.enabled && !canUseEet)" role="status" class="rounded-lg bg-warning-50 p-3 text-warning-800">{{ t('pos.permission') }}</p>
+      <p v-if="!kitchenOnly && (!canSell || (capabilities?.enabled && !canUseEet))" role="status" class="rounded-lg bg-warning-50 p-3 text-warning-800">{{ t('pos.permission') }}</p>
 
-      <div v-if="!online || outbox.length || (!history && stationNotReady)"
+      <div v-if="!online || outbox.length || (!kitchenOnly && !history && stationNotReady)"
         class="pos-notice flex min-h-11 shrink-0 items-center justify-between gap-1 rounded-lg bg-warning-50 px-2 text-xs text-warning-800"
         :class="{ 'pos-notice-offline': !online || outbox.length }" role="status">
         <span v-if="!online" :title="t(canQueueCash ? 'pos.offline_queue.accept_cash' : 'pos.offline')">
@@ -1265,14 +1352,14 @@ async function switchOperator() {
         :current-level="pricing?.quote.price_level_id" @select="applyPricing" @close="pricePicker = false" />
       <ConfirmDialog v-if="clearPriceConfirmation" :title="t('pos.pricing.clear')" :message="t('pos.pricing.clear_approval')"
         :confirm-label="t('pos.pricing.clear')" @confirm="clearPricing" @cancel="clearPriceConfirmation = false" />
-      <PosOfflineQueue v-if="outboxOpen" :sales="outbox" :busy="outboxSyncing" :can-sync="!connectionBlocked && !pending"
+      <PosOfflineQueue v-if="outboxOpen" :sales="outbox" :busy="outboxSyncing" :can-sync="!outboxBlocked && !pending"
         @sync="syncOutbox" @close="outboxOpen = false" />
       <PosShiftPanel v-if="shiftOpen && registerId" :key="`${supplierId}:${registerId}:${device?.id}`"
         :scope="{ supplierId, registerId, deviceId: device?.id }" :user-id="auth.user?.id ?? 0" :register="registers.find(item => item.id === registerId)?.name ?? registerName"
         :outbox-count="outbox.length" @close="shiftOpen = false" />
       <Modal v-if="stationOpen" :title="t('pos.station_settings')" width-class="max-w-lg" @close="stationOpen = false">
         <div class="space-y-4">
-          <div v-if="canReadReceipts" class="space-y-1">
+          <div v-if="!kitchenOnly && canReadReceipts" class="space-y-1">
             <label for="pos-receipt-paper" class="text-sm font-semibold">{{ t('pos.thermal.paper') }}</label>
             <select id="pos-receipt-paper" :value="receiptPaper" :class="[formInput, 'min-h-11']"
               aria-describedby="pos-receipt-paper-hint" @change="selectReceiptPaper">
@@ -1289,27 +1376,30 @@ async function switchOperator() {
               <option v-for="entry in activeDevices" :key="entry.id" :value="entry.id">{{ deviceLabel(entry) }}</option>
             </select>
             <p v-if="device" class="break-words text-sm text-neutral-600" data-test="pos-eet-device-detail">{{ deviceUnitLabel(device) }}</p>
-            <p v-if="device?.stock_warehouse_name" class="break-words text-sm text-neutral-600" data-test="pos-stock-warehouse">
+            <p v-if="device && profile !== 'standard'" class="text-sm font-semibold text-primary-700">
+              {{ t(`eet.devices.pos_profiles.${profile}`) }}
+            </p>
+            <p v-if="!kitchenOnly && device?.stock_warehouse_name" class="break-words text-sm text-neutral-600" data-test="pos-stock-warehouse">
               {{ t('eet.devices.stock_warehouse') }} · {{ device.stock_warehouse_name }}
             </p>
-            <p v-if="device?.stock_warehouse_available === false" role="status" class="text-sm text-warning-800">
+            <p v-if="!kitchenOnly && device?.stock_warehouse_available === false" role="status" class="text-sm text-warning-800">
               {{ t('pos.warehouse_unavailable') }}
             </p>
             <p v-if="deviceIssue" role="status" class="text-sm text-warning-800">{{ deviceIssue }}</p>
           </div>
-          <div v-if="linkedRegister !== undefined" class="space-y-1">
+          <div v-if="!kitchenOnly && linkedRegister !== undefined" class="space-y-1">
             <p class="text-sm font-semibold">{{ t('pos.cash_register') }}</p>
             <p class="break-words text-sm">{{ registerName }}</p>
             <p v-if="linkedRegisterUnavailable" role="status" class="text-sm text-warning-800">{{ t('pos.register_unavailable') }}</p>
           </div>
-          <label v-else-if="registers.length" class="grid gap-1 text-sm font-semibold">{{ t('pos.cash_register') }}
+          <label v-else-if="!kitchenOnly && registers.length" class="grid gap-1 text-sm font-semibold">{{ t('pos.cash_register') }}
             <select :value="registerId ?? ''" :disabled="cartLocked || checkout || !!pricing?.approval || scanJobs > 0" :class="[formInput, 'min-h-11']" @change="selectRegister">
               <option value="" disabled>{{ t('pos.register_choose') }}</option>
               <option v-for="register in registers" :key="register.id" :value="register.id">{{ register.name }}</option>
             </select>
           </label>
-          <PosWeightedBarcodes v-if="canUseStock && !auth.isClientRole && auth.canWrite('stock.items.write')" :key="supplierId" :company="supplierId" />
-          <label v-if="device && linkedRegister && !linkedRegisterUnavailable" class="flex min-h-11 items-center gap-2 text-sm font-semibold">
+          <PosWeightedBarcodes v-if="canUseCatalog && canUseStock && !auth.isClientRole && auth.canWrite('stock.items.write')" :key="supplierId" :company="supplierId" />
+          <label v-if="!kitchenOnly && device && linkedRegister && !linkedRegisterUnavailable" class="flex min-h-11 items-center gap-2 text-sm font-semibold">
             <input type="checkbox" class="size-4 accent-primary-600" :checked="offlineDeviceId === device.id"
               :disabled="!online || outbox.length > 0" @change="toggleOfflineCash" />
             <span>{{ t('pos.offline_queue.enable') }}</span>
@@ -1373,15 +1463,18 @@ async function switchOperator() {
           </div>
         </form>
       </Modal>
-      <PosGastro v-if="gastroOpen && (canReadGastro || canReadKitchen)" :key="supplierId" :supplier-id="supplierId" :draft="pricing ? [] : desk.lines"
-        :initial-panel="gastroPanel" :initial-order-id="gastroInitialOrder" :can-checkout="canSell" :can-read-tables="canReadGastro" :can-write-tables="auth.canWrite('pos.gastro')"
+      <p v-if="kitchenOnly && !canReadKitchen" role="status" class="rounded-lg bg-warning-50 p-3 text-warning-800">{{ t('pos.kitchen_permission') }}</p>
+      <PosGastro v-if="(gastroOpen || kitchenOnly) && (canReadGastro || canReadKitchen)" :key="`${supplierId}:${kitchenOnly}`"
+        :supplier-id="supplierId" :draft="kitchenOnly || pricing ? [] : desk.lines" :station-view="kitchenOnly"
+        :initial-panel="kitchenOnly ? 'kitchen' : gastroPanel" :initial-order-id="kitchenOnly ? undefined : gastroInitialOrder"
+        :can-checkout="canSell" :can-read-tables="canReadGastro" :can-write-tables="auth.canWrite('pos.gastro')"
         :can-create-tables="auth.canWrite('pos.gastro.manage')" :can-read-kitchen="canReadKitchen" :can-write-kitchen="auth.canWrite('pos.kitchen')"
         :pickup-status="pickupDisplayStatus" @open-pickup="pickupDisplay.open()" @close-pickup="pickupDisplay.close()"
         @kitchen-ready="pickupDisplay.refresh(true)" @attached="removeGastroDraft" @checkout="beginGastroCheckout" @close="closeGastro" />
       <PosSalesReport v-if="posSalesReportOpen" :supplier-id="supplierId" :device-id="device?.id" @close="posSalesReportOpen = false" />
       <PosBuyerPicker v-if="buyerOpen" :selected="buyer" @close="buyerOpen = false"
         @select="selectBuyer" />
-      <PosReceiptHistory v-if="history" class="min-h-0 flex-1 overflow-y-auto" :key="storageKey" :supplier-id="supplierId" :storage-key="storageKey"
+      <PosReceiptHistory v-if="!kitchenOnly && history" class="min-h-0 flex-1 overflow-y-auto" :key="storageKey" :supplier-id="supplierId" :storage-key="storageKey"
         :device-id="device?.id" :cash-register-id="registerId" :fixed-register="linkedRegister !== undefined"
         :can-return="canReturn" :can-return-cash="!linkedRegisterUnavailable && auth.canWrite('cash.document.write')"
         :registers="registers" :recent="desk.recent" :online="online" :receipt-paper="receiptPaper"
@@ -1389,7 +1482,7 @@ async function switchOperator() {
         @busy="refundBusy = $event" @close="history = false"
         @open-local="selectedReceipt = $event; history = false" />
 
-      <section v-if="selectedReceipt && !history" class="overflow-y-auto rounded-xl border border-success-200 bg-surface p-4" aria-live="polite">
+      <section v-if="!kitchenOnly && selectedReceipt && !history" class="overflow-y-auto rounded-xl border border-success-200 bg-surface p-4" aria-live="polite">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="font-semibold">{{ t('pos.receipt_saved', { number: selectedReceipt.invoice?.number ?? selectedReceipt.receipt_id }) }}</h2>
@@ -1420,9 +1513,9 @@ async function switchOperator() {
         </div>
       </section>
 
-      <div v-show="!history && !selectedReceipt" class="pos-stage min-h-0 min-w-0 flex-1" :class="{ 'pos-stage-payment': checkout || pending, 'pos-stage-gastro': desk.gastro }">
+      <div v-if="!kitchenOnly && (!loading || capabilities)" v-show="!history && !selectedReceipt" class="pos-stage min-h-0 min-w-0 flex-1" :class="{ 'pos-stage-payment': checkout || pending, 'pos-stage-gastro': desk.gastro }">
         <section v-if="!desk.gastro" :class="['pos-entry pos-panel', { 'is-mobile-hidden': section === 'cart' || pending }]" :aria-label="t('pos.entry')">
-          <form class="pos-scan flex min-w-0 items-center gap-2" @submit.prevent="submitScan">
+          <form v-if="canUseCatalog" class="pos-scan flex min-w-0 items-center gap-2" @submit.prevent="submitScan">
             <svg class="size-6 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.barcode" /></svg>
             <input ref="scanInput" v-model="scanCode" :disabled="!canScan" :aria-label="t('pos.scan')"
               :placeholder="t('pos.scan_placeholder')" maxlength="120" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
@@ -1442,7 +1535,7 @@ async function switchOperator() {
               <button type="button" :class="[btnOutline('neutral'), 'min-h-11']" @click="resolveScan()">{{ t('common.cancel') }}</button>
             </div>
           </div>
-          <div class="pos-modes grid shrink-0 grid-cols-2 gap-1" role="group" :aria-label="t('pos.entry')">
+          <div v-if="canUseCatalog" class="pos-modes grid shrink-0 grid-cols-2 gap-1" role="group" :aria-label="t('pos.entry')">
             <button type="button" class="pos-mode" :aria-pressed="salesView === 'amount'" @click="switchSalesView('amount')">
               <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.keyboard" /></svg>
               {{ t('pos.mode_amount') }}
@@ -1473,7 +1566,7 @@ async function switchOperator() {
               </button>
             </div>
           </div>
-          <PosCatalog v-if="supplierId && canSell && !loading" v-show="salesView === 'catalog'" :active="salesView === 'catalog'"
+          <PosCatalog v-if="canUseCatalog && supplierId && canSell && !loading" v-show="salesView === 'catalog'" :active="salesView === 'catalog'"
             :supplier-id="supplierId" :is-vat-payer="Boolean(supplier?.is_vat_payer)" :vat-rates="vatRates"
             :source="canUseStock ? 'stock' : supplier?.stock_enabled === true ? null : 'priceList'"
             :disabled="saleCardControlsLocked || !canSell" @add="add" />
@@ -1707,7 +1800,7 @@ async function switchOperator() {
           </div>
         </section>
       </div>
-      <div v-if="!history && !selectedReceipt && section === 'catalog' && !pending" class="pos-dock grid shrink-0 grid-cols-[1fr_auto] items-stretch gap-2 min-[760px]:hidden">
+      <div v-if="!kitchenOnly && !history && !selectedReceipt && section === 'catalog' && !pending" class="pos-dock grid shrink-0 grid-cols-[1fr_auto] items-stretch gap-2 min-[760px]:hidden">
         <button type="button" class="pos-dock-cart min-w-0" @click="section = 'cart'">
           <span class="truncate">{{ t('pos.cart') }} · {{ desk.lines.length }}</span>
           <strong class="truncate text-lg tabular-nums">{{ currency(subtotal) }}</strong>

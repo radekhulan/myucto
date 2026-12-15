@@ -28,6 +28,7 @@ const props = defineProps<{
   pickupStatus: PosDisplayStatus
   initialPanel: 'tables' | 'kitchen'
   initialOrderId?: number
+  stationView?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -338,8 +339,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Modal :title="t('pos.gastro.title')" width-class="max-w-3xl" @close="!busy && emit('close')">
+  <component :is="stationView ? 'section' : Modal"
+    v-bind="stationView ? { class: 'min-h-0 flex-1 overflow-y-auto rounded-xl bg-surface p-3 sm:p-5', 'aria-label': t('pos.gastro.kitchen') }
+      : { title: t('pos.gastro.title'), widthClass: 'max-w-3xl', onClose: () => !busy && emit('close') }">
     <div class="grid min-w-0 gap-4">
+      <h2 v-if="stationView" class="text-lg font-bold">{{ t('pos.gastro.kitchen') }}</h2>
       <div v-if="canReadTables" class="grid gap-1 rounded-lg bg-neutral-100 p-1"
         :class="canReadKitchen ? 'grid-cols-3' : 'grid-cols-2'" role="group" :aria-label="t('pos.gastro.title')">
         <button type="button" class="min-h-11 rounded-md px-1 text-[13px] font-semibold sm:px-2 sm:text-sm" :class="panel === 'tables' ? 'bg-surface text-primary-700 shadow-sm' : 'text-neutral-700'"
@@ -632,5 +636,5 @@ onUnmounted(() => {
         </div>
       </template>
     </div>
-  </Modal>
+  </component>
 </template>

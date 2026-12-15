@@ -77,11 +77,26 @@ final class PosTerminalReversal
         }
 
         $pdo = $this->db->pdo();
-        $pdo->prepare(
-            "INSERT INTO pos_terminal_reversals
-                (attempt_id, supplier_id, receipt_id, credit_note_id, operator_id, status, requested_at)
-             VALUES (?, ?, ?, ?, ?, 'pending', ?)"
-        )->execute([$payment['attempt_id'], $supplierId, $receiptId, $creditId, $userId, $this->utcNow()]);
+        $pdo->beginTransaction();
+        try {
+            $device = $pdo->prepare('SELECT pos_profile FROM eet_devices WHERE supplier_id = ? AND id = ? AND active = 1 FOR UPDATE');
+            $device->execute([$supplierId, $payment['device_id']]);
+            $profile = $device->fetchColumn();
+            if ($profile === false || $profile === PosDeviceProfile::Kitchen->value) {
+                throw new QuickReceiptException('pos_reversal_unavailable', 'Pro tuto vratku není dostupné automatické storno platby.', 409);
+            }
+            $pdo->prepare(
+                "INSERT INTO pos_terminal_reversals
+                    (attempt_id, supplier_id, receipt_id, credit_note_id, operator_id, status, requested_at)
+                 VALUES (?, ?, ?, ?, ?, 'pending', ?)"
+            )->execute([$payment['attempt_id'], $supplierId, $receiptId, $creditId, $userId, $this->utcNow()]);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
 
         if ($this->client->reverseSale($credential, $payment['provider_transaction_id']) === 'rejected') {
             $pdo->prepare('UPDATE pos_terminal_reversals SET provider_rejected = 1 WHERE supplier_id = ? AND attempt_id = ?')
@@ -131,6 +146,7 @@ final class PosTerminalReversal
             "SELECT a.id AS attempt_id, a.device_id, a.provider_transaction_id, a.attempt_key, a.amount_cents
                FROM quick_receipts q
                JOIN pos_terminal_attempts a ON a.supplier_id = q.supplier_id AND a.receipt_id = q.id AND a.device_id = q.device_id
+               JOIN eet_devices d ON d.supplier_id = a.supplier_id AND d.id = a.device_id AND d.active = 1 AND d.pos_profile <> ?
                JOIN invoices original ON original.supplier_id = q.supplier_id AND original.id = q.invoice_id
                JOIN payment_events p ON p.supplier_id = q.supplier_id AND p.id = q.payment_event_id
                JOIN payment_event_allocations x ON x.supplier_id = q.supplier_id AND x.invoice_id = original.id AND x.payment_event_id = p.id
@@ -154,7 +170,7 @@ final class PosTerminalReversal
                 AND NOT EXISTS (SELECT 1 FROM pos_receipt_tenders t WHERE t.supplier_id = q.supplier_id AND t.receipt_id = q.id)
               LIMIT 1"
         );
-        $stmt->execute([$creditId, $supplierId, $receiptId]);
+        $stmt->execute([PosDeviceProfile::Kitchen->value, $creditId, $supplierId, $receiptId]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 

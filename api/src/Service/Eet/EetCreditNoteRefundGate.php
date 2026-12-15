@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Eet;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Service\Pos\PosDeviceProfile;
 use PDO;
 use Psr\Clock\ClockInterface;
 
@@ -96,19 +97,20 @@ final class EetCreditNoteRefundGate
             throw EetCommandException::validation(
                 'U vrácení evidovaného v EET se datum řídí okamžikem vrácení (dnes), ne zadaným datem.', 'paid_at');
         }
-        $deviceId = $this->device($supplierId, $body['eet_device_id'] ?? $body['device_id'] ?? null, $settings);
+        $requestedDevice = $body['eet_device_id'] ?? $body['device_id'] ?? null;
         $pdo = $this->db->pdo();
         if ($pdo->inTransaction()) {
             throw new \LogicException('Vrácení k dobropisu s EET řídí vlastní transakci.');
         }
-        $summary = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $creditNoteId, $creditNote, $markRefunded, $today, $deviceId, $now): ?array {
+        $summary = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $creditNoteId, $creditNote, $markRefunded, $today, $requestedDevice, $settings, $now): ?array {
             $pdo->beginTransaction();
             try {
                 $changed = $markRefunded($today);
                 $summary = $changed
                     ? $this->corrections->refundInvoiceSales(
                         $supplierId, $userId, $creditNote['parent_invoice_id'], $creditNote['currency'], $creditNote['refund_cents'],
-                        'refund-credit-note:' . $creditNoteId, $deviceId, 'Vrácení k dobropisu ' . $creditNote['number'],
+                        'refund-credit-note:' . $creditNoteId, $this->device($supplierId, $requestedDevice, $settings),
+                        'Vrácení k dobropisu ' . $creditNote['number'],
                         ['invoice_id' => $creditNoteId], $now,
                     )
                     : null;
@@ -142,10 +144,14 @@ final class EetCreditNoteRefundGate
     private function device(int $supplierId, mixed $requested, array $settings): ?int
     {
         if (is_numeric($requested) && (int) $requested > 0) {
-            $stmt = $this->db->pdo()->prepare('SELECT id FROM eet_devices WHERE id = ? AND supplier_id = ?');
+            $stmt = $this->db->pdo()->prepare('SELECT pos_profile FROM eet_devices WHERE id = ? AND supplier_id = ? FOR UPDATE');
             $stmt->execute([(int) $requested, $supplierId]);
-            if ($stmt->fetchColumn() === false) {
+            $profile = $stmt->fetchColumn();
+            if ($profile === false) {
                 throw EetCommandException::validation('Pokladní zařízení EET nenalezeno.', 'eet_device_id');
+            }
+            if ($profile === PosDeviceProfile::Kitchen->value) {
+                throw EetCommandException::validation('Kuchyňský displej neslouží k vrácení peněz. Vyberte pokladní zařízení.', 'eet_device_id');
             }
             return (int) $requested;
         }
@@ -153,8 +159,10 @@ final class EetCreditNoteRefundGate
         if ($default <= 0) {
             return null;
         }
-        $stmt = $this->db->pdo()->prepare('SELECT id FROM eet_devices WHERE id = ? AND supplier_id = ? AND active = 1');
-        $stmt->execute([$default, $supplierId]);
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id FROM eet_devices WHERE id = ? AND supplier_id = ? AND active = 1 AND pos_profile <> ? FOR UPDATE',
+        );
+        $stmt->execute([$default, $supplierId, PosDeviceProfile::Kitchen->value]);
         return $stmt->fetchColumn() === false ? null : $default;
     }
 

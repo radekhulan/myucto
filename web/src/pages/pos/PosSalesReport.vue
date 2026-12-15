@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { fetchPosSalesReport, type PosReportItemChannel, type PosReportFilters, type PosSalesReportData } from '@/api/posSalesReport'
 import { apiErrorMessage } from '@/api/errors'
 import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
+import PosComgatePayout from './PosComgatePayout.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
@@ -16,7 +17,7 @@ const filterId = useId()
 
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date())
 const form = reactive({ from: `${today.slice(0, 7)}-01`, to: today, device: '', unit: '', warehouse: '' })
-const tab = ref<'summary' | 'documents'>('summary')
+const tab = ref<'summary' | 'documents' | 'payout'>('summary')
 const data = ref<PosSalesReportData>()
 const includeMargin = ref(false)
 const filtersOpen = ref(false)
@@ -24,6 +25,8 @@ const busy = ref(false)
 const error = ref('')
 let controller: AbortController | undefined
 const applied = ref<PosReportFilters>({ from: form.from, to: form.to })
+
+const tabs = computed(() => data.value?.can_preview_payout ? (['summary', 'documents', 'payout'] as const) : (['summary', 'documents'] as const))
 
 const filtersChanged = computed(() => form.from !== applied.value.from || form.to !== applied.value.to
   || form.device !== String(applied.value.device_id ?? '') || form.unit !== String(applied.value.unit_id ?? '')
@@ -61,6 +64,7 @@ async function load(page: number, closeFilters = false) {
     const response = await fetchPosSalesReport(props.supplierId, applied.value, page, includeMargin.value, request.signal)
     if (!request.signal.aborted) {
       data.value = response
+      if (!response.can_preview_payout && tab.value === 'payout') tab.value = 'summary'
       if (closeFilters) filtersOpen.value = false
     }
   } catch (issue) {
@@ -87,6 +91,7 @@ watch(() => [props.supplierId, props.deviceId], () => {
   form.unit = ''
   form.warehouse = ''
   data.value = undefined
+  tab.value = 'summary'
   includeMargin.value = false
   submit()
 }, { immediate: true })
@@ -96,7 +101,7 @@ onBeforeUnmount(() => controller?.abort())
 <template>
   <Modal :title="t('pos.sales_report.title')" width-class="max-w-4xl" @close="emit('close')">
     <div class="space-y-4 text-neutral-800" data-test="pos-sales-report">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div v-show="tab !== 'payout'" class="flex flex-wrap items-center justify-between gap-2">
         <p v-if="data" class="min-w-0 text-sm text-neutral-700">
           {{ formatDate(data.filters.from) }} – {{ formatDate(data.filters.to) }} · {{ activeStation }}
           <span v-if="activeWarehouse"> · {{ activeWarehouse }}</span>
@@ -107,7 +112,7 @@ onBeforeUnmount(() => controller?.abort())
           {{ t('pos.sales_report.edit_filters') }}
         </button>
       </div>
-      <form v-show="filtersOpen" :id="`${filterId}-form`" class="grid min-w-0 grid-cols-1 items-end gap-2 min-[380px]:grid-cols-2 sm:grid-cols-3" @submit.prevent="submit">
+      <form v-show="filtersOpen && tab !== 'payout'" :id="`${filterId}-form`" class="grid min-w-0 grid-cols-1 items-end gap-2 min-[380px]:grid-cols-2 sm:grid-cols-3" @submit.prevent="submit">
         <label class="min-w-0 space-y-1 text-sm font-medium">
           <span>{{ t('pos.sales_report.from') }}</span>
           <input v-model="form.from" type="date" required :max="form.to" :class="[formInput, 'min-h-11 w-full min-w-0 px-1.5 sm:px-2']" />
@@ -168,16 +173,18 @@ onBeforeUnmount(() => controller?.abort())
           </div>
         </dl>
 
-        <div class="flex flex-wrap gap-1 border-b border-neutral-200" role="group" :aria-label="t('pos.sales_report.title')">
-          <button v-for="view in (['summary', 'documents'] as const)" :key="view" type="button"
-            class="min-h-11 cursor-pointer border-b-2 px-2.5 text-sm font-medium sm:px-4"
+        <div class="flex flex-wrap border-b border-neutral-200 sm:gap-1" role="group" :aria-label="t('pos.sales_report.title')">
+          <button v-for="view in tabs" :key="view" type="button"
+            class="min-h-11 cursor-pointer whitespace-nowrap border-b-2 px-1.5 text-[13px] font-medium min-[380px]:px-2.5 sm:px-4 sm:text-sm"
             :class="tab === view ? 'border-primary-600 text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'"
             :aria-pressed="tab === view" @click="tab = view">
             {{ t(`pos.sales_report.tabs.${view}`) }}
           </button>
         </div>
 
-        <p v-if="data.pagination.total === 0" role="status" class="rounded-lg bg-neutral-50 p-3 text-sm text-neutral-600">
+        <PosComgatePayout v-if="tab === 'payout' && data.can_preview_payout"
+          :supplier-id="supplierId" :device-id="applied.device_id || undefined" :devices="data.lookups.devices" />
+        <p v-else-if="data.pagination.total === 0" role="status" class="rounded-lg bg-neutral-50 p-3 text-sm text-neutral-600">
           {{ t('pos.sales_report.empty') }}
         </p>
         <div v-else-if="tab === 'summary'" class="grid min-w-0 gap-4 md:grid-cols-2">

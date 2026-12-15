@@ -34,8 +34,8 @@ final class PosTerminalService
         if ($this->credential($supplierId, $deviceId) === null) {
             return false;
         }
-        $q = $this->db->pdo()->prepare('SELECT 1 FROM eet_devices WHERE supplier_id = ? AND id = ? AND active = 1');
-        $q->execute([$supplierId, $deviceId]);
+        $q = $this->db->pdo()->prepare('SELECT 1 FROM eet_devices WHERE supplier_id = ? AND id = ? AND active = 1 AND pos_profile <> ?');
+        $q->execute([$supplierId, $deviceId, PosDeviceProfile::Kitchen->value]);
         return $q->fetchColumn() !== false;
     }
 
@@ -73,14 +73,25 @@ final class PosTerminalService
 
         $pdo = $this->db->pdo();
         try {
+            $pdo->beginTransaction();
+            $station = $pdo->prepare('SELECT pos_profile FROM eet_devices WHERE supplier_id = ? AND id = ? AND active = 1 FOR UPDATE');
+            $station->execute([$supplierId, $deviceId]);
+            $profile = $station->fetchColumn();
+            if ($profile === false || $profile === PosDeviceProfile::Kitchen->value) {
+                throw new QuickReceiptException('pos_terminal_unavailable', 'Pro vybrané zařízení není terminál dostupný.', 409);
+            }
             $pdo->prepare(
                 "INSERT INTO pos_terminal_attempts
                     (supplier_id, device_id, operator_id, attempt_key, request_hash, sale_input, amount_cents, status, created_at)
                  VALUES (?, ?, ?, ?, UNHEX(?), ?, ?, 'starting', ?)"
             )->execute([$supplierId, $deviceId, $userId, $key, $hash, json_encode($sale, JSON_THROW_ON_ERROR), $amount,
                 $this->clock->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s')]);
-        } catch (\PDOException $e) {
-            if (!PaymentEventService::isDuplicateKey($e)) {
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if (!$e instanceof \PDOException || !PaymentEventService::isDuplicateKey($e)) {
                 throw $e;
             }
             $raced = $this->find($supplierId, $key);

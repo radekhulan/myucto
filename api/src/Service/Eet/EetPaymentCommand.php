@@ -16,6 +16,7 @@ use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Service\Qr\QrPaymentGenerator;
 use MyInvoice\Service\Stats\StatsRecomputer;
 use MyInvoice\Support\PaymentMethods;
+use MyInvoice\Service\Pos\PosDeviceProfile;
 use PDO;
 use Psr\Clock\ClockInterface;
 use Rikudou\CzQrPayment\Exception\InvalidValueException;
@@ -244,6 +245,7 @@ final class EetPaymentCommand
             $created = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $key, $hash, $in, $receivedAt, $now, $settings, $decision, $invoicePaymentSource, $fx): array {
                 $pdo->beginTransaction();
                 try {
+                    $this->assertSellingDevice($supplierId, $in['device_id'] ?? ($decision->createsRecord() ? $settings['default_device_id'] : null));
                     $created = $this->persistAccepted($supplierId, $userId, $key, $hash, $in, $receivedAt, $now, $settings, $decision, $invoicePaymentSource, $fx);
                     $pdo->commit();
                     return $created;
@@ -488,6 +490,7 @@ final class EetPaymentCommand
             $eventId = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $invoiceId, $deviceId, $context, $note, $requestedAmount, $key, $hash, $now, $settings): int {
                 $pdo->beginTransaction();
                 try {
+                    $this->assertSellingDevice($supplierId, $deviceId ?? $settings['default_device_id']);
                     $id = $this->persistIntent($supplierId, $userId, $invoiceId, $deviceId, $context, $note, $requestedAmount, $key, $hash, $now, $settings);
                     $pdo->commit();
                     return $id;
@@ -659,6 +662,7 @@ final class EetPaymentCommand
                             ['payment_order_status' => $status],
                         );
                     }
+                    $deviceId = $intent['device_id'] !== null ? (int) $intent['device_id'] : null;
                     $invoice = null;
                     $bankProof = null;
                     if ($intent['invoice_id'] !== null) {
@@ -670,11 +674,14 @@ final class EetPaymentCommand
                             $this->assertInvoiceAccepts($supplierId, $invoice, (string) $intent['amount'], (string) $intent['currency']);
                         }
                     }
+                    if ($bankProof === null) {
+                        $this->assertSellingDevice($supplierId, $deviceId ?? $settings['default_device_id']);
+                    }
                     // Kredit z úhrad před potvrzením (zaplaceno + jiné potvrzené QR příkazy).
                     $credit = $this->creditAmounts($supplierId, [
                         'amount' => EetValues::amount((string) $intent['amount']), 'channel' => 'qr_in_person', 'business_purpose' => 'sale',
                     ], EetValues::amount((string) $intent['amount']), $invoice);
-                    $delegation = $this->deviceDelegation($supplierId, $intent['device_id'] !== null ? (int) $intent['device_id'] : null, $settings);
+                    $delegation = $this->deviceDelegation($supplierId, $deviceId, $settings);
                     $decision = $this->policy->evaluate(new EetPolicyInput(
                         $settings, $orderedAt, 'qr_in_person', (string) $intent['contact_context'], 'sale',
                         (string) $intent['currency'], (string) $intent['amount'], 'payment_intent', 'payment',
@@ -707,7 +714,7 @@ final class EetPaymentCommand
                     $recordId = null;
                     if ($decision->createsRecord()) {
                         $record = $this->records->create($supplierId, (int) $intent['id'], $settings, [
-                            'device_id' => $intent['device_id'] !== null ? (int) $intent['device_id'] : null,
+                            'device_id' => $deviceId,
                             'sale_at' => $orderedAt,
                             'total_amount' => (string) $intent['amount'],
                             'credit_topup_amount' => $credit['credit_topup_amount'],
@@ -1514,6 +1521,18 @@ final class EetPaymentCommand
         return EetValues::toCents(EetValues::amount((string) ($invoice['amount_to_pay'] ?? '0')))
             - EetValues::toCents(EetValues::amount((string) $invoice['paid_total']))
             - $pending;
+    }
+
+    private function assertSellingDevice(int $supplierId, ?int $deviceId): void
+    {
+        if ($deviceId === null) {
+            return;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT pos_profile FROM eet_devices WHERE id = ? AND supplier_id = ? FOR UPDATE');
+        $stmt->execute([$deviceId, $supplierId]);
+        if ($stmt->fetchColumn() === PosDeviceProfile::Kitchen->value) {
+            throw EetCommandException::validation('Kuchyňské zařízení nepřijímá platby.', 'device_id');
+        }
     }
 
     private function assertDeviceOwned(int $supplierId, int $deviceId): void

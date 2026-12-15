@@ -18,9 +18,11 @@ export function posDeviceAvailable(device: Pick<EetCapabilityDevice, 'unit_numbe
 }
 
 export function choosePosDevice(devices: EetCapabilityDevice[], linkedId: unknown,
-  rememberedId: number | undefined, defaultId: number | null): EetCapabilityDevice | undefined {
+  rememberedId: number | undefined, defaultId: number | null, kitchenFallback = false): EetCapabilityDevice | undefined {
   if (linkedId !== undefined) return devices.find(device => device.id === posDeviceId(linkedId))
   const ordinary = devices.filter(device => !device.delegation || device.delegation === 'none')
   if (rememberedId !== undefined) return ordinary.find(device => device.id === rememberedId)
-  return ordinary.find(device => device.id === defaultId) ?? (ordinary.length === 1 ? ordinary[0] : undefined)
+  const sales = ordinary.filter(device => device.pos_profile !== 'kitchen')
+  const candidates = kitchenFallback && sales.length === 0 ? ordinary : sales
+  return candidates.find(device => device.id === defaultId) ?? (candidates.length === 1 ? candidates[0] : undefined)
 }

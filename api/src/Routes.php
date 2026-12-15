@@ -1046,6 +1046,7 @@ final class Routes
         $app->delete('/api/stock/pos-weighted-barcodes/{prefix:28|29}/{plu:[0-9]{4}}', [\MyInvoice\Action\Mobile\PosWeightedBarcodesAction::class, 'remove']);
         $posReceipts = \MyInvoice\Action\Mobile\PosReceiptReturnAction::class;
         $app->get('/api/pos/sales-report', \MyInvoice\Action\Mobile\PosSalesReportAction::class);
+        $app->post('/api/pos/comgate/payout-preview', \MyInvoice\Action\Mobile\ComgatePayoutPreviewAction::class);
         $app->get('/api/pos/receipts', [$posReceipts, 'list']);
         $app->get('/api/pos/receipts/{id:[0-9]+}/returns', [$posReceipts, 'detail']);
         $app->post('/api/pos/receipts/{id:[0-9]+}/returns', [$posReceipts, 'prepare']);

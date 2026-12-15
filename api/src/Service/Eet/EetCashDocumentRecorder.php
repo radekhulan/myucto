@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Eet;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Pos\PosDeviceProfile;
 use PDO;
 use Psr\Clock\ClockInterface;
 
@@ -130,7 +131,7 @@ final class EetCashDocumentRecorder
             return null;
         }
         $deviceId = $explicitDeviceId !== null && $explicitDeviceId > 0
-            ? $this->ownedDevice($supplierId, $explicitDeviceId)
+            ? $this->ownedDevice($supplierId, $explicitDeviceId, allowKitchen: $receiptContactContext !== null)
             : ($this->deviceForRegister($supplierId, (int) $doc['register_id']) ?? $this->defaultDevice($supplierId, $settings));
         if ($recordsSale && $deviceId === null) {
             throw new EetCommandException('eet_device_required',
@@ -219,7 +220,7 @@ final class EetCashDocumentRecorder
     public function afterReverse(int $supplierId, int $cashDocumentId, ?string $reason, ?int $userId, ?string $note = null, ?int $deviceId = null): ?int
     {
         if ($deviceId !== null && $deviceId > 0) {
-            $deviceId = $this->ownedDevice($supplierId, $deviceId);
+            $deviceId = $this->ownedDevice($supplierId, $deviceId, allowKitchen: true);
         }
         if ($this->refundEvents($supplierId, $cashDocumentId) !== []) {
             return $this->reverseCashRefund($supplierId, $cashDocumentId, $userId, $note, $deviceId);
@@ -338,7 +339,7 @@ final class EetCashDocumentRecorder
         $docStmt->execute([$cashDocumentId, $supplierId]);
         $doc = $docStmt->fetch(PDO::FETCH_ASSOC) ?: ['register_id' => 0, 'invoice_id' => null];
         $deviceId = $deviceId !== null && $deviceId > 0
-            ? $deviceId
+            ? $this->ownedDevice($supplierId, $deviceId)
             : ($this->deviceForRegister($supplierId, (int) $doc['register_id']) ?? $this->defaultDevice($supplierId, $settings));
         if ($deviceId === null) {
             throw new EetCommandException('eet_device_required',
@@ -542,28 +543,36 @@ final class EetCashDocumentRecorder
             return null;
         }
         // Výchozí zařízení dostává vlastní tržby; zařízení v pověření jen výslovnou volbou.
-        $stmt = $this->db->pdo()->prepare("SELECT id FROM eet_devices WHERE id = ? AND supplier_id = ? AND active = 1 AND delegation = 'none'");
-        $stmt->execute([$deviceId, $supplierId]);
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id FROM eet_devices WHERE id = ? AND supplier_id = ? AND active = 1 AND delegation = 'none'
+              AND pos_profile <> ? FOR UPDATE",
+        );
+        $stmt->execute([$deviceId, $supplierId, PosDeviceProfile::Kitchen->value]);
         return $stmt->fetchColumn() === false ? null : $deviceId;
     }
 
     private function deviceForRegister(int $supplierId, int $registerId): ?int
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT id FROM eet_devices WHERE supplier_id = ? AND cash_register_id = ? AND active = 1 AND delegation = 'none' ORDER BY id LIMIT 1"
+            "SELECT id FROM eet_devices WHERE supplier_id = ? AND cash_register_id = ? AND active = 1 AND delegation = 'none'
+              AND pos_profile <> ? ORDER BY id LIMIT 1 FOR UPDATE",
         );
-        $stmt->execute([$supplierId, $registerId]);
+        $stmt->execute([$supplierId, $registerId, PosDeviceProfile::Kitchen->value]);
         $id = $stmt->fetchColumn();
         return $id === false ? null : (int) $id;
     }
 
     /** @throws EetCommandException */
-    private function ownedDevice(int $supplierId, int $deviceId): int
+    private function ownedDevice(int $supplierId, int $deviceId, bool $allowKitchen = false): int
     {
-        $stmt = $this->db->pdo()->prepare('SELECT id FROM eet_devices WHERE id = ? AND supplier_id = ?');
+        $stmt = $this->db->pdo()->prepare('SELECT pos_profile FROM eet_devices WHERE id = ? AND supplier_id = ? FOR UPDATE');
         $stmt->execute([$deviceId, $supplierId]);
-        if ($stmt->fetchColumn() === false) {
+        $profile = $stmt->fetchColumn();
+        if ($profile === false) {
             throw EetCommandException::validation('Pokladní zařízení EET nenalezeno.', 'eet_device_id');
+        }
+        if (!$allowKitchen && $profile === PosDeviceProfile::Kitchen->value) {
+            throw EetCommandException::validation('Kuchyňský displej nepřijímá platby. Vyberte pokladní zařízení.', 'eet_device_id');
         }
         return $deviceId;
     }

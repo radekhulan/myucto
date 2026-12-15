@@ -224,7 +224,8 @@ final class PosReceiptReturnAction
         }
         $id = filter_var($body['device_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $device = $id ? $this->devices->find($supplierId, $id) : null;
-        if ($device === null || !$device['active'] || $device['unit_number'] <= 0 || $device['unit_valid_from'] > $today
+        if ($device === null || !$device['active'] || ($device['pos_profile'] ?? null) === \MyInvoice\Service\Pos\PosDeviceProfile::Kitchen->value
+            || $device['unit_number'] <= 0 || $device['unit_valid_from'] > $today
             || ($device['unit_valid_to'] !== null && $device['unit_valid_to'] < $today)) {
             throw QuickReceiptException::validation('Vyberte platné pokladní zařízení EET pro vratku.', 'device_id');
         }

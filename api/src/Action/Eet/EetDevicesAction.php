@@ -144,6 +144,7 @@ final class EetDevicesAction
             'code' => $device['code'], 'unit_id' => $device['unit_id'], 'active' => $device['active'],
             'cash_register_id' => $device['cash_register_id'],
             'stock_warehouse_id' => $device['stock_warehouse_id'],
+            'pos_profile' => $device['pos_profile'],
             'delegation' => $device['delegation'], 'delegating_eic' => $device['delegating_eic'],
         ];
     }

@@ -50,6 +50,7 @@ export interface PosSalesReportData {
     warehouses?: Array<{ id: number, name: string }>
   }
   can_read_margin: boolean
+  can_preview_payout?: boolean
   margin: null | {
     state: 'complete' | 'partial' | 'unavailable'
     reason: 'fifo_disabled' | 'no_costs' | 'partial_costs' | null

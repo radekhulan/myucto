@@ -7973,6 +7973,61 @@ paths:
                   revoked: { type: integer }
         '404': { description: "Faktura nenalezena, nebo jsou veřejné odkazy vypnuté (`public_links_disabled`)" }
 
+  /api/pos/comgate/payout-preview:
+    post:
+      tags: [Accounting]
+      summary: Porovnat denní výplatu Comgate s účtenkami pokladny
+      description: |
+        Interní náhled z webové pokladny vyžaduje relaci a právo číst účetnictví
+        i vydané doklady. Vstupem je CSV jedné výplaty v CZK nebo EUR, nejvýše
+        1 MiB a 2 000 položek. Náhled výpis neukládá, nepáruje bankovní položky
+        a nevytváří účetní zápisy. Částky čte přímo z výpisu v nejmenších
+        jednotkách měny. Zvolené zařízení omezuje porovnávané transakce.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+        - in: query
+          name: device_id
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: Částky z výpisu a výsledky porovnání.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PosComgatePayoutPreview' }
+        '400':
+          description: Chybí výpis nebo identifikátor zařízení nemá platný formát.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: Nahraný soubor přesahuje 1 MiB.
+        '422':
+          description: Neplatný výpis, neodpovídající součet, příliš mnoho položek nebo zařízení jiné firmy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Byl překročen limit požadavků.
+
   /api/v1/mobile/receipts:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -45359,6 +45414,10 @@ components:
         confirmed_amount: { type: [number, string], description: "Potvrzená částka prodeje v Kč po odečtení vrácené hotovosti. Povinná při payment_received: true." }
         received_at: { type: [string, "null"], format: date-time, description: "Původní čas přijetí platby včetně časového posunu. Při opakování požadavku se zachovává i u opožděné evidence." }
         deferred_cash: { type: boolean, default: false, description: "Hotovostní prodej z fronty při výpadku. Vyžaduje potvrzenou přijatou platbu na místě, čas přijetí a výslovně zvolené zařízení a pokladnu." }
+        offline_cash_token:
+          type: string
+          maxLength: 512
+          description: Potvrzení z webové pokladny. Vyžaduje se k doložení dřívější hotovostní platby, pokud se zařízení mezitím přepnulo do režimu Kuchyně.
         payment_parts:
           type: object
           description: "Dělená úhrada potvrzená obsluhou. Podporuje hotovost do zvolené pokladny a kartu na externím terminálu."
@@ -53999,6 +54058,44 @@ components:
         archived: { type: boolean }
         created_at: { type: string }
         updated_at: { type: string }
+    PosComgatePayoutAmounts:
+      type: object
+      required: [gross, fee, net]
+      properties:
+        gross: { type: integer, description: Hrubá částka v haléřích nebo eurocentech. }
+        fee: { type: integer, description: Poplatek v haléřích nebo eurocentech. }
+        net: { type: integer, description: Převedená částka uvedená ve výpisu v haléřích nebo eurocentech. }
+    PosComgatePayoutRow:
+      allOf:
+        - $ref: '#/components/schemas/PosComgatePayoutAmounts'
+        - type: object
+          required: [row, transaction_id, merchant, kind, status, invoice_id, invoice_number, device_name, recorded_amount]
+          properties:
+            row: { type: integer, minimum: 2, description: Pořadí záznamu CSV včetně záhlaví. }
+            transaction_id: { type: [string, "null"] }
+            merchant: { type: [string, "null"] }
+            kind: { type: string, enum: [payment, refund, fee, other] }
+            status:
+              type: string
+              enum: [matched, duplicate, unmatched, currency_mismatch, amount_mismatch, pending_receipt, unconfirmed, refund, fee, other]
+            invoice_id: { type: [integer, "null"] }
+            invoice_number: { type: [string, "null"] }
+            device_name: { type: [string, "null"] }
+            recorded_amount: { type: [integer, "null"], description: Částka zaznamenaná v pokladně v haléřích. }
+    PosComgatePayoutPreview:
+      type: object
+      required: [payout_date, currency, variable_symbol, totals, statement_total_verified, rows, matched_count]
+      properties:
+        payout_date: { type: string, format: date }
+        currency: { type: string, enum: [CZK, EUR] }
+        variable_symbol: { type: string }
+        totals: { $ref: '#/components/schemas/PosComgatePayoutAmounts' }
+        statement_total_verified: { type: boolean, description: Součty odpovídají součtovému řádku CSV. }
+        rows:
+          type: array
+          maxItems: 2000
+          items: { $ref: '#/components/schemas/PosComgatePayoutRow' }
+        matched_count: { type: integer, minimum: 0 }
     PosCatalogCategory:
       type: object
       required: [id, name]

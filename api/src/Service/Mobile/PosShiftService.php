@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Eet\EetValues;
+use MyInvoice\Service\Pos\PosDeviceProfile;
 use PDO;
 use PDOException;
 use Psr\Clock\ClockInterface;
@@ -82,8 +83,11 @@ final class PosShiftService
             }
             $this->requireRegister($supplierId, $registerId, true);
             if ($deviceId !== null) {
-                $device = $this->row('SELECT cash_register_id, active FROM eet_devices WHERE supplier_id = ? AND id = ? FOR UPDATE',
+                $device = $this->row('SELECT cash_register_id, active, pos_profile FROM eet_devices WHERE supplier_id = ? AND id = ? FOR UPDATE',
                     [$supplierId, $deviceId]);
+                if (($device['pos_profile'] ?? null) === PosDeviceProfile::Kitchen->value) {
+                    throw new QuickReceiptException('pos_kitchen_only', 'Na kuchyňském zařízení nelze otevřít pokladní směnu.', 409);
+                }
                 if ($device === null || !(bool) $device['active'] || ($device['cash_register_id'] !== null && (int) $device['cash_register_id'] !== $registerId)) {
                     throw QuickReceiptException::validation('Vyberte aktivní zařízení EET pro tuto pokladnu.', 'device_id');
                 }

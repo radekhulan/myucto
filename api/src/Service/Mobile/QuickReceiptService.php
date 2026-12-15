@@ -40,6 +40,7 @@ use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockIssueService;
 use MyInvoice\Service\Validation\InvoiceAmountPolicy;
 use MyInvoice\Service\Validation\InvoiceValidation;
+use MyInvoice\Service\Pos\PosDeviceProfile;
 use PDO;
 use Psr\Clock\ClockInterface;
 
@@ -91,6 +92,7 @@ final class QuickReceiptService
         private readonly SnapshotBuilder $snapshots,
         private readonly StockIssueService $stockIssue,
         private readonly PosStockWarehouses $stockWarehouses,
+        private readonly PosOfflineAuthorization $offline,
         private readonly CashSettlementService $cashSettlement,
         private readonly EetPaymentCommand $payments,
         private readonly EetSettingsService $eetSettings,
@@ -122,6 +124,8 @@ final class QuickReceiptService
         if ($verifiedSaleAt !== null) {
             $in['verified_sale_date'] = EetValues::local($verifiedSaleAt)->format('Y-m-d');
         }
+        $offlineToken = $in['offline_cash_token'] ?? null;
+        unset($in['offline_cash_token']);
         $hash = PaymentEventService::requestHash('mobile.receipts', $in);
 
         $existing = $this->findByKey($supplierId, $key);
@@ -164,7 +168,7 @@ final class QuickReceiptService
             throw new \LogicException('Rychlá účtenka řídí vlastní transakci.');
         }
         try {
-            $created = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $key, $hash, $in, $now, $device, $registerId, $client, $currencyId, $documentBlock, $posWarehouse): array {
+            $created = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $key, $hash, $in, $now, $device, $registerId, $client, $currencyId, $documentBlock, $posWarehouse, $paidAt, $verifiedSaleAt, $offlineToken): array {
                 // Číslo z řady se přiděluje v této transakci; pod REPEATABLE READ by zámek
                 // počítadla po souběžném vystavení skončil chybou 1020 (NumberSeriesGapGuard).
                 $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -176,6 +180,19 @@ final class QuickReceiptService
                     }
                     $parent = isset($in['resume_receipt_id']) ? $this->lockOriginalReceipt($supplierId, $in['resume_receipt_id']) : null;
                     $recovery = $parent !== null ? $this->pendingRecovery($supplierId, $parent) : null;
+                    if ($device !== null) {
+                        $locked = $this->device($supplierId, $device['id'], [], lock: true);
+                        $acceptedAt = $verifiedSaleAt;
+                        if ($locked['pos_profile'] === PosDeviceProfile::Kitchen->value && $locked['pos_profile_changed_at'] !== null
+                            && !empty($in['deferred_cash']) && $offlineToken !== null && $registerId !== null
+                            && $this->offline->permits($offlineToken, $supplierId, $userId, $locked['id'], $registerId, $paidAt,
+                                new \DateTimeImmutable($locked['pos_profile_changed_at'], new \DateTimeZone('UTC')))) {
+                            $acceptedAt = $paidAt;
+                        }
+                        if (($recovery['payment_event_id'] ?? null) === null || (int) $recovery['device_id'] !== $locked['id']) {
+                            self::assertSaleProfile($locked, $acceptedAt);
+                        }
+                    }
                     $in['stock_warehouse'] = $parent === null ? $posWarehouse : new PosStockWarehouse(
                         $parent['stock_warehouse_id'] === null ? null : (int) $parent['stock_warehouse_id'],
                         (bool) $parent['stock_warehouse_context_invalid'],
@@ -494,6 +511,7 @@ final class QuickReceiptService
             throw new QuickReceiptException('forbidden', 'K platbě chybí oprávnění přijímat platby s EET.', 403);
         }
         $device = $this->device($supplierId, $in['device_id'], $settings);
+        self::assertSaleProfile($device);
         $in['stock_warehouse'] = $warehouse ?? $this->stockWarehouses->select(
             $supplierId, $userId, $device, $in['stock_warehouse_token'] ?? null, false, $now,
         );
@@ -1120,6 +1138,10 @@ final class QuickReceiptService
         if ($warehouseToken !== null && (!is_string($warehouseToken) || strlen($warehouseToken) > 512)) {
             throw QuickReceiptException::validation('Ověření skladu pokladního zařízení nemá platný formát.', 'stock_warehouse_token');
         }
+        $offlineToken = $input['offline_cash_token'] ?? null;
+        if ($offlineToken !== null && (!$deferredCash || !is_string($offlineToken) || strlen($offlineToken) > 512)) {
+            throw QuickReceiptException::validation('Ověření offline hotovosti nemá platný formát.', 'offline_cash_token');
+        }
         return [
             'channel' => $channel,
             'contact_context' => $context,
@@ -1134,23 +1156,25 @@ final class QuickReceiptService
             'public_link' => filter_var($input['public_link'] ?? true, FILTER_VALIDATE_BOOLEAN),
         ] + $payment + ($split !== null ? ['payment_parts' => $split] : []) + ($deferredCash ? ['deferred_cash' => true] : []) + ($resumeId !== null ? ['resume_receipt_id' => $resumeId] : [])
             + ($staffCashTip !== null && $staffCashTip !== '0.00' ? ['staff_cash_tip' => $staffCashTip] : [])
-            + ($warehouseToken !== null ? ['stock_warehouse_token' => $warehouseToken] : []);
+            + ($warehouseToken !== null ? ['stock_warehouse_token' => $warehouseToken] : [])
+            + ($offlineToken !== null ? ['offline_cash_token' => $offlineToken] : []);
     }
 
     /**
      * Zařízení EET: zadané (musí patřit firmě), jinak výchozí aktivní zařízení firmy bez pověření.
      *
      * @param array<string,mixed> $settings
-     * @return array{id:int, cash_register_id:?int}|null
+     * @return array{id:int,cash_register_id:?int,stock_warehouse_id:?int,pos_profile:string,pos_profile_changed_at:?string}|null
      */
-    private function device(int $supplierId, ?int $deviceId, array $settings): ?array
+    private function device(int $supplierId, ?int $deviceId, array $settings, bool $lock = false): ?array
     {
         $explicit = $deviceId !== null;
         $deviceId ??= (int) ($settings['default_device_id'] ?? 0) ?: null;
         if ($deviceId === null) {
             return null;
         }
-        $stmt = $this->db->pdo()->prepare('SELECT id, cash_register_id, stock_warehouse_id, active, delegation FROM eet_devices WHERE id = ? AND supplier_id = ?');
+        $stmt = $this->db->pdo()->prepare('SELECT id, cash_register_id, stock_warehouse_id, active, delegation, pos_profile, pos_profile_changed_at
+            FROM eet_devices WHERE id = ? AND supplier_id = ?' . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$deviceId, $supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         // Výchozí zařízení v pověření se nepoužije: tržba v pověření jen výslovnou volbou.
@@ -1167,7 +1191,22 @@ final class QuickReceiptService
             'id' => (int) $row['id'],
             'cash_register_id' => $row['cash_register_id'] !== null ? (int) $row['cash_register_id'] : null,
             'stock_warehouse_id' => $row['stock_warehouse_id'] !== null ? (int) $row['stock_warehouse_id'] : null,
+            'pos_profile' => $row['pos_profile'],
+            'pos_profile_changed_at' => $row['pos_profile_changed_at'],
         ];
+    }
+
+    private static function assertSaleProfile(?array $device, ?\DateTimeImmutable $acceptedAt = null): void
+    {
+        if (($device['pos_profile'] ?? null) !== PosDeviceProfile::Kitchen->value) {
+            return;
+        }
+        $changed = $device['pos_profile_changed_at'];
+        if ($acceptedAt !== null && $changed !== null
+            && $acceptedAt < new \DateTimeImmutable($changed, new \DateTimeZone('UTC'))) {
+            return;
+        }
+        throw new QuickReceiptException('pos_kitchen_only', 'Kuchyňské zařízení nepřijímá platby. Vyberte prodejní pokladnu.', 409);
     }
 
     private function assertRegister(int $supplierId, int $registerId): void

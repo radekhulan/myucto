@@ -23,6 +23,7 @@ export interface PosReceiptRequest {
   confirmed_amount?: string
   received_at?: string
   deferred_cash?: true
+  offline_cash_token?: string
   stock_warehouse_token?: string
   payment_parts?: { cash: string, card_terminal: string }
   resume_receipt_id?: number

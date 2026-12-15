@@ -39,13 +39,24 @@ export function useEetCapabilities() {
   return { capabilities, loaded, enabled, canAccept, reload: load }
 }
 
-/** Zařízení nabízená v dialogu; aktivní seznam vrací capabilities, takže ho vidí i obsluha bez \et.settings\. */
-export async function loadEetDevices(): Promise<EetCapabilityDevice[]> {
+export function eetPaymentDevices(devices: readonly EetCapabilityDevice[] | undefined): EetCapabilityDevice[] {
+  return devices?.filter(device => device.pos_profile !== 'kitchen') ?? []
+}
+
+export async function loadEetPaymentDevices(): Promise<EetCapabilityDevice[]> {
   try {
-    return (await eetApi.capabilities()).devices ?? []
+    return eetPaymentDevices((await eetApi.capabilities()).devices)
   } catch {
     return []
   }
+}
+
+export function selectEetPaymentDeviceId(devices: readonly EetCapabilityDevice[], defaultId?: number | null,
+  rememberedId?: number | null): number | null {
+  return devices.find(device => device.id === rememberedId)?.id
+    ?? devices.find(device => device.id === defaultId)?.id
+    ?? devices[0]?.id
+    ?? null
 }
 
 const DEVICE_KEY = 'eet.device'

@@ -1359,7 +1359,8 @@
         "2453_pos_terminal_reversals.sql",
         "2454_pos_device_stock_warehouse.sql",
         "2455_pos_price_level_campaign.sql",
-        "2456_pos_role_defaults.sql"
+        "2456_pos_role_defaults.sql",
+        "2457_pos_device_profile.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -6260,6 +6261,8 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "name": "varchar(120) NOT NULL",
                 "next_sequence": "int(10) unsigned NOT NULL DEFAULT 1",
+                "pos_profile": "enum('standard','quick','retail','gastro','kitchen') NOT NULL DEFAULT 'standard'",
+                "pos_profile_changed_at": "datetime(6) NULL DEFAULT NULL",
                 "sequence_year": "smallint(5) unsigned NULL DEFAULT NULL",
                 "stock_warehouse_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",

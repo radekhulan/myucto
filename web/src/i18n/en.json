@@ -49008,6 +49008,23 @@
       "saved": "The device was saved.",
       "save_failed": "Could not save the device.",
       "stock_warehouse": "Sales warehouse",
+      "pos_profile": "Checkout preset",
+      "pos_profiles": {
+        "standard": "Standard setup",
+        "quick": "Quick sale",
+        "retail": "Retail",
+        "gastro": "Restaurant",
+        "kitchen": "Kitchen"
+      },
+      "pos_profile_hints": {
+        "standard": "Checkout opens in the view last used in this browser.",
+        "quick": "Opens the keypad for entering an amount and taking payment.",
+        "retail": "Opens the catalogue with search and scanning. You can also enter an amount manually.",
+        "gastro": "Opens the tables and their open orders.",
+        "kitchen": "Opens pending tickets for printing and marking ready."
+      },
+      "pos_profile_default_kitchen": "First set another device as the EET default in the device list. You can then select the Kitchen preset.",
+      "open_kitchen": "Open kitchen",
       "stock_warehouse_default": "Default warehouse",
       "stock_warehouse_unavailable": "Unavailable for issue",
       "stock_warehouse_hint": "Warehouse used to issue goods sold on this device. The company default is used when no warehouse is assigned.",
@@ -49031,7 +49048,7 @@
       "delegating_eic_hint": "CZ followed by 8 to 10 digits, must differ from the company EIČ. With several taxpayers the Financial Administration recommends it when the sale is not the company income.",
       "delegation_badge_single": "Authorised by {eic}",
       "open_pos": "Open checkout",
-      "pos_hint": "This link opens checkout on this device. The linked cash register is used for cash sales.",
+      "pos_hint": "This link opens the device in its configured preset. The linked cash register is used for cash sales.",
       "delegation_scope_note": "A device with authorisation cannot be the default one or be linked to a cash register; sales go to it only when it is chosen explicitly."
     },
     "certificates": {
@@ -51347,13 +51364,60 @@
       "next_page": "Next page",
       "tabs": {
         "summary": "Overview",
-        "documents": "Documents"
+        "documents": "Documents",
+        "payout": "Comgate payouts"
       },
       "margin": {
         "show": "Calculate FIFO margin",
         "fifo_disabled": "FIFO valuation is not configured for this company.",
         "no_costs": "Full FIFO stock costs are unavailable for the selected documents.",
         "partial_costs": "The margin includes only stock items with full FIFO costs. Non-stock items and items with missing valuations are excluded."
+      }
+    },
+    "payout": {
+      "title": "Comgate payouts",
+      "instructions": "In Comgate, go to Settlement → Payouts and download the daily CSV for a single payout. The preview compares statement payments with your point of sale without posting any entries.",
+      "csv": "Daily CSV statement",
+      "choose_file": "Choose file",
+      "devices": "Look up payments by device",
+      "preview": "Compare statement",
+      "payout_date": "Payout on {date}",
+      "reference": "Payment reference {symbol}",
+      "matched": "{matched} of {total} rows matched to receipts",
+      "gross": "Gross amount",
+      "fee": "Fee",
+      "net": "Net payout",
+      "totals_scope": "Amounts from the statement include refunds and other movements. The device limits payment matches. Totals cover the entire payout.",
+      "statement_total_missing": "The CSV has no totals row. Compare the calculated amounts with the payout details in Comgate.",
+      "row_filter": "Show rows",
+      "filter_all": "All rows",
+      "filter_review": "Without a matching receipt",
+      "no_review": "All rows match a receipt.",
+      "row_number": "Row {row}",
+      "merchant": "Merchant {id}",
+      "receipt": "Receipt {number}",
+      "recorded": "Recorded at the point of sale {amount}",
+      "status": {
+        "matched": "Receipt matched",
+        "duplicate": "Duplicate payment in the statement",
+        "unmatched": "Payment not found",
+        "currency_mismatch": "Currency mismatch",
+        "amount_mismatch": "Amount mismatch",
+        "pending_receipt": "Awaiting receipt",
+        "unconfirmed": "Awaiting payment confirmation",
+        "refund": "Refund",
+        "fee": "Separate fee",
+        "other": "Other movement"
+      },
+      "errors": {
+        "no_file": "Select a daily Comgate statement.",
+        "file_size": "The file must be 1 MB or smaller.",
+        "invalid_device": "Select a device belonging to this company.",
+        "invalid_csv": "The file does not match the daily CSV format for one Comgate payout in CZK or EUR.",
+        "total_mismatch": "The entries do not add up to the statement totals. Download a fresh copy from Comgate.",
+        "row_limit": "The statement may contain up to 2,000 entries.",
+        "forbidden": "You do not have permission to preview the payout.",
+        "generic": "The statement could not be compared."
       }
     },
     "history_short": "Receipts",
@@ -51432,6 +51496,7 @@
     "other_tab": "Another tab changed this sale. Check the current cart.",
     "payment_error": "Unable to check the sale outcome.",
     "qr_cancelled": "The unpaid QR sale was cancelled. The cart was kept.",
+    "kitchen_permission": "Access to kitchen tickets requires the Kitchen orders permission.",
     "permission": "Selling requires permission to issue and settle invoices. EET permission is also required when sales reporting is enabled.",
     "staff_cash_tip": {
       "add": "Add a staff tip",
