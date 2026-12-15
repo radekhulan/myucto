@@ -57,7 +57,10 @@ final class JmhzZeroAmendmentXml2027Serializer
         'f:pojisteni/f:pojisteniZamestnavatel/f:socialniPojisteni',
         'f:prijem/f:dan/f:prijem',
         'f:prijem/f:dan/f:prijemPar6',
-        'f:mzda//*',
+        // Průměrný hodinový výdělek (10345) není příjem: souhrnnou ani pojistnou
+        // část nemění a anulační formulář ho stejně vykazuje nulou. Formulář
+        // rodičovské dovolené ho nese z rozhodného období.
+        'f:mzda//*[not(ancestor-or-self::f:vydelek)]',
     ];
 
     /** @param list<string> $formGuids */
