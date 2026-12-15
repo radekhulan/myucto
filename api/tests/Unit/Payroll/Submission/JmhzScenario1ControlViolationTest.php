@@ -563,6 +563,71 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertFails(60, $legalFact('2026-08-05'));
     }
 
+    /**
+     * Kontroly 111, 115, 276, 277, 278 a 292: sleva na manžela v ročním
+     * zúčtování (§ 35bb ZDP). Serializér blok vypisuje, kontroly ale dřív
+     * implementaci neměly, takže každé takové únorové hlášení skončilo
+     * mezerou v pokrytí a nešlo odeslat.
+     */
+    public function testAnnualSpouseCreditControls(): void
+    {
+        $spouse = static fn (
+            string $identity = '<form:datumNarozeni>1990-01-01</form:datumNarozeni>',
+            string $child = '<form:datumNarozeni>2024-05-10</form:datumNarozeni>',
+            string $ztp = 'false',
+            string $months = '12',
+            string $ztpMonths = '',
+        ): string => JmhzXmlSample::document(
+            str_replace(
+                '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
+                '<form:rocniUhrny><form:rocniZuctovaniProvedeno>true</form:rocniZuctovaniProvedeno>'
+                    . '<form:vysledekRocnihoZuctovani>'
+                    . '<form:uplatnenaSlevaNaPartnera>true</form:uplatnenaSlevaNaPartnera>'
+                    . '<form:slevaNaPartnera><form:partner><form:partnerUdaje>'
+                    . "<form:jmeno>Eva</form:jmeno><form:prijmeni>Nováková</form:prijmeni>{$identity}"
+                    . '</form:partnerUdaje><form:deti><form:dite>'
+                    . "<form:jmeno>Jan</form:jmeno><form:prijmeni>Novák</form:prijmeni>{$child}"
+                    . "</form:dite></form:deti><form:prukazZtpp>{$ztp}</form:prukazZtpp>"
+                    . "<form:slevaPocetMesicu>{$months}</form:slevaPocetMesicu>{$ztpMonths}"
+                    . '</form:partner></form:slevaNaPartnera>'
+                    . '</form:vysledekRocnihoZuctovani></form:rocniUhrny>'
+                    . '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
+                JmhzXmlSample::form('1000000001', '2000000000000000000001'),
+            ),
+            month: '2',
+            year: '2027',
+        );
+
+        foreach ([111, 115, 276, 277, 278, 292] as $controlId) {
+            $this->assertPasses($controlId, $spouse());
+        }
+        $this->assertFails(115, $spouse(identity: ''));
+
+        $this->assertPasses(111, $spouse(ztp: 'true', ztpMonths: '<form:slevaPocetMesicuZtpp>3</form:slevaPocetMesicuZtpp>'));
+        $this->assertFails(111, $spouse(ztp: 'true'));
+        $this->assertFails(111, $spouse(ztp: 'true', ztpMonths: '<form:slevaPocetMesicuZtpp>13</form:slevaPocetMesicuZtpp>'));
+
+        $this->assertFails(276, $spouse(months: '0'));
+        $this->assertFails(276, $spouse(months: '13'));
+
+        $this->assertFails(277, $spouse(child: ''));
+        $this->assertPasses(277, $spouse(child: '<form:rodneCislo>2405100005</form:rodneCislo>'));
+
+        // Rok podání 2027: dítě z roku 2022 už v roce zúčtování 2026 tři
+        // roky mělo, dítě z roku 2023 je dovrší až během roku 2026.
+        $this->assertFails(278, $spouse(child: '<form:datumNarozeni>2022-12-31</form:datumNarozeni>'));
+        $this->assertPasses(278, $spouse(child: '<form:datumNarozeni>2023-01-01</form:datumNarozeni>'));
+
+        // Narozené 1. 9. 2026 (počítá se září) dává 4 měsíce, 2. 9. 2026 jen 3.
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2026-09-01</form:datumNarozeni>', months: '4'));
+        $this->assertFails(292, $spouse(child: '<form:datumNarozeni>2026-09-02</form:datumNarozeni>', months: '4'));
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2026-09-02</form:datumNarozeni>', months: '3'));
+        // Tři roky 1. 4. 2026: duben se nepočítá, zbývá leden až březen.
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2023-04-01</form:datumNarozeni>', months: '3'));
+        $this->assertFails(292, $spouse(child: '<form:datumNarozeni>2023-04-01</form:datumNarozeni>', months: '4'));
+        $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2023-04-02</form:datumNarozeni>', months: '4'));
+    }
+
     private static function compactPvpoj(string $xml): string
     {
         return (string) preg_replace('/>\s+</', '><', $xml);

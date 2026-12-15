@@ -183,16 +183,6 @@ final class JmhzScenario1ControlEvaluator
             'absent' => [],
             'not_type' => ['O'],
         ],
-        278 => [
-            'reason' => 'Roční atributy slevy na manžela se nevykazují.',
-            'absent' => ['10541', '10542'],
-            'not_type' => [],
-        ],
-        292 => [
-            'reason' => 'Roční atributy slevy na manžela se nevykazují.',
-            'absent' => ['10426', '10541', '10542'],
-            'not_type' => [],
-        ],
         293 => [
             'reason' => 'Průběh studia se v podání nevykazuje.',
             'absent' => ['10263', '10264'],
@@ -301,13 +291,13 @@ final class JmhzScenario1ControlEvaluator
         return [
             1, 3, 4, 7, 8, 9, 10, 11, 12, 13, 20, 23, 29, 31, 36, 37, 43, 44, 45, 50, 56, 57, 58,
             59, 60, 61, 62, 72, 74, 78, 79, 81, 82, 84, 87, 88, 90, 93, 94, 95, 96, 97, 98, 99, 100,
-            103, 109, 110, 112, 113, 114, 118, 121, 124, 126, 127, 128, 129, 131, 132, 134, 135, 137, 138, 142, 144, 145, 152,
+            103, 109, 110, 111, 112, 113, 114, 115, 118, 121, 124, 126, 127, 128, 129, 131, 132, 134, 135, 137, 138, 142, 144, 145, 152,
             150, 151, 153, 154, 155, 156, 157, 158, 159, 162, 165, 167, 168, 170, 188, 194,
             204, 207, 208, 209, 213, 214, 215,
             191, 192, 193, 211, 216, 227, 229, 230, 232, 233, 235,
             236, 237, 240, 244, 248, 251, 258,
-            253, 255, 260, 265, 267, 269, 270, 271, 272, 273, 275, 282, 283, 284, 286, 290,
-            296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307, 309, 310, 312, 315, 328, 329, 330, 331, 332,
+            253, 255, 260, 265, 267, 269, 270, 271, 272, 273, 275, 276, 277, 278, 282, 283, 284, 286, 290,
+            292, 296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307, 309, 310, 312, 315, 328, 329, 330, 331, 332,
             333, 335, 336, 337, 338, 339, 341, 342, 343, 354, 355, 368, 369,
         ];
     }
@@ -505,6 +495,12 @@ final class JmhzScenario1ControlEvaluator
             124 => $this->annualSpouseDetailsRequired($projection),
             126 => $this->annualOtherCaregiverComplete($projection),
             214 => $this->annualChildUnderTwentySix($projection),
+            111 => $this->annualSpouseZtpMonths($projection),
+            115 => $this->annualSpouseIdentity($projection),
+            276 => $this->annualSpouseMonthsRange($projection),
+            277 => $this->annualSpouseChildIdentity($projection),
+            278 => $this->annualSpouseChildUnderFive($projection),
+            292 => $this->annualSpouseMonthsByChildAge($projection),
             230 => $this->annualChildOrdersDoNotCollide($projection),
             312 => $this->annualChildOrdersAreContinuous($projection),
             310 => $this->annualResultForbiddenWhenNotPerformed($projection),
@@ -3660,6 +3656,195 @@ final class JmhzScenario1ControlEvaluator
                 return null;
             },
         );
+    }
+
+    /**
+     * Kontrola 111: je-li manžel(ka) držitelem ZTP/P (10425 = ANO), počet
+     * měsíců slevy ve dvojnásobné výši (10430) je 1 až 12.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function annualSpouseZtpMonths(JmhzAttributeProjection $projection): array
+    {
+        return $this->perForm($projection, static function (JmhzAttributeScope $form): ?string {
+            if ($form->boolean('10425') !== true) {
+                return null;
+            }
+            $months = $form->integer('10430');
+
+            return $months !== null && $months >= 1 && $months <= 12
+                ? null
+                : 'Počet měsíců slevy na manžela ve dvojnásobné výši (10430) musí být 1 až 12.';
+        });
+    }
+
+    /**
+     * Kontrola 115: u slevy na manžela musí být rodné číslo (10423) nebo
+     * datum narození (10424). Údaje manžela se v podání objeví jen se slevou,
+     * proto kontrola dopadá na každou součást, která je nese.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function annualSpouseIdentity(JmhzAttributeProjection $projection): array
+    {
+        return $this->perForm($projection, static function (JmhzAttributeScope $form): ?string {
+            $spouse = $form->all('10421') !== []
+                || $form->all('10422') !== []
+                || $form->all('10425') !== []
+                || $form->all('10426') !== [];
+            if (!$spouse) {
+                return null;
+            }
+
+            return $form->all('10423') !== [] || $form->all('10424') !== []
+                ? null
+                : 'Chybí rodné číslo nebo datum narození manžela/manželky (10423, 10424).';
+        });
+    }
+
+    /**
+     * Kontrola 276: počet měsíců slevy na manžela (10426) je 1 až 12.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function annualSpouseMonthsRange(JmhzAttributeProjection $projection): array
+    {
+        return $this->perForm($projection, static function (JmhzAttributeScope $form): ?string {
+            if ($form->all('10426') === []) {
+                return null;
+            }
+            $months = $form->integer('10426');
+
+            return $months !== null && $months >= 1 && $months <= 12
+                ? null
+                : 'Počet měsíců slevy na manžela (10426) musí být 1 až 12.';
+        });
+    }
+
+    /**
+     * Kontrola 277: každé dítě uvedené u slevy na manžela podle § 35bb ZDP
+     * má rodné číslo (10542) nebo datum narození (10541). Dítě se pozná podle
+     * jména a příjmení (10539, 10540) ve stejném elementu.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function annualSpouseChildIdentity(JmhzAttributeProjection $projection): array
+    {
+        return $this->perForm($projection, static function (JmhzAttributeScope $form): ?string {
+            foreach (self::spouseChildren($form) as $child) {
+                if (!isset($child['10541']) && !isset($child['10542'])) {
+                    return 'Dítě u slevy na manžela nemá rodné číslo ani datum narození'
+                        . ' (10541, 10542).';
+                }
+            }
+
+            return null;
+        });
+    }
+
+    /**
+     * Kontrola 278: u slevy na manžela nelze uvést dítě narozené v roce
+     * (10011) - 5 nebo dříve.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function annualSpouseChildUnderFive(JmhzAttributeProjection $projection): array
+    {
+        $period = $this->period($projection);
+        if ($period === null) {
+            return [JmhzControlVerdict::notApplicable(JmhzAttributeProjection::PART_SUBMISSION)];
+        }
+        $limitYear = $period[0] - 5;
+
+        return $this->perForm($projection, static function (JmhzAttributeScope $form) use ($limitYear): ?string {
+            foreach (self::spouseChildren($form) as $child) {
+                $birth = self::spouseChildBirthDay($child);
+                if (is_string($birth)) {
+                    return $birth;
+                }
+                if ($birth !== null && (int) $birth->format('Y') <= $limitYear) {
+                    return 'U slevy na manžela nelze uvést dítě po dovršení tří let věku'
+                        . " (narozené {$birth->format('Y-m-d')}).";
+                }
+            }
+
+            return null;
+        });
+    }
+
+    /**
+     * Kontrola 292: počet měsíců slevy na manžela (10426) nesmí převýšit počet
+     * měsíců roku zúčtování ((10011) - 1), k jejichž 1. dni žilo dítě mladší
+     * tří let. Měsíc se počítá, když je dítě k 1. dni narozené (narození
+     * právě 1. dne se počítá) a ještě nedosáhlo tří let (dosažení tří let
+     * právě 1. dne se nepočítá). Dítě narozené v roce (10011) - 2 nebo - 3
+     * tím pokryje všech 12 měsíců, takže zbývá jen rozsah 1 až 12.
+     *
+     * @return list<JmhzControlVerdict>
+     */
+    private function annualSpouseMonthsByChildAge(JmhzAttributeProjection $projection): array
+    {
+        $period = $this->period($projection);
+        if ($period === null) {
+            return [JmhzControlVerdict::notApplicable(JmhzAttributeProjection::PART_SUBMISSION)];
+        }
+        $taxYear = $period[0] - 1;
+
+        return $this->perForm($projection, static function (JmhzAttributeScope $form) use ($taxYear): ?string {
+            if ($form->all('10426') === []) {
+                return null;
+            }
+            $claimed = $form->integer('10426');
+            $months = [];
+            foreach (self::spouseChildren($form) as $child) {
+                $birth = self::spouseChildBirthDay($child);
+                if (is_string($birth)) {
+                    return $birth;
+                }
+                if ($birth === null) {
+                    continue;
+                }
+                $thirdBirthday = $birth->modify('+3 years');
+                for ($month = 1; $month <= 12; ++$month) {
+                    $monthStart = self::calendarDay(sprintf('%04d-%02d-01', $taxYear, $month));
+                    if ($monthStart !== null && $birth <= $monthStart && $monthStart < $thirdBirthday) {
+                        $months[$month] = true;
+                    }
+                }
+            }
+            $maximum = count($months);
+            if ($claimed === null || $claimed < 1 || $claimed > $maximum) {
+                return "Počet měsíců slevy na manžela (10426) = {$claimed} neodpovídá"
+                    . " nejvýše {$maximum} měsícům podle data narození dětí v roce {$taxYear}.";
+            }
+
+            return null;
+        });
+    }
+
+    /**
+     * Děti uvedené u slevy na manžela (10539 až 10542), po elementech `dite`.
+     *
+     * @return list<array<string,string>>
+     */
+    private static function spouseChildren(JmhzAttributeScope $form): array
+    {
+        return $form->groupedBy(['10539', '10540', '10541', '10542']);
+    }
+
+    /**
+     * Datum narození dítěte u slevy na manžela, nebo text nálezu u neplatného
+     * rodného čísla.
+     *
+     * @param array<string,string> $child
+     */
+    private static function spouseChildBirthDay(array $child): \DateTimeImmutable|string|null
+    {
+        try {
+            return self::childBirthDay($child['10541'] ?? null, $child['10542'] ?? null);
+        } catch (\InvalidArgumentException) {
+            return 'Z rodného čísla dítěte u slevy na manžela nelze určit datum narození.';
+        }
     }
 
     /**
