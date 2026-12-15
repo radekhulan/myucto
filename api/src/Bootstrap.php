@@ -1468,6 +1468,7 @@ final class Bootstrap
         $app->add(\MyInvoice\Middleware\SubmissionEnvironmentMiddleware::class);
         $app->addBodyParsingMiddleware();
         $app->addRoutingMiddleware();
+        $app->add(\MyInvoice\Middleware\PosGuestBodyLimitMiddleware::class);
         $app->add(WebAuthnBodyLimitMiddleware::class);               // limit raw WebAuthn credential před JSON parsingem
         $app->add(CsrfMiddleware::class);                            // potřebuje session z Auth (bearer skip)
         $app->add(RateLimitMiddleware::class);                       // chrání forgot/setup/login/ARES + per-user/per-token limity

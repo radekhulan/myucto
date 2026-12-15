@@ -7134,6 +7134,10 @@ paths:
         name: id
         required: true
         schema: { type: integer, format: int64 }
+      - in: query
+        name: paper
+        schema: { type: string, enum: ['58', '80'] }
+        description: Šířka papíru v mm pro uhrazenou POS účtenku nebo dokončenou POS vratku. Dostupné s přihlášením obsluhy. Bez parametru se vrátí běžné PDF faktury.
     get:
       tags: [Invoices]
       summary: PDF faktury
@@ -7143,6 +7147,12 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+        '403':
+          description: Schází oprávnění k dokladu nebo pro termotisk schází přihlášení obsluhy.
+        '404':
+          description: Doklad ve firmě neexistuje nebo není způsobilý pro zvolený termotisk.
+        '422':
+          description: Neplatná šířka papíru pro termotisk.
 
   /api/v1/invoices/{id}/imported-pdf:
     parameters:
@@ -8017,7 +8027,8 @@ paths:
 
         Vyžaduje `invoices.create`, `invoices.issue`, `invoices.mark_paid`
         a u firmy s aktivní EET `eet.accept_payment`. Token se scope `read_write`.
-        Datum dokladu je dnešek a nesmí ležet v uzavřeném účetním období.
+        Datum vystavení je dnešek. Při `deferred_cash: true` použije doklad pro DUZP
+        datum původního přijetí hotovosti. Obě data musí respektovat zámky období.
         Opakování se stejným `Idempotency-Key` vrátí původní účtenku (200,
         `idempotent_replay = true`), jiné tělo 409 `idempotency_conflict`.
         Doklad se vystavuje jen v Kč (jinak 422 `currency_unsupported`).
@@ -28322,6 +28333,51 @@ paths:
                   meta: { $ref: '#/components/schemas/ListMeta' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '409': { description: 'Firma používá skladový modul — ceník není dostupný (`price_list_unavailable`).' }
+  /api/v1/price-list-items/pos-picker:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [PriceList]
+      summary: Aktivní položky ceníku pro prodej v CZK
+      description: Prvních nejvýše 48 položek firmy bez skladového modulu s vyhodnocenou cenou CZK.
+      parameters:
+        - $ref: '#/components/parameters/PosCatalogSearch'
+        - $ref: '#/components/parameters/PosCatalogItemIds'
+        - in: query
+          name: category
+          schema: { type: string, minLength: 1, maxLength: 80 }
+          description: Název kategorie v prodejní pokladně.
+      responses:
+        '200':
+          description: Položky a metadata výběru
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 48
+                    items: { $ref: '#/components/schemas/PriceListItem' }
+                  meta: { $ref: '#/components/schemas/ListMeta' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '409': { description: 'Firma používá skladový modul.' }
+  /api/v1/price-list-items/pos-categories:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [PriceList]
+      summary: Kategorie položek ceníku pro prodejní pokladnu
+      responses:
+        '200':
+          description: Kategorie aktivních položek
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PosCatalogCategory' }
+        '409': { description: 'Firma používá skladový modul.' }
   /api/v1/price-list-items/{id}:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -28774,7 +28830,8 @@ paths:
         (stejný význam jako v seznamu karet). `is_stocked` říká, zda karta hlídá stav,
         a `qty` je stav v základní jednotce jako u `GET /stock/availability` (součet
         aktivních prodejních skladů, s `warehouse_id` jen daný sklad); skladová karta
-        bez pohybu má `0.000`, neskladová null.
+        bez pohybu má `0.000`, neskladová null. `is_set` označuje virtuální sadu,
+        `set_id` je identifikátor její skladové karty.
       parameters:
         - in: query
           name: q
@@ -28788,7 +28845,51 @@ paths:
           schema: { type: integer, format: int64 }
           description: Volitelně sklad, pro který se počítá `qty` (sklad řádku dokladu).
       responses:
-        '200': { description: OK }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StockItemLookup' }
+  /api/v1/stock/items/pos-picker:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Výběr ze skladového katalogu pro prodejní pokladnu
+      description: Vrací nejvýše 48 aktivních karet s prodejními cenami a dostupností.
+      parameters:
+        - $ref: '#/components/parameters/PosCatalogSearch'
+        - $ref: '#/components/parameters/PosCatalogItemIds'
+        - in: query
+          name: category
+          schema: { type: integer, format: int64, minimum: 1 }
+          description: ID aktivní skladové kategorie. Výběr zahrne i její podkategorie.
+      responses:
+        '200':
+          description: Karty odpovídající výběru
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 48
+                items: { $ref: '#/components/schemas/StockItemLookup' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+  /api/v1/stock/items/pos-categories:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Kategorie skladových karet pro prodejní pokladnu
+      responses:
+        '200':
+          description: Aktivní kategorie s názvem včetně nadřazených kategorií
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PosCatalogCategory' }
   /api/v1/stock/items/scan:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -28812,7 +28913,13 @@ paths:
           schema: { type: integer, format: int64 }
           description: Volitelně sklad, pro který se počítá `qty`.
       responses:
-        '200': { description: OK }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StockItemLookup' }
         '422': { description: Chybí kód (`stock_scan_code_required`). }
   /api/v1/stock/items/quote:
     parameters:
@@ -29406,6 +29513,32 @@ paths:
         '200': { description: OK }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'Karta má skladové pohyby — nelze smazat.' }
+  /api/v1/stock/items/{id}/label-pdf:
+    get:
+      tags: [Stock]
+      summary: Etikety aktivní skladové karty v PDF
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+        - in: query
+          name: paper
+          schema: { type: string, enum: [A4, "58"], default: A4 }
+          description: A4 nebo etiketa 58 × 42 mm.
+        - in: query
+          name: copies
+          schema: { type: integer, minimum: 1, maximum: 42, default: 1 }
+      responses:
+        '200':
+          description: PDF s etiketami
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Skladová karta je neaktivní. }
   /api/v1/stock/items/{id}/tracking:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -44004,6 +44137,16 @@ components:
       name: global_dimension_descendants
       schema: { type: integer, enum: [0, 1] }
       description: Rozšíří firemní filtr o podřízené hodnoty.
+    PosCatalogSearch:
+      in: query
+      name: q
+      schema: { type: string, maxLength: 120 }
+      description: Hledaný výraz.
+    PosCatalogItemIds:
+      in: query
+      name: ids
+      schema: { type: string, pattern: '^[1-9][0-9]{0,14}(?:,[1-9][0-9]{0,14}){0,47}$' }
+      description: Až 48 identifikátorů položek oddělených čárkou.
     SupplierIdHeader:
       in: header
       name: X-Supplier-Id
@@ -45215,6 +45358,14 @@ components:
         payment_received: { type: boolean, default: false, description: "Potvrzení skutečně přijaté platby při okamžité úhradě. Povolí uložení platby k pozdějšímu dořešení dokladu." }
         confirmed_amount: { type: [number, string], description: "Potvrzená částka prodeje v Kč po odečtení vrácené hotovosti. Povinná při payment_received: true." }
         received_at: { type: [string, "null"], format: date-time, description: "Původní čas přijetí platby včetně časového posunu. Při opakování požadavku se zachovává i u opožděné evidence." }
+        deferred_cash: { type: boolean, default: false, description: "Hotovostní prodej z fronty při výpadku. Vyžaduje potvrzenou přijatou platbu na místě, čas přijetí a výslovně zvolené zařízení a pokladnu." }
+        payment_parts:
+          type: object
+          description: "Dělená úhrada potvrzená obsluhou. Podporuje hotovost do zvolené pokladny a kartu na externím terminálu."
+          required: [cash, card_terminal]
+          properties:
+            cash: { type: [number, string] }
+            card_terminal: { type: [number, string] }
         contact_context: { type: string, enum: [in_person, on_premises, in_vehicle, remote, unknown], default: in_person }
         device_id: { type: [integer, "null"], format: int64, description: "Pokladní zařízení EET; výchozí zařízení firmy. Zařízení s pověřením eviduje tržbu v pověření jiného poplatníka." }
         cash_register_id: { type: [integer, "null"], format: int64, description: "Pokladna pro hotovost; výchozí pokladna zařízení" }
@@ -45265,6 +45416,14 @@ components:
             received_amount: { type: [string, "null"] }
             change_amount: { type: [string, "null"], description: "Vráceno = přijato − k úhradě" }
             staff_cash_tip: { type: string, description: "Evidované hotovostní spropitné předané přímo obsluze mimo firmu. Pole je uvedeno jen u účtenek s touto evidencí." }
+            parts:
+              type: array
+              items:
+                type: object
+                properties:
+                  channel: { type: string, enum: [cash, card_terminal] }
+                  amount: { type: string }
+                  payment_event_id: { type: integer, format: int64 }
             intent:
               oneOf:
                 - $ref: '#/components/schemas/QuickReceiptQrIntent'
@@ -45313,6 +45472,7 @@ components:
       properties:
         public_id: { type: string, format: uuid }
         status: { type: string, enum: [initiated, operator_confirmed, settled, failed, cancelled] }
+        bank_credit_found: { type: boolean, description: "Úhrada ze správného bankovního účtu už je spárovaná s dokladem." }
         qr:
           type: [object, "null"]
           description: Platební údaje pro nepotvrzený záměr.
@@ -53687,6 +53847,22 @@ components:
         numerator: { type: integer, minimum: 1, maximum: 1000000 }
         denominator: { type: integer, minimum: 1, maximum: 1000000 }
       description: Přesný racionální převod na základní jednotku numerator/denominator bez float zaokrouhlení.
+    StockItemLookup:
+      type: object
+      required: [id, sku, name, unit, is_stocked, is_set, set_id]
+      properties:
+        id: { type: integer, format: int64 }
+        sku: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        is_stocked: { type: boolean }
+        is_set:
+          type: boolean
+          description: Karta je virtuální sadou bez vlastní skladové zásoby.
+        set_id:
+          type: [integer, 'null']
+          format: int64
+          description: Identifikátor virtuální sady, shodný s ID skladové karty.
     StockItemSalesUnit:
       type: object
       description: Balení karty — 1 `unit_code` = numerator/denominator základních jednotek.
@@ -53823,6 +53999,12 @@ components:
         archived: { type: boolean }
         created_at: { type: string }
         updated_at: { type: string }
+    PosCatalogCategory:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, description: "ID skladové kategorie nebo textová hodnota ceníkové kategorie." }
+        name: { type: string }
     PriceListItem:
       type: object
       properties:
@@ -53831,6 +54013,7 @@ components:
         code: { type: string, maxLength: 50 }
         name: { type: string, maxLength: 150 }
         description: { type: string, maxLength: 500 }
+        pos_category: { type: [string, "null"], maxLength: 80, description: "Volitelná kategorie v prodejní pokladně." }
         unit: { type: string, maxLength: 20 }
         vat_rate_id: { type: integer }
         vat_code: { type: string }
@@ -53920,6 +54103,9 @@ components:
         display_order: { type: integer }
         client_count: { type: integer, description: "Počet odběratelů s touto hladinou." }
         rule_count: { type: integer }
+        pos_campaign_name: { type: [string, "null"], maxLength: 100, description: Název akce v prodejní pokladně. }
+        pos_campaign_from: { type: [string, "null"], format: date, description: První den nabídky v pokladně v časové zóně Europe/Prague. }
+        pos_campaign_to: { type: [string, "null"], format: date, description: Poslední den nabídky v pokladně v časové zóně Europe/Prague. }
     EshopPriceLevelInput:
       type: object
       required: [code, name]
@@ -53929,6 +54115,9 @@ components:
         default_discount_pct: { type: [string, number], default: 0, description: "Sleva v %, záporná hodnota je přirážka; −999,999 až 100, nejvýš 3 desetinná místa." }
         is_active: { type: boolean, default: true }
         display_order: { type: integer, default: 0 }
+        pos_campaign_name: { type: [string, "null"], maxLength: 100, description: Název akce v prodejní pokladně. }
+        pos_campaign_from: { type: [string, "null"], format: date, description: První den nabídky v pokladně v časové zóně Europe/Prague. }
+        pos_campaign_to: { type: [string, "null"], format: date, description: Poslední den nabídky v pokladně v časové zóně Europe/Prague. }
     EshopPriceLevelRule:
       type: object
       properties:

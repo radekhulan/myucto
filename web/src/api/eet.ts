@@ -20,6 +20,11 @@ export interface EetCapabilityDevice {
   unit_valid_to?: string | null
   /** Účetní pokladna namapovaná na zařízení (tržby z jejích příjmových dokladů jdou na něj). */
   cash_register_id: number | null
+  stock_warehouse_id?: number | null
+  stock_warehouse_name?: string | null
+  stock_warehouse_available?: boolean
+  stock_warehouse_token?: string
+  stock_warehouse_token_expires_at?: string
   delegation?: EetDelegationMode
   delegating_eic?: string | null
 }
@@ -129,6 +134,9 @@ export interface EetDevice {
   code: string
   name: string | null
   cash_register_id: number | null
+  stock_warehouse_id?: number | null
+  stock_warehouse_name?: string | null
+  stock_warehouse_available?: boolean
   delegation: EetDelegationMode
   delegating_eic: string | null
   active: boolean
@@ -147,6 +155,7 @@ export interface EetDeviceInput {
   code: string
   name?: string | null
   cash_register_id?: number | null
+  stock_warehouse_id?: number | null
   delegation?: EetDelegationMode
   delegating_eic?: string | null
   active?: boolean

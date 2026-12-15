@@ -29,6 +29,7 @@ use MyInvoice\Service\Invoice\InvoiceMath;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Invoice\RefundDocument;
+use MyInvoice\Service\Mobile\PosShiftCashLedger;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Bank\FxPaymentSettlement;
@@ -96,6 +97,7 @@ final class CashDocumentService
         private readonly EetCashDocumentRecorder $eet,
         private readonly NumberSeriesSelection $numberSeriesSelection,
         private readonly NumberSeriesAllocator $numberSeries,
+        private readonly PosShiftCashLedger $shiftLedger,
     ) {}
 
     /**
@@ -340,6 +342,7 @@ final class CashDocumentService
             if ($doc === null) {
                 throw new CashException('validation', 'Pokladní doklad nenalezen.', 404);
             }
+            $this->shiftLedger->assertMayDelete($supplierId, $id);
             $docEntryIds = array_values(array_filter([(int) ($doc['journal_entry_id'] ?? 0), (int) ($doc['reversal_entry_id'] ?? 0)]));
             (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->assertPostingEntriesMutable($supplierId, $docEntryIds);
             (new \MyInvoice\Service\Accounting\Allocation\JointAllocationUseGuard($this->db))->assertEntriesMutable($supplierId, $docEntryIds);
@@ -474,6 +477,7 @@ final class CashDocumentService
             $proof = $intent->current('cash');
         }
         $id = (int) $proof['workflow']['cash_document_id'];
+        $this->shiftLedger->recordPosted($supplier, ['id' => $id] + $doc, null, null);
         $vat = $this->db->pdo()->prepare('SELECT id FROM cash_document_vat_lines WHERE cash_document_id=? FOR UPDATE');
         $vat->execute([$id]);
         if ($vat->fetchColumn() !== false) throw new CashException('validation', 'Clearingový doklad nesmí obsahovat řádky DPH.');
@@ -602,6 +606,7 @@ final class CashDocumentService
                 $this->assertTaxDateUnlocked($supplierId, $entryDate ?? date('Y-m-d'));
             }
             $this->assertNoFollowUpDocuments($supplierId, $doc);
+            $this->shiftLedger->recordReversed($supplierId, $doc, $userId);
 
             // H-2: `entry_date` se předává TAK, JAK přišlo (tedy i null). PostingService pak
             // protizápis datuje datem původního zápisu a na dnešek ho posune až tehdy, když
@@ -962,6 +967,7 @@ final class CashDocumentService
         // zámkem dokladu a ze zbytku k datu zaúčtování, a uloží se s dokladem. Zápis,
         // úhrada faktury i pozdější doúčtování se pak řídí touž hodnotou.
         $doc['settled_document_amount'] = $this->validateDoc($supplierId, $doc, $doc['vat_lines'], $register);
+        $this->shiftLedger->recordPosted($supplierId, $doc, $userId, $receivedAt, $existingEventId);
 
         $docNumber = $doc['doc_number'];
         // Nová řada z číselníku (volba na dokladu, výchozí řada pokladny nebo druhu). Víc řad

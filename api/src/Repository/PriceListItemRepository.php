@@ -22,6 +22,8 @@ final class PriceListItemRepository
         ?int $clientId = null,
         ?bool $pricesIncludeVat = null,
         ?string $code = null,
+        ?string $posCategory = null,
+        array $itemIds = [],
     ): array {
         $where = ['pli.supplier_id = ?'];
         $params = [$supplierId];
@@ -33,6 +35,14 @@ final class PriceListItemRepository
         if ($code !== null) {
             $where[] = 'pli.code = ?';
             $params[] = $code;
+        }
+        if ($posCategory !== null) {
+            $where[] = 'pli.pos_category = ?';
+            $params[] = $posCategory;
+        }
+        if ($itemIds !== []) {
+            $where[] = 'pli.id IN (' . implode(',', array_fill(0, count($itemIds), '?')) . ')';
+            array_push($params, ...$itemIds);
         }
         if ($query !== '') {
             $where[] = '(pli.code LIKE ? OR pli.name LIKE ? OR pli.description LIKE ?)';
@@ -98,6 +108,20 @@ final class PriceListItemRepository
         return ['data' => $rows, 'total' => $total, 'page' => $page, 'per_page' => $perPage];
     }
 
+    /** @return list<array{id:string,name:string}> */
+    public function posCategories(int $supplierId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT pos_category AS id, pos_category AS name
+               FROM price_list_items
+              WHERE supplier_id = ? AND archived = 0 AND pos_category IS NOT NULL
+              GROUP BY pos_category
+              ORDER BY pos_category'
+        );
+        $stmt->execute([$supplierId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
     public function find(int $id, int $supplierId): ?array
     {
         $stmt = $this->db->pdo()->prepare(
@@ -135,8 +159,8 @@ final class PriceListItemRepository
                 'INSERT INTO price_list_items
                     (supplier_id, code, name, description, unit, vat_rate_id,
                      prices_include_vat, base_currency_code,
-                     allow_exchange_rate_conversion, archived)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     allow_exchange_rate_conversion, archived, pos_category)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
                 $supplierId,
@@ -149,6 +173,7 @@ final class PriceListItemRepository
                 strtoupper((string) $data['base_currency_code']),
                 !empty($data['allow_exchange_rate_conversion']) ? 1 : 0,
                 !empty($data['archived']) ? 1 : 0,
+                $data['pos_category'] ?? null,
             ]);
             $id = (int) $pdo->lastInsertId();
             $this->upsertPrices($supplierId, $id, $prices);
@@ -175,7 +200,8 @@ final class PriceListItemRepository
                 'UPDATE price_list_items
                     SET code = ?, name = ?, description = ?, unit = ?, vat_rate_id = ?,
                         prices_include_vat = ?, base_currency_code = ?,
-                        allow_exchange_rate_conversion = ?, archived = ?
+                        allow_exchange_rate_conversion = ?, archived = ?,
+                        pos_category = CASE WHEN ? THEN ? ELSE pos_category END
                   WHERE id = ? AND supplier_id = ?'
             );
             $stmt->execute([
@@ -188,6 +214,8 @@ final class PriceListItemRepository
                 strtoupper((string) $data['base_currency_code']),
                 !empty($data['allow_exchange_rate_conversion']) ? 1 : 0,
                 !empty($data['archived']) ? 1 : 0,
+                array_key_exists('pos_category', $data) ? 1 : 0,
+                $data['pos_category'] ?? null,
                 $id,
                 $supplierId,
             ]);

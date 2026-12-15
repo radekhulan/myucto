@@ -18,6 +18,8 @@ use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetValues;
 use MyInvoice\Service\Eet\IdempotencyConflictException;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Mobile\PosReceiptPricing;
+use MyInvoice\Service\Mobile\PosStockWarehouse;
 use MyInvoice\Service\Mobile\QuickReceiptException;
 use MyInvoice\Service\Mobile\QuickReceiptService;
 use MyInvoice\Service\NumberSeries\NumberSeriesException;
@@ -39,6 +41,9 @@ use Slim\Psr7\Factory\StreamFactory;
 final class QuickReceiptAction
 {
     use GuardsDocumentLock;
+
+    public const TRUSTED_POS_PRICING = 'pos.trusted_price_quote';
+    public const TRUSTED_POS_WAREHOUSE = 'pos.trusted_stock_warehouse';
 
     public function __construct(
         private readonly QuickReceiptService $receipts,
@@ -70,6 +75,8 @@ final class QuickReceiptAction
             $response = $response->withBody((new StreamFactory())->createStream());
         }
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
+        $posPricing = $request->getAttribute(self::TRUSTED_POS_PRICING);
+        $warehouse = $request->getAttribute(self::TRUSTED_POS_WAREHOUSE);
         try {
             $result = $this->receipts->create(
                 $supplierId,
@@ -80,6 +87,9 @@ final class QuickReceiptAction
                 $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
                 $request->getHeaderLine('User-Agent'),
                 $documentBlock,
+                verifiedSaleAt: $posPricing instanceof PosReceiptPricing ? $posPricing->paidAt : null,
+                posPricing: $posPricing instanceof PosReceiptPricing ? $posPricing : null,
+                posWarehouse: $warehouse instanceof PosStockWarehouse ? $warehouse : null,
             );
         } catch (IdempotencyConflictException $e) {
             return Json::error($response, 'idempotency_conflict', $e->getMessage(), 409);

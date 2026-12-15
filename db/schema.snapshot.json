@@ -1342,7 +1342,24 @@
         "2436_email_profile_invoice_sender.sql",
         "2437_purchase_vat_allocation_account_optional.sql",
         "2438_pos_receipt_returns.sql",
-        "2439_quick_receipt_staff_cash_tip.sql"
+        "2439_quick_receipt_staff_cash_tip.sql",
+        "2440_pos_price_list_categories.sql",
+        "2441_pos_gastro_orders.sql",
+        "2442_pos_shifts.sql",
+        "2443_pos_terminal_attempts.sql",
+        "2444_pos_receipt_tenders.sql",
+        "2445_pos_gastro_settlement.sql",
+        "2446_pos_sales_report_indexes.sql",
+        "2447_pos_gastro_reservations.sql",
+        "2448_pos_guest_orders.sql",
+        "2449_pos_weighted_barcodes.sql",
+        "2450_pos_gastro_pickup_board.sql",
+        "2451_pos_price_quotes.sql",
+        "2452_pos_gastro_split_bill.sql",
+        "2453_pos_terminal_reversals.sql",
+        "2454_pos_device_stock_warehouse.sql",
+        "2455_pos_price_level_campaign.sql",
+        "2456_pos_role_defaults.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -6244,6 +6261,7 @@
                 "name": "varchar(120) NOT NULL",
                 "next_sequence": "int(10) unsigned NOT NULL DEFAULT 1",
                 "sequence_year": "smallint(5) unsigned NULL DEFAULT NULL",
+                "stock_warehouse_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "unit_id": "bigint(20) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
@@ -6251,12 +6269,14 @@
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "ix_eet_device_cash_register": "BTREE (cash_register_id)",
+                "ix_eet_device_stock_warehouse": "BTREE (supplier_id, stock_warehouse_id)",
                 "ix_eet_device_unit": "BTREE (supplier_id, unit_id)",
                 "uq_eet_device_code": "UNIQUE BTREE (supplier_id, code)",
                 "uq_eet_device_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
                 "fk_eet_device_cash_register": "(cash_register_id) -> cash_registers (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_eet_device_stock_warehouse": "(supplier_id, stock_warehouse_id) -> warehouses (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_eet_device_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_eet_device_unit": "(supplier_id, unit_id) -> eet_units (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
@@ -8443,6 +8463,7 @@
                 "idx_invoices_approval_receipt_hash": "BTREE (approval_receipt_hash)",
                 "idx_invoices_import_batch": "BTREE (supplier_id, import_batch_id)",
                 "idx_invoices_supplier_order": "BTREE (supplier_id, supplier_order_number)",
+                "ix_invoices_type_paid_date": "BTREE (supplier_id, invoice_type, status, paid_at, id)",
                 "uq_inv_approval_token": "UNIQUE BTREE (approval_token)",
                 "uq_inv_public_token": "UNIQUE BTREE (public_token)",
                 "uq_inv_supplier_varsymbol": "UNIQUE BTREE (supplier_id, varsymbol)",
@@ -23391,6 +23412,266 @@
                 "chk_portfolio_agenda_reminder": "`reminder_days` <= 60"
             }
         },
+        "pos_gastro_kitchen_tickets": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "items_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "order_id": "bigint(20) unsigned NOT NULL",
+                "order_mode": "enum('here','takeaway') NOT NULL",
+                "order_version": "int(10) unsigned NOT NULL",
+                "ready_at": "datetime NULL DEFAULT NULL",
+                "ready_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "sent_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "sent_by": "bigint(20) unsigned NOT NULL",
+                "status": "enum('queued','ready') NOT NULL DEFAULT 'queued'",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_gastro_kitchen_queue": "BTREE (supplier_id, status, id)",
+                "ix_gastro_pickup_ready": "BTREE (supplier_id, status, ready_at, id)",
+                "uq_gastro_ticket_order_version": "UNIQUE BTREE (supplier_id, order_id, order_version)"
+            },
+            "foreign_keys": {
+                "fk_gastro_kitchen_order": "(supplier_id, order_id) -> pos_gastro_orders (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "items_json": "json_valid(`items_json`)"
+            }
+        },
+        "pos_gastro_order_events": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "context_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "event_type": "enum('opened','appended','edited','sent','ready','reopened','moved','merged','split','cancelled','paid','part_paid') NOT NULL",
+                "occurred_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "order_id": "bigint(20) unsigned NOT NULL",
+                "order_version": "int(10) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "user_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, order_id, order_version)"
+            },
+            "foreign_keys": {
+                "fk_gastro_event_order": "(supplier_id, order_id) -> pos_gastro_orders (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "context_json": "json_valid(`context_json`)"
+            }
+        },
+        "pos_gastro_order_settlements": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active_order_id": "bigint(20) unsigned NULL DEFAULT NULL STORED GENERATED AS (case when `released_at` is null and `completed_at` is null then `order_id` else NULL end)",
+                "claim_key": "char(36) NOT NULL COLLATE ascii_bin",
+                "claimed_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "claimed_by": "bigint(20) unsigned NOT NULL",
+                "completed_at": "datetime NULL DEFAULT NULL",
+                "final_receipt_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "initial_receipt_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "items_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
+                "order_id": "bigint(20) unsigned NOT NULL",
+                "order_version": "int(10) unsigned NOT NULL",
+                "payment_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
+                "recovery_key": "char(48) NOT NULL COLLATE ascii_bin",
+                "released_at": "datetime NULL DEFAULT NULL",
+                "sale_key": "char(48) NOT NULL COLLATE ascii_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, order_id, claim_key)",
+                "uq_gastro_active_settlement": "UNIQUE BTREE (supplier_id, active_order_id)",
+                "uq_gastro_claim_key": "UNIQUE BTREE (supplier_id, claim_key)",
+                "uq_gastro_sale_key": "UNIQUE BTREE (supplier_id, sale_key)"
+            },
+            "foreign_keys": {
+                "fk_gastro_settle_order": "(supplier_id, order_id) -> pos_gastro_orders (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "items_json": "json_valid(`items_json`)",
+                "payment_json": "json_valid(`payment_json`)"
+            }
+        },
+        "pos_gastro_orders": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active_table_id": "bigint(20) unsigned NULL DEFAULT NULL STORED GENERATED AS (case when `status` in ('open','ready') then `table_id` else NULL end)",
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "items_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "order_mode": "enum('here','takeaway') NOT NULL DEFAULT 'here'",
+                "status": "enum('open','ready','paid','cancelled','merged') NOT NULL DEFAULT 'open'",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "table_id": "bigint(20) unsigned NOT NULL",
+                "updated_at": "datetime NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "version": "int(10) unsigned NOT NULL DEFAULT 1"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_gastro_order_table": "BTREE (supplier_id, table_id, id)",
+                "uq_gastro_active_table": "UNIQUE BTREE (supplier_id, active_table_id)",
+                "uq_gastro_order_supplier_id": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_gastro_order_table": "(supplier_id, table_id) -> pos_gastro_tables (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "items_json": "json_valid(`items_json`)"
+            }
+        },
+        "pos_gastro_reservations": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "changed_by": "bigint(20) unsigned NOT NULL",
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NOT NULL",
+                "ends_at": "datetime NOT NULL",
+                "guest_name": "varchar(120) NOT NULL",
+                "guest_phone": "varchar(32) NULL DEFAULT NULL",
+                "guests": "tinyint(3) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "request_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "request_key": "char(36) NOT NULL COLLATE ascii_bin",
+                "starts_at": "datetime NOT NULL",
+                "status": "enum('booked','arrived','completed','cancelled') NOT NULL DEFAULT 'booked'",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "table_id": "bigint(20) unsigned NOT NULL",
+                "updated_at": "datetime NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_gastro_reservation_daily": "BTREE (supplier_id, starts_at, id)",
+                "ix_gastro_reservation_overlap": "BTREE (supplier_id, table_id, status, starts_at, ends_at)",
+                "uq_gastro_reservation_request": "UNIQUE BTREE (supplier_id, table_id, request_key)"
+            },
+            "foreign_keys": {
+                "fk_gastro_reservation_table": "(supplier_id, table_id) -> pos_gastro_tables (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "pos_gastro_tables": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "label": "varchar(60) NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "zone": "varchar(60) NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_gastro_table_label": "UNIQUE BTREE (supplier_id, zone, label)",
+                "uq_gastro_table_supplier_id": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_gastro_table_company": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "pos_guest_order_links": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active_table_id": "bigint(20) unsigned NULL DEFAULT NULL STORED GENERATED AS (if(`revoked_at` is null,`table_id`,NULL))",
+                "catalog_source": "enum('stock','price_list') NOT NULL",
+                "created_at": "datetime(6) NOT NULL",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "expires_at": "datetime(6) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "item_ids_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "revoked_at": "datetime(6) NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "table_id": "bigint(20) unsigned NOT NULL",
+                "token_hash": "char(64) NOT NULL COLLATE ascii_bin"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_pos_guest_link_table": "BTREE (supplier_id, table_id)",
+                "uq_pos_guest_enabled_table": "UNIQUE BTREE (supplier_id, active_table_id)",
+                "uq_pos_guest_link_tenant": "UNIQUE BTREE (supplier_id, id)",
+                "uq_pos_guest_link_token": "UNIQUE BTREE (token_hash)"
+            },
+            "foreign_keys": {
+                "fk_pos_guest_link_table": "(supplier_id, table_id) -> pos_gastro_tables (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "item_ids_json": "json_valid(`item_ids_json`)"
+            }
+        },
+        "pos_guest_orders": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "client_key": "char(36) NOT NULL COLLATE ascii_bin",
+                "created_at": "datetime(6) NOT NULL",
+                "gastro_order_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "items_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "link_id": "bigint(20) unsigned NOT NULL",
+                "request_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "reviewed_at": "datetime(6) NULL DEFAULT NULL",
+                "reviewed_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "status": "enum('pending','accepted','dismissed') NOT NULL DEFAULT 'pending'",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "table_id": "bigint(20) unsigned NOT NULL",
+                "total_amount": "decimal(14,2) NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_pos_guest_order_inbox": "BTREE (supplier_id, table_id, status, id)",
+                "uq_pos_guest_order_request": "UNIQUE BTREE (supplier_id, link_id, client_key)"
+            },
+            "foreign_keys": {
+                "fk_pos_guest_order_link": "(supplier_id, link_id) -> pos_guest_order_links (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "items_json": "json_valid(`items_json`)"
+            }
+        },
+        "pos_price_quotes": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "approval_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
+                "approved_at": "datetime(6) NULL DEFAULT NULL",
+                "cashier_id": "bigint(20) unsigned NOT NULL",
+                "expires_at": "datetime(6) NOT NULL",
+                "quote_json": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "quote_token": "char(32) NOT NULL COLLATE ascii_bin",
+                "receipt_key": "char(42) NOT NULL COLLATE ascii_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, quote_token)",
+                "ix_pos_price_expiry": "BTREE (supplier_id, expires_at)",
+                "uq_pos_price_receipt_key": "UNIQUE BTREE (supplier_id, receipt_key)"
+            },
+            "foreign_keys": {
+                "fk_pos_price_company": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "approval_json": "json_valid(`approval_json`)",
+                "quote_json": "json_valid(`quote_json`)"
+            }
+        },
         "pos_receipt_returns": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -23419,6 +23700,189 @@
             "checks": {
                 "quantities_json": "json_valid(`quantities_json`)"
             }
+        },
+        "pos_receipt_tenders": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "amount": "decimal(14,2) NOT NULL",
+                "channel": "enum('cash','card_terminal') NOT NULL",
+                "payment_event_id": "bigint(20) unsigned NOT NULL",
+                "receipt_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (receipt_id, channel)",
+                "uniq_pos_receipt_tender_event": "UNIQUE BTREE (supplier_id, payment_event_id)"
+            },
+            "foreign_keys": {
+                "fk_pos_receipt_tender_receipt": "(receipt_id) -> quick_receipts (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "pos_shift_cash_movements": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "amount": "decimal(17,2) NOT NULL",
+                "cash_document_id": "bigint(20) unsigned NOT NULL",
+                "direction": "enum('in','out') NOT NULL",
+                "doc_type": "enum('in','out') NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "is_late": "tinyint(1) NOT NULL DEFAULT 0",
+                "occurred_at": "datetime(6) NOT NULL",
+                "operation": "enum('post','reverse') NOT NULL",
+                "purpose": "varchar(30) NOT NULL",
+                "recorded_at": "datetime(6) NOT NULL",
+                "recorded_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "shift_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "transfer_request_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
+                "transfer_request_key": "varchar(80) NULL DEFAULT NULL COLLATE ascii_bin"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_pos_shift_movement_user": "BTREE (recorded_by)",
+                "ix_pos_shift_movement_history": "BTREE (supplier_id, shift_id, id)",
+                "ix_pos_shift_movement_totals": "BTREE (supplier_id, shift_id, is_late, id)",
+                "uq_pos_shift_movement_doc": "UNIQUE BTREE (supplier_id, cash_document_id, operation)",
+                "uq_pos_shift_transfer_request": "UNIQUE BTREE (supplier_id, transfer_request_key)"
+            },
+            "foreign_keys": {
+                "fk_pos_shift_movement_shift": "(supplier_id, shift_id) -> pos_shifts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_pos_shift_movement_user": "(recorded_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": {
+                "chk_pos_shift_movement_amount": "`amount` > 0"
+            }
+        },
+        "pos_shifts": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active_device_id": "bigint(20) unsigned NULL DEFAULT NULL STORED GENERATED AS (if(`closed_at` is null,`device_id`,NULL))",
+                "active_register_id": "bigint(20) unsigned NULL DEFAULT NULL STORED GENERATED AS (if(`closed_at` is null,`cash_register_id`,NULL))",
+                "cash_register_id": "bigint(20) unsigned NOT NULL",
+                "close_note": "varchar(255) NULL DEFAULT NULL",
+                "closed_at": "datetime(6) NULL DEFAULT NULL",
+                "closed_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "counted_amount": "decimal(17,2) NULL DEFAULT NULL",
+                "device_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "incoming_amount": "decimal(17,2) NULL DEFAULT NULL",
+                "open_request_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "open_request_key": "varchar(80) NOT NULL COLLATE ascii_bin",
+                "opened_at": "datetime(6) NOT NULL",
+                "opened_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "opening_amount": "decimal(17,2) NOT NULL",
+                "outgoing_amount": "decimal(17,2) NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_pos_shift_closed_by": "BTREE (closed_by)",
+                "fk_pos_shift_drawer": "BTREE (cash_register_id)",
+                "fk_pos_shift_opened_by": "BTREE (opened_by)",
+                "ix_pos_shift_register_closed": "BTREE (supplier_id, cash_register_id, closed_at, id)",
+                "ix_pos_shift_register_opened": "BTREE (supplier_id, cash_register_id, opened_at, id)",
+                "uq_pos_shift_device": "UNIQUE BTREE (supplier_id, active_device_id)",
+                "uq_pos_shift_open_request": "UNIQUE BTREE (supplier_id, open_request_key)",
+                "uq_pos_shift_register": "UNIQUE BTREE (supplier_id, active_register_id)",
+                "uq_pos_shift_tenant": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_pos_shift_closed_by": "(closed_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_pos_shift_drawer": "(cash_register_id) -> cash_registers (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_pos_shift_opened_by": "(opened_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_pos_shift_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_pos_shift_close": "`closed_at` is null and `counted_amount` is null and `incoming_amount` is null and `outgoing_amount` is null or `closed_at` is not null and `closed_at` >= `opened_at` and `counted_amount` is not null and `counted_amount` >= 0 and `incoming_amount` is not null and `outgoing_amount` is not null",
+                "chk_pos_shift_opening": "`opening_amount` >= 0"
+            }
+        },
+        "pos_terminal_attempts": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active_device_id": "bigint(20) unsigned NULL DEFAULT NULL STORED GENERATED AS (if(`status` in ('starting','unknown','pending','paid'),`device_id`,NULL))",
+                "amount_cents": "int(10) unsigned NOT NULL",
+                "attempt_key": "char(36) NOT NULL COLLATE ascii_bin",
+                "captured_at": "datetime NULL DEFAULT NULL",
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "device_id": "bigint(20) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "operator_id": "bigint(20) unsigned NOT NULL",
+                "provider_transaction_id": "varchar(64) NULL DEFAULT NULL COLLATE ascii_bin",
+                "receipt_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "request_hash": "binary(32) NOT NULL",
+                "sale_input": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "status": "enum('starting','unknown','pending','paid','cancelled','completed') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "verified_at": "datetime NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_pos_terminal_receipt": "BTREE (supplier_id, receipt_id)",
+                "uniq_pos_terminal_attempt": "UNIQUE BTREE (supplier_id, attempt_key)",
+                "uniq_pos_terminal_device": "UNIQUE BTREE (supplier_id, active_device_id)",
+                "uniq_pos_terminal_provider": "UNIQUE BTREE (provider_transaction_id)"
+            },
+            "foreign_keys": {
+                "fk_pta_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "sale_input": "json_valid(`sale_input`)"
+            }
+        },
+        "pos_terminal_reversals": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "attempt_id": "bigint(20) unsigned NOT NULL",
+                "confirmed_at": "datetime(6) NULL DEFAULT NULL",
+                "credit_note_id": "bigint(20) unsigned NOT NULL",
+                "operator_id": "bigint(20) unsigned NOT NULL",
+                "provider_rejected": "tinyint(1) NOT NULL DEFAULT 0",
+                "receipt_id": "bigint(20) unsigned NOT NULL",
+                "requested_at": "datetime(6) NOT NULL",
+                "status": "enum('pending','confirmed','rejected') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (attempt_id)",
+                "uniq_pos_reversal_credit": "UNIQUE BTREE (supplier_id, credit_note_id)",
+                "uniq_pos_reversal_receipt": "UNIQUE BTREE (supplier_id, receipt_id)"
+            },
+            "foreign_keys": {
+                "fk_pos_reversal_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "pos_weighted_barcodes": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "plu": "char(4) NOT NULL COLLATE ascii_bin",
+                "prefix": "char(2) NOT NULL COLLATE ascii_bin",
+                "stock_item_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "verify_weight_digit": "tinyint(1) NOT NULL DEFAULT 1"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, prefix, plu)",
+                "ix_pos_weighted_stock_item": "BTREE (supplier_id, stock_item_id)"
+            },
+            "foreign_keys": {
+                "fk_pos_weighted_stock_item": "(supplier_id, stock_item_id) -> stock_items (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
         },
         "posting_rules": {
             "type": "BASE TABLE",
@@ -23565,6 +24029,7 @@
                 "description": "varchar(500) NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "name": "varchar(150) NOT NULL",
+                "pos_category": "varchar(80) NULL DEFAULT NULL",
                 "prices_include_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "unit": "varchar(20) NOT NULL",
@@ -23575,6 +24040,7 @@
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "idx_price_list_items_base_currency": "BTREE (supplier_id, base_currency_code)",
                 "idx_price_list_items_list": "BTREE (supplier_id, archived, name)",
+                "idx_price_list_items_pos_category": "BTREE (supplier_id, archived, pos_category, name)",
                 "idx_price_list_items_vat": "BTREE (vat_rate_id)",
                 "uq_price_list_item_code": "UNIQUE BTREE (supplier_id, code)"
             },
@@ -25901,6 +26367,8 @@
                 "request_hash": "char(64) NOT NULL COLLATE ascii_bin",
                 "sale_content_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "staff_cash_tip": "decimal(14,2) unsigned NULL DEFAULT NULL",
+                "stock_warehouse_context_invalid": "tinyint(1) NOT NULL DEFAULT 0",
+                "stock_warehouse_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
             "indexes": {
@@ -25909,6 +26377,7 @@
                 "ix_quick_receipts_created": "BTREE (supplier_id, created_at, id)",
                 "ix_quick_receipts_device_created": "BTREE (supplier_id, device_id, created_at, id)",
                 "ix_quick_receipts_parent_issue": "BTREE (supplier_id, parent_receipt_id, document_issue_code)",
+                "ix_quick_receipts_payment_event": "BTREE (supplier_id, payment_event_id, id)",
                 "uq_quick_receipts_cancel_key": "UNIQUE BTREE (supplier_id, cancel_idempotency_key)",
                 "uq_quick_receipts_idempotency": "UNIQUE BTREE (supplier_id, idempotency_key)",
                 "uq_quick_receipts_invoice": "UNIQUE BTREE (invoice_id)"
@@ -28647,6 +29116,9 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "is_active": "tinyint(1) NOT NULL DEFAULT 1",
                 "name": "varchar(100) NOT NULL",
+                "pos_campaign_from": "date NULL DEFAULT NULL",
+                "pos_campaign_name": "varchar(100) NULL DEFAULT NULL",
+                "pos_campaign_to": "date NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
             },

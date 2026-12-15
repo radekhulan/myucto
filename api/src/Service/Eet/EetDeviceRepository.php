@@ -16,7 +16,8 @@ use MyInvoice\Infrastructure\Database\Connection;
 final class EetDeviceRepository
 {
     private const COLUMNS = 'd.id, d.unit_id, d.code, d.name, d.cash_register_id, d.delegation, d.delegating_eic, d.active, d.sequence_year, d.next_sequence,
-        d.created_at, d.updated_at, u.unit_number, u.name AS unit_name, u.valid_from AS unit_valid_from, u.valid_to AS unit_valid_to';
+        d.created_at, d.updated_at, d.stock_warehouse_id, w.name AS stock_warehouse_name,
+        (w.is_active = 1 AND w.is_sellable = 1) AS stock_warehouse_available, u.unit_number, u.name AS unit_name, u.valid_from AS unit_valid_from, u.valid_to AS unit_valid_to';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -26,6 +27,7 @@ final class EetDeviceRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . self::COLUMNS . ' FROM eet_devices d
                JOIN eet_units u ON u.supplier_id = d.supplier_id AND u.id = d.unit_id
+               LEFT JOIN warehouses w ON w.supplier_id = d.supplier_id AND w.id = d.stock_warehouse_id
               WHERE d.supplier_id = ? AND d.id = ?'
         );
         $stmt->execute([$supplierId, $id]);
@@ -39,6 +41,7 @@ final class EetDeviceRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . self::COLUMNS . ' FROM eet_devices d
                JOIN eet_units u ON u.supplier_id = d.supplier_id AND u.id = d.unit_id
+               LEFT JOIN warehouses w ON w.supplier_id = d.supplier_id AND w.id = d.stock_warehouse_id
               WHERE d.supplier_id = ?
               ORDER BY d.active DESC, d.code, d.id'
         );
@@ -128,10 +131,10 @@ final class EetDeviceRepository
         $data = $this->validate($supplierId, $input, null);
         $this->assertUniqueCode($supplierId, $data['code'], null);
         $this->db->pdo()->prepare(
-            'INSERT INTO eet_devices (supplier_id, unit_id, code, name, cash_register_id, delegation, delegating_eic, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO eet_devices (supplier_id, unit_id, code, name, cash_register_id, stock_warehouse_id, delegation, delegating_eic, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            $supplierId, $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'],
+            $supplierId, $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'], $data['stock_warehouse_id'],
             $data['delegation']->mode, $data['delegation']->delegatingEic, $data['active'] ? 1 : 0,
         ]);
         return $this->find($supplierId, (int) $this->db->pdo()->lastInsertId())
@@ -151,10 +154,10 @@ final class EetDeviceRepository
         }
         $this->assertUniqueCode($supplierId, $data['code'], $id);
         $this->db->pdo()->prepare(
-            'UPDATE eet_devices SET unit_id = ?, code = ?, name = ?, cash_register_id = ?, delegation = ?, delegating_eic = ?, active = ?
+            'UPDATE eet_devices SET unit_id = ?, code = ?, name = ?, cash_register_id = ?, stock_warehouse_id = ?, delegation = ?, delegating_eic = ?, active = ?
               WHERE supplier_id = ? AND id = ?'
         )->execute([
-            $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'],
+            $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'], $data['stock_warehouse_id'],
             $data['delegation']->mode, $data['delegation']->delegatingEic, $data['active'] ? 1 : 0, $supplierId, $id,
         ]);
         if (!$data['active']) {
@@ -184,7 +187,7 @@ final class EetDeviceRepository
     /**
      * @param array<string,mixed> $input
      * @param array<string,mixed>|null $current
-     * @return array{unit_id:int,code:string,name:string,cash_register_id:?int,delegation:EetDelegation,active:bool}
+     * @return array{unit_id:int,code:string,name:string,cash_register_id:?int,stock_warehouse_id:?int,delegation:EetDelegation,active:bool}
      */
     private function validate(int $supplierId, array $input, ?array $current): array
     {
@@ -232,6 +235,19 @@ final class EetDeviceRepository
             }
         }
 
+        $rawWarehouse = $pick('stock_warehouse_id');
+        $stockWarehouseId = self::positiveInt($rawWarehouse);
+        if (array_key_exists('stock_warehouse_id', $input) && $rawWarehouse !== null) {
+            $warehouse = $this->db->pdo()->prepare(
+                'SELECT w.id FROM warehouses w JOIN supplier s ON s.id = w.supplier_id AND s.stock_enabled = 1
+                  WHERE w.supplier_id = ? AND w.id = ? AND w.is_active = 1 AND w.is_sellable = 1',
+            );
+            $warehouse->execute([$supplierId, $stockWarehouseId ?? 0]);
+            if ($stockWarehouseId === null || $warehouse->fetchColumn() === false) {
+                throw EetException::validation('Vyberte aktivní prodejní sklad této firmy.', ['field' => 'stock_warehouse_id']);
+            }
+        }
+
         $active = $pick('active');
         $active = $active === null ? true : filter_var($active, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
         if ($active === null) {
@@ -261,6 +277,7 @@ final class EetDeviceRepository
             'code' => $code,
             'name' => $name,
             'cash_register_id' => $cashRegisterId,
+            'stock_warehouse_id' => $stockWarehouseId,
             'delegation' => $delegation,
             'active' => $active,
         ];
@@ -349,6 +366,9 @@ final class EetDeviceRepository
             'code' => (string) $row['code'],
             'name' => (string) $row['name'],
             'cash_register_id' => $row['cash_register_id'] === null ? null : (int) $row['cash_register_id'],
+            'stock_warehouse_id' => $row['stock_warehouse_id'] === null ? null : (int) $row['stock_warehouse_id'],
+            'stock_warehouse_name' => $row['stock_warehouse_name'],
+            'stock_warehouse_available' => $row['stock_warehouse_id'] === null || (bool) $row['stock_warehouse_available'],
             'delegation' => (string) $row['delegation'],
             'delegating_eic' => $row['delegating_eic'] === null ? null : (string) $row['delegating_eic'],
             'active' => (int) $row['active'] === 1,

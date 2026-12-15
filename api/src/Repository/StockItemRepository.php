@@ -536,28 +536,46 @@ final class StockItemRepository
      * a textových parametrů.
      * @return list<array<string,mixed>>
      */
-    public function search(int $supplierId, string $q, int $limit = 50): array
-    {
+    public function search(
+        int $supplierId,
+        string $q,
+        int $limit = 50,
+        ?int $categoryId = null,
+        array $itemIds = [],
+        bool $pos = false,
+    ): array {
         $q = trim($q);
-        if ($q === '') {
-            return [];
-        }
+        if ($q === '' && !$pos) return [];
         $lim = max(1, min(200, $limit));
-        $like = '%' . addcslashes($q, '%_\\') . '%';
-
-        $identifiers = self::identifierSearchable($q);
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.is_stocked, si.item_type
-               FROM stock_items si
-              WHERE si.supplier_id = ? AND si.is_active = 1 AND si.lifecycle_status = \'ready\'
-                AND (si.sku LIKE ? OR si.name LIKE ? OR si.ean LIKE ?
+        $where = ["si.supplier_id = ? AND si.is_active = 1 AND si.lifecycle_status = 'ready'"];
+        $params = [$supplierId];
+        if ($pos) {
+            $where[] = "si.tracking_mode NOT IN ('lot', 'serial')";
+        }
+        if ($categoryId !== null) {
+            $where[] = self::categorySubtreeSql('si');
+            $params[] = $categoryId;
+        }
+        if ($itemIds !== []) {
+            $where[] = 'si.id IN (' . implode(',', array_fill(0, count($itemIds), '?')) . ')';
+            array_push($params, ...$itemIds);
+        }
+        if ($q !== '') {
+            $like = '%' . addcslashes($q, '%_\\') . '%';
+            $identifiers = self::identifierSearchable($q);
+            $where[] = '(si.sku LIKE ? OR si.name LIKE ? OR si.ean LIKE ?
                      OR EXISTS (SELECT 1 FROM stock_item_units u
                                  WHERE u.supplier_id = si.supplier_id AND u.stock_item_id = si.id AND u.ean = ?)'
-                     . ($identifiers ? ' OR ' . self::IDENTIFIER_SEARCH_SQL : '') . ')
-              ORDER BY si.name ASC
+                     . ($identifiers ? ' OR ' . self::IDENTIFIER_SEARCH_SQL : '') . ')';
+            array_push($params, $like, $like, $like, $q, ...($identifiers ? [$like, $like, $like] : []));
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.is_stocked, si.item_type
+               FROM stock_items si WHERE ' . implode(' AND ', $where) . '
+              ORDER BY si.name ASC, si.id ASC
               LIMIT ' . $lim
         );
-        $stmt->execute([$supplierId, $like, $like, $like, $q, ...($identifiers ? [$like, $like, $like] : [])]);
+        $stmt->execute($params);
         return array_map(self::searchRow(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
 
@@ -607,6 +625,17 @@ final class StockItemRepository
                 'expires_on'    => $r['t_expires'] !== null ? (string) $r['t_expires'] : null,
             ],
         ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    }
+
+    public function searchRowById(int $supplierId, int $id): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, sku, name, unit, default_sale_unit, tracking_mode, vat_rate_id, sale_price_without_vat, is_stocked, item_type
+             FROM stock_items WHERE supplier_id = ? AND id = ? AND is_active = 1 AND lifecycle_status = 'ready'",
+        );
+        $stmt->execute([$supplierId, $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : self::searchRow($row);
     }
 
     /**

@@ -108,6 +108,11 @@ final class RequestAuthorization
         return $request->getAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD) === 'session';
     }
 
+    public static function canUsePosSession(Request $request): bool
+    {
+        return self::isSessionAuth($request) && !self::isClientType($request);
+    }
+
     /**
      * Je požadavek ověřený API tokenem?
      *

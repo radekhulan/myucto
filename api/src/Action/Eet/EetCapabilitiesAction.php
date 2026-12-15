@@ -13,6 +13,7 @@ use MyInvoice\Service\Eet\EetCertificateVault;
 use MyInvoice\Service\Eet\EetDeviceRepository;
 use MyInvoice\Service\Eet\EetSettingsService;
 use MyInvoice\Service\License\CommercialFeatureAccess;
+use MyInvoice\Service\Mobile\PosStockWarehouses;
 use MyInvoice\Service\Mobile\QuickReceiptService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -36,6 +37,7 @@ final class EetCapabilitiesAction
         private readonly EetDeviceRepository $devices,
         private readonly AppDemoAccess $appDemo,
         private readonly QuickReceiptService $receipts,
+        private readonly PosStockWarehouses $warehouses,
     ) {}
 
     public function __invoke(Request $request, Response $response): Response
@@ -61,6 +63,10 @@ final class EetCapabilitiesAction
             static fn (string $channel): bool => $channel !== QuickReceiptService::QR_CHANNEL || $canOfferReceiptQr,
         )) : [];
 
+        $canLeaseWarehouse = $canIssueReceipt && RequestAuthorization::canUsePosSession($request)
+            && $this->warehouses->stockEnabled($supplierId);
+        $userId = EetActionSupport::userId($request);
+
         return Json::ok($response, [
             'contract_version' => self::CONTRACT_VERSION,
             'enabled' => $settings['enabled'],
@@ -79,15 +85,20 @@ final class EetCapabilitiesAction
             // (`next_sequence`). Poslední přidělené číslo a čas té tržby vidí tentýž uživatel
             // i v seznamu tržeb (`GET /api/eet/records`, stejné právo `eet` ke čtení).
             'devices' => array_map(
-                static fn (array $d): array => [
+                fn (array $d): array => [
                     'id' => $d['id'], 'code' => $d['code'], 'name' => $d['name'],
                     'unit_id' => $d['unit_id'], 'unit_number' => $d['unit_number'], 'unit_name' => $d['unit_name'],
                     'unit_valid_from' => $d['unit_valid_from'], 'unit_valid_to' => $d['unit_valid_to'],
                     'cash_register_id' => $d['cash_register_id'],
+                    'stock_warehouse_id' => $d['stock_warehouse_id'],
+                    'stock_warehouse_name' => $d['stock_warehouse_name'],
+                    'stock_warehouse_available' => $d['stock_warehouse_available'],
                     'delegation' => $d['delegation'], 'delegating_eic' => $d['delegating_eic'],
                     'last_sequence_number' => $lastSales[$d['id']]['sequence_number'] ?? null,
                     'last_sale_at' => $lastSales[$d['id']]['sale_at'] ?? null,
-                ],
+                ] + ($canLeaseWarehouse && $d['stock_warehouse_available']
+                    ? $this->warehouses->lease($supplierId, (int) $userId, $d['id'], $d['stock_warehouse_id'])
+                    : []),
                 $active,
             ),
             'has_active_certificate' => $certificate !== null,

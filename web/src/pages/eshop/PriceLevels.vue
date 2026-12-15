@@ -14,6 +14,9 @@ import { stockApi } from '@/api/stock'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatNumber } from '@/composables/useFormat'
+import { usePosCampaignWindow } from '@/pages/pos/usePosCampaignWindow'
+import DateInput from '@/components/ui/DateInput.vue'
+import { formControl, formInput, formLabel } from '@/components/ui/formStyles'
 import Modal from '@/components/ui/Modal.vue'
 import CodeNameFields from '@/components/ui/CodeNameFields.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -81,17 +84,28 @@ interface LevelForm {
   default_kind: AdjustmentKind
   is_active: boolean
   display_order: number
+  pos_campaign_name: string
+  pos_campaign_from: string
+  pos_campaign_to: string
 }
 const modalOpen = ref(false)
 const editing = ref<PriceLevel | null>(null)
 const saving = ref(false)
 const error = ref('')
-const form = ref<LevelForm>({ code: '', name: '', default_discount_pct: '0', default_kind: 'discount', is_active: true, display_order: 0 })
+const emptyForm = (): LevelForm => ({
+  code: '', name: '', default_discount_pct: '0', default_kind: 'discount', is_active: true, display_order: 0,
+  pos_campaign_name: '', pos_campaign_from: '', pos_campaign_to: '',
+})
+const form = ref<LevelForm>(emptyForm())
+const invalidCampaignDates = computed(() => Boolean(form.value.pos_campaign_from && form.value.pos_campaign_to
+  && form.value.pos_campaign_from > form.value.pos_campaign_to))
+
+const campaignWindow = usePosCampaignWindow()
 const takenCodes = computed(() => levels.value.filter(l => l.id !== editing.value?.id).map(l => l.code))
 
 function openCreate() {
   editing.value = null
-  form.value = { code: '', name: '', default_discount_pct: '0', default_kind: 'discount', is_active: true, display_order: (levels.value.length + 1) * 10 }
+  form.value = { ...emptyForm(), display_order: (levels.value.length + 1) * 10 }
   error.value = ''
   modalOpen.value = true
 }
@@ -106,6 +120,9 @@ function formFromLevel(level: PriceLevel): LevelForm {
     default_kind: kind,
     is_active: level.is_active,
     display_order: level.display_order,
+    pos_campaign_name: level.pos_campaign_name ?? '',
+    pos_campaign_from: level.pos_campaign_from ?? '',
+    pos_campaign_to: level.pos_campaign_to ?? '',
   }
 }
 
@@ -123,6 +140,9 @@ function payloadOf(value: LevelForm): PriceLevelPayload {
     default_discount_pct: joinAdjustment(value.default_kind, value.default_discount_pct) || '0',
     is_active: value.is_active,
     display_order: Number(value.display_order) || 0,
+    pos_campaign_name: value.pos_campaign_name.trim() || null,
+    pos_campaign_from: value.pos_campaign_from || null,
+    pos_campaign_to: value.pos_campaign_to || null,
   }
 }
 
@@ -130,6 +150,10 @@ async function save() {
   error.value = ''
   if (!form.value.code.trim() || !form.value.name.trim()) {
     error.value = t('eshop.price_levels.field_name') + ' / ' + t('eshop.price_levels.field_code')
+    return
+  }
+  if (invalidCampaignDates.value) {
+    error.value = t('eshop.price_levels.pos_campaign_invalid_dates')
     return
   }
   if (invalidAdjustment(form.value.default_kind, normalizeDecimal(form.value.default_discount_pct) || '0')) {
@@ -409,7 +433,14 @@ const FIELD = 'w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-s
           </thead>
           <tbody class="divide-y divide-neutral-100">
             <tr v-for="level in levels" :key="level.id" data-test="price-level" :class="{ 'opacity-50': !level.is_active }" class="hover:bg-neutral-50">
-              <td class="px-3 py-2 font-medium">{{ level.name }}</td>
+              <td class="px-3 py-2 font-medium">
+                <span>{{ level.name }}</span>
+                <span v-if="level.pos_campaign_name || level.pos_campaign_from || level.pos_campaign_to"
+                  class="mt-0.5 block max-w-xs break-words text-xs font-normal text-neutral-600">
+                  {{ level.pos_campaign_name || t('eshop.price_levels.pos_campaign') }}
+                  <template v-if="level.pos_campaign_from || level.pos_campaign_to"> · {{ campaignWindow(level.pos_campaign_from, level.pos_campaign_to) }}</template>
+                </span>
+              </td>
               <td class="px-3 py-2 font-mono text-neutral-600">{{ level.code }}</td>
               <td class="px-3 py-2 text-right font-mono">{{ formatPct(level.default_discount_pct) }}</td>
               <td class="px-3 py-2 text-right font-mono">{{ level.client_count }}</td>
@@ -443,7 +474,7 @@ const FIELD = 'w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-s
 
     <!-- ─────────── Založit / upravit hladinu ─────────── -->
     <Modal v-if="modalOpen" :title="editing ? t('eshop.price_levels.edit') : t('eshop.price_levels.new')" widthClass="max-w-md" @close="modalOpen = false">
-      <div class="space-y-3">
+      <form class="space-y-3" @submit.prevent="save">
         <CodeNameFields
           v-model:code="form.code"
           v-model:name="form.name"
@@ -460,13 +491,14 @@ const FIELD = 'w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-s
         />
         <div>
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('eshop.price_levels.field_default_discount') }}</label>
-          <div class="flex items-center gap-2">
+          <div class="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-center gap-2">
             <select v-model="form.default_kind" data-test="price-level-default-kind" :aria-label="t('eshop.price_levels.adjustment_kind')"
-              class="h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+              :class="formControl">
               <option value="discount">{{ t('eshop.price_levels.adjustment_discount') }}</option>
               <option value="markup">{{ t('eshop.price_levels.adjustment_markup') }}</option>
             </select>
-            <input v-model="form.default_discount_pct" type="text" inputmode="decimal" class="w-32 h-9 px-2 border border-neutral-300 rounded-md text-sm font-mono text-right" />
+            <input v-model="form.default_discount_pct" type="text" inputmode="decimal"
+              :aria-label="t('eshop.price_levels.field_default_discount')" :class="[formControl, 'font-mono text-right']" />
             <span class="text-sm text-neutral-500">%</span>
           </div>
           <span class="mt-1 block text-xs text-neutral-500">{{ t('eshop.price_levels.default_discount_hint') }}</span>
@@ -479,18 +511,41 @@ const FIELD = 'w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-s
           <input v-model="form.is_active" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
           {{ t('eshop.price_levels.field_active') }}
         </label>
-        <div v-if="error" class="text-sm text-danger-500">{{ error }}</div>
+        <details :open="Boolean(editing?.pos_campaign_name || editing?.pos_campaign_from || editing?.pos_campaign_to)"
+          class="rounded-lg border border-neutral-200">
+          <summary class="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-semibold">
+            {{ t('eshop.price_levels.pos_campaign') }}
+          </summary>
+          <div class="grid min-w-0 gap-3 px-3 pb-3">
+            <label :class="formLabel">{{ t('eshop.price_levels.pos_campaign_name') }}
+              <input v-model="form.pos_campaign_name" :class="formInput" maxlength="100" />
+            </label>
+            <div class="grid min-w-0 gap-2 min-[450px]:grid-cols-2">
+              <div>
+                <label for="price-level-pos-from" :class="formLabel">{{ t('eshop.price_levels.pos_campaign_from') }}</label>
+                <DateInput v-model="form.pos_campaign_from" input-id="price-level-pos-from" :class="formInput" class="mt-1" />
+              </div>
+              <div>
+                <label for="price-level-pos-to" :class="formLabel">{{ t('eshop.price_levels.pos_campaign_to') }}</label>
+                <DateInput v-model="form.pos_campaign_to" input-id="price-level-pos-to" :class="formInput" class="mt-1" />
+              </div>
+            </div>
+            <p v-if="invalidCampaignDates" role="alert" class="text-sm text-danger-700">{{ t('eshop.price_levels.pos_campaign_invalid_dates') }}</p>
+            <p class="text-xs text-neutral-600">{{ t('eshop.price_levels.pos_campaign_hint') }}</p>
+          </div>
+        </details>
+        <div v-if="error" role="alert" class="text-sm text-danger-500">{{ error }}</div>
         <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-neutral-100">
           <button type="button" @click="modalOpen = false" :class="btnOutline('neutral')" class="whitespace-nowrap">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button type="button" @click="save" :disabled="saving" :class="btnFilled('primary')" class="whitespace-nowrap">
+          <button type="submit" :disabled="saving || invalidCampaignDates" :class="btnFilled('primary')" class="whitespace-nowrap">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ saving ? t('common.saving') : t('common.save') }}
           </button>
         </div>
-      </div>
+      </form>
     </Modal>
 
     <!-- ─────────── Pravidla hladiny (jedno společné Uložit) ─────────── -->

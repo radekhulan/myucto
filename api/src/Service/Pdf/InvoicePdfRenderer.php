@@ -320,6 +320,7 @@ final class InvoicePdfRenderer
         bool $hasIsdocAttachment = false,
         bool $includeWorkReport = true,
         ?bool $showEet = null,
+        ?array $posPayment = null,
     ): string
     {
         // Použij snapshots pokud jsou (issued+), jinak živá data
@@ -508,6 +509,9 @@ final class InvoicePdfRenderer
             // Tržby EET přijatých plateb, stejné údaje jako účtenka pro zákazníka.
             'eet_records'       => $showEet ? $eetRecords->forInvoice($eetSupplierId, (int) ($invoice['id'] ?? 0)) : [],
         ];
+        if ($posPayment !== null) {
+            return $twig->render('pos_thermal_receipt.twig', $vars + ['pos_payment' => $posPayment]);
+        }
         return $twig->render('invoice.twig', $vars);
     }
 

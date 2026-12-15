@@ -35,6 +35,7 @@ export interface PriceListItem {
   code: string
   name: string
   description: string
+  pos_category?: string | null
   unit: string
   vat_rate_id: number
   vat_code?: string
@@ -56,6 +57,7 @@ export interface PriceListPayload {
   code: string
   name: string
   description: string
+  pos_category?: string | null
   unit: string
   vat_rate_id: number
   prices_include_vat: boolean

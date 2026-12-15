@@ -12,6 +12,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Cash\CashSettlementService;
+use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Eet\EetCommandException;
 use MyInvoice\Service\Eet\EetCorrectionService;
 use MyInvoice\Service\Eet\EetDeviceRepository;
@@ -20,6 +21,7 @@ use MyInvoice\Service\Eet\IdempotencyConflictException;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mobile\PosReceiptReturns;
 use MyInvoice\Service\Mobile\QuickReceiptException;
+use MyInvoice\Service\Pos\PosTerminalReversal;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -36,6 +38,8 @@ final class PosReceiptReturnAction
         private readonly EetDeviceRepository $devices,
         private readonly ClockInterface $clock,
         private readonly IpMatcher $ipMatcher,
+        private readonly PosTerminalReversal $reversals,
+        private readonly DocumentLockService $documentLocks,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -61,10 +65,20 @@ final class PosReceiptReturnAction
         }
         try {
             $data = $this->returns->detail(SupplierGuard::currentId($request), (int) $args['id']);
-            $data['allow_return'] = $data['allow_return'] && self::mayReturn($request);
+            $data['allow_return'] = $data['allow_return'] && self::mayReturn($request)
+                && !$this->reversals->blocksManual(SupplierGuard::currentId($request), (int) $args['id']);
             $data['cash_available'] = $data['cash_available'] && self::mayPayCash($request);
             $data['requires_eet_device'] = $this->requiresEetDevice(SupplierGuard::currentId($request), $data['invoice_id']);
             $data['may_correct_eet'] = RequestAuthorization::allows($request, 'eet.correct', AccessLevel::WRITE);
+            foreach ($data['returns'] as &$return) {
+                if ($return['status'] !== 'paid') {
+                    $plan = $this->reversals->plan(SupplierGuard::currentId($request), (int) $args['id'], $return['invoice_id']);
+                    if ($plan !== null) {
+                        $return['terminal_reversal'] = $plan['state'];
+                    }
+                }
+            }
+            unset($return);
             return Json::ok($response, $data);
         } catch (QuickReceiptException $e) {
             return self::failure($response, $e);
@@ -119,6 +133,36 @@ final class PosReceiptReturnAction
 
         $now = EetValues::local($this->clock->now());
         $body = (array) $request->getParsedBody();
+        $terminalAction = $body['terminal_action'] ?? null;
+        if ($terminalAction !== null && !in_array($terminalAction, ['start', 'verify'], true)) {
+            throw QuickReceiptException::validation('Neplatný postup storna.', 'terminal_action');
+        }
+        if ($terminalAction === null) {
+            if ($this->reversals->blocksManual($supplierId, $receiptId)) {
+                throw new QuickReceiptException('pos_reversal_manual_blocked', 'Nejdřív dořešte storno původní terminálové platby.', 409);
+            }
+        } else {
+            if ($channel !== 'card_terminal') {
+                throw QuickReceiptException::validation('Storno lze provést jen u vratky kartou.', 'terminal_action');
+            }
+            $plan = $this->reversals->plan($supplierId, $receiptId, $creditId);
+            if ($terminalAction === 'start' && ($plan['state'] ?? null) === 'available') {
+                $this->deviceId($request, $supplierId, $receiptId, $channel, ['device_id' => $plan['device_id']], $now->format('Y-m-d'));
+                $this->assertOpenDate($supplierId, $now->format('Y-m-d'));
+            }
+            $plan = $this->reversals->settle($supplierId, $receiptId, $creditId, self::userId($request), $terminalAction === 'start');
+            if (($plan['state'] ?? null) !== 'confirmed') {
+                return Json::ok($response, PosReceiptReturns::present($prepared) + ['terminal_reversal' => $plan['state'] ?? null]);
+            }
+            $prepared = $this->returns->prepared($supplierId, $receiptId, $creditId);
+            if ($prepared['status'] === 'paid') {
+                return Json::ok($response, PosReceiptReturns::present($prepared));
+            }
+            $now = EetValues::local($this->clock->now());
+            $this->assertOpenDate($supplierId, $now->format('Y-m-d'));
+            $body['device_id'] = $plan['device_id'];
+        }
+
         $deviceId = $this->deviceId($request, $supplierId, $receiptId, $channel, $body, $now->format('Y-m-d'));
         if ($channel === 'cash' && $deviceId !== null) {
             $mapped = $this->devices->find($supplierId, $deviceId)['cash_register_id'] ?? null;
@@ -185,6 +229,14 @@ final class PosReceiptReturnAction
             throw QuickReceiptException::validation('Vyberte platné pokladní zařízení EET pro vratku.', 'device_id');
         }
         return $id;
+    }
+
+    private function assertOpenDate(int $supplierId, string $day): void
+    {
+        $lock = $this->documentLocks->forDate($supplierId, $day);
+        if ($lock->inClosedPeriod || $lock->inClosingPeriod || $lock->dateLocked) {
+            throw new QuickReceiptException('period_closed', 'Pro tento den je účetní období uzamčené.', 409);
+        }
     }
 
     private function requiresEetDevice(int $supplierId, int $originalId): bool

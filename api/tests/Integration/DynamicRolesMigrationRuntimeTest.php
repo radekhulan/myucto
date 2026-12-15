@@ -83,6 +83,15 @@ final class DynamicRolesMigrationRuntimeTest extends TestCase
             $stmt->execute([(int) $roles[$systemKey]]);
             self::assertSame($staffPermissions, $stmt->fetchAll(PDO::FETCH_COLUMN), $systemKey);
         }
+        $accountantPos = $db->query("SELECT rp.permission_key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+            WHERE r.system_key = 'accountant' AND rp.permission_key LIKE 'pos.%'")->fetchAll(PDO::FETCH_COLUMN);
+        self::assertSame(['pos.gastro'], $accountantPos);
+        $db->prepare("DELETE FROM role_permissions WHERE role_id = ? AND permission_key = 'pos.kitchen'")->execute([(int) $roles['admin']]);
+        $db->exec("DELETE FROM migrations WHERE filename = '2456_pos_role_defaults.sql'");
+        $this->runMigrator(['2456_pos_role_defaults.sql']);
+        $rolePermission = $db->prepare("SELECT COUNT(*) FROM role_permissions WHERE role_id = ? AND permission_key = 'pos.kitchen'");
+        $rolePermission->execute([(int) $roles['admin']]);
+        self::assertSame(0, (int) $rolePermission->fetchColumn());
         $messageGrants = $db->query("SELECT r.system_key, rp.access_level FROM roles r
             JOIN role_permissions rp ON r.id = rp.role_id
             WHERE rp.permission_key = 'documents.messages' ORDER BY r.system_key")->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -437,6 +446,7 @@ final class DynamicRolesMigrationRuntimeTest extends TestCase
                 '2371_company_messages.sql',
                 '2372_company_message_archives.sql',
                 '2426_portfolio_agendas.sql',
+                '2456_pos_role_defaults.sql',
             ]),
         ];
         $env = getenv();

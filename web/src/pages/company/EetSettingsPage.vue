@@ -30,6 +30,7 @@ import {
 } from '@/api/eet'
 import { downloadApiFile } from '@/utils/downloadFile'
 import { cashApi, type CashRegister } from '@/api/cash'
+import { stockApi, type Warehouse } from '@/api/stock'
 import { authApi } from '@/api/auth'
 import { apiErrorMessage } from '@/api/errors'
 import { getCredential, isWebAuthnAvailable } from '@/security/webauthn'
@@ -55,6 +56,7 @@ const ADDRESS_KINDS: EetUnitKind[] = ['premises', 'vending', 'taxpayer']
 const REGIMES: EetRegime[] = ['standard', 'exempt', 'eet_off']
 
 const canWrite = computed(() => auth.canWrite('eet.settings'))
+const canChooseWarehouse = computed(() => suppliers.currentSupplier?.stock_enabled === true && auth.canRead('stock'))
 const canOpenPos = computed(() => auth.hasCommercialFeatures && !!suppliers.currentSupplierId && auth.canRead('eet')
   && auth.canWrite('invoices.create') && auth.canWrite('invoices.issue') && auth.canWrite('invoices.mark_paid'))
 watch([deviceSection, () => route.query.section], ([section, query]) => {
@@ -70,6 +72,7 @@ const units = ref<EetUnit[]>([])
 const devices = ref<EetDevice[]>([])
 const certificates = ref<EetCertificate[]>([])
 const registers = ref<CashRegister[]>([])
+const sellingWarehouses = ref<Warehouse[]>([])
 
 interface ProfileDraft {
   environment: EetEnvironment
@@ -122,6 +125,9 @@ async function load(silent = false) {
     certificates.value = canReadCerts.value ? await eetApi.certificates() : []
     // Pokladny jsou jen volitelná vazba zařízení; bez práva na pokladnu se výběr nenabídne.
     registers.value = await cashApi.listRegisters().catch(() => [])
+    sellingWarehouses.value = canChooseWarehouse.value
+      ? (await stockApi.listWarehouses(true).catch(() => [])).filter(warehouse => warehouse.is_active && warehouse.is_sellable)
+      : []
   } catch (e) {
     toast.error(apiErrorMessage(e, t('eet.load_failed')))
   } finally {
@@ -338,6 +344,7 @@ async function exportForDis(all: boolean) {
 // ---- Zařízení ----
 interface DeviceForm {
   id: number | null; unit_id: number | null; code: string; name: string; cash_register_id: number | null
+  stock_warehouse_id: number | null
   delegation: EetDelegationMode; delegating_eic: string; active: boolean
 }
 const deviceForm = ref<DeviceForm | null>(null)
@@ -347,9 +354,10 @@ function openDevice(d?: EetDevice) {
   deviceForm.value = d
     ? {
         id: d.id, unit_id: d.unit_id, code: d.code, name: d.name ?? '', cash_register_id: d.cash_register_id,
+        stock_warehouse_id: d.stock_warehouse_id ?? null,
         delegation: d.delegation ?? 'none', delegating_eic: d.delegating_eic ?? '', active: d.active,
       }
-    : { id: null, unit_id: numberedUnits.value[0]?.id ?? null, code: '', name: '', cash_register_id: null, delegation: 'none', delegating_eic: '', active: true }
+    : { id: null, unit_id: numberedUnits.value[0]?.id ?? null, code: '', name: '', cash_register_id: null, stock_warehouse_id: null, delegation: 'none', delegating_eic: '', active: true }
 }
 // Situace 4 vyžaduje EIČ pověřujícího, situace 5 ho má nepovinně, bez pověření se neuvádí.
 const deviceDelegationIncomplete = computed(() =>
@@ -362,6 +370,11 @@ function registerLabel(id: number | null): string {
 // Do nabídky patří aktivní pokladny a ta, která je k zařízení už přiřazená (i kdyby byla neaktivní).
 const registerOptions = computed(() =>
   registers.value.filter(r => r.is_active || r.id === deviceForm.value?.cash_register_id))
+const currentWarehouseName = computed(() => {
+  const id = deviceForm.value?.stock_warehouse_id
+  if (id == null || sellingWarehouses.value.some(warehouse => warehouse.id === id)) return null
+  return devices.value.find(device => device.id === deviceForm.value?.id)?.stock_warehouse_name || `#${id}`
+})
 async function saveDevice() {
   const f = deviceForm.value
   if (!f || f.unit_id === null) return
@@ -370,6 +383,8 @@ async function saveDevice() {
     const payload = {
       unit_id: f.unit_id, code: f.code.trim(), name: f.name.trim() === '' ? null : f.name.trim(),
       cash_register_id: f.delegation === 'none' ? f.cash_register_id : null, active: f.active,
+      ...(canChooseWarehouse.value && f.stock_warehouse_id !== (devices.value.find(device => device.id === f.id)?.stock_warehouse_id ?? null)
+        ? { stock_warehouse_id: f.stock_warehouse_id } : {}),
       delegation: f.delegation,
       delegating_eic: f.delegation === 'none' || f.delegating_eic.trim() === '' ? null : f.delegating_eic.trim().toUpperCase(),
     }
@@ -862,6 +877,7 @@ const th = 'px-3 py-2 text-left font-medium'
                   <th :class="th">{{ t('eet.devices.col_name') }}</th>
                   <th :class="th">{{ t('eet.devices.col_unit') }}</th>
                   <th :class="th">{{ t('eet.devices.col_register') }}</th>
+                  <th v-if="canChooseWarehouse" :class="th">{{ t('eet.devices.stock_warehouse') }}</th>
                   <th :class="th">{{ t('eet.devices.col_status') }}</th>
                   <th v-if="canWrite || canOpenPos" :class="[th, canWrite && canOpenPos ? 'min-w-[19rem] text-right' : 'text-right']">{{ t('eet.col_actions') }}</th>
                 </tr>
@@ -875,6 +891,10 @@ const th = 'px-3 py-2 text-left font-medium'
                   </td>
                   <td class="break-words px-3 py-2">{{ d.unit_number }} - {{ d.unit_name }}</td>
                   <td class="break-words px-3 py-2">{{ registerLabel(d.cash_register_id) || '-' }}</td>
+                  <td v-if="canChooseWarehouse" class="break-words px-3 py-2">
+                    {{ d.stock_warehouse_name || t('eet.devices.stock_warehouse_default') }}
+                    <span v-if="d.stock_warehouse_available === false" class="block text-xs text-warning-800">{{ t('eet.devices.stock_warehouse_unavailable') }}</span>
+                  </td>
                   <td class="px-3 py-2">
                     <span :class="[BADGE, d.active ? BADGE_CLASS.ok : BADGE_CLASS.off]">{{ t(d.active ? 'eet.devices.status_active' : 'eet.devices.status_inactive') }}</span>
                     <span v-if="settings.default_device_id === d.id" :class="[BADGE, BADGE_CLASS.ok, 'ml-1']">{{ t('eet.devices.default') }}</span>
@@ -912,6 +932,10 @@ const th = 'px-3 py-2 text-left font-medium'
               </div>
               <div class="text-xs text-neutral-600">{{ d.name || '-' }} · {{ d.unit_number }} - {{ d.unit_name }}</div>
               <div v-if="d.cash_register_id !== null" class="text-xs text-neutral-600">{{ t('eet.devices.register') }}: {{ registerLabel(d.cash_register_id) }}</div>
+              <div v-if="canChooseWarehouse && d.stock_warehouse_id" class="break-words text-xs text-neutral-600">
+                {{ t('eet.devices.stock_warehouse') }} · {{ d.stock_warehouse_name }}
+                <span v-if="d.stock_warehouse_available === false" class="text-warning-800">· {{ t('eet.devices.stock_warehouse_unavailable') }}</span>
+              </div>
               <div v-if="d.delegation !== 'none'"><span :class="[BADGE, BADGE_CLASS.info]">{{ delegationBadge(d) }}</span></div>
               <div v-if="canWrite || canOpenPos" class="flex flex-wrap gap-1">
                 <a v-if="canOpenPos && d.active && posDeviceAvailable(d)" :href="posDeviceUrl(suppliers.currentSupplierId, d.id)"
@@ -1239,6 +1263,17 @@ const th = 'px-3 py-2 text-left font-medium'
             <option v-for="r in registerOptions" :key="r.id" :value="r.id">{{ r.name }} ({{ r.account_code }})</option>
           </select>
           <span class="text-xs text-neutral-500">{{ t('eet.devices.register_hint') }}</span>
+        </label>
+        <label v-if="canChooseWarehouse && (sellingWarehouses.length || currentWarehouseName)" :class="[formLabel, 'sm:col-span-2']">
+          <span>{{ t('eet.devices.stock_warehouse') }}</span>
+          <select v-model="deviceForm.stock_warehouse_id" :class="formInput" data-test="eet-device-stock-warehouse">
+            <option :value="null">{{ t('eet.devices.stock_warehouse_default') }}</option>
+            <option v-if="currentWarehouseName" :value="deviceForm.stock_warehouse_id" disabled>
+              {{ currentWarehouseName }} · {{ t('eet.devices.stock_warehouse_unavailable') }}
+            </option>
+            <option v-for="warehouse in sellingWarehouses" :key="warehouse.id" :value="warehouse.id">{{ warehouse.code }} · {{ warehouse.name }}</option>
+          </select>
+          <span class="text-xs text-neutral-500">{{ t('eet.devices.stock_warehouse_hint') }}</span>
         </label>
         <label :class="[formLabel, 'sm:col-span-2']">
           <span>{{ t('eet.devices.delegation') }}</span>

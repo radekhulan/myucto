@@ -87,11 +87,12 @@ final class EetSettingsActionsTest extends TestCase
         $this->commercial = $c->get(CommercialFeatureAccess::class);
 
         $this->unitsAction = new EetUnitsAction($units, $logger);
-        $this->devicesAction = new EetDevicesAction($devices, $c->get(TenantReferenceGuard::class), $logger);
+        $warehouses = $c->get(\MyInvoice\Service\Mobile\PosStockWarehouses::class);
+        $this->devicesAction = new EetDevicesAction($devices, $c->get(TenantReferenceGuard::class), $logger, $warehouses);
         $this->settingsAction = new EetSettingsAction($this->settings, $this->commercial, $logger);
         $this->certificatesAction = new EetCertificatesAction($this->vault, $this->settings, $c->get(EpoStepUpService::class), $logger);
         $this->capabilitiesAction = new EetCapabilitiesAction($this->settings, $this->vault, $this->commercial, $devices,
-            $c->get(\MyInvoice\Service\Demo\AppDemoAccess::class), $c->get(\MyInvoice\Service\Mobile\QuickReceiptService::class));
+            $c->get(\MyInvoice\Service\Demo\AppDemoAccess::class), $c->get(\MyInvoice\Service\Mobile\QuickReceiptService::class), $warehouses);
     }
 
     protected function tearDown(): void
@@ -366,6 +367,34 @@ final class EetSettingsActionsTest extends TestCase
         } catch (EetException $exception) {
             self::assertSame('eet_not_configured', $exception->errorCode);
         }
+    }
+
+    public function testDeviceCanBeAssignedOnlyToActiveSellableWarehouseOfItsCompany(): void
+    {
+        [, $device] = $this->createUnitAndDevice($this->supplierA);
+        $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id IN (?, ?)')
+            ->execute([$this->supplierA, $this->supplierB]);
+        $warehouses = new \MyInvoice\Repository\WarehouseRepository($this->db);
+        $sellable = $warehouses->insert($this->supplierA, ['code' => 'EET-A', 'name' => 'Prodejní sklad']);
+        $inactive = $warehouses->insert($this->supplierA, ['code' => 'EET-I', 'name' => 'Neaktivní sklad', 'is_active' => false]);
+        $nonSellable = $warehouses->insert($this->supplierA, ['code' => 'EET-N', 'name' => 'Neprodejní sklad', 'is_sellable' => false]);
+        $foreign = $warehouses->insert($this->supplierB, ['code' => 'EET-B', 'name' => 'Cizí sklad']);
+        $args = ['id' => (string) $device['id']];
+        $update = fn (mixed $warehouse) => $this->devicesAction->update(
+            $this->req('PUT', 'admin', $this->supplierA, ['stock_warehouse_id' => $warehouse]), new Psr7Response(), $args,
+        );
+        foreach ([$inactive, $nonSellable, $foreign, 'invalid'] as $bad) {
+            self::assertSame(422, $update($bad)->getStatusCode());
+        }
+        $chosen = $this->decode($update($sellable));
+        self::assertSame(200, $chosen['status'], json_encode($chosen['body']) ?: '');
+        self::assertSame($sellable, $chosen['body']['stock_warehouse_id']);
+        self::assertSame('Prodejní sklad', $chosen['body']['stock_warehouse_name']);
+        $warehouses->deactivate($this->supplierA, $sellable);
+        $visible = $this->decode($this->devicesAction->list($this->req('GET', 'admin', $this->supplierA), new Psr7Response()));
+        self::assertFalse($visible['body']['items'][0]['stock_warehouse_available']);
+        self::assertSame($sellable, $visible['body']['items'][0]['stock_warehouse_id']);
+        self::assertNull($this->decode($update(null))['body']['stock_warehouse_id']);
     }
 
     /** @return array{0:array<string,mixed>,1:array<string,mixed>} */

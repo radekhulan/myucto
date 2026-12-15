@@ -18,15 +18,96 @@ Pokladna otevřená bez přihlášení nabídne přihlášení účtem MyÚčta 
 
 V **Nastavení EET → Pokladní zařízení** použijte u svého zařízení **Otevřít prodejní pokladnu**. Odkaz obsahuje firmu a zařízení. Uložte si ho jako záložku na konkrétním tabletu nebo telefonu. Použité zařízení vidíte v záhlaví. Při otevření obecné adresy `/pos` se použije volba uložená pro firmu v tomto prohlížeči nebo výchozí zařízení EET. Jediné dostupné zařízení může pokladna zvolit automaticky. Zařízení, spojenou účetní pokladnu a výměnu obsluhy najdete pod ozubeným kolem **Nastavení pokladny**. Tam lze zapnout i režim celé obrazovky, pokud ho prohlížeč podporuje.
 
-1. Pro běžný prodej načtěte kód čtečkou nastavenou jako klávesnice s potvrzením klávesou Enter. Kód můžete také zapsat do pole **Načtěte nebo zadejte kód** nebo položku vyhledat v **Katalogu**. Opakované načtení stejného produktu zvýší množství.
-2. Pro prodej bez katalogové položky zvolte **Částka**, zadejte cenu včetně DPH nebo ji sečtěte na kalkulačce a u plátce zkontrolujte sazbu DPH. Popis přidáte ikonou tužky. Stiskněte **Přidat do účtu**. V účtu upravíte množství nebo prodej odložíte. Pro částky nad 10 000 Kč vystavte běžnou fakturu.
-3. Zvolte **Hotovost**, **Karta** nebo **Další způsoby platby**. Při hotovosti lze vybrat **Přesně**, nabízenou bankovku nebo zadat přijatou částku a zkontrolovat částku k vrácení. Korunovou účetní pokladnu převezme prodej z přiřazeného zařízení. U zařízení bez přiřazení lze pokladnu nastavit pod ozubeným kolem. Kartu potvrďte až po schválení na externím terminálu. QR platbu potvrďte po ověření připsání na účet.
+1. Pro běžný prodej načtěte kód čtečkou nastavenou jako klávesnice s potvrzením klávesou Enter. Kód můžete také zapsat do pole **Načtěte nebo zadejte kód** nebo položku vyhledat v **Katalogu**. Opakované načtení stejného produktu zvýší množství. Podle nastavení firmy katalog nabídne kategorie skladových karet nebo kategorie vyplněné na ceníkových položkách v poli **Kategorie v pokladně**. Hvězdičkou u položky ji zařadíte mezi oblíbené pro svůj účet a tuto firmu. Hvězdička ve vyhledávací liště ukáže jen oblíbené.
+2. Pro prodej bez katalogové položky zvolte **Částka**, zadejte cenu včetně DPH nebo ji sečtěte na kalkulačce a u plátce zkontrolujte sazbu DPH. Popis přidáte ikonou tužky. Stiskněte **Přidat do účtu**. V účtu upravíte množství nebo prodej odložíte. U prodeje plátce nad 10 000 Kč vyberte v pokladně fakturačního odběratele. Pokladna použije řádný doklad.
+3. Zvolte **Hotovost**, **Karta** nebo **Další způsoby platby**. Při hotovosti lze vybrat **Přesně**, nabízenou bankovku nebo zadat přijatou částku a zkontrolovat částku k vrácení. Korunovou účetní pokladnu převezme prodej z přiřazeného zařízení. U zařízení bez přiřazení lze pokladnu nastavit pod ozubeným kolem. Kartu potvrďte až po schválení na externím terminálu. U QR platby můžete obnovit stav a zkontrolovat, jestli se pohyb z banky už spároval. Potvrzením spárované platby použije pokladna existující bankovní úhradu. Při ručním potvrzení pokladna dál čeká na bankovní párování.
 4. Výsledek otevřete jako PDF pro tisk nebo použijte odkaz pro zákazníka, pokud je ve firmě povolený. Stav evidence tržby se řídí [nastavením EET](121_EET.md).
-5. Při výpadku zůstane rozpracovaný košík uložený v prohlížeči. Pro vystavení dokladu je potřeba připojení. Pokud se výsledek platby nepodaří ověřit, použijte **Zkusit znovu** u rozpracovaného prodeje. Je-li platba uložená a doklad čeká na dořešení, nejprve odstraňte uvedenou příčinu a zvolte **Dokončit doklad**.
+5. Pokud se výsledek platby nepodaří ověřit, použijte **Zkusit znovu** u rozpracovaného prodeje. Je-li platba uložená a doklad čeká na dořešení, nejprve odstraňte uvedenou příčinu a zvolte **Dokončit doklad**.
+
+### Hotovostní prodej při výpadku připojení
+
+V **Nastavení pokladny** zapněte volbu **Umožnit hotovost při výpadku na tomto zařízení**. Volba je dostupná u zařízení s přiřazenou aktivní korunovou pokladnou. V již otevřené pokladně s platným přihlášením lze při výpadku vyplnit částku, přijmout hotovost a zvolit **Uložit přijatou hotovost**. Pokladna uloží čas prodeje, zařízení, přijatou částku a položky do prohlížeče. V otevřeném okně můžete při výpadku znovu načíst kód, který pokladna úspěšně ověřila v posledních 30 minutách na stejném zařízení. U ostatních kódů použijte ruční částku.
+
+Odeslání začne po obnovení připojení. Stav a případnou chybu najdete pod **K odeslání**. Po chybě použijte **Odeslat prodeje**, přijatou hotovost znovu nevybírejte. Prodeje se odešlou ve stejném pořadí, pokaždé pod původním identifikátorem. Účtenka vznikne po odeslání a bude dostupná v historii. Při odeslání prodeje po půlnoci se na dokladu zachová datum plnění podle původního času přijetí hotovosti. Výměnu obsluhy a uzávěrku směny proveďte po vyprázdnění místní fronty.
+
+### Pokladní směna
+
+V **Nastavení pokladny → Pokladní směna** spočítejte počáteční hotovost a zvolte **Otevřít směnu**. Do průběžného souhrnu vstupují hotovostní příjmy, výdaje a vratky zaúčtované do stejné pokladny během směny. Převody mezi bankou a pokladnou zadáte jako **Převod z banky** nebo **Odvod do banky**.
+
+Při uzávěrce zadejte skutečně spočítanou hotovost a u rozdílu doplňte důvod. Uzávěrka uloží původní očekávaný a spočítaný stav. Pokud je po uzavření zaúčtována platba přijatá ještě za této směny, objeví se v přehledu pozdě zaznamenaných pohybů.
+
+### Platba kartou a dělená úhrada
+
+U pokladen s připojením Comgate zobrazí **Karta** možnost **Odeslat částku na terminál Comgate**. Po zahájení platby ověřte její stav v pokladně. Pokud terminál výsledek nevrátí, ověřte původní transakci na terminálu a použijte její kód. Pokladna druhou platbu při ověřování nezahájí. Při ověření v jiný den opište datum a čas z potvrzení terminálu. Pokladna použije původní den prodeje. Správce instance nastaví přístup v soukromém `cfg.local.php` pod `pos.terminals`. Klíčem je ID firmy a pod ním ID příslušného pokladního zařízení EET. U zařízení se uloží hodnoty `login` a `secret` vydané poskytovatelem.
+
+U platby **Hotovost** můžete zvolit **Rozdělit**, vyplnit karetní část a po jejím přijetí na externím terminálu přijmout zbývající hotovost. Účtenka ukáže obě části a do účetní pokladny vstoupí hotovostní část. Pokud potřebujete vrátit dělenou platbu, vyřešte vratku v účetnictví podle obou původních úhrad.
+
+### Prodej zboží podle hmotnosti
+
+V **Nastavení pokladny → Vážené čárové kódy** přiřaďte dvoumístnou předponu a čtyřmístné PLU z váhy ke kódu skladové karty. Karta musí být aktivní, skladovaná v **kg** nebo **g** a bez sledování šarží nebo sériových čísel. Nastavení je společné pro prodejní zařízení dané firmy. U nových interních etiket používejte předponu **28**. Předponu **29** lze nastavit pro existující národní etikety. [GS1 Czech Republic k interním a národním etiketám](https://www.gs1cz.org/media/info-859/clanek/budoucnost-znaceni-zbozi-s-promennou-hmotnosti/)
+
+Pokladna čte třináctimístnou etiketu v pořadí **předpona, PLU, vnitřní kontrolní číslice, pět číslic hmotnosti v gramech, kontrolní číslice EAN-13**. Pokud má vaše váha vnitřní číslici vypnutou a tiskne na její pozici nulu, vypněte **Ověřovat číslici hmotnosti** u daného přiřazení. Pokladna i potom ověřuje kontrolní číslici EAN-13 a kladnou hmotnost. [Formát etiket GS1 Czech Republic](https://www.gs1cz.org/wp-content/uploads/2024/02/publikace_Identifikace_cerstvych_potravin.pdf#page=3) · [Výpočet kontrolní číslice hmotnosti](https://www.gs1sk.org/algoritmusPH)
+
+Běžná přesná shoda se zadaným kódem má přednost. Po načtení vážené etikety použije pokladna platnou cenu skladové karty a přidá načtené množství v její jednotce. Dvě etikety o hmotnosti 375 g a 125 g přidají na stejnou kilogramovou kartu 0,500 kg. Cenové etikety s předem zakódovanou částkou toto přiřazení nepoužívají.
+
+### Prodej z vlastního skladu pobočky
+
+V **Nastavení EET → Pokladní zařízení** otevřete zařízení pobočky a vyberte **Prodejní sklad**. Do nabídky patří aktivní sklady aktuální firmy povolené pro prodej. Pokud sklad přiřazený není, použije se dosavadní výchozí sklad firmy. Zvolený sklad vidíte také pod ozubeným kolem v prodejní pokladně.
+
+MyÚčto ověří zásobu a vystaví výdejku z tohoto skladu. Firma používá svůj stávající postup ocenění včetně FIFO, pokud ho má zapnuté. Vratka se vrací do skladu původního výdeje i po přenastavení zařízení. Když uložený sklad přestane být dostupný po přijetí platby, pokladna ponechá platbu k dořešení s původním skladem.
+
+Pro offline prodej skladového zboží pokladna potřebuje aktuální ověření skladu zařízení vydané při připojení. Při chybějícím ověření připojte pokladnu před inkasem.
+
+### Prodej se slevou podle cenové hladiny
+
+Cenu pro prodej v pokladně můžete upravit existující firemní cenovou hladinou. Správce přidělí vedoucímu nebo pověřené obsluze oprávnění **Používat cenové hladiny v prodejní pokladně**. Hladinu vytvořte u nastavení cen ve skladu. Může obsahovat například zaměstnaneckou slevu nebo pevnou cenu vybraných výrobků.
+
+1. Přidejte skladové položky do účtu a otevřete **Cenová hladina**. Vyberte hladinu a zvolte **Přepočítat košík**. Pokladna ukáže cenu řádku, původní ceníkovou cenu a nový součet.
+2. Vyberte hotovost nebo externí terminál a stiskněte **Schválit cenu**. Prodej smí obsluha inkasovat, až když pokladna ukáže schválenou částku a pokyny k platbě. Při změně košíku před schválením vypočtěte nové ceny.
+3. Po inkasu zvolte **Potvrdit přijatou platbu**. Pokud vyprší platnost už schválené ceny a zákazník už zaplatil, použijte **Dokončit už přijatou platbu** a uveďte původní čas platby. Při přerušení spojení po potvrzení použijte **Zkusit znovu** u stejného prodeje.
+4. Vratka se počítá podle skutečně účtované ceny původního řádku. Změna cenové hladiny po prodeji cenu vratky nemění.
+
+V nastavení cenové hladiny můžete v části **Akce v pokladně** doplnit název akce a dny platnosti. První i poslední den platí celý podle pražského času. Prázdné datum danou hranici neomezuje. Obsluha v pokladně vybírá z právě dostupných hladin. Akce nikdy sama nemění cenu rozepsaného prodeje. Cenová nabídka ani schválení nové platby nepřesáhnou konec akce. Platbu přijatou ještě během schválené platnosti můžete dokončit později. Nastavení nemění nabídku cenových hladin v e-shopu ani na fakturách.
+
+Cenová hladina je určená pro online prodej skladových karet bez sériových čísel a šarží. Kartovou platbu obsluha potvrzuje ručně po schválení na externím terminálu. Další způsoby platby a offline košík jsou pro tento prodej nedostupné.
+
+### Obsluha stolu a kuchyň
+
+Pod ikonou **Stoly** v prodejní pokladně otevřete přehled zón. Obsluha s oprávněním **Přidávat stoly prodejní pokladny** přidává stoly do zón podle provozovny, například Salonek nebo Terasa.
+
+1. Načtěte nebo namarkujte položky do běžného košíku. Otevřete stůl a zvolte **Přenést z košíku na stůl**. Tento účet vidí ostatní obsluha v téže firmě. Pokud druhá osoba účet mezitím změnila, pokladna načte novou verzi a položky zůstanou v košíku k potvrzení přenosu.
+2. Vyberte konzumaci **Zde** nebo **S sebou**. Před odesláním můžete u položky doplnit poznámku pro kuchyni. **Odeslat do kuchyně** předá nové položky a přidané množství již odeslaných položek.
+3. Kuchyně používá záložku **Kuchyně** nebo adresu `/pos?gastro=kitchen`. Obsluha kuchyně s oprávněním **Kuchyňské objednávky** vidí čekající objednávky a tlačítkem **Připraveno k výdeji** je uzavírá. Pomocí **Vytisknout bon** otevřete systémový tisk se stávajícím číslem bonu. Opakování tisku nemění stav objednávky.
+   Při úpravě položky můžete kromě volné poznámky zvolit **Chod** a zaškrtnout rychlé pokyny pro kuchyň. Má-li účet více neodeslaných chodů, u **Odeslat do kuchyně** vyberte konkrétní chod, nebo ponechte **Všechny chody**. Zbývající položky lze odeslat později. Chod, pokyny i volná poznámka se zobrazí v kuchyni a při tisku bonu. U už odeslaných položek jsou tyto údaje uzamčené.
+4. V **Přesuny účtu** lze přesunout celý účet na volný stůl, připojit dosud neodeslané položky k jinému účtu nebo část neodeslaných položek přesunout na jiný volný stůl. **Připravit k placení** účet uzamkne proti dalším úpravám. Samotné uzamčení platbu nepřijímá ani nevystavuje doklad.
+5. Zvolte **Zaplatit účet**. Pokladna rezervuje účet této obsluze a zobrazí původní položky a běžný platební postup pro hotovost nebo externí terminál. Po úspěšném vystavení účtenky se stůl uvolní. Pokud zaplacený doklad čeká na dořešení, pokračujte přes **Dokončit doklad**. Při výpadku ověřte stav stejné platby na tomto zařízení a úhradu neopakujte.
+6. Pokud hosté chtějí samostatné účtenky, použijte **Vybrat položky k úhradě**, označte celé řádky pro jednu účtenku a stiskněte **Zaplatit vybrané**. Po vystavení účtenky otevřete **Zobrazit zůstatek stolu** a zaplaťte zbývající položky nebo z nich vyberte další část. Kuchyň dostane každý bon pouze při odeslání z účtu. Volbou **Zpět ke stolu bez platby** před potvrzením úhrady uvolníte výběr a celý zůstatek bude opět dostupný.
+
+### Přehled tržeb a zákaznický displej
+
+V **Nastavení pokladny → Tržby a vratky** lze porovnat zaplacené účtenky a vyplacené vratky za období podle zařízení a provozovny. Vratky přehled přiřadí k původní prodejní pokladně a datu vyplacení. S právem číst sklad lze výsledky omezit na doklady s výdejem nebo příjmem ve vybraném skladu. Filtr se řídí skutečným skladovým pohybem, takže přenastavení pokladny historii nezmění. Pokud jsou k dispozici úplné podklady FIFO, lze zobrazit marži pokrytých skladových položek.
+
+Pro druhý monitor vyberte v **Nastavení pokladny** volbu **Otevřít zákaznický displej**. Přesuňte otevřené okno na monitor a v něm zapněte **Celá obrazovka**. Zákazník vidí položky a celkovou částku aktuálního účtu a po zaplacení potvrzení. Volně zadané položky se na displeji zobrazí bez vlastního popisu. Okno se odpojí po uzamčení pokladny, změně firmy nebo výměně obsluhy. V nastavení ho můžete odpojit i ručně.
+
+V pohledu **Kuchyně** použijte **Otevřít výdejní obrazovku**. Okno přesuňte na zákaznický monitor a případně zapněte **Celá obrazovka**. V kuchyni uvidíte číslo bonu, které můžete říct zákazníkovi. Na monitoru se zobrazují čísla čekajících bonů a po stisku **Připraveno k výdeji** se číslo přesune do části **K vyzvednutí** až na 15 minut. Obrazovka ukazuje nejvýše 100 čekajících a 100 připravených bonů a zůstane otevřená při návratu k prodeji. Odpojíte ji v kuchyni, při uzamčení pokladny nebo změně obsluhy či firmy.
+
+Pro prodej podle receptury použijte skladovaný výrobek s vlastním kódem pro každou prodejní variantu. Suroviny se vydají při [kompletaci výrobku](37_Sklad.md#371227-kompletace-vyrobku). Pokladna pak vydává hotový výrobek. Částečná vratka vrátí odpovídající množství výrobku, tedy například jednu vrácenou porci.
+
+V gastro přehledu otevřete **Rezervace**, vyberte den a použijte **Nová rezervace**. Vyplňte jméno pro rezervaci, stůl, počet hostů a čas. Telefon je volitelný. Při překryvu se stejným stolem pokladna termín odmítne. V den návštěvy použijte **Hosté dorazili**, poté rezervaci ukončete nebo zrušte. Kliknutím na stůl zobrazíte jeho stav a případný otevřený účet.
+
+U stolu lze zaplatit i kombinací hotovosti a karty na externím terminálu. V hotovostní platbě zvolte **Rozdělit** a zadejte karetní částku. Pokladna spočítá hotovost k doplacení.
+
+### Objednávka hosta přes QR
+
+1. Otevřete stůl v **Pokladna → Stoly** a zvolte **Objednávky přes QR → Vytvořit QR**. Vyberte, které položky ze skladu nebo ceníku se mají hostům nabízet.
+2. Ukažte hostům QR kód nebo jim předejte odkaz. Odkaz platí pro tento stůl dvě hodiny. Nový QR kód předchozí odkaz zneplatní.
+3. Host vybere položky, zkontroluje cenu a odešle objednávku. Obsluze se u stolu zobrazí počet čekajících objednávek. Po kontrole zvolte **Přijmout na účet** a podle potřeby samostatně **Odeslat do kuchyně**. Host platí běžným způsobem u obsluhy.
 
 ### Historie prodejních účtenek a vratky
 
 V dotykové pokladně otevřete **Účtenky**. Účtenku vyhledejte podle čísla nebo použijte filtr aktuálního pokladního zařízení. Historie se načítá z firmy, takže ji může obsluha s oprávněním otevřít i na jiném zařízení.
+
+V **Nastavení pokladny → Šířka termopapíru** zvolte 58 nebo 80 mm podle tiskárny. Výchozí šířka je 80 mm a volba se pamatuje v tomto prohlížeči. Po úhradě nebo z historie otevřete **Tisk 58 mm** či **Tisk 80 mm** a v prohlížeči zvolte tisk ve skutečné velikosti na odpovídající papír. Vedle zůstává standardní **PDF A4**. Stejně vytisknete i dokončenou vratku. Opakovaný tisk použije stejný doklad a zobrazí aktuálně dostupné potvrzení EET.
 
 1. Otevřete uhrazenou účtenku. Zadejte množství jednotlivých položek nebo klikněte na **Vybrat vše dostupné**. U každého řádku vidíte množství, které je ještě možné vrátit.
 2. Vyberte původní způsob úhrady (hotově nebo kartou na terminálu), případně zadokumentujte samostatný převod na účet zákazníka. U platby QR se vratka dokládá převodem. Hotovost vyžaduje aktivní korunovou pokladnu a nastavení firmy **Povolit vyúčtování s částkou k vyplacení**.
@@ -35,6 +116,8 @@ V dotykové pokladně otevřete **Účtenky**. Účtenku vyhledejte podle čísl
 5. Pokud se po vyplacení přeruší spojení, použijte **Ověřit stav** u téže vratky a peníze znovu neposílejte. Rozpracovaný nebo vystavený dobropis uvidíte v části **Vratky k účtence**.
 
 Vratku po změně dokladu v účetnictví, na účtence s jiným dobropisem nebo částečnou vratku položek s účetními dimenzemi či sériovým číslem dokončete v účetnictví. Pokud zbylá částka po dřívějších vratkách není v celých korunách, lze ji vrátit převodem.
+
+U úplné vratky zaplacené jedinou původní platbou přes terminál Comgate můžete zvolit **Stornovat původní platbu** před uzávěrkou terminálu. Doklad pokladna dokončí po ověření storna původní transakce. Po výpadku otevřete stejnou vratku a stiskněte **Ověřit storno**. Při nejasném výsledku peníze zákazníkovi znovu nevyplácejte. Po odmítnutí storna s ověřenou původní úhradou můžete vratku provést běžným ručním postupem.
 
 ### Spropitné zaplacené přímo obsluze
 

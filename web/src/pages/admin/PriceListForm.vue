@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { formInput } from '@/components/ui/formStyles'
 import { priceListApi, type PriceListItem, type PriceListPayload, type ResolvedPriceListItem } from '@/api/priceList'
 import { codebooksApi, type Currency, type Unit, type VatRate } from '@/api/codebooks'
 import { clientsApi, type Client } from '@/api/clients'
@@ -71,6 +72,7 @@ function blankForm(): PriceListPayload {
     code: '',
     name: '',
     description: '',
+    pos_category: '',
     unit: '',
     vat_rate_id: 0,
     prices_include_vat: false,
@@ -116,6 +118,7 @@ function fillForm(detail: PriceListItem) {
     code: detail.code,
     name: detail.name,
     description: detail.description,
+    pos_category: detail.pos_category ?? '',
     unit: detail.unit,
     vat_rate_id: detail.vat_rate_id,
     prices_include_vat: detail.prices_include_vat,
@@ -311,6 +314,10 @@ onMounted(async () => {
             <select v-model.number="form.vat_rate_id" required class="mt-1 w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
               <option v-for="rate in vatRates" :key="rate.id" :value="rate.id">{{ rate.rate_percent }} % — {{ locale === 'en' ? rate.label_en : rate.label_cs }}</option>
             </select>
+          </label>
+          <label class="block text-sm font-medium text-neutral-700">
+            {{ t('price_list.pos_category') }}
+            <input v-model="form.pos_category" type="text" maxlength="80" :class="[formInput, 'mt-1 h-10']" />
           </label>
         </div>
 

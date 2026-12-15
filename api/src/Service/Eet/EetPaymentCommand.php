@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Accounting\InvoiceSettlementService;
 use MyInvoice\Service\Accounting\SettlementException;
 use MyInvoice\Service\Accounting\VoucherLiabilityAccount;
+use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
@@ -659,11 +660,15 @@ final class EetPaymentCommand
                         );
                     }
                     $invoice = null;
+                    $bankProof = null;
                     if ($intent['invoice_id'] !== null) {
                         // Pod zámkem faktury znovu ověřit dluh: mezitím mohl být potvrzen jiný
                         // záměr nebo přijata hotovost a dvě tržby na jedny peníze nesmí vzniknout.
                         $invoice = $this->invoice($supplierId, (int) $intent['invoice_id'], true);
-                        $this->assertInvoiceAccepts($supplierId, $invoice, (string) $intent['amount'], (string) $intent['currency']);
+                        $bankProof = $this->matchingPosBankTransfer($supplierId, $invoice, $intent, $orderedAt->format('Y-m-d'));
+                        if ($bankProof === null) {
+                            $this->assertInvoiceAccepts($supplierId, $invoice, (string) $intent['amount'], (string) $intent['currency']);
+                        }
                     }
                     // Kredit z úhrad před potvrzením (zaplaceno + jiné potvrzené QR příkazy).
                     $credit = $this->creditAmounts($supplierId, [
@@ -679,19 +684,23 @@ final class EetPaymentCommand
 
                     $pdo->prepare(
                         "UPDATE payment_events
-                            SET kind = 'payment', payment_order_status = 'operator_confirmed', ordered_at = ?,
-                                bank_verification_status = 'pending', accounting_settlement_status = 'pending',
+                            SET kind = 'payment', payment_order_status = ?, ordered_at = ?,
+                                bank_verification_status = ?, accounting_settlement_status = ?,
                                 eet_decision = ?, eet_reason_code = ?, policy_version = ?,
                                 confirm_idempotency_key = ?, confirm_request_hash = ?, note = COALESCE(?, note)
                           WHERE id = ? AND supplier_id = ?"
                     )->execute([
-                        EetValues::dbTime($orderedAt), $decision->decision, $decision->reasonCode, EetRecordingPolicy::VERSION,
+                        $bankProof === null ? 'operator_confirmed' : 'settled', EetValues::dbTime($orderedAt),
+                        $bankProof === null ? 'pending' : 'verified', $bankProof === null ? 'pending' : 'settled',
+                        $decision->decision, $decision->reasonCode, EetRecordingPolicy::VERSION,
                         $key, $hash, $normalized['note'], (int) $intent['id'], $supplierId,
                     ]);
                     if ($intent['invoice_id'] !== null) {
                         // Zamýšlená alokace bez účetní úhrady; úhradu doplní bankovní párování.
                         $this->events->allocate($supplierId, (int) $intent['id'], (string) $intent['amount'], [
                             'invoice_id' => (int) $intent['invoice_id'],
+                            'invoice_payment_id' => $bankProof === null ? null : (int) $bankProof['invoice_payment_id'],
+                            'bank_transaction_id' => $bankProof === null ? null : (int) $bankProof['bank_transaction_id'],
                         ]);
                     }
 
@@ -1169,6 +1178,9 @@ final class EetPaymentCommand
         $out = $this->result($supplierId, $event, $replayed);
         if ((string) $event['payment_order_status'] === 'initiated' && $event['invoice_id'] !== null) {
             $invoice = $this->invoice($supplierId, (int) $event['invoice_id'], false);
+            $out['bank_credit_found'] = $this->matchingPosBankTransfer(
+                $supplierId, $invoice, $event, $this->now()->format('Y-m-d'),
+            ) !== null;
             $payload = $this->qrPayload($invoice, (string) $event['amount']);
             $bank = $this->bankSnapshot($invoice);
             $out['qr'] = $payload === null ? null : [
@@ -1178,6 +1190,45 @@ final class EetPaymentCommand
             ] + self::manualTransferDetails($bank, (string) ($invoice['varsymbol'] ?? ''), (string) $event['amount']);
         }
         return $out;
+    }
+
+    /** @return ?array{invoice_payment_id:int, bank_transaction_id:int} */
+    private function matchingPosBankTransfer(int $supplierId, array $invoice, array $event, string $date): ?array
+    {
+        if (($invoice['status'] ?? '') !== 'paid' || ($event['currency'] ?? '') !== 'CZK'
+            || EetValues::amount((string) $invoice['paid_total']) !== EetValues::amount((string) $event['amount'])
+            || EetValues::amount((string) $invoice['amount_to_pay']) !== EetValues::amount((string) $event['amount'])) {
+            return null;
+        }
+        $bank = $this->bankSnapshot($invoice);
+        $expected = self::manualTransferDetails($bank, (string) $invoice['varsymbol'], (string) $event['amount']);
+        if ($expected['account_number'] === null || $expected['bank_code'] === null || $expected['variable_symbol'] === null) {
+            return null;
+        }
+        $pdo = $this->db->pdo();
+        $proof = $pdo->prepare(
+            "SELECT p.id AS invoice_payment_id, b.id AS bank_transaction_id,
+                    s.account_number, s.bank_code, b.variable_symbol
+               FROM quick_receipts q
+               JOIN invoice_payments p ON p.invoice_id = q.invoice_id AND p.supplier_id = q.supplier_id
+               JOIN bank_transactions b ON b.id = p.bank_transaction_id
+               JOIN bank_statements s ON s.id = b.statement_id AND s.supplier_id = q.supplier_id
+              WHERE q.supplier_id = ? AND q.invoice_id = ? AND q.payment_event_id = ?
+                AND p.source = 'bank' AND p.currency = 'CZK' AND p.amount = ?
+                AND b.posted_at = ? AND b.amount = p.amount AND COALESCE(b.currency, s.currency) = 'CZK'
+                AND NOT EXISTS (SELECT 1 FROM payment_event_allocations a
+                                 WHERE a.supplier_id = q.supplier_id AND a.invoice_payment_id = p.id)
+              LIMIT 2" . ($pdo->inTransaction() ? ' FOR UPDATE' : '')
+        );
+        $proof->execute([$supplierId, (int) $invoice['id'], (int) $event['id'], $event['amount'], $date]);
+        $rows = $proof->fetchAll(PDO::FETCH_ASSOC);
+        $match = $rows[0] ?? null;
+        if (count($rows) !== 1 || $match['bank_code'] !== $expected['bank_code']
+            || VariableSymbolNormalizer::forPayment((string) $match['variable_symbol']) !== $expected['variable_symbol']
+            || !AccountNumberNormalizer::equalsCzech((string) $match['account_number'], $expected['account_number'])) {
+            return null;
+        }
+        return ['invoice_payment_id' => (int) $match['invoice_payment_id'], 'bank_transaction_id' => (int) $match['bank_transaction_id']];
     }
 
     /**

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="{{ locale }}">
+<head>
+<meta charset="utf-8">
+<style>
+body { font-size: 8.5pt; color: #000; line-height: 1.24; }
+p { margin: 0 0 1.2mm; word-wrap: break-word; }
+h1 { margin: 0 0 2mm; font-size: 11pt; word-wrap: break-word; }
+h2 { margin: 0 0 1.3mm; font-size: 9pt; word-wrap: break-word; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; vertical-align: top; padding: 0.6mm 0; }
+th { font-size: 7.5pt; }
+.amount { text-align: right; white-space: nowrap; padding-left: 1mm; }
+.heading { text-align: center; }
+.number { font-size: 12pt; font-weight: bold; word-wrap: break-word; }
+.block { border-top: 0.2mm solid #000; margin-top: 2mm; padding-top: 2mm; }
+.item { margin-bottom: 1.6mm; page-break-inside: avoid; word-wrap: break-word; }
+.name { margin-bottom: 0.3mm; }
+.amount-row { font-size: 8pt; }
+.total { font-size: 10pt; font-weight: bold; }
+.small { font-size: 7.5pt; }
+.code { font-family: geistmono; font-size: 8pt; }
+</style>
+</head>
+<body>
+{% set is_return = invoice.invoice_type == 'credit_note' %}
+{% set channel_names = {
+  cash: t('Hotově', 'Cash'),
+  card_terminal: t('Kartou', 'Card'),
+  qr_in_person: t('QR platba', 'QR payment'),
+  stored_value: t('Poukaz / kredit', 'Voucher / credit'),
+  bank_transfer: t('Bankovním převodem', 'Bank transfer')
+} %}
+<div class="heading">
+  <h1>{{ supplier.company_name ?: supplier.display_name }}</h1>
+  <p>{{ supplier.street }}<br>{{ supplier.zip }} {{ supplier.city }}{% if supplier.country_name and supplier.country_iso2 != 'CZ' %}<br>{{ supplier.country_name }}{% endif %}</p>
+  {% if supplier.ic %}<p>{{ t('IČO', 'Company ID') }} {{ supplier.ic }}</p>{% endif %}
+  {% if supplier.dic %}<p>{{ t('DIČ', 'VAT ID') }} {{ supplier.dic }}</p>{% endif %}
+</div>
+<div class="block">
+  <h2>{{ is_return ? t('Vratka', 'Refund') : t('Účtenka', 'Receipt') }}</h2>
+  <p class="number">{{ invoice.varsymbol }}</p>
+  <p>{{ doc_type_label }}</p>
+  {% if parent_varsymbol %}<p>{{ t('Původní doklad', 'Original document') }} {{ parent_varsymbol }}</p>{% endif %}
+  {% if invoice.issue_date %}<p>{{ t('Vystaveno', 'Issued') }} {{ invoice.issue_date|date(date_format) }}</p>{% endif %}
+  {% if supplier.is_vat_payer and invoice.tax_date and invoice.tax_date != invoice.issue_date %}
+    <p>{{ t('DUZP', 'Tax date') }} {{ invoice.tax_date|date(date_format) }}</p>
+  {% endif %}
+  {% if not hide_customer and not client.is_walk_in and (client.company_name or client.first_name or client.last_name) %}
+    <p>{{ t('Odběratel', 'Customer') }}<br>{{ client.company_name ?: (client.first_name ~ ' ' ~ client.last_name)|trim }}
+      {% if client.street %}<br>{{ client.street }}{% endif %}
+      {% if client.city or client.zip %}<br>{{ client.zip }} {{ client.city }}{% endif %}
+      {% if client.country_name and client.country_iso2 != 'CZ' %}<br>{{ client.country_name }}{% endif %}
+      {% if client.ic %}<br>{{ t('IČO', 'Company ID') }} {{ client.ic }}{% endif %}
+      {% if client.dic %}<br>{{ t('DIČ', 'VAT ID') }} {{ client.dic }}{% endif %}
+    </p>
+  {% endif %}
+</div>
+
+<div class="block">
+  {% if invoice.note_above_items %}<p>{{ invoice.note_above_items|nl2br }}</p>{% endif %}
+  {% for item in invoice.items %}
+    <div class="item">
+      <p class="name">{{ item.description|nl2br }}</p>
+      {% for tracking_line in item.tracking_lines|default([]) %}
+        <p class="small">{{ tracking_line }}</p>
+      {% endfor %}
+      {% if item.base_qty is defined and item.base_qty is not null %}
+        <p class="small">{{ t('Celkem', 'Total') }} {{ item.base_qty|number_format(3, decimal_sep, thousand_sep) }} {{ item.pdf_base_unit_label|default(item.base_unit) }}</p>
+      {% endif %}
+      {% if item.item_kind != 'text' %}
+        <table class="amount-row"><tr>
+          <td>
+            {% if item.item_kind != 'discount' %}
+              {{ item.duration_display|default(item.quantity|number_format(item.quantity_decimals ?? 3, decimal_sep, thousand_sep)) }}
+              {{ item.pdf_unit_label|default(item.unit) }}
+            {% endif %}
+            {% if supplier.is_vat_payer %} {{ t('DPH', 'VAT') }} {{ item.vat_rate_snapshot|number_format(item.vat_rate_snapshot == item.vat_rate_snapshot|round(0) ? 0 : 2, decimal_sep, thousand_sep) }} %{% endif %}
+          </td>
+          <td class="amount">{{ item.total_with_vat|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+        </tr></table>
+      {% endif %}
+    </div>
+  {% endfor %}
+  {% if invoice.note_below_items %}<p>{{ invoice.note_below_items|nl2br }}</p>{% endif %}
+</div>
+
+{% if supplier.is_vat_payer and invoice.vat_breakdown %}
+<div class="block">
+  <h2>{{ t('Rekapitulace DPH', 'VAT summary') }}</h2>
+  <table>
+    <tr>
+      <th>{{ t('Sazba', 'Rate') }}</th>
+      <th class="amount">{{ t('Základ', 'Base') }}</th>
+      <th class="amount">{{ t('DPH', 'VAT') }}</th>
+    </tr>
+    {% for row in invoice.vat_breakdown %}
+      <tr>
+        <td>{{ row.rate|number_format(row.rate == row.rate|round(0) ? 0 : 2, decimal_sep, thousand_sep) }} %</td>
+        <td class="amount">{{ row.base|number_format(2, decimal_sep, thousand_sep) }}</td>
+        <td class="amount">{{ row.vat|number_format(2, decimal_sep, thousand_sep) }}</td>
+      </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<div class="block">
+  <table>
+    {% if invoice.totals.rounding %}
+    <tr>
+      <td>{{ t('Zaokrouhlení', 'Rounding') }}</td>
+      <td class="amount">{{ invoice.totals.rounding|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+    </tr>
+    {% endif %}
+    <tr class="total">
+      <td>{{ is_return ? t('Vráceno', 'Refunded') : t('Uhrazeno', 'Paid') }}</td>
+      <td class="amount">{{ invoice.totals.amount_to_pay|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+    </tr>
+    {% for part in pos_payment.parts %}
+    <tr>
+      <td>{{ channel_names[part.channel] }}</td>
+      <td class="amount">{{ part.amount|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if not pos_payment.parts and channel_names[pos_payment.channel] is defined %}
+    <p>{{ channel_names[pos_payment.channel] }}</p>
+  {% endif %}
+</div>
+
+{% for r in eet_records %}
+<div class="block">
+  <h2>{{ r.kind == 'correction' ? t('Oprava tržby (EET)', 'Sale correction (EET)') : t('Evidence tržby (EET)', 'Sales record (EET)') }}</h2>
+  {% if r.playground %}<p><strong>{{ t('Testovací evidence (Playground)', 'Test record (Playground)') }}</strong></p>{% endif %}
+  <p>{{ t('EIČ poplatníka', 'Taxpayer EIČ') }} {{ r.eic }}</p>
+  <p>{{ t('Provozovna', 'Business premises') }} {{ r.premises }}</p>
+  <p>{{ t('Pokladní zařízení', 'Cash register') }} {{ r.cash_register }}</p>
+  <p>{{ t('Pořadové číslo', 'Sequence number') }} {{ r.sequence_number }}</p>
+  <p>{{ r.sale_at|date(date_format ~ ' H:i:s', false) }}</p>
+  <p>{{ t('Částka tržby', 'Sale amount') }} {{ r.total_amount|number_format(2, decimal_sep, thousand_sep) }} CZK</p>
+  {% if r.pok %}
+    <p>POK<br><span class="code">{{ r.pok|split('', 25)|join("\n")|nl2br }}</span></p>
+  {% endif %}
+  {% if not r.confirmed %}
+    <p class="small">{{ t('Potvrzení finanční správou zatím není k dispozici.', 'Tax authority confirmation is not available yet.') }}</p>
+  {% endif %}
+</div>
+{% endfor %}
+{% if supplier.commercial_register %}<p class="small block">{{ supplier.commercial_register }}</p>{% endif %}
+</body>
+</html>

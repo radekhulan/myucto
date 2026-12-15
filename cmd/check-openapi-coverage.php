@@ -213,6 +213,13 @@ $isCodebookMutation = static fn (array $route): bool
     => $route['method'] !== 'GET' && (str_starts_with($route['path'], '/api/codebooks/')
         || in_array($route['action'], $priceListMutations, true));
 $sessionActions = [
+    'MyInvoice\\Action\\Mobile\\PosPriceQuotesAction::levels',
+    'MyInvoice\\Action\\Mobile\\PosPriceQuotesAction::quote',
+    'MyInvoice\\Action\\Mobile\\PosPriceQuotesAction::authorize',
+    'MyInvoice\\Action\\Mobile\\PosPriceQuotesAction::complete',
+    'MyInvoice\\Action\\Mobile\\PosWeightedBarcodesAction::list',
+    'MyInvoice\\Action\\Mobile\\PosWeightedBarcodesAction::add',
+    'MyInvoice\\Action\\Mobile\\PosWeightedBarcodesAction::remove',
     'MyInvoice\\Action\\Stock\\ProductAssemblyAction::list',
     'MyInvoice\\Action\\Stock\\ProductAssemblyAction::get',
     'MyInvoice\\Action\\Stock\\ProductAssemblyAction::create',

@@ -520,6 +520,10 @@ upozorní: sazbu nebo přenesení zkontrolujte v editoru.
 Zaúčtovaný doklad nejde upravit. V editoru klikněte na **Stornovat**, vyplňte
 **Důvod storna** a potvrďte. Vznikne protidoklad se stejnými hodnotami.
 
+### Etikety skladové karty
+
+Na aktivní kartě otevřete nabídku **… → Tisk etiket**. Zvolte arch A4 nebo roli 58 × 42 mm, počet etiket a otevřete PDF. Nastavte v tiskovém dialogu měřítko 100 %. Použije se platný EAN, jinak kód skladové karty. Delší kódy skladových karet jsou na etiketě jako QR a vyžadují čtečku 2D kódů.
+
 ## 37.6 Krok za krokem: inventura
 
 1. Otevřete `Sklad → Inventury` a klikněte na **Nová inventura**.

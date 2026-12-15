@@ -66,10 +66,13 @@ final class RoutePermissionCoverageTest extends TestCase
 
     private static function examplePath(string $pattern): string
     {
-        return preg_replace_callback('/\{[^}:]+(?::([^}]+))?\}/', static function (array $match): string {
+        return preg_replace_callback('/\{[^}:]+(?::((?:[^{}]|\{[^{}]*\})+))?\}/', static function (array $match): string {
             $constraint = $match[1] ?? '';
             if ($constraint === '.*') return 'x';
-            if (str_contains($constraint, '0-9') || str_contains($constraint, '\\d')) return '1';
+            if (str_contains($constraint, '0-9') || str_contains($constraint, '\\d')) {
+                $hasLength = preg_match('/\{(\d+)(?:,\d*)?\}$/D', $constraint, $length);
+                return str_repeat('1', $hasLength === 1 ? (int) $length[1] : 1);
+            }
             if (str_contains($constraint, '|')) return explode('|', trim($constraint, '()'))[0];
             return 'x';
         }, $pattern) ?? $pattern;

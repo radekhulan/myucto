@@ -645,6 +645,8 @@ final class Routes
 
         // Ceníkové položky (interní session API; správa admin, čtení accountant)
         $app->get   ('/api/price-list-items', [PriceListItemAction::class, 'list']);
+        $app->get   ('/api/price-list-items/pos-picker', [PriceListItemAction::class, 'posPicker']);
+        $app->get   ('/api/price-list-items/pos-categories', [PriceListItemAction::class, 'posCategories']);
         $app->post  ('/api/price-list-items', [PriceListItemAction::class, 'create']);
         $app->get   ('/api/price-list-items/{id:[0-9]+}', [PriceListItemAction::class, 'get']);
         $app->put   ('/api/price-list-items/{id:[0-9]+}', [PriceListItemAction::class, 'update']);
@@ -1035,11 +1037,55 @@ final class Routes
         // Rychlá účtenka z mobilní aplikace: doklad + úhrada + pokladna + EET v jedné transakci
         $app->post   ('/api/mobile/receipts',                             \MyInvoice\Action\Mobile\QuickReceiptAction::class);
         $app->post   ('/api/mobile/receipts/{id:[0-9]+}/cancel',            \MyInvoice\Action\Mobile\CancelQuickReceiptAction::class);
+        $app->get('/api/stock/pos-pricing/levels', [\MyInvoice\Action\Mobile\PosPriceQuotesAction::class, 'levels']);
+        $app->post('/api/stock/pos-pricing/quotes', [\MyInvoice\Action\Mobile\PosPriceQuotesAction::class, 'quote']);
+        $app->post('/api/stock/pos-pricing/quotes/{quote:[a-f0-9]{32}}/authorize', [\MyInvoice\Action\Mobile\PosPriceQuotesAction::class, 'authorize']);
+        $app->post('/api/pos/pricing/quotes/{quote:[a-f0-9]{32}}/complete', [\MyInvoice\Action\Mobile\PosPriceQuotesAction::class, 'complete']);
+        $app->get('/api/stock/pos-weighted-barcodes', [\MyInvoice\Action\Mobile\PosWeightedBarcodesAction::class, 'list']);
+        $app->post('/api/stock/pos-weighted-barcodes', [\MyInvoice\Action\Mobile\PosWeightedBarcodesAction::class, 'add']);
+        $app->delete('/api/stock/pos-weighted-barcodes/{prefix:28|29}/{plu:[0-9]{4}}', [\MyInvoice\Action\Mobile\PosWeightedBarcodesAction::class, 'remove']);
         $posReceipts = \MyInvoice\Action\Mobile\PosReceiptReturnAction::class;
+        $app->get('/api/pos/sales-report', \MyInvoice\Action\Mobile\PosSalesReportAction::class);
         $app->get('/api/pos/receipts', [$posReceipts, 'list']);
         $app->get('/api/pos/receipts/{id:[0-9]+}/returns', [$posReceipts, 'detail']);
         $app->post('/api/pos/receipts/{id:[0-9]+}/returns', [$posReceipts, 'prepare']);
         $app->post('/api/pos/receipts/{id:[0-9]+}/returns/{credit:[0-9]+}/complete', [$posReceipts, 'complete']);
+        $posShifts = \MyInvoice\Action\Mobile\PosShiftAction::class;
+        $app->get('/api/pos/shifts', [$posShifts, 'status']);
+        $app->get('/api/pos/shifts/{id:[0-9]+}', [$posShifts, 'detail']);
+        $app->post('/api/pos/shifts/open', [$posShifts, 'open']);
+        $app->post('/api/pos/shifts/{id:[0-9]+}/movements', [$posShifts, 'transfer']);
+        $app->post('/api/pos/shifts/{id:[0-9]+}/close', [$posShifts, 'close']);
+
+        $posGastro = \MyInvoice\Action\Mobile\PosGastroAction::class;
+        $app->get('/api/pos/gastro', [$posGastro, 'list']);
+        $app->post('/api/pos/gastro/tables', [$posGastro, 'createTable']);
+        $guestOrders = \MyInvoice\Action\Mobile\PosGuestOrderAction::class;
+        $app->get('/api/pos/gastro/guest-catalog', [$guestOrders, 'catalog']);
+        $app->get('/api/pos/gastro/tables/{id:[0-9]+}/guest-orders', [$guestOrders, 'status']);
+        $app->post('/api/pos/gastro/tables/{id:[0-9]+}/guest-orders', [$guestOrders, 'issue']);
+        $app->delete('/api/pos/gastro/tables/{id:[0-9]+}/guest-orders', [$guestOrders, 'revoke']);
+        $app->post('/api/pos/gastro/guest-orders/{id:[0-9]+}/{decision:accept|dismiss}', [$guestOrders, 'review']);
+        $app->get('/api/public/pos-order/menu', [$guestOrders, 'menu']);
+        $app->post('/api/public/pos-order/submit', [$guestOrders, 'submit']);
+        $app->post('/api/pos/gastro/tables/{id:[0-9]+}/order', [$posGastro, 'open']);
+        $app->get('/api/pos/gastro/orders/{id:[0-9]+}', [$posGastro, 'detail']);
+        $app->post('/api/pos/gastro/orders/{id:[0-9]+}/items', [$posGastro, 'append']);
+        $app->put('/api/pos/gastro/orders/{id:[0-9]+}', [$posGastro, 'edit']);
+        $app->post('/api/pos/gastro/orders/{id:[0-9]+}/{command:send|ready|reopen|cancel|move|merge|split}', [$posGastro, 'orderCommand']);
+        $app->get('/api/pos/gastro/reservations', [$posGastro, 'reservations']);
+        $app->post('/api/pos/gastro/reservations', [$posGastro, 'bookReservation']);
+        $app->post('/api/pos/gastro/reservations/{id:[0-9]+}/{command:arrive|complete|cancel}', [$posGastro, 'reservationCommand']);
+        $app->get('/api/pos/gastro/kitchen', [$posGastro, 'kitchen']);
+        $app->get('/api/pos/gastro/kitchen/pickup', [$posGastro, 'pickupBoard']);
+        $app->post('/api/pos/gastro/kitchen/{id:[0-9]+}/ready', [$posGastro, 'kitchenReady']);
+        $app->post('/api/pos/gastro/orders/{id:[0-9]+}/payment/{command:reserve|release|settle|recover}',
+            \MyInvoice\Action\Mobile\PosGastroSettlementAction::class);
+
+        $posTerminals = \MyInvoice\Action\Mobile\PosTerminalAction::class;
+        $app->get('/api/pos/terminal', [$posTerminals, 'available']);
+        $app->post('/api/pos/terminal/attempts', [$posTerminals, 'start']);
+        $app->post('/api/pos/terminal/attempts/{key:[a-f0-9-]+}/sync', [$posTerminals, 'sync']);
 
         // Public schvalovací endpointy (bez auth, jen token)
         $app->get    ('/api/public/approval/{token:[a-f0-9]{32,128}}',          PublicApprovalGetAction::class);
@@ -4878,6 +4924,8 @@ final class Routes
             $g->put   ('/locations/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockTrackingAction::class, 'saveLocation']);
 
             $g->get   ('/items/search',                 [\MyInvoice\Action\Stock\StockItemAction::class, 'search']);
+            $g->get   ('/items/pos-picker',             [\MyInvoice\Action\Stock\StockItemAction::class, 'posPicker']);
+            $g->get   ('/items/pos-categories',         [\MyInvoice\Action\Stock\StockItemAction::class, 'posCategories']);
             $g->get   ('/items/scan',                   [\MyInvoice\Action\Stock\StockItemAction::class, 'scan']);
             $g->get   ('/items/{id:[0-9]+}/locations',   [\MyInvoice\Action\Stock\StockTrackingAction::class, 'itemLocations']);
             // Nacenění řádků dokladu v jednotce řádku (balení) — issue #17.
@@ -4894,6 +4942,7 @@ final class Routes
             $g->get   ('/items',                        [\MyInvoice\Action\Stock\StockItemAction::class, 'list']);
             $g->post  ('/items',                        [\MyInvoice\Action\Stock\StockItemAction::class, 'create']);
             $g->get   ('/items/{id:[0-9]+}',            [\MyInvoice\Action\Stock\StockItemAction::class, 'get']);
+            $g->get   ('/items/{id:[0-9]+}/label-pdf',  \MyInvoice\Action\Stock\StockItemLabelAction::class);
             $g->get   ('/items/{id:[0-9]+}/tracking',   [\MyInvoice\Action\Stock\StockTrackingAction::class, 'item']);
             $g->post  ('/items/{id:[0-9]+}/serial-assignments', [\MyInvoice\Action\Stock\StockTrackingAction::class, 'assignSerials']);
             $g->get   ('/items/{id:[0-9]+}/tracking-choices', [\MyInvoice\Action\Stock\StockTrackingAction::class, 'choices']);

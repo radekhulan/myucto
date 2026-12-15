@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS pos_terminal_attempts (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    supplier_id INT UNSIGNED NOT NULL,
+    device_id BIGINT UNSIGNED NOT NULL,
+    operator_id BIGINT UNSIGNED NOT NULL,
+    attempt_key CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    request_hash BINARY(32) NOT NULL,
+    sale_input JSON NOT NULL,
+    amount_cents INT UNSIGNED NOT NULL,
+    status ENUM('starting','unknown','pending','paid','cancelled','completed') NOT NULL,
+    provider_transaction_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    verified_at DATETIME DEFAULT NULL,
+    captured_at DATETIME DEFAULT NULL,
+    receipt_id BIGINT UNSIGNED DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    active_device_id BIGINT UNSIGNED AS (IF(status IN ('starting','unknown','pending','paid'), device_id, NULL)) PERSISTENT,
+    PRIMARY KEY (id),
+    UNIQUE KEY uniq_pos_terminal_attempt (supplier_id, attempt_key),
+    UNIQUE KEY uniq_pos_terminal_device (supplier_id, active_device_id),
+    UNIQUE KEY uniq_pos_terminal_provider (provider_transaction_id),
+    KEY idx_pos_terminal_receipt (supplier_id, receipt_id),
+    CONSTRAINT fk_pta_supplier FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
