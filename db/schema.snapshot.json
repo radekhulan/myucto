@@ -1360,7 +1360,11 @@
         "2454_pos_device_stock_warehouse.sql",
         "2455_pos_price_level_campaign.sql",
         "2456_pos_role_defaults.sql",
-        "2457_pos_device_profile.sql"
+        "2457_pos_device_profile.sql",
+        "2458_dimension_value_implications.sql",
+        "2459_supplier_purchase_entry_date_basis.sql",
+        "2460_membership_reminders.sql",
+        "2461_client_merge.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4917,6 +4921,8 @@
                 "language": "enum('cs','en') NOT NULL DEFAULT 'cs'",
                 "last_name": "varchar(60) NULL DEFAULT NULL",
                 "main_email": "varchar(190) NULL DEFAULT NULL",
+                "merged_at": "timestamp NULL DEFAULT NULL",
+                "merged_into_client_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "note": "text NULL DEFAULT NULL",
                 "oss_default_supply_type": "enum('goods','services') NULL DEFAULT NULL",
                 "oss_mode": "enum('auto','never') NOT NULL DEFAULT 'auto'",
@@ -4950,6 +4956,7 @@
                 "idx_clients_customer": "BTREE (supplier_id, is_customer)",
                 "idx_clients_fuel_station": "BTREE (supplier_id, is_fuel_station)",
                 "idx_clients_ic": "BTREE (ic)",
+                "idx_clients_merged_into": "BTREE (supplier_id, merged_into_client_id)",
                 "idx_clients_supplier": "BTREE (supplier_id)",
                 "idx_clients_vendor": "BTREE (supplier_id, is_vendor)",
                 "idx_clients_walk_in": "BTREE (supplier_id, is_walk_in)",
@@ -5698,6 +5705,39 @@
             "checks": {
                 "chk_dimension_type_owner": "`supplier_id` is null <> (`supplier_group_id` is null)",
                 "chk_dimension_type_system": "`system_key` is null or `supplier_id` is not null and `supplier_group_id` is null and `kind` = 'custom' and `system_key` in ('activity','activity_kind','tax_regime','unit','service','funding_source')"
+            }
+        },
+        "dimension_value_implications": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "source_value_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "target_type_id": "bigint(20) unsigned NOT NULL",
+                "target_value_id": "bigint(20) unsigned NOT NULL",
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "updated_by": "bigint(20) unsigned NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_dvi_source_value": "BTREE (source_value_id)",
+                "ix_dvi_target": "BTREE (supplier_id, target_type_id, target_value_id)",
+                "ix_dvi_target_type": "BTREE (target_type_id)",
+                "ix_dvi_target_value": "BTREE (target_value_id)",
+                "uq_dvi_source_target": "UNIQUE BTREE (supplier_id, source_value_id, target_type_id)"
+            },
+            "foreign_keys": {
+                "fk_dvi_source_value": "(source_value_id) -> dimension_values (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_dvi_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_dvi_target_type": "(target_type_id) -> dimension_types (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_dvi_target_value": "(target_value_id) -> dimension_values (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_dvi_distinct": "`source_value_id` <> `target_value_id`"
             }
         },
         "dimension_values": {
@@ -10877,6 +10917,60 @@
                 "chk_nmr_amount": "`amount` > 0",
                 "chk_nmr_classification": "`classification_json` is null or json_valid(`classification_json`)"
             }
+        },
+        "nonprofit_membership_reminder_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "auto_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "days_after_due": "smallint(5) unsigned NOT NULL DEFAULT 14",
+                "interval_days": "smallint(5) unsigned NOT NULL DEFAULT 14",
+                "max_count": "tinyint(3) unsigned NOT NULL DEFAULT 3",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "updated_at": "datetime NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "updated_by": "bigint(20) unsigned NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id)",
+                "fk_nmremset_user": "BTREE (updated_by)",
+                "ix_nmremset_enabled": "BTREE (auto_enabled)"
+            },
+            "foreign_keys": {
+                "fk_nmremset_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_nmremset_user": "(updated_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": {
+                "chk_nmremset_range": "`days_after_due` between 1 and 365 and `interval_days` between 1 and 365 and `max_count` between 1 and 10"
+            }
+        },
+        "nonprofit_membership_reminders": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "claim_count": "int(10) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "is_automatic": "tinyint(1) NOT NULL DEFAULT 0",
+                "member_id": "bigint(20) unsigned NOT NULL",
+                "open_cents": "bigint(20) unsigned NOT NULL",
+                "recipient_count": "smallint(5) unsigned NOT NULL",
+                "sent_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "sent_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_nmrem_user": "BTREE (sent_by)",
+                "ix_nmrem_member": "BTREE (supplier_id, member_id, sent_at)",
+                "uq_nmrem_tenant": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_nmrem_member": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_nmrem_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nmrem_user": "(sent_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": []
         },
         "nonprofit_source_classification_batches": {
             "type": "BASE TABLE",
@@ -30237,6 +30331,7 @@
                 "public_isdoc_enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "purchase_advance_number_format": "varchar(60) NULL DEFAULT NULL",
                 "purchase_credit_note_number_format": "varchar(60) NULL DEFAULT NULL",
+                "purchase_entry_date_basis": "enum('tax_date','received') NOT NULL DEFAULT 'tax_date'",
                 "purchase_import_received_at": "enum('issue_date','import_date') NOT NULL DEFAULT 'issue_date'",
                 "purchase_invoice_number_format": "varchar(60) NULL DEFAULT NULL",
                 "purchase_invoice_numbering": "enum('shared','by_kind') NOT NULL DEFAULT 'shared'",
