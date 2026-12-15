@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ClientItems from './ClientItems.vue'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, useId } from 'vue'
-import { useRoute, useRouter, RouterLink, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   stockApi,
@@ -74,6 +74,7 @@ import {
 } from './itemPriceLevelRules'
 import { formatAdjustment, invalidAdjustment, joinAdjustment, splitAdjustment, type AdjustmentKind } from '@/pages/eshop/priceAdjustment'
 import type { ProductVariantContext, ProductWithMasterContext } from '@/api/productMasters'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -1344,22 +1345,13 @@ function markSaved(snapshotValue = snapshot()) {
 const isDirty = computed(() => savedSnapshot.value !== ''
   && (snapshot() !== savedSnapshot.value || packagingDirty.value || customerPricesDirty.value || priceLevelsDirty.value
     || !!postingDefaults.value?.dirty || trackingLots.dirty.value))
-function confirmDiscard(): boolean {
-  return !isDirty.value || window.confirm(t('stock.items.editor_ux.discard_changes'))
-}
-function onBeforeUnload(event: BeforeUnloadEvent) {
-  if (!isDirty.value) return
-  event.preventDefault()
-  event.returnValue = ''
-}
-onBeforeRouteLeave(() => auth.isClientRole || confirmDiscard())
+// Odchod, zavření karty prohlížeče i zavření okna pracovní plochy hlídá sdílený guard.
+useUnsavedGuard(() => !auth.isClientRole && isDirty.value, { message: () => t('stock.items.editor_ux.discard_changes') })
 onMounted(() => {
   if (auth.isClientRole) return
-  window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('resize', showActiveTab)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('beforeunload', onBeforeUnload)
   window.removeEventListener('resize', showActiveTab)
   clearTimeout(lotSearchTimer)
 })

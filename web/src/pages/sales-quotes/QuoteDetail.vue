@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref, useId, watch } from 'vue'
-import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { RouterLink, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { isAxiosError } from 'axios'
 import { salesQuotesApi, type QuotePayload, type QuoteStateAction, type SalesQuote } from '@/api/salesQuotes'
@@ -29,6 +29,7 @@ import QuoteBilling from './QuoteBilling.vue'
 import QuoteFiles from './QuoteFiles.vue'
 import QuoteHistory from './QuoteHistory.vue'
 import { quoteStatusBadge, sectionTotals } from './quotePresentation'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 type Dialog = 'send' | 'pdf' | 'state' | null
 
@@ -377,12 +378,9 @@ async function submitDialog() {
 const dialogTitle = computed(() => t(dialog.value === 'send' ? 'sales_quotes.send' : 'sales_quotes.change_status'))
 const dialogSubmitLabel = computed(() => dialog.value === 'state' && stateTarget.value ? t(stateLabels[stateTarget.value]) : dialogTitle.value)
 
-function canLeave() {
-  return !dirty.value || window.confirm(t('sales_quotes.leave_unsaved'))
-}
-
-onBeforeRouteLeave(canLeave)
-onBeforeRouteUpdate(canLeave)
+const unsaved = useUnsavedGuard(dirty, { message: () => t('sales_quotes.leave_unsaved') })
+// Jiná verze téže nabídky (dotaz version_id) je pro rozepsané změny také odchod.
+onBeforeRouteUpdate((to, from) => to.path !== from.path || unsaved.confirmLeave())
 watch([id, versionId], () => { dialog.value = null; void load() })
 onMounted(() => { void load() })
 useWindowRefresh(() => load(true), () => !!id.value && !dirty.value && !busy.value && !loading.value)

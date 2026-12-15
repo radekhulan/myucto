@@ -12,6 +12,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import { useDocumentDimensions } from '@/composables/useDocumentDimensions'
 import { useSupplierStore } from '@/stores/supplier'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t } = useI18n()
 const supplierStore = useSupplierStore()
@@ -159,6 +160,8 @@ watch([() => form.tax_group, () => form.is_first_owner], () => {
   if (importedPlan.value) return
   if (!showIncrease.value) form.tax_first_year_increase = 'none'
 })
+
+const unsaved = useUnsavedGuard({ ready: () => !loading.value, state: () => ({ form, locks }) })
 
 // ── Načtení (edit / prefill z PF) ──────────────────────────────────────────
 onMounted(async () => {
@@ -316,6 +319,7 @@ async function save() {
     await docDims.save(result.asset?.id ?? assetId.value ?? 0)
     for (const w of result.warnings || []) toast.warning(w.message)
     toast.success(t('common.saved'))
+    unsaved.markSaved()
     router.push({ name: 'accounting-asset-detail', params: { id: result.asset?.id ?? assetId.value } })
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))

@@ -1,5 +1,4 @@
 import { computed, shallowRef } from 'vue'
-import { i18n } from '@/i18n'
 import type { ActionVariant } from '@/components/ui/buttonStyles'
 
 export interface ConfirmDialogRequest {
@@ -51,17 +50,19 @@ export function confirmDialog(request: ConfirmDialogRequest): Promise<boolean> {
   })
 }
 
-function translate(key: string, values?: Record<string, unknown>): string {
+/** Překlady až při potřebě: statický import `@/i18n` by stáhl celé vue-i18n do každého editoru i jeho testů. */
+async function translate(key: string, values?: Record<string, unknown>): Promise<string> {
+  const { i18n } = await import('@/i18n')
   return values ? i18n.global.t(key, values) : i18n.global.t(key)
 }
 
 /** Sdílené potvrzení zahození neuložených změn. */
-export function confirmDiscardChanges(message?: string): Promise<boolean> {
-  return confirmDialog({
-    title: translate('common.unsaved.title'),
-    message: message ?? translate('common.unsaved.message'),
-    confirmLabel: translate('common.unsaved.discard'),
-    cancelLabel: translate('common.unsaved.keep'),
+export async function confirmDiscardChanges(message?: string): Promise<boolean> {
+  return await confirmDialog({
+    title: await translate('common.unsaved.title'),
+    message: message ?? await translate('common.unsaved.message'),
+    confirmLabel: await translate('common.unsaved.discard'),
+    cancelLabel: await translate('common.unsaved.keep'),
     variant: 'danger',
   })
 }
@@ -71,9 +72,9 @@ export function useConfirmDialog() {
 }
 
 /** Potvrzení zavření nebo obnovy oken pracovní plochy s neuloženými změnami; `true` = zahodit. */
-export function confirmUnsavedWindows(titles: string[], action: 'close' | 'reload'): Promise<boolean> {
+export async function confirmUnsavedWindows(titles: string[], action: 'close' | 'reload'): Promise<boolean> {
   const message = titles.length > 1
-    ? translate('common.unsaved.close_many_message', { titles: titles.join(', ') })
-    : translate(action === 'reload' ? 'common.unsaved.reload_message' : 'common.unsaved.close_message', { title: titles[0] ?? '' })
+    ? await translate('common.unsaved.close_many_message', { titles: titles.join(', ') })
+    : await translate(action === 'reload' ? 'common.unsaved.reload_message' : 'common.unsaved.close_message', { title: titles[0] ?? '' })
   return confirmDiscardChanges(message)
 }

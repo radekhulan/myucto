@@ -81,12 +81,16 @@ export function useUnsavedGuard(source: UnsavedSource, options: { message?: () =
   const unregister = registerUnsavedChanges(isDirty, context?.root ?? null)
 
   if (getCurrentInstance()) {
-    onBeforeRouteLeave(() => confirmLeave())
-    // Stejná komponenta pro jiný záznam (edit/1 → edit/2) je jiná stránka; změna dotazu (záložka) ne.
-    onBeforeRouteUpdate((to, from) => to.path === from.path || confirmLeave().then(confirmed => {
-      if (confirmed) markSaved()
-      return confirmed
-    }))
+    // Komponenta bez routeru (vložené použití, testy s náhradou vue-router) route guard nemá,
+    // evidence pro okna a beforeunload ji chrání dál.
+    try {
+      onBeforeRouteLeave(() => confirmLeave())
+      // Stejná komponenta pro jiný záznam (edit/1 → edit/2) je jiná stránka; změna dotazu (záložka) ne.
+      onBeforeRouteUpdate((to, from) => to.path === from.path || confirmLeave().then(confirmed => {
+        if (confirmed) markSaved()
+        return confirmed
+      }))
+    } catch { /* bez routeru */ }
     onMounted(() => {
       window.addEventListener('beforeunload', onBeforeUnload)
       if (stateSource) for (const type of INTERACTION_EVENTS) document.addEventListener(type, begin, true)

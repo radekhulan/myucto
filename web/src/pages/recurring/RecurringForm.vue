@@ -36,6 +36,7 @@ import { useResultAccounts } from '@/composables/useResultAccounts'
 import { useUnitLabels } from '@/composables/useUnitLabels'
 import { isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity, timeItemTotals, validateDurationInputs } from '@/utils/timeBilling'
 import { amountItems, isTextItem } from '@/utils/invoiceTextRow'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t, tm, rt, locale } = useI18n()
 const toast = useToast()
@@ -279,6 +280,10 @@ function dayFromDate(date: string): number | null {
 }
 
 const formLoaded = ref(false)
+const unsaved = useUnsavedGuard({
+  ready: () => formLoaded.value && !loading.value,
+  state: () => ({ form: form.value, tags: tagNames.value, header: docDims.header.value, dimensions: docDims.snapshot(form.value.items) }),
+})
 
 function defaultVatRateId(): number {
   // Neplátce DPH → vždy 0% Osvobozeno (rate_percent=0, !is_reverse_charge), jako InvoiceEditor.
@@ -1038,6 +1043,7 @@ async function submit() {
       : await recurringApi.create(payload)
     await docDims.save(saved.id, itemDimsSnapshot)
     toast.success(t('recurring.saved'))
+    unsaved.markSaved()
     router.push({ name: 'recurring' })
   } catch (e: any) {
     error.value = e?.response?.data?.error?.message ?? 'Error'

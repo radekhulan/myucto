@@ -28,6 +28,7 @@ import { useDimensions } from '@/composables/useDimensions'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import Modal from '@/components/ui/Modal.vue'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const { t } = useI18n()
 const dims = useDimensions()
@@ -213,7 +214,12 @@ const accountByCode = computed<Record<string, ChartAccount>>(() => {
   return m
 })
 
+const formReady = ref(false)
 onMounted(async () => {
+  try { await prepareForm() } finally { formReady.value = true }
+})
+
+async function prepareForm() {
   await Promise.all([
     accountingApi.listAccounts().then(v => { accounts.value = v }).catch(() => { accounts.value = [] }),
     accountingApi.listCostCenters().then(v => { costCenters.value = v }).catch(() => { costCenters.value = [] }),
@@ -291,7 +297,7 @@ onMounted(async () => {
   if (templateId > 0) {
     await applyTemplate(templateId)
   }
-})
+}
 
 /**
  * Přílohy a poznámka se nahrají až po zaúčtování, stejnou cestou jako v detailu
@@ -300,6 +306,11 @@ onMounted(async () => {
 const NOTE_MAX_LENGTH = 5000
 const pendingFiles = ref<File[]>([])
 const note = ref('')
+const unsaved = useUnsavedGuard({
+  ready: () => formReady.value,
+  state: () => ({ form, lines: lines.value, pairs: pairs.value, links: pickedLinks.value, note: note.value,
+    files: pendingFiles.value.map(file => [file.name, file.size]) }),
+})
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragOver = ref(false)
 
@@ -452,7 +463,9 @@ async function save(andNew = false) {
       lines.value = [emptyLine('debit'), emptyLine('credit')]
       pairs.value = [emptyPair()]
       pickedLinks.value = []
+      unsaved.markSaved()
     } else {
+      unsaved.markSaved()
       router.push('/accounting/journal')
     }
   } catch (e: any) {
