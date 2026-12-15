@@ -9650,6 +9650,17 @@ export const payrollApi = {
       `/payroll/employments/${employmentId}/statutory-partner`,
       { row_version: rowVersion, statutory_partner: statutoryPartner },
     ).then(response => response.data.employment),
+  /** Oprava skutečného nástupu vztahu, který už začal (jde do JMHZ jako datum nástupu). */
+  correctEmploymentActualStart: (
+    employmentId: number,
+    rowVersion: number,
+    actualStartOn: string,
+    note: string | null,
+  ) =>
+    api.post<{ employment: PayrollEmployment }>(
+      `/payroll/employments/${employmentId}/actual-start`,
+      { row_version: rowVersion, actual_start_on: actualStartOn, note },
+    ).then(response => response.data.employment),
   /** Nástup odhadnutý z hlášení je ověřený a platí beze změny. */
   confirmEmploymentStart: (employmentId: number, rowVersion: number) =>
     api.post<{ employment: PayrollEmployment }>(

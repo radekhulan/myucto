@@ -8941,6 +8941,13 @@
       "effective_from": "Účinnost podmínek od",
       "new_terms_effective_hint": "Poslední verze platí od {date}. Nová může začít nejdříve {min}.",
       "planned_start": "Plánovaný nástup",
+      "actual_start_correction": {
+        "action": "Opravit skutečný nástup",
+        "title": "Oprava skutečného nástupu",
+        "hint": "Skutečný nástup smí být kterýkoli den od vzniku vztahu ({origin}). Měsíc, za který je mzda schválená nebo uzavřená, nejdřív otevřete k opravě v Mzdových bězích. Nové datum se použije v hlášení JMHZ jako datum nástupu.",
+        "note": "Důvod opravy (nepovinný)",
+        "saved": "Skutečný nástup je opravený."
+      },
       "actual_start": "Skutečný nástup",
       "fixed_end": "Doba určitá do",
       "weekly_hours": "Týdenní hodiny",
@@ -42964,6 +42971,7 @@
         "small_scale_employment": "Zaměstnání malého rozsahu"
       },
       "open_ended": "od {date}, na dobu neurčitou",
+      "actual_start": "skutečný nástup {date}",
       "source_row": "{sheet}, řádek {row}",
       "apply_hint": "Založí se jen řádky ve stavu „Založí se“. Dohody, které osoba už má, ani řádky s chybou se nezakládají; stejný soubor můžete po opravě nahrát znovu.",
       "apply": "Založit dohody ({count})",

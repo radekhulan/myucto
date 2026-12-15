@@ -2361,13 +2361,17 @@ final class AttendanceImportService
     ): array {
         $message = $notes === [] ? null : implode(' ', $notes);
         if (($item['activate'] ?? false) === true) {
-            if ($plannedStart <= $today) {
+            // Skutečný nástup se zapisuje aktivací; bez něj platí den vzniku vztahu.
+            $actualStart = is_string($item['actual_start_on'] ?? null) && $item['actual_start_on'] >= $plannedStart
+                ? $item['actual_start_on']
+                : $plannedStart;
+            if ($actualStart <= $today) {
                 $this->employments->transition(
                     $supplierId,
                     $employment['id'],
                     'active',
                     $employment['row_version'],
-                    $plannedStart,
+                    $actualStart,
                     'Aktivace při importu docházky.',
                     $userId,
                     $ip,

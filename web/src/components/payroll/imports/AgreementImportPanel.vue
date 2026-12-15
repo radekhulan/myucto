@@ -255,6 +255,7 @@ const failedResults = computed(() => (result.value?.results ?? []).filter(item =
                   <span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium" :class="STATUS_CLASS[agreement.status]">{{ t(`payroll_imports.agreements.status.${agreement.status}`) }}</span>
                   <span class="font-medium text-neutral-800">{{ relationText(agreement.relation_type, agreement.relation_label) }}</span>
                   <span class="text-neutral-600">{{ period(agreement.start_on, agreement.end_on) }}</span>
+                  <span v-if="agreement.actual_start_on" class="text-neutral-600" data-test="agreement-actual-start">{{ t('payroll_imports.agreements.actual_start', { date: formatDate(agreement.actual_start_on) }) }}</span>
                   <span class="text-[11px] text-neutral-400">{{ t('payroll_imports.agreements.source_row', { sheet: agreement.sheet, row: agreement.row }) }}</span>
                 </div>
                 <p v-if="agreement.note" class="mt-0.5 text-xs text-neutral-600">{{ agreement.note }}</p>

@@ -1369,6 +1369,47 @@ async function saveCode() {
 }
 
 /*
+ * Oprava skutečného nástupu. Smí jakýkoli den od vzniku vztahu; zbytek
+ * (zúčtovaná mzda, překlep v roce) hlídá server a řekne, co s tím.
+ */
+const correctingActualStart = ref(false)
+const actualStartDraft = ref('')
+const actualStartNote = ref('')
+const canCorrectActualStart = computed(() =>
+  props.employment.actual_start_date !== null
+  && ['active', 'suspended', 'ended'].includes(props.employment.status))
+
+function startActualStartCorrection() {
+  actualStartDraft.value = props.employment.actual_start_date ?? ''
+  actualStartNote.value = ''
+  correctingActualStart.value = true
+}
+
+async function saveActualStart() {
+  const date = actualStartDraft.value
+  if (busy.value || date === '') return
+  if (date === props.employment.actual_start_date) {
+    correctingActualStart.value = false
+    return
+  }
+  busy.value = true
+  try {
+    emit('updated', await payrollApi.correctEmploymentActualStart(
+      props.employment.id,
+      props.employment.row_version,
+      date,
+      actualStartNote.value.trim() || null,
+    ))
+    correctingActualStart.value = false
+    toast.success(t('payroll.people.actual_start_correction.saved'))
+  } catch (error) {
+    toast.error(apiErrorMessage(error, t('payroll.people.mutation_failed')))
+  } finally {
+    busy.value = false
+  }
+}
+
+/*
  * Oprava druhu vztahu, který vznikl s nesprávným druhem (typicky import
  * registrace převzal dohodu jako pracovní poměr). Pojistky hlídá server;
  * když oprava nejde, důvod se ukáže jako chyba u formuláře.
@@ -1832,6 +1873,17 @@ const actions = computed<ActionItem[]>(() => [
     disabled: busy.value,
     show: props.canWrite,
     run: () => startRename(),
+  },
+  {
+    // Překlep v datu aktivace (rok, den) se opravuje tady, ne přes podmínky.
+    key: 'correct-actual-start',
+    label: t('payroll.people.actual_start_correction.action'),
+    icon: 'calendar',
+    tier: 'overflow',
+    variant: 'warning',
+    disabled: busy.value,
+    show: props.canWrite && canCorrectActualStart.value,
+    run: () => startActualStartCorrection(),
   },
   {
     // Přímo v nabídce, ne pod „Pokročilé": oprava druhu po importu registrací
@@ -2919,6 +2971,34 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       <div class="flex gap-2 pb-6">
         <button type="button" :class="btnOutlineSm('neutral')" @click="renaming = false">{{ t('common.cancel') }}</button>
         <button type="submit" :class="btnOutlineSm('accent')" :disabled="busy">{{ t('common.save') }}</button>
+      </div>
+    </form>
+
+    <form
+      v-if="correctingActualStart"
+      class="mt-3 rounded-lg border border-warning-500/30 bg-warning-50 p-3"
+      data-test="employment-actual-start-correction"
+      @submit.prevent="saveActualStart"
+    >
+      <p class="text-sm font-medium text-neutral-900">{{ t('payroll.people.actual_start_correction.title') }}</p>
+      <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.people.actual_start_correction.hint', { origin: formatDate(employment.start_date) }) }}</p>
+      <div class="mt-2 flex flex-wrap items-end gap-2">
+        <label :class="FIELD">
+          {{ t('payroll.people.actual_start') }}
+          <DateInput
+            v-model="actualStartDraft"
+            :min="employment.start_date ?? undefined"
+            :class="INPUT"
+            data-test="employment-actual-start-input" />
+        </label>
+        <label class="min-w-0 flex-1 text-xs font-medium text-neutral-600">
+          {{ t('payroll.people.actual_start_correction.note') }}
+          <input v-model="actualStartNote" maxlength="500" :class="INPUT" data-test="employment-actual-start-note">
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" :class="['whitespace-nowrap', btnOutlineSm('neutral')]" @click="correctingActualStart = false">{{ t('common.cancel') }}</button>
+          <button type="submit" :class="['whitespace-nowrap', btnOutlineSm('accent')]" :disabled="busy || actualStartDraft === ''" data-test="employment-actual-start-save">{{ t('common.save') }}</button>
+        </div>
       </div>
     </form>
 

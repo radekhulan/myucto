@@ -8941,6 +8941,13 @@
       "effective_from": "Terms effective from",
       "new_terms_effective_hint": "The latest version is effective from {date}. The new one can start no earlier than {min}.",
       "planned_start": "Planned start",
+      "actual_start_correction": {
+        "action": "Correct actual start",
+        "title": "Correct the actual start",
+        "hint": "The actual start may be any day from the relationship origin ({origin}). A month whose payroll is approved or closed must first be opened for correction in Payroll runs. The new date is used in the JMHZ report as the start date.",
+        "note": "Reason for the correction (optional)",
+        "saved": "The actual start has been corrected."
+      },
       "actual_start": "Actual start",
       "fixed_end": "Fixed term until",
       "weekly_hours": "Weekly hours",
@@ -42964,6 +42971,7 @@
         "small_scale_employment": "Small-scale employment"
       },
       "open_ended": "from {date}, indefinite",
+      "actual_start": "actual start {date}",
       "source_row": "{sheet}, row {row}",
       "apply_hint": "Only rows marked “Will be created” are created. Agreements the person already has and rows with errors are skipped; you can upload the same file again after fixing it.",
       "apply": "Create agreements ({count})",

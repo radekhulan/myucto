@@ -12,6 +12,7 @@ use MyInvoice\Service\Payroll\PayrollEmploymentAccountingClassifier;
 use MyInvoice\Service\Payroll\PayrollEmploymentJmhzActivityFamily;
 use MyInvoice\Service\Payroll\Deadline\PayrollChecklistDeadlinePolicy;
 use MyInvoice\Service\Payroll\PayrollEmploymentLifecycle;
+use MyInvoice\Service\Payroll\PayrollFieldValidationException;
 use MyInvoice\Service\Payroll\PayrollPredecessorObligationScope;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzReportedEmploymentPeriods;
@@ -584,6 +585,7 @@ final class PayrollEmploymentRepository
                 : (string) $employment['actual_start_date'];
             if ($actualStart !== null) {
                 $data['actual_start_on'] = $actualStart;
+                self::assertOriginNotAfterActualStart((string) $data['planned_start_on'], $actualStart);
             }
             $this->lockEmployee($supplierId, $employeeId);
             $data['office_id'] = $this->resolveOffice(
@@ -791,6 +793,7 @@ final class PayrollEmploymentRepository
             }
             if ($actualStart !== null) {
                 $data['actual_start_on'] = $actualStart;
+                self::assertOriginNotAfterActualStart((string) $data['planned_start_on'], $actualStart);
             }
             $this->lockEmployee($supplierId, $employeeId);
             // Obrazovky, které účtárnu nenabízejí, posílají null — nesmí tím
@@ -1592,6 +1595,15 @@ final class PayrollEmploymentRepository
 
             $assignments = ['status = ?', 'row_version = row_version + 1'];
             $values = [$target];
+            if ($target === 'active' && $employment['actual_start_date'] === null
+                && $employment['start_date'] !== null && $effectiveOn < (string) $employment['start_date']) {
+                throw new \DomainException(sprintf(
+                    'Skutečný nástup (%s) nesmí předcházet dni vzniku vztahu (%s). Zkontrolujte datum aktivace. '
+                    . 'Vznikl-li vztah opravdu dřív, opravte nejdřív den vzniku v podmínkách vztahu.',
+                    self::czechDate($effectiveOn),
+                    self::czechDate((string) $employment['start_date']),
+                ));
+            }
             if ($target === 'active' && $employment['actual_start_date'] === null) {
                 $assignments[] = 'actual_start_date = ?';
                 $values[] = $effectiveOn;
@@ -1806,7 +1818,20 @@ final class PayrollEmploymentRepository
                 AND event_type = 'status_changed' AND to_status = 'active' AND effective_on = ?"
         )->execute([$newStart, $supplierId, $employmentId, $current]);
         $this->alignCreatedEvent($supplierId, $employmentId, $newStart);
+        $this->moveStartEvidenceEarlier($supplierId, $employmentId, $employeeId, $current, $newStart);
+    }
 
+    /**
+     * Identifikátory ČSSZ a nejstarší záznamy osobní evidence, které začínaly
+     * starým nástupem, začnou novým (dřívějším) nástupem.
+     */
+    private function moveStartEvidenceEarlier(
+        int $supplierId,
+        int $employmentId,
+        int $employeeId,
+        string $current,
+        string $newStart,
+    ): void {
         $this->moveEarliestRows($supplierId, 'payroll_employment_external_ids', 'valid_from',
             ['employment_id' => $employmentId], ['environment', 'identifier_type'], $current, $newStart);
         $this->moveEarliestRows($supplierId, 'payroll_person_external_ids', 'valid_from',
@@ -1819,6 +1844,158 @@ final class PayrollEmploymentRepository
             $this->moveEarliestRows($supplierId, $table, 'effective_from', ['employee_id' => $employeeId], [], $current, $newStart);
         }
         $this->alignIdentityStart($supplierId, $employeeId);
+    }
+
+    /**
+     * Oprava skutečného nástupu vztahu, který už začal (typicky překlep v roce
+     * nebo dni u dohody aktivované s datem, které neodpovídá skutečnosti).
+     *
+     * Na rozdíl od {@see correctStartEarlier()} se den vzniku vztahu (start_date)
+     * ani účinnost podmínek nemění: skutečný nástup smí být jakýkoli den od vzniku
+     * vztahu do jeho konce. Zapíše se do vztahu (z něj čte JMHZ datum nástupu)
+     * i do první verze podmínek a posune se k němu událost aktivace. Měsíce mezi
+     * starým a novým nástupem nesmí pokrývat schválená ani uzavřená mzda.
+     *
+     * @return array<string,mixed>
+     */
+    public function correctActualStart(
+        int $supplierId,
+        int $employmentId,
+        string $newStart,
+        int $expectedVersion,
+        ?string $note,
+        ?int $userId,
+        ?string $ip,
+        ?string $userAgent,
+    ): array {
+        return $this->transaction(function () use (
+            $supplierId,
+            $employmentId,
+            $newStart,
+            $expectedVersion,
+            $note,
+            $userId,
+            $ip,
+            $userAgent,
+        ): array {
+            $employment = $this->lockEmployment($supplierId, $employmentId, $expectedVersion);
+            $employeeId = (int) $employment['employee_id'];
+            $current = $employment['actual_start_date'] === null ? null : (string) $employment['actual_start_date'];
+            if ($current === null || !in_array((string) $employment['status'], ['active', 'suspended', 'ended'], true)) {
+                throw new \DomainException(
+                    'Skutečný nástup jde opravit jen u vztahu, který už začal. U plánovaného vztahu ho zapíšete aktivací.'
+                );
+            }
+            if (\DateTimeImmutable::createFromFormat('!Y-m-d', $newStart)?->format('Y-m-d') !== $newStart) {
+                throw new PayrollFieldValidationException('Skutečný nástup musí být platné datum.', 'actual_start_on');
+            }
+            $origin = (string) $employment['start_date'];
+            if ($newStart < $origin) {
+                throw new PayrollFieldValidationException(sprintf(
+                    'Skutečný nástup nesmí předcházet dni vzniku vztahu (%s). Zkontrolujte rok i den. '
+                    . 'Vznikl-li vztah opravdu dřív, opravte nejdřív den vzniku v podmínkách vztahu.',
+                    self::czechDate($origin),
+                ), 'actual_start_on');
+            }
+            if ($employment['end_date'] !== null && $newStart > (string) $employment['end_date']) {
+                throw new PayrollFieldValidationException(sprintf(
+                    'Skutečný nástup nesmí být po skončení vztahu (%s).',
+                    self::czechDate((string) $employment['end_date']),
+                ), 'actual_start_on');
+            }
+            if ($newStart === $current) {
+                return $this->find($supplierId, $employeeId, $employmentId);
+            }
+            $this->assertActualStartUnsettled(
+                $supplierId,
+                $employmentId,
+                min($current, $newStart),
+                max($current, $newStart),
+            );
+            $this->lockEmployee($supplierId, $employeeId);
+
+            $pdo = $this->db->pdo();
+            $update = $pdo->prepare(
+                'UPDATE payroll_employments
+                    SET actual_start_date = ?, start_estimated = 0, row_version = row_version + 1
+                  WHERE supplier_id = ? AND id = ? AND row_version = ?'
+            );
+            $update->execute([$newStart, $supplierId, $employmentId, $expectedVersion]);
+            if ($update->rowCount() !== 1) {
+                throw new PayrollEmploymentConflictException($expectedVersion);
+            }
+            $first = $pdo->prepare(
+                'SELECT id FROM payroll_employment_terms
+                  WHERE supplier_id = ? AND employment_id = ?
+                  ORDER BY effective_from, id
+                  LIMIT 1
+                  FOR UPDATE'
+            );
+            $first->execute([$supplierId, $employmentId]);
+            $firstTermsId = $first->fetchColumn();
+            if ($firstTermsId !== false) {
+                $pdo->prepare(
+                    'UPDATE payroll_employment_terms
+                        SET actual_start_on = ?, row_version = row_version + 1
+                      WHERE supplier_id = ? AND id = ?'
+                )->execute([$newStart, $supplierId, (int) $firstTermsId]);
+            }
+            // Stav vztahu v čase se čte z událostí: aktivace musí sedět na nový nástup.
+            $pdo->prepare(
+                "UPDATE payroll_employment_events
+                    SET effective_on = ?
+                  WHERE supplier_id = ? AND employment_id = ?
+                    AND event_type = 'status_changed' AND to_status = 'active' AND effective_on = ?"
+            )->execute([$newStart, $supplierId, $employmentId, $current]);
+            if ($newStart < $current) {
+                $this->alignCreatedEvent($supplierId, $employmentId, $newStart);
+                $this->moveStartEvidenceEarlier($supplierId, $employmentId, $employeeId, $current, $newStart);
+            }
+
+            $diff = ['actual_start_on' => ['from' => $current, 'to' => $newStart]];
+            $this->insertEvent($supplierId, $employmentId, 'terms_corrected', null, null, $newStart, $note, $diff, $userId);
+            $this->activityLogger->log(
+                'payroll.employment.actual_start_corrected',
+                $userId,
+                'payroll_employment',
+                $employmentId,
+                ['from' => $current, 'to' => $newStart],
+                $ip,
+                $userAgent,
+                $supplierId,
+            );
+
+            return $this->find($supplierId, $employeeId, $employmentId);
+        });
+    }
+
+    /**
+     * Měsíce od `$from` do `$to` (včetně) nesmí pokrývat schválená ani uzavřená
+     * mzda vztahu: s jiným nástupem by vyšla jiná mzda i hlášení. Běh v opravě
+     * (`correction_pending`, `reopened`) opravu pustí, přepočte se po ní.
+     */
+    private function assertActualStartUnsettled(int $supplierId, int $employmentId, string $from, string $to): void
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT MIN(run.period_start)
+               FROM payroll_run_employments run_employment
+               JOIN payroll_run_revisions revision
+                 ON revision.supplier_id = run_employment.supplier_id
+                AND revision.id = run_employment.revision_id
+               JOIN payroll_runs run
+                 ON run.supplier_id = revision.supplier_id
+                AND run.id = revision.run_id
+              WHERE run_employment.supplier_id = ?
+                AND run_employment.employment_id = ?
+                AND run.status IN ('approved', 'posted', 'payment_ready', 'paid', 'closed')
+                AND run.period_start >= ?
+                AND run.period_start <= ?"
+        );
+        $stmt->execute([$supplierId, $employmentId, substr($from, 0, 8) . '01', $to]);
+        $settled = $stmt->fetchColumn();
+        if (is_string($settled) && $settled !== '') {
+            throw new PayrollActualStartSettledException($settled);
+        }
     }
 
     /**
@@ -3421,6 +3598,27 @@ final class PayrollEmploymentRepository
         if ($other !== null) {
             throw new \DomainException(self::primaryTakenMessage($other));
         }
+    }
+
+    /**
+     * Den vzniku vztahu nesmí být po skutečném nástupu: skutečný nástup
+     * se opravuje vlastní akcí, ne posunem vzniku přes podmínky.
+     */
+    private static function assertOriginNotAfterActualStart(string $origin, string $actualStart): void
+    {
+        if ($origin !== '' && $origin > $actualStart) {
+            throw new PayrollFieldValidationException(sprintf(
+                'Den vzniku vztahu (%s) nesmí být po skutečném nástupu (%s). '
+                . 'Je-li chybně skutečný nástup, opravte ho akcí Opravit skutečný nástup v Dalších akcích vztahu.',
+                self::czechDate($origin),
+                self::czechDate($actualStart),
+            ), 'planned_start_on');
+        }
+    }
+
+    private static function czechDate(string $iso): string
+    {
+        return (new \DateTimeImmutable($iso))->format('j. n. Y');
     }
 
     /**

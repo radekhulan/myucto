@@ -529,6 +529,18 @@ vztahu téže osoby, přesunete sloučením (viz níže). Hláška u tlačítka 
 řekne, co smazání drží a za jaké období, u mzdových vstupů nabídne rovnou
 jejich seznam.
 
+Je-li u nastoupeného vztahu chybně **skutečný nástup** (například překlep
+v roce nebo dni při aktivaci dohody), opravíte ho tlačítkem **Další akce
+vztahu → Opravit skutečný nástup**. Zadejte správný den a případně důvod.
+Skutečný nástup smí být kterýkoli den od vzniku vztahu (dne nástupu podle
+smlouvy) do jeho konce; den před vznikem aplikace odmítne jako pravděpodobný
+překlep. Vznikl-li vztah opravdu dřív, opravte nejdřív den vzniku v podmínkách
+vztahu. Oprava nejde, pokud měsíc mezi starým a novým nástupem pokrývá
+schválená nebo uzavřená mzda; v takovém případě nejdřív v Mzdových bězích
+vyžádejte opravu daného měsíce a po opravě nástupu mzdu přepočítejte
+tlačítkem **Obnovit podklady**. Opravený den se použije v hlášení JMHZ jako
+datum nástupu a na časové ose vztahu zůstane záznam opravy.
+
 Vznikl-li vztah s nesprávným druhem (například import registrace převzal
 dohodu o provedení práce jako pracovní poměr), opravíte ho na kartě vztahu
 tlačítkem **Další akce vztahu → Opravit druh vztahu** (pod podmínkami vztahu,
