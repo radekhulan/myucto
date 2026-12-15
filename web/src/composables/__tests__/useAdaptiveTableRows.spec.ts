@@ -81,3 +81,34 @@ it.each(['', 'list-stacked-controls'])('adapts tables loaded after mounting and 
   expect(document.querySelector('table[aria-hidden="true"]')).toBeNull()
   wrapper.unmount()
 })
+
+it('does not widen the page when the table parent grows with the text column (Safari)', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('innerWidth', 1000)
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1000)
+  const observed: Element[] = []
+  vi.stubGlobal('ResizeObserver', class { observe(target: Element) { observed.push(target) } disconnect() {} unobserve() {} })
+  const box = document.createElement('div')
+  box.innerHTML = '<table><thead><tr><th></th><th data-adaptive-max="400">Text</th><th>Amount</th><th></th></tr></thead><tbody><tr><td></td><td class="wrap-cell">Synthetic</td><td>100</td><td></td></tr></tbody></table>'
+  const table = box.querySelector('table')!
+  // Rodič roste s obsahem: šířka buňky textu se propíše zpět do jeho clientWidth.
+  Object.defineProperty(box, 'clientWidth', { get: () => 600 + (Number.parseFloat(table.style.getPropertyValue('--adaptive-text-max')) || 0) })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 100.4 } as DOMRect)
+  const targets = ref<HTMLElement[]>([box])
+  const enabled = ref(false)
+  const wrapper = mount({ setup() { useAdaptiveTableRows(targets, enabled); return () => null } })
+  await nextTick()
+  await vi.runOnlyPendingTimersAsync()
+  expect(observed).not.toContain(table)
+  const values: string[] = []
+  for (let i = 0; i < 12; i++) {
+    window.dispatchEvent(new Event('resize'))
+    await vi.runOnlyPendingTimersAsync()
+    values.push(table.style.getPropertyValue('--adaptive-text-max'))
+  }
+  const last = Number.parseFloat(values.at(-1)!)
+  expect(last).toBeLessThanOrEqual(1000)
+  expect(Number.isInteger(last)).toBe(true)
+  expect(values.at(-2)).toBe(values.at(-1))
+  wrapper.unmount()
+})
