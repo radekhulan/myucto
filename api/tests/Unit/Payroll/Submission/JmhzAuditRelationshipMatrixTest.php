@@ -29,6 +29,62 @@ use PHPUnit\Framework\TestCase;
 final class JmhzAuditRelationshipMatrixTest extends TestCase
 {
     /**
+     * Matice musí projít XSD i VŠEMI interními kontrolami, ne jen vybranými.
+     * Dřívější testy filtrovaly report na kontroly, o které v nich šlo, a ručně
+     * psaná pojistná část u nulového základu blok A vůbec neuváděla; kontrola
+     * 162 by to odhalila, nikdo se jí ale neptal. ePortál pak takové hlášení
+     * spolku jen s dohodami pod limitem odmítl (DIS 20162).
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function matrixScenarios(): iterable
+    {
+        foreach ([
+            'participating_employee',
+            'zero_wage_month',
+            'statutory_with_declaration',
+            'statutory_without_declaration',
+            'sub_limit_dpp_with_declaration',
+            'sub_limit_dpp_without_declaration',
+            'sub_limit_dpp_with_taxpayer_credit',
+            'working_pensioner',
+            'partial_tax_credit',
+            'concurrent_employments',
+        ] as $scenario) {
+            yield $scenario => [$scenario];
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('matrixScenarios')]
+    public function testMatrixScenarioPassesSchemaAndEveryInternalControl(string $scenario): void
+    {
+        $payload = match ($scenario) {
+            'participating_employee' => $this->payload(),
+            'zero_wage_month' => $this->zeroWagePayload(),
+            'statutory_with_declaration' => $this->statutoryPayload(true),
+            'statutory_without_declaration' => $this->statutoryPayload(false),
+            'sub_limit_dpp_with_declaration' => $this->subLimitDppPayload(true),
+            'sub_limit_dpp_without_declaration' => $this->subLimitDppPayload(false),
+            'sub_limit_dpp_with_taxpayer_credit' => $this->subLimitDppPayload(true, true),
+            'working_pensioner' => $this->pensionerPayload(),
+            'partial_tax_credit' => $this->partialCreditPayload(),
+            'concurrent_employments' => $this->concurrentPayload(),
+        };
+        $envelope = $scenario === 'concurrent_employments' ? $this->concurrentEnvelope() : $this->envelope();
+        $result = (new JmhzScenario1XmlValidator())->dryRun($this->resolutionFor($payload), $envelope);
+        $report = JmhzControlValidatorFactory::create()
+            ->validate($result['xml'], new JmhzControlContext('2026-08-05', schemaValidated: true));
+
+        $problems = array_map(
+            static fn (JmhzControlFinding $finding): string
+                => "{$finding->controlId} {$finding->outcome->value}: {$finding->message}",
+            array_merge($report->blocking(), $report->coverageGaps()),
+        );
+        self::assertSame([], $problems);
+        self::assertTrue($report->submittable());
+    }
+
+    /**
      * NÁLEZ (třída chyby 40244): měsíc s nulovou zúčtovanou mzdou (např.
      * celý měsíc nemoc po 14. dni, rodičovská, neplacené volno) serializuje
      * rozpad 10329–10331 s nulami. Kontrola 267 („nevyplnění dat pro rozklad
@@ -1086,13 +1142,23 @@ final class JmhzAuditRelationshipMatrixTest extends TestCase
         $employer = (int) $social['employer_contribution_minor_units'];
         $base = intdiv((int) $social['capped_assessment_base_minor_units'], 100);
         $values = [
-            'pojistne' => array_filter([
-                'zakladZamestnavateleA' => $base > 0 ? $base : null,
-                'pojistneZamestnavateleA' => $base > 0 ? intdiv($employer, 100) : null,
+            // Tvar podle JmhzPvpojPreviewBuilder: bez kladného základu se
+            // vykazují všechny bloky A, B a C nulou (kontrola 162).
+            'pojistne' => ($base > 0 ? [
+                'zakladZamestnavateleA' => $base,
+                'pojistneZamestnavateleA' => intdiv($employer, 100),
+            ] : [
+                'zakladZamestnavateleA' => 0,
+                'pojistneZamestnavateleA' => 0,
+                'zakladZamestnavateleB' => 0,
+                'pojistneZamestnavateleB' => 0,
+                'zakladZamestnavateleC' => 0,
+                'pojistneZamestnavateleC' => 0,
+            ]) + [
                 'pojistneZamestnavateleCelkem' => intdiv($employer, 100),
                 'pojistneZamestnance' => intdiv($employeeBefore, 100),
                 'pojistneCelkem' => intdiv($employeeBefore + $employer, 100),
-            ], static fn (?int $value): bool => $value !== null),
+            ],
             'pojistneUhrada' => intdiv($employee + $employer, 100),
         ];
         if ($discount > 0) {

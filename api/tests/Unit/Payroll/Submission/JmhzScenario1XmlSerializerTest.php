@@ -1804,6 +1804,79 @@ final class JmhzScenario1XmlSerializerTest extends TestCase
         self::assertSame([], $this->failedControls($result['xml'], [162]));
     }
 
+    /**
+     * Hraniční kombinace matice musí projít XSD i VŠEMI interními kontrolami,
+     * ne jen kontrolami, o které v jednotlivém testu jde. Pojistná část se
+     * bere ve tvaru, jaký k danému formuláři sestaví JmhzPvpojPreviewBuilder
+     * (bez účasti na pojištění tedy nulové bloky A, B a C).
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function edgeScenarios(): iterable
+    {
+        foreach ([
+            'participating_employee',
+            'deducted_days',
+            'monthly_child_credit',
+            'employer_part_time_discount',
+            'wage_breakdown',
+            'uninsured_other_income',
+            'uninsured_international_hire',
+            'mid_month_start',
+            'mid_month_end',
+        ] as $scenario) {
+            yield $scenario => [$scenario];
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('edgeScenarios')]
+    public function testEdgeScenarioPassesSchemaAndEveryInternalControl(string $scenario): void
+    {
+        [$payload, $pvpoj] = match ($scenario) {
+            'participating_employee' => [$this->payload(), null],
+            'deducted_days' => [$this->payloadWithDeductedDays(), null],
+            'monthly_child_credit' => [$this->payloadWithChildCredit(), null],
+            'employer_part_time_discount' => [$this->payloadWithDiscount(), $this->discountPvpoj()],
+            'wage_breakdown' => [$this->payloadWithWageBreakdown(), null],
+            'uninsured_other_income' => [$this->uninsuredPayload('scenario_5', '13'), $this->zeroPvpoj()],
+            'uninsured_international_hire' => [$this->uninsuredPayload('scenario_6', '12'), $this->zeroPvpoj()],
+            'mid_month_start' => [$this->partialMonthPayload('2026-07-15', '2026-07-31'), null],
+            'mid_month_end' => [$this->partialMonthPayload('2026-07-01', '2026-07-20'), null],
+        };
+        $result = (new JmhzScenario1XmlValidator())->dryRun($this->resolutionFor($payload, $pvpoj), $this->envelope());
+        $report = JmhzControlValidatorFactory::create()
+            ->validate($result['xml'], new JmhzControlContext('2026-08-14', schemaValidated: true));
+
+        self::assertSame([], array_map(
+            static fn (\MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlFinding $finding): string
+                => "{$finding->controlId} {$finding->outcome->value}: {$finding->message}",
+            array_merge($report->blocking(), $report->coverageGaps()),
+        ));
+    }
+
+    /**
+     * Vztah pojištěný jen část měsíce (nástup nebo skončení v měsíci).
+     *
+     * @return array<string,mixed>
+     */
+    private function partialMonthPayload(string $from, string $to): array
+    {
+        $payload = $this->payload();
+        $days = (int) substr($to, 8, 2) - (int) substr($from, 8, 2) + 1;
+        $employment = &$payload['people'][0]['employments'][0];
+        if ($from !== '2026-07-01') {
+            $employment['employment']['start_date'] = $from;
+        }
+        $employment['eldp']['insurance_interval'] = ['insurance_from' => $from, 'insurance_to' => $to];
+        $employment['eldp']['eldp_sections'][0]['valid_from'] = $from;
+        $employment['eldp']['eldp_sections'][0]['valid_to'] = $to;
+        $employment['eldp']['eldp_sections'][0]['insurance_days'] = $days;
+        $employment['work_month']['jmhz_work_summary']['values']['evidence_days'] = $days;
+        unset($employment);
+
+        return $payload;
+    }
+
     public function testNonUuidV7GuidIsRefused(): void
     {
         $this->expectException(JmhzXmlException::class);
