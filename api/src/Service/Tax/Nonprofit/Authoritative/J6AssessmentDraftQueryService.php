@@ -30,9 +30,32 @@ final readonly class J6AssessmentDraftQueryService
 
     public function sourcePage(J6DraftContext $context, int $afterOrdinal = -1): array
     {
-        if ($afterOrdinal < -1) throw new \InvalidArgumentException('J6 source page cursor is invalid.');
-        if ($this->snapshots === null || $this->snapshotHasher === null) throw new \LogicException('J6 draft source paging is not configured.');
         $draft = $this->exact($context);
+        return ['draft' => $this->view($draft)] + $this->chunkReader($context, $draft)($afterOrdinal);
+    }
+
+    /**
+     * Čtení ověřených chunků podkladu konceptu pro průchod mnoha chunky v jednom požadavku (souhrn skupin): koncept
+     * a manifest se ověří jednou, každý chunk dál ověří otisk. Revizi konceptu během průchodu hlídá volající
+     * ({@see assertCurrent()} po průchodu), protože rozhodnutí čtená k chunkům patří k revizi.
+     *
+     * @return \Closure(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int}
+     */
+    public function sourceChunks(J6DraftContext $context): \Closure
+    {
+        return $this->chunkReader($context, $this->exact($context));
+    }
+
+    /** Koncept má pořád revizi a snímek kontextu (jinak 409 `nonprofit_tax_draft_changed`). */
+    public function assertCurrent(J6DraftContext $context): void
+    {
+        $this->exact($context);
+    }
+
+    /** @return \Closure(int):array{rows:list<array<string,mixed>>, findings:list<array<string,mixed>>, next_cursor:?int} */
+    private function chunkReader(J6DraftContext $context, array $draft): \Closure
+    {
+        if ($this->snapshots === null || $this->snapshotHasher === null) throw new \LogicException('J6 draft source paging is not configured.');
         $manifestId = $draft['source_manifest_id'] ?? null;
         if (!is_int($manifestId) || $manifestId <= 0) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_source_not_captured', 'Koncept nemá neměnný stránkovaný zdroj.', 409);
@@ -41,17 +64,20 @@ final readonly class J6AssessmentDraftQueryService
         if ($manifest['period_id'] !== $context->periodId || !hash_equals($manifest['input_hash'], $context->sourceInputHash)) {
             throw new \UnexpectedValueException('J6 draft source manifest binding is invalid.');
         }
-        $chunks = $this->snapshots->chunkPage($context->supplierId, $manifestId, $afterOrdinal, 1);
-        if ($chunks === []) return ['draft' => $this->view($draft), 'rows' => [], 'findings' => [], 'next_cursor' => null];
-        $chunk = $chunks[0];
-        if (!hash_equals((string) $chunk['link_hash'], (string) $chunk['chunk_hash'])) {
-            throw new \UnexpectedValueException('J6 draft source chunk binding is invalid.');
-        }
-        $payload = json_decode($chunk['payload_json'], true, flags: JSON_THROW_ON_ERROR);
-        $this->snapshotHasher->verifyChunk($payload, (string) $chunk['chunk_hash']);
-        $ordinal = (int) $chunk['ordinal'];
-        return ['draft' => $this->view($draft), 'rows' => $payload['rows'], 'findings' => $payload['findings'],
-            'next_cursor' => $ordinal + 1 < (int) $manifest['chunk_count'] ? $ordinal : null];
+        return function (int $afterOrdinal) use ($context, $manifestId, $manifest): array {
+            if ($afterOrdinal < -1) throw new \InvalidArgumentException('J6 source page cursor is invalid.');
+            $chunks = $this->snapshots->chunkPage($context->supplierId, $manifestId, $afterOrdinal, 1);
+            if ($chunks === []) return ['rows' => [], 'findings' => [], 'next_cursor' => null];
+            $chunk = $chunks[0];
+            if (!hash_equals((string) $chunk['link_hash'], (string) $chunk['chunk_hash'])) {
+                throw new \UnexpectedValueException('J6 draft source chunk binding is invalid.');
+            }
+            $payload = json_decode($chunk['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+            $this->snapshotHasher->verifyChunk($payload, (string) $chunk['chunk_hash']);
+            $ordinal = (int) $chunk['ordinal'];
+            return ['rows' => $payload['rows'], 'findings' => $payload['findings'],
+                'next_cursor' => $ordinal + 1 < (int) $manifest['chunk_count'] ? $ordinal : null];
+        };
     }
 
     public function sourceSummary(J6DraftContext $context): array

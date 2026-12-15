@@ -28,6 +28,8 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupKey;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupScan;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionSchema;
@@ -78,6 +80,7 @@ final class J6NonprofitTaxAction
         private readonly J6DraftSourceStaleness $staleness,
         private readonly J6SourcePageContext $sourceContext,
         private readonly J6SourceFilterScan $filterScan,
+        private readonly J6SourceGroupScan $groupScan,
         private readonly J6ReceiptCandidates $receiptCandidates,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
@@ -257,6 +260,54 @@ final class J6NonprofitTaxAction
                 return $page;
             }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
             return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id']);
+        });
+    }
+
+    /**
+     * Částečný souhrn skupin podkladu konceptu pro rozhodnutí po skupinách ({@see J6SourceGroupScan::summary()}): nejvýše
+     * rozpočet chunků na volání, klient části sčítá podle klíče a pokračuje kurzorem `after`. Kurzor i souhrn patří k revizi
+     * konceptu: uložení rozhodnutí mezi voláními kurzor zneplatní (409), souhrn se načte znovu. Změna revize během průchodu
+     * je také 409 (rozhodnutí čtená k chunkům by patřila k různým revizím).
+     */
+    public function sourceGroups(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft);
+            $binding = $this->binding($request, $draft, 'draft', 'source_groups', J6SourceGroupScan::SCAN_CHUNKS);
+            $after = $this->after($request, $binding) ?? -1;
+            if (!is_int($after) || $after < -1) throw new \InvalidArgumentException('Source group cursor is invalid.');
+            $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after);
+            $this->queries->assertCurrent($context);
+            return ['revision' => $draft['revision_no'], 'groups' => $summary['groups'], 'declared_cohorts' => $summary['declared_cohorts'],
+                'after' => $summary['next'] === null ? null : $this->cursors->encode($binding, $summary['next'])];
+        });
+    }
+
+    /**
+     * Řádky jedné skupiny (`group` = {@see J6SourceGroupKey::encode()}) po nejvýše 500 (= dávka PATCH rozhodnutí):
+     * `source_id`, otisk rozhodnutí a důvod výjimky, bez kontextu deníku; `undecided=1` jen nerozhodnuté. Kurzor je vázaný
+     * na revizi konceptu (409) a na skupinu a volbu `undecided` (jiný filtr 400).
+     */
+    public function sourceGroupRows(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft);
+            $query = $request->getQueryParams();
+            $group = $query['group'] ?? null;
+            if (!is_string($group)) throw new \InvalidArgumentException('Source group key is required.');
+            $key = J6SourceGroupKey::decode($group);
+            $undecided = $this->filter($query, 'undecided', '/^[01]$/D') === '1';
+            $binding = $this->binding($request, $draft, 'draft', 'source_group_rows', J6SourceGroupScan::MAX_ROWS)
+                + ['filter' => ['group' => $group, 'undecided' => $undecided]];
+            $position = $this->after($request, $binding) ?? ['after_ordinal' => -1, 'row_offset' => 0];
+            if (!is_array($position) || array_keys($position) !== ['after_ordinal', 'row_offset'] || !is_int($position['after_ordinal'])
+                || !is_int($position['row_offset'])) throw new \InvalidArgumentException('Source group cursor is invalid.');
+            $page = $this->groupScan->rows($this->queries->sourceChunks($context), $supplier, $draft['id'], $key, $undecided, $position);
+            $this->queries->assertCurrent($context);
+            return ['revision' => $draft['revision_no'], 'rows' => $page['rows'],
+                'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
         });
     }
 
