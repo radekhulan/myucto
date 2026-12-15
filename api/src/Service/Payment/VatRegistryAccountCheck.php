@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Payment;
 
 use MyInvoice\Service\Ares\CrpDphClient;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
+use MyInvoice\Service\Vat\VatStatusService;
 
 final class VatRegistryAccountCheck
 {
@@ -51,6 +52,26 @@ final class VatRegistryAccountCheck
     public static function requiresConfirmation(string $status): bool
     {
         return in_array($status, ['not_listed', 'unreliable'], true);
+    }
+
+    /**
+     * Ručí příjemce za daň dodavatele (§ 109 ZDPH) a může ji zaplatit zvláštním způsobem
+     * (§ 109a)? Jen když byl k DUZP přijatého plnění sám plátcem. Neplátce ani
+     * identifikovaná osoba neručí, potvrzení rizika ani dělenou úhradu proto nedostanou.
+     *
+     * @param array<string,mixed> $invoice
+     */
+    public static function recipientLiable(\PDO $pdo, int $supplierId, array $invoice): bool
+    {
+        $date = self::liabilityDate($invoice);
+        return $date === null || VatStatusService::payerAt($pdo, $supplierId, $date);
+    }
+
+    /** Rozhodné datum ručení: DUZP přijatého plnění, jinak datum vystavení. @param array<string,mixed> $invoice */
+    public static function liabilityDate(array $invoice): ?string
+    {
+        $date = (string) (($invoice['tax_date'] ?? null) ?: ($invoice['issue_date'] ?? ''));
+        return $date === '' ? null : $date;
     }
 
     public static function status(array $result, array $payee): string

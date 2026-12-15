@@ -421,7 +421,8 @@ final class PaymentOrderService
                 'message'             => $message !== '' ? $message : null,
                 'account_verified'    => $registryStatus,
             ];
-            if (VatRegistryAccountCheck::requiresConfirmation($registryStatus)) {
+            if (VatRegistryAccountCheck::requiresConfirmation($registryStatus)
+                && VatRegistryAccountCheck::recipientLiable($this->db->pdo(), $supplierId, $inv)) {
                 $split = VatSecurityPayment::prepare($inv, $check, $amount, $payerDic);
                 $fingerprint = hash('sha256', json_encode([$item, $check['dic'], $split, $payerCurrencyId], JSON_THROW_ON_ERROR));
                 $decision = $submittedDecisions[$id] ?? [];
@@ -778,6 +779,7 @@ final class PaymentOrderService
                 $status = $item['account_verified'];
             }
             if (VatRegistryAccountCheck::requiresConfirmation($status)
+                && VatRegistryAccountCheck::recipientLiable($this->db->pdo(), (int) $order['supplier_id'], $invoice)
                 && (empty($item['vat_risk_confirmed']) || $item['account_verified'] !== $status)) {
                 return false;
             }
