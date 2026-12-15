@@ -1,4 +1,4 @@
-import { getCurrentInstance, inject, onBeforeUnmount, onMounted, toValue, type MaybeRefOrGetter } from 'vue'
+import { computed, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, shallowRef, toValue, watch, type ComputedRef, type MaybeRefOrGetter } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { windowContextKey } from '@/workspace/windowContext'
 import { registerUnsavedChanges } from '@/workspace/unsavedChanges'
@@ -103,4 +103,21 @@ export function useUnsavedGuard(source: UnsavedSource, options: { message?: () =
   }
 
   return { isDirty, markSaved, allowLeave, confirmLeave }
+}
+
+/**
+ * Příznak rozepsaného formuláře v dialogu (Modal/Drawer `dirty`): výchozí stav se zapamatuje,
+ * jakmile je formulář připravený (načtený), a porovnává se s ním. Pro malé formuláře dialogů.
+ */
+export function useFormBaseline(state: () => unknown, ready: () => boolean = () => true): { dirty: ComputedRef<boolean>, reset: () => void } {
+  const baseline = shallowRef<string | null>(null)
+  const serialize = () => JSON.stringify(state()) ?? ''
+  watch(ready, isReady => {
+    if (!isReady) { baseline.value = null; return }
+    void nextTick(() => { if (ready() && baseline.value === null) baseline.value = serialize() })
+  }, { immediate: true })
+  return {
+    dirty: computed(() => baseline.value !== null && ready() && serialize() !== baseline.value),
+    reset: () => { baseline.value = ready() ? serialize() : null },
+  }
 }

@@ -18,6 +18,7 @@ import Modal from '@/components/ui/Modal.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import CzIscoPicker from '@/components/payroll/CzIscoPicker.vue'
 import { btnFilled, btnOutline, BTN_DISABLED_NOTE, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
+import { useFormBaseline } from '@/composables/useUnsavedGuard'
 
 /*
  * Hromadná úprava podmínek vybraných vztahů (typicky stovka brigádníků na
@@ -69,6 +70,10 @@ const applyError = ref('')
 const result = ref<PayrollTermsBulkResult | null>(null)
 
 const periodStart = computed(() => `${period.value}-01`)
+const { dirty } = useFormBaseline(() => ({ mode: mode.value, hourlyRate: hourlyRate.value, basisKind: basisKind.value, basis: basis.value,
+  probableEarning: probableEarning.value, probableRationale: probableRationale.value, czIscoCode: czIscoCode.value,
+  activityCode: activityCode.value, resetOverrides: resetOverrides.value, municipalityCode: municipalityCode.value,
+  countryCode: countryCode.value }), () => !loading.value && !applying.value && result.value === null)
 const editableItems = computed(() => preview.value?.items.filter(item => item.state === 'editable') ?? [])
 const excludedItems = computed(() => preview.value?.items.filter(item => item.state === 'excluded') ?? [])
 const allSelected = computed(() =>
@@ -240,7 +245,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <Modal :title="t('payroll.terms_bulk.title')" width-class="max-w-4xl" @close="emit('close')">
+  <Modal :title="t('payroll.terms_bulk.title')" width-class="max-w-4xl" :dirty="dirty" @close="emit('close')">
     <div class="space-y-4" data-test="terms-bulk-dialog">
       <p class="text-sm text-neutral-700">{{ t('payroll.terms_bulk.intro') }}</p>
 
@@ -353,7 +358,7 @@ onMounted(async () => {
           <summary class="cursor-pointer font-medium">{{ t('payroll.terms_bulk.excluded_title', { count: excludedItems.length }) }}</summary>
           <ul class="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs">
             <li v-for="item in excludedItems" :key="item.employment_id">
-              <RouterLink :to="cardLink(item.employment_id)" class="font-medium underline" @click="emit('close')">{{ item.full_name }}</RouterLink>:
+              <RouterLink :to="cardLink(item.employment_id)" class="font-medium underline" data-workspace-open="tab">{{ item.full_name }}</RouterLink>:
               {{ reasonLabel(item.reason, item.locked_period) }}
             </li>
           </ul>

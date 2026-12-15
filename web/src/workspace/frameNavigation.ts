@@ -76,9 +76,12 @@ export function internalAnchorNavigation(
   const to = event.target instanceof Element ? internalRouteFromElement(event.target) : null
   if (!to) return null
   try {
-    const beside = !event.ctrlKey && !event.shiftKey && event.target instanceof Element
-      && event.target.closest('a[data-workspace-open="beside"]') !== null
-    const placement = event.shiftKey ? 'tab' as const : right ? 'right' as const : beside ? 'beside' as const : undefined
+    // Odkaz z dialogu s rozepsanou prací (`data-workspace-open="tab"`) otevře novou záložku,
+    // původní okno i s dialogem zůstane; „beside" otevře cíl vedle zdroje.
+    const marked = !event.ctrlKey && !event.shiftKey && event.target instanceof Element
+      ? event.target.closest('a[data-workspace-open]')?.getAttribute('data-workspace-open') : null
+    const placement = event.shiftKey || marked === 'tab' ? 'tab' as const : right ? 'right' as const
+      : marked === 'beside' ? 'beside' as const : undefined
     return router.resolve(to).matched.length
       ? { to, ...(newPane ? { newPane: true } : {}), ...(placement ? { placement } : {}) } : null
   } catch {

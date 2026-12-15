@@ -26,6 +26,7 @@ import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import OpsTabBar from '@/components/property/payments/operations/OpsTabBar.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { appIsoDate } from '@/utils/date'
+import { useFormBaseline } from '@/composables/useUnsavedGuard'
 
 type Tab = 'post' | 'attach'
 
@@ -80,6 +81,8 @@ const previewError = ref('')
 const previewErrorCode = ref('')
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 let previewRequest = 0
+const { dirty } = useFormBaseline(() => ({ tab: tab.value, accountCode: accountCode.value, date: date.value, amount: amount.value,
+  note: note.value, line: selectedLine.value?.line_id ?? null }), () => !loading.value && !saving.value)
 
 const itemId = computed(() => Number(props.item.id))
 const currency = computed(() => context.value?.currency || props.item.currency || 'CZK')
@@ -283,7 +286,7 @@ async function submit() {
 </script>
 
 <template>
-  <Modal :title="t('other_items.offset.title')" width-class="max-w-xl" @close="emit('close')">
+  <Modal :title="t('other_items.offset.title')" width-class="max-w-xl" :dirty="dirty" @close="emit('close')">
     <div class="space-y-4 text-sm" data-test="offset-modal">
       <p class="text-neutral-600">
         {{ t('other_items.offset.intro', { number: item.document_no || '', remaining: formatMoney(remaining, item.currency) }) }}
@@ -402,7 +405,7 @@ async function submit() {
           {{ t('other_items.offset.go_post') }}
         </button>
         <RouterLink v-else-if="fixAction === 'fx_rates'" :to="{ path: '/utilities', query: { section: 'fx-rates' } }"
-                    :class="[btnOutlineSm('primary'), 'whitespace-nowrap']" data-test="offset-fix-rates">
+                    :class="[btnOutlineSm('primary'), 'whitespace-nowrap']" data-workspace-open="tab" data-test="offset-fix-rates">
           {{ t('other_items.offset.go_fx_rates') }}
         </RouterLink>
         <button v-else-if="fixAction === 'repost'" type="button" :class="[btnOutlineSm('primary'), 'whitespace-nowrap']" data-test="offset-fix-repost" @click="emit('repost')">

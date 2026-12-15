@@ -15,6 +15,7 @@ import { useToast } from '@/composables/useToast'
 import Modal from '@/components/ui/Modal.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { btnFilled, btnOutline, BTN_DISABLED_NOTE, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
+import { useFormBaseline } from '@/composables/useUnsavedGuard'
 
 /*
  * Hromadné doplnění místa výkonu práce pro JMHZ. Místo výkonu práce je
@@ -60,6 +61,8 @@ const selectedMunicipality = computed(() => municipalityCode.value && municipali
   ? { value: municipalityCode.value, label: municipalityName.value, secondary: municipalityCode.value }
   : null)
 
+const { dirty } = useFormBaseline(() => ({ municipalityCode: municipalityCode.value, countryCode: countryCode.value }),
+  () => !loading.value && !applying.value && result.value === null)
 const applyCount = computed(() => preview.value?.missing_employment_ids.length ?? 0)
 const applyBlockedReason = computed(() => {
   if (!preview.value) return ''
@@ -170,7 +173,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <Modal :title="t('payroll.workplace_bulk.title')" width-class="max-w-3xl" @close="emit('close')">
+  <Modal :title="t('payroll.workplace_bulk.title')" width-class="max-w-3xl" :dirty="dirty" @close="emit('close')">
     <div class="space-y-4" data-test="workplace-bulk-dialog">
       <p class="text-sm text-neutral-700">{{ t('payroll.workplace_bulk.intro') }}</p>
 
@@ -199,7 +202,7 @@ onMounted(async () => {
         <p class="mt-1 text-xs">{{ t('payroll.workplace_bulk.unverified_hint') }}</p>
         <ul class="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs">
           <li v-for="row in unverifiedRows" :key="row.employment_id" :data-test="`workplace-bulk-unverified-${row.employment_id}`">
-            <RouterLink :to="cardLink(row)" class="font-medium underline" @click="emit('close')">{{ row.full_name }}</RouterLink>
+            <RouterLink :to="cardLink(row)" class="font-medium underline" data-workspace-open="tab">{{ row.full_name }}</RouterLink>
             <span v-if="row.employment_code"> · {{ row.employment_code }}</span>:
             {{ t('payroll.workplace_bulk.unverified_value', { place: row.work_place ?? '—', code: row.municipality_code ?? '—' }) }}
           </li>
