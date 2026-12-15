@@ -186,6 +186,18 @@ final class ClientResolver
             if ($existing !== false) {
                 return ['id' => (int) $existing, 'created' => false];
             }
+            // Zahraniční identifikátor delší než 8 číslic se na nové kartě vede jako
+            // národní daňové číslo, ne jako IČO (viz storableIc()), takže se hledá i tam.
+            if (strlen($ic) > 8) {
+                $stmt = $this->db->pdo()->prepare(
+                    "SELECT id FROM clients WHERE supplier_id = ? AND REGEXP_REPLACE(tax_number, '[^0-9]', '') = ?" . $preferName
+                );
+                $stmt->execute([$supplierId, $ic, $companyName]);
+                $existing = $stmt->fetchColumn();
+                if ($existing !== false) {
+                    return ['id' => (int) $existing, 'created' => false];
+                }
+            }
         }
 
         // 1b. Lookup podle DIČ (pro EU dodavatele bez CZ IČO — Anthropic PBC, Stripe, ...).
@@ -203,16 +215,34 @@ final class ClientResolver
                 $dicCandidates[] = $vatId;
             }
         }
-        if (($ic === null || $icContradicted) && $dicCandidates !== []) {
+        // Hledá se i tehdy, když doklad nese IČO, které žádná karta nemá: karta založená
+        // dřív jen podle DIČ (bez IČO) by jinak dostala duplicitu. Kartu s JINÝM IČO
+        // DIČ nespáruje: sdílené DIČ skupinové registrace nese víc firem s vlastním IČO.
+        if ($dicCandidates !== []) {
             $marks = implode(',', array_fill(0, count($dicCandidates), '?'));
+            $withoutIc = $ic !== null && !$icContradicted;
             $stmt = $this->db->pdo()->prepare(
-                "SELECT id, company_name, dic, " . self::COUNTRY_SQL . " FROM clients WHERE supplier_id = ? AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) IN ($marks)"
+                "SELECT id, company_name, ic, dic, " . self::COUNTRY_SQL . " FROM clients WHERE supplier_id = ? AND UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')) IN ($marks)"
+                    . ($withoutIc ? " AND (ic IS NULL OR TRIM(ic) = '')" : '')
                     . " ORDER BY archived_at IS NULL DESC, FIELD(UPPER(REGEXP_REPLACE(dic, '[^A-Za-z0-9]', '')), $marks), company_name = ? DESC, id LIMIT 1"
             );
             $stmt->execute([$supplierId, ...$dicCandidates, ...$dicCandidates, $companyName]);
             $existing = $stmt->fetch(\PDO::FETCH_ASSOC);
             if ($existing !== false && (!$strict || self::identityConflicts($parsed, $existing) === [])) {
-                return ['id' => (int) $existing['id'], 'created' => false] + ($strict ? ['warnings' => $warnings] : []);
+                if ($withoutIc) {
+                    $filled = $this->fillIcFromDocument((int) $existing['id'], $ic, (string) ($existing['dic'] ?? ''));
+                    if (!$filled) {
+                        $warnings[] = sprintf(
+                            'Karta #%d („%s") nalezená podle DIČ nemá IČO. Doklad uvádí IČO %s, které jsme na kartu '
+                                . 'nedoplnili, protože neodpovídá DIČ karty. Ověřte IČO a případně ho na kartě doplňte.',
+                            (int) $existing['id'],
+                            (string) $existing['company_name'],
+                            $ic,
+                        );
+                    }
+                }
+                return ['id' => (int) $existing['id'], 'created' => false]
+                    + ($strict || $warnings !== [] ? ['warnings' => $warnings] : []);
             }
         }
 
@@ -331,7 +361,8 @@ final class ClientResolver
             'company_name' => $aresData['company_name']
                 ?? $viesData['company_name']
                 ?? (($companyName !== '' ? $companyName : null) ?? $ic ?? ($rawDic !== '' ? $rawDic : null) ?? 'Importovaný klient'),
-            'ic'           => $ic,
+            'ic'           => self::storableIc($ic, $dicCandidates),
+            'tax_number'   => self::foreignTaxNumber($ic, $dicCandidates, $parsedClient['tax_number'] ?? null),
             'dic'          => $aresData['dic'] ?? $viesData['dic'] ?? ($parsedClient['dic'] ?? null) ?: null,
             'street'       => trim((string) ($aresData['street'] ?? $viesData['street'] ?? ($parsedClient['street'] ?? ''))),
             'city'         => trim((string) ($aresData['city']   ?? $viesData['city']   ?? ($parsedClient['city']   ?? ''))),
@@ -576,6 +607,68 @@ final class ClientResolver
     private static function addressLabel(array $a): string
     {
         return trim(implode(' ', array_filter([trim((string) ($a['zip'] ?? '')), trim((string) ($a['city'] ?? ''))])));
+    }
+
+    /**
+     * IČO, které smí na novou kartu. České IČO má nejvýš 8 číslic; delší identifikátor
+     * je zahraniční daňové číslo a číslice nečeského DIČ (AI je občas vrátí i jako IČO)
+     * nejsou IČO vůbec. Obojí by kartu později párovalo jako české IČO.
+     *
+     * @param list<string> $dicCandidates normalizovaná DIČ z dokladu
+     */
+    public static function storableIc(?string $ic, array $dicCandidates): ?string
+    {
+        if ($ic === null || strlen($ic) > 8) {
+            return null;
+        }
+        foreach ($dicCandidates as $dic) {
+            if (str_starts_with($dic, 'CZ')) {
+                continue;
+            }
+            $digits = preg_replace('/\D/', '', $dic) ?? '';
+            if ($digits !== '' && CompanyIdNormalizer::ic($digits) === $ic) {
+                return null;
+            }
+        }
+        return $ic;
+    }
+
+    /**
+     * Identifikátor delší než 8 číslic se uloží jako národní daňové číslo, pokud to nejsou
+     * jen číslice zahraničního DIČ (to už nese pole DIČ).
+     *
+     * @param list<string> $dicCandidates
+     */
+    private static function foreignTaxNumber(?string $ic, array $dicCandidates, ?string $parsedTaxNumber): ?string
+    {
+        $parsedTaxNumber = trim((string) $parsedTaxNumber);
+        if ($parsedTaxNumber !== '') {
+            return $parsedTaxNumber;
+        }
+        if ($ic === null || strlen($ic) <= 8) {
+            return null;
+        }
+        foreach ($dicCandidates as $dic) {
+            if ((preg_replace('/\D/', '', $dic) ?? '') === $ic) {
+                return null;
+            }
+        }
+        return $ic;
+    }
+
+    /**
+     * Doplní IČO z dokladu na kartu nalezenou podle DIČ, která IČO nemá. Jen když jde
+     * o české IČO a DIČ karty je přesně `CZ` + to IČO: tehdy si údaje navzájem potvrzují.
+     * Jinak se karta nemění (rozhodne účetní podle varování).
+     */
+    private function fillIcFromDocument(int $clientId, string $ic, string $cardDic): bool
+    {
+        if (strlen($ic) !== 8 || CompanyIdNormalizer::dic($cardDic) !== 'CZ' . $ic) {
+            return false;
+        }
+        $stmt = $this->db->pdo()->prepare("UPDATE clients SET ic = ? WHERE id = ? AND (ic IS NULL OR TRIM(ic) = '')");
+        $stmt->execute([$ic, $clientId]);
+        return true;
     }
 
     /**

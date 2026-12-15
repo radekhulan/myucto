@@ -108,6 +108,22 @@ final class ImportedSubjectLinkerTest extends TestCase
         self::assertNull($this->linker->linkExisting($this->supplierId, 'fakturoid_id', 3, '22222222', '', true, false));
     }
 
+    /** IČO, které žádná karta nemá, nesmí zablokovat párování podle DIČ na kartu bez IČO. */
+    public function testUnknownIcStillLinksCardWithoutIcByDic(): void
+    {
+        $existingId = $this->createClient(['dic' => 'CZ27000005']);
+
+        self::assertSame($existingId, $this->linker->linkExisting($this->supplierId, 'fakturoid_id', 4, '27000005', 'CZ27000005', true, false));
+    }
+
+    /** Stejné DIČ (skupinová registrace) u karty s jiným IČO se nespáruje. */
+    public function testDicDoesNotLinkCardWithDifferentIc(): void
+    {
+        $this->createClient(['ic' => '27000006', 'dic' => 'CZ69900003']);
+
+        self::assertNull($this->linker->linkExisting($this->supplierId, 'fakturoid_id', 5, '27000007', 'CZ69900003', true, false));
+    }
+
     /** @param array<string,mixed> $data */
     private function createClient(array $data): int
     {
