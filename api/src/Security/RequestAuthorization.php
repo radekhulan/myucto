@@ -32,6 +32,16 @@ final class RequestAuthorization
     }
 
     /**
+     * Sloučení karet partnerů přepíše vazby karty a zdrojovou kartu archivuje: chce zápis
+     * klientů i právo archivace, stejně jako samostatná archivace karty.
+     */
+    public static function canMergeClients(Request $request): bool
+    {
+        return self::allows($request, 'clients', AccessLevel::WRITE)
+            && self::allows($request, 'clients.archive', AccessLevel::WRITE);
+    }
+
+    /**
      * Příjem dodávky ze souboru smí zakládat a doplňovat skladové karty a nabídky dodavatele
      * jen tomu, kdo smí karty upravovat i na kartě; samotné právo zápisu skladových dokladů
      * na to nestačí.

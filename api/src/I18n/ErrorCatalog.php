@@ -18,6 +18,16 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Ke sloučení karet nemáte oprávnění.' => 'You do not have permission to merge cards.',
+        'Vyberte zdrojovou i cílovou kartu.' => 'Select both the source and the target card.',
+        'Kartu nelze sloučit samu se sebou.' => 'A card cannot be merged with itself.',
+        'Zdrojová karta je vedena v neměnné evidenci, kterou nelze převést na jinou kartu.' => 'The source card is used in an immutable register that cannot be moved to another card.',
+        'Systémovou kartu koncového zákazníka nelze slučovat.' => 'The system walk-in customer card cannot be merged.',
+        'Zdrojová karta už byla sloučena do jiné karty.' => 'The source card has already been merged into another card.',
+        'Cílová karta byla sloučena do jiné karty; vyberte kartu, která zůstává.' => 'The target card has been merged into another card; select the card that remains.',
+        'Cílová karta je archivovaná. Vyberte aktivní kartu, nebo cílovou kartu nejdříve obnovte.' => 'The target card is archived. Select an active card or restore the target card first.',
+        'Člen spolku vedený na zdrojové kartě má předepsané příspěvky; jeho kartu nelze změnit.' => 'The association member on the source card has membership fees assessed; their card cannot be changed.',
+        'Obě karty jsou vedeny jako člen spolku. Sloučit je lze, až bude členství vedeno jen na jedné z nich.' => 'Both cards are association members. They can be merged once membership is kept on only one of them.',
         'Zkontrolujte rizikové platby a potvrďte postup u každého dokladu.' => 'Review the at-risk payments and confirm how to pay each document.',
         'Dělenou úhradu označí jako zaplacenou až kontrola obou skutečných plateb.' => 'A split payment can be marked as paid after both actual payments are verified.',
         'Neplatný požadavek.' => 'Invalid request.',

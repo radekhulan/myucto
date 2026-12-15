@@ -394,11 +394,29 @@ final class ClientRepository
      * tenanta se shodným normalizovaným IČO nebo DIČ (typicky vzniklé PŘED opravou
      * BUG 2 — mezera v DIČ, chybějící úvodní nula IČO).
      *
-     * @return list<array{key_type:'ic'|'dic', key_value:string, clients:list<array{id:int, company_name:string, ic:?string, dic:?string}>}>
+     * @return list<array{key_type:'ic'|'dic', key_value:string, clients:list<array{id:int, company_name:string, ic:?string, dic:?string, archived:bool}>}>
      */
-    public function findDuplicateGroups(int $supplierId): array
+    public function findDuplicateGroups(int $supplierId, bool $includeArchived = false): array
     {
-        return VendorDuplicateFinder::findGroups($this->activeIdentityRows($supplierId));
+        if (!$includeArchived) {
+            return VendorDuplicateFinder::findGroups(array_map(
+                static fn (array $r): array => $r + ['archived' => false],
+                $this->activeIdentityRows($supplierId),
+            ));
+        }
+        // S archivovanými kartami (aby šla sloučit i archivovaná duplicita); karty už
+        // sloučené do jiné karty duplicitou nejsou.
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, company_name, ic, dic, archived_at IS NOT NULL AS archived FROM clients
+              WHERE supplier_id = ? AND is_walk_in = 0 AND merged_into_client_id IS NULL'
+        );
+        $stmt->execute([$supplierId]);
+        $rows = array_map(static function (array $r): array {
+            $r['archived'] = (int) $r['archived'] === 1;
+            return $r;
+        }, $stmt->fetchAll(PDO::FETCH_ASSOC));
+
+        return VendorDuplicateFinder::findGroups($rows);
     }
 
     /**

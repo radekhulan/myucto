@@ -24,7 +24,8 @@ final class ClientDuplicatesAction
     public function __invoke(Request $request, Response $response): Response
     {
         $supplierId = (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);
-        $groups = $this->repo->findDuplicateGroups($supplierId);
+        $raw = strtolower(trim((string) ($request->getQueryParams()['include_archived'] ?? '')));
+        $groups = $this->repo->findDuplicateGroups($supplierId, in_array($raw, ['1', 'true', 'yes'], true));
 
         return Json::ok($response, [
             'groups' => $groups,
