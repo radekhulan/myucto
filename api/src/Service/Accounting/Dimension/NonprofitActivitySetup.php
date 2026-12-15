@@ -56,33 +56,35 @@ final class NonprofitActivitySetup
             throw new \InvalidArgumentException('--from musí být datum YYYY-MM-DD.');
         }
         $name = $this->supplierName($supplierId);
-        $pdo = $this->db->pdo();
-        // Vlastní transakce; uvnitř cizí (testy, obalující skript) savepoint se stejným významem.
-        $own = !$pdo->inTransaction();
-        $own ? $pdo->beginTransaction() : $pdo->exec('SAVEPOINT nonprofit_activity_setup');
         $report = ['supplier_id' => $supplierId, 'supplier' => $name, 'apply' => $apply, 'from' => $from];
+        // Jedna transakce (uvnitř cizí savepoint); náhled ji na konci vrátí zpět výjimkou,
+        // kterou zachytí jen tento běh.
+        $rollback = new \RuntimeException('nonprofit_activity_setup_dry_run');
+        $preview = [];
         try {
-            $report['system'] = $this->ensureSystem($supplierId, $actor);
-            $report['type'] = $type = $this->sourceType($supplierId, $typeCode);
-            $report['implications'] = $this->implications($supplierId, $type['id'], $map, $prefixes, $fallback, $actor);
-            $report['periods'] = $this->classify($supplierId, $from, $apply, $actor);
-            $this->logger->log('dimension.nonprofit_activity_setup', $actor, 'dimension', null, [
-                'via' => 'cli',
-                'type_id' => $type['id'],
-                'created_system' => $report['system']['created'],
-                'implications' => array_values(array_filter($report['implications'], static fn (array $row): bool => $row['action'] !== 'keep')),
-                'batches' => array_values(array_filter(array_column($report['periods'], 'batch_id'))),
-            ], null, 'setup-nonprofit-activity', $supplierId);
-            if ($own) {
-                $apply ? $pdo->commit() : $pdo->rollBack();
-            } else {
-                $pdo->exec($apply ? 'RELEASE SAVEPOINT nonprofit_activity_setup' : 'ROLLBACK TO SAVEPOINT nonprofit_activity_setup');
+            $report = (new DimensionPeriodGuard($this->db))->transaction(function () use ($report, $supplierId, $map, $prefixes, $typeCode, $from, $apply, $actor, $fallback, $rollback, &$preview): array {
+                $report['system'] = $this->ensureSystem($supplierId, $actor);
+                $report['type'] = $type = $this->sourceType($supplierId, $typeCode);
+                $report['implications'] = $this->implications($supplierId, $type['id'], $map, $prefixes, $fallback, $actor);
+                $report['periods'] = $this->classify($supplierId, $from, $apply, $actor);
+                $this->logger->log('dimension.nonprofit_activity_setup', $actor, 'dimension', null, [
+                    'via' => 'cli',
+                    'type_id' => $type['id'],
+                    'created_system' => $report['system']['created'],
+                    'implications' => array_values(array_filter($report['implications'], static fn (array $row): bool => $row['action'] !== 'keep')),
+                    'batches' => array_values(array_filter(array_column($report['periods'], 'batch_id'))),
+                ], null, 'setup-nonprofit-activity', $supplierId);
+                if (!$apply) {
+                    $preview = $report;
+                    throw $rollback;
+                }
+                return $report;
+            });
+        } catch (\RuntimeException $e) {
+            if ($e !== $rollback) {
+                throw $e;
             }
-        } catch (\Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $own ? $pdo->rollBack() : $pdo->exec('ROLLBACK TO SAVEPOINT nonprofit_activity_setup');
-            }
-            throw $e;
+            $report = $preview;
         }
         $report['check'] = $apply ? $this->check($supplierId, $from) : null;
         return $report;
