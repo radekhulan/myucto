@@ -32832,6 +32832,7 @@
     "auto_post_invoices_hint": "Post an invoice to the journal right after it is issued. A posting error won't block issuing — the invoice stays issued and you post it manually.",
     "auto_post_purchases": "Auto-post received invoices",
     "auto_post_purchases_hint": "Post a received invoice to the journal right after it is received. A posting error won't block it — you post the invoice manually.",
+    "auto_post_policy_note": "These checkboxes set the level for issued and received invoices in the Posting automation box below: checked = full automation, unchecked = suggestions only.",
     "auto_match_other_items": "Automatically match other receivables and payables",
     "auto_match_other_items_hint": "A statement movement that no invoice matched is assigned to another receivable or payable when the match is certain: VS and counterparty account, VS and the next instalment or the whole remainder, or the counterparty account and the next instalment within the due window. An unclear match is offered in the Match dialog. In double-entry accounting an unposted movement is posted to the item account.",
     "receipt_payable_account": "Payable account for receipts",

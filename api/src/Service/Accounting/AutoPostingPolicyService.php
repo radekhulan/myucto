@@ -284,7 +284,8 @@ final class AutoPostingPolicyService implements TransferAutoPolicyInterface
         foreach (OperationType::all() as $type) {
             $rows[] = [
                 'operation_type' => $type,
-                'level' => $stored[$type] ?? 'suggest',
+                // Doklady bez vlastního řádku řídí starý příznak firmy (legacyDocumentLevel).
+                'level' => $stored[$type] ?? ($this->legacyDocumentLevel($supplierId, $type) ?? 'suggest'),
                 'is_default' => !array_key_exists($type, $stored),
                 'effective_level' => $this->levelFor($supplierId, $type),
             ];
@@ -314,6 +315,50 @@ final class AutoPostingPolicyService implements TransferAutoPolicyInterface
              VALUES (?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE level = VALUES(level), updated_by = VALUES(updated_by)'
         )->execute([$supplierId, $operationType, $level, $userId]);
+        // Starý příznak firmy drží krok s úrovní politiky, ať zaškrtávátko v nastavení
+        // daní a box Automatika účtování nikdy neukazují dvě různé pravdy.
+        $column = self::legacyDocumentColumn($operationType);
+        if ($column !== null) {
+            $this->db->pdo()->prepare("UPDATE supplier SET {$column} = ? WHERE id = ?")
+                ->execute([$level === 'auto' ? 1 : 0, $supplierId]);
+        }
+    }
+
+    /**
+     * Zaškrtávátko „Automaticky zaúčtovat vydané/přijaté faktury" v nastavení firmy.
+     * Ovládá úroveň politiky dokladu: zapnuto = `auto`, vypnuto = `suggest`. Vypnutí
+     * nepřepíše vědomé `off` z boxu Automatika účtování (to je přísnější než `suggest`).
+     */
+    public function setDocumentAutoPost(int $supplierId, string $operationType, bool $enabled, ?int $userId): void
+    {
+        $column = self::legacyDocumentColumn($operationType);
+        if ($column === null) {
+            throw new PostingException('invalid_operation_type', 'Neplatný typ operace.', 422);
+        }
+        if ($enabled) {
+            $this->upsertRow($supplierId, $operationType, 'auto', $userId);
+            return;
+        }
+        if ($this->levelFor($supplierId, $operationType) === 'auto') {
+            $this->upsertRow($supplierId, $operationType, 'suggest', $userId);
+            return;
+        }
+        $this->db->pdo()->prepare("UPDATE supplier SET {$column} = 0 WHERE id = ?")->execute([$supplierId]);
+    }
+
+    /** Efektivně zapnuté automatické zaúčtování dokladu (to, podle čeho se opravdu účtuje). */
+    public function documentAutoPostEnabled(int $supplierId, string $operationType): bool
+    {
+        return $this->levelFor($supplierId, $operationType) === 'auto';
+    }
+
+    private static function legacyDocumentColumn(string $operationType): ?string
+    {
+        return match ($operationType) {
+            OperationType::DOCUMENT_INVOICE => 'auto_post_invoices',
+            OperationType::DOCUMENT_PURCHASE => 'auto_post_purchases',
+            default => null,
+        };
     }
 
     public function updateSettings(int $supplierId, ?float $dailyLimit, bool $digestEnabled, int $digestHour = 7): void
@@ -379,11 +424,7 @@ final class AutoPostingPolicyService implements TransferAutoPolicyInterface
 
     private function legacyDocumentLevel(int $supplierId, string $operationType): ?string
     {
-        $column = match ($operationType) {
-            OperationType::DOCUMENT_INVOICE => 'auto_post_invoices',
-            OperationType::DOCUMENT_PURCHASE => 'auto_post_purchases',
-            default => null,
-        };
+        $column = self::legacyDocumentColumn($operationType);
         if ($column === null) {
             return null;
         }

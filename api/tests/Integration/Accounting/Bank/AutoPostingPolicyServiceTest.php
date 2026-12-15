@@ -315,6 +315,40 @@ final class AutoPostingPolicyServiceTest extends BankPostingTestCase
      * firmy s presetem `full`. Na ostrých datech takhle tiše neběžely odvody pojistného
      * zaměstnavatele, přestože UI hlásilo plnou automatiku (migrace 1133).
      */
+    /**
+     * Zaškrtávátko „Automaticky zaúčtovat" v nastavení firmy vypadalo zapnuté, přestože
+     * uložená úroveň document.* (box Automatika účtování) měla přednost a doklady se
+     * neúčtovaly. Příznak a úroveň teď drží krok oběma směry.
+     */
+    public function testDocumentAutoPostFlagFollowsPolicyLevelBothWays(): void
+    {
+        $sid = $this->cloneSupplier('double_entry');
+        $flag = function () use ($sid): int {
+            $stmt = $this->db->pdo()->prepare('SELECT auto_post_purchases FROM supplier WHERE id = ?');
+            $stmt->execute([$sid]);
+            return (int) $stmt->fetchColumn();
+        };
+        $this->db->pdo()->prepare('UPDATE supplier SET auto_post_purchases = 1 WHERE id = ?')->execute([$sid]);
+        self::assertTrue($this->policy->documentAutoPostEnabled($sid, OperationType::DOCUMENT_PURCHASE));
+
+        $this->policy->upsertRow($sid, OperationType::DOCUMENT_PURCHASE, 'suggest', $this->userId);
+        self::assertSame(0, $flag(), 'Úroveň „jen návrhy" vypne i starý příznak firmy.');
+        self::assertFalse($this->policy->documentAutoPostEnabled($sid, OperationType::DOCUMENT_PURCHASE));
+
+        $this->policy->setDocumentAutoPost($sid, OperationType::DOCUMENT_PURCHASE, true, $this->userId);
+        self::assertSame('auto', $this->policy->levelFor($sid, OperationType::DOCUMENT_PURCHASE));
+        self::assertSame(1, $flag());
+
+        $this->policy->setDocumentAutoPost($sid, OperationType::DOCUMENT_PURCHASE, false, $this->userId);
+        self::assertSame('suggest', $this->policy->levelFor($sid, OperationType::DOCUMENT_PURCHASE));
+        self::assertSame(0, $flag());
+
+        // Vědomé „vypnuto" z boxu odškrtnutí nezmírní na „jen návrhy".
+        $this->policy->upsertRow($sid, OperationType::DOCUMENT_PURCHASE, 'off', $this->userId);
+        $this->policy->setDocumentAutoPost($sid, OperationType::DOCUMENT_PURCHASE, false, $this->userId);
+        self::assertSame('off', $this->policy->levelFor($sid, OperationType::DOCUMENT_PURCHASE));
+    }
+
     public function testOperationTypeWithoutStoredRowInheritsSupplierPreset(): void
     {
         $sid = $this->cloneSupplier('double_entry');

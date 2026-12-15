@@ -460,6 +460,11 @@ vůbec nezobrazí) jsou dva přepínače. Nová právnická osoba je má od zalo
 | **Automaticky účtovat vydané faktury** | Po vystavení faktury ji aplikace rovnou zaúčtuje do deníku, stejným mechanismem jako ruční tlačítko Zaúčtovat ([Faktura PDF](16_Faktura_PDF.md#16103-zauctovani-do-deniku)). |
 | **Automaticky účtovat přijaté faktury** | Po přechodu přijaté faktury na stav Přijatá ji aplikace rovnou zaúčtuje ([§ 23.11.18](23_Prijate_faktury.md#231118-zauctovani-do-deniku-a-tlacitko-zauctovat)). Na další přechody stavu (uhrazená, stornovaná…) auto-post nereaguje. |
 
+Přepínače jsou totéž nastavení jako řádky **Vystavené faktury** a **Přijaté faktury** v boxu **Automatika účtování**
+([§ 96.16.8](#96168-automaticke-uctovani-podrobnosti)): zaškrtnutý přepínač nastaví řádek na **automaticky**, odškrtnutý
+na **návrh** (řádek nastavený na **vypnuto** odškrtnutí ponechá). Změna řádku nebo presetu v boxu se naopak promítne
+do přepínače, který tak vždy ukazuje, zda se faktury opravdu účtují samy.
+
 Pod přepínači je pole **Účet závazku pro účtenky / paragony**. Zadáte-li závazkový účet třídy 3 z účtové osnovy
 firmy (typicky **325** Ostatní závazky), zaúčtují se přijaté doklady druhu **Účtenka / paragon** na tento účet místo
 závazku z předkontace (321). Ručně zvolená předkontace s jiným závazkem má přednost. Prázdné pole znamená závazek

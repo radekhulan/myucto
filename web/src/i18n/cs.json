@@ -32832,6 +32832,7 @@
     "auto_post_invoices_hint": "Po vystavení faktury ji rovnou zaúčtovat do deníku. Případná chyba zaúčtování vystavení nezablokuje - faktura zůstane vystavená a zaúčtujete ji ručně.",
     "auto_post_purchases": "Automaticky účtovat přijaté faktury",
     "auto_post_purchases_hint": "Po přijetí přijaté faktury ji rovnou zaúčtovat do deníku. Případná chyba zaúčtování přijetí nezablokuje - fakturu zaúčtujete ručně.",
+    "auto_post_policy_note": "Zaškrtávátka nastavují úroveň vydaných a přijatých faktur v boxu Automatika účtování níže: zaškrtnuto = plná automatika, nezaškrtnuto = jen návrhy.",
     "auto_match_other_items": "Automaticky párovat ostatní pohledávky a závazky",
     "auto_match_other_items_hint": "Pohyb z výpisu, který nespárovala žádná faktura, se přiřadí ostatní pohledávce nebo závazku, když jistě sedí: VS a účet protistrany, VS a příští splátka nebo celý zbytek, případně účet protistrany a příští splátka v okně splatnosti. Nejasnou shodu nabídne dialog Spárovat. V podvojném účetnictví se nezaúčtovaný pohyb zaúčtuje na účet položky.",
     "receipt_payable_account": "Účet závazku pro účtenky / paragony",
