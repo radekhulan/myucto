@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Settings;
 
 use MyInvoice\Action\Settings\SettingsAction;
+use MyInvoice\Tests\Support\DoubleEntryEntranceState;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -143,6 +144,42 @@ final class CreateSupplierInitializationTest extends TestCase
         self::assertSame(1, (int) $row['auto_post_purchases'], 'automatické účtování přijatých faktur');
         self::assertSame('full', $this->scalar('SELECT automation_level FROM accounting_supplier_settings WHERE supplier_id = ?', [$id]));
         self::assertGreaterThan(0, (int) $this->scalar("SELECT COUNT(*) FROM auto_posting_policy WHERE supplier_id = ? AND level = 'auto'", [$id]));
+    }
+
+    /**
+     * Přepnutí firmy bez dokladů z daňové evidence do podvojného účetnictví v Nastavení
+     * skončí ve stejném stavu jako zřízení firmy v podvojném účetnictví: automatické
+     * účtování faktur, preset `full` a řádky Automatiky účtování, forma zápisu, osnova.
+     */
+    public function testSettingsSwitchToDoubleEntryMatchesNewCompanySetup(): void
+    {
+        $company = $this->create([
+            'company_name'  => '__TEST Vstup PO s.r.o.',
+            'taxpayer_type' => 'po',
+            'is_vat_payer'  => false,
+        ]);
+        $person = $this->create([
+            'company_name'  => '__TEST Vstup FO',
+            'taxpayer_type' => 'fo',
+            'is_vat_payer'  => false,
+        ]);
+        self::assertSame(0, (int) $this->supplierRow($person)['auto_post_invoices'], 'Sanity: daňová evidence deník nevede.');
+
+        $response = $this->settings->updateSupplier(
+            (new ServerRequestFactory())->createServerRequest('PUT', '/api/settings/supplier')
+                ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $person)
+                ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+                // Zaškrtávátka jsou v daňové evidenci skrytá a přijdou se starou hodnotou.
+                ->withParsedBody(['accounting_mode' => 'double_entry', 'auto_post_invoices' => false, 'auto_post_purchases' => false]),
+            new Psr7Response(),
+        );
+        $response->getBody()->rewind();
+        self::assertSame(200, $response->getStatusCode(), $response->getBody()->getContents());
+
+        $pdo = $this->db->pdo();
+        $expected = DoubleEntryEntranceState::of($pdo, $company);
+        self::assertSame('full', $expected['automation_level'], 'Sanity: zřízení PO zapne plnou automatiku.');
+        self::assertSame($expected, DoubleEntryEntranceState::of($pdo, $person));
     }
 
     public function testNaturalPersonStaysInTaxEvidence(): void
