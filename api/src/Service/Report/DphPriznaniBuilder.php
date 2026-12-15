@@ -274,6 +274,13 @@ final class DphPriznaniBuilder
         }
         $period = $scope['period'];
         [$vatStart, $vatEnd] = [$scope['start'], $scope['end']];
+        // Kontroly vydaných dokladů (0 % bez kódu „nezahrnut na ř. 50", 0 % s kódem 1/2,
+        // dobropis § 42, platební kalendář § 31a, nejisté OSS na ř. 1/2) hlídají daň na
+        // výstupu PLÁTCE. Identifikovaná osoba ani neplátce tuzemská plnění do přiznání
+        // nedávají (vydávají doklady mimo DPH), takže by hlásily jen šum. Plátce byť po
+        // část období je dál dostane: za tu část přiznání tuzemská plnění nese.
+        $payerSalesChecks = !empty($supplier['is_vat_payer'])
+            || \MyInvoice\Service\Vat\VatStatusService::payerDuring($this->db->pdo(), $supplierId, $vatStart, $vatEnd);
         // returnRows = kanonické řádky + plnění v režimu OSS na ř. 24 (§ 110b odst. 2).
         // #238: doklady v cizí měně bez kurzu — NEházíme chybu, vrátíme je v
         // `missing_rates` a akce je při stažení doplní z ČNB (náhled jen varuje).
@@ -298,7 +305,7 @@ final class DphPriznaniBuilder
         // Položka 0 % na vydaném dokladu s kódem 1/2 do přiznání ani KH nevstupuje
         // ({@see VatLedgerService::isZeroRateOnRateLine()}). Haléřové zaokrouhlení je v pořádku,
         // větší částka bývá osvobozené plnění (ř. 50) se špatně zvoleným kódem.
-        foreach ($zeroRateSales as $number => $base) {
+        foreach ($payerSalesChecks ? $zeroRateSales : [] as $number => $base) {
             if (abs($base) >= 1.0) {
                 $warnings[] = sprintf(
                     'Doklad %s obsahuje položky se sazbou 0 %% s kódem pro základní nebo sníženou sazbu (základ %s Kč). '
@@ -315,7 +322,9 @@ final class DphPriznaniBuilder
                 . implode(', ', VatLedgerService::missingExchangeRateLabels($missingRates))
                 . '. Při stažení XML se doplní z ČNB.';
         }
-        $this->appendSalesDataWarnings($supplierId, $year, $month, $period, $warnings);
+        if ($payerSalesChecks) {
+            $this->appendSalesDataWarnings($supplierId, $year, $month, $period, $warnings);
+        }
         if ($isIdentified) {
             $lines = self::filterLinesForIdentified($lines, $warnings);
         }
