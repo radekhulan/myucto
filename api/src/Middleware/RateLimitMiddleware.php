@@ -408,6 +408,13 @@ final class RateLimitMiddleware implements MiddlewareInterface
             return ['rl:pubinv:ip:' . $this->ipBucket($ip), (int) ($rl['invoice_public_per_min_per_ip'] ?? 60), 60];
         }
 
+        if ($path === '/api/public/pos-order/submit' && $method === 'POST') {
+            return ['rl:posguest-submit:ip:' . $this->ipBucket($ip), 20, 60];
+        }
+        if ($path === '/api/public/pos-order/menu' && $method === 'GET') {
+            return ['rl:posguest-menu:ip:' . $this->ipBucket($ip), 60, 60];
+        }
+
         // Veřejná účtenka zákazníka (bez auth, jen token z QR) — stejný model jako web
         // faktura: náhled + PDF, IP bucket proti anonymnímu DoS.
         if (str_starts_with($path, '/api/public/receipt/')) {

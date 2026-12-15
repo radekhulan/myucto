@@ -439,6 +439,107 @@ final class EetForeignCurrencyAndRefundTest extends TestCase
         }
     }
 
+    public function testCashIncomeSkipsMappedKitchenAndRejectsExplicitKitchen(): void
+    {
+        $this->stubRates([]);
+        $registerId = $this->mappedRegister();
+        $this->db->pdo()->prepare('UPDATE eet_devices SET cash_register_id = NULL WHERE id = ?')->execute([$this->deviceId]);
+        $kitchen = $this->posDevice('kitchen', $registerId);
+        $retail = $this->posDevice('retail', $registerId);
+        $service = $this->container->get(CashDocumentService::class);
+
+        try {
+            $service->create($this->supplierId, $this->incomeVoucher($registerId, 200) + ['eet_device_id' => $kitchen], $this->userId);
+            self::fail('Příjmový doklad s výslovně zvolenou kuchyní prošel.');
+        } catch (CashException $e) {
+            self::assertSame('eet_device_id', $e->extra['field'] ?? null);
+        }
+        self::assertSame(0, $this->rows('cash_documents'));
+        self::assertSame(0, $this->rows('payment_events'));
+
+        $service->create($this->supplierId, $this->incomeVoucher($registerId, 300), $this->userId);
+        self::assertSame($retail, (int) $this->scalar('SELECT device_id FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+    }
+
+    public function testCreditNoteReturnsHistoricalSaleAfterSwitchToKitchen(): void
+    {
+        $this->stubRates([]);
+        [, $creditNoteId] = $this->paidInvoiceWithCreditNote(1210, 1210);
+        $this->db->pdo()->prepare('UPDATE eet_settings SET default_device_id = NULL WHERE supplier_id = ?')->execute([$this->supplierId]);
+        $this->db->pdo()->prepare("UPDATE eet_devices SET pos_profile = 'kitchen' WHERE id = ?")->execute([$this->deviceId]);
+        $refund = ['channel' => 'card_terminal', 'contact_context' => 'in_person'];
+
+        $blocked = $this->markPaid($creditNoteId, $refund + ['eet_device_id' => $this->deviceId]);
+        self::assertSame(422, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertSame('eet_device_id', $this->json($blocked)['error']['field'] ?? null);
+        self::assertSame('issued', $this->scalar('SELECT status FROM invoices WHERE id = ?', [$creditNoteId]));
+        self::assertSame([], $this->corrections());
+
+        $historical = $this->markPaid($creditNoteId, $refund);
+        self::assertSame(200, $historical->getStatusCode(), (string) $historical->getBody());
+        self::assertSame($this->deviceId, (int) $this->scalar(
+            "SELECT device_id FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId],
+        ));
+    }
+
+    public function testCashRefundAndNewSaleFromRefundReversalRejectExplicitKitchen(): void
+    {
+        $this->stubRates([]);
+        [, $creditNoteId] = $this->paidInvoiceWithCreditNote(1210, 1210);
+        $registerId = $this->mappedRegister();
+        $kitchen = $this->posDevice('kitchen', $registerId);
+        $service = $this->container->get(CashDocumentService::class);
+        $voucher = $this->refundVoucher($registerId, $creditNoteId, 1210);
+
+        try {
+            $service->create($this->supplierId, $voucher + ['eet_device_id' => $kitchen], $this->userId);
+            self::fail('Výdajový doklad s výslovně zvolenou kuchyní prošel.');
+        } catch (CashException $e) {
+            self::assertSame('eet_device_id', $e->extra['field'] ?? null);
+        }
+        self::assertSame([], $this->corrections());
+        $created = $service->create($this->supplierId, $voucher, $this->userId);
+
+        try {
+            $service->reverse($this->supplierId, (int) $created['id'], ['reason' => 'Vráceno omylem', 'eet_device_id' => $kitchen], $this->userId);
+            self::fail('Storno vrácení do kuchyně prošlo jako nová kladná tržba.');
+        } catch (CashException $e) {
+            self::assertSame('eet_device_id', $e->extra['field'] ?? null);
+        }
+        self::assertSame(0, (int) $this->scalar(
+            "SELECT COUNT(*) FROM eet_records WHERE supplier_id = ? AND policy_reason = 'refund_reversal'", [$this->supplierId],
+        ));
+        $service->reverse($this->supplierId, (int) $created['id'], ['reason' => 'Vráceno omylem'], $this->userId);
+        self::assertSame($this->deviceId, (int) $this->scalar(
+            "SELECT device_id FROM eet_records WHERE supplier_id = ? AND policy_reason = 'refund_reversal'", [$this->supplierId],
+        ));
+    }
+
+    public function testCorrectionCannotUseUnrelatedKitchen(): void
+    {
+        $this->stubRates([]);
+        [, $creditNoteId] = $this->paidInvoiceWithCreditNote(1210, 1210);
+        $kitchen = $this->posDevice('kitchen');
+        $retail = $this->posDevice('retail');
+        $recordId = (int) $this->scalar('SELECT id FROM eet_records WHERE supplier_id = ?', [$this->supplierId]);
+        $this->db->pdo()->prepare('UPDATE eet_devices SET active = 0 WHERE id = ?')->execute([$this->deviceId]);
+        $body = ['amount' => '1210', 'reason' => 'refund'];
+        try {
+            $this->container->get(EetCorrectionService::class)->create(
+                $this->supplierId, $this->userId, $recordId, 'reject-kitchen-correction', $body + ['device_id' => $kitchen],
+            );
+            self::fail('Oprava cizí tržby přes kuchyni prošla.');
+        } catch (EetCommandException $e) {
+            self::assertSame('device_id', $e->extra['field'] ?? null);
+        }
+
+        $response = $this->markPaid($creditNoteId, ['channel' => 'cash', 'contact_context' => 'in_person']);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame($retail, (int) $this->scalar(
+            "SELECT device_id FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId],
+        ));
+    }
+
     /** Firma bez aktivní EET: vrácení k dobropisu beze změny chování. */
     public function testCompanyWithoutEetKeepsCreditNoteRefundUnchanged(): void
     {
@@ -495,6 +596,15 @@ final class EetForeignCurrencyAndRefundTest extends TestCase
     {
         return ['register_id' => $registerId, 'doc_type' => 'in', 'purpose' => 'sale',
             'issue_date' => self::DAY, 'description' => 'Prodej za hotové', 'total_amount' => $amount];
+    }
+
+    private function posDevice(string $profile, ?int $registerId = null): int
+    {
+        $unitId = (int) $this->scalar('SELECT unit_id FROM eet_devices WHERE id = ?', [$this->deviceId]);
+        $this->db->pdo()->prepare(
+            'INSERT INTO eet_devices (supplier_id, unit_id, code, name, cash_register_id, pos_profile) VALUES (?, ?, ?, ?, ?, ?)',
+        )->execute([$this->supplierId, $unitId, 'POS-' . $profile, 'Testovací zařízení', $registerId, $profile]);
+        return (int) $this->db->pdo()->lastInsertId();
     }
 
     /** Zařízení pověřené poplatníkem CZ683555118 (situace 4), bez pokladny a ne výchozí. */

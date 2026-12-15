@@ -7,6 +7,8 @@ export type EetUnitKind = 'premises' | 'mobile' | 'vending' | 'online' | 'vehicl
 export type EetPermissionLevel = 'none' | 'read' | 'write'
 /** Evidence v pověření: none = sám nebo v zastoupení, single = situace 4, multiple = situace 5. */
 export type EetDelegationMode = 'none' | 'single' | 'multiple'
+export const EET_POS_PROFILES = ['standard', 'quick', 'retail', 'gastro', 'kitchen'] as const
+export type EetPosProfile = typeof EET_POS_PROFILES[number]
 
 /** Aktivní zařízení z capabilities (výběr v dialogu i bez práva eet.settings). */
 export interface EetCapabilityDevice {
@@ -20,6 +22,14 @@ export interface EetCapabilityDevice {
   unit_valid_to?: string | null
   /** Účetní pokladna namapovaná na zařízení (tržby z jejích příjmových dokladů jdou na něj). */
   cash_register_id: number | null
+  pos_profile?: EetPosProfile
+  stock_warehouse_id?: number | null
+  stock_warehouse_name?: string | null
+  stock_warehouse_available?: boolean
+  stock_warehouse_token?: string
+  stock_warehouse_token_expires_at?: string
+  offline_cash_token?: string
+  offline_cash_token_expires_at?: string
   delegation?: EetDelegationMode
   delegating_eic?: string | null
 }
@@ -129,6 +139,10 @@ export interface EetDevice {
   code: string
   name: string | null
   cash_register_id: number | null
+  pos_profile?: EetPosProfile
+  stock_warehouse_id?: number | null
+  stock_warehouse_name?: string | null
+  stock_warehouse_available?: boolean
   delegation: EetDelegationMode
   delegating_eic: string | null
   active: boolean
@@ -147,6 +161,8 @@ export interface EetDeviceInput {
   code: string
   name?: string | null
   cash_register_id?: number | null
+  pos_profile?: EetPosProfile
+  stock_warehouse_id?: number | null
   delegation?: EetDelegationMode
   delegating_eic?: string | null
   active?: boolean

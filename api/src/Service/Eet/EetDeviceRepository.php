@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Eet;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Service\Pos\PosDeviceProfile;
+use PDO;
 
 /**
  * Logická zařízení (pokladny) EET. Kód zařízení je `id_pokl` datové zprávy
@@ -16,7 +19,8 @@ use MyInvoice\Infrastructure\Database\Connection;
 final class EetDeviceRepository
 {
     private const COLUMNS = 'd.id, d.unit_id, d.code, d.name, d.cash_register_id, d.delegation, d.delegating_eic, d.active, d.sequence_year, d.next_sequence,
-        d.created_at, d.updated_at, u.unit_number, u.name AS unit_name, u.valid_from AS unit_valid_from, u.valid_to AS unit_valid_to';
+        d.created_at, d.updated_at, d.pos_profile, d.stock_warehouse_id, w.name AS stock_warehouse_name,
+        (w.is_active = 1 AND w.is_sellable = 1) AS stock_warehouse_available, u.unit_number, u.name AS unit_name, u.valid_from AS unit_valid_from, u.valid_to AS unit_valid_to';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -26,6 +30,7 @@ final class EetDeviceRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . self::COLUMNS . ' FROM eet_devices d
                JOIN eet_units u ON u.supplier_id = d.supplier_id AND u.id = d.unit_id
+               LEFT JOIN warehouses w ON w.supplier_id = d.supplier_id AND w.id = d.stock_warehouse_id
               WHERE d.supplier_id = ? AND d.id = ?'
         );
         $stmt->execute([$supplierId, $id]);
@@ -39,6 +44,7 @@ final class EetDeviceRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . self::COLUMNS . ' FROM eet_devices d
                JOIN eet_units u ON u.supplier_id = d.supplier_id AND u.id = d.unit_id
+               LEFT JOIN warehouses w ON w.supplier_id = d.supplier_id AND w.id = d.stock_warehouse_id
               WHERE d.supplier_id = ?
               ORDER BY d.active DESC, d.code, d.id'
         );
@@ -112,10 +118,10 @@ final class EetDeviceRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT COUNT(*) FROM eet_devices d
                JOIN eet_units u ON u.supplier_id = d.supplier_id AND u.id = d.unit_id
-              WHERE d.supplier_id = ? AND d.active = 1 AND u.unit_number IS NOT NULL
+              WHERE d.supplier_id = ? AND d.active = 1 AND d.pos_profile <> ? AND u.unit_number IS NOT NULL
                 AND u.valid_from <= ? AND (u.valid_to IS NULL OR u.valid_to >= ?)'
         );
-        $stmt->execute([$supplierId, $date, $date]);
+        $stmt->execute([$supplierId, PosDeviceProfile::Kitchen->value, $date, $date]);
         return (int) $stmt->fetchColumn();
     }
 
@@ -128,11 +134,13 @@ final class EetDeviceRepository
         $data = $this->validate($supplierId, $input, null);
         $this->assertUniqueCode($supplierId, $data['code'], null);
         $this->db->pdo()->prepare(
-            'INSERT INTO eet_devices (supplier_id, unit_id, code, name, cash_register_id, delegation, delegating_eic, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO eet_devices (supplier_id, unit_id, code, name, cash_register_id, stock_warehouse_id,
+                                      delegation, delegating_eic, active, pos_profile, pos_profile_changed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, UTC_TIMESTAMP(6), NULL))'
         )->execute([
-            $supplierId, $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'],
-            $data['delegation']->mode, $data['delegation']->delegatingEic, $data['active'] ? 1 : 0,
+            $supplierId, $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'], $data['stock_warehouse_id'],
+            $data['delegation']->mode, $data['delegation']->delegatingEic, $data['active'] ? 1 : 0, $data['pos_profile']->value,
+            $data['pos_profile'] === PosDeviceProfile::Standard ? 0 : 1,
         ]);
         return $this->find($supplierId, (int) $this->db->pdo()->lastInsertId())
             ?? throw new \RuntimeException('Uložené zařízení se nepodařilo načíst.');
@@ -144,23 +152,109 @@ final class EetDeviceRepository
      */
     public function update(int $supplierId, int $id, array $input): array
     {
-        $current = $this->find($supplierId, $id) ?? throw EetException::notFound('Zařízení EET nebylo nalezeno.');
-        $data = $this->validate($supplierId, $input, $current);
-        if ($data['code'] !== $current['code'] && ($current['next_sequence'] > 1 || $current['sequence_year'] !== null)) {
-            throw new EetException(EetException::CONFLICT, 'Kód zařízení nelze změnit, zařízení už vydalo účtenky. Založte nové zařízení.', 409, ['field' => 'code']);
+        $pdo = $this->db->pdo();
+        return TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $id, $input): array {
+            $ownsTransaction = !$pdo->inTransaction();
+            if ($ownsTransaction) {
+                $pdo->beginTransaction();
+            }
+            try {
+                $settings = $pdo->prepare('SELECT default_device_id FROM eet_settings WHERE supplier_id = ? FOR UPDATE');
+                $settings->execute([$supplierId]);
+                $isDefault = (int) $settings->fetchColumn() === $id;
+                $locked = $this->findStateForUpdate($supplierId, $id);
+                $current = $locked !== null ? $this->find($supplierId, $id) : null;
+                if ($current === null) {
+                    throw EetException::notFound('Zařízení EET nebylo nalezeno.');
+                }
+                $data = $this->validate($supplierId, $input, $current);
+                $profileChanged = $data['pos_profile']->value !== $locked['pos_profile'];
+                if ($profileChanged && $data['pos_profile'] === PosDeviceProfile::Kitchen) {
+                    $this->assertCanBecomeKitchen($supplierId, $id, $isDefault, $current['cash_register_id']);
+                }
+                if ($data['code'] !== $current['code'] && ($current['next_sequence'] > 1 || $current['sequence_year'] !== null)) {
+                    throw new EetException(EetException::CONFLICT, 'Kód zařízení nelze změnit, zařízení už vydalo účtenky. Založte nové zařízení.', 409, ['field' => 'code']);
+                }
+                $this->assertUniqueCode($supplierId, $data['code'], $id);
+                $pdo->prepare(
+                    'UPDATE eet_devices SET unit_id = ?, code = ?, name = ?, cash_register_id = ?, stock_warehouse_id = ?,
+                                            delegation = ?, delegating_eic = ?, active = ?, pos_profile = ?,
+                                            pos_profile_changed_at = IF(?, UTC_TIMESTAMP(6), pos_profile_changed_at)
+                      WHERE supplier_id = ? AND id = ?'
+                )->execute([
+                    $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'], $data['stock_warehouse_id'],
+                    $data['delegation']->mode, $data['delegation']->delegatingEic, $data['active'] ? 1 : 0, $data['pos_profile']->value,
+                    (int) $profileChanged, $supplierId, $id,
+                ]);
+                if (!$data['active']) {
+                    $this->clearDefault($supplierId, $id);
+                }
+                $saved = $this->find($supplierId, $id) ?? throw EetException::notFound('Zařízení EET nebylo nalezeno.');
+                if ($ownsTransaction) {
+                    $pdo->commit();
+                }
+                return $saved;
+            } catch (\Throwable $exception) {
+                if ($ownsTransaction && $pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $exception;
+            }
+        });
+    }
+
+    /** @return array{active:mixed, delegation:string, pos_profile:string}|null */
+    public function findStateForUpdate(int $supplierId, int $id): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT active, delegation, pos_profile FROM eet_devices WHERE supplier_id = ? AND id = ? FOR UPDATE'
+        );
+        $stmt->execute([$supplierId, $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    private function assertCanBecomeKitchen(int $supplierId, int $id, bool $isDefault, ?int $cashRegisterId): void
+    {
+        if ($isDefault) {
+            throw new EetException(EetException::CONFLICT,
+                'Výchozí zařízení EET přijímá tržby. Nejdřív nastavte jiné výchozí zařízení.', 409, ['field' => 'pos_profile']);
         }
-        $this->assertUniqueCode($supplierId, $data['code'], $id);
-        $this->db->pdo()->prepare(
-            'UPDATE eet_devices SET unit_id = ?, code = ?, name = ?, cash_register_id = ?, delegation = ?, delegating_eic = ?, active = ?
-              WHERE supplier_id = ? AND id = ?'
-        )->execute([
-            $data['unit_id'], $data['code'], $data['name'], $data['cash_register_id'],
-            $data['delegation']->mode, $data['delegation']->delegatingEic, $data['active'] ? 1 : 0, $supplierId, $id,
-        ]);
-        if (!$data['active']) {
-            $this->clearDefault($supplierId, $id);
+
+        $pdo = $this->db->pdo();
+        $shift = $pdo->prepare(
+            'SELECT id FROM pos_shifts
+              WHERE supplier_id = ? AND (active_device_id = ? OR (device_id IS NULL AND active_register_id = ?))
+              LIMIT 1 FOR UPDATE'
+        );
+        $shift->execute([$supplierId, $id, $cashRegisterId]);
+        if ($shift->fetchColumn() !== false) {
+            throw new EetException(EetException::CONFLICT,
+                'Na zařízení je otevřená pokladní směna. Před změnou režimu ji uzavřete.', 409, ['field' => 'pos_profile']);
         }
-        return $this->find($supplierId, $id) ?? throw EetException::notFound('Zařízení EET nebylo nalezeno.');
+
+        $terminal = $pdo->prepare(
+            'SELECT id FROM pos_terminal_attempts WHERE supplier_id = ? AND active_device_id = ? LIMIT 1 FOR UPDATE'
+        );
+        $terminal->execute([$supplierId, $id]);
+        if ($terminal->fetchColumn() !== false) {
+            throw new EetException(EetException::CONFLICT,
+                'Na zařízení čeká rozpracovaná platba na terminálu. Dokončete ji před změnou režimu.', 409, ['field' => 'pos_profile']);
+        }
+
+        $reversal = $pdo->prepare(
+            "SELECT r.attempt_id FROM pos_terminal_reversals r
+             JOIN pos_terminal_attempts a ON a.supplier_id = r.supplier_id AND a.id = r.attempt_id
+             LEFT JOIN invoices i ON i.supplier_id = r.supplier_id AND i.id = r.credit_note_id
+             WHERE r.supplier_id = ? AND a.device_id = ?
+               AND (r.status = 'pending' OR (r.status = 'confirmed' AND (i.id IS NULL OR i.status <> 'paid')))
+             LIMIT 1 FOR UPDATE"
+        );
+        $reversal->execute([$supplierId, $id]);
+        if ($reversal->fetchColumn() !== false) {
+            throw new EetException(EetException::CONFLICT,
+                'Na zařízení čeká nedokončené storno na terminálu. Dokončete ho před změnou režimu.', 409, ['field' => 'pos_profile']);
+        }
     }
 
     /** @return array<string,mixed> */
@@ -184,7 +278,7 @@ final class EetDeviceRepository
     /**
      * @param array<string,mixed> $input
      * @param array<string,mixed>|null $current
-     * @return array{unit_id:int,code:string,name:string,cash_register_id:?int,delegation:EetDelegation,active:bool}
+     * @return array{unit_id:int,code:string,name:string,cash_register_id:?int,stock_warehouse_id:?int,delegation:EetDelegation,active:bool,pos_profile:PosDeviceProfile}
      */
     private function validate(int $supplierId, array $input, ?array $current): array
     {
@@ -232,6 +326,25 @@ final class EetDeviceRepository
             }
         }
 
+        $rawWarehouse = $pick('stock_warehouse_id');
+        $stockWarehouseId = self::positiveInt($rawWarehouse);
+        if (array_key_exists('stock_warehouse_id', $input) && $rawWarehouse !== null) {
+            $warehouse = $this->db->pdo()->prepare(
+                'SELECT w.id FROM warehouses w JOIN supplier s ON s.id = w.supplier_id AND s.stock_enabled = 1
+                  WHERE w.supplier_id = ? AND w.id = ? AND w.is_active = 1 AND w.is_sellable = 1',
+            );
+            $warehouse->execute([$supplierId, $stockWarehouseId ?? 0]);
+            if ($stockWarehouseId === null || $warehouse->fetchColumn() === false) {
+                throw EetException::validation('Vyberte aktivní prodejní sklad této firmy.', ['field' => 'stock_warehouse_id']);
+            }
+        }
+
+        $profile = array_key_exists('pos_profile', $input) ? $input['pos_profile'] : ($current['pos_profile'] ?? PosDeviceProfile::Standard->value);
+        $profile = is_string($profile) ? PosDeviceProfile::tryFrom($profile) : null;
+        if ($profile === null) {
+            throw EetException::validation('Vyberte platný režim prodejní pokladny.', ['field' => 'pos_profile']);
+        }
+
         $active = $pick('active');
         $active = $active === null ? true : filter_var($active, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
         if ($active === null) {
@@ -261,8 +374,10 @@ final class EetDeviceRepository
             'code' => $code,
             'name' => $name,
             'cash_register_id' => $cashRegisterId,
+            'stock_warehouse_id' => $stockWarehouseId,
             'delegation' => $delegation,
             'active' => $active,
+            'pos_profile' => $profile,
         ];
     }
 
@@ -348,7 +463,11 @@ final class EetDeviceRepository
             'unit_valid_to' => $row['unit_valid_to'] === null ? null : (string) $row['unit_valid_to'],
             'code' => (string) $row['code'],
             'name' => (string) $row['name'],
+            'pos_profile' => (string) $row['pos_profile'],
             'cash_register_id' => $row['cash_register_id'] === null ? null : (int) $row['cash_register_id'],
+            'stock_warehouse_id' => $row['stock_warehouse_id'] === null ? null : (int) $row['stock_warehouse_id'],
+            'stock_warehouse_name' => $row['stock_warehouse_name'],
+            'stock_warehouse_available' => $row['stock_warehouse_id'] === null || (bool) $row['stock_warehouse_available'],
             'delegation' => (string) $row['delegation'],
             'delegating_eic' => $row['delegating_eic'] === null ? null : (string) $row['delegating_eic'],
             'active' => (int) $row['active'] === 1,

@@ -149,6 +149,22 @@ final class UserPreferenceActionTest extends TestCase
         }
     }
 
+    public function testRegisterFavoritesRoundTripByCompanyAndUser(): void
+    {
+        $key = 'pos.favorites.' . $this->supplierId;
+        $otherKey = 'pos.favorites.' . ($this->supplierId + 999);
+        $payload = ['items' => ['stock:42', 'price:125']];
+        $put = $this->call('put', 'PUT', ['args' => ['key' => $key], 'body' => $payload]);
+        self::assertSame(200, $put['status']);
+        $get = $this->call('list', 'GET', ['query' => ['keys' => $key . ',' . $otherKey]]);
+        self::assertSame([$key => $payload], $get['body']);
+        $other = $this->call('list', 'GET', ['query' => ['keys' => $key], 'user' => $this->userId + 999000]);
+        self::assertSame([], $other['body']);
+        $delete = $this->call('delete', 'DELETE', ['args' => ['key' => $key]]);
+        self::assertSame(200, $delete['status']);
+        self::assertArrayNotHasKey($key, $this->call('list', 'GET', ['query' => ['keys' => $key]])['body']);
+    }
+
     public function testDeleteResetsKey(): void
     {
         $this->call('put', 'PUT', ['args' => ['key' => 'table.invoices'], 'body' => ['density' => 'compact']]);

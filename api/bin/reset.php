@@ -238,6 +238,12 @@ foreach ($allTables as $t) {
 }
 
 if (!$dryRun) {
+    if ($keepUsersSupplier && $connection->hasColumn('eet_devices', 'stock_warehouse_id')) {
+        $pdo->exec('UPDATE eet_devices d LEFT JOIN warehouses w ON w.supplier_id = d.supplier_id AND w.id = d.stock_warehouse_id
+            SET d.stock_warehouse_id = NULL WHERE d.stock_warehouse_id IS NOT NULL AND w.id IS NULL');
+        $pdo->exec('UPDATE eet_devices d LEFT JOIN cash_registers r ON r.supplier_id = d.supplier_id AND r.id = d.cash_register_id
+            SET d.cash_register_id = NULL WHERE d.cash_register_id IS NOT NULL AND r.id IS NULL');
+    }
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 }
 

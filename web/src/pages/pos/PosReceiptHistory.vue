@@ -12,6 +12,7 @@ import type { CashRegister } from '@/api/cash'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { formatDateTime } from '@/composables/useFormat'
+import PosReceiptPrintLinks from './PosReceiptPrintLinks.vue'
 
 const props = defineProps<{
   supplierId: number
@@ -22,6 +23,7 @@ const props = defineProps<{
   storageKey: string
   recent: PosReceipt[]
   online: boolean
+  receiptPaper: 58 | 80
   canReturn: boolean
   canReturnCash: boolean
   blocked: boolean
@@ -51,6 +53,7 @@ const busy = ref(false)
 const error = ref('')
 const outcomeUnknown = ref(false)
 const completionAttempted = ref(false)
+const manualTerminal = ref(false)
 const heading = ref<HTMLElement>()
 interface PendingDraft {
   receiptId: number
@@ -95,6 +98,11 @@ const payoutAmountValid = computed(() => {
   const amount = Number(selected.value?.amount)
   return Number.isFinite(amount) && Math.abs(amount) > 0
 })
+const terminalState = computed(() => selected.value?.terminal_reversal)
+const useTerminalReversal = computed(() => terminalState.value && terminalState.value !== 'rejected'
+  && (terminalState.value !== 'available' || !manualTerminal.value))
+const mayStartReversal = computed(() => canMutate.value && !detailLoading.value && payoutAmountValid.value
+  && (!detail.value?.requires_eet_device || detail.value.may_correct_eet))
 const previousReturns = computed(() => detail.value?.returns.filter(row => row.invoice_id !== selected.value?.invoice_id) ?? [])
 const selectedRegister = computed(() => registersById.value.get(selected.value?.cash_register_id ?? 0))
 const registersById = computed(() => new Map(props.registers.map(account => [account.id, account])))
@@ -242,6 +250,7 @@ function leaveDetail() {
 function chooseReturn(row: PosReceiptReturn) {
   selected.value = row
   confirmed.value = false
+  manualTerminal.value = false
   outcomeUnknown.value = false
   completionAttempted.value = false
   error.value = ''
@@ -332,7 +341,7 @@ async function prepare(draft?: PendingDraft) {
 async function complete() {
   const id = detailId.value
   const row = selected.value
-  if (!id || !row || !openReturn(row) || !canMutate.value || !confirmed.value
+  if (!id || !row || !openReturn(row) || !canMutate.value || !confirmed.value || useTerminalReversal.value
     || !payoutAmountValid.value || !canCompleteChannel.value) return
   const marker = completionKey(row.invoice_id)
   try { localStorage.setItem(marker, '1') }
@@ -355,6 +364,32 @@ async function complete() {
     if (selected.value && !openReturn(selected.value)) {
       error.value = ''
       outcomeUnknown.value = false
+    }
+  } finally {
+    busy.value = false
+    emit('busy', false)
+  }
+}
+
+async function completeTerminal(mode: 'start' | 'verify') {
+  const id = detailId.value
+  const row = selected.value
+  if (!id || !row || !canMutate.value || detailLoading.value || !useTerminalReversal.value
+      || (mode === 'start' && !mayStartReversal.value)) return
+  busy.value = true
+  emit('busy', true)
+  error.value = ''
+  try {
+    selected.value = await posApi.completeReturn(props.supplierId, id, row.invoice_id, undefined, mode)
+    await Promise.all([loadDetail(id, true), loadHistory()])
+  } catch (issue) {
+    await loadDetail(id, true)
+    if (selected.value && openReturn(selected.value)) {
+      if (isRejected(issue)) {
+        error.value = apiErrorMessage(issue, t('pos.terminal_reversal.refresh_error'))
+      } else if (!terminalState.value || !['pending', 'confirmed', 'review'].includes(terminalState.value)) {
+        error.value = t('pos.terminal_reversal.refresh_error')
+      }
     }
   } finally {
     busy.value = false
@@ -393,8 +428,8 @@ async function checkStatus() {
         <button type="button" :class="[btnOutline(), 'min-h-11']" :disabled="busy" @click="leaveDetail">
           {{ t('pos.returns.back_to_history') }}
         </button>
-        <a v-if="detail?.invoice_id" :href="`/api/invoices/${detail.invoice_id}/pdf?supplier_id=${supplierId}`"
-          target="_blank" rel="noopener" :class="[btnOutline(), 'min-h-11']">{{ t('pos.pdf') }}</a>
+        <PosReceiptPrintLinks v-if="detail?.invoice_id && online" :supplier-id="supplierId" :invoice-id="detail.invoice_id"
+          :paper="receiptPaper" :thermal="detail.thermal_printable" />
       </div>
       <p v-if="detailLoading" role="status" class="text-sm text-neutral-600">{{ t('common.loading') }}</p>
       <template v-if="detail">
@@ -418,31 +453,62 @@ async function checkStatus() {
             </template>
           </p>
           <template v-if="openReturn(selected)">
-            <p v-if="completionAttempted" class="mt-2 text-sm text-warning-800">{{ t('pos.returns.do_not_repeat_payout') }}</p>
-            <p v-if="!payoutAmountValid" role="status" class="mt-2 text-sm text-warning-800">{{ t('pos.returns.invalid_payout') }}</p>
-            <p v-else-if="!canCompleteChannel" role="status" class="mt-2 text-sm text-warning-800">
-              {{ t(!canContactRefund ? 'pos.returns.eet_device_required'
-                : registerMatches ? 'pos.returns.cash_unavailable' : 'pos.returns.cash_register_changed') }}
-            </p>
-            <label v-else-if="!outcomeUnknown" class="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-              <input v-model="confirmed" type="checkbox" class="size-5 shrink-0" :disabled="!canMutate || detailLoading" />
-              {{ t(`pos.returns.confirmation.${selected.channel}`) }}
-            </label>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button v-if="outcomeUnknown" type="button" :class="[btnOutline('primary'), 'min-h-11']" :disabled="detailLoading || !online" @click="checkStatus">
-                {{ t('pos.returns.check_status') }}
-              </button>
-              <button v-else type="button" :class="[btnFilled('primary'), 'min-h-11']" data-test="pos-return-complete"
-                :disabled="!confirmed || !canMutate || detailLoading || !payoutAmountValid || !canCompleteChannel"
-                @click="complete">{{ t('pos.returns.complete') }}</button>
-              <button type="button" :class="[btnOutline(), 'min-h-11']" :disabled="busy" @click="selected = undefined">
-                {{ t('pos.returns.back_to_returns') }}
-              </button>
+            <div v-if="useTerminalReversal" class="mt-2 space-y-2">
+              <p role="status" class="text-sm" :class="terminalState === 'available' ? 'text-neutral-700' : 'text-warning-800'">
+                {{ t(`pos.terminal_reversal.${terminalState}`) }}
+              </p>
+              <p v-if="terminalState === 'available' && detail.requires_eet_device && !detail.may_correct_eet" class="text-sm text-warning-800">
+                {{ t('pos.terminal_reversal.eet_permission') }}
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <button v-if="terminalState === 'available'" type="button" :class="[btnFilled('primary'), 'min-h-11']"
+                  :disabled="!mayStartReversal" @click="completeTerminal('start')">
+                  <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICONS.uturn" /></svg>
+                  {{ t('pos.terminal_reversal.start') }}
+                </button>
+                <button v-else-if="terminalState === 'pending' || terminalState === 'confirmed'" type="button"
+                  :class="[btnOutline('primary'), 'min-h-11']" :disabled="!canMutate || detailLoading" @click="completeTerminal('verify')">
+                  <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICONS.cycle" /></svg>
+                  {{ t(terminalState === 'confirmed' ? 'pos.terminal_reversal.finish' : 'pos.terminal_reversal.verify') }}
+                </button>
+                <button v-if="terminalState === 'available'" type="button" :class="[btnOutline('neutral'), 'min-h-11']"
+                  :disabled="!canMutate" @click="manualTerminal = true">
+                  <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+                  {{ t('pos.terminal_reversal.manual') }}
+                </button>
+                <button type="button" :class="[btnOutline(), 'min-h-11']" :disabled="busy" @click="selected = undefined">
+                  {{ t('pos.returns.back_to_returns') }}
+                </button>
+              </div>
             </div>
+            <template v-else>
+              <p v-if="terminalState === 'rejected'" role="status" class="mt-2 text-sm text-warning-800">{{ t('pos.terminal_reversal.rejected') }}</p>
+              <p v-if="completionAttempted" class="mt-2 text-sm text-warning-800">{{ t('pos.returns.do_not_repeat_payout') }}</p>
+              <p v-if="!payoutAmountValid" role="status" class="mt-2 text-sm text-warning-800">{{ t('pos.returns.invalid_payout') }}</p>
+              <p v-else-if="!canCompleteChannel" role="status" class="mt-2 text-sm text-warning-800">
+                {{ t(!canContactRefund ? 'pos.returns.eet_device_required'
+                  : registerMatches ? 'pos.returns.cash_unavailable' : 'pos.returns.cash_register_changed') }}
+              </p>
+              <label v-else-if="!outcomeUnknown" class="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                <input v-model="confirmed" type="checkbox" class="size-5 shrink-0" :disabled="!canMutate || detailLoading" />
+                {{ t(`pos.returns.confirmation.${selected.channel}`) }}
+              </label>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <button v-if="outcomeUnknown" type="button" :class="[btnOutline('primary'), 'min-h-11']" :disabled="detailLoading || !online" @click="checkStatus">
+                  {{ t('pos.returns.check_status') }}
+                </button>
+                <button v-else type="button" :class="[btnFilled('primary'), 'min-h-11']" data-test="pos-return-complete"
+                  :disabled="!confirmed || !canMutate || detailLoading || !payoutAmountValid || !canCompleteChannel"
+                  @click="complete">{{ t('pos.returns.complete') }}</button>
+                <button type="button" :class="[btnOutline(), 'min-h-11']" :disabled="busy" @click="selected = undefined">
+                  {{ t('pos.returns.back_to_returns') }}
+                </button>
+              </div>
+            </template>
           </template>
           <div v-else class="mt-2 flex flex-wrap gap-2">
-            <a :href="`/api/invoices/${selected.invoice_id}/pdf?supplier_id=${supplierId}`"
-              target="_blank" rel="noopener" :class="[btnOutline(), 'min-h-11']">{{ t('pos.returns.credit_note_pdf') }}</a>
+            <PosReceiptPrintLinks v-if="online" refund :supplier-id="supplierId" :invoice-id="selected.invoice_id"
+              :paper="receiptPaper" :thermal="selected.status === 'paid'" />
             <button type="button" :class="[btnOutline(), 'min-h-11']" @click="selected = undefined">{{ t('pos.returns.back_to_returns') }}</button>
           </div>
         </div>
@@ -497,7 +563,7 @@ async function checkStatus() {
           </button>
         </form>
         <p v-else-if="!selected && detail.returns.length === 0" class="text-sm text-neutral-600">
-          {{ t(canReturn ? 'pos.returns.unavailable' : 'pos.returns.permission') }}
+          {{ t(detail.split_payment ? 'pos.split.return_accounting' : canReturn ? 'pos.returns.unavailable' : 'pos.returns.permission') }}
         </p>
 
         <div v-if="previousReturns.length" class="space-y-2 border-t border-neutral-200 pt-3">
@@ -511,8 +577,8 @@ async function checkStatus() {
               </div>
               <button v-if="openReturn(row) && canReturn" type="button" :class="[btnOutline('primary'), 'min-h-11']"
                 :disabled="busy || detailLoading" @click="chooseReturn(row)">{{ t('pos.returns.resume') }}</button>
-              <a v-else-if="!openReturn(row)" :href="`/api/invoices/${row.invoice_id}/pdf?supplier_id=${supplierId}`"
-                target="_blank" rel="noopener" :class="[btnOutline(), 'min-h-11']">{{ t('pos.returns.credit_note_pdf') }}</a>
+              <PosReceiptPrintLinks v-else-if="!openReturn(row) && online" refund :supplier-id="supplierId" :invoice-id="row.invoice_id"
+                :paper="receiptPaper" :thermal="row.status === 'paid'" />
             </li>
           </ul>
         </div>

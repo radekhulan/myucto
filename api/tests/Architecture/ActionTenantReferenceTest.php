@@ -188,6 +188,8 @@ final class ActionTenantReferenceTest extends TestCase
     ];
 
     private const METHOD_ALTERNATIVE_GUARDS = [
+        'PosPriceQuotesAction.php::quote:client_id' => 'PosPriceQuotes::quote() předává firmu do StockItemQuoteService::quote(), který ověřuje klienta přes clientsOfSupplier (StockItemQuoteService.php:45).',
+        'PosShiftAction.php::open:cash_register_id' => 'PosShiftService::open() zamyká pokladnu přes requireRegister() a PosShiftCashLedger::register() hledá podle supplier_id i id (PosShiftCashLedger.php:22).',
         'PreviewPaymentRegistryCheckAction.php::__invoke:vendor_id' => 'SupplierGuard::owns() verifies the vendor loaded in __invoke()',
         'PreviewPaymentRegistryCheckAction.php::__invoke:invoice_id' => 'PurchaseInvoiceRepository::find($invoiceId, $supplierId) in __invoke() scopes the invoice',
         'McpOAuthAction.php::authorize:client_id' => 'OAuth string client id: McpOAuth::client(), registered redirect URI and S256 challenge; not clients.id',

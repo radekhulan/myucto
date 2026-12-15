@@ -170,7 +170,7 @@ final class WarehouseAction
             return Json::error(
                 $response,
                 'warehouse_in_use',
-                'Sklad nelze smazat — používají ho objednávky, rezervace, expedice, inventury nebo sestavy. Deaktivujte jej místo mazání.',
+                'Sklad nelze smazat, protože je přiřazený k zařízení EET nebo ho používají jiné skladové agendy. Odpojte jej nebo deaktivujte.',
                 409,
                 ['suggestion' => 'deactivate'],
             );

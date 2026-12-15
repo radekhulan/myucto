@@ -10,12 +10,16 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\DemoReadOnlyMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\InvoiceRepository;
+use MyInvoice\Security\AccessLevel;
+use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Currency\ExchangeRateApplier;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
+use MyInvoice\Service\Pdf\PosThermalReceiptPdf;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use Slim\Psr7\Factory\StreamFactory;
 use Slim\Psr7\Stream;
 
 final class PdfAction
@@ -26,6 +30,7 @@ final class PdfAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly ExchangeRateApplier $rateApplier,
+        private readonly PosThermalReceiptPdf $thermalReceipt,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -39,6 +44,11 @@ final class PdfAction
         $invoice = $this->repo->find($id, includeImportedCzk: true);
         if (!SupplierGuard::owns($request, $invoice)) {
             return Json::error($response, 'not_found', 'Faktura nenalezena.', 404);
+        }
+
+        $q = $request->getQueryParams();
+        if (array_key_exists('paper', $q)) {
+            return $this->thermal($request, $response, $invoice, $q);
         }
 
         // Backfill kurzu (cache → ČNB → last known) pro EUR / cizí měnu bez kurzu —
@@ -55,7 +65,6 @@ final class PdfAction
             }
         }
 
-        $q = $request->getQueryParams();
         $regenerate = !$readOnly && !empty($q['regenerate']);
         $download   = !empty($q['download']);
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
@@ -88,5 +97,39 @@ final class PdfAction
             ->withHeader('Content-Length', (string) filesize($path))
             ->withHeader('Cache-Control', 'no-store')
             ->withBody($stream);
+    }
+
+    private function thermal(Request $request, Response $response, array $invoice, array $query): Response
+    {
+        if (!RequestAuthorization::canUsePosSession($request)
+            || !RequestAuthorization::allows($request, 'invoices', AccessLevel::READ)) {
+            return Json::error($response, 'forbidden', 'Tisk pokladní účtenky je dostupný přihlášené obsluze.', 403);
+        }
+        if (!in_array($query['paper'], ['58', '80'], true)) {
+            return Json::error($response, 'validation', 'Vyberte šířku papíru 58 nebo 80 mm.', 422, ['field' => 'paper']);
+        }
+
+        $width = (int) $query['paper'];
+        ob_start();
+        try {
+            $bytes = $this->thermalReceipt->render($invoice, $width);
+        } catch (\Throwable $e) {
+            return Json::internalError($response, 'pdf_failed', $e->getMessage(), 500);
+        } finally {
+            ob_end_clean();
+        }
+        if ($bytes === null) {
+            return Json::error($response, 'pos_receipt_not_printable', 'Termotisk je dostupný pro uhrazenou pokladní účtenku nebo dokončenou vratku.', 404);
+        }
+
+        $filename = 'uctenka-' . (int) $invoice['id'] . '-' . $width . 'mm.pdf';
+        $disposition = empty($query['download']) ? 'inline' : 'attachment';
+        return $response
+            ->withStatus(200)
+            ->withHeader('Content-Type', 'application/pdf')
+            ->withHeader('Content-Disposition', $disposition . '; filename="' . $filename . '"')
+            ->withHeader('Content-Length', (string) strlen($bytes))
+            ->withHeader('Cache-Control', 'no-store')
+            ->withBody((new StreamFactory())->createStream($bytes));
     }
 }

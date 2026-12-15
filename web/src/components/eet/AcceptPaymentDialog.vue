@@ -16,7 +16,7 @@ import {
 } from '@/api/eet'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { formatDate, formatDateTime, formatMoney } from '@/composables/useFormat'
-import { loadEetDevices, newIdempotencyKey, rememberEetDevice, rememberedEetDevice } from '@/composables/useEetCapabilities'
+import { loadEetPaymentDevices, newIdempotencyKey, rememberEetDevice, rememberedEetDevice, selectEetPaymentDeviceId } from '@/composables/useEetCapabilities'
 import { useSupplierStore } from '@/stores/supplier'
 import EetPaymentStates from './EetPaymentStates.vue'
 import { eetIsOpen, useEetPaymentPolling } from './useEetPaymentPolling'
@@ -113,13 +113,8 @@ watch(() => form.method, (m) => {
 })
 
 onMounted(async () => {
-  devices.value = await loadEetDevices()
-  const ids = new Set(devices.value.map(d => d.id))
-  const remembered = rememberedEetDevice(supplierId.value)
-  const fallback = props.defaultDeviceId ?? null
-  form.deviceId = remembered && ids.has(remembered) ? remembered
-    : fallback && (ids.size === 0 || ids.has(fallback)) ? fallback
-      : devices.value[0]?.id ?? null
+  devices.value = await loadEetPaymentDevices()
+  form.deviceId = selectEetPaymentDeviceId(devices.value, props.defaultDeviceId, rememberedEetDevice(supplierId.value))
 })
 
 // ---- Náhled politiky ----

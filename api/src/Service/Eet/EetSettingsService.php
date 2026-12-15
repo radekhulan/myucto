@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Eet;
 
+use MyInvoice\Service\Pos\PosDeviceProfile;
+
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Support\Runtime\EnvironmentGuard;
@@ -301,7 +303,7 @@ final class EetSettingsService
                 $next['default_device_id'] = null;
             } else {
                 $deviceId = filter_var($deviceId, FILTER_VALIDATE_INT);
-                $device = is_int($deviceId) && $deviceId > 0 ? $this->devices->find($supplierId, $deviceId) : null;
+                $device = is_int($deviceId) && $deviceId > 0 ? $this->devices->findStateForUpdate($supplierId, $deviceId) : null;
                 if ($device === null || !$device['active']) {
                     throw EetException::validation('Výchozí zařízení musí být aktivní zařízení této firmy.', ['field' => 'default_device_id']);
                 }
@@ -310,6 +312,12 @@ final class EetSettingsService
                 if ($device['delegation'] !== EetDelegation::NONE) {
                     throw EetException::validation(
                         'Zařízení s evidencí v pověření nemůže být výchozí. Tržby v pověření se evidují jen na výslovně zvolené zařízení.',
+                        ['field' => 'default_device_id'],
+                    );
+                }
+                if ($device['pos_profile'] === PosDeviceProfile::Kitchen->value) {
+                    throw EetException::validation(
+                        'Zařízení v režimu Kuchyně nemůže být výchozí pro evidenci tržeb.',
                         ['field' => 'default_device_id'],
                     );
                 }

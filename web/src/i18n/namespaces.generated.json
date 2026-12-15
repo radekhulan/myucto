@@ -217,6 +217,9 @@
       "mfa_setup",
       "recovery_codes"
     ],
+    "pos": [
+      "stock"
+    ],
     "login": [
       "app",
       "domain_login"

@@ -6,8 +6,10 @@ namespace MyInvoice\Action\Stock;
 
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\Json;
+use MyInvoice\Http\PosCatalogQuery;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\StockItemRepository;
+use MyInvoice\Repository\StockCategoryRepository;
 use MyInvoice\Repository\StockLevelRepository;
 use MyInvoice\Repository\StockItemCustomerPriceRepository;
 use MyInvoice\Repository\StockPackagingUnitRepository;
@@ -26,6 +28,7 @@ use MyInvoice\Service\Eshop\ProductCardService;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\StockItemMovementsPdfRenderer;
+use MyInvoice\Service\Stock\PosWeightedBarcodes;
 use MyInvoice\Service\Stock\StockReportXlsxExporter;
 use MyInvoice\Service\Stock\StockValuation;
 use MyInvoice\Service\Stock\StockItemLifecycleService;
@@ -76,6 +79,8 @@ final class StockItemAction
         private readonly StockPackagingUnitRepository $packagingUnits,
         private readonly StockItemCustomerPriceRepository $customerPrices,
         private readonly ProductCardService $productCards,
+        private readonly PosWeightedBarcodes $weightedBarcodes,
+        private readonly StockCategoryRepository $stockCategories,
     ) {}
 
     /**
@@ -174,13 +179,57 @@ final class StockItemAction
         $term = trim((string) ($q['q'] ?? ''));
         $rows = $this->items->search($supplierId, $term, $limit);
         $warehouseId = !empty($q['warehouse_id']) ? (int) $q['warehouse_id'] : null;
+        return $this->searchResponse($request, $response, $supplierId, $term, $rows, $warehouseId);
+    }
+
+    public function posPicker(Request $request, Response $response): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->guardStockEnabled($this->db, $supplierId, $response, $err)) return $err;
+        $q = $request->getQueryParams();
+        $categoryId = !isset($q['category']) ? null : filter_var($q['category'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($categoryId === false) {
+            return Json::error($response, 'validation_failed', 'Neplatná kategorie pokladního katalogu.', 400);
+        }
+        try {
+            $term = PosCatalogQuery::searchTerm($q['q'] ?? '');
+            $itemIds = PosCatalogQuery::itemIds($q['ids'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 400);
+        }
+        if ($categoryId !== null) {
+            $category = $this->stockCategories->find($supplierId, $categoryId);
+            if ($category === null || $category['archived']) return Json::ok($response, []);
+        }
+        $rows = $this->items->search($supplierId, $term, PosCatalogQuery::LIMIT, $categoryId, $itemIds, true);
+        return $this->searchResponse($request, $response, $supplierId, $term, $rows, null);
+    }
+
+    public function posCategories(Request $request, Response $response): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->guardStockEnabled($this->db, $supplierId, $response, $err)) return $err;
+        $rows = $this->stockCategories->listForSupplier($supplierId);
+        $names = array_column($rows, 'name', 'id');
+        $data = [];
+        foreach ($rows as $row) {
+            if ($row['archived']) continue;
+            $parents = array_values(array_filter(explode('/', trim($row['path'], '/'))));
+            $labels = array_map(static fn (string $id): ?string => $names[(int) $id] ?? null, $parents);
+            $data[] = ['id' => (string) $row['id'], 'name' => implode(' / ', array_filter($labels)) ?: $row['name']];
+        }
+        return Json::ok($response, $data);
+    }
+
+    private function searchResponse(Request $request, Response $response, int $supplierId, string $term, array $rows, ?int $warehouseId): Response
+    {
         $rows = $this->withSearchMatch(
             $supplierId,
             $this->withPackaging($supplierId, $this->withEffectivePrice($supplierId, $rows), $term),
             $term,
         );
         $rows = $this->withStockLevel($supplierId, $rows, $warehouseId);
-        return Json::ok($response, array_map(fn (array $row): array => $this->visibleItem($request, $row), $rows));
+        return Json::ok($response, array_map(fn (array $row): array => $this->visibleItem($request, $row), $this->withSetFlag($supplierId, $rows)));
     }
 
     /**
@@ -199,10 +248,19 @@ final class StockItemAction
             return Json::error($response, 'stock_scan_code_required', 'Chybí načtený kód.', 422);
         }
         $rows = $this->items->scanMatches($supplierId, $code);
+        if ($rows === [] && ($q['pos_weighted'] ?? null) === '1' && RequestAuthorization::canUsePosSession($request)
+            && !RequestAuthorization::isClientType($request)) {
+            try {
+                $weighted = $this->weightedBarcodes->match($supplierId, $code);
+                $rows = $weighted === null ? [] : [$weighted];
+            } catch (StockException $error) {
+                return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus);
+            }
+        }
         $warehouseId = !empty($q['warehouse_id']) ? (int) $q['warehouse_id'] : null;
         $rows = $this->withPackaging($supplierId, $this->withEffectivePrice($supplierId, $rows), $code);
         $rows = $this->withStockLevel($supplierId, $rows, $warehouseId);
-        return Json::ok($response, array_map(fn (array $row): array => $this->visibleItem($request, $row), $rows));
+        return Json::ok($response, array_map(fn (array $row): array => $this->visibleItem($request, $row), $this->withSetFlag($supplierId, $rows)));
     }
 
     /**

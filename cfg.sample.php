@@ -623,6 +623,10 @@ return [
     // mobilní aplikace. Prázdný seznam = výjimka vypnutá. Ostatní zápisy dál blokuje.
     // 'demo' => ['password_token_emails' => ['review@example.com']],
 
+    'pos' => [
+        'terminals' => [],
+    ],
+
     // Oddělený mobilní demo účet v běžné instalaci. Vyžaduje jednu testovací
     // firmu, EET Playground a výchozí zařízení. Zapněte v privátním cfg.local.php.
     'app_demo' => [

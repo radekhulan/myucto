@@ -306,6 +306,46 @@ final class PriceLevelTest extends StockTestCase
         self::assertSame('0.000', $this->body($zero)['default_discount_pct'], 'Záporná nula se uloží jako 0.');
     }
 
+    public function testPosCampaignValidatesDatesAndPreservesLegacyPriceLevelUpdate(): void
+    {
+        $sid = $this->createSupplier();
+        $action = $this->container->get(PriceLevelAction::class);
+        $base = ['code' => 'AKCE', 'name' => 'Syntetická hladina', 'default_discount_pct' => '12'];
+        foreach ([
+            ['pos_campaign_from' => '2026-02-31'],
+            ['pos_campaign_to' => '0999-01-01'],
+            ['pos_campaign_from' => []],
+            ['pos_campaign_name' => ['x']],
+            ['pos_campaign_name' => str_repeat('ž', 101)],
+            ['pos_campaign_from' => '2026-11-12', 'pos_campaign_to' => '2026-11-11'],
+        ] as $invalid) {
+            self::assertSame(400, $action->create($this->request('POST', $sid, $base + $invalid), new Psr7Response())->getStatusCode());
+        }
+        $created = $action->create($this->request('POST', $sid, $base + [
+            'pos_campaign_name' => ' Víkend ve skladu ', 'pos_campaign_to' => '2026-11-14',
+        ]), new Psr7Response());
+        self::assertSame(201, $created->getStatusCode(), (string) $created->getBody());
+        $entry = $this->body($created);
+        self::assertSame('Víkend ve skladu', $entry['pos_campaign_name']);
+        self::assertNull($entry['pos_campaign_from']);
+        self::assertSame('2026-11-14', $entry['pos_campaign_to']);
+
+        $args = ['id' => $entry['id']];
+        $legacy = $action->update($this->request('PUT', $sid, ['name' => 'Přejmenovaná hladina']), new Psr7Response(), $args);
+        self::assertSame(200, $legacy->getStatusCode(), (string) $legacy->getBody());
+        self::assertSame('2026-11-14', $this->body($legacy)['pos_campaign_to']);
+        self::assertSame('12.000', $this->body($legacy)['default_discount_pct']);
+        self::assertNull($this->priceLevelRepo->activeLevel($sid, $entry['id'], posDate: '2026-11-15'));
+        self::assertNotNull($this->priceLevelRepo->activeLevel($sid, $entry['id']));
+        $clear = $action->update($this->request('PUT', $sid, [
+            'pos_campaign_to' => null, 'pos_campaign_name' => '',
+        ]), new Psr7Response(), $args);
+        self::assertSame(200, $clear->getStatusCode(), (string) $clear->getBody());
+        self::assertNull($this->body($clear)['pos_campaign_to']);
+        self::assertNull($this->body($clear)['pos_campaign_name']);
+        self::assertNotNull($this->priceLevelRepo->activeLevel($sid, $entry['id'], posDate: '2026-11-15'));
+    }
+
     public function testCustomerPriceStillRejectsMarkup(): void
     {
         $sid = $this->createSupplier();

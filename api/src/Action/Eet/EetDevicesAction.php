@@ -11,6 +11,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Eet\EetDeviceRepository;
 use MyInvoice\Service\Eet\EetException;
+use MyInvoice\Service\Mobile\PosStockWarehouses;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -24,6 +25,7 @@ final class EetDevicesAction
         private readonly EetDeviceRepository $devices,
         private readonly TenantReferenceGuard $references,
         private readonly ActivityLogger $logger,
+        private readonly PosStockWarehouses $warehouses,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -93,6 +95,13 @@ final class EetDevicesAction
     /** @param array<string,mixed> $body */
     private function invalidReference(Response $response, int $supplierId, array $body): ?Response
     {
+        if (isset($body['stock_warehouse_id'])) {
+            $id = filter_var($body['stock_warehouse_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false || !$this->warehouses->canAssign($supplierId, $id)) {
+                return Json::error($response, 'invalid_reference', 'Vyberte aktivní prodejní sklad této firmy.', 422,
+                    ['field' => 'stock_warehouse_id']);
+            }
+        }
         $violations = $this->references->violations($supplierId, $body, ['cash_register_id']);
         if ($violations === []) {
             return null;
@@ -134,6 +143,8 @@ final class EetDevicesAction
         return [
             'code' => $device['code'], 'unit_id' => $device['unit_id'], 'active' => $device['active'],
             'cash_register_id' => $device['cash_register_id'],
+            'stock_warehouse_id' => $device['stock_warehouse_id'],
+            'pos_profile' => $device['pos_profile'],
             'delegation' => $device['delegation'], 'delegating_eic' => $device['delegating_eic'],
         ];
     }

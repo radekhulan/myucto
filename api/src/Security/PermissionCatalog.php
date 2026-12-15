@@ -160,6 +160,10 @@ final class PermissionCatalog
             ['cash', 'cash', 'Pokladna', $staffOnly],
             ['cash.document.write', 'cash', 'Pokladní doklady', $staffOnly],
             ['cash.close', 'cash', 'Uzavřít pokladnu a trvale mazat doklady', $staffOnly],
+            ['pos.price_levels', 'cash', 'Používat cenové hladiny v prodejní pokladně', $staffOnly],
+            ['pos.gastro', 'cash', 'Stoly a účty prodejní pokladny', $staffOnly],
+            ['pos.gastro.manage', 'cash', 'Přidávat stoly prodejní pokladny', $staffOnly],
+            ['pos.kitchen', 'cash', 'Kuchyňské objednávky', $staffOnly],
             ['eet', 'eet', 'EET – evidence tržeb', $staffOnly],
             ['eet.accept_payment', 'eet', 'Přijímat platby s evidencí EET', $staffOnly],
             ['eet.correct', 'eet', 'Opravy a vratky EET, ruční opakování', $staffOnly],
@@ -272,6 +276,7 @@ final class PermissionCatalog
                 'accounting.membership_erasure',
                 // Pokladní certifikát s privátním klíčem podepisuje evidenci tržeb jménem firmy.
                 'eet.certificates',
+                'pos.gastro.manage', 'pos.kitchen', 'pos.price_levels',
                 // Rozsah klienta (předání dokladů, připravená podání, firemní podpisy)
                 // dostane interní role jen výslovně v editoru rolí.
                 'documents.submit', 'reports.submissions', 'settings.signing_profiles',

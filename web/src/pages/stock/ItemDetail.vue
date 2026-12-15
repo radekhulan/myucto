@@ -20,6 +20,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import AssignStockSerialsDialog from '@/components/stock/AssignStockSerialsDialog.vue'
 import ItemDuplicateDialog from '@/components/stock/ItemDuplicateDialog.vue'
+import ItemLabelsDialog from '@/components/stock/ItemLabelsDialog.vue'
 import ItemTemplatesPanel from '@/components/stock/ItemTemplatesPanel.vue'
 import ProductRelationsPanel from '@/components/stock/ProductRelationsPanel.vue'
 import { productMastersApi, type ProductWithMasterContext } from '@/api/productMasters'
@@ -41,6 +42,8 @@ const detailTabList = ref<HTMLElement | null>(null)
 const item = ref<StockItem | null>(null)
 const loading = ref(false)
 const duplicateOpen = ref(false)
+const labelsOpen = ref(false)
+watch([id, () => supplier.currentSupplierId], () => { labelsOpen.value = false })
 const canManageLifecycle = computed(() => auth.canWrite('stock.items.write') && auth.canWrite('eshop.write'))
 const productContext = ref<ProductWithMasterContext | null>(null)
 let contextGeneration = 0
@@ -372,6 +375,10 @@ const actions = computed<ActionItem[]>(() => [
   {
     key: 'sales', label: t('stock.item_detail.sales'), icon: 'chart', tier: 'secondary', variant: 'neutral',
     show: auth.canRead('invoices'), to: { path: '/stock/reports', query: { tab: 'sales', stock_item_id: id.value } },
+  },
+  {
+    key: 'item-labels', label: t('stock.item_labels.title'), icon: 'printer', tier: 'overflow', variant: 'neutral',
+    show: auth.canRead('stock') && item.value?.is_active === true, run: () => { labelsOpen.value = true },
   },
   {
     key: 'export-pdf', label: t('stock.item_detail.export_pdf'), icon: 'download', tier: 'secondary', variant: 'neutral',
@@ -708,6 +715,7 @@ const openingBalanceNum = 0
         </dl>
       </div>
     </template>
+    <ItemLabelsDialog v-if="labelsOpen && item" :item-id="item.id" :item-name="item.name" @close="labelsOpen = false" />
     <ItemDuplicateDialog v-if="duplicateOpen && item" :item="item" @close="duplicateOpen = false" @created="duplicated" />
   </div>
 </template>

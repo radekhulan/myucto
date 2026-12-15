@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Eshop;
 
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Action\Stock\GuardsStockEnabled;
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\StockPriceLevelRepository;
@@ -191,13 +192,33 @@ final class PriceLevelAction
         if ($discount === null) {
             return [[], Json::error($response, 'validation_failed', 'Výchozí hodnota hladiny: ' . StockPriceLevelService::ADJUSTMENT_MESSAGE, 400)];
         }
+        $nameInput = array_key_exists('pos_campaign_name', $body) ? $body['pos_campaign_name'] : ($existing['pos_campaign_name'] ?? null);
+        if ($nameInput !== null && (!is_string($nameInput) || mb_strlen(trim($nameInput)) > 100)) {
+            return [[], Json::error($response, 'validation_failed', 'Název pokladní akce může mít nejvýše 100 znaků.', 400,
+                ['field' => 'pos_campaign_name'])];
+        }
+        $campaignName = $nameInput === null ? null : trim($nameInput);
+        $dates = [];
+        foreach (['pos_campaign_from', 'pos_campaign_to'] as $field) {
+            $value = array_key_exists($field, $body) ? $body[$field] : ($existing[$field] ?? null);
+            if (!IsoDate::isValidOptional($value) || (is_string($value) && $value !== '' && $value < '1000-01-01')) {
+                return [[], Json::error($response, 'validation_failed', 'Zadejte platné datum pokladní akce.', 400, ['field' => $field])];
+            }
+            $dates[$field] = IsoDate::isBlank($value) ? null : $value;
+        }
+        if ($dates['pos_campaign_from'] !== null && $dates['pos_campaign_to'] !== null
+            && $dates['pos_campaign_from'] > $dates['pos_campaign_to']) {
+            return [[], Json::error($response, 'validation_failed', 'Konec pokladní akce nemůže předcházet jejímu začátku.', 400,
+                ['field' => 'pos_campaign_to'])];
+        }
         return [[
             'code'                 => $code,
             'name'                 => $name,
             'default_discount_pct' => $discount,
             'is_active'            => array_key_exists('is_active', $body) ? (bool) $body['is_active'] : (bool) ($existing['is_active'] ?? true),
             'display_order'        => array_key_exists('display_order', $body) ? (int) $body['display_order'] : (int) ($existing['display_order'] ?? 0),
-        ], null];
+            'pos_campaign_name'    => $campaignName === '' ? null : $campaignName,
+        ] + $dates, null];
     }
 
     private function log(Request $request, string $action, int $id, array $payload): void

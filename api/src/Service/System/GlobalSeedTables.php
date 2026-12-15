@@ -236,6 +236,7 @@ final class GlobalSeedTables
         'bank_connections', 'bank_oauth_clients', 'bank_oauth_sessions',
         // Nastavení EET: jednotky z DIS+, pokladní zařízení (čítač řady jde dál) a certifikáty.
         'eet_settings', 'eet_settings_history', 'eet_units', 'eet_devices', 'eet_certificates',
+        'pos_gastro_tables',
         // Napojení e-shopů a platebních bran (přístupy a mapování, ne stažená data).
         // Kurzory synchronizace (integration_*_state) se mažou, aby se data stáhla znovu.
         'integration_connections', 'external_bank_account_mappings',
@@ -400,6 +401,10 @@ final class GlobalSeedTables
         'catalog_job_items', 'catalog_job_lanes', 'catalog_jobs',
         'eet_attempts', 'eet_records', 'payment_event_allocations', 'payment_events',
         'quick_receipts', 'receipt_links',
+        'pos_receipt_returns', 'pos_receipt_tenders', 'pos_shift_cash_movements', 'pos_shifts',
+        'pos_terminal_attempts', 'pos_terminal_reversals', 'pos_weighted_barcodes', 'pos_price_quotes',
+        'pos_gastro_kitchen_tickets', 'pos_gastro_order_events', 'pos_gastro_order_settlements',
+        'pos_gastro_orders', 'pos_gastro_reservations', 'pos_guest_order_links', 'pos_guest_orders',
         'client_bank_accounts', 'client_email_contacts', 'client_revenue_cache',
         'clients',
         'company_message_contexts', 'company_message_reads', 'company_message_topics', 'company_messages',

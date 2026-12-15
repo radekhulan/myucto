@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   routeQuery: {} as Record<string, string>,
   replace: vi.fn(),
   listRegisters: vi.fn(),
+  eetCapabilities: vi.fn(),
   listRulePresets: vi.fn(),
   createDocument: vi.fn(),
   getDocument: vi.fn(),
@@ -40,6 +41,10 @@ vi.mock('@/api/cash', () => ({
   },
   UNPAID_PAGE_SIZE: 20,
 }))
+vi.mock('@/api/eet', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/eet')>()
+  return { ...actual, eetApi: { ...actual.eetApi, capabilities: m.eetCapabilities } }
+})
 vi.mock('@/api/accounting', () => ({
   accountingApi: { listAccounts: m.listAccounts, listPostingRules: m.listPostingRules },
 }))
@@ -126,6 +131,7 @@ describe('CashDocumentEditor.vue', () => {
     for (const key of Object.keys(m.routeParams)) delete m.routeParams[key]
     for (const key of Object.keys(m.routeQuery)) delete m.routeQuery[key]
     m.listRegisters.mockResolvedValue([register()])
+    m.eetCapabilities.mockResolvedValue({ enabled: false, devices: [] })
     m.listRulePresets.mockResolvedValue([])
     m.listAccounts.mockResolvedValue([])
     m.listPostingRules.mockResolvedValue({})
@@ -134,6 +140,27 @@ describe('CashDocumentEditor.vue', () => {
     m.createDocument.mockResolvedValue({ id: 1, doc_number: 'PPD-1', journal_entry_id: 1, status: 'posted', warnings: [] })
     m.searchUnpaid.mockResolvedValue({ items: [], truncated: false })
     m.byEntity.mockResolvedValue([])
+  })
+
+  it('nový příjmový doklad nenabídne kuchyň ani jako namapovanou nebo výchozí stanici', async () => {
+    const kitchen = { id: 81, code: 'BON-1', unit_number: 1, cash_register_id: 1, pos_profile: 'kitchen' }
+    const legacy = { id: 82, code: 'KASA-1', unit_number: 1, cash_register_id: null }
+    m.eetCapabilities.mockResolvedValue({ enabled: true, default_device_id: kitchen.id, devices: [kitchen, legacy] })
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as any
+    vm.form.doc_type = 'in'
+    vm.form.purpose = 'sale'
+    vm.form.total_amount = 100
+    vm.form.description = 'Prodej za hotové'
+    await flushPromises()
+
+    const select = wrapper.get<HTMLSelectElement>('[data-test="cash-eet-device"]')
+    expect([...select.element.options].filter(option => !option.disabled).map(option => option.value)).toEqual(['82'])
+    expect(select.element.selectedOptions[0]?.disabled).toBe(true)
+    await select.setValue('82')
+    await vm.save(false)
+    expect(m.createDocument).toHaveBeenLastCalledWith(expect.objectContaining({ eet_device_id: legacy.id }))
+    wrapper.unmount()
   })
 
   it('u uloženého konceptu ukáže přílohu vedle formuláře a na novém dokladu přílohy nečte', async () => {

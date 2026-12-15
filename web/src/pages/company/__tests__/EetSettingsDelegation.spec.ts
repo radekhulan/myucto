@@ -15,9 +15,12 @@ const m = vi.hoisted(() => ({
   createDevice: vi.fn(),
   updateDevice: vi.fn(),
   listRegisters: vi.fn(),
+  canRead: vi.fn(),
+  canWrite: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }))
-vi.mock('@/api/eet', () => ({
+vi.mock('@/api/eet', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/api/eet')>(),
   eetApi: {
     settings: m.settings, units: m.units, devices: m.devices, certificates: m.certificates,
     saveSettings: m.saveSettings,
@@ -29,7 +32,7 @@ vi.mock('@/api/settings', () => ({ settingsApi: { searchNaceCodes: m.searchNaceC
 vi.mock('@/api/cash', () => ({ cashApi: { listRegisters: m.listRegisters } }))
 vi.mock('@/api/auth', () => ({ authApi: {} }))
 vi.mock('@/security/webauthn', () => ({ getCredential: vi.fn(), isWebAuthnAvailable: () => false }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, canRead: () => true, hasCommercialFeatures: true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite, canRead: m.canRead, hasCommercialFeatures: true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 7 }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
@@ -59,6 +62,8 @@ function saveButton(wrapper: Awaited<ReturnType<typeof render>>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  m.canRead.mockReturnValue(true)
+  m.canWrite.mockReturnValue(true)
   m.settings.mockResolvedValue({
     settings: {
       enabled: true, environment: 'playground', eic: 'CZ683555118', active_from: '2026-01-01', active_to: null, regime: 'standard',
@@ -194,4 +199,93 @@ it('odkaz do prodejní pokladny obsahuje správnou firmu a jen dostupná zaříz
   const wrapper = await render()
   const links = wrapper.findAll('[data-test="eet-devices"] a').map(link => link.attributes('href'))
   expect(links).toEqual(['/pos?supplier_id=7&device_id=5', '/pos?supplier_id=7&device_id=5'])
+})
+
+describe('předvolba pokladního zařízení', () => {
+  const selector = '[data-test="eet-device-pos-profile"]'
+  function editButton(wrapper: Awaited<ReturnType<typeof render>>) {
+    return wrapper.get('[data-test="eet-devices"]').findAll('button').find(b => b.text() === 'common.edit')!
+  }
+
+  it('nabídne všech pět předvoleb a úprava staršího zařízení nepřepíše režim', async () => {
+    m.devices.mockResolvedValue([device()])
+    const wrapper = await render()
+    await editButton(wrapper).trigger('click')
+    const select = wrapper.get<HTMLSelectElement>(selector)
+    expect(select.element.value).toBe('standard')
+    expect([...select.element.options].map(option => option.value)).toEqual(['standard', 'quick', 'retail', 'gastro', 'kitchen'])
+
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(m.updateDevice.mock.lastCall?.[1]).not.toHaveProperty('pos_profile')
+    wrapper.unmount()
+  })
+
+  it('uloží změnu předvolby bez přepsání přiřazeného skladu', async () => {
+    const current = device({ pos_profile: 'gastro', stock_warehouse_id: 33 })
+    m.devices.mockResolvedValue([current])
+    m.updateDevice.mockImplementation(async (_id, body) => {
+      const updated = { ...current, ...body }
+      m.devices.mockResolvedValue([updated])
+      return updated
+    })
+    const wrapper = await render()
+    await editButton(wrapper).trigger('click')
+    const select = wrapper.get<HTMLSelectElement>(selector)
+    expect(select.element.value).toBe('gastro')
+
+    await select.setValue('kitchen')
+    expect(wrapper.get('[data-test="modal"]').text()).toContain('eet.devices.pos_profile_hints.kitchen')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(m.updateDevice).toHaveBeenCalledWith(5, expect.objectContaining({ pos_profile: 'kitchen' }))
+    expect(m.updateDevice.mock.lastCall?.[1]).not.toHaveProperty('stock_warehouse_id')
+    expect(wrapper.get('[data-test="eet-device-profile"]').text()).toBe('eet.devices.pos_profiles.kitchen')
+    await editButton(wrapper).trigger('click')
+    expect(wrapper.get<HTMLSelectElement>(selector).element.value).toBe('kitchen')
+    wrapper.unmount()
+  })
+
+  it('použije jako výchozí pouze prodejní zařízení a blokuje jeho přepnutí na kuchyň', async () => {
+    const saved = await m.settings()
+    m.settings.mockResolvedValue({ ...saved, settings: { ...saved.settings, default_device_id: 5 } })
+    m.devices.mockResolvedValue([device(), device({ id: 6, pos_profile: 'kitchen' }), device({ id: 7, pos_profile: 'gastro' })])
+    const wrapper = await render()
+
+    const makeDefault = wrapper.get('[data-test="eet-devices"]').findAll('button')
+      .filter(button => button.text() === 'eet.devices.make_default')
+    expect(makeDefault).toHaveLength(2)
+    expect(makeDefault[0]?.element.closest('tr')?.textContent).toContain('eet.devices.pos_profiles.gastro')
+
+    await editButton(wrapper).trigger('click')
+    const select = wrapper.get<HTMLSelectElement>(selector)
+    await select.setValue('kitchen')
+    expect(select.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('[role="alert"]').text()).toBe('eet.devices.pos_profile_default_kitchen')
+    expect(saveButton(wrapper).attributes()).toHaveProperty('disabled')
+    await saveButton(wrapper).trigger('click')
+    expect(m.updateDevice).not.toHaveBeenCalled()
+
+    await select.setValue('quick')
+    expect(select.attributes('aria-invalid')).toBeUndefined()
+    expect(saveButton(wrapper).attributes()).not.toHaveProperty('disabled')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(m.updateDevice).toHaveBeenCalledWith(5, expect.objectContaining({ pos_profile: 'quick' }))
+    wrapper.unmount()
+  })
+
+  it('obsluha kuchyně dostane pouze odkaz na své kuchyňské zařízení', async () => {
+    m.canRead.mockImplementation((key: string) => key === 'eet' || key === 'pos.kitchen')
+    m.canWrite.mockReturnValue(false)
+    m.devices.mockResolvedValue([device({ id: 5, pos_profile: 'retail' }), device({ id: 6, pos_profile: 'kitchen' })])
+    const wrapper = await render()
+    const links = wrapper.get('[data-test="eet-devices"]').findAll('a')
+    expect(links.map(link => link.text())).toEqual(['eet.devices.open_kitchen', 'eet.devices.open_kitchen'])
+    expect(links.map(link => link.attributes('href'))).toEqual(['/pos?supplier_id=7&device_id=6', '/pos?supplier_id=7&device_id=6'])
+    expect(wrapper.find(selector).exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

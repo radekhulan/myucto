@@ -376,6 +376,7 @@ describe('sdílená klientská plocha vlastní domény', () => {
       'invoice-public',
       'login',
       'payroll-document-access',
+      'pos-public-order',
       'purchase-approval-public',
       'receipt-public',
       'reset',

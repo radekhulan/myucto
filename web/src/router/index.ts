@@ -82,6 +82,7 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
     children: workspaceShellRoutes(createWorkspaceRoutes()),
   },
+  { path: '/pos/order', name: 'pos-public-order', component: () => import('@/pages/pos/PosPublicOrder.vue'), meta: { public: true } },
   { path: '/pos', name: 'pos', component: () => import('@/pages/pos/PosCheckout.vue'), meta: { requiresAuth: true, requiresSupplier: true, staffOnly: true, commercialOnly: true } },
   { path: '/login',  name: 'login',  component: () => import('@/pages/Login.vue'),          meta: { public: true } },
   { path: '/oauth/continue', name: 'mcp-oauth-continue', component: () => import('@/pages/McpOAuthContinue.vue'), meta: { requiresAuth: true, canonicalOnly: true } },
@@ -115,7 +116,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[], AccessLevel?]> = {
-  pos: ['invoices.create', 'write'],
+  pos: [['invoices.create', 'pos.gastro', 'pos.kitchen']],
   'admin-work-report-billing-templates': ['price_list'],
   'admin-price-list': ['price_list'], 'admin-price-list-view': ['price_list'],
   'admin-price-list-new': ['price_list', 'write'], 'admin-price-list-edit': ['price_list', 'write'],

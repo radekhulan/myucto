@@ -104,6 +104,9 @@ final class InvoiceCreationStatsRecomputeCoverageTest extends TestCase
         'Repository/InvoiceRepository.php' => [
             'createDraft' => 'vždy status=draft (mimo agregaci cache) — přepočet patří volajícímu',
         ],
+        'Service/Invoice/InvoiceCreditNoteDraft.php' => [
+            'create' => 'Zakládá výhradně koncept dobropisu. Přepočet patří do vystavení dokladu.',
+        ],
         'Service/Invoice/InvoiceCancellationRecord.php' => [
             'create' => 'interní záznam storna se zapisuje uvnitř transakce — přepočet po commitu musí zajistit volající',
         ],

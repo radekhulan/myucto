@@ -92,7 +92,10 @@ final class TimeBilling
             return (float) bcround(self::durationAmountDecimal($durationMinutes, $price), 2);
         }
 
-        return round((float) ($item['quantity'] ?? 0) * $price, 2);
+        $quantity = self::amountDecimal($item['quantity'] ?? 0);
+        $unitPrice = self::amountDecimal($item['unit_price_without_vat'] ?? 0);
+
+        return (float) bcround(bcmul($quantity, $unitPrice, 18), 2);
     }
 
     public static function workAmountInput(array $item): float
@@ -162,6 +165,14 @@ final class TimeBilling
         $item['rate'] = round((float) ($item['rate'] ?? 0), 6);
 
         return $item;
+    }
+
+    private static function amountDecimal(mixed $value): string
+    {
+        $text = is_scalar($value) ? trim((string) $value) : '';
+        return preg_match('/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/D', $text)
+            ? $text
+            : number_format(is_numeric($value) ? (float) $value : 0.0, 18, '.', '');
     }
 
     private static function durationAmountDecimal(int $durationMinutes, float $rate): string

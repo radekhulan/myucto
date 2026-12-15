@@ -110,6 +110,23 @@ final class SystemWriteTokenGuardTest extends TestCase
         );
     }
 
+    public function testPhysicalPosOperationsRequireStaffBrowserSession(): void
+    {
+        $request = new \Slim\Psr7\Request(
+            'GET', new \Slim\Psr7\Uri('https', 'example.invalid', 443, '/api/pos/sales-report'),
+            new \Slim\Psr7\Headers(), [], [], (new \Slim\Psr7\Factory\StreamFactory())->createStream(),
+        );
+        $method = \MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD;
+        $user = \MyInvoice\Middleware\AuthMiddleware::ATTR_USER;
+        $staff = $request->withAttribute($user, ['id' => 1, 'role' => 'admin']);
+        self::assertTrue(\MyInvoice\Security\RequestAuthorization::canUsePosSession($staff->withAttribute($method, 'session')));
+        self::assertFalse(\MyInvoice\Security\RequestAuthorization::canUsePosSession($staff->withAttribute($method, 'bearer')));
+        self::assertFalse(\MyInvoice\Security\RequestAuthorization::canUsePosSession($staff));
+        self::assertFalse(\MyInvoice\Security\RequestAuthorization::canUsePosSession(
+            $request->withAttribute($method, 'session')->withAttribute($user, ['id' => 1, 'role' => 'client']),
+        ));
+    }
+
     /**
      * Uzavřené a podané období token nepřebije nikdy (#371 bod 5). Pravidlo žije
      * v jediném helperu a všechny brány přebití se na něj ptají.

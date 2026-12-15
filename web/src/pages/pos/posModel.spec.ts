@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountDue, grossUnitCents, lineCents, moneyInput, saleRequest } from './posModel'
+import { amountDue, grossUnitCents, lineCents, moneyInput, saleRequest, storeUnitPrice } from './posModel'
 
 describe('částka na dotykové pokladně', () => {
   it('přepočte netto ceník na hrubou cenu a u desetinného množství zaokrouhlí celý řádek', () => {
@@ -36,6 +36,16 @@ describe('předání prodeje MyÚčtu', () => {
     expect(body).toMatchObject({ cash_register_id: 3, device_id: 2, payment_received: true,
       received_amount: '20.00', confirmed_amount: '16.00', received_at: options.receivedAt })
     expect(body.items[0]).toMatchObject({ stock_item_id: 12, unit_price: '15.50', prices_include_vat: true })
+  })
+
+  it('odesílá přesnou cenu za gram, zaokrouhluje až částku řádku', () => {
+    const row = { ...lines[0]!, unit: 'g', quantity: 375, ...storeUnitPrice('0.145') }
+    expect(lineCents(row)).toBe(5438)
+    const body = saleRequest([row], { ...options, channel: 'card_terminal', amount: lineCents(row) })
+    expect(body.items[0]).toMatchObject({ unit: 'g', quantity: '375', unit_price: '0.145' })
+    expect(body.confirmed_amount).toBe('54.38')
+    expect(lineCents({ ...row, quantity: 500 })).toBe(7250)
+    expect(lineCents({ ...row, ...storeUnitPrice('0.001234'), quantity: 375 })).toBe(46)
   })
 
   it('vytvoření QR záměru nikdy nevydává za potvrzenou platbu', () => {

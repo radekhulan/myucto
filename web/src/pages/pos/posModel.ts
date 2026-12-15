@@ -1,5 +1,10 @@
 import type { PosChannel, PosReceipt, PosReceiptRequest } from '@/api/pos'
+import type { GastroClaim } from '@/api/posGastro'
+import type { PosPriceApproval, PosPriceQuote } from '@/api/posPricing'
 import type { InvoiceRoundingMode } from '@/api/invoices'
+import type { PosTerminalStatus } from '@/api/posTerminal'
+
+import { UNIT_PRICE_DECIMALS, roundUnitPrice, unitPriceText } from '@/utils/unitPrice'
 
 export const receiptLimitCents = 1_000_000
 export const maxLines = 200
@@ -10,8 +15,11 @@ export interface PosProduct {
   code: string
   unit: string
   unitCents: number
+  preciseUnitPrice?: string
+  listUnitPrice?: string
   vatRate: number
   stockId?: number
+  stockIsStocked?: boolean
 }
 export interface PosLine extends PosProduct {
   sourceKey: string
@@ -22,12 +30,39 @@ export interface PendingSale {
   body: PosReceiptRequest
   receipt?: PosReceipt
   qrOperation?: 'confirm' | 'cancel'
+  terminal?: { status?: PosTerminalStatus, transactionId?: string, requiresPaymentTime?: boolean }
+  gastroRecovery?: boolean
+  priceQuoteToken?: string
 }
+export interface PosQueuedSale extends PendingSale {
+  id: string
+  queuedAt: string
+  error?: string
+}
+export interface GastroCheckout extends GastroClaim {
+  tableLabel: string
+  loaded: boolean
+}
+
+export interface PosPricingState {
+  quote: PosPriceQuote
+  cart: string
+  buyerLabel?: string
+  approval?: PosPriceApproval & { observedAt: number }
+}
+
+export function priceCartKey(lines: PosLine[]): string {
+  return JSON.stringify(lines.map(line => [line.key, line.stockId, line.quantity]))
+}
+
 export interface PosDesk {
+  pricing?: PosPricingState
+  gastro?: GastroCheckout
   lines: PosLine[]
   parked: Array<{ id: string; lines: PosLine[] }>
   pending: PendingSale | null
   recent: PosReceipt[]
+  outbox?: PosQueuedSale[]
   deviceId?: number
   registerId?: number
   registerDeviceId?: number
@@ -36,8 +71,47 @@ export function emptyDesk(): PosDesk {
   return { lines: [], parked: [], pending: null, recent: [] }
 }
 
-export function lineCents(line: Pick<PosLine, 'unitCents' | 'quantity'>): number {
-  return Math.round(line.unitCents * Math.round(line.quantity * 1000) / 1000)
+export const posOutboxLimit = 50
+
+export function queueCashSale(desk: PosDesk, key: string, body: PosReceiptRequest): PosDesk | null {
+  const outbox = desk.outbox ?? []
+  if (desk.pending || desk.pricing || !desk.lines.length || outbox.length >= posOutboxLimit
+      || body.channel !== 'cash' || !body.cash_register_id || !body.device_id
+      || body.payment_received !== true || !body.received_at || !body.deferred_cash) return null
+  return { ...desk, lines: [], outbox: [...outbox, { id: key, key, body, queuedAt: body.received_at }] }
+}
+
+export function recordQueuedReceipt(desk: PosDesk, sale: PosQueuedSale, receipt: PosReceipt): PosDesk {
+  const outbox = desk.outbox ?? []
+  const current = outbox.find(entry => entry.id === sale.id)
+  if (current?.key !== sale.key) return desk
+  if (receipt.document_issue || !receipt.invoice || receipt.states.money !== 'settled') {
+    return { ...desk, outbox: outbox.map(entry => entry.id === sale.id
+      ? { ...sale, receipt, error: receipt.document_issue?.message }
+      : entry) }
+  }
+  return {
+    ...desk,
+    outbox: outbox.filter(entry => entry.id !== sale.id),
+    recent: [receipt, ...desk.recent.filter(item => item.receipt_id !== receipt.receipt_id)].slice(0, 20),
+  }
+}
+
+export function lineCents(line: Pick<PosLine, 'unitCents' | 'preciseUnitPrice' | 'quantity'>): number {
+  const quantityMilli = Math.round(line.quantity * 1000)
+  if (line.preciseUnitPrice === undefined) return Math.round(line.unitCents * quantityMilli / 1000)
+  const priceMillionths = Math.round(Number(line.preciseUnitPrice) * 10 ** UNIT_PRICE_DECIMALS)
+  return Math.round(priceMillionths * quantityMilli / 10 ** (UNIT_PRICE_DECIMALS + 1))
+}
+
+export function unitPriceForSale(product: Pick<PosProduct, 'unitCents' | 'preciseUnitPrice'>): string {
+  return product.preciseUnitPrice ?? (product.unitCents / 100).toFixed(2)
+}
+
+export function storeUnitPrice(grossPrice: number | string): Pick<PosProduct, 'unitCents' | 'preciseUnitPrice'> {
+  const price = roundUnitPrice(Number(grossPrice))
+  const unitCents = grossUnitCents(price, 0, true)
+  return unitCents / 100 === price ? { unitCents } : { unitCents, preciseUnitPrice: String(unitPriceText(price)) }
 }
 
 export function amountDue(subtotal: number, channel: PosChannel, rounding: InvoiceRoundingMode = 'auto'): number {
@@ -83,7 +157,7 @@ export function saleRequest(lines: PosLine[], options: {
       description: line.description,
       unit: line.unit,
       quantity: String(line.quantity),
-      unit_price: (line.unitCents / 100).toFixed(2),
+      unit_price: unitPriceForSale(line),
       vat_rate: line.vatRate,
       prices_include_vat: true,
     })),

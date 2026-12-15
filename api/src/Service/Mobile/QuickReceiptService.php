@@ -40,6 +40,7 @@ use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockIssueService;
 use MyInvoice\Service\Validation\InvoiceAmountPolicy;
 use MyInvoice\Service\Validation\InvoiceValidation;
+use MyInvoice\Service\Pos\PosDeviceProfile;
 use PDO;
 use Psr\Clock\ClockInterface;
 
@@ -90,6 +91,8 @@ final class QuickReceiptService
         private readonly VarsymbolGenerator $varsymbol,
         private readonly SnapshotBuilder $snapshots,
         private readonly StockIssueService $stockIssue,
+        private readonly PosStockWarehouses $stockWarehouses,
+        private readonly PosOfflineAuthorization $offline,
         private readonly CashSettlementService $cashSettlement,
         private readonly EetPaymentCommand $payments,
         private readonly EetSettingsService $eetSettings,
@@ -111,15 +114,27 @@ final class QuickReceiptService
      * @return array<string,mixed>
      * @throws QuickReceiptException|EetCommandException|IdempotencyConflictException
      */
-    public function create(int $supplierId, int $userId, string $idempotencyKey, array $input, bool $mayRecordEet, ?string $ip = null, ?string $userAgent = null, ?QuickReceiptException $documentBlock = null): array
+    public function create(int $supplierId, int $userId, string $idempotencyKey, array $input, bool $mayRecordEet, ?string $ip = null, ?string $userAgent = null, ?QuickReceiptException $documentBlock = null, ?\DateTimeImmutable $verifiedSaleAt = null, ?PosReceiptPricing $posPricing = null, ?PosStockWarehouse $posWarehouse = null): array
     {
         $key = PaymentEventService::validateKey($idempotencyKey);
         $in = $this->normalize($supplierId, $input);
+        if ($posPricing !== null) {
+            $in = $posPricing->apply($in);
+        }
+        if ($verifiedSaleAt !== null) {
+            $in['verified_sale_date'] = EetValues::local($verifiedSaleAt)->format('Y-m-d');
+        }
+        $offlineToken = $in['offline_cash_token'] ?? null;
+        unset($in['offline_cash_token']);
         $hash = PaymentEventService::requestHash('mobile.receipts', $in);
 
         $existing = $this->findByKey($supplierId, $key);
         if ($existing !== null) {
             return $this->replay($supplierId, $userId, $existing, $hash, $in['public_link']);
+        }
+
+        if (!isset($in['resume_receipt_id'])) {
+            $this->assertNoVirtualSets($supplierId, $in['items']);
         }
 
         $now = EetValues::local($this->clock->now());
@@ -130,7 +145,12 @@ final class QuickReceiptService
             throw new QuickReceiptException('forbidden',
                 'Firma eviduje tržby (EET) a k přijetí platby s evidencí chybí oprávnění „Přijímat platby s EET".', 403);
         }
+        if (!empty($in['deferred_cash']) && $paidAt->format('Y-m-d') > $now->format('Y-m-d')) {
+            throw QuickReceiptException::validation('Datum hotovostního prodeje nesmí být v budoucnosti.', 'received_at');
+        }
         $device = $this->device($supplierId, $in['device_id'], $settings);
+        $posWarehouse ??= $this->stockWarehouses->select($supplierId, $userId, $device,
+            $in['stock_warehouse_token'] ?? null, !empty($in['deferred_cash']), $paidAt);
         $registerId = $in['channel'] === 'cash' ? ($in['cash_register_id'] ?? $device['cash_register_id'] ?? null) : null;
         if ($registerId !== null) {
             $this->assertRegister($supplierId, $registerId);
@@ -148,7 +168,7 @@ final class QuickReceiptService
             throw new \LogicException('Rychlá účtenka řídí vlastní transakci.');
         }
         try {
-            $created = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $key, $hash, $in, $now, $device, $registerId, $client, $currencyId, $documentBlock): array {
+            $created = TransactionFailure::retrying($pdo, function () use ($pdo, $supplierId, $userId, $key, $hash, $in, $now, $device, $registerId, $client, $currencyId, $documentBlock, $posWarehouse, $paidAt, $verifiedSaleAt, $offlineToken): array {
                 // Číslo z řady se přiděluje v této transakci; pod REPEATABLE READ by zámek
                 // počítadla po souběžném vystavení skončil chybou 1020 (NumberSeriesGapGuard).
                 $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -160,6 +180,23 @@ final class QuickReceiptService
                     }
                     $parent = isset($in['resume_receipt_id']) ? $this->lockOriginalReceipt($supplierId, $in['resume_receipt_id']) : null;
                     $recovery = $parent !== null ? $this->pendingRecovery($supplierId, $parent) : null;
+                    if ($device !== null) {
+                        $locked = $this->device($supplierId, $device['id'], [], lock: true);
+                        $acceptedAt = $verifiedSaleAt;
+                        if ($locked['pos_profile'] === PosDeviceProfile::Kitchen->value && $locked['pos_profile_changed_at'] !== null
+                            && !empty($in['deferred_cash']) && $offlineToken !== null && $registerId !== null
+                            && $this->offline->permits($offlineToken, $supplierId, $userId, $locked['id'], $registerId, $paidAt,
+                                new \DateTimeImmutable($locked['pos_profile_changed_at'], new \DateTimeZone('UTC')))) {
+                            $acceptedAt = $paidAt;
+                        }
+                        if (($recovery['payment_event_id'] ?? null) === null || (int) $recovery['device_id'] !== $locked['id']) {
+                            self::assertSaleProfile($locked, $acceptedAt);
+                        }
+                    }
+                    $in['stock_warehouse'] = $parent === null ? $posWarehouse : new PosStockWarehouse(
+                        $parent['stock_warehouse_id'] === null ? null : (int) $parent['stock_warehouse_id'],
+                        (bool) $parent['stock_warehouse_context_invalid'],
+                    );
                     if ($recovery !== null && (isset($in['staff_cash_tip']) || $recovery['staff_cash_tip'] !== null)) {
                         if ((isset($in['staff_cash_tip']) && $in['staff_cash_tip'] !== $recovery['staff_cash_tip'])
                             || ($in['received_amount'] !== null && $in['received_amount'] !== $recovery['received_amount'])) {
@@ -169,7 +206,7 @@ final class QuickReceiptService
                         unset($in['staff_cash_tip']);
                     }
                     $receiptId = $this->insertAttempt($supplierId, $userId, $key, $hash, $in, $device['id'] ?? null);
-                    $canRecover = ($in['payment_received'] ?? false)
+                    $canRecover = ($in['payment_received'] ?? false) && !isset($in['payment_parts'])
                         && ($parent === null || ($parent['channel'] === self::QR_CHANNEL && $recovery === null));
                     if ($canRecover) {
                         $pdo->exec('SAVEPOINT quick_receipt_document');
@@ -270,82 +307,19 @@ final class QuickReceiptService
         $pdo = $this->db->pdo();
 
         $today = $now->format('Y-m-d');
-        $walkIn = $client === null;
-        $clientId = $walkIn ? $this->clients->findOrCreateWalkInCustomer($supplierId, $currencyId) : (int) $client['id'];
-
-        $lines = [];
-        foreach ($in['items'] as $item) {
-            $lines[] = [
-                'description' => $item['description'],
-                'quantity' => $item['quantity'],
-                'unit' => $item['unit'],
-                'unit_price_without_vat' => $item['unit_price'],
-                'vat_rate' => $item['vat_rate'],
-                'stock_item_id' => $item['stock_item_id'],
-            ];
+        $saleDate = $in['verified_sale_date'] ?? $today;
+        if (!empty($in['deferred_cash'])) {
+            $saleDate = EetValues::clientTime($in['received_at'], $now, 'received_at', allowLate: true)->format('Y-m-d');
         }
-        try {
-            $items = $this->planner->planIssuedItems($supplierId, $clientId, $today, false, $lines);
-        } catch (\RuntimeException $e) {
-            // Odmítnutý řádek je chyba vstupu; chyba databáze (i odvolaná transakce) letí dál.
-            if ($e instanceof \PDOException) {
-                throw $e;
+        if ($saleDate !== $today) {
+            $lock = $this->documentLocks->forDate($supplierId, $saleDate);
+            if ($lock->inClosedPeriod || $lock->inClosingPeriod || $lock->dateLocked) {
+                throw new QuickReceiptException('period_closed', 'Datum prodeje spadá do uzavřeného, uzavíraného nebo zamčeného období.', 409);
             }
-            throw QuickReceiptException::validation($e->getMessage(), 'items');
         }
-
-        $method = EetPaymentCommand::DEFAULT_METHOD_BY_CHANNEL[$in['channel']];
-        $body = [
-            'client_id' => $clientId,
-            'invoice_type' => 'invoice',
-            'issue_date' => $today,
-            'tax_date' => $today,
-            'due_date' => $today,
-            'currency_id' => $currencyId,
-            'prices_include_vat' => $in['prices_include_vat'],
-            'reverse_charge' => false,
-            'payment_method' => $method,
-            // Bez odběratele i pro drobného zákazníka bez adresy (#310) zjednodušený doklad
-            // (§ 30); brány níže ho odmítnou nad limit.
-            'is_simplified' => $walkIn || !empty($client['simplified_only']),
-            // Účtenka je zaplacená hned, upomínky nemají smysl.
-            'auto_send_reminders' => 0,
-            'items' => $items,
-        ];
-        try {
-            $body = $this->defaults->resolve($body, forNewInvoice: true);
-        } catch (\InvalidArgumentException $e) {
-            throw QuickReceiptException::validation($e->getMessage());
-        }
-        $errors = InvoiceValidation::invoice(
-            $body,
-            $this->invoices->vatRateMap(),
-            $this->invoices->vatRateCountryMap(),
-            $this->planner->domesticCountry($supplierId),
-            false,
-            null,
+        [$invoiceId, $invoice, $clientId, $walkIn] = $this->prepareDraft(
+            $supplierId, $userId, $in, $today, $saleDate, $registerId, $client, $currencyId,
         );
-        if ($errors !== []) {
-            throw new QuickReceiptException('validation_failed', 'Validace selhala', 422, ['fields' => $errors]);
-        }
-        $this->vatClassification->apply($body, $supplierId);
-
-        try {
-            $invoiceId = $this->invoices->createDraft($body, $userId);
-            $this->invoices->replaceItems($invoiceId, (array) $body['items']);
-        } catch (\InvalidArgumentException $e) {
-            throw QuickReceiptException::validation($e->getMessage(), 'items');
-        }
-        if ($registerId !== null) {
-            $this->invoices->setCashRegisterId($invoiceId, $supplierId, $registerId);
-        }
-        $this->calculator->recompute($invoiceId);
-        $invoice = $this->invoices->find($invoiceId) ?? throw new \LogicException('Doklad účtenky nevznikl.');
-
-        $this->assertIssuable($invoice, $walkIn);
-        if ($this->stockIssue->isStockEnabled($supplierId)) {
-            $this->stockIssue->assertAvailableForInvoice($supplierId, $invoice);
-        }
 
         $issueDate = new \DateTimeImmutable($today);
         [$varsymbol, $usedSeriesId] = $this->varsymbol->nextForInvoice(
@@ -402,6 +376,169 @@ final class QuickReceiptService
             'cash_document_id' => $payment['cash_document_id'], 'warnings' => $payment['warnings']];
     }
 
+    /** @return array{int, array, int, bool} */
+    private function prepareDraft(
+        int $supplierId,
+        int $userId,
+        array $in,
+        string $today,
+        string $saleDate,
+        ?int $registerId,
+        ?array $client,
+        int $currencyId,
+    ): array {
+        $walkIn = $client === null;
+        $clientId = $walkIn ? $this->clients->findOrCreateWalkInCustomer($supplierId, $currencyId) : (int) $client['id'];
+
+        $warehouse = $in['stock_warehouse'] ?? new PosStockWarehouse(null);
+        $stocked = $warehouse->id !== null || $warehouse->invalidContext
+            ? $this->stockWarehouses->stockedItems($supplierId, array_column($in['items'], 'stock_item_id'))
+            : [];
+        if ($stocked !== []) {
+            $this->stockWarehouses->requireSellable($supplierId, $warehouse);
+        }
+        $lines = [];
+        foreach ($in['items'] as $item) {
+            $lines[] = [
+                'description' => $item['description'],
+                'quantity' => $item['quantity'],
+                'unit' => $item['unit'],
+                'unit_price_without_vat' => $item['unit_price'],
+                'vat_rate' => $item['vat_rate'],
+                'stock_item_id' => $item['stock_item_id'],
+                ...($warehouse->id !== null && isset($stocked[$item['stock_item_id'] ?? 0]) ? ['warehouse_id' => $warehouse->id] : []),
+                ...(array_key_exists('list_unit_price', $item) ? ['list_unit_price' => $item['list_unit_price']] : []),
+            ];
+        }
+        try {
+            $items = $this->planner->planIssuedItems($supplierId, $clientId, $saleDate, false, $lines);
+        } catch (\RuntimeException $e) {
+            // Odmítnutý řádek je chyba vstupu; chyba databáze (i odvolaná transakce) letí dál.
+            if ($e instanceof \PDOException) {
+                throw $e;
+            }
+            throw QuickReceiptException::validation($e->getMessage(), 'items');
+        }
+
+        $method = EetPaymentCommand::DEFAULT_METHOD_BY_CHANNEL[$in['channel']];
+        $body = [
+            'client_id' => $clientId,
+            'invoice_type' => 'invoice',
+            'issue_date' => $today,
+            'tax_date' => $saleDate,
+            'due_date' => $today,
+            'currency_id' => $currencyId,
+            'prices_include_vat' => $in['prices_include_vat'],
+            'reverse_charge' => false,
+            'payment_method' => $method,
+            // Bez odběratele i pro drobného zákazníka bez adresy (#310) zjednodušený doklad
+            // (§ 30); brány níže ho odmítnou nad limit.
+            'is_simplified' => $walkIn || !empty($client['simplified_only']),
+            // Účtenka je zaplacená hned, upomínky nemají smysl.
+            'auto_send_reminders' => 0,
+            'items' => $items,
+            ...(isset($in['price_level_id']) ? ['price_level_id' => $in['price_level_id']] : []),
+        ];
+        try {
+            $body = $this->defaults->resolve($body, forNewInvoice: true);
+        } catch (\InvalidArgumentException $e) {
+            throw QuickReceiptException::validation($e->getMessage());
+        }
+        $errors = InvoiceValidation::invoice(
+            $body,
+            $this->invoices->vatRateMap(),
+            $this->invoices->vatRateCountryMap(),
+            $this->planner->domesticCountry($supplierId),
+            false,
+            null,
+        );
+        if ($errors !== []) {
+            throw new QuickReceiptException('validation_failed', 'Validace selhala', 422, ['fields' => $errors]);
+        }
+        $this->vatClassification->apply($body, $supplierId);
+
+        try {
+            $invoiceId = $this->invoices->createDraft($body, $userId);
+            $this->invoices->replaceItems($invoiceId, (array) $body['items']);
+        } catch (\InvalidArgumentException $e) {
+            throw QuickReceiptException::validation($e->getMessage(), 'items');
+        }
+        if ($registerId !== null) {
+            $this->invoices->setCashRegisterId($invoiceId, $supplierId, $registerId);
+        }
+        $this->calculator->recompute($invoiceId);
+        $invoice = $this->invoices->find($invoiceId) ?? throw new \LogicException('Doklad účtenky nevznikl.');
+
+        $this->assertIssuable($invoice, $walkIn);
+        if ($this->stockIssue->isStockEnabled($supplierId)) {
+            $this->stockIssue->assertAvailableForInvoice($supplierId, $invoice);
+        }
+
+        return [$invoiceId, $invoice, $clientId, $walkIn];
+    }
+
+    public function previewTerminalAmount(int $supplierId, int $userId, array $input, bool $mayRecordEet, ?PosStockWarehouse $warehouse = null): int
+    {
+        return $this->previewAmount($supplierId, $userId, $input, $mayRecordEet, requireTerminal: true, warehouse: $warehouse);
+    }
+
+    public function previewPricedAmount(int $supplierId, int $userId, array $input, bool $mayRecordEet, ?PosStockWarehouse $warehouse = null): int
+    {
+        return $this->previewAmount($supplierId, $userId, $input, $mayRecordEet, requireTerminal: false, warehouse: $warehouse);
+    }
+
+    public function captureStockWarehouse(int $supplierId, int $userId, ?int $deviceId, ?string $token = null): PosStockWarehouse
+    {
+        $device = $this->device($supplierId, $deviceId, $this->eetSettings->get($supplierId));
+        return $this->stockWarehouses->select($supplierId, $userId, $device, $token, false, $this->clock->now());
+    }
+
+    private function previewAmount(int $supplierId, int $userId, array $input, bool $mayRecordEet, bool $requireTerminal, ?PosStockWarehouse $warehouse): int
+    {
+        if ($userId > 0 && $userId === $this->appDemo->accountId()) {
+            throw new QuickReceiptException('app_demo_read_only', 'Ukázkový účet nemůže schvalovat cenu ani zahájit platbu na terminálu.', 403);
+        }
+        $in = $this->normalize($supplierId, $input);
+        if ($requireTerminal && ($in['channel'] !== 'card_terminal' || $in['device_id'] === null)) {
+            throw QuickReceiptException::validation('K platbě na terminálu vyberte pokladní zařízení.', 'device_id');
+        }
+        if (!$requireTerminal && !in_array($in['channel'], ['cash', 'card_terminal'], true)) {
+            throw QuickReceiptException::validation('Zvolte hotovost nebo externí terminál.', 'channel');
+        }
+        $settings = $this->eetSettings->get($supplierId);
+        $now = EetValues::local($this->clock->now());
+        if (!$mayRecordEet && $this->eetPolicy->activeAt($settings, $now)) {
+            throw new QuickReceiptException('forbidden', 'K platbě chybí oprávnění přijímat platby s EET.', 403);
+        }
+        $device = $this->device($supplierId, $in['device_id'], $settings);
+        self::assertSaleProfile($device);
+        $in['stock_warehouse'] = $warehouse ?? $this->stockWarehouses->select(
+            $supplierId, $userId, $device, $in['stock_warehouse_token'] ?? null, false, $now,
+        );
+        $registerId = $in['channel'] === 'cash' ? ($in['cash_register_id'] ?? $device['cash_register_id'] ?? null) : null;
+        if ($registerId !== null) {
+            $this->assertRegister($supplierId, $registerId);
+        }
+        $today = $now->format('Y-m-d');
+        $lock = $this->documentLocks->forDate($supplierId, $today);
+        if ($lock->inClosedPeriod || $lock->inClosingPeriod || $lock->dateLocked) {
+            throw new QuickReceiptException('period_closed', 'Doklad spadá do uzavřeného účetního období.', 409);
+        }
+        $currencyId = $this->czkCurrencyId($supplierId)
+            ?? throw QuickReceiptException::validation('Firma nemá měnu Kč.', 'currency');
+        $client = $this->client($supplierId, $in['client_id']);
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            [, $invoice] = $this->prepareDraft($supplierId, $userId, $in, $today, $today, $registerId, $client, $currencyId);
+            return EetValues::toCents(EetValues::amount((string) $invoice['amount_to_pay']));
+        } finally {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+        }
+    }
+
     /**
      * @param array<string,mixed> $in
      * @param array{id:int, cash_register_id:?int}|null $device
@@ -416,6 +553,21 @@ final class QuickReceiptService
         if ($in['channel'] === self::QR_CHANNEL) {
             $eventId = $this->payments->createReceiptIntentWithinTransaction($supplierId, $userId, $invoiceId, $device['id'] ?? null, $in['contact_context'], $in['note']);
         } elseif ($registerId !== null) {
+            $split = $in['payment_parts'] ?? null;
+            if ($split !== null) {
+                $card = $this->payments->acceptWithinTransaction($supplierId, $userId,
+                    PaymentEventService::internalKey('quick-receipt-card', $receiptId), [
+                        'amount' => $split['card_terminal'],
+                        'currency' => 'CZK',
+                        'channel' => 'card_terminal',
+                        'contact_context' => $in['contact_context'],
+                        'device_id' => $device['id'] ?? null,
+                        'invoice_id' => $invoiceId,
+                        'note' => $in['note'],
+                        'received_at' => $in['received_at'],
+                    ]);
+                $warnings = $card['warnings'];
+            }
             $settlement = $this->cashSettlement->syncInvoice($supplierId, $invoiceId, $userId > 0 ? $userId : null, $device['id'] ?? null,
                 $in['received_at'] ?? null, $recordedPaymentId, $in['contact_context']);
             if ($settlement['status'] !== CashSettlementService::CREATED) {
@@ -425,6 +577,16 @@ final class QuickReceiptService
             }
             $cashDocumentId = (int) $settlement['cash_document_id'];
             $eventId = $recordedPaymentId ?? $this->eventForCashDocument($supplierId, $cashDocumentId);
+            if ($split !== null) {
+                if ($eventId === null) {
+                    throw new \LogicException('Chybí platební událost hotovostní části.');
+                }
+                $this->db->pdo()->prepare(
+                    "INSERT INTO pos_receipt_tenders (supplier_id, receipt_id, channel, amount, payment_event_id)
+                         VALUES (?, ?, 'cash', ?, ?), (?, ?, 'card_terminal', ?, ?)"
+                )->execute([$supplierId, $receiptId, $split['cash'], $eventId,
+                    $supplierId, $receiptId, $split['card_terminal'], $card['event_id']]);
+            }
         } elseif ($recordedPaymentId !== null) {
             $this->payments->attachReceiptPaymentWithinTransaction($supplierId, $userId, $invoiceId, $recordedPaymentId, $amount);
             $eventId = $recordedPaymentId;
@@ -453,10 +615,12 @@ final class QuickReceiptService
         $pdo = $this->db->pdo();
         $pdo->prepare(
             'INSERT INTO quick_receipts
-             (supplier_id, idempotency_key, request_hash, device_id, channel, received_amount, staff_cash_tip, note, created_by, parent_receipt_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             (supplier_id, idempotency_key, request_hash, device_id, channel, received_amount, staff_cash_tip, note, created_by, parent_receipt_id,
+              stock_warehouse_id, stock_warehouse_context_invalid)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([$supplierId, $key, $hash, $deviceId, $in['channel'], $in['received_amount'], $in['staff_cash_tip'] ?? null, $in['note'],
-            $userId > 0 ? $userId : null, $in['resume_receipt_id'] ?? null]);
+            $userId > 0 ? $userId : null, $in['resume_receipt_id'] ?? null,
+            $in['stock_warehouse']->id, (int) $in['stock_warehouse']->invalidContext]);
 
         return (int) $pdo->lastInsertId();
     }
@@ -505,6 +669,17 @@ final class QuickReceiptService
         }
         if ($original['document_issue_code'] !== null) {
             self::assertSaleContent($original, $in, false);
+            if ($original['channel'] === 'card_terminal') {
+                $attempt = $this->db->pdo()->prepare(
+                    "SELECT captured_at FROM pos_terminal_attempts
+                     WHERE supplier_id = ? AND receipt_id = ? AND status = 'completed' LIMIT 1"
+                );
+                $attempt->execute([$supplierId, (int) $original['id']]);
+                $captured = $attempt->fetchColumn();
+                if (is_string($captured)) {
+                    $in['verified_sale_date'] = EetValues::local(new \DateTimeImmutable($captured, new \DateTimeZone('UTC')))->format('Y-m-d');
+                }
+            }
             return $this->createInTransaction($supplierId, $userId, $receiptId, $in, $now, $device, $registerId, $client, $currencyId, $original);
         }
         $invoice = $this->resumableQrInvoice($supplierId, $original, $in);
@@ -584,6 +759,13 @@ final class QuickReceiptService
         if ($includeClient) {
             $content['client_id'] = $in['client_id'];
         }
+        if (!empty($in['deferred_cash'])) {
+            $content['deferred_cash'] = [
+                'received_at' => $in['received_at'],
+                'device_id' => $in['device_id'],
+                'cash_register_id' => $in['cash_register_id'],
+            ];
+        }
 
         return PaymentEventService::requestHash('mobile.receipts.sale', $content);
     }
@@ -595,8 +777,9 @@ final class QuickReceiptService
         if (isset($in['confirmed_amount']) && EetValues::toCents($in['confirmed_amount']) !== $expected) {
             throw new QuickReceiptException('receipt_amount_mismatch', 'Přijatá platba se liší od vypočtené částky dokladu.', 422);
         }
-        if ($in['received_amount'] !== null && EetValues::toCents($in['received_amount']) < $expected) {
-            throw QuickReceiptException::validation('Přijatá hotovost je nižší než částka k úhradě (' . $amount . ').', 'received_amount', ['amount' => $amount]);
+        $cashDue = $in['payment_parts']['cash'] ?? $amount;
+        if ($in['received_amount'] !== null && EetValues::toCents($in['received_amount']) < EetValues::toCents($cashDue)) {
+            throw QuickReceiptException::validation('Přijatá hotovost je nižší než částka k úhradě (' . $cashDue . ').', 'received_amount', ['amount' => $cashDue]);
         }
     }
 
@@ -608,6 +791,7 @@ final class QuickReceiptService
         return in_array($error->errorCode, [
             'client_required', 'period_closed', 'cash_settlement_failed', 'not_vat_payer_at_date',
             'simplified_document_not_allowed', 'receipt_amount_mismatch',
+            'pos_stock_warehouse_context', 'pos_stock_warehouse_unavailable',
         ], true) ? $error : null;
     }
 
@@ -764,6 +948,19 @@ final class QuickReceiptService
         $pending = $row['document_issue_code'] ?? $original['document_issue_code'] ?? null;
         $pendingMessage = $row['document_issue_message'] ?? $original['document_issue_message'] ?? null;
         $paymentAmount = $pending === null && $invoiceId > 0 ? EetValues::amount((string) ($invoice['amount_to_pay'] ?? '0')) : (string) ($event['amount'] ?? '0.00');
+        $parts = [];
+        if ($row['cash_document_id'] !== null) {
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT t.channel, t.amount, COALESCE(r.status, e.eet_decision) AS eet_status
+                   FROM pos_receipt_tenders t
+                   JOIN payment_events e ON e.id = t.payment_event_id AND e.supplier_id = t.supplier_id
+                   LEFT JOIN eet_records r ON r.payment_event_id = e.id AND r.supplier_id = e.supplier_id AND r.kind = "sale"
+                  WHERE t.supplier_id = ? AND t.receipt_id = ? ORDER BY t.channel'
+            );
+            $stmt->execute([$supplierId, (int) $row['id']]);
+            $parts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $cashDue = $parts === [] ? $paymentAmount : (string) $parts[0]['amount'];
         $staffCashTip = $this->receiptStaffCashTip($supplierId, $row, $original);
         $intent = $row['channel'] === self::QR_CHANNEL && $row['payment_event_id'] !== null
             ? $this->payments->receiptIntent($supplierId, (int) $row['payment_event_id']) : null;
@@ -789,9 +986,10 @@ final class QuickReceiptService
                 'amount' => $paymentAmount,
                 'received_amount' => $received,
                 'change_amount' => $received !== null
-                    ? EetValues::fromCents(max(0, EetValues::toCents($received) - EetValues::toCents($paymentAmount))) : null,
+                    ? EetValues::fromCents(max(0, EetValues::toCents($received) - EetValues::toCents($cashDue))) : null,
                 'event' => $intent === null ? $event : null,
-            ] + ($intent !== null ? ['intent' => $intent] : []) + ($staffCashTip !== null ? ['staff_cash_tip' => $staffCashTip] : []),
+            ] + ($parts !== [] ? ['parts' => $parts] : []) + ($intent !== null ? ['intent' => $intent] : [])
+                + ($staffCashTip !== null ? ['staff_cash_tip' => $staffCashTip] : []),
             'cash_document' => $cashDocument,
             'states' => [
                 'money' => $event['payment_order_status'] ?? 'settled',
@@ -883,6 +1081,13 @@ final class QuickReceiptService
         if ($received !== null && $channel !== 'cash') {
             throw QuickReceiptException::validation('Přijatou částku lze zadat jen u hotovosti.', 'received_amount');
         }
+        $deviceId = self::positiveInt($input['device_id'] ?? null, 'device_id');
+        $cashRegisterId = self::positiveInt($input['cash_register_id'] ?? null, 'cash_register_id');
+        $deferredCash = $input['deferred_cash'] ?? false;
+        if (!is_bool($deferredCash) || ($deferredCash && ($channel !== 'cash' || $context !== 'in_person'
+            || ($input['payment_received'] ?? false) !== true || $deviceId === null || $cashRegisterId === null))) {
+            throw QuickReceiptException::validation('Při odesílání offline prodeje musí jít o přijatou hotovost na zvoleném pokladním zařízení.', 'deferred_cash');
+        }
         $note = is_string($input['note'] ?? null) ? trim($input['note']) : '';
         $resumeId = self::positiveInt($input['resume_receipt_id'] ?? null, 'resume_receipt_id');
         $paid = $input['payment_received'] ?? false;
@@ -898,12 +1103,29 @@ final class QuickReceiptService
                 throw QuickReceiptException::validation('Zadejte platné hotovostní spropitné přímo obsluze a potvrďte přijatou hotovost bez spropitného.', 'staff_cash_tip');
             }
         }
+        $parts = $input['payment_parts'] ?? null;
+        $split = null;
+        if ($parts !== null) {
+            if ($channel !== 'cash' || !$paid || $cashRegisterId === null || $resumeId !== null || $deferredCash
+                || !is_array($parts) || count($parts) !== 2 || !array_key_exists('cash', $parts) || !array_key_exists('card_terminal', $parts)) {
+                throw QuickReceiptException::validation('Dělená úhrada vyžaduje hotovost, kartu, pokladnu a potvrzení obou plateb.', 'payment_parts');
+            }
+            $split = [
+                'cash' => EetValues::amount($parts['cash'], 'payment_parts.cash'),
+                'card_terminal' => EetValues::amount($parts['card_terminal'], 'payment_parts.card_terminal'),
+            ];
+            if (EetValues::toCents($split['cash']) <= 0 || EetValues::toCents($split['card_terminal']) <= 0) {
+                throw QuickReceiptException::validation('Obě části dělené úhrady musí být kladné.', 'payment_parts');
+            }
+        }
         $payment = [];
         if ($paid) {
             $confirmed = EetValues::amount($input['confirmed_amount'] ?? null, 'confirmed_amount');
             $receivedAt = $input['received_at'] ?? null;
+            $cashDue = $split['cash'] ?? $confirmed;
             if (EetValues::toCents($confirmed) <= 0 || EetValues::toCents($confirmed) > EetValues::MAX_ABS_CENTS
-                || ($received !== null && EetValues::toCents($received) < EetValues::toCents($confirmed))) {
+                || ($split !== null && EetValues::toCents($confirmed) !== EetValues::toCents($split['cash']) + EetValues::toCents($split['card_terminal']))
+                || ($received !== null && EetValues::toCents($received) < EetValues::toCents($cashDue))) {
                 throw QuickReceiptException::validation('Potvrzená částka musí odpovídat skutečně přijaté úhradě.', 'confirmed_amount');
             }
             if (!is_string($receivedAt) || $receivedAt === '') {
@@ -912,36 +1134,47 @@ final class QuickReceiptService
             $payment = ['payment_received' => true, 'confirmed_amount' => $confirmed, 'received_at' => $receivedAt];
         }
 
+        $warehouseToken = $input['stock_warehouse_token'] ?? null;
+        if ($warehouseToken !== null && (!is_string($warehouseToken) || strlen($warehouseToken) > 512)) {
+            throw QuickReceiptException::validation('Ověření skladu pokladního zařízení nemá platný formát.', 'stock_warehouse_token');
+        }
+        $offlineToken = $input['offline_cash_token'] ?? null;
+        if ($offlineToken !== null && (!$deferredCash || !is_string($offlineToken) || strlen($offlineToken) > 512)) {
+            throw QuickReceiptException::validation('Ověření offline hotovosti nemá platný formát.', 'offline_cash_token');
+        }
         return [
             'channel' => $channel,
             'contact_context' => $context,
             'currency' => $currency,
-            'device_id' => self::positiveInt($input['device_id'] ?? null, 'device_id'),
-            'cash_register_id' => self::positiveInt($input['cash_register_id'] ?? null, 'cash_register_id'),
+            'device_id' => $deviceId,
+            'cash_register_id' => $cashRegisterId,
             'client_id' => self::positiveInt($input['client_id'] ?? null, 'client_id'),
             'prices_include_vat' => (bool) $gross,
             'items' => $items,
             'received_amount' => $received,
             'note' => $note === '' ? null : mb_substr($note, 0, 255),
             'public_link' => filter_var($input['public_link'] ?? true, FILTER_VALIDATE_BOOLEAN),
-        ] + $payment + ($resumeId !== null ? ['resume_receipt_id' => $resumeId] : [])
-            + ($staffCashTip !== null && $staffCashTip !== '0.00' ? ['staff_cash_tip' => $staffCashTip] : []);
+        ] + $payment + ($split !== null ? ['payment_parts' => $split] : []) + ($deferredCash ? ['deferred_cash' => true] : []) + ($resumeId !== null ? ['resume_receipt_id' => $resumeId] : [])
+            + ($staffCashTip !== null && $staffCashTip !== '0.00' ? ['staff_cash_tip' => $staffCashTip] : [])
+            + ($warehouseToken !== null ? ['stock_warehouse_token' => $warehouseToken] : [])
+            + ($offlineToken !== null ? ['offline_cash_token' => $offlineToken] : []);
     }
 
     /**
      * Zařízení EET: zadané (musí patřit firmě), jinak výchozí aktivní zařízení firmy bez pověření.
      *
      * @param array<string,mixed> $settings
-     * @return array{id:int, cash_register_id:?int}|null
+     * @return array{id:int,cash_register_id:?int,stock_warehouse_id:?int,pos_profile:string,pos_profile_changed_at:?string}|null
      */
-    private function device(int $supplierId, ?int $deviceId, array $settings): ?array
+    private function device(int $supplierId, ?int $deviceId, array $settings, bool $lock = false): ?array
     {
         $explicit = $deviceId !== null;
         $deviceId ??= (int) ($settings['default_device_id'] ?? 0) ?: null;
         if ($deviceId === null) {
             return null;
         }
-        $stmt = $this->db->pdo()->prepare('SELECT id, cash_register_id, active, delegation FROM eet_devices WHERE id = ? AND supplier_id = ?');
+        $stmt = $this->db->pdo()->prepare('SELECT id, cash_register_id, stock_warehouse_id, active, delegation, pos_profile, pos_profile_changed_at
+            FROM eet_devices WHERE id = ? AND supplier_id = ?' . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$deviceId, $supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         // Výchozí zařízení v pověření se nepoužije: tržba v pověření jen výslovnou volbou.
@@ -954,7 +1187,26 @@ final class QuickReceiptService
         if ((int) $row['active'] !== 1) {
             throw QuickReceiptException::validation('Pokladní zařízení není aktivní.', 'device_id');
         }
-        return ['id' => (int) $row['id'], 'cash_register_id' => $row['cash_register_id'] !== null ? (int) $row['cash_register_id'] : null];
+        return [
+            'id' => (int) $row['id'],
+            'cash_register_id' => $row['cash_register_id'] !== null ? (int) $row['cash_register_id'] : null,
+            'stock_warehouse_id' => $row['stock_warehouse_id'] !== null ? (int) $row['stock_warehouse_id'] : null,
+            'pos_profile' => $row['pos_profile'],
+            'pos_profile_changed_at' => $row['pos_profile_changed_at'],
+        ];
+    }
+
+    private static function assertSaleProfile(?array $device, ?\DateTimeImmutable $acceptedAt = null): void
+    {
+        if (($device['pos_profile'] ?? null) !== PosDeviceProfile::Kitchen->value) {
+            return;
+        }
+        $changed = $device['pos_profile_changed_at'];
+        if ($acceptedAt !== null && $changed !== null
+            && $acceptedAt < new \DateTimeImmutable($changed, new \DateTimeZone('UTC'))) {
+            return;
+        }
+        throw new QuickReceiptException('pos_kitchen_only', 'Kuchyňské zařízení nepřijímá platby. Vyberte prodejní pokladnu.', 409);
     }
 
     private function assertRegister(int $supplierId, int $registerId): void
@@ -995,6 +1247,21 @@ final class QuickReceiptService
         $stmt->execute([$supplierId]);
         $id = $stmt->fetchColumn();
         return $id === false ? null : (int) $id;
+    }
+
+    private function assertNoVirtualSets(int $supplierId, array $items): void
+    {
+        $ids = array_values(array_unique(array_filter(array_column($items, 'stock_item_id'))));
+        if ($ids === []) {
+            return;
+        }
+        $markers = implode(', ', array_fill(0, count($ids), '?'));
+        $query = $this->db->pdo()->prepare("SELECT stock_item_id FROM product_sets WHERE supplier_id = ? AND stock_item_id IN ($markers) LIMIT 1");
+        $query->execute([$supplierId, ...$ids]);
+        if ($query->fetchColumn() !== false) {
+            throw new QuickReceiptException('receipt_virtual_set_requires_assembly',
+                'V pokladně prodejte zkompletovaný skladový výrobek místo virtuální sady.', 422, ['field' => 'items']);
+        }
     }
 
     /** @return array<string,mixed> */

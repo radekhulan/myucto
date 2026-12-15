@@ -131,6 +131,9 @@ export interface PriceLevel {
   /** Počet odběratelů s touto hladinou. */
   client_count: number
   rule_count: number
+  pos_campaign_name?: string | null
+  pos_campaign_from?: string | null
+  pos_campaign_to?: string | null
 }
 
 export interface PriceLevelPayload {
@@ -139,6 +142,9 @@ export interface PriceLevelPayload {
   default_discount_pct: string
   is_active?: boolean
   display_order?: number
+  pos_campaign_name?: string | null
+  pos_campaign_from?: string | null
+  pos_campaign_to?: string | null
 }
 
 export type PriceLevelMatchType = 'product' | 'category' | 'manufacturer'

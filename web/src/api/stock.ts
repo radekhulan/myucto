@@ -215,6 +215,8 @@ export interface ProductAssemblyListResponse {
 }
 
 export interface StockItemSearchResult extends StockItemEffectivePrice {
+  scan_quantity?: string
+  is_set?: boolean
   item_type?: StockItemType
   id: number
   sku: string
@@ -1274,6 +1276,9 @@ function downloadUrl(path: string): string {
 }
 
 export const stockApi = {
+  itemLabelUrl(id: number, paper: 'A4' | '58', copies: number) {
+    return downloadUrl(`/stock/items/${id}/label-pdf?paper=${paper}&copies=${copies}`)
+  },
   // ── Sklady ──────────────────────────────────────────────────────────────
   listWarehouses: (activeOnly = false) =>
     api.get<Warehouse[]>('/stock/warehouses', { params: activeOnly ? { active: 1 } : undefined }).then(r => r.data),

@@ -15,8 +15,10 @@ use MyInvoice\Service\Eet\IdempotencyConflictException;
 use MyInvoice\Service\Eet\PaymentEventService;
 use MyInvoice\Service\Invoice\InvoiceCalculator;
 use MyInvoice\Service\Invoice\InvoiceCreditNoteDraft;
+use MyInvoice\Service\Invoice\InvoicePaidState;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Invoice\RefundDocument;
+use MyInvoice\Service\Pos\PosTerminalReversal;
 use PDO;
 
 final class PosReceiptReturns
@@ -26,6 +28,7 @@ final class PosReceiptReturns
           WHERE related.supplier_id = q.supplier_id AND related.payment_event_id = q.payment_event_id
             AND (related.id = q.parent_receipt_id OR related.parent_receipt_id = q.parent_receipt_id)
             AND related.staff_cash_tip IS NOT NULL LIMIT 1))';
+    private const SPLIT_SQL = 'EXISTS (SELECT 1 FROM pos_receipt_tenders t WHERE t.receipt_id = q.id AND t.supplier_id = q.supplier_id)';
     private const COMPLETED = 'paid';
     private const CHANNELS = ['cash', 'card_terminal', 'bank_transfer'];
 
@@ -35,13 +38,14 @@ final class PosReceiptReturns
         private readonly InvoiceCreditNoteDraft $drafts,
         private readonly InvoiceCalculator $calculator,
         private readonly CashRegisterRepository $registers,
+        private readonly PosTerminalReversal $reversals,
     ) {}
 
     public function list(int $supplierId, string $search, ?int $deviceId): array
     {
         $params = [$supplierId];
         $sql = "SELECT q.id AS receipt_id, q.invoice_id, i.varsymbol AS number, q.created_at, q.channel,
-                       i.amount_to_pay AS amount, i.status, " . self::STAFF_TIP_SQL . " AS staff_cash_tip,
+                       i.amount_to_pay AS amount, i.status, " . self::STAFF_TIP_SQL . " AS staff_cash_tip, " . self::SPLIT_SQL . " AS split_payment,
                        COALESCE((SELECT -SUM(c.amount_to_pay)
                                    FROM invoices c
                                   WHERE c.parent_invoice_id = i.id AND c.supplier_id = q.supplier_id
@@ -62,6 +66,7 @@ final class PosReceiptReturns
             $row['receipt_id'] = (int) $row['receipt_id'];
             $row['invoice_id'] = (int) $row['invoice_id'];
             $row['amount'] = EetValues::amount((string) $row['amount']);
+            $row['split_payment'] = (bool) $row['split_payment'];
             $row['returned_amount'] = EetValues::amount((string) $row['returned_amount']);
             return $row;
         }, $stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -93,9 +98,11 @@ final class PosReceiptReturns
         $available = array_filter($items, static fn (array $item): bool => (float) $item['available_quantity'] > 0);
         return [
             'receipt_id' => $receiptId, 'invoice_id' => (int) $invoice['id'],
+            'thermal_printable' => InvoicePaidState::isEffectivelyPaid($invoice) && $invoice['currency'] === 'CZK',
             'number' => $invoice['varsymbol'], 'channel' => $receipt['channel'],
             'amount' => EetValues::amount((string) $invoice['amount_to_pay']),
             'staff_cash_tip' => $receipt['staff_cash_tip'],
+            'split_payment' => (bool) $receipt['split_payment'],
             'items' => $items, 'returns' => array_values(array_map(self::present(...), array_filter($credits,
                 static fn (array $credit): bool => $credit['channel'] !== null && $credit['status'] !== 'cancelled'))),
             'allow_return' => $available !== [] && self::returnable($receipt, $invoice, $credits),
@@ -128,6 +135,9 @@ final class PosReceiptReturns
                     return self::present($old);
                 }
 
+                if ($this->reversals->blocksManual($supplierId, $receiptId)) {
+                    throw new QuickReceiptException('pos_reversal_manual_blocked', 'Nejdřív dořešte storno původní terminálové platby.', 409);
+                }
                 $invoice = $this->invoice($supplierId, (int) $receipt['invoice_id']);
                 $credits = $this->credits($supplierId, (int) $invoice['id']);
                 if (!self::returnable($receipt, $invoice, $credits)) {
@@ -253,8 +263,10 @@ final class PosReceiptReturns
     private function receipt(int $supplierId, int $id, bool $lock = false): array
     {
         $pdo = $this->db->pdo();
-        $columns = $lock ? 'q.id, q.invoice_id, q.channel, q.device_id' : 'q.id, q.invoice_id, q.channel, q.device_id, '
-            . self::STAFF_TIP_SQL . ' AS staff_cash_tip';
+        $columns = 'q.id, q.invoice_id, q.channel, q.device_id, ' . self::SPLIT_SQL . ' AS split_payment';
+        if (!$lock) {
+            $columns .= ', ' . self::STAFF_TIP_SQL . ' AS staff_cash_tip';
+        }
         $stmt = $pdo->prepare("SELECT $columns FROM quick_receipts q
                                WHERE q.supplier_id = ? AND q.id = ? AND q.invoice_id IS NOT NULL" . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, $id]);
@@ -409,6 +421,10 @@ final class PosReceiptReturns
 
     private static function returnable(array $receipt, array $invoice, array $credits): bool
     {
+        if (!empty($receipt['split_payment'])) {
+            return false;
+        }
+
         if ($receipt['channel'] === 'stored_value' || $invoice['invoice_type'] !== 'invoice'
             || $invoice['status'] !== self::COMPLETED || $invoice['currency'] !== 'CZK'
             || (float) $invoice['amount_to_pay'] <= 0) {

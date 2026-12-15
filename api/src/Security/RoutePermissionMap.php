@@ -89,7 +89,6 @@ final class RoutePermissionMap
         // EET 2.0 — evidence tržeb. Bez obecného fallbacku: každá routa modulu má
         // vlastní pravidlo, nová routa bez něj spadne v RoutePermissionCoverageTest.
         ['GET', '#^/api/invoices/[0-9]+/eet$#', 'eet', AccessLevel::READ],
-        ['GET', '#^/api/eet/capabilities$#', 'eet', AccessLevel::READ],
         ['GET', '#^/api/eet/settings$#', 'eet.settings', AccessLevel::READ],
         ['PUT', '#^/api/eet/settings$#', 'eet.settings', AccessLevel::WRITE],
         ['GET', '#^/api/eet/(units|devices)(/[0-9]+)?$#', 'eet.settings', AccessLevel::READ],
@@ -114,8 +113,35 @@ final class RoutePermissionMap
         // Rychlá účtenka: route hlídá založení faktury; vystavení, úhradu a evidenci tržby
         // ověřuje akce (RequestAuthorization::canIssueQuickReceipt, eet.accept_payment).
         ['POST', '#^/api/mobile/receipts(?:/[0-9]+/cancel)?$#', 'invoices.create', AccessLevel::WRITE],
+        ['*', '#^/api/stock/pos-pricing/(?:levels|quotes(?:/[a-f0-9]{32}/authorize)?)$#', 'pos.price_levels', AccessLevel::WRITE],
+        ['POST', '#^/api/pos/pricing/quotes/[a-f0-9]{32}/complete$#', 'invoices.create', AccessLevel::WRITE],
+        ['GET', '#^/api/pos/sales-report$#', 'invoices', AccessLevel::READ],
+        ['POST', '#^/api/pos/comgate/payout-preview$#', 'accounting', AccessLevel::READ],
+        ['*', '#^/api/stock/pos-weighted-barcodes(?:/(?:28|29)/[0-9]{4})?$#', 'stock.items.write', AccessLevel::WRITE],
         ['GET', '#^/api/pos/receipts(?:/[0-9]+/returns)?$#', 'invoices', AccessLevel::READ],
         ['POST', '#^/api/pos/receipts/[0-9]+/returns(?:/[0-9]+/complete)?$#', 'invoices.cancel', AccessLevel::WRITE],
+        ['GET', '#^/api/pos/shifts(?:/[0-9]+)?$#', 'cash', AccessLevel::READ],
+        ['POST', '#^/api/pos/shifts/(?:open|[0-9]+/movements)$#', 'cash.document.write', AccessLevel::WRITE],
+        ['POST', '#^/api/pos/shifts/[0-9]+/close$#', 'cash.close', AccessLevel::WRITE],
+
+        ['GET', '#^/api/pos/gastro(?:/orders/[0-9]+)?$#', 'pos.gastro', AccessLevel::READ],
+        ['POST', '#^/api/pos/gastro/tables$#', 'pos.gastro.manage', AccessLevel::WRITE],
+        ['GET', '#^/api/pos/gastro/guest-catalog$#', 'pos.gastro.manage', AccessLevel::WRITE],
+        ['GET', '#^/api/pos/gastro/tables/[0-9]+/guest-orders$#', 'pos.gastro', AccessLevel::READ],
+        ['POST', '#^/api/pos/gastro/tables/[0-9]+/guest-orders$#', 'pos.gastro.manage', AccessLevel::WRITE],
+        ['DELETE', '#^/api/pos/gastro/tables/[0-9]+/guest-orders$#', 'pos.gastro.manage', AccessLevel::WRITE],
+        ['POST', '#^/api/pos/gastro/guest-orders/[0-9]+/(accept|dismiss)$#', 'pos.gastro', AccessLevel::WRITE],
+        ['POST', '#^/api/pos/gastro/tables/[0-9]+/order$#', 'pos.gastro', AccessLevel::WRITE],
+        ['PUT', '#^/api/pos/gastro/orders/[0-9]+$#', 'pos.gastro', AccessLevel::WRITE],
+        ['POST', '#^/api/pos/gastro/orders/[0-9]+/(?:items|send|ready|reopen|cancel|move|merge|split)$#', 'pos.gastro', AccessLevel::WRITE],
+        ['GET', '#^/api/pos/gastro/reservations$#', 'pos.gastro', AccessLevel::READ],
+        ['POST', '#^/api/pos/gastro/reservations(?:/[0-9]+/(?:arrive|complete|cancel))?$#', 'pos.gastro', AccessLevel::WRITE],
+        ['GET', '#^/api/pos/gastro/kitchen(?:/pickup)?$#', 'pos.kitchen', AccessLevel::READ],
+        ['POST', '#^/api/pos/gastro/kitchen/[0-9]+/ready$#', 'pos.kitchen', AccessLevel::WRITE],
+        ['POST', '#^/api/pos/gastro/orders/[0-9]+/payment/(?:reserve|release|settle|recover)$#', 'pos.gastro', AccessLevel::WRITE],
+
+        ['GET', '#^/api/pos/terminal$#', 'invoices.create', AccessLevel::WRITE],
+        ['POST', '#^/api/pos/terminal/attempts(?:/[a-f0-9-]+/sync)?$#', 'invoices.create', AccessLevel::WRITE],
 
         ['GET', '#^/api/invoices/[0-9]+/stock-documents(/|$)#', 'stock', AccessLevel::READ],
         ['*', '#^/api/invoices/[0-9]+/stock-documents(/|$)#', 'stock', AccessLevel::WRITE],
@@ -1276,6 +1302,9 @@ final class RoutePermissionMap
     public function match(string $method, string $path): ?RoutePermission
     {
         $method = strtoupper($method);
+        if (in_array($method, ['GET', 'HEAD'], true) && $path === '/api/eet/capabilities') {
+            return new RoutePermission(self::PERMISSION, 'eet', AccessLevel::READ, ['pos.gastro', 'pos.kitchen']);
+        }
         // I čtecí POST musí vyřešit efektivní roli aktivní firmy.
         if ((in_array($method, ['GET', 'HEAD'], true) && $path === '/api/dashboard-widgets/catalog')
             || ($method === 'POST' && $path === '/api/dashboard-widgets/query')) {
@@ -1348,7 +1377,7 @@ final class RoutePermissionMap
         // zákaznických výjimek ale patří výhradně ke čtení ceníku.
         if (preg_match('#^/api/price-list-items(/|$)#', $path) === 1) {
             $read = in_array($method, ['GET', 'HEAD'], true);
-            $picker = $read && preg_match('#^/api/price-list-items(?:/[0-9]+(?:/(?:prices|resolve))?)?$#D', $path) === 1;
+            $picker = $read && preg_match('#^/api/price-list-items(?:/(?:pos-picker|pos-categories|[0-9]+(?:/(?:prices|resolve))?))?$#D', $path) === 1;
             return new RoutePermission(self::PERMISSION, 'price_list', $read ? AccessLevel::READ : AccessLevel::WRITE,
                 $picker ? ['invoices', 'recurring'] : []);
         }

@@ -239,7 +239,19 @@ final class CashRegisterService
                 409,
             );
         }
-        $this->registers->delete($supplierId, $id);
+        try {
+            $this->registers->delete($supplierId, $id);
+        } catch (\PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) === 1451) {
+                $stmt = $this->db->pdo()->prepare('SELECT 1 FROM pos_shifts
+                    WHERE supplier_id = ? AND cash_register_id = ? LIMIT 1');
+                $stmt->execute([$supplierId, $id]);
+                if ($stmt->fetchColumn() !== false) {
+                    throw new CashException('pos_shift_cash_register', 'Pokladnu s pokladními směnami nelze smazat. Deaktivujte ji.', 409);
+                }
+            }
+            throw $e;
+        }
     }
 
     /**

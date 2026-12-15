@@ -25,6 +25,15 @@ describe('výběr zařízení EET v prodejní pokladně', () => {
     expect(choosePosDevice([delegated], '3', undefined, null)).toBe(delegated)
   })
 
+  it('otevře kuchyň z odkazu nebo uložené volby a nepoužije ji jako výchozí pro prodej', () => {
+    const kitchen = { ...secondary, pos_profile: 'kitchen' as const }
+    expect(choosePosDevice([primary, kitchen], undefined, undefined, kitchen.id)).toBe(primary)
+    expect(choosePosDevice([kitchen], undefined, undefined, null)).toBeUndefined()
+    expect(choosePosDevice([kitchen], undefined, undefined, null, true)).toBe(kitchen)
+    expect(choosePosDevice([primary, kitchen], undefined, kitchen.id, primary.id)).toBe(kitchen)
+    expect(choosePosDevice([primary, kitchen], String(kitchen.id), primary.id, primary.id)).toBe(kitchen)
+  })
+
   it('ověřuje číslování a obě hranice platnosti evidenční jednotky', () => {
     expect(posDeviceAvailable(primary, '2026-01-01')).toBe(true)
     expect(posDeviceAvailable(primary, '2026-12-31')).toBe(true)

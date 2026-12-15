@@ -90,14 +90,8 @@ final class UserPreferenceAction
         $keysParam = $request->getQueryParams()['keys'] ?? null;
         if ($keysParam !== null) {
             $keys = array_values(array_filter(array_map('trim', explode(',', (string) $keysParam)), static fn ($k) => $k !== ''));
-            // Průnik s validními klíči — mj. ohraničuje počet IN() placeholderů.
-            $valid = array_map(static fn (string $p) => self::PREFIX . $p, SavedFilterAction::PAGE_KEYS);
-            $valid[] = self::NAV_ORDER_KEY;
-            $valid[] = self::KEYBOARD_SHORTCUTS_KEY;
-            $valid[] = self::ONBOARDING_KEY;
-            $valid[] = self::PAYROLL_GUIDE_KEY;
-            $valid[] = self::DISPLAY_DEFAULTS_KEY;
-            $keys = array_values(array_unique(array_intersect($keys, [...$valid, ...self::DOCUMENT_VIEW_KEYS])));
+            $keys = array_slice(array_values(array_unique(array_filter($keys, fn (string $key): bool =>
+                $key !== CompanyMessageEmailNotifications::PREFERENCE_KEY && $this->validPrefKey($key)))), 0, 200);
             if ($keys === []) {
                 return Json::ok($response, (object) []);
             }
@@ -186,7 +180,8 @@ final class UserPreferenceAction
     private function validPrefKey(string $key): bool
     {
         if (
-            $key === self::NAV_ORDER_KEY
+            preg_match('/^pos\.favorites\.[1-9][0-9]{0,9}$/D', $key) === 1
+            || $key === self::NAV_ORDER_KEY
             || $key === self::KEYBOARD_SHORTCUTS_KEY
             || $key === self::ONBOARDING_KEY
             || $key === self::PAYROLL_GUIDE_KEY

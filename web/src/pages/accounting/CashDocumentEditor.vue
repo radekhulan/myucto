@@ -27,7 +27,8 @@ import DateInput from '@/components/ui/DateInput.vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import NumberSeriesSelect from '@/components/numberSeries/NumberSeriesSelect.vue'
 import { useDocumentDimensions } from '@/composables/useDocumentDimensions'
-import { useEetCapabilities } from '@/composables/useEetCapabilities'
+import { eetPaymentDevices, useEetCapabilities } from '@/composables/useEetCapabilities'
+import { formInput } from '@/components/ui/formStyles'
 import { eetApi, type EetCreditNoteRefundInfo } from '@/api/eet'
 import { documentsApi, type DocItem } from '@/api/documents'
 import { useAuthStore } from '@/stores/auth'
@@ -200,7 +201,7 @@ const purposeOptions = computed<CashPurpose[]>(() => {
 const eetCaps = useEetCapabilities()
 const eetSale = computed(() =>
   eetCaps.enabled.value && form.doc_type === 'in' && (form.purpose === 'sale' || form.purpose === 'invoice_payment'))
-const eetDevices = computed(() => eetCaps.capabilities.value?.devices ?? [])
+const eetDevices = computed(() => eetPaymentDevices(eetCaps.capabilities.value?.devices))
 const eetDefaultDeviceId = computed<number | null>(() => {
   const id = eetCaps.capabilities.value?.default_device_id ?? null
   return id !== null && eetDevices.value.some(d => d.id === id) ? id : null
@@ -209,7 +210,8 @@ const eetMappedDevice = computed(() =>
   form.register_id === '' ? null : eetDevices.value.find(d => d.cash_register_id === form.register_id) ?? null)
 const eetChosenDeviceId = ref<number | null>(null)
 const eetSelectedDeviceId = computed<number | null>({
-  get: () => eetChosenDeviceId.value ?? eetDefaultDeviceId.value,
+  get: () => eetDevices.value.some(device => device.id === eetChosenDeviceId.value)
+    ? eetChosenDeviceId.value : eetDefaultDeviceId.value,
   set: (id) => { eetChosenDeviceId.value = id },
 })
 const eetDeviceToSend = computed<number | null>(() =>
@@ -1221,7 +1223,7 @@ const tipDismissed = ref(false)
           <template v-else-if="eetDevices.length > 0">
             <label :for="`${pageId}-cash-eet-device`" class="block font-medium mb-1">{{ t('cash.eet.device') }}</label>
             <select :id="`${pageId}-cash-eet-device`" v-model="eetSelectedDeviceId"
-              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface" data-test="cash-eet-device">
+              :class="formInput" data-test="cash-eet-device">
               <option v-if="eetSelectedDeviceId === null" :value="null" disabled>{{ t('cash.eet.device') }}</option>
               <option v-for="d in eetDevices" :key="d.id" :value="d.id">
                 {{ d.code }}{{ d.name ? ' - ' + d.name : '' }} ({{ d.unit_number }}){{ d.id === eetDefaultDeviceId ? ' · ' + t('cash.eet.default') : '' }}
