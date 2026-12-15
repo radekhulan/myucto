@@ -26,11 +26,6 @@ use MyInvoice\Tests\Support\MembershipBatchReviewFixture;
 use Psr\Log\NullLogger;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
-use Symfony\Component\Mailer\Envelope;
-use Symfony\Component\Mailer\SentMessage;
-use Symfony\Component\Mailer\Transport\TransportInterface;
-use Symfony\Component\Mime\Email;
-use Symfony\Component\Mime\RawMessage;
 
 /** Kontakt člena (e-mail, karta bez adresy) a upomínky neuhrazených členských předpisů. */
 final class MembershipReminderTest extends MembershipBatchReviewFixture
@@ -237,26 +232,5 @@ final class MembershipReminderTest extends MembershipBatchReviewFixture
             new ActivityLogger($this->db), $container->get(IpMatcher::class));
         $response = $action->updateContact($request, new Response(), ['id' => (string) $member]);
         return [$response->getStatusCode(), (array) json_decode((string) $response->getBody(), true)];
-    }
-}
-
-final class ReminderCapturingTransport implements TransportInterface
-{
-    /** @var list<Email> */
-    public array $messages = [];
-    public ?string $failFor = null;
-
-    public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
-    {
-        if ($this->failFor !== null && $message instanceof Email && in_array($this->failFor, array_map(static fn ($a) => $a->getAddress(), $message->getTo()), true)) {
-            throw new \RuntimeException('Synthetic SMTP failure');
-        }
-        $this->messages[] = $message;
-        return new SentMessage($message, $envelope ?? Envelope::create($message));
-    }
-
-    public function __toString(): string
-    {
-        return 'synthetic://reminders';
     }
 }
