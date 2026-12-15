@@ -271,10 +271,11 @@ final class BankPostingService
             return $out;
         };
 
+        $entryDate = substr((string) ($existing['entry_date'] ?? ''), 0, 10) ?: null;
         $proposed = $signature(array_map(
             fn (array $l): array => [
                 'side'   => $l['side'],
-                'code'   => $this->posting->redirectedAccountCode($supplierId, (string) $l['account_code']),
+                'code'   => $this->posting->redirectedAccountCode($supplierId, (string) $l['account_code'], $entryDate),
                 'amount' => $l['amount'],
                 'is_red_storno' => $l['is_red_storno'] ?? false,
             ],

@@ -139,6 +139,22 @@ final class ClosingPartnerShareTest extends TestCase
         self::assertSame(0.0, (float) $closed['profit'], 'Po převodu má v.o.s. nulový výsledek za účetní období.');
     }
 
+    /** Náhled ukazuje výsledkový účet po přesměrování syntetiky na jedinou analytiku jako zápis. */
+    public function testPreviewShowsResultAccountRedirectedToSingleAnalytic(): void
+    {
+        $parent = (int) $this->db->pdo()->query("SELECT id FROM chart_of_accounts WHERE supplier_id = {$this->supplierId} AND account_code = '596'")->fetchColumn();
+        $this->db->pdo()->prepare("INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, tax_deductibility, parent_id, is_synthetic, is_active)
+                                   SELECT supplier_id, '596.100', 'Syntetický převod podílu', account_type, normal_side, 'deductible', id, 0, 1 FROM chart_of_accounts WHERE id = ?")
+            ->execute([$parent]);
+        $this->bookResult(10000.00, 4000.00);
+        $this->runStepsUntilPartnerShare();
+        $partners = [['name' => 'Společník A']];
+        $preview = $this->closing->partnerSharePreview($this->supplierId, $this->periodId, $partners);
+        self::assertSame('596.100', $preview['debit_account']);
+        $run = $this->closing->runPartnerShare($this->supplierId, $this->periodId, $partners, $this->rv(), $this->meta());
+        self::assertSame(6000.0, $this->sideAmount($this->entryLines((int) $run['entry_id']), '596.100', 'debit'));
+    }
+
     public function testGeneralPartnershipLossBecomesReceivableSplitEquallyWithWarning(): void
     {
         $this->bookResult(1000.00, 3500.01);

@@ -2177,6 +2177,34 @@ final class ClosingService
     {
         $data = $this->prepaidExpenseAccrualData($supplierId, $periodId);
         unset($data['lines'], $data['snapshot']);
+        return $this->redirectDeferralPreview($supplierId, $data, 'credit_account');
+    }
+
+    /**
+     * Náhled odkladu ukazuje účty, jak je zápis uloží: syntetika s jedinou analytikou k datu
+     * odkladu přejde na analytiku ({@see PostingService::redirectedAccountCode()}). Řádky
+     * zápisu (`lines`) a rozpad v záznamu kroku zůstávají na kódu z trasy, zaúčtování
+     * je přesměruje samo; tady jde jen o zobrazení.
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    private function redirectDeferralPreview(int $supplierId, array $data, string $itemAccountKey): array
+    {
+        $date = (string) $data['as_of'];
+        $redirect = fn (string $code): string => $this->posting->redirectedAccountCode($supplierId, $code, $date);
+        $byAccount = [];
+        foreach ($data['by_account'] as $code => $amount) {
+            $target = $redirect((string) $code);
+            $byAccount[$target] = round(($byAccount[$target] ?? 0.0) + (float) $amount, 2);
+        }
+        $data['by_account'] = $byAccount;
+        foreach ($data['items'] as $i => $item) {
+            if (isset($item[$itemAccountKey]) && $item[$itemAccountKey] !== '') {
+                $data['items'][$i][$itemAccountKey] = implode(', ', array_values(array_unique(array_map(
+                    static fn (string $code): string => $redirect(trim($code)), explode(',', (string) $item[$itemAccountKey])))));
+            }
+        }
         return $data;
     }
 
@@ -2519,7 +2547,7 @@ final class ClosingService
     {
         $data = $this->deferredRevenueAccrualData($supplierId, $periodId);
         unset($data['lines'], $data['snapshot']);
-        return $data;
+        return $this->redirectDeferralPreview($supplierId, $data, 'debit_account');
     }
 
     /**
@@ -4382,7 +4410,16 @@ final class ClosingService
                 'not_applicable_reason' => 'legal_form',
             ];
         }
-        return $this->partnerShareData($supplierId, $period, $form, $partners === null ? null : PartnerProfitShare::normalizePartners($partners));
+        $data = $this->partnerShareData($supplierId, $period, $form, $partners === null ? null : PartnerProfitShare::normalizePartners($partners));
+        // Náhled ukazuje účty, jak je zápis uloží: syntetika s jedinou analytikou přejde na
+        // analytiku ({@see PostingService::redirectedAccountCode()}). Zaúčtování bere syrová
+        // data z partnerShareData(), syntetiku společníků potřebuje pro zakládání analytik.
+        foreach (['debit_account', 'credit_account'] as $key) {
+            if (isset($data[$key]) && is_string($data[$key]) && $data[$key] !== '') {
+                $data[$key] = $this->posting->redirectedAccountCode($supplierId, $data[$key], (string) $period['ends_on']);
+            }
+        }
+        return $data;
     }
 
     /**

@@ -478,7 +478,8 @@ final class ClosingPrepaidExpenseAccrualTest extends TestCase
 
         $preview = $this->closing->prepaidExpenseAccrualPreview($this->supplierId, $this->periodId);
 
-        self::assertSame(['501'], array_map('strval', array_keys($preview['by_account'])));
+        // Řádek odkladu zůstává na kódu z trasy; náhled ukazuje účet po přesměrování jako zápis.
+        self::assertSame(['501.100'], array_map('strval', array_keys($preview['by_account'])));
     }
 
     /**
@@ -579,7 +580,8 @@ final class ClosingPrepaidExpenseAccrualTest extends TestCase
 
         $preview = $this->closing->prepaidExpenseAccrualPreview($this->supplierId, $this->periodId);
 
-        self::assertSame(['501'], array_map('strval', array_keys($preview['by_account'])));
+        // Řádek odkladu zůstává na kódu z trasy; náhled ukazuje účet po přesměrování jako zápis.
+        self::assertSame(['501.100'], array_map('strval', array_keys($preview['by_account'])));
         $pdo->prepare("UPDATE accounting_periods SET status = 'closing' WHERE id = ?")->execute([$this->periodId]);
         $run = $this->closing->runPrepaidExpenseAccrual($this->supplierId, $this->periodId, $this->rv(), $this->meta());
         self::assertSame([['501.100', 'credit', 36600.0, null]], $this->expenseByCenter((int) $run['entry_id'], $center), 'Zaúčtování přesměruje podle osnovy, bez dimenzí.');
@@ -671,7 +673,8 @@ final class ClosingPrepaidExpenseAccrualTest extends TestCase
 
         $preview = $this->closing->prepaidExpenseAccrualPreview($this->supplierId, $this->periodId);
 
-        self::assertSame(['501'], array_map('strval', array_keys($preview['by_account'])));
+        // Řádek odkladu zůstává na kódu z trasy; náhled ukazuje účet po přesměrování jako zápis.
+        self::assertSame(['501.100'], array_map('strval', array_keys($preview['by_account'])));
     }
 
     /**
