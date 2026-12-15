@@ -534,7 +534,7 @@ final class AccountingAssistantService
 
     // ── kontext a prompt ─────────────────────────────────────────────────────
 
-    /** @return array{today:string, double_entry:bool, vat_payer:?bool} */
+    /** @return array{today:string, double_entry:bool, vat_payer:?bool, vat_identified:?bool} */
     private function firmContext(int $supplierId): array
     {
         $today = (new \DateTimeImmutable('today'))->format('Y-m-d');
@@ -542,26 +542,37 @@ final class AccountingAssistantService
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
         try {
-            $vatPayer = $this->vat->isVatPayerAt($supplierId, $today);
+            $status = $this->vat->statusAt($supplierId, $today);
+            $vatPayer = $status['is_vat_payer'];
+            $identified = $status['is_identified'];
         } catch (\Throwable) {
             $vatPayer = null;
+            $identified = null;
         }
         return [
             'today' => $today,
             'double_entry' => ($row['accounting_mode'] ?? '') === 'double_entry',
             'vat_payer' => $vatPayer,
+            'vat_identified' => $identified,
         ];
     }
 
-    /** @param array{today:string, double_entry:bool, vat_payer:?bool} $firm */
+    /** @param array{today:string, double_entry:bool, vat_payer:?bool, vat_identified?:?bool} $firm */
     private function contextBlock(array $firm): string
     {
+        $identified = ($firm['vat_identified'] ?? null) === true && $firm['vat_payer'] === false;
         return "## Kontext firmy\n"
             . '- Dnešní datum: ' . $firm['today'] . "\n"
             . '- Způsob vedení: ' . ($firm['double_entry']
                 ? 'podvojné účetnictví (účetní deník, MD/D)'
                 : 'daňová evidence (firma NEvede účetní deník; návrhy zápisů do deníku nevracej)') . "\n"
-            . '- Plátce DPH k dnešnímu dni: ' . ($firm['vat_payer'] === null ? 'neznámo' : ($firm['vat_payer'] ? 'ano' : 'ne')) . "\n\n";
+            . '- Plátce DPH k dnešnímu dni: ' . ($firm['vat_payer'] === null ? 'neznámo' : ($firm['vat_payer'] ? 'ano' : 'ne')) . "\n"
+            . ($identified
+                ? '- Identifikovaná osoba k DPH (§ 6g až 6l ZDPH): ano. U přijatých služeb a zboží z EU '
+                    . 'daň samovyměří a odvede, ale nárok na odpočet nemá (daň jde do nákladu); tuzemská '
+                    . 'plnění vede jako neplátce bez DPH a kontrolní hlášení nepodává.' . "\n"
+                : '')
+            . "\n";
     }
 
     private function chartBlock(int $supplierId): string
