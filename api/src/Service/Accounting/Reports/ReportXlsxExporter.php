@@ -1072,7 +1072,7 @@ final class ReportXlsxExporter
             $head = $wr + 1;
         }
 
-        $headers = ['Datum', 'Doklad', 'Protistrana', 'Popis', 'Příjem', 'Výdaj', 'Zůstatek', 'Klasifikace'];
+        $headers = ['Datum', 'Doklad', 'Protistrana', 'Popis', 'Příjem', 'Výdaj', 'Zůstatek', 'Klasifikace', 'Číslo dodavatele'];
         $cols = count($headers);
         $this->headerRow($sheet, $head, $headers);
 
@@ -1090,6 +1090,7 @@ final class ReportXlsxExporter
             }
             $sheet->setCellValue([7, $r], (float) ($row['running_balance'] ?? 0));
             $sheet->setCellValueExplicit([8, $r], $labels[$row['bucket'] ?? ''] ?? (string) ($row['bucket'] ?? ''), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit([9, $r], (string) ($row['vendor_doc_no'] ?? ''), DataType::TYPE_STRING);
             $r++;
         }
         $this->finishTable($sheet, $head, $r - 1, $cols, 5);

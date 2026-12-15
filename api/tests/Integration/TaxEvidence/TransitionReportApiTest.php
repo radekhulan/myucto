@@ -86,6 +86,20 @@ final class TransitionReportApiTest extends CashJournalTestCase
         self::assertEqualsWithDelta(4000.0, (float) $res['body']['receivables'][0]['amount_czk'], 0.01);
     }
 
+    /** Závazek nese NAŠE interní číslo dokladu, číslo dodavatele je doplňkové pole. */
+    public function testPayableShowsInternalNumberAndVendorNumberSeparately(): void
+    {
+        $id = $this->purchaseInvoice($this->supplierId, ['without' => 2000.0, 'with' => 2200.0, 'status' => 'received']);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET varsymbol = ?, vendor_invoice_number = ? WHERE id = ?')
+            ->execute(['PF-INT-0042', 'DOD-4242', $id]);
+
+        $res = $this->call(self::YEAR . '-12-31');
+
+        self::assertSame(200, $res['status']);
+        self::assertSame('PF-INT-0042', $res['body']['payables'][0]['doc_no']);
+        self::assertSame('DOD-4242', $res['body']['payables'][0]['vendor_doc_no']);
+    }
+
     public function testPurchaseInvoicePaidAfterAsOfStillCountsAsUnpaidAtAsOf(): void
     {
         $this->purchaseInvoice($this->supplierId, [

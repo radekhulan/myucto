@@ -64241,7 +64241,8 @@ components:
               source_type: { type: string }
               source_id: { type: integer }
               date: { type: string, format: date }
-              doc_no: { type: string }
+              doc_no: { type: string, description: 'Naše číslo dokladu; u přijaté faktury interní číslo (varsymbol), bez něj číslo dodavatele' }
+              vendor_doc_no: { type: string, description: Číslo dokladu dodavatele u přijaté faktury, jinak prázdné }
               partner: { type: string }
               description: { type: string }
               income: { type: [number, 'null'] }

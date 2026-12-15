@@ -24513,6 +24513,7 @@
       "no_rows": "No documents.",
       "col": {
         "doc": "Document",
+        "vendor_doc": "Supplier number",
         "partner": "Partner",
         "issue": "Issued",
         "due": "Due",
@@ -35245,6 +35246,7 @@
       "export_xlsx": "Export XLSX",
       "col_date": "Date",
       "col_doc": "Document",
+      "col_vendor_doc": "Supplier number",
       "col_partner": "Counterparty",
       "col_desc": "Description",
       "col_income": "Income",

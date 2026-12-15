@@ -299,6 +299,7 @@ function downloadBlob(blob: Blob, filename: string) {
 const COLUMNS: ColumnDef[] = [
   { key: 'date', labelKey: 'tax_evidence.cash_journal.col_date', required: true },
   { key: 'doc', labelKey: 'tax_evidence.cash_journal.col_doc', required: true },
+  { key: 'vendor_doc', labelKey: 'tax_evidence.cash_journal.col_vendor_doc', defaultHidden: true },
   { key: 'partner', labelKey: 'tax_evidence.cash_journal.col_partner' },
   { key: 'desc', labelKey: 'tax_evidence.cash_journal.col_desc' },
   { key: 'income', labelKey: 'tax_evidence.cash_journal.col_income' },
@@ -512,6 +513,7 @@ function onNotesChanged(notes: CashJournalNote[]) {
             <tr>
               <th v-if="tbl.isVisible('date')" class="px-3 py-2 text-left font-medium w-24">{{ t('tax_evidence.cash_journal.col_date') }}</th>
               <th v-if="tbl.isVisible('doc')" class="px-3 py-2 text-left font-medium">{{ t('tax_evidence.cash_journal.col_doc') }}</th>
+              <th v-if="tbl.isVisible('vendor_doc')" class="px-3 py-2 text-left font-medium">{{ t('tax_evidence.cash_journal.col_vendor_doc') }}</th>
               <th v-if="tbl.isVisible('partner')" class="px-3 py-2 text-left font-medium">{{ t('tax_evidence.cash_journal.col_partner') }}</th>
               <th v-if="tbl.isVisible('desc')" class="px-3 py-2 text-left font-medium">{{ t('tax_evidence.cash_journal.col_desc') }}</th>
               <th v-if="tbl.isVisible('income')" class="px-3 py-2 text-right font-medium">{{ t('tax_evidence.cash_journal.col_income') }}</th>
@@ -540,6 +542,7 @@ function onNotesChanged(notes: CashJournalNote[]) {
                 </RouterLink>
                 <span v-else class="font-mono text-neutral-600">{{ row.doc_no || '—' }}</span>
               </td>
+              <td v-if="tbl.isVisible('vendor_doc')" class="px-3 py-2 font-mono text-neutral-600" data-test="cash-journal-vendor-doc">{{ row.vendor_doc_no || '—' }}</td>
               <td v-if="tbl.isVisible('partner')" class="px-3 py-2">{{ row.partner || '—' }}</td>
               <td v-if="tbl.isVisible('desc')" class="px-3 py-2 text-neutral-600">{{ row.description || '—' }}</td>
               <td v-if="tbl.isVisible('income')" class="px-3 py-2 text-right font-mono text-success-600">{{ row.income != null ? formatMoney(row.income) : '' }}</td>

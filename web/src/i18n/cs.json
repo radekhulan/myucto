@@ -24513,6 +24513,7 @@
       "no_rows": "Žádné doklady.",
       "col": {
         "doc": "Doklad",
+        "vendor_doc": "Číslo dodavatele",
         "partner": "Partner",
         "issue": "Vystaveno",
         "due": "Splatnost",
@@ -35245,6 +35246,7 @@
       "export_xlsx": "Export XLSX",
       "col_date": "Datum",
       "col_doc": "Doklad",
+      "col_vendor_doc": "Číslo dodavatele",
       "col_partner": "Protistrana",
       "col_desc": "Popis",
       "col_income": "Příjem",

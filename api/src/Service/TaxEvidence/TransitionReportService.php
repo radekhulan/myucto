@@ -37,8 +37,8 @@ final class TransitionReportService
     /**
      * @return array{
      *   as_of: string,
-     *   receivables: list<array{id:int,doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>,
-     *   payables: list<array{id:int,doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>,
+     *   receivables: list<array{id:int,doc_no:string,vendor_doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>,
+     *   payables: list<array{id:int,doc_no:string,vendor_doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>,
      *   totals: array{receivables_czk:float, payables_czk:float, net_adjustment_czk:float},
      *   inventory: array{enabled:bool, value_czk:?float, note:string}
      * }
@@ -101,7 +101,7 @@ final class TransitionReportService
      * `$asOf` (viz review Fáze G — status-based filtr by ji dnes vynechal jako
      * "paid" a podhodnotil by úpravu základu daně).
      *
-     * @return list<array{id:int,doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>
+     * @return list<array{id:int,doc_no:string,vendor_doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>
      */
     private function unpaidReceivables(int $supplierId, string $asOf): array
     {
@@ -150,12 +150,13 @@ final class TransitionReportService
      * `$asOf` lze rekonstruovat: `status='paid'` se počítá jako neuhrazený
      * zpětně k `$asOf`, pokud k úhradě došlo AŽ PO `$asOf`.
      *
-     * @return list<array{id:int,doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>
+     * @return list<array{id:int,doc_no:string,vendor_doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>
      */
     private function unpaidPayables(int $supplierId, string $asOf): array
     {
         $sql = "
-            SELECT pi.id, COALESCE(pi.vendor_invoice_number, '') AS doc_no, COALESCE(v.company_name, '') AS partner,
+            SELECT pi.id, COALESCE(NULLIF(pi.varsymbol, ''), pi.vendor_invoice_number, '') AS doc_no,
+                   COALESCE(pi.vendor_invoice_number, '') AS vendor_doc_no, COALESCE(v.company_name, '') AS partner,
                    COALESCE(cur.code, 'CZK') AS currency,
                    GREATEST(COALESCE(pi.amount_to_pay, pi.total_with_vat, 0) - pi.settled_outside_amount -
                      COALESCE((SELECT SUM(pm.amount) FROM payment_matches pm
@@ -180,7 +181,7 @@ final class TransitionReportService
 
     /**
      * @param list<array<string,mixed>> $rows
-     * @return list<array{id:int,doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>
+     * @return list<array{id:int,doc_no:string,vendor_doc_no:string,partner:string,currency:string,amount:float,amount_czk:float,issue_date:string,due_date:string}>
      */
     private function mapRows(array $rows, string $asOf): array
     {
@@ -194,6 +195,8 @@ final class TransitionReportService
             return [
                 'id'         => (int) $r['id'],
                 'doc_no'     => (string) $r['doc_no'],
+                // Číslo dodavatele u přijatých dokladů; `doc_no` je naše interní číslo.
+                'vendor_doc_no' => (string) ($r['vendor_doc_no'] ?? ''),
                 'partner'    => (string) $r['partner'],
                 'currency'   => $currency,
                 'amount'     => $amount,
@@ -221,7 +224,8 @@ final class TransitionReportService
     private function advancesPaid(int $supplierId, string $asOf): array
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT pi.id, COALESCE(pi.vendor_invoice_number,'') doc_no, COALESCE(v.company_name,'') partner,
+            "SELECT pi.id, COALESCE(NULLIF(pi.varsymbol,''), pi.vendor_invoice_number,'') doc_no,
+                    COALESCE(pi.vendor_invoice_number,'') vendor_doc_no, COALESCE(v.company_name,'') partner,
                     COALESCE(c.code,'CZK') currency, pi.exchange_rate,
                     pi.issue_date, pi.due_date,
                     CASE WHEN COUNT(bt.id) > 0 THEN SUM(CASE WHEN bt.id IS NOT NULL THEN pm.amount ELSE 0 END)
