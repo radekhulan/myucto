@@ -30098,6 +30098,7 @@
       "dic_ic_mismatch": "The VAT ID (DIČ) does not match the entered Reg. No. (for domestic legal entities, the VAT ID should carry the same 8 digits as the Reg. No.). Please check both values."
     },
     "duplicate_candidate_warning": "A card with the same Reg. No./VAT ID may already exist: {name}. This does not block saving — please check it is not a duplicate.",
+    "duplicate_candidate_warning_archived": "An archived card with the same Reg. No./VAT ID already exists: {name}. This does not block saving, but consider restoring the archived card instead of creating a new one.",
     "duplicates": {
       "banner_title": "Duplicate vendor cards found: {count}",
       "banner_hint": "Cards with a matching Reg. No. or VAT ID after normalization (no spaces, no leading zero) — the same vendor's documents may be split between them.",

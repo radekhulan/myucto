@@ -389,15 +389,17 @@ final class ClientRepository
      * FR 2 (vendor bugreport 2026-08-06) — non-blocking guard při zakládání/editaci
      * karty: existuje už v tomtéž tenantovi karta se stejným IČO/DIČ po normalizaci
      * (bez mezer, bez úvodní nuly)? `$excludeClientId` vyřadí editovanou kartu samotnou.
+     * Porovnává i archivované karty (s příznakem `archived`), aby se nezakládala
+     * nová karta vedle archivované; karty sloučené do jiné karty duplicitou nejsou.
      *
-     * @return list<array{id:int, company_name:string, match_field:'ic'|'dic'}>
+     * @return list<array{id:int, company_name:string, match_field:'ic'|'dic', archived:bool}>
      */
     public function findDuplicateCandidates(int $supplierId, ?string $ic, ?string $dic, ?int $excludeClientId = null): array
     {
         if (($ic === null || trim($ic) === '') && ($dic === null || trim($dic) === '')) {
             return [];
         }
-        return VendorDuplicateFinder::findMatches($this->activeIdentityRows($supplierId), $ic, $dic, $excludeClientId);
+        return VendorDuplicateFinder::findMatches($this->identityRowsWithArchived($supplierId), $ic, $dic, $excludeClientId);
     }
 
     /**
@@ -415,19 +417,26 @@ final class ClientRepository
                 $this->activeIdentityRows($supplierId),
             ));
         }
-        // S archivovanými kartami (aby šla sloučit i archivovaná duplicita); karty už
-        // sloučené do jiné karty duplicitou nejsou.
+        // S archivovanými kartami (aby šla sloučit i archivovaná duplicita).
+        return VendorDuplicateFinder::findGroups($this->identityRowsWithArchived($supplierId));
+    }
+
+    /**
+     * Karty tenanta včetně archivovaných; karty už sloučené do jiné karty duplicitou nejsou.
+     *
+     * @return list<array{id:int, company_name:string, ic:?string, dic:?string, archived:bool}>
+     */
+    private function identityRowsWithArchived(int $supplierId): array
+    {
         $stmt = $this->db->pdo()->prepare(
             'SELECT id, company_name, ic, dic, archived_at IS NOT NULL AS archived FROM clients
-              WHERE supplier_id = ? AND is_walk_in = 0 AND merged_into_client_id IS NULL'
+              WHERE supplier_id = ? AND is_walk_in = 0 AND merged_into_client_id IS NULL ORDER BY id'
         );
         $stmt->execute([$supplierId]);
-        $rows = array_map(static function (array $r): array {
+        return array_map(static function (array $r): array {
             $r['archived'] = (int) $r['archived'] === 1;
             return $r;
         }, $stmt->fetchAll(PDO::FETCH_ASSOC));
-
-        return VendorDuplicateFinder::findGroups($rows);
     }
 
     /**

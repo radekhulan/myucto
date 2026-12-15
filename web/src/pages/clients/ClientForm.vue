@@ -568,7 +568,7 @@ async function checkVies() {
  */
 function warnDuplicateCandidates(candidates?: ClientDuplicateMatch[]) {
   for (const c of candidates ?? []) {
-    toast.warning(t('client.duplicate_candidate_warning', { name: c.company_name }))
+    toast.warning(t(c.archived ? 'client.duplicate_candidate_warning_archived' : 'client.duplicate_candidate_warning', { name: c.company_name }))
   }
 }
 

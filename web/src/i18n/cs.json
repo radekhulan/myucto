@@ -30098,6 +30098,7 @@
       "dic_ic_mismatch": "DIČ neodpovídá zadanému IČO (u tuzemských právnických osob má DIČ nést stejných 8 číslic jako IČO). Zkontrolujte prosím obě hodnoty."
     },
     "duplicate_candidate_warning": "Karta se stejným IČO/DIČ už možná existuje: {name}. Uložení to neblokuje, zkontrolujte prosím, jestli nejde o duplicitu.",
+    "duplicate_candidate_warning_archived": "Archivovaná karta se stejným IČO/DIČ už existuje: {name}. Uložení to neblokuje, zvažte raději obnovení archivované karty místo nové.",
     "duplicates": {
       "banner_title": "Nalezené duplicity dodavatelů: {count}",
       "banner_hint": "Karty se shodným IČO nebo DIČ po normalizaci (bez mezer, bez úvodní nuly) - doklady stejného dodavatele se mezi nimi mohou rozdělit.",

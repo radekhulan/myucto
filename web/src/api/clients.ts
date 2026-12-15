@@ -158,6 +158,8 @@ export interface ClientDuplicateMatch {
   id: number
   company_name: string
   match_field: 'ic' | 'dic'
+  /** Shoda s archivovanou kartou (nová karta vedle archivované). */
+  archived?: boolean
 }
 
 /** Skupina karet se shodným IČO/DIČ po normalizaci — report v přehledu dodavatelů (FR 2). */
