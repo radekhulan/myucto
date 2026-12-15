@@ -75,7 +75,8 @@ Náklady a výnosy bez přiřazené činnosti dostanou hlavní činnost. Podle
 skutečnosti přeřaďte zápisy hospodářské činnosti a nastavte zdanitelnost
 výnosů a daňovou uznatelnost nákladů. Počet doplněných řádků najdete
 v protokolu. Chcete-li činnost upravit i v historických obdobích, ponechte
-je při převodu otevřená.
+je při převodu otevřená. Má-li firma dimenzi Činnost už založenou, převod
+hlavní činnost doplní rovnou při zápisu deníku.
 
 Převod ověří předvahu proti deníku Money a rovnováhu rozvahy podle vyhlášky
 504. Nahrané sestavy z Money pro tento rámec při rekonciliaci nepoužívá.
@@ -299,7 +300,7 @@ firmy nemění, viz [§ 106.10.10](#1061010-danova-evidence).
 | účetní deník včetně počátečních stavů | účetní zápisy, počáteční stavy jako otevírací zápis k 1. dni období |
 | středisko na řádku deníku | dimenze Středisko a středisko na řádku zápisu, viz níže |
 | zakázka na řádku deníku | dimenze Projekt nebo Vozidlo na řádku zápisu a v hlavičce dokladu, viz níže |
-| adresář a bankovní spojení partnerů | klienti a jejich bankovní účty |
+| adresář a bankovní spojení partnerů | klienti a jejich bankovní účty; partner dokladu bez shody IČO (zahraniční partner z EU) se páruje s existující kartou se stejným DIČ bez jiného IČO, přednostně se shodným názvem, a teprve pak podle přesného názvu; podle skupinového DIČ (CZ699…) se nepáruje |
 | předkontace | pravidla zaúčtování se zkratkou z Money |
 | přijaté a vydané faktury | doklady se stavem zaúčtováno nebo uhrazeno, položka na každou sazbu DPH; doklad nejisté daňové povahy jako koncept k ruční kontrole |
 | pokladny a pokladní doklady | pokladny a zaúčtované pokladní doklady |

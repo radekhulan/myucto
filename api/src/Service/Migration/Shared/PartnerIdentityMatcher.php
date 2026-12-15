@@ -110,13 +110,15 @@ final class PartnerIdentityMatcher
     /**
      * Nejstarší nearchivovaný kontakt firmy s tímto DIČ (porovnání bez mezer a interpunkce,
      * bez rozdílu velikosti písmen). Páruje se, až když nesedí IČO: zahraniční partner z EU
-     * IČO nemá a cizí program ho u dokladu i karty vede jen s DIČ.
+     * IČO nemá a cizí program ho u dokladu i karty vede jen s DIČ. Vede-li DIČ víc kontaktů
+     * (přejmenovaná firma, dvě karty téhož partnera), přednost má kontakt s přesně tímto
+     * názvem, jako by se párovalo podle názvu.
      *
      * Kontakt s jiným IČO, než nese partner, se nepáruje. Partner bez IČO se nepáruje, když
      * DIČ vedou kontakty s různými IČO - DIČ pak nerozliší, o koho jde. DIČ české skupiny
      * DPH (CZ699…) sdílí všichni členové skupiny, podle něj se nepáruje nikdy.
      */
-    public function clientByVatId(int $supplierId, string $dic, string $ico = ''): ?int
+    public function clientByVatId(int $supplierId, string $dic, string $ico = '', string $name = ''): ?int
     {
         $dic = self::vatId($dic);
         if ($dic === '' || preg_match(self::CZ_VAT_GROUP, $dic) === 1) {
@@ -124,13 +126,14 @@ final class PartnerIdentityMatcher
         }
         $ico = self::ico($ico);
         $stmt = $this->db->pdo()->prepare(
-            "SELECT id, ic FROM clients
+            "SELECT id, ic, company_name = ? AS same_name FROM clients
               WHERE supplier_id = ? AND dic IS NOT NULL AND dic <> '' AND archived_at IS NULL
                 AND UPPER(REGEXP_REPLACE(dic, '[^0-9A-Za-z]', '')) = ?
            ORDER BY id"
         );
-        $stmt->execute([$supplierId, $dic]);
+        $stmt->execute([$name, $supplierId, $dic]);
         $found = null;
+        $sameName = null;
         $icos = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $rowIco = self::ico((string) ($row['ic'] ?? ''));
@@ -138,11 +141,14 @@ final class PartnerIdentityMatcher
                 continue;
             }
             $found ??= (int) $row['id'];
+            if ($name !== '' && (int) $row['same_name'] === 1) {
+                $sameName ??= (int) $row['id'];
+            }
             if ($rowIco !== '') {
                 $icos[$rowIco] = true;
             }
         }
-        return count($icos) > 1 ? null : $found;
+        return count($icos) > 1 ? null : ($sameName ?? $found);
     }
 
     /**

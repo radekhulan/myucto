@@ -580,7 +580,7 @@ final class StereoNxImporter
         }
         // Bez shody IČO (zahraniční partner z EU IČO nemá) kontakt se stejným DIČ bez
         // konfliktního IČO.
-        $byVatId = $this->identity->clientByVatId($ctx['supplier_id'], (string) ($record['dic'] ?? ''), $ico);
+        $byVatId = $this->identity->clientByVatId($ctx['supplier_id'], (string) ($record['dic'] ?? ''), $ico, trim((string) ($record['name'] ?? '')));
         if ($byVatId !== null) {
             $this->put($ctx, 'client', $key, $hash, $byVatId);
             $ctx['ids']['client'][$key] = $byVatId;

@@ -112,7 +112,7 @@ final class PartnerImporter
             // Karta bez IČO (zahraniční partner, fyzická osoba) se páruje stejně jako partner
             // dokladu bez IČO ({@see resolvePartner()}): podle DIČ, jinak podle přesného názvu.
             $existing = match (true) {
-                $s['ico'] === '' => $this->identity->clientByVatId($ctx->supplierId, $s['dic'])
+                $s['ico'] === '' => $this->identity->clientByVatId($ctx->supplierId, $s['dic'], '', mb_substr($s['name'], 0, 190))
                     ?? $this->identity->clientByName($ctx->supplierId, mb_substr($s['name'], 0, 190)),
                 $byName => $ctx->clientsByIcoName[$s['ico']][$nameKey] ?? $existingByName[$s['ico']][$nameKey] ?? null,
                 default => $ctx->clientsByIco[$s['ico']] ?? null,
@@ -293,7 +293,7 @@ final class PartnerImporter
      */
     private function knownByIdentity(PohodaContext $ctx, array $s, string $name): ?int
     {
-        return $this->identity->clientByVatId($ctx->supplierId, $s['dic'], $s['ico'])
+        return $this->identity->clientByVatId($ctx->supplierId, $s['dic'], $s['ico'], mb_substr($name, 0, 190))
             ?? ($s['ico'] === '' && $name !== '' ? $this->identity->clientByName($ctx->supplierId, mb_substr($name, 0, 190)) : null);
     }
 

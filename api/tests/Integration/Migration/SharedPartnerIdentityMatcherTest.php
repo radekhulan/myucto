@@ -139,6 +139,17 @@ final class SharedPartnerIdentityMatcherTest extends TestCase
         self::assertNotNull($this->matcher->clientByVatId($this->supplierId, 'SK2020000004', '25596641'));
     }
 
+    public function testVatIdSharedByRenamedCardsPrefersSameName(): void
+    {
+        $old = $this->client('Synthetic Alt GmbH', null, dic: 'AT U12345678');
+        $renamed = $this->client('Synthetic Neu GmbH', null, dic: 'ATU12345678');
+
+        self::assertSame($renamed, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678', '', 'synthetic neu gmbh'));
+        self::assertSame($old, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678', '', 'Synthetic Alt GmbH'));
+        self::assertSame($old, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678', '', 'Jiný název'), 'bez shody názvu nejstarší kontakt');
+        self::assertSame($old, $this->matcher->clientByVatId($this->supplierId, 'ATU12345678'));
+    }
+
     public function testFillMissingForeignVatIdKeepsVatPayerFlag(): void
     {
         $id = $this->client('Synthetic Supplier GmbH', null, vatPayer: false);

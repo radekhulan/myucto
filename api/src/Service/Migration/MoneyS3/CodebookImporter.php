@@ -145,7 +145,7 @@ final class CodebookImporter
         }
         // Zahraniční partner z EU IČO nemá: kontakt se stejným DIČ (bez konfliktního IČO).
         // Název se na rozdíl od Pohody a PREMIER nezkracuje na délku sloupce (190).
-        $found = $this->identity->clientByVatId($ctx->supplierId, $snapshot['dic'], $ico)
+        $found = $this->identity->clientByVatId($ctx->supplierId, $snapshot['dic'], $ico, $name)
             ?? ($ico === '' ? $this->identity->clientByName($ctx->supplierId, $name) : null);
         if ($found !== null) {
             $this->map->put($ctx->supplierId, MoneyS3ImportRepository::KIND_CLIENT, $key, $found, $ctx->runId);

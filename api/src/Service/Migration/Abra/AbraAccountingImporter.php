@@ -2733,7 +2733,7 @@ final class AbraAccountingImporter
         $ic = CompanyIdNormalizer::ic($partner['ic']);
         $dic = CompanyIdNormalizer::dic($partner['dic']);
         $id = ($ic !== null ? $this->partners->clientByIco($supplierId, $ic)['id'] ?? null : null)
-            ?? ($dic !== null ? $this->partners->clientByVatId($supplierId, $dic, $ic ?? '') : null);
+            ?? ($dic !== null ? $this->partners->clientByVatId($supplierId, $dic, $ic ?? '', (string) $partner['name']) : null);
         if ($id === null) {
             $vat = $this->vatRateId(21.0, sprintf('%04d-01-01', $year));
             $this->db->pdo()->prepare('INSERT INTO clients

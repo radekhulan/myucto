@@ -109,7 +109,7 @@ final class PartnerImporter
             return $mapped;
         }
         // Zahraniční partner z EU IČO nemá: kontakt se stejným DIČ (bez konfliktního IČO).
-        $found = $this->identity->clientByVatId($ctx->supplierId, $s['dic'], $s['ico'])
+        $found = $this->identity->clientByVatId($ctx->supplierId, $s['dic'], $s['ico'], mb_substr($name, 0, 190))
             ?? ($s['ico'] === '' ? $this->identity->clientByName($ctx->supplierId, mb_substr($name, 0, 190)) : null);
         if ($found !== null) {
             $this->map->put($ctx->supplierId, PremierImportRepository::KIND_CLIENT_MATCH, $key, $found, $ctx->runId);
