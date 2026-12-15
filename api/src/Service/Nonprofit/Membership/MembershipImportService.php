@@ -12,6 +12,7 @@ use MyInvoice\Repository\Nonprofit\Membership\MembershipRepository;
 use MyInvoice\Service\Accounting\Codebooks\AbstractCodebookImportService;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Client\ClientFieldLimits;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Validation;
 use PDO;
@@ -24,6 +25,10 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
  * existující cestou `MembershipMemberService::create` + `appendRevision`, každý řádek ve vlastní
  * transakci. Existující člen se páruje jen podle členského čísla, nový člen podle ID kontaktu
  * nebo IČO, jinak se kontakt založí. Podle jména se nepáruje nikdy.
+ *
+ * Nepovinné sloupce E-mail a Telefon (MembershipListColumns::contactColumns) nový kontakt dostane,
+ * existujícímu kontaktu se doplní jen prázdné pole. Řádek existujícího člena bez změny stavu, který jen
+ * doplňuje kontakt, je „contact_update“. Vyplněnou hodnotu import nikdy nepřepíše (náhled ji ukáže jako ponechanou).
  *
  * Opakování nic nezdvojí: revize nese klíč odvozený z člena a obsahu řádku a řádek se stavem
  * shodným s poslední platnou revizí je „beze změny“; nový člen je po zápisu existujícím číslem.
@@ -82,7 +87,7 @@ final class MembershipImportService extends AbstractCodebookImportService
 
     public static function columns(): array
     {
-        return MembershipListColumns::all();
+        return MembershipListColumns::all() + MembershipListColumns::contactColumns();
     }
 
     protected function requiredHeaderKeys(): array
@@ -105,10 +110,14 @@ final class MembershipImportService extends AbstractCodebookImportService
         $written = $failed = 0;
         try {
             foreach ($plan as $index => $row) {
-                if (!in_array($row['status'], ['new_revision', 'new_member'], true)) continue;
+                if (!in_array($row['status'], ['new_revision', 'new_member', 'contact_update'], true)) continue;
                 try {
                     if ($this->beforeWrite !== null) ($this->beforeWrite)($row['plan']);
-                    $result = $row['status'] === 'new_revision' ? $this->writeRevision($supplierId, $row['plan']) : $this->writeMember($supplierId, $row['plan']);
+                    $result = match ($row['status']) {
+                        'new_revision' => $this->writeRevision($supplierId, $row['plan']),
+                        'new_member' => $this->writeMember($supplierId, $row['plan']),
+                        default => ['contact_filled' => $this->fillContact($supplierId, $row['plan']['client_id'], $row['plan']['contact_fill'])],
+                    };
                     $plan[$index] += ['outcome' => 'written'] + $result;
                     $written++;
                 } catch (MembershipException $e) {
@@ -130,6 +139,7 @@ final class MembershipImportService extends AbstractCodebookImportService
                 $this->activity->log(self::AUDIT_IMPORT, $this->actor, 'nonprofit_member', null, [
                     'new_members' => count(array_filter($plan, static fn (array $row): bool => $row['status'] === 'new_member' && ($row['outcome'] ?? '') === 'written')),
                     'new_revisions' => count(array_filter($plan, static fn (array $row): bool => $row['status'] === 'new_revision' && ($row['outcome'] ?? '') === 'written')),
+                    'contact_updates' => count(array_filter($plan, static fn (array $row): bool => ($row['contact_filled'] ?? []) !== [])),
                     'failed' => $failed,
                 ], $this->ip, $this->agent, $supplierId);
             }
@@ -151,7 +161,7 @@ final class MembershipImportService extends AbstractCodebookImportService
             $value = fn (string $field): string => self::unescape($this->col($cols, $map, $field));
             $parsed[] = ['line' => $line, 'member_number' => $value('member_number'), 'client_id' => $value('client_id'), 'ic' => $value('ic'),
                 'name' => $value('name'), 'new_status' => $value('new_status'), 'new_from' => $value('new_from'),
-                'reference' => $value('reference'), 'evidence' => $value('evidence')];
+                'reference' => $value('reference'), 'evidence' => $value('evidence'), 'email' => $value('email'), 'phone' => $value('phone')];
         }
         $members = $this->membersByNumber($supplier, array_column($parsed, 'member_number', 'line'));
         $memberIds = array_values(array_unique(array_map(static fn (array $m): int => $m['id'], $members)));
@@ -177,7 +187,7 @@ final class MembershipImportService extends AbstractCodebookImportService
         $out = [];
         $seenNumbers = [];
         foreach ($parsed as $row) {
-            $out[] = $this->classify($row, $members[$row['line']] ?? null, $histories, $clients, $byIc, $known, $reserved[$row['line']] ?? false);
+            $out[] = $this->withContactFill($this->classify($row, $members[$row['line']] ?? null, $histories, $clients, $byIc, $known, $reserved[$row['line']] ?? false));
         }
         // Totéž číslo (podle kolace DB) nebo tentýž kontakt nového člena dvakrát v souboru.
         $groups = $this->numberGroups(array_filter(array_column($out, 'member_number', 'line'), static fn (string $n, int $line): bool => $n !== '' && mb_strlen($n) <= 80 && !isset($members[$line]), ARRAY_FILTER_USE_BOTH));
@@ -235,6 +245,13 @@ final class MembershipImportService extends AbstractCodebookImportService
             $ic = self::ic($row['ic']);
             if ($ic === null) return $this->error($base, 'ic_invalid');
         }
+        // Stejné pravidlo jako formulář kontaktu (Validation::client, ClientFieldLimits).
+        $email = trim($row['email']);
+        if ($email !== '' && (mb_strlen($email) > ClientFieldLimits::MAX_LENGTHS['main_email'] || filter_var($email, FILTER_VALIDATE_EMAIL) === false)) {
+            return $this->error($base, 'email_invalid', ['email' => mb_substr($email, 0, 190)]);
+        }
+        $phone = trim($row['phone']);
+        if (mb_strlen($phone) > ClientFieldLimits::MAX_LENGTHS['phone']) return $this->error($base, 'phone_too_long');
         if ($member !== null) {
             $base['member_id'] = $member['id'];
             // Vymazaný člen (#321, krok 10) se nemění: řádek z exportu bez změny je beze změny (nezablokuje import
@@ -246,6 +263,8 @@ final class MembershipImportService extends AbstractCodebookImportService
             if (($clientId !== null && $clientId !== $member['client_id']) || ($ic !== null && ($client === null || $client['ic'] !== $ic))) {
                 return $this->error($base, 'contact_mismatch');
             }
+            $base['_contact'] = self::contactFill($client, $email, $phone);
+            $base['_client_id'] = $member['client_id'];
             if (!$change) return $this->unchanged($base, 'no_change', []);
         } elseif ($reserved) {
             return $this->error($base, 'number_reserved');
@@ -293,9 +312,10 @@ final class MembershipImportService extends AbstractCodebookImportService
             // potvrdit neumí, proto řádek odmítne: typicky vypadlá číslice, kterou doplnění nul skryje.
             if ($ic !== null && !Validation::icChecksumValid($ic)) return $this->error($base, 'ic_checksum_invalid', ['ic' => $ic]);
             $base['contact_ic'] = $ic;
-            $create = ['company_name' => $name, 'ic' => $ic];
+            $create = ['company_name' => $name, 'ic' => $ic, 'main_email' => $email === '' ? null : $email, 'phone' => $phone === '' ? null : $phone];
             $client = null;
         }
+        if ($client !== null) $base += ['_contact' => self::contactFill($client, $email, $phone), '_client_id' => $clientId];
         if ($client !== null && $client['member_number'] !== null) return $this->error($base, 'client_is_member', ['number' => $client['member_number']]);
         $base['client_id'] = $clientId;
         // Jméno spárovaného kontaktu, aby uživatel v náhledu poznal záměnu (IČO s doplněnými nulami, překlep v ID).
@@ -307,7 +327,74 @@ final class MembershipImportService extends AbstractCodebookImportService
     private function writeRevision(int $supplier, array $plan): array
     {
         $revision = $this->members()->appendRevision($supplier, $plan['member_id'], $this->revisionInput($plan, $plan['expected_revision'], $plan['idempotency_key']), $this->actor);
-        return ['revision_id' => $revision['id']];
+        $filled = isset($plan['contact_fill']) ? $this->fillContact($supplier, $plan['client_id'], $plan['contact_fill']) : [];
+        return ['revision_id' => $revision['id'], 'contact_filled' => $filled];
+    }
+
+    /**
+     * Doplní e-mail a telefon kontaktu jen tam, kde je pole prázdné (i když ho mezitím někdo vyplnil, podmínka
+     * v UPDATE ho nepřepíše). Vrací skutečně doplněná pole a změnu zapíše do aktivity jako úpravu kontaktu.
+     * @param array<string,string> $fill pole => hodnota
+     * @return list<string>
+     */
+    private function fillContact(int $supplier, int $client, array $fill, bool $audit = true): array
+    {
+        $filled = [];
+        foreach ($fill as $field => $value) {
+            if (!in_array($field, ['main_email', 'phone'], true)) continue;
+            $q = $this->db->pdo()->prepare("UPDATE clients SET {$field}=? WHERE supplier_id=? AND id=? AND ({$field} IS NULL OR TRIM({$field})='')");
+            $q->execute([$value, $supplier, $client]);
+            if ($q->rowCount() > 0) $filled[] = $field;
+        }
+        if ($audit && $filled !== []) {
+            $this->activity->log('client.updated', $this->actor, 'client', $client, ['filled' => $filled, 'source' => self::AUDIT_IMPORT], $this->ip, $this->agent, $supplier);
+        }
+        return $filled;
+    }
+
+    /**
+     * Přenese doplnění kontaktu z klasifikace do plánu a veřejného řádku. Řádek existujícího člena beze změny
+     * stavu, který kontaktu doplní prázdné pole, je „contact_update“; chybný řádek nedoplní nic.
+     */
+    private function withContactFill(array $row): array
+    {
+        [$fill, $kept] = $row['_contact'] ?? [[], []];
+        $client = $row['_client_id'] ?? null;
+        unset($row['_contact'], $row['_client_id']);
+        if ($row['status'] === 'error') return $row;
+        if (isset($row['plan']['create_contact'])) {
+            $fill = array_filter(['main_email' => $row['plan']['create_contact']['main_email'], 'phone' => $row['plan']['create_contact']['phone']], static fn (?string $v): bool => $v !== null);
+        } elseif ($fill !== [] && $row['status'] === 'unchanged' && isset($row['member_id']) && $row['reason'] !== 'member_erased') {
+            $row = ['status' => 'contact_update', 'plan' => ['line' => $row['line'], 'kind' => 'contact', 'client_id' => $client, 'contact_fill' => $fill]]
+                + array_diff_key($row, array_flip(['status', 'reason', 'params']));
+        } elseif ($fill !== [] && isset($row['plan'])) {
+            $row['plan'] += ['client_id' => $client, 'contact_fill' => $fill];
+        } elseif ($fill !== []) {
+            $fill = [];
+        }
+        if ($fill !== []) $row['contact_fill'] = array_keys($fill);
+        if ($kept !== []) $row['contact_kept'] = $kept;
+        return $row;
+    }
+
+    /**
+     * Pole, která import kontaktu doplní (prázdná na kontaktu), a pole ponechaná, protože kontakt už nese jinou hodnotu.
+     * @return array{0:array<string,string>,1:list<string>}
+     */
+    private static function contactFill(?array $client, string $email, string $phone): array
+    {
+        if ($client === null) return [[], []];
+        $fill = $kept = [];
+        foreach (['main_email' => $email, 'phone' => $phone] as $field => $value) {
+            if ($value === '') continue;
+            $current = trim((string) ($client[$field] ?? ''));
+            $same = $field === 'phone'
+                ? preg_replace('/\s+/u', '', $current) === preg_replace('/\s+/u', '', $value)
+                : mb_strtolower($current) === mb_strtolower($value);
+            if ($current === '') $fill[$field] = $value;
+            elseif (!$same) $kept[] = $field;
+        }
+        return [$fill, $kept];
     }
 
     /** Kontakt, člen a první revize v jedné transakci: částečně založený člen nezůstane. */
@@ -321,7 +408,8 @@ final class MembershipImportService extends AbstractCodebookImportService
             $client = $plan['client_id'];
             if ($plan['create_contact'] !== null) {
                 $client = (new ClientRepository($this->db))->create(['company_name' => $plan['create_contact']['company_name'],
-                    'ic' => $plan['create_contact']['ic'], 'is_customer' => 1, 'is_vendor' => 0, 'is_vat_payer' => 0], $supplier);
+                    'ic' => $plan['create_contact']['ic'], 'main_email' => $plan['create_contact']['main_email'], 'phone' => $plan['create_contact']['phone'],
+                    'is_customer' => 1, 'is_vendor' => 0, 'is_vat_payer' => 0], $supplier);
                 $created = $client;
             }
             // Číslo nebo kontakt jiného člena (i souběžně založeného) odmítne create() jako identity_conflict;
@@ -330,11 +418,16 @@ final class MembershipImportService extends AbstractCodebookImportService
             $history = (new MembershipRepository($this->db))->history($supplier, $member['id'], true);
             $expected = $history === [] ? 0 : $history[array_key_last($history)]['revision_no'];
             $revision = $this->members()->appendRevision($supplier, $member['id'], $this->revisionInput($plan, $expected, self::revisionKey($member['id'], $plan)), $this->actor);
-            return ['member_id' => $member['id'], 'client_id' => $client, 'revision_id' => $revision['id']];
+            $filled = isset($plan['contact_fill']) ? $this->fillContact($supplier, $client, $plan['contact_fill'], false) : [];
+            return ['member_id' => $member['id'], 'client_id' => $client, 'revision_id' => $revision['id'], 'contact_filled' => $filled];
         }); });
+        if ($result['contact_filled'] !== []) {
+            $this->activity->log('client.updated', $this->actor, 'client', $result['client_id'], ['filled' => $result['contact_filled'], 'source' => self::AUDIT_IMPORT], $this->ip, $this->agent, $supplier);
+        }
         if ($created !== null) {
             $this->activity->log('client.created', $this->actor, 'client', $created, ['company_name' => $plan['create_contact']['company_name'],
-                'ic' => $plan['create_contact']['ic'], 'source' => self::AUDIT_IMPORT], $this->ip, $this->agent, $supplier);
+                'ic' => $plan['create_contact']['ic'], 'source' => self::AUDIT_IMPORT,
+                'contact_fields' => array_keys(array_filter(['main_email' => $plan['create_contact']['main_email'], 'phone' => $plan['create_contact']['phone']], static fn (?string $v): bool => $v !== null))], $this->ip, $this->agent, $supplier);
         }
         return $result;
     }
@@ -395,7 +488,7 @@ final class MembershipImportService extends AbstractCodebookImportService
 
     private function report(array $plan, string $hash, bool $dryRun): array
     {
-        $counts = ['new_revision' => 0, 'new_member' => 0, 'unchanged' => 0, 'error' => 0];
+        $counts = ['new_revision' => 0, 'new_member' => 0, 'contact_update' => 0, 'unchanged' => 0, 'error' => 0];
         foreach ($plan as $row) $counts[$row['status']]++;
         $rows = array_map(static function (array $row): array {
             unset($row['plan']);
@@ -406,7 +499,7 @@ final class MembershipImportService extends AbstractCodebookImportService
 
     private function error(array $row, string $reason, array $params = []): array
     {
-        unset($row['plan'], $row['contact']);
+        unset($row['plan'], $row['contact'], $row['contact_fill'], $row['contact_kept']);
         return ['status' => 'error', 'reason' => $reason, 'params' => $params] + $row;
     }
 
@@ -450,7 +543,7 @@ final class MembershipImportService extends AbstractCodebookImportService
         $out = [];
         foreach (array_chunk($ids, 500) as $chunk) {
             $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $q = $this->db->pdo()->prepare("SELECT c.id,c.ic,m.member_number,COALESCE(NULLIF(TRIM(c.company_name),''),TRIM(CONCAT_WS(' ',c.first_name,c.last_name))) name FROM clients c
+            $q = $this->db->pdo()->prepare("SELECT c.id,c.ic,c.main_email,c.phone,m.member_number,COALESCE(NULLIF(TRIM(c.company_name),''),TRIM(CONCAT_WS(' ',c.first_name,c.last_name))) name FROM clients c
                 LEFT JOIN nonprofit_members m ON m.supplier_id=c.supplier_id AND m.client_id=c.id
                 WHERE c.supplier_id=? AND c.id IN ({$marks})");
             $q->execute([$supplier, ...$chunk]);
@@ -470,7 +563,7 @@ final class MembershipImportService extends AbstractCodebookImportService
         $out = [];
         foreach (array_chunk($ics, 500) as $chunk) {
             $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $q = $this->db->pdo()->prepare("SELECT c.id,c.ic,m.member_number,COALESCE(NULLIF(TRIM(c.company_name),''),TRIM(CONCAT_WS(' ',c.first_name,c.last_name))) name FROM clients c FORCE INDEX(idx_clients_ic)
+            $q = $this->db->pdo()->prepare("SELECT c.id,c.ic,c.main_email,c.phone,m.member_number,COALESCE(NULLIF(TRIM(c.company_name),''),TRIM(CONCAT_WS(' ',c.first_name,c.last_name))) name FROM clients c FORCE INDEX(idx_clients_ic)
                 LEFT JOIN nonprofit_members m ON m.supplier_id=c.supplier_id AND m.client_id=c.id
                 WHERE c.ic IN ({$marks}) AND c.supplier_id=? AND c.archived_at IS NULL AND c.is_walk_in=0 ORDER BY c.id");
             $q->execute([...$chunk, $supplier]);
@@ -495,7 +588,7 @@ final class MembershipImportService extends AbstractCodebookImportService
     private static function clientRow(array $row): array
     {
         return ['id' => (int) $row['id'], 'ic' => $row['ic'] === null || $row['ic'] === '' ? null : (string) $row['ic'], 'member_number' => $row['member_number'],
-            'name' => (string) $row['name']];
+            'name' => (string) $row['name'], 'main_email' => $row['main_email'], 'phone' => $row['phone']];
     }
 
     /**

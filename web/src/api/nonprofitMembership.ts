@@ -19,18 +19,22 @@ export interface MemberRow {
   all_revisions_voided?: boolean
   /** Osobní údaje člena byly vymazány; jméno server nevrací (krok 10). */
   erased?: boolean
+  main_email?: string | null
+  last_reminder_at?: string | null
 }
 export interface MemberPage { items: MemberRow[]; next_after_id: number | null }
 /** Řádek náhledu nebo výsledku importu seznamu členů; reason je strojový kód důvodu. */
 export interface MembershipImportRow {
-  line: number; member_number: string; name?: string; status: 'new_revision' | 'new_member' | 'unchanged' | 'error'
+  line: number; member_number: string; name?: string; status: 'new_revision' | 'new_member' | 'contact_update' | 'unchanged' | 'error'
   reason?: string; params?: Record<string, string>; member_id?: number; client_id?: number | null; contact?: 'existing' | 'create'; contact_name?: string; contact_ic?: string | null
   new_status?: MemberStatus; effective_from?: string
+  /** Pole kontaktu (main_email, phone), která import doplní; contact_kept jsou pole, kde kontakt už má jinou hodnotu. */
+  contact_fill?: string[]; contact_kept?: string[]
   outcome?: 'written' | 'failed' | 'already_imported'; failure?: string; failure_message?: string
 }
 export interface MembershipImportReport {
   ok: boolean; dry_run: boolean; preview_hash: string
-  counts: { new_revision: number; new_member: number; unchanged: number; error: number }
+  counts: { new_revision: number; new_member: number; contact_update?: number; unchanged: number; error: number }
   rows: MembershipImportRow[]; written?: number; failed_writes?: number
 }
 export interface MembershipListFilters {search?: string; year?: number | null; title_key?: string; payment_status?: 'all' | 'paid' | 'unpaid' | 'unproven' | 'none'}
@@ -39,6 +43,8 @@ export interface MemberIdentity {
   id: number; supplier_id: number; client_id: number; member_number: string; created_by: number; created_at?: string
   /** Jméno kontaktu; vrací ho detail člena (samostatná stránka), ne zápisové akce. */
   company_name?: string | null; first_name?: string | null; last_name?: string | null
+  main_email?: string | null; phone?: string | null
+  last_reminder_at?: string | null
 }
 export interface MemberRevision {
   id: number; supplier_id: number; member_id: number; revision_no: number; previous_id: number | null
@@ -187,6 +193,20 @@ export interface MembershipErasureItem {
   member_number: string | null; company_name: string | null; first_name: string | null; last_name: string | null
 }
 export interface MembershipErasureDetail { proposal: MembershipErasureProposal; items: MembershipErasureItem[]; next_after_member_id: number | null; confirmation: string; cooling_off_hours: number }
+export interface MemberContactInput { main_email?: string | null; phone?: string | null }
+export interface MemberContact { member_id: number; client_id: number; main_email: string | null; phone: string | null }
+export interface ReminderClaim { claim_id: number; title_key: string; period_from: string; period_to: string; due_date: string; amount_cents: number; open_cents: number; variable_symbol: string | null }
+export type ReminderSkipReason = 'not_found' | 'no_overdue_debt' | 'no_email' | 'recently_reminded'
+export interface ReminderPreviewItem { member_id: number; member_number: string; name: string | null; main_email: string | null; last_reminder_at: string | null; claims: ReminderClaim[]; open_cents: number }
+export interface ReminderSkipped { member_id: number; member_number?: string | null; name?: string | null; reason: ReminderSkipReason }
+export interface ReminderPreview { items: ReminderPreviewItem[]; skipped: ReminderSkipped[]; total_open_cents: number; truncated: boolean; as_of: string }
+export interface ReminderSendResult {
+  sent: { member_id: number; recipients: number; open_cents: number }[]
+  skipped: ReminderSkipped[]
+  failed: { member_id: number; message: string }[]
+}
+export type ReminderPreviewBody = { member_ids: number[] } | { filters: Pick<MembershipListFilters, 'search' | 'year' | 'title_key'> }
+
 export interface MembershipErasureExecution { proposal: MembershipErasureProposal; processed: number; remaining: number; summary: Record<'done' | 'skipped_changed' | 'skipped_hold', number> }
 
 export const membershipErasureApi = {
@@ -237,6 +257,9 @@ export const membershipApi = {
     return api.post<MembershipImportReport>(`${base}/members/import`, fd, { headers: { ...options(supplier).headers, 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
   },
   member: (supplier: number, id: number, afterClaimId = 0, limit = 50) => api.get<MemberDetail>(`${base}/members/${id}`, { ...options(supplier), params: { after_claim_id: afterClaimId, limit } }).then(r => r.data),
+  updateMemberContact: (supplier: number, member: number, body: MemberContactInput) => api.put<MemberContact>(`${base}/members/${member}/contact`, body, options(supplier)).then(r => r.data),
+  reminderPreview: (supplier: number, body: ReminderPreviewBody) => api.post<ReminderPreview>(`${base}/reminders/preview`, body, options(supplier)).then(r => r.data),
+  sendReminders: (supplier: number, memberIds: number[]) => api.post<ReminderSendResult>(`${base}/reminders/send`, { member_ids: memberIds }, options(supplier)).then(r => r.data),
   claim: (supplier: number, id: number) => api.get<ClaimRow>(`${base}/claims/${id}`, options(supplier)).then(r => r.data),
   classificationOptions: (supplier: number) => api.get<DimensionOverview>('/accounting/dimensions', options(supplier)).then(r => r.data),
   reconciliation: (supplier: number, period: number) => api.get<ReconciliationTotals>(`/accounting/periods/${period}/nonprofit-membership/reconciliation`, options(supplier)).then(r => r.data),

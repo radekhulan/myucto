@@ -1,0 +1,25 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+UPOMÍNKA — neuhrazený členský příspěvek
+================================
+
+Dobrý den,
+
+dovolujeme si Vás upozornit, že evidujeme neuhrazený členský příspěvek{% if member_number %} (členské číslo {{ member_number }}){% endif %},
+který je {{ days_overdue }} {% if days_overdue == 1 %}den{% elseif days_overdue < 5 %}dny{% else %}dní{% endif %} po splatnosti.
+
+{% for claim in claims %}
+- {{ claim.title }} ({{ claim.period_from|date('j.n.Y') }} – {{ claim.period_to|date('j.n.Y') }}), splatnost {{ claim.due_date|date('j.n.Y') }}, VS {{ claim.variable_symbol|default('—') }}: {{ claim.open_amount|number_format(2, ',', ' ') }} Kč
+{% endfor %}
+
+Celkem k úhradě: {{ amount_to_pay|number_format(2, ',', ' ') }} Kč
+{% if bank_account %}Účet:             {{ bank_account }}
+{% endif %}{% if iban %}IBAN:             {{ iban }}
+{% endif %}{% if payment_varsymbol %}Variabilní symbol: {{ payment_varsymbol }}
+{% endif %}
+
+Pokud byla platba odeslána v posledních dnech, považujte prosím tuto upomínku za bezpředmětnou.
+
+Děkujeme za vyřízení.
+{% endblock %}

@@ -349,7 +349,7 @@ final class GlobalSeedTables
         ...\MyInvoice\Service\Nonprofit\Capital\CapitalRepository::TABLES,
         ...\MyInvoice\Repository\Nonprofit\FundingRepository::TABLES,
         'nonprofit_tax_assessments',
-        'nonprofit_membership_batch_members', 'nonprofit_membership_batches',
+        'nonprofit_membership_reminders', 'nonprofit_membership_batch_members', 'nonprofit_membership_batches',
         'nonprofit_membership_erasure_items', 'nonprofit_membership_erasure_proposals',
         'nonprofit_tax_assessment_gift_elections', 'nonprofit_tax_assessment_funding_usage', 'nonprofit_tax_assessment_funding_members',
         'nonprofit_tax_fund_decreases',

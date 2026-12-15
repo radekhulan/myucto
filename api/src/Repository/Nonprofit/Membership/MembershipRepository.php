@@ -35,13 +35,15 @@ final class MembershipRepository
      */
     public function contactName(int $supplier, int $client): array
     {
-        $q = $this->db->pdo()->prepare('SELECT company_name,first_name,last_name FROM clients WHERE supplier_id=? AND id=?');
+        $q = $this->db->pdo()->prepare('SELECT company_name,first_name,last_name,main_email,phone FROM clients WHERE supplier_id=? AND id=?');
         $q->execute([$supplier, $client]);
         $row = $q->fetch(PDO::FETCH_ASSOC);
         return [
             'company_name' => $row === false ? null : $row['company_name'],
             'first_name' => $row === false ? null : $row['first_name'],
             'last_name' => $row === false ? null : $row['last_name'],
+            'main_email' => $row === false ? null : $row['main_email'],
+            'phone' => $row === false ? null : $row['phone'],
         ];
     }
 

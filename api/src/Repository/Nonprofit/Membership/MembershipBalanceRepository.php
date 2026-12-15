@@ -39,6 +39,39 @@ final class MembershipBalanceRepository
         return array_map($this->claimRow(...), $q->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    /**
+     * Nestornované předpisy výběru členů splatné před $today (upomínky). Jeden dotaz přes ix_nmclaim_member
+     * pro nejvýše 500 členů; vyrovnání určuje MembershipReconciliationService stejně jako v detailu člena.
+     * @param list<int> $memberIds
+     */
+    public function overdueClaimsForMembers(int $supplier, array $memberIds, string $today): array
+    {
+        if ($memberIds === []) return [];
+        if (count($memberIds) > 500) throw new \InvalidArgumentException('Výběr vyžaduje 1–500 členů.');
+        $valid = self::receiptValiditySql();
+        $marks = implode(',', array_fill(0, count($memberIds), '?'));
+        $q = $this->db->pdo()->prepare(
+            "SELECT c.id claim_id,c.supplier_id,c.case_id,c.operation_id,c.member_id,c.client_id,c.amount_cents,
+                    r.id reversal_claim_id,o.accounting_date,o.due_date,o.journal_entry_id,o.receivable_line_id,
+                    l.line_no,l.account_id,e.posted_at,e.reversed_by,{$valid} receipt_valid,cc.title_key,cc.period_from,cc.period_to,cc.variable_symbol
+               FROM nonprofit_membership_charge_claims c FORCE INDEX(ix_nmclaim_member)
+               JOIN nonprofit_membership_charge_operations o
+                 ON o.supplier_id=c.supplier_id AND o.id=c.operation_id AND o.operation='issue'
+               JOIN nonprofit_membership_charge_cases cc
+                 ON cc.supplier_id=c.supplier_id AND cc.id=c.case_id
+          LEFT JOIN journal_entry_lines l
+                 ON l.supplier_id=o.supplier_id AND l.id=o.receivable_line_id AND l.entry_id=o.journal_entry_id
+          LEFT JOIN journal_entries e
+                 ON e.supplier_id=o.supplier_id AND e.id=o.journal_entry_id
+          LEFT JOIN nonprofit_membership_charge_claims r
+                 ON r.supplier_id=c.supplier_id AND r.original_claim_id=c.id AND r.kind='reversal'
+              WHERE c.supplier_id=? AND c.member_id IN ({$marks}) AND c.kind='issue' AND r.id IS NULL AND o.due_date<?
+              ORDER BY c.member_id,o.due_date,c.id"
+        );
+        $q->execute([$supplier, ...$memberIds, $today]);
+        return array_map($this->claimRow(...), $q->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     public function claim(int $supplier, int $claim): ?array
     {
         $valid = self::receiptValiditySql();

@@ -956,6 +956,7 @@ nemůže upravit uživatele ani konfiguraci). Roli **readonly** dejte auditorovi
 | `purchase_invoice_approval` | Žádost o schválení přijatého dokladu |
 | `recurring_draft_reminder` | Upozornění na koncept pravidelné faktury |
 | `document_request_reminder` | Připomínka chybějícího dokladu |
+| `membership_reminder` | Upomínka neuhrazeného členského příspěvku (spolek) |
 | `work_report_link` | Odkaz na výkaz práce |
 | `work_report_access_code` | Přístupový kód k výkazu práce |
 

@@ -8,13 +8,15 @@ import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.v
 import { useToast } from '@/composables/useToast'
 import { useModalDraft } from './useModalDraft'
 import type { AccountingPeriod } from '@/api/accounting'
-import { membershipApi, type ClaimRow, type MemberCorrections, type MemberIdentity, type MemberRevision } from '@/api/nonprofitMembership'
-import { formatDate, formatMoneyMinor } from '@/composables/useFormat'
+import { membershipApi, type ClaimRow, type MemberContact, type MemberCorrections, type MemberIdentity, type MemberRevision, type ReminderSendResult } from '@/api/nonprofitMembership'
+import { formatDate, formatDateTime, formatMoneyMinor } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
 import { errorBox, loudBadge, quietBadge, errorCode, membershipError, membershipMemberLabel, formatDateRange, memberStatusBadge, revisionAt, validRevisions, voidedRevisions, warningBox } from './membershipFormat'
+import MembershipContactForm from './MembershipContactForm.vue'
 import MembershipCorrectionFlow from './MembershipCorrectionFlow.vue'
 import MembershipIssueFlow from './MembershipIssueFlow.vue'
 import MembershipReverseFlow from './MembershipReverseFlow.vue'
+import MembershipReminderFlow from './MembershipReminderFlow.vue'
 import MembershipRevisionForm from './MembershipRevisionForm.vue'
 import MembershipSettlement from './MembershipSettlement.vue'
 
@@ -47,7 +49,10 @@ const issueOpen = ref(false)
 /** Formulář revize je u člena s historií sbalený za akcí „Změnit stav členství“. */
 const revisionOpen = ref(false)
 const reverseClaim = ref<ClaimRow | null>(null)
-const locks = ref({ revision: false, issue: false, reverse: false, correction: false })
+/** Úprava e-mailu a telefonu na kontaktu člena; upomínka neuhrazených předpisů po splatnosti. */
+const contactOpen = ref(false)
+const reminderOpen = ref(false)
+const locks = ref({ revision: false, issue: false, reverse: false, correction: false, contact: false, reminder: false })
 let alive = true
 let generation = 0
 let refreshPending = false
@@ -59,7 +64,7 @@ const voided = computed(() => voidedRevisions(history.value))
 const upcoming = computed(() => valid.value.filter(r => r.effective_from > today.value))
 const voidable = computed(() => history.value.find(r => r.id === corrections.value?.voidable_revision_id) ?? null)
 const revisionDirty = ref(false)
-const anyLocked = computed(() => locks.value.revision || locks.value.issue || locks.value.reverse || locks.value.correction)
+const anyLocked = computed(() => locks.value.revision || locks.value.issue || locks.value.reverse || locks.value.correction || locks.value.contact || locks.value.reminder)
 /** Jméno kontaktu ze serveru (aktuální i po opravě kontaktu); popisek ze seznamu jen do prvního načtení. */
 // Vymazaný člen nemá jméno ani v detailu, stejně jako v seznamu.
 const displayLabel = computed(() => erased.value ? t('nonprofitMembership.erasure.erasedMemberLabel', { id: props.memberId }) : (identity.value && membershipMemberLabel(identity.value)) || props.label || (identity.value ? t('nonprofitMembership.clientFallback', { id: identity.value.client_id }) : ''))
@@ -71,6 +76,20 @@ const caseSymbols = computed(() => Object.fromEntries(claims.value.filter(c => c
 const needsReview = computed(() => claims.value.filter(c => c.settlement.status === 'ambiguous').length)
 // Stejně jako řádek seznamu: s předpisem k prověření je zůstatek neurčený.
 const openTotal = computed(() => needsReview.value ? null : claims.value.reduce((sum, c) => sum + (c.settlement.open_cents ?? 0), 0))
+const overdueOpen = computed(() => claims.value.some(c => c.reversal_claim_id === null && c.due_date < today.value
+  && (c.settlement.status === 'unreconciled' || c.settlement.status === 'partially_settled') && (c.settlement.open_cents ?? 0) > 0))
+
+function contactSaved(contact: MemberContact) {
+  contactOpen.value = false; locks.value.contact = false
+  if (identity.value) identity.value = { ...identity.value, main_email: contact.main_email, phone: contact.phone }
+  confirmDone(t('nonprofitMembership.contact.done'))
+}
+
+function remindersSent(result: ReminderSendResult) {
+  locks.value.reminder = false
+  if (result.sent.length && identity.value) identity.value = { ...identity.value, last_reminder_at: new Date().toISOString() }
+  if (result.sent.length) emit('changed')
+}
 
 async function load(append = false) {
   const ticket = ++generation, supplier = props.supplier, id = props.memberId
@@ -204,6 +223,10 @@ const actions = computed<ActionItem[]>(() => [
   { key: 'fix-identity', label: t('nonprofitMembership.correction.title_identity'), icon: 'edit', tier: 'overflow',
     show: manage.value && !!corrections.value && correction.value === null, disabled: anyLocked.value || loading.value || formOpen.value || !corrections.value?.can_edit_identity,
     disabledReason: formReason(corrections.value?.edit_identity_block), run: () => startCorrection('identity') },
+  { key: 'send-reminder', label: t('nonprofitMembership.reminders.sendOne'), icon: 'send', variant: 'warning', show: manage.value && overdueOpen.value,
+    disabled: anyLocked.value || loading.value || formOpen.value, disabledReason: formReason(), run: () => { reminderOpen.value = true } },
+  { key: 'edit-contact', label: t('nonprofitMembership.contact.edit'), icon: 'edit', tier: 'overflow', show: manage.value && !!identity.value,
+    disabled: anyLocked.value || loading.value || formOpen.value, disabledReason: formReason(), run: () => { contactOpen.value = true } },
   { key: 'reload', label: t('nonprofitMembership.reload'), icon: 'cycle', tier: 'overflow', disabled: loading.value || anyLocked.value || revisionDirty.value, disabledReason: revisionDirty.value ? t('nonprofitMembership.correction.closeFormFirst') : undefined, run: () => { staleNotice.value = false; void load() } },
   { key: 'void-revision', label: t('nonprofitMembership.correction.title_void'), icon: 'uturn', tier: 'overflow', variant: 'danger',
     show: manage.value && (!!voidable.value || !!corrections.value?.void_block) && correction.value === null, disabled: anyLocked.value || loading.value || formOpen.value || !voidable.value,
@@ -220,6 +243,8 @@ const actions = computed<ActionItem[]>(() => [
 const memberTitle = computed(() => (identity.value ? `${identity.value.member_number} · ${displayLabel.value}` : displayLabel.value))
 function closeIssue() { if (!locks.value.issue && draft.confirmClose()) issueOpen.value = false }
 function closeReverse() { if (!locks.value.reverse && draft.confirmClose()) reverseClaim.value = null }
+function closeContact() { if (!locks.value.contact && draft.confirmClose()) contactOpen.value = false }
+function closeReminder() { if (!locks.value.reminder) reminderOpen.value = false }
 function closeCorrection() { if (!locks.value.correction && draft.confirmClose()) correction.value = null }
 function closeRevision() {
   if (locks.value.revision) return
@@ -276,6 +301,24 @@ function claimActions(claim: ClaimRow): RowAction[] {
         <div><dt class="text-neutral-500">{{ t('nonprofitMembership.sumIssued') }}</dt><dd class="mt-1 font-mono text-base tabular-nums" data-field="sum-issued">{{ formatMoneyMinor(issued) }}</dd></div>
         <div><dt class="text-neutral-500">{{ t('nonprofitMembership.sumOpen') }}</dt><dd class="mt-1 font-mono text-base tabular-nums" data-field="sum-open">{{ formatMoneyMinor(openTotal) }}</dd></div>
         <div><dt class="text-neutral-500">{{ t('nonprofitMembership.sumNeedsReview') }}</dt><dd class="mt-1 text-base tabular-nums" :class="needsReview ? 'text-warning-700' : ''" data-field="sum-needs-review">{{ needsReview }}</dd></div>
+      </dl>
+      <dl v-if="!erased" class="mt-4 grid gap-4 border-t border-neutral-100 pt-4 text-sm sm:grid-cols-2 lg:grid-cols-4" data-section="member-contact">
+        <div>
+          <dt class="text-neutral-500">{{ t('nonprofitMembership.contact.email') }}</dt>
+          <dd class="mt-1 flex flex-wrap items-center gap-2 break-all" data-field="member-email">
+            <a v-if="identity.main_email" :href="`mailto:${identity.main_email}`" class="text-primary-700 hover:underline">{{ identity.main_email }}</a>
+            <span v-else class="text-warning-700">{{ t('nonprofitMembership.contact.noEmail') }}</span>
+            <button v-if="manage" type="button" class="text-xs text-primary-700 hover:underline disabled:opacity-50" data-action="edit-contact-inline" :disabled="anyLocked || loading || formOpen" @click="contactOpen = true">{{ t('nonprofitMembership.contact.edit') }}</button>
+          </dd>
+        </div>
+        <div>
+          <dt class="text-neutral-500">{{ t('nonprofitMembership.contact.phone') }}</dt>
+          <dd class="mt-1 break-all" data-field="member-phone">{{ identity.phone || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-neutral-500">{{ t('nonprofitMembership.reminders.last') }}</dt>
+          <dd class="mt-1" data-field="member-last-reminder">{{ identity.last_reminder_at ? formatDateTime(identity.last_reminder_at) : t('nonprofitMembership.reminders.never') }}</dd>
+        </div>
       </dl>
       <p class="mt-3 text-xs text-neutral-500" data-field="client-ref">{{ t('nonprofitMembership.clientRef', { client: displayLabel }) }}</p>
     </section>
@@ -379,6 +422,18 @@ function claimActions(claim: ClaimRow): RowAction[] {
         :revision="correction === 'void' ? voidable : null" :head-revision-no="corrections?.head_revision_no ?? 0"
         @done="(mode, label) => correctionFinished(mode, label)" @close="closeCorrection" @lock="locks.correction = $event" @stale="correctionStale()"
         @input="draft.mark" @change="draft.mark"
+      />
+    </Modal>
+    <Modal v-if="manage && identity && contactOpen" :title="`${t('nonprofitMembership.contact.title')} · ${memberTitle}`" width-class="max-w-xl" @close="closeContact">
+      <MembershipContactForm
+        :supplier="supplier" :member-id="identity.id" :email="identity.main_email ?? null" :phone="identity.phone ?? null"
+        @done="contactSaved" @close="closeContact" @lock="locks.contact = $event" @input="draft.mark" @change="draft.mark"
+      />
+    </Modal>
+    <Modal v-if="manage && identity && reminderOpen" :title="`${t('nonprofitMembership.reminders.titleOne')} · ${memberTitle}`" width-class="max-w-3xl" @close="closeReminder">
+      <MembershipReminderFlow
+        :supplier="supplier" :can-send="canManage" :member-ids="[identity.id]"
+        @done="remindersSent" @close="closeReminder" @lock="locks.reminder = $event"
       />
     </Modal>
     <Modal v-if="manage && identity && !correction && revisionOpen" :title="`${t('nonprofitMembership.revisionTitle')} · ${memberTitle}`" width-class="max-w-2xl" @close="closeRevision">

@@ -9,10 +9,10 @@ use MyInvoice\Infrastructure\Config\Config;
 
 final class EmailTemplateCatalog
 {
-    public const CODES = ['invoice_send', 'quote_send', 'invoice_payment_thanks', 'invoice_reminder', 'proforma_reminder', 'invoice_approval', 'purchase_invoice_approval', 'recurring_draft_reminder', 'document_request_reminder', 'password_reset', 'user_invite', 'user_sso_invite', 'mfa_reset', 'mfa_recovery_codes_low', 'login_otp', 'email_profile_test', 'work_report_link', 'work_report_access_code', 'payroll_document_secure_link', 'payroll_document_access_code'];
+    public const CODES = ['invoice_send', 'quote_send', 'invoice_payment_thanks', 'invoice_reminder', 'proforma_reminder', 'invoice_approval', 'purchase_invoice_approval', 'recurring_draft_reminder', 'document_request_reminder', 'membership_reminder', 'password_reset', 'user_invite', 'user_sso_invite', 'mfa_reset', 'mfa_recovery_codes_low', 'login_otp', 'email_profile_test', 'work_report_link', 'work_report_access_code', 'payroll_document_secure_link', 'payroll_document_access_code'];
     public const LOCALES = ['cs', 'en'];
 
-    public const SUPPLIER_CODES = ['invoice_send', 'quote_send', 'invoice_payment_thanks', 'invoice_reminder', 'proforma_reminder', 'invoice_approval', 'purchase_invoice_approval', 'recurring_draft_reminder', 'document_request_reminder', 'work_report_link', 'work_report_access_code'];
+    public const SUPPLIER_CODES = ['invoice_send', 'quote_send', 'invoice_payment_thanks', 'invoice_reminder', 'proforma_reminder', 'invoice_approval', 'purchase_invoice_approval', 'recurring_draft_reminder', 'document_request_reminder', 'membership_reminder', 'work_report_link', 'work_report_access_code'];
 
     public function __construct(private readonly Config $config) {}
 
@@ -46,6 +46,7 @@ final class EmailTemplateCatalog
             'purchase_invoice_approval' => ['approval_url', 'inbox_url', 'is_reminder', 'approver_name', 'company_name', 'document_number', 'vendor_name', 'issue_date', 'due_date', 'currency', 'total_without_vat', 'total_with_vat', 'amount_czk', 'dimension_type', 'dimension_value', 'valid_until'],
             'recurring_draft_reminder' => ['template_name', 'client_name', 'issue_date', 'work_item_count', 'amount_to_pay', 'invoice.currency', 'edit_link'],
             'document_request_reminder' => ['supplier_name', 'description', 'amount', 'deadline', 'requested_days_ago', 'portal_link'],
+            'membership_reminder' => ['member_name', 'member_number', 'claims', 'amount_to_pay', 'currency', 'payment_varsymbol', 'days_overdue', 'bank_account', 'iban', 'qr_data_uri'],
             'work_report_link' => ['tracking_url', 'scope', 'client_company_name', 'project_name', 'note'],
             'work_report_access_code' => ['code', 'expiresIn'],
             'mfa_recovery_codes_low' => ['name', 'remaining', 'loginAt', 'ip', 'securityUrl', 'totpUrl'],
@@ -87,6 +88,7 @@ final class EmailTemplateCatalog
                 'invoice_reminder'  => 'Upomínka — ' . $app,
                 'proforma_reminder' => 'Připomínka zálohy — ' . $app,
                 'recurring_draft_reminder' => 'Koncept pravidelné faktury se brzy vystaví — ' . $app,
+                'membership_reminder' => 'Upomínka členského příspěvku — ' . $app,
                 'work_report_link'  => 'Náhled na výkaz práce — ' . $app,
                 'work_report_access_code' => 'Ověřovací kód pro náhled výkazu práce — ' . $app,
                 // Předmět vědomě neuvádí, o jaký dokument jde ani za jaké období:
@@ -109,6 +111,7 @@ final class EmailTemplateCatalog
                 'invoice_reminder'  => 'Reminder — ' . $app,
                 'proforma_reminder' => 'Advance payment reminder — ' . $app,
                 'recurring_draft_reminder' => 'Recurring invoice draft will be issued soon — ' . $app,
+                'membership_reminder' => 'Membership fee reminder — ' . $app,
                 'work_report_link'  => 'Work report preview — ' . $app,
                 'work_report_access_code' => 'Verification code for work report preview — ' . $app,
                 'payroll_document_secure_link' => 'Your payroll document — ' . $app,
@@ -129,6 +132,7 @@ final class EmailTemplateCatalog
             'purchase_invoice_approval' => '{{ is_reminder ? \'Připomínka: \' : \'\' }}Doklad ke schválení: {{ vendor_name }} {{ document_number }}',
             'recurring_draft_reminder' => 'Koncept pravidelné faktury se brzy vystaví ({{ issue_date }})',
             'document_request_reminder' => 'Chybí doklad — {{ description }}',
+            'membership_reminder' => 'Upomínka členského příspěvku ({{ days_overdue }} dní po splatnosti)',
             'password_reset'    => 'Obnova hesla',
             'user_invite'       => 'Pozvánka nového uživatele',
             'user_sso_invite'   => 'Pozvánka k přihlášení účtem organizace',
@@ -151,6 +155,7 @@ final class EmailTemplateCatalog
             'purchase_invoice_approval' => '{{ is_reminder ? \'Reminder: \' : \'\' }}Document to approve: {{ vendor_name }} {{ document_number }}',
             'recurring_draft_reminder' => 'Recurring invoice draft will be issued soon ({{ issue_date }})',
             'document_request_reminder' => 'Missing document — {{ description }}',
+            'membership_reminder' => 'Membership fee reminder ({{ days_overdue }} days overdue)',
             'password_reset'    => 'Password reset',
             'user_invite'       => 'New user invitation',
             'user_sso_invite'   => 'Invitation to sign in with your organisation account',

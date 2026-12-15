@@ -194,3 +194,33 @@ describe('Membership import flow – chyby celého souboru', () => {
     expect(w.find('[data-field="import-file"]').exists()).toBe(true)
   })
 })
+
+describe('Membership import flow – e-mail a telefon', () => {
+  it('samotné doplnění kontaktu jde potvrdit a řádek říká, co se doplní a co zůstane', async () => {
+    const report: MembershipImportReport = {
+      ok: true, dry_run: true, preview_hash: 'b'.repeat(64), counts: { new_revision: 0, new_member: 0, contact_update: 1, unchanged: 0, error: 0 },
+      rows: [{ line: 2, member_number: 'SYN-1', status: 'contact_update', member_id: 4, contact_fill: ['main_email'], contact_kept: ['phone'] }],
+    }
+    api.importMembers.mockResolvedValueOnce(report)
+    const w = mounted()
+    await choose(w)
+    await w.get('[data-action="import-preview"]').trigger('click')
+    await flushPromises()
+    const row = w.get('[data-section="import-row"]')
+    expect(row.get('[data-field="import-status"]').text()).toBe(cs.nonprofitMembership.import.status_contact_update)
+    expect(row.get('[data-field="import-detail"]').text()).toBe('doplní se e-mail · ponechá se stávající telefon')
+    expect(w.get('[data-section="import-summary"]').text()).toContain('Doplnění kontaktu: 1')
+    expect(w.get('[data-action="import-confirm"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('chybný e-mail je chybou řádku s přeloženým důvodem', async () => {
+    api.importMembers.mockResolvedValueOnce({ ...preview, ok: false, counts: { ...preview.counts, error: 1 },
+      rows: [{ line: 2, member_number: 'SYN-1', status: 'error', reason: 'email_invalid', params: { email: 'neplatny@' } }] })
+    const w = mounted()
+    await choose(w)
+    await w.get('[data-action="import-preview"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-field="import-detail"]').text()).toBe('E-mail „neplatny@“ nemá platný formát.')
+    expect(w.get('[data-action="import-confirm"]').attributes('disabled')).toBeDefined()
+  })
+})

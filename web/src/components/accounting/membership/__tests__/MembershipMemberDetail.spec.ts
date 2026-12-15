@@ -775,3 +775,25 @@ describe('Membership member detail – rozepsaný formulář v okně', () => {
     w.unmount()
   })
 })
+
+describe('Membership member detail – kontakt a upomínka', () => {
+  it('ukáže e-mail, telefon a poslední upomínku a nabídne upomínku jen s neuhrazeným předpisem po splatnosti', async () => {
+    const withContact = detail([revision(1, '2020-01-01')], [claim(31, 100000, unreconciled, { due_date: '2020-03-31' })])
+    withContact.member = { ...withContact.member, main_email: 'syn@example.test', phone: '+420 600 000 000', last_reminder_at: null }
+    api.member.mockResolvedValueOnce(withContact)
+    const w = mounted()
+    await flushPromises()
+    expect(w.get('[data-field="member-email"]').text()).toContain('syn@example.test')
+    expect(w.get('[data-field="member-phone"]').text()).toBe('+420 600 000 000')
+    expect(w.get('[data-field="member-last-reminder"]').text()).toBe(cs.nonprofitMembership.reminders.never)
+    expect(w.find('[data-action="send-reminder"]').exists()).toBe(true)
+    expect(w.find('[data-action="edit-contact"]').exists()).toBe(true)
+
+    const paid = detail([revision(1, '2020-01-01')], [claim(31, 100000, { status: 'settled', paid_cents: 100000, open_cents: 0, pairing_id: 3, evidence: 'journal_line_pairing_bank_or_cash' }, { due_date: '2020-03-31' })])
+    api.member.mockResolvedValueOnce(paid)
+    const settled = mounted()
+    await flushPromises()
+    expect(settled.find('[data-action="send-reminder"]').exists()).toBe(false)
+    expect(settled.get('[data-field="member-email"]').text()).toContain(cs.nonprofitMembership.contact.noEmail)
+  })
+})

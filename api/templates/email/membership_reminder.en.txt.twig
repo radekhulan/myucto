@@ -1,0 +1,25 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+REMINDER — unpaid membership fee
+================================
+
+Hello,
+
+this is a friendly reminder that your membership fee{% if member_number %} (member number {{ member_number }}){% endif %}
+is {{ days_overdue }} day{% if days_overdue != 1 %}s{% endif %} overdue and has not been paid yet.
+
+{% for claim in claims %}
+- {{ claim.title }} ({{ claim.period_from|date('j.n.Y') }} – {{ claim.period_to|date('j.n.Y') }}), due {{ claim.due_date|date('j.n.Y') }}, VS {{ claim.variable_symbol|default('—') }}: {{ claim.open_amount|number_format(2, '.', ',') }} CZK
+{% endfor %}
+
+Total due:       {{ amount_to_pay|number_format(2, '.', ',') }} CZK
+{% if bank_account %}Account:         {{ bank_account }}
+{% endif %}{% if iban %}IBAN:            {{ iban }}
+{% endif %}{% if payment_varsymbol %}Variable symbol: {{ payment_varsymbol }}
+{% endif %}
+
+If you have sent the payment in the last few days, please disregard this reminder.
+
+Thank you.
+{% endblock %}

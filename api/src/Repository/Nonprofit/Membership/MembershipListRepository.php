@@ -103,8 +103,8 @@ final class MembershipListRepository
             WHERE nx.supplier_id=m.supplier_id AND nx.member_id=m.id' . $cases . ')', $params];
     }
 
-    /** Rozsah předpisů podle roku a titulu; stejné podmínky pro výběr kandidátů i finanční agregaci. */
-    private function caseCondition(array $filter, string $alias): array
+    /** Rozsah předpisů podle roku a titulu; stejné podmínky pro výběr kandidátů, finanční agregaci i upomínky. */
+    public function caseCondition(array $filter, string $alias): array
     {
         $sql = '';
         $params = [];
@@ -146,8 +146,8 @@ final class MembershipListRepository
         }, $q->fetchAll(PDO::FETCH_ASSOC));
     }
 
-    /** @return array{string, list<string>} */
-    private function searchCondition(array $filter): array
+    /** Hledání nad aliasy m (člen) a c (kontakt), sdílí ho i výběr upomínek. @return array{string, list<string>} */
+    public function searchCondition(array $filter): array
     {
         if ($filter['search'] === '') {
             return ['', []];
@@ -238,7 +238,7 @@ final class MembershipListRepository
         }
         // Vymazaný člen (krok 10) nevrací jméno ani tehdy, když jeho kontakt drží jiný doklad.
         $erased = self::erasedSql('m');
-        $names = "IF({$erased},NULL,c.company_name) company_name,IF({$erased},NULL,c.first_name) first_name,IF({$erased},NULL,c.last_name) last_name,{$erased} erased";
+        $names = "IF({$erased},NULL,c.company_name) company_name,IF({$erased},NULL,c.first_name) first_name,IF({$erased},NULL,c.last_name) last_name,IF({$erased},NULL,c.main_email) main_email,{$erased} erased";
         $sql = "WITH scope AS (
             SELECT m.*,{$names} FROM {$scopeSql}{$scopeLimit}
           ), claims AS (
@@ -277,7 +277,9 @@ final class MembershipListRepository
           SELECT p.*,r.revision_no,r.effective_from,r.status,
             -- Člen má historii, ale žádnou platnou revizi: všechny revize byly zrušené (krok 7).
             (r.id IS NULL AND EXISTS(SELECT 1 FROM nonprofit_member_revisions h FORCE INDEX(uq_nmr_revision)
-              WHERE h.supplier_id=p.supplier_id AND h.member_id=p.id)) all_revisions_voided
+              WHERE h.supplier_id=p.supplier_id AND h.member_id=p.id)) all_revisions_voided,
+            (SELECT MAX(rm.sent_at) FROM nonprofit_membership_reminders rm FORCE INDEX(ix_nmrem_member)
+              WHERE rm.supplier_id=p.supplier_id AND rm.member_id=p.id) last_reminder_at
           FROM paged p
             LEFT JOIN nonprofit_member_revisions r ON r.supplier_id=p.supplier_id AND r.id=" . self::latestValidRevisionIdSql('p') . "
           ORDER BY p.id";

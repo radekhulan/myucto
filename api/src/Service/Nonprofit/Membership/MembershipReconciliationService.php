@@ -44,6 +44,26 @@ final class MembershipReconciliationService
         ];
     }
 
+    /**
+     * Prokazatelně neuhrazené předpisy po splatnosti pro upomínky: nespárované nebo částečně uhrazené
+     * s kladným zůstatkem. Předpis k prověření (neurčený zůstatek) se neupomíná. Stejná pravidla jako detail.
+     * @param list<int> $memberIds nejvýše 500
+     * @return array<int,list<array<string,mixed>>> člen => předpisy se settlement
+     */
+    public function overdueOpenClaims(int $supplier, array $memberIds, string $today): array
+    {
+        $claims = $this->balances->overdueClaimsForMembers($supplier, $memberIds, $today);
+        $evidence = $this->balances->pairingEvidence($supplier, $claims);
+        $out = [];
+        foreach ($claims as $claim) {
+            $settlement = $this->settlement($claim, $evidence[$claim['claim_id']] ?? null);
+            if (in_array($settlement['status'], ['unreconciled', 'partially_settled'], true) && $settlement['open_cents'] > 0) {
+                $out[$claim['member_id']][] = $claim + ['settlement' => $settlement];
+            }
+        }
+        return $out;
+    }
+
     public function claimSettlement(int $supplier, int $claimId): array
     {
         $claim = $this->balances->claim($supplier, $claimId)

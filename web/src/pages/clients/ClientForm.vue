@@ -331,6 +331,9 @@ const viesLoading = ref(false)
 const viesError = ref('')
 const viesResult = ref<import('@/api/clients').ViesLookupResult | null>(null)
 const simplifiedHintOpen = ref(false)
+/** Člen spolku: adresa není povinná, server ji u něj nevyžaduje. */
+const nonprofitMember = ref(false)
+const addressOptional = computed(() => form.value.simplified_only || nonprofitMember.value)
 const duplicateIc = ref<{ id: number; name: string } | null>(null)
 const duplicateDic = ref<{ id: number; name: string } | null>(null)
 
@@ -387,6 +390,7 @@ onMounted(async () => {
   if (isEdit.value && clientId.value) {
     const c = await clientsApi.get(clientId.value)
     Object.assign(form.value, sanitize(c))
+    nonprofitMember.value = c.is_nonprofit_member === true
     emailFormatOpen.value = !!(c.email_subject_format || c.email_attachment_name_format) || c.email_attach_isdoc != null
     priceLevelId.value = c.price_level_id ?? null
     priceLevelName.value = c.price_level_name ?? null
@@ -933,16 +937,17 @@ if (!props.embedded) {
           </p>
         </div>
 
+        <p v-if="nonprofitMember && !form.simplified_only" class="text-xs text-neutral-500" data-test="client-nonprofit-member-hint">{{ t('client.nonprofit_member_address_hint') }}</p>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="sm:col-span-2">
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.street') }}{{ form.simplified_only ? '' : ' *' }}</label>
-            <input autocomplete="off" v-model="form.street" :required="!form.simplified_only"
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.street') }}{{ addressOptional ? '' : ' *' }}</label>
+            <input autocomplete="off" v-model="form.street" :required="!addressOptional"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
             <p data-field-error v-if="errors.street" class="text-xs text-danger-500 mt-1">{{ errors.street[0] }}</p>
           </div>
           <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.zip') }}{{ form.simplified_only ? '' : ' *' }}</label>
-            <input autocomplete="off" v-model="form.zip" :required="!form.simplified_only" maxlength="10"
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.zip') }}{{ addressOptional ? '' : ' *' }}</label>
+            <input autocomplete="off" v-model="form.zip" :required="!addressOptional" maxlength="10"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
             <p data-field-error v-if="errors.zip" class="text-xs text-danger-500 mt-1">{{ errors.zip[0] }}</p>
           </div>
@@ -950,8 +955,8 @@ if (!props.embedded) {
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.city') }}{{ form.simplified_only ? '' : ' *' }}</label>
-            <input autocomplete="off" v-model="form.city" :required="!form.simplified_only"
+            <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('client.city') }}{{ addressOptional ? '' : ' *' }}</label>
+            <input autocomplete="off" v-model="form.city" :required="!addressOptional"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
             <p data-field-error v-if="errors.city" class="text-xs text-danger-500 mt-1">{{ errors.city[0] }}</p>
           </div>

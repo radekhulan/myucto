@@ -56,6 +56,7 @@ const ImportFlow = defineComponent({ name: 'MembershipImportFlow', props: ['supp
 // Okno a lišta hromadných akcí se v testu vykreslí na místě (bez teleportu).
 const Modal = defineComponent({ name: 'Modal', props: ['title', 'widthClass'], emits: ['close'], setup: (p, { slots }) => () => h('div', { 'data-stub': 'modal', 'data-title': p.title }, [slots.default?.(), slots.footer?.()]) })
 const BulkActionBar = defineComponent({ name: 'BulkActionBar', props: ['count'], emits: ['clear'], setup: (p, { slots }) => () => (p.count as number) > 0 ? h('div', { 'data-stub': 'bulk-bar', 'data-count': p.count }, slots.default?.()) : null })
+const ReminderFlow = defineComponent({ name: 'MembershipReminderFlow', props: ['supplier', 'canSend', 'memberIds', 'filters'], emits: ['done', 'close', 'lock'], setup: () => () => h('div', { 'data-stub': 'reminders' }) })
 const Reconciliation = defineComponent({ name: 'MembershipReconciliation', props: ['supplier', 'periods', 'dataVersion'], setup: () => () => h('div', { 'data-stub': 'reconciliation' }) })
 
 const row = (id: number, revision: Partial<MemberRow> = {}): MemberRow => ({
@@ -70,7 +71,7 @@ function mounted(props: Record<string, unknown> = {}, locale = 'cs') {
     props: { supplier: 5, canManage: true, ...props },
     global: {
       plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })],
-      stubs: { ActionBar, SearchableSelect, ClientSearchSelect, ClientFormModal, MembershipReconciliation: Reconciliation, MembershipBatchFlow: true, MembershipImportFlow: ImportFlow, Modal, BulkActionBar, MembershipRates: true, MembershipErasure: true },
+      stubs: { ActionBar, SearchableSelect, ClientSearchSelect, ClientFormModal, MembershipReconciliation: Reconciliation, MembershipBatchFlow: true, MembershipImportFlow: ImportFlow, Modal, BulkActionBar, MembershipRates: true, MembershipErasure: true, MembershipReminderFlow: ReminderFlow },
     },
   })
 }
@@ -1255,6 +1256,26 @@ describe('Membership workspace', () => {
     expect(rowLink.navigate).not.toHaveBeenCalled()
     expect((w.get('[data-member="1"] [data-action="batch-check-member"]').element as HTMLInputElement).checked).toBe(false)
     expect((w.get('[data-member="2"] [data-action="batch-check-member"]').element as HTMLInputElement).checked).toBe(true)
+    w.unmount()
+  })
+})
+
+describe('Membership workspace – e-mail a upomínky', () => {
+  it('ukáže e-mail a poslední upomínku a upomínky otevře nad filtrem nebo nad výběrem', async () => {
+    api.members.mockResolvedValue(page([row(1, { main_email: 'syn@example.test', last_reminder_at: '2026-12-01 10:00:00' }), row(2)]))
+    const w = mounted(); await flushPromises()
+    expect(w.get('[data-member="1"] [data-field="member-email"]').text()).toBe('syn@example.test')
+    expect(w.get('[data-member="1"] [data-field="member-last-reminder"]').text()).not.toBe('—')
+    expect(w.get('[data-member="2"] [data-field="member-last-reminder"]').text()).toBe('—')
+    await w.get('[data-action="reminders-open"]').trigger('click'); await flushPromises()
+    const flow = w.getComponent(ReminderFlow)
+    expect(flow.props('memberIds')).toBeNull()
+    expect(flow.props('filters')).toMatchObject({ search: '' })
+    flow.vm.$emit('close'); await flushPromises()
+    expect(w.findComponent(ReminderFlow).exists()).toBe(false)
+    await w.get('[data-member="2"] [data-action="batch-check-member"]').setValue(true)
+    await w.get('[data-action="bulk-reminders-open"]').trigger('click'); await flushPromises()
+    expect(w.getComponent(ReminderFlow).props('memberIds')).toEqual([2])
     w.unmount()
   })
 })
