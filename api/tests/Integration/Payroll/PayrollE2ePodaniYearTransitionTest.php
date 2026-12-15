@@ -135,6 +135,8 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         self::assertStringContainsString(
             '<pvpoj:zakladZamestnavateleA>56800</pvpoj:zakladZamestnavateleA>'
                 . '<pvpoj:pojistneZamestnavateleA>14087</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>'
+                . '<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>'
                 . '<pvpoj:pojistneZamestnavateleCelkem>14087</pvpoj:pojistneZamestnavateleCelkem>'
                 . '<pvpoj:pojistneZamestnance>4033</pvpoj:pojistneZamestnance>'
                 . '<pvpoj:pojistneCelkem>18120</pvpoj:pojistneCelkem>',

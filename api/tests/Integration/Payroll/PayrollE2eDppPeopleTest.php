@@ -128,6 +128,8 @@ final class PayrollE2eDppPeopleTest extends TestCase
         self::assertStringContainsString('<form:slevaZamestnanceEvidovana>true</form:slevaZamestnanceEvidovana><form:slevaZamestnance><form:vyseSlevy>975</form:vyseSlevy></form:slevaZamestnance>', $xml);
         self::assertStringContainsString(
             '<pvpoj:zakladZamestnavateleA>30000</pvpoj:zakladZamestnavateleA><pvpoj:pojistneZamestnavateleA>7440</pvpoj:pojistneZamestnavateleA>'
+                . '<pvpoj:zakladZamestnavateleB>0</pvpoj:zakladZamestnavateleB>'
+                . '<pvpoj:zakladZamestnavateleC>0</pvpoj:zakladZamestnavateleC>'
                 . '<pvpoj:pojistneZamestnavateleCelkem>7440</pvpoj:pojistneZamestnavateleCelkem><pvpoj:pojistneZamestnance>2130</pvpoj:pojistneZamestnance>'
                 . '<pvpoj:pojistneCelkem>9570</pvpoj:pojistneCelkem>',
             $xml,
