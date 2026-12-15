@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import { dimensionsApi, type DimensionType, type DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6ClassificationAxis, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult } from '@/api/nonprofitTaxJ6Types'
+import type { J6ClassificationAxis, J6ClassificationMode, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult } from '@/api/nonprofitTaxJ6Types'
 import ClientSearchSelect from '@/components/ui/ClientSearchSelect.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { journalEntryLink } from '@/utils/journalSourceLink'
@@ -13,14 +13,17 @@ import { journalEntryLink } from '@/utils/journalSourceLink'
  * Hromadné doplnění členění podkladů daňového posouzení (J6): činnost, druh činnosti
  * a předběžné daňové zařazení všem řádkům se zjištěním, které odpovídají filtru.
  * Náhled nic nezapisuje; provedení vyžaduje odůvodnění a výslovné potvrzení a server
- * ho odmítne, když se podklady od náhledu změnily (otisk plánu).
+ * ho odmítne, když se podklady od náhledu změnily (otisk plánu). Režim „Odvodit ze střediska“
+ * doplní jen Činnost podle odvozené Činnosti hodnot jiné dimenze (Firma → Dimenze).
  */
 const props = defineProps<{ supplierId: number; periodId: number; account?: string | null }>()
 const emit = defineEmits<{ applied: [result: J6ClassificationResult]; close: [] }>()
 const { t, locale } = useI18n()
 
 const AXES: J6ClassificationAxis[] = ['activity', 'activity_kind', 'tax_regime']
-const SOURCES = ['invoice', 'purchase_invoice', 'other_item', 'manual', 'bank', 'cash', 'internal_document'] as const
+const SOURCES = ['invoice', 'purchase_invoice', 'other_item', 'manual', 'bank', 'cash', 'internal_document', 'payroll'] as const
+const MODES: J6ClassificationMode[] = ['values', 'derive']
+const COUNTS = ['set', 'replace', 'document', 'from_rule', 'derived', 'kept'] as const
 
 const types = ref<DimensionType[]>([])
 const values = ref<DimensionValue[]>([])
@@ -33,6 +36,7 @@ const form = reactive({
   dateTo: '',
   values: { activity: null, activity_kind: null, tax_regime: null } as Record<J6ClassificationAxis, number | null>,
   applyRules: true,
+  mode: 'values' as J6ClassificationMode,
   reason: '',
   confirmed: false,
 })
@@ -57,8 +61,9 @@ const request = computed<J6ClassificationRequest>(() => ({
     date_from: form.dateFrom || null,
     date_to: form.dateTo || null,
   },
-  values: { ...form.values },
-  apply_rules: form.applyRules,
+  values: form.mode === 'derive' ? {} : { ...form.values },
+  apply_rules: form.mode === 'derive' ? false : form.applyRules,
+  mode: form.mode,
 }))
 /** Náhled platí jen pro zadání, ze kterého vznikl; po změně filtru nebo hodnot se musí spočítat znovu. */
 const previewCurrent = computed(() => preview.value !== null && previewKey.value === JSON.stringify(request.value))
@@ -172,6 +177,26 @@ onMounted(loadDimensions)
       </div>
     </fieldset>
 
+    <div>
+      <p class="mb-1 text-sm font-medium">{{ t('nonprofitTaxJ6.bulk.modeLabel') }}</p>
+      <div class="flex flex-wrap gap-2 border-b border-neutral-200" role="tablist" :aria-label="t('nonprofitTaxJ6.bulk.modeLabel')">
+        <button v-for="mode in MODES" :key="mode" type="button" role="tab" :aria-selected="form.mode === mode"
+                class="px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap"
+                :class="form.mode === mode ? 'border-primary-600 text-primary-700' : 'border-transparent text-neutral-500 hover:text-neutral-700'"
+                :data-test="'bulk-mode-' + mode"
+                @click="form.mode = mode">
+          {{ t(mode === 'derive' ? 'nonprofitTaxJ6.bulk.modeDerive' : 'nonprofitTaxJ6.bulk.modeValues') }}
+        </button>
+      </div>
+    </div>
+    <div v-if="form.mode === 'derive'" class="space-y-1 text-sm text-neutral-600" data-test="bulk-derive-help">
+      <p>{{ t('nonprofitTaxJ6.bulk.deriveHelp') }}</p>
+      <p>{{ t('nonprofitTaxJ6.bulk.deriveSetup') }}
+        <RouterLink :to="{ name: 'company-dimensions' }" class="ml-1 text-primary-600 hover:underline whitespace-nowrap">{{ t('nonprofitTaxJ6.bulk.openDimensions') }} →</RouterLink>
+      </p>
+    </div>
+
+    <template v-if="form.mode === 'values'">
     <fieldset class="grid gap-3 sm:grid-cols-3">
       <legend class="mb-1 text-sm font-medium">{{ t('nonprofitTaxJ6.bulk.values') }}</legend>
       <label v-for="axis in AXES" :key="axis" class="text-sm">
@@ -200,6 +225,7 @@ onMounted(loadDimensions)
         <RouterLink :to="{ name: 'company-dimensions' }" class="ml-1 text-primary-600 hover:underline whitespace-nowrap">{{ t('nonprofitTaxJ6.bulk.openRules') }} →</RouterLink>
       </span>
     </label>
+    </template>
 
     <div class="flex flex-wrap gap-2">
       <button type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="bulk-preview" :disabled="loading" @click="loadPreview">
@@ -222,13 +248,13 @@ onMounted(loadDimensions)
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
             <tr>
               <th class="px-3 py-2 text-left font-medium">{{ t('nonprofitTaxJ6.bulk.axisColumn') }}</th>
-              <th v-for="key in ['set', 'replace', 'document', 'from_rule', 'kept']" :key="key" class="px-3 py-2 text-right font-medium">{{ t('nonprofitTaxJ6.bulk.count.' + key) }}</th>
+              <th v-for="key in COUNTS" :key="key" class="px-3 py-2 text-right font-medium">{{ t('nonprofitTaxJ6.bulk.count.' + key) }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100">
             <tr v-for="axis in AXES" :key="axis" :data-test="'bulk-axis-' + axis">
               <td class="px-3 py-2">{{ t('nonprofitTaxJ6.bulk.axis.' + axis) }}</td>
-              <td v-for="key in (['set', 'replace', 'document', 'from_rule', 'kept'] as const)" :key="key" class="px-3 py-2 text-right">{{ preview.by_axis[axis][key] }}</td>
+              <td v-for="key in COUNTS" :key="key" class="px-3 py-2 text-right">{{ preview.by_axis[axis][key] ?? 0 }}</td>
             </tr>
           </tbody>
         </table>

@@ -91,11 +91,39 @@ export interface SupplierGroup {
   members: SupplierGroupMember[]
 }
 
+/** Činnost (Rámec 504) odvozená z hodnoty vlastní dimenze, typicky Střediska. */
+export interface DimensionImplication {
+  id: number
+  source_value_id: number
+  target_type_id: number
+  target_value_id: number
+  updated_at: string
+}
+
+export type SystemDimensionKey = 'activity' | 'activity_kind' | 'tax_regime'
+
+export interface DimensionSystemStatus {
+  /** Firma k dnešnímu dni účtuje podle vyhlášky 504. */
+  framework_504: boolean
+  /** Systémové dimenze, které firmě chybí. */
+  missing: SystemDimensionKey[]
+}
+
 export interface DimensionOverview {
   enabled: boolean
   group: SupplierGroup | null
   types: DimensionType[]
   values: DimensionValue[]
+  implications?: DimensionImplication[]
+  system?: DimensionSystemStatus
+}
+
+export interface DimensionImplicationResult {
+  source_value_id: number
+  before: number | null
+  after: number | null
+  target_type_id: number
+  implications: DimensionImplication[]
 }
 
 export interface DimensionGroupInfo {
@@ -476,6 +504,12 @@ export const dimensionsApi = {
   setEnabled: (enabled: boolean, createDefaults = false) =>
     api.put<DimensionOverview>('/accounting/dimensions/settings', { enabled, create_defaults: createDefaults }).then(r => r.data),
   createDefaults: () => api.post<DimensionOverview>('/accounting/dimensions/defaults').then(r => r.data),
+  /** Založí chybějící systémové dimenze rámce 504 (Činnost, Druh činnosti, Daňový režim). */
+  createSystemDimensions: () => api.post<DimensionOverview>('/accounting/dimensions/system').then(r => r.data),
+  /** Nastaví Činnost odvozenou z hodnoty vlastní dimenze; `null` implikaci zruší. */
+  saveImplication: (valueId: number, targetValueId: number | null) =>
+    api.put<DimensionImplicationResult>(`/accounting/dimensions/values/${valueId}/implication`, { target_value_id: targetValueId })
+      .then(r => r.data),
 
   createType: (payload: DimensionTypePayload) =>
     api.post<DimensionType>('/accounting/dimensions/types', payload).then(r => r.data),

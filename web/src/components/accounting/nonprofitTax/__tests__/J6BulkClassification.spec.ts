@@ -14,7 +14,7 @@ const type = (id: number, key: string) => ({ id, system_key: key, supplier_id: 1
 const value = (id: number, typeId: number, name: string, semantic: string | null = null) => ({ id, type_id: typeId, semantic_key: semantic, name, code: name, is_active: true })
 const overview = (kinds = true) => ({ enabled: true, group: null, types: [type(2, 'activity'), type(3, 'activity_kind'), type(4, 'tax_regime')],
   values: [value(10, 2, 'Main', 'main'), value(11, 2, 'Economic', 'economic'), value(20, 4, 'Subject', 'subject'), ...(kinds ? [value(30, 3, 'Culture')] : [])] })
-const counts = { set: 3, replace: 0, document: 1, from_rule: 0, kept: 0 }
+const counts = { set: 3, replace: 0, document: 1, from_rule: 0, derived: 0, kept: 0 }
 const preview = (over: Record<string, unknown> = {}) => ({ line_count: 3, assignment_count: 7, untouched_lines: 0,
   by_axis: { activity: counts, activity_kind: counts, tax_regime: counts }, accounts: [{ account_code: '602', line_count: 3, amount_cents: 30000 }],
   plan_hash: 'a'.repeat(64), blocked: null, rules_available: false, ...over })
@@ -41,7 +41,7 @@ describe('J6 bulk classification', () => {
     await flushPromises()
     expect(api.classificationPreview).toHaveBeenCalledWith(1, 7, {
       filter: { accounts: ['602'], source_types: ['invoice'], partner_id: null, date_from: null, date_to: null },
-      values: { activity: null, activity_kind: 30, tax_regime: 20 }, apply_rules: true,
+      values: { activity: null, activity_kind: 30, tax_regime: 20 }, apply_rules: true, mode: 'values',
     })
     expect(w.get('[data-test=bulk-preview-total]').text()).toContain('"lines":3')
     const apply = w.get('[data-test=bulk-apply]')
@@ -107,5 +107,20 @@ describe('J6 bulk classification', () => {
     await flushPromises()
     expect(w.get('[data-test=bulk-skipped]').text()).toContain('"lines":1')
     expect(w.get('[data-test=bulk-result]').text()).toContain('Synthetic required')
+  })
+
+  it('derive mode sends only the mode, hides chosen values and shows derived counts', async () => {
+    api.classificationPreview.mockResolvedValue(preview({ by_axis: { activity: { ...counts, derived: 3 }, activity_kind: counts, tax_regime: counts } }))
+    const w = render(null)
+    await flushPromises()
+    await w.get('[data-test=bulk-mode-derive]').trigger('click')
+    expect(w.get('[data-test=bulk-mode-derive]').attributes('aria-selected')).toBe('true')
+    expect(w.find('[data-test=bulk-value-activity]').exists()).toBe(false)
+    expect(w.get('[data-test=bulk-derive-help] a').attributes('data-to')).toContain('company-dimensions')
+    await w.get('[data-test=bulk-preview]').trigger('click')
+    await flushPromises()
+    expect(api.classificationPreview).toHaveBeenCalledWith(1, 7, expect.objectContaining({ values: {}, apply_rules: false, mode: 'derive' }))
+    const cells = w.get('[data-test=bulk-axis-activity]').findAll('td').map(td => td.text())
+    expect(cells).toEqual(['nonprofitTaxJ6.bulk.axis.activity', '3', '0', '1', '0', '3', '0'])
   })
 })
