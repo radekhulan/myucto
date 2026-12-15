@@ -545,6 +545,7 @@ const hasPaidShortfall = computed(() => !!invoice.value?.paid_shortfall)
 // „Označit jako uhrazené".
 const canSettleRest = computed(() =>
   !!invoice.value && isDoubleEntry.value && auth.canWrite('accounting')
+  && invoice.value.document_kind !== 'credit_note'
   && ['received', 'booked', 'paid'].includes(invoice.value.status)
   && (invoice.value.paid_amount ?? 0) > 0.005 && (invoice.value.remaining_amount ?? 0) > 0.005)
 const settleRestOpen = ref(false)
@@ -1558,7 +1559,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
 
       <!-- ═══ Zápočet dobropisu s opravovanou fakturou (issue #140) ═══ -->
       <CreditNoteOffsetNotice
-        v-if="invoice.status !== 'draft' && ((invoice.document_kind === 'credit_note' && invoice.parent_purchase_invoice_id) || (invoice.corrected_by?.length ?? 0) > 0)"
+        v-if="invoice.status !== 'draft' && (invoice.document_kind === 'credit_note' || (invoice.corrected_by?.length ?? 0) > 0 || invoice.has_credit_note_offset)"
         doc-type="purchase_invoice" :doc-id="invoice.id" :is-credit-note="invoice.document_kind === 'credit_note'"
         :currency="invoice.currency" :can-write="auth.canWrite('purchase_invoices.transition')" @changed="load" />
 
@@ -2306,7 +2307,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         :amount="Number(invoice.remaining_amount ?? invoice.amount_to_pay ?? invoice.total_with_vat ?? 0)"
         :rounded-cash-payment="invoice.currency === 'CZK' && ['invoice', 'receipt'].includes(invoice.document_kind) && Math.abs(invoice.rounding || 0) >= 0.005"
         :currency="invoice.currency" :partner-name="invoice.vendor_snapshot?.company_name"
-        :busy="acting"
+        :busy="acting" :is-credit-note="invoice.document_kind === 'credit_note'"
         @close="markPaidOpen = false" @done="onAltPayDone"
         @mark-paid="p => transition('paid', p.date)" />
 

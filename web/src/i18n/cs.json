@@ -25830,7 +25830,35 @@
     "revert_confirm": "Zrušit zápočet dobropisu? Faktura se vrátí na původní částku k úhradě a dobropis zůstane k vrácení penězi.",
     "applied": "Dobropis je započtený s fakturou.",
     "reverted": "Zápočet dobropisu je zrušený.",
-    "failed": "Zápočet dobropisu se nepodařil."
+    "failed": "Zápočet dobropisu se nepodařil.",
+    "choose_target_hint": "Dobropis ({amount}) zatím není započtený. Podle dohody o zápočtu ho lze započíst s otevřenou fakturou téhož partnera k datu účinnosti dohody. Vazba na opravovanou fakturu zůstane, nic se neúčtuje.",
+    "target_label": "Faktura k zápočtu",
+    "target_remaining": "zbývá {amount}",
+    "target_parent": "opravovaná",
+    "offset_on_label": "Datum dohody",
+    "apply_target": "Započíst",
+    "reason": {
+      "not_credit_note": "Doklad není dobropis.",
+      "no_parent": "Dobropis nemá opravovanou fakturu. Vyberte fakturu, proti které se má započíst.",
+      "credit_note_not_open": "Dobropis není otevřený (je uhrazený, vrácený nebo stornovaný).",
+      "credit_note_not_negative": "Dobropis má kladnou částku k úhradě, proto ho nelze započíst a ve výkazech DPH by se plnění přičetlo. V úpravě dokladu použijte Otočit znaménko (záporné množství, nebo záporná cena).",
+      "already_offset": "Dobropis už je započtený.",
+      "parent_not_invoice": "Opravovaný doklad není faktura.",
+      "parent_not_open": "Opravovaná faktura už je uhrazená. Dobropis vraťte penězi, nebo ho započtěte s jinou otevřenou fakturou téhož partnera.",
+      "parent_remaining_too_low": "Zbytek opravované faktury je nižší než dobropis.",
+      "target_not_invoice": "Vybraný doklad není faktura.",
+      "target_not_open": "Vybraná faktura není otevřená.",
+      "target_partner_mismatch": "Vybraná faktura patří jinému partnerovi než dobropis.",
+      "target_remaining_too_low": "Zbytek vybrané faktury je nižší než dobropis.",
+      "currency_mismatch": "Dobropis a faktura mají různou měnu.",
+      "exchange_rate_mismatch": "Dobropis a faktura mají různý kurz, na saldokontu by zůstal kurzový rozdíl.",
+      "saldo_account_mismatch": "Dobropis a faktura jsou zaúčtované na různých saldokontních účtech, zápočet bez účetního zápisu by je nevyrovnal.",
+      "custom_offset_tax_evidence": "V daňové evidenci jde dobropis započíst jen s opravovanou fakturou k datu dobropisu. Zápočet s jinou fakturou je nepeněžní úhrada, kterou peněžní deník zatím neeviduje.",
+      "invalid_offset_on": "Zadejte platné datum dohody o zápočtu.",
+      "invalid_target": "Vyberte platnou fakturu k zápočtu.",
+      "offset_before_documents": "Datum dohody nesmí předcházet datu vystavení dobropisu ani faktury.",
+      "period_closed": "Datum leží v uzavřeném nebo zamčeném účetním období."
+    }
   },
   "purchase_invoice": {
     "title": "Přijaté faktury",
@@ -26411,7 +26439,9 @@
       "pick_vendor": "Nejprve vyberte dodavatele.",
       "no_candidates": "Žádné faktury od tohoto dodavatele k propojení.",
       "corrects": "Opravuje fakturu",
-      "corrected_by": "Opravováno dobropisem"
+      "corrected_by": "Opravováno dobropisem",
+      "positive_total": "Dobropis má kladný součet. Ve výkazech DPH a v kontrolním hlášení by se plnění přičetlo místo odečtení a s fakturou ho nepůjde započíst.",
+      "flip_sign": "Otočit znaménko"
     },
     "tax_document_link": {
       "label": "Uhrazená záloha",
@@ -28903,6 +28933,7 @@
       "done": "Úhrada byla zaúčtována.",
       "error": {
         "foreign_currency": "Tato úhrada je zatím podporovaná jen u dokladů v CZK.",
+        "credit_note_not_supported": "Dobropis nelze vyrovnat zápočtem proti účtu. Započtěte ho s fakturou téhož partnera, nebo ho vraťte penězi.",
         "amount_over_remaining": "Částka převyšuje zbytek k úhradě.",
         "partial_not_supported": "Přijatou fakturu lze uhradit jen v plné výši.",
         "account_same_as_document": "Protiúčet nemůže být tentýž účet, na kterém doklad visí.",

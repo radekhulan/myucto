@@ -1849,6 +1849,20 @@ const totals = computed(() => {
   return { without_vat: round2(base), vat: round2(vat), with_vat: round2(base + vat) }
 })
 
+// Dobropis s kladným součtem (typicky dvojí negace: záporné množství i cena). Rozhoduje
+// druh dokladu, ne znaménko: kladný dobropis by se ve výkazech DPH přičetl a zápočet
+// s fakturou ho odmítne (`credit_note_not_negative`).
+const creditNotePositive = computed(() => form.value.document_kind === 'credit_note' && totals.value.without_vat > 0.005)
+
+/** Otočí znaménko řádků s kladným základem (cena × −1, množství zůstává). */
+function flipCreditNoteSign() {
+  for (const it of form.value.items) {
+    const qty = Number(itemQuantity(it)) || 0
+    const price = Number(it.unit_price_without_vat) || 0
+    if (qty * price > 0) it.unit_price_without_vat = -price
+  }
+}
+
 async function onPdfDropped(file: File) {
   // U existujícího dokladu je dropzone čistě archiv přílohy. Strukturovaný import
   // patří jen k nové faktuře, jinak by nečekaně založil druhý doklad.
@@ -2613,6 +2627,16 @@ const tipDismissed = ref(false)
             <span v-else-if="parentCandidates.length === 0">{{ t('purchase_invoice.credit_note_link.no_candidates') }}</span>
             <span v-else>{{ t('purchase_invoice.credit_note_link.hint') }}</span>
           </p>
+          <!-- Kladný dobropis: ve výkazech DPH by se plnění přičetlo, v deníku obrátilo a zápočet
+               ho odmítne. Otočení znaménka mění jen formulář; uloží se běžným uložením. -->
+          <div v-if="creditNotePositive" data-test="credit-note-positive"
+               class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-100/70 px-3 py-2 text-sm text-amber-900">
+            <span class="min-w-0">⚠ {{ t('purchase_invoice.credit_note_link.positive_total') }}</span>
+            <button type="button" :class="btnOutlineSm('warning')" class="whitespace-nowrap" data-test="credit-note-flip-sign" @click="flipCreditNoteSign">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.swap" /></svg>
+              {{ t('purchase_invoice.credit_note_link.flip_sign') }}
+            </button>
+          </div>
         </div>
 
         <!-- DDKP (daňový doklad k platbě §28 ZDPH): vazba na uhrazenou zálohu -->

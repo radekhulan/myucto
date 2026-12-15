@@ -2237,7 +2237,8 @@ const refundDialogOpen = ref(false)
 const hasCreditNoteOffsetContext = computed(() => {
   const inv = invoice.value
   if (!inv) return false
-  if (inv.invoice_type === 'credit_note') return !!inv.parent_invoice_id
+  // Dobropis i bez vazby: zápočet podle dohody jde i proti jiné faktuře téhož odběratele.
+  if (inv.invoice_type === 'credit_note') return true
   return inv.invoice_type === 'invoice' && payments.value.some(p => p.source === 'credit_note')
 })
 
@@ -2949,7 +2950,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         :doc-id="invoice.id" :doc-number="invoice.varsymbol || `#${invoice.id}`"
         :amount="remainingToPay" :partner-name="invoice.client_company_name" :default-date="markPaidDefaultDate"
         :thanks="{ enabled: thanksEnabled, hasRecipient: thanksHasRecipient, defaultChecked: sendThanks }"
-        :busy="busy === 'paid'"
+        :busy="busy === 'paid'" :is-credit-note="invoice.invoice_type === 'credit_note'"
         @close="markPaidOpen = false" @done="onAltPayDone" @mark-paid="onPlainMarkPaid" />
 
       <!-- EET: přijetí platby a QR platba na místě -->
