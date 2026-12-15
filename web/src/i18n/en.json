@@ -26300,6 +26300,7 @@
       "counter": "Document {n} of {total}",
       "open_invoice": "Open document",
       "items_title": "Expense kind per line",
+      "discard_confirm": "Changes to this document (expense kind, account, dimensions) are not saved. Discard them?",
       "attention_count": "to review: {count}",
       "proposal": "AI suggestion: {kind} ({pct} %)",
       "apply": "Apply",

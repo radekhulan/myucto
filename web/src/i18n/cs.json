@@ -26300,6 +26300,7 @@
       "counter": "Doklad {n} z {total}",
       "open_invoice": "Otevřít doklad",
       "items_title": "Druh nákladu po položkách",
+      "discard_confirm": "Změny v tomto dokladu (druh nákladu, účet, dimenze) nejsou uložené. Zahodit je?",
       "attention_count": "ke kontrole: {count}",
       "proposal": "Návrh AI: {kind} ({pct} %)",
       "apply": "Použít",
