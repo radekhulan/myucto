@@ -278,7 +278,7 @@ final class PurchaseOrderReceiptService
     private function invoiceCostsByOrderLine(int $supplierId, int $orderId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT pii.purchase_order_line_id, pii.quantity, pii.unit, pii.total_without_vat, pii.total_with_vat,
+            'SELECT pii.id, pii.purchase_order_line_id, pii.quantity, pii.unit, pii.total_without_vat, pii.total_with_vat,
                     COALESCE(pii.stock_item_id, pol.stock_item_id) AS stock_item_id,
                     pi.id AS purchase_invoice_id, pi.exchange_rate, pi.tax_date, pi.issue_date
                FROM purchase_invoice_items pii
