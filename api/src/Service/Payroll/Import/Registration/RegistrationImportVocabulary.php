@@ -16,6 +16,7 @@ final class RegistrationImportVocabulary
     public const ENVIRONMENTS = ['production', 'test'];
     public const DOCUMENT_TYPES = [
         'REGZEC25',
+        'REGZEC27',
         'PREZEC26',
         'CSSZ_EXPORT',
         'JMHZ',

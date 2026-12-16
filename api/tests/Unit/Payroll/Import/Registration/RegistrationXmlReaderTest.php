@@ -20,6 +20,23 @@ final class RegistrationXmlReaderTest extends TestCase
         $this->reader = new RegistrationXmlReader(new PayrollRegistrationSchemaCatalog());
     }
 
+    public function testRegzec27ReadsStayValidityAndEnforcesItsOwnSchema(): void
+    {
+        $xml = strtr(RegistrationXmlFixtures::regzecA1(['start' => '2027-01-04']), [
+            '/REGZEC/2025' => '/REGZEC/2027',
+            'version="1.4"' => 'version="1.5"',
+            '2026-07-02' => '2026-12-30',
+            'cnt="CZ"/>' => 'cnt="UA"/>',
+            '</employee>' => '<nocitizen stayvalidfro="2026-11-01" stayvalidto="2027-09-30"/></employee>',
+        ]);
+        $read = $this->reader->read($xml);
+        $profile = $read['records'][0]->a1Profile;
+        self::assertSame('2026-11-01', $profile['foreign_worker']['stay_valid_from']);
+        self::assertSame('2027-09-30', $profile['foreign_worker']['stay_valid_to']);
+        $this->expectException(RegistrationImportFileException::class);
+        $this->reader->read(str_replace('<adr ', '<adr onum="12345" ', $xml));
+    }
+
     public function testRegistrationA1IsReadWithIdentityAddressAndJob(): void
     {
         $birthNumber = RegistrationXmlFixtures::birthNumber('1990-01-15', 'female', 1);
@@ -355,7 +372,7 @@ final class RegistrationXmlReaderTest extends TestCase
     /** @return iterable<string,array{string,string}> */
     public static function rejectedFiles(): iterable
     {
-        yield 'foreign XML' => ['<?xml version="1.0"?><invoice xmlns="urn:example:invoice"/>', 'REGZEC25 ani PREZEC26'];
+        yield 'foreign XML' => ['<?xml version="1.0"?><invoice xmlns="urn:example:invoice"/>', 'REGZEC25, REGZEC27 ani PREZEC26'];
         yield 'malformed' => ['<REGZEC xmlns="http://schemas.cssz.cz/REGZEC/2025"><employees>', 'není platné XML'];
         yield 'schema violation' => [
             str_replace(' dep="111"', '', RegistrationXmlFixtures::regzecA1()),

@@ -11,6 +11,7 @@ use MyInvoice\Service\Payroll\Submission\PayrollAgendaGroupCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionStateMachine;
+use MyInvoice\Service\Payroll\Submission\Registration\PayrollEmployeeRegistrationDeadlinePolicy;
 use PDO;
 
 final class PayrollSubmissionRepository
@@ -2170,7 +2171,8 @@ final class PayrollSubmissionRepository
     public function artifactFilenameFacts(int $supplierId, int $artifactId): ?array
     {
         $statement = $this->db->pdo()->prepare(
-            'SELECT obligation.agenda_code, obligation.period_start,
+            'SELECT obligation.agenda_code,
+                    COALESCE(registration.due_on, obligation.period_start) AS period_start,
                     obligation.subject_reference, submission.submission_kind,
                     artifact.part_id, artifact.mime_type, supplier.ic
                FROM payroll_submission_artifacts artifact
@@ -2182,11 +2184,17 @@ final class PayrollSubmissionRepository
                  ON obligation.supplier_id = submission.supplier_id
                 AND obligation.environment = submission.environment
                 AND obligation.id = submission.obligation_id
+               LEFT JOIN payroll_submission_deadlines registration
+                 ON registration.supplier_id = obligation.supplier_id
+                AND registration.environment = obligation.environment
+                AND registration.obligation_id = obligation.id
+                AND registration.deadline_kind = "regular"
+                AND registration.ruleset_id = ?
                JOIN supplier
                  ON supplier.id = artifact.supplier_id
               WHERE artifact.supplier_id = ? AND artifact.id = ?',
         );
-        $statement->execute([$supplierId, $artifactId]);
+        $statement->execute([PayrollEmployeeRegistrationDeadlinePolicy::REGISTRATION_RULESET_ID, $supplierId, $artifactId]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         if ($row === false || !is_array($row)) {
             return null;

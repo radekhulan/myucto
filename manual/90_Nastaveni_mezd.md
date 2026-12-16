@@ -675,7 +675,7 @@ programu (**Převzaté mzdy**, **Kontrola převzetí**, **Kontace z převzetí**
 nabízejí jen při převodu a popisují je kapitoly o přechodu (např.
 [Přechod z PAMICA](108_Prechod_z_PAMICA.md)).
 
-`Mzdy → Podání a hlášení → Import podání ČSSZ` načte XML registrací (REGZEC, PREZEC), export zaměstnanců
+`Mzdy → Podání a hlášení → Import podání ČSSZ` načte XML registrací (REGZEC25, REGZEC27, PREZEC26), export zaměstnanců
 z ePortálu ČSSZ, měsíční hlášení JMHZ a podání NEMPRI, HZUPN a OZUSPOJ odeslaná
 předchozím programem. Soubory může vytvořit i jiný program. Vyžaduje oprávnění
 `payroll.person.write`. Soubor XML smí mít nejvýš 20 MB (celá dávka 20 MB), takže

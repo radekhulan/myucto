@@ -11,7 +11,7 @@ use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationSchemaC
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationXmlException;
 
 /**
- * Čtení registrací ČSSZ REGZEC25 a PREZEC26 z XML souboru.
+ * Čtení registrací ČSSZ REGZEC25, REGZEC27 a PREZEC26 z XML souboru.
  *
  * Mapa elementů a atributů je zrcadlem {@see \MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationXmlSerializer}
  * — co aplikace umí odeslat, to umí i přečíst zpátky.
@@ -35,8 +35,8 @@ use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationXmlExce
  */
 final class RegistrationXmlReader
 {
-    public const NAMESPACE_REGZEC = 'http://schemas.cssz.cz/REGZEC/2025';
-    public const NAMESPACE_PREZEC = 'http://schemas.cssz.cz/PREZEC/2026';
+    public const NAMESPACE_REGZEC = PayrollRegistrationSchemaCatalog::NS_REGZEC_2026;
+    public const NAMESPACE_PREZEC = PayrollRegistrationSchemaCatalog::NS_PREZEC_2026;
 
     /** Element věty exportu => [vzor hodnoty po normalizaci, název do chybové hlášky]. */
     private const EXPORT_FORMATS = [
@@ -119,13 +119,14 @@ final class RegistrationXmlReader
         }
         $type = match (true) {
             $root->localName === 'REGZEC' && $root->namespaceURI === self::NAMESPACE_REGZEC => 'REGZEC25',
+            $root->localName === 'REGZEC' && $root->namespaceURI === PayrollRegistrationSchemaCatalog::NS_REGZEC_2027 => 'REGZEC27',
             $root->localName === 'PREZEC' && $root->namespaceURI === self::NAMESPACE_PREZEC => 'PREZEC26',
             $root->localName === 'ExportZamestnancu' && $root->namespaceURI === null => RegistrationRecord::CSSZ_EXPORT,
             default => null,
         };
         if ($type === null) {
             throw new RegistrationImportFileException(
-                'Soubor není registrace zaměstnance ČSSZ (REGZEC25 ani PREZEC26), export zaměstnanců '
+                'Soubor není registrace zaměstnance ČSSZ (REGZEC25, REGZEC27 ani PREZEC26), export zaměstnanců '
                 . 'z ePortálu ČSSZ ani měsíční hlášení JMHZ, podání NEMPRI či HZUPN, ani oznámení záměru slevy '
                 . 'OZUSPOJ. Import přijímá jen tyto soubory; ostatní vynechte.',
             );
@@ -159,7 +160,7 @@ final class RegistrationXmlReader
             . '. Import převezme jen soubor, který by ČSSZ přijala.',
         );
 
-        return $this->rejectedSentences($document, $documentType, $schema['path'])
+        return $this->rejectedSentences($document, $schema['namespace'], $schema['path'])
             ?? throw $failure;
     }
 
@@ -175,9 +176,8 @@ final class RegistrationXmlReader
      *
      * @return array<int,array{position:int,sequence:?string,reason:string}>|null
      */
-    private function rejectedSentences(DOMDocument $document, string $documentType, string $schemaPath): ?array
+    private function rejectedSentences(DOMDocument $document, string $namespace, string $schemaPath): ?array
     {
-        $namespace = $documentType === 'REGZEC25' ? self::NAMESPACE_REGZEC : self::NAMESPACE_PREZEC;
         $count = count($this->employees($document, $namespace));
         if ($count < 2 || $count > self::PARTIAL_VALIDATION_MAX_SENTENCES) {
             return null;
@@ -412,10 +412,7 @@ final class RegistrationXmlReader
             return $this->exportRecords($document);
         }
         $xpath = new DOMXPath($document);
-        $xpath->registerNamespace(
-            'r',
-            $documentType === 'REGZEC25' ? self::NAMESPACE_REGZEC : self::NAMESPACE_PREZEC,
-        );
+        $xpath->registerNamespace('r', (string) $document->documentElement->namespaceURI);
         $records = [];
         $position = 0;
         foreach ($xpath->query('/r:*/r:employees/r:employee') ?: [] as $employee) {
@@ -485,7 +482,7 @@ final class RegistrationXmlReader
             healthInsurerCode: $this->attribute($this->child($xpath, $employee, 'r:insh'), 'cnr'),
             highestEducationCode: $this->attribute($this->child($xpath, $employee, 'r:fact'), 'highedu'),
             taxResidency: $this->taxResidency($xpath, $employee),
-            a1Profile: $documentType === 'REGZEC25' ? $this->a1Profile($xpath, $employee) : [],
+            a1Profile: $documentType === 'PREZEC26' ? [] : $this->a1Profile($xpath, $employee),
             employerVariableSymbol: $this->attribute($comp, 'vs'),
             employerNewVariableSymbol: $this->attribute($comp, 'nvs'),
             formerSurname: $this->attribute($name, 'ona'),
@@ -597,6 +594,8 @@ final class RegistrationXmlReader
                 'permit_identifier' => $this->attribute($node('r:nocitizen'), 'permid'),
                 'permit_from' => $this->date($this->attribute($node('r:nocitizen'), 'permfro')),
                 'permit_to' => $this->date($this->attribute($node('r:nocitizen'), 'permto')),
+                'stay_valid_from' => $this->date($this->attribute($node('r:nocitizen'), 'stayvalidfro')),
+                'stay_valid_to' => $this->date($this->attribute($node('r:nocitizen'), 'stayvalidto')),
             ]),
         ]);
     }

@@ -21,6 +21,7 @@ export type RegistrationEnvironment = 'production' | 'test'
  */
 export type RegistrationDocumentType =
   | 'REGZEC25'
+  | 'REGZEC27'
   | 'PREZEC26'
   | 'CSSZ_EXPORT'
   | 'JMHZ'

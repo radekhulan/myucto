@@ -260,7 +260,7 @@ final class PayrollRegistrationSchemaCatalog
                 'registration_schema_unavailable',
                 "Registrační formulář ČSSZ „{$documentType}“ tahle verze "
                     . 'neumí připravit. Podporované jsou přihlášení a oznámení '
-                    . 'REGZEC25 a částečné přihlášení PREZEC26; ostatní podejte '
+                    . 'REGZEC25, REGZEC27 a částečné přihlášení PREZEC26. Ostatní podejte '
                     . 'přes portál ČSSZ.',
             ),
         };

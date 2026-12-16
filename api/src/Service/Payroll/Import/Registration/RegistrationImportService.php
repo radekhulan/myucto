@@ -35,7 +35,7 @@ use MyInvoice\Service\Payroll\Migration\PayrollMigrationModuleSetup;
 use MyInvoice\Service\Payroll\Submission\Ozuspoj\OzuspojException;
 
 /**
- * Import registrací ČSSZ (REGZEC25, PREZEC26), exportu zaměstnanců z ePortálu
+ * Import registrací ČSSZ (REGZEC25, REGZEC27, PREZEC26), exportu zaměstnanců z ePortálu
  * ČSSZ, měsíčních hlášení JMHZ a podání NEMPRI, HZUPN a OZUSPOJ jiného
  * mzdového programu do mzdové evidence: náhled a použití vybraných vět.
  *
@@ -648,11 +648,11 @@ final class RegistrationImportService
             if ($identity === []) {
                 continue;
             }
-            if (($record->documentType === 'REGZEC25' && $record->actionCode === 1)
+            if (($record->isRegzec() && $record->actionCode === 1)
                 || ($record->documentType === 'PREZEC26' && $record->actionCode === 9)
             ) {
                 $starts[$key] = ['type' => $record->documentType, 'identity' => $identity, 'date' => $record->decisiveDate()];
-            } elseif (($record->documentType === 'REGZEC25' && $record->actionCode === 8)
+            } elseif (($record->isRegzec() && $record->actionCode === 8)
                 || ($record->documentType === 'PREZEC26' && $record->actionCode === 10)
             ) {
                 $endings[$key] = ['type' => $record->documentType, 'identity' => $identity];
@@ -678,7 +678,7 @@ final class RegistrationImportService
                 continue;
             }
             $result['follow'][$endingKey] = $startKey;
-            if ($ending['type'] === 'REGZEC25') {
+            if ($ending['type'] !== 'PREZEC26') {
                 $result['defer'][$startKey] = $endingKey;
             }
             if ($starts[$startKey]['date'] !== null) {

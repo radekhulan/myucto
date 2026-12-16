@@ -144,7 +144,7 @@ final class PayrollRegistrationXmlSerializer
             default => throw new PayrollRegistrationXmlException(
                 'registration_serializer_unavailable',
                 "Registrační formulář ČSSZ „{$payload->interaction->documentType}“ "
-                    . 'tahle verze neumí vyplnit. Podporované jsou REGZEC25 '
+                    . 'tahle verze neumí vyplnit. Podporované jsou REGZEC25, REGZEC27 '
                     . 'a PREZEC26; ostatní podejte přes portál ČSSZ.',
             ),
         };

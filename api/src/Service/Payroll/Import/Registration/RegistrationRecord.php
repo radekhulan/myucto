@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Import\Registration;
 
 use MyInvoice\Service\Payroll\PayrollEmploymentJmhzActivityFamily;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 
 /**
  * Jedna věta registrace ČSSZ (element `employee`) tak, jak ji přečetl
@@ -118,6 +119,11 @@ final readonly class RegistrationRecord
         public ?string $serviceTerminationReasonCode = null,
         public ?string $unemploymentEmploymentType = null,
     ) {}
+
+    public function isRegzec(): bool
+    {
+        return in_array($this->documentType, JmhzSpecVersion::REGISTRATION_AGENDA_CODES, true);
+    }
 
     public function isCsszExport(): bool
     {

@@ -83,6 +83,38 @@ final class RegistrationImportServiceTest extends TestCase
         }
     }
 
+    public function testRegzec27PartialBatchPreservesValidJanuaryEmploymentAndReimport(): void
+    {
+        $xml = strtr(RegistrationXmlFixtures::twoA1Sentences(true, false), [
+            '/REGZEC/2025' => '/REGZEC/2027',
+            'version="1.4"' => 'version="1.5"',
+            '2026-07-01' => '2027-01-04',
+            '2026-07-02' => '2026-12-30',
+        ]);
+        $files = [$this->file('leden.xml', $xml)];
+        $preview = $this->imports->preview($this->supplierId, 'test', $files);
+        self::assertNull($preview['files'][0]['error']);
+        self::assertSame('REGZEC27', $preview['files'][0]['document_type']);
+        self::assertCount(1, $preview['files'][0]['warnings']);
+        self::assertStringContainsString('Věta 1 (sqnr 1)', $preview['files'][0]['warnings'][0]);
+        self::assertCount(1, $preview['records']);
+        $record = $preview['records'][0];
+        self::assertSame('REGZEC27', $record['document_type']);
+        self::assertSame('create_person', $record['operation']);
+        $result = $this->apply($files, [$record['key']])['results'][0];
+        self::assertSame('applied', $result['status'], (string) $result['message']);
+        $employmentId = (int) $result['employment_id'];
+        self::assertSame('2027-01-04', $this->lookup->employment($this->supplierId, $employmentId)['start_date']);
+        self::assertSame('43111', $this->scalar(
+            'SELECT cz_isco_code FROM payroll_employment_terms WHERE supplier_id = ? AND employment_id = ?',
+            [$this->supplierId, $employmentId],
+        ));
+        $again = $this->imports->preview($this->supplierId, 'test', $files)['records'][0];
+        self::assertSame('none', $again['operation']);
+        self::assertSame($employmentId, $again['match']['employment_id']);
+        self::assertSame(1, $this->tableRows('payroll_employees'));
+    }
+
     public function testNewPersonIsCreatedCompletelyAndReimportCreatesNothing(): void
     {
         $birthNumber = RegistrationXmlFixtures::birthNumber('1990-01-15', 'female', 1);
@@ -461,7 +493,7 @@ final class RegistrationImportServiceTest extends TestCase
         ]);
 
         self::assertNull($preview['files'][0]['error']);
-        self::assertStringContainsString('REGZEC25 ani PREZEC26', (string) $preview['files'][1]['error']);
+        self::assertStringContainsString('REGZEC25, REGZEC27 ani PREZEC26', (string) $preview['files'][1]['error']);
         self::assertStringContainsString('DOCTYPE', (string) $preview['files'][2]['error']);
         self::assertStringContainsString('neodpovídá schématu', (string) $preview['files'][3]['error']);
         self::assertCount(1, $preview['records']);

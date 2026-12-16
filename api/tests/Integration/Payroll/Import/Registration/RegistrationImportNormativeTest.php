@@ -214,12 +214,21 @@ final class RegistrationImportNormativeTest extends TestCase
     }
 
     /** IMP-04: přihláška v minulosti + nenastoupení téže osoby v jedné dávce skončí jako nenastoupený vztah. */
-    public function testRegistrationAndNoShowInOneBatchEndsAsNoShow(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testRegistrationAndNoShowInOneBatchEndsAsNoShow(bool $regzec27): void
     {
         $birthNumber = RegistrationXmlFixtures::birthNumber('1990-01-15', 'female', 1);
+        $replace = $regzec27 ? [
+            '/REGZEC/2025' => '/REGZEC/2027',
+            'version="1.4"' => 'version="1.5"',
+            '2026-07-01' => '2027-01-04',
+            '2026-07-02' => '2026-12-30',
+            '2026-07-20' => '2027-01-05',
+        ] : [];
         $files = [
-            $this->file('a1.xml', RegistrationXmlFixtures::regzecA1(['bno' => $birthNumber])),
-            $this->file('a8.xml', RegistrationXmlFixtures::regzecA8($birthNumber)),
+            $this->file('a1.xml', strtr(RegistrationXmlFixtures::regzecA1(['bno' => $birthNumber]), $replace)),
+            $this->file('a8.xml', strtr(RegistrationXmlFixtures::regzecA8($birthNumber), $replace)),
         ];
 
         $preview = $this->imports->preview($this->supplierId, 'test', $files);
@@ -477,7 +486,9 @@ final class RegistrationImportNormativeTest extends TestCase
         }
     }
 
-    public function testDeregistrationOnlyImportsUnambiguousEmploymentReasons(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testDeregistrationOnlyImportsUnambiguousEmploymentReasons(bool $regzec27): void
     {
         $birthNumber = RegistrationXmlFixtures::birthNumber('1990-01-15', 'female', 1);
         $a1 = [$this->file('a1.xml', RegistrationXmlFixtures::regzecA1(['bno' => $birthNumber]))];
@@ -485,6 +496,15 @@ final class RegistrationImportNormativeTest extends TestCase
         $xml = RegistrationXmlFixtures::regzecA2(
             $birthNumber, RegistrationXmlFixtures::oic(7), self::OID_ONE, '2026-08-31', ['rsnterempl' => '12'],
         );
+        if ($regzec27) {
+            $xml = strtr($xml, [
+                '/REGZEC/2025' => '/REGZEC/2027',
+                'version="1.4"' => 'version="1.5"',
+                '2026-08-31' => '2027-01-31',
+                '2026-09-01' => '2027-02-01',
+                '<unemplcomp ' => '<unemplcomp severencebenefit="42000" ',
+            ]);
+        }
         foreach (['rsnterempl="4"', 'rsnterempl="5"', 'rsnterempl="7"', 'rsnterempl="15"', 'rsnterrel="12"', 'typeempl="2" rsnterempl="12"'] as $attribute) {
             $input = [$this->file('a2.xml', str_replace('rsnterempl="12"', $attribute, $xml))];
             $preview = $this->imports->preview($this->supplierId, 'test', $input)['records'][0];

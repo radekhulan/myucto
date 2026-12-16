@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Action\Payroll\PayrollRegistrationAction;
 use MyInvoice\Repository\Payroll\PayrollEmploymentRepository;
+use MyInvoice\Service\Payroll\Import\Registration\RegistrationXmlReader;
 use MyInvoice\Service\Payroll\PayrollPersonCreateService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\PayrollReceiptVerifierInterface;
@@ -16,6 +17,7 @@ use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationIdentit
 use MyInvoice\Service\Payroll\Termination\PayrollEmploymentTerminationService;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Slim\Psr7\Response;
@@ -91,8 +93,24 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
         $this->tearDownPayrollFullFlow();
     }
 
-    public function testRegistrationLifecycleFromHireToDeregistration(): void
-    {
+    #[TestWith(['2026-10-06', '2026-10-12', '2026-11-01', '2026-11-03', '2026-11-11', '2026-11-30', '2026-12-02', '2026-12-08', 'REGZEC25', 'REGZEC25'])]
+    #[TestWith(['2026-12-03', '2026-12-07', '2026-12-15', '2026-12-23', '2026-12-31', '2026-12-31', '2027-01-04', '2027-01-08', 'REGZEC25', 'REGZEC25'])]
+    #[TestWith(['2026-12-03', '2026-12-07', '2026-12-15', '2026-12-24', '2027-01-01', '2026-12-31', '2027-01-04', '2027-01-08', 'REGZEC25', 'REGZEC27'])]
+    #[TestWith(['2026-12-30', '2027-01-04', '2027-01-11', '2027-01-12', '2027-01-20', '2027-01-21', '2027-01-25', '2027-01-29', 'REGZEC27', 'REGZEC27'])]
+    public function testRegistrationLifecycleFromHireToDeregistration(
+        string $preparedOn,
+        string $startOn,
+        string $changeOn,
+        string $detectedOn,
+        string $changeDue,
+        string $endOn,
+        string $reportedOn,
+        string $endDue,
+        string $form,
+        string $changeForm,
+    ): void {
+        $this->calendar->today = $preparedOn;
+        $beforeChange = (new \DateTimeImmutable($changeOn))->modify('-1 day')->format('Y-m-d');
         // 1) Založení osoby na kartě „Nový zaměstnanec".
         $people = $this->container->get(PayrollPersonCreateService::class);
         self::assertInstanceOf(PayrollPersonCreateService::class, $people);
@@ -103,7 +121,7 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
             'birth_date' => '1990-04-15',
             'birth_number' => self::syntheticBirthNumber('1990-04-15', 'female', 3),
             'relation_type' => 'employment',
-            'planned_start_on' => self::START_ON,
+            'planned_start_on' => $startOn,
             'office_id' => $this->officeId,
             'health_insurer_code' => '111',
         ], $this->actors[0], null, null);
@@ -114,49 +132,54 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
         );
         $this->completePersonCard($employeeId, $employmentId);
 
-        // 2) Plná registrace A1 PŘED nástupem (6. 10., nástup 12. 10.).
-        $this->saveA1Profile($employmentId, $this->a1Profile('Dlouhá', '12', 'Praha', '11000'));
+        // 2) Plná registrace A1 PŘED nástupem.
+        $this->saveA1Profile($employmentId, $this->a1Profile('Dlouhá', '12', 'Praha', '11000', $startOn));
         $a1 = $this->prepare($employmentId, ['registration_mode' => 'full']);
         self::assertSame('REGZEC25', $a1['agenda_code'], CanonicalJson::encode($a1));
         self::assertSame('direct_full_registration', $a1['interaction']);
-        self::assertSame(self::START_ON, $a1['deadline']['due_on']);
+        self::assertSame($startOn, $a1['deadline']['due_on']);
         $a1Xml = $this->artifactXml((int) $a1['submission_id']);
+        self::assertStringStartsWith(
+            'REGZEC_' . substr($startOn, 0, 7) . '_',
+            $this->container->get(PayrollSubmissionService::class)->artifactFilename($this->supplierId, (int) $a1['artifact_id']),
+        );
         self::assertStringContainsString('act="1"', $a1Xml);
-        self::assertStringContainsString(' fro="' . self::START_ON . '"', $a1Xml);
+        $this->assertRegistrationImport($a1Xml, $form, 1);
+        self::assertStringContainsString(' fro="' . $startOn . '"', $a1Xml);
         $this->acceptRegistration($a1, true);
 
         // 3) Nástup.
-        $this->calendar->today = self::START_ON;
-        $this->transition($employmentId, 'active', self::START_ON);
+        $this->calendar->today = $startOn;
+        $this->transition($employmentId, 'active', $startOn);
 
-        // 4) Změna trvalé adresy a pojišťovny na kartě osoby od 1. 11.
-        $this->calendar->today = '2026-11-03';
+        // 4) Změna trvalé adresy a pojišťovny na kartě osoby.
+        $this->calendar->today = $detectedOn;
         $this->db->pdo()->prepare(
-            'UPDATE payroll_person_addresses SET effective_to = "2026-10-31"
+            'UPDATE payroll_person_addresses SET effective_to = ?
               WHERE supplier_id = ? AND employee_id = ? AND address_type = "residence"',
-        )->execute([$this->supplierId, $employeeId]);
+        )->execute([$beforeChange, $this->supplierId, $employeeId]);
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_person_addresses
                 (supplier_id, employee_id, address_type, street_line, city,
                  postal_code, country_code, effective_from)
-             VALUES (?, ?, "residence", "Nová 5", "Brno", "60200", "CZ", "2026-11-01")',
-        )->execute([$this->supplierId, $employeeId]);
+             VALUES (?, ?, "residence", "Nová 5", "Brno", "60200", "CZ", ?)',
+        )->execute([$this->supplierId, $employeeId, $changeOn]);
         $this->db->pdo()->prepare(
-            'UPDATE payroll_person_health_coverage_history SET effective_to = "2026-10-31"
+            'UPDATE payroll_person_health_coverage_history SET effective_to = ?
               WHERE supplier_id = ? AND employee_id = ?',
-        )->execute([$this->supplierId, $employeeId]);
+        )->execute([$beforeChange, $this->supplierId, $employeeId]);
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_person_health_coverage_history
                 (supplier_id, employee_id, jurisdiction, insurer_status,
                  insurer_code, insurer_evidence_reference, effective_from)
              VALUES (?, ?, "czech_regime_verified", "verified", "211",
-                     "karta-pojistence-2", "2026-11-01")',
-        )->execute([$this->supplierId, $employeeId]);
+                     "karta-pojistence-2", ?)',
+        )->execute([$this->supplierId, $employeeId, $changeOn]);
 
         // 5) Detekce: A3 s adresou čeká na číslo popisné, pojišťovna jde hned.
         $detected = $this->detect($employmentId);
         $a3 = $this->proposal($detected, 'regzec_change');
-        self::assertSame('2026-11-11', $a3['due_on']);
+        self::assertSame($changeDue, $a3['due_on']);
         $paths = array_column($a3['findings'], 'path');
         self::assertContains('health_insurance_code', $paths, CanonicalJson::encode($a3));
         self::assertContains('permanent_address.street', $paths, CanonicalJson::encode($a3));
@@ -173,7 +196,7 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
         // podání (časové razítko databáze). V provozu dělí přípravu A1 a
         // opravu adresy dny, v testu aspoň jedna sekunda.
         sleep(1);
-        $this->saveA1Profile($employmentId, $this->a1Profile('Nová', '5', 'Brno', '60200'));
+        $this->saveA1Profile($employmentId, $this->a1Profile('Nová', '5', 'Brno', '60200', $startOn));
         $a3 = $this->proposal($this->detect($employmentId), 'regzec_change');
         self::assertTrue($a3['fileable'], CanonicalJson::encode($a3));
         self::assertSame('211', $a3['changes']['health_insurance_code']);
@@ -188,13 +211,14 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
         self::assertSame('change', $a3Submission['interaction']);
         $a3Xml = $this->artifactXml((int) $a3Submission['submission_id']);
         self::assertStringContainsString('act="3"', $a3Xml);
+        $this->assertRegistrationImport($a3Xml, $changeForm, 3);
         self::assertStringContainsString('<insh cnr="211"/>', $a3Xml);
         self::assertMatchesRegularExpression('/<adr [^>]*str="Nová"[^>]*num="5"/', $a3Xml);
         $this->acceptRegistration($a3Submission, false);
 
         // 6) Skončení vztahu výpovědí zaměstnance a odhláška A2.
-        $this->calendar->today = '2026-12-02';
-        $this->transition($employmentId, 'ended', '2026-11-30');
+        $this->calendar->today = $reportedOn;
+        $this->transition($employmentId, 'ended', $endOn);
         $termination = $this->container->get(PayrollEmploymentTerminationService::class);
         self::assertInstanceOf(PayrollEmploymentTerminationService::class, $termination);
         $termination->save($this->supplierId, $employmentId, [
@@ -205,7 +229,7 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
                 ->withParsedBody([
                     'environment' => 'test',
                     'interaction' => 'termination',
-                    'effective_on' => '2026-11-30',
+                    'effective_on' => $endOn,
                     'ended_by_death' => false,
                     'unemployment' => ['mode' => 'not_provided_2'],
                 ]),
@@ -215,11 +239,28 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
         self::assertSame(201, $event->getStatusCode(), 'Zaseknutí: schválení A2. ' . (string) $event->getBody());
         $a2 = $this->prepare($employmentId, ['event_id' => $this->json($event)['id']]);
         self::assertSame('termination', $a2['interaction']);
-        self::assertSame('2026-12-08', $a2['deadline']['due_on']);
+        self::assertSame($endDue, $a2['deadline']['due_on']);
         $a2Xml = $this->artifactXml((int) $a2['submission_id']);
+        self::assertStringStartsWith(
+            'REGZEC_' . substr($endOn, 0, 7) . '_',
+            $this->container->get(PayrollSubmissionService::class)->artifactFilename($this->supplierId, (int) $a2['artifact_id']),
+        );
         self::assertStringContainsString('act="2"', $a2Xml);
-        self::assertStringContainsString(' to="2026-11-30"', $a2Xml);
+        $this->assertRegistrationImport($a2Xml, $form, 2);
+        self::assertStringContainsString(' to="' . $endOn . '"', $a2Xml);
         self::assertStringContainsString('oid="' . self::ID_PPV . '"', $a2Xml);
+    }
+
+    private function assertRegistrationImport(string $xml, string $form, int $action): void
+    {
+        $dom = new \DOMDocument();
+        self::assertTrue($dom->loadXML($xml, LIBXML_NONET));
+        self::assertSame($form === 'REGZEC27' ? '1.5' : '1.4', $dom->documentElement->getAttribute('version'));
+        $read = $this->container->get(RegistrationXmlReader::class)->read($xml);
+        self::assertSame($form, $read['document_type']);
+        self::assertSame([], $read['rejected']);
+        self::assertCount(1, $read['records']);
+        self::assertSame($action, $read['records'][0]->actionCode);
     }
 
     /**
@@ -428,10 +469,10 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
     }
 
     /** @return array<string,mixed> */
-    private function a1Profile(string $street, string $houseNumber, string $city, string $postalCode): array
+    private function a1Profile(string $street, string $houseNumber, string $city, string $postalCode, string $startOn = self::START_ON): array
     {
         return [
-            'effective_on' => self::START_ON,
+            'effective_on' => $startOn,
             'row_version' => 0,
             'permanent_address' => [
                 'street' => $street,
@@ -451,8 +492,8 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
             'employment' => [
                 'activity_code' => '1',
                 'relationship_detail_code' => '1',
-                'actual_start_on' => self::START_ON,
-                'contract_start_on' => self::START_ON,
+                'actual_start_on' => $startOn,
+                'contract_start_on' => $startOn,
                 'small_scale' => false,
                 'employment_status_code' => '1111',
                 'work_mode_code' => '1',
