@@ -413,6 +413,7 @@ final class BankPostingRuleAction
         if (array_key_exists('description', $body)) {
             $fields['description'] = self::nn($body['description']);
         }
+        BankPostingRuleValidator::assertTextLimits($fields);
         foreach (['amount_min', 'amount_max', 'auto_amount_cap'] as $key) {
             if (array_key_exists($key, $body)) {
                 $fields[$key] = self::amount($body[$key]);

@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Accounting\Learning;
 use MyInvoice\Action\Accounting\Bank\BankPostingRuleAction;
 use MyInvoice\Action\Bank\BankStatementAction;
 use MyInvoice\Repository\AccountingCorrectionRepository;
+use MyInvoice\Service\Accounting\Bank\BankMessageNormalizer;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
 use MyInvoice\Service\Accounting\Learning\LearningStatsProvider;
 use MyInvoice\Service\Accounting\Learning\RuleMiner;
@@ -286,6 +287,39 @@ final class E7LearningFlowTest extends BankPostingTestCase
         self::assertSame('suggest', $rule['mode']);
         self::assertSame('rule_mined', $this->corrections->forRule($this->supplierId, (int) $rule['id'])[0]['event_type']);
         self::assertSame(0, $miner->run($this->supplierId, 180, true)['created']);
+    }
+
+    /**
+     * Naučené pravidlo bere název ze jména protistrany (až 190 znaků) a text ze společného
+     * začátku zpráv (až 255). Pravidlo má na obojí 120 znaků: název se zkrátí s „…“, text
+     * na hranici slova bez „…“, protože kratší začátek zprávy pořád pozná tytéž platby.
+     * Reference delší než VS se kritériem nestane. Bez toho padalo založení na chybě 1406.
+     */
+    public function testRuleMinerFitsLongCounterpartyNameAndMessageIntoRule(): void
+    {
+        $statement = $this->statement();
+        $message = str_repeat('Pravidelná měsíční služba správy ', 6);
+        for ($i = 0; $i < 3; $i++) {
+            $tx = $this->transaction($statement, -1000 - $i, [
+                'counterparty_account' => '904031', 'counterparty_bank' => '0100',
+                'counterparty_name' => str_repeat('Syntetický dodavatel ', 8),
+                'description' => $message, 'variable_symbol' => '123456789012345',
+            ]);
+            $this->service->postManual($this->supplierId, $tx, [
+                'debit_account_code' => '518', 'credit_account_code' => '221',
+            ], $this->meta());
+        }
+        $applied = $this->container->get(RuleMiner::class)->run($this->supplierId, 180, true);
+        self::assertSame(1, $applied['created']);
+        $rule = $this->ruleRepo->find($this->supplierId, (int) $applied['proposals'][0]['rule_id']);
+        self::assertSame(120, mb_strlen((string) $rule['name']));
+        self::assertStringEndsWith('…', (string) $rule['name']);
+        $fragment = (string) $rule['message_contains'];
+        self::assertLessThanOrEqual(120, mb_strlen($fragment));
+        self::assertGreaterThan(100, mb_strlen($fragment));
+        self::assertStringNotContainsString('…', $fragment);
+        self::assertStringContainsString($fragment, BankMessageNormalizer::normalize($message));
+        self::assertNull($rule['variable_symbol']);
     }
 
     public function testRuleMinerTreatsRuleLimitedToStatementAccountAsCovering(): void

@@ -11,11 +11,15 @@ use MyInvoice\Service\Accounting\Bank\BankRuleMatcher;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
+use MyInvoice\Support\ColumnText;
 use PDO;
 
 final class RuleMiner
 {
     private const SALDO_BLACKLIST = ['311', '321', '314', '324', '325'];
+
+    /** Šířky sloupců `bank_posting_rules`, které naučené pravidlo plní z textu pohybů. */
+    private const RULE_LIMITS = ['name' => 120, 'message_contains' => 120, 'counterparty_account' => 35, 'variable_symbol' => 10];
 
     public function __construct(
         private readonly Connection $db,
@@ -49,10 +53,17 @@ final class RuleMiner
         $clusters = [];
         $ownAccounts = new \MyInvoice\Service\Accounting\Bank\StatementOwnAccount($this->db);
         $noAccount = 0;
+        $longAccount = 0;
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
             $account = AccountNumberNormalizer::normalize((string) ($row['counterparty_account'] ?? ''));
+            // Účet delší než sloupec pravidla není tuzemský účet ani IBAN; zkrácený by
+            // pravidlo navázal na jiný účet, takže z něj pravidlo nevznikne.
             if ($account === '') {
                 $noAccount++;
+                continue;
+            }
+            if (strlen($account) > self::RULE_LIMITS['counterparty_account']) {
+                $longAccount++;
                 continue;
             }
             $bank = AccountNumberNormalizer::canonicalBankCode((string) ($row['counterparty_bank'] ?? '')) ?? '';
@@ -70,6 +81,7 @@ final class RuleMiner
             'skipped' => 0, 'skip_reasons' => [], 'proposals' => [],
         ];
         if ($noAccount > 0) $report['skip_reasons']['no_account'] = $noAccount;
+        if ($longAccount > 0) $report['skip_reasons']['account_too_long'] = $longAccount;
 
         foreach ($clusters as $rows) {
             $txs = [];
@@ -131,11 +143,13 @@ final class RuleMiner
             )));
             $messages = array_map(static fn (array $row): string => BankMessageNormalizer::normalize((string) ($row['description'] ?? '')), $rows);
             $data = [
-                'name' => trim((string) ($representative['counterparty_name'] ?? '')) ?: 'Naučeno z korekcí',
+                'name' => ColumnText::fit((string) ($representative['counterparty_name'] ?? ''), self::RULE_LIMITS['name']) ?? 'Naučeno z korekcí',
                 'direction' => (string) $representative['direction'],
                 'counterparty_account' => (string) $representative['normalized_account'],
                 'counterparty_bank' => (string) $representative['normalized_bank'] ?: null,
-                'variable_symbol' => count($symbols) === 1 && $symbols[0] !== '' ? $symbols[0] : null,
+                // Symbol delší než VS (10 číslic) není variabilní symbol: kritériem se nestane.
+                'variable_symbol' => count($symbols) === 1 && $symbols[0] !== ''
+                    && strlen($symbols[0]) <= self::RULE_LIMITS['variable_symbol'] ? $symbols[0] : null,
                 'message_contains' => $this->commonPrefix($messages),
                 'amount_min' => floor(min($amounts) * 0.9),
                 'amount_max' => ceil(max($amounts) * 1.1),
@@ -225,8 +239,24 @@ final class RuleMiner
             $prefix = substr($prefix, 0, $i);
             if ($prefix === '') break;
         }
-        $prefix = trim($prefix);
+        $prefix = self::fragmentWithin(trim($prefix), self::RULE_LIMITS['message_contains']);
         return strlen($prefix) >= 4 ? $prefix : null;
+    }
+
+    /**
+     * Společný začátek zpráv zkrácený na šířku sloupce. Kratší začátek je pořád obsažen ve
+     * všech zprávách shluku, takže pravidlo dál pozná tytéž platby (jen o něco šířeji), a
+     * proto se zkracuje: odvozovat jiný vzor není potřeba. Zkracuje se na hranici slova
+     * a bez „…“, protože fragment se hledá jako podřetězec zprávy.
+     */
+    private static function fragmentWithin(string $fragment, int $limit): string
+    {
+        if (mb_strlen($fragment) <= $limit) {
+            return $fragment;
+        }
+        $cut = mb_substr($fragment, 0, $limit);
+        $space = mb_strrpos($cut, ' ');
+        return rtrim($space !== false && $space >= 4 ? mb_substr($cut, 0, $space) : $cut);
     }
 
     /** @param array<string,mixed> $report */

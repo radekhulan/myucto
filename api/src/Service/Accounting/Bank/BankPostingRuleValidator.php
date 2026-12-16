@@ -23,6 +23,21 @@ final class BankPostingRuleValidator
 {
     private const SALDO_BLACKLIST = ['311', '321', '314', '324', '325'];
 
+    /**
+     * Šířky textových sloupců `bank_posting_rules` (znaky) a popisky polí do hlášky.
+     * Text pravidla zadaný ručně nebo převzatý z pohybu se nezkracuje: zkrácený fragment
+     * nebo symbol by chytal jiné platby, proto 422 a fragment zvolí uživatel.
+     */
+    public const TEXT_LIMITS = [
+        'name' => ['Název pravidla', 120],
+        'message_contains' => ['Text zprávy', 120],
+        'description' => ['Popis', 255],
+        'counterparty_account' => ['Účet protistrany', 35],
+        'counterparty_bank' => ['Kód banky protistrany', 10],
+        'counterparty_prefix' => ['Předčíslí účtu protistrany', 6],
+        'variable_symbol' => ['Variabilní symbol', 10],
+    ];
+
     public function __construct(
         private readonly ChartOfAccountsRepository $accounts,
         private readonly OtherItemService $otherItems,
@@ -72,7 +87,7 @@ final class BankPostingRuleValidator
         }
         $this->assertFxAccounts($direction, $debit, $credit, $currency);
 
-        return [
+        $rule = [
             'name'                 => self::nn($body['name'] ?? null) ?? 'Pravidlo',
             'direction'            => $direction,
             // Vlastnictví účtu ověřuje volající (REST API), import ho dohledá podle čísla.
@@ -96,6 +111,30 @@ final class BankPostingRuleValidator
             'skip_document_matching' => $skipMatching,
             'card_payment'         => $card,
         ];
+        self::assertTextLimits($rule);
+        return $rule;
+    }
+
+    /**
+     * Normalizované hodnoty pravidla delší než sloupec jsou chyba zadání (422 `value_too_long`
+     * s polem a limitem), ne chyba databáze. Kontroluje jen předané klíče.
+     *
+     * @param array<string,mixed> $rule
+     */
+    public static function assertTextLimits(array $rule): void
+    {
+        foreach (self::TEXT_LIMITS as $field => [$label, $limit]) {
+            $value = $rule[$field] ?? null;
+            if (!is_string($value) || ($length = mb_strlen($value)) <= $limit) {
+                continue;
+            }
+            throw new PostingException(
+                'value_too_long',
+                sprintf('%s může mít nejvýš %d znaků, zadáno %d. Zkraťte ho na charakteristickou část.', $label, $limit, $length),
+                422,
+                ['field' => $field, 'max_length' => $limit, 'length' => $length],
+            );
+        }
     }
 
     /**

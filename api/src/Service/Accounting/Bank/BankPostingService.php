@@ -3862,6 +3862,11 @@ final class BankPostingService
             if ((string) ($tx['source'] ?? 'statement') !== 'statement') {
                 throw new PostingException('email_notice_provisional', 'Avízo se neúčtuje.');
             }
+            // Pravidlo z formuláře se ověří před zaúčtováním: neplatné nesmí nechat zápis
+            // v deníku ani tehdy, když volající drží vnější transakci.
+            $ruleData = isset($input['create_rule']) && is_array($input['create_rule']) && $input['create_rule'] !== []
+                ? $this->ruleDataFromPayload($input['create_rule'])
+                : null;
             // Ruční zaúčtování cizí měny povolené — automatika ji odmítá (pravidla pracují s CZK),
             // ale člověk s doklady v ruce ji zaúčtovat umí a jinak by pohyb visel navždy.
             $this->assertPostableTx($tx, allowForeign: true);
@@ -3941,8 +3946,8 @@ final class BankPostingService
             ]);
 
             $ruleId = null;
-            if (isset($input['create_rule']) && is_array($input['create_rule']) && $input['create_rule'] !== []) {
-                $ruleId = $this->insertRuleFromPayload($supplierId, $input['create_rule'], $meta['user_id'] ?? null);
+            if ($ruleData !== null) {
+                $ruleId = $this->rules->insert($supplierId, $ruleData, $meta['user_id'] ?? null);
                 $this->activity->log('bank_rule.created', $meta['user_id'] ?? null, 'bank_posting_rule', $ruleId,
                     ['via' => 'post_manual', 'bank_transaction_id' => $txId]);
             }
@@ -4753,9 +4758,12 @@ final class BankPostingService
     }
 
     /**
+     * Data nového pravidla z formuláře ručního zaúčtování (kritéria, kontace, délky textů).
+     *
      * @param array<string,mixed> $payload
+     * @return array<string,mixed>
      */
-    private function insertRuleFromPayload(int $supplierId, array $payload, ?int $userId): int
+    private function ruleDataFromPayload(array $payload): array
     {
         $direction = (string) ($payload['direction'] ?? '');
         if (!in_array($direction, ['incoming', 'outgoing'], true)) {
@@ -4782,7 +4790,8 @@ final class BankPostingService
             throw new PostingException('rule_criteria_missing', 'Pravidlo musí mít alespoň jedno kritérium.');
         }
         $this->assertSaldoBlacklist($direction === 'incoming' ? 1.0 : -1.0, $data['debit_account_code'], $data['credit_account_code']);
-        return $this->rules->insert($supplierId, $data, $userId);
+        BankPostingRuleValidator::assertTextLimits($data);
+        return $data;
     }
 
     private static function nn(mixed $v, ?callable $transform = null): ?string

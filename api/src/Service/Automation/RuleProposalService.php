@@ -10,6 +10,7 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\BankPostingRuleRepository;
 use MyInvoice\Repository\SupplierBankAccountRepository;
 use MyInvoice\Service\Accounting\Bank\BankMessageNormalizer;
+use MyInvoice\Service\Accounting\Bank\BankPostingRuleValidator;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
 use MyInvoice\Service\Accounting\OperationType;
 use MyInvoice\Service\Accounting\SaldoAccounts;
@@ -20,6 +21,12 @@ use PDO;
 
 final class RuleProposalService
 {
+    /**
+     * Nejdelší variabilní symbol (`bank_posting_rules.variable_symbol`). Delší reference
+     * z výpisu se do pravidla nevejde a zkrácená by chytala jiné platby: shluk i návrh
+     * pak stojí na textu zprávy.
+     */
+    private const VS_MAX_LENGTH = 10;
     /** Pravidlo musí ušetřit práci: aspoň tolik pohybů shluku. */
     public const MIN_WORTHWHILE_TX = 3;
     /** Poslední pohyb shluku nesmí být starší (měsíce). */
@@ -177,6 +184,9 @@ final class RuleProposalService
             }
             $counterparty = AccountNumberNormalizer::canonical((string) ($first['counterparty_account'] ?? ''));
             $vs = VariableSymbolNormalizer::digits((string) ($first['variable_symbol'] ?? ''));
+            if (strlen($vs) > self::VS_MAX_LENGTH) {
+                $vs = '';
+            }
             $proposal = [
                 'name' => $flow['own_transfer']
                     ? trim((string) (($flow['from']['label'] ?: $flow['from']['account_number']) . ' → ' . ($flow['to']['label'] ?: $flow['to']['account_number'])))
@@ -312,7 +322,7 @@ final class RuleProposalService
         $bank = AccountNumberNormalizer::canonicalBankCode((string) ($tx['counterparty_bank'] ?? ''));
         if ($account !== null) return $direction . ':account:' . $account . ':' . ($bank ?? '');
         $vs = VariableSymbolNormalizer::digits((string) ($tx['variable_symbol'] ?? ''));
-        if ($vs !== '') return $direction . ':vs:' . $vs;
+        if ($vs !== '' && strlen($vs) <= self::VS_MAX_LENGTH) return $direction . ':vs:' . $vs;
         $message = mb_substr(BankMessageNormalizer::normalize((string) ($tx['description'] ?? '')), 0, 40);
         return mb_strlen($message) >= 4 ? $direction . ':message:' . $message : null;
     }
@@ -489,7 +499,7 @@ final class RuleProposalService
         $check = $this->db->pdo()->prepare('SELECT COUNT(*) FROM chart_of_accounts WHERE supplier_id=? AND account_code IN (?,?) AND is_active=1');
         $check->execute([$supplierId, $debit, $credit]);
         if ((int) $check->fetchColumn() !== 2) throw new \InvalidArgumentException('account_not_found');
-        return [
+        $rule = [
             'name' => mb_substr($name, 0, 120), 'direction' => $direction,
             'counterparty_account' => trim((string) ($payload['counterparty_account'] ?? '')) ?: null,
             'counterparty_bank' => trim((string) ($payload['counterparty_bank'] ?? '')) ?: null,
@@ -504,6 +514,8 @@ final class RuleProposalService
                 ? OperationType::BANK_TRANSFER_OWN : OperationType::BANK_RULE_CUSTOM,
             'applies_currency' => 'CZK',
         ];
+        BankPostingRuleValidator::assertTextLimits($rule);
+        return $rule;
     }
 
     /** @return array<string,mixed>|null */

@@ -19,6 +19,7 @@ use MyInvoice\Repository\ExpenseClassificationRuleRepository;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Accounting\Bank\BankPostingRuleValidator;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\Expense\ExpenseRuleText;
 use MyInvoice\Service\Accounting\PostingException;
@@ -601,7 +602,7 @@ final class AccountingSetupAssistantAction
         }
 
         $proposal['name'] = self::requiredText($body['name'] ?? null, 120);
-        $proposal['message_contains'] = self::optionalText($body['message_contains'] ?? null, 190);
+        $proposal['message_contains'] = self::optionalText($body['message_contains'] ?? null, BankPostingRuleValidator::TEXT_LIMITS['message_contains'][1]);
         $proposal['debit_account_code'] = self::accountCode($body['debit_account_code'] ?? null);
         $proposal['credit_account_code'] = self::accountCode($body['credit_account_code'] ?? null);
         $proposal['mode'] = 'suggest';
