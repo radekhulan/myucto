@@ -200,7 +200,7 @@ final class J6PreviewActivityKindHttpTest extends TestCase
 
     private function http(string $method, string $path, array $body = [], array $query = []): array
     {
-        $request = (new ServerRequestFactory())->createServerRequest($method, '/api/accounting' . $path)
+        $request = (new ServerRequestFactory())->createServerRequest($method, new \Slim\Psr7\Uri('', '', null, '/api/accounting' . $path))
             ->withParsedBody($body)->withQueryParams($query)->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
             ->withAttribute(AuthMiddleware::ATTR_SESSION, ['csrf_token' => 'synthetic-j6-activity-csrf'])

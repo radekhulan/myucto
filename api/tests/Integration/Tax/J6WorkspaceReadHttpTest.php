@@ -147,7 +147,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(404, $status, 'Posouzení patří jinému období.');
 
         // Token odmítne už middleware veřejného API, ne až akce; právo je čtení účetnictví.
-        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/accounting' . $path)
+        $request = (new ServerRequestFactory())->createServerRequest('GET', new \Slim\Psr7\Uri('', '', null, '/api/accounting' . $path))
             ->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer')->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write']);
         $response = (new ApiScopeMiddleware(new ResponseFactory()))->process($request, new class implements RequestHandlerInterface {
             public function handle(ServerRequestInterface $request): ResponseInterface { throw new \LogicException('Middleware pustil token k podkladu.'); }
@@ -1074,7 +1074,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
         }
         [$status] = $this->http('GET', $path, query: ['source_id' => $receipt], permissions: []);
         self::assertSame(403, $status);
-        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/accounting' . $path)
+        $request = (new ServerRequestFactory())->createServerRequest('GET', new \Slim\Psr7\Uri('', '', null, '/api/accounting' . $path))
             ->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer')->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write']);
         $response = (new ApiScopeMiddleware(new ResponseFactory()))->process($request, new class implements RequestHandlerInterface {
             public function handle(ServerRequestInterface $request): ResponseInterface { throw new \LogicException('Middleware pustil token ke kandidátům.'); }
@@ -1654,7 +1654,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
 
     private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null, array $query = [], array $token = []): array
     {
-        $request = (new ServerRequestFactory())->createServerRequest($method, '/api/accounting' . $path)
+        $request = (new ServerRequestFactory())->createServerRequest($method, new \Slim\Psr7\Uri('', '', null, '/api/accounting' . $path))
             ->withParsedBody($body)->withQueryParams($query)->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
             ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, $token === [] ? null : $token)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
