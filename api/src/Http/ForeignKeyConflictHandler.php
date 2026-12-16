@@ -42,9 +42,7 @@ final class ForeignKeyConflictHandler
             return Json::error(
                 $this->responses->createResponse(),
                 'value_too_long',
-                $column !== null
-                    ? sprintf('Text v poli „%s“ je delší, než pole dovoluje. Zkraťte ho a uložte znovu.', $column)
-                    : 'Některý text je delší, než pole dovoluje. Zkraťte ho a uložte znovu.',
+                'Některý text je delší, než pole dovoluje. Zkraťte ho a uložte znovu.',
                 422,
                 $column !== null ? ['field' => $column] : [],
             );

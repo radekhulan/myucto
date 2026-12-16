@@ -33,7 +33,9 @@ final class ForeignKeyConflictHandlerTest extends TestCase
         $body = json_decode((string) $response->getBody(), true);
         self::assertSame('value_too_long', $body['error']['code']);
         self::assertSame('description_contains', $body['error']['field']);
-        self::assertStringContainsString('description_contains', $body['error']['message']);
+        self::assertStringNotContainsString('description_contains', $body['error']['message'], 'Interní název sloupce nepatří do textu pro uživatele.');
+        self::assertSame('Some text is longer than the field allows. Shorten it and save again.',
+            \MyInvoice\I18n\ErrorCatalog::lookup($body['error']['message'], 'en'));
     }
 
     public function testOtherDatabaseErrorsGoToDefaultHandler(): void
