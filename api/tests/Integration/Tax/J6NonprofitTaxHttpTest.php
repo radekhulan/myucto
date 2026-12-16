@@ -76,7 +76,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
     private function http(string $method, string $path, array $body = [], array $query = [], string $auth = 'session',
         ?array $permissions = null, ?int $actor = null, bool $csrf = true): array
     {
-        $request = (new ServerRequestFactory())->createServerRequest($method, '/api/accounting' . $path)
+        $request = (new ServerRequestFactory())->createServerRequest($method, new \Slim\Psr7\Uri('', '', null, '/api/accounting' . $path))
             ->withParsedBody($body)->withQueryParams($query)->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $actor ?? $this->actor, 'role' => 'accountant'])
             ->withAttribute(AuthMiddleware::ATTR_SESSION, ['csrf_token' => 'synthetic-j6-http-csrf'])

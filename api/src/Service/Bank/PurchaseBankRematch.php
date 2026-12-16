@@ -16,6 +16,10 @@ use PDO;
  * nespárovanými odchozími pohyby firmy se shodným symbolem nebo částkou spustí běžné
  * automatické párování ({@see TransactionRematcher}), stejně jako „Přepárovat výpis".
  * O spárování rozhodují pravidla párování, tady se jen vybírají pohyby k přepárování.
+ *
+ * U cizoměnového dokladu se kromě částky z dokladu hledá i její přepočet na tuzemskou
+ * měnu: předplatné placené kartou v EUR nebo USD dorazí na korunový účet v korunách
+ * a s přirážkou karetního schématu, takže částka z dokladu v korunovém výpisu neexistuje.
  */
 final class PurchaseBankRematch
 {
@@ -58,9 +62,12 @@ final class PurchaseBankRematch
     {
         $pdo = $this->db->pdo();
         $doc = $pdo->prepare(
-            "SELECT status, issue_date, payment_variable_symbol, varsymbol, vendor_invoice_number,
-                    COALESCE(amount_to_pay, total_with_vat, 0) + COALESCE(rounding, 0) AS amount_to_pay
-               FROM purchase_invoices WHERE id = ? AND supplier_id = ?"
+            "SELECT pi.status, pi.issue_date, pi.payment_variable_symbol, pi.varsymbol, pi.vendor_invoice_number,
+                    COALESCE(pi.amount_to_pay, pi.total_with_vat, 0) + COALESCE(pi.rounding, 0) AS amount_to_pay,
+                    pi.exchange_rate, cur.code AS currency
+               FROM purchase_invoices pi
+          LEFT JOIN currencies cur ON cur.id = pi.currency_id
+              WHERE pi.id = ? AND pi.supplier_id = ?"
         );
         $doc->execute([$purchaseInvoiceId, $supplierId]);
         $pi = $doc->fetch(PDO::FETCH_ASSOC);
@@ -75,6 +82,8 @@ final class PurchaseBankRematch
         }
         $keys = array_keys($keys);
         $amount = round((float) $pi['amount_to_pay'], 2);
+        $currency = strtoupper(trim((string) ($pi['currency'] ?? '')));
+        $rate = (float) ($pi['exchange_rate'] ?: 0);
         if ($keys === [] && $amount <= 0.0) {
             return ['considered' => 0, 'newly_matched' => 0];
         }
@@ -87,8 +96,24 @@ final class PurchaseBankRematch
             array_push($params, ...$keys);
         }
         if ($amount > 0.0) {
+            // Doklad i pohyb ve stejné měně (typicky CZK, u cizoměnového účtu i EUR/USD výpis).
             $conditions[] = 'ROUND(-bt.amount, 2) = ?';
             $params[] = $amount;
+            // Cizoměnový doklad uhrazený z korunového účtu: v bance je přepočtená částka,
+            // ne ta z dokladu. Bez tohohle okna se kandidát nikdy nenajde a eurová faktura
+            // za 8,10 EUR hledá v korunovém výpisu pohyb na 8,10 Kč.
+            //
+            // Okno je ZÁMĚRNĚ širší (karetní tolerance), i když se tu o kartu ještě neví:
+            // výběr kandidátů nesmí být striktnější než pravidlo, které o shodě rozhoduje
+            // ({@see StatementMatcher} → {@see FxPaymentSettlement}), jinak se to pravidlo
+            // k pohybu nedostane. Nic navíc se tím nespáruje, jen se o tom rozhodne.
+            if ($rate > 0.0 && $currency !== '' && $currency !== FxPaymentSettlement::LOCAL_CURRENCY) {
+                $local = FxPaymentSettlement::expectedLocalAmount($amount, $rate);
+                $tolerance = FxPaymentSettlement::matchTolerance($local, card: true);
+                $conditions[] = 'ROUND(-bt.amount, 2) BETWEEN ? AND ?';
+                $params[] = round($local - $tolerance, 2);
+                $params[] = round($local + $tolerance, 2);
+            }
         }
         $stmt = $pdo->prepare(
             "SELECT bt.id, bt.statement_id

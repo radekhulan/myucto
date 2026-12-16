@@ -4011,7 +4011,7 @@ final class J6FundGiftReceiptTest extends TestCase
     {
         $app = \Slim\Factory\AppFactory::create(new \Slim\Psr7\Factory\ResponseFactory(), $this->container);
         \MyInvoice\Routes::register($app);
-        $request = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET', '/api/accounting' . $path)->withQueryParams($query)
+        $request = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET', new \Slim\Psr7\Uri('', '', null, '/api/accounting' . $path))->withQueryParams($query)
             ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session')
             ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
             ->withAttribute('auth.effective_role', new \MyInvoice\Security\EffectiveRole(126, 'Synthetic J6 context', 'staff', true, ['accounting' => 1]))
