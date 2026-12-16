@@ -38,6 +38,7 @@ final class JointAllocationFundReleaseTest extends TestCase
     private \Psr\Container\ContainerInterface $container;
     private int $supplier;
     private int $period;
+    private int $previousPeriod;
     /** @var array<string,int> */
     private array $accounts = [];
     private int $keyVersion;
@@ -57,7 +58,9 @@ final class JointAllocationFundReleaseTest extends TestCase
         $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplier]);
         (new ChartOfAccountsSeeder($this->db))->seedForSupplier($this->supplier);
         $periods = new AccountingPeriodRepository($this->db);
+        $this->previousPeriod = $periods->create($this->supplier, 2095, '2095-01-01', '2095-12-31');
         $this->period = $periods->create($this->supplier, 2096, '2096-01-01', '2096-12-31');
+        $periods->create($this->supplier, 2097, '2097-01-01', '2097-12-31');
         $stmt = $pdo->prepare('SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ?');
         $stmt->execute([$this->supplier]);
         $this->accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
@@ -68,6 +71,8 @@ final class JointAllocationFundReleaseTest extends TestCase
             $this->accounts[(string) $code] = (int) $pdo->lastInsertId();
         }
         $pdo->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, '1900-01-01', 'cz_504')")->execute([$this->supplier]);
+        (new SystemDimensionCatalog($this->db))->ensureForFramework($this->supplier, '2095-01-01');
+        (new SystemDimensionCatalog($this->db))->ensureForFramework($this->supplier, '2097-01-01');
         $catalog = (new SystemDimensionCatalog($this->db))->ensureForFramework($this->supplier, '2096-01-01');
         $kindType = ['id' => $catalog['activity_kind']['id'], 'supplier_id' => $this->supplier, 'supplier_group_id' => null];
         $sport = (new DimensionRepository($this->db))->createValue($kindType, ['code' => 'SPORT', 'name' => 'Syntetický sport']);
@@ -185,6 +190,85 @@ final class JointAllocationFundReleaseTest extends TestCase
         $this->assertAllocation($line, true);
     }
 
+    /**
+     * @return array<string,array{0:list<array{0:string,1:string,2:string,3:?int}>,1:int,2:int}>
+     *   řádky zápisu, pořadí alokovaného řádku a pořadí řádku protistrany, který se po alokaci změní na fond
+     */
+    public static function earlierReleases(): array
+    {
+        return [
+            'zúčtování bez dvojice' => [[['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, 0],
+            'zúčtování ve dvojici' => [[['221', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1]], 1, 0],
+            'vrácení zúčtování D 648 / C 911' => [[['648', 'debit', '300.00', 1], ['221', 'credit', '300.00', 1]], 0, 1],
+            'složený zápis: alokovaná dvojice fondu' => [[
+                ['221', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
+                ['221', 'debit', '200.00', 2], ['648', 'credit', '200.00', 2]], 1, 0],
+        ];
+    }
+
+    /**
+     * Dřívější alokaci zúčtování fondu jde zrušit jen ke dni v období alokace. Zrušení v dalším roce by v J6 nechalo
+     * cíle a řádky zrušení v obou letech bez vazby na fond natrvalo odmítnuté.
+     * @param list<array{0:string,1:string,2:string,3:?int}> $lines
+     */
+    #[DataProvider('earlierReleases')]
+    public function testEarlierFundReleaseAllocationCancelsOnlyInAllocationPeriod(array $lines, int $allocated, int $toFund): void
+    {
+        $batch = $this->earlierAllocation($lines, $allocated, $toFund, '2096-06-30');
+        $this->refusedCancel($batch, '2097-01-15');
+        $this->refusedCancel($batch, '2097-01-01');
+        self::assertSame('cancelled', $this->cancel($batch, '2096-12-31')['status']);
+    }
+
+    /** Zdroj z minulého roku alokovaný letos: rozhoduje období alokace, ne období zdroje. */
+    public function testEarlierAllocationOfPreviousYearReleaseCancelsInAllocationYear(): void
+    {
+        $batch = $this->earlierAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, 0, '2096-06-30', '2095-11-01');
+        $this->refusedCancel($batch, '2097-01-15');
+        self::assertSame('cancelled', $this->cancel($batch, '2096-07-01')['status']);
+    }
+
+    /** @return array<string,array{0:list<array{0:string,1:string,2:string,3:?int}>,1:int}> */
+    public static function ordinarySources(): array
+    {
+        return [
+            'běžný výnos 648' => [[['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1],
+            'náklad' => [[['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0],
+            'náklad proti kreditu fondu' => [[['518', 'debit', '300.00', null], ['911', 'credit', '300.00', null]], 0],
+            'složený zápis: alokovaná dvojice jiného výnosu' => [[
+                ['911', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
+                ['221', 'debit', '200.00', 2], ['648', 'credit', '200.00', 2]], 3],
+        ];
+    }
+
+    /**
+     * Alokace jiného zdroje než zúčtování fondu jde zrušit i v dalším roce.
+     * @param list<array{0:string,1:string,2:string,3:?int}> $lines
+     */
+    #[DataProvider('ordinarySources')]
+    public function testOrdinaryAllocationCancelsInLaterYear(array $lines, int $allocated): void
+    {
+        $batch = $this->earlierAllocation($lines, $allocated, null, '2096-06-30');
+        self::assertSame('cancelled', $this->cancel($batch, '2097-01-15')['status']);
+    }
+
+    public function testHttpCancelOfEarlierFundReleaseAllocationInLaterYearIsRefused(): void
+    {
+        $batch = $this->earlierAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, 0, '2096-06-30');
+        $action = $this->container->get(\MyInvoice\Action\Accounting\JointAllocationAction::class);
+        $http = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST', '/api/accounting/joint-allocations/batches/' . $batch . '/cancel')
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin'])
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session')
+            ->withParsedBody(['target_date' => '2097-01-15', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'synthetic-http-cancel']);
+        $before = $this->allocationRows();
+        $response = $action->cancel($http, new \Slim\Psr7\Response(), ['id' => (string) $batch]);
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('allocation_fund_release_cancel_period', json_decode((string) $response->getBody(), true)['error']['code'] ?? null, (string) $response->getBody());
+        self::assertSame($before, $this->allocationRows());
+        self::assertSame('applied', $this->batchStatus($batch));
+    }
+
     /** Kritérium platí jen pro výnos 648: náklad proti kreditu fondu zúčtováním není a alokovat jde. */
     public function testExpenseAgainstFundCreditIsNotFundRelease(): void
     {
@@ -242,8 +326,67 @@ final class JointAllocationFundReleaseTest extends TestCase
         }
     }
 
+    /**
+     * Alokace provedená před kontrolou zdroje: alokuje se běžný řádek a protistrana se pak v datech změní na fond.
+     * @param list<array{0:string,1:string,2:string,3:?int}> $lines
+     */
+    private function earlierAllocation(array $lines, int $allocated, ?int $toFund, string $targetDate, ?string $entryDate = null): int
+    {
+        $entry = $this->entry($lines, $entryDate);
+        $ids = $this->entryLines($entry);
+        $line = $ids[$allocated];
+        $batch = $this->service()->apply($this->supplier, ['key_version_id' => $this->keyVersion, 'target_date' => $targetDate, 'source_line_ids' => [$line],
+            'preview_hash' => (new JointAllocationPreviewService($this->db))->preview($this->supplier, $this->keyVersion, $targetDate, [$line])['preview_hash'],
+            'idempotency_key' => 'synthetic-earlier-' . $line, 'reason' => 'Syntetická alokace']);
+        if ($toFund !== null) {
+            $this->db->pdo()->prepare('UPDATE journal_entry_lines SET account_id = ? WHERE supplier_id = ? AND id = ?')
+                ->execute([$this->accounts['911'], $this->supplier, $ids[$toFund]]);
+        }
+        return $batch['id'];
+    }
+
+    private function cancel(int $batch, string $date, ?string $token = null): array
+    {
+        return $this->service()->cancel($this->supplier, ['batch_id' => $batch, 'target_date' => $date,
+            'reason' => 'Syntetická oprava', 'idempotency_key' => $token ?? 'synthetic-cancel-' . $batch . '-' . $date]);
+    }
+
+    /** Zrušení ke dni mimo období alokace odmítne bez zápisu zrušení a dávka zůstane provedená. */
+    private function refusedCancel(int $batch, string $date): void
+    {
+        $before = $this->allocationRows();
+        try {
+            $this->cancel($batch, $date);
+            self::fail('Zrušení alokace zúčtování fondu mimo období alokace musí být odmítnuto.');
+        } catch (JointAllocationException $e) {
+            self::assertSame(['allocation_fund_release_cancel_period', 409], [$e->errorCode, $e->httpStatus], $e->getMessage());
+        }
+        self::assertSame($before, $this->allocationRows());
+        self::assertSame('applied', $this->batchStatus($batch));
+    }
+
+    private function batchStatus(int $batch): string
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT COUNT(*) FROM joint_allocation_cancellations WHERE supplier_id = ? AND batch_id = ?');
+        $stmt->execute([$this->supplier, $batch]);
+        return (int) $stmt->fetchColumn() === 0 ? 'applied' : 'cancelled';
+    }
+
+    private function service(): JointAllocationService
+    {
+        return new JointAllocationService($this->db, new JointAllocationJournalAdapter($this->container->get(JournalEntryRepository::class)));
+    }
+
+    /** @return list<int> */
+    private function entryLines(int $entry): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND entry_id = ? ORDER BY id');
+        $stmt->execute([$this->supplier, $entry]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     /** @param list<array{0:string,1:string,2:string,3:?int}> $lines */
-    private function entry(array $lines): int
+    private function entry(array $lines, ?string $date = null): int
     {
         $prepared = [];
         foreach ($lines as [$account, $side, $amount, $pair]) {
@@ -254,8 +397,9 @@ final class JointAllocationFundReleaseTest extends TestCase
             }
             $prepared[] = $line;
         }
-        $header = ['supplier_id' => $this->supplier, 'period_id' => $this->period, 'entry_date' => '2096-04-01',
-            'source_type' => 'manual', 'posted_at' => '2096-04-01 12:00:00', 'description' => 'Syntetické zúčtování'];
+        $date ??= '2096-04-01';
+        $header = ['supplier_id' => $this->supplier, 'period_id' => $date < '2096-01-01' ? $this->previousPeriod : $this->period, 'entry_date' => $date,
+            'source_type' => 'manual', 'posted_at' => $date . ' 12:00:00', 'description' => 'Syntetické zúčtování'];
         if (array_filter($lines, static fn (array $l): bool => $l[3] !== null) !== []) {
             // Dvojice nese jen zápis firmy účtující jednoduchou formou.
             $this->db->pdo()->prepare("INSERT IGNORE INTO accounting_entry_form_history (supplier_id, valid_from, entry_form) VALUES (?, '1900-01-01', 'single')")
@@ -276,7 +420,7 @@ final class JointAllocationFundReleaseTest extends TestCase
     private function allocationRows(): array
     {
         $out = [];
-        foreach (['joint_allocation_batches', 'joint_allocation_source_claims', 'journal_entries'] as $table) {
+        foreach (['joint_allocation_batches', 'joint_allocation_source_claims', 'joint_allocation_cancellations', 'journal_entries'] as $table) {
             $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM {$table} WHERE supplier_id = ?");
             $stmt->execute([$this->supplier]);
             $out[$table] = (int) $stmt->fetchColumn();

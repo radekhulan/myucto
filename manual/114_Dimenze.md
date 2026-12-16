@@ -1197,7 +1197,8 @@ Zúčtování fondu, tedy výnos na účtu 648 proti řádku fondu 911 ve stejn�
 Takový řádek se mezi zdroji nenabízí a náhled ho odmítne. Přeúčtování by cílovým
 řádkům vzalo vazbu na fond a daňové posouzení by výnos z daru přes fond nemohlo
 spárovat s jeho přijetím. Činnost a předběžné daňové zařazení zúčtování určete
-přímo na jeho zápisu.
+přímo na jeho zápisu. Dřívější alokaci zúčtování fondu lze zrušit jen ke dni
+v účetním období alokace; uzavřené období nejdřív znovu otevřete.
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá

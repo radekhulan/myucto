@@ -53,4 +53,25 @@ final class JointAllocationSourceEligibility
                 ['line_ids' => $refused]);
         }
     }
+
+    /**
+     * Alokaci ručního zúčtování fondu provedenou před kontrolou zdroje jde zrušit jen ke dni v účetním období alokace.
+     * Cíle ani řádky zrušení nemají řádek fondu a J6 je umí vyrovnat jen se zrušením v témže období. Zrušení v jiném
+     * období by v obou obdobích nechalo výnos bez vazby na fond, kterou už nelze doplnit: zrušení nejde vzít zpět
+     * a kompenzace by v roce zrušení vyčerpala přijetí daru podruhé.
+     * @param list<int> $sourceLineIds zdroje ze snímku dávky
+     * @param array{starts_on:string,ends_on:string} $cancelPeriod období dne zrušení
+     */
+    public static function assertFundReleaseCancelPeriod(Connection $db, int $supplierId, array $sourceLineIds, string $allocationDate, array $cancelPeriod): void
+    {
+        if ($allocationDate >= $cancelPeriod['starts_on'] && $allocationDate <= $cancelPeriod['ends_on']) {
+            return;
+        }
+        $refused = self::fundReleaseLineIds($db, $supplierId, $sourceLineIds, true);
+        if ($refused !== []) {
+            throw new JointAllocationException('allocation_fund_release_cancel_period',
+                'Alokaci zúčtování fondu lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete. Činnost a předběžné daňové zařazení pak určete přímo na zápisu zúčtování.', 409,
+                ['line_ids' => $refused, 'allocation_date' => $allocationDate]);
+        }
+    }
 }
