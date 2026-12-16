@@ -1196,10 +1196,7 @@ final class FakturoidImportService
 
     private function sanitizeVendorNumber(string $vn): string
     {
-        $vn = trim($vn);
-        if ($vn === '') $vn = 'FAKT-import';
-        $vn = (string) preg_replace('/[\x00-\x1F\x7F]/', '', $vn);
-        return strlen($vn) > 50 ? substr($vn, 0, 50) : $vn;
+        return ImportedVendorNumber::sanitize($vn, 'FAKT-import');
     }
 
     /**
