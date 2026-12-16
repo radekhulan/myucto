@@ -249,6 +249,33 @@ final class J6FundGiftReceiptTest extends TestCase
             [$this->receiptDecision($receipt, false), $this->receiptDecision($reversal, true)], 'split'));
     }
 
+    /**
+     * Společná alokace rozpoznává zúčtování fondu stejně jako čtečka J6 (NonprofitManualFundRelease): pro každý řádek 648
+     * stejný řádek fondu, nebo žádný.
+     *
+     * @param list<array{0:string,1:string,2:string,3:?int}> $lines @param list<bool> $expected
+     */
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(\MyInvoice\Tests\Integration\Accounting\JointAllocationFundReleaseTest::class, 'releases')]
+    public function testJointAllocationRecognizesManualReleaseLikeTheReader(array $lines, array $expected): void
+    {
+        $entry = $this->entryOf($this->post('2026-04-01', array_map(static fn (array $l): array => [$l[0], $l[1], $l[2]], $lines)));
+        $this->pairs($entry, array_values(array_map(static fn (array $l): array => [$l[0], $l[1], $l[3]],
+            array_filter($lines, static fn (array $l): bool => $l[3] !== null))));
+        $stmt = $this->pdo->prepare("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE l.supplier_id=? AND l.entry_id=? AND a.account_code='648' ORDER BY l.id");
+        $stmt->execute([$this->supplier, $entry]);
+        $releaseLines = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        self::assertCount(count($expected), $releaseLines);
+        $rows = $this->readerRows(2026);
+        $shared = \MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease::releaseLines($this->db, $this->supplier, $releaseLines, false);
+        foreach ($releaseLines as $i => $line) {
+            $reader = $rows['line:' . $line]['fund_release'] ?? null;
+            self::assertSame($expected[$i], $reader !== null, 'čtečka ' . $line);
+            self::assertSame($reader === null ? null : ['mode' => 'manual', 'fund_line_id' => $shared[$line] ?? null],
+                $reader === null ? ($shared[$line] ?? null) : array_intersect_key($reader, ['mode' => 1, 'fund_line_id' => 1]), 'řádek ' . $line);
+        }
+    }
+
     public function testManualReleaseOnFundReleaseAccountTakesOverReceiptDecisionAcrossPageBoundary(): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');

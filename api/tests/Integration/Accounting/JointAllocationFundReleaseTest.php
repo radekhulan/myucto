@@ -127,6 +127,51 @@ final class JointAllocationFundReleaseTest extends TestCase
         $this->assertAllocation($lines[0], true);
     }
 
+    /** Storno dvojice zúčtování: zrcadlo dostane nové číslo dvojice a řádek 648 proti kreditu fondu v ní. */
+    public function testPairReversalOfFundReleaseIsRefused(): void
+    {
+        $entry = $this->entry([['911', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1], ['221', 'debit', '200.00', 2], ['648', 'credit', '200.00', 2]]);
+        $reversal = $this->container->get(PostingService::class)->reversePairs($this->supplier, $entry, [1],
+            ['entry_date' => '2096-05-01', 'description' => 'Syntetické storno dvojice']);
+        $lines = $this->linesOn($reversal, '648');
+        self::assertCount(1, $lines);
+        $this->assertAllocation($lines[0], true);
+        [, $other] = $this->linesOn($entry, '648');
+        $this->assertAllocation($other, false);
+    }
+
+    /** Červené storno zúčtování (záporné částky na stranách originálu) je zúčtováním se záporným znaménkem. */
+    public function testRedReversalOfFundReleaseIsRefused(): void
+    {
+        $entry = $this->entry([['911', 'debit', '300.00', null], ['648', 'credit', '300.00', null]]);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET is_red_storno = 1 WHERE supplier_id = ? AND entry_id = ?')->execute([$this->supplier, $entry]);
+        [$line] = $this->linesOn($entry, '648');
+        $this->assertAllocation($line, true);
+    }
+
+    /** Požadavek s více zdroji odmítne celý a vrátí jen řádky zúčtování. */
+    public function testRequestWithOneFundReleaseAmongSourcesIsRefusedWhole(): void
+    {
+        [$release] = $this->linesOn($this->entry([['911', 'debit', '300.00', null], ['648', 'credit', '300.00', null]]), '648');
+        [$revenue] = $this->linesOn($this->entry([['221', 'debit', '200.00', null], ['648', 'credit', '200.00', null]]), '648');
+        $before = $this->allocationRows();
+        try {
+            (new JointAllocationPreviewService($this->db))->preview($this->supplier, $this->keyVersion, '2096-06-30', [$revenue, $release]);
+            self::fail('Zúčtování fondu nesmí jít alokovat.');
+        } catch (JointAllocationException $e) {
+            self::assertSame(['allocation_source_fund_release', 409, ['line_ids' => [$release]]], [$e->errorCode, $e->httpStatus, $e->details]);
+        }
+        self::assertSame($before, $this->allocationRows());
+    }
+
+    /** Kritérium platí jen pro výnos 648: náklad proti kreditu fondu zúčtováním není a alokovat jde. */
+    public function testExpenseAgainstFundCreditIsNotFundRelease(): void
+    {
+        $lines = $this->linesOn($this->entry([['518', 'debit', '300.00', null], ['911', 'credit', '300.00', null]]), '518');
+        self::assertCount(1, $lines);
+        $this->assertAllocation($lines[0], false);
+    }
+
     public function testHttpPreviewAndApplyRefuseFundRelease(): void
     {
         [$line] = $this->linesOn($this->entry([['911', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1]]), '648');

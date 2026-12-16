@@ -27,8 +27,11 @@ final class NonprofitManualFundRelease
         return (new AccountingRoleProfile(AccountingFrameworkService::CZ_504))->account('result.funds');
     }
 
-    /** Zaznamená řádek fondu do rozsahu zápisu nebo dvojice: první (nejnižší) řádek fondu na každé straně. */
-    public static function markFund(array &$scope, string $side, int $lineId): void
+    /**
+     * Zaznamená řádek fondu do rozsahu zápisu nebo dvojice: první (nejnižší) řádek fondu na každé straně.
+     * Rozsah, který ještě nevznikl (`null`), založí.
+     */
+    public static function markFund(?array &$scope, string $side, int $lineId): void
     {
         $scope['fund'][$side] = min($scope['fund'][$side] ?? PHP_INT_MAX, $lineId);
     }
@@ -46,6 +49,9 @@ final class NonprofitManualFundRelease
 
     /**
      * Které z daných řádků jsou ručním zúčtováním fondu. Čte řádky 648 a řádky fondu jejich zápisů.
+     * Zámek je sdílený: brání změně řádků zápisu do konce transakce volajícího, ale výhradně nezamyká řádek účtu
+     * fondu, na který se souběžně účtuje (kontrola cizího klíče bere sdílený zámek). Řádky fondu se čtou po indexu
+     * zápisu, ne po účtu (ten by v RR zamkl všechny řádky fondu firmy).
      *
      * @param list<int> $lineIds
      * @return array<int,int> id řádku 648 => id řádku fondu
@@ -55,7 +61,7 @@ final class NonprofitManualFundRelease
         $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
         if ($lineIds === []) return [];
         sort($lineIds, SORT_NUMERIC);
-        $suffix = $lock ? ' FOR UPDATE' : '';
+        $suffix = $lock ? ' LOCK IN SHARE MODE' : '';
         $releases = [];
         foreach (array_chunk($lineIds, 500) as $chunk) {
             $marks = implode(',', array_fill(0, count($chunk), '?'));
@@ -71,17 +77,16 @@ final class NonprofitManualFundRelease
         $entries = [];
         foreach (array_chunk($entryIds, 500) as $chunk) {
             $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $db->pdo()->prepare("SELECT l.entry_id, l.pair_no, l.side, MIN(l.id) AS line_id FROM journal_entry_lines l
+            $stmt = $db->pdo()->prepare("SELECT l.entry_id, l.pair_no, l.side, MIN(l.id) AS line_id
+                FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry)
                 JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
                 WHERE l.supplier_id=? AND l.entry_id IN ({$marks}) AND a.account_code LIKE ?
                 GROUP BY l.entry_id, l.pair_no, l.side ORDER BY l.entry_id" . $suffix);
             $stmt->execute([$supplierId, ...$chunk, self::fundAccount() . '%']);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $fund) {
                 $entryId = (int) $fund['entry_id'];
-                $entries[$entryId] ??= [];
                 self::markFund($entries[$entryId], $fund['side'], (int) $fund['line_id']);
                 if ($fund['pair_no'] !== null) {
-                    $entries[$entryId]['pairs'][(int) $fund['pair_no']] ??= [];
                     self::markFund($entries[$entryId]['pairs'][(int) $fund['pair_no']], $fund['side'], (int) $fund['line_id']);
                 }
             }
