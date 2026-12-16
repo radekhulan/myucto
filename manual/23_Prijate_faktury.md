@@ -236,6 +236,10 @@ chybějící účet v osnově). Tabulka hlášek je v [§ 16.1.3](16_Faktura_PDF
 
 ### 23.7.1 Hromadné akce
 
+Lišta výběru u spodního okraje obrazovky ukazuje za počtem zaškrtnutých faktur jejich součet
+**bez DPH** a **s DPH**, za každou měnu zvlášť. Dobropisy se záporným znaménkem se odečítají,
+stornované doklady se nesčítají. Na telefonu je součet v nabídce tlačítka **Akce**.
+
 Mnoho přijatých faktur najednou změníte z nabídky **…** v záhlaví seznamu, položka
 **Hromadné akce** (se zaškrtnutými fakturami i v liště výběru dole). Akce pracuje s vybranými
 fakturami, nebo se všemi podle filtru seznamu, nejvýš s 500 doklady. Umí nastavit dimenze
@@ -436,6 +440,10 @@ v rozpadu, a doklad rozdělený mezi víc hodnot se ukáže u každé z nich cel
 ([§ 42.6](42_Kniha_DPH.md#426-krok-za-krokem-kniha-dph-a-soupis-kh-podle-dimenze)). Filtry jdou do adresy stránky,
 do uložených filtrů, do knihy přijatých faktur a do hromadných akcí stejně jako u vydaných faktur. Na rozdíl od vydaných faktur seznam přijatých **nemá žádný CSV export**
 v seznamu. Doklady předáte přes [Export přijatých](24_Export_prijatych.md) (ZIP, ISDOC, Pohoda, CSV tabulka).
+
+Zapnuté filtry i hledaný text se pod lištou zobrazují jako štítky. Štítek **Hledat: …** zruší jeho křížek
+i **Zrušit vše**, pole **Hledat** má navíc vlastní křížek a vymaže se i klávesou **Esc**, stejně jako
+u vydaných faktur ([§ 14.11.9](14_Faktury.md#14119-vyhledavani)).
 
 #### Nákladová šablona a pravidlo účtování z detailu
 

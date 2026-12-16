@@ -96,7 +96,7 @@ Většina plateb se spáruje sama (podle variabilního symbolu, částky a čís
 
 Okno nabízí vedle vydaných a přijatých faktur i **ostatní pohledávky a závazky** (štítek **Ostatní pohledávka** nebo **Ostatní závazek**): příchozí platbu pohledávkám, odchozí závazkům. Nezaúčtovaný pohyb se při potvrzení zaúčtuje proti účtu položky (například 221 / 315 nebo 325 / 221), podrobnosti v [§ 29.13.8](#29138-rucni-parovani-pravidla-a-nesparovane-platby).
 
-Párování můžete zahájit i z detailu vydané či přijaté faktury akcí **Spárovat s bankou**: vyberte volný pohyb správného směru a potvrďte přiřazení. U ostatních pohledávek a závazků můžete platbu přiřadit i z jejich detailu akcí **Připojit úhradu**.
+Párování můžete zahájit i z detailu vydané či přijaté faktury akcí **Spárovat s bankou** (u neuhrazeného dokladu stojí v liště akcí hned za hlavní akcí úhrady): vyberte volný pohyb správného směru a potvrďte přiřazení. Záhlaví okna ukazuje částku k úhradě, zbývající částku, variabilní symbol, měnu a datum vystavení dokladu. Lišta s tlačítkem **Spárovat úhradu** zůstává vždy viditelná dole, vybraný pohyb potvrdíte také klávesou **Enter** nebo dvojklikem na jeho řádek. U ostatních pohledávek a závazků můžete platbu přiřadit i z jejich detailu akcí **Připojit úhradu**.
 
 **Více plateb na jednu fakturu** můžete spárovat v daňové evidenci i v podvojném účetnictví.
 
@@ -443,7 +443,7 @@ již spárované částečné vratky. Automatické párování hledá zbývajíc
 ruční párování přidělí nejvýše tento zbytek. Přijatý dobropis se páruje s příchozí
 platbou. Částečná vratka sama doklad neoznačí jako plně vypořádaný.
 
-Párování z detailu faktury (**Spárovat s bankou**): seznam lze hledat podle protistrany, VS, popisu nebo přesné částky. Pohyb přidělený jinému dokladu, mzdám, daním nebo vlastnímu převodu se nenabídne; dostupnost se znovu kontroluje při potvrzení. U ostatních pohledávek a závazků použijte **Připojit úhradu**.
+Párování z detailu faktury (**Spárovat s bankou**): pohyby jsou seřazené podle shody s měnou a zbývající částkou dokladu a podle blízkosti data splatnosti, nejpravděpodobnější je nahoře. Seznam lze hledat podle protistrany, VS, popisu nebo přesné částky; **Enter** v poli hledání spustí hledání, jinde potvrdí vybraný pohyb. Dvojklik na řádek pohyb rovnou spáruje. V režimu **Vybrat více pohybů** Enter ani dvojklik nic nepotvrdí, výběr se kontroluje tlačítkem **Zkontrolovat výběr**. Pohyb přidělený jinému dokladu, mzdám, daním nebo vlastnímu převodu se nenabídne; dostupnost se znovu kontroluje při potvrzení. U ostatních pohledávek a závazků použijte **Připojit úhradu**.
 
 Ostatní pohledávky a závazky v okně **Spárovat**:
 
