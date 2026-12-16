@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Export\IsdocExporter;
 use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\Xml\SafeXmlLoader;
@@ -54,6 +55,9 @@ final class IsdocParser
      */
     private const RECAP_ABS_TOLERANCE = 0.05;
     private const RECAP_REL_TOLERANCE = 0.005;
+
+    /** Šířky platebních sloupců `purchase_invoices.payment_*` (db/schema.snapshot.json). */
+    private const PAYMENT_LENGTHS = ['account_number' => 34, 'bank_code' => 10, 'iban' => 34, 'bic' => 11];
 
     /**
      * @return array{supplier_ic:?string, invoices:list<array<string,mixed>>}
@@ -474,13 +478,20 @@ final class IsdocParser
         $bic     = strtoupper((string) preg_replace('/\s+/', '', $this->text($xpath, $base . 'i:BIC', $root)));
         $vs      = $this->text($xpath, $base . 'i:VariableSymbol', $root);
 
+        // Platební údaje jsou identifikátory, zkrátit je nejde: delší než sloupec není platný
+        // účet, IBAN ani BIC a zahodí se. Variabilní symbol posoudí sdílené pravidlo importů.
         return [
-            'account_number'  => $account !== '' ? $account : null,
-            'bank_code'       => $bank !== '' ? $bank : null,
-            'iban'            => $iban !== '' ? $iban : null,
-            'bic'             => $bic !== '' ? $bic : null,
-            'variable_symbol' => $vs !== '' ? $vs : null,
+            'account_number'  => self::paymentIdentifier($account, 'account_number'),
+            'bank_code'       => self::paymentIdentifier($bank, 'bank_code'),
+            'iban'            => self::paymentIdentifier($iban, 'iban'),
+            'bic'             => self::paymentIdentifier($bic, 'bic'),
+            'variable_symbol' => VariableSymbolNormalizer::importedPurchaseSymbol($vs),
         ];
+    }
+
+    private static function paymentIdentifier(string $value, string $field): ?string
+    {
+        return $value !== '' && mb_strlen($value) <= self::PAYMENT_LENGTHS[$field] ? $value : null;
     }
 
     /**
@@ -523,7 +534,7 @@ final class IsdocParser
     {
         $qtyEl = $xpath->query('i:InvoicedQuantity', $line)->item(0);
         $quantity = $qtyEl instanceof \DOMElement ? (float) $qtyEl->textContent : 1.0;
-        $unit = $qtyEl instanceof \DOMElement ? ($qtyEl->getAttribute('unitCode') ?: 'ks') : 'ks';
+        $unit = ImportedItemUnit::fit($qtyEl instanceof \DOMElement ? $qtyEl->getAttribute('unitCode') : null);
         $durationMinutes = $this->validExplicitDurationMinutes($explicitDurationMinutes, $quantity, $unit)
             ?? TimeBilling::inferDurationMinutes($quantity, $unit);
 

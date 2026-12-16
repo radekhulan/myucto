@@ -578,7 +578,7 @@ final class FakturoidImportService
                     $line['quantity'] ?? 1,
                     $line['unit_name'] ?? 'ks',
                 ),
-                'unit'                   => (string) ($line['unit_name'] ?? 'ks'),
+                'unit'                   => ImportedItemUnit::fit($line['unit_name'] ?? 'ks', ''),
                 'unit_price_without_vat' => $grossPrices
                     ? (float) FakturoidSourceDocument::lineUnitPriceWithVat($line)
                     : FakturoidSourceDocument::lineUnitPrice($line),
@@ -1005,7 +1005,7 @@ final class FakturoidImportService
                     $line['quantity'] ?? 1,
                     $line['unit_name'] ?? 'ks',
                 ),
-                'unit'                   => (string) ($line['unit_name'] ?? 'ks'),
+                'unit'                   => ImportedItemUnit::fit($line['unit_name'] ?? 'ks', ''),
                 'unit_price_without_vat' => FakturoidSourceDocument::lineUnitPrice($line),
                 'vat_rate_id'            => $match->id,
                 'order_index'            => $idx,
