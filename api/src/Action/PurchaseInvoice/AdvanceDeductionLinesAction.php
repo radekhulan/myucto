@@ -7,16 +7,24 @@ namespace MyInvoice\Action\PurchaseInvoice;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * GET /api/purchase-invoices/advance-deduction-lines?advance_id=
+ * GET /api/purchase-invoices/advance-deduction-lines?advance_id=&final_id=&amount=
  *
- * Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě (DDKP): za každý
- * DDKP a sazbu jeden záporný řádek se základem a daní DDKP. Editor konečné faktury je
- * vloží jako odpočtové řádky zálohy ({@see PurchaseAdvanceDeduction}). Funguje i pro
- * doklad, který ještě není uložený, proto se ptá na zálohu, ne na konečnou fakturu.
+ * Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě (DDKP): záporné
+ * řádky se základem a daní po sazbách. Editor konečné faktury je vloží jako odpočtové
+ * řádky zálohy ({@see PurchaseAdvanceDeduction}). Funguje i pro doklad, který ještě není
+ * uložený, proto se ptá na zálohu; `final_id` = uložená konečná faktura, jejíž vlastní
+ * odpočty se do čerpání ostatních nepočítají.
+ *
+ * Zálohu s DDKP může odečítat víc konečných faktur postupně: odpověď nese `total` (DDKP
+ * s DPH), `drawn` (odečítají ostatní faktury) a `remaining`. Bez `amount` jsou řádky
+ * za celý zbytek, s `amount` (s DPH) za tuto část ({@see PurchaseAdvanceDeduction::drawdown()}).
+ * Částka nad zbytek je validační chyba 422.
+ *
  * Záloha bez živého DDKP vrací prázdný seznam, kromě zálohy z počátečních stavů: ta dostane
  * jeden navržený řádek s DPH dopočtenou z částky zálohy (`opening_balance`,
  * {@see PurchaseAdvanceDeduction::openingAdvanceLine()}).
@@ -27,16 +35,36 @@ final class AdvanceDeductionLinesAction
 
     public function __invoke(Request $request, Response $response): Response
     {
-        $advanceId = (int) ($request->getQueryParams()['advance_id'] ?? 0);
+        $query = $request->getQueryParams();
+        $advanceId = (int) ($query['advance_id'] ?? 0);
         if ($advanceId <= 0) {
             return Json::error($response, 'invalid_advance', 'Chybí advance_id.', 400);
         }
+        $finalId = max(0, (int) ($query['final_id'] ?? 0));
+        $amount = null;
+        if (isset($query['amount']) && $query['amount'] !== '') {
+            $amount = filter_var($query['amount'], FILTER_VALIDATE_FLOAT);
+            if ($amount === false || !is_finite($amount)) {
+                return Json::error($response, 'invalid_amount', 'Odečítaná částka zálohy musí být číslo.', 400);
+            }
+            $amount = round($amount, 2);
+        }
         $supplierId = SupplierGuard::currentId($request);
 
-        $lines = $this->deduction->linesFromTaxDocuments($supplierId, $advanceId);
+        try {
+            $draw = $this->deduction->drawdown($supplierId, $advanceId, $finalId, $amount);
+        } catch (PurchaseAdvanceLinkException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
+        }
+        $lines = $draw['lines'];
         return Json::ok($response, [
             'advance_id'      => $advanceId,
             'opening_balance' => $lines !== [] && ($lines[0]['opening_balance'] ?? false) === true,
+            'tax_document'    => $draw['tax_document'],
+            'total'           => $draw['total'],
+            'drawn'           => $draw['drawn'],
+            'remaining'       => $draw['remaining'],
+            'amount'          => $draw['amount'],
             'lines'           => $lines,
         ]);
     }

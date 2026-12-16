@@ -168,17 +168,21 @@ final class PurchaseAdvanceDeductionTest extends BankPostingTestCase
         self::assertTrue(CreatePurchaseInvoiceAction::finalRisksDoubleVatDeduction($this->db, $this->piRow($final), $this->supplierId));
     }
 
+    /**
+     * Odpočet nad DDKP se nezaúčtuje. Menší odpočet je postupné čerpání zálohy víc fakturami
+     * ({@see PurchaseDdkpPartialDrawdownTest}).
+     */
     public function testMismatchedDeductionThrowsWithNumbers(): void
     {
         [$advance] = $this->paidAdvanceWithDdkp('ZPF-MIS');
-        $final = $this->finalInvoice('PF-MIS', $advance, true, null, -700.00, -147.00);
+        $final = $this->finalInvoice('PF-MIS', $advance, true, null, -800.00, -168.00);
 
         try {
             $this->posting->buildFromPurchaseInvoice($this->supplierId, $final);
-            self::fail('Odpočet nesedící s DDKP má vyhodit advance_settlement_ambiguous.');
+            self::fail('Odpočet nad DDKP má vyhodit advance_settlement_ambiguous.');
         } catch (PostingException $e) {
             self::assertSame('advance_settlement_ambiguous', $e->errorCode);
-            self::assertStringContainsString('700.00', $e->getMessage());
+            self::assertStringContainsString('800.00', $e->getMessage());
             self::assertStringContainsString('735.54', $e->getMessage());
         }
     }

@@ -12,9 +12,13 @@ export const API_PURCHASE_TOOLS = [
     required: ['vendor_id', 'currency_id'],
   }),
   endpoint('list_purchase_advance_deduction_lines', 'Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě',
-    'Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě. Za každý živý DDKP zálohy a sazbu DPH jeden řádek se základem a daní DDKP se znaménkem minus (v měně dokladu).',
+    'Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě. Za každý živý DDKP zálohy a sazbu DPH jeden řádek se základem a daní DDKP se znaménkem minus (v měně dokladu). Zálohu s DDKP může odečítat víc konečných faktur postupně: odpověď nese zbytek (`remaining`) a s `amount` řádky jen za tuto část.',
     '/purchase-invoices/advance-deduction-lines', {
-    query: { advance_id: { type: 'integer', description: 'ID zálohy.', minimum: 1 } },
+    query: {
+      advance_id: { type: 'integer', description: 'ID zálohy.', minimum: 1 },
+      final_id: { type: 'integer', description: 'ID uložené konečné faktury, jejíž vlastní odpočty se do čerpání ostatních nepočítají.', minimum: 1 },
+      amount: { type: 'number', description: 'Odečítaná část zálohy s DPH (nejvýš zbytek). Bez ní celý zbytek.' },
+    },
     required: ['advance_id'],
   }),
   endpoint('dismiss_purchase_invoice_advance_suggestion', 'Zamítne automatický návrh na spárování zálohy',

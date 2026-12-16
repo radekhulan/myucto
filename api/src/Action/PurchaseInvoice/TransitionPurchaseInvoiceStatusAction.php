@@ -23,6 +23,8 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalException;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceReceiver;
 use MyInvoice\Support\Sql\PayablePredicate;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -193,6 +195,16 @@ final class TransitionPurchaseInvoiceStatusAction
                 'Zápočet leží v uzavřeném nebo zamčeném účetním období, jeho zrušení by změnilo saldokonto uzavřeného období.',
                 409,
             );
+        }
+
+        // Vrácení ze storna znovu oživí odpočty záloh s DDKP na faktuře. Uvolněnou část zálohy
+        // mezitím mohla odečíst jiná konečná faktura, odpočty dohromady nesmí převýšit DDKP.
+        if ($currentStatus === 'cancelled' && $target !== 'cancelled') {
+            try {
+                (new PurchaseAdvanceDeduction($this->db))->assertDrawsWithinTaxDocuments($supplierId, $id);
+            } catch (PurchaseAdvanceLinkException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
+            }
         }
 
         $workflowReceived = false;
