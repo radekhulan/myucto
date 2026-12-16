@@ -17,6 +17,9 @@ use PDO;
 
 final class NonprofitTaxSourceRepository
 {
+    /** Role řádků projekce společné alokace, které tvoří pool zdroje (viz neutralJointLineIds). */
+    public const array JOINT_POOL_ROLES = ['source', 'compensation', 'cancellation_compensation'];
+
     public function __construct(
         private readonly Connection $db,
         private readonly AccountingFrameworkService $frameworks,
@@ -73,7 +76,7 @@ final class NonprofitTaxSourceRepository
             WHERE b.supplier_id = ? AND b.journal_entry_id IS NOT NULL
                 AND (b.target_date BETWEEN ? AND ? OR c.target_date BETWEEN ? AND ?) ORDER BY b.id' . $lock);
         $stmt->execute([$supplierId, $period['starts_on'], $period['ends_on'], $period['starts_on'], $period['ends_on']]);
-        $joint = $pool = $projections = $attributions = [];
+        $joint = $projections = $attributions = [];
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $batchId) {
             try {
                 $projection = $this->joint->ledgerProjection($supplierId, (int) $batchId, $currentRead);
@@ -85,21 +88,14 @@ final class NonprofitTaxSourceRepository
                 if (!isset($byId[$id])) continue;
                 $actual = $byId[$id];
                 self::assertJointLedgerLine($actual, $line);
-                if (in_array($line['role'], ['source', 'compensation', 'cancellation_compensation'], true)) {
-                    $pool[(string) $line['source_line_id']][$id] = $actual;
-                } else {
+                if (!in_array($line['role'], self::JOINT_POOL_ROLES, true)) {
                     if (isset($joint[$id])) throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Řádek má více společných alokací.', 409);
                     $joint[$id] = $line;
                 }
                 if ($line['role'] !== 'source') $attributions[$id] = $projection[$line['source_line_id']];
             }
         }
-        $neutral = [];
-        foreach ($pool as $lines) {
-            $sum = 0;
-            foreach ($lines as $line) $sum += self::cents($line['signed_amount']) * ($line['side'] === 'debit' ? 1 : -1);
-            if ($sum === 0) foreach ($lines as $line) $neutral[(int) $line['id']] = true;
-        }
+        $neutral = self::neutralJointLineIds($projections, $byId);
         $sources = $findings = $references = [];
         $accountingResult = 0;
         foreach ($ledger as $line) {
@@ -238,6 +234,33 @@ final class NonprofitTaxSourceRepository
         }
         $references[$lineId] = ['line' => $line, 'projection' => $projection, 'resolved' => $resolved];
         return $resolved;
+    }
+
+    /**
+     * Neutrální řádky společné alokace (SSOT pro starší i stránkovanou čtečku podkladů J6). Pool tvoří zdrojový
+     * řádek a kompenzace všech dávek se stejným `source_line_id` (aplikace, její zrušení, nové provedení), ale jen
+     * řádky v `$periodLines` (deník období, účty 5 a 6 bez 59). Pool s nulovým součtem je jen přeúčtování: částku,
+     * původ i daňová fakta nesou cílové řádky, takže do podkladu nevstupuje. Kdyby se jeho řádky rozhodovaly,
+     * nesymetrické rozhodnutí by náklad odečetlo dvakrát.
+     *
+     * @param iterable<array<int,array<string,mixed>>> $projections projekce dávek (JointAllocationReadRepository)
+     * @param array<int,array<string,mixed>> $periodLines řádky deníku období podle id (`side`, `signed_amount`)
+     * @return array<int,true>
+     */
+    public static function neutralJointLineIds(iterable $projections, array $periodLines): array
+    {
+        $pools = [];
+        foreach ($projections as $projection) foreach ($projection as $id => $line) {
+            if (!isset($periodLines[$id]) || !in_array($line['role'], self::JOINT_POOL_ROLES, true)) continue;
+            $pools[(int) $line['source_line_id']][(int) $id] = $periodLines[$id];
+        }
+        $neutral = [];
+        foreach ($pools as $lines) {
+            $sum = 0;
+            foreach ($lines as $line) $sum += self::cents($line['signed_amount']) * ($line['side'] === 'debit' ? 1 : -1);
+            if ($sum === 0) foreach (array_keys($lines) as $id) $neutral[$id] = true;
+        }
+        return $neutral;
     }
 
     public static function assertJointLedgerLine(array $actual, array $projected): void

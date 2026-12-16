@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Snapshot;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\JointAllocationReadRepository;
+use MyInvoice\Repository\NonprofitTaxSourceRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
@@ -208,54 +209,60 @@ final class NonprofitTaxSnapshotBatchReader
         $originLines = $this->ledgerLinesByIds($supplierId, array_values(array_unique($ultimateIds)), $currentRead);
         $allTaxRows = $rows + $originLines;
         $purchaseDeductibility = $this->purchaseDeductibility($supplierId, $allTaxRows, $currentRead);
-        $neutral = $this->neutralLines($supplierId, $period, $projections, $currentRead);
+        $neutral = $this->neutralLines($supplierId, $period, $rows, $projections, $currentRead);
         $releases = !$fundGifts ? [] : $this->fundReleases($supplierId, array_filter($rows,
             static fn (array $row): bool => str_starts_with($row['account_code'], '6')), $fundEntries, $reversals, $pairReversals, $period['starts_on'], $currentRead);
         $out = [];
         $findings = $fundFindings;
         foreach ($rows as $id => $row) {
+            $projection = $carrier[$id] ?? null;
+            if ($projection !== null) NonprofitTaxSourceRepository::assertJointLedgerLine($row, $projection);
+            // Neutrální pool alokace do podkladu nevstupuje (NonprofitTaxSourceRepository::neutralJointLineIds).
+            if (isset($neutral[$id])) continue;
             $kind = str_starts_with($row['account_code'], '6') ? 'revenue' : 'expense';
             $amount = self::cents($row['signed_amount']) * (($row['side'] === 'credit') === ($kind === 'revenue') ? 1 : -1);
-            $projection = $carrier[$id] ?? null;
-            $axes = $projection['axes'] ?? ($dimensions[$id]['axes'] ?? []);
-            $provenance = $projection ?? ($dimensions[$id] ?? []);
+            // Členění z alokace nese jen cíl (a jeho zrušení). Zdroj a kompenzace mimo neutrální pool se čtou jako běžné
+            // řádky s vlastními dimenzemi, které kompenzace přebírá ze zdroje (stejně jako starší čtečka). Bez projekce
+            // v `allocation` a `provenance`, protože stránka zdroje dávku zná jen někdy a obě pole vstupují do otisku.
+            $target = $projection !== null && !in_array($projection['role'], NonprofitTaxSourceRepository::JOINT_POOL_ROLES, true);
+            $axes = $target ? ($projection['axes'] ?? []) : ($dimensions[$id]['axes'] ?? []);
+            $provenance = $target ? $projection : ($dimensions[$id] ?? []);
             $ultimateId = $ultimateIds[$id];
             $ultimate = $originLines[$ultimateId] ?? $row;
             $mandatory = $this->mandatoryNonDeductible($row, $purchaseDeductibility)
                 || $this->mandatoryNonDeductible($ultimate, $purchaseDeductibility);
-            if (!isset($neutral[$id])) {
-                foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) {
-                    if (!isset($axes[$axis])) $findings[] = ['line_id' => $id, 'code' => 'missing_' . $axis];
-                }
-                if (isset($axes['activity']) && !in_array($axes['activity']['semantic_key'], ['main', 'economic'], true)) $findings[] = ['line_id' => $id, 'code' => 'invalid_activity'];
-                if (isset($axes['tax_regime']) && !in_array($axes['tax_regime']['semantic_key'], ['subject', 'out_of_scope', 'exempt'], true)) $findings[] = ['line_id' => $id, 'code' => 'invalid_tax_regime'];
-                if ($projection === null) {
-                    foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) {
-                        if (($axes[$axis]['assignment_origin'] ?? 'unknown') === 'unknown') $findings[] = ['line_id' => $id, 'code' => 'unknown_' . $axis . '_origin'];
-                    }
-                    if (!empty($dimensions[$id]['splits'])) $findings[] = ['line_id' => $id, 'code' => 'joint_allocation_required'];
-                } else {
-                    $projectionChanged = !empty($dimensions[$id]['splits']);
-                    foreach ($axes as $axis => $value) {
-                        $actual = $dimensions[$id]['axes'][$axis] ?? [];
-                        if (($actual['value_id'] ?? null) !== $value['value_id'] || ($actual['type_id'] ?? null) !== $value['type_id']
-                            || ($actual['assignment_origin'] ?? null) !== 'module'
-                            || ($actual['assignment_origin_ref'] ?? null) !== 'allocation:' . $projection['batch_id']) {
-                            $projectionChanged = true;
-                        }
-                    }
-                    if ($projectionChanged) $findings[] = ['line_id' => $id, 'code' => 'joint_dimensions_changed'];
-                }
+            foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) {
+                if (!isset($axes[$axis])) $findings[] = ['line_id' => $id, 'code' => 'missing_' . $axis];
             }
+            if (isset($axes['activity']) && !in_array($axes['activity']['semantic_key'], ['main', 'economic'], true)) $findings[] = ['line_id' => $id, 'code' => 'invalid_activity'];
+            if (isset($axes['tax_regime']) && !in_array($axes['tax_regime']['semantic_key'], ['subject', 'out_of_scope', 'exempt'], true)) $findings[] = ['line_id' => $id, 'code' => 'invalid_tax_regime'];
+            if (!$target) {
+                foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) {
+                    if (($axes[$axis]['assignment_origin'] ?? 'unknown') === 'unknown') $findings[] = ['line_id' => $id, 'code' => 'unknown_' . $axis . '_origin'];
+                }
+                if (!empty($dimensions[$id]['splits'])) $findings[] = ['line_id' => $id, 'code' => 'joint_allocation_required'];
+            } else {
+                $projectionChanged = !empty($dimensions[$id]['splits']);
+                foreach ($axes as $axis => $value) {
+                    $actual = $dimensions[$id]['axes'][$axis] ?? [];
+                    if (($actual['value_id'] ?? null) !== $value['value_id'] || ($actual['type_id'] ?? null) !== $value['type_id']
+                        || ($actual['assignment_origin'] ?? null) !== 'module'
+                        || ($actual['assignment_origin_ref'] ?? null) !== 'allocation:' . $projection['batch_id']) {
+                        $projectionChanged = true;
+                    }
+                }
+                if ($projectionChanged) $findings[] = ['line_id' => $id, 'code' => 'joint_dimensions_changed'];
+            }
+            // `neutral` zůstává ve tvaru řádku (vždy false), aby se nezměnil otisk podkladů bez alokace.
             $out[] = ['id' => 'line:' . $id, 'line_id' => $id, 'entry_id' => (int) $row['entry_id'], 'line_no' => (int) $row['line_no'],
                 'account_id' => (int) $row['account_id'], 'account_code' => $row['account_code'], 'date' => $row['entry_date'],
                 'kind' => $kind, 'amount_cents' => $amount, 'activity' => $axes['activity']['semantic_key'] ?? null,
                 'activity_kind_id' => isset($axes['activity_kind']) ? (int) $axes['activity_kind']['value_id'] : null,
                 'tax_regime' => $axes['tax_regime']['semantic_key'] ?? null, 'mandatory_non_deductible' => $mandatory,
-                'neutral' => isset($neutral[$id]), 'axes' => $axes, 'provenance' => $provenance,
+                'neutral' => false, 'axes' => $axes, 'provenance' => $provenance,
                 'origin' => ['type' => $ultimate['origin_type'], 'id' => $ultimate['origin_id'], 'line_id' => $ultimateId],
                 'source_type' => $row['source_type'], 'source_id' => $row['source_id'] === null ? null : (int) $row['source_id'],
-                'allocation' => $projection, 'module_facts' => []];
+                'allocation' => $target ? $projection : null, 'module_facts' => []];
             // Klíč jen u čerpání fondu: otisk ostatních řádků (a potvrzených posouzení) se nemění.
             if (isset($releases[$id])) $out[array_key_last($out)]['fund_release'] = $releases[$id];
         }
@@ -801,14 +808,7 @@ final class NonprofitTaxSnapshotBatchReader
             WHERE supplier_id=? AND reversal_entry_id IN ({$entryMarks}) ORDER BY batch_id" . $this->lock($currentRead));
         $stmt->execute([$supplierId, ...$entryIds]);
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $batchIds[(int) $id] = (int) $id;
-        $lineMarks = implode(',', array_fill(0, count($lineIds), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT sc.batch_id FROM joint_allocation_source_claims sc
-            JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
-            LEFT JOIN joint_allocation_cancellations c ON c.supplier_id=b.supplier_id AND c.batch_id=b.id
-            WHERE sc.supplier_id=? AND sc.line_id IN ({$lineMarks})
-              AND ((b.target_date>=? AND b.target_date<=?) OR (c.target_date>=? AND c.target_date<=?)) ORDER BY sc.batch_id" . $this->lock($currentRead));
-        $stmt->execute([$supplierId, ...$lineIds, $period['starts_on'], $period['ends_on'], $period['starts_on'], $period['ends_on']]);
-        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $batchIds[(int) $id] = (int) $id;
+        foreach ($this->poolBatchIds($supplierId, $lineIds, $period, $currentRead) as $id) $batchIds[$id] = $id;
         ksort($batchIds, SORT_NUMERIC);
         return array_values($batchIds);
     }
@@ -817,7 +817,12 @@ final class NonprofitTaxSnapshotBatchReader
     private function projections(int $supplierId, array $batchIds, bool $currentRead): array
     {
         $out = [];
-        foreach (array_chunk($batchIds, 500) as $chunk) foreach ($this->joint->ledgerProjectionsForBatches($supplierId, $chunk, $currentRead) as $id => $projection) $out[$id] = $projection;
+        try {
+            foreach (array_chunk($batchIds, 500) as $chunk) foreach ($this->joint->ledgerProjectionsForBatches($supplierId, $chunk, $currentRead) as $id => $projection) $out[$id] = $projection;
+        } catch (\MyInvoice\Service\Accounting\Allocation\JointAllocationException $failure) {
+            // Jako starší čtečka (buildSnapshot): nesouhlasný alokační zápis je změněný podklad, ne chyba serveru.
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', $failure->getMessage(), 409);
+        }
         return $out;
     }
 
@@ -894,8 +899,10 @@ final class NonprofitTaxSnapshotBatchReader
                 $out[(int) $row['id']] = $row;
             }
         }
+        // Až po filtru definic účtů: řádek alokace na účtu bez platné definice k datu se nedá doložit (starší čtečka
+        // ho nenajde v deníku období a odmítne stejně), jinak by původ cíle tiše převzal cíl sám.
+        if ($out !== []) $this->applyAccountDefinitions($supplierId, $out, $currentRead);
         if (count($out) !== count(array_unique($lineIds))) throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Původní řádek společné alokace není dohledatelný.', 409);
-        $this->applyAccountDefinitions($supplierId, $out, $currentRead);
         return $out;
     }
 
@@ -935,31 +942,79 @@ final class NonprofitTaxSnapshotBatchReader
             || (($row['origin_type'] ?? null) === 'purchase_invoice' && isset($row['origin_id']) && ($purchaseDeductibility[(int) $row['origin_id']] ?? true) === false);
     }
 
-    /** @param array<int,array<int,array<string,mixed>>> $projections @return array<int,true> */
-    private function neutralLines(int $supplierId, array $period, array $projections, bool $currentRead): array
+    /**
+     * Neutrální řádky poolů zdrojů, které stránka obsahuje: zdroj nebo kompenzaci z řádků stránky i zdroje dávek, jejichž
+     * řádky stránka zná. Pool zdroje tvoří všechny dávky období (starší čtečka je čte všechny), stránka ale načetla jen dávky
+     * svých řádků: doplní se aktivní dávka zdroje (nárok) a zrušené dávky období se zdrojem v poolu (nárok se zrušením maže).
+     * Jinak by výsledek závisel na hranici stránky (zdroj na jiné stránce než alokace, alokace zrušená a znovu provedená).
+     * Všechny řádky poolů se ověří proti neměnné alokaci, i zdroj mimo období (starší čtečka ho ověřuje jako původ cíle).
+     * Řádky období vybírá stejný filtr jako ledgerRows starší čtečky (datum, účty 5 a 6 bez 59; řádek bez platné definice účtu odmítne 409); zaúčtování
+     * a vyřazení uzávěrky netřeba kontrolovat: zdroj alokace je podle JointAllocationSourceEligibility zaúčtovaný mimo
+     * uzávěrku a otevření a zápisy alokace i jejího zrušení modul vždy zaúčtuje.
+     *
+     * @param array<int,array<string,mixed>> $rows @param array<int,array<int,array<string,mixed>>> $projections @return array<int,true>
+     */
+    private function neutralLines(int $supplierId, array $period, array $rows, array $projections, bool $currentRead): array
     {
-        $candidateIds = [];
+        $sources = array_fill_keys(array_keys($rows), true);
+        $others = [];
+        foreach ($projections as $projection) foreach ($projection as $line) {
+            $source = (int) $line['source_line_id'];
+            if (in_array($line['role'], NonprofitTaxSourceRepository::JOINT_POOL_ROLES, true) && !isset($sources[$source])) $others[$source] = $sources[$source] = true;
+        }
+        // Dávky zdrojů z řádků stránky načetl už pageBatchIds; dohledávají se jen zdroje mimo stránku.
+        if ($others !== []) {
+            $missing = array_values(array_diff($this->poolBatchIds($supplierId, array_keys($others), $period, $currentRead), array_keys($projections)));
+            $projections += $this->projections($supplierId, $missing, $currentRead);
+        }
+        $pool = [];
         foreach ($projections as $projection) foreach ($projection as $lineId => $line) {
-            if (in_array($line['role'], ['source', 'compensation', 'cancellation_compensation'], true)) $candidateIds[(int) $lineId] = (int) $lineId;
+            if (in_array($line['role'], NonprofitTaxSourceRepository::JOINT_POOL_ROLES, true) && isset($sources[(int) $line['source_line_id']])) $pool[(int) $lineId] = $line;
         }
-        if ($candidateIds === []) return [];
-        $actual = $this->ledgerLinesByIds($supplierId, array_values($candidateIds), $currentRead);
-        $neutral = [];
-        foreach ($projections as $projection) {
-            $pools = [];
-            foreach ($projection as $lineId => $line) {
-                if (!in_array($line['role'], ['source', 'compensation', 'cancellation_compensation'], true)) continue;
-                $row = $actual[(int) $lineId];
-                JointAllocationReadRepository::assertJointLedgerLine($row, $line);
-                if ($row['entry_date'] < $period['starts_on'] || $row['entry_date'] > $period['ends_on']
-                    || !preg_match('/^[56]/D', $row['account_code']) || str_starts_with($row['account_code'], '59')) continue;
-                $source = (int) $line['source_line_id'];
-                $pools[$source]['sum'] = ($pools[$source]['sum'] ?? 0) + self::cents($row['signed_amount']) * ($row['side'] === 'debit' ? 1 : -1);
-                $pools[$source]['ids'][] = (int) $lineId;
-            }
-            foreach ($pools as $pool) if ($pool['sum'] === 0) foreach ($pool['ids'] as $id) $neutral[$id] = true;
+        if ($pool === []) return [];
+        $actual = $this->ledgerLinesByIds($supplierId, array_keys($pool), $currentRead);
+        $periodLines = [];
+        foreach ($pool as $lineId => $line) {
+            $row = $actual[$lineId];
+            NonprofitTaxSourceRepository::assertJointLedgerLine($row, $line);
+            if ($row['entry_date'] < $period['starts_on'] || $row['entry_date'] > $period['ends_on']
+                || !preg_match('/^[56]/D', $row['account_code']) || str_starts_with($row['account_code'], '59')) continue;
+            $periodLines[$lineId] = $row;
         }
-        return $neutral;
+        return NonprofitTaxSourceRepository::neutralJointLineIds($projections, $periodLines);
+    }
+
+    /**
+     * Dávky poolů daných zdrojů v období (výběr období jako NonprofitTaxSourceRepository): aktivní dávka zdroje (nárok zdroje
+     * má nejvýš jedna) a zrušené dávky se zdrojem mezi danými řádky. Nárok se zrušením maže a zdroje zrušené dávky jsou jen
+     * v neměnném snímku, proto se zrušení firmy (výjimečná oprava) zúží podle snímku v databázi, ne načtením projekcí.
+     *
+     * @param list<int> $sourceIds @return list<int>
+     */
+    private function poolBatchIds(int $supplierId, array $sourceIds, array $period, bool $currentRead): array
+    {
+        $batchIds = [];
+        $dates = '((b.target_date>=? AND b.target_date<=?) OR (c.target_date>=? AND c.target_date<=?))';
+        $range = [$period['starts_on'], $period['ends_on'], $period['starts_on'], $period['ends_on']];
+        // Souběh s provedením a zrušením alokace serializuje zámek období (lockPeriods); zámek nároků (FOR UPDATE za UNION
+        // platí jen pro poslední větev, proto jsou nároky poslední) je pojistka i pro zápis mimo službu alokací. Větve
+        // v závorkách by sledování savepointů (LoggingPdo) vzalo jako hranici transakce. Zrušení nalezených dávek zamkne
+        // ledgerProjectionsForBatches.
+        foreach (array_chunk($sourceIds, 500) as $chunk) {
+            $stmt = $this->db->pdo()->prepare("SELECT c.batch_id FROM joint_allocation_cancellations c
+                    JOIN joint_allocation_batches b ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
+                    WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND b.journal_entry_id IS NOT NULL AND {$dates}
+                      AND JSON_OVERLAPS(JSON_EXTRACT(b.snapshot_json, '$.plan.sources[*].source_line_id'), ?)
+                UNION SELECT sc.batch_id FROM joint_allocation_source_claims sc
+                    JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
+                    LEFT JOIN joint_allocation_cancellations c ON c.supplier_id=b.supplier_id AND c.batch_id=b.id
+                    WHERE sc.supplier_id=? AND sc.line_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") AND b.journal_entry_id IS NOT NULL AND {$dates}
+                ORDER BY 1" . $this->lock($currentRead));
+            $stmt->execute([$supplierId, ...$range, json_encode(array_map('intval', $chunk), JSON_THROW_ON_ERROR), $supplierId, ...$chunk, ...$range]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $batchIds[(int) $id] = (int) $id;
+        }
+        ksort($batchIds, SORT_NUMERIC);
+        return array_values($batchIds);
     }
 
     private function lock(bool $currentRead): string

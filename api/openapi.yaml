@@ -3816,6 +3816,9 @@ paths:
                 $ref: '#/components/schemas/NonprofitTaxPeriodSummary'
         '404':
           description: Účetní období nebylo nalezeno.
+        '409':
+          description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/source:
     get:
       tags:
@@ -3840,6 +3843,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NonprofitTaxSourceHeader'
+        '409':
+          description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
   /api/v1/accounting/periods/{id}/nonprofit-tax/history:
     get:
       tags:
