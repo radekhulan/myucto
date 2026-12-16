@@ -6,32 +6,20 @@ namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Component\PayrollMealShiftEvidenceService;
+use MyInvoice\Service\Payroll\Travel\BusinessTrip;
+use MyInvoice\Service\Payroll\Travel\BusinessTripCalculator;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Vyloučení směny pracovní cestou musí sedět NA MINUTU — v letním i zimním čase.
- *
- * § 6 odst. 9 písm. b) ZDP: nárok na příspěvek na stravování nevzniká za směnu,
- * během které zaměstnanci vznikl nárok na stravné z cestovních náhrad. Směna je
- * uložená jako pravý UTC instant plus IANA zóna; pracovní cesta do migrace 1518
- * držela HOLÝ místní čas, který se pak četl jako UTC. Cesta se proto do směny
- * trefovala o 1 hodinu (SEČ) až 2 hodiny (SELČ) vedle a vylučovala směny, které
- * s ní nemají nic společného — nebo naopak nevyloučila tu pravou.
- *
- * Testy jsou proto stavěné NA DOTYK: cesta končí přesně v okamžiku, kdy směna
- * začíná (nebo začíná přesně tam, kde směna končí). O jedinou hodinu posunutá
- * interpretace překryv vyrobí, a test spadne. Bez opravy padají všechny tři
- * negativní případy; pozitivní kontrola drží, že se vyloučení nezrušilo úplně.
- */
 #[Group('integration')]
 final class PayrollMealShiftTripTimezoneTest extends TestCase
 {
     use IsolatedSupplierTrait;
 
     private Connection $db;
+    private BusinessTripCalculator $tripCalculator;
     private PayrollMealShiftEvidenceService $evidence;
     private int $supplierId;
     private int $employeeId;
@@ -49,6 +37,7 @@ final class PayrollMealShiftTripTimezoneTest extends TestCase
             throw new \RuntimeException('Payroll služby nejsou dostupné.');
         }
         $this->db = $db;
+        $this->tripCalculator = $container->get(BusinessTripCalculator::class);
         if (!$this->db->hasTable('payroll_business_trips')) {
             $this->markTestSkipped('Migrace mzdového modulu neproběhly.');
         }
@@ -87,68 +76,62 @@ final class PayrollMealShiftTripTimezoneTest extends TestCase
         }
     }
 
-    /**
-     * LETNÍ ČAS (SELČ, +2). Cesta končí přesně v okamžiku, kdy směna začíná.
-     *
-     * Před opravou: cesta 02:00–06:00 čtená jako UTC proti směně 04:00–12:00 UTC
-     * dala dvouhodinový překryv a směnu vyloučila → 0 nároků.
-     */
     public function testSummerTripEndingWhenTheShiftStartsDoesNotExcludeIt(): void
     {
         $this->approveMonth('2026-07-01');
         $this->seedShift('2026-07-06 06:00', '2026-07-06 14:00');
         $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 12:00');
-        $this->seedTrip('2026-07-06 02:00', '2026-07-06 06:00', '2026-07-01');
+        $this->seedTrip('2026-07-06 00:59', '2026-07-06 06:00', '2026-07-01');
 
         self::assertSame(1, $this->qualifying('2026-07-01'));
     }
 
-    /**
-     * ZIMNÍ ČAS (SEČ, +1). Tentýž dotyk o měsíce dřív — posun je jiný, výsledek
-     * musí být stejný.
-     *
-     * Před opravou: cesta 03:00–06:00 čtená jako UTC proti směně 05:00–13:00 UTC
-     * dala hodinový překryv a směnu vyloučila → 0 nároků.
-     */
     public function testWinterTripEndingWhenTheShiftStartsDoesNotExcludeIt(): void
     {
         $this->approveMonth('2026-01-01');
         $this->seedShift('2026-01-15 06:00', '2026-01-15 14:00');
         $this->seedWorkedTime('2026-01-15 06:00', '2026-01-15 12:00');
-        $this->seedTrip('2026-01-15 03:00', '2026-01-15 06:00', '2026-01-01');
+        $this->seedTrip('2026-01-15 00:59', '2026-01-15 06:00', '2026-01-01');
 
         self::assertSame(1, $this->qualifying('2026-01-01'));
     }
 
-    /**
-     * HRANICE DNE. Noční směna z 6. na 7. 7. a cesta, která končí přesně v
-     * okamžiku, kdy směna začíná. Vyloučení musí padnout na správný den —
-     * a když nemá na co, nesmí padnout vůbec.
-     *
-     * Před opravou: cesta 18:00–22:00 čtená jako UTC proti směně 20:00–04:00 UTC
-     * vyloučila noční směnu → 0 nároků.
-     */
     public function testTripTouchingANightShiftAcrossMidnightDoesNotExcludeIt(): void
     {
         $this->approveMonth('2026-07-01');
         $this->seedShift('2026-07-06 22:00', '2026-07-07 06:00');
         $this->seedWorkedTime('2026-07-06 22:00', '2026-07-07 04:00');
-        $this->seedTrip('2026-07-06 18:00', '2026-07-06 22:00', '2026-07-01');
+        $this->seedTrip('2026-07-06 16:59', '2026-07-06 22:00', '2026-07-01');
 
         self::assertSame(1, $this->qualifying('2026-07-01'));
     }
 
-    /**
-     * Pozitivní kontrola: cesta, která do směny opravdu zasahuje, ji vyloučit
-     * MUSÍ. Bez tohohle případu by testy nad ním prošly i tehdy, kdyby se
-     * vyloučení vyplo úplně.
-     */
-    public function testTripOverlappingTheShiftStillExcludesIt(): void
+    public function testEntitlementOneMinuteAfterShiftStartExcludesIt(): void
     {
         $this->approveMonth('2026-07-01');
         $this->seedShift('2026-07-06 06:00', '2026-07-06 14:00');
         $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 12:00');
-        $this->seedTrip('2026-07-06 05:00', '2026-07-06 09:00', '2026-07-01');
+        $this->seedTrip('2026-07-06 01:01', '2026-07-06 09:00', '2026-07-01');
+
+        self::assertSame(0, $this->qualifying('2026-07-01'));
+    }
+
+    public function testEntitlementAtShiftEndDoesNotExcludeTheFinishedShift(): void
+    {
+        $this->approveMonth('2026-07-01');
+        $this->seedShift('2026-07-07 06:00', '2026-07-07 14:00');
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 09:00');
+        $this->seedTrip('2026-07-07 09:00', '2026-07-07 16:00', '2026-07-01');
+
+        self::assertSame(1, $this->qualifying('2026-07-01'));
+    }
+
+    public function testMergedTripEntitlementAfterMidnightExcludesNightShift(): void
+    {
+        $this->approveMonth('2026-07-01');
+        $this->seedShift('2026-07-07 18:00', '2026-07-08 04:00');
+        $this->seedWorkedTime('2026-07-07 18:00', '2026-07-07 22:00');
+        $this->seedTrip('2026-07-07 22:00', '2026-07-08 04:00', '2026-07-01');
 
         self::assertSame(0, $this->qualifying('2026-07-01'));
     }
@@ -227,6 +210,9 @@ final class PayrollMealShiftTripTimezoneTest extends TestCase
     /** Cesta se ukládá stejně jako směna: UTC instant + zóna, ve které byla zadána. */
     private function seedTrip(string $localFrom, string $localTo, string $periodStart): void
     {
+        $calculation = $this->tripCalculator->calculate(new BusinessTrip($localFrom, $localTo, mealRateBand1Minor: 18_500));
+        self::assertSame(18_500, $calculation->entitlementTotalMinor);
+        $json = json_encode($calculation, JSON_THROW_ON_ERROR);
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_business_trips
                 (supplier_id, employee_id, employment_id, timezone_name,
@@ -244,8 +230,8 @@ final class PayrollMealShiftTripTimezoneTest extends TestCase
             $this->utc($localFrom),
             $this->utc($localTo),
             $periodStart,
-            '{"synthetic":true}',
-            hash('sha256', '{"synthetic":true}', true),
+            $json,
+            hash('sha256', $json, true),
         ]);
     }
 

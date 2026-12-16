@@ -11,6 +11,10 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Payroll\PayrollTimeValue;
+use MyInvoice\Service\Payroll\Travel\BusinessTrip;
+use MyInvoice\Service\Payroll\Travel\BusinessTripCalculator;
+use MyInvoice\Service\Payroll\Travel\TravelExpenseItem;
+use MyInvoice\Service\Payroll\Travel\TravelExpenseItemKind;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -55,6 +59,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
     private const PERIOD_START = '2026-07-01';
 
     private Connection $db;
+    private BusinessTripCalculator $tripCalculator;
     private PayrollComponentsAction $components;
     private PayrollEmploymentAction $employments;
     private \MyInvoice\Service\Payroll\Component\PayrollInputImportService $imports;
@@ -82,6 +87,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
             throw new \RuntimeException('Payroll služby nejsou dostupné.');
         }
         $this->db = $db;
+        $this->tripCalculator = $container->get(BusinessTripCalculator::class);
         if (!$this->db->hasTable('payroll_shifts')) {
             $this->markTestSkipped('Migrace docházky neproběhly.');
         }
@@ -521,16 +527,104 @@ final class PayrollMealShiftExemptionTest extends TestCase
         self::assertStringContainsString('attendance_missing', (string) ($body['error']['message'] ?? ''));
     }
 
-    /**
-     * „nevznikl mu během této směny nárok na stravné v rámci cestovních náhrad" —
-     * směna s pracovní cestou, ze které stravné plyne, nárok nezakládá.
-     */
+    public function testMealAllowanceEntitlementDuringShiftExcludesMealExemption(): void
+    {
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-07 06:00', '2026-07-07 14:30', 30);
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 09:00', 0);
+        $this->seedBusinessTrip('2026-07-07 09:00', '2026-07-07 16:00');
+
+        $component = $this->createMealComponent('STRAVNE_CESTA');
+        $preview = $this->basket($this->preview($component, self::MEAL_LIMIT_MINOR));
+
+        self::assertSame(0, $preview['shift_entitlements']);
+        self::assertSame(self::MEAL_LIMIT_MINOR, $preview['taxable_minor']);
+    }
+
+    public function testMealAllowanceEntitlementAfterShiftPreservesMealExemption(): void
+    {
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-07 06:00', '2026-07-07 14:30', 30);
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 10:00', 0);
+        $this->seedBusinessTrip('2026-07-07 10:00', '2026-07-07 16:00');
+
+        $component = $this->createMealComponent('STRAVNE_CESTA');
+        $preview = $this->basket($this->preview($component, self::MEAL_LIMIT_MINOR));
+
+        self::assertSame(1, $preview['shift_entitlements']);
+        self::assertSame(0, $preview['taxable_minor']);
+        self::assertSame(200, $this->approve($component, self::MEAL_LIMIT_MINOR, 'stravne-cesta')->getStatusCode());
+        self::assertSame(['meal_per_shift', self::MEAL_LIMIT_MINOR, 0], $this->frozenSplit('stravne-cesta'));
+    }
+
+    public function testMissingTravelBreakdownBlocksApprovalInsteadOfGuessing(): void
+    {
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-07 06:00', '2026-07-07 14:30', 30);
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 10:00', 0);
+        $this->seedBusinessTrip('2026-07-07 10:00', '2026-07-07 16:00');
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_business_trips SET calculation_json = "{}", calculation_hash = UNHEX(SHA2("{}", 256))
+              WHERE supplier_id = ? AND employment_id = ?',
+        )->execute([$this->supplierId, $this->employmentId]);
+
+        $component = $this->createMealComponent('STRAVNE_BEZ_ROZPISU');
+        $response = $this->approve($component, self::MEAL_LIMIT_MINOR, 'stravne-bez-rozpisu');
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('meal_allocation_unverified', $this->json($response)['error']['code']);
+    }
+
+    public function testTravelFareWithoutMealAllowancePreservesExemption(): void
+    {
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-07 06:00', '2026-07-07 14:30', 30);
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 10:00', 0);
+        $this->seedBusinessTrip('2026-07-07 10:00', '2026-07-07 13:00', items: [
+            new TravelExpenseItem(TravelExpenseItemKind::TRANSPORT, '2026-07-07', 'Jízdenka', 12_000),
+        ]);
+
+        $component = $this->createMealComponent('STRAVNE_JIZDNE');
+        $preview = $this->basket($this->preview($component, self::MEAL_LIMIT_MINOR));
+        self::assertSame(1, $preview['shift_entitlements']);
+    }
+
+    public function testMergedTripExcludesOnlyTheDayWhenEntitlementArises(): void
+    {
+        $this->setMealBasis($this->employmentId, 'calendar_day');
+        $this->approveAttendanceMonth();
+        $this->seedWorkedTime('2026-07-07 15:00', '2026-07-07 20:00', 0);
+        $this->seedBusinessTrip('2026-07-07 22:00', '2026-07-08 04:00');
+
+        $component = $this->createMealComponent('STRAVNE_PULNOC');
+        $first = $this->basket($this->preview($component, self::MEAL_LIMIT_MINOR));
+        self::assertSame(1, $first['shift_entitlements']);
+
+        $this->seedWorkedTime('2026-07-08 08:00', '2026-07-08 12:00', 0);
+        $preview = $this->basket($this->preview($component, 2 * self::MEAL_LIMIT_MINOR));
+        self::assertSame(1, $preview['shift_entitlements']);
+        self::assertSame(self::MEAL_LIMIT_MINOR, $preview['taxable_minor']);
+    }
+
+    public function testSecondSeparatelyAssessedDayHasItsOwnMealAllowanceInstant(): void
+    {
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-07 06:00', '2026-07-07 14:30', 30);
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 10:00', 0);
+        $this->seedShift('2026-07-08 02:00', '2026-07-08 10:00', 30);
+        $this->seedWorkedTime('2026-07-08 02:00', '2026-07-08 06:00', 0);
+        $this->seedBusinessTrip('2026-07-07 10:00', '2026-07-08 12:00');
+
+        $component = $this->createMealComponent('STRAVNE_DVA_DNY');
+        $preview = $this->basket($this->preview($component, 2 * self::MEAL_LIMIT_MINOR));
+        self::assertSame(1, $preview['shift_entitlements']);
+    }
+
     public function testShiftCoveredByABusinessTripMealAllowanceGrantsNothing(): void
     {
         $this->approveAttendanceMonth();
         $this->seedShift('2026-07-06 06:00', '2026-07-06 14:00', 30);
         $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 12:00', 0);
-        $this->seedBusinessTrip('2026-07-06 05:00', '2026-07-06 15:00', 18_500);
+        $this->seedBusinessTrip('2026-07-06 05:00', '2026-07-06 15:00');
 
         $component = $this->createMealComponent('STRAVNE_CESTA');
         $preview = $this->basket($this->preview($component, self::MEAL_LIMIT_MINOR));
@@ -597,7 +691,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
         $this->approveAttendanceMonth();
         $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 14:00', 0);
         $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 14:00', 0);
-        $this->seedBusinessTrip('2026-07-06 05:00', '2026-07-06 15:00', 18_500);
+        $this->seedBusinessTrip('2026-07-06 05:00', '2026-07-06 15:00');
 
         $component = $this->createMealComponent('STRAVNE_DEN_CESTA');
         $preview = $this->basket($this->preview($component, 100));
@@ -791,7 +885,6 @@ final class PayrollMealShiftExemptionTest extends TestCase
         $this->seedBusinessTrip(
             '2026-07-06 05:00',
             '2026-07-06 15:00',
-            18_500,
             $otherEmploymentId,
         );
 
@@ -942,13 +1035,17 @@ final class PayrollMealShiftExemptionTest extends TestCase
         ]);
     }
 
+    /** @param list<TravelExpenseItem> $items */
     private function seedBusinessTrip(
         string $from,
         string $to,
-        int $entitlementMinor,
         ?int $employmentId = null,
-    ): void
-    {
+        array $items = [],
+    ): void {
+        $calculation = $this->tripCalculator->calculate(new BusinessTrip($from, $to, items: $items));
+        self::assertTrue($calculation->isSupported());
+        self::assertGreaterThan(0, $calculation->entitlementTotalMinor);
+        $json = json_encode($calculation, JSON_THROW_ON_ERROR);
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_business_trips
                 (supplier_id, employee_id, employment_id, timezone_name,
@@ -967,10 +1064,10 @@ final class PayrollMealShiftExemptionTest extends TestCase
             $this->utc($from),
             $this->utc($to),
             self::PERIOD_START,
-            $entitlementMinor,
-            $entitlementMinor,
-            '{"synthetic":true}',
-            hash('sha256', '{"synthetic":true}', true),
+            $calculation->entitlementTotalMinor,
+            $calculation->exemptTotalMinor,
+            $json,
+            hash('sha256', $json, true),
         ]);
     }
 

@@ -154,19 +154,8 @@ final class PayrollMealShiftEvidenceRepository
     }
 
     /**
-     * Pracovní cesty s nárokem na stravné okolo období.
-     *
-     * Bere se jen cesta se SPOČÍTANÝM nárokem (`entitlement_total_minor > 0`)
-     * a ve stavu, který už není koncept: zákon vylučuje směnu, ve které nárok na
-     * stravné VZNIKL, ne tu, u které si někdo cestu rozepsal.
-     *
-     * Cesta nese od migrace 1518 pravý UTC instant plus svou IANA zónu, stejně
-     * jako směna — do vyloučení směny jde tedy TÝŽ druh hodnoty na obou stranách.
-     * Dřív se tu vracel holý místní čas označený za UTC a vyloučení se trefovalo
-     * o 1 (SEČ) až 2 (SELČ) hodiny vedle.
-     *
      * @param list<int> $employmentIds
-     * @return list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string}>
+     * @return list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string, meal_days:mixed}>
      */
     public function mealAllowanceTrips(
         int $supplierId,
@@ -179,7 +168,8 @@ final class PayrollMealShiftEvidenceRepository
         [$from, $to] = $this->window($periodStart);
         $placeholders = implode(',', array_fill(0, count($employmentIds), '?'));
         $stmt = $this->db->pdo()->prepare(
-            'SELECT employment_id, departure_at_utc, arrival_at_utc, timezone_name
+            'SELECT employment_id, departure_at_utc, arrival_at_utc, timezone_name,
+                    JSON_EXTRACT(calculation_json, "$.meal_days") AS meal_days
                FROM payroll_business_trips
               WHERE supplier_id = ?
                 AND status IN ("approved", "settled")
@@ -194,6 +184,7 @@ final class PayrollMealShiftEvidenceRepository
                 'employment_id' => (int) $row['employment_id'],
                 'starts_at_utc' => (string) $row['departure_at_utc'],
                 'ends_at_utc' => (string) $row['arrival_at_utc'],
+                'meal_days' => json_decode((string) $row['meal_days'], true),
                 'timezone_name' => (string) $row['timezone_name'],
             ];
         }

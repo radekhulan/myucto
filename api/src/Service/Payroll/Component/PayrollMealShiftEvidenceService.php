@@ -139,7 +139,7 @@ final class PayrollMealShiftEvidenceService
 
             $employmentShifts = $this->forEmployment($shifts, $employmentId);
             $employmentWorked = $this->forEmployment($worked, $employmentId);
-            $employmentTrips = $this->forEmployment($trips, $employmentId);
+            $mealInstants = $this->mealAllowanceInstants($this->forEmployment($trips, $employmentId));
             $shiftModeShifts = array_values(array_filter(
                 $employmentShifts,
                 fn (array $shift): bool => $this->basisOn($employment, $this->localDay($shift))
@@ -169,7 +169,7 @@ final class PayrollMealShiftEvidenceService
                 [$first, $again, $company] = $this->byShift(
                     $shiftModeShifts,
                     $employmentWorked,
-                    $employmentTrips,
+                    $mealInstants,
                     $minimumWork,
                     $secondShift,
                     $companyMinimum,
@@ -188,7 +188,7 @@ final class PayrollMealShiftEvidenceService
                 [$first, $again, $company] = $this->byCalendarDay(
                     $employment,
                     $employmentWorked,
-                    $employmentTrips,
+                    $mealInstants,
                     [...$shiftModeShifts, ...$this->forEmployment($overnightShifts, $employmentId)],
                     $minimumWork,
                     $secondDay,
@@ -229,8 +229,9 @@ final class PayrollMealShiftEvidenceService
     }
 
     /**
-     * @param list<array{employment_id:int, ...}> $rows
-     * @return list<array{employment_id:int, ...}>
+     * @template T of array{employment_id:int, ...}
+     * @param list<T> $rows
+     * @return list<T>
      */
     private function forEmployment(array $rows, int $employmentId): array
     {
@@ -248,13 +249,13 @@ final class PayrollMealShiftEvidenceService
      *
      * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $shifts
      * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $worked
-     * @param list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string}> $trips
+     * @param list<int> $mealInstants
      * @return array{int,int,int}
      */
     private function byShift(
         array $shifts,
         array $worked,
-        array $trips,
+        array $mealInstants,
         int $minimumWork,
         int $secondShift,
         ?int $companyMinimum,
@@ -264,7 +265,7 @@ final class PayrollMealShiftEvidenceService
         $companyCount = 0;
         foreach ($shifts as $shift) {
             [$start, $end] = $this->bounds($shift);
-            if ($this->overlapsTrip($start, $end, $trips)) {
+            if ($this->mealAllowanceArisesWithin($start, $end, $mealInstants)) {
                 continue;
             }
             $intervals = [];
@@ -297,13 +298,13 @@ final class PayrollMealShiftEvidenceService
      * @param array<string,mixed> $employment
      * @param list<array{starts_at_utc:string, ends_at_utc:string}> $shifts
      * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $worked
-     * @param list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string}> $trips
+     * @param list<int> $mealInstants
      * @return array{int,int,int}
      */
     private function byCalendarDay(
         array $employment,
         array $worked,
-        array $trips,
+        array $mealInstants,
         array $shifts,
         int $minimumWork,
         int $secondDay,
@@ -326,7 +327,11 @@ final class PayrollMealShiftEvidenceService
                     $days[$day][] = [$from, $to, $entry['break_minutes'], $entryStart, $entryEnd];
                 }
                 $dayStart = new \DateTimeImmutable($day, new \DateTimeZone($entry['timezone_name']));
-                if ($this->overlapsTrip($dayStart->getTimestamp(), $dayStart->modify('+1 day')->getTimestamp(), $trips)) {
+                if ($this->mealAllowanceArisesWithin(
+                    $dayStart->getTimestamp(),
+                    $dayStart->modify('+1 day')->getTimestamp(),
+                    $mealInstants,
+                )) {
                     $tripDays[$day] = true;
                 }
             }
@@ -461,8 +466,8 @@ final class PayrollMealShiftEvidenceService
      * jsou v zákoně místní pojmy a noční směna z 31. na 1. patří do měsíce, ve
      * kterém začala.
      *
-     * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $rows
-     * @return list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}>
+     * @param list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $rows
+     * @return list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}>
      */
     private function inPeriod(array $rows, string $periodStart): array
     {
@@ -496,12 +501,48 @@ final class PayrollMealShiftEvidenceService
         ];
     }
 
-    /** @param list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string}> $trips */
-    private function overlapsTrip(int $start, int $end, array $trips): bool
+    /**
+     * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, meal_days:mixed}> $trips
+     * @return list<int>
+     */
+    private function mealAllowanceInstants(array $trips): array
     {
+        $instants = [];
         foreach ($trips as $trip) {
-            [$tripStart, $tripEnd] = $this->bounds($trip);
-            if ($this->overlapMinutes($start, $end, $tripStart, $tripEnd) > 0) {
+            $days = $trip['meal_days'];
+            if (!is_array($days) || $days === [] || !array_is_list($days)) {
+                throw new PayrollMealAllocationException('Ve vyúčtování pracovní cesty chybí rozpis stravného po dnech.');
+            }
+            [$departure, $arrival] = $this->bounds($trip);
+            $zone = new \DateTimeZone($trip['timezone_name']);
+            $start = (new \DateTimeImmutable('@' . $departure))->setTimezone($zone);
+            foreach ($days as $day) {
+                $date = is_array($day) ? ($day['date'] ?? null) : null;
+                $amount = is_array($day) ? ($day['entitlement_minor'] ?? null) : null;
+                if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) || !is_int($amount) || $amount < 0) {
+                    throw new PayrollMealAllocationException('Zkontrolujte rozpis stravného ve vyúčtování pracovní cesty.');
+                }
+                if ($amount === 0) {
+                    continue;
+                }
+                $minutes = $this->minutes($date, 'meal_allowance.from_minutes', PayrollRulesetDomain::TravelAllowances);
+                $from = $date === $start->format('Y-m-d') ? $start : new \DateTimeImmutable($date, $zone);
+                $at = $from->modify("+{$minutes} minutes")->getTimestamp();
+                if ($from->getTimestamp() < $departure || $at > $arrival) {
+                    throw new PayrollMealAllocationException('Den vzniku nároku na stravné neodpovídá době pracovní cesty.');
+                }
+                $instants[] = $at;
+            }
+        }
+
+        return $instants;
+    }
+
+    /** @param list<int> $mealInstants */
+    private function mealAllowanceArisesWithin(int $start, int $end, array $mealInstants): bool
+    {
+        foreach ($mealInstants as $at) {
+            if ($start <= $at && $at < $end) {
                 return true;
             }
         }
@@ -509,18 +550,13 @@ final class PayrollMealShiftEvidenceService
         return false;
     }
 
-    private function overlapMinutes(int $start, int $end, int $otherStart, int $otherEnd): int
-    {
-        $from = max($start, $otherStart);
-        $to = min($end, $otherEnd);
-
-        return $to <= $from ? 0 : intdiv($to - $from, 60);
-    }
-
-    private function minutes(string $periodStart, string $key): int
-    {
+    private function minutes(
+        string $periodStart,
+        string $key,
+        PayrollRulesetDomain $domain = PayrollRulesetDomain::IncomeTax,
+    ): int {
         $value = $this->rulesets
-            ->forCalculation(PayrollRulesetDomain::IncomeTax, $periodStart)
+            ->forCalculation($domain, $periodStart)
             ->parameter($key)
             ->value;
         if (!is_int($value) || $value <= 0) {

@@ -144,6 +144,15 @@ takže přehled **žádný limit ani zbytek netvrdí** a řekne to poznámkou: �
 znamená „tolik se za měsíc poskytlo", ne „limit je dodržený". Dodržení limitu za
 směnu se hlídá při schválení vstupu proti doloženému počtu směn z docházky.
 
+U tuzemské pracovní cesty rozhoduje, kdy zaměstnanci vznikl nárok na
+stravné. Při směně od 6.00 do 14.30 a odjezdu v 9.00 vznikne po pěti
+hodinách nárok ve 14.00, takže příspěvek za směnu se zdaní. Při odjezdu
+v 10.00 vznikne nárok až v 15.00 a při splnění ostatních podmínek lze
+příspěvek osvobodit. Samotné proplacení jízdného osvobození nevylučuje.
+U práce bez rozvrhu směn se vznik nároku posuzuje za kalendářní den.
+Zkontrolujte [vyúčtování pracovní cesty](78_Cestovni_nahrady.md), pokud
+v něm chybí rozpis stravného po dnech.
+
 Pokud limit stravování pro nový rok ještě **čeká na vyhlášení**, lze vstup
 schválit, ale aplikace celé plnění zdaní a pojistí. Běh k němu přidá
 upozornění. Po doplnění limitu aktualizací osvobozenou část dorovnejte
