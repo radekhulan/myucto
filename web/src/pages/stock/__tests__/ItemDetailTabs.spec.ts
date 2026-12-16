@@ -320,6 +320,23 @@ describe('ItemDetail overview', () => {
     m.deniedWrite = new Set()
   })
 
+  it('u firmy s cenami včetně DPH ukáže výrazně zadanou cenu s DPH a menším bez DPH', async () => {
+    m.item = { sale_price_without_vat: '123.884298', sale_price_with_vat: '149.90', effective_price: '123.884298', vat_rate_id: 1 }
+    Object.assign(supplier.currentSupplier, { default_prices_include_vat: true })
+    const wrapper = mount(ItemDetail, {
+      global: { stubs: { ActionBar: true, EmptyState: true, ItemDuplicateDialog: true, ItemTemplatesPanel: true, ProductRelationsPanel: true, RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    await flushPromises()
+
+    const gross = wrapper.get('[data-test="sale-price-with-vat"]')
+    expect(gross.classes()).toContain('text-lg')
+    expect(gross.text()).toBe('stock.item_detail.price_with_vat {"price":"149.90"}')
+    expect(wrapper.get('[data-test="sale-price-without-vat"]').text()).toBe('stock.item_detail.price_without_vat {"price":"123.88"}')
+    wrapper.unmount()
+    Object.assign(supplier.currentSupplier, { default_prices_include_vat: false })
+    m.item = {}
+  })
+
   it('u sazby s přenesenou daňovou povinností cenu s DPH neukáže', async () => {
     m.item = { sale_price_without_vat: '1000.00', effective_price: '1000.00', vat_rate_id: 2 }
     m.vatRates = [{ id: 2, rate_percent: 21, is_reverse_charge: true }]

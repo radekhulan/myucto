@@ -130,6 +130,36 @@ describe('InvoiceEditor: skladová cena na dokladu s cenami včetně DPH', () =>
     wrapper.unmount()
   })
 
+  it('karta se zadanou cenou s DPH vloží přesně ji, ne přepočet ze šesti míst', async () => {
+    const { wrapper, vm } = await mountEditor(true)
+    vm.stockItemsCache.set(7, {
+      id: 7, sku: 'H-1', name: 'Helma', unit: 'ks', vat_rate_id: 1,
+      sale_price_without_vat: '123.884298', sale_price_with_vat: '149.90', effective_price: '123.884298',
+      promo_price: null, units: [], has_customer_prices: false,
+    })
+    vm.onStockSelect(0, 7)
+    const row = vm.form.items[0]
+    expect([row.unit_price_without_vat, row.list_unit_price]).toEqual([149.9, 149.9])
+
+    // Doklad s cenami bez DPH dostane cenu bez DPH karty jako dosud.
+    vm.form.prices_include_vat = false
+    vm.onStockSelect(0, 7)
+    expect(row.unit_price_without_vat).toBe(123.884298)
+    wrapper.unmount()
+  })
+
+  it('akční cena karty se zadanou cenou s DPH se dál přepočítá sazbou', async () => {
+    const { wrapper, vm } = await mountEditor(true)
+    vm.stockItemsCache.set(7, {
+      id: 7, sku: 'H-1', name: 'Helma', unit: 'ks', vat_rate_id: 1,
+      sale_price_without_vat: '123.884298', sale_price_with_vat: '149.90', effective_price: '100.00',
+      promo_price: '100.00', units: [], has_customer_prices: false,
+    })
+    vm.onStockSelect(0, 7)
+    expect([vm.form.items[0].unit_price_without_vat, vm.form.items[0].list_unit_price]).toEqual([121, 149.9])
+    wrapper.unmount()
+  })
+
   it('doklad s cenami bez DPH zůstává beze změny', async () => {
     const { wrapper, vm } = await mountEditor(false)
     vm.onStockSelect(0, 7)
