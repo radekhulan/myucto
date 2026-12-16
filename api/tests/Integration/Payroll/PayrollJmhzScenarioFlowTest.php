@@ -174,6 +174,12 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
         $pdo->prepare('INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, 2026, "2026-01-01", "2026-12-31", "open")')
             ->execute([$this->supplierId]);
         $this->container->get(\MyInvoice\Service\Accounting\ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
+        $this->configureIncomeTaxOutput();
+        $pdo->prepare(
+            'INSERT INTO payroll_payout_rules
+                (supplier_id, employee_id, allocation_reference, destination_kind, allocation_kind, priority_no, is_active)
+             VALUES (?, ?, "HOLIDAY-CASH", "cash", "remainder", 100, 1)',
+        )->execute([$this->supplierId, $person['employee_id']]);
         $xml = $this->submission('monthly-holiday-compensation');
         self::assertStringContainsString("<form:svatky>{$compensation}</form:svatky>", $xml);
         self::assertStringContainsString('<form:hodinyNeodpracNahrada>8.000</form:hodinyNeodpracNahrada>', $xml);
@@ -186,9 +192,15 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
         self::assertSame(3_826_100, $result['totals']['average_earning_base_minor']);
         self::assertSame(3_826_100 + 100 * $compensation, $result['totals']['source_amount_minor']);
 
-        $revisions = $this->db->pdo()->prepare('SELECT result_snapshot_json FROM payroll_run_revisions WHERE supplier_id = ? AND status = "approved"');
-        $revisions->execute([$this->supplierId]);
-        $revision = json_decode((string) $revisions->fetchColumn(), true, flags: JSON_THROW_ON_ERROR);
+        $run = $pdo->prepare(
+            'SELECT r.id, r.row_version, rev.id AS revision_id, rev.result_snapshot_json
+               FROM payroll_runs r JOIN payroll_run_revisions rev
+                 ON rev.supplier_id = r.supplier_id AND rev.run_id = r.id AND rev.revision_no = r.current_revision_no
+              WHERE r.supplier_id = ? AND r.period_start = ? AND rev.status = "approved"',
+        );
+        $run->execute([$this->supplierId, self::PERIOD_START]);
+        $current = $run->fetch(\PDO::FETCH_ASSOC);
+        $revision = json_decode($current['result_snapshot_json'], true, flags: JSON_THROW_ON_ERROR);
         $payslip = $revision['people'][0]['payslip_document'];
         $lines = array_column($payslip['income_lines'], 'amount_minor_units', 'label');
         self::assertSame(100 * $compensation, $lines['Náhrada mzdy za svátek']);
@@ -198,10 +210,8 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
         self::assertSame(3_826_100, $months[self::PERIOD_START]['gross_earnings_minor']);
         self::assertSame(10_560, $months[self::PERIOD_START]['worked_minutes']);
 
-        $run = $pdo->prepare('SELECT id, row_version FROM payroll_runs WHERE supplier_id = ? AND period_start = ?');
-        $run->execute([$this->supplierId, self::PERIOD_START]);
-        $current = $run->fetch(\PDO::FETCH_ASSOC);
-        $posted = $this->runs->post($this->supplierId, (int) $current['id'], (int) $current['row_version'], 'holiday-posting', $this->actors[0]);
+        $commands = $this->container->get(\MyInvoice\Service\Payroll\Run\PayrollRunCommandService::class);
+        $posted = $commands->post($this->supplierId, (int) $current['id'], (int) $current['row_version'], 'holiday-posting', $this->actors[0]);
         self::assertSame('posted', $posted->run['status']);
         $report = $this->container->get(\MyInvoice\Service\Payroll\Report\PayrollPostingDetailReportService::class)
             ->report($this->supplierId, self::PERIOD);
@@ -216,6 +226,26 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
             ->build($this->supplierId, $person['employee_id'], 2026, $this->actors[0]);
         self::assertCount(1, $sheet['document']->months);
         self::assertSame(3_826_100 + 100 * $compensation, $sheet['document']->months[0]->grossMinorUnits);
+
+        $pdo->prepare('UPDATE payroll_module_state SET status = "active", activated_by = ?, activated_at = NOW() WHERE supplier_id = ?')
+            ->execute([$this->actors[0], $this->supplierId]);
+        $payments = $commands->preparePayments(
+            $this->supplierId, (int) $current['id'], (int) $posted->run['row_version'], 'holiday-payments', $this->actors[0],
+        );
+        self::assertSame('payment_ready', $payments->run['status']);
+        $liabilities = $pdo->prepare(
+            'SELECT liability_kind, amount_minor FROM payroll_payment_liabilities WHERE supplier_id = ? AND revision_id = ?',
+        );
+        $liabilities->execute([$this->supplierId, $current['revision_id']]);
+        $rows = $liabilities->fetchAll(\PDO::FETCH_ASSOC);
+        self::assertCount(4, $rows);
+        $amounts = array_column($rows, 'amount_minor', 'liability_kind');
+        self::assertEqualsCanonicalizing(['advance_tax', 'health_insurance', 'net_wage', 'social_insurance'], array_keys($amounts));
+        self::assertSame($payslip['net_minor_units'], (int) $amounts['net_wage']);
+        $closed = $commands->close(
+            $this->supplierId, (int) $current['id'], (int) $payments->run['row_version'], 'holiday-close', $this->actors[0],
+        );
+        self::assertSame('closed', $closed->run['status']);
     }
 
     /**

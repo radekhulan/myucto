@@ -290,6 +290,22 @@ jobs:
         working-directory: api
         run: vendor/bin/phpunit --no-coverage --testsuite Invariants
 
+      - name: Mzdy, zaúčtování a zpětný import REGZEC
+        if: matrix.shard == 1
+        working-directory: api
+        env:
+          MYINVOICE_DB_NAME: myinvoice_ci_test
+        run: |
+          vendor/bin/phpunit --no-coverage --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --colors=never \
+            tests/Integration/Payroll/PayrollJmhzScenarioFlowTest.php \
+            tests/Integration/Payroll/PayrollSyntheticFullFlowTest.php \
+            tests/Integration/Payroll/PayrollRegistrationLifecycleFlowTest.php \
+            tests/Integration/Payroll/Import/Registration/RegistrationImportServiceTest.php \
+            tests/Integration/Payroll/Import/Registration/RegistrationImportNormativeTest.php \
+            tests/Unit/Payroll/Run/PayrollMonthlyHolidayCompensationTest.php \
+            tests/Unit/Payroll/Run/PayrollRunSeveranceGarnishmentTest.php \
+            tests/Unit/Payroll/Import/Registration/RegistrationXmlReaderTest.php
+
       - name: Run PHPUnit
         working-directory: api
         env:
