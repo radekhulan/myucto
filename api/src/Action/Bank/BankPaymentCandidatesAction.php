@@ -57,7 +57,32 @@ final class BankPaymentCandidatesAction
         return Json::ok($response, $this->search->payments(
             SupplierGuard::currentId($request), $type, $document, $search, max(1, (int) ($query['page'] ?? 1)),
             batchOnly: ($query['batch'] ?? '') === '1',
-        ));
+        ) + ['document' => self::documentSummary($type, $document)]);
+    }
+
+    /**
+     * Shrnutí dokladu pro záhlaví dialogu párování: doklad už načetl a omezil na firmu target(),
+     * takže se vrací jen jeho vlastní údaje.
+     */
+    private static function documentSummary(string $type, array $document): array
+    {
+        $issued = $type === 'invoice';
+        $variableSymbol = trim((string) ($document['payment_variable_symbol'] ?? ''));
+        if ($variableSymbol === '' && $issued) $variableSymbol = trim((string) ($document['varsymbol'] ?? ''));
+        $number = $issued ? (string) ($document['varsymbol'] ?? '')
+            : (string) (($document['vendor_invoice_number'] ?? '') !== '' ? $document['vendor_invoice_number'] : ($document['varsymbol'] ?? ''));
+        return [
+            'id' => (int) $document['id'],
+            'type' => $type,
+            'number' => $number !== '' ? $number : null,
+            'variable_symbol' => $variableSymbol !== '' ? $variableSymbol : null,
+            'currency' => strtoupper((string) $document['currency']),
+            'issue_date' => $document['issue_date'] ?? null,
+            'due_date' => $document['due_date'] ?? null,
+            'amount_to_pay' => round((float) $document['amount_to_pay'], 2),
+            'remaining' => round((float) $document['remaining'], 2),
+            'status' => (string) $document['status'],
+        ];
     }
 
     public function batch(Request $request, Response $response): Response

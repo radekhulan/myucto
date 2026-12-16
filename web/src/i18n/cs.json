@@ -28368,6 +28368,11 @@
     "bulk_selected": "Vybráno: {n}",
     "bulk_clear": "Zrušit výběr",
     "bulk_more": "Další",
+    "search_label": "Hledat",
+    "search_clear": "Vymazat hledání",
+    "bulk_total": "celkem",
+    "bulk_total_without_vat": "{amount} bez DPH",
+    "bulk_total_with_vat": "{amount} s DPH",
     "export": "Export",
     "preview": "Náhled",
     "view": "Zobrazit",
@@ -31046,7 +31051,14 @@
       "page": "{page} / {pages}, celkem {total}",
       "selected": "Úhrada {amount} ze dne {date} k dokladu {ref}",
       "confirm": "Spárovat úhradu",
-      "matching": "Páruji úhradu…"
+      "matching": "Páruji úhradu…",
+      "summary": {
+        "amount_to_pay": "K úhradě",
+        "remaining": "Zbývá uhradit",
+        "variable_symbol": "Variabilní symbol",
+        "currency": "Měna",
+        "issue_date": "Vystaveno"
+      }
     },
     "no_candidates": "Žádná faktura neodpovídá částkou v okně ±14 dní. Spárujte ručně dle VS.",
     "match_by_vs": "Nebo spárovat ručně dle VS",
