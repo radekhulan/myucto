@@ -28368,6 +28368,8 @@
     "bulk_selected": "Selected: {n}",
     "bulk_clear": "Clear selection",
     "bulk_more": "More",
+    "search_label": "Search",
+    "search_clear": "Clear search",
     "bulk_total": "total",
     "bulk_total_without_vat": "{amount} excl. VAT",
     "bulk_total_with_vat": "{amount} incl. VAT",

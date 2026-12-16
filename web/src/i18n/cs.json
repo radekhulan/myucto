@@ -28368,6 +28368,8 @@
     "bulk_selected": "Vybráno: {n}",
     "bulk_clear": "Zrušit výběr",
     "bulk_more": "Další",
+    "search_label": "Hledat",
+    "search_clear": "Vymazat hledání",
     "bulk_total": "celkem",
     "bulk_total_without_vat": "{amount} bez DPH",
     "bulk_total_with_vat": "{amount} s DPH",

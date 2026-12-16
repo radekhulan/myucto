@@ -40,6 +40,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
 import BulkSelectionTotals from '@/components/ui/BulkSelectionTotals.vue'
+import SearchInput from '@/components/ui/SearchInput.vue'
 import { selectionTotals, useSelectedRowSnapshots } from '@/utils/selectionTotals'
 import { useBookDownloadActions } from '@/composables/useBookDownloadActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -183,6 +184,8 @@ const activeFilterCount = computed(() => {
  */
 const filterChips = computed<FilterChip[]>(() => {
   const chips: FilterChip[] = []
+  // Hledaný text je štítek jako ostatní filtry, aby ho zrušil jeho křížek i „Zrušit vše“.
+  if (search.value.trim()) chips.push({ key: 'search', label: t('common.search_label'), value: search.value.trim() })
   if (statusFilter.value) chips.push({ key: 'status', value: t(`purchase_invoice.status.${statusFilter.value}`) })
   if (kindFilter.value) chips.push({ key: 'kind', value: t(`purchase_invoice.document_kind.${kindFilter.value}`) })
   if (vendorFilter.value !== '') {
@@ -228,6 +231,7 @@ const filterChips = computed<FilterChip[]>(() => {
 
 function clearFilter(key: string) {
   switch (key) {
+    case 'search': search.value = ''; break
     case 'status': statusFilter.value = ''; break
     case 'kind': kindFilter.value = ''; break
     case 'vendor': vendorFilter.value = ''; break
@@ -255,8 +259,7 @@ function clearAllFilters() {
   for (const chip of filterChips.value) clearFilter(chip.key)
 }
 
-// Chipy hledání nenesou, takže se ruší zvlášť — jinak by tlačítko v prázdném
-// stavu po hledání zdánlivě nic neudělalo.
+// Prázdný stav ruší i podmínky dokumentového filtru, které chipy nenesou.
 function clearFiltersAndSearch() {
   documentFilters.setFromQuery('')
   documentFilters.setDimension([], true)
@@ -1348,18 +1351,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
       @clear-all="clearAllFilters"
     >
       <template #primary>
-        <div class="relative flex-1 min-w-56 max-md:min-w-0 max-md:basis-full">
-          <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400"
-            fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0z" />
-          </svg>
-          <input
-            v-model="search"
-            type="search"
-            :placeholder="t('purchase_invoice.filters.search_placeholder')"
-            class="w-full h-9 pl-9 pr-3 border border-neutral-300 rounded-md text-sm max-md:h-10 max-md:text-base focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none"
-          />
-        </div>
+        <SearchInput v-model="search" class="flex-1 min-w-56 max-md:min-w-0 max-md:basis-full" :placeholder="t('purchase_invoice.filters.search_placeholder')" />
       </template>
         <select v-model="statusFilter" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
           <option value="">{{ t('purchase_invoice.filters.all_statuses') }}</option>
