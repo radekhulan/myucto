@@ -58,11 +58,15 @@ final class PohodaPayrollJmhzReports
         $deliveries = [];
         /** @var array<string,array<string,string>> $ppvRelations osoba => ID PPV => vztah (souběžné bloky položky) */
         $ppvRelations = [];
+        $relations = [];
         foreach (PohodaXml::scan($file, ['MH', 'DataBoxSent', 'ZAMpomer']) as $table => $row) {
             if ($table === 'ZAMpomer') {
                 $ppv = preg_replace('/\D/', '', PohodaXml::text($row, 'IDPPV')) ?? '';
+                $id = PohodaXml::text($row, 'ID');
+                $owner = PohodaXml::text($row, 'RefZAM');
+                $relations[$id] = ['person' => $owner, 'ppv' => $ppv];
                 if ($ppv !== '') {
-                    $ppvRelations[PohodaXml::text($row, 'RefZAM')][$ppv] = PohodaXml::text($row, 'ID');
+                    $ppvRelations[$owner][$ppv] = isset($ppvRelations[$owner][$ppv]) ? '' : $id;
                 }
             } elseif ($table === 'MH') {
                 if ((int) PohodaXml::text($row, 'Rok') === $year) {
@@ -128,9 +132,18 @@ final class PohodaPayrollJmhzReports
                     }
                 }
                 $ppv = preg_replace('/\D/', '', self::first($attributes, 10228) ?? '') ?? '';
+                $relation = $block === 0 ? PohodaXml::text($item, 'RefPomer') : ($ppvRelations[$personKey][$ppv] ?? '');
+                $card = $relations[$relation] ?? null;
+                if (($block !== 0 && $relation === '')
+                    || ($card !== null && (($personKey !== '' && $card['person'] !== '' && $card['person'] !== $personKey)
+                        || ($ppv !== '' && $card['ppv'] !== '' && $card['ppv'] !== $ppv)))) {
+                    $error = 'Osoba nebo ID PPV v hlášení neodpovídá jednoznačně pracovnímu vztahu na kartě PAMICA.';
+                    $relation = '';
+                    $form = null;
+                }
                 $forms[$parent][] = [
                     'item_id' => PohodaXml::text($item, 'ID') . ($block === 0 ? '' : ':' . $block),
-                    'relation_key' => $block === 0 ? PohodaXml::text($item, 'RefPomer') : ($ppvRelations[$personKey][$ppv] ?? ''),
+                    'relation_key' => $relation,
                     'person_key' => $personKey,
                     'item' => $columns,
                     'attributes' => $attributes,
@@ -182,23 +195,53 @@ final class PohodaPayrollJmhzReports
      * (opravné po řádném). Neodeslané podání se nebere - ČSSZ ho nikdy nedostala.
      *
      * @param list<array<string,mixed>> $reports {@see self::read()}
-     * @return array<string,array<string,array{form:JmhzReportForm,report:array<string,mixed>}>> vztah (RefPomer) => období => formulář
+     * @return array<string,array<string,array{form:JmhzReportForm,report:array<string,mixed>,attributes:array}>> vztah (RefPomer) => období => formulář
      */
     public static function effective(array $reports): array
     {
         $out = [];
+        $roots = [];
         foreach ($reports as $report) {
-            if ($report['sent'] !== true || $report['type'] === 'S') {
+            if ($report['sent'] !== true) {
+                continue;
+            }
+            $period = $report['period'];
+            $source = $report['source_key'];
+            $ref = $report['corrected_source_key'] ?? null;
+            $root = $ref === null ? $source : ($roots[$period][$ref] ?? $ref);
+            $roots[$period][$source] = $root;
+            if ($report['type'] === 'S') {
+                foreach ($out as $relation => $months) {
+                    $active = $months[$period]['report'] ?? null;
+                    if ($active !== null && (($ref !== null && $roots[$period][$active['source_key']] === $root)
+                        || (($report['guid'] ?? null) !== null && $report['guid'] === $active['guid']))) {
+                        unset($out[$relation][$period]);
+                    }
+                }
                 continue;
             }
             foreach ($report['forms'] as $form) {
-                if ($form['form'] === null || $form['relation_key'] === '' || $form['form']->formType === 'S') {
+                $relation = $form['relation_key'];
+                $data = $form['form'];
+                if ($data?->formType === 'S') {
+                    foreach ($out as $key => $months) {
+                        if (($months[$period]['form']->formGuid ?? null) === $data->formGuid) {
+                            unset($out[$key][$period]);
+                        }
+                    }
                     continue;
                 }
-                // Hlášení jsou seřazená podle odeslání, pozdější přepíše dřívější.
-                $out[$form['relation_key']][$report['period']] = ['form' => $form['form'], 'report' => $report];
+                if ($relation === '') {
+                    continue;
+                }
+                if ($data === null) {
+                    unset($out[$relation][$period]);
+                    continue;
+                }
+                $out[$relation][$period] = ['form' => $data, 'report' => $report, 'attributes' => $form['attributes']];
             }
         }
+        $out = array_filter($out);
         foreach ($out as $relation => $periods) {
             ksort($periods, SORT_STRING);
             $out[$relation] = $periods;
@@ -218,18 +261,15 @@ final class PohodaPayrollJmhzReports
     public static function acceptedIdentifiers(array $reports): array
     {
         $out = [];
-        foreach ($reports as $report) {
-            if ($report['sent'] !== true || !self::accepted($report)) {
-                continue;
-            }
-            foreach ($report['forms'] as $form) {
-                if ($form['form'] === null || $form['relation_key'] === '') {
+        foreach (self::effective($reports) as $relation => $periods) {
+            foreach ($periods as $entry) {
+                if (!self::accepted($entry['report'])) {
                     continue;
                 }
-                foreach (['oic' => $form['form']->personIdentifier, 'id_ppv' => $form['form']->employmentIdentifier] as $kind => $value) {
+                foreach (['oic' => $entry['form']->personIdentifier, 'id_ppv' => $entry['form']->employmentIdentifier] as $kind => $value) {
                     $value = trim((string) $value);
                     if ($value !== '') {
-                        $out[$form['relation_key']][$kind][$value] = true;
+                        $out[$relation][$kind][$value] = true;
                     }
                 }
             }

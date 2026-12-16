@@ -631,7 +631,7 @@ final class PohodaPayrollImporter
             // dorovnání a školení jsou mzda za práci záměrně, ty hlášení nepřeřadí.
             $reported = $needsTarget === [] && $kindTargets === [] ? [] : PohodaPayrollJmhzTargets::infer(
                 $converter->itemAmounts(),
-                PohodaPayrollJmhzTargets::reports($file, $year),
+                PohodaPayrollJmhzTargets::reports($jmhz['effective']),
                 array_map('strval', [...array_keys($needsTarget), ...array_keys($kindTargets)]),
             );
             /** @var array<string,string> $replaceKindTargets kód => zařazení podle druhu, které hlášení PAMICA vyvrátila */
@@ -948,6 +948,7 @@ final class PohodaPayrollImporter
                 }
                 // Slevu pracujícího důchodce nese podané hlášení, ne karta.
                 $records = PohodaPayrollPeople::withSubmittedDiscounts($records, $jmhz['effective'], $year);
+                $records = PohodaPayrollPeople::withSubmittedSignatures($records, $jmhz['effective'], $year);
                 // Dny pracovní neschopnosti, karantény a ošetřování v měsících, které počítá MyÚčto,
                 // naopak snižují minimum s doloženým důvodem: data má PAMICA, jen je měsíční sešit
                 // nese jako hodiny, ze kterých výpočet dny snížení neodvodí.

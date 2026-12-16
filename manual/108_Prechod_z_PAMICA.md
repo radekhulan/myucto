@@ -891,6 +891,7 @@ chybí, a to stejnými zápisy jako údaje z karet:
 | obec, kód obce a stát pracoviště, sjednané místo výkonu práce | pracoviště JMHZ, jen vztahu bez kódu obce a se shodným místem výkonu práce |
 | OIČ a ID PPV | identifikátory ČSSZ, jen chybějící: z přijatých hlášení samy, jinak s potvrzením v průvodci |
 | průměrný hodinový výdělek | schválený průměr čtvrtletí, které průměr ze zpracovaných mezd nemá |
+| skutečné datum podpisu prohlášení od hlášení za leden 2027 (10575) | jen do přebíraného podepsaného prohlášení téže osoby, pokud si hodnoty za dobu jeho platnosti neodporují |
 | vyživované děti z prohlášení poplatníka | vyživované osoby, jen osobě, která žádnou nemá |
 | zda tytéž děti vyživuje jiná osoba v domácnosti a kdo to je | odpověď u nároků na zvýhodnění (jen dosud nezodpovězených), u kladné odpovědi i jméno a datum narození té osoby (z rodného čísla, když ho hlášení neuvádí) |
 
@@ -899,8 +900,19 @@ měsíc, stejně jako pracoviště z karet. Dny důchodového pojištění a vyl
 doby z hlášení převod porovná se dny, které převzaté mzdy odvodily ze
 zpracované mzdy; rozdíl vypíše po osobních číslech a měsících, nic nemění.
 
-**Platí poslední odeslané podání za měsíc.** Opravné hlášení nahrazuje řádné
-téhož měsíce. Hlášení bez dokladu o odeslání (příznak odeslání, přijetí ČSSZ
+**Rozhoduje vykazovaný měsíc.** Od ledna 2027 převod používá nový slovník
+JMHZ. Současné pracovní vztahy rozlišuje podle ID zaměstnání. Oprava nahradí
+jen opravený formulář. Storno součásti vyřadí daný formulář a storno celého
+hlášení vyřadí jeho formuláře včetně navazujících oprav. Stejná pravidla platí
+pro zařazení mzdových složek podle rozpisu příjmů.
+
+Při nesouladu osoby s kartou vztahu, neznámé variantě nebo rozporném datu
+podpisu ověřte upozornění v protokolu. Chybějící den podpisu se nedopočítává
+z účinnosti. Doplňte ho podle dokladu v **Mzdy → Lidé**. Pokud se samostatný
+základ nebo záloha podle § 6 odst. 4 v JMHZ (10307, 10309) liší od zpracované
+mzdy, zkontrolujte počáteční stavy. Převod ponechá částky ze mzdy.
+
+Hlášení bez dokladu o odeslání (příznak odeslání, přijetí ČSSZ
 nebo doručenka datové schránky) se nepoužije. Protokol rozliší dva případy:
 
 - hlášení má v PAMICA datum podání, ale záznam o odeslání ani doručenku ne.

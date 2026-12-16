@@ -23,6 +23,7 @@ final readonly class PayrollTakeoverEvidencePeriod
         public ?string $reference = null,
         public string $note = '',
         public ?string $country = null,
+        public ?string $signedOn = null,
     ) {}
 
     /**

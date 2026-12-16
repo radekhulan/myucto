@@ -50,6 +50,45 @@ final class PohodaPayrollSubmittedDiscountTest extends TestCase
         self::assertArrayNotHasKey('pensioner_discount_doubtful', $records[2]);
     }
 
+    public function testDeclarationSignatureComesOnlyFromTheSubmittedPersonSummary(): void
+    {
+        $file = $this->export();
+        $xml = str_replace('2026', '2027', (string) file_get_contents($file));
+        $xml = str_replace('<a id="10490"', '<a id="10419" t="0" f="1">A</a><a id="10575" t="0" f="1">17.1.2027</a><a id="10490"', $xml);
+        file_put_contents($file, $xml);
+        $reports = PohodaPayrollJmhzReports::read($file, 2027);
+        $effective = PohodaPayrollJmhzReports::effective($reports);
+        self::assertSame('2027-01-17', $effective[1]['2027-01']['form']->declarationSignedOn ?? null);
+        $declaration = ['status' => 'signed', 'from' => '2027-01-01', 'to' => null, 'period' => '2027-01'];
+        $records = PohodaPayrollPeople::withSubmittedSignatures([
+            ['person_key' => 'a', 'relation_key' => '1', 'declarations' => [$declaration]],
+            ['person_key' => 'a', 'relation_key' => '3', 'declarations' => [$declaration]],
+            ['person_key' => 'b', 'relation_key' => '4', 'declarations' => [$declaration]],
+            ['person_key' => 'c', 'relation_key' => '2', 'declarations' => [['status' => 'not-signed'] + $declaration]],
+        ], $effective, 2027);
+        self::assertSame('2027-01-17', $records[0]['declarations'][0]['signed_on']);
+        self::assertSame('2027-01-17', $records[1]['declarations'][0]['signed_on']);
+        self::assertNull($records[2]['declarations'][0]['signed_on'] ?? null);
+        self::assertNull($records[3]['declarations'][0]['signed_on'] ?? null);
+    }
+
+    public function testConflictingSignaturesAcrossMonthsRemainUnfilled(): void
+    {
+        $file = $this->export();
+        $xml = str_replace('2026', '2027', (string) file_get_contents($file));
+        $index = 0;
+        $xml = preg_replace_callback('/<a id="10490"/', static function () use (&$index): string {
+            return '<a id="10419" t="0" f="1">A</a><a id="10575" t="0" f="1">' . ++$index . '.1.2027</a><a id="10490"';
+        }, $xml);
+        file_put_contents($file, $xml);
+        $records = PohodaPayrollPeople::withSubmittedSignatures([[
+            'person_key' => 'a', 'relation_key' => '1',
+            'declarations' => [['status' => 'signed', 'to' => null, 'period' => '2027-01']],
+        ]], PohodaPayrollJmhzReports::effective(PohodaPayrollJmhzReports::read($file, 2027)), 2027);
+        self::assertTrue($records[0]['declaration_signature_conflict']);
+        self::assertArrayNotHasKey('signed_on', $records[0]['declarations'][0]);
+    }
+
     private function export(): string
     {
         $file = $this->tmp . '/mzdy.xml';

@@ -67,6 +67,27 @@ final class PohodaPayrollJmhzImportTest extends TestCase
         }
     }
 
+    public function testPamicaStoresActualSignatureFromSubmittedReportIn2027(): void
+    {
+        $supplierId = $this->payrollSupplier();
+        $file = SyntheticPohodaPayroll::writeWithReports($this->tmp);
+        $xml = str_replace('2026', '2027', (string) file_get_contents($file));
+        $xml = str_replace('<a id="10535" t="0" f="1">5000</a>', '<a id="10535" t="0" f="1">0</a><a id="10555" t="0" f="1">5000</a>', $xml);
+        $xml = str_replace('<a id="10309" t="0" f="1">750</a>', '<a id="10309" t="0" f="1">751</a>', $xml);
+        $signed = '<a id="10419" t="0" f="1">A</a>';
+        self::assertStringContainsString($signed, $xml);
+        file_put_contents($file, str_replace($signed, $signed . '<a id="10575" t="0" f="1">18.12.2026</a>', $xml));
+        $this->db->pdo()->prepare("UPDATE payroll_module_state SET start_period = '2027-01-01' WHERE supplier_id = ?")->execute([$supplierId]);
+
+        $protocol = $this->importer->run($supplierId, $this->userId, $file, 2027, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertArrayHasKey('jmhz_separate_advance_difference', self::messages($protocol, PohodaPayrollImporter::STEP_JMHZ));
+        self::assertSame(1, $this->scalar("SELECT COUNT(*) FROM payroll_person_tax_declarations
+            WHERE supplier_id = ? AND status = 'signed' AND signed_on = '2026-12-18' AND effective_from = '2027-01-01'", [$supplierId]), $this->explain($protocol));
+        self::assertSame(0, $this->scalar("SELECT COUNT(*) FROM payroll_person_tax_declarations
+            WHERE supplier_id = ? AND status = 'not-signed' AND signed_on IS NOT NULL", [$supplierId]));
+    }
+
     public function testReportsFillGapsOverwriteNothingAndLandInHistory(): void
     {
         $supplierId = $this->payrollSupplier();
@@ -74,6 +95,7 @@ final class PohodaPayrollJmhzImportTest extends TestCase
 
         $protocol = $this->importer->run($supplierId, $this->userId, $file, SyntheticPohodaPayroll::YEAR, false, null, null, null, true, startDecision: PohodaPayrollImporter::START_KEEP);
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(0, $this->scalar('SELECT COUNT(*) FROM payroll_person_tax_declarations WHERE supplier_id = ? AND signed_on IS NOT NULL', [$supplierId]));
         $counts = self::stepCounts($protocol, PohodaPayrollImporter::STEP_JMHZ);
         self::assertSame(4, $counts['jmhz_submissions'] ?? 0, $this->explain($protocol));
         self::assertSame(4, $counts['jmhz_submissions_created'] ?? 0);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Migration\Pohoda;
 
 use MyInvoice\Service\Migration\Pohoda\Payroll\PohodaPayrollJmhzReports;
+use MyInvoice\Service\Migration\Pohoda\Payroll\PohodaPayrollJmhzTargets;
 use MyInvoice\Service\Migration\Pohoda\PohodaXml;
 use MyInvoice\Service\Payroll\Import\Jmhz\JmhzReportForm;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaPayroll;
@@ -195,29 +196,40 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
      * Každý blok je samostatný formulář svého vztahu; slité do jednoho by DPP přepsala fond
      * a úvazek pracovního poměru.
      */
-    public function testConcurrentBlocksOfOneItemAreSeparateForms(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([2026])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2027])]
+    public function testConcurrentBlocksOfOneItemAreSeparateForms(int $year): void
     {
         $file = $this->tmp . '/soubeh.xml';
-        $block = static function (int $order2, string $guid, string $ppv, string $primary, string $activity, string $standard, string $weekly): string {
+        $block = static function (int $order2, string $guid, string $ppv, string $primary, string $activity, string $standard, string $weekly) use ($year): string {
             $out = '';
             foreach ([[1, 'bezPriznaku'], [10012, $guid], [10016, 'R'], [10495, $primary], [10051, '1234567895'], [10228, $ppv],
                 [10053, 'Souběžná'], [10054, 'Eva'], [10056, '1.2.1990'], [10223, '1.1.2025'], [10239, $activity],
                 [10259, $standard], [10260, $standard], [10261, $weekly], [10265, '31'], [10268, '20.000']] as [$id, $value]) {
                 $out .= '<a id="' . $id . '" t="0" f="1" j="' . $order2 . '">' . $value . '</a>';
             }
+            if ($year === 2027) {
+                $values = $order2 === 0
+                    ? [10535 => 40000, 10419 => 'A', 10575 => '17.12.2026', 10565 => 335, 10566 => 'A', 10417 => 0,
+                        10229 => 'Praha', 10230 => '554782', 10231 => 'CZ', 10551 => 'Hlavní', 10554 => '11000']
+                    : [10555 => 8100, 10307 => 8100, 10309 => 1215];
+                foreach ($values as $id => $value) {
+                    $out .= '<a id="' . $id . '" t="0" f="1" j="' . $order2 . '">' . $value . '</a>';
+                }
+            }
             return $out;
         };
         file_put_contents($file, '<?xml version="1.0" encoding="UTF-8"?><mdbExport>'
             . '<ZAMpomer><ID>1</ID><RefZAM>5</RefZAM><Poradi>1</Poradi><IDPPV>1111111111111</IDPPV></ZAMpomer>'
             . '<ZAMpomer><ID>2</ID><RefZAM>5</RefZAM><Poradi>2</Poradi><IDPPV>2222222222222</IDPPV></ZAMpomer>'
-            . '<MH><ID>1</ID><Rok>2026</Rok><RelMesic>1</RelMesic><RelTyp>1</RelTyp><RelStavDP>7</RelStavDP><ElOdeslano>1</ElOdeslano>'
-            . '<DatPod>2026-02-15T09:00:00</DatPod><DatPrij>2026-02-15T09:00:00</DatPrij></MH>'
+            . '<MH><ID>1</ID><Rok>' . $year . '</Rok><RelMesic>1</RelMesic><RelTyp>1</RelTyp><RelStavDP>7</RelStavDP><ElOdeslano>1</ElOdeslano>'
+            . '<DatPod>' . $year . '-02-15T09:00:00</DatPod><DatPrij>' . $year . '-02-15T09:00:00</DatPrij></MH>'
             . '<MHitems><ID>7</ID><RefAg>1</RefAg><RefZAM>5</RefZAM><RefPomer>1</RefPomer><Soubeh>1</Soubeh><Data v="1">'
             . $block(0, 'CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC', '1111111111111', 'A', '1', '165.000', '37.50')
             . $block(1, 'DDDDDDDD-DDDD-4DDD-8DDD-DDDDDDDDDDDD', '2222222222222', 'N', 'T', '176.000', '99')
             . '</Data></MHitems></mdbExport>');
 
-        $forms = PohodaPayrollJmhzReports::read($file, 2026)[0]['forms'];
+        $forms = PohodaPayrollJmhzReports::read($file, $year)[0]['forms'];
 
         self::assertCount(2, $forms, 'Souběžná položka jsou dva formuláře.');
         self::assertSame(['1', '2'], array_column($forms, 'relation_key'), 'Druhý blok patří vztahu podle ID PPV.');
@@ -230,7 +242,41 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
         self::assertSame('37.50', $hpp->fund['weekly'], 'Úvazek pracovního poměru nepřepíše blok DPP.');
         self::assertSame('165.000', $hpp->fund['standard']);
         self::assertNotNull($hpp->workload());
+        if ($year === 2027) {
+            self::assertSame(40000, $hpp->taxableIncome);
+            self::assertSame('2026-12-17', $hpp->declarationSignedOn);
+            self::assertSame('Hlavní', $hpp->workplace['jmhz_workplace_street']);
+            self::assertSame(0, $hpp->reportedSavingsContribution);
+            self::assertContains(335, $hpp->credits);
+            self::assertSame(8100, $dpp->paragraph6Income);
+            self::assertSame(['base' => 8100, 'tax' => 1215], $dpp->withholding);
+            self::assertNull($dpp->advance);
+            self::assertNull($dpp->declarationSignedOn);
+        }
         self::assertSame([1, 2], array_map(static fn (array $f): int => $f['form']->position, $forms));
+    }
+
+    public function testCancellationDoesNotReviveAnOlderFormOrRemoveUnrelatedPeriods(): void
+    {
+        $reports = PohodaPayrollJmhzReports::read(SyntheticPohodaPayroll::writeWithReports($this->tmp), 2026);
+        $cancel = ['type' => 'S', 'source_key' => 'MH:9', 'corrected_source_key' => 'MH:2', 'forms' => []] + $reports[1];
+        self::assertArrayHasKey('2026-02', PohodaPayrollJmhzReports::effective([...$reports, ['sent' => false] + $cancel])[1]);
+        $effective = PohodaPayrollJmhzReports::effective([...$reports, $cancel]);
+        self::assertArrayHasKey('2026-01', $effective[1]);
+        self::assertArrayNotHasKey('2026-02', $effective[1]);
+        self::assertArrayNotHasKey('2026-02', $effective[2] ?? []);
+        self::assertSame(['1|2026-01'], array_keys(PohodaPayrollJmhzTargets::reports($effective)));
+    }
+
+    public function testWrongEmploymentIsOnlyArchived(): void
+    {
+        $file = SyntheticPohodaPayroll::writeWithReports($this->tmp);
+        $xml = str_replace('<RefZAM>1</RefZAM><RefPomer>1</RefPomer><RelTyp>1</RelTyp><Data', '<RefZAM>2</RefZAM><RefPomer>1</RefPomer><RelTyp>1</RelTyp><Data', (string) file_get_contents($file));
+        file_put_contents($file, $xml);
+        $reports = PohodaPayrollJmhzReports::read($file, 2026);
+        self::assertNull($reports[0]['forms'][0]['form']);
+        self::assertNotNull($reports[0]['forms'][0]['error']);
+        self::assertArrayNotHasKey(1, PohodaPayrollJmhzReports::effective($reports));
     }
 
     public function testRegistrationsAndProfilesFromSentRegistrations(): void

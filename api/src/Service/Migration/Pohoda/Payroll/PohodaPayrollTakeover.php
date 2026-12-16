@@ -94,6 +94,7 @@ final class PohodaPayrollTakeover
                 $run['to'],
                 'pamica:mz-prohlas:' . $run['period'],
                 self::NOTE . ($run['status'] === 'signed' ? 'podepsané' : 'nepodepsané') . ' prohlášení poplatníka od mzdy za ' . PayrollTakeoverFormat::czechPeriod($run['period']) . '.',
+                signedOn: $run['signed_on'] ?? null,
             );
         }
         $discounts = [];
