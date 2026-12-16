@@ -20,6 +20,12 @@ function state() {
   } as unknown as DashboardLayoutState & { add: typeof add }
 }
 
+function scrollOwner(element: Element): Element {
+  let prototype: object | null = Object.getPrototypeOf(element)
+  while (prototype && !Object.prototype.hasOwnProperty.call(prototype, 'scrollIntoView')) prototype = Object.getPrototypeOf(prototype)
+  return (prototype ?? Element.prototype) as Element
+}
+
 const ModalStub = { template: '<div><slot /><slot name="footer" /></div>' }
 
 describe('editor přehledu: zpětná vazba po přidání widgetu', () => {
@@ -27,9 +33,10 @@ describe('editor přehledu: zpětná vazba po přidání widgetu', () => {
 
   it('posune nově přidanou položku do zobrazení, zvýrazní ji, oznámí přidání a ukáže počet v přehledu', { timeout: 10000 }, async () => {
     const scrolled: Element[] = []
-    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this) })
     const model = state()
     const wrapper = mount(DashboardLayoutEditor, { props: { state: model }, attachTo: document.body, global: { stubs: { Modal: ModalStub } } })
+    // Vue může tvořit prvky přes dokument jiného prostředí ve stejném workeru, proto špeh patří na prototyp vyrenderovaného prvku.
+    vi.spyOn(scrollOwner(wrapper.element), 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this) })
 
     expect(wrapper.find('[data-test=widget-in-layout]').exists()).toBe(false)
     await wrapper.get('[data-test="add-widget-sales.summary"]').trigger('click')
