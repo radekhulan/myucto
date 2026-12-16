@@ -196,9 +196,11 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
      * Každý blok je samostatný formulář svého vztahu; slité do jednoho by DPP přepsala fond
      * a úvazek pracovního poměru.
      */
-    #[\PHPUnit\Framework\Attributes\TestWith([2026])]
-    #[\PHPUnit\Framework\Attributes\TestWith([2027])]
-    public function testConcurrentBlocksOfOneItemAreSeparateForms(int $year): void
+    #[\PHPUnit\Framework\Attributes\TestWith([2026, '1'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2027, '1'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2027, '0'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2027, null])]
+    public function testConcurrentBlocksOfOneItemAreSeparateForms(int $year, ?string $concurrent): void
     {
         $file = $this->tmp . '/soubeh.xml';
         $block = static function (int $order2, string $guid, string $ppv, string $primary, string $activity, string $standard, string $weekly) use ($year): string {
@@ -224,7 +226,8 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
             . '<ZAMpomer><ID>2</ID><RefZAM>5</RefZAM><Poradi>2</Poradi><IDPPV>2222222222222</IDPPV></ZAMpomer>'
             . '<MH><ID>1</ID><Rok>' . $year . '</Rok><RelMesic>1</RelMesic><RelTyp>1</RelTyp><RelStavDP>7</RelStavDP><ElOdeslano>1</ElOdeslano>'
             . '<DatPod>' . $year . '-02-15T09:00:00</DatPod><DatPrij>' . $year . '-02-15T09:00:00</DatPrij></MH>'
-            . '<MHitems><ID>7</ID><RefAg>1</RefAg><RefZAM>5</RefZAM><RefPomer>1</RefPomer><Soubeh>1</Soubeh><Data v="1">'
+            . '<MHitems><ID>7</ID><RefAg>1</RefAg><RefZAM>5</RefZAM><RefPomer>1</RefPomer>'
+            . ($concurrent === null ? '' : '<Soubeh>' . $concurrent . '</Soubeh>') . '<Data v="1">'
             . $block(0, 'CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC', '1111111111111', 'A', '1', '165.000', '37.50')
             . $block(1, 'DDDDDDDD-DDDD-4DDD-8DDD-DDDDDDDDDDDD', '2222222222222', 'N', 'T', '176.000', '99')
             . '</Data></MHitems></mdbExport>');
@@ -254,6 +257,53 @@ final class PohodaPayrollJmhzReportsTest extends TestCase
             self::assertNull($dpp->declarationSignedOn);
         }
         self::assertSame([1, 2], array_map(static fn (array $f): int => $f['form']->position, $forms));
+    }
+
+    public function testSecondBlockCannotReplaceTheSameEmployment(): void
+    {
+        $file = $this->tmp . '/stejne-ppv.xml';
+        file_put_contents($file, <<<'XML'
+            <mdbExport>
+              <ZAMpomer><ID>1</ID><RefZAM>5</RefZAM><IDPPV>1111111111111</IDPPV></ZAMpomer>
+              <MH><ID>1</ID><Rok>2027</Rok><RelMesic>1</RelMesic><RelTyp>1</RelTyp><RelStavDP>7</RelStavDP></MH>
+              <MHitems><ID>7</ID><RefAg>1</RefAg><RefZAM>5</RefZAM><RefPomer>1</RefPomer><Soubeh>1</Soubeh><Data v="1">
+                <a id="10012">CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC</a>
+                <a id="10016">R</a><a id="10228">1111111111111</a><a id="10535">43000</a>
+                <a id="10012" j="1">DDDDDDDD-DDDD-4DDD-8DDD-DDDDDDDDDDDD</a>
+                <a id="10016" j="1">R</a><a id="10228" j="1">1111111111111</a><a id="10555" j="1">5000</a>
+              </Data></MHitems>
+            </mdbExport>
+            XML);
+        $reports = PohodaPayrollJmhzReports::read($file, 2027);
+        [$main, $duplicate] = $reports[0]['forms'];
+        self::assertNull($main['error']);
+        self::assertNull($duplicate['form']);
+        self::assertSame('', $duplicate['relation_key']);
+        self::assertStringContainsString('opakuje pracovní vztah', $duplicate['error']);
+        self::assertSame(43000, PohodaPayrollJmhzReports::effective($reports)[1]['2027-01']['form']->taxableIncome);
+    }
+
+    public function testSecondChildInOneFormIsNotTreatedAsAnEmployment(): void
+    {
+        $file = $this->tmp . '/deti-partnera.xml';
+        file_put_contents($file, <<<'XML'
+            <mdbExport>
+              <MH><ID>1</ID><Rok>2027</Rok><RelMesic>1</RelMesic><RelTyp>1</RelTyp><RelStavDP>7</RelStavDP></MH>
+              <MHitems><ID>7</ID><RefAg>1</RefAg><RefZAM>5</RefZAM><RefPomer>1</RefPomer><Soubeh>0</Soubeh><Data v="1">
+                <a id="10012">CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC</a>
+                <a id="10016">R</a>
+                <a id="10421">První partner</a>
+                <a id="10539">První dítě</a>
+                <a id="10539" j="1">Druhé dítě</a>
+              </Data></MHitems>
+            </mdbExport>
+            XML);
+        $forms = PohodaPayrollJmhzReports::read($file, 2027)[0]['forms'];
+        self::assertCount(1, $forms);
+        self::assertNull($forms[0]['error']);
+        self::assertSame(['První dítě', 'Druhé dítě'], array_column(array_filter(
+            $forms[0]['attributes'], static fn (array $attribute): bool => $attribute['id'] === 10539,
+        ), 'value'));
     }
 
     public function testCancellationDoesNotReviveAnOlderFormOrRemoveUnrelatedPeriods(): void

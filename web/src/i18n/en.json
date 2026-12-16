@@ -16014,6 +16014,7 @@
         "jmhz_signing_serial_unreadable": "The signing certificate's serial number cannot be read. Re-upload the certificate or choose a different one in the signing profile.",
         "jmhz_signing_unavailable": "The server does not support the CMS/PKCS#7 signing required for JMHZ submissions; this is a technical issue for support to investigate.",
         "jmhz_snapshot_hash_mismatch": "The frozen JMHZ preparation's fingerprint does not match the stored data. Prepare the report again.",
+        "jmhz_separate_advance_difference": "The separate tax base or advance under Section 6(4) in JMHZ differs from payroll. The import kept the payroll amounts. Check the opening balances against fields 10307 and 10309.",
         "jmhz_spec_version_mismatch": "The report's data message uses a different specification year than the one that applies to its reporting period. ČSSZ would reject it; contact support.",
         "jmhz_spec_version_period_invalid": "The reporting period or event date of the submission is not a valid date, so the specification year cannot be determined. Check the period and prepare the submission again.",
         "jmhz_spec_version_unavailable": "Reports from January 2027 require the municipality and country code list for the reporting year. It is unavailable in this installation, so the report cannot be frozen or sent. Keep workplace details unchanged and prepare the report after updating the code list. Reports through December 2026 and employee registrations are unaffected.",

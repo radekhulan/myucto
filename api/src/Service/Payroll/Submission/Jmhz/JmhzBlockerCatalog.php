@@ -627,6 +627,7 @@ final class JmhzBlockerCatalog
         'jmhz_signing_serial_unreadable' => 'submission',
         // Ročník specifikace (JmhzSpecVersion): verze 2027 bez připnutého
         // balíku čeká na aktualizaci aplikace, ostatní jsou porušená data.
+        'jmhz_separate_advance_difference' => 'opening_balances',
         'jmhz_spec_version_mismatch' => 'support',
         'jmhz_spec_version_period_invalid' => 'retry',
         'jmhz_spec_version_unavailable' => 'support',

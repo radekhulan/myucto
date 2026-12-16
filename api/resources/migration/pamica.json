@@ -876,7 +876,8 @@
                     "target": "PohodaPayrollJmhzReports"
                 },
                 "Soubeh": {
-                    "status": "ignored"
+                    "status": "mapped",
+                    "target": "PohodaPayrollJmhzReports - rozlišení souběžných pracovních vztahů v jedné položce hlášení"
                 }
             }
         },

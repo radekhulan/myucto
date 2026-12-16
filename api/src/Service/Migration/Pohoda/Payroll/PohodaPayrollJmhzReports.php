@@ -106,18 +106,31 @@ final class PohodaPayrollJmhzReports
                 continue;
             }
             $personKey = PohodaXml::text($item, 'RefZAM');
+            $mainRelation = PohodaXml::text($item, 'RefPomer');
             $columns = self::columns($item, ['Data']);
             // Položka osoby se souběžnými vztahy (`Soubeh`) nese za každé PPV vlastní blok
             // atributů (`order2`: 0 hlavní vztah položky, 1… další). Každý blok je samostatný
             // formulář hlášení; slité do jednoho by pozdější blok přepsal hodnoty hlavního vztahu.
-            $blocks = [];
-            foreach (PohodaXml::attributes($item, 'Data') as $attribute) {
-                $blocks[(int) $attribute['order2']][] = $attribute;
+            $attributes = PohodaXml::attributes($item, 'Data');
+            $hasConcurrentBlocks = self::bool(PohodaXml::text($item, 'Soubeh'));
+            if (!$hasConcurrentBlocks) {
+                foreach ($attributes as $attribute) {
+                    if ($attribute['id'] === 10012 && $attribute['order2'] > 0) {
+                        $hasConcurrentBlocks = true;
+                        break;
+                    }
+                }
             }
-            ksort($blocks);
-            if ($blocks === []) {
-                $blocks = [0 => []];
+            $blocks = [0 => $attributes];
+            if ($hasConcurrentBlocks && $attributes !== []) {
+                $blocks = [];
+                foreach ($attributes as $attribute) {
+                    $blocks[$attribute['order2']][] = $attribute;
+                }
+                ksort($blocks);
             }
+            $seenRelations = [];
+            $seenGuids = [];
             foreach ($blocks as $block => $attributes) {
                 $position = count($forms[$parent] ?? []) + 1;
                 $form = null;
@@ -132,7 +145,7 @@ final class PohodaPayrollJmhzReports
                     }
                 }
                 $ppv = preg_replace('/\D/', '', self::first($attributes, 10228) ?? '') ?? '';
-                $relation = $block === 0 ? PohodaXml::text($item, 'RefPomer') : ($ppvRelations[$personKey][$ppv] ?? '');
+                $relation = $block === 0 ? $mainRelation : ($ppvRelations[$personKey][$ppv] ?? '');
                 $card = $relations[$relation] ?? null;
                 if (($block !== 0 && $relation === '')
                     || ($card !== null && (($personKey !== '' && $card['person'] !== '' && $card['person'] !== $personKey)
@@ -140,6 +153,15 @@ final class PohodaPayrollJmhzReports
                     $error = 'Osoba nebo ID PPV v hlášení neodpovídá jednoznačně pracovnímu vztahu na kartě PAMICA.';
                     $relation = '';
                     $form = null;
+                } elseif ($block !== 0 && ($relation === $mainRelation || isset($seenRelations[$relation])
+                    || ($form !== null && isset($seenGuids[$form->formGuid])))) {
+                    $error = 'Souběžný blok hlášení opakuje pracovní vztah nebo ID jiného formuláře téže položky.';
+                    $relation = '';
+                    $form = null;
+                }
+                if ($form !== null && $relation !== '') {
+                    $seenRelations[$relation] = true;
+                    $seenGuids[$form->formGuid] = true;
                 }
                 $forms[$parent][] = [
                     'item_id' => PohodaXml::text($item, 'ID') . ($block === 0 ? '' : ':' . $block),
