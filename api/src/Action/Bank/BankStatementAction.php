@@ -66,6 +66,20 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 final class BankStatementAction
 {
+    /**
+     * Atribut požadavku (ne pole těla, klient ho podvrhnout nemůže): režim dokladu po úhradě
+     * zálohy pro ruční spárování 1:1, který přebije volbu firmy. Nastavuje ho jen serverový
+     * kód, který doklad výslovně slibuje ({@see AdvancesFromPaymentsAction}).
+     */
+    public const PROFORMA_DOCUMENT_MODE = 'bank.match.proforma_document_mode';
+
+    /**
+     * Atribut požadavku: ruční spárování 1:1 nepošle děkovný e-mail za úhradu. Jen pro
+     * serverový kód, který páruje historické platby hromadně ({@see AdvancesFromPaymentsAction});
+     * ruční párování z UI posílá poděkování dál podle nastavení firmy.
+     */
+    public const SUPPRESS_PAYMENT_THANKS = 'bank.match.suppress_payment_thanks';
+
     /** Absolutní tolerance shody částky ve stejné měně (měna faktury). */
     private const CANDIDATE_AMOUNT_TOLERANCE = FxPaymentSettlement::AMOUNT_TOLERANCE;
     /** Okno ±N dní kolem data transakce (issue_date nebo due_date faktury). */
@@ -3665,6 +3679,7 @@ final class BankStatementAction
                         'variable_symbol'     => isset($txRow['variable_symbol']) ? (string) $txRow['variable_symbol'] : null,
                         'bank_reference'      => isset($txRow['bank_ref']) ? (string) $txRow['bank_ref'] : null,
                         'created_by'          => $userId,
+                        'proforma_document_mode' => $request->getAttribute(self::PROFORMA_DOCUMENT_MODE),
                     ]);
                     $markedPaid = $recorded['became_paid'];
                     $partialPayment = !$recorded['became_paid'];
@@ -3721,7 +3736,7 @@ final class BankStatementAction
         // a jen pokud má dodavatel zapnuté auto-odesílání. Mimo transakci, best-effort
         // (service chyby odchytí — selhání e-mailu nesmí rozbít spárování).
         $thanks = null;
-        if ($markedPaid) {
+        if ($markedPaid && $request->getAttribute(self::SUPPRESS_PAYMENT_THANKS) !== true) {
             $thanks = $this->paymentThanks->sendForInvoice(
                 $invoiceId,
                 'bank_match',

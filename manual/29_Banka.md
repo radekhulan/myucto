@@ -111,6 +111,35 @@ Párování můžete zahájit i z detailu vydané či přijaté faktury akcí **
 
 Pravidla skóre a hledání jsou v [§ 29.13.8](#29138-rucni-parovani-pravidla-a-nesparovane-platby). Částečné platby a cizí měny viz [§ 29.13.7](#29137-castecne-platby-a-cizi-mena).
 
+### 29.4.1 Zálohy z plateb s číslem zákazníka
+
+Platí-li odběratelé zálohy převodem s variabilním symbolem = číslo zákazníka (typicky dodavatel energií), nemá platba zálohovou fakturu, se kterou by se spárovala. Zálohy k takovým platbám vystavíte hromadně z výpisu:
+
+1. V detailu výpisu zvolte v liště akcí **Vystavit zálohy z plateb**.
+2. Okno ukáže náhled všech příchozích plateb výpisu na záložkách **K vystavení**, **Přeskočené** a **Vše**. U každé platby vidíte datum, částku, VS, odběratele a co vznikne (zálohová faktura s textem a sazbou DPH, u plátce DPH i daňový doklad k přijaté platbě), u přeskočené platby důvod.
+3. Zkontrolujte náhled a potvrďte **Vystavit zálohy (N)**. Platby se zpracují po dávkách, okno ukazuje průběh.
+
+Ke každé připravené platbě vznikne ve vlastní transakci:
+
+- **zálohová faktura** odběratele s datem vystavení i DUZP ke dni platby, částkou platby s DPH, platebním VS = číslo zákazníka a číslem z výchozí řady zálohových faktur. Text a sazbu položky převezme z poslední zálohové faktury odběratele, bez ní z posledního daňového dokladu k platbě; jinak použije text „Záloha“ a výchozí sazbu platnou ke dni platby (neplátce DPH sazbu 0 %),
+- **spárování platby** se zálohou stejnou cestou jako ruční párování, včetně zaúčtování úhrady podle nastavení firmy,
+- u plátce DPH **daňový doklad k přijaté platbě** s DUZP ke dni platby, vystavený a uhrazený. Vzniká bez ohledu na volbu dokladu po úhradě zálohy v nastavení firmy, vyúčtovací faktura nevznikne.
+
+Selže-li u platby kterýkoli krok, nevznikne u ní nic a výsledek uvede důvod. Ostatní platby se zpracují dál. Děkovný e-mail za úhradu se odběratelům neposílá ani se zapnutým automatickým poděkováním, platby jsou historické.
+
+**Odběratele určí číslo zákazníka** podle dokladů, které už v MyÚčtu má: zálohových faktur s tímto platebním VS (bez platebního VS s tímto číslem) a vyúčtování s tímto párovacím symbolem záloh. Porovnávají se číslice bez úvodních nul. Totéž pravidlo používá import konečné faktury, takže vzniklé zálohy pozdější vyúčtování odečte podle VS ([§ 15.4.3](15_Faktura_editor.md#1543-konecna-faktura-k-zaloze-s-danovym-dokladem-jak-nezdvojit-dph)). Prvnímu odběrateli s novým číslem zákazníka vystavte první zálohu ručně.
+
+**Platba se přeskočí**, když:
+
+- je už spárovaná, ignorovaná nebo přidělená jinak (vlastní převod, mzdy, daně, zaúčtování mimo saldokonto),
+- není v korunách nebo nemá variabilní symbol,
+- číslo zákazníka nemá žádný odběratel, nebo ho mají zálohy na více kartách odběratelů (zdvojené karty sloučte),
+- k platbě už záloha existuje: stejný odběratel, číslo zákazníka a částka, vystavená ke dni platby nebo dosud neuhrazená. Takovou platbu spárujte se zálohou ručně,
+- den platby leží v uzavřeném účetním období nebo před zámkem zaúčtování,
+- u plátce DPH je období DPH ke dni platby už podané (přiznání nebo kontrolní hlášení).
+
+Opakované spuštění nic nezdvojí: zpracované platby jsou spárované a v náhledu je uvidíte mezi přeskočenými. Akci smí použít uživatel s právem párovat banku a zakládat i vystavovat faktury, a to jen ve webovém rozhraní. Výpisy z e-mailových avíz akci nenabízejí.
+
 ## 29.5 Krok za krokem: jedna platba na víc faktur
 
 Zaplatil-li klient **víc vydaných faktur jednou platbou**, nebo vy zaplatili víc přijatých faktur jednou platbou, použijte sloučenou úhradu.

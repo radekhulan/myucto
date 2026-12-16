@@ -252,6 +252,9 @@ final class RoutePermissionMap
 
         ['*', '#^/api/bank-transactions/[0-9]+/match(?:-document)?(/|$)#', 'bank.match', AccessLevel::WRITE],
         ['POST', '#^/api/bank-transactions/match-document-batch$#D', 'bank.match', AccessLevel::WRITE],
+        // Zálohy z plateb: náhled i provedení jen s právem párovat; právo založit a vystavit
+        // fakturu ověřuje akce (AdvancesFromPaymentsAction::denied).
+        ['*', '#^/api/bank-statements/[0-9]+/advances-from-payments$#D', 'bank.match', AccessLevel::WRITE],
         ['POST', '#^/api/bank-transactions/[0-9]+/unmatch$#', 'bank', AccessLevel::WRITE],
         ['POST', '#^/api/bank-transactions/[0-9]+/(ignore|unignore)$#', 'bank.ignore', AccessLevel::WRITE],
         ['PUT', '#^/api/bank-transactions/[0-9]+/original-amount$#D', 'bank.match', AccessLevel::WRITE],

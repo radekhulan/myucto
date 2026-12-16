@@ -457,36 +457,19 @@ final class ClientResolver
      * zdroji, recyklované číslo) tak doklad nepřesune na cizí kartu. Víc karet se stejným
      * klíčem, nebo karta, které doklad odporuje, jde do varování a hledá se dál podle jména.
      *
-     * Dotazy jdou po indexech `(supplier_id, payment_variable_symbol_match_key)`,
-     * `(supplier_id, varsymbol_match_key)` a `(supplier_id, advance_pairing_symbol)`.
+     * Karty dohledá {@see \MyInvoice\Service\Invoice\AdvancePairingClients}, totéž pravidlo
+     * používají zálohy vystavované z bankovních plateb.
      *
      * @param array<string,mixed> $parsed
      * @return array{id:?int, warnings:list<string>}
      */
     private function findByPairingKey(int $supplierId, string $pairingKey, array $parsed): array
     {
-        $vsKey = \MyInvoice\Service\Bank\VariableSymbolNormalizer::matchKey($pairingKey);
-        if ($vsKey === '') {
-            return ['id' => null, 'warnings' => []];
-        }
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT c.id, c.company_name, c.zip, c.city
-               FROM (SELECT client_id FROM invoices
-                      WHERE supplier_id = ? AND payment_variable_symbol_match_key = ? AND invoice_type = 'proforma'
-                        AND status NOT IN ('draft', 'cancelled')
-                     UNION
-                     SELECT client_id FROM invoices
-                      WHERE supplier_id = ? AND varsymbol_match_key = ? AND payment_variable_symbol_match_key IS NULL
-                        AND invoice_type = 'proforma' AND status NOT IN ('draft', 'cancelled')
-                     UNION
-                     SELECT client_id FROM invoices
-                      WHERE supplier_id = ? AND advance_pairing_symbol = ? AND invoice_type = 'invoice' AND status <> 'cancelled') k
-               JOIN clients c ON c.id = k.client_id AND c.supplier_id = ?
-              ORDER BY c.archived_at IS NULL DESC, c.id
-              LIMIT 5"
+        $cards = array_slice(
+            \MyInvoice\Service\Invoice\AdvancePairingClients::lookup($this->db->pdo(), $supplierId, [$pairingKey])[$pairingKey] ?? [],
+            0,
+            5,
         );
-        $stmt->execute([$supplierId, $vsKey, $supplierId, $vsKey, $supplierId, $pairingKey, $supplierId]);
-        $cards = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         if ($cards === []) {
             return ['id' => null, 'warnings' => []];
         }

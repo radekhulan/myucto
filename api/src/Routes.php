@@ -4727,6 +4727,8 @@ final class Routes
         $app->delete('/api/bank-statements/{id:[0-9]+}/pdf', [BankStatementAction::class, 'deletePdf']);
         $app->delete('/api/bank-statements/{id:[0-9]+}',     [BankStatementAction::class, 'delete']);
         $app->post ('/api/bank-statements/{id:[0-9]+}/rematch', [BankStatementAction::class, 'rematch']);
+        $app->get  ('/api/bank-statements/{id:[0-9]+}/advances-from-payments', [\MyInvoice\Action\Bank\AdvancesFromPaymentsAction::class, 'preview']);
+        $app->post ('/api/bank-statements/{id:[0-9]+}/advances-from-payments', [\MyInvoice\Action\Bank\AdvancesFromPaymentsAction::class, 'execute']);
         $app->get  ('/api/bank-statements/{id:[0-9]+}/match-suggestions', [BankStatementAction::class, 'matchSuggestions']);
         $app->get  ('/api/bank-match-suggestions', [BankStatementAction::class, 'matchSuggestionsBatch']);
         $app->post ('/api/bank-match-suggestions/{id:[0-9]+}/accept', [BankStatementAction::class, 'acceptMatchSuggestion']);

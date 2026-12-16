@@ -364,7 +364,10 @@ final class IssueInvoiceAction
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
 
-        $stockEnabled = $this->stockIssue->isStockEnabled($supplierId);
+        // Doklad, který skladem nehýbe (záloha, daňový doklad k platbě), skladovou transakci
+        // nepotřebuje a smí běžet v transakci volajícího (zálohy z bankovních plateb).
+        $stockEnabled = $this->stockIssue->isStockEnabled($supplierId)
+            && StockIssueService::invoiceTypeMovesStock((string) $invoice['invoice_type']);
         $ownTransaction = $stockEnabled || !$pdo->inTransaction();
         // READ COMMITTED i bez skladu: v téhle transakci se přiděluje číslo z řady a pod
         // REPEATABLE READ by zámek počítadla po souběžném vystavení skončil chybou 1020

@@ -115,6 +115,11 @@ a u neplátce **Faktura**. Při zvolené pokladně je doklad rovnou uhrazený.
 **Jak poznáte, že je hotovo:** na obou dokladech je křížový odkaz, na daňovém dokladu je
 odečet zálohy v sumáři.
 
+**Zálohy placené na číslo zákazníka** (platba přijde bez zálohové faktury, variabilní symbol je
+číslo zákazníka) vystavíte hromadně z bankovního výpisu akcí **Vystavit zálohy z plateb**: ke
+každé platbě vznikne zálohová faktura odběratele, platba se s ní spáruje a plátci DPH se vystaví
+daňový doklad k přijaté platbě. Postup je v [§ 29.4.1](29_Banka.md#2941-zalohy-z-plateb-s-cislem-zakaznika).
+
 ### 15.4.1 Spárovat už existující zálohu a konečnou fakturu (záloha bez DDKP)
 
 Ruční spárování je jen pro zálohu, ke které **není** vystavený daňový doklad k přijaté platbě
