@@ -304,6 +304,9 @@ $sessionActions = [
     'MyInvoice\\Action\\Accounting\\PayrollPostingImportAction::codeMap',
     // Podklad potvrzeného posouzení J6 s kontextem pracovní plochy - akce i middleware odmítají bearer token.
     'MyInvoice\\Action\\Accounting\\Closing\\J6NonprofitTaxAction::assessmentSource',
+    // Zálohy z bankovních plateb - hromadná akce detailu výpisu, akce odmítá bearer token.
+    'MyInvoice\\Action\\Bank\\AdvancesFromPaymentsAction::preview',
+    'MyInvoice\\Action\\Bank\\AdvancesFromPaymentsAction::execute',
     // Oblíbené stránky uživatele - stav UI, akce je jen z webového rozhraní.
     'MyInvoice\\Action\\UserSettings\\FavoriteAction::list',
     'MyInvoice\\Action\\UserSettings\\FavoriteAction::create',

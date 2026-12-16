@@ -66,6 +66,13 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 final class BankStatementAction
 {
+    /**
+     * Atribut požadavku (ne pole těla, klient ho podvrhnout nemůže): režim dokladu po úhradě
+     * zálohy pro ruční spárování 1:1, který přebije volbu firmy. Nastavuje ho jen serverový
+     * kód, který doklad výslovně slibuje ({@see AdvancesFromPaymentsAction}).
+     */
+    public const PROFORMA_DOCUMENT_MODE = 'bank.match.proforma_document_mode';
+
     /** Absolutní tolerance shody částky ve stejné měně (měna faktury). */
     private const CANDIDATE_AMOUNT_TOLERANCE = FxPaymentSettlement::AMOUNT_TOLERANCE;
     /** Okno ±N dní kolem data transakce (issue_date nebo due_date faktury). */
@@ -3665,6 +3672,7 @@ final class BankStatementAction
                         'variable_symbol'     => isset($txRow['variable_symbol']) ? (string) $txRow['variable_symbol'] : null,
                         'bank_reference'      => isset($txRow['bank_ref']) ? (string) $txRow['bank_ref'] : null,
                         'created_by'          => $userId,
+                        'proforma_document_mode' => $request->getAttribute(self::PROFORMA_DOCUMENT_MODE),
                     ]);
                     $markedPaid = $recorded['became_paid'];
                     $partialPayment = !$recorded['became_paid'];

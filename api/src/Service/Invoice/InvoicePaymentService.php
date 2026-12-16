@@ -188,8 +188,13 @@ final class InvoicePaymentService
      * ze součtu plateb, ne z uloženého stavu — faktura s platbou, která ztratila
      * vazbu na pohyb, může mít stav `issued` a přesto být zaplacená.
      *
+     * `proforma_document_mode` přebije režim firmy ({@see ProformaPaymentDocuments::modes()})
+     * pro doklad, který po úhradě zálohy vznikne. Volí ho jen serverový kód, který doklad
+     * výslovně slibuje (zálohy z bankovních plateb vystavují vždy daňový doklad k platbě).
+     *
      * @param array{variable_symbol?: ?string, bank_reference?: ?string, note?: ?string,
-     *              source?: string, bank_transaction_id?: ?int, created_by?: ?int} $opts
+     *              source?: string, bank_transaction_id?: ?int, created_by?: ?int,
+     *              proforma_document_mode?: ?string} $opts
      * @return array{payment_id: int, amount: float, became_paid: bool, remaining: float,
      *               final_draft_id: int|null, tax_document_id: int|null}
      * @throws InvoiceAlreadySettledException bankovní platba na plně uhrazenou fakturu
@@ -367,6 +372,7 @@ final class InvoicePaymentService
                 isset($opts['created_by']) ? (int) $opts['created_by'] : 0,
                 $paidOn,
                 $pdo,
+                self::proformaDocumentMode($opts),
             );
 
             if ($ownsTransaction) {
@@ -1035,6 +1041,13 @@ final class InvoicePaymentService
         $row['tax_declared_by_origin'] = (bool) ($row['tax_declared_by_origin'] ?? false);
         $row['money_s3_filler'] = TakenOverPayment::isMoneyS3Filler($row);
         return $row;
+    }
+
+    /** @param array<string,mixed> $opts */
+    private static function proformaDocumentMode(array $opts): ?string
+    {
+        $mode = $opts['proforma_document_mode'] ?? null;
+        return is_string($mode) && in_array($mode, ProformaPaymentDocuments::modes(), true) ? $mode : null;
     }
 
     private static function trimOrNull(mixed $value, int $maxLen): ?string
