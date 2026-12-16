@@ -654,11 +654,11 @@ final class SetupAction
             $isThisBank = $bank !== null && $bankCurrency === $code;
             $insertCur->execute([
                 $supplierId, $code, $label, $symbol, $nameCs, $nameEn,
-                $isThisBank ? ((string) ($bank['account_number'] ?? '') ?: null) : null,
-                $isThisBank ? ((string) ($bank['bank_code'] ?? '') ?: null) : null,
-                $isThisBank ? ((string) ($bank['bank_name'] ?? '') ?: null) : null,
-                $isThisBank ? ((string) ($bank['iban'] ?? '') ?: null) : null,
-                $isThisBank ? ((string) ($bank['bic'] ?? '') ?: null) : null,
+                $isThisBank ? \MyInvoice\Service\Bank\CurrencyBankAccountFields::normalizedField('account_number', $bank['account_number'] ?? null) : null,
+                $isThisBank ? \MyInvoice\Service\Bank\CurrencyBankAccountFields::normalizedField('bank_code', $bank['bank_code'] ?? null) : null,
+                $isThisBank ? \MyInvoice\Service\Bank\CurrencyBankAccountFields::normalizedField('bank_name', $bank['bank_name'] ?? null) : null,
+                $isThisBank ? \MyInvoice\Service\Bank\CurrencyBankAccountFields::normalizedField('iban', $bank['iban'] ?? null) : null,
+                $isThisBank ? \MyInvoice\Service\Bank\CurrencyBankAccountFields::normalizedField('bic', $bank['bic'] ?? null) : null,
             ]);
             $newCurId = (int) $pdo->lastInsertId();
             if ($code === $defaultCurrencyCode) $defaultCurrencyId = $newCurId;
@@ -743,6 +743,11 @@ final class SetupAction
             }
             if (!empty($supplier['email']) && !filter_var($supplier['email'], FILTER_VALIDATE_EMAIL)) {
                 $errors['supplier.email'][] = 'Neplatný email';
+            }
+            if (isset($supplier['bank_account']) && is_array($supplier['bank_account'])) {
+                foreach (\MyInvoice\Service\Bank\CurrencyBankAccountFields::validationErrors($supplier['bank_account']) as $field => $messages) {
+                    $errors["supplier.bank_account.$field"] = $messages;
+                }
             }
         }
 

@@ -684,7 +684,7 @@ měně; pokud máte víc účtů pro stejnou měnu, založte více řádků se s
 | Aktivní | Vypnutou měnu nelze použít pro nové faktury |
 | Default pro kód | Pokud máte víc účtů per měna (například 2× CZK), který je výchozí |
 | Účet (CZK) | Číslo účtu (například `1000000005`), kód banky (`0100`) a název banky |
-| Účet (EUR) | IBAN, BIC a název banky |
+| Účet (EUR) | IBAN, BIC a název banky. IBAN se ověří včetně kontrolních číslic, BIC musí mít 8 nebo 11 znaků (například `GIBACZPX`). Mezery se při uložení odstraní a písmena převedou na velká. |
 
 > [!WARNING]
 > Po změně bankovního účtu se automaticky invaliduje cache PDF všech faktur, které renderují bankovní údaje živě
