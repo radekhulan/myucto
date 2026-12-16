@@ -690,6 +690,83 @@ final class KhDphTaxScenariosTest extends TestCase
     }
 
     /**
+     * Samovyměřená daň RC se počítá ze SOUČTU základů dokladu v Kč, ne po položkách (§ 37 písm. a)
+     * ZDPH, § 146 odst. 3 DŘ zakazuje zaokrouhlovat ve dvou stupních). Pořízení zboží z JČS v EUR,
+     * kurz 24,385: základy 1 219,25 + 41,45 + 365,78 = 1 626,48 Kč, daň po položkách
+     * 256,04 + 8,70 + 76,81 = 341,55 Kč, správně 1 626,48 × 21 % = 341,56 Kč.
+     */
+    public function testRcSelfAssessmentIsComputedFromDocumentBaseNotPerItem(): void
+    {
+        $pdo = $this->db->pdo();
+        $eurId = (int) ($pdo->query("SELECT id FROM currencies WHERE code = 'EUR' ORDER BY id LIMIT 1")->fetchColumn() ?: 0);
+        if ($eurId === 0) {
+            $pdo->prepare(
+                'INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active)
+                 VALUES (?, "EUR", "EUR", "€", "euro", "euro", 2, 1)'
+            )->execute([$this->supplierId]);
+            $eurId = (int) $pdo->lastInsertId();
+        }
+        $d = fn (int $day) => sprintf('%04d-%02d-%02d', self::YEAR, self::MONTH, $day);
+        $euVend = $this->client('EU dodavatel položky', $this->deId, 'DE444444444', vendor: true);
+        $this->purchase('P-2099-RC3', $euVend, '23', true, 'invoice', $d(12), $d(12),
+            [[50.00, 0, 21], [1.70, 0, 21], [15.00, 0, 21]], currencyId: $eurId, exchangeRate: 24.385);
+
+        $kh = new \SimpleXMLElement($this->kh->build($this->supplierId, self::YEAR, self::MONTH)['xml']);
+        $this->assertCount(1, $kh->DPHKH1->VetaA2);
+        $this->assertSame('1626.48', (string) $kh->DPHKH1->VetaA2[0]['zakl_dane1']);
+        $this->assertSame('341.56', (string) $kh->DPHKH1->VetaA2[0]['dan1'], 'A.2: daň ze základu dokladu, ne součet položek (341,55)');
+
+        $book = $this->book->build($this->supplierId, self::YEAR, self::MONTH);
+        $sec = [];
+        foreach ($book['sections'] as $s) $sec[$s['key']] = $s;
+        $this->assertEqualsWithDelta(341.56, $sec['43.003']['subtotal_vat'], 0.001, 'Kniha DPH: stejná daň');
+
+        $rows = array_values(array_filter(
+            Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class)
+                ->rows($this->supplierId, $d(1), $d(28)),
+            static fn (array $row): bool => ($row['vendor_invoice_number'] ?? null) === 'P-2099-RC3',
+        ));
+        $this->assertCount(3, $rows, 'evidence zůstává po položkách');
+        $this->assertEqualsWithDelta(341.56, array_sum(array_column($rows, 'vat_czk')), 0.001);
+        $this->assertEqualsWithDelta(341.56, array_sum(array_column($rows, 'deduction_vat_czk')), 0.001, 'zrcadlový odpočet stejně');
+        foreach ($rows as $row) {
+            $this->assertLessThanOrEqual(0.011, abs($row['vat_czk'] - $row['base_czk'] * 0.21), 'položka se od své daně liší nejvýš o haléř');
+        }
+    }
+
+    /**
+     * Tuzemské RC (§ 92a) v Kč s krácením podle § 75: samovyměření i zrcadlový odpočet ze součtu.
+     * 3 × 2,50 Kč: po položkách 3 × 0,53 = 1,59 Kč, za doklad 7,50 × 21 % = 1,58 Kč; odpočet 50 %
+     * z 1,58 = 0,79 Kč (po položkách 0,26 + 0,27 + 0,27 = 0,80 Kč), základ odpočtu 3,75 Kč.
+     */
+    public function testDomesticRcProportionalDeductionIsComputedFromDocumentTotals(): void
+    {
+        $d = sprintf('%04d-%02d-13', self::YEAR, self::MONTH);
+        $vendor = $this->client('Dodavatel RC položky', $this->czId, 'CZ45454545', vendor: true);
+        $this->purchase('P-RC-75-3', $vendor, '5', false, 'invoice', $d, $d, [[2.50, 0, 21], [2.50, 0, 21], [2.50, 0, 21]],
+            vatDeduction: 'proportional', vatDeductionPercent: 50.0);
+
+        $kh = (new \SimpleXMLElement($this->kh->build($this->supplierId, self::YEAR, self::MONTH)['xml']))->DPHKH1;
+        $b1 = null;
+        foreach ($kh->VetaB1 as $veta) {
+            if ((string) $veta['c_evid_dd'] === 'P-RC-75-3') $b1 = $veta;
+        }
+        $this->assertNotNull($b1);
+        $this->assertSame('7.50', (string) $b1['zakl_dane1']);
+        $this->assertSame('1.58', (string) $b1['dan1'], 'B.1: daň ze základu dokladu, ne 1,59');
+
+        $rows = array_values(array_filter(
+            Bootstrap::buildContainer()->get(\MyInvoice\Service\Report\VatLedgerService::class)
+                ->rows($this->supplierId, sprintf('%04d-%02d-01', self::YEAR, self::MONTH), sprintf('%04d-%02d-28', self::YEAR, self::MONTH)),
+            static fn (array $row): bool => ($row['vendor_invoice_number'] ?? null) === 'P-RC-75-3',
+        ));
+        $this->assertCount(3, $rows);
+        $this->assertEqualsWithDelta(1.58, array_sum(array_column($rows, 'vat_czk')), 0.001);
+        $this->assertEqualsWithDelta(3.75, array_sum(array_column($rows, 'deduction_base_czk')), 0.001);
+        $this->assertEqualsWithDelta(0.79, array_sum(array_column($rows, 'deduction_vat_czk')), 0.001, 'odpočet 50 % ze samovyměřené daně dokladu');
+    }
+
+    /**
      * Regrese: faktura s vat_deduction='none' (bez nároku na odpočet — reprezentace
      * apod.) NESMÍ vstoupit do Knihy DPH, DPHDP3 (ř.40) ani KH. Plný nárok ano.
      */
