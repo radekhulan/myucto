@@ -27,8 +27,8 @@
             "ignored_columns_reason": "Import element nečte: hlášení se ukládá celé (payroll_jmhz_external_submissions); převzatý měsíc z něj bere identitu, vztah, úhrny, slevy, zálohu a ELDP, ostatní údaje MyÚčto pro převzaté měsíce nepotřebuje nebo je počítá samo.",
             "columns": {
                 "PVPOJ": {
-                    "status": "ignored",
-                    "reason": "Blok, ze kterého měsíční hlášení při importu nic nečte (JmhzReportReader::UNREAD_BLOCKS); chyby schématu v něm měkký režim přejde s varováním. Hlášení je uložené celé."
+                    "status": "mapped",
+                    "target": "v JMHZ 2027 se přítomnost pojistné části započítává při kontrole počtu součástí balíku (JmhzReportReader); obsah zůstává v archivovaném XML"
                 },
                 "SENDER": {
                     "status": "ignored",
@@ -210,10 +210,12 @@
                     "target": "JmhzMonthlyXmlLayout"
                 },
                 "formularePocetCelkem": {
-                    "status": "ignored"
+                    "status": "mapped",
+                    "target": "deklarovaný počet součástí celého podání JMHZ 2027, kontrolovaný proti obsahu balíku (JmhzReportFile::totalComponents)"
                 },
                 "formularePocetVBaliku": {
-                    "status": "ignored"
+                    "status": "mapped",
+                    "target": "kontrola deklarovaného počtu součástí proti skutečnému obsahu balíku JMHZ 2027 (JmhzReportReader)"
                 },
                 "formulareZamestnani": {
                     "status": "mapped",
@@ -356,7 +358,8 @@
                     "status": "ignored"
                 },
                 "mzdaOzpUhradaDatum": {
-                    "status": "ignored"
+                    "status": "mapped",
+                    "target": "varování o archivaci dat výplat a odvodů OZP bez založení úhrad (JmhzReportReader)"
                 },
                 "mzdaRozpad": {
                     "status": "mapped",
@@ -679,11 +682,12 @@
                     "target": "JmhzReportReader"
                 },
                 "riziko": {
-                    "status": "ignored"
+                    "status": "mapped",
+                    "target": "cesta k počtu směn při rizikové práci v JMHZ 2027, který se archivuje s varováním (JmhzReportReader)"
                 },
                 "rocniUhrny": {
-                    "status": "ignored",
-                    "reason": "Blok, ze kterého měsíční hlášení při importu nic nečte (JmhzReportReader::UNREAD_BLOCKS); chyby schématu v něm měkký režim přejde s varováním. Hlášení je uložené celé."
+                    "status": "mapped",
+                    "target": "cesta k ročnímu úhrnu daňových bonusů v JMHZ 2027, který se archivuje s varováním (JmhzReportReader)"
                 },
                 "rocniZuctovaniProvedeno": {
                     "status": "ignored"
@@ -764,6 +768,10 @@
                 "slevyZamestnancuOvoZel": {
                     "status": "ignored"
                 },
+                "smenyOdpracovanePocet": {
+                    "status": "mapped",
+                    "target": "varování o archivaci počtu směn při rizikové práci bez založení směn nebo hodin (JmhzReportReader)"
+                },
                 "smenyOstatni": {
                     "status": "ignored"
                 },
@@ -778,8 +786,8 @@
                     "target": "JmhzReportReader"
                 },
                 "souhrn": {
-                    "status": "ignored",
-                    "reason": "Blok, ze kterého měsíční hlášení při importu nic nečte (JmhzReportReader::UNREAD_BLOCKS); chyby schématu v něm měkký režim přejde s varováním. Hlášení je uložené celé."
+                    "status": "mapped",
+                    "target": "v JMHZ 2027 se přítomnost souhrnné části započítává při kontrole počtu součástí balíku (JmhzReportReader); obsah zůstává v archivovaném XML"
                 },
                 "souhrnDataZec": {
                     "status": "mapped",
@@ -827,6 +835,10 @@
                     "status": "mapped",
                     "target": "JmhzReportReader"
                 },
+                "statniZastupce": {
+                    "status": "mapped",
+                    "target": "varování o archivaci kladného příznaku státního zástupce bez změny druhu pracovního vztahu (JmhzReportReader)"
+                },
                 "svatek": {
                     "status": "ignored"
                 },
@@ -857,6 +869,10 @@
                 "typPodani": {
                     "status": "mapped",
                     "target": "JmhzReportReader"
+                },
+                "uhrnBonusu": {
+                    "status": "mapped",
+                    "target": "varování o archivaci ročního úhrnu daňových bonusů bez přičtení k měsíčním bonusům (JmhzReportReader)"
                 },
                 "uhrnVymerovacichZakladu": {
                     "status": "ignored"
@@ -989,6 +1005,10 @@
                 "zalohaNaDan": {
                     "status": "mapped",
                     "target": "JmhzReportReader"
+                },
+                "zalohaPar38": {
+                    "status": "mapped",
+                    "target": "varování o archivaci příznaku zálohy za více měsíců; částka se přebírá jen do vykazovaného měsíce (JmhzReportReader)"
                 },
                 "zalohaPrijmy": {
                     "status": "ignored"
