@@ -34,6 +34,7 @@ import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import BankCreatePurchaseModal from '@/components/bank/BankCreatePurchaseModal.vue'
 import BankRequestDocModal from '@/components/bank/BankRequestDocModal.vue'
+import BankAdvancesFromPaymentsModal from '@/components/bank/BankAdvancesFromPaymentsModal.vue'
 import { bankPostingApi, type PostResult } from '@/api/bankPosting'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
@@ -496,6 +497,12 @@ async function rematchStatement() {
 
 const pdfInput = ref<HTMLInputElement | null>(null)
 
+// Zálohy z plateb (akce níž): stejná práva jako ruční párování a založení i vystavení faktury.
+const advancesOpen = ref(false)
+function onAdvancesDone() {
+  void refreshTransactions()
+}
+
 /**
  * Akce nad výpisem pro sdílený ActionBar.
  *
@@ -519,6 +526,17 @@ const statementActions = computed<ActionItem[]>(() => {
       show: !auth.isClientRole && auth.canWrite('bank.match'),
       disabled: rematching.value,
       run: () => { void rematchStatement() },
+    },
+    {
+      key: 'advances_from_payments',
+      label: t('bank.advances_from_payments.action'),
+      icon: 'doc',
+      tier: 'secondary',
+      variant: 'primary',
+      show: !auth.isClientRole && auth.canWrite('bank.match') && auth.canWrite('invoices.create')
+        && auth.canWrite('invoices.issue') && !isVirtual.value,
+      title: t('bank.advances_from_payments.action_hint'),
+      run: () => { advancesOpen.value = true },
     },
     {
       key: 'unmatched_export',
@@ -849,6 +867,7 @@ provide(bankAppearanceKey, densityControl)
     <BankMatchModal v-if="workTable" :actions="bankActions" :fallback-currency="statement.currency" />
     <BankCreatePurchaseModal :actions="bankActions" />
     <BankRequestDocModal :actions="bankActions" />
+    <BankAdvancesFromPaymentsModal v-if="advancesOpen" :statement-id="statement.id" @close="advancesOpen = false" @done="onAdvancesDone" />
 
     <Modal v-if="bankDownloadsOpen" :title="t('bank.downloads_title')" width-class="max-w-lg" @close="bankDownloadsOpen = false">
       <p class="text-sm text-neutral-500 mb-3">{{ t('bank.downloads_hint') }}</p>

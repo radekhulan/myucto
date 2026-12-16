@@ -44,6 +44,55 @@ export interface BankBatchMatchPreview {
   version: string
 }
 
+/** Důvod, proč se platba při vystavení záloh z plateb přeskočí (AdvancesFromPaymentsPlanner). */
+export type AdvanceFromPaymentReason =
+  | 'already_matched' | 'ignored' | 'not_free' | 'currency' | 'no_variable_symbol'
+  | 'unknown_customer' | 'ambiguous_customer' | 'proforma_exists' | 'period_closed'
+  | 'date_locked' | 'vat_period_filed' | 'no_vat_rate' | 'customer_changed'
+  | 'step_failed' | 'conflict' | 'failed' | 'not_found'
+
+export interface AdvanceFromPaymentRow {
+  transaction_id: number
+  posted_at: string
+  amount: number
+  currency: string
+  variable_symbol: string | null
+  counterparty_name: string | null
+  client_id: number | null
+  client_name: string | null
+  candidates: Array<{ client_id: number; client_name: string }>
+  existing_proforma: { id: number; varsymbol: string | null } | null
+  item: { description: string; vat_rate_id: number; vat_rate: number; prices_include_vat: boolean; unit: string; source: string } | null
+  /** Vznikne i daňový doklad k přijaté platbě (plátce DPH ke dni platby). */
+  tax_document: boolean
+  ready: boolean
+  reason: AdvanceFromPaymentReason | null
+  /** Upřesnění důvodu (podané období, hláška kroku). */
+  detail: string | null
+  step?: string
+  created?: boolean
+  proforma_id?: number
+  proforma_varsymbol?: string | null
+  tax_document_id?: number | null
+  tax_document_varsymbol?: string | null
+}
+
+export interface AdvancesFromPaymentsSummary {
+  incoming: number
+  ready: number
+  skipped: number
+  outgoing: number
+  ready_amount: number
+  tax_documents: number
+  created?: number
+}
+
+export interface AdvancesFromPaymentsPreview {
+  rows: AdvanceFromPaymentRow[]
+  summary: AdvancesFromPaymentsSummary
+  execute_limit: number
+}
+
 export interface BankBatchMatchResult {
   items: Array<{ id: number; posting: MatchPostingResult | null }>
 }
@@ -749,6 +798,12 @@ export const bankApi = {
   createPurchaseInvoice: (txId: number, vendorId: number) =>
     api.post<{ purchase_invoice_id: number; vendor_id: number; currency: string }>(
       `/bank-transactions/${txId}/create-purchase-invoice`, { vendor_id: vendorId },
+    ).then(r => r.data),
+  advancesFromPaymentsPreview: (statementId: number) =>
+    api.get<AdvancesFromPaymentsPreview>(`/bank-statements/${statementId}/advances-from-payments`).then(r => r.data),
+  advancesFromPaymentsExecute: (statementId: number, items: Array<{ transaction_id: number; client_id: number }>) =>
+    api.post<{ rows: AdvanceFromPaymentRow[]; summary: AdvancesFromPaymentsSummary }>(
+      `/bank-statements/${statementId}/advances-from-payments`, { items },
     ).then(r => r.data),
   rematch: (statementId: number) =>
     api.post<{
