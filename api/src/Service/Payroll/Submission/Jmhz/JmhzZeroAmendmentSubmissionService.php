@@ -60,6 +60,7 @@ final readonly class JmhzZeroAmendmentSubmissionService
         private PayrollRegistrationIdentityRepository $identities,
         private PayrollAbsenceRepository $employments,
         private PayrollPeopleRepository $people,
+        private JmhzScenario1DocumentService $documents,
         private JmhzZeroAmendmentXmlSerializer $serializer = new JmhzZeroAmendmentXmlSerializer(),
     ) {}
 
@@ -233,9 +234,18 @@ final readonly class JmhzZeroAmendmentSubmissionService
             $schema = $this->validator->validateFrozen($amendment);
             $effective = $this->serializer->effectiveSet($xml, $guids);
             $this->validator->validateFrozen($effective);
-            $report = $this->controls->validate(
+            $report = $this->controls->forVersion($identity->specVersion)->validate(
                 $effective,
-                new JmhzControlContext($this->localDate(), null, true),
+                new JmhzControlContext(
+                    $this->localDate(),
+                    schemaValidated: true,
+                    priorSavingsMinor: $this->documents->priorSavingsForFrozenPeople(
+                        $supplierId,
+                        $environment,
+                        $periodStart,
+                        array_column($components, 'person_external_identifier'),
+                    ),
+                ),
             );
             if (!$report->submittable()) {
                 $findings = array_map(
@@ -319,7 +329,7 @@ final readonly class JmhzZeroAmendmentSubmissionService
                 'application/xml',
                 $amendment,
                 $schema['package_key'],
-                JmhzControlSourceCatalog::CATALOG_KEY,
+                $report->catalogKey,
                 self::CHANNEL,
                 $artifactKey,
                 $createdBy,

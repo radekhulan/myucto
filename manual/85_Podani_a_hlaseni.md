@@ -1540,11 +1540,17 @@ U pracoviště v ČR vás nález dovede k chybějícímu číslu popisnému nebo
 v podmínkách vztahu. Pokud v aplikaci chybí platný číselník, správnou adresu
 neměňte. Ověření zopakujte po aktualizaci číselníku.
 
-**Roční limit spoření (kontrola 370 od roku 2027).** K příspěvku v hlášení
-se přičte osvobozená část z předchozích měsíců téhož roku za všechny vztahy
-osoby a čerpání z převzatých měsíců. Při kladné částce po lednu nelze
-bez přiřazení osoby přes OIČ potvrdit splnění limitu. Zkontrolujte také
-úplnost převzatých měsíců.
+**Součet záloh v hlášení.** V roce 2026 zůstává srážková daň mimo úhrn
+záloh. Od ledna 2027 zahrnuje úhrn záloh po slevách (10034) i zálohy ze
+samostatného základu (10309). Například při běžné záloze 4 818 Kč a zálohách
+z dohod 1 875 Kč a 750 Kč zkontrolujte v souhrnu částku 7 443 Kč.
+
+**Roční limit spoření (kontrola 370 od roku 2027).** MyÚčto přičítá vykázaný
+příspěvek k čerpání ze všech vztahů dané osoby za předchozí měsíce roku,
+včetně převzatých měsíců. Limit ověří i při opravě s nulovou nebo zápornou
+částkou. Při anulaci vztahu zkontroluje i ostatní osoby v hlášení. Pokud
+od února nelze limit ověřit, zkontrolujte OIČ a úplnost převzatých měsíců
+u osoby uvedené v nálezu.
 
 **Kontroly 168, 170 a 270.** Místní test ověřuje toleranci pojistného a slevy.
 Dodatečné dolní meze v popisu kontrol by odmítly i některé správně

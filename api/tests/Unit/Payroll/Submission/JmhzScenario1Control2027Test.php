@@ -306,6 +306,14 @@ final class JmhzScenario1Control2027Test extends TestCase
         ))));
         self::assertSame(JmhzControlOutcome::Failed, $this->finding($withoutMonth, 351)->outcome);
 
+        foreach (['2', '3', '6'] as $type) {
+            $withUndatedBlock = $this->validate(Sample::document(Sample::form(Sample::odlozenyPrijem(
+                $type,
+                Sample::deferredPeriod(3, 2027, '1++', 10) . Sample::deferredPeriod(null, null, '1++', 10),
+            ))));
+            self::assertSame(JmhzControlOutcome::Failed, $this->finding($withUndatedBlock, 351)->outcome, $type);
+        }
+
         $notBeforePeriod = $this->validate(Sample::document(Sample::form(Sample::odlozenyPrijem(
             '3',
             Sample::deferredPeriod(4, 2027, '1++', 10),
@@ -405,6 +413,31 @@ final class JmhzScenario1Control2027Test extends TestCase
         self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($topUp(0)), 383)->outcome);
         self::assertSame(JmhzControlOutcome::Failed, $this->finding($this->validate($topUp(50)), 383)->outcome);
         self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($topUp(51)), 383)->outcome);
+    }
+
+    public function testAnnualSavingsLimitIncludesZeroAndNegativeCorrections(): void
+    {
+        $savings = static fn (int $amount): string => Sample::document(Sample::form(Sample::bezPriznaku([
+            'souhrnDataZec' => Sample::souhrnDataZec(['savings' => $amount]),
+        ])));
+        $prior = ['1000000001' => 5_000_200];
+        foreach ([0, -1] as $amount) {
+            $finding = $this->finding($this->validate($savings($amount), prior: $prior), 370);
+            self::assertSame(JmhzControlOutcome::Failed, $finding->outcome);
+        }
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($savings(-2), prior: $prior), 370)->outcome);
+        self::assertSame(JmhzControlOutcome::Unverifiable, $this->finding($this->validate($savings(-2)), 370)->outcome);
+        self::assertSame(JmhzControlOutcome::Unverifiable, $this->finding($this->validate($savings(0)), 370)->outcome);
+
+        $prior = ['1000000001' => 4_999_900];
+        $forms = [
+            Sample::form(Sample::bezPriznaku(['souhrnDataZec' => Sample::souhrnDataZec(['savings' => 2])])),
+            Sample::form(Sample::bezPriznaku(['souhrnDataZec' => Sample::souhrnDataZec(['savings' => -1])]), guidSuffix: '11'),
+        ];
+        foreach ([$forms, array_reverse($forms)] as $orderedForms) {
+            $xml = Sample::document(implode('', $orderedForms), formCount: 2);
+            self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($xml, prior: $prior), 370)->outcome);
+        }
     }
 
     /** Kontrola 378: bez zvýhodnění na děti je doplatek daňového bonusu nulový. */

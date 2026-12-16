@@ -9,16 +9,26 @@ use MyInvoice\Repository\Payroll\PayrollComponentJmhzMappingRepository;
 use MyInvoice\Repository\Payroll\PayrollStatutoryAccumulatorRepository;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollRunReadinessService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlContext;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzEmployerAnnualEvidenceService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlValidator;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSchemaCatalog;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzExternalCorrectionRootService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1DocumentService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
 use MyInvoice\Service\Payroll\Submission\Jmhz\Xml2027\Jmhz2027DocumentContract;
+use MyInvoice\Service\Payroll\Submission\Jmhz\Xml2027\JmhzScenario1Xml2027Serializer;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Clock\ClockInterface;
 use Slim\Psr7\Response;
+use Symfony\Component\Clock\MockClock;
 
 /**
  * Měsíční hlášení za leden 2027 celým tokem: mzdový běh, příprava, datová
@@ -57,6 +67,7 @@ final class PayrollJmhz2027FlowTest extends TestCase
 
     public function testJanuary2027ReachesTheDataSentence2027(): void
     {
+        $this->container->set(ClockInterface::class, new MockClock('2027-02-05 10:30:00 Europe/Prague'));
         $person = $this->createEmployment(
             $this->officeId,
             'Syntetická Lednová',
@@ -75,7 +86,9 @@ final class PayrollJmhz2027FlowTest extends TestCase
             'sex' => 'female',
             'birth_number' => self::syntheticBirthNumber('1985-04-04', 'female', 1),
         ]);
-        $this->assignJmhzIdentity($person, self::syntheticOic(1), sprintf('5%020d', 1));
+        $oic = self::syntheticOic(1);
+        $ppv = sprintf('5%020d', 1);
+        $this->assignJmhzIdentity($person, $oic, $ppv);
         $this->db->pdo()->prepare(
             'UPDATE payroll_employment_terms
                 SET jmhz_workplace_street = "Zkušební", jmhz_workplace_house_number = "12",
@@ -168,6 +181,44 @@ final class PayrollJmhz2027FlowTest extends TestCase
         } catch (JmhzXmlException $exception) {
             self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
         }
+
+        $submissionGuid = '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E0F';
+        $formGuid = '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E10';
+        $envelope = JmhzSubmissionEnvelope::create($submissionGuid, [$person['employment_id'] => $formGuid],
+            '2027-02-05T09:30:00+01:00', 'Syntetické mzdy', '1.0');
+        self::assertNotNull($resolution->candidate);
+        $xml = (new JmhzScenario1Xml2027Serializer())->serialize($resolution->candidate, $envelope);
+        $validator = $this->container->get(JmhzScenario1ControlValidator::class);
+        $controls = $validator->forVersion(JmhzSpecVersion::V2027);
+        self::assertSame($controls, $validator->forVersion(JmhzSpecVersion::V2027));
+        $report = $controls->validate($xml, new JmhzControlContext('2027-02-05'));
+        self::assertSame(JmhzControlSourceCatalog::CATALOG_KEY_2027, $report->catalogKey);
+        $roots = $this->container->get(JmhzExternalCorrectionRootService::class);
+        $root = $roots->attachXml($this->supplierId, 'test', $revisionId, $this->officeId, $xml,
+            'Testovací doklad předchozího programu', $this->actors[0]);
+        self::assertTrue($root['created']);
+        self::assertSame(1, $root['form_count']);
+        self::assertSame(0, $root['unmatched_form_count']);
+        $artifact = $this->db->pdo()->prepare(
+            'SELECT xsd_version, catalog_version FROM payroll_submission_artifacts
+              WHERE supplier_id = ? AND submission_id = ? AND artifact_kind = "outbound_xml"',
+        );
+        $artifact->execute([$this->supplierId, $root['submission_id']]);
+        self::assertSame([JmhzSchemaCatalog::PACKAGE_KEY_2027, JmhzControlSourceCatalog::CATALOG_KEY_2027],
+            $artifact->fetch(\PDO::FETCH_NUM));
+
+        $reader = $this->container->get(JmhzFrozenPayloadReader::class);
+        self::assertSame($xml, $reader->bytes($this->supplierId, 'test', $root['submission_id']));
+        self::assertSame($submissionGuid, $reader->identity($this->supplierId, 'test', $root['submission_id'])->submissionGuid);
+        self::assertSame([$formGuid], $reader->formGuids($this->supplierId, 'test', $root['submission_id']));
+        $bodies = $reader->formBodies($this->supplierId, 'test', $root['submission_id']);
+        self::assertSame([$formGuid], array_keys($bodies));
+        self::assertStringNotContainsString($formGuid, $bodies[$formGuid]);
+        self::assertStringContainsString($ppv, $bodies[$formGuid]);
+        $form = ['form_guid' => $formGuid, 'person_external_identifier' => $oic, 'employment_external_identifier' => $ppv];
+        self::assertSame([$form], $reader->components($this->supplierId, 'test', $root['submission_id']));
+        self::assertEquals(['submission_type' => 'R', 'forms' => [$form + ['form_type' => 'R']]],
+            $reader->describe($this->supplierId, 'test', $root['submission_id']));
     }
 
     /**

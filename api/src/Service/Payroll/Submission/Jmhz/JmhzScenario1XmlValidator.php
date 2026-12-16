@@ -215,7 +215,22 @@ final readonly class JmhzScenario1XmlValidator
      */
     public function validateFrozen(string $xml): array
     {
-        $schema = $this->schemaFor($this->frozenVersion($xml));
+        $version = $this->frozenVersion($xml);
+        if ($version !== JmhzSpecVersion::V2026) {
+            ($this->buildableGate)($version);
+        }
+
+        return $this->validateReportSchema($xml, $version);
+    }
+
+    public function validateImportedReport(string $xml): array
+    {
+        return $this->validateReportSchema($xml, $this->frozenVersion($xml));
+    }
+
+    private function validateReportSchema(string $xml, JmhzSpecVersion $version): array
+    {
+        $schema = $this->schemaFor($version);
         $this->assertSchemaValid($xml, $schema['path']);
 
         return [
@@ -256,12 +271,8 @@ final readonly class JmhzScenario1XmlValidator
         $version = $loaded
             ? JmhzSpecVersion::fromDocumentNamespace((string) $dom->documentElement?->namespaceURI)
             : null;
-        if ($version === null || $version === JmhzSpecVersion::V2026) {
-            return JmhzSpecVersion::V2026;
-        }
-        ($this->buildableGate)($version);
 
-        return $version;
+        return $version ?? JmhzSpecVersion::V2026;
     }
 
     /** @return array{path:string,package_key:string,data_version:string,bundle_sha256:string} */

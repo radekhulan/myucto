@@ -330,6 +330,29 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::assertStringNotContainsString('bezPriznaku', $components);
     }
 
+    public function testZeroAmendmentDistinguishesDeclaredCreditsFromIncomeAndPaidBonus(): void
+    {
+        $validator = $this->validator();
+        $payload = self::zeroPayload();
+        $payload['people'][0]['summary']['tax_credits_czk']['basic'] = 2570;
+        $payload['people'][0]['summary']['student_credit'] = ['amount_czk' => 335, 'doctoral' => false];
+        $original = $validator->dryRun(self::resolution($payload), self::envelope())['xml'];
+        $serializer = new JmhzZeroAmendmentXmlSerializer();
+        self::assertStringContainsString('<form:zakladniSleva>2570</form:zakladniSleva>', $original);
+        self::assertSame([self::FORM_GUID => null], $serializer->assess($original));
+        $effective = $serializer->effectiveSet($original, [self::FORM_GUID]);
+        $validator->validateFrozen($effective);
+        self::assertStringNotContainsString('<form:zakladniSleva>', $effective);
+        self::assertStringContainsString('<form:datumPodpisu>2026-12-15</form:datumPodpisu>', $effective);
+        foreach ([
+            str_replace('<form:prohlaseniPoplatnika>', '<form:danBonus>1</form:danBonus><form:prohlaseniPoplatnika>', $original),
+            str_replace('>0</form:zuctovanoCelkem>', '>1</form:zuctovanoCelkem>', $original),
+        ] as $paid) {
+            $validator->validateFrozen($paid);
+            self::assertSame('jmhz_zero_amendment_original_not_zero', $serializer->assess($paid)[self::FORM_GUID]?->validationCode);
+        }
+    }
+
     public function testZeroAmendmentOf2027FormIsSchemaValid(): void
     {
         $validator = $this->validator();
@@ -352,6 +375,17 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         $validator->validateFrozen($serializer->effectiveSet($original, [self::FORM_GUID]));
         self::assertStringContainsString('<form:prijemPar6>0</form:prijemPar6>', $amendment);
         self::assertStringContainsString('<form:datumPodpisu>2026-12-15</form:datumPodpisu>', $amendment);
+
+        $numeric = str_replace('>true</form:prohlaseniPoplatnika>', '>1</form:prohlaseniPoplatnika>', $original);
+        self::assertNotSame($original, $numeric);
+        $validator->validateFrozen($numeric);
+        foreach ([
+            $serializer->serialize($numeric, [self::FORM_GUID], $envelope),
+            $serializer->effectiveSet($numeric, [self::FORM_GUID]),
+        ] as $xml) {
+            $validator->validateFrozen($xml);
+            self::assertSame('2026-12-15', self::value(self::xpath($xml), '//f:prohlaseniPoplatnikaDane/f:datumPodpisu'));
+        }
     }
 
     /** @return iterable<string,array{\Closure(array<string,mixed>):array<string,mixed>,list<string>}> */

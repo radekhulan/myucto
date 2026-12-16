@@ -25,6 +25,8 @@ final class JmhzReportLookup
         $statement = $this->db->pdo()->prepare(
             'SELECT id, effective_from, effective_to, work_place,
                     jmhz_workplace_municipality_code, jmhz_workplace_country_code,
+                    jmhz_workplace_address_point_code, jmhz_workplace_street, jmhz_workplace_house_number,
+                    jmhz_workplace_orientation_number, jmhz_workplace_postal_code,
                     jmhz_apz_contribution_status, jmhz_apz_instrument_code,
                     jmhz_functional_benefits_status, jmhz_temporary_assignment_status,
                     weekly_hours, workload_basis_points, activity_code,

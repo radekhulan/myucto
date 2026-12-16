@@ -11,12 +11,12 @@ namespace MyInvoice\Service\Payroll\Import\Jmhz;
  *
  * Tvary polí:
  *  - `advance`: `{base:?int, computed:?int, after_credits:?int, bonus:?int}` (10297, 10298, 10305, 10306),
- *  - `withholding`: `{base:?int, tax:?int}` (10307, 10309),
+ *  - `withholding`: `{base:?int, tax:?int}` (10307, 10309), od roku 2027 záloha ze samostatného základu,
  *  - `credits`: druh slevy evidence (`taxpayer`, `disability-basic`, …) => částka nároku (10299–10302),
  *  - `childCredit`: `{monthly:?int, applied:?int, other_caregiver:?bool, caregivers:list<Person>, children:list<Child>}`,
  *    kde Person = `{given_name:string, family_name:string, birth_date:?string, birth_number:?string}`
  *    a Child = Person + `{ztp_p:bool, order:string}` (10435–10440),
- *  - `workplace`: `{city:string, municipality_code:string, country_code:string}` (10229–10231),
+ *  - `workplace`: obec, kód obce, stát (10229–10231) a případná adresa (10550–10554),
  *  - `fund`: `{standard:string, agreed:string, weekly:string}` (10259–10261, desetinný zápis),
  *  - `eldp`: `{code:?string, insurance_days:int, excluded_days:int}` — kód první sekce ELDP
  *    a součty dnů přes sekce (10240, 10356); vyloučené dny jsou úhrn 10357, a když ho
@@ -45,12 +45,20 @@ final readonly class JmhzReportForm
         'odlozenyPrijem',
     ];
 
+    public const WORKPLACE_ADDRESS_ELEMENTS = [
+        'kodAdresnihoMista' => 'jmhz_workplace_address_point_code',
+        'ulice' => 'jmhz_workplace_street',
+        'cisloPopisne' => 'jmhz_workplace_house_number',
+        'cisloOrientacni' => 'jmhz_workplace_orientation_number',
+        'psc' => 'jmhz_workplace_postal_code',
+    ];
+
     /**
      * @param array{base:?int,computed:?int,after_credits:?int,bonus:?int}|null $advance
      * @param array{base:?int,tax:?int}|null $withholding
      * @param array<string,int> $credits
      * @param array<string,mixed>|null $childCredit
-     * @param array{city:string,municipality_code:string,country_code:string}|null $workplace
+     * @param array{city:string,municipality_code:string,country_code:string,jmhz_workplace_address_point_code?:string,jmhz_workplace_street?:string,jmhz_workplace_house_number?:string,jmhz_workplace_orientation_number?:string,jmhz_workplace_postal_code?:string}|null $workplace
      * @param array{standard:string,agreed:string,weekly:string}|null $fund
      */
     public function __construct(
@@ -128,6 +136,9 @@ final readonly class JmhzReportForm
          * @var array{pension_supplementary:int,supplementary_savings:int,pension_insurance:int,life_insurance:int,dip:int,long_term_care:int}|null
          */
         public ?array $employerContributions = null,
+        public ?int $paragraph6Income = null,
+        public ?string $declarationSignedOn = null,
+        public ?int $reportedSavingsContribution = null,
     ) {}
 
     /**
@@ -136,6 +147,9 @@ final readonly class JmhzReportForm
      */
     public function oldAgeSavingsContribution(): ?int
     {
+        if ($this->reportedSavingsContribution !== null) {
+            return $this->reportedSavingsContribution;
+        }
         if ($this->employerContributions === null) {
             return null;
         }

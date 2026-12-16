@@ -202,6 +202,27 @@ final class JmhzAttributeScope
         return implode('.', array_slice($segments, 0, $depth));
     }
 
+    /**
+     * @param list<string> $attributeIds
+     * @return list<self>
+     */
+    public function scopesByAncestor(string $element, array $attributeIds): array
+    {
+        $pattern = '~^(?:.*\.)?' . preg_quote($element, '~') . '\[\d+\](?=\.|$)~';
+        $scopes = [];
+        foreach ($attributeIds as $attributeId) {
+            foreach ($this->all($attributeId) as $occurrence) {
+                if (preg_match($pattern, $occurrence->groupKey, $match) !== 1) {
+                    continue;
+                }
+                $scope = $scopes[$match[0]] ??= new self($this->part, $this->ordinal);
+                $scope->add($occurrence);
+            }
+        }
+
+        return array_values($scopes);
+    }
+
     /** @return list<string> */
     public function attributeIds(): array
     {

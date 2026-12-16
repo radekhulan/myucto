@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Import\Jmhz;
 use MyInvoice\Service\Payroll\Import\OpeningBalance\OpeningBalanceMonthValidator;
 use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportLookup;
 use MyInvoice\Service\Payroll\PayrollOpeningBalanceService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 
 /**
  * Počáteční stavy mzdových kumulací z hlášení předchozího programu.
@@ -154,7 +155,9 @@ final class JmhzOpeningBalancePlanner
             $advanceBase = $taxable;
             $withholdingBase = $summary->withholding['base'] ?? 0;
             $declared = $summary->advance['base'] ?? null;
-            if ($withholdingBase > 0 && is_int($declared) && $taxable !== $declared) {
+            if ($withholdingBase > 0 && is_int($declared) && $taxable !== $declared
+                && JmhzSpecVersion::forPeriod($items[0]->file->year, $month) === JmhzSpecVersion::V2026
+            ) {
                 if ($taxable - $withholdingBase !== $declared) {
                     return ['row' => null, 'reason' => "Hlášení za {$period} nese zálohu i srážkovou daň a součet základů "
                         . 'po vztazích (10535) neodpovídá základu zálohy (10297) ani se základem srážky (10307); '

@@ -347,6 +347,7 @@ final readonly class JmhzSubmissionBridgeService
                     $snapshotHash,
                     $submission,
                     $keys['artifact'],
+                    JmhzSpecVersion::forPeriodStart($periodStart),
                 );
             }
             // Až za opakováním: už zmrazené podání se vrací beze změny, nové řádné
@@ -393,7 +394,7 @@ final readonly class JmhzSubmissionBridgeService
             // XSD hlídá tvar, katalog kontrol obsah. Nepropustná vada nebo
             // nepokrytá kontrola znamená, že by podání ČSSZ neprošlo — a pak
             // se nesmí založit vůbec nic; výjimka vrátí transakci zpět.
-            $controls = $this->controls->validate(
+            $controls = $this->controls->forVersion(JmhzSpecVersion::forPeriodStart($periodStart))->validate(
                 $result['xml'],
                 new JmhzControlContext($this->localDate(), schemaValidated: true, priorSavingsMinor: $prior),
             );
@@ -428,7 +429,7 @@ final readonly class JmhzSubmissionBridgeService
                 'application/xml',
                 $result['xml'],
                 $result['schema']['package_key'],
-                JmhzControlSourceCatalog::CATALOG_KEY,
+                $controls->catalogKey,
                 self::CHANNEL,
                 $keys['artifact'],
                 $createdBy,
@@ -525,9 +526,11 @@ final readonly class JmhzSubmissionBridgeService
     ): array {
         $built = $this->validator->dryRunPackages($resolution, $envelope);
         $count = count($built['packages']);
-        $prior = $this->documents->priorSavingsMinor($supplierId, $resolution->requireResolvedDocument());
+        $document = $resolution->requireResolvedDocument();
+        $version = JmhzSpecVersion::forPeriodStart(self::periodStart($document));
+        $prior = $this->documents->priorSavingsMinor($supplierId, $document);
         foreach ($built['packages'] as $package) {
-            $controls = $this->controls->validate(
+            $controls = $this->controls->forVersion($version)->validate(
                 $package['xml'],
                 new JmhzControlContext($this->localDate(), schemaValidated: true, priorSavingsMinor: $prior),
             );
@@ -569,7 +572,7 @@ final readonly class JmhzSubmissionBridgeService
                 'application/xml',
                 $package['xml'],
                 $built['schema']['package_key'],
-                JmhzControlSourceCatalog::CATALOG_KEY,
+                JmhzControlSourceCatalog::keyFor($version),
                 self::CHANNEL,
                 self::packageArtifactKey($artifactKey, $package['ordinal']),
                 $createdBy,
@@ -862,6 +865,7 @@ final readonly class JmhzSubmissionBridgeService
         string $snapshotHash,
         array $submission,
         string $artifactKey,
+        JmhzSpecVersion $version,
     ): array {
         if ($submission['status'] !== 'ready'
             || $submission['channel'] !== self::CHANNEL
@@ -897,9 +901,8 @@ final readonly class JmhzSubmissionBridgeService
             || $artifact['artifact_kind'] !== 'outbound_xml'
             || $artifact['direction'] !== 'outbound'
             || $artifact['mime_type'] !== 'application/xml'
-            || $artifact['xsd_version'] !== JmhzSchemaCatalog::PACKAGE_KEY
-            || $artifact['catalog_version']
-                !== JmhzControlSourceCatalog::CATALOG_KEY
+            || $artifact['xsd_version'] !== JmhzSchemaCatalog::packageKeyFor($version)
+            || $artifact['catalog_version'] !== JmhzControlSourceCatalog::keyFor($version)
             || $artifact['channel'] !== self::CHANNEL
         ) {
             throw new JmhzXmlException(

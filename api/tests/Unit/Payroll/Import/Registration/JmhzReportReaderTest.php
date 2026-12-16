@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Payroll\Import\Registration;
 
+use MyInvoice\Service\Payroll\Import\Jmhz\JmhzBatchItem;
+use MyInvoice\Service\Payroll\Import\Jmhz\JmhzOpeningBalancePlanner;
+use MyInvoice\Service\Payroll\Import\Jmhz\JmhzPayrollTakeover;
 use MyInvoice\Service\Payroll\Import\Jmhz\JmhzReportReader;
 use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportFileException;
 use PHPUnit\Framework\TestCase;
@@ -70,6 +73,122 @@ final class JmhzReportReaderTest extends TestCase
         self::assertSame(0, $form->irregularBonuses);
         self::assertSame(23_810, $form->averageHourlyMinor());
         self::assertSame('2026-02-01', $form->insuranceFrom);
+    }
+
+    public function testReads2027ReportIncludingSignedDeclarationAndNegativeWagePart(): void
+    {
+        $xml = str_replace(
+            ['<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>', '<form:odmenyNepravidelne>0</form:odmenyNepravidelne>'],
+            ['<form:prohlaseniPoplatnika>true</form:prohlaseniPoplatnika>'
+                . '<form:prohlaseniPoplatnikaDane><form:datumPodpisu>2027-03-26+02:00</form:datumPodpisu>'
+                . '<form:zakladniSleva>2570</form:zakladniSleva></form:prohlaseniPoplatnikaDane>',
+                '<form:odmenyNepravidelne>-150</form:odmenyNepravidelne>'],
+            self::xml2027(),
+        );
+        self::assertTrue(JmhzReportReader::isJmhz($xml));
+        $file = $this->reader->read($xml);
+        self::assertFalse($file->lenient);
+        self::assertSame('2027-04', $file->period());
+        self::assertSame('2027-05-05T09:30:00Z', $file->filledAt);
+        self::assertSame('1234567890', $file->variableSymbol);
+        self::assertCount(1, $file->forms);
+        $form = $file->forms[0];
+        self::assertSame('0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E10', $form->formGuid);
+        self::assertSame('2000000000000000000001', $form->employmentIdentifier);
+        self::assertSame('1000000001', $form->personIdentifier);
+        self::assertTrue($form->primary);
+        self::assertTrue($form->declarationSigned);
+        self::assertSame('2027-03-26', $form->declarationSignedOn);
+        self::assertSame(['taxpayer' => 2570], $form->credits);
+        self::assertSame(['base' => 1000, 'computed' => 150, 'after_credits' => 150, 'bonus' => null], $form->advance);
+        self::assertNull($form->withholding);
+        self::assertSame(1000, $form->taxableIncome);
+        self::assertSame(0, $form->paragraph6Income);
+        self::assertSame(1000, $form->uninsuredIncome);
+        self::assertSame(-150, $form->irregularBonuses);
+        self::assertSame('2027-04-01', $form->insuranceFrom);
+        self::assertSame('2027-04-30', $form->insuranceTo);
+        self::assertSame('CZ', $form->workplace['country_code']);
+        self::assertSame('120', $form->workplace['jmhz_workplace_house_number']);
+        self::assertSame('60200', $form->workplace['jmhz_workplace_postal_code']);
+    }
+
+    public function testReads2027SeparateBaseInTaxTotalsWithoutTreatingItAsOrdinaryAdvance(): void
+    {
+        $xml = (string) preg_replace(
+            '#<form:zakladDane>1000</form:zakladDane>\s*<form:vypoctenaZaloha>150</form:vypoctenaZaloha>\s*<form:danZalohaPoSleve>150</form:danZalohaPoSleve>#',
+            '<form:zakladDanePar6>1000</form:zakladDanePar6><form:srazenaDanPar6>150</form:srazenaDanPar6>',
+            self::xml2027(),
+        );
+        $xml = str_replace(['<form:prijem>1000</form:prijem>', '<form:prijemPar6>0</form:prijemPar6>'],
+            ['<form:prijem>0</form:prijem>', '<form:prijemPar6>1000</form:prijemPar6>'], $xml);
+        $file = $this->reader->read($xml);
+        $form = $file->forms[0];
+        self::assertSame(0, $form->taxableIncome);
+        self::assertSame(1000, $form->paragraph6Income);
+        self::assertNull($form->advance);
+        self::assertSame(['base' => 1000, 'tax' => 150], $form->withholding);
+        $item = new JmhzBatchItem('test', $file, $form, 'jmhz.xml', hash('sha256', $xml), 0);
+        $row = JmhzOpeningBalancePlanner::monthRow(4, [$item]);
+        self::assertNull($row['reason']);
+        self::assertSame(0, $row['row']['advance_base_minor_units']);
+        self::assertSame(0, $row['row']['advance_tax_minor_units']);
+        self::assertSame(100_000, $row['row']['withholding_base_minor_units']);
+        self::assertSame(15_000, $row['row']['withholding_tax_minor_units']);
+        $takeover = JmhzPayrollTakeover::totals($item, [$item], 1, [
+            'id' => 1, 'start_date' => '2027-04-01', 'end_date' => null, 'relation_type' => 'dpp',
+        ], 'T');
+        self::assertSame(100_000, $takeover->grossMinor);
+        self::assertSame(15_000, $takeover->withholdingTaxMinor);
+    }
+
+    public function testSavingsIn2027ComeFromTheReportedTotalAndAreNotAssignedToAProduct(): void
+    {
+        foreach ([500, 0, -1] as $amount) {
+            $xml = str_replace('</form:prijmy>',
+                "<form:prispevekZelSporeniOsvob>{$amount}</form:prispevekZelSporeniOsvob></form:prijmy>",
+                self::xml2027(),
+            );
+            $file = $this->reader->read($xml);
+            $form = $file->forms[0];
+            self::assertNull($form->employerContributions);
+            self::assertSame($amount, $form->oldAgeSavingsContribution());
+            $item = new JmhzBatchItem('test', $file, $form, 'jmhz.xml', hash('sha256', $xml), 0);
+            $row = ['id' => 1, 'start_date' => '2027-04-01', 'end_date' => null, 'relation_type' => 'hpp'];
+            if ($amount < 0) {
+                try {
+                    JmhzPayrollTakeover::totals($item, [$item], 1, $row, '1');
+                    self::fail('Převzatý měsíc nesmí nahradit zápornou částku nulou.');
+                } catch (\InvalidArgumentException $exception) {
+                    self::assertStringContainsString('spoření na stáří nesmí být záporný', $exception->getMessage());
+                }
+                continue;
+            }
+            $secondaryXml = (string) preg_replace('#<form:souhrnDataZec>.*?</form:souhrnDataZec>#s', '', $xml);
+            $secondaryXml = str_replace('<form:primarniPpv>true', '<form:primarniPpv>false', $secondaryXml);
+            $other = $this->reader->read($secondaryXml);
+            $secondary = new JmhzBatchItem('other', $other, $other->forms[0], 'other.xml', hash('sha256', $secondaryXml), 1);
+            $total = JmhzPayrollTakeover::totals($item, [$item, $secondary], 1, $row, '1');
+            self::assertSame($amount * 100, $total->facts->oldAgeSavingsContributionMinor);
+            $row['id'] = 2;
+            $additional = JmhzPayrollTakeover::totals($secondary, [$item, $secondary], 1, $row, '1');
+            self::assertSame(0, $additional->facts->oldAgeSavingsContributionMinor);
+        }
+        self::assertNull($this->reader->read(self::xml2027())->forms[0]->oldAgeSavingsContribution());
+    }
+
+    public function testRejects2027NamespaceFor2026ReportingPeriod(): void
+    {
+        $xml = str_replace('<rok>2027</rok>', '<rok>2026</rok>', self::xml2027());
+        self::assertTrue(JmhzReportReader::isJmhz($xml));
+        $this->expectException(RegistrationImportFileException::class);
+        $this->expectExceptionMessage('Jmenný prostor hlášení neodpovídá vykazovanému období');
+        $this->reader->read($xml);
+    }
+
+    private static function xml2027(): string
+    {
+        return (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/jmhz/report-2027.xml');
     }
 
     /**

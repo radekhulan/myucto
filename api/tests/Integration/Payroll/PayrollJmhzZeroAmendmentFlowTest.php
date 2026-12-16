@@ -11,6 +11,7 @@ use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzAttributeProjection;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzAttributeScope;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1DocumentService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzZeroReportProfile;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -208,6 +209,33 @@ final class PayrollJmhzZeroAmendmentFlowTest extends TestCase
     }
 
     /** Anulovat jde až úplně přijaté řádné hlášení. */
+    public function testAmendmentUsesSavingsOfOtherFrozenPeopleInTheSameEnvironment(): void
+    {
+        $this->hireOnParentalLeave('Alena Zapomenutá', '1990-01-10');
+        $kept = $this->hireOnParentalLeave('Běla Trvající', '1991-02-11');
+        $documents = $this->container->get(JmhzScenario1DocumentService::class);
+        self::assertInstanceOf(JmhzScenario1DocumentService::class, $documents);
+        $first = self::syntheticOic(1);
+        $second = self::syntheticOic(2);
+        $people = [$first, $second, $second, self::syntheticOic(3)];
+        $prior = fn (string $period, string $environment = 'test'): array =>
+            $documents->priorSavingsForFrozenPeople($this->supplierId, $environment, $period, $people);
+        $insert = $this->db->pdo()->prepare(
+            'INSERT INTO payroll_migration_reference_totals
+                (supplier_id, source, period_start, external_person_ref, external_relationship_ref,
+                 employee_id, employment_id, old_age_savings_contribution_minor)
+             VALUES (?, "pamica", ?, "SYN-PERSON", "SYN-REL-2", ?, ?, ?)'
+        );
+        $insert->execute([$this->supplierId, '2027-03-01', $kept['employee_id'], $kept['employment_id'], 4_950_001]);
+        self::assertSame([], $prior('2026-07-01'));
+        self::assertSame([], $prior('2027-01-01'));
+        self::assertSame([], $prior('2027-04-01', 'production'));
+        self::assertSame([$first => 0, $second => 0], $prior('2027-03-01'));
+        self::assertSame([$first => 0, $second => 4_950_001], $prior('2027-04-01'));
+        $insert->execute([$this->supplierId, '2027-02-01', $kept['employee_id'], $kept['employment_id'], null]);
+        self::assertSame([$first => 0, $second => null], $prior('2027-04-01'));
+    }
+
     public function testNotYetAcceptedSubmissionCannotBeAnnulled(): void
     {
         [$annulled, , $regularId] = $this->acceptedJulyWithTwoEmployees(accept: false);

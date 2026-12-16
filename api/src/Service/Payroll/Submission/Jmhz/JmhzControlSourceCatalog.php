@@ -153,7 +153,12 @@ final class JmhzControlSourceCatalog
 
     public function catalogKey(): string
     {
-        return self::PINS[$this->version->value]['catalog_key'];
+        return self::keyFor($this->version);
+    }
+
+    public static function keyFor(JmhzSpecVersion $version): string
+    {
+        return self::PINS[$version->value]['catalog_key'];
     }
 
     public function manifestSha256(): string

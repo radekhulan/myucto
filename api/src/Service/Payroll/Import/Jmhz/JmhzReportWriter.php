@@ -113,6 +113,7 @@ final class JmhzReportWriter
                         $monthStart,
                         (bool) $item->form->declarationSigned,
                         $reference,
+                        $item->form->declarationSignedOn,
                     )['sections'],
                     $userId,
                     $ip,

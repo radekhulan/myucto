@@ -53,6 +53,7 @@ final class JmhzControlValidatorFactory
                 $codebooks,
                 $version,
             ),
+            $rulesets,
         );
     }
 

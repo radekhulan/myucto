@@ -7,6 +7,9 @@ namespace MyInvoice\Service\Payroll\Submission\Jmhz;
 use MyInvoice\Repository\Payroll\JmhzDeferralRepository;
 use MyInvoice\Repository\Payroll\PayrollBenefitBasketOverviewRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsRepository;
+use MyInvoice\Repository\Payroll\PayrollRegistrationIdentityRepository;
+use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
+use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Service\Payroll\Submission\CsszEmployerVariableSymbol;
 
 final readonly class JmhzScenario1DocumentService
@@ -20,29 +23,74 @@ final readonly class JmhzScenario1DocumentService
         private PayrollEmployerSettingsRepository $employerSettings,
         private JmhzDeferralRepository $deferrals,
         private PayrollBenefitBasketOverviewRepository $baskets,
+        private PayrollRegistrationIdentityRepository $identities,
+        private PayrollSensitiveData $sensitiveData,
     ) {}
 
     public function priorSavingsMinor(int $supplierId, JmhzScenario1NormalizedDocument $document): array
     {
         $period = $document->payload['scope']['period_start'] ?? null;
-        if (!is_string($period) || JmhzSpecVersion::forPeriodStart($period) !== JmhzSpecVersion::V2027 || substr($period, 5, 2) === '01') {
+        if (!is_string($period) || !$this->needsSavingsHistory($period)) {
             return [];
         }
-        $history = null;
-        $amounts = [];
+        $employees = [];
         foreach ($document->payload['people'] as $person) {
-            if (($person['summary']['employer_contributions_czk']['10417'] ?? 0) <= 0) {
+            if (!isset($person['summary']['employer_contributions_czk']['10417'])) {
                 continue;
             }
-            $history ??= $this->baskets->priorSavingsMinor($supplierId, $period);
-            $employeeId = $person['employee_id'];
-            $prior = array_key_exists($employeeId, $history) ? $history[$employeeId] : 0;
             foreach ($person['employments'] as $employment) {
                 $identifier = $employment['identity']['person_external_identifier'] ?? null;
                 if (is_string($identifier) && $identifier !== '') {
-                    $amounts[$identifier] = $prior;
+                    $employees[$identifier] = $person['employee_id'];
                 }
             }
+        }
+
+        return $this->savingsByIdentifier($supplierId, $period, $employees);
+    }
+
+    public function priorSavingsForFrozenPeople(
+        int $supplierId,
+        string $environment,
+        string $period,
+        array $identifiers,
+    ): array {
+        if (!$this->needsSavingsHistory($period)) {
+            return [];
+        }
+        $hashes = [];
+        foreach (array_unique($identifiers) as $identifier) {
+            $hashes[$identifier] = $this->sensitiveData->lookupHash(
+                $identifier,
+                PayrollSensitiveField::PERSON_EXTERNAL_IDENTIFIER,
+                $supplierId,
+            );
+        }
+        $byHash = $this->identities->employeeIdsByOicHashes($supplierId, $environment, array_values($hashes));
+        $employees = [];
+        foreach ($hashes as $identifier => $hash) {
+            if (isset($byHash[$hash])) {
+                $employees[$identifier] = $byHash[$hash];
+            }
+        }
+
+        return $this->savingsByIdentifier($supplierId, $period, $employees);
+    }
+
+    private function needsSavingsHistory(string $period): bool
+    {
+        return JmhzSpecVersion::forPeriodStart($period) === JmhzSpecVersion::V2027 && substr($period, 5, 2) !== '01';
+    }
+
+    private function savingsByIdentifier(int $supplierId, string $period, array $employees): array
+    {
+        if ($employees === []) {
+            return [];
+        }
+        $history = $this->baskets->priorSavingsMinor($supplierId, $period);
+        $amounts = [];
+        foreach ($employees as $identifier => $employeeId) {
+            $amounts[$identifier] = array_key_exists($employeeId, $history) ? $history[$employeeId] : 0;
         }
 
         return $amounts;
@@ -162,6 +210,7 @@ final readonly class JmhzScenario1DocumentService
         int $preparationId,
         ?int $officeId,
         array $selectedEmploymentIdentifiers,
+        bool $matchingArchivedReport = false,
     ): JmhzScenario1Resolution {
         $full = $this->resolve(
             $supplierId,
@@ -197,6 +246,9 @@ final readonly class JmhzScenario1DocumentService
         }
         $blocked = [];
         foreach ($full->blockers as $blocker) {
+            if ($matchingArchivedReport && $blocker->code === 'jmhz_workplace_codebooks_not_published') {
+                continue;
+            }
             if (!$blocker->deferrable()) {
                 return $full;
             }

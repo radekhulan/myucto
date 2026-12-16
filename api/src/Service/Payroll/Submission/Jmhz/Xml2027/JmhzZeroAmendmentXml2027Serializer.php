@@ -40,12 +40,6 @@ final class JmhzZeroAmendmentXml2027Serializer
         'f:souhrnDataZec/f:zalohaNaDan/f:danBonus',
         'f:souhrnDataZec/f:zalohaNaDan/f:zakladDanePar6',
         'f:souhrnDataZec/f:zalohaNaDan/f:srazenaDanPar6',
-        'f:souhrnDataZec/f:zalohaNaDan/f:prohlaseniPoplatnikaDane/f:zakladniSleva',
-        'f:souhrnDataZec/f:zalohaNaDan/f:prohlaseniPoplatnikaDane/f:zakladniSlevaInvalidita12',
-        'f:souhrnDataZec/f:zalohaNaDan/f:prohlaseniPoplatnikaDane/f:rozsirenaSlevaInvalidita3',
-        'f:souhrnDataZec/f:zalohaNaDan/f:prohlaseniPoplatnikaDane/f:slevaZTPP',
-        'f:souhrnDataZec/f:zalohaNaDan/f:prohlaseniPoplatnikaDane/f:slevaStudent/f:vyseSlevy',
-        'f:souhrnDataZec/f:zalohaNaDan/f:prohlaseniPoplatnikaDane/f:danoveZvyhodneniDetiMesic',
         'f:souhrnDataZec/f:zalohaNaDan/f:prohlaseniPoplatnikaDane/f:slevaDite',
         'f:souhrnDataZec/f:mzdaCista/f:mzdaCista',
         'f:souhrnDataZec/f:zdravPojZamestnavatel/f:zdravotniPojisteni',
@@ -295,7 +289,7 @@ final class JmhzZeroAmendmentXml2027Serializer
             $tax->appendChild($this->el($dom, 'zalohaPar38', self::text($source, './f:zalohaNaDan/f:zalohaPar38', $summary)));
             $signed = self::text($source, './f:zalohaNaDan/f:prohlaseniPoplatnika', $summary);
             $tax->appendChild($this->el($dom, 'prohlaseniPoplatnika', $signed));
-            if ($signed === 'true') {
+            if ($signed === 'true' || $signed === '1') {
                 $declaration = $this->el($dom, 'prohlaseniPoplatnikaDane');
                 $declaration->appendChild($this->el(
                     $dom,

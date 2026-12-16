@@ -364,7 +364,7 @@ final readonly class JmhzContentCorrectionSubmissionService
                     'application/xml',
                     $package['xml'],
                     $result['schema']['package_key'],
-                    JmhzControlSourceCatalog::CATALOG_KEY,
+                    JmhzControlSourceCatalog::keyFor($identity->specVersion),
                     self::CHANNEL,
                     $split
                         ? JmhzSubmissionBridgeService::packageArtifactKey($artifactKey, $package['ordinal'])
@@ -664,13 +664,13 @@ final readonly class JmhzContentCorrectionSubmissionService
             );
             $now = [];
             foreach ($result['packages'] as $package) {
-                $now += self::formBodiesByGuid((string) $package['xml']);
+                $now += JmhzFrozenPayloadReader::formBodiesByGuid((string) $package['xml']);
             }
             $sources = [];
             $changed = [];
             foreach ($accepted as $externalId => $state) {
-                $sources[$state->sourceSubmissionId] ??= self::formBodiesByGuid(
-                    $this->frozen->bytes($supplierId, $environment, $state->sourceSubmissionId),
+                $sources[$state->sourceSubmissionId] ??= $this->frozen->formBodies(
+                    $supplierId, $environment, $state->sourceSubmissionId,
                 );
                 $guid = strtoupper((string) $state->formGuid);
                 $before = $sources[$state->sourceSubmissionId][$guid] ?? null;
@@ -685,41 +685,6 @@ final readonly class JmhzContentCorrectionSubmissionService
         } catch (\Throwable) {
             return [];
         }
-    }
-
-    /**
-     * Těla formulářů osob (vše kromě hlavičky s GUID a typem) podle GUID formuláře.
-     *
-     * @return array<string,string>
-     */
-    private static function formBodiesByGuid(string $xml): array
-    {
-        $dom = new \DOMDocument();
-        if (!$dom->loadXML($xml, LIBXML_NONET)) {
-            return [];
-        }
-        $bodies = [];
-        foreach ($dom->getElementsByTagNameNS('*', 'formularOsoby') as $form) {
-            $guid = null;
-            $body = '';
-            foreach ($form->childNodes as $child) {
-                if (!$child instanceof \DOMElement) {
-                    continue;
-                }
-                if ($child->localName === 'hlavicka') {
-                    foreach ($child->getElementsByTagNameNS('*', 'idFormulare') as $id) {
-                        $guid = strtoupper(trim($id->textContent));
-                    }
-                    continue;
-                }
-                $body .= (string) $child->C14N();
-            }
-            if ($guid !== null) {
-                $bodies[$guid] = (string) preg_replace('/>\s+</', '><', $body);
-            }
-        }
-
-        return $bodies;
     }
 
     /**
@@ -805,7 +770,7 @@ final readonly class JmhzContentCorrectionSubmissionService
                 EpoEnvelope::appVersion() ?? '0',
             ),
         );
-        $report = $this->controls->validate(
+        $report = $this->controls->forVersion($identity->specVersion)->validate(
             $projection['xml'],
             new JmhzControlContext(
                 $this->localDate(),

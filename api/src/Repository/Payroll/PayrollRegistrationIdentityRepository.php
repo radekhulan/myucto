@@ -1366,6 +1366,28 @@ final class PayrollRegistrationIdentityRepository
         ];
     }
 
+    public function employeeIdsByOicHashes(int $supplierId, string $environment, array $hashes): array
+    {
+        $employees = [];
+        foreach (array_chunk($hashes, 500) as $batch) {
+            $placeholders = implode(', ', array_fill(0, count($batch), '?'));
+            $statement = $this->db->pdo()->prepare(
+                'SELECT value_hash, employee_id
+                   FROM payroll_person_external_ids
+                  WHERE supplier_id = ?
+                    AND environment = ?
+                    AND identifier_type = "ik_mpsv"
+                    AND value_hash IN (' . $placeholders . ')'
+            );
+            $statement->execute([$supplierId, $environment, ...$batch]);
+            foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $employees[$row['value_hash']] = $this->positiveInt($row, 'employee_id');
+            }
+        }
+
+        return $employees;
+    }
+
     /**
      * Osoba, která už v evidenci nese danou hodnotu OIČ (i v ukončeném
      * záznamu, viz `uq_payroll_person_external_id_value`).

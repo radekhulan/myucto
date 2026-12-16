@@ -746,6 +746,18 @@ k novým vztahům spárují samy. Vyberte proto obojí najednou.
 
 #### Měsíční hlášení z předchozího programu
 
+Import rozpozná hlášení za rok 2026 i 2027. Verzi vybírá podle vykazovaného
+období a struktury XML. Prosincovou opravu proto nahrajte ve verzi prosince,
+i když jste ji podali až v lednu. U souborů za rok 2027 musí celé hlášení
+odpovídat schématu. Převzetí už podaného XML je možné i v době, kdy MyÚčtu
+pro přípravu nového hlášení ještě chybí ověřený číselník.
+
+V náhledu za rok 2027 se k běžné záloze připočte i záloha ze samostatného
+základu. U spoření na stáří přebírá MyÚčto celkovou osvobozenou částku
+z údaje 10417 pouze jednou za osobu. Pokud údaj chybí, zůstane čerpání
+neznámé. Zápornou částku do převzaté mzdy nelze uložit. V takovém případě
+zkontrolujte opravu v původním programu.
+
 Hlášení se přebírají jen od vlastního zaměstnavatele podle variabilního symbolu;
 bez symbolu u účtáren projde jen dávka jediného zaměstnavatele s upozorněním.
 Formulář se páruje podle ID zaměstnání, OIČ a bez identifikátorů podle jména

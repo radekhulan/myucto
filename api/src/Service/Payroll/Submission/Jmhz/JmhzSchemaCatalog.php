@@ -119,6 +119,14 @@ final class JmhzSchemaCatalog
         };
     }
 
+    public static function packageKeyFor(JmhzSpecVersion $version): string
+    {
+        return match ($version) {
+            JmhzSpecVersion::V2026 => self::PACKAGE_KEY,
+            JmhzSpecVersion::V2027 => self::PACKAGE_KEY_2027,
+        };
+    }
+
     /** Je schéma verze v téhle instalaci připnuté? */
     public static function isPinned(JmhzSpecVersion $version): bool
     {
@@ -138,9 +146,10 @@ final class JmhzSchemaCatalog
                     . ' zatím není, hlášení se proto nesestaví ani nezkontroluje.',
             );
         }
-        [$packageKey, $bundle, $dataVersion] = match ($version) {
-            JmhzSpecVersion::V2026 => [self::PACKAGE_KEY, self::BUNDLE, self::DATA_VERSION],
-            JmhzSpecVersion::V2027 => [self::PACKAGE_KEY_2027, self::BUNDLE_2027, (string) self::DATA_VERSION_2027],
+        $packageKey = self::packageKeyFor($version);
+        [$bundle, $dataVersion] = match ($version) {
+            JmhzSpecVersion::V2026 => [self::BUNDLE, self::DATA_VERSION],
+            JmhzSpecVersion::V2027 => [self::BUNDLE_2027, (string) self::DATA_VERSION_2027],
         };
         $root = dirname(__DIR__, 5) . '/xsd/jmhz/' . $packageKey;
         $verified = [];

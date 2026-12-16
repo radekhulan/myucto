@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Payroll\Submission;
 
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzAttributeProjection;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzCancellationRequest;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzCancellationXmlSerializer;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzComponentCancellation;
@@ -15,6 +16,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlContext;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlEvaluationReport;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlFinding;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlOutcome;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzMatrixRequirementCheck;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshot;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshotBuilder;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPvpojPreview;
@@ -151,6 +153,39 @@ final class JmhzYearScenarioMatrixTest extends TestCase
         foreach (array_keys(self::PERIODS) as $year) {
             yield (string) $year => [(string) $year];
         }
+    }
+
+    #[DataProvider('years')]
+    public function testMatrixRequiresPersonSummaryOnlyOnPrimaryEmployment(string $year): void
+    {
+        $period = self::PERIODS[$year]['period'];
+        [$payload, $pvpoj] = $this->scenario('participating_employee', $period);
+        $resolution = $this->resolveForSubmission($payload, $period, $pvpoj);
+        $xml = $this->validator()->dryRun($resolution, $this->envelope($year))['xml'];
+        $withoutSummary = (string) preg_replace('~<form:souhrnDataZec>.*?</form:souhrnDataZec>~s', '', $xml);
+        $flag = $year === '2027' ? 'form:primarniPpv' : 'primarniPpv';
+        $matrix = JmhzMatrixRequirementCheck::forVersion(JmhzSpecVersion::from($year));
+
+        [$primary] = $matrix->evaluate(JmhzAttributeProjection::fromXml($withoutSummary));
+        self::assertSame(JmhzControlOutcome::Failed, $primary->outcome);
+        self::assertStringContainsString('10286', $primary->message);
+
+        foreach (['false', '0'] as $value) {
+            $secondary = str_replace("<{$flag}>true</{$flag}>", "<{$flag}>{$value}</{$flag}>", $withoutSummary);
+            [$verdict] = $matrix->evaluate(JmhzAttributeProjection::fromXml($secondary));
+            self::assertSame(JmhzControlOutcome::Passed, $verdict->outcome, $verdict->message ?? '');
+
+            $withoutEarnings = (string) preg_replace('~<form:vydelekPrumernyHod>[^<]+</form:vydelekPrumernyHod>~', '', $secondary);
+            [$missing] = $matrix->evaluate(JmhzAttributeProjection::fromXml($withoutEarnings));
+            self::assertSame(JmhzControlOutcome::Failed, $missing->outcome);
+            self::assertStringContainsString('10345', $missing->message);
+            self::assertStringNotContainsString('10286', $missing->message);
+        }
+
+        $withoutFlag = str_replace("<{$flag}>true</{$flag}>", '', $withoutSummary);
+        [$unclassified] = $matrix->evaluate(JmhzAttributeProjection::fromXml($withoutFlag));
+        self::assertSame(JmhzControlOutcome::Failed, $unclassified->outcome);
+        self::assertStringContainsString('10286', $unclassified->message);
     }
 
     /**

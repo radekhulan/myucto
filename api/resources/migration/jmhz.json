@@ -1,14 +1,16 @@
 {
     "meta": {
         "source": "jmhz",
-        "program": "Měsíční hlášení JMHZ jiného mzdového programu (XML podle XSD JMHZ 1.4.3.6) a formuláře složené z atributů PAMICA",
+        "program": "Měsíční hlášení JMHZ jiného mzdového programu (XML podle XSD JMHZ 1.4.3.6 a 1.5.0.4) a formuláře složené z atributů PAMICA",
         "style": "jmhz_xpath",
         "readers": [
-            "api/src/Service/Payroll/Import/Jmhz"
+            "api/src/Service/Payroll/Import/Jmhz",
+            "api/src/Service/Payroll/Submission/Jmhz/JmhzMonthlyXmlLayout.php"
         ],
-        "unknown_items": "Element mimo připnuté XSD: validace soubor odmítne, nebo ho v měkkém režimu (jen v nečtených blocích) převezme s varováním. Atribut PAMICA, který slovník nezná, hlásí převod varováním jmhz_attributes_unknown (JmhzAttributeDocument::unknownAttributeIds). Elementy XSD, které import nečte, zůstávají v uloženém obsahu podání.",
+        "unknown_items": "Element mimo připnuté XSD: validace soubor odmítne, nebo ho u hlášení 2026 v měkkém režimu (jen v nečtených blocích) převezme s varováním. Atribut PAMICA, který slovník nezná, hlásí převod varováním jmhz_attributes_unknown (JmhzAttributeDocument::unknownAttributeIds). Elementy XSD, které import nečte, zůstávají v uloženém obsahu podání.",
         "verified_against": [
-            "XSD JMHZ 1.4.3.6 (268 elementů) a 86 přijatých hlášení cizích programů (PAMICA, PREMIER a další), 214 různých elementů"
+            "XSD JMHZ 1.4.3.6 (268 elementů) a 86 přijatých hlášení cizích programů (PAMICA, PREMIER a další), 214 různých elementů",
+            "XSD JMHZ 1.5.0.4 a syntetická hlášení roku 2027"
         ],
         "limits": "Hlášení je jedna „tabulka\" jmhz, sloupce jsou elementy podle lokálního jména (stejné jméno v různých blocích je jeden záznam)."
     },
@@ -19,7 +21,8 @@
             "target": "převzaté měsíce a historie podání (JmhzReportReader, JmhzReportPlanner, JmhzTakeoverPlanner, JmhzEmploymentHistory, JmhzExternalSubmissionStore)",
             "readers": [
                 "JmhzReportReader",
-                "JmhzReportForm"
+                "JmhzReportForm",
+                "JmhzMonthlyXmlLayout"
             ],
             "ignored_columns_reason": "Import element nečte: hlášení se ukládá celé (payroll_jmhz_external_submissions); převzatý měsíc z něj bere identitu, vztah, úhrny, slevy, zálohu a ELDP, ostatní údaje MyÚčto pro převzaté měsíce nepotřebuje nebo je počítá samo.",
             "columns": {
@@ -57,6 +60,14 @@
                 "cinnostKS": {
                     "status": "mapped",
                     "target": "JmhzReportForm"
+                },
+                "cisloOrientacni": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
+                "cisloPopisne": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
                 },
                 "dan": {
                     "status": "mapped",
@@ -112,6 +123,10 @@
                 "datumOd": {
                     "status": "ignored"
                 },
+                "datumPodpisu": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
                 "datumVyplneni": {
                     "status": "mapped",
                     "target": "JmhzReportReader"
@@ -143,6 +158,10 @@
                     "reason": "Blok, ze kterého měsíční hlášení při importu nic nečte (JmhzReportReader::UNREAD_BLOCKS); chyby schématu v něm měkký režim přejde s varováním. Hlášení je uložené celé."
                 },
                 "docasnePrideleniEvidovano": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
+                "doktorant": {
                     "status": "mapped",
                     "target": "JmhzReportReader"
                 },
@@ -180,17 +199,25 @@
                 },
                 "formularOsoby": {
                     "status": "mapped",
-                    "target": "JmhzReportReader"
+                    "target": "JmhzMonthlyXmlLayout"
+                },
+                "formularZamestnani": {
+                    "status": "mapped",
+                    "target": "JmhzMonthlyXmlLayout"
                 },
                 "formulareOsob": {
                     "status": "mapped",
-                    "target": "JmhzReportReader"
+                    "target": "JmhzMonthlyXmlLayout"
                 },
                 "formularePocetCelkem": {
                     "status": "ignored"
                 },
                 "formularePocetVBaliku": {
                     "status": "ignored"
+                },
+                "formulareZamestnani": {
+                    "status": "mapped",
+                    "target": "JmhzMonthlyXmlLayout"
                 },
                 "funkcniPozitky": {
                     "status": "mapped",
@@ -275,6 +302,10 @@
                     "status": "ignored"
                 },
                 "kod": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
+                "kodAdresnihoMista": {
                     "status": "mapped",
                     "target": "JmhzReportReader"
                 },
@@ -567,6 +598,10 @@
                     "status": "mapped",
                     "target": "JmhzReportReader"
                 },
+                "prijemPar6": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
                 "prijemSrazkDanZvlSazba": {
                     "status": "ignored"
                 },
@@ -616,7 +651,8 @@
                     "target": "čte se do formuláře (10418); do koše spoření na stáří nepatří, převzatý měsíc ho nenese"
                 },
                 "prispevekZelSporeniOsvob": {
-                    "status": "ignored"
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
                 },
                 "prispevekZivotPoj": {
                     "status": "mapped",
@@ -635,6 +671,10 @@
                     "target": "JmhzReportReader"
                 },
                 "prukazZtpp": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
+                "psc": {
                     "status": "mapped",
                     "target": "JmhzReportReader"
                 },
@@ -682,6 +722,10 @@
                 },
                 "slevaPocetMesicuZtpp": {
                     "status": "ignored"
+                },
+                "slevaStudent": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
                 },
                 "slevaZTPP": {
                     "status": "mapped",
@@ -752,6 +796,10 @@
                 "srazenaDanNerezident": {
                     "status": "ignored"
                 },
+                "srazenaDanPar6": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
                 "srazkaPlneniZel": {
                     "status": "ignored"
                 },
@@ -812,6 +860,10 @@
                 },
                 "uhrnVymerovacichZakladu": {
                     "status": "ignored"
+                },
+                "ulice": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
                 },
                 "uplatnenaSlevaNaPartnera": {
                     "status": "ignored"
@@ -885,7 +937,8 @@
                     "target": "JmhzReportReader"
                 },
                 "vyseSlevy": {
-                    "status": "ignored"
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
                 },
                 "vysledekRocnihoZuctovani": {
                     "status": "ignored"
@@ -906,6 +959,10 @@
                     "status": "ignored"
                 },
                 "zakladDane": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
+                },
+                "zakladDanePar6": {
                     "status": "mapped",
                     "target": "JmhzReportReader"
                 },
@@ -941,6 +998,10 @@
                 },
                 "zamestnavatelUdajeRok": {
                     "status": "ignored"
+                },
+                "zapocitatelnyPrijem": {
+                    "status": "mapped",
+                    "target": "JmhzReportReader"
                 },
                 "zdravPojZamestnanec": {
                     "status": "mapped",

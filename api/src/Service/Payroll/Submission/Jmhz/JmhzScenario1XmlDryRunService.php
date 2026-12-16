@@ -142,9 +142,10 @@ final readonly class JmhzScenario1XmlDryRunService
         // jestli by ČSSZ podání přijala — a mezera v pokrytí katalogu se musí
         // projevit jako nepřipravenost, ne jako zelený test.
         $prior = $this->documents->priorSavingsMinor($supplierId, $document);
+        $version = JmhzSpecVersion::forPeriodStart($document->payload['scope']['period_start']);
         $reports = [];
         foreach ($result['packages'] as $package) {
-            $reports[] = $this->controls->validate(
+            $reports[] = $this->controls->forVersion($version)->validate(
                 $package['xml'],
                 new JmhzControlContext(
                     PayrollSubmissionCalendar::today($this->clock->now()),

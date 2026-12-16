@@ -1018,7 +1018,7 @@ final class JmhzScenario1DocumentResolver
             'employer' => [
                 'source' => $preparation->payload['employer_summary']['employer'] ?? null,
                 'pvpoj' => $pvpojPayload,
-                'summary_totals' => $this->employerTaxTotals($normalizedPeople),
+                'summary_totals' => $this->employerTaxTotals($normalizedPeople, $is2027),
                 'annual' => $employerAnnual,
                 ...$employerSpecExtension,
             ],
@@ -1232,18 +1232,16 @@ final class JmhzScenario1DocumentResolver
         ));
 
         $payload = $partial->candidate->payload;
-        $keptPeople = $this->rows($payload['people'] ?? null);
-        $summaryPeople = $keptPeople;
+        $is2027 = ($payload['spec_version'] ?? null) === JmhzSpecVersion::V2027->value;
+        $summaryPeople = $this->rows($payload['people'] ?? null);
         $summaryExcluded = [];
         foreach ($this->rows($full->candidate->payload['people'] ?? null) as $person) {
             $employeeId = $person['employee_id'] ?? null;
             if (!is_int($employeeId) || !isset($excludedEmployees[$employeeId])) {
                 continue;
             }
-            $advance = $this->object(
-                $this->object($person['summary'] ?? null)['advance_tax_czk'] ?? null,
-            );
-            if (is_int($advance['after_credits'] ?? null) && is_int($advance['bonus'] ?? null)) {
+            $tax = $this->personTaxTotals($person, $is2027);
+            if ($tax['advance_tax_after_credits'] !== null && $tax['tax_bonus'] !== null) {
                 $summaryPeople[] = $person;
             } else {
                 $summaryExcluded[] = $employeeId;
@@ -1262,7 +1260,7 @@ final class JmhzScenario1DocumentResolver
             }
         }
         $employer = $this->object($payload['employer'] ?? null);
-        $employer['summary_totals'] = $this->employerTaxTotals($summaryPeople);
+        $employer['summary_totals'] = $this->employerTaxTotals($summaryPeople, $is2027);
         $payload['employer'] = $employer;
         $excludedIds = array_keys($excluded + $absent);
         sort($excludedIds, SORT_NUMERIC);
@@ -3263,28 +3261,42 @@ final class JmhzScenario1DocumentResolver
      * @param list<array<string,mixed>> $people
      * @return array{advance_tax_after_credits:?int,tax_bonus:?int}
      */
-    private function employerTaxTotals(array $people): array
+    private function employerTaxTotals(array $people, bool $is2027): array
     {
         $totals = ['advance_tax_after_credits' => 0, 'tax_bonus' => 0];
         foreach ($people as $person) {
-            $advance = $this->object(
-                $this->object($person['summary'] ?? null)['advance_tax_czk'] ?? null,
-            );
-            foreach ([
-                'advance_tax_after_credits' => 'after_credits',
-                'tax_bonus' => 'bonus',
-            ] as $totalKey => $personKey) {
-                if ($totals[$totalKey] === null) {
-                    continue;
-                }
-                $value = $advance[$personKey] ?? null;
-                $totals[$totalKey] = is_int($value)
-                    ? $totals[$totalKey] + $value
+            foreach ($this->personTaxTotals($person, $is2027) as $key => $value) {
+                $totals[$key] = $totals[$key] !== null && $value !== null
+                    ? $totals[$key] + $value
                     : null;
             }
         }
 
         return $totals;
+    }
+
+    /**
+     * @param array<string,mixed> $person
+     * @return array{advance_tax_after_credits:?int,tax_bonus:?int}
+     */
+    private function personTaxTotals(array $person, bool $is2027): array
+    {
+        $summary = $this->object($person['summary'] ?? null);
+        $advance = $this->object($summary['advance_tax_czk'] ?? null);
+        $afterCredits = $advance['after_credits'] ?? null;
+        $bonus = $advance['bonus'] ?? null;
+        $paragraph6 = $summary[Jmhz2027DocumentContract::SUMMARY_PARAGRAPH6_TAX] ?? null;
+        if ($is2027 && $paragraph6 !== null) {
+            $withheld = $this->object($paragraph6)['withheld'] ?? null;
+            $afterCredits = is_int($afterCredits) && is_int($withheld)
+                ? $afterCredits + $withheld
+                : null;
+        }
+
+        return [
+            'advance_tax_after_credits' => is_int($afterCredits) ? $afterCredits : null,
+            'tax_bonus' => is_int($bonus) ? $bonus : null,
+        ];
     }
 
     /**

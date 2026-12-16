@@ -14,7 +14,10 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlVerdict;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlEvaluator;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1XmlValidator;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
+use MyInvoice\Tests\Support\JmhzControlValidatorFactory;
 use MyInvoice\Tests\Support\JmhzRejects;
 use PHPUnit\Framework\TestCase;
 
@@ -665,6 +668,8 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertPasses(111, $spouse(ztp: 'true', ztpMonths: '<form:slevaPocetMesicuZtpp>3</form:slevaPocetMesicuZtpp>'));
         $this->assertFails(111, $spouse(ztp: 'true'));
         $this->assertFails(111, $spouse(ztp: 'true', ztpMonths: '<form:slevaPocetMesicuZtpp>13</form:slevaPocetMesicuZtpp>'));
+        $this->assertFails(111, $spouse(ztp: '1', months: '1', ztpMonths: '<form:slevaPocetMesicuZtpp>2</form:slevaPocetMesicuZtpp>'));
+        $this->assertFails(111, $spouse(ztp: '0', ztpMonths: '<form:slevaPocetMesicuZtpp>1</form:slevaPocetMesicuZtpp>'));
 
         $this->assertFails(276, $spouse(months: '0'));
         $this->assertFails(276, $spouse(months: '13'));
@@ -685,6 +690,82 @@ final class JmhzScenario1ControlViolationTest extends TestCase
         $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2023-04-01</form:datumNarozeni>', months: '3'));
         $this->assertFails(292, $spouse(child: '<form:datumNarozeni>2023-04-01</form:datumNarozeni>', months: '4'));
         $this->assertPasses(292, $spouse(child: '<form:datumNarozeni>2023-04-02</form:datumNarozeni>', months: '4'));
+    }
+
+    public function testAnnualSpouseControlsCheckEachPartnerSeparately(): void
+    {
+        $partner = static function (string $name, string $birth, int $months, string $identity, string $ztp = ''): string {
+            $ztpFlag = $ztp === '' ? 'false' : 'true';
+
+            return "<form:partner><form:partnerUdaje><form:jmeno>{$name}</form:jmeno>"
+                . "<form:prijmeni>Zkušební</form:prijmeni>{$identity}</form:partnerUdaje>"
+                . '<form:deti><form:dite><form:jmeno>Jana</form:jmeno><form:prijmeni>Zkušební</form:prijmeni>'
+                . "<form:datumNarozeni>{$birth}</form:datumNarozeni></form:dite></form:deti>"
+                . "<form:prukazZtpp>{$ztpFlag}</form:prukazZtpp><form:slevaPocetMesicu>{$months}</form:slevaPocetMesicu>"
+                . "{$ztp}</form:partner>";
+        };
+
+        $schema = new JmhzScenario1XmlValidator(buildableGate: static function (JmhzSpecVersion $version): void {});
+        foreach (JmhzSpecVersion::cases() as $version) {
+            $year = (int) $version->value;
+            $validator = JmhzControlValidatorFactory::create(version: $version);
+            $validate = static function (string $partners) use ($version, $year, $validator, $schema): array {
+                $annual = str_replace(
+                    ['<form:rocniUhrny>', '<form:uplatnenaSlevaNaPartnera>false</form:uplatnenaSlevaNaPartnera>'],
+                    [
+                        '<form:rocniUhrny><form:rocniZuctovaniZadost>true</form:rocniZuctovaniZadost>',
+                        '<form:uplatnenaSlevaNaPartnera>true</form:uplatnenaSlevaNaPartnera>'
+                            . "<form:slevaNaPartnera>{$partners}</form:slevaNaPartnera>",
+                    ],
+                    JmhzXmlSample2027::annual(),
+                );
+                if ($version === JmhzSpecVersion::V2027) {
+                    $body = JmhzXmlSample2027::bezPriznaku(['souhrnDataZec' => JmhzXmlSample2027::souhrnDataZec([
+                        'annual' => $annual,
+                    ])]);
+                    $xml = JmhzXmlSample2027::document(JmhzXmlSample2027::form($body), month: 2);
+                } else {
+                    $annual = str_replace('form:doplatekRok>', 'form:preplatekRok>', $annual);
+                    $body = str_replace(
+                        '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
+                        '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>' . $annual,
+                        JmhzXmlSample::form('1000000001', '2000000000000000000001'),
+                    );
+                    $xml = JmhzXmlSample::document($body, month: '2');
+                }
+                $schema->validateFrozen($xml);
+                $report = $validator->validate($xml, new JmhzControlContext("{$year}-08-15", schemaValidated: true));
+                $outcomes = [];
+                foreach ($report->findings as $finding) {
+                    $outcomes[$finding->controlId] = $finding->outcome;
+                }
+
+                return $outcomes;
+            };
+
+            $identity = '<form:datumNarozeni>1990-01-01</form:datumNarozeni>';
+            $first = $partner('Eva', ($year - 4) . '-02-01', 1, $identity);
+            $secondBirth = ($year - 1) . '-12-01';
+            $valid = $validate($first . $partner('Hana', $secondBirth, 1, $identity));
+            foreach ([111, 115, 276, 277, 278, 292] as $id) {
+                self::assertSame(JmhzControlOutcome::Passed, $valid[$id], "{$year}, kontrola {$id}");
+            }
+
+            $missingIdentity = $validate($first . $partner('Hana', $secondBirth, 1, ''));
+            self::assertSame(JmhzControlOutcome::Failed, $missingIdentity[115]);
+
+            $tooManyMonths = $validate($first . $partner('Hana', $secondBirth, 2, $identity));
+            self::assertSame(JmhzControlOutcome::Failed, $tooManyMonths[292]);
+
+            $tooManyZtpMonths = $validate($first . $partner(
+                'Hana',
+                $secondBirth,
+                1,
+                $identity,
+                '<form:slevaPocetMesicuZtpp>2</form:slevaPocetMesicuZtpp>',
+            ));
+            self::assertSame(JmhzControlOutcome::Failed, $tooManyZtpMonths[111]);
+        }
     }
 
     /**

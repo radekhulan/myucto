@@ -99,6 +99,26 @@ final class JmhzReportImportServiceTest extends TestCase
         }
     }
 
+    public function testPreviewOfSeparateAdvanceIncludesBothTaxBasesAndTheTaxOnce(): void
+    {
+        $this->registerEmployee(withIdentifiers: true);
+        $xml = str_replace(
+            ['1000000001', '2000000000000000000001'],
+            [$this->oic, $this->idPpv],
+            (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/jmhz/report-2027.xml'),
+        );
+        $separate = '<form:zakladDanePar6>1000</form:zakladDanePar6><form:srazenaDanPar6>150</form:srazenaDanPar6>';
+        $withoutOrdinary = (string) preg_replace('#<form:zakladDane>.*?</form:danZalohaPoSleve>#s', '', $xml);
+        foreach ([[$withoutOrdinary, 100_000, 15_000], [$xml, 200_000, 30_000]] as [$input, $base, $tax]) {
+            $input = str_replace('<form:prohlaseniPoplatnika>', $separate . '<form:prohlaseniPoplatnika>', $input);
+            $preview = $this->imports->preview($this->supplierId, 'test', [$this->file('jmhz.xml', $input)]);
+            self::assertSame(['2027-04'], array_column($preview['files'], 'period'));
+            $history = $preview['records'][0]['history'];
+            self::assertSame($base, $history['tax_base_minor']);
+            self::assertSame($tax, $history['advance_tax_minor']);
+        }
+    }
+
     /**
      * Kruh: syntetický zdroj → skutečný serializér → import → evidence.
      * Převzaté hodnoty musí odpovídat zdroji a opakovaný import nesmí nic

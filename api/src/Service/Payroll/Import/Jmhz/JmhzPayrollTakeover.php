@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Import\Jmhz;
 
+use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use MyInvoice\Service\Payroll\Migration\PayrollMigrationReferenceTotals;
 use MyInvoice\Service\Payroll\Migration\PayrollMigrationTakeoverFacts;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverEmployment;
@@ -33,6 +34,15 @@ use MyInvoice\Service\Payroll\Migration\PayrollTakeoverRecord;
  */
 final class JmhzPayrollTakeover
 {
+    public static function advanceTotalForPreview(int $year, ?int $ordinary, ?int $separate): ?int
+    {
+        if ($separate === null || !SeparateTaxBaseRegime::forTaxYear($year)->isAdvance()) {
+            return $ordinary;
+        }
+
+        return ($ordinary ?? 0) + $separate;
+    }
+
     public const LABEL = 'hlášení JMHZ';
 
     /** Úkol na vztahu, když poslední převzaté hlášení vykazuje srážky ze mzdy. */
@@ -172,16 +182,25 @@ final class JmhzPayrollTakeover
     ): PayrollMigrationReferenceTotals {
         $form = $item->form;
         $czk = static fn (?int $value): int => ($value ?? 0) * 100;
-        $gross = $czk($form->taxableIncome);
+        $gross = $czk($form->taxableIncome) + $czk($form->paragraph6Income);
         if ($form->hasSummary) {
             $taxable = 0;
             foreach ($personItems as $sibling) {
-                $taxable += $sibling->form->taxableIncome ?? 0;
+                $taxable += ($sibling->form->taxableIncome ?? 0) + ($sibling->form->paragraph6Income ?? 0);
             }
             $gross += max(0, $czk($form->incomeTotal) - $taxable * 100);
         }
         $summary = static fn (?int $value): int => $form->hasSummary ? ($value ?? 0) * 100 : 0;
         $net = $summary($form->netWage);
+        $savings = $form->oldAgeSavingsContribution();
+        if (!$form->hasSummary) {
+            foreach ($personItems as $sibling) {
+                if ($sibling->form->hasSummary && $sibling->form->reportedSavingsContribution !== null) {
+                    $savings = 0;
+                    break;
+                }
+            }
+        }
         [$participates, $insuranceDays] = self::pensionInsurance($item);
 
         return new PayrollMigrationReferenceTotals(
@@ -218,9 +237,7 @@ final class JmhzPayrollTakeover
                 uninsuredIncomeMinor: $form->uninsuredIncome === null ? null : $czk($form->uninsuredIncome),
                 // Příspěvky zaměstnavatele na produkty spoření na stáří jsou souhrnná data osoby:
                 // nese je jen formulář se souhrnem, jinak by se v souběhu vztahů započetly dvakrát.
-                oldAgeSavingsContributionMinor: $form->hasSummary && $form->oldAgeSavingsContribution() !== null
-                    ? $czk($form->oldAgeSavingsContribution())
-                    : null,
+                oldAgeSavingsContributionMinor: $savings === null ? null : $czk($savings),
             ),
         );
     }

@@ -137,6 +137,12 @@ final class JmhzMatrixRequirementCheck
     private function formMessage(string $scenario, JmhzAttributeScope $form, JmhzAttributeProjection $projection): ?string
     {
         $rows = $this->scenarioRows[$scenario] ?? [];
+        if ($form->boolean('10495') === false) {
+            $rows = array_filter(
+                $rows,
+                static fn (array $row): bool => !str_starts_with((string) ($row['xsd_mapping_raw'] ?? ''), 'souhrnDataZec.'),
+            );
+        }
         $states = [];
         foreach ($this->interactions as $key => $interaction) {
             $states[$key] = $this->interactionState($interaction, $form, $projection);

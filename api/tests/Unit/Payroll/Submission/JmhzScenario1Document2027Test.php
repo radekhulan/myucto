@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Unit\Payroll\Submission;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzAnnualEvidenceService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlContext;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFormExclusion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlValidator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshot;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshotBuilder;
@@ -220,7 +221,9 @@ final class JmhzScenario1Document2027Test extends TestCase
             ['base' => 1000, 'withheld' => 150],
             $document['people'][0]['summary'][Jmhz2027DocumentContract::SUMMARY_PARAGRAPH6_TAX],
         );
+        self::assertSame(150, $document['employer']['summary_totals']['advance_tax_after_credits']);
         $xml = $this->validator()->dryRun($resolution, $this->envelope())['xml'];
+        self::assertStringContainsString('<so:danZalohaPoSleve>150</so:danZalohaPoSleve>', $xml);
         self::assertStringContainsString('<form:prijemPar6>1000</form:prijemPar6>', $xml);
         self::assertStringContainsString('<form:prijem>0</form:prijem>', $xml);
         $report = JmhzScenario1ControlValidator::create(CzechPayrollRulesets::provider(), null, JmhzSpecVersion::V2027)
@@ -230,6 +233,77 @@ final class JmhzScenario1Document2027Test extends TestCase
             $failed[] = $finding->controlId;
         }
         self::assertNotContains(304, $failed);
+        self::assertNotContains(384, $failed);
+    }
+
+    public function testSeparateBaseEntersTheEmployerTotalsInBothFormExclusionModes(): void
+    {
+        $period = '2027-04-01';
+        $payload = $this->withSeparateBase($this->completePayload($period), 100_000);
+        $ordinary = $this->completePayload($period)['people'][0];
+        $ordinary['employee_id'] = 12;
+        $ordinary['employments'][0]['employment_id'] = 102;
+        $ordinary['employments'][0]['identity']['person_external_identifier']['value'] = '1000000012';
+        $ordinary['employments'][0]['identity']['jmhz_employment_external_identifier']['value'] = '2000000000000000000002';
+        $ordinary['employments'][0]['insurance']['relationship_id'] = 'employment:102';
+        $ordinary['employments'][0]['insurance']['participation']['relationship_id'] = 'employment:102';
+        $ordinary['person_summary']['statutory']['net_pay']['relationships'][0]['relationship_id'] = 'employment:102';
+        $payload['people'][] = $ordinary;
+        $payload['ordinary_evidence'][] = [
+            'scope' => ['employee_id' => 12, 'employment_id' => 102],
+            'attribute_values' => ['10116' => false, '10546' => false],
+        ];
+
+        $full = $this->resolveForSubmission($payload, $period);
+        self::assertSame([], $this->blockers($full));
+        self::assertSame(300, $full->candidate?->payload['employer']['summary_totals']['advance_tax_after_credits']);
+
+        foreach ([JmhzFormExclusion::deferral([101], [5]), JmhzFormExclusion::correctionScope([101])] as $exclusion) {
+            $partial = (new JmhzScenario1DocumentResolver())->resolveExcluding(
+                $this->snapshot($payload, $period),
+                $this->pvpoj('2027-04', true),
+                null,
+                null,
+                [],
+                $exclusion,
+            );
+            $document = $partial->candidate?->payload ?? [];
+            self::assertSame([12], array_column($document['people'], 'employee_id'));
+            self::assertSame(300, $document['employer']['summary_totals']['advance_tax_after_credits']);
+            self::assertSame([], $document['provenance']['form_exclusion']['summary_excluded_employee_ids']);
+        }
+
+        $payload['people'][0]['person_summary']['statutory']['income_tax']['withholding_tax_minor_units'] = 15_050;
+        $full = $this->resolveForSubmission($payload, $period);
+        self::assertContains(
+            ['jmhz_scenario1_whole_czk_required', 'person', 11, ['10309']],
+            $this->blockers($full),
+        );
+        self::assertNull($full->candidate?->payload['employer']['summary_totals']['advance_tax_after_credits']);
+        $partial = (new JmhzScenario1DocumentResolver())->resolveExcluding(
+            $this->snapshot($payload, $period),
+            $this->pvpoj('2027-04', true),
+            null,
+            null,
+            [],
+            JmhzFormExclusion::correctionScope([101]),
+        );
+        self::assertContains(
+            ['jmhz_excluded_summary_unavailable', 'person', 11, ['10034', '10035']],
+            $this->blockers($partial),
+        );
+        self::assertSame([11], $partial->candidate?->payload['provenance']['form_exclusion']['summary_excluded_employee_ids']);
+    }
+
+    public function testWithholdingTaxDoesNotEnterTheEmployerAdvanceTotalsIn2026(): void
+    {
+        $period = '2026-07-01';
+        $payload = $this->withSeparateBase($this->completePayload($period), 100_000);
+
+        $document = $this->resolve($payload, $period)->candidate?->payload ?? [];
+
+        self::assertSame(150, $document['people'][0]['summary']['withholding_tax_czk']['tax']);
+        self::assertSame(0, $document['employer']['summary_totals']['advance_tax_after_credits']);
     }
 
     /**

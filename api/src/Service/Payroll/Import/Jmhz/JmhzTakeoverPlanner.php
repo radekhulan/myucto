@@ -183,7 +183,9 @@ final class JmhzTakeoverPlanner
             $months[$period]['ready_count']++;
             $months[$period]['gross_minor'] += $total->grossMinor;
             $months[$period]['net_minor'] += $total->netMinor;
-            $months[$period]['advance_tax_minor'] += $total->advanceTaxMinor;
+            $months[$period]['advance_tax_minor'] += JmhzPayrollTakeover::advanceTotalForPreview(
+                (int) substr($period, 0, 4), $total->advanceTaxMinor, $total->withholdingTaxMinor,
+            );
         }
         foreach ($months as $period => $month) {
             // Měsíc s převzatým úhrnem, ze kterého ale část formulářů nepřešla,

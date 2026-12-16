@@ -56,9 +56,8 @@ final class JmhzStatutoryChanges
 
     /**
      * Stav prohlášení za vykázaný měsíc. Hlášení JMHZ už nese, zda plátce za
-     * ten měsíc ke slevě přihlédl, tedy výsledek § 38k ZDP, ne den podpisu;
-     * první měsíc se proto z dne podpisu znovu neodvozuje
-     * (TaxDeclarationEffectiveMonth) a měsíc hlášení se bere jako fakt.
+     * ten měsíc ke slevě přihlédl, tedy výsledek § 38k ZDP. Od roku 2027
+     * dokládá i den podpisu. První měsíc se bere z hlášení jako fakt.
      *
      * @param array<string,list<array<string,mixed>>> $sections
      * @return array{sections:array<string,list<array<string,mixed>>>,changed:bool,current:?string,imported:string,warning:?string}
@@ -69,13 +68,22 @@ final class JmhzStatutoryChanges
         string $monthStart,
         bool $signed,
         string $reference,
+        ?string $signedOn = null,
     ): array {
         $imported = $signed ? 'signed' : 'not-signed';
+        $values = ['status' => $imported, 'evidence_reference' => $reference];
+        $compare = ['status'];
+        if ($signed && $signedOn !== null) {
+            $values['signed_on'] = $signedOn;
+            $compare[] = 'signed_on';
+        } elseif (!$signed && (JmhzEvidenceTimeline::covering($sections['tax_declarations'] ?? [], $monthStart)['signed_on'] ?? null) !== null) {
+            $values['signed_on'] = null;
+        }
         $result = JmhzEvidenceTimeline::setFrom(
             $sections['tax_declarations'] ?? [],
             $monthStart,
-            ['status' => $imported, 'evidence_reference' => $reference],
-            ['status'],
+            $values,
+            $compare,
             true,
             $frozenThrough,
         );

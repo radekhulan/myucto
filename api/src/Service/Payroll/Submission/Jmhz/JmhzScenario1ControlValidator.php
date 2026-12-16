@@ -22,9 +22,13 @@ use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
  */
 final class JmhzScenario1ControlValidator
 {
+    private array $otherVersions = [];
+
     public function __construct(
         private readonly JmhzControlSourceCatalog $catalog,
         private readonly JmhzScenario1ControlEvaluator $evaluator,
+        private readonly PayrollRulesetProvider $rulesets,
+        private readonly ?string $resourceRoot = null,
     ) {}
 
     /**
@@ -51,7 +55,18 @@ final class JmhzScenario1ControlValidator
                 new JmhzCodebookCatalog($specPackages->load($pin['package_key'], $pin['manifest_sha256'])),
                 $version,
             ),
+            $rulesets,
+            $resourceRoot,
         );
+    }
+
+    public function forVersion(JmhzSpecVersion $version): self
+    {
+        if ($version === $this->catalog->version()) {
+            return $this;
+        }
+
+        return $this->otherVersions[$version->value] ??= self::create($this->rulesets, $this->resourceRoot, $version);
     }
 
     public function validate(
@@ -63,7 +78,7 @@ final class JmhzScenario1ControlValidator
         if ($this->evaluator->version() !== $version) {
             throw new \LogicException('Katalog kontrol a jejich implementace patří k různým ročníkům specifikace.');
         }
-        $projection = JmhzAttributeProjection::fromXml($xml, $resourceRoot, $version);
+        $projection = JmhzAttributeProjection::fromXml($xml, $resourceRoot ?? $this->resourceRoot, $version);
         $present = array_flip($projection->presentAttributeIds());
         $findings = [];
         foreach ($this->catalog->definitions() as $definition) {

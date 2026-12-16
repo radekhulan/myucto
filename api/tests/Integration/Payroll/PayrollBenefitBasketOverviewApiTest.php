@@ -267,6 +267,14 @@ final class PayrollBenefitBasketOverviewApiTest extends TestCase
         $this->insertTakenOverSavings('2027-03-01', 'SYN-REL-1', $this->employmentId, 3_000_000);
         $this->insertTakenOverSavings('2027-04-01', 'SYN-REL-1', $this->employmentId, 3_000_000);
         self::assertSame(['1000000001' => 3_000_000], $service->priorSavingsMinor($this->supplierId, $document));
+        foreach ([0, -1] as $amount) {
+            $payload = $document->payload;
+            $payload['people'][0]['summary']['employer_contributions_czk']['10417'] = $amount;
+            self::assertSame(
+                ['1000000001' => 3_000_000],
+                $service->priorSavingsMinor($this->supplierId, new JmhzScenario1NormalizedDocument($payload)),
+            );
+        }
         $this->insertTakenOverSavings('2027-02-01', 'SYN-REL-1', $this->employmentId, null);
         self::assertSame(['1000000001' => null], $service->priorSavingsMinor($this->supplierId, $document));
     }

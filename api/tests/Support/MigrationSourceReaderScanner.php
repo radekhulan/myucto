@@ -84,6 +84,7 @@ final class MigrationSourceReaderScanner
             'columns' => [
                 '/const\s+\w*(?:_ELEMENTS|EXCLUDED_\w+|VARIANTS)\s*=\s*(\[[^;]*\]);/',
                 '/foreach\s*\(\s*(\[[^\]]*\])\s*as\s*\$element\b/',
+                '/->formHeaderPath\s*\.\s*(\'[A-Za-z][A-Za-z0-9]*\')/',
             ],
             'assoc_keys_only' => true,
             'assoc_tables' => [],

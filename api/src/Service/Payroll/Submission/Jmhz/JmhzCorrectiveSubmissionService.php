@@ -345,8 +345,8 @@ final readonly class JmhzCorrectiveSubmissionService
                     'outbound',
                     'application/xml',
                     $xml,
-                    JmhzSchemaCatalog::PACKAGE_KEY,
-                    JmhzControlSourceCatalog::CATALOG_KEY,
+                    JmhzSchemaCatalog::packageKeyFor($identity->specVersion),
+                    JmhzControlSourceCatalog::keyFor($identity->specVersion),
                     self::CHANNEL,
                     $split
                         ? JmhzSubmissionBridgeService::packageArtifactKey($keys['artifact'], $ordinal)

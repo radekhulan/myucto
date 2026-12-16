@@ -713,6 +713,7 @@ final class JmhzReportPlanner
             $desired['work_place'] = mb_substr($place['city'], 0, 255);
             $desired['jmhz_workplace_municipality_code'] = $place['municipality_code'];
             $desired['jmhz_workplace_country_code'] = $place['country_code'];
+            $desired += array_intersect_key($place, array_flip(JmhzReportForm::WORKPLACE_ADDRESS_ELEMENTS));
         }
         if ($form->apz === true && $form->apzInstrument === null) {
             $warnings[] = 'Hlášení uvádí příspěvek APZ bez kódu nástroje, příspěvek se nepřebírá.';
@@ -771,7 +772,7 @@ final class JmhzReportPlanner
         $frozen = is_string($view['frozen_through'] ?? null) ? $view['frozen_through'] : null;
 
         if ($form->hasSummary && $form->declarationSigned !== null) {
-            $result = JmhzStatutoryChanges::declaration($sections, $frozen, $monthStart, $form->declarationSigned, $reference);
+            $result = JmhzStatutoryChanges::declaration($sections, $frozen, $monthStart, $form->declarationSigned, $reference, $form->declarationSignedOn);
             if ($result['warning'] !== null) {
                 $plan['warnings'][] = $result['warning'];
             }
@@ -967,8 +968,12 @@ final class JmhzReportPlanner
         return [
             'period' => $item->period(),
             'gross_minor' => $minor($form->wage),
-            'tax_base_minor' => $minor($form->advance['base'] ?? null),
-            'advance_tax_minor' => $minor($form->advance['after_credits'] ?? null),
+            'tax_base_minor' => $minor(JmhzPayrollTakeover::advanceTotalForPreview(
+                $item->file->year, $form->advance['base'] ?? null, $form->withholding['base'] ?? null,
+            )),
+            'advance_tax_minor' => $minor(JmhzPayrollTakeover::advanceTotalForPreview(
+                $item->file->year, $form->advance['after_credits'] ?? null, $form->withholding['tax'] ?? null,
+            )),
             'bonus_minor' => $minor($form->advance['bonus'] ?? null),
             'social_base_minor' => $minor($form->socialBase),
             'worked_hours' => $form->workedHoursText(),
@@ -1163,6 +1168,11 @@ final class JmhzReportPlanner
             'work_place' => 'Místo výkonu práce',
             'jmhz_workplace_municipality_code' => 'Kód obce pracoviště',
             'jmhz_workplace_country_code' => 'Stát pracoviště',
+            'jmhz_workplace_address_point_code' => 'Kód adresního místa pracoviště',
+            'jmhz_workplace_street' => 'Ulice pracoviště',
+            'jmhz_workplace_house_number' => 'Číslo popisné pracoviště',
+            'jmhz_workplace_orientation_number' => 'Číslo orientační pracoviště',
+            'jmhz_workplace_postal_code' => 'PSČ pracoviště',
             'jmhz_apz_contribution_status' => 'Příspěvek v rámci APZ',
             'jmhz_apz_instrument_code' => 'Nástroj APZ',
             'jmhz_functional_benefits_status' => 'Funkční požitky',

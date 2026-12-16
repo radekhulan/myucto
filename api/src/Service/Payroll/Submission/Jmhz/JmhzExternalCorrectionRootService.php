@@ -105,9 +105,8 @@ final readonly class JmhzExternalCorrectionRootService
         if ($xml === '' || strlen($xml) > self::MAX_XML_BYTES) {
             throw new JmhzXmlException('jmhz_external_root_xml_invalid', 'Soubor hlášení je prázdný nebo větší než 30 MB.');
         }
-        [$preparationId, , $document] = $this->current($supplierId, $environment, $revisionId, $officeId, $userId);
         try {
-            $schema = $this->validator->validateFrozen($xml);
+            $schema = $this->validator->validateImportedReport($xml);
         } catch (JmhzXmlException $exception) {
             throw new JmhzXmlException(
                 'jmhz_external_root_xml_invalid',
@@ -121,6 +120,10 @@ final readonly class JmhzExternalCorrectionRootService
                 'Nahrajte řádné hlášení (typ podání R). Opravné hlášení i storno se váže na řádné.',
             );
         }
+        [$preparationId, , $document] = $this->current(
+            $supplierId, $environment, $revisionId, $officeId, $userId,
+            matchingArchivedReport: $identity->specVersion === JmhzSpecVersion::V2027,
+        );
         $this->assertHeader($document, $identity->year, $identity->month, $identity->variableSymbol);
         $current = JmhzContentCorrectionSubmissionService::currentForms($document);
         $forms = self::xmlForms($xml);
@@ -274,8 +277,14 @@ final readonly class JmhzExternalCorrectionRootService
      *
      * @return array{int,JmhzVerifiedPreparationSnapshot,JmhzScenario1NormalizedDocument}
      */
-    private function current(int $supplierId, string $environment, int $revisionId, ?int $officeId, int $userId): array
-    {
+    private function current(
+        int $supplierId,
+        string $environment,
+        int $revisionId,
+        ?int $officeId,
+        int $userId,
+        bool $matchingArchivedReport = false,
+    ): array {
         self::assertEnvironment($environment);
         if ($supplierId <= 0 || $revisionId <= 0 || $userId <= 0 || ($officeId !== null && $officeId <= 0)) {
             throw new \InvalidArgumentException('Firma, revize a uživatel musí být kladná čísla.');
@@ -289,7 +298,9 @@ final readonly class JmhzExternalCorrectionRootService
         );
         $preparationId = (int) $prepared['id'];
         $preparation = $this->preparations->loadVerified($supplierId, $environment, $preparationId);
-        $resolution = $this->documents->resolveForCorrection($supplierId, $environment, $preparationId, $officeId, []);
+        $resolution = $this->documents->resolveForCorrection(
+            $supplierId, $environment, $preparationId, $officeId, [], matchingArchivedReport: $matchingArchivedReport,
+        );
         if ($resolution->candidate === null) {
             throw new JmhzXmlException(
                 'jmhz_external_root_preparation_blocked',
@@ -453,7 +464,7 @@ final readonly class JmhzExternalCorrectionRootService
                 'application/xml',
                 $xml,
                 $packageKey,
-                JmhzControlSourceCatalog::CATALOG_KEY,
+                JmhzControlSourceCatalog::keyFor(JmhzSpecVersion::forPeriodStart($periodStart)),
                 self::CHANNEL,
                 "jmhz-external-root-artifact:{$requestKey}",
                 $userId,
@@ -511,19 +522,20 @@ final readonly class JmhzExternalCorrectionRootService
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
         }
-        if (!$loaded) {
+        $layout = $loaded && $dom->doctype === null ? JmhzMonthlyXmlLayout::fromDocument($dom) : null;
+        if ($layout === null) {
             throw new JmhzXmlException('jmhz_external_root_xml_invalid', 'Soubor hlášení nejde přečíst jako XML.');
         }
-        $xpath = new \DOMXPath($dom);
+        $xpath = $layout->xpath($dom);
         $forms = [];
-        $nodes = $xpath->query("/*[local-name()='jmhz']/*[local-name()='formulareOsob']/*[local-name()='formularOsoby']");
+        $nodes = $xpath->query('/p:jmhz/' . $layout->formsPath);
         foreach ($nodes === false ? [] : $nodes as $node) {
             if (!$node instanceof \DOMElement) {
                 continue;
             }
-            $guid = self::text($xpath, "./*[local-name()='hlavicka']/*[local-name()='idFormulare']", $node);
-            $type = self::text($xpath, "./*[local-name()='hlavicka']/*[local-name()='typFormulare']", $node);
-            $ppv = self::text($xpath, ".//*[local-name()='identifikace']/*[local-name()='idPpv']", $node);
+            $guid = self::text($xpath, $layout->formHeaderPath . 'idFormulare', $node);
+            $type = self::text($xpath, $layout->formHeaderPath . 'typFormulare', $node);
+            $ppv = self::text($xpath, './/f:identifikace/f:idPpv', $node);
             if ($guid === null || preg_match(self::GUID_PATTERN, $guid) !== 1 || $type === null) {
                 throw new JmhzXmlException('jmhz_external_root_xml_invalid', 'Formulář osoby v hlášení nemá platný GUID nebo typ.');
             }

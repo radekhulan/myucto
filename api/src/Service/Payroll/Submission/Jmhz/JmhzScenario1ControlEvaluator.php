@@ -3504,13 +3504,19 @@ final class JmhzScenario1ControlEvaluator
                 if ($form->boolean('10420') !== true) {
                     return null;
                 }
-                foreach (['10421', '10422', '10425', '10426'] as $attributeId) {
-                    if (!$form->has($attributeId)) {
-                        return "Pro roční slevu na partnera chybí atribut {$attributeId}.";
-                    }
+                $spouses = self::annualSpouses($form);
+                if ($spouses === []) {
+                    return 'Pro roční slevu na partnera chybí údaje partnera (10421 až 10426).';
                 }
-                if (!$form->has('10423') && !$form->has('10424')) {
-                    return 'Pro roční slevu na partnera chybí datum narození nebo rodné číslo.';
+                foreach ($spouses as $spouse) {
+                    foreach (['10421', '10422', '10425', '10426'] as $attributeId) {
+                        if (!$spouse->has($attributeId)) {
+                            return "Pro roční slevu na partnera chybí atribut {$attributeId}.";
+                        }
+                    }
+                    if (!$spouse->has('10423') && !$spouse->has('10424')) {
+                        return 'Pro roční slevu na partnera chybí datum narození nebo rodné číslo.';
+                    }
                 }
 
                 return null;
@@ -3742,15 +3748,20 @@ final class JmhzScenario1ControlEvaluator
      */
     private function annualSpouseZtpMonths(JmhzAttributeProjection $projection): array
     {
-        return $this->perForm($projection, static function (JmhzAttributeScope $form): ?string {
-            if ($form->boolean('10425') !== true) {
-                return null;
+        return $this->perSpouse($projection, static function (JmhzAttributeScope $spouse): ?string {
+            $months = $spouse->integer('10430');
+            if ($spouse->boolean('10425') !== true) {
+                return $months === null ? null : 'Atribut 10430 se uvádí jen při uplatnění slevy ZTP/P (10425).';
             }
-            $months = $form->integer('10430');
+            if ($months === null || $months < 1 || $months > 12) {
+                return 'Počet měsíců slevy na manžela ve dvojnásobné výši (10430) musí být 1 až 12.';
+            }
+            $claimed = $spouse->integer('10426');
+            if ($claimed !== null && $months > $claimed) {
+                return 'Počet měsíců slevy na manžela ve dvojnásobné výši (10430) nesmí přesáhnout počet měsíců slevy (10426).';
+            }
 
-            return $months !== null && $months >= 1 && $months <= 12
-                ? null
-                : 'Počet měsíců slevy na manžela ve dvojnásobné výši (10430) musí být 1 až 12.';
+            return null;
         });
     }
 
@@ -3763,19 +3774,12 @@ final class JmhzScenario1ControlEvaluator
      */
     private function annualSpouseIdentity(JmhzAttributeProjection $projection): array
     {
-        return $this->perForm($projection, static function (JmhzAttributeScope $form): ?string {
-            $spouse = $form->all('10421') !== []
-                || $form->all('10422') !== []
-                || $form->all('10425') !== []
-                || $form->all('10426') !== [];
-            if (!$spouse) {
-                return null;
-            }
-
-            return $form->all('10423') !== [] || $form->all('10424') !== []
+        return $this->perSpouse(
+            $projection,
+            static fn (JmhzAttributeScope $spouse): ?string => $spouse->has('10423') || $spouse->has('10424')
                 ? null
-                : 'Chybí rodné číslo nebo datum narození manžela/manželky (10423, 10424).';
-        });
+                : 'Chybí rodné číslo nebo datum narození manžela/manželky (10423, 10424).',
+        );
     }
 
     /**
@@ -3785,15 +3789,12 @@ final class JmhzScenario1ControlEvaluator
      */
     private function annualSpouseMonthsRange(JmhzAttributeProjection $projection): array
     {
-        return $this->perForm($projection, static function (JmhzAttributeScope $form): ?string {
-            if ($form->all('10426') === []) {
-                return null;
-            }
-            $months = $form->integer('10426');
+        return $this->perSpouse($projection, static function (JmhzAttributeScope $spouse): ?string {
+            $months = $spouse->integer('10426');
 
-            return $months !== null && $months >= 1 && $months <= 12
-                ? null
-                : 'Počet měsíců slevy na manžela (10426) musí být 1 až 12.';
+            return $months !== null && ($months < 1 || $months > 12)
+                ? 'Počet měsíců slevy na manžela (10426) musí být 1 až 12.'
+                : null;
         });
     }
 
@@ -3866,13 +3867,13 @@ final class JmhzScenario1ControlEvaluator
         }
         $taxYear = $period[0] - 1;
 
-        return $this->perForm($projection, static function (JmhzAttributeScope $form) use ($taxYear): ?string {
-            if ($form->all('10426') === []) {
+        return $this->perSpouse($projection, static function (JmhzAttributeScope $spouse) use ($taxYear): ?string {
+            $claimed = $spouse->integer('10426');
+            if ($claimed === null) {
                 return null;
             }
-            $claimed = $form->integer('10426');
             $months = [];
-            foreach (self::spouseChildren($form) as $child) {
+            foreach (self::spouseChildren($spouse) as $child) {
                 $birth = self::spouseChildBirthDay($child);
                 if (is_string($birth)) {
                     return $birth;
@@ -3889,13 +3890,40 @@ final class JmhzScenario1ControlEvaluator
                 }
             }
             $maximum = count($months);
-            if ($claimed === null || $claimed < 1 || $claimed > $maximum) {
+            if ($claimed < 1 || $claimed > $maximum) {
                 return "Počet měsíců slevy na manžela (10426) = {$claimed} neodpovídá"
                     . " nejvýše {$maximum} měsícům podle data narození dětí v roce {$taxYear}.";
             }
 
             return null;
         });
+    }
+
+    /**
+     * @param callable(JmhzAttributeScope):?string $check
+     * @return list<JmhzControlVerdict>
+     */
+    private function perSpouse(JmhzAttributeProjection $projection, callable $check): array
+    {
+        return $this->perForm($projection, static function (JmhzAttributeScope $form) use ($check): ?string {
+            foreach (self::annualSpouses($form) as $spouse) {
+                $message = $check($spouse);
+                if ($message !== null) {
+                    return $message;
+                }
+            }
+
+            return null;
+        });
+    }
+
+    /** @return list<JmhzAttributeScope> */
+    private static function annualSpouses(JmhzAttributeScope $form): array
+    {
+        return $form->scopesByAncestor('partner', [
+            '10421', '10422', '10423', '10424', '10425', '10426', '10430',
+            '10539', '10540', '10541', '10542',
+        ]);
     }
 
     /**
@@ -5890,11 +5918,12 @@ final class JmhzScenario1ControlEvaluator
      *
      * @return list<array{month:?string,year:?string}>
      */
-    private static function deferredIncomePeriods(JmhzAttributeScope $form): array
+    private static function deferredIncomePeriods(JmhzAttributeScope $form, bool $includeUndated = false): array
     {
         $periods = [];
-        foreach ($form->groupedBy(['10537', '10538']) as $group) {
-            $periods[] = ['month' => $group['10537'] ?? null, 'year' => $group['10538'] ?? null];
+        $attributes = $includeUndated ? ['10537', '10538', '10356'] : ['10537', '10538'];
+        foreach ($form->scopesByAncestor('obdobi', $attributes) as $scope) {
+            $periods[] = ['month' => $scope->value('10537'), 'year' => $scope->value('10538')];
         }
 
         return $periods;
@@ -5948,15 +5977,15 @@ final class JmhzScenario1ControlEvaluator
             if ($type === null) {
                 return null;
             }
-            $periods = self::deferredIncomePeriods($form);
             if (in_array($type, self::DEFERRED_WITHOUT_PERIOD_2027, true)) {
-                return $periods === []
-                    ? null
-                    : "Odložený příjem typu {$type} nesmí uvádět měsíc a rok odloženého příjmu (10537, 10538).";
+                return $form->has('10537') || $form->has('10538')
+                    ? "Odložený příjem typu {$type} nesmí uvádět měsíc a rok odloženého příjmu (10537, 10538)."
+                    : null;
             }
             if (!in_array($type, self::DEFERRED_WITH_PERIOD_2027, true)) {
                 return null;
             }
+            $periods = self::deferredIncomePeriods($form, includeUndated: true);
             if ($periods === []) {
                 return "Odložený příjem typu {$type} musí uvádět měsíc a rok odloženého příjmu (10537, 10538).";
             }
@@ -6070,41 +6099,45 @@ final class JmhzScenario1ControlEvaluator
         $period = $this->periodStart($projection);
         $limit = $this->parameters->integerValue('source_row_25', $period);
         $january = substr($period, 5, 2) === '01';
-        $reported = false;
         $monthly = [];
-        $verdicts = [];
         $part = JmhzAttributeProjection::PART_FORM;
         foreach ($projection->forms() as $form) {
             $amount = $form->integer('10417');
             if ($amount === null) {
                 continue;
             }
-            $reported = true;
-            if ($amount <= 0) {
-                continue;
-            }
             $person = $form->value('10051');
             $key = $person ?? 'form-' . $form->ordinal;
-            $monthly[$key] = ($monthly[$key] ?? 0) + $amount;
+            $monthly[$key] = [
+                'amount_czk' => ($monthly[$key]['amount_czk'] ?? 0) + $amount,
+                'form_ordinal' => $form->ordinal,
+            ];
+        }
+
+        if ($monthly === []) {
+            return [JmhzControlVerdict::notApplicable($part, 'Žádná součást nevykazuje příspěvek na spoření.')];
+        }
+
+        $verdicts = [];
+        foreach ($monthly as $key => ['amount_czk' => $amount, 'form_ordinal' => $ordinal]) {
             $prior = $january ? 0 : ($context->priorSavingsMinor[$key] ?? null);
-            if ($monthly[$key] > $limit || (is_int($prior) && $prior + $monthly[$key] * 100 > $limit * 100)) {
+            $exceeded = is_int($prior)
+                ? $prior + $amount * 100 > $limit * 100
+                : $amount > $limit;
+            if ($exceeded) {
                 $verdicts[] = JmhzControlVerdict::failed(
                     $part,
-                    $form->ordinal,
+                    $ordinal,
                     "Součet osvobozených příspěvků zaměstnavatele na spoření od ledna překračuje roční mez {$limit} Kč.",
                 );
-            } elseif (!is_int($prior) || $prior < 0) {
+            } elseif (!is_int($prior)) {
                 $verdicts[] = new JmhzControlVerdict(
                     JmhzControlOutcome::Unverifiable,
                     $part,
-                    $form->ordinal,
+                    $ordinal,
                     'Pro kontrolu ročního limitu spoření chybí čerpání za předchozí měsíce. Ověřte OIČ a převzaté stavy zaměstnance.',
                 );
             }
-        }
-
-        if (!$reported) {
-            return [JmhzControlVerdict::notApplicable($part, 'Žádná součást nevykazuje příspěvek na spoření.')];
         }
 
         return $verdicts === [] ? [JmhzControlVerdict::passed($part)] : $verdicts;
