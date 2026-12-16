@@ -51452,7 +51452,11 @@
     "purchase_drafts": "Draft received invoices",
     "purchase_approvals_pending": "Received invoices awaiting approval",
     "accounting_period_missing": "Missing accounting period",
-    "jmhz_unsent": "Payroll submissions to send"
+    "jmhz_unsent": "Payroll submissions to send",
+    "vat_output": "VAT output",
+    "vat_input": "VAT input",
+    "tax_due": "Tax due",
+    "excess_deduction": "Excess deduction"
   },
   "dashboardLayout": {
     "showAllTasks": "Show all tasks",

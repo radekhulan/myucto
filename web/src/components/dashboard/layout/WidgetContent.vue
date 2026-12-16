@@ -128,7 +128,7 @@ const itemAmount = (item: WidgetItem) => item.amount ?? item.amount_to_pay ?? it
     </template>
     <template v-else-if="type === 'vat.current'">
       <p class="text-xs text-neutral-500">{{ vatPeriod }} · {{ t('portal.vat_deadline') }}: {{ data.submission_deadline ? formatDate(String(data.submission_deadline)) : '—' }}</p>
-      <dl class="space-y-2 text-sm"><div v-for="key in ['vat_output','vat_input','tax_due']" :key="key" class="flex flex-wrap justify-between gap-2"><dt class="text-neutral-500">{{ t(key === 'tax_due' && data.is_excess_deduction ? 'reports.dph.excess_deduction' : `reports.dph.${key}`) }}</dt><dd class="font-mono">{{ formatMoney(key === 'tax_due' ? Math.abs(Number(data[key] ?? 0)) : Number(data[key] ?? 0), 'CZK') }}</dd></div></dl>
+      <dl class="space-y-2 text-sm"><div v-for="key in ['vat_output','vat_input','tax_due']" :key="key" class="flex flex-wrap justify-between gap-2"><dt class="text-neutral-500">{{ t(key === 'tax_due' && data.is_excess_deduction ? 'dashboardBoard.excess_deduction' : `dashboardBoard.${key}`) }}</dt><dd class="font-mono">{{ formatMoney(key === 'tax_due' ? Math.abs(Number(data[key] ?? 0)) : Number(data[key] ?? 0), 'CZK') }}</dd></div></dl>
     </template>
     <template v-else-if="type === 'clients.top'">
       <div class="top-clients" :data-table-position="instance.options.tablePosition ?? 'left'">

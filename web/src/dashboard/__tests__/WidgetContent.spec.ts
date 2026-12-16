@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import WidgetContent from '@/components/dashboard/layout/WidgetContent.vue'
 import type { WidgetInstance, WidgetData } from '../types'
+import namespaceMap from '@/i18n/namespaces.generated.json'
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key, te: () => false, locale: { value: 'cs' } }) }))
 vi.mock('@/components/dashboard/ActionItemsWidget.vue', () => ({ default: { props: ['providedData'], template: '<div data-todo />' } }))
 vi.mock('@/components/charts/PortalMonthlyChart.vue', () => ({ default: { props: ['labels','invoiced','costs','currency'], template: '<div data-chart />' } }))
@@ -28,10 +29,14 @@ describe('dashboard renderer', () => {
   })
   it('labels an excess deduction correctly and displays a positive amount and a quarter', () => {
     const wrapper = render('vat.current',{period:'2026-Q4',period_type:'quarterly',quarter:4,tax_due:-400,is_excess_deduction:true,vat_output:0,vat_input:400})
-    expect(wrapper.text()).toContain('reports.dph.excess_deduction')
+    expect(wrapper.text()).toContain('dashboardBoard.excess_deduction')
     expect(wrapper.text()).toContain('crm.tax_calendar.period_quarter')
     expect(wrapper.text()).not.toContain('-400')
     wrapper.unmount()
+  })
+  it('nenačítá kvůli widgetu DPH celé překlady výkazů na úvodní Přehled', () => {
+    expect(namespaceMap.core).not.toContain('reports')
+    expect((namespaceMap.routes as Record<string, string[]>).home).not.toContain('reports')
   })
   it('does not invent list or contact links from IDs', () => {
     const wrapper = render('invoices.drafts', { items:[{ id:42, client_id:7, client_company_name:'Synthetic client', amount_to_pay:10, currency:'CZK' }] })

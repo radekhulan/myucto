@@ -51452,7 +51452,11 @@
     "purchase_drafts": "Koncepty přijatých faktur",
     "purchase_approvals_pending": "Přijaté doklady ke schválení",
     "accounting_period_missing": "Chybějící účetní období",
-    "jmhz_unsent": "Mzdová podání k odeslání"
+    "jmhz_unsent": "Mzdová podání k odeslání",
+    "vat_output": "DPH na výstupu",
+    "vat_input": "DPH na vstupu",
+    "tax_due": "Daň k odvodu",
+    "excess_deduction": "Nadměrný odpočet"
   },
   "dashboardLayout": {
     "showAllTasks": "Zobrazit všechny úkoly",
