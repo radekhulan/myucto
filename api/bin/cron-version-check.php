@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * MyInvoice.cz — cron-version-check
  *
- * Denně volá GitHub Releases API, ukládá poslední verzi + release notes
+ * Denně zjistí poslední verzi z přesměrování stránky releasu na GitHubu, ukládá ji + release notes
  * do tabulky `app_meta`. UI / footer pak zobrazují cached hodnoty bez
  * blocking síťového callu při každém page loadu.
  *

@@ -38,6 +38,13 @@ final class VersionService
         'last_check_error',
     ];
 
+    // Tag poslední verze se čte z přesměrování stránky releasu a poznámky z raw souboru
+    // v repozitáři. Ani jedno nepodléhá limitu 60 anonymních dotazů za hodinu na IP,
+    // který GitHub uplatňuje na API: hostované instance sdílejí jednu veřejnou IP
+    // a kontrolu verze spouštějí ve stejnou minutu. API zůstává jen jako záloha.
+    private const RELEASES_LATEST_PAGE = 'https://github.com/radekhulan/myucto/releases/latest';
+    private const RELEASE_TAG_PAGE = 'https://github.com/radekhulan/myucto/releases/tag/v';
+    private const RELEASE_NOTES_RAW = 'https://raw.githubusercontent.com/radekhulan/myucto/v%1$s/.github/release-notes/v%1$s.md';
     private const RELEASES_API = 'https://api.github.com/repos/radekhulan/myucto/releases/latest';
     private const HTTP_TIMEOUT = 10;
 
@@ -201,7 +208,23 @@ final class VersionService
     public function refreshLatestVersion(): array
     {
         try {
-            $data = $this->fetchLatestRelease();
+            $tag = $this->fetchLatestTag();
+            if ($tag !== null) {
+                $cache = $this->loadCache();
+                $sameRelease = ($cache['latest_version'] ?? null) === $tag;
+                $notes = $sameRelease ? (string) ($cache['latest_release_notes'] ?? '') : '';
+                if ($notes === '') {
+                    $notes = $this->fetchReleaseNotes($tag) ?? '';
+                }
+                $data = [
+                    'tag_name'     => 'v' . $tag,
+                    'body'         => $notes,
+                    'html_url'     => self::RELEASE_TAG_PAGE . $tag,
+                    'published_at' => $sameRelease ? (string) ($cache['latest_published_at'] ?? '') : '',
+                ];
+            } else {
+                $data = $this->fetchLatestRelease();
+            }
             $tag = ltrim((string) ($data['tag_name'] ?? ''), 'v');
             if ($tag === '') {
                 throw new \RuntimeException('GitHub release neobsahuje tag_name.');
@@ -514,6 +537,58 @@ final class VersionService
         }
     }
 
+    /**
+     * Tag poslední verze z přesměrování `releases/latest` na `releases/tag/vX.Y.Z`.
+     * Vrací null, když přesměrování nepřijde nebo z něj nejde tag vyčíst.
+     */
+    private function fetchLatestTag(): ?string
+    {
+        $ctx = stream_context_create([
+            'http' => [
+                'method'          => 'HEAD',
+                'header'          => "User-Agent: MyUcto.cz/version-check\r\n",
+                'timeout'         => self::HTTP_TIMEOUT,
+                'follow_location' => 0,
+                'ignore_errors'   => true,
+            ],
+        ]);
+        @file_get_contents(self::RELEASES_LATEST_PAGE, false, $ctx);
+        foreach (http_get_last_response_headers() ?? [] as $header) {
+            if (stripos($header, 'Location:') === 0) {
+                return self::tagFromReleaseLocation(trim(substr($header, 9)));
+            }
+        }
+        return null;
+    }
+
+    /** Tag `X.Y.Z` z adresy `…/releases/tag/vX.Y.Z`, jinak null. */
+    public static function tagFromReleaseLocation(string $location): ?string
+    {
+        if (preg_match('#/releases/tag/v?(\d+\.\d+\.\d+)/?$#', $location, $m) !== 1) {
+            return null;
+        }
+        return $m[1];
+    }
+
+    /** Poznámky k vydání z `.github/release-notes/vX.Y.Z.md` v tagu; CI z nich skládá text releasu. */
+    private function fetchReleaseNotes(string $tag): ?string
+    {
+        $ctx = stream_context_create([
+            'http' => [
+                'method'        => 'GET',
+                'header'        => "User-Agent: MyUcto.cz/version-check\r\n",
+                'timeout'       => self::HTTP_TIMEOUT,
+                'ignore_errors' => true,
+            ],
+        ]);
+        $raw = @file_get_contents(sprintf(self::RELEASE_NOTES_RAW, $tag), false, $ctx);
+        $statusLine = (http_get_last_response_headers() ?? [])[0] ?? '';
+        if ($raw === false || !preg_match('#^HTTP/\S+\s+200\b#', $statusLine)) {
+            return null;
+        }
+        return trim($raw);
+    }
+
     /** @return array<string,mixed> */
     private function fetchLatestRelease(): array
     {
@@ -529,8 +604,7 @@ final class VersionService
         if ($raw === false) {
             throw new \RuntimeException('GitHub Releases API neodpovídá (timeout nebo network error).');
         }
-        // $http_response_header (magic global)
-        $statusLine = $http_response_header[0] ?? '';
+        $statusLine = (http_get_last_response_headers() ?? [])[0] ?? '';
         if (!preg_match('#^HTTP/\S+\s+(\d+)#', $statusLine, $m) || (int) $m[1] >= 400) {
             throw new \RuntimeException('GitHub Releases API vrátil ' . $statusLine);
         }

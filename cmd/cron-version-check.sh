@@ -4,7 +4,7 @@
 #  Frekvence: 1× denně (kdykoliv, nesnese více než 1× za 6h kvůli GitHub rate
 #  limitu pro anonymní volání = 60 req/h/IP, ale jednou denně bohatě stačí).
 #
-#  Volá GitHub Releases API (github.com/radekhulan/myucto/releases/latest),
+#  Zjistí poslední verzi z přesměrování github.com/radekhulan/myucto/releases/latest,
 #  cachuje tag + release notes do tabulky `app_meta`. UI footer + Systém →
 #  Aktualizace pak čtou z cache (žádný blocking call při každém page loadu).
 #

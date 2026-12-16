@@ -4,7 +4,7 @@ REM  cron-version-check.cmd — denni kontrola dostupnosti nove verze
 REM  Frekvence: 1x denne (kdykoliv, nesnese vic nez 1x za 6h kvuli GitHub
 REM  rate limitu pro anonymni volani = 60 req/h/IP).
 REM
-REM  Vola GitHub Releases API a cachuje tag + release notes do tabulky
+REM  Zjisti posledni verzi z presmerovani stranky releasu na GitHubu a cachuje tag + release notes do tabulky
 REM  `app_meta`. UI footer + Systém -> Aktualizace pak cte z cache.
 REM
 REM  Task Scheduler:
