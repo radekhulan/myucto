@@ -73,6 +73,13 @@ final class BankStatementAction
      */
     public const PROFORMA_DOCUMENT_MODE = 'bank.match.proforma_document_mode';
 
+    /**
+     * Atribut požadavku: ruční spárování 1:1 nepošle děkovný e-mail za úhradu. Jen pro
+     * serverový kód, který páruje historické platby hromadně ({@see AdvancesFromPaymentsAction});
+     * ruční párování z UI posílá poděkování dál podle nastavení firmy.
+     */
+    public const SUPPRESS_PAYMENT_THANKS = 'bank.match.suppress_payment_thanks';
+
     /** Absolutní tolerance shody částky ve stejné měně (měna faktury). */
     private const CANDIDATE_AMOUNT_TOLERANCE = FxPaymentSettlement::AMOUNT_TOLERANCE;
     /** Okno ±N dní kolem data transakce (issue_date nebo due_date faktury). */
@@ -3729,7 +3736,7 @@ final class BankStatementAction
         // a jen pokud má dodavatel zapnuté auto-odesílání. Mimo transakci, best-effort
         // (service chyby odchytí — selhání e-mailu nesmí rozbít spárování).
         $thanks = null;
-        if ($markedPaid) {
+        if ($markedPaid && $request->getAttribute(self::SUPPRESS_PAYMENT_THANKS) !== true) {
             $thanks = $this->paymentThanks->sendForInvoice(
                 $invoiceId,
                 'bank_match',

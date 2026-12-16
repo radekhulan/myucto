@@ -10,6 +10,7 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Invoice\AdvancePairingClients;
 use MyInvoice\Service\Invoice\AdvancePartialDrawdown;
+use MyInvoice\Service\Mail\PaymentThanksOutbox;
 use MyInvoice\Tests\Integration\Stock\StockTestCase;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -46,6 +47,7 @@ final class AdvancesFromPaymentsTest extends StockTestCase
                 $pdo->prepare('DELETE FROM bank_statements WHERE supplier_id = ?')->execute([$sid]);
                 $pdo->prepare('DELETE FROM tax_submissions WHERE supplier_id = ?')->execute([$sid]);
                 $pdo->prepare('DELETE FROM activity_log WHERE supplier_id = ?')->execute([$sid]);
+                $pdo->prepare("DELETE FROM mail_outbox WHERE JSON_VALUE(payload, '$.supplier_id') = ?")->execute([(string) $sid]);
                 $pdo->prepare('DELETE FROM invoices WHERE supplier_id = ?')->execute([$sid]);
                 $pdo->prepare('DELETE FROM invoice_counters WHERE supplier_id = ?')->execute([$sid]);
             }
@@ -135,6 +137,13 @@ final class AdvancesFromPaymentsTest extends StockTestCase
         $match->execute([$ready]);
         self::assertSame(['match_status' => 'manual', 'matched_invoice_id' => (int) $row['proforma_id']],
             array_map(static fn ($v) => is_numeric($v) ? (int) $v : $v, $match->fetch(PDO::FETCH_ASSOC)));
+
+        // Historické platby: hromadná akce nesmí odběratelům poslat děkovný e-mail za úhradu.
+        $thanks = $pdo->prepare(
+            "SELECT COUNT(*) FROM mail_outbox WHERE template = ? AND JSON_VALUE(payload, '$.invoice_id') = ?"
+        );
+        $thanks->execute([PaymentThanksOutbox::TEMPLATE, (string) $row['proforma_id']]);
+        self::assertSame(0, (int) $thanks->fetchColumn(), 'Děkovný e-mail za úhradu se nesmí zařadit.');
 
         // Pozdější vyúčtování odběratele s VS = číslo zákazníka zálohu i s DDKP navrhne k odečtení.
         $final = $this->container->get(InvoiceRepository::class)->createDraft([

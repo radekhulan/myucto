@@ -125,7 +125,7 @@ Ke každé připravené platbě vznikne ve vlastní transakci:
 - **spárování platby** se zálohou stejnou cestou jako ruční párování, včetně zaúčtování úhrady podle nastavení firmy,
 - u plátce DPH **daňový doklad k přijaté platbě** s DUZP ke dni platby, vystavený a uhrazený. Vzniká bez ohledu na volbu dokladu po úhradě zálohy v nastavení firmy, vyúčtovací faktura nevznikne.
 
-Selže-li u platby kterýkoli krok, nevznikne u ní nic a výsledek uvede důvod. Ostatní platby se zpracují dál.
+Selže-li u platby kterýkoli krok, nevznikne u ní nic a výsledek uvede důvod. Ostatní platby se zpracují dál. Děkovný e-mail za úhradu se odběratelům neposílá ani se zapnutým automatickým poděkováním, platby jsou historické.
 
 **Odběratele určí číslo zákazníka** podle dokladů, které už v MyÚčtu má: zálohových faktur s tímto platebním VS (bez platebního VS s tímto číslem) a vyúčtování s tímto párovacím symbolem záloh. Porovnávají se číslice bez úvodních nul. Totéž pravidlo používá import konečné faktury, takže vzniklé zálohy pozdější vyúčtování odečte podle VS ([§ 15.4.3](15_Faktura_editor.md#1543-konecna-faktura-k-zaloze-s-danovym-dokladem-jak-nezdvojit-dph)). Prvnímu odběrateli s novým číslem zákazníka vystavte první zálohu ručně.
 

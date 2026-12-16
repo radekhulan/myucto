@@ -33,7 +33,8 @@ use Slim\Psr7\Response as Psr7Response;
  * platby stejnou cestou jako ruční párování (úhrada, zaúčtování a návazné kroky shodné)
  * a u plátce DPH vystavení daňového dokladu k přijaté platbě s DUZP = den platby. Každý krok
  * jde přes akci, kterou by uživatel použil ručně, takže platí stejné brány (uzavřené období,
- * číselné řady, plátcovství, přenesená povinnost). Selže-li krok, platba se vrátí celá a ve
+ * číselné řady, plátcovství, přenesená povinnost). Děkovný e-mail za úhradu se neposílá,
+ * platby jsou historické. Selže-li krok, platba se vrátí celá a ve
  * výsledku je důvod; ostatní platby dávky to nezastaví.
  *
  * Náhled i provedení počítá {@see AdvancesFromPaymentsPlanner}; provedení si platbu
@@ -201,7 +202,9 @@ final class AdvancesFromPaymentsAction
 
         $match = $this->call('match_payment', $this->bank->manualMatch(
             $base->withParsedBody(['invoice_id' => $proformaId])
-                ->withAttribute(BankStatementAction::PROFORMA_DOCUMENT_MODE, ProformaPaymentDocuments::MODE_ALWAYS_TAX_DOCUMENT),
+                ->withAttribute(BankStatementAction::PROFORMA_DOCUMENT_MODE, ProformaPaymentDocuments::MODE_ALWAYS_TAX_DOCUMENT)
+                // Platby jsou historické; poděkování by hromadně obeslalo odběratele.
+                ->withAttribute(BankStatementAction::SUPPRESS_PAYMENT_THANKS, true),
             new Psr7Response(),
             ['id' => (string) $row['transaction_id']],
         ));
