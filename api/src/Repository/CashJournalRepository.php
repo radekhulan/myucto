@@ -207,7 +207,7 @@ final class CashJournalRepository
                     cpi.tax_deductible AS pi_deductible, cpi.document_kind AS pi_kind,
                     cpi.vat_deduction AS pi_vat_deduction, cpi.vat_deduction_percent AS pi_vat_deduction_percent,
                     cpi.is_fixed_asset AS pi_is_fixed_asset,
-                    ccls.tax_bucket AS override_bucket,
+                    ccls.tax_bucket AS override_bucket, 0 AS override_from_rule,
                     " . self::otherItemKindSql($sid, 'cash_document_id', 'cd.id') . " AS other_item_kind,
                     " . self::otherItemAllocatedSql($sid, 'cash_document_id', 'cd.id') . " AS other_item_allocated,
                     'cash' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
@@ -324,7 +324,7 @@ final class CashJournalRepository
                         bpi.tax_deductible AS pi_deductible, bpi.document_kind AS pi_kind,
                         bpi.vat_deduction AS pi_vat_deduction, bpi.vat_deduction_percent AS pi_vat_deduction_percent,
                         bpi.is_fixed_asset AS pi_is_fixed_asset,
-                        bcls.tax_bucket AS override_bucket,
+                        bcls.tax_bucket AS override_bucket, COALESCE(bcls.from_bank_rule, 0) AS override_from_rule,
                         " . self::otherItemKindSql($sid, 'bank_transaction_id', 'bt.id') . " AS other_item_kind,
                         " . self::otherItemAllocatedSql($sid, 'bank_transaction_id', 'bt.id') . " AS other_item_allocated,
                         'bank' AS instrument,
@@ -449,7 +449,7 @@ final class CashJournalRepository
                     ROUND(ip.amount * {$ipRateC1}, 2) - ROUND(ccov1.covered * {$ipRateC1}, 2) AS inv_overpaid,
                     NULL AS purchase_invoice_id, NULL AS pi_without_vat, NULL AS pi_vat, NULL AS pi_with_vat,
                     NULL AS pi_deductible, NULL AS pi_kind, NULL AS pi_vat_deduction,
-                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket,
+                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
                     CASE WHEN ip.bank_reference LIKE BINARY '" . \MyInvoice\Service\Accounting\GoPay\GoPayPendingService::REFERENCE_PREFIX . "%'
                               AND EXISTS (SELECT 1 FROM gopay_settings gs
@@ -492,7 +492,7 @@ final class CashJournalRepository
                     " . $remGross('pi') . " AS pi_with_vat, pi.tax_deductible AS pi_deductible,
                     pi.document_kind AS pi_kind, pi.vat_deduction AS pi_vat_deduction,
                     pi.vat_deduction_percent AS pi_vat_deduction_percent,
-                    pi.is_fixed_asset AS pi_is_fixed_asset, NULL AS override_bucket,
+                    pi.is_fixed_asset AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
                     'virtual' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
@@ -545,7 +545,7 @@ final class CashJournalRepository
                     gcn.income_tax_exempt AS inv_exempt, gcn.status AS inv_status, NULL AS inv_overpaid,
                     NULL AS purchase_invoice_id, NULL AS pi_without_vat, NULL AS pi_vat, NULL AS pi_with_vat,
                     NULL AS pi_deductible, NULL AS pi_kind, NULL AS pi_vat_deduction,
-                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket,
+                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
                     'gopay' AS instrument, gc.id AS gopay_clearing_id, gm.movement_type AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
@@ -577,7 +577,7 @@ final class CashJournalRepository
                     oi.income_tax_exempt AS inv_exempt, NULL AS inv_status, NULL AS inv_overpaid,
                     NULL AS purchase_invoice_id, NULL AS pi_without_vat, NULL AS pi_vat, NULL AS pi_with_vat,
                     NULL AS pi_deductible, NULL AS pi_kind, NULL AS pi_vat_deduction,
-                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket,
+                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
                     'virtual' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
@@ -599,7 +599,7 @@ final class CashJournalRepository
                     NULL AS inv_exempt, NULL AS inv_status, NULL AS inv_overpaid,
                     opi.id AS purchase_invoice_id, NULL AS pi_without_vat, NULL AS pi_vat, NULL AS pi_with_vat,
                     opi.tax_deductible AS pi_deductible, opi.document_kind AS pi_kind, NULL AS pi_vat_deduction,
-                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket,
+                    NULL AS pi_vat_deduction_percent, NULL AS pi_is_fixed_asset, NULL AS override_bucket, 0 AS override_from_rule,
                     NULL AS other_item_kind, NULL AS other_item_allocated,
                     'virtual' AS instrument, NULL AS gopay_clearing_id, NULL AS gopay_type,
                     " . self::NO_BANK_ALLOCATION . "
@@ -1530,6 +1530,20 @@ final class CashJournalRepository
                   WHERE oia.supplier_id = {$sid} AND oia.{$column} = {$sourceExpr} AND oia.reversed_on IS NULL)";
     }
 
+    /** @param list<int> $years @return array<int, true> */
+    public function finalTaxEvidenceYears(int $supplierId, array $years): array
+    {
+        if ($years === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($years), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT year FROM tax_evidence_closings WHERE supplier_id = ? AND status = "final" AND year IN (' . $placeholders . ')'
+        );
+        $stmt->execute([$supplierId, ...$years]);
+        return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
+    }
+
     /**
      * @param list<int> $bankIds
      * @param list<int> $cashIds
@@ -1546,7 +1560,8 @@ final class CashJournalRepository
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
             $query = $pdo->prepare(
                 'SELECT STRAIGHT_JOIN bt.id, ' . $amountColumns . ',
-                          MAX(original_class.tax_bucket IS NOT NULL) AS manual_source
+                          MAX(original_class.tax_bucket IS NOT NULL
+                            AND (original_class.from_bank_rule = 0 OR original_closing.supplier_id IS NOT NULL)) AS manual_source
                    FROM bank_transactions bt
                    JOIN payroll_payment_matches pm FORCE INDEX (idx_payroll_payment_match_bank)
                      ON pm.bank_statement_id = bt.statement_id AND pm.bank_transaction_id = bt.id
@@ -1558,6 +1573,10 @@ final class CashJournalRepository
                      ON original_class.supplier_id = pm.supplier_id
                     AND original_class.source_type = "bank"
                     AND original_class.bank_transaction_id = original_match.bank_transaction_id
+              LEFT JOIN tax_evidence_closings original_closing
+                     ON original_closing.supplier_id = pm.supplier_id
+                    AND original_closing.year = EXTRACT(YEAR FROM original_match.actual_payment_date)
+                    AND original_closing.status = "final"
                   WHERE pm.supplier_id = ? AND bt.id IN (' . $placeholders . ')
                     AND bt.source = "statement"
                   GROUP BY bt.id'
@@ -1574,17 +1593,28 @@ final class CashJournalRepository
         foreach (array_chunk($cashIds, 500) as $ids) {
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
             $query = $pdo->prepare(
-                'SELECT STRAIGHT_JOIN pm.cash_document_id, ' . $amountColumns . '
+                'SELECT STRAIGHT_JOIN pm.cash_document_id, ' . $amountColumns . ',
+                          MAX(original_class.tax_bucket IS NOT NULL) AS manual_source
                    FROM payroll_payment_matches pm
                    JOIN payroll_payment_liabilities liability
                      ON liability.supplier_id = pm.supplier_id AND liability.id = pm.liability_id
+              LEFT JOIN payroll_payment_matches original_match
+                     ON original_match.supplier_id = pm.supplier_id AND original_match.id = pm.source_match_id
+              LEFT JOIN de_movement_classification original_class
+                     ON original_class.supplier_id = pm.supplier_id
+                    AND original_class.source_type = "cash"
+                    AND original_class.cash_document_id = original_match.cash_document_id
                   WHERE pm.supplier_id = ? AND pm.cash_document_id IN (' . $placeholders . ')
-                    AND pm.event_kind = "matched"
+                    AND (pm.event_kind = "matched" OR pm.cash_document_id <> original_match.cash_document_id)
                   GROUP BY pm.cash_document_id'
             );
             $query->execute([$supplierId, ...$ids]);
             foreach ($query as $row) {
-                $amounts['cash'][(int) $row['cash_document_id']] = ['matched' => (float) $row['allocated'], 'taxable' => (float) $row['taxable']];
+                $amounts['cash'][(int) $row['cash_document_id']] = [
+                    'matched' => (float) $row['allocated'],
+                    'taxable' => (float) $row['taxable'],
+                    'manual_source' => (bool) $row['manual_source'],
+                ];
             }
         }
         return $amounts;

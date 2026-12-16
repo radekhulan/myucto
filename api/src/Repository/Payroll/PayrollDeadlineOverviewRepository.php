@@ -126,9 +126,8 @@ final readonly class PayrollDeadlineOverviewRepository
     /**
      * Nezaplacené odvody s termínem v okně.
      *
-     * Bere se jen AKTUÁLNÍ revize běhu: závazky přepočtené revize zůstávají
-     * v evidenci kvůli dohledatelnosti, ale platit se má ta poslední. Jinak
-     * by přehled hlásil dva termíny na tentýž odvod.
+     * Přehled počítá zůstatek řetězce revizí. Snížení předpisu může pokrýt
+     * část staršího odvodu a doplatek má vlastní splatnost.
      *
      * „Nezaplacený" znamená bez úhrady V PLATEBNÍ KNIZE i bez provizorního
      * signálu ({@see PayrollPaymentSettlementSignalRepository}). Signál sám
@@ -150,54 +149,34 @@ final readonly class PayrollDeadlineOverviewRepository
             ',',
             array_fill(0, count(self::LEVY_KINDS), '?'),
         );
+        $scope = PayrollLiabilityBalance::scope(
+            'EXISTS (
+                SELECT 1
+                  FROM payroll_run_revisions due_revision
+                  JOIN payroll_payment_liabilities due_liability
+                    ON due_liability.supplier_id = due_revision.supplier_id AND due_liability.revision_id = due_revision.id
+                 WHERE due_revision.supplier_id = run.supplier_id AND due_revision.run_id = run.id
+                   AND due_liability.direction = "outgoing"
+                   AND due_liability.liability_kind IN (' . $kinds . ')
+                   AND due_liability.due_on >= ? AND due_liability.due_on <= ?
+            )',
+        );
         $statement = $this->db->pdo()->prepare(
-            'SELECT liability.id AS liability_id,
-                    liability.liability_kind,
-                    liability.due_on,
-                    liability.amount_minor,
-                    liability.recipient_reference,
-                    institution_account.institution_name AS recipient_name,
-                    run.period_start,
-                    run.id AS run_id,
-                    COALESCE(settlement.settled_minor, 0) AS settled_minor
-               FROM payroll_payment_liabilities liability
-               JOIN payroll_run_revisions revision
-                 ON revision.supplier_id = liability.supplier_id
-                AND revision.id = liability.revision_id
-               JOIN payroll_runs run
-                 ON run.supplier_id = revision.supplier_id
-                AND run.id = revision.run_id
-                AND run.current_revision_no = revision.revision_no
+            PayrollLiabilityBalance::withBalances($scope) . '
+             SELECT liability.id AS liability_id, liability.liability_kind, liability.due_on,
+                    liability.settled_minor + liability.uncovered_minor AS amount_minor, liability.recipient_reference,
+                    institution_account.institution_name AS recipient_name, liability.period_start,
+                    liability.run_id, liability.settled_minor
+               FROM balances liability
           LEFT JOIN payroll_institution_accounts institution_account
                  ON institution_account.supplier_id = liability.supplier_id
                 AND institution_account.id = CASE
-                      WHEN liability.recipient_reference
-                           LIKE "institution:%:account:%"
-                      THEN CAST(SUBSTRING_INDEX(
-                             liability.recipient_reference, ":", -1
-                           ) AS UNSIGNED)
-                      ELSE NULL
+                      WHEN liability.recipient_reference LIKE "institution:%:account:%"
+                      THEN CAST(SUBSTRING_INDEX(liability.recipient_reference, ":", -1) AS UNSIGNED)
                     END
-          LEFT JOIN (
-                    SELECT supplier_id, liability_id,
-                           SUM(amount_minor) AS settled_minor
-                      FROM payroll_payment_matches
-                     WHERE supplier_id = ? AND liability_id IS NOT NULL
-                     GROUP BY supplier_id, liability_id
-               ) settlement
-                 ON settlement.supplier_id = liability.supplier_id
-                AND settlement.liability_id = liability.id
-              WHERE liability.supplier_id = ?
-                AND liability.direction = \'outgoing\'
+              WHERE liability.direction = "outgoing" AND liability.uncovered_minor > 0
                 AND liability.liability_kind IN (' . $kinds . ')
-                AND liability.due_on >= ?
-                AND liability.due_on <= ?
-                AND liability.amount_minor
-                    > COALESCE(settlement.settled_minor, 0)
-                -- Provizorní signál úhrady (bankovní avízo, ruční prohlášení
-                -- účetní — migrace 1750): peníze z účtu prokazatelně odešly,
-                -- jen ještě nedorazil výpis, kterým se to doúčtuje. Hlídač
-                -- termínů proto mlčí; v saldu závazek dál otevřený zůstává.
+                AND liability.due_on >= ? AND liability.due_on <= ?
                 AND NOT EXISTS (
                       SELECT 1
                         FROM payroll_payment_settlement_signals settlement_signal
@@ -209,10 +188,8 @@ final readonly class PayrollDeadlineOverviewRepository
         );
         $statement->execute([
             $supplierId,
-            $supplierId,
-            ...self::LEVY_KINDS,
-            $from,
-            $to,
+            ...self::LEVY_KINDS, $from, $to,
+            ...self::LEVY_KINDS, $from, $to,
         ]);
 
         return $this->rows($statement);

@@ -24,6 +24,6 @@ final readonly class JmhzBatchItem
     /** Pořadí zpracování: starší měsíc dřív, v rámci měsíce podle souborů. */
     public function sortKey(): array
     {
-        return [$this->file->period(), $this->file->filledAt, $this->fileIndex, $this->form->position];
+        return [$this->file->period(), $this->file->filledAtInstant, $this->fileIndex, $this->form->position];
     }
 }

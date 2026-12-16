@@ -182,6 +182,11 @@ final class PohodaPayrollPeopleWriter
             $this->part($protocol, $step, $number, 'Pracoviště JMHZ', fn (): array => $this->employments->workplace($supplierId, $employmentId, $relation, $userId, $policy));
             $this->part($protocol, $step, $number, 'Kód CZ-ISCO', fn (): array => $this->employments->czIsco($supplierId, $employmentId, $relation, $userId, $policy));
             $this->partTimeDiscount($supplierId, $employmentId, (string) ($employment['relation_type'] ?? ''), $record, $number, $userId, $policy, $protocol, $step);
+            if (($record['declaration_signature_conflict'] ?? false) === true) {
+                $protocol->count($step, 'declaration_signature_conflict');
+                $this->warn($protocol, $step, 'declaration_signature_conflict', "Osobní číslo {$number} má pro jedno prohlášení "
+                    . 'různá data podpisu v JMHZ (10575). Ověřte datum podle podepsaného dokladu a doplňte ho v zákonné evidenci.', $number);
+            }
             if (($record['pensioner_discount_doubtful'] ?? false) === true) {
                 $protocol->count($step, 'pensioner_discount_doubtful');
                 $this->warn($protocol, $step, 'pensioner_discount_doubtful', "Osobní číslo {$number}: PAMICA v podaném hlášení uplatnila slevu "

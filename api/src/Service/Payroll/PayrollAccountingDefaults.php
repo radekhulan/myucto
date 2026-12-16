@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll;
 
+use MyInvoice\Service\Accounting\AccountingFrameworkService;
+
 final class PayrollAccountingDefaults
 {
     /** @var array<string,array{code:string,type:string}> */
@@ -351,12 +353,18 @@ final class PayrollAccountingDefaults
      *
      * @return array<string,string>
      */
-    public static function codes(): array
+    public static function codes(string $framework = AccountingFrameworkService::CZ_500): array
     {
-        return array_map(
+        $codes = array_map(
             static fn (array $definition): string => $definition['code'],
             array_diff_key(self::ACCOUNTS, array_flip(self::EXPLICIT_ONLY_ACCOUNTS)),
         );
+        if ($framework === AccountingFrameworkService::CZ_504) {
+            $codes['accident_insurance_debit'] = '525';
+            $codes['enforcement_fee_revenue_credit'] = '649';
+        }
+
+        return $codes;
     }
 
     /**

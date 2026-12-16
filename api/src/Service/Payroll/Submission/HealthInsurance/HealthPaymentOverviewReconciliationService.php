@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\HealthInsurance;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollLiabilityBalance;
 use PDO;
 
 final class HealthPaymentOverviewReconciliationService
@@ -86,26 +87,13 @@ final class HealthPaymentOverviewReconciliationService
 
         $placeholders = implode(', ', array_fill(0, count($references), '?'));
         $statement = $this->db->pdo()->prepare(
-            'SELECT liability.liability_reference, liability.id,
-                    liability.direction, liability.amount_minor, liability.due_on,
-                    COALESCE((
-                      SELECT SUM(payment_match.amount_minor)
-                        FROM payroll_payment_matches payment_match
-                       WHERE payment_match.supplier_id = liability.supplier_id
-                         AND payment_match.liability_id = liability.id
-                    ), 0) AS settled_minor
-               FROM payroll_payment_liabilities liability
-               JOIN payroll_run_revisions liability_revision
-                 ON liability_revision.supplier_id = liability.supplier_id
-                AND liability_revision.id = liability.revision_id
-              WHERE liability.supplier_id = ?
-                AND liability_revision.run_id = ?
-                AND liability_revision.revision_no <= ?
-                AND liability.liability_kind = "health_insurance"
-                AND liability.liability_reference IN (' . $placeholders . ')
-                AND liability.currency_code = "CZK"
-              ORDER BY liability.liability_reference,
-                       liability_revision.revision_no, liability.id',
+            PayrollLiabilityBalance::withBalances(PayrollLiabilityBalance::scope(
+                'run.id = ? AND revision.revision_no <= ?
+                 AND liability.liability_kind = "health_insurance"
+                 AND liability.liability_reference IN (' . $placeholders . ')
+                 AND liability.currency_code = "CZK"',
+            )) . ' SELECT id, liability_reference, direction, amount_minor, due_on, settled_minor, uncovered_minor
+                     FROM balances ORDER BY liability_reference, revision_no, id',
         );
         $statement->execute(array_merge([
             $first->supplierId,
@@ -157,15 +145,16 @@ final class HealthPaymentOverviewReconciliationService
         $liabilityIds = [];
         $liabilityMinor = 0;
         $bankSettledMinor = 0;
-        $outgoingRequired = 0;
+        $outgoingRemaining = 0;
         $outgoingSettled = 0;
-        $incomingRequired = 0;
+        $incomingRemaining = 0;
         $incomingSettled = 0;
         $dueOn = null;
         foreach ($rows as $row) {
             $id = (int) ($row['id'] ?? 0);
             $amount = (int) ($row['amount_minor'] ?? 0);
             $settled = (int) ($row['settled_minor'] ?? 0);
+            $remaining = (int) $row['uncovered_minor'];
             $direction = $row['direction'] ?? null;
             if ($id <= 0 || $amount <= 0 || !in_array(
                 $direction,
@@ -181,15 +170,15 @@ final class HealthPaymentOverviewReconciliationService
             $liabilityMinor += $sign * $amount;
             $bankSettledMinor += $sign * $settled;
             if ($direction === 'outgoing') {
-                $outgoingRequired += $amount;
+                $outgoingRemaining += $remaining;
                 $outgoingSettled += $settled;
                 // Splatnost úhrady pojistného: nejbližší nezaplacená část.
                 $rowDue = isset($row['due_on']) ? substr((string) $row['due_on'], 0, 10) : null;
-                if ($rowDue !== null && $settled < $amount && ($dueOn === null || $rowDue < $dueOn)) {
+                if ($rowDue !== null && $remaining > 0 && ($dueOn === null || $rowDue < $dueOn)) {
                     $dueOn = $rowDue;
                 }
             } else {
-                $incomingRequired += $amount;
+                $incomingRemaining += $remaining;
                 $incomingSettled += $settled;
             }
         }
@@ -199,8 +188,6 @@ final class HealthPaymentOverviewReconciliationService
             throw new \UnexpectedValueException('PPZ nemá platnou částku pojistného.');
         }
         $liabilityDifference = $expected - $liabilityMinor;
-        $outgoingRemaining = $outgoingRequired - $outgoingSettled;
-        $incomingRemaining = $incomingRequired - $incomingSettled;
         $bankRemaining = $liabilityMinor - $bankSettledMinor;
         $blockers = [];
         if ($liabilityIds === []) {

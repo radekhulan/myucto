@@ -213,6 +213,27 @@ describe('PayrollJmhzXmlDryRunPanel', () => {
    * test se nespustí — vykázat lidi jedné účtárny pod variabilním symbolem
    * druhé je horší než nic nespustit.
    */
+  it('nabídne hromadný odkaz i v bloku 10575 začínajícím pozdním podpisem', async () => {
+    const bulkPath = '/payroll/people?bulk=tax_declaration_signed_on&period=2027-01'
+    m.dryRun.mockResolvedValue({
+      status: 'blocked', preparation_id: 77, official_submission: { supported: false },
+      blockers: [21, 22, 23].map(id => ({
+        code: 'jmhz_2027_source_missing', entity_type: 'person', entity_id: id,
+        attribute_ids: ['10575'],
+        remediation: { kind: 'statutory_evidence', field: 'statutory.tax_declarations' },
+        ...(id === 21 ? {} : { bulk_remediation_path: bulkPath }),
+      })),
+    })
+    const wrapper = mount(PayrollJmhzXmlDryRunPanel, {
+      props: { runs: [{ ...run, period_start: '2027-01-01' }] as never[] },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to"><slot /></a>' } } },
+    })
+    await wrapper.get('[data-test="jmhz-dry-run-start-18"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="jmhz-dry-run-declaration-signature-dates"]').attributes('data-to'))
+      .toContain(bulkPath)
+  })
+
   it('u dvou registrací žádá volbu účtárny a předá ji do testu', async () => {
     m.offices.mockResolvedValue([
       {

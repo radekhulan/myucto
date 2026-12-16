@@ -502,6 +502,7 @@ function editSection(section: StatutorySectionSpec) {
  */
 const PREFERRED_FOCUS: Partial<Record<PayrollStatutoryEvidenceSection, string>> = {
   health_coverages: 'insurer_code',
+  tax_declarations: 'signed_on',
 }
 
 /** Kurzor do řádku: preferované pole, jinak první prázdné, jinak první vůbec. */
@@ -644,7 +645,11 @@ async function revealSection(key: string): Promise<boolean> {
   return true
 }
 
-defineExpose({ revealSection })
+async function reloadIfPristine(): Promise<void> {
+  if (!loading.value && !saving.value && !editing.value) await load()
+}
+
+defineExpose({ revealSection, reloadIfPristine })
 
 /** Doklad je nepovinný — rozbalí se jen tam, kde už něco nese. */
 function evidenceDetailFilled(

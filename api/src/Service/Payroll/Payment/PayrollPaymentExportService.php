@@ -228,6 +228,11 @@ final class PayrollPaymentExportService
                     $batchId,
                     $format,
                 );
+                if ($latest === null && $this->exports->hasAllocationsReducedByCorrection($supplierId, $batchId)) {
+                    throw new \DomainException(
+                        'Opravná revize snížila částku závazku v této dávce. Zahoďte neodeslanou dávku a vytvořte novou na zbývající částku.',
+                    );
+                }
                 $exporterVersion = self::exporterVersion($format);
                 if (in_array($format, ['pdf', 'pdf_qr'], true)
                     && $latest !== null

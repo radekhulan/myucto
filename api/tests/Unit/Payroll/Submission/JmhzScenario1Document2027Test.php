@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Payroll\Submission;
 
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzBlockerRemediationPath;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1Blocker;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSchemaCatalog;
+
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzAnnualEvidenceService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlContext;
@@ -693,15 +697,39 @@ final class JmhzScenario1Document2027Test extends TestCase
             '2026-12-15',
             $resolution->candidate?->payload['people'][0]['summary'][Jmhz2027DocumentContract::SUMMARY_DECLARATION_SIGNED_ON],
         );
-        $xml = $this->validator()->dryRun($resolution, $this->envelope())['xml'];
+        $dryRun = $this->validator()->dryRun($resolution, $this->envelope());
+        self::assertSame(JmhzSchemaCatalog::PACKAGE_KEY_2027, $dryRun['schema']['package_key']);
+        $xml = $dryRun['xml'];
         self::assertStringContainsString('<form:datumPodpisu>2026-12-15</form:datumPodpisu>', $xml);
+
+        $missing = $payload;
+        unset($missing['people'][0]['employments'][0]['term']['tax_declaration_signed_on']);
+        $blocker = $this->resolve($missing, '2027-04-01')->blockers[0];
+        self::assertSame(['10575'], $blocker->attributeIds);
+        self::assertSame(
+            '/payroll/people?person=11&panel=statutory_evidence&field=statutory.tax_declarations',
+            JmhzBlockerRemediationPath::forBlocker($blocker, '2027-04-01'),
+        );
+
+        $other = new JmhzScenario1Blocker(self::SOURCE_MISSING, 'person', 12, ['10575']);
+        $group = JmhzBlockerRemediationPath::payload([$blocker, $other], null, 1, '2027-04-01');
+        self::assertSame(
+            array_fill(0, 2, '/payroll/people?bulk=tax_declaration_signed_on&period=2027-04'),
+            array_column($group, 'bulk_remediation_path'),
+        );
 
         $late = $payload;
         $late['people'][0]['employments'][0]['term']['tax_declaration_signed_on'] = '2027-05-02';
+        $lateResolution = $this->resolve($late, '2027-04-01');
         self::assertSame(
             [[self::SOURCE_MISSING, 'person', 11, ['10575']]],
-            $this->blockers($this->resolve($late, '2027-04-01')),
+            $this->blockers($lateResolution),
         );
+        $group = JmhzBlockerRemediationPath::payload([
+            $other, $lateResolution->blockers[0],
+        ], null, 1, '2027-04-01');
+        self::assertArrayNotHasKey('bulk_remediation_path', $group[1]);
+        self::assertStringContainsString('až po vykazovaném měsíci', $group[1]['reason']);
     }
 
     /**

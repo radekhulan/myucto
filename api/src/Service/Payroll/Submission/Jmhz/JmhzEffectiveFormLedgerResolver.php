@@ -44,6 +44,7 @@ final readonly class JmhzEffectiveFormLedgerResolver
         }
         $chain = [];
         foreach ($rows as $row) {
+            self::assertNotReadyCorrection($row);
             $description = $this->frozen->describe(
                 $supplierId,
                 $environment,
@@ -62,6 +63,25 @@ final readonly class JmhzEffectiveFormLedgerResolver
         }
 
         return $this->resolver->resolve($chain, $currentEmploymentExternalIdentifiers);
+    }
+
+    public function assertNoReadyCorrection(int $supplierId, string $environment, int $regularSubmissionId): void
+    {
+        foreach ($this->repository->jmhzChainForRoot($supplierId, $environment, $regularSubmissionId) as $row) {
+            self::assertNotReadyCorrection($row);
+        }
+    }
+
+    /** @param array{id:int,status:string,submission_kind:string} $row */
+    private static function assertNotReadyCorrection(array $row): void
+    {
+        if ($row['submission_kind'] !== 'regular' && $row['status'] === 'ready') {
+            throw new JmhzXmlException(
+                'jmhz_effective_state_correction_pending',
+                "Navazující podání č. {$row['id']} je připravené k odeslání. Nejdřív vyřešte toto podání.",
+                context: ['pending_submission_id' => $row['id']],
+            );
+        }
     }
 
     /**

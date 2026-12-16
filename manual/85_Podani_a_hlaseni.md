@@ -197,6 +197,12 @@ vlastní adresu, takže odkaz na ni můžete uložit nebo poslat.
 
 ## 85.3 Krok za krokem: měsíční hlášení JMHZ
 
+U podepsaného prohlášení poplatníka je od ledna 2027 v JMHZ povinné
+datum podpisu (10575). Z upozornění otevřete prohlášení konkrétního
+zaměstnance. U více chybějících dat použijte
+[**Doplnit data podpisu prohlášení**](86_Zamestnanci.md#8642-doplneni-data-na-podepsanych-prohlasenich).
+U schváleného běhu pak použijte opravnou revizi, aby si hlášení načetlo doplněné datum.
+
 Lhůta: 20. den následujícího měsíce (na pracovní den se posouvá).
 
 1. Spočítejte a schvalte mzdy v `Mzdy → Mzdové běhy`.
@@ -528,11 +534,15 @@ podání A3 má stav přijato podle protokolu ČSSZ.
    **Načíst výsledky formulářů**. Není-li žádná úplná aktuální příprava,
    klikněte na **Připravit z aktuální revize**; aplikace připraví hlášení
    ze schválené revize běhu a výběr načte znovu.
-5. Vyberte zaměstnance, jejichž údaje se mění. Tlačítko **Vybrat označené
-   protokolem** vybere ty, u kterých protokol hlásil chybu.
+5. Aplikace vybere všechny změněné, chybějící a neporovnatelné formuláře,
+   aby odpovídaly souhrnu a PVPOJ. Můžete přidat další vztahy ručně nebo
+   tlačítkem **Vybrat označené protokolem**.
 6. Potvrďte dopad a klikněte na **Připravit obsahovou opravu**.
 7. Opravné hlášení odešlete v oddílu **Připravená podání čekají na
    odeslání** tlačítkem **Odeslat přes VREP** (nebo **Odeslat přes ISDS**).
+   Pokud už jedna oprava čeká na odeslání, tlačítko **Otevřít připravenou
+   opravu** vás přesune přímo na její kartu. Před další opravou nejprve
+   dokončete tuto opravu a vyčkejte na výsledek od ČSSZ.
 
 **Storno** (hlášení se má zrušit celé, nebo jen u některých zaměstnanců):
 
@@ -1824,8 +1834,9 @@ opravu**. Vyberte schválený mzdový běh za měsíc a jeden ze dvou způsobů:
   právě variabilní symbol. Formuláře se párují se vztahy podle ID PPV.
 - **Zadat GUID** podání a GUID formulářů vztahů, které v původním hlášení byly
   (najdete je v protokolu ČSSZ). Je potřeba potvrdit, že vztahy v hlášení
-  byly. Obsah původního hlášení pak aplikace nezná, oprava proto posílá celé
-  formuláře vybraných vztahů a neukazuje, co se změnilo.
+  byly. Bez původního XML aplikace údaje nemůže porovnat, proto oprava
+  zahrne všechny vztahy z aktuální přípravy. Už přijaté opravy se při
+  dalších opravách dají porovnat podle uloženého XML.
 
 Do poznámky uveďte, čím je podání a jeho přijetí doložené. Aplikace podání
 převezme jako přijaté řádné hlášení (nic neodešle) a otevře ho v přehledu.
@@ -1950,7 +1961,8 @@ MyÚčto**. Jinak hlášení podejte z předchozího programu.
 předchozí program a za které v historii není žádné hlášení JMHZ, oddíl
 vypíše v jednom upozornění (například *duben–červenec 2026*). Hlášení JMHZ se
 podává za období od ledna 2026; leden až březen 2026 se hlásil zpětně do
-30. 6. 2026. Měsíce roku 2025 a starší proto upozornění nikdy neobsahuje.
+30. 6. 2026. Soubor JMHZ za rok 2025 nebo dřívější období import odmítne.
+Měsíce před lednem 2026 se neobjevují ani v upozornění.
 
 **Potvrzení podání mimo MyÚčto.** Podal-li hlášení předchozí program nebo
 portál ČSSZ, ale doklad v MyÚčtu není, použijte **Potvrdit podání mimo

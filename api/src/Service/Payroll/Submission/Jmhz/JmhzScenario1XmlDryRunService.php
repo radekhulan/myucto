@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Jmhz;
 
+use MyInvoice\Repository\Payroll\PayrollPeopleRepository;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionCalendar;
 use MyInvoice\Service\Report\EpoEnvelope;
 use Psr\Clock\ClockInterface;
@@ -33,6 +34,7 @@ final readonly class JmhzScenario1XmlDryRunService
          * dni, jinak test slibuje něco, co zmrazení odmítne (a naopak).
          */
         private ClockInterface $clock,
+        private ?PayrollPeopleRepository $people = null,
     ) {}
 
     /**
@@ -52,14 +54,16 @@ final readonly class JmhzScenario1XmlDryRunService
             $preparationId,
             $officeId,
         );
-        $blockers = self::withoutConsequentialBlockers(array_map(
-            static fn (JmhzScenario1Blocker $blocker): array => $blocker->toArray(),
-            $resolution->blockers,
-        ));
         // Závora přípravy (období neskončilo, ročník nejde sestavit): test
         // obsah ověří i tak, ale musí říct, že hlášení zatím zmrazit nepůjde
         // a proč, jinak účetní hledá chybu ve vlastních údajích.
         $candidatePeriod = $resolution->candidate?->payload['scope']['period_start'] ?? null;
+        $blockers = self::withoutConsequentialBlockers(JmhzBlockerRemediationPath::payload(
+            $resolution->blockers,
+            $this->people,
+            $supplierId,
+            is_string($candidatePeriod) ? $candidatePeriod : null,
+        ));
         $gate = is_string($candidatePeriod) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $candidatePeriod) === 1
             ? (new JmhzPreparationGate($this->deadlines, $this->clock))->blocked($candidatePeriod)
             : null;

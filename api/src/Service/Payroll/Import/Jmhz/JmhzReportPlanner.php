@@ -778,13 +778,28 @@ final class JmhzReportPlanner
             }
             if ($result['changed']) {
                 $plan['_steps']['declaration'] = ['signed' => $form->declarationSigned];
-                $this->change(
-                    $plan,
-                    'tax_declaration',
-                    'Prohlášení poplatníka od ' . $item->period(),
-                    $result['current'],
-                    $result['imported'],
-                );
+                if ($result['current'] !== $result['imported']) {
+                    $this->change(
+                        $plan,
+                        'tax_declaration',
+                        'Prohlášení poplatníka od ' . $item->period(),
+                        $result['current'],
+                        $result['imported'],
+                    );
+                }
+                $currentSignature = JmhzEvidenceTimeline::covering(
+                    $sections['tax_declarations'] ?? [],
+                    $monthStart,
+                )['signed_on'] ?? null;
+                if ($form->declarationSignedOn !== null && $form->declarationSignedOn !== $currentSignature) {
+                    $this->change(
+                        $plan,
+                        'tax_declaration_signed_on',
+                        'Datum podpisu prohlášení poplatníka',
+                        $currentSignature,
+                        $form->declarationSignedOn,
+                    );
+                }
             }
         }
         if ($form->hasSummary && $form->declarationSigned === true) {
@@ -923,6 +938,9 @@ final class JmhzReportPlanner
                 $this->change($plan, $field, self::termLabel($field), null, $value);
             }
             $plan['warnings'] = [...$plan['warnings'], ...$warnings];
+        }
+        if ($form->declarationSignedOn !== null) {
+            $this->change($plan, 'tax_declaration_signed_on', 'Datum podpisu prohlášení poplatníka', null, $form->declarationSignedOn);
         }
         if ($form->hasSummary && $form->declarationSigned !== null) {
             $this->change(

@@ -1374,6 +1374,10 @@ final class Routes
             );
             $g->post('/payments/reconciliation/reversals', [PayrollPaymentAction::class, 'reversePayment']);
             $g->post(
+                '/payments/reconciliation/matches/{matchId:[0-9]+}/unmatch',
+                [PayrollPaymentAction::class, 'unmatchPayment'],
+            );
+            $g->post(
                 '/payments/reconciliation/incoming-refunds',
                 [PayrollPaymentAction::class, 'matchIncomingRefund'],
             );
@@ -1931,6 +1935,14 @@ final class Routes
             $g->post(
                 '/statutory-evidence/declaration-signed-bulk/apply',
                 [\MyInvoice\Action\Payroll\PayrollTaxDeclarationBulkSignAction::class, 'apply'],
+            );
+            $g->get(
+                '/statutory-evidence/declaration-signature-dates',
+                [\MyInvoice\Action\Payroll\PayrollTaxDeclarationSignatureDatesAction::class, 'preview'],
+            );
+            $g->post(
+                '/statutory-evidence/declaration-signature-dates',
+                [\MyInvoice\Action\Payroll\PayrollTaxDeclarationSignatureDatesAction::class, 'apply'],
             );
             // Hromadné doplnění místa výkonu práce (obec a stát pro JMHZ).
             $g->post(

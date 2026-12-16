@@ -254,6 +254,8 @@ final class Bootstrap
                 ),
             // Historie podání předchozím programem je nepovinná kvůli testům mostu;
             // bez výslovného předání by kontrola duplicitního řádného hlášení neběžela.
+            \MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1XmlDryRunService::class =>
+                \DI\autowire()->constructorParameter('people', \DI\get(\MyInvoice\Repository\Payroll\PayrollPeopleRepository::class)),
             \MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService::class =>
                 \DI\autowire()->constructorParameter(
                     'external',
@@ -908,6 +910,7 @@ final class Bootstrap
                 $c->get(\MyInvoice\Repository\Payroll\PayrollPaymentMatchRepository::class),
                 $c->get(\MyInvoice\Service\Payroll\Payment\PayrollPaymentPostingService::class),
                 $c->get(\MyInvoice\Repository\Payroll\PayrollPaymentSettlementSignalRepository::class),
+                $c->get(\MyInvoice\Service\Accounting\PostingService::class),
             ),
             // Totéž pro ?LoggerInterface v rozpoznávači úhrad.
             \MyInvoice\Service\Payroll\Payment\PayrollPaymentSettlementRecognizer::class => fn (ContainerInterface $c) => new \MyInvoice\Service\Payroll\Payment\PayrollPaymentSettlementRecognizer(

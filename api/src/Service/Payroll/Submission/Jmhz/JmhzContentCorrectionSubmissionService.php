@@ -51,6 +51,7 @@ final readonly class JmhzContentCorrectionSubmissionService
         ?int $officeId = null,
     ): array {
         $this->regularRoot($supplierId, $environment, $regularSubmissionId);
+        $this->effective->assertNoReadyCorrection($supplierId, $environment, $regularSubmissionId);
         $obligation = $this->repository->findObligationOfSubmission(
             $supplierId,
             $environment,
@@ -73,8 +74,6 @@ final readonly class JmhzContentCorrectionSubmissionService
         $effectiveOfficeId = $officeId ?? $obligationOfficeId;
 
         $rows = [];
-        // I příprava s nálezem na jiném vztahu stačí: oprava posuzuje jen
-        // vybrané formuláře, pojistnou část a souhrn (viz context()).
         foreach ($this->preparations->listSourceReadyForCorrection(
             $supplierId,
             $environment,
@@ -143,9 +142,15 @@ final readonly class JmhzContentCorrectionSubmissionService
             $regularSubmissionId,
         );
         $root = $this->externalRoots?->forSubmission($supplierId, $environment, $regularSubmissionId);
-        $changed = ($root['mode'] ?? null) === JmhzExternalCorrectionRootService::MODE_GUIDS
-            ? []
-            : $this->changedAcceptedForms($supplierId, $environment, $resolution, $identity, $current, $set);
+        $changed = $this->changedAcceptedForms(
+            $supplierId,
+            $environment,
+            $regularSubmissionId,
+            $resolution,
+            $identity,
+            $current,
+            $set,
+        );
         $rows = [];
         foreach ($current as $externalId => $row) {
             $externalId = (string) $externalId;
@@ -162,6 +167,7 @@ final readonly class JmhzContentCorrectionSubmissionService
                 // true/false jen u přijatého formuláře, který šlo porovnat;
                 // null = neporovnáno (formulář není přijatý, nebo porovnání selhalo).
                 'changed' => $state->state === 'accepted' ? ($changed[$externalId] ?? null) : null,
+                'required' => ($changed[$externalId] ?? null) !== false,
             ];
         }
 
@@ -173,8 +179,6 @@ final readonly class JmhzContentCorrectionSubmissionService
             'external_root' => $root === null ? null : ['mode' => $root['mode'], 'period' => $root['period']],
             'document_sha256' => $document->sha256(),
             'forms' => $rows,
-            // Vztahy, které se teď opravit nedají: jejich nález opravu
-            // nezastaví, jen se do ní nevyberou.
             'blocked_forms' => array_map(
                 static fn (JmhzScenario1Blocker $blocker): array => $blocker->toArray(),
                 $resolution->excludedBlockers,
@@ -245,12 +249,22 @@ final readonly class JmhzContentCorrectionSubmissionService
                 $selection,
             );
             // Oprava jde ve verzi období řádného hlášení (za 2026 i v roce 2027).
-            JmhzSpecPackageCatalog::requireBuildable($identity->specVersion);
+            JmhzSpecPackageCatalog::requireBuildableForPeriod(sprintf('%04d-%02d-01', $identity->year, $identity->month));
             $set = $this->effective->resolve(
                 $supplierId,
                 $environment,
                 $regularSubmissionId,
                 self::externalIds($current),
+            );
+            $this->assertCompleteSelection(
+                $supplierId,
+                $environment,
+                $regularSubmissionId,
+                $resolution,
+                $identity,
+                $current,
+                $set,
+                $selection,
             );
             $forms = [];
             $formGuids = [];
@@ -614,11 +628,62 @@ final readonly class JmhzContentCorrectionSubmissionService
     }
 
     /**
+     * @param array<string,array{employee_id:int,employment_id:int,person_external_identifier:string}> $current
+     * @param list<string> $selection
+     */
+    private function assertCompleteSelection(
+        int $supplierId,
+        string $environment,
+        int $regularSubmissionId,
+        JmhzScenario1Resolution $resolution,
+        JmhzFrozenSubmissionIdentity $identity,
+        array $current,
+        JmhzEffectiveFormSet $set,
+        array $selection,
+    ): void {
+        if ($resolution->excludedBlockers !== []) {
+            throw new JmhzXmlException(
+                'jmhz_content_correction_full_set_blocked',
+                'Před zmrazením opravy vyřešte nálezy na všech vztazích v přípravě.'
+                    . ' Jinak nelze ověřit soulad formulářů s pojistnou částí a souhrnem.',
+            );
+        }
+        foreach ($set->forms as $state) {
+            if ($state->state === 'accepted' && !isset($current[$state->employmentExternalIdentifier])) {
+                throw new JmhzXmlException(
+                    'jmhz_content_correction_accepted_form_absent',
+                    "Přijatý formulář vztahu {$state->employmentExternalIdentifier} v přípravě chybí."
+                        . ' Doplňte vztah do přípravy. Pokud má formulář pozbýt platnosti, použijte storno formuláře.',
+                );
+            }
+        }
+        $omitted = array_diff_key($current, array_fill_keys($selection, true));
+        $changed = $this->changedAcceptedForms(
+            $supplierId,
+            $environment,
+            $regularSubmissionId,
+            $resolution,
+            $identity,
+            $omitted,
+            $set,
+        );
+        foreach (array_keys($omitted) as $externalId) {
+            if (($changed[$externalId] ?? null) !== false) {
+                throw new JmhzXmlException(
+                    'jmhz_content_correction_required_forms_missing',
+                    'Pro soulad s pojistnou částí a souhrnem vyberte všechny formuláře, které se změnily,'
+                        . ' chybí nebo je nelze porovnat s přijatým podáním.',
+                );
+            }
+        }
+    }
+
+    /**
      * Které přijaté formuláře se proti přijatému podání skutečně změnily.
      *
      * Aktuální příprava se nanečisto sestaví jako oprava všech přijatých
-     * formulářů (s jejich původními GUID) a tělo každého formuláře bez
-     * hlavičky se porovná s tělem téhož formuláře ve zmrazeném podání, které
+     * formulářů (s jejich původními GUID) a vykazované údaje se porovnají
+     * s údaji téhož formuláře ve zmrazeném podání, které
      * ho naposledy přijalo. Bez toho by po opravě jediné osoby účetní dostala
      * k výběru celou firmu. Porovnání je pomůcka výběru: když se nepovede,
      * vrací prázdné pole a formuláře zůstanou neoznačené.
@@ -629,6 +694,7 @@ final readonly class JmhzContentCorrectionSubmissionService
     private function changedAcceptedForms(
         int $supplierId,
         string $environment,
+        int $regularSubmissionId,
         JmhzScenario1Resolution $resolution,
         JmhzFrozenSubmissionIdentity $identity,
         array $current,
@@ -637,10 +703,16 @@ final readonly class JmhzContentCorrectionSubmissionService
         $forms = [];
         $formGuids = [];
         $accepted = [];
+        $root = $this->externalRoots?->forSubmission($supplierId, $environment, $regularSubmissionId);
         foreach ($current as $externalId => $row) {
             $externalId = (string) $externalId;
             $state = $set->forEmployment($externalId);
             if ($state->state !== 'accepted' || $state->formGuid === null || $state->sourceSubmissionId === null) {
+                continue;
+            }
+            if ($state->sourceSubmissionId === $regularSubmissionId
+                && ($root['mode'] ?? null) === JmhzExternalCorrectionRootService::MODE_GUIDS
+            ) {
                 continue;
             }
             $forms[] = JmhzContentCorrectionForm::amendAccepted($row['employment_id'], $state->formGuid, true, true);
@@ -682,7 +754,7 @@ final readonly class JmhzContentCorrectionSubmissionService
             }
 
             return $changed;
-        } catch (\Throwable) {
+        } catch (JmhzXmlException) {
             return [];
         }
     }

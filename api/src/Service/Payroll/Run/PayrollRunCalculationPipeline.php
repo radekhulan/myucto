@@ -36,6 +36,7 @@ final class PayrollRunCalculationPipeline
         ?int $revisionId = null,
         ?int $actorUserId = null,
         bool $persist = true,
+        bool $includePostingSets = false,
     ): array
     {
         $snapshot = self::object($snapshot, 'snapshot');
@@ -65,6 +66,7 @@ final class PayrollRunCalculationPipeline
                         $statutoryShares,
                     ),
                 $persist,
+                $includePostingSets,
             );
             $result = $this->attachStatutoryPeople($result);
         }

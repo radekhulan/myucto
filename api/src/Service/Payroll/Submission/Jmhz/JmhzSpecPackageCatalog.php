@@ -21,17 +21,6 @@ final class JmhzSpecPackageCatalog
     public const MANIFEST_SHA256_2027 =
         'a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36';
 
-    /**
-     * Ročníky, jejichž hlášení se smí sestavit a zmrazit. Serializér XSD 1.5
-     * i dokument podle jeho kontraktu už ročník 2027 umí; mzdový běh za 01/2027
-     * ale dál stojí na číselnících obcí a států, které pro rok 2027 připnuté
-     * nejsou (kontroly 152, 153, 335). Ročník 2027 sem přibude s nimi
-     * (`PayrollJmhz2027FlowTest` hlídá, že je to poslední mezera toku).
-     *
-     * @var list<JmhzSpecVersion>
-     */
-    private const SERIALIZABLE_VERSIONS = [JmhzSpecVersion::V2026];
-
     /** Kód blokace sestavení hlášení verze, která není připnutá. */
     public const UNAVAILABLE_CODE = 'jmhz_spec_version_unavailable';
 
@@ -137,19 +126,18 @@ final class JmhzSpecPackageCatalog
         if (!JmhzSchemaCatalog::isPinned($version)) {
             (new JmhzSchemaCatalog())->entryPointFor($version);
         }
-        // Specifikace a schéma ročníku jsou připnuté dřív, než je hotový jeho
-        // serializér. Bez téhle pojistky by se hlášení za 01/2027 sestavilo
-        // serializérem 2026 a zmrazilo ve tvaru, který XSD 1.5 nepřijme.
-        if (!in_array($version, self::SERIALIZABLE_VERSIONS, true)) {
+    }
+
+    public static function requireBuildableForPeriod(string $periodStart): void
+    {
+        $version = JmhzSpecVersion::forPeriodStart($periodStart);
+        self::requireBuildable($version);
+        if ($version === JmhzSpecVersion::V2027
+            && !JmhzExternalCodebookCatalog::publishedForPeriod($periodStart, (new \DateTimeImmutable($periodStart))->format('Y-m-t'))
+        ) {
             throw new JmhzXmlException(
                 self::UNAVAILABLE_CODE,
-                'Hlášení se řídí specifikací ' . $version->label() . '. Číselník obcí'
-                    . ' a států pro tento rok není v aplikaci dostupný, takže místo výkonu práce'
-                    . ' nejde ověřit a hlášení se nezmrazí ani neodešle. Na vaší straně kvůli'
-                    . ' tomu nic nechybí, údaje pracoviště neměňte ani nedoplňujte. Hlášení připravíte po'
-                    . ' aktualizaci číselníku. Hlášení, opravy i storna'
-                    . ' za období do 12/2026 podáte jako dosud. Registrace zaměstnanců'
-                    . ' (REGZEC) se tím neblokují.',
+                JmhzExternalCodebookCatalog::unpublishedPeriodMessage($periodStart),
             );
         }
     }

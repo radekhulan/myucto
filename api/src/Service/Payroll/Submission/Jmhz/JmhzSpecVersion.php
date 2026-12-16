@@ -40,6 +40,8 @@ enum JmhzSpecVersion: string
     case V2026 = '2026';
     case V2027 = '2027';
 
+    public const FIRST_MONTHLY_REPORT_YEAR = 2026;
+
     /** První vykazované období verze 2027 (`YYYY-MM`). */
     public const FIRST_2027_PERIOD = '2027-01';
 

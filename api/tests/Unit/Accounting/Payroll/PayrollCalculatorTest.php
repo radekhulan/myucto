@@ -659,12 +659,29 @@ final class PayrollCalculatorTest extends TestCase
         }
     }
 
-    /**
-     * Doplatek do minimálního VZ vychází v každém ročníku na půlkorunu
-     * (2024: 2 011,50 | 2025: 2 200,50 | 2026: 2 416,50). Zaokrouhluje se DOLŮ,
-     * protože nahoru by úhrn ZP přestřelil 13,5 % z vyměřovacího základu.
-     */
-    public function testMinimumTopUpRoundsDownSoTotalHolds(): void
+    #[DataProvider('healthMinimumCases')]
+    public function testHealthMinimumMatchesOneRoundedMonthlyPayment(
+        int $year, float $gross, int $standardEmployee, int $topUp, int $employer, int $total,
+    ): void {
+        $b = PayrollCalculator::compute($gross, TaxConstants::forYear($year));
+        self::assertSame($total, $b['health_total']);
+        self::assertSame($topUp, $b['health_min_topup']);
+        self::assertSame($standardEmployee, $b['employee_health']);
+        self::assertSame($employer, $b['employer_health']);
+        self::assertSame($total, $standardEmployee + $topUp + $employer);
+    }
+
+    public static function healthMinimumCases(): iterable
+    {
+        yield '2026 příjem 12 001' => [2026, 12_001, 541, 1_403, 1_080, 3_024];
+        yield '2026 haléř nad minimem' => [2026, 22_400.01, 1_009, 0, 2_016, 3_025];
+        yield '2027 bez příjmu' => [2027, 0, 0, 3_362, 0, 3_362];
+        yield '2027 přesná běžná část' => [2027, 12_000, 540, 1_742, 1_080, 3_362];
+        yield '2027 obě části s haléři' => [2027, 12_001, 541, 1_741, 1_080, 3_362];
+        yield '2027 minimální základ' => [2027, 24_900, 1_121, 0, 2_241, 3_362];
+    }
+
+    public function testPreservesVerifiedLedgerCases(): void
     {
         self::assertSame(2011, PayrollCalculator::compute(4000.0, TaxConstants::forYear(2024))['health_min_topup']);
         self::assertSame(2200, PayrollCalculator::compute(4500.0, TaxConstants::forYear(2025))['health_min_topup']);

@@ -13,6 +13,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlOutcome;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlPassability;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlEvaluator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1ControlValidator;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
@@ -92,6 +93,43 @@ final class JmhzScenario1Control2027Test extends TestCase
         }
     }
 
+    public function testOrchardDiscountDeviationIdentifiesEachCatalogsLimit(): void
+    {
+        $year2026 = $this->evaluator(JmhzSpecVersion::V2026)->documentedDeviations()[270];
+        $year2027 = $this->evaluator(JmhzSpecVersion::V2027)->documentedDeviations()[270];
+
+        self::assertStringContainsString('mez 7,1 %', $year2026);
+        self::assertStringContainsString('mez 7,171 %', $year2027);
+    }
+
+    #[JmhzRejects([168, 170, 270], JmhzSpecVersion::V2027)]
+    public function testInsuranceAndDiscountsUseTheStatutoryRatesAndCatalogTolerance(): void
+    {
+        $pvpoj = JmhzXmlSample::defaultPvpoj();
+        $forms = Sample::form(Sample::bezPriznaku());
+        $report = fn (string $pvpoj): JmhzControlEvaluationReport => $this->validate(Sample::document(
+            $forms,
+            pvpoj: '<pvpoj:PVPOJ>' . $pvpoj . '</pvpoj:PVPOJ>',
+        ));
+
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($report($pvpoj), 168)->outcome);
+        self::assertSame(JmhzControlOutcome::Failed, $this->finding($report(str_replace(
+            '>71</pvpoj:pojistneZamestnance>', '>172</pvpoj:pojistneZamestnance>', $pvpoj,
+        )), 168)->outcome);
+
+        foreach ([170 => ['slevyZamestnancu', 65], 270 => ['slevyZamestnancuOvoZel', 71]] as $controlId => [$tag, $amount]) {
+            $withDiscount = static fn (int $discount): string => str_replace(
+                '<pvpoj:pojistneUhrada>',
+                "<pvpoj:{$tag}><pvpoj:pocetZamestnancu>1</pvpoj:pocetZamestnancu>"
+                    . '<pvpoj:uhrnVymerovacichZakladu>1000</pvpoj:uhrnVymerovacichZakladu>'
+                    . "<pvpoj:pojistneSleva>{$discount}</pvpoj:pojistneSleva></pvpoj:{$tag}><pvpoj:pojistneUhrada>",
+                $pvpoj,
+            );
+            self::assertSame(JmhzControlOutcome::Passed, $this->finding($report($withDiscount($amount)), $controlId)->outcome);
+            self::assertSame(JmhzControlOutcome::Failed, $this->finding($report($withDiscount($amount + 101)), $controlId)->outcome);
+        }
+    }
+
     public function testXmlOfTheOtherVersionIsRejected(): void
     {
         $xml2027 = Sample::document(Sample::form(Sample::bezPriznaku()));
@@ -115,6 +153,23 @@ final class JmhzScenario1Control2027Test extends TestCase
      * jmenném prostoru formulářů. Hlavička se nesmí zaměnit za tělo formuláře
      * a volné atributy `CustomAtribut1` až 5 se nepromítají.
      */
+    public function testFormComparisonIncludesPrimaryEmploymentFlagInEachVersion(): void
+    {
+        $documents = [
+            [JmhzXmlSample::minimal(), '<primarniPpv>', '</primarniPpv>'],
+            [Sample::document(Sample::form(Sample::bezPriznaku())), '<form:primarniPpv>', '</form:primarniPpv>'],
+        ];
+        foreach ($documents as [$original, $open, $close]) {
+            $changed = str_replace($open . 'true' . $close, $open . 'false' . $close, $original);
+            self::assertNotSame($changed, $original);
+            $originalForms = JmhzFrozenPayloadReader::formBodiesByGuid($original);
+            $changedForms = JmhzFrozenPayloadReader::formBodiesByGuid($changed);
+            self::assertNotEmpty($originalForms);
+            self::assertSame(array_keys($originalForms), array_keys($changedForms));
+            self::assertNotSame($originalForms, $changedForms);
+        }
+    }
+
     public function testFormHeaderOf2027IsProjectedIntoTheForm(): void
     {
         $report = $this->validate(Sample::document(Sample::form(Sample::bezPriznaku())));
@@ -421,10 +476,8 @@ final class JmhzScenario1Control2027Test extends TestCase
             'souhrnDataZec' => Sample::souhrnDataZec(['savings' => $amount]),
         ])));
         $prior = ['1000000001' => 5_000_200];
-        foreach ([0, -1] as $amount) {
-            $finding = $this->finding($this->validate($savings($amount), prior: $prior), 370);
-            self::assertSame(JmhzControlOutcome::Failed, $finding->outcome);
-        }
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($savings(0), prior: $prior), 370)->outcome);
+        self::assertSame(JmhzControlOutcome::Failed, $this->finding($this->validate($savings(-1), prior: $prior), 370)->outcome);
         self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($savings(-2), prior: $prior), 370)->outcome);
         self::assertSame(JmhzControlOutcome::Unverifiable, $this->finding($this->validate($savings(-2)), 370)->outcome);
         self::assertSame(JmhzControlOutcome::Unverifiable, $this->finding($this->validate($savings(0)), 370)->outcome);

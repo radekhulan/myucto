@@ -194,11 +194,11 @@ Rozepsaný doklad (**Rozpracován**) nemá číslo ani zaúčtování. Vystavít
 
 ### Hotovostní výplata mzdy v daňové evidenci
 
-1. V korunové pokladně otevřete **Výdej** a vyberte účel **Výplata mzdy**.
+1. V korunové pokladně otevřete **Výdej** a vyberte účel **Výplata mzdy a vratka**.
 2. Zadejte datum skutečné výplaty, skutečně vydanou částku a popis, poté doklad vystavte. Kontace, protiúčet a DPH se u výplaty mzdy nevyplňují.
 3. V detailu dokladu zvolte **Otevřít mzdové platby**. V **Mzdy → Platby** vyberte příslušnou mzdovou hotovostní platbu a spárujte s ní doklad. Podle čísla dokladu ověřte v peněžním deníku jeho částku a daňové zařazení.
 
-Při stornu výdajového dokladu dokončete také storno spárování v agendě **Mzdy → Platby**, aby se částka znovu objevila mezi neuhrazenými mzdovými závazky.
+Pokud zaměstnanec vrátí celou výplatu nebo její část, vystavte v pokladně **Příjem** s účelem **Výplata mzdy a vratka**, skutečným datem vratky a vrácenou částkou. V agendě [Mzdové příkazy a úhrady](82_Platby_a_uhrady.md#8287-sparovani-a-vratky) vyberte původní úhradu a přiřaďte jí příjmový doklad jako vratku. Peněžní deník sníží daňové výdaje v období vratky. Přímé storno dokladu se mzdovou vazbou je zablokováno.
 
 ## 32.5 Krok za krokem: doklad s DPH
 

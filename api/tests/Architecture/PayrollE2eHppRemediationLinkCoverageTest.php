@@ -76,6 +76,7 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
         '$blocker[\'remediation\']' => 'PayrollHourlyWageMaterializer: literály kryje testEveryPathLiteralLeadsToAnExistingPage',
         '$hourlyLink' => 'literály v PayrollRunSnapshotBuilder',
         'self::hourlyBlockerLink((string) $blocker[\'code\'], $periodStart, $employmentId, $hourlyLink, (array) ($blocker[\'context\'] ?? []))' => 'testDynamicPathHelpersLeadToExistingPages',
+        'JmhzBlockerRemediationPath::declarationSignatureBulkPath($periodStart)' => 'testDynamicPathHelpersLeadToExistingPages',
         '$riskySavingsPath' => 'testDynamicPathHelpersLeadToExistingPages',
         'self::dimensionSplitPath($employmentId)' => 'testDynamicPathHelpersLeadToExistingPages',
         'self::hourlyAverageMinimumLink($periodStart, $employmentId)' => 'testDynamicPathHelpersLeadToExistingPages',
@@ -313,6 +314,9 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
             $payout = PayrollRunIssueGuidance::describe('payout_rule_missing', $employeeId);
             $this->checkLink('payout_rule_missing ' . ($employeeId ?? 'all'), $payout['remediation_path'], $problems);
         }
+        $signature = JmhzBlockerRemediationPath::declarationSignatureBulkPath(self::PERIOD_START);
+        $this->checkLink('tax_declaration_signed_on', $signature, $problems);
+        $this->checkPeriod('tax_declaration_signed_on', $signature, ['period' => self::PERIOD], $problems);
         $hourly = new \ReflectionMethod(PayrollRunSnapshotBuilder::class, 'hourlyBlockerLink');
         foreach (['hourly_average_earning_missing', 'hourly_time_missing', 'hourly_premium_evidence_missing', 'hourly_other'] as $code) {
             $path = $hourly->invoke(null, $code, self::PERIOD_START, 22, '/payroll/people?person=11&employment=22&panel=employment_terms', []);

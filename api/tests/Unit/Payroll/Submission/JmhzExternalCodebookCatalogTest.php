@@ -121,7 +121,7 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
             '2026-09-01', '2026-09-30',
         ));
         self::assertNull($catalog->workplaceProvenanceForPeriod(
-            '554782', 'Praha', 'CZ',
+            '554782', 'Praha 1', 'CZ',
             JmhzExternalCodebookCatalog::AUGUST_2026_OVERLAY_KEY, $stale,
             '2026-09-01', '2026-09-30',
         ));
@@ -133,11 +133,26 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
         $this->catalog()->requireKnownCountry('CZ', '2025-12-31');
     }
 
+    public function testJanuary2027VerifiesBothEndsAndRecognisesTheCisobNameForPrague(): void
+    {
+        $catalog = $this->catalog();
+        $proof = $catalog->workplaceProvenanceForPeriod(
+            '554782', 'Praha', 'CZ', null, null, '2027-01-01', '2027-01-31',
+        );
+        self::assertNotNull($proof);
+        self::assertSame('2027-01-01', $proof['effective_from']);
+        self::assertSame('2027-01-31', $proof['verified_through']);
+        self::assertNull($catalog->workplaceMismatchMessage('554782', 'Praha', '2027-01-01'));
+        self::assertNotNull($catalog->workplaceMismatchMessage('554782', 'Praha 1', '2027-01-01'));
+        self::assertNotNull($catalog->workplaceMismatchMessage('537004', 'Praha', '2027-01-01'));
+        self::assertFalse($catalog->coversDate('2027-02-01'));
+    }
+
     public function testRejectsNameMismatchUnknownValueAndUnverifiedDate(): void
     {
         $catalog = $this->catalog();
         try {
-            $catalog->requireMunicipality('554782', 'Praha', '2026-08-13');
+            $catalog->requireMunicipality('554782', 'Praha 1', '2026-08-13');
             self::fail('Neshodný název obce musí být odmítnut.');
         } catch (JmhzCodebookValueException $e) {
             self::assertStringContainsString('Název obce', $e->getMessage());
@@ -150,7 +165,7 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
         }
 
         $this->expectException(JmhzCodebookUnavailableException::class);
-        $catalog->requireCountry('CZ', '2027-01-01');
+        $catalog->requireCountry('CZ', '2027-02-01');
     }
 
     public function testSelfConsistentTamperedManifestStillFailsPinnedTrustAnchor(): void
@@ -186,14 +201,14 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
     {
         $catalog = $this->catalog();
 
-        $message = $catalog->workplaceMismatchMessage('554782', 'Praha', '2026-10-01');
+        $message = $catalog->workplaceMismatchMessage('554782', 'Praha 1', '2026-10-01');
         self::assertIsString($message);
-        self::assertStringContainsString('Místo výkonu práce „Praha"', $message);
+        self::assertStringContainsString('Místo výkonu práce „Praha 1"', $message);
         self::assertStringContainsString('opravte na „Hlavní město Praha"', $message);
         self::assertStringContainsString('Kód obce pracoviště 999999', (string) $catalog->workplaceMismatchMessage('999999', 'Praha', '2026-10-01'));
         self::assertNull($catalog->workplaceMismatchMessage('554782', 'Hlavní město Praha', '2026-10-01'));
         // Měsíc mimo pokrytí číselníku: příčina je mezera číselníku, ne název.
-        self::assertNull($catalog->workplaceMismatchMessage('554782', 'Praha', '2027-01-01'));
+        self::assertNull($catalog->workplaceMismatchMessage('554782', 'Praha', '2027-02-01'));
         self::assertNull($catalog->workplaceMismatchMessage(null, 'Praha', '2026-10-01'));
     }
 

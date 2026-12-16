@@ -80,6 +80,7 @@ final class MovementClassificationRepository
         string $taxBucket,
         ?string $note,
         ?int $userId,
+        bool $fromBankRule = false,
     ): array {
         $pdo = $this->db->pdo();
         $bankId = $sourceType === 'bank' ? $sourceId : null;
@@ -88,13 +89,14 @@ final class MovementClassificationRepository
 
         $pdo->prepare(
             'INSERT INTO de_movement_classification
-                (supplier_id, source_type, bank_transaction_id, cash_document_id, tax_bucket, note, classified_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+                (supplier_id, source_type, bank_transaction_id, cash_document_id, tax_bucket, note, classified_by, from_bank_rule)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                 tax_bucket = VALUES(tax_bucket),
                 note = VALUES(note),
-                classified_by = VALUES(classified_by)'
-        )->execute([$supplierId, $sourceType, $bankId, $cashId, $taxBucket, $note, $userId]);
+                classified_by = VALUES(classified_by),
+                from_bank_rule = VALUES(from_bank_rule)'
+        )->execute([$supplierId, $sourceType, $bankId, $cashId, $taxBucket, $note, $userId, (int) $fromBankRule]);
         if (($previous['tax_bucket'] ?? null) !== $taxBucket) {
             $this->recordHistory($supplierId, $sourceType, $sourceId, $previous['tax_bucket'] ?? null, $taxBucket, $userId);
         }

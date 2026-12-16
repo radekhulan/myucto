@@ -113,6 +113,22 @@ final class PayrollTakeoverAccountingRepository
                 AND entry.posted_at IS NOT NULL
                 AND entry.reversed_by IS NULL
                 AND entry.source_type NOT IN ('opening', 'closing', 'bank', 'cash', 'payroll_payment')
+                AND NOT (
+                    entry.source_type = 'manual'
+                    AND LEFT(account.account_code, 3) IN ('336', '342')
+                    AND line.side = 'credit'
+                    AND NOT EXISTS (
+                        SELECT 1
+                          FROM journal_entry_lines debit_line
+                          JOIN chart_of_accounts debit_account
+                            ON debit_account.supplier_id = debit_line.supplier_id
+                           AND debit_account.id = debit_line.account_id
+                         WHERE debit_line.supplier_id = entry.supplier_id
+                           AND debit_line.entry_id = entry.id
+                           AND debit_line.side = 'debit'
+                           AND LEFT(debit_account.account_code, 3) NOT IN ('211', '221')
+                    )
+                )
                 AND NOT EXISTS (
                     SELECT 1 FROM journal_entries original
                      WHERE original.supplier_id = entry.supplier_id

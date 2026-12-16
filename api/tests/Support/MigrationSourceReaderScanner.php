@@ -77,7 +77,7 @@ final class MigrationSourceReaderScanner
             'assoc_tables' => [],
             'column_shape' => '/^[A-Z][A-Za-z0-9_]*$/D',
         ],
-        // Hlášení JMHZ (XML): element = prefix `p:` (podání) nebo `f:` (formulář) v XPath.
+        // Hlášení JMHZ (XML): prefixy podání, formulářů, souhrnné a pojistné části v XPath.
         'jmhz_xpath' => [
             'tables' => [],
             // Elementy, které čtečka skládá do XPath až za běhu (`'f:' . $element`).
@@ -149,13 +149,13 @@ final class MigrationSourceReaderScanner
                 }
             }
             if (($profile['xpath'] ?? false) === true) {
-                preg_match_all('/\'([^\']*\b[pf]:[A-Za-z][^\']*)\'/', $code, $m);
+                preg_match_all('/\'([^\']*\b(?:[pf]|so|pvpoj):[A-Za-z][^\']*)\'/', $code, $m);
                 // Celé hlášení je jedna „tabulka" (kořen `jmhz`), elementy jsou její sloupce.
                 if ($m[1] !== []) {
                     $out['tables']['jmhz'][$name] = true;
                 }
                 foreach ($m[1] as $path) {
-                    preg_match_all('/\b[pf]:([A-Za-z][A-Za-z0-9]*)/', $path, $e);
+                    preg_match_all('/\b(?:[pf]|so|pvpoj):([A-Za-z][A-Za-z0-9]*)/', $path, $e);
                     foreach ($e[1] as $element) {
                         $out['columns'][$element][$name] = true;
                     }

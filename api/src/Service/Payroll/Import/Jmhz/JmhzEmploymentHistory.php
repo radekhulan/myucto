@@ -235,7 +235,9 @@ final class JmhzEmploymentHistory
         $from = null;
         foreach (array_reverse($this->months($key), true) as $period => $item) {
             $form = $item->form;
-            if (($form->workedMillihours ?? 0) > 0 || ($form->wage ?? 0) > 0 || ($form->taxableIncome ?? 0) > 0) {
+            if (($form->workedMillihours ?? 0) > 0 || ($form->wage ?? 0) > 0
+                || ($form->taxableIncome ?? 0) > 0 || ($form->paragraph6Income ?? 0) > 0
+            ) {
                 break;
             }
             $count++;

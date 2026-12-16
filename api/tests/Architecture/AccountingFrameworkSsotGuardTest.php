@@ -18,7 +18,7 @@ final class AccountingFrameworkSsotGuardTest extends TestCase
     /** @var array<string, list<string>> relativní cesta => povolené persistence symboly */
     private const ALLOWED_SYMBOLS = [
         'Repository/AccountingFrameworkRepository.php' => [
-            'forDate',
+            'forDateSql',
             'forDateForSuppliers',
             'listForTenant',
             'listForTenantForUpdate',

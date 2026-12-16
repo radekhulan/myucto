@@ -30,14 +30,23 @@ final class JmhzExternalCodebookBundleTest extends TestCase
                 'country' => 'CIS1186_CS_2026-08-26.csv',
                 'build' => 'buildSeptember2026',
             ],
+            [
+                'directory' => 'external-codebooks-2027-01-01',
+                'source_directory' => 'external-codebooks-2026-09-01',
+                'municipality' => 'sb-2026-145-priloha-2-fragment-1836642.ttl',
+                'municipality_hash' => '2263cd58c4dc589e42bc48f13f30db464ffce16e611762364c73f6a1c5bbc003',
+                'country' => 'CIS1186_CS_2026-08-26.csv',
+                'build' => 'buildJanuary2027',
+            ],
         ];
 
         foreach ($profiles as $profile) {
             $directory = $root . '/api/resources/payroll/jmhz/' . $profile['directory'];
-            self::assertSame($profile['municipality_hash'], hash_file('sha256', $directory . '/' . $profile['municipality']));
+            $source = $root . '/api/resources/payroll/jmhz/' . ($profile['source_directory'] ?? $profile['directory']);
+            self::assertSame($profile['municipality_hash'], hash_file('sha256', $source . '/' . $profile['municipality']));
             self::assertSame(
                 '940d3ebef6d42294da79c7611654a59aef5beead3a48ffbdffdac9d0f1c58886',
-                hash_file('sha256', $directory . '/' . $profile['country']),
+                hash_file('sha256', $source . '/' . $profile['country']),
             );
             $manifest = json_decode(
                 (string) file_get_contents($directory . '/manifest.json'),
@@ -51,7 +60,7 @@ final class JmhzExternalCodebookBundleTest extends TestCase
             $temporary = tempnam(sys_get_temp_dir(), 'jmhz-codebooks-');
             self::assertIsString($temporary);
             try {
-                $builder->{$profile['build']}($directory, $temporary);
+                $builder->{$profile['build']}($source, $temporary);
                 self::assertSame(
                     hash_file('sha256', $directory . '/manifest.json'),
                     hash_file('sha256', $temporary),

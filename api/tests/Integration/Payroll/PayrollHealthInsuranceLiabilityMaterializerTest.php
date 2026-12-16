@@ -204,15 +204,7 @@ final class PayrollHealthInsuranceLiabilityMaterializerTest extends TestCase
         );
         $listed = (new PayrollPaymentQueryService($this->db))
             ->listForPeriod($this->supplierId, '2026-06')['items'];
-        self::assertCount(2, $listed);
-        self::assertSame('ready', $listed[0]['batch_eligibility']);
-        self::assertNull($listed[0]['batch_block_reason']);
-        self::assertSame('blocked', $listed[1]['batch_eligibility']);
-        self::assertSame(
-            'unsupported_direction',
-            $listed[1]['batch_block_reason'],
-        );
-        self::assertSame('correction', $listed[1]['revision_kind']);
+        self::assertSame([], $listed);
 
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('Příchozí opravný závazek');

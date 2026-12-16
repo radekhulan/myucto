@@ -2,6 +2,7 @@
 import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isAxiosError } from 'axios'
 import PayrollBankPaymentSubmission from '@/components/bank/PayrollBankPaymentSubmission.vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { payrollApi, type PayrollRun } from '@/api/payroll'
@@ -20,7 +21,7 @@ import {
   type PayrollPaymentLiabilityState,
   type PayrollPaymentMatch,
 } from '@/api/payrollPayments'
-import { apiErrorMessage } from '@/api/errors'
+import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import {
@@ -448,20 +449,15 @@ const reversalEvidenceCandidates = computed(() => {
   const match = selectedSourceMatch.value
   if (!match) return []
   if (reversalEvidenceRemote.value) return reversalEvidenceSearchResults.value
-  if (match.evidence_kind === 'cash') {
-    return cashEvidence.value.filter(item =>
-      item.cash_document_id === match.cash_document_id
-      && item.status === 'reversed'
-      && item.available_reversal_minor > 0,
-    )
-  }
   const direction = match.allocation_direction === 'outgoing'
     ? 'incoming'
     : 'outgoing'
-  return bankEvidence.value.filter(item =>
-    item.currency_code === match.allocation_currency_code
-    && item.direction === direction
-    && item.available_reversal_minor > 0,
+  const evidence = match.evidence_kind === 'cash' ? cashEvidence.value : bankEvidence.value
+  return evidence.filter(item =>
+    item.available_reversal_minor > 0
+    && item.currency_code === match.allocation_currency_code
+    && (item.cash_document_id === match.cash_document_id && item.status === 'reversed'
+      || item.direction === direction && (item.kind === 'bank' || item.status === 'posted')),
   )
 })
 const incomingEvidenceRemote = computed(() => incomingEvidenceKind.value === 'bank'
@@ -816,14 +812,9 @@ async function searchReversalEvidenceOptions(query: string): Promise<void> {
       kind: match.evidence_kind === 'cash' ? 'cash_evidence' : 'bank_evidence',
       q: query,
       usage: 'reversal',
-      ...(match.evidence_kind === 'cash'
-        ? { cash_document_id: match.cash_document_id ?? 0 }
-        : {
-            currency: match.allocation_currency_code,
-            direction: match.allocation_direction === 'outgoing'
-              ? 'incoming' as const
-              : 'outgoing' as const,
-          }),
+      source_cash_document_id: match.cash_document_id ?? undefined,
+      currency: match.allocation_currency_code,
+      direction: match.allocation_direction === 'outgoing' ? 'incoming' : 'outgoing',
     })
     reversalEvidenceSearchResults.value = result.items as PayrollPaymentEvidence[]
     reversalEvidenceSearchTruncated.value = result.truncated
@@ -1492,6 +1483,29 @@ async function materialize(): Promise<void> {
   }
 }
 
+function reportReconciliationError(error: unknown, fallback: string): void {
+  const message = apiErrorMessage(error, fallback)
+  const details = isAxiosError(error) ? error.response?.data?.error : null
+  const code = apiErrorCode(error)
+  if (code === 'payroll_evidence_other_item' && auth.canRead('other_items') && Number.isInteger(details?.other_item_id)) {
+    toast.error(message, {
+      label: t('payroll.payments.settlements.open_other_item'),
+      handler: async () => { await router.push({ name: 'other-item-detail', params: { id: details.other_item_id } }) },
+    })
+    return
+  }
+  if (code === 'payroll_evidence_ignored' && Number.isInteger(details?.bank_statement_id)) {
+    toast.error(details.ignore_note ? `${message} ${details.ignore_note}` : message, auth.canRead('bank') ? {
+      label: t('payroll.payments.settlements.open_bank_movement'),
+      handler: async () => {
+        await router.push({ name: 'bank-detail', params: { id: details.bank_statement_id }, query: { tx: details.bank_transaction_id, detail: '1' } })
+      },
+    } : undefined)
+    return
+  }
+  toast.error(message)
+}
+
 async function matchPayment(): Promise<void> {
   const allocation = selectedAllocation.value
   const evidence = selectedMatchEvidenceItem.value
@@ -1513,10 +1527,7 @@ async function matchPayment(): Promise<void> {
     matchAmount.value = ''
     await load()
   } catch (error) {
-    toast.error(apiErrorMessage(
-      error,
-      t('payroll.payments.settlements.match_failed'),
-    ))
+    reportReconciliationError(error, t('payroll.payments.settlements.match_failed'))
   } finally {
     matching.value = false
   }
@@ -1546,12 +1557,39 @@ async function matchIncomingRefund(): Promise<void> {
     incomingConfirmed.value = false
     await load()
   } catch (error) {
-    toast.error(apiErrorMessage(
-      error,
-      t('payroll.payments.settlements.incoming_failed'),
-    ))
+    reportReconciliationError(error, t('payroll.payments.settlements.incoming_failed'))
   } finally {
     matchingIncoming.value = false
+  }
+}
+
+const unmatchTarget = ref<PayrollPaymentMatch | null>(null)
+const unmatchReason = ref('')
+const unmatchError = ref('')
+const unmatching = ref(false)
+
+function openUnmatch(event: PayrollPaymentMatch): void {
+  unmatchReason.value = ''
+  unmatchError.value = ''
+  unmatchTarget.value = event
+}
+
+async function unmatchPayment(): Promise<void> {
+  const target = unmatchTarget.value
+  const reason = unmatchReason.value.trim()
+  if (!target || !reason || unmatching.value) return
+  unmatching.value = true
+  unmatchError.value = ''
+  try {
+    await payrollPaymentsApi.unmatch(target.id, reason)
+    toast.success(t('payroll.payments.settlements.unmatch_success'))
+    unmatchTarget.value = null
+    if (selectedSourceMatchId.value === target.id) selectedSourceMatchId.value = null
+    await load()
+  } catch (error) {
+    unmatchError.value = apiErrorMessage(error, t('payroll.payments.settlements.unmatch_failed'))
+  } finally {
+    unmatching.value = false
   }
 }
 
@@ -1579,10 +1617,7 @@ async function reversePayment(): Promise<void> {
     reversalAmount.value = ''
     await load()
   } catch (error) {
-    toast.error(apiErrorMessage(
-      error,
-      t('payroll.payments.settlements.reverse_failed'),
-    ))
+    reportReconciliationError(error, t('payroll.payments.settlements.reverse_failed'))
   } finally {
     reversing.value = false
   }
@@ -3103,6 +3138,18 @@ onMounted(load)
                   </dd>
                 </div>
               </dl>
+              <button
+                v-if="auth.canWrite('payroll.payments') && event.event_kind === 'matched' && event.reversible_minor === event.amount_minor"
+                type="button"
+                :class="[btnOutlineSm('danger'), 'mt-4 whitespace-nowrap']"
+                data-test="payment-unmatch-action"
+                @click="openUnmatch(event)"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path :d="ICONS.uturn" />
+                </svg>
+                {{ t('payroll.payments.settlements.unmatch') }}
+              </button>
             </article>
           </div>
           <PaginationBar
@@ -3116,5 +3163,34 @@ onMounted(load)
         </section>
       </template>
     </template>
+    <Modal
+      v-if="unmatchTarget"
+      :title="t('payroll.payments.settlements.unmatch')"
+      width-class="max-w-md"
+      @close="!unmatching && (unmatchTarget = null)"
+    >
+      <form data-test="payment-unmatch-form" class="space-y-4" @submit.prevent="unmatchPayment">
+        <p class="text-sm">{{ t('payroll.payments.settlements.unmatch_hint') }}</p>
+        <label class="block text-sm">
+          <span class="mb-1 block font-medium">{{ t('payroll.payments.settlements.unmatch_reason') }}</span>
+          <textarea v-model="unmatchReason" class="input w-full" rows="3" maxlength="500" required />
+        </label>
+        <p v-if="unmatchError" role="alert" class="text-sm text-danger-700">{{ unmatchError }}</p>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="unmatching" @click="unmatchTarget = null">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path :d="ICONS.x" />
+            </svg>
+            {{ t('common.cancel') }}
+          </button>
+          <button type="submit" class="whitespace-nowrap" :class="btnFilled('danger')" :disabled="unmatching || !unmatchReason.trim()">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path :d="ICONS.uturn" />
+            </svg>
+            {{ t('payroll.payments.settlements.unmatch') }}
+          </button>
+        </div>
+      </form>
+    </Modal>
   </div>
 </template>

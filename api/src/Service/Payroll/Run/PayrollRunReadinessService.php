@@ -26,6 +26,7 @@ use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetRegistry;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetYearOutlook;
 use MyInvoice\Service\Payroll\Settings\PayrollDimensionCompanyLink;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzBlockerCatalog;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzBlockerRemediationPath;
 use PDO;
 use Psr\Clock\ClockInterface;
 
@@ -64,6 +65,7 @@ final class PayrollRunReadinessService
     public const BULK_ACTION_KINDS = [
         'statutory_defaults',
         'declaration_signed',
+        PayrollPersonDataGapCatalog::TAX_DECLARATION_SIGNED_ON,
         'health_insurer',
         'workplace',
         'closure',
@@ -149,6 +151,7 @@ final class PayrollRunReadinessService
         // Nulové počáteční úhrny, které doplní založení běhu.
         private readonly PayrollOpeningBalanceService $openingBalances,
         private readonly PayrollRunCalculationPipeline $calculation,
+        private readonly \MyInvoice\Service\Payroll\Posting\PayrollPostingActivityPreflight $postingActivity,
         private readonly PayrollStatutoryEvidenceBulkDefaults $statutoryBulk,
     ) {}
 
@@ -281,7 +284,15 @@ final class PayrollRunReadinessService
                     array_slice($conflicts, 0, self::MAX_ENTITIES),
                 ), array_column($conflicts, 'employee_id'), $periodStart, $paymentDate);
             }
-            $dryRun = $this->dryRunCalculation($supplierId, $periodStart, $snapshot->data);
+            $postingDate = (new \DateTimeImmutable($periodStart))->modify('last day of this month')->format('Y-m-d');
+            $activityType = $this->postingActivity->activityType($supplierId, $postingDate);
+            $dryRun = $this->dryRunCalculation($supplierId, $periodStart, $snapshot->data, $activityType !== null);
+            if ($activityType !== null) {
+                $activityFinding = $this->postingActivityFinding($supplierId, $postingDate, $activityType, $snapshot->data, $dryRun);
+                if ($activityFinding !== null) {
+                    $findings[] = $activityFinding;
+                }
+            }
             $payoutFinding = $this->payoutRuleFinding($periodStart, $snapshot->data, $dryRun);
             if ($payoutFinding !== null) {
                 $findings[] = $payoutFinding;
@@ -366,10 +377,17 @@ final class PayrollRunReadinessService
         $peopleFinding = $this->personDataGapFinding(
             $supplierId,
             $periodStart,
-            $snapshot === null ? [] : self::GAPS_JUDGED_BY_SNAPSHOT,
+            [
+                PayrollPersonDataGapCatalog::TAX_DECLARATION_SIGNED_ON,
+                ...($snapshot === null ? [] : self::GAPS_JUDGED_BY_SNAPSHOT),
+            ],
         );
         if ($peopleFinding !== null) {
             $findings[] = $peopleFinding;
+        }
+        $declarationSignatureFinding = $this->declarationSignatureFinding($supplierId, $periodStart);
+        if ($declarationSignatureFinding !== null) {
+            $findings[] = $declarationSignatureFinding;
         }
         $pastEndFinding = $this->pastAgreedEndFinding($supplierId, $periodStart);
         if ($pastEndFinding !== null) {
@@ -568,6 +586,9 @@ final class PayrollRunReadinessService
             }
 
             return $actions;
+        }
+        if ($code === PayrollPersonDataGapCatalog::TAX_DECLARATION_SIGNED_ON) {
+            return [['kind' => $code, 'count' => $count]];
         }
         if ($code === 'person_data_gap') {
             /** @var array<string,int> $totals */
@@ -879,7 +900,7 @@ final class PayrollRunReadinessService
      * @param array<string,mixed> $snapshotData
      * @return array<string,mixed>|null
      */
-    private function dryRunCalculation(int $supplierId, string $periodStart, array $snapshotData): ?array
+    private function dryRunCalculation(int $supplierId, string $periodStart, array $snapshotData, bool $includePostingSets = false): ?array
     {
         try {
             $employeeIds = array_column(array_column($snapshotData['people'], 'employee'), 'id');
@@ -910,7 +931,7 @@ final class PayrollRunReadinessService
             }
             unset($person);
 
-            return $this->calculation->calculate($snapshotData, $supplierId, persist: false);
+            return $this->calculation->calculate($snapshotData, $supplierId, persist: false, includePostingSets: $includePostingSets);
         } catch (\Throwable) {
             return null;
         }
@@ -1380,6 +1401,47 @@ final class PayrollRunReadinessService
         );
     }
 
+    private function postingActivityFinding(
+        int $supplierId,
+        string $postingDate,
+        int $typeId,
+        array $snapshot,
+        ?array $dryRun,
+    ): ?array {
+        try {
+            $missing = $this->postingActivity->missing($supplierId, $postingDate, $typeId, $snapshot, $dryRun);
+        } catch (\DomainException|\InvalidArgumentException) {
+            return null;
+        }
+        if ($missing === []) {
+            return null;
+        }
+        $entities = [];
+        $affected = array_fill_keys($missing, true);
+        foreach ($snapshot['people'] as $person) {
+            foreach ($person['employments'] as $row) {
+                $employment = $row['employment'];
+                $id = (int) $employment['id'];
+                if (isset($affected[$id])) {
+                    $entities[] = [
+                        'entity_type' => 'employment',
+                        'entity_id' => $id,
+                        'label' => $person['employee']['full_name'] . ' (' . $employment['code'] . ')',
+                        'remediation_path' => '/payroll/people?employment=' . $id,
+                    ];
+                }
+            }
+        }
+
+        return self::finding(
+            'payroll_activity_missing',
+            'Při zaúčtování mezd bude chybět povinná dimenze Činnost. Doplňte u vztahu mzdovou dimenzi navázanou na firemní hodnotu s přiřazenou Činností, případně nastavte výchozí Činnost ve Firma → Dimenze → Pravidla. U schválené revize se změny vztahu promítnou až po výpočtu opravné revize.',
+            count($entities) === 1 ? $entities[0]['remediation_path'] : '/payroll/people',
+            count($missing),
+            array_slice($entities, 0, self::MAX_ENTITIES),
+        );
+    }
+
     /**
      * Mzdové dimenze vztahů běhu, které se do deníku nepromítnou jako firemní
      * dimenze.
@@ -1720,6 +1782,48 @@ final class PayrollRunReadinessService
                 $people,
             ),
         );
+    }
+
+    /** @return array<string,mixed>|null */
+    private function declarationSignatureFinding(int $supplierId, string $periodStart): ?array
+    {
+        $key = PayrollPersonDataGapCatalog::TAX_DECLARATION_SIGNED_ON;
+        $periodEnd = (new \DateTimeImmutable($periodStart))->modify('last day of this month')->format('Y-m-d');
+        $gaps = $this->people->dataGapsForPeriod(
+            $supplierId, $periodStart, $periodEnd, self::MAX_ENTITIES, includedKeys: [$key],
+        );
+        if ($gaps['total'] === 0) {
+            return null;
+        }
+
+        $isBlocking = PayrollPersonDataGapCatalog::describe($key, $periodStart)['severity']
+            === PayrollPersonDataGapCatalog::SEVERITY_BLOCKING;
+        $finding = self::finding(
+            $key,
+            sprintf(
+                $isBlocking
+                    ? 'Pro měsíční hlášení chybí datum podpisu prohlášení poplatníka u %d zaměstnanců.'
+                    : 'Od ledna 2027 je v měsíčním hlášení potřeba datum podpisu prohlášení poplatníka u %d zaměstnanců.',
+                $gaps['total'],
+            ),
+            JmhzBlockerRemediationPath::declarationSignatureBulkPath($periodStart),
+            $gaps['total'],
+            array_map(
+                static fn (array $person): array => [
+                    'entity_type' => 'employee',
+                    'entity_id' => $person['id'],
+                    'label' => $person['full_name'],
+                    'remediation_path' => self::gapPath($person['id'], $key),
+                ],
+                $gaps['people'],
+            ),
+        );
+        if ($isBlocking) {
+            $finding['impact'] = PayrollRunReadinessImpact::IMPACT_REVISION;
+            $finding['severity'] = 'warning';
+        }
+
+        return $finding;
     }
 
     /**

@@ -220,6 +220,15 @@ async function openSocialCap(run: PayrollRun, employeeId: number | null) {
   }
 }
 
+function suggestSocialCapOrder() {
+  const pending = pendingSocialCap.value
+  if (!pending) return
+  pendingSocialCap.value = {
+    ...pending,
+    relationships: pending.relationships.map((row, index) => ({ ...row, order: index + 1 })),
+  }
+}
+
 const socialCapReady = computed(() => {
   const people = pendingSocialCap.value?.relationships ?? []
   const orders = people.map(relationship => relationship.order)
@@ -1569,6 +1578,7 @@ type ReadinessEntity = PayrollRunReadinessFinding['entities'][number]
 const READINESS_BULK_ICONS: Record<PayrollRunReadinessBulkKind, string> = {
   statutory_defaults: ICONS.clipboardCheck,
   declaration_signed: ICONS.check,
+  tax_declaration_signed_on: ICONS.calendar,
   health_insurer: ICONS.clipboardCheck,
   workplace: ICONS.pin,
   closure: ICONS.archive,
@@ -1609,6 +1619,10 @@ function readinessEntitySearchText(entity: ReadinessEntity): string {
 function readinessFindingMessage(finding: PayrollRunReadinessFinding): string {
   if (finding.code === 'payout_rule_missing') return t('payroll.runs.readiness.payout_rule_missing')
   if (finding.code === 'person_data_gap' && finding.entities.length > 0) return t('payroll.runs.readiness.person_data_summary')
+  if (finding.code === 'tax_declaration_signed_on') {
+    const advisory = readinessBulkPeriod() < '2027-01'
+    return t(`payroll.declaration_signature_dates.${advisory ? 'advisory' : 'blocking'}`, { count: finding.count }, finding.count)
+  }
   return finding.message
 }
 
@@ -4284,6 +4298,13 @@ onMounted(() => { void load() })
           period: formatPeriod(pendingSocialCap.run.period_start.slice(0, 7)),
           amount: money(pendingSocialCap.remainder),
         }) }}</p>
+        <button
+          type="button" :class="btnOutline('neutral')" :disabled="saving"
+          data-test="payroll-social-cap-suggest" @click="suggestSocialCapOrder"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.list" /></svg>
+          {{ t('payroll.runs.social_cap.suggest') }}
+        </button>
         <div class="space-y-2">
           <label
             v-for="relationship in pendingSocialCap.relationships"

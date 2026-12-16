@@ -1366,7 +1366,8 @@
         "2460_membership_reminders.sql",
         "2461_client_merge.sql",
         "2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql",
-        "2463_cash_payroll_evidence.sql"
+        "2463_cash_payroll_evidence.sql",
+        "2464_payroll_payment_evidence_corrections.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -5470,6 +5471,7 @@
                 "cash_document_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "classified_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "classified_by": "int(10) unsigned NULL DEFAULT NULL",
+                "from_bank_rule": "tinyint(1) NOT NULL DEFAULT 0",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "note": "varchar(255) NULL DEFAULT NULL",
                 "source_type": "enum('bank','cash') NOT NULL",
@@ -19256,6 +19258,31 @@
             },
             "checks": {
                 "chk_payroll_settlement_signal_origin": "`origin` = 'bank_notice' and `bank_transaction_id` is not null or `origin` = 'manual' and `bank_transaction_id` is null"
+            }
+        },
+        "payroll_payment_unmatches": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "idempotency_key_hash": "binary(32) NOT NULL",
+                "match_id": "bigint(20) unsigned NOT NULL",
+                "match_snapshot": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "reason": "varchar(500) NOT NULL",
+                "reversal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "unmatched_by": "bigint(20) unsigned NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, match_id)",
+                "uq_payroll_unmatch_request": "UNIQUE BTREE (supplier_id, idempotency_key_hash)"
+            },
+            "foreign_keys": {
+                "fk_payroll_payment_unmatch_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "match_snapshot": "json_valid(`match_snapshot`)"
             }
         },
         "payroll_payout_allocations": {
@@ -33864,9 +33891,11 @@
         "trg_payroll_payment_liability_immutable_update": "BEFORE UPDATE ON payroll_payment_liabilities #7a575d8226c126ed74b94159803384ad4cdb0590",
         "trg_payroll_payment_liability_validate_insert": "BEFORE INSERT ON payroll_payment_liabilities #f5b6b7a391de7f1396f831ef8cc617fe11df3c00",
         "trg_payroll_payment_match_discard_guard": "BEFORE INSERT ON payroll_payment_matches #43acaf3892b162205c68354d66dd8bf561ca021d",
-        "trg_payroll_payment_match_immutable_delete": "BEFORE DELETE ON payroll_payment_matches #fa1b9824a3a86e770d4a625dddd2b5f9963a362f",
+        "trg_payroll_payment_match_immutable_delete": "BEFORE DELETE ON payroll_payment_matches #c40b439d24c28755797b125f5d0d1b197e79fa72",
         "trg_payroll_payment_match_immutable_update": "BEFORE UPDATE ON payroll_payment_matches #9dbe1c31ecb63ce88cd304cebbab5ddbcddc0d1b",
-        "trg_payroll_payment_match_validate_insert": "BEFORE INSERT ON payroll_payment_matches #581f916223ef46ac66de1b9e6424be418f9699a0",
+        "trg_payroll_payment_match_validate_insert": "BEFORE INSERT ON payroll_payment_matches #fcf4581f5ea97f51f7dc17f1059d68f16eb3e19b",
+        "trg_payroll_payment_unmatch_immutable_delete": "BEFORE DELETE ON payroll_payment_unmatches #9499ed9be5403d03b68b656544be1aac3db759bc",
+        "trg_payroll_payment_unmatch_immutable_update": "BEFORE UPDATE ON payroll_payment_unmatches #a4738a5a75f704fe89025e022823a284135324ad",
         "trg_payroll_payout_allocation_immutable_delete": "BEFORE DELETE ON payroll_payout_allocations #b099b697c2cb068952951f16c148f3118e13e43a",
         "trg_payroll_payout_allocation_immutable_update": "BEFORE UPDATE ON payroll_payout_allocations #4f991eb4390c3668cf2bfbdcdddcddb5088a61aa",
         "trg_payroll_period_export_immutable_delete": "BEFORE DELETE ON payroll_period_exports #1e6b17b60a5786d5701ee58cf39da611f4217604",

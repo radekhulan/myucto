@@ -6,6 +6,8 @@ import type { PayrollJmhzBulkDeferral, PayrollJmhzDeferralContext, PayrollJmhzFr
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import JmhzBulkDefer from './JmhzBulkDefer.vue'
 import { pathWithReturn } from './jmhzFreezeBlockers'
+import { declarationSignatureDatesBulkPath, isDeclarationSignatureDateBlocker } from './jmhzBlockerRemediation'
+import { useAuthStore } from '@/stores/auth'
 
 /**
  * Seznam nálezů, kvůli kterým nejde hlášení zmrazit: seskupené podle důvodu,
@@ -21,8 +23,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{ deferred: [result: PayrollJmhzBulkDeferral] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
+const signatureDatesBulk = computed(() => {
+  if (!props.blockers.some(blocker => blocker.bulk_remediation_path) || !useAuthStore().canWrite('payroll.person.write')) return null
+  for (const blocker of props.blockers) {
+    const path = declarationSignatureDatesBulkPath(blocker, route.fullPath)
+    if (path !== null) return path
+  }
+  return null
+})
 
 interface Row { key: string, label: string | null, path: string | null, fixed: boolean }
 interface Group {
@@ -43,7 +53,9 @@ const annualYear = computed(() => {
 const groups = computed<Group[]>(() => {
   const byReason = new Map<string, Group>()
   props.blockers.forEach((blocker, index) => {
-    const reason = blocker.reason || t('payroll.jmhz_gate.unlabelled')
+    const reason = isDeclarationSignatureDateBlocker(blocker) && locale.value !== 'cs'
+      ? t('payroll.declaration_signature_dates.jmhz_required')
+      : blocker.reason || t('payroll.jmhz_gate.unlabelled')
     const group = byReason.get(reason)
       ?? { code: blocker.code, reason, rows: [], needsRevision: false, revisionPath: null }
     byReason.set(reason, group)
@@ -77,6 +89,13 @@ const groups = computed<Group[]>(() => {
     <p class="text-xs text-neutral-500">
       {{ t('payroll.jmhz_gate.freeze_blockers.hint') }}
     </p>
+    <RouterLink
+      v-if="signatureDatesBulk" :to="signatureDatesBulk" :class="btnOutlineSm('warning')"
+      data-test="jmhz-freeze-declaration-signature-dates"
+    >
+      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+      {{ t('payroll.declaration_signature_dates.title') }}
+    </RouterLink>
     <JmhzBulkDefer
       v-if="deferral"
       :context="deferral"

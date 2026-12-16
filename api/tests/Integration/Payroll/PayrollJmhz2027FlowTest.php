@@ -18,9 +18,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzExternalCorrectionRootService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1DocumentService;
-use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
-use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
 use MyInvoice\Service\Payroll\Submission\Jmhz\Xml2027\Jmhz2027DocumentContract;
 use MyInvoice\Service\Payroll\Submission\Jmhz\Xml2027\JmhzScenario1Xml2027Serializer;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
@@ -32,7 +30,7 @@ use Symfony\Component\Clock\MockClock;
 
 /**
  * Měsíční hlášení za leden 2027 celým tokem: mzdový běh, příprava, datová
- * věta 2027 (XSD 1.5.0.3) a kontroly katalogu 1.5.0.4.
+ * věta 2027 (XSD 1.5.0.4) a kontroly katalogu 1.5.0.5.
  */
 #[Group('integration')]
 #[Group('payroll-full-flow')]
@@ -65,7 +63,9 @@ final class PayrollJmhz2027FlowTest extends TestCase
         $this->tearDownPayrollFullFlow();
     }
 
-    public function testJanuary2027ReachesTheDataSentence2027(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testJanuary2027ReachesTheDataSentence2027(bool $external): void
     {
         $this->container->set(ClockInterface::class, new MockClock('2027-02-05 10:30:00 Europe/Prague'));
         $person = $this->createEmployment(
@@ -138,50 +138,29 @@ final class PayrollJmhz2027FlowTest extends TestCase
 
         $preparation = $this->prepareJmhz($revisionId, 'jmhz-2027');
         self::assertSame(201, $preparation['status'], 'Zaseknutí: příprava. ' . CanonicalJson::encode($preparation['body']));
-        /*
-         * Jediná zbývající mezera toku: číselníky obcí a států s účinností
-         * pro rok 2027 nejsou připnuté (overlay vyhlášky č. 145/2026 Sb. je
-         * ověřený do 31. 12. 2026), takže místo výkonu práce nejde za období
-         * 2027 ověřit a příprava stojí fail-closed. Den podpisu prohlášení,
-         * adresa pracoviště, typy kolektivních smluv, úhrn bonusů za 2026
-         * i lhůta 2027 už podklad mají a nálezy nedávají.
-         */
-        self::assertSame('blocked', $preparation['body']['readiness_status']);
-        self::assertSame(
-            ['jmhz_workplace_codebooks_not_published'],
-            array_values(array_unique(array_column($preparation['body']['issues'] ?? [], 'code'))),
-            CanonicalJson::encode($preparation['body']['issues'] ?? []),
-        );
+        self::assertSame('source_ready', $preparation['body']['readiness_status']);
+        self::assertSame([], $preparation['body']['issues']);
+        $dryRun = $this->dryRunJmhz((int) $preparation['body']['id'], $this->officeId);
+        self::assertSame(200, $dryRun['status'], CanonicalJson::encode($dryRun['body']));
 
-        // Dokument 2027 nad toutéž přípravou: kromě nálezu číselníků nic
-        // nechybí a zmrazit ho nejde ani bez něj (pojistka verze 2027).
+        self::assertSame('dry_run_valid', $dryRun['body']['status'], CanonicalJson::encode($dryRun['body']['blockers'] ?? []));
+        self::assertTrue($dryRun['body']['controls']['submittable']);
+        if (!$external) {
+            $frozen = $this->freezeJmhzSubmission((int) $preparation['body']['id'], $this->officeId);
+            self::assertSame(201, $frozen['status'], CanonicalJson::encode($frozen['body']));
+
+            return;
+        }
         $documents = $this->container->get(JmhzScenario1DocumentService::class);
         self::assertInstanceOf(JmhzScenario1DocumentService::class, $documents);
         $resolution = $documents->resolve($this->supplierId, 'test', (int) $preparation['body']['id'], $this->officeId);
-        self::assertSame(
-            ['jmhz_workplace_codebooks_not_published'],
-            array_values(array_unique(array_map(
-                static fn ($blocker): string => $blocker->code,
-                $resolution->blockers,
-            ))),
-            CanonicalJson::encode(array_map(
-                static fn ($blocker): array => [$blocker->code, $blocker->entityType, $blocker->attributeIds],
-                $resolution->blockers,
-            )),
-        );
+        self::assertSame([], $resolution->blockers);
         $document = $resolution->candidate?->payload ?? [];
         self::assertSame('2027', $document['spec_version'] ?? null);
         Jmhz2027DocumentContract::assertComplete($document);
         self::assertSame(['0'], $document['employer'][Jmhz2027DocumentContract::EMPLOYER_COLLECTIVE_AGREEMENTS]);
         self::assertSame('2026-01-02', $document['people'][0]['summary'][Jmhz2027DocumentContract::SUMMARY_DECLARATION_SIGNED_ON]);
         self::assertSame(0, $document['people'][0]['summary']['annual'][Jmhz2027DocumentContract::ANNUAL_MONTHLY_BONUS_TOTAL]);
-        try {
-            JmhzSpecPackageCatalog::requireBuildable(JmhzSpecVersion::V2027);
-            self::fail('Verze 2027 zůstává do připnutí číselníků 2027 nesestavitelná.');
-        } catch (JmhzXmlException $exception) {
-            self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
-        }
-
         $submissionGuid = '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E0F';
         $formGuid = '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E10';
         $envelope = JmhzSubmissionEnvelope::create($submissionGuid, [$person['employment_id'] => $formGuid],
@@ -437,17 +416,7 @@ final class PayrollJmhz2027FlowTest extends TestCase
         $documents = $this->container->get(JmhzScenario1DocumentService::class);
         self::assertInstanceOf(JmhzScenario1DocumentService::class, $documents);
         $resolution = $documents->resolve($this->supplierId, 'test', (int) $preparation['body']['id'], $this->officeId);
-        self::assertSame(
-            ['jmhz_workplace_codebooks_not_published'],
-            array_values(array_unique(array_map(
-                static fn ($blocker): string => $blocker->code,
-                $resolution->blockers,
-            ))),
-            CanonicalJson::encode(array_map(
-                static fn ($blocker): array => [$blocker->code, $blocker->entityType, $blocker->entityId, $blocker->attributeIds],
-                $resolution->blockers,
-            )),
-        );
+        self::assertSame([], $resolution->blockers);
         $document = $resolution->candidate?->payload ?? [];
         self::assertSame('2027', $document['spec_version'] ?? null);
         Jmhz2027DocumentContract::assertComplete($document);

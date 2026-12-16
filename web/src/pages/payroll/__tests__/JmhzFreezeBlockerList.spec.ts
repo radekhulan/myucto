@@ -16,6 +16,10 @@ vi.mock('vue-router', async () => {
   return { ...actual, useRoute: () => m.route, useRouter: () => ({ push: m.push }) }
 })
 
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({ canWrite: (permission: string) => permission === 'payroll.person.write' }),
+}))
+
 const RouterLinkStub = {
   props: ['to'],
   template: '<a :data-to="to"><slot /></a>',
@@ -80,6 +84,29 @@ describe('blokace zmrazení JMHZ s proklikem na opravu', () => {
     const average = new URL(links[2]!.attributes('data-to')!, 'http://x')
     expect(average.searchParams.get('tab')).toBe('averages')
     expect(average.searchParams.has('year')).toBe(false)
+  })
+
+  it('u více chybějících podpisů nabídne hromadné doplnění a ponechá osobní odkazy', () => {
+    const wrapper = mountWith(JmhzFreezeBlockerList, {
+      period: '2027-01',
+      blockers: [11, 12].map(id => blocker({
+        code: 'jmhz_2027_source_missing',
+        attribute_ids: ['10575'],
+        entity_id: id,
+        reason: 'Chybí datum podpisu prohlášení.',
+        remediation_path: `/payroll/people?person=${id}&panel=statutory_evidence&field=statutory.tax_declarations`,
+        bulk_remediation_path: '/payroll/people?bulk=tax_declaration_signed_on&period=2027-01',
+      })),
+    })
+    const bulk = new URL(wrapper.get('[data-test="jmhz-freeze-declaration-signature-dates"]').attributes('data-to')!, 'http://x')
+    expect(bulk.pathname).toBe('/payroll/people')
+    expect(bulk.searchParams.get('bulk')).toBe('tax_declaration_signed_on')
+    expect(bulk.searchParams.get('period')).toBe('2027-01')
+    expect(bulk.searchParams.get('back')).toBe(m.route.fullPath)
+    const paths = wrapper.findAll('[data-test="jmhz-freeze-blocker-fix"]')
+      .map(link => new URL(link.attributes('data-to')!, 'http://x').searchParams)
+    expect(paths.map(params => params.get('person'))).toEqual(['11', '12'])
+    expect(paths.every(params => params.get('field') === 'statutory.tax_declarations')).toBe(true)
   })
 
   it('na cílové stránce nabídne návrat jen pro bezpečný odkaz return', async () => {

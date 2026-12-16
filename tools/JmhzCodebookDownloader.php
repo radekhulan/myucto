@@ -60,6 +60,7 @@ final class JmhzCodebookDownloader
 
     /**
      * @var array<string,array{
+     *     source_directory:string,
      *     schema_version:string,
      *     identity_key:string,
      *     identity:string,
@@ -335,7 +336,7 @@ final class JmhzCodebookDownloader
 
     /**
      * @param array<mixed> $catalogs
-     * @return array<string,array{schema_version:string,identity_key:string,identity:string,manifest_sha256:string,counts:array<string,int>,external_reference_codebooks:list<string>,base_manifest_sha256:string|null}>
+     * @return array<string,array{source_directory:string,schema_version:string,identity_key:string,identity:string,manifest_sha256:string,counts:array<string,int>,external_reference_codebooks:list<string>,base_manifest_sha256:string|null}>
      */
     private function validateCatalogs(array $catalogs): array
     {
@@ -348,6 +349,7 @@ final class JmhzCodebookDownloader
             if (!is_string($relative) || !is_array($catalog)) {
                 throw new RuntimeException('Manifest číselníků JMHZ má neplatný katalog.');
             }
+            $sourceDirectory = $catalog['source_directory'] ?? dirname($relative);
             $schemaVersion = $catalog['schema_version'] ?? null;
             $identityKey = $catalog['identity_key'] ?? null;
             $identity = $catalog['identity'] ?? null;
@@ -357,6 +359,8 @@ final class JmhzCodebookDownloader
             $baseManifestSha256 = $catalog['base_manifest_sha256'] ?? null;
             if (
                 preg_match('#\A[a-z0-9][a-z0-9.-]*/[a-z0-9-]+\.json\z#D', $relative) !== 1
+                || !is_string($sourceDirectory)
+                || preg_match('/\A[a-z0-9][a-z0-9.-]*\z/D', $sourceDirectory) !== 1
                 || !is_string($schemaVersion)
                 || !is_string($identityKey)
                 || !is_string($identity)
@@ -388,6 +392,7 @@ final class JmhzCodebookDownloader
             }
 
             $validated[$relative] = [
+                'source_directory' => $sourceDirectory,
                 'schema_version' => $schemaVersion,
                 'identity_key' => $identityKey,
                 'identity' => $identity,
@@ -808,7 +813,7 @@ final class JmhzCodebookDownloader
                     throw new RuntimeException("Katalog {$relative} neodkazuje na připnutý základní balík.");
                 }
             }
-            $this->assertCatalogSources($relative, $payload, dirname($path));
+            $this->assertCatalogSources($relative, $payload, $root . DIRECTORY_SEPARATOR . $catalog['source_directory']);
         }
     }
 

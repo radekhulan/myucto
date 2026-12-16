@@ -6,8 +6,10 @@ namespace MyInvoice\Service\Payroll\Import\Jmhz;
 
 use DOMDocument;
 use DOMElement;
+use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportFileException;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSchemaCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 
 /**
  * Měsíční hlášení JMHZ, které jiný mzdový program uložil po atributech datového
@@ -43,23 +45,22 @@ final class JmhzAttributeDocument
     /** Opakovatelné elementy hlášení (XSD `maxOccurs` > 1). */
     private const REPEATED = ['vyzivovaneDite', 'jinaOsoba', 'partner', 'dite', 'eldp', 'obdobi', 'uzivatel', 'riziko', 'kolektivniSmlouva'];
 
-    /** @var array<int,array{path:?string,regzec:?string,type:string}>|null */
-    private static ?array $dictionary = null;
+    /** @var array<string,array<int,array{path:?string,regzec:?string,type:string}>> */
+    private static array $dictionaries = [];
 
     /**
      * Atributy slovníku: ID => cesta v měsíčním hlášení, cesta v registraci a datový typ.
      *
      * @return array<int,array{path:?string,regzec:?string,type:string}>
      */
-    public static function dictionary(?string $resourceRoot = null): array
+    public static function dictionary(?string $resourceRoot = null, JmhzSpecVersion $version = JmhzSpecVersion::V2026): array
     {
-        if (self::$dictionary !== null && $resourceRoot === null) {
-            return self::$dictionary;
+        if ($resourceRoot === null && isset(self::$dictionaries[$version->value])) {
+            return self::$dictionaries[$version->value];
         }
-        $manifest = (new JmhzSpecPackageCatalog($resourceRoot))->load(
-            JmhzSpecPackageCatalog::DEFAULT_PACKAGE_KEY,
-            JmhzSpecPackageCatalog::DEFAULT_MANIFEST_SHA256,
-        );
+        $catalog = new JmhzSpecPackageCatalog($resourceRoot);
+        $pin = $catalog->requirePin($version);
+        $manifest = $catalog->load($pin['package_key'], $pin['manifest_sha256']);
         $out = [];
         foreach ($manifest['payload']['dictionary_attributes'] ?? [] as $attribute) {
             if (!is_array($attribute) || !is_string($attribute['attribute_id'] ?? null)) {
@@ -72,7 +73,7 @@ final class JmhzAttributeDocument
             ];
         }
         if ($resourceRoot === null) {
-            self::$dictionary = $out;
+            self::$dictionaries[$version->value] = $out;
         }
 
         return $out;
@@ -86,9 +87,9 @@ final class JmhzAttributeDocument
      * @param list<array{id:int}> $attributes
      * @return list<int>
      */
-    public static function unknownAttributeIds(array $attributes): array
+    public static function unknownAttributeIds(array $attributes, JmhzSpecVersion $version = JmhzSpecVersion::V2026): array
     {
-        $dictionary = self::dictionary();
+        $dictionary = self::dictionary(version: $version);
         $out = [];
         foreach ($attributes as $attribute) {
             $id = (int) $attribute['id'];
@@ -110,11 +111,16 @@ final class JmhzAttributeDocument
      */
     public static function form(array $header, array $attributes): DOMDocument
     {
-        $dictionary = self::dictionary();
+        $version = JmhzSpecVersion::forPeriod($header['year'], $header['month']);
+        $dictionary = self::dictionary(version: $version);
+        $modern = $version === JmhzSpecVersion::V2027;
+        $submissionNs = JmhzSchemaCatalog::podaniNamespaceFor($version);
+        $formNs = $modern ? JmhzSchemaCatalog::NS_FORM_2027 : JmhzSchemaCatalog::NS_FORM;
+        $headerNs = $modern ? $formNs : $submissionNs;
         $document = new DOMDocument('1.0', 'UTF-8');
-        $root = $document->createElementNS(JmhzSchemaCatalog::NS_PODANI, 'jmhz');
+        $root = $document->createElementNS($submissionNs, 'jmhz');
         $document->appendChild($root);
-        $head = self::child($document, $root, JmhzSchemaCatalog::NS_PODANI, 'hlavicka');
+        $head = self::child($document, $root, $submissionNs, 'hlavicka');
         foreach ([
             'idPodani' => $header['guid'],
             'typPodani' => $header['type'],
@@ -122,20 +128,26 @@ final class JmhzAttributeDocument
             'rok' => (string) $header['year'],
             'datumVyplneni' => $header['filled_at'],
         ] as $name => $value) {
-            self::child($document, $head, JmhzSchemaCatalog::NS_PODANI, $name)->textContent = $value;
+            self::child($document, $head, $submissionNs, $name)->textContent = $value;
         }
-        $forms = self::child($document, $root, JmhzSchemaCatalog::NS_PODANI, 'formulareOsob');
-        $form = self::child($document, $forms, JmhzSchemaCatalog::NS_PODANI, 'formularOsoby');
-        $formHead = self::child($document, $form, JmhzSchemaCatalog::NS_PODANI, 'hlavicka');
+        $forms = self::child($document, $root, $submissionNs, $modern ? 'formulareZamestnani' : 'formulareOsob');
+        $form = self::child($document, $forms, $headerNs, $modern ? 'formularZamestnani' : 'formularOsoby');
+        $formHead = self::child($document, $form, $headerNs, 'hlavicka');
 
-        $variant = 'bezPriznaku';
+        $variant = null;
         foreach ($attributes as $attribute) {
-            if ($attribute['id'] === self::VARIANT_ATTRIBUTE && in_array($attribute['value'], JmhzReportForm::VARIANTS, true)) {
-                $variant = $attribute['value'];
+            if ($attribute['id'] !== self::VARIANT_ATTRIBUTE || trim($attribute['value']) === '') {
+                continue;
             }
+            $name = trim($attribute['value']);
+            if (!in_array($name, JmhzReportForm::VARIANTS, true) || ($variant !== null && $variant !== $name)) {
+                throw new RegistrationImportFileException('PAMICA uvádí neznámý nebo rozporný druh formuláře JMHZ.');
+            }
+            $variant = $name;
         }
-        $body = self::child($document, $form, JmhzSchemaCatalog::NS_FORM, $variant);
+        $body = self::child($document, $form, $formNs, $variant ?? 'bezPriznaku');
 
+        $values = [];
         /** @var array<string,DOMElement> $nodes */
         $nodes = [];
         foreach ($attributes as $attribute) {
@@ -145,10 +157,19 @@ final class JmhzAttributeDocument
                 continue;
             }
             $value = self::value($attribute['value'], $entry['type']);
+            if (in_array($attribute['id'], [10012, 10016, 10051, 10228, 10307, 10309, 10417, 10419, 10495, 10535, 10555, 10575], true)) {
+                if (isset($values[$path])) {
+                    if ($values[$path] !== $value) {
+                        throw new RegistrationImportFileException("PAMICA uvádí různé hodnoty atributu {$attribute['id']} v jednom formuláři.");
+                    }
+                    continue;
+                }
+                $values[$path] = $value;
+            }
             $segments = explode('.', $path);
             if ($segments[0] === 'hlavicka') {
                 if (count($segments) === 2) {
-                    self::child($document, $formHead, JmhzSchemaCatalog::NS_PODANI, $segments[1])->textContent = $value;
+                    self::child($document, $formHead, $headerNs, $segments[1])->textContent = $value;
                 }
                 continue;
             }
@@ -166,13 +187,13 @@ final class JmhzAttributeDocument
                 if ($depth === $last) {
                     $leaf = $nodes[$key] ?? null;
                     if ($leaf === null) {
-                        $leaf = self::child($document, $parent, JmhzSchemaCatalog::NS_FORM, $segment);
+                        $leaf = self::child($document, $parent, $formNs, $segment);
                         $nodes[$key] = $leaf;
                     }
                     $leaf->textContent = $value;
                     break;
                 }
-                $nodes[$key] ??= self::child($document, $parent, JmhzSchemaCatalog::NS_FORM, $segment);
+                $nodes[$key] ??= self::child($document, $parent, $formNs, $segment);
                 $parent = $nodes[$key];
             }
         }

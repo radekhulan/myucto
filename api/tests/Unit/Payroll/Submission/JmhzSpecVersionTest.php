@@ -161,11 +161,7 @@ final class JmhzSpecVersionTest extends TestCase
         }
     }
 
-    /**
-     * Specifikace a XSD 1.5.0.4 jsou připnuté a načtou se, ale hlášení za
-     * 01/2027 se nesestaví, dokud nebude hotový serializér 2027.
-     */
-    public function testVersion2027IsPinnedButNotBuildableWithoutItsSerializer(): void
+    public function testVersion2027RequiresCoverageForTheReportedMonth(): void
     {
         $catalog = new JmhzSpecPackageCatalog();
         $pin = $catalog->requirePin(JmhzSpecVersion::V2027);
@@ -179,9 +175,10 @@ final class JmhzSpecVersionTest extends TestCase
         self::assertSame('1.5.0', $entry['data_version']);
         self::assertFileExists($entry['path']);
 
+        JmhzSpecPackageCatalog::requireBuildableForPeriod('2027-01-01');
         try {
-            JmhzSpecPackageCatalog::requireBuildable(JmhzSpecVersion::forPeriod(2027, 1));
-            self::fail('Hlášení za 01/2027 se sestavilo bez serializéru 2027.');
+            JmhzSpecPackageCatalog::requireBuildableForPeriod('2027-02-01');
+            self::fail('Hlášení za 02/2027 se sestavilo bez číselníků.');
         } catch (JmhzXmlException $exception) {
             self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
         }

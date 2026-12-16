@@ -69,6 +69,7 @@ final class PayrollRunStatutoryCalculationService
         array $baseResult,
         ?callable $voluntaryDeductionCapacities = null,
         bool $persist = true,
+        bool $includePostingSets = false,
     ): array {
         $period = self::object($snapshot['statutory_period'] ?? null, 'statutory_period');
         $inactive = [];
@@ -384,6 +385,12 @@ final class PayrollRunStatutoryCalculationService
             ];
         }
 
+        $preview = !$persist && $includePostingSets && $status === 'calculated'
+            ? ['posting_sets' => $this->persister->prepareSets(
+                $supplierId, $snapshot, $social, $health, $taxByEmployee, $netByEmployee,
+            )]
+            : [];
+
         return [
             'schema_version' => 'payroll-run-statutory-result.v1',
             'status' => $status,
@@ -424,7 +431,7 @@ final class PayrollRunStatutoryCalculationService
             'risky_savings_period_start' => $periodStart,
             'risky_savings' => $riskySavings,
             'people' => $people,
-        ];
+        ] + $preview;
     }
 
     /**

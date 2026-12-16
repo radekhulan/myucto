@@ -35,8 +35,8 @@ use MyInvoice\Service\Payroll\Posting\PayrollPostingProportion;
  * Mzdy proto NEJSOU druhým účtovacím kanálem. Doplňují jedinou skutečnou díru:
  * nespárovaný bankovní pohyb, na který nesedlo žádné pravidlo ani detektor —
  * ten dnes v deníku nekončí vůbec a zůstatek 331/336/342/379 kvůli němu tiše
- * zůstává otevřený, přestože se závazek reálně zaplatil. Kde už zápis je, mzdy
- * si ho jen POZNAMENAJÍ (`posting_status='posted_elsewhere'`) a nesahají na něj.
+ * zůstává otevřený, přestože se závazek reálně zaplatil. Existující zápis mzdy převezmou jako `posted_elsewhere`, pokud na něm
+ * odpovídají účty, směr i částka úhrady.
  *
  * ── Idempotence ─────────────────────────────────────────────────────────────
  * Nevymýšlí se znovu. Protizápis jde do deníku pod
@@ -138,6 +138,7 @@ final class PayrollPaymentPostingService
      *   event_kind:string,
      *   source_match_id:?int,
      *   amount_minor:int,
+     *   evidence_amount_minor:int,
      *   bank_statement_id:?int,
      *   bank_transaction_id:?int,
      *   cash_document_id:?int,
@@ -181,41 +182,28 @@ final class PayrollPaymentPostingService
             return self::outcome('not_applicable');
         }
 
-        // Pokladna účtuje pohyb vždycky sama — viz třídní docblock.
         $cashDocumentId = $match['cash_document_id'];
+        $evidence = null;
         if ($cashDocumentId !== null) {
-            $entryId = $this->repository->cashEntryId($supplierId, $cashDocumentId);
-
-            return $entryId === null
-                ? self::outcome('skipped', null, 'cash_document_not_posted')
-                : self::outcome('posted_elsewhere', $entryId);
-        }
-
-        $statementId = $match['bank_statement_id'];
-        $transactionId = $match['bank_transaction_id'];
-        if ($statementId === null || $transactionId === null) {
-            return self::outcome('skipped', null, 'evidence_incomplete');
-        }
-        $evidence = $this->repository->bankEvidence(
-            $supplierId,
-            $statementId,
-            $transactionId,
-        );
-        if ($evidence === null) {
-            return self::outcome('skipped', null, 'evidence_incomplete');
-        }
-        if ($evidence['bank_entry_id'] !== null) {
-            return self::outcome('posted_elsewhere', $evidence['bank_entry_id']);
-        }
-        // Avízo je provizorní duplikát: týž pohyb dorazí ještě jednou oficiálním
-        // výpisem a teprve ten se účtuje (shodně
-        // {@see \MyInvoice\Service\Accounting\Bank\BankPostingService} „Avízo se
-        // neúčtuje"). Platba se přesto spáruje — závazek JE zaplacený a přehled
-        // termínů to má vědět hned. Zápis dožene
-        // {@see \MyInvoice\Service\Bank\EmailNoticeReconciler}, až párování
-        // převezme GPC transakce.
-        if ($evidence['evidence_source'] !== 'statement') {
-            return self::outcome('skipped', null, 'email_notice_provisional');
+            $externalEntryId = $this->repository->cashEntryId($supplierId, $cashDocumentId);
+            if ($externalEntryId === null) {
+                return self::outcome('skipped', null, 'cash_document_not_posted');
+            }
+        } else {
+            $statementId = $match['bank_statement_id'];
+            $transactionId = $match['bank_transaction_id'];
+            if ($statementId === null || $transactionId === null) {
+                return self::outcome('skipped', null, 'evidence_incomplete');
+            }
+            $evidence = $this->repository->bankEvidence($supplierId, $statementId, $transactionId);
+            if ($evidence === null) {
+                return self::outcome('skipped', null, 'evidence_incomplete');
+            }
+            $externalEntryId = $evidence['bank_entry_id'];
+            // Avízo převezme a zaúčtuje až odpovídající položka oficiálního výpisu.
+            if ($externalEntryId === null && $evidence['evidence_source'] !== 'statement') {
+                return self::outcome('skipped', null, 'email_notice_provisional');
+            }
         }
 
         $liability = $this->repository->liability(
@@ -230,7 +218,9 @@ final class PayrollPaymentPostingService
             self::UNPOSTED_LIABILITY_KINDS,
             true,
         )) {
-            return self::outcome('skipped', null, 'liability_posted_elsewhere');
+            return $externalEntryId === null
+                ? self::outcome('skipped', null, 'liability_posted_elsewhere')
+                : self::outcome('posted_elsewhere', $externalEntryId);
         }
 
         $wageAmounts = null;
@@ -241,13 +231,18 @@ final class PayrollPaymentPostingService
         if ($liability['liability_kind'] === 'net_wage') {
             $wageAmounts = $this->netWageAmounts($supplierId, $liability, $match, $amountMinor);
             if ($wageAmounts === null) {
+                if ($externalEntryId !== null) {
+                    throw new \InvalidArgumentException('Nelze ověřit účet čisté mzdy. Nejdříve zaúčtujte mzdový předpis a zkontrolujte účty pohybu v deníku.');
+                }
                 return self::outcome('skipped', null, 'ambiguous_net_wage_account');
             }
             $liabilityAccount = null;
         } elseif ($liability['liability_kind'] === 'statutory_insurance') {
             $liabilityAccount = $this->accidentInsuranceAccount($supplierId, $liability);
             if ($liabilityAccount === null) {
-                return self::outcome('skipped', null, 'liability_posted_elsewhere');
+                return $externalEntryId === null
+                ? self::outcome('skipped', null, 'liability_posted_elsewhere')
+                : self::outcome('posted_elsewhere', $externalEntryId);
             }
         } else {
             $snapshot = $this->repository->revisionSnapshot(
@@ -276,8 +271,16 @@ final class PayrollPaymentPostingService
         $moneySide = $moneySigned > 0 ? 'debit' : 'credit';
         $liabilitySide = $moneySigned > 0 ? 'credit' : 'debit';
 
+        $expected = array_filter($wageAmounts ?? [$liabilityAccount => $amountMinor]);
+        if ($externalEntryId !== null) {
+            $this->assertExternalPosting(
+                $supplierId, $externalEntryId, $expected, $match['evidence_amount_minor'], $moneySigned > 0, $cashDocumentId !== null,
+            );
+            return self::outcome('posted_elsewhere', $externalEntryId);
+        }
+
         $lines = [];
-        foreach ($wageAmounts ?? [$liabilityAccount => $amountMinor] as $account => $minor) {
+        foreach ($expected as $account => $minor) {
             if ($minor > 0) {
                 $lines[] = [
                     'account_code' => (string) $account,
@@ -333,6 +336,44 @@ final class PayrollPaymentPostingService
         }
 
         return self::outcome('posted', $entryId);
+    }
+
+    /** @param array<string,int> $expected */
+    private function assertExternalPosting(
+        int $supplierId,
+        int $entryId,
+        array $expected,
+        int $evidenceAmount,
+        bool $incoming,
+        bool $cash,
+    ): void {
+        $counterpart = [];
+        $money = 0;
+        $moneyAccount = $cash ? '211' : BankAnalyticAssigner::BANK_SYNTHETIC;
+        foreach ($this->repository->postedEntryBalances($supplierId, $entryId) as $account => $minor) {
+            $signed = $incoming ? $minor : -$minor;
+            if (substr((string) $account, 0, 3) === $moneyAccount) {
+                $money += $signed;
+            } else {
+                $counterpart[$account] = -$signed;
+            }
+        }
+        ksort($expected);
+        ksort($counterpart);
+        if ($money === array_sum($expected) && $counterpart === $expected) {
+            return;
+        }
+        if (count($expected) === 1 && count($counterpart) === 1
+            && array_key_first($expected) === array_key_first($counterpart)
+            && $money === $evidenceAmount && $money > array_sum($expected) && $money === array_sum($counterpart)
+        ) {
+            return;
+        }
+
+        throw new \InvalidArgumentException(sprintf(
+            'Účetní zápis pohybu č. %d nevyrovnává mzdový závazek na účtu %s v požadované částce a směru. Opravte účtování pohybu v bance nebo pokladně a spárování zopakujte.',
+            $entryId, implode(', ', array_keys($expected)),
+        ));
     }
 
     /**

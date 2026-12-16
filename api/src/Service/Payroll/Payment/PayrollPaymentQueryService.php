@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Payment;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollLiabilityBalance;
 use MyInvoice\Service\Payment\CzechBankAccountValidator;
 use MyInvoice\Service\Payment\IbanValidator;
 use MyInvoice\Service\Payroll\Deadline\PayrollLevyDeadlinePolicy;
@@ -116,10 +117,19 @@ final class PayrollPaymentQueryService
         $limit = max(1, min(self::LIST_MAX_LIMIT, $limit));
         $offset = max(0, $offset);
 
+        $balances = PayrollLiabilityBalance::withBalances(
+            PayrollLiabilityBalance::scope('run.period_start = CONCAT(?, "-01")'),
+        );
+        $allocated = '(SELECT COALESCE(SUM(allocation.amount_minor), 0)
+                         FROM payroll_payment_allocations allocation
+                        WHERE allocation.supplier_id = liability.supplier_id
+                          AND allocation.liability_id = liability.id
+                          AND ' . PayrollPaymentBatchDiscardScope::activeAllocation('allocation') . ')';
+        $effectiveAmount = '(balance.settled_minor + balance.uncovered_minor)';
         $statement = $this->db->pdo()->prepare(
-            'SELECT liability.id, revision.run_id, liability.revision_id,
+            $balances . ' SELECT liability.id, revision.run_id, liability.revision_id,
                     revision.revision_no, revision.revision_kind,
-                    run.period_start,
+                    balance.period_start,
                     liability.employee_id,
                     employee.full_name AS employee_name,
                     COALESCE(
@@ -138,25 +148,10 @@ final class PayrollPaymentQueryService
                       institution_account.bank_account_masked,
                       employee_account.bank_account_masked
                     ) AS payment_target_masked,
-                    liability.due_on, liability.currency_code,
-                    liability.amount_minor, liability.created_at,
-                    (
-                      SELECT COALESCE(SUM(allocation.amount_minor), 0)
-                        FROM payroll_payment_allocations allocation
-                       WHERE allocation.supplier_id = liability.supplier_id
-                         AND allocation.liability_id = liability.id
-                         AND ' . PayrollPaymentBatchDiscardScope::activeAllocation('allocation') . '
-                    ) AS allocated_minor,
-                    (
-                      SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                        FROM payroll_payment_allocations allocation
-                        JOIN payroll_payment_matches payment_match
-                          ON payment_match.supplier_id =
-                             allocation.supplier_id
-                         AND payment_match.allocation_id = allocation.id
-                       WHERE allocation.supplier_id = liability.supplier_id
-                         AND allocation.liability_id = liability.id
-                    ) AS settled_minor,
+                    liability.due_on, liability.currency_code, liability.created_at,
+                    ' . $effectiveAmount . ' AS amount_minor,
+                    LEAST(' . $allocated . ', ' . $effectiveAmount . ') AS allocated_minor,
+                    balance.settled_minor,
                     (
                       SELECT settlement_signal.origin
                         FROM payroll_payment_settlement_signals settlement_signal
@@ -177,13 +172,11 @@ final class PayrollPaymentQueryService
                                 settlement_signal.id ASC
                        LIMIT 1
                     ) AS settlement_signal_paid_on
-               FROM payroll_payment_liabilities liability
+               FROM balances balance
+               JOIN payroll_payment_liabilities liability
+                 ON liability.supplier_id = balance.supplier_id AND liability.id = balance.id
                JOIN payroll_run_revisions revision
-                 ON revision.supplier_id = liability.supplier_id
-                AND revision.id = liability.revision_id
-               JOIN payroll_runs run
-                 ON run.supplier_id = revision.supplier_id
-                AND run.id = revision.run_id
+                 ON revision.supplier_id = liability.supplier_id AND revision.id = liability.revision_id
                LEFT JOIN payroll_employees employee
                  ON employee.supplier_id = liability.supplier_id
                 AND employee.id = liability.employee_id
@@ -211,8 +204,7 @@ final class PayrollPaymentQueryService
                  ON institution.supplier_id =
                     institution_account.supplier_id
                 AND institution.id = institution_account.institution_id
-              WHERE liability.supplier_id = ?
-                AND run.period_start = CONCAT(?, "-01")
+              WHERE ' . $effectiveAmount . ' > 0
               ORDER BY liability.due_on, employee.full_name, liability.id
               LIMIT ? OFFSET ?'
         );
@@ -231,33 +223,15 @@ final class PayrollPaymentQueryService
             'COALESCE(SUM(CASE WHEN liability.direction = "incoming"
                                THEN -(' . $expression . ')
                                ELSE (' . $expression . ') END), 0)';
-        $allocated = '(SELECT COALESCE(SUM(allocation.amount_minor), 0)
-                         FROM payroll_payment_allocations allocation
-                        WHERE allocation.supplier_id = liability.supplier_id
-                          AND allocation.liability_id = liability.id
-                          AND ' . PayrollPaymentBatchDiscardScope::activeAllocation('allocation') . ')';
-        $settled = '(SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                       FROM payroll_payment_allocations allocation
-                       JOIN payroll_payment_matches payment_match
-                         ON payment_match.supplier_id = allocation.supplier_id
-                        AND payment_match.allocation_id = allocation.id
-                      WHERE allocation.supplier_id = liability.supplier_id
-                        AND allocation.liability_id = liability.id)';
-
         $countStatement = $this->db->pdo()->prepare(
-            'SELECT COUNT(*) AS row_count,
-                    ' . $signed('liability.amount_minor') . ' AS amount_minor,
-                    ' . $signed($allocated) . ' AS allocated_minor,
-                    ' . $signed($settled) . ' AS settled_minor
-               FROM payroll_payment_liabilities liability
-               JOIN payroll_run_revisions revision
-                 ON revision.supplier_id = liability.supplier_id
-                AND revision.id = liability.revision_id
-               JOIN payroll_runs run
-                 ON run.supplier_id = revision.supplier_id
-                AND run.id = revision.run_id
-              WHERE liability.supplier_id = ?
-                AND run.period_start = CONCAT(?, "-01")'
+            $balances . ' SELECT COUNT(*) AS row_count,
+                    ' . $signed($effectiveAmount) . ' AS amount_minor,
+                    ' . $signed('LEAST(' . $allocated . ', ' . $effectiveAmount . ')') . ' AS allocated_minor,
+                    ' . $signed('balance.settled_minor') . ' AS settled_minor
+               FROM balances balance
+               JOIN payroll_payment_liabilities liability
+                 ON liability.supplier_id = balance.supplier_id AND liability.id = balance.id
+              WHERE ' . $effectiveAmount . ' > 0',
         );
         $countStatement->execute([$supplierId, $period]);
         $aggregate = self::row($countStatement->fetch(PDO::FETCH_ASSOC));
@@ -275,7 +249,7 @@ final class PayrollPaymentQueryService
             $allocated = self::integer($row, 'allocated_minor');
             $settled = self::integer($row, 'settled_minor');
             if ($amount <= 0 || $allocated < 0 || $allocated > $amount
-                || $settled < 0 || $settled > $allocated
+                || $settled < 0 || $settled > $amount || ($row['direction'] === 'outgoing' && $settled > $allocated)
             ) {
                 throw new \UnexpectedValueException(
                     'Součty platebního závazku jsou mimo povolené meze.',

@@ -234,7 +234,7 @@ final class TaxEvidenceBankRules
                 }
                 if ($rule['tax_bucket'] !== null) {
                     $this->classifications->upsert($supplierId, 'bank', $txId, (string) $rule['tax_bucket'],
-                        mb_substr('Pravidlo: ' . $rule['name'], 0, 255), $userId);
+                        mb_substr('Pravidlo: ' . $rule['name'], 0, 255), $userId, fromBankRule: true);
                     $result['classified']++;
                 }
                 $result['applied']++;

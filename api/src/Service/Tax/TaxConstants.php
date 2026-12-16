@@ -59,6 +59,11 @@ final class TaxConstants
      */
     private const RULESET_YEARS = [2025, 2026, 2027];
 
+    public static function hasPayrollRuleset(int $year): bool
+    {
+        return in_array($year, self::RULESET_YEARS, true);
+    }
+
     /**
      * Zástupná hodnota v {@see self::TABLE} pro klíč, jehož číslo drží mzdový
      * ruleset ({@see self::withPayrollRulesetConstants()}).
@@ -249,7 +254,7 @@ final class TaxConstants
         }
 
         $cache[$year] = null;
-        if (!in_array($year, self::RULESET_YEARS, true)) {
+        if (!self::hasPayrollRuleset($year)) {
             return null;
         }
 
@@ -372,7 +377,7 @@ final class TaxConstants
         }
 
         $cache[$year] = null;
-        if (in_array($year, self::RULESET_YEARS, true)) {
+        if (self::hasPayrollRuleset($year)) {
             $ruleset = CzechPayrollRulesets::provider()->forDate(
                 PayrollRulesetDomain::IncomeTax,
                 sprintf('%04d-01-01', $year),

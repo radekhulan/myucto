@@ -153,7 +153,7 @@ final class PayrollEmploymentWorkplaceBulkFillTest extends TestCase
         // Kód bez shodného názvu obce — číselník ho neověří.
         $this->db->pdo()->prepare(
             "UPDATE payroll_employment_terms
-                SET jmhz_workplace_municipality_code = ?, jmhz_workplace_country_code = 'CZ'
+                SET work_place = 'Praha 1', jmhz_workplace_municipality_code = ?, jmhz_workplace_country_code = 'CZ'
               WHERE supplier_id = ? AND employment_id = ?",
         )->execute([self::PRAGUE, $this->supplierId, $employmentId]);
 
@@ -166,7 +166,7 @@ final class PayrollEmploymentWorkplaceBulkFillTest extends TestCase
             'employee_id' => $this->employeeId,
             'full_name' => 'Syntetický Pracovník',
             'employment_code' => 'BULK-2',
-            'work_place' => 'Praha',
+            'work_place' => 'Praha 1',
             'municipality_code' => self::PRAGUE,
         ]], $preview['unverified']);
 
@@ -174,7 +174,7 @@ final class PayrollEmploymentWorkplaceBulkFillTest extends TestCase
         self::assertSame(0, $result['counts']['applied']);
         self::assertSame('workplace_not_verified', $result['skipped'][0]['reason']);
         self::assertSame([$employmentId], array_column($result['unverified'], 'employment_id'));
-        self::assertSame('Praha', $this->term($employmentId)['work_place']);
+        self::assertSame('Praha 1', $this->term($employmentId)['work_place']);
     }
 
     /**

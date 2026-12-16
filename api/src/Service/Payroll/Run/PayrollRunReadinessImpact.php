@@ -166,6 +166,7 @@ final class PayrollRunReadinessImpact
         // Vazba mzdové dimenze na firemní dimenzi (zakázku) se zmrazí do
         // snímku vstupů. Doplněná po schválení se do zápisu dostane jen
         // opravnou revizí. Mzdu nezastaví, zápis jde i bez ní.
+        'payroll_activity_missing' => [self::IMPACT_REVISION, self::SCOPE_SETUP],
         'payroll_dimension_company_link_missing' => [self::IMPACT_REVISION, self::SCOPE_SETUP],
         'payroll_dimension_company_link_mismatch' => [self::IMPACT_REVISION, self::SCOPE_SETUP],
         // Podmínky vztahu (pracoviště 10229 až 10231, tristavy, APZ, dočasné

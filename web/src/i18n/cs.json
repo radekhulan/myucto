@@ -3895,6 +3895,7 @@
         "premium_attention": "Před schválením zkontrolujte podklady příplatků níže.",
         "quick_failed": "Měsíc se nepodařilo schválit. Uložené podklady zůstaly zachované.",
         "quick_needs_detail": "Tento měsíc vyžaduje kontrolu podkladů příplatků nebo souhrnu docházky. Uložené hodiny zůstaly zachované.",
+        "confirm_corrected_hours": "{name}, {period}\nPo opravě hodin znovu ověřte práci v noci, o víkendu a ve svátek. Potvrzujete, že za opravené hodiny nevznikl nárok na žádné příplatky ani náhrady?",
         "quick_resave_reason": "Nulové příplatky a náhrady potvrzené k opraveným hodinám",
         "open_details": "Otevřít celé schválení v docházce",
         "changed": "Docházka se mezitím změnila. Obnovte seznam a znovu zkontrolujte podklady."
@@ -5001,7 +5002,14 @@
         "reversing": "Zapisuji…",
         "reverse_success": "Reverze úhrady byla zapsána.",
         "reverse_failed": "Reverzi úhrady se nepodařilo zapsat.",
-        "cash_reversal_hint": "Hotovostní reverze vyžaduje tentýž pokladní doklad ve stavu Stornováno.",
+        "cash_reversal_hint": "Vystavte samostatný pokladní doklad opačného směru s datem a částkou skutečné vratky.",
+        "open_other_item": "Otevřít ostatní položku",
+        "open_bank_movement": "Otevřít pohyb v Bance",
+        "unmatch": "Zrušit spárování",
+        "unmatch_hint": "Použijte při omylu ve spárování. Závazek se znovu otevře a pohyb můžete přiřadit správně. Účetní zápis vytvořený mzdami se stornuje.",
+        "unmatch_reason": "Důvod zrušení spárování",
+        "unmatch_success": "Spárování bylo zrušeno.",
+        "unmatch_failed": "Spárování se nepodařilo zrušit.",
         "history": "Historie úhrad a reverzí",
         "empty_history": "V období zatím není žádná skutečně spárovaná úhrada.",
         "event": {
@@ -5198,6 +5206,32 @@
       "load_failed": "Seznam osob bez pojišťovny se nepodařilo načíst.",
       "apply_failed": "Pojišťovny se nepodařilo uložit.",
       "retry": "Zkusit znovu"
+    },
+    "declaration_signature_dates": {
+      "title": "Doplnit data podpisu prohlášení",
+      "intro": "Uveďte skutečné datum podpisu z prohlášení. Datum začátku účinnosti je pouze návrh k ověření. Uloží se jen označené záznamy.",
+      "person": "Zaměstnanec",
+      "number": "Osobní číslo",
+      "effective": "Účinnost od–do",
+      "signed_on": "Datum podpisu",
+      "select_all": "Vybrat všechny zobrazené záznamy",
+      "select_person": "Vybrat prohlášení osoby {name} platné od {date}",
+      "date_for": "Datum podpisu osoby {name} u prohlášení od {date}",
+      "open_ended": "dosud",
+      "previous": "Předchozí",
+      "next": "Další",
+      "reload": "Načíst znovu",
+      "late_confirmation": "Potvrzuji pozdější podpis. JMHZ prohlášení za měsíce před podpisem nezahrne.",
+      "confirmation": "Potvrzuji, že data u vybraných záznamů odpovídají skutečnému podpisu.",
+      "empty": "Žádné podepsané prohlášení s chybějícím datem.",
+      "load_failed": "Prohlášení se nepodařilo načíst.",
+      "save_failed": "Data podpisu se nepodařilo uložit.",
+      "stale": "Některé prohlášení se mezitím změnilo. Načtěte seznam znovu a změny zkontrolujte.",
+      "save": "Uložit data podpisu ({count})",
+      "saved": "Data podpisu uložena. Počet záznamů: {count}.",
+      "jmhz_required": "U podepsaného prohlášení poplatníka JMHZ od ledna 2027 vyžaduje datum podpisu.",
+      "advisory": "Od ledna 2027 je potřeba datum podpisu prohlášení u {count} zaměstnanců. | Od ledna 2027 je potřeba datum podpisu prohlášení u jednoho zaměstnance. | Od ledna 2027 je potřeba datum podpisu prohlášení u {count} zaměstnanců.",
+      "blocking": "Datum podpisu prohlášení chybí u {count} zaměstnanců. | Datum podpisu prohlášení chybí u jednoho zaměstnance. | Datum podpisu prohlášení chybí u {count} zaměstnanců."
     },
     "declaration_sign_bulk": {
       "title": "Podepsaná prohlášení poplatníka hromadně",
@@ -6330,6 +6364,7 @@
         "title": "Roční strop sociálního pojištění – {employee}",
         "remainder": "Za {period} zbývá do ročního stropu {amount}. Podle mzdového podkladu zvolte pořadí, v jakém se zbývající základ přiřadí ke vztahům.",
         "relationship": "Vztah {code} · základ {base}",
+        "suggest": "Předvyplnit podle pořadí v seznamu",
         "choose_order": "Zvolte pořadí",
         "evidence": "Odkaz na mzdový doklad",
         "save": "Uložit pořadí a přepočítat",
@@ -6371,7 +6406,8 @@
         "fill_probable_average": "Doplnit pravděpodobný výdělek ze sazby",
         "bulk": {
           "statutory_defaults": "Doplnit výchozí zákonné údaje od {period} ({count})",
-          "declaration_signed": "Podepsaná prohlášení hromadně",
+          "tax_declaration_signed_on": "Doplnit data podpisu prohlášení ({count})",
+        "declaration_signed": "Podepsaná prohlášení hromadně",
           "health_insurer": "Zdravotní pojišťovny hromadně ({count})",
           "workplace": "Doplnit místo výkonu práce ({count})",
           "closure": "Ukončit skončené dohody ({count})",
@@ -8291,6 +8327,7 @@
       "no_results_title": "Žádný zaměstnanec neodpovídá filtru",
       "no_results_description": "Upravte hledaný text nebo zvolte jiné zobrazení.",
       "filters": {
+        "tax_declaration_signed_on": "Chybí datum podpisu prohlášení",
         "active": "Aktivní",
         "all": "Všichni",
         "needs_setup": "K doplnění",
@@ -8371,6 +8408,7 @@
         "employment": "pracovní vztah"
       },
       "data_gap": {
+        "tax_declaration_signed_on": "datum podpisu prohlášení poplatníka",
         "jmhz_person_identifier": "OIČ / IK MPSV osoby (přiděluje ČSSZ)",
         "jmhz_employment_identifier": "ID PPV pracovního vztahu (přiděluje ČSSZ)",
         "jmhz_activity_code": "druh činnosti pro ČSSZ",
@@ -8387,6 +8425,7 @@
         "tax_declaration": "prohlášení poplatníka"
       },
       "data_gap_where": {
+        "tax_declaration_signed_on": "Zákonná evidence → Prohlášení poplatníka → Den podpisu",
         "employment": "založte ho dole na kartě, v sekci Pracovní vztahy",
         "name": "Další údaje → Identita → Historie jména",
         "identifier": "Další údaje → Kontakty → Identifikátory",
@@ -8414,6 +8453,7 @@
         "open": "Doplnit →"
       },
       "next_step": {
+        "tax_declaration_signed_on": "Další krok: doplňte datum podpisu prohlášení poplatníka.",
         "name": "Další krok: doplňte jméno a příjmení.",
         "residence": "Další krok: doplňte adresu trvalého pobytu.",
         "contact": "Další krok: doplňte e-mail nebo telefon.",
@@ -8430,6 +8470,7 @@
         "jmhz_activity_code": "Další krok: vyberte druh činnosti pro ČSSZ.",
         "ready": "Karta je připravená.",
         "action": {
+          "tax_declaration_signed_on": "Doplnit datum podpisu",
           "name": "Doplnit jméno",
           "residence": "Doplnit adresu",
           "contact": "Doplnit kontakt",
@@ -11373,7 +11414,7 @@
         "correction": {
           "action": "Opravit hodnoty hlášení",
           "title": "Obsahová oprava za období {period}",
-          "description": "Vyberte aktuální úplnou přípravu po opravě mzdových údajů. Přijatý formulář se odešle celý znovu se zachovanou identitou; odmítnutý nebo chybějící formulář se doplní jako nový. Souhrn a PVPOJ se vždy kontrolují za všechny osoby firmy.",
+          "description": "Vyberte aktuální přípravu po opravě mezd. Aplikace vybere všechny změněné, chybějící a neporovnatelné formuláře, aby odpovídaly souhrnu a PVPOJ. Můžete přidat i další formuláře.",
           "deadline_hint": "Chybně uplatněné slevy za tohle období lze opravit jen do 20. dne následujícího měsíce. Po termínu už oprava nejde podat.",
           "preparation_label": "Aktuální příprava JMHZ",
           "preparation_placeholder": "Vyhledejte přípravu podle revize, data nebo období",
@@ -11383,6 +11424,7 @@
           "preparation_option": "Revize {revision} - vytvořeno {created}",
           "preparation_period": "Období {period}",
           "preparation_auto": "Jediná způsobilá příprava byla vybrána automaticky: {preparation}",
+          "open_pending": "Otevřít připravenou opravu č. {id}",
           "preparation_load_failed": "Způsobilé aktuální přípravy se nepodařilo bezpečně načíst.",
           "load": "Načíst výsledky formulářů",
           "loading": "Ověřuji podepsané protokoly a skládám účinný stav formulářů…",
@@ -15399,7 +15441,7 @@
       },
       "correction_blocked": {
         "title": "Vztahy s nálezem ({count}) teď opravit nejde",
-        "hint": "Opravu ostatních vztahů nezastaví. Po doplnění dat je vyberte v další opravě."
+        "hint": "Doplňte podklady těchto vztahů a vytvořte novou přípravu. Z ní pak půjde ověřit soulad formulářů se souhrnem a PVPOJ."
       },
       "cancel_components": {
         "mode_label": "Rozsah storna",
@@ -15585,6 +15627,10 @@
         "jmhz_component_mapping_hash_mismatch": "Otisk mapování mzdové složky do JMHZ nesouhlasí se zmrazeným podáním.",
         "jmhz_component_mapping_mismatch": "Mapování mzdové složky do JMHZ neodpovídá zařazenému balíku podání.",
         "jmhz_component_snapshot_hash_mismatch": "Otisk snapshotu mzdové složky nesouhlasí se zmrazeným podáním.",
+        "jmhz_content_correction_accepted_form_absent": "Doplňte chybějící přijatý formulář do přípravy nebo ho stornujte.",
+        "jmhz_content_correction_full_set_blocked": "Před opravou vyřešte nálezy na všech vztazích v přípravě.",
+        "jmhz_content_correction_required_forms_missing": "Vyberte všechny změněné, chybějící a neporovnatelné formuláře.",
+        "jmhz_effective_state_correction_pending": "Nejdřív vyřešte předchozí opravu připravenou k odeslání.",
         "jmhz_content_correction_current_set_invalid": "Aktuální příprava JMHZ nemá úplný firemní set formulářů nebo formulář konkrétní osoby.",
         "jmhz_content_correction_deadline_expired": "Desetiletá lhůta pro obsahovou opravu tohoto období už uplynula.",
         "jmhz_content_correction_duplicate_employment": "Tentýž pracovněprávní vztah je v obsahové opravě uveden víc než jednou.",
@@ -15968,6 +16014,7 @@
         "jmhz_signing_serial_unreadable": "Sériové číslo podpisového certifikátu nelze přečíst. Nahrajte certifikát znovu nebo vyberte jiný v profilu podpisu.",
         "jmhz_signing_unavailable": "Server nepodporuje podpis CMS/PKCS#7 potřebný pro odeslání JMHZ; jde o technickou chybu, kterou musí posoudit podpora.",
         "jmhz_snapshot_hash_mismatch": "Otisk zmrazené přípravy JMHZ nesouhlasí s uloženými daty. Připravte hlášení znovu.",
+        "jmhz_separate_advance_difference": "Samostatný základ nebo záloha podle § 6 odst. 4 v JMHZ se liší od zpracované mzdy. Převod zachoval částky ze mzdy. Zkontrolujte počáteční stavy proti údajům 10307 a 10309.",
         "jmhz_spec_version_mismatch": "Datová věta hlášení je v jiném ročníku specifikace, než jaký platí pro její vykazované období. Takové podání by ČSSZ odmítla; obraťte se na podporu.",
         "jmhz_spec_version_period_invalid": "Vykazované období nebo datum události podání není platné datum, takže nejde určit ročník specifikace. Zkontrolujte období a připravte podání znovu.",
         "jmhz_spec_version_unavailable": "Hlášení za období od 01/2027 vyžaduje číselník obcí a států platný pro daný rok. V aplikaci zatím chybí, proto hlášení nelze zmrazit ani odeslat. Údaje pracoviště neměňte. Hlášení připravíte po aktualizaci číselníku. Podání za období do 12/2026 a registrace zaměstnanců tím nejsou dotčeny.",
@@ -17503,7 +17550,7 @@
       "purchase_payment": "Úhrada přijaté faktury",
       "transfer": "Převod banka ↔ pokladna",
       "other": "Ostatní",
-      "payroll": "Výplata mzdy"
+      "payroll": "Výplata mzdy a vratka"
     },
     "status": {
       "posted": "Vystaven",
@@ -17547,6 +17594,7 @@
       "entry_from_bottom": "Zadat zdola",
       "pick_invoice": "Vyberte fakturu",
       "payroll_match_hint": "Po vystavení spárujte doklad s hotovostní platbou v Mzdy → Platby. Peněžní deník zařadí spárovanou částku do daňových výdajů.",
+      "payroll_refund_hint": "Po vystavení vyberte původní úhradu v agendě Mzdy → Mzdové příkazy a úhrady → Spárování úhrad. Přiřaďte jí tento doklad jako vratku.",
       "open_payroll_payments": "Otevřít mzdové platby",
       "proforma_badge": "zálohová",
       "remaining": "Zbývá",
@@ -35573,6 +35621,8 @@
       "totals_private": "Soukromé",
       "totals_unclassified": "Nezařazeno",
       "totals_net": "Daňový základ (příjem − výdaj)",
+      "payroll_manual_override_warning": "Ruční zařazení u {n} pohybů se liší od daňového zařazení podle mzdové úhrady.",
+      "payroll_manual_override_row": "Rozpor s mzdovou úhradou",
       "blocking_warning": "Pozor: {n} problémů brání správnému sestavení daňového základu - viz seznam níže.",
       "unclassified_warning": "Pozor: {n} nezařazených příchozích pohybů je mimo daňový základ - zařaďte je, jinak podhodnotíte příjem (riziko FÚ).",
       "warning_times": "{n}×",

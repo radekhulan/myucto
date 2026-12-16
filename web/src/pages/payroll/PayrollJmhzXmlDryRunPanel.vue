@@ -29,6 +29,7 @@ import {
   jmhzRemediationTarget,
   ANNUAL_REQUEST_CODES,
   annualSettlementRequestTarget,
+  declarationSignatureDatesBulkPath,
 } from './jmhzBlockerRemediation'
 import PayrollWorkplaceBulkFillDialog from '@/components/payroll/PayrollWorkplaceBulkFillDialog.vue'
 import PayrollJmhzDeferralList from './PayrollJmhzDeferralList.vue'
@@ -231,6 +232,9 @@ function groupedBlockers(blockers: PayrollJmhzXmlDryRunBlocker[]): BlockerGroup[
     const current = groups.get(key)
     if (current) {
       current.count++
+      if (!current.blocker.bulk_remediation_path && blocker.bulk_remediation_path) {
+        current.blocker = { ...current.blocker, bulk_remediation_path: blocker.bulk_remediation_path }
+      }
       if (blocker.entity_id !== null
         && !current.entityIds.includes(blocker.entity_id)
       ) {
@@ -410,6 +414,11 @@ function annualRequestGroupTarget(group: BlockerGroup, payrollRun: PayrollRun): 
     : group.entityIds
   const here = typeof window === 'undefined' ? null : `${window.location.pathname}${window.location.search}`
   return annualSettlementRequestTarget(payrollRun.period_start.slice(0, 7), employeeIds, true, here)
+}
+
+function signatureDatesBulkTarget(blocker: PayrollJmhzXmlDryRunBlocker): string | null {
+  if (!auth.canWrite('payroll.person.write')) return null
+  return declarationSignatureDatesBulkPath(blocker, `${window.location.pathname}${window.location.search}`)
 }
 
 function blockerGroupTarget(group: BlockerGroup, payrollRun: PayrollRun): RouteLocationRaw | null {
@@ -1107,6 +1116,15 @@ async function copyXml(payrollRun: PayrollRun) {
                     </svg>
                     {{ blockerActionLabel(group.blocker) }}
                   </button>
+                  <RouterLink
+                    v-else-if="signatureDatesBulkTarget(group.blocker)"
+                    :to="signatureDatesBulkTarget(group.blocker)!"
+                    :class="btnOutline('warning')"
+                    data-test="jmhz-dry-run-declaration-signature-dates"
+                  >
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+                    {{ t('payroll.declaration_signature_dates.title') }}
+                  </RouterLink>
                   <RouterLink
                     v-else-if="blockerGroupTarget(group, payrollRun)
                       && (group.entityIds.length <= 1

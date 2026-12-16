@@ -35,6 +35,19 @@ const EMPLOYMENT_KINDS: PayrollJmhzRemediationKind[] = [
   'deferred_income',
 ]
 
+export function isDeclarationSignatureDateBlocker(blocker: PayrollJmhzXmlDryRunBlocker): boolean {
+  return blocker.code === 'jmhz_2027_source_missing' && blocker.attribute_ids?.includes('10575') === true
+}
+
+export function declarationSignatureDatesBulkPath(blocker: PayrollJmhzXmlDryRunBlocker, back: string): string | null {
+  const path = blocker.bulk_remediation_path
+  if (!isDeclarationSignatureDateBlocker(blocker) || !path?.startsWith('/payroll/people?')) return null
+  const params = new URLSearchParams(path.slice('/payroll/people?'.length))
+  if (params.get('bulk') !== 'tax_declaration_signed_on') return null
+  params.set('back', back)
+  return `/payroll/people?${params.toString()}`
+}
+
 export function jmhzRemediationKind(blocker: PayrollJmhzXmlDryRunBlocker): PayrollJmhzRemediationKind {
   if (blocker.remediation?.kind) return blocker.remediation.kind
   switch (blocker.entity_type) {
@@ -114,7 +127,9 @@ export function jmhzRemediationTarget(
     case 'statutory_evidence':
       return employeeId === null
         ? { name: 'payroll-people' }
-        : { name: 'payroll-people', query: { person: String(employeeId), panel: 'statutory_evidence' } }
+        : { name: 'payroll-people', query: {
+            person: String(employeeId), panel: 'statutory_evidence', ...(field ? { field } : {}),
+          } }
     case 'dependants':
       return employeeId === null
         ? { name: 'payroll-people' }
@@ -290,6 +305,7 @@ export function jmhzBlockerLabel(
   locale?: string,
 ): string {
   if (locale === 'cs' && blocker.reason_specific && blocker.reason) return blocker.reason
+  if (isDeclarationSignatureDateBlocker(blocker)) return t('payroll.declaration_signature_dates.jmhz_required')
   const catalog = `payroll.jmhz_gate.codes.${blocker.code}`
   if (te(catalog)) return t(catalog)
   const legacy = `payroll.submissions.overview.jmhz_dry_run_blockers.${blocker.code}`

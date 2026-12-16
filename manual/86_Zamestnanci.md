@@ -244,6 +244,26 @@ za dotčené měsíce, ty po zápisu přepočítejte.
 U dohody, jejíž měsíční příjem nedosáhne rozhodné částky, podpis přepne zdanění
 ze srážkové daně na zálohu, stejně jako ruční zápis na kartě.
 
+### 86.4.2 Doplnění data na podepsaných prohlášeních
+
+JMHZ za leden 2027 a další měsíce potřebuje u podepsaného prohlášení datum
+podpisu. Kontrola před během na chybějící data upozorní už při přípravě
+prosince 2026.
+
+1. V **Mzdách → Zaměstnanci** vyberte filtr **Chybí datum podpisu
+   prohlášení** a klikněte na **Doplnit data podpisu prohlášení**.
+   Stejný dialog otevřete z kontroly před během nebo ze souhrnné blokace JMHZ.
+2. U každého vybraného záznamu opište skutečné datum podpisu z prohlášení.
+   Předvyplněný začátek účinnosti berte jako návrh k ověření.
+3. Pokud datum podpisu spadá do pozdějšího měsíce, potvrďte upozornění.
+   JMHZ prohlášení za měsíce před podpisem nezahrne.
+4. Označte zkontrolované záznamy, potvrďte správnost dat a uložte výběr.
+   Pokud se záznam mezitím změnil, seznam znovu načtěte a data ověřte.
+
+U jednotlivce doplňte **Den podpisu** na jeho kartě v **Zákonné evidenci →
+Prohlášení poplatníka**. Pokud už měsíční hlášení čte dříve schválenou
+revizi, otevřete opravnou revizi mezd, aby převzala doplněný údaj.
+
 ## 86.5 Krok za krokem: děti a daňové zvýhodnění
 
 1. Na kartě osoby rozbalte **Úplná osobní evidence a historie** a najděte sekci
@@ -1742,7 +1762,8 @@ měsíci i doplatek, typ 4 nestačí a hlášení vztah zastaví: potvrďte druh
 jako u příjmu po skončení (0 dnů, kód s „P" na druhé pozici, vyměřovací
 základ doplatku), pojistné za měsíc zúčtování a k tomu údaje ročního
 zúčtování; pravidla pro dohody a zaměstnání malého rozsahu jsou stejná jako
-u druhu 1. U dohody
+u druhu 1. Za období od ledna 2027 se u druhů 1, 4 a 5 vykazuje jeden blok
+ELDP bez samostatného měsíce a roku. U dohody
 o provedení práce nebo o pracovní činnosti aplikace typ 4 nepotvrdí: měsíc
 bez příjmu po skončení dohody zdravotní pojištění nespočítá, hlášení za ni
 podejte ručně přes ePortál ČSSZ.

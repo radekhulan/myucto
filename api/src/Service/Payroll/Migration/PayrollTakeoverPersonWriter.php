@@ -233,6 +233,7 @@ final class PayrollTakeoverPersonWriter
             foreach ($person->taxDeclarations as $run) {
                 $rows[] = [
                     'status' => $run->status,
+                    'signed_on' => $run->signedOn,
                     'evidence_reference' => $run->reference,
                     'effective_from' => $run->from,
                     'effective_to' => $run->to,

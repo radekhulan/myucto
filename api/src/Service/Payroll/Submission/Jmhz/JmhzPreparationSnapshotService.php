@@ -804,7 +804,7 @@ final readonly class JmhzPreparationSnapshotService
     private static function monthlyReportBuildable(string $periodStart): bool
     {
         try {
-            JmhzSpecPackageCatalog::requireBuildable(JmhzSpecVersion::forPeriodStart($periodStart));
+            JmhzSpecPackageCatalog::requireBuildableForPeriod($periodStart);
         } catch (\Throwable) {
             return false;
         }

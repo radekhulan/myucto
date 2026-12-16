@@ -51,34 +51,10 @@ final class PayrollRunStatutoryResultPersister
         array $incomeTaxByEmployeeId,
         array $netByEmployeeId,
     ): array {
-        $snapshot = $this->indexSnapshot($supplierId, $inputSnapshot);
-        $this->assertRevisionSnapshot(
-            $supplierId,
-            $revisionId,
-            $inputSnapshot,
+        $this->assertRevisionSnapshot($supplierId, $revisionId, $inputSnapshot);
+        $sets = $this->prepareSets(
+            $supplierId, $inputSnapshot, $socialInsurance, $healthInsurance, $incomeTaxByEmployeeId, $netByEmployeeId,
         );
-        $sets = [
-            'social_insurance' => $this->socialSet(
-                $inputSnapshot,
-                $snapshot,
-                $socialInsurance,
-            ),
-            'health_insurance' => $this->healthSet(
-                $inputSnapshot,
-                $snapshot,
-                $healthInsurance,
-            ),
-            'income_tax' => $this->taxSet(
-                $inputSnapshot,
-                $snapshot,
-                $incomeTaxByEmployeeId,
-            ),
-            'net_pay' => $this->netSet(
-                $inputSnapshot,
-                $snapshot,
-                $netByEmployeeId,
-            ),
-        ];
 
         return $this->transactional(function () use (
             $supplierId,
@@ -105,6 +81,39 @@ final class PayrollRunStatutoryResultPersister
 
             return $ids;
         });
+    }
+
+    public function prepareSets(
+        int $supplierId,
+        array $inputSnapshot,
+        SocialInsuranceMonthResult $socialInsurance,
+        HealthInsuranceMonthResult $healthInsurance,
+        array $incomeTaxByEmployeeId,
+        array $netByEmployeeId,
+    ): array {
+        $snapshot = $this->indexSnapshot($supplierId, $inputSnapshot);
+        return [
+            'social_insurance' => $this->socialSet(
+                $inputSnapshot,
+                $snapshot,
+                $socialInsurance,
+            ),
+            'health_insurance' => $this->healthSet(
+                $inputSnapshot,
+                $snapshot,
+                $healthInsurance,
+            ),
+            'income_tax' => $this->taxSet(
+                $inputSnapshot,
+                $snapshot,
+                $incomeTaxByEmployeeId,
+            ),
+            'net_pay' => $this->netSet(
+                $inputSnapshot,
+                $snapshot,
+                $netByEmployeeId,
+            ),
+        ];
     }
 
     /**

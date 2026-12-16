@@ -18,8 +18,7 @@ use Slim\Psr7\Response;
 
 /**
  * HPP v prosinci 2026 až po zmrazené měsíční hlášení, oprava schválené mzdy
- * s opravným hlášením a leden 2027, který se zastaví na nevyhlášených
- * číselnících 2027.
+ * s opravným hlášením a příprava ledna 2027.
  */
 #[Group('integration')]
 #[Group('payroll-full-flow')]
@@ -159,12 +158,7 @@ final class PayrollE2eHppJmhzTest extends TestCase
         self::assertStringContainsString('<form:mzdaCista>39270</form:mzdaCista>', $correctionXml);
     }
 
-    /**
-     * Leden 2027: číselníky obcí a států 2027 nejsou vyhlášené. Kontrola
-     * před během nesmí posílat doplňovat pracoviště, příprava se zastaví
-     * a blokace musí říct proč a že to nejde opravit v údajích osob.
-     */
-    public function testJanuary2027StopsWithUnderstandableBlocker(): void
+    public function testJanuary2027VerifiesWorkplaceBeforeApproval(): void
     {
         self::$now = '2027-02-05 12:00:00';
         $person = $this->createEmployment($this->officeId, 'Syntetický Lednový', 2, 'hpp', 'employment', 40, 10_000, true, '2027-01-01');
@@ -183,7 +177,8 @@ final class PayrollE2eHppJmhzTest extends TestCase
 
         $readiness = $this->container->get(PayrollRunReadinessService::class)->inspect($this->supplierId, '2027-01-01', '2027-02-12');
         $codes = array_column($readiness['findings'], 'code');
-        self::assertNotContains('jmhz_workplace_codebooks_unverified', $codes, 'Pracoviště je vyplněné, chybí jen číselníky 2027.');
+        self::assertNotContains('jmhz_workplace_codebooks_unverified', $codes);
+        self::assertNotContains('jmhz_workplace_codebooks_not_published', $codes);
         // Nástup 1. 1. 2027: počáteční stavy roku doplní při založení běhu
         // prokazatelná nula, kontrola je proto nevyžaduje (dřív byly před během
         // blokací a po výpočtu zmizely).

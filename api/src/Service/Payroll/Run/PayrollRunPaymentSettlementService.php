@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Run;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollLiabilityBalance;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchDiscardScope;
 use PDO;
 
@@ -85,8 +86,9 @@ final class PayrollRunPaymentSettlementService
             );
         }
 
-        $statement = $this->db->pdo()->prepare(
-            'SELECT liability.id,
+        $scope = 'SELECT liability.id,
+                    liability_revision.run_id, liability_revision.revision_no, liability.employee_id,
+                    liability.liability_reference, liability.recipient_reference,
                     liability.liability_kind,
                     liability.direction,
                     liability.currency_code,
@@ -99,12 +101,7 @@ final class PayrollRunPaymentSettlementService
                          AND allocation.liability_id = liability.id
                          AND ' . PayrollPaymentBatchDiscardScope::activeAllocation('allocation') . '
                     ) AS allocated_minor,
-                    (
-                      SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                        FROM payroll_payment_matches payment_match
-                       WHERE payment_match.supplier_id = liability.supplier_id
-                         AND payment_match.liability_id = liability.id
-                    ) AS settled_minor,
+                    ' . PayrollLiabilityBalance::settlementSum() . ' AS settled_minor,
                     (
                       SELECT COUNT(DISTINCT payment_item.batch_id)
                         FROM payroll_payment_allocations allocation
@@ -124,9 +121,10 @@ final class PayrollRunPaymentSettlementService
                 AND employee.id = liability.employee_id
               WHERE liability.supplier_id = ?
                 AND liability_revision.run_id = ?
-                AND liability_revision.revision_no <= ?
-           ORDER BY liability_revision.revision_no,
-                    liability.liability_kind, liability.id'
+                AND liability_revision.revision_no <= ?';
+        $statement = $this->db->pdo()->prepare(
+            PayrollLiabilityBalance::withBalances($scope)
+            . ' SELECT * FROM balances ORDER BY revision_no, liability_kind, id',
         );
         $statement->execute([$supplierId, $runId, $revisionNo]);
 
@@ -158,12 +156,14 @@ final class PayrollRunPaymentSettlementService
                     'Součty skutečných úhrad mzdového závazku jsou mimo povolené meze.',
                 );
             }
+            $remaining = (int) $row['uncovered_minor'];
+            $effectiveAmount = $settledForLiability + $remaining;
             ++$liabilityCount;
             $batchIds += (int) $row['batch_count'];
-            $required += $amount;
-            $allocated += $allocatedForLiability;
+            $required += $effectiveAmount;
+            $allocated += min($allocatedForLiability, $effectiveAmount);
             $settled += $settledForLiability;
-            if ($settledForLiability >= $amount) {
+            if ($remaining === 0) {
                 continue;
             }
             $name = $row['employee_name'] ?? null;
@@ -184,7 +184,7 @@ final class PayrollRunPaymentSettlementService
                     ? trim($name)
                     : null,
                 'currency_code' => (string) $row['currency_code'],
-                'uncovered_minor' => $amount - $settledForLiability,
+                'uncovered_minor' => $remaining,
             ];
         }
 

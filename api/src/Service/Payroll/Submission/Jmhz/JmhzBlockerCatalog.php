@@ -223,6 +223,10 @@ final class JmhzBlockerCatalog
         'jmhz_component_mapping_hash_mismatch' => 'components',
         'jmhz_component_mapping_mismatch' => 'components',
         'jmhz_component_snapshot_hash_mismatch' => 'components',
+        'jmhz_content_correction_accepted_form_absent' => 'correction',
+        'jmhz_content_correction_full_set_blocked' => 'correction',
+        'jmhz_content_correction_required_forms_missing' => 'correction',
+        'jmhz_effective_state_correction_pending' => 'correction',
         'jmhz_content_correction_current_set_invalid' => 'correction',
         'jmhz_content_correction_deadline_expired' => 'correction',
         'jmhz_content_correction_duplicate_employment' => 'correction',
@@ -623,6 +627,7 @@ final class JmhzBlockerCatalog
         'jmhz_signing_serial_unreadable' => 'submission',
         // Ročník specifikace (JmhzSpecVersion): verze 2027 bez připnutého
         // balíku čeká na aktualizaci aplikace, ostatní jsou porušená data.
+        'jmhz_separate_advance_difference' => 'opening_balances',
         'jmhz_spec_version_mismatch' => 'support',
         'jmhz_spec_version_period_invalid' => 'retry',
         'jmhz_spec_version_unavailable' => 'support',
@@ -797,7 +802,7 @@ final class JmhzBlockerCatalog
         // Příznak státního zástupce (10587): karta vztahu, podmínky.
         '10587' => ['employment_terms', 'jmhz_state_prosecutor'],
         // Den podpisu prohlášení poplatníka (10575): zákonná evidence osoby.
-        '10575' => ['statutory_evidence', null],
+        '10575' => ['statutory_evidence', 'statutory.tax_declarations'],
         // Typy kolektivních smluv (10214): roční údaje zaměstnavatele.
         '10214' => ['employer_annual', null],
     ];

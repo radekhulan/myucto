@@ -256,6 +256,9 @@ async function onClassify(row: CashJournalRow, value: string, select: HTMLSelect
 // R10: blokující varování (nezařazené příchozí pohyby mimo daňový základ).
 const blockingWarnings = computed(() => (report.value?.warnings ?? []).filter(w => w.blocking))
 const unclassifiedCount = computed(() => report.value?.blocking_unclassified_count ?? 0)
+const payrollOverrideSources = computed(() => new Set(
+  (report.value?.warnings ?? []).filter(w => w.type === 'payroll_manual_override').map(w => `${w.source_type}-${w.source_id}`),
+))
 // Nezařazené pohyby shrnuje nadpis s počtem a tlačítkem, po jednom se nevypisují.
 // Ostatní varování se seskupí podle textu, aby se stejná věta neopakovala.
 const WARNING_LIST_LIMIT = 10
@@ -392,6 +395,10 @@ function onNotesChanged(notes: CashJournalNote[]) {
         </div>
       </div>
     </div>
+
+    <p v-if="payrollOverrideSources.size" role="status" class="mb-4 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-700">
+      {{ t('tax_evidence.cash_journal.payroll_manual_override_warning', { n: payrollOverrideSources.size }) }}
+    </p>
 
     <!-- Souhrn (totály) -->
     <div v-if="report" data-test="cash-journal-summary" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4 transition-opacity" :class="{ 'opacity-60': loading }">
@@ -551,6 +558,9 @@ function onNotesChanged(notes: CashJournalNote[]) {
               <td v-if="tbl.isVisible('class')" class="px-3 py-2 whitespace-nowrap">
                 <div class="flex items-center gap-1.5">
                   <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium" :class="classBadge(row)">{{ classLabel(row.bucket) }}</span>
+                  <span v-if="payrollOverrideSources.has(rowKey(row))" class="text-xs text-warning-700">
+                    {{ t('tax_evidence.cash_journal.payroll_manual_override_row') }}
+                  </span>
                   <select
                     v-if="isClassifiable(row)"
                     class="h-6 text-xs border border-neutral-200 rounded px-1 bg-surface text-neutral-500 disabled:opacity-50"

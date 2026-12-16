@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Pohoda\Payroll;
 
-use MyInvoice\Service\Migration\Pohoda\PohodaXml;
-
 /**
  * Zařazení mzdových složek do rozpadu příjmu JMHZ podle hlášení, která PAMICA odeslala.
  *
@@ -45,33 +43,18 @@ final class PohodaPayrollJmhzTargets
      *
      * @return array<string,array<string,int>>
      */
-    public static function reports(string $file, int $year): array
+    public static function reports(array $effective): array
     {
-        $months = [];
-        foreach (PohodaXml::scan($file, ['MH']) as $row) {
-            $month = (int) PohodaXml::text($row, 'RelMesic');
-            if ((int) PohodaXml::text($row, 'Rok') === $year && $month >= 1 && $month <= 12) {
-                $months[PohodaXml::text($row, 'ID')] = sprintf('%04d-%02d', $year, $month);
-            }
-        }
         $targets = array_fill_keys(self::TARGETS, true);
         $out = [];
-        foreach (PohodaXml::records($file, 'MHitems') as $item) {
-            $period = $months[PohodaXml::text($item, 'RefAg')] ?? null;
-            if ($period === null) {
-                continue;
-            }
-            $values = [];
-            foreach (PohodaXml::attributes($item, 'Data') as $attribute) {
-                // Blok dalšího souběžného vztahu (`order2` > 0) patří jinému vztahu.
-                if ($attribute['order2'] !== 0 || !isset($targets[(string) $attribute['id']])
-                    || preg_match('/^-?\d+(?:\.\d+)?$/D', $attribute['value']) !== 1) {
-                    continue;
+        foreach ($effective as $relation => $periods) {
+            foreach ($periods as $period => $entry) {
+                foreach ($entry['attributes'] as $attribute) {
+                    $id = (string) $attribute['id'];
+                    if (isset($targets[$id]) && preg_match('/^-?\d+(?:[.,]\d+)?$/D', $attribute['value']) === 1) {
+                        $out[$relation . '|' . $period][$id] = (int) round((float) str_replace(',', '.', $attribute['value']));
+                    }
                 }
-                $values[(string) $attribute['id']] = (int) round((float) $attribute['value']);
-            }
-            if ($values !== []) {
-                $out[PohodaXml::text($item, 'RefPomer') . '|' . $period] = $values;
             }
         }
 

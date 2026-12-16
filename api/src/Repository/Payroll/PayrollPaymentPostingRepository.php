@@ -290,18 +290,37 @@ final class PayrollPaymentPostingRepository
     public function cashEntryId(int $supplierId, int $cashDocumentId): ?int
     {
         $statement = $this->db->pdo()->prepare(
-            'SELECT id
+            'SELECT COALESCE(reversed_by, id)
                FROM journal_entries
               WHERE supplier_id = ?
                 AND source_type = "cash"
                 AND source_id = ?
-                AND reversed_by IS NULL
-              LIMIT 1',
+              LIMIT 1 FOR UPDATE',
         );
         $statement->execute([$supplierId, $cashDocumentId]);
         $id = $statement->fetchColumn();
 
         return $id === false || $id === null ? null : (int) $id;
+    }
+
+    /** @return array<string,int> */
+    public function postedEntryBalances(int $supplierId, int $entryId): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT account.account_code,
+                    SUM(IF(line.side = "debit", line.signed_amount, -line.signed_amount) * 100)
+               FROM journal_entries entry
+               JOIN journal_entry_lines line ON line.supplier_id = entry.supplier_id AND line.entry_id = entry.id
+               JOIN chart_of_accounts account ON account.supplier_id = line.supplier_id AND account.id = line.account_id
+              WHERE entry.supplier_id = ? AND entry.id = ?
+                AND entry.posted_at IS NOT NULL AND entry.reversed_by IS NULL
+              GROUP BY account.account_code
+             HAVING SUM(IF(line.side = "debit", line.signed_amount, -line.signed_amount)) <> 0
+                FOR UPDATE',
+        );
+        $statement->execute([$supplierId, $entryId]);
+
+        return array_map('intval', $statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     /**

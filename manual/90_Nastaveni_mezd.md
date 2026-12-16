@@ -752,6 +752,13 @@ i když jste ji podali až v lednu. U souborů za rok 2027 musí celé hlášen�
 odpovídat schématu. Převzetí už podaného XML je možné i v době, kdy MyÚčtu
 pro přípravu nového hlášení ještě chybí ověřený číselník.
 
+Od ledna 2027 má každé zaměstnání svůj formulář. U podepsaného prohlášení
+musí být uveden skutečný den podpisu (10575) nejpozději v měsíci hlášení.
+V náhledu zkontrolujte i případnou změnu data podpisu a údaje pracoviště.
+U souběhu se příjmy vztahů pro běžnou zálohu (10535) a samostatný základ
+(10555) kontrolují odděleně. Jeden vztah nemůže mít obě částky kladné.
+Nesoulad 10555 se souhrnem za osobu (10307) brání převzetí počátečního stavu.
+
 V náhledu za rok 2027 se k běžné záloze připočte i záloha ze samostatného
 základu. U spoření na stáří přebírá MyÚčto celkovou osvobozenou částku
 z údaje 10417 pouze jednou za osobu. Pokud údaj chybí, zůstane čerpání
@@ -766,7 +773,16 @@ přepočítá. Vztah s jiným ID zaměstnání je jiný vztah: jako shoda se nen
 a ruční přiřazení k němu import odmítne (převzaté měsíce formuláře by jinak
 přepsaly jeho vlastní). Z formuláře se převezme pracoviště, úvazek podle fondu,
 prohlášení poplatníka, slevy a vyživované děti podle období, ve kterém platily.
-Opravné a stornovací podání se skládá s řádným podle pořadí.
+K řádnému hlášení přidejte do stejné dávky opravy i storna nebo vyberte
+odpovídající dřívější podání z historie. Rozhoduje okamžik vyplnění včetně
+časového pásma. U děleného hlášení nahrajte všechny balíky. Zkontrolujte
+jejich pořadí a počty součástí včetně souhrnu a přehledu o výši pojistného.
+Duplicitní formuláře nebo rozporné počty u hlášení za rok 2027 import odmítne.
+
+Roční úhrn bonusů (10577) a příznak zálohy za více měsíců (10579) zůstávají
+v archivu. Žádnou částku nepřičítají podruhé. Z počtu rizikových směn (10580)
+nevzniká docházka, z dat plateb OZP (10589, 10570, 10571) nevznikají úhrady
+a příznak státního zástupce (10587) nemění druh vztahu.
 
 **Souběh.** Nese-li formulář OIČ evidované osoby, ale ID zaměstnání, které
 žádný její vztah nemá, jde o další souběžný vztah, typicky dohodu vedle

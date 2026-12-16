@@ -1008,10 +1008,41 @@ final class RegistrationImportService
         }
 
         $foreign = $this->foreignReports($supplierId, $reports);
+        $packageVersions = [];
+        $packageGroups = [];
+        foreach ($reports as ['index' => $index, 'report' => $report]) {
+            if (!isset($foreign['errors'][$index])) {
+                $key = $report->batchPackageKey();
+                $packageVersions[$key] = ($packageVersions[$key] ?? 0) + 1;
+                if ($report->componentCount !== null) {
+                    $packageGroups[$report->batchSubmissionKey()][] = $report;
+                }
+            }
+        }
+        $packageErrors = $this->packageGroupErrors($packageGroups);
         $accepted = [];
         foreach ($reports as ['file' => $file, 'index' => $index, 'report' => $report]) {
             if (isset($foreign['errors'][$index])) {
                 $fileRows[$index] = $this->fileRow($file, 'JMHZ', count($report->forms), $foreign['errors'][$index], [], $report->period(), $report->submissionType);
+                continue;
+            }
+            if (($packageVersions[$report->batchPackageKey()] ?? 0) > 1) {
+                $fileRows[$index] = $this->fileRow(
+                    $file,
+                    'JMHZ',
+                    count($report->forms),
+                    'Stejné podání a pořadí balíku má v dávce různý obsah. Ponechte jediný soubor, který skutečně odešel.',
+                    [],
+                    $report->period(),
+                    $report->submissionType,
+                );
+                continue;
+            }
+            if (isset($packageErrors[$report->batchSubmissionKey()])) {
+                $fileRows[$index] = $this->fileRow(
+                    $file, 'JMHZ', count($report->forms), $packageErrors[$report->batchSubmissionKey()],
+                    [], $report->period(), $report->submissionType,
+                );
                 continue;
             }
             $accepted[] = ['file' => $file, 'report' => $report];
@@ -1199,7 +1230,27 @@ final class RegistrationImportService
      */
     private function recordHistory(int $supplierId, string $environment, array $reports, array $plans, ?int $userId): void
     {
+        $legacyKeys = array_unique(array_map(static fn (array $item): string => $item['report']->archiveKey(), $reports));
+        $statement = $this->db->pdo()->prepare(
+            'SELECT id, source_key FROM payroll_external_jmhz_submissions
+              WHERE supplier_id = ? AND environment = ? AND source = ? AND source_key IN ('
+            . implode(', ', array_fill(0, count($legacyKeys), '?')) . ')',
+        );
+        $statement->execute([$supplierId, $environment, JmhzExternalSubmissionStore::SOURCE_JMHZ_XML, ...$legacyKeys]);
+        $legacyKeysById = $statement->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $legacyFiles = $this->externalSubmissions->storedReportFiles(
+            $supplierId, $environment, array_map('intval', array_keys($legacyKeysById)),
+        );
+        $legacyHashes = [];
+        foreach ($legacyFiles['files'] as $file) {
+            $legacyHashes[$legacyKeysById[$file['stored_submission_id']]] = $file['sha256'];
+        }
+
         foreach ($reports as ['file' => $file, 'report' => $report]) {
+            $key = $report->archiveKey();
+            if (($legacyHashes[$key] ?? null) !== $file['sha256']) {
+                $key .= ':' . $file['sha256'];
+            }
             $forms = [];
             foreach ($report->forms as $form) {
                 $plan = $plans[RegistrationImportPlanner::key((string) $file['sha256'], $form->position)] ?? [];
@@ -1214,14 +1265,14 @@ final class RegistrationImportService
                 ];
             }
             $this->externalSubmissions->store($supplierId, $environment, JmhzExternalSubmissionStore::SOURCE_JMHZ_XML, [
-                'source_key' => 'guid:' . $report->submissionGuid . ':' . $report->submissionType . ':' . $report->period() . ':' . ($report->packageOrdinal ?? 1),
+                'source_key' => $key,
                 'document_kind' => 'monthly',
                 'period' => $report->period(),
                 'submission_type' => $report->submissionType,
                 'submission_guid' => $report->submissionGuid,
                 'corrected_source_key' => null,
                 'status' => JmhzExternalSubmissionStore::STATUS_SENT,
-                'filled_at' => $report->filledAt,
+                'filled_at' => $report->filledAtInstant->format('Y-m-d H:i:s'),
                 'submitted_at' => null,
                 'accepted_at' => null,
                 'program' => $report->vendor,
@@ -1235,6 +1286,40 @@ final class RegistrationImportService
                 ],
             ], $forms, $userId);
         }
+    }
+
+    /** @param array<string,list<JmhzReportFile>> $groups @return array<string,string> */
+    private function packageGroupErrors(array $groups): array
+    {
+        $errors = [];
+        foreach ($groups as $key => $packages) {
+            $counts = [];
+            $totals = [];
+            $components = [];
+            $forms = [];
+            foreach ($packages as $package) {
+                $ordinal = $package->packageOrdinal ?? 1;
+                $counts[$package->packageCount ?? 1] = true;
+                $components[$ordinal] = $package->componentCount;
+                if ($package->totalComponents !== null) {
+                    $totals[$package->totalComponents] = true;
+                }
+                foreach ($package->forms as $form) {
+                    if (isset($forms[$form->formGuid]) && $forms[$form->formGuid] !== $ordinal) {
+                        $errors[$key] = 'Stejné ID formuláře JMHZ se objevuje ve více balících téhož podání.';
+                    }
+                    $forms[$form->formGuid] = $ordinal;
+                }
+            }
+            if (count($counts) > 1 || count($totals) > 1
+                || ($totals !== [] && count($components) === array_key_first($counts)
+                    && array_sum($components) !== array_key_first($totals))
+            ) {
+                $errors[$key] = 'Dílčí balíky JMHZ uvádějí neslučitelné počty balíků nebo formulářů.';
+            }
+        }
+
+        return $errors;
     }
 
     /**

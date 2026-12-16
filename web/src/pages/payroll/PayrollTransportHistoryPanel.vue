@@ -71,6 +71,7 @@ import { useProductionSendConfirm } from '@/composables/useProductionSendConfirm
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { isTestEnvironmentRejection, useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { jmhzBlockerLabel } from './jmhzBlockerRemediation'
+import { apiErrorDetails } from './payrollFieldFeedback'
 import JmhzProtocolErrorRemediation from './JmhzProtocolErrorRemediation.vue'
 import IsdsSendMethods from '@/components/submission/IsdsSendMethods.vue'
 
@@ -125,6 +126,7 @@ const fileInput = ref<HTMLInputElement | null>(null)
  */
 const loadError = ref('')
 const actionError = ref('')
+const pendingCorrection = ref<{ id: number, message: string } | null>(null)
 const success = ref('')
 
 const pollingId = ref<number | null>(null)
@@ -455,6 +457,10 @@ const visibleCorrectionComponents = computed(() => {
     )
   })
 })
+
+const requiredCorrectionForms = computed(() => correctableComponents.value
+  .filter(component => component.required ?? component.changed === true)
+  .map(component => component.employment_external_identifier))
 
 const correctionPreparationOptions = computed(() => correctionPreparations.value.map(preparation => ({
   value: preparation.id,
@@ -1412,6 +1418,24 @@ async function prepareCorrectionFromCurrentRevision(submissionId: number) {
   }
 }
 
+function showContentCorrectionError(error: unknown, fallback: string) {
+  const id = apiErrorDetails(error).pending_submission_id
+  const message = apiErrorMessage(error, fallback)
+  pendingCorrection.value = typeof id === 'number' && Number.isSafeInteger(id) && id > 0
+    ? { id, message }
+    : null
+  actionError.value = message
+}
+
+async function openPendingCorrection(id: number) {
+  closeCorrection()
+  if (!readySubmissions.value.some(submission => submission.submission_id === id)) await load()
+  await nextTick()
+  const card = transportRoot.value?.querySelector<HTMLElement>(`[data-test="transport-ready-${id}"]`)
+  card?.focus({ preventScroll: true })
+  card?.scrollIntoView?.({ block: 'center' })
+}
+
 async function askToCorrect(submissionId: number) {
   if (!canWrite.value || busy.value) return
   cancellingId.value = null
@@ -1440,10 +1464,7 @@ async function askToCorrect(submissionId: number) {
     autoSelected = result.auto_selected_preparation_id
   } catch (exception: unknown) {
     correctingId.value = null
-    actionError.value = apiErrorMessage(
-      exception,
-      t('payroll.submissions.transport.correction.preparation_load_failed'),
-    )
+    showContentCorrectionError(exception, t('payroll.submissions.transport.correction.preparation_load_failed'))
   } finally {
     correctionPreparationLoadingId.value = null
   }
@@ -1465,17 +1486,11 @@ async function loadContentCorrectionCandidates(submissionId: number) {
     )
     correctableComponents.value = result.forms
     correctionBlocked.value = result.blocked_forms ?? []
-    // Předvybrané jsou jen formuláře, které se proti přijatému podání změnily.
-    selectedCorrectionGuids.value = result.forms
-      .filter(component => component.changed === true)
-      .map(component => component.employment_external_identifier)
+    selectedCorrectionGuids.value = [...requiredCorrectionForms.value]
     correctionCandidatesLoaded.value = true
   } catch (exception: unknown) {
     correctingId.value = null
-    actionError.value = apiErrorMessage(
-      exception,
-      t('payroll.submissions.transport.correction.load_failed'),
-    )
+    showContentCorrectionError(exception, t('payroll.submissions.transport.correction.load_failed'))
   } finally {
     correctionLoadingId.value = null
   }
@@ -1494,7 +1509,7 @@ function closeCorrection() {
 }
 
 function selectProtocolErrors() {
-  selectedCorrectionGuids.value = [...protocolErrorComponentGuids.value]
+  selectedCorrectionGuids.value = [...new Set([...requiredCorrectionForms.value, ...protocolErrorComponentGuids.value])]
 }
 
 async function confirmCorrection(submissionId: number) {
@@ -1525,10 +1540,7 @@ async function confirmCorrection(submissionId: number) {
       ? t('payroll.submissions.transport.correction.frozen', { id: result.submission_id })
       : t('payroll.submissions.transport.correction.already', { id: result.submission_id })
   } catch (exception: unknown) {
-    actionError.value = apiErrorMessage(
-      exception,
-      t('payroll.submissions.transport.correction.failed'),
-    )
+    showContentCorrectionError(exception, t('payroll.submissions.transport.correction.failed'))
   } finally {
     correctionPendingId.value = null
   }
@@ -1950,14 +1962,24 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
         @update:year="applyPeriodFilter({ year: $event })"
         @update:month="applyPeriodFilter({ month: $event })"
       />
-      <p
+      <div
         v-if="actionError"
-        data-test="transport-error"
-        class="rounded-xl border border-danger-500/30 bg-danger-50 p-4 text-sm text-danger-700"
-        role="alert"
+        class="flex flex-wrap items-center gap-3 rounded-xl border border-danger-500/30 bg-danger-50 p-4 text-sm text-danger-700"
       >
-        {{ actionError }}
-      </p>
+        <p data-test="transport-error" role="alert">{{ actionError }}</p>
+        <button
+          v-if="pendingCorrection?.message === actionError"
+          type="button"
+          :class="btnOutlineSm('warning')"
+          data-test="transport-open-pending-correction"
+          @click="openPendingCorrection(pendingCorrection.id)"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path :d="ICONS.chevronRight" />
+          </svg>
+          {{ t('payroll.submissions.transport.correction.open_pending', { id: pendingCorrection.id }) }}
+        </button>
+      </div>
       <p
         v-if="success"
         data-test="transport-success"
@@ -1986,6 +2008,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
             :key="submission.submission_id"
             class="p-4 sm:p-6"
             :data-test="`transport-ready-${submission.submission_id}`"
+            tabindex="-1"
           >
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -2442,6 +2465,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                     v-model="selectedCorrectionGuids"
                     type="checkbox"
                     :value="component.employment_external_identifier"
+                    :disabled="component.required === true"
                     class="mt-0.5 h-4 w-4 rounded border-neutral-300 text-warning-700 focus:ring-warning-500"
                   >
                   <span class="min-w-0 flex-1">
@@ -2490,22 +2514,6 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 {{ t('payroll.submissions.transport.correction.no_results') }}
               </p>
 
-              <div
-                v-if="correctionBlocked.length"
-                class="mt-3 rounded-lg border border-neutral-300 bg-surface p-3 text-sm text-neutral-700"
-                data-test="transport-correct-blocked"
-              >
-                <p class="font-medium">
-                  {{ t('payroll.jmhz_gate.correction_blocked.title', { count: correctionBlocked.length }) }}
-                </p>
-                <ul class="mt-1 list-disc pl-4 text-xs">
-                  <li v-for="(blocker, index) in correctionBlocked" :key="`${blocker.code}-${blocker.entity_type}-${blocker.entity_id ?? index}`">
-                    {{ jmhzBlockerLabel(t, te, blocker) }}
-                  </li>
-                </ul>
-                <p class="mt-1 text-xs">{{ t('payroll.jmhz_gate.correction_blocked.hint') }}</p>
-              </div>
-
               <label
                 class="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-warning-500/40 bg-surface p-4"
               >
@@ -2520,6 +2528,21 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 </span>
               </label>
             </template>
+            <div
+              v-if="correctionBlocked.length"
+              class="mt-3 rounded-lg border border-neutral-300 bg-surface p-3 text-sm text-neutral-700"
+              data-test="transport-correct-blocked"
+            >
+              <p class="font-medium">
+                {{ t('payroll.jmhz_gate.correction_blocked.title', { count: correctionBlocked.length }) }}
+              </p>
+              <ul class="mt-1 list-disc pl-4 text-xs">
+                <li v-for="(blocker, index) in correctionBlocked" :key="`${blocker.code}-${blocker.entity_type}-${blocker.entity_id ?? index}`">
+                  {{ jmhzBlockerLabel(t, te, blocker) }}
+                </li>
+              </ul>
+              <p class="mt-1 text-xs">{{ t('payroll.jmhz_gate.correction_blocked.hint') }}</p>
+            </div>
             <div class="mt-4 flex flex-wrap gap-2 border-t border-warning-500/30 pt-4">
               <button
                 type="button"
@@ -2528,6 +2551,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 :disabled="busy
                   || correctionPreparationId === null
                   || selectedCorrectionGuids.length === 0
+                  || correctionBlocked.length > 0
                   || !correctionImpactConfirmed"
                 @click="confirmCorrection(actionTarget(entry.group))"
               >

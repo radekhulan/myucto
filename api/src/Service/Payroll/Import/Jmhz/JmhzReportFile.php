@@ -13,6 +13,8 @@ namespace MyInvoice\Service\Payroll\Import\Jmhz;
  */
 final readonly class JmhzReportFile
 {
+    public \DateTimeImmutable $filledAtInstant;
+
     /**
      * @param list<string> $warnings
      * @param list<JmhzReportForm> $forms
@@ -31,7 +33,28 @@ final readonly class JmhzReportFile
         public array $forms,
         /** VS zaměstnavatele u ČSSZ (10002) — účtárna, za kterou se hlásí. */
         public ?string $variableSymbol = null,
-    ) {}
+        public ?int $componentCount = null,
+        public ?int $totalComponents = null,
+    ) {
+        $timezone = new \DateTimeZone('Europe/Prague');
+        $this->filledAtInstant = (new \DateTimeImmutable($filledAt, $timezone))->setTimezone($timezone);
+    }
+
+    public function archiveKey(): string
+    {
+        return 'guid:' . $this->submissionGuid . ':' . $this->submissionType . ':' . $this->period() . ':' . ($this->packageOrdinal ?? 1);
+    }
+
+    public function batchPackageKey(): string
+    {
+        return $this->batchSubmissionKey() . ':' . ($this->packageOrdinal ?? 1);
+    }
+
+    public function batchSubmissionKey(): string
+    {
+        return $this->period() . ':' . $this->submissionGuid . ':' . $this->submissionType
+            . ($this->submissionType === 'R' ? '' : ':' . $this->filledAtInstant->format('U.u'));
+    }
 
     public function period(): string
     {

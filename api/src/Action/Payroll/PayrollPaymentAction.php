@@ -27,6 +27,7 @@ use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchHandoverException;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchSettledException;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentLateDateException;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentDownloadGrantService;
+use MyInvoice\Service\Payroll\Payment\PayrollEvidenceUnavailable;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentEvidenceReference;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentExportService;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentQueryService;
@@ -332,6 +333,7 @@ final class PayrollPaymentAction
                 : '',
             'usage' => is_string($query['usage'] ?? null) ? trim($query['usage']) : 'match',
             'cash_document_id' => (int) ($query['cash_document_id'] ?? 0),
+            'source_cash_document_id' => (int) ($query['source_cash_document_id'] ?? 0),
         ];
         if ($filters['currency'] !== ''
             && preg_match('/^[A-Z]{3}$/D', $filters['currency']) !== 1
@@ -616,6 +618,8 @@ final class PayrollPaymentAction
                 $exception->getMessage(),
                 422,
             );
+        } catch (PayrollEvidenceUnavailable $exception) {
+            return Json::error($response, $exception->errorCode, $exception->getMessage(), 409, $exception->details);
         } catch (\DomainException $exception) {
             return Json::error(
                 $response,
@@ -737,6 +741,8 @@ final class PayrollPaymentAction
                 $exception->getMessage(),
                 422,
             );
+        } catch (PayrollEvidenceUnavailable $exception) {
+            return Json::error($response, $exception->errorCode, $exception->getMessage(), 409, $exception->details);
         } catch (\DomainException $exception) {
             return Json::error(
                 $response,
@@ -854,6 +860,8 @@ final class PayrollPaymentAction
                 $exception->getMessage(),
                 422,
             );
+        } catch (PayrollEvidenceUnavailable $exception) {
+            return Json::error($response, $exception->errorCode, $exception->getMessage(), 409, $exception->details);
         } catch (\DomainException $exception) {
             return Json::error(
                 $response,
@@ -871,6 +879,45 @@ final class PayrollPaymentAction
             201,
         )->withHeader('Cache-Control', 'private, no-store')
             ->withHeader('Pragma', 'no-cache');
+    }
+
+    /** @param array<string,string> $args */
+    public function unmatchPayment(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->authorize($request, $response, 'payroll.payments', AccessLevel::WRITE, $error)) {
+            return $this->errorResponse($error);
+        }
+        $userId = $this->userId($request);
+        $body = $request->getParsedBody();
+        $reason = is_array($body) ? ($body['reason'] ?? null) : null;
+        if ($userId === null || !is_string($reason)) {
+            return Json::error($response, 'validation_failed', 'Zadejte důvod zrušení spárování.', 422);
+        }
+
+        $supplierId = $this->currentSupplierId($request);
+        $matchId = (int) ($args['matchId'] ?? 0);
+        try {
+            $changed = $this->transaction(function () use ($request, $supplierId, $matchId, $reason, $userId): bool {
+                $changed = $this->reconciliation->unmatch($supplierId, $matchId, $reason, $userId);
+                if ($changed) {
+                    $this->logPaymentActivity(
+                        $request, 'payroll.payment_unmatched', 'payroll_payment_match', $matchId,
+                        ['reason' => mb_trim($reason)], $supplierId, $userId,
+                    );
+                }
+                return $changed;
+            });
+        } catch (\InvalidArgumentException $exception) {
+            return Json::error($response, 'validation_failed', $exception->getMessage(), 422);
+        } catch (\MyInvoice\Service\Accounting\PostingException $exception) {
+            return Json::error($response, $exception->errorCode, $exception->getMessage(), $exception->httpStatus, $exception->context);
+        } catch (\DomainException $exception) {
+            return Json::error($response, 'payment_unmatch_blocked', $exception->getMessage(), 409);
+        } catch (\PDOException $exception) {
+            return $this->reconciliationConflict($response, $exception);
+        }
+
+        return Json::ok($response, ['match_id' => $matchId, 'replayed' => !$changed]);
     }
 
     /** @param array<string,string> $args */
@@ -963,6 +1010,8 @@ final class PayrollPaymentAction
                 $exception->getMessage(),
                 422,
             );
+        } catch (PayrollEvidenceUnavailable $exception) {
+            return Json::error($response, $exception->errorCode, $exception->getMessage(), 409, $exception->details);
         } catch (\DomainException $exception) {
             return Json::error(
                 $response,

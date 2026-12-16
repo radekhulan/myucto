@@ -46,6 +46,22 @@ final class JmhzAttributeDocumentTest extends TestCase
         self::assertSame([], JmhzAttributeDocument::unknownAttributeIds([['id' => 10228, 'order' => 0, 'order2' => 0, 'value' => '1']]));
     }
 
+    public function testConflictingDatesCannotOverwriteTheActualSignature(): void
+    {
+        $attribute = ['id' => 10575, 'order' => 0, 'order2' => 0, 'value' => '12.1.2027'];
+        $header = ['year' => 2027] + self::HEADER;
+        $doc = JmhzAttributeDocument::form($header, [$attribute, $attribute]);
+        self::assertSame(1, $doc->getElementsByTagName('datumPodpisu')->length);
+        $this->expectException(RegistrationImportFileException::class);
+        JmhzAttributeDocument::form($header, [$attribute, ['value' => '13.1.2027'] + $attribute]);
+    }
+
+    public function testUnknownVariantIsNotAnOrdinaryForm(): void
+    {
+        $this->expectException(RegistrationImportFileException::class);
+        JmhzAttributeDocument::form(self::HEADER, [['id' => 1, 'order' => 0, 'order2' => 0, 'value' => 'novaVarianta']]);
+    }
+
     public function testDocumentPlacesAttributesByDictionaryPath(): void
     {
         $document = JmhzAttributeDocument::form(self::HEADER, [

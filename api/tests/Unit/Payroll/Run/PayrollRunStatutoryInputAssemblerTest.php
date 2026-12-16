@@ -485,7 +485,7 @@ final class PayrollRunStatutoryInputAssemblerTest extends TestCase
         $bundle = (new PayrollRunStatutoryInputAssembler())->assemble($snapshot);
 
         self::assertSame(
-            SocialDiscountEvidence::Unverified,
+            SocialDiscountEvidence::NotClaimed,
             $bundle->socialInsurance?->people[0]->relationships[0]->partTimeEmployerDiscount,
         );
     }

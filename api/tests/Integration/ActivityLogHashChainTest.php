@@ -223,6 +223,36 @@ final class ActivityLogHashChainTest extends TestCase
         }
     }
 
+    public function testPostingAuditBatchesAreSealedAfterCommit(): void
+    {
+        $pdo = $this->db->pdo();
+        $supplierId = (int) $pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn();
+        self::assertGreaterThan(0, $supplierId);
+        $size = ActivityLogger::ENTITY_BATCH_SIZE + 1;
+
+        $pdo->beginTransaction();
+        $this->logger->logEntities('accounting.posted', null, 'journal_entry', range(1, $size), ['source' => 'pohoda_import'], $supplierId);
+        $stmt = $pdo->prepare(
+            "SELECT entity_id, hash FROM activity_log
+              WHERE id >= ? AND supplier_id = ? AND action = 'accounting.posted' AND entity_type = 'journal_entry'
+              ORDER BY id"
+        );
+        $stmt->execute([$this->from, $supplierId]);
+        $before = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
+        self::assertSame(array_fill_keys(range(1, $size), null), $before);
+
+        $pdo->commit();
+
+        $stmt->execute([$this->from, $supplierId]);
+        $after = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
+        self::assertSame(array_keys($before), array_keys($after));
+        self::assertCount($size, array_filter($after, static fn (?string $hash): bool => $hash !== null && strlen($hash) === 64));
+        $verified = $this->chain->verify($this->from);
+        self::assertTrue($verified['ok'], json_encode($verified['broken']));
+        self::assertSame($size, $verified['checked']);
+        self::assertSame(0, $verified['pending']);
+    }
+
     /** Vrácený záznam v řetězu nezanechá díru ani článek. */
     public function testRolledBackRecordDoesNotBreakTheChain(): void
     {

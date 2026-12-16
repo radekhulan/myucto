@@ -3895,6 +3895,7 @@
         "premium_attention": "Review the premium records below before approving.",
         "quick_failed": "The month could not be approved. The saved records were kept.",
         "quick_needs_detail": "Review the premium records or attendance summary for this month. The saved hours were kept.",
+        "confirm_corrected_hours": "{name}, {period}\nCheck night, weekend and holiday work after the change. Do you confirm that the corrected hours give rise to no premiums or compensation?",
         "quick_resave_reason": "Zero premiums and compensation confirmed for corrected hours",
         "open_details": "Open full approval in Attendance",
         "changed": "Attendance changed. Refresh the list and review the evidence again."
@@ -5001,7 +5002,14 @@
         "reversing": "Recording…",
         "reverse_success": "The payment reversal was recorded.",
         "reverse_failed": "The payment reversal could not be recorded.",
-        "cash_reversal_hint": "A cash reversal requires the same cash document in Reversed status.",
+        "cash_reversal_hint": "Issue a separate cash document in the opposite direction using the actual refund date and amount.",
+        "open_other_item": "Open other receivable or payable",
+        "open_bank_movement": "Open bank transaction",
+        "unmatch": "Unmatch payment",
+        "unmatch_hint": "Use this to correct an incorrect match. The liability will reopen and you can assign the transaction again. Any journal entry created by Payroll will be reversed.",
+        "unmatch_reason": "Reason for unmatching",
+        "unmatch_success": "Payment was unmatched.",
+        "unmatch_failed": "Could not unmatch the payment.",
         "history": "Payment and reversal history",
         "empty_history": "There is no actually matched payment in this period yet.",
         "event": {
@@ -5198,6 +5206,32 @@
       "load_failed": "Could not load people without a health insurer.",
       "apply_failed": "Could not save the insurers.",
       "retry": "Try again"
+    },
+    "declaration_signature_dates": {
+      "title": "Fill in declaration signature dates",
+      "intro": "Enter the actual signature date from each declaration. The effective start date is a suggestion to verify. Your changes apply to the selected records.",
+      "person": "Employee",
+      "number": "Employee number",
+      "effective": "Effective from–to",
+      "signed_on": "Signature date",
+      "select_all": "Select all visible records",
+      "select_person": "Select the declaration for {name} effective from {date}",
+      "date_for": "Signature date for {name}, declaration effective from {date}",
+      "open_ended": "ongoing",
+      "previous": "Previous",
+      "next": "Next",
+      "reload": "Reload",
+      "late_confirmation": "I confirm the later signature date. JMHZ will omit this declaration for months before it was signed.",
+      "confirmation": "I confirm that the dates on the selected records match the actual signatures.",
+      "empty": "All signed declarations in this period have a signature date.",
+      "load_failed": "Could not load the declarations.",
+      "save_failed": "Could not save the signature dates.",
+      "stale": "A declaration has changed since you opened the list. Reload the list and review your changes.",
+      "save": "Save signature dates ({count})",
+      "saved": "Signature dates saved. Records updated: {count}.",
+      "jmhz_required": "JMHZ requires the signature date of a signed taxpayer declaration from January 2027.",
+      "advisory": "From January 2027, one employee needs a declaration signature date. | From January 2027, {count} employees need a declaration signature date.",
+      "blocking": "One employee is missing a declaration signature date. | {count} employees are missing a declaration signature date."
     },
     "declaration_sign_bulk": {
       "title": "Signed taxpayer declarations in bulk",
@@ -6330,6 +6364,7 @@
         "title": "Annual social insurance cap – {employee}",
         "remainder": "The remaining assessment base for {period} is {amount}. Use the payroll evidence to set the order in which the remaining base is assigned to the employments.",
         "relationship": "Employment {code} · assessment base {base}",
+        "suggest": "Fill in the order shown in the list",
         "choose_order": "Choose order",
         "evidence": "Payroll evidence reference",
         "save": "Save order and recalculate",
@@ -6371,7 +6406,8 @@
         "fill_probable_average": "Fill in probable earnings from the rate",
         "bulk": {
           "statutory_defaults": "Fill in default statutory data from {period} ({count})",
-          "declaration_signed": "Signed declarations in bulk",
+          "tax_declaration_signed_on": "Fill in declaration signature dates ({count})",
+        "declaration_signed": "Signed declarations in bulk",
           "health_insurer": "Health insurers in bulk ({count})",
           "workplace": "Fill in place of work ({count})",
           "closure": "End finished agreements ({count})",
@@ -8291,6 +8327,7 @@
       "no_results_title": "No employee matches the filter",
       "no_results_description": "Change the search text or choose another view.",
       "filters": {
+        "tax_declaration_signed_on": "Missing declaration signature date",
         "active": "Active",
         "all": "All",
         "needs_setup": "Setup required",
@@ -8371,6 +8408,7 @@
         "employment": "employment relationship"
       },
       "data_gap": {
+        "tax_declaration_signed_on": "taxpayer declaration signature date",
         "jmhz_person_identifier": "personal identifier OIC / IK MPSV (assigned by the social security administration)",
         "jmhz_employment_identifier": "employment identifier ID PPV (assigned by the social security administration)",
         "jmhz_activity_code": "activity type for the social security administration",
@@ -8387,6 +8425,7 @@
         "tax_declaration": "taxpayer declaration"
       },
       "data_gap_where": {
+        "tax_declaration_signed_on": "Statutory records → Taxpayer declaration → Signature date",
         "employment": "create one at the bottom of the card, in Employment relationships",
         "name": "More details → Identity → Name history",
         "identifier": "More details → Contacts → Identifiers",
@@ -8414,6 +8453,7 @@
         "open": "Add →"
       },
       "next_step": {
+        "tax_declaration_signed_on": "Next step: enter the taxpayer declaration signature date.",
         "name": "Next step: add the first and last name.",
         "residence": "Next step: add the permanent residence address.",
         "contact": "Next step: add an email address or phone number.",
@@ -8430,6 +8470,7 @@
         "jmhz_activity_code": "Next step: choose the activity type for the CSSA.",
         "ready": "The employee card is ready.",
         "action": {
+          "tax_declaration_signed_on": "Enter the signature date",
           "name": "Add name",
           "residence": "Add address",
           "contact": "Add contact",
@@ -11373,7 +11414,7 @@
         "correction": {
           "action": "Correct reported values",
           "title": "Content correction for {period}",
-          "description": "Select the current complete preparation after correcting payroll data. An accepted form is filed again in full with the same identity; a rejected or missing form is added as a new form. Summary and PVPOJ are always checked for everyone in the company.",
+          "description": "Select the current preparation after correcting payroll. The app selects all forms that changed, are missing or cannot be compared so that they match the summary and PVPOJ. You can add other forms.",
           "deadline_hint": "A wrongly claimed relief for this period can only be corrected until the 20th day of the following month. After that deadline, no correction can be filed.",
           "preparation_label": "Current JMHZ preparation",
           "preparation_placeholder": "Search by revision, date or period",
@@ -11383,6 +11424,7 @@
           "preparation_option": "Revision {revision} — created {created}",
           "preparation_period": "Period {period}",
           "preparation_auto": "The only eligible preparation was selected automatically: {preparation}",
+          "open_pending": "Open prepared correction #{id}",
           "preparation_load_failed": "Eligible current preparations could not be loaded safely.",
           "load": "Load form results",
           "loading": "Verifying signed protocols and resolving the effective form state…",
@@ -15399,7 +15441,7 @@
       },
       "correction_blocked": {
         "title": "Employments with a finding ({count}) cannot be corrected now",
-        "hint": "This does not stop correcting the other employments. Select them in a later correction once their data are complete."
+        "hint": "Complete the records for these employments and create a new preparation so the forms can be checked against the summary and PVPOJ."
       },
       "cancel_components": {
         "mode_label": "Scope of cancellation",
@@ -15585,6 +15627,10 @@
         "jmhz_component_mapping_hash_mismatch": "The fingerprint of the payroll component's JMHZ mapping does not match the frozen submission.",
         "jmhz_component_mapping_mismatch": "The payroll component's JMHZ mapping does not match the attached submission package.",
         "jmhz_component_snapshot_hash_mismatch": "The payroll component snapshot fingerprint does not match the frozen submission.",
+        "jmhz_content_correction_accepted_form_absent": "Include the missing accepted form in the preparation or cancel it.",
+        "jmhz_content_correction_full_set_blocked": "Resolve findings for all employments before correcting the report.",
+        "jmhz_content_correction_required_forms_missing": "Select every changed, missing or unverifiable form.",
+        "jmhz_effective_state_correction_pending": "Resolve the previous correction that is ready to send first.",
         "jmhz_content_correction_current_set_invalid": "The current JMHZ preparation does not have the company's complete set of forms or a specific person's form.",
         "jmhz_content_correction_deadline_expired": "The ten-year deadline for a content correction of this period has already expired.",
         "jmhz_content_correction_duplicate_employment": "The same employment relationship appears more than once in the content correction.",
@@ -15968,6 +16014,7 @@
         "jmhz_signing_serial_unreadable": "The signing certificate's serial number cannot be read. Re-upload the certificate or choose a different one in the signing profile.",
         "jmhz_signing_unavailable": "The server does not support the CMS/PKCS#7 signing required for JMHZ submissions; this is a technical issue for support to investigate.",
         "jmhz_snapshot_hash_mismatch": "The frozen JMHZ preparation's fingerprint does not match the stored data. Prepare the report again.",
+        "jmhz_separate_advance_difference": "The separate tax base or advance under Section 6(4) in JMHZ differs from payroll. The import kept the payroll amounts. Check the opening balances against fields 10307 and 10309.",
         "jmhz_spec_version_mismatch": "The report's data message uses a different specification year than the one that applies to its reporting period. ČSSZ would reject it; contact support.",
         "jmhz_spec_version_period_invalid": "The reporting period or event date of the submission is not a valid date, so the specification year cannot be determined. Check the period and prepare the submission again.",
         "jmhz_spec_version_unavailable": "Reports from January 2027 require the municipality and country code list for the reporting year. It is unavailable in this installation, so the report cannot be frozen or sent. Keep workplace details unchanged and prepare the report after updating the code list. Reports through December 2026 and employee registrations are unaffected.",
@@ -17503,7 +17550,7 @@
       "purchase_payment": "Received invoice payment",
       "transfer": "Bank ↔ cash transfer",
       "other": "Other",
-      "payroll": "Wage payment"
+      "payroll": "Wage payment or refund"
     },
     "status": {
       "posted": "Posted",
@@ -17547,6 +17594,7 @@
       "entry_from_bottom": "From base",
       "pick_invoice": "Select an invoice",
       "payroll_match_hint": "After issuing the document, match it to the cash payment under Payroll → Payments. The cash journal treats the matched amount as a deductible expense.",
+      "payroll_refund_hint": "After issuing the document, select the original payment in Payroll → Payment orders and settlements → Reconciliation. Assign this document as its refund.",
       "open_payroll_payments": "Open payroll payments",
       "proforma_badge": "advance",
       "remaining": "Remaining",
@@ -35573,6 +35621,8 @@
       "totals_private": "Private",
       "totals_unclassified": "Unclassified",
       "totals_net": "Tax base (income − expense)",
+      "payroll_manual_override_warning": "The manual classification of {n} transactions differs from the classification based on their payroll match.",
+      "payroll_manual_override_row": "Payroll classification differs",
       "blocking_warning": "Warning: {n} issues prevent the tax base from being built correctly — see the list below.",
       "unclassified_warning": "Warning: {n} unclassified incoming movements are outside the tax base — classify them or you will understate income (tax-office risk).",
       "warning_times": "{n}×",

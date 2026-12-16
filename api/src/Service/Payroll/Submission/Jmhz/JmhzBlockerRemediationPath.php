@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\Jmhz;
 
 use MyInvoice\Repository\Payroll\PayrollPeopleRepository;
+use MyInvoice\Service\Payroll\People\PayrollPersonDataGapCatalog;
 
 /**
  * Kam ve frontendu se nález měsíčního hlášení opravuje.
@@ -60,12 +61,29 @@ final class JmhzBlockerRemediationPath
             'office' => $people->officeLabels($supplierId, $ids['office']),
         ];
 
+        $signaturePeople = [];
+        foreach ($blockers as $blocker) {
+            if (self::isMissingDeclarationSignature($blocker) && $blocker->entityId !== null) {
+                $signaturePeople[$blocker->entityId] = true;
+            }
+        }
+        $bulkPath = count($signaturePeople) > 1 ? self::declarationSignatureBulkPath($periodStart) : null;
+
         $rows = [];
         foreach ($blockers as $blocker) {
             $type = self::labelType($blocker->entityType);
             $row = $blocker->toArray();
+            $label = $blocker->entityId === null ? null : ($labels[$type][$blocker->entityId] ?? null);
+            if (self::isMissingDeclarationSignature($blocker)) {
+                if ($label !== null) {
+                    $row['reason'] = sprintf('U zaměstnance %s chybí datum podpisu prohlášení poplatníka. Od ledna 2027 je v hlášení povinné.', $label);
+                }
+                if ($bulkPath !== null) {
+                    $row['bulk_remediation_path'] = $bulkPath;
+                }
+            }
             $rows[] = $row + [
-                'label' => $blocker->entityId === null ? null : ($labels[$type][$blocker->entityId] ?? null),
+                'label' => $label,
                 'remediation_path' => self::forBlocker($blocker, $periodStart),
                 // Kde se po opravě údaje otevírá oprava schváleného běhu.
                 'revision_path' => $row['needs_revision'] ? self::revisionPath($periodStart) : null,
@@ -73,6 +91,23 @@ final class JmhzBlockerRemediationPath
         }
 
         return $rows;
+    }
+
+    public static function declarationSignatureBulkPath(?string $periodStart): string
+    {
+        $query = ['bulk' => PayrollPersonDataGapCatalog::TAX_DECLARATION_SIGNED_ON];
+        if ($periodStart !== null) {
+            $query['period'] = substr($periodStart, 0, 7);
+        }
+
+        return '/payroll/people?' . http_build_query($query);
+    }
+
+    private static function isMissingDeclarationSignature(JmhzScenario1Blocker $blocker): bool
+    {
+        return $blocker->code === 'jmhz_2027_source_missing'
+            && $blocker->attributeIds === ['10575']
+            && $blocker->message === null;
     }
 
     /**
@@ -184,7 +219,8 @@ final class JmhzBlockerRemediationPath
             'employment_profile' => $scope === [] ? '/payroll/people' : $people($scope + ['panel' => 'jmhz_profile']),
             'registration' => $employmentId === null ? '/payroll/people' : $people($scope + ['panel' => 'registration']),
             'employee_identity' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'registration_identity']),
-            'statutory_evidence' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'statutory_evidence']),
+            'statutory_evidence' => $personOnly === null ? '/payroll/people' :
+                $people($personOnly + ['panel' => 'statutory_evidence'] + ($field === null ? [] : ['field' => $field])),
             'opening_balances' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'opening_balances']),
             'dependants' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'dependants']),
             'deferred_income' => $scope === [] ? '/payroll/people' : $people($scope + ['panel' => 'deferred_income']),

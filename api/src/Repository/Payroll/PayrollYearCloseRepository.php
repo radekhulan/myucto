@@ -169,39 +169,7 @@ final class PayrollYearCloseRepository
     public function openLiabilityCount(int $supplierId, int $year): int
     {
         $statement = $this->db->pdo()->prepare(
-            "SELECT COUNT(*)
-               FROM payroll_payment_liabilities liability
-               JOIN payroll_run_revisions revision
-                 ON revision.supplier_id = liability.supplier_id
-                AND revision.id = liability.revision_id
-               JOIN payroll_runs run
-                 ON run.supplier_id = revision.supplier_id AND run.id = revision.run_id
-              WHERE liability.supplier_id = ?
-                AND run.period_start >= ? AND run.period_start < ?
-                AND NOT EXISTS (
-                    SELECT 1
-                      FROM payroll_payment_liabilities newer
-                     WHERE newer.supplier_id = liability.supplier_id
-                       AND newer.previous_liability_id = liability.id
-                )
-                AND liability.amount_minor > CASE liability.direction
-                    WHEN 'incoming' THEN (
-                        SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                          FROM payroll_payment_matches payment_match
-                         WHERE payment_match.supplier_id = liability.supplier_id
-                           AND payment_match.liability_id = liability.id
-                           AND payment_match.allocation_id IS NULL
-                    )
-                    ELSE (
-                        SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                          FROM payroll_payment_allocations allocation
-                          JOIN payroll_payment_matches payment_match
-                            ON payment_match.supplier_id = allocation.supplier_id
-                           AND payment_match.allocation_id = allocation.id
-                         WHERE allocation.supplier_id = liability.supplier_id
-                           AND allocation.liability_id = liability.id
-                    )
-                END",
+            $this->yearLiabilityBalances() . ' SELECT COUNT(*) FROM balances WHERE uncovered_minor > 0',
         );
         $statement->execute([$supplierId, "{$year}-01-01", ($year + 1) . '-01-01']);
         return (int) $statement->fetchColumn();
@@ -230,68 +198,17 @@ final class PayrollYearCloseRepository
     {
         $limit = max(1, min(200, $limit));
         $statement = $this->db->pdo()->prepare(
-            "SELECT liability.id AS liability_id,
-                    DATE_FORMAT(run.period_start, '%Y-%m') AS period,
-                    liability.liability_kind,
-                    liability.direction,
-                    liability.currency_code,
-                    liability.amount_minor,
-                    employee.full_name AS employee_name,
-                    CASE liability.direction
-                        WHEN 'incoming' THEN (
-                            SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                              FROM payroll_payment_matches payment_match
-                             WHERE payment_match.supplier_id = liability.supplier_id
-                               AND payment_match.liability_id = liability.id
-                               AND payment_match.allocation_id IS NULL
-                        )
-                        ELSE (
-                            SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                              FROM payroll_payment_allocations allocation
-                              JOIN payroll_payment_matches payment_match
-                                ON payment_match.supplier_id = allocation.supplier_id
-                               AND payment_match.allocation_id = allocation.id
-                             WHERE allocation.supplier_id = liability.supplier_id
-                               AND allocation.liability_id = liability.id
-                        )
-                    END AS settled_minor
-               FROM payroll_payment_liabilities liability
-               JOIN payroll_run_revisions revision
-                 ON revision.supplier_id = liability.supplier_id
-                AND revision.id = liability.revision_id
-               JOIN payroll_runs run
-                 ON run.supplier_id = revision.supplier_id AND run.id = revision.run_id
-          LEFT JOIN payroll_employees employee
-                 ON employee.supplier_id = liability.supplier_id
-                AND employee.id = liability.employee_id
-              WHERE liability.supplier_id = ?
-                AND run.period_start >= ? AND run.period_start < ?
-                AND NOT EXISTS (
-                    SELECT 1
-                      FROM payroll_payment_liabilities newer
-                     WHERE newer.supplier_id = liability.supplier_id
-                       AND newer.previous_liability_id = liability.id
-                )
-                AND liability.amount_minor > CASE liability.direction
-                    WHEN 'incoming' THEN (
-                        SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                          FROM payroll_payment_matches payment_match
-                         WHERE payment_match.supplier_id = liability.supplier_id
-                           AND payment_match.liability_id = liability.id
-                           AND payment_match.allocation_id IS NULL
-                    )
-                    ELSE (
-                        SELECT COALESCE(SUM(payment_match.amount_minor), 0)
-                          FROM payroll_payment_allocations allocation
-                          JOIN payroll_payment_matches payment_match
-                            ON payment_match.supplier_id = allocation.supplier_id
-                           AND payment_match.allocation_id = allocation.id
-                         WHERE allocation.supplier_id = liability.supplier_id
-                           AND allocation.liability_id = liability.id
-                    )
-                END
-           ORDER BY run.period_start, liability.liability_kind, liability.id
-              LIMIT {$limit}",
+            $this->yearLiabilityBalances() . "
+            SELECT balances.id AS liability_id, DATE_FORMAT(balances.period_start, '%Y-%m') AS period,
+                   balances.liability_kind, balances.direction, balances.currency_code,
+                   balances.settled_minor + balances.uncovered_minor AS amount_minor,
+                   balances.settled_minor, employee.full_name AS employee_name
+              FROM balances
+              LEFT JOIN payroll_employees employee
+                ON employee.supplier_id = balances.supplier_id AND employee.id = balances.employee_id
+             WHERE balances.uncovered_minor > 0
+             ORDER BY balances.period_start, balances.liability_kind, balances.id
+             LIMIT {$limit}",
         );
         $statement->execute([$supplierId, "{$year}-01-01", ($year + 1) . '-01-01']);
         $items = [];
@@ -315,6 +232,13 @@ final class PayrollYearCloseRepository
         }
 
         return $items;
+    }
+
+    private function yearLiabilityBalances(): string
+    {
+        return PayrollLiabilityBalance::withBalances(
+            PayrollLiabilityBalance::scope('run.period_start >= ? AND run.period_start < ?'),
+        );
     }
 
     public function openLeaveCount(int $supplierId, int $year): int

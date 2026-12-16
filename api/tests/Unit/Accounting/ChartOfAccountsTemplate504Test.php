@@ -14,8 +14,8 @@ final class ChartOfAccountsTemplate504Test extends TestCase
     public function testFullTemplateHasUniqueCodesValidRolesAndResolvedParents(): void
     {
         $accounts = array_column(ChartOfAccountsTemplate504::ACCOUNTS, null, 'code');
-        self::assertCount(183, $accounts);
-        self::assertSame(183, ChartOfAccountsTemplate504::count());
+        self::assertCount(191, $accounts);
+        self::assertSame(191, ChartOfAccountsTemplate504::count());
         $classes = [];
         foreach (ChartOfAccountsTemplate504::ACCOUNTS as $account) {
             $code = $account['code'];

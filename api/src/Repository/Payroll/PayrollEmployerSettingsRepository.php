@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingFrameworkRepository;
+use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use PDO;
 
@@ -73,12 +75,12 @@ final class PayrollEmployerSettingsRepository
      *
      * @return array<string,string>
      */
-    private function defaultAccounts(int $supplierId): array
+    private function defaultAccounts(int $supplierId, string $framework): array
     {
         // Nově zakládaná firma dostane nabídnuté i předkontace, které se jinak
         // zapínají jen výslovně (odměna jednatele bez podílu 523/331); stávající
         // firma je má uložené prázdné a nemění se jí nic.
-        $codes = PayrollAccountingDefaults::codes();
+        $codes = PayrollAccountingDefaults::codes($framework);
         foreach (PayrollAccountingDefaults::EXPLICIT_ONLY_ACCOUNTS as $key) {
             $codes[$key] = (string) PayrollAccountingDefaults::defaultCode($key);
         }
@@ -120,7 +122,7 @@ final class PayrollEmployerSettingsRepository
     }
 
     /** @return array<string,mixed> */
-    public function get(int $supplierId): array
+    public function get(int $supplierId, ?string $date = null): array
     {
         $columns = implode(', ', array_values(self::ACCOUNT_COLUMNS));
         $stmt = $this->db->pdo()->prepare(
@@ -135,17 +137,19 @@ final class PayrollEmployerSettingsRepository
                     settings.wage_rounding,
                     settings.posting_granularity,
                     {$columns},
-                    settings.row_version, settings.created_at, settings.updated_at
-               FROM payroll_employer_settings settings
-               JOIN payroll_offices office
+                    settings.row_version, settings.created_at, settings.updated_at,
+                    (" . AccountingFrameworkRepository::forDateSql() . ") AS accounting_framework
+               FROM supplier firm
+               LEFT JOIN payroll_employer_settings settings ON settings.supplier_id = firm.id
+               LEFT JOIN payroll_offices office
                  ON office.supplier_id = settings.supplier_id
                 AND office.id = settings.default_office_id
-              WHERE settings.supplier_id = ?"
+              WHERE firm.id = ?"
         );
-        $stmt->execute([$supplierId]);
+        $stmt->execute([$supplierId, $date ?? date('Y-m-d'), $supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!is_array($row)) {
+        if (!is_array($row) || $row['supplier_id'] === null) {
             return [
                 'supplier_id' => $supplierId,
                 'default_office_code' => null,
@@ -157,7 +161,7 @@ final class PayrollEmployerSettingsRepository
                 'payroll_contact_phone' => null,
                 'wage_rounding' => 'ceil',
                 'posting_granularity' => 'summary',
-                'accounts' => $this->defaultAccounts($supplierId),
+                'accounts' => $this->defaultAccounts($supplierId, $row['accounting_framework'] ?? AccountingFrameworkService::CZ_500),
                 'offices' => [],
                 'row_version' => 0,
                 'created_at' => null,
@@ -473,7 +477,11 @@ final class PayrollEmployerSettingsRepository
         foreach (self::STRING_COLUMNS as $column) {
             $values[] = $data[$column];
         }
-        $accounts = $data['accounts'] ?? $this->defaultAccounts($supplierId);
+        $accounts = $data['accounts'] ?? $this->defaultAccounts(
+            $supplierId,
+            (new AccountingFrameworkService($this->db, new AccountingFrameworkRepository($this->db)))
+                ->forDate($supplierId, date('Y-m-d')),
+        );
         foreach (self::ACCOUNT_COLUMNS as $key => $_column) {
             $values[] = $accounts[$key];
         }

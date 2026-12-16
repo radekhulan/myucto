@@ -67,7 +67,7 @@ final class CashDocumentService
         'purchase_payment' => ['out', 'in'],
         'transfer'         => ['in', 'out'],
         'other'            => ['in', 'out'],
-        'payroll'          => ['out'],
+        'payroll'          => ['in', 'out'],
     ];
 
     /** Rozsah nároku na odpočet DPH řádku (§ 75/76) — zrcadlo ENUM v migraci 1120. */
@@ -590,6 +590,13 @@ final class CashDocumentService
             if ($doc['status'] !== 'posted') {
                 throw new CashException('doc_not_posted', 'Stornovat lze jen zaúčtovaný doklad.');
             }
+            if ($this->hasPayrollMatches($supplierId, $id)) {
+                throw new CashException(
+                    'cash_payroll_match_exists',
+                    'Pokladní doklad je spárován se mzdou. Pro vrácené peníze vystavte samostatný opačný doklad a spárujte jej jako mzdovou vratku.',
+                    409,
+                );
+            }
             $allocated = $pdo->prepare(
                 'SELECT 1 FROM other_item_allocations WHERE supplier_id = ? AND cash_document_id = ? LIMIT 1 FOR UPDATE'
             );
@@ -605,7 +612,7 @@ final class CashDocumentService
             // musíme udělat tady — pro obě větve nad týmž datem.
             $hasJournal = $doc['journal_entry_id'] !== null;
             if (!$hasJournal) {
-                if ($doc['purpose'] === 'payroll' || ($doc['purpose'] === 'other' && $this->hasPayrollMatches($supplierId, $id))) {
+                if ($doc['purpose'] === 'payroll') {
                     $this->assertPayrollTaxEvidenceYearOpen($supplierId, $doc['issue_date']);
                 }
                 $this->assertTaxDateUnlocked($supplierId, $entryDate ?? date('Y-m-d'));
@@ -2846,7 +2853,7 @@ final class CashDocumentService
     private function hasPayrollMatches(int $supplierId, int $id): bool
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT 1 FROM payroll_payment_matches WHERE supplier_id = ? AND cash_document_id = ? LIMIT 1'
+            'SELECT 1 FROM payroll_payment_matches WHERE supplier_id = ? AND cash_document_id = ? LIMIT 1 FOR UPDATE'
         );
         $stmt->execute([$supplierId, $id]);
         return $stmt->fetchColumn() !== false;

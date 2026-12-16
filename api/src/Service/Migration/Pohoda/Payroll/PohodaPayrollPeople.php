@@ -1407,6 +1407,48 @@ final class PohodaPayrollPeople
             + ['requested' => $flags['requested'] ?? false, 'granted' => $flags['granted'] ?? false];
     }
 
+    public static function withSubmittedSignatures(array $records, array $effective, int $year): array
+    {
+        if ($year < 2027) {
+            return $records;
+        }
+        $dates = [];
+        foreach ($records as $record) {
+            foreach ($effective[$record['relation_key']] ?? [] as $period => $entry) {
+                $form = $entry['form'];
+                if ((int) substr($period, 0, 4) === $year && $form->hasSummary && $form->declarationSigned === true
+                    && $form->declarationSignedOn !== null && substr($form->declarationSignedOn, 0, 7) <= $period
+                ) {
+                    $dates[$record['person_key']][$period][$form->declarationSignedOn] = true;
+                }
+            }
+        }
+        foreach ($records as $index => $record) {
+            $signatures = $dates[$record['person_key']] ?? [];
+            if ($signatures === []) {
+                continue;
+            }
+            foreach ($record['declarations'] as $key => $run) {
+                if ($run['status'] !== 'signed') {
+                    continue;
+                }
+                $matching = [];
+                foreach ($signatures as $period => $values) {
+                    if ($period >= $run['period'] && ($run['to'] === null || $period <= substr($run['to'], 0, 7))) {
+                        $matching += $values;
+                    }
+                }
+                if (count($matching) === 1) {
+                    $records[$index]['declarations'][$key]['signed_on'] = array_key_first($matching);
+                } elseif (count($matching) > 1) {
+                    $records[$index]['declaration_signature_conflict'] = true;
+                }
+            }
+        }
+
+        return $records;
+    }
+
     /**
      * Sleva pracujícího důchodce (§ 7d zák. č. 589/1992 Sb.) po měsících tak, jak ji PAMICA
      * podala v měsíčním hlášení (10490) a ČSSZ přijala. Měsíce s hlášením přepíší odhad

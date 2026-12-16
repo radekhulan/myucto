@@ -812,6 +812,35 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         );
     }
 
+    public function testContentCorrectionRejectsSelectionThatOmitsAFormFromTheUpdatedTotals(): void
+    {
+        $original = $this->bridge()->bridge(
+            $this->supplierId,
+            self::PREPARATION_ID,
+            $this->registerObligation(),
+            self::ENVIRONMENT,
+            $this->userId,
+        );
+        $xml = $this->submissions->artifactBytes($this->supplierId, $original['artifact_id']);
+        $this->acceptWithFormOutcome($original, $this->firstFormGuid($xml), 'accepted');
+
+        $service = $this->contentCorrections($this->resolutionWithSecondPerson());
+        $candidates = $service->candidates($this->supplierId, self::ENVIRONMENT, $original['submission_id'], self::PREPARATION_ID);
+        $accepted = $candidates['forms'][0];
+        self::assertSame('accepted', $accepted['effective_state']);
+
+        $this->expectException(JmhzXmlException::class);
+        $this->expectExceptionMessage('všechny formuláře');
+        $service->freeze(
+            $this->supplierId,
+            self::ENVIRONMENT,
+            $original['submission_id'],
+            self::PREPARATION_ID,
+            [$accepted['employment_external_identifier']],
+            $this->userId,
+        );
+    }
+
     public function testContentCorrectionAddsMissingFormWithNewGuidAndWholeCompanyPvpoj(): void
     {
         $original = $this->bridge()->bridge(
@@ -862,6 +891,32 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         self::assertStringContainsString('<pvpoj:pojistneCelkem>638</pvpoj:pojistneCelkem>', $xml);
         self::assertStringContainsString('<form:idPpv>2000000000000000000002</form:idPpv>', $xml);
         self::assertStringNotContainsString('<form:idPpv>2000000000000000000001</form:idPpv>', $xml);
+    }
+
+    public function testReadyCorrectionIsIdentifiedWhenAnotherCorrectionIsRequested(): void
+    {
+        $original = $this->bridge()->bridge(
+            $this->supplierId,
+            self::PREPARATION_ID,
+            $this->registerObligation(),
+            self::ENVIRONMENT,
+            $this->userId,
+        );
+        $xml = $this->submissions->artifactBytes($this->supplierId, $original['artifact_id']);
+        $this->acceptWithFormOutcome($original, $this->firstFormGuid($xml), 'accepted');
+
+        $service = $this->contentCorrections($this->resolution());
+        $correction = $service->freeze(
+            $this->supplierId, self::ENVIRONMENT, $original['submission_id'], self::PREPARATION_ID,
+            ['2000000000000000000001'], $this->userId,
+        );
+        try {
+            $service->candidates($this->supplierId, self::ENVIRONMENT, $original['submission_id'], self::PREPARATION_ID);
+            self::fail('Další oprava nesmí navázat na rozpracované podání.');
+        } catch (JmhzXmlException $exception) {
+            self::assertSame('jmhz_effective_state_correction_pending', $exception->validationCode);
+            self::assertSame($correction['submission_id'], $exception->context['pending_submission_id']);
+        }
     }
 
     /**
@@ -926,29 +981,24 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         self::assertStringNotContainsString('<pvpoj:PVPOJ>', $second);
     }
 
-    /**
-     * Hlášení za 01/2027 se řídí specifikací 2027. Dokud její balík není
-     * připnutý, nezmrazí se nic a nevznikne ani povinnost; účetní dostane
-     * kód blokace, ne chybu serveru.
-     */
-    public function testJanuary2027ReportIsBlockedUntilSpecification2027IsPinned(): void
+    public function testFebruary2027ReportIsBlockedUntilCodebooksCoverFebruary(): void
     {
         $resolution = $this->resolutionFor(
-            $this->pvpoj(period: '2027-01'),
-            $this->payloadForPeriod('2027-01-01', '2027-01-31'),
-            periodStart: '2027-01-01',
-            periodEnd: '2027-01-31',
+            $this->pvpoj(period: '2027-02'),
+            $this->payloadForPeriod('2027-02-01', '2027-02-28'),
+            periodStart: '2027-02-01',
+            periodEnd: '2027-02-28',
         );
 
         try {
-            $this->bridge($resolution, '2027-02-05 10:00:00 Europe/Prague')->bridge(
+            $this->bridge($resolution, '2027-03-05 10:00:00 Europe/Prague')->bridge(
                 $this->supplierId,
                 self::PREPARATION_ID,
                 null,
                 self::ENVIRONMENT,
                 $this->userId,
             );
-            self::fail('Hlášení za 01/2027 se nesmí sestavit verzí 2026.');
+            self::fail('Hlášení za 02/2027 vyžaduje číselníky pro únor.');
         } catch (JmhzXmlException $exception) {
             self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
             self::assertSame('conflict', JmhzSubmissionBridgeService::clientErrorCode($exception));

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\People;
 
+use MyInvoice\Http\IsoDate;
+
 /**
  * JEDINÝ seznam toho, co osobě chybí — a jak naléhavě.
  *
@@ -50,6 +52,10 @@ final class PayrollPersonDataGapCatalog
     /** Předpona sloupců, pod kterými výrazy jezdí v SELECTu seznamu. */
     public const COLUMN_PREFIX = 'data_gap_';
 
+    public const TAX_DECLARATION_SIGNED_ON = 'tax_declaration_signed_on';
+
+    public const TAX_DECLARATION_SIGNATURE_REQUIRED_FROM = '2027-01-01';
+
     /**
      * Naléhavosti, jak je zná API i klient — pár k unionu
      * `PayrollPersonDataGapSeverity` ve `web/src/api/payroll.ts`.
@@ -75,6 +81,7 @@ final class PayrollPersonDataGapCatalog
         'health_insurance',
         'tax_residence',
         'payout_account',
+        self::TAX_DECLARATION_SIGNED_ON,
         'contact',
         'citizenship',
         'birth_date',
@@ -107,9 +114,9 @@ final class PayrollPersonDataGapCatalog
      *   severity:string, panel:?string, field:?string, legacy_setup:bool
      * }>
      */
-    public static function definitions(): array
+    public static function definitions(?string $periodStart = null): array
     {
-        return [
+        $definitions = [
             // Bez vztahu nemá kdo pracovat ani co odvádět — první krok vždycky.
             'employment' => [
                 'severity' => self::SEVERITY_BLOCKING,
@@ -160,6 +167,13 @@ final class PayrollPersonDataGapCatalog
                 'legacy_setup' => false,
             ],
             // Kontakt potřebuje doručení výplatní pásky, ne podání — proto jen rada.
+            self::TAX_DECLARATION_SIGNED_ON => [
+                'severity' => self::SEVERITY_ADVISORY,
+                'blocking_from' => self::TAX_DECLARATION_SIGNATURE_REQUIRED_FROM,
+                'panel' => 'statutory_evidence',
+                'field' => 'statutory.tax_declarations',
+                'legacy_setup' => false,
+            ],
             'contact' => [
                 'severity' => self::SEVERITY_ADVISORY,
                 'panel' => 'contacts',
@@ -224,6 +238,15 @@ final class PayrollPersonDataGapCatalog
                 'legacy_setup' => false,
             ],
         ];
+        $date = $periodStart ?? date('Y-m-d');
+        foreach ($definitions as &$definition) {
+            if (isset($definition['blocking_from']) && $date >= $definition['blocking_from']) {
+                $definition['severity'] = self::SEVERITY_BLOCKING;
+            }
+            unset($definition['blocking_from']);
+        }
+        unset($definition);
+        return $definitions;
     }
 
     /**
@@ -265,9 +288,9 @@ final class PayrollPersonDataGapCatalog
      *
      * @return array{key:string,severity:string,panel:?string,field:?string}
      */
-    public static function describe(string $key): array
+    public static function describe(string $key, ?string $periodStart = null): array
     {
-        $definition = self::definitions()[$key]
+        $definition = self::definitions($periodStart)[$key]
             ?? throw new \InvalidArgumentException("Neznámá mezera v údajích osoby: {$key}.");
 
         return [
@@ -337,6 +360,8 @@ final class PayrollPersonDataGapCatalog
             ]);
         }
 
+        $expressions[self::TAX_DECLARATION_SIGNED_ON] = self::declarationSignatureGapExpression($employee, $start, $end);
+
         return $expressions;
     }
 
@@ -367,11 +392,42 @@ final class PayrollPersonDataGapCatalog
         );
     }
 
+    public static function declarationSignatureMissingPredicate(
+        string $declaration,
+        ?string $periodStart = null,
+        ?string $periodEnd = null,
+    ): string {
+        $from = self::TAX_DECLARATION_SIGNATURE_REQUIRED_FROM;
+        $through = null;
+        if ($periodStart !== null && $periodEnd !== null) {
+            [$start, $end] = self::periodBounds($periodStart, $periodEnd);
+            if ($end >= $from) {
+                $from = max($from, $start);
+                $through = $end;
+            }
+        }
+
+        return "{$declaration}.status = 'signed' AND {$declaration}.signed_on IS NULL"
+            . " AND ({$declaration}.effective_to IS NULL OR {$declaration}.effective_to >= '{$from}')"
+            . ($through === null ? '' : " AND {$declaration}.effective_from <= '{$through}'");
+    }
+
+    private static function declarationSignatureGapExpression(
+        string $employee,
+        ?string $periodStart = null,
+        ?string $periodEnd = null,
+    ): string {
+        return "EXISTS (SELECT 1 FROM payroll_person_tax_declarations declaration
+                          WHERE declaration.supplier_id = {$employee}.supplier_id
+                            AND declaration.employee_id = {$employee}.id
+                            AND " . self::declarationSignatureMissingPredicate('declaration', $periodStart, $periodEnd) . ')';
+    }
+
     /** @return array{0:string,1:string} */
     private static function periodBounds(string $periodStart, string $periodEnd): array
     {
         foreach ([$periodStart, $periodEnd] as $date) {
-            if (\DateTimeImmutable::createFromFormat('!Y-m-d', $date)?->format('Y-m-d') !== $date) {
+            if (!IsoDate::isValid($date)) {
                 throw new \InvalidArgumentException("Neplatné datum období: {$date}.");
             }
         }
@@ -553,6 +609,7 @@ final class PayrollPersonDataGapCatalog
              * `not-signed` je rozhodnutý stav, ne mezera — zaměstnanec prohlášení
              * podepsat nemusí. Chybí jen tam, kde není rozhodnuto vůbec.
              */
+            self::TAX_DECLARATION_SIGNED_ON => self::declarationSignatureGapExpression($employee),
             'tax_declaration' => sprintf(
                 "%2\$s AND NOT EXISTS (
                 SELECT 1 FROM payroll_person_tax_declarations gap

@@ -69,10 +69,12 @@ import SortableTh from '@/components/ui/SortableTh.vue'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
 import { useColumnDrag } from '@/composables/useColumnDrag'
 import { formatDate, formatPeriod } from '@/composables/useFormat'
+import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import DateInput from '@/components/ui/DateInput.vue'
 import PayrollDeclarationSignBulkDialog from '@/components/payroll/PayrollDeclarationSignBulkDialog.vue'
+import PayrollDeclarationSignatureDatesDialog from '@/components/payroll/PayrollDeclarationSignatureDatesDialog.vue'
 import PayrollHealthInsurerBulkDialog from '@/components/payroll/PayrollHealthInsurerBulkDialog.vue'
 import PayrollPayoutDefaultsBulkDialog from '@/components/payroll/PayrollPayoutDefaultsBulkDialog.vue'
 import PayrollStatutoryBulkDefaultsDialog from '@/components/payroll/PayrollStatutoryBulkDefaultsDialog.vue'
@@ -294,6 +296,11 @@ const bulkClosureBlocked = ref(0)
 const healthInsurerBulkOpen = ref(false)
 // Z hromadného doplnění evidence (i na této stránce) vede proklik `?bulk=declaration_signed`.
 const declarationSignBulkOpen = ref(false)
+const declarationSignatureDatesOpen = ref(false)
+const declarationSignaturePeriod = computed(() => {
+  const period = payrollQueryValue(route.query, 'period')
+  return period !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? period : undefined
+})
 // Nález kontroly běhu posílá i osoby, kterých se týká (`?employees=1,2`);
 // bez nich dialog nabídne všechny osoby roku.
 function bulkEmployeeIds(kind: string): number[] | null {
@@ -331,6 +338,8 @@ function openBulkFromQuery(bulk: unknown) {
   if (bulk === 'declaration_signed' && canCreatePerson.value) {
     statutoryBulkOpen.value = false
     declarationSignBulkOpen.value = true
+  } else if (bulk === 'tax_declaration_signed_on' && canWritePerson.value) {
+    declarationSignatureDatesOpen.value = true
   } else if (bulk === 'statutory_defaults' && canCreatePerson.value) {
     statutoryBulkEmployeeIds.value = bulkEmployeeIds('statutory_defaults')
     openWithBulkPeriod(() => { statutoryBulkOpen.value = true })
@@ -352,7 +361,7 @@ watch(() => route.query.bulk, openBulkFromQuery)
 // `?bulk=` je jednorázový povel: po zavření dialogu z adresy zmizí, jinak by
 // druhý proklik na tentýž odkaz adresu nezměnil a dialog se znovu neotevřel.
 watch(
-  () => statutoryBulkOpen.value || declarationSignBulkOpen.value || healthInsurerBulkOpen.value
+  () => statutoryBulkOpen.value || declarationSignBulkOpen.value || declarationSignatureDatesOpen.value || healthInsurerBulkOpen.value
     || workplaceBulkOpen.value || bulkClosureOpen.value || payoutDefaultsOpen.value,
   (open, wasOpen) => {
     if (open || !wasOpen) return
@@ -392,6 +401,7 @@ const filterOptions = computed(() => [
   { value: 'all' as const, label: t('payroll.people.filters.all') },
   { value: 'needs_data' as const, label: t('payroll.people.filters.needs_data') },
   { value: 'blocking_data' as const, label: t('payroll.people.filters.blocking_data') },
+  { value: 'tax_declaration_signed_on' as const, label: t('payroll.people.filters.tax_declaration_signed_on') },
   { value: 'dpp_hours_limit' as const, label: t('payroll.people.filters.dpp_hours_limit') },
   ...(peopleFilter.value === 'run_finding'
     ? [{ value: 'run_finding' as const, label: t('payroll.people.filters.run_finding') }]
@@ -834,6 +844,18 @@ const peopleBulkActions = computed<ActionItem[]>(() => [
     run: () => { declarationSignBulkOpen.value = true },
   },
   {
+    key: 'declaration-signature-dates',
+    label: t('payroll.declaration_signature_dates.title'),
+    icon: 'calendar',
+    tier: 'secondary',
+    variant: 'warning',
+    show: canWritePerson.value && (
+      (peopleFilter.value === 'tax_declaration_signed_on' && total.value > 0)
+      || people.value.some(person => person.data_gaps?.some(gap => gap.key === 'tax_declaration_signed_on'))
+    ),
+    run: () => { declarationSignatureDatesOpen.value = true },
+  },
+  {
     key: 'health-insurer-bulk',
     label: t('payroll.health_insurer_bulk.open'),
     icon: 'clipboardCheck',
@@ -1168,8 +1190,8 @@ function nextStepActionLabel(person: PayrollPersonListItem): string {
   return t(`payroll.people.next_step.action.${personNextStep(person)}`)
 }
 
-async function load() {
-  loading.value = true
+async function load(silent = false) {
+  if (!silent) loading.value = true
   loadFailed.value = false
   try {
     const page = await payrollApi.peoplePage({
@@ -1181,6 +1203,9 @@ async function load() {
       sort_dir: activeSort.value?.dir,
       include_contacts: contactsShown.value || undefined,
       ...(peopleFilter.value === 'run_finding' && runFinding !== null ? runFinding : {}),
+      ...(peopleFilter.value === 'tax_declaration_signed_on' && declarationSignaturePeriod.value
+        ? { period: declarationSignaturePeriod.value }
+        : {}),
     })
     people.value = page.items
     total.value = page.total
@@ -1200,9 +1225,10 @@ async function load() {
     // `people` se schválně nevynuluje — poslední známý seznam je pořád lepší
     // informace než prázdno, které by vypadalo jako „firma nemá zaměstnance".
     loadFailed.value = true
+    if (silent) throw new Error(t('payroll.people.load_failed'))
     toast.error(t('payroll.people.load_failed'))
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -1697,6 +1723,15 @@ async function refreshDataGaps(personId: number) {
   }
 }
 
+async function refreshPeopleAndStatutoryEvidence(silent = false) {
+  const currentPerson = expandedId.value
+  await Promise.all([
+    load(silent),
+    currentPerson === null ? Promise.resolve() : refreshDataGaps(currentPerson),
+    statutoryPanel.value?.reloadIfPristine(),
+  ])
+}
+
 function updateQuickEdit(result: PayrollPersonQuickEditResponse) {
   updatePersonProfile(result.profile)
   if (result.employment) {
@@ -2023,6 +2058,9 @@ async function openBlockedClosureEmployment(target: { employee_id: number; emplo
   })
   bulkClosureOpen.value = false
 }
+
+useWindowRefresh(() => refreshPeopleAndStatutoryEvidence(true), () => !loading.value
+  && !showEmployeeForm.value && !cardSave.hasChanges.value && !cardSave.saving.value, { partial: true })
 
 onMounted(async () => {
   // Začátek vedení mezd rozhoduje, jestli karta vztahu ukáže Počáteční stavy.
@@ -2383,28 +2421,35 @@ onMounted(async () => {
       :employee-ids="statutoryBulkEmployeeIds"
       period-editable
       @close="statutoryBulkOpen = false; statutoryBulkEmployeeIds = null"
-      @applied="load"
+      @applied="load()"
     />
 
     <PayrollDeclarationSignBulkDialog
       v-if="declarationSignBulkOpen"
       :employee-ids="declarationSignEmployeeIds"
       @close="declarationSignBulkOpen = false"
-      @applied="load"
+      @applied="load()"
+    />
+
+    <PayrollDeclarationSignatureDatesDialog
+      v-if="declarationSignatureDatesOpen"
+      :period="declarationSignaturePeriod"
+      @close="declarationSignatureDatesOpen = false"
+      @applied="refreshPeopleAndStatutoryEvidence()"
     />
 
     <PayrollHealthInsurerBulkDialog
       v-if="healthInsurerBulkOpen"
       :period-start="statutoryBulkEffectiveOn"
       @close="healthInsurerBulkOpen = false"
-      @applied="load"
+      @applied="load()"
     />
 
     <PayrollPayoutDefaultsBulkDialog
       v-if="payoutDefaultsOpen"
       :employee-ids="payoutDefaultsEmployeeIds"
       @close="payoutDefaultsOpen = false; payoutDefaultsEmployeeIds = null"
-      @applied="load"
+      @applied="load()"
     />
 
     <PayrollWorkplaceBulkFillDialog
@@ -2412,14 +2457,14 @@ onMounted(async () => {
       :period-start="statutoryBulkEffectiveOn"
       :employment-ids="null"
       @close="workplaceBulkOpen = false"
-      @applied="load"
+      @applied="load()"
     />
 
     <PayrollTermsBulkEditDialog
       v-if="termsBulkOpen"
       :period-start="statutoryBulkEffectiveOn"
       @close="termsBulkOpen = false"
-      @applied="load"
+      @applied="load()"
     />
 
     <PayrollBulkClosureDialog
@@ -2810,7 +2855,7 @@ onMounted(async () => {
         dense
         data-test="load-failed"
         :message="t('payroll.people.load_failed_hint')"
-        @action="load"
+        @action="load()"
       />
 
       <div v-else-if="!hasAnyPeople" class="p-8 text-center">

@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   reconciliation: vi.fn(),
   searchOptions: vi.fn(),
   match: vi.fn(),
+  unmatch: vi.fn(),
   reverse: vi.fn(),
   matchIncomingRefund: vi.fn(),
   reverseIncomingRefund: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock('@/api/payrollPayments', () => ({
     reconciliation: m.reconciliation,
     searchOptions: m.searchOptions,
     match: m.match,
+    unmatch: m.unmatch,
     reverse: m.reverse,
     matchIncomingRefund: m.matchIncomingRefund,
     reverseIncomingRefund: m.reverseIncomingRefund,
@@ -1263,6 +1265,32 @@ describe('PayrollPayments', () => {
         cash_document_id: 501,
       },
     }))
+  })
+
+  it('unmatches a payment from history with a reason and releases its evidence', async () => {
+    const base = await m.reconciliation()
+    const { event } = await m.match()
+    m.match.mockClear()
+    m.reconciliation.mockResolvedValue({
+      ...base,
+      matches: [{ ...event, allocation_direction: 'outgoing', allocation_currency_code: 'CZK' }],
+      matches_total: 1,
+    })
+    m.unmatch.mockResolvedValue({ match_id: event.id, replayed: false })
+
+    const wrapper = mount(PayrollPayments, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    await wrapper.findAll('nav button')[2].trigger('click')
+    await wrapper.get('[data-test="payment-unmatch-action"]').trigger('click')
+    const form = wrapper.get('[data-test="payment-unmatch-form"]')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.get('textarea').setValue('Nesprávný závazek')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(m.unmatch).toHaveBeenCalledWith(event.id, 'Nesprávný závazek')
+    expect(m.reverse).not.toHaveBeenCalled()
+    expect(m.success).toHaveBeenCalledWith('payroll.payments.settlements.unmatch_success')
   })
 
   it('routes reversal of a direct incoming match to the incoming-refund endpoint', async () => {

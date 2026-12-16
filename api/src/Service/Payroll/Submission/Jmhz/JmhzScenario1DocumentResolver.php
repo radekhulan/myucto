@@ -4066,7 +4066,15 @@ final class JmhzScenario1DocumentResolver
             ) {
                 $summary[Jmhz2027DocumentContract::SUMMARY_DECLARATION_SIGNED_ON] = $declarationSignedOn;
             } else {
-                $blockers[] = $this->blocker(self::SOURCE_MISSING_2027, 'person', $employeeId, ['10575']);
+                $blockers[] = new JmhzScenario1Blocker(
+                    self::SOURCE_MISSING_2027,
+                    'person',
+                    $employeeId,
+                    ['10575'],
+                    self::isoDate($declarationSignedOn)
+                        ? 'Prohlášení poplatníka bylo podepsáno až po vykazovaném měsíci a za tento měsíc ho nelze vykázat jako podepsané.'
+                        : null,
+                );
             }
             $breakdown = $tax['claimed_non_refundable_credit_breakdown'] ?? null;
             $student = is_array($breakdown) ? StudentTaxCredit::fromCreditBreakdown($breakdown) : null;

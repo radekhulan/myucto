@@ -1847,6 +1847,51 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(wrapper.find('[data-test="transport-correct-preparation-id"]').exists()).toBe(false)
   })
 
+  it('nabídne přechod na připravenou opravu i ze zastaralého přehledu', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'production',
+      attempts: [],
+      dispatched_submissions: [dispatched()],
+    })
+    m.jmhzContentCorrectionPreparations.mockRejectedValue({
+      response: { data: { error: {
+        code: 'validation_failed',
+        message: 'Navazující podání č. 92 je připravené k odeslání.',
+        details: { pending_submission_id: 92 },
+      } } },
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('[data-test="transport-correct-70"]').trigger('click')
+    await flushPromises()
+
+    const openPending = wrapper.get('[data-test="transport-open-pending-correction"]')
+    expect(openPending.text()).toContain('payroll.submissions.transport.correction.open_pending 92')
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'production',
+      attempts: [],
+      dispatched_submissions: [dispatched()],
+      ready_submissions: [{
+        submission_id: 92,
+        submission_kind: 'correction',
+        submission_status: 'ready',
+        corrects_submission_id: 70,
+        period_start: '2026-07-01',
+        period_end: '2026-07-31',
+        created_at: '2026-08-26 07:00:00',
+        outbox_id: null,
+        outbox_dispatch_state: null,
+        outbox_acceptance_state: null,
+        outbox_external_message_id: null,
+      }],
+    })
+    await openPending.trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-test="transport-ready-92"]').element)
+    expect(m.sendJmhzTransport).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   /**
    * Označení „chyba v protokolu" musí fungovat i u hlášení odeslaného datovkou.
    *
@@ -1874,6 +1919,7 @@ describe('PayrollTransportHistoryPanel', () => {
         effective_state: 'accepted',
         protocol_error_count: 0,
         action: 'correct_values',
+        required: true,
       }, {
         employee_name: 'Petr Syntetický',
         person_external_identifier: '1234567891',
@@ -1896,13 +1942,14 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(wrapper.get('[data-test="transport-correct-component-987654321"]').text())
       .not.toContain('payroll.submissions.transport.correction.flagged_by_protocol')
 
-    // A tlačítko „Vybrat označené protokolem" vybere právě jeho.
+    // Výběr označených protokolem zachová potřebný formulář.
     await wrapper.get('[data-test="transport-correct-select-errors"]').trigger('click')
     await flushPromises()
     const flagged = wrapper.get('[data-test="transport-correct-component-987654322"] input')
     expect((flagged.element as HTMLInputElement).checked).toBe(true)
     const clean = wrapper.get('[data-test="transport-correct-component-987654321"] input')
-    expect((clean.element as HTMLInputElement).checked).toBe(false)
+    expect((clean.element as HTMLInputElement).checked).toBe(true)
+    expect(clean.attributes('disabled')).toBeDefined()
   })
 
   /**

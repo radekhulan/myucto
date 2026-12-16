@@ -8,6 +8,11 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Pohoda\Payroll\PohodaPayrollImporter;
+use MyInvoice\Service\Migration\Pohoda\Payroll\PohodaPayrollJmhzReports;
+use MyInvoice\Service\Payroll\Import\Jmhz\JmhzReportReader;
+use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1XmlValidator;
+use MyInvoice\Tests\Fixtures\Pohoda\JmhzPamicaRoundTrip2027;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaPayroll;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -67,6 +72,96 @@ final class PohodaPayrollJmhzImportTest extends TestCase
         }
     }
 
+    public function testPamicaStoresActualSignatureFromSubmittedReportIn2027(): void
+    {
+        $supplierId = $this->payrollSupplier();
+        $file = SyntheticPohodaPayroll::writeWithReports($this->tmp);
+        $xml = str_replace('2026', '2027', (string) file_get_contents($file));
+        $xml = str_replace('<a id="10535" t="0" f="1">5000</a>', '<a id="10535" t="0" f="1">0</a><a id="10555" t="0" f="1">5000</a>', $xml);
+        $xml = str_replace('<a id="10309" t="0" f="1">750</a>', '<a id="10309" t="0" f="1">751</a>', $xml);
+        $signed = '<a id="10419" t="0" f="1">A</a>';
+        self::assertStringContainsString($signed, $xml);
+        file_put_contents($file, str_replace($signed, $signed . '<a id="10575" t="0" f="1">18.12.2026</a>', $xml));
+        $this->db->pdo()->prepare("UPDATE payroll_module_state SET start_period = '2027-01-01' WHERE supplier_id = ?")->execute([$supplierId]);
+
+        $protocol = $this->importer->run($supplierId, $this->userId, $file, 2027, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertArrayHasKey('jmhz_separate_advance_difference', self::messages($protocol, PohodaPayrollImporter::STEP_JMHZ));
+        self::assertSame(1, $this->scalar("SELECT COUNT(*) FROM payroll_person_tax_declarations
+            WHERE supplier_id = ? AND status = 'signed' AND signed_on = '2026-12-18' AND effective_from = '2027-01-01'", [$supplierId]), $this->explain($protocol));
+        self::assertSame(0, $this->scalar("SELECT COUNT(*) FROM payroll_person_tax_declarations
+            WHERE supplier_id = ? AND status = 'not-signed' AND signed_on IS NOT NULL", [$supplierId]));
+    }
+
+    public function testSerialized2027ReportAndPamicaAttributesProduceTheSameFormsAndReachTheDatabase(): void
+    {
+        $xml = JmhzPamicaRoundTrip2027::report();
+        self::assertSame('jmhz-1.5.0.4', (new JmhzScenario1XmlValidator())->validateImportedReport($xml)['package_key']);
+        $direct = (new JmhzReportReader())->read($xml);
+        $file = JmhzPamicaRoundTrip2027::write($this->tmp, $xml);
+        [$report] = PohodaPayrollJmhzReports::read($file, 2027);
+        self::assertSame(['1', '3', '2'], array_column($report['forms'], 'relation_key'));
+        self::assertSame([null, null, null], array_column($report['forms'], 'error'));
+        self::assertEquals($direct->forms, array_column($report['forms'], 'form'));
+        self::assertSame('2026-12-15', $direct->forms[0]->declarationSignedOn);
+        self::assertSame(['base' => 5000, 'tax' => 750], $direct->forms[1]->withholding);
+        self::assertSame(5000, $direct->forms[2]->paragraph6Income);
+
+        $supplierId = $this->payrollSupplier();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE payroll_module_state SET start_period = '2027-02-01' WHERE supplier_id = ?")->execute([$supplierId]);
+        $protocol = $this->importer->run($supplierId, $this->userId, $file, 2027, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertArrayNotHasKey('jmhz_separate_advance_difference', self::messages($protocol, PohodaPayrollImporter::STEP_JMHZ));
+        self::assertSame(1, $this->scalar(
+            "SELECT COUNT(*) FROM payroll_person_tax_declarations WHERE supplier_id = ? AND signed_on = '2026-12-15'",
+            [$supplierId],
+        ), $this->explain($protocol));
+        $archive = $this->all(
+            "SELECT f.source_relation_ref, f.employee_id, f.employment_id, f.payload_sha256
+               FROM payroll_external_jmhz_submissions s
+               JOIN payroll_external_jmhz_submission_forms f ON f.supplier_id = s.supplier_id AND f.submission_id = s.id
+              WHERE s.supplier_id = ? AND s.source = 'pamica' AND s.document_kind = 'monthly' ORDER BY f.position",
+            [$supplierId],
+        );
+        self::assertSame(['1', '3', '2'], array_column($archive, 'source_relation_ref'));
+        self::assertNotNull($archive[1]['employee_id']);
+        self::assertSame($archive[1]['employee_id'], $archive[2]['employee_id']);
+        self::assertNotNull($archive[1]['employment_id']);
+        self::assertNotNull($archive[2]['employment_id']);
+        self::assertNotSame($archive[1]['employment_id'], $archive[2]['employment_id']);
+        self::assertSame(hash('sha256', CanonicalJson::encode([
+            'item' => $report['forms'][0]['item'],
+            'attributes' => $report['forms'][0]['attributes'],
+            'error' => null,
+        ])), $archive[0]['payload_sha256']);
+        self::assertContains(10580, array_column($report['forms'][0]['attributes'], 'id'));
+        self::assertContains(10589, array_column($report['forms'][0]['attributes'], 'id'));
+
+        $statement = $pdo->prepare("SELECT values_json FROM payroll_statutory_accumulator_openings
+            WHERE supplier_id = ? AND employee_id = ? AND calculation_kind = 'income_tax' AND tax_year = 2027");
+        $statement->execute([$supplierId, $archive[1]['employee_id']]);
+        $values = json_decode((string) $statement->fetchColumn(), true);
+        self::assertSame(1, $values['completed_months'] ?? null, $this->explain($protocol));
+        self::assertSame(600000, $values['advance_tax_minor_units']);
+        self::assertSame(500000, $values['withholding_base_minor_units']);
+        self::assertSame(75000, $values['withholding_tax_minor_units']);
+        $statement->execute([$supplierId, $archive[0]['employee_id']]);
+        $values = json_decode((string) $statement->fetchColumn(), true);
+        self::assertSame(388000, $values['advance_tax_minor_units'] ?? null);
+        self::assertSame(257000, $values['applied_non_refundable_credits_minor_units']);
+
+        $retry = $this->importer->run($supplierId, $this->userId, $file, 2027, false, startDecision: PohodaPayrollImporter::START_KEEP);
+        self::assertFalse($retry->hasErrors(), $this->explain($retry));
+        self::assertSame(1, self::stepCounts($retry, PohodaPayrollImporter::STEP_JMHZ)['jmhz_submissions_unchanged'] ?? 0);
+        self::assertSame(3, $this->scalar(
+            "SELECT COUNT(*) FROM payroll_external_jmhz_submissions s
+               JOIN payroll_external_jmhz_submission_forms f ON f.supplier_id = s.supplier_id AND f.submission_id = s.id
+              WHERE s.supplier_id = ? AND s.source = 'pamica' AND s.document_kind = 'monthly'",
+            [$supplierId],
+        ));
+    }
+
     public function testReportsFillGapsOverwriteNothingAndLandInHistory(): void
     {
         $supplierId = $this->payrollSupplier();
@@ -74,6 +169,7 @@ final class PohodaPayrollJmhzImportTest extends TestCase
 
         $protocol = $this->importer->run($supplierId, $this->userId, $file, SyntheticPohodaPayroll::YEAR, false, null, null, null, true, startDecision: PohodaPayrollImporter::START_KEEP);
         self::assertFalse($protocol->hasErrors(), $this->explain($protocol));
+        self::assertSame(0, $this->scalar('SELECT COUNT(*) FROM payroll_person_tax_declarations WHERE supplier_id = ? AND signed_on IS NOT NULL', [$supplierId]));
         $counts = self::stepCounts($protocol, PohodaPayrollImporter::STEP_JMHZ);
         self::assertSame(4, $counts['jmhz_submissions'] ?? 0, $this->explain($protocol));
         self::assertSame(4, $counts['jmhz_submissions_created'] ?? 0);

@@ -11,6 +11,9 @@ use MyInvoice\Repository\Payroll\PayrollEmploymentRepository;
 use MyInvoice\Service\Payroll\Insurance\PayrollInsuranceBreakdownQueryService;
 use MyInvoice\Service\Payroll\PayrollEmploymentTermsBody;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzContentCorrectionSubmissionService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -112,6 +115,59 @@ final class PayrollJmhzConcurrencyFlowTest extends TestCase
                 $social['employee']['relationships'],
             ),
         );
+    }
+
+    public function testCorrectingConcurrentAgreementRequiresBothChangedFormsAndConsistentTotals(): void
+    {
+        $person = $this->hire('Dana Souběžná', 'female', '1984-05-04');
+        $agreement = $this->hireAgreement($person, 'dpc');
+        $this->approveMonth($person['employment_id'], self::workdays(self::PERIOD));
+        $this->approveMonth($agreement['employment_id'], ['2026-07-04', '2026-07-11'], dailyMinutes: 240);
+        $this->pay($person, 4_000_000);
+        $this->pay($agreement, 600_000);
+
+        $run = $this->runPayrollMonth(self::PERIOD_START, self::PAYDAY, $this->officeId, 'concurrent-correction');
+        self::assertNotNull($run['approved'], CanonicalJson::encode($run['blockers']));
+        $preparation = $this->prepareJmhz((int) $run['approved']->revision['id'], 'concurrent-correction');
+        $original = $this->freezeJmhzSubmission((int) $preparation['body']['id'], $this->officeId);
+        self::assertSame(201, $original['status'], CanonicalJson::encode($original['body']));
+        $root = (int) $original['body']['submission_id'];
+        $this->acceptJmhzSubmission($root);
+
+        $this->createApprovedInput($agreement, $this->baseComponentId, 100_000, 'concurrent-extra', self::PERIOD_START);
+        $corrected = $this->correctPayrollRun($run['approved']->run, 'concurrent-revision', 'Doplněná odměna za dohodu.');
+        $current = $this->prepareJmhz((int) $corrected->revision['id'], 'concurrent-correction-current');
+        self::assertSame(201, $current['status'], CanonicalJson::encode($current['body']));
+        $preparationId = (int) $current['body']['id'];
+        $service = $this->container->get(JmhzContentCorrectionSubmissionService::class);
+        $candidates = $service->candidates($this->supplierId, 'test', $root, $preparationId, $this->officeId);
+        self::assertSame([true, true], array_column($candidates['forms'], 'changed'));
+        $forms = array_column($candidates['forms'], 'employment_external_identifier');
+
+        foreach ($forms as $form) {
+            try {
+                $service->freeze($this->supplierId, 'test', $root, $preparationId, [$form], $this->actors[0], $this->officeId);
+                self::fail('Samotný formulář v souběhu nemá být v souladu s novým souhrnem a PVPOJ.');
+            } catch (JmhzXmlException $exception) {
+                self::assertSame('jmhz_content_correction_required_forms_missing', $exception->validationCode);
+            }
+        }
+
+        $correction = $service->freeze($this->supplierId, 'test', $root, $preparationId, $forms, $this->actors[0], $this->officeId);
+        $reader = $this->container->get(JmhzFrozenPayloadReader::class);
+        $xml = $reader->bytes($this->supplierId, 'test', $correction['submission_id']);
+        self::assertSame(2, substr_count($xml, '<typFormulare>O</typFormulare>'));
+        self::assertStringContainsString('<pvpoj:zakladZamestnavateleA>47000</pvpoj:zakladZamestnavateleA>', $xml);
+        self::assertStringContainsString('<pvpoj:pojistneZamestnance>3337</pvpoj:pojistneZamestnance>', $xml);
+
+        $dom = new \DOMDocument();
+        self::assertTrue($dom->loadXML($xml));
+        $xpath = new \DOMXPath($dom);
+        $xpath->registerNamespace('so', 'http://schemas.cssz.cz/JMHZ/souhrn/1.0');
+        $xpath->registerNamespace('form', 'http://schemas.cssz.cz/JMHZ/form/1.0');
+        $advance = $xpath->evaluate('number(//so:danZalohaPoSleve)');
+        self::assertGreaterThan(0.0, $advance);
+        self::assertSame($advance, $xpath->evaluate('sum(//form:danZalohaPoSleve)'));
     }
 
     /**

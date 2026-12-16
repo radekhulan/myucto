@@ -41,6 +41,7 @@ final class PayrollPeopleRepository
         'needs_setup',
         'needs_data',
         'blocking_data',
+        PayrollPersonDataGapCatalog::TAX_DECLARATION_SIGNED_ON,
         self::FILTER_DPP_HOURS_LIMIT,
         self::FILTER_RUN_FINDING,
     ];
@@ -201,6 +202,8 @@ final class PayrollPeopleRepository
             $sql .= ' AND ' . PayrollPersonDataGapCatalog::gapExpression(
                 PayrollPersonDataGapCatalog::SEVERITY_BLOCKING,
             );
+        } elseif ($filter === PayrollPersonDataGapCatalog::TAX_DECLARATION_SIGNED_ON) {
+            $sql .= ' AND ' . PayrollPersonDataGapCatalog::expressions()[$filter];
         } elseif ($filter === self::FILTER_DPP_HOURS_LIMIT || $filter === self::FILTER_RUN_FINDING) {
             if ($employeeIds === []) {
                 $sql .= ' AND 1 = 0';
@@ -408,12 +411,32 @@ final class PayrollPeopleRepository
         int $limit = 25,
         array $excludedKeys = [],
     ): array {
+        return $this->dataGapsForPeriod(
+            $supplierId, $periodStart, $periodEnd, $limit, $excludedKeys, PayrollPersonDataGapCatalog::SEVERITY_BLOCKING,
+        );
+    }
+
+    /**
+     * @param list<string> $excludedKeys
+     * @param list<string>|null $includedKeys
+     * @return array{total:int,gap_totals:array<string,int>,people:list<array{id:int,full_name:string,gaps:list<string>}>}
+     */
+    public function dataGapsForPeriod(
+        int $supplierId,
+        string $periodStart,
+        string $periodEnd,
+        int $limit = 25,
+        array $excludedKeys = [],
+        ?string $severity = null,
+        ?array $includedKeys = null,
+    ): array {
         $limit = max(1, $limit);
-        $definitions = PayrollPersonDataGapCatalog::definitions();
+        $definitions = PayrollPersonDataGapCatalog::definitions($periodStart);
         $expressions = array_filter(
             PayrollPersonDataGapCatalog::expressionsForPeriod($periodStart, $periodEnd),
-            static fn (string $key): bool => $definitions[$key]['severity'] === PayrollPersonDataGapCatalog::SEVERITY_BLOCKING
-                && !in_array($key, $excludedKeys, true),
+            static fn (string $key): bool => ($severity === null || $definitions[$key]['severity'] === $severity)
+                && !in_array($key, $excludedKeys, true)
+                && ($includedKeys === null || in_array($key, $includedKeys, true)),
             ARRAY_FILTER_USE_KEY,
         );
         if ($expressions === []) {

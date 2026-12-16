@@ -6,6 +6,8 @@ namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchDiscardScope;
 use MyInvoice\Service\Payroll\PayrollYearCloseGuard;
 use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
@@ -262,6 +264,13 @@ final class PayrollPaymentMatchRepository
         $statement->execute([$supplierId, $idempotencyKeyHash]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
+            $archived = $this->db->pdo()->prepare(
+                'SELECT 1 FROM payroll_payment_unmatches WHERE supplier_id = ? AND idempotency_key_hash = ?'
+            );
+            $archived->execute([$supplierId, $idempotencyKeyHash]);
+            if ($archived->fetchColumn() !== false) {
+                throw new \DomainException('Původní spárování už bylo zrušeno. Pro nové spárování použijte nový požadavek.');
+            }
             return null;
         }
 
@@ -289,6 +298,7 @@ final class PayrollPaymentMatchRepository
                     COALESCE(bank_tx.currency, statement.currency)
                         AS currency_code,
                     bank_tx.match_status, bank_tx.matched_invoice_id,
+                    bank_tx.ignore_origin, bank_tx.ignore_note,
                     bank_tx.source
                FROM bank_statements statement
                JOIN bank_transactions bank_tx
@@ -318,6 +328,8 @@ final class PayrollPaymentMatchRepository
                 'matched_invoice_id',
             ),
             'source' => self::text($row, 'source'),
+            'ignore_origin' => $row['ignore_origin'],
+            'ignore_note' => $row['ignore_note'],
         ];
     }
 
@@ -361,6 +373,21 @@ final class PayrollPaymentMatchRepository
                 'foreign_payroll',
             ),
         ];
+    }
+
+    public function otherItemIdForEvidence(int $supplierId, string $kind, int $evidenceId): ?int
+    {
+        [$column, $index] = $kind === 'bank'
+            ? ['bank_transaction_id', 'idx_other_allocation_bank']
+            : ['cash_document_id', 'idx_other_allocation_cash'];
+        $statement = $this->db->pdo()->prepare(
+            'SELECT other_item_id FROM other_item_allocations FORCE INDEX (' . $index . ')
+              WHERE ' . $column . ' = ? AND supplier_id = ?
+              LIMIT 1 FOR UPDATE'
+        );
+        $statement->execute([$evidenceId, $supplierId]);
+        $id = $statement->fetchColumn();
+        return $id !== false ? (int) $id : null;
     }
 
     /**
@@ -443,13 +470,18 @@ final class PayrollPaymentMatchRepository
             $statement = $this->db->pdo()->prepare(
                 'SELECT COALESCE(SUM(ABS(amount_minor)), 0)
                    FROM payroll_payment_matches
-                  WHERE supplier_id = ? AND event_kind = ?
-                    AND cash_document_id = ?',
+                  WHERE supplier_id = ? AND cash_document_id = ?
+                    AND (event_kind = ? OR EXISTS (
+                        SELECT 1 FROM cash_documents
+                        WHERE cash_documents.supplier_id = payroll_payment_matches.supplier_id
+                          AND cash_documents.id = payroll_payment_matches.cash_document_id
+                          AND cash_documents.status = "posted"
+                    ))',
             );
             $statement->execute([
                 $supplierId,
-                $eventKind,
                 $cashDocumentId,
+                $eventKind,
             ]);
         } else {
             throw new \InvalidArgumentException(
@@ -461,6 +493,84 @@ final class PayrollPaymentMatchRepository
             $statement->fetchColumn(),
             'využití platebního důkazu',
         );
+    }
+
+    public function assertUnmatchOpen(int $supplierId, int $liabilityId, string $paymentDate): void
+    {
+        $this->yearClose->assertOpenForLiability($supplierId, $liabilityId);
+        $this->assertTaxEvidenceYearOpen($supplierId, $paymentDate);
+        $lockedUntil = (new AccountingSupplierSettingsRepository($this->db))->getLockedUntil($supplierId, true);
+        $period = (new AccountingPeriodRepository($this->db))->findForDateForUpdate($supplierId, $paymentDate);
+        if (($lockedUntil !== null && $lockedUntil >= $paymentDate)
+            || ($period !== null && $period['status'] !== 'open')
+        ) {
+            throw new \DomainException('Spárování v uzamčeném účetním období nelze zrušit.');
+        }
+    }
+
+    /** @return array{id:int,date:string,reversed_by:?int}|null */
+    public function lockOwnJournalForMatch(int $supplierId, int $matchId): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, entry_date, reversed_by FROM journal_entries
+              WHERE supplier_id = ? AND source_type = "payroll_payment" AND source_id = ?
+                AND posted_at IS NOT NULL FOR UPDATE'
+        );
+        $stmt->execute([$supplierId, $matchId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : [
+            'id' => (int) $row['id'],
+            'date' => $row['entry_date'],
+            'reversed_by' => $row['reversed_by'] === null ? null : (int) $row['reversed_by'],
+        ];
+    }
+
+    public function isUnmatched(int $supplierId, int $matchId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM payroll_payment_unmatches WHERE supplier_id = ? AND match_id = ? FOR UPDATE'
+        );
+        $stmt->execute([$supplierId, $matchId]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public function archiveMatch(
+        int $supplierId,
+        int $matchId,
+        string $reason,
+        ?int $userId,
+        ?int $reversalEntryId,
+    ): void {
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare(
+            'SELECT pm.id, pm.supplier_id, pm.allocation_id, pm.liability_id, pm.event_kind, pm.source_match_id,
+                    pm.amount_minor, pm.bank_statement_id, pm.bank_transaction_id, pm.cash_document_id, pm.actual_payment_date,
+                    pm.evidence_amount_minor, pm.evidence_currency_code, pm.evidence_fact_hash, pm.matched_by, pm.created_at,
+                    HEX(pm.idempotency_key_hash) AS idempotency_key_hash, posting.posting_status, posting.journal_entry_id,
+                    posting.posting_skipped_reason, posting.created_at AS posting_created_at
+               FROM payroll_payment_matches pm
+               LEFT JOIN payroll_payment_match_postings posting
+                 ON posting.supplier_id = pm.supplier_id AND posting.match_id = pm.id
+              WHERE pm.supplier_id = ? AND pm.id = ?
+              FOR UPDATE'
+        );
+        $stmt->execute([$supplierId, $matchId]);
+        $snapshot = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($snapshot === false) {
+            throw new \LogicException('Zdrojové spárování nelze archivovat.');
+        }
+        $pdo->prepare(
+            'INSERT INTO payroll_payment_unmatches
+                (supplier_id, match_id, idempotency_key_hash, reason, unmatched_by, reversal_entry_id, match_snapshot)
+             VALUES (?, ?, UNHEX(?), ?, ?, ?, ?)'
+        )->execute([
+            $supplierId, $matchId, $snapshot['idempotency_key_hash'], $reason, $userId, $reversalEntryId,
+            json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+        ]);
+        $pdo->prepare('DELETE FROM payroll_payment_match_postings WHERE supplier_id = ? AND match_id = ?')
+            ->execute([$supplierId, $matchId]);
+        $pdo->prepare('DELETE FROM payroll_payment_matches WHERE supplier_id = ? AND id = ?')
+            ->execute([$supplierId, $matchId]);
     }
 
     public function insert(

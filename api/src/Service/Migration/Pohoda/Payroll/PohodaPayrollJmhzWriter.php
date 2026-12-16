@@ -21,6 +21,7 @@ use MyInvoice\Service\Payroll\Migration\PayrollTakeoverPerson;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverPersonWriter;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverPolicy;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverRunState;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 
 /**
  * Podání ČSSZ z PAMICA v převodu mezd: měsíční hlášení JMHZ a registrace zaměstnanců
@@ -83,6 +84,10 @@ final class PohodaPayrollJmhzWriter
                 continue;
             }
             foreach ($report['forms'] as $form) {
+                $active = $context['effective'][$form['relation_key']][$report['period']]['form'] ?? null;
+                if ($active === null || $active !== $form['form']) {
+                    continue;
+                }
                 $pair = $matched[$form['relation_key']] ?? null;
                 $value = strtoupper(trim((string) self::attribute($form['attributes'], 10319)));
                 if ($pair === null || !in_array($value, ['A', 'N', 'TRUE', 'FALSE', '1', '0'], true)) {
@@ -211,6 +216,22 @@ final class PohodaPayrollJmhzWriter
                 continue;
             }
             $employmentId = (int) $pair['employment_id'];
+            if ($year >= 2027) {
+                foreach ($months as $period => $entry) {
+                    $tax = $entry['form']->withholding;
+                    $sums = $record['months'][(int) substr($period, 5, 2)] ?? null;
+                    if (!$entry['form']->hasSummary || $sums === null) {
+                        continue;
+                    }
+                    if (($tax['base'] ?? 0) * 100 !== $sums['withholding_base']
+                        || ($tax['tax'] ?? 0) * 100 !== $sums['withholding_tax']) {
+                        $protocol->count($step, 'jmhz_separate_advance_difference');
+                        $this->warn($protocol, $step, 'jmhz_separate_advance_difference',
+                            "Osobní číslo {$number} za {$period} má v JMHZ jiný samostatný základ nebo zálohu podle § 6 odst. 4 "
+                            . '(10307, 10309). Převod ponechal částky ze zpracované mzdy. Ověřte počáteční stavy.');
+                    }
+                }
+            }
             $latest = $months === [] ? null : end($months)['form'];
             // Poslední verze podmínek (převod ji mohl po měsících založit novější).
             $this->terms($supplierId, $employmentId, $number, $latest, $context['profiles'][$relationKey] ?? [], $userId, $protocol, $step);
@@ -292,9 +313,10 @@ final class PohodaPayrollJmhzWriter
         /** @var array<int,int> $unknownAttributes ID atributu => počet formulářů */
         $unknownAttributes = [];
         foreach ($context['reports'] as $report) {
+            $version = JmhzSpecVersion::forPeriod($report['year'], $report['month']);
             $forms = [];
             foreach ($report['forms'] as $index => $form) {
-                foreach (JmhzAttributeDocument::unknownAttributeIds($form['attributes']) as $id) {
+                foreach (JmhzAttributeDocument::unknownAttributeIds($form['attributes'], $version) as $id) {
                     $unknownAttributes[$id] = ($unknownAttributes[$id] ?? 0) + 1;
                 }
                 $pair = $matched[$form['relation_key']] ?? null;

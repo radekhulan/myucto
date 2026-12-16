@@ -430,6 +430,7 @@ export const payrollPaymentsApi = {
     direction?: 'outgoing' | 'incoming'
     usage?: 'match' | 'reversal'
     cash_document_id?: number
+    source_cash_document_id?: number
   }) =>
     api.get<PayrollPaymentOptionSearch>(
       '/payroll/payments/reconciliation/options',
@@ -450,6 +451,11 @@ export const payrollPaymentsApi = {
       '/payroll/payments/reconciliation/matches',
       payload,
     ).then(response => response.data.event),
+  unmatch: (matchId: number, reason: string) =>
+    api.post<{ match_id: number; replayed: boolean }>(
+      `/payroll/payments/reconciliation/matches/${matchId}/unmatch`,
+      { reason },
+    ).then(response => response.data),
   reverse: (payload: {
     source_match_id: number
     amount_minor: number

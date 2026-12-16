@@ -158,7 +158,7 @@ final class PayrollPaymentBatchRepository
                     liability.recipient_reference, liability.due_on,
                     liability.currency_code, liability.amount_minor,
                     liability.source_snapshot_json,
-                    liability.source_snapshot_hash, run.period_start,
+                    liability.source_snapshot_hash, run.period_start, run.id AS run_id,
                     account.variable_symbol_template, account.specific_symbol_template,
                     (
                       SELECT COALESCE(SUM(allocation.amount_minor), 0)
@@ -182,6 +182,9 @@ final class PayrollPaymentBatchRepository
         $statement->execute([$supplierId, ...$liabilityIds]);
 
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $reductions = $rows === [] ? [] : PayrollLiabilityBalance::reductionsForRuns(
+            $this->db->pdo(), $supplierId, array_values(array_unique(array_map('intval', array_column($rows, 'run_id')))),
+        );
         $personalNumbers = array_any($rows, static fn (array $row): bool =>
             $row['variable_symbol_template'] !== null || $row['specific_symbol_template'] !== null)
             ? $this->frozenPersonalNumbers($supplierId, $liabilityIds, $placeholders) : [];
@@ -218,6 +221,7 @@ final class PayrollPaymentBatchRepository
                     'currency_code',
                 ),
                 'amount_minor' => self::integer($row, 'amount_minor'),
+                'correction_reduction_minor' => $reductions[(int) $row['id']] ?? 0,
                 'allocated_minor' => self::integer(
                     $row,
                     'allocated_minor',
