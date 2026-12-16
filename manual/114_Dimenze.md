@@ -1205,6 +1205,13 @@ uzamčené, nejdřív znovu otevřete. Byla-li alokace výnosu už dříve zruš
 v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm nově
 vzniklo zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
 alokace.
+Dokud dřívější alokace zúčtování fondu není v témže období zrušená, zachycení
+podkladů daňového posouzení (podle pravidel s dary přes fond) období odmítne
+a uvede zápis i období. Alokaci zrušenou dříve v jiném období, než je období
+alokace, posouzení nepřijme; ve schváleném nebo uzamčeném období alokaci zrušit nelze.
+Po zrušení v období alokace nese vazbu na přijetí daru zdrojový řádek 648. Řádky
+alokace a jejího zrušení se po kombinacích vyruší; v posouzení je zařaďte
+jednotně (například hromadně), jinak by se jejich součet nevyrovnal.
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá

@@ -212,11 +212,13 @@ final class NonprofitTaxSnapshotBatchReader
         $neutral = $this->neutralLines($supplierId, $period, $rows, $projections, $currentRead);
         $releases = !$fundGifts ? [] : $this->fundReleases($supplierId, array_filter($rows,
             static fn (array $row): bool => str_starts_with($row['account_code'], '6')), $fundEntries, $reversals, $pairReversals, $period['starts_on'], $currentRead);
+        $fundTargets = !$fundGifts ? [] : $this->jointFundReleaseTargets($supplierId, $period, $rows, $carrier, $ultimateIds, $projections, $originLines, $currentRead);
         $out = [];
         $findings = $fundFindings;
         foreach ($rows as $id => $row) {
             $projection = $carrier[$id] ?? null;
             if ($projection !== null) NonprofitTaxSourceRepository::assertJointLedgerLine($row, $projection);
+            if (isset($fundTargets[$id])) throw self::jointFundReleaseRefusal($period, $fundTargets[$id]);
             // Neutrální pool alokace do podkladu nevstupuje (NonprofitTaxSourceRepository::neutralJointLineIds).
             if (isset($neutral[$id])) continue;
             $kind = str_starts_with($row['account_code'], '6') ? 'revenue' : 'expense';
@@ -813,6 +815,73 @@ final class NonprofitTaxSnapshotBatchReader
         return array_values($batchIds);
     }
 
+    /**
+     * Pojistka pro dřívější data: cíle společné alokace ručního zúčtování fondu (zdroj podle NonprofitManualFundRelease),
+     * které se v období nevyrovnají se svým zrcadlem zrušení. Nové alokace zúčtování fondu modul alokací odmítá
+     * (allocation_source_fund_release); starší alokace přeúčtovala na stejném účtu a cíle v alokačním zápisu řádek fondu
+     * nemají, takže by se tiše posoudily jako běžný výnos podle buňky klíče, bez vazby na přijetí daru. Cíl se svým zrušením
+     * v témže období se vyruší ve stejné buňce a zdroj zůstává zúčtováním fondu, proto ho zachycení přijme. Starší čtečka
+     * zúčtování fondu neposuzuje (zjištění fund_release_requires_paged u řádku fondu).
+     *
+     * @param array<int,array<string,mixed>> $rows @param array<int,array<string,mixed>> $carrier
+     * @param array<int,int> $ultimateIds konečný zdroj řádku @param array<int,array<int,array<string,mixed>>> $projections
+     * @param array<int,array<string,mixed>> $sources řádky konečných zdrojů
+     * @return array<int,array{source:array<string,mixed>,cancelled:bool}> cancelled = zrušení (nebo cíl) mimo období
+     */
+    private function jointFundReleaseTargets(int $supplierId, array $period, array $rows, array $carrier, array $ultimateIds,
+        array $projections, array $sources, bool $currentRead): array
+    {
+        $candidates = [];
+        foreach ($rows as $id => $row) {
+            $projection = $carrier[$id] ?? null;
+            // Zdroj je na stejném účtu (alokace přeúčtovává jen členění).
+            if ($projection !== null && in_array($projection['role'], ['target', 'cancellation_target'], true)
+                && str_starts_with($row['account_code'], NonprofitManualFundRelease::RELEASE_ACCOUNT)) $candidates[$id] = $ultimateIds[$id];
+        }
+        if ($candidates === []) return [];
+        $releases = NonprofitManualFundRelease::releaseLines($this->db, $supplierId, array_values($candidates), $currentRead);
+        $mirrors = $mirrorEntries = [];
+        foreach ($projections as $projection) foreach ($projection as $lineId => $line) {
+            $mirrorEntries[(int) $lineId] = (int) $line['journal_entry_id'];
+            if ($line['mirrors_line_id'] !== null) {
+                $mirrors[(int) $lineId] = (int) $line['mirrors_line_id'];
+                $mirrors[(int) $line['mirrors_line_id']] = (int) $lineId;
+            }
+        }
+        $refused = $needed = [];
+        foreach ($candidates as $id => $sourceId) {
+            if (!isset($releases[$sourceId])) continue;
+            $refused[$id] = ['source' => $sources[$sourceId], 'cancelled' => isset($mirrors[(int) $id])];
+            if (isset($mirrors[(int) $id])) $needed[$mirrorEntries[$mirrors[(int) $id]]] = true;
+        }
+        if ($refused === [] || $needed === []) return $refused;
+        $ids = array_keys($needed);
+        sort($ids, SORT_NUMERIC);
+        $stmt = $this->db->pdo()->prepare('SELECT id FROM journal_entries FORCE INDEX (PRIMARY) WHERE supplier_id=? AND id IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ') AND entry_date>=? AND entry_date<=? ORDER BY id' . $this->lock($currentRead));
+        $stmt->execute([$supplierId, ...$ids, $period['starts_on'], $period['ends_on']]);
+        $inPeriod = array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+        foreach (array_keys($refused) as $id) {
+            if (isset($mirrors[(int) $id]) && isset($inPeriod[$mirrorEntries[$mirrors[(int) $id]]])) unset($refused[$id]);
+        }
+        return $refused;
+    }
+
+    /** @param array{source:array<string,mixed>,cancelled:bool} $refused */
+    private static function jointFundReleaseRefusal(array $period, array $refused): NonprofitTaxAssessmentException
+    {
+        $date = static fn (string $value): string => (new \DateTimeImmutable($value))->format('j. n. Y');
+        $what = sprintf('Zúčtování fondu (648) ze zápisu %s ze dne %s je rozdělené dřívější společnou alokací',
+            (string) ($refused['source']['document_no'] ?? '') !== '' ? $refused['source']['document_no'] : '#' . $refused['source']['entry_id'],
+            $date($refused['source']['entry_date']));
+        $span = $date($period['starts_on']) . ' – ' . $date($period['ends_on']);
+        return new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $refused['cancelled']
+            ? sprintf('%s zrušenou v jiném období, než ve kterém se zaúčtovala. Rozdělení ani jeho zrušení nejde navázat na přijetí daru '
+                . 'a podklady za období %s nelze zachytit.', $what, $span)
+            : sprintf('%s a posouzení ho nemůže navázat na přijetí daru. Alokaci zrušte ke dni v období %s (uzavřené období nejdřív '
+                . 'znovu otevřete) a činnost a předběžné daňové zařazení určete přímo na zápisu zúčtování.', $what, $span), 422);
+    }
+
     /** @param list<int> $batchIds @return array<int,array<int,array<string,mixed>>> */
     private function projections(int $supplierId, array $batchIds, bool $currentRead): array
     {
@@ -913,7 +982,7 @@ final class NonprofitTaxSnapshotBatchReader
     private static function ledgerLinesSql(int $count): string
     {
         return 'SELECT STRAIGHT_JOIN l.id,l.entry_id,l.line_no,l.account_id,l.side,l.signed_amount,l.amount_foreign,l.currency_code,l.fx_rate,
-                    e.period_id,e.entry_date,e.source_type,e.source_id,e.reversed_by,a.account_code,a.account_type,a.tax_deductibility AS base_tax_deductibility
+                    e.period_id,e.entry_date,e.document_no,e.source_type,e.source_id,e.reversed_by,a.account_code,a.account_type,a.tax_deductibility AS base_tax_deductibility
                 FROM journal_entry_lines l FORCE INDEX (PRIMARY) JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
                 JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
                 WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, $count, '?')) . ') ORDER BY l.id';

@@ -3819,6 +3819,9 @@ paths:
         '409':
           description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
             alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
+        '422':
+          description: Podklady nejde posoudit (`nonprofit_tax_facts_incomplete`, např. ruční zúčtování fondu 648 rozdělené
+            dřívější společnou alokací, která se v období nevyrovná se svým zrušením).
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/source:
     get:
       tags:
@@ -3846,6 +3849,9 @@ paths:
         '409':
           description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
             alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
+        '422':
+          description: Podklady nejde posoudit (`nonprofit_tax_facts_incomplete`, např. ruční zúčtování fondu 648 rozdělené
+            dřívější společnou alokací, která se v období nevyrovná se svým zrušením).
   /api/v1/accounting/periods/{id}/nonprofit-tax/history:
     get:
       tags:
