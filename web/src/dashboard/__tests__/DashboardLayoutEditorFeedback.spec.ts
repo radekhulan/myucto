@@ -26,7 +26,8 @@ describe('editor přehledu: zpětná vazba po přidání widgetu', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
   it('posune nově přidanou položku do zobrazení, zvýrazní ji, oznámí přidání a ukáže počet v přehledu', async () => {
-    vi.useFakeTimers()
+    // Jen časovač zvýraznění; flushPromises a mikroúlohy zůstávají skutečné (jinak je test pod zátěží nedeterministický).
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const scrolled: Element[] = []
     vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this) })
     const model = state()

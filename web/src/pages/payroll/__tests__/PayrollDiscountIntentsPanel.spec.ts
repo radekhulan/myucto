@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   recordReceipt: vi.fn(),
   recordEmployeeInformed: vi.fn(),
   person: vi.fn(),
-  canWrite: vi.fn(() => true),
+  canWrite: vi.fn((_permission: string) => true),
 }))
 
 vi.mock('@/api/payrollDiscountIntents', () => ({
@@ -99,7 +99,7 @@ describe('PayrollDiscountIntentsPanel', () => {
     })
     const wrapper = mountPanel()
     await flushPromises()
-    expect(wrapper.get('[data-test="discount-intents-import"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="discount-intents-import"]').exists()).toBe(true)
     wrapper.unmount()
     m.canWrite.mockImplementation((permission: string) => permission !== 'payroll.person.write')
     const restricted = mountPanel()
