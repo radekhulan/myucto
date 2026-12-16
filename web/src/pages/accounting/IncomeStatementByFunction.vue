@@ -31,15 +31,25 @@ import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue'
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
+import InventoryValuationToggle from '@/components/accounting/InventoryValuationToggle.vue'
+import InventoryValuationNote from '@/components/accounting/InventoryValuationNote.vue'
 import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue'
 import YearEndTaxEstimate from '@/components/accounting/YearEndTaxEstimate.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
+import { useInventoryValuation } from '@/composables/useInventoryValuation'
 
 const { t } = useI18n()
 const toast = useToast()
 const auth = useAuthStore()
 const accrualSpread = useAccrualSpread()
 const accrualSpreadOn = accrualSpread.enabled
+
+const inventoryValuation = useInventoryValuation()
+const inventoryValuationOn = inventoryValuation.enabled
+function onInventoryValuation(value: boolean) {
+  inventoryValuation.set(value)
+  void load()
+}
 
 function onAccrualSpread(value: boolean) {
   accrualSpread.set(value)
@@ -89,6 +99,7 @@ async function load() {
       as_of: filters.as_of || undefined,
       scope: filters.scope,
       ...accrualSpread.param(),
+      ...inventoryValuation.param(),
     })
   } catch (e: any) {
     // `function_map_incomplete` NENÍ technická chyba — je to sdělení, že chybí vstup.
@@ -134,6 +145,7 @@ async function exportFile(format: 'pdf' | 'xlsx'): Promise<void> {
       as_of: filters.as_of || undefined,
       scope: filters.scope,
       ...accrualSpread.param(),
+      ...inventoryValuation.param(),
       format,
     })
     downloadBlob(r.data as unknown as Blob, `vysledovka-ucelova-${report.value.as_of}.${format}`)
@@ -175,7 +187,7 @@ const actions = computed<ActionItem[]>(() => [
 ])
 
 onMounted(async () => {
-  await accrualSpread.restore()
+  await Promise.all([accrualSpread.restore(), inventoryValuation.restore()])
   try {
     periods.value = await accountingApi.listPeriods()
     if (periods.value.length > 0) {
@@ -200,6 +212,7 @@ onMounted(async () => {
           <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.fiscal_year }}</option>
         </select>
         <AccrualSpreadToggle :model-value="accrualSpreadOn" @update:model-value="onAccrualSpread" />
+        <InventoryValuationToggle v-if="report?.inventory_valuation" :model-value="inventoryValuationOn" @update:model-value="onInventoryValuation" />
       </div>
     </div>
 
@@ -276,6 +289,7 @@ onMounted(async () => {
 
     <!-- Výkaz -->
     <AccrualSpreadNote v-if="!loading && report?.accrual_spread" :spread="report.accrual_spread" :format="formatMoney" />
+    <InventoryValuationNote v-if="!loading && report?.inventory_valuation" :valuation="report.inventory_valuation" :format="formatMoney" />
     <StatementChecksNote v-if="!loading && report" :checks="report.checks" :as-of="report.as_of" :period-id="report.period.id"
       statement-type="income_statement_purpose" :format="formatMoney" @show-period-end="showAsOf" />
     <div v-if="loading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-8 text-center text-neutral-400">

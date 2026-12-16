@@ -41,7 +41,7 @@ a hospodářskou činností.
 1. Otevřete `Účetnictví → Výsledovka - účelová`.
 2. Vpravo nahoře vyberte fiskální rok a klikněte na **Načíst**. Výkaz se u uzavřeného období sestaví k jeho poslednímu dni, u otevřeného k dřívějšímu z posledního dne období a dneška, rozsah se zvolí automaticky podle kategorie účetní jednotky.
 3. Zkontrolujte sloupce **Běžné období** a **Minulé období**.
-4. Pro průběžný výkaz klientovi můžete vedle výběru roku zaškrtnout **Průběžné časové rozlišení a odpisy**; pravidla jsou stejná jako u druhové výsledovky ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)).
+4. Pro průběžný výkaz klientovi můžete vedle výběru roku zaškrtnout **Průběžné časové rozlišení a odpisy**; pravidla jsou stejná jako u druhové výsledovky ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)). Firma se skladem účtovaným způsobem B tam má i **Průběžné ocenění zásob** ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
 5. V otevřeném roce je pod výkazem blok **Odhad do konce roku (nezaúčtováno)** s odhadem výsledku hospodaření a daně z příjmů ([§ 59.6.5](#5965-odhad-do-konce-roku-nezauctovano)).
 6. Klikněte na **Export PDF** nebo **Export XLSX**. Export jde jen u sestaveného, úplně namapovaného výkazu.
 7. Chcete-li výsledek ověřit, porovnejte ho s [druhovou výsledovkou](58_Vysledovka_druhova.md). Celkový výsledek hospodaření musí být shodný, liší se jen členění provozních nákladů.

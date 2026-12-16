@@ -6442,7 +6442,7 @@
         "bulk": {
           "statutory_defaults": "Doplnit výchozí zákonné údaje od {period} ({count})",
           "tax_declaration_signed_on": "Doplnit data podpisu prohlášení ({count})",
-        "declaration_signed": "Podepsaná prohlášení hromadně",
+          "declaration_signed": "Podepsaná prohlášení hromadně",
           "health_insurer": "Zdravotní pojišťovny hromadně ({count})",
           "workplace": "Doplnit místo výkonu práce ({count})",
           "closure": "Ukončit skončené dohody ({count})",
@@ -23303,6 +23303,21 @@
       "note_later_dated": "Z toho uplynulé části zápisů zaúčtovaných s datem po dni výkazu (zápisů: {entries}): rozpuštění výnosů příštích období {deferred}, rozpuštění nákladů příštích období {prepaid}, odpisy {depreciation}.",
       "note_vh_effect": "Výsledek hospodaření se tím mění o {amount}."
     },
+    "inventory_valuation": {
+      "toggle": "Průběžné ocenění zásob",
+      "toggle_hint": "Zásoby oceněné ze skladové evidence k rozvahovému dni, jako by k tomu dni proběhl krok uzávěrky Zásoby: stav materiálu, zboží a výrobků doplní účty 112, 132 a 123 proti 501, 504 a 583, inventurní manka a přebytky přeúčtuje na 549 a 648. Do deníku se nic nezapisuje.",
+      "note_title": "Průběžné ocenění zásob mimo deník.",
+      "note": "Zásoby jsou oceněné ze skladové evidence k datu výkazu, jako by k tomu dni proběhl krok uzávěrky Zásoby: materiál {material}, zboží {goods}, výrobky {product}. Úprava není zaúčtovaná v deníku; v účetnictví ji zaúčtuje až krok uzávěrky Zásoby.",
+      "note_fifo": "Ocenění účetním FIFO od {date}.",
+      "note_differences": "Inventurní manka {shortage} jsou přeúčtovaná na 549, přebytky {surplus} na 648.",
+      "note_vh_effect": "Výsledek hospodaření se tím mění o {amount}.",
+      "unavailable_title": "Průběžné ocenění zásob není k dispozici.",
+      "unavailable_stock_import_running": "Běží převzetí skladové historie nebo import počátečních stavů, skladová evidence k datu výkazu proto není úplná. Výkaz ukazuje stav deníku bez ocenění zásob; zkuste to po dokončení importu znovu.",
+      "unavailable_stock_negative_value": "Skladová evidence k datu výkazu má zápornou hodnotu zásob. Výkaz ukazuje stav deníku bez ocenění zásob; opravte skladové doklady.",
+      "unavailable_posting_rule_missing": "Chybí kontace kroku uzávěrky Zásoby (stock.closing.*). Výkaz ukazuje stav deníku bez ocenění zásob; doplňte kontace v nastavení účtování.",
+      "skipped_posted": "Krok uzávěrky Zásoby za toto období už proběhl, zásoby nese deník a výkaz je průběžným oceněním neupravuje.",
+      "skipped_dimension": "Výkaz za hodnotu dimenze průběžné ocenění zásob neuplatní a ukazuje stav deníku."
+    },
     "balance_sheet": {
       "title": "Rozvaha",
       "subtitle": "Rozvaha ve struktuře přílohy 1 vyhlášky č. 500/2002 Sb.",
@@ -23450,8 +23465,8 @@
       "total_revenues_all": "Výnosy celkem za všechny činnosti",
       "open_inventory": "Otevřít inventuru účtu",
       "sign_hint": "Znaménko podle typu účtu: aktiva a náklady MD − Dal, pasiva a výnosy Dal − MD. U každého účtu platí počáteční stav + obrat od začátku období = konečný stav. Neobvyklá strana je červeně; oprávky jsou v aktivech záporně a neobvyklé nejsou.",
-      "spread_mark": "Obsahuje úpravu průběžného časového rozlišení a odpisů: {amount} (není v deníku)",
-      "spread_note": "Označené účty obsahují úpravu průběžného časového rozlišení a odpisů. Úprava není zaúčtovaná v deníku; v obratech a konečném stavu je, jako by byla zaúčtovaná k datu výkazu.",
+      "spread_mark": "Obsahuje úpravu mimo deník (průběžné časové rozlišení a odpisy, průběžné ocenění zásob): {amount}",
+      "spread_note": "Označené účty obsahují úpravu průběžného časového rozlišení a odpisů nebo průběžného ocenění zásob. Úprava není zaúčtovaná v deníku; v obratech a konečném stavu je, jako by byla zaúčtovaná k datu výkazu.",
       "profit_row_as_of": "Výsledek hospodaření k {date}",
       "profit_later_posted": "Zaúčtováno s datem po {date}",
       "profit_period": "Výsledek hospodaření do {date}",
@@ -51860,7 +51875,9 @@
     "estimate_open": "Rozbalovat rozpad odhadu do konce roku",
     "estimate_open_hint": "Blok Odhad do konce roku ve výkazech ukáže rovnou i podrobný rozpad.",
     "statement_accrual_spread": "Průběžné časové rozlišení a odpisy",
-    "statement_accrual_spread_hint": "Výchozí stav přepínače ve výkazu i pohledu Po účtech, dokud ho na výkazu sami nepřepnete."
+    "statement_accrual_spread_hint": "Výchozí stav přepínače ve výkazu i pohledu Po účtech, dokud ho na výkazu sami nepřepnete.",
+    "statement_inventory_valuation": "Průběžné ocenění zásob",
+    "statement_inventory_valuation_hint": "Výchozí stav přepínače ve výkazu i pohledu Po účtech u firmy se skladem účtovaným způsobem B, dokud ho na výkazu sami nepřepnete."
   },
   "pos": {
     "terminal_reversal": {

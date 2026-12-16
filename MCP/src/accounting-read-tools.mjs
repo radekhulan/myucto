@@ -181,8 +181,10 @@ export const ACCOUNTING_READ_TOOLS = [
     + 'dat, PDF nevytváří a nic neodesílá.', {
       year: YEAR, month: MONTH,
       accrual_spread: bool('Rozpustit roční náklady a výnosy do měsíců (časové rozlišení).'),
+      inventory_valuation: bool('Ocenit zásoby ze skladové evidence k rozhodnému dni, jako by proběhl krok uzávěrky Zásoby (jen sklad účtovaný způsobem B).'),
     }, ['year', 'month'], false, (c, a, tool) => c.get('/accounting/reports/monthly-report/preview', {
       year: a.year, month: a.month, ...(a.accrual_spread === undefined ? {} : { accrual_spread: a.accrual_spread ? 1 : 0 }),
+      ...(a.inventory_valuation === undefined ? {} : { inventory_valuation: a.inventory_valuation ? 1 : 0 }),
     }, tool)),
   custom('vat_filing_checks', 'Kontroly před podáním DPH',
     'Čtecí kontroly kolem přiznání k DPH: `post_filing_changes` = doklady změněné po podání (kandidáti na dodatečné '

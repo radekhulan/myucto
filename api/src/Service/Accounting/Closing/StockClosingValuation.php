@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Closing;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Stock\OpeningStockImportService;
+use MyInvoice\Service\Stock\StockHistoryImportService;
+use MyInvoice\Service\Stock\StockInstanceAvailability;
 use PDO;
 
 /**
@@ -26,10 +31,170 @@ use PDO;
  *
  * Peníze DECIMAL(15,2) ↔ float zaokr. na 2 des. místa; porovnání dělá volající
  * v haléřích (vzor PostingService::cents). Čistě čtecí třída (žádné mutace).
+ *
+ * Řádky zápisů kroku ({@see slotLines()}) a podmínku, kdy se krok firmy týká
+ * ({@see stepRequired()}), sdílí uzávěrka s průběžným oceněním zásob ve výkazech
+ * ({@see \MyInvoice\Service\Accounting\Reports\InterimInventoryAdjustment}).
  */
 final class StockClosingValuation
 {
-    public function __construct(private readonly Connection $db) {}
+    /**
+     * Kontace slotů kroku po druzích zásob. Manka a přebytky výrobků krok nereklasifikuje.
+     *
+     * @var array<'closing'|'shortage'|'surplus', array<string,string>>
+     */
+    public const SLOT_RULES = [
+        'closing' => [
+            'material' => 'stock.closing.material',
+            'goods' => 'stock.closing.goods',
+            'product' => 'stock.closing.product',
+        ],
+        'shortage' => [
+            'material' => 'stock.shortage.reclass.material',
+            'goods' => 'stock.shortage.reclass.goods',
+        ],
+        'surplus' => [
+            'material' => 'stock.surplus.material',
+            'goods' => 'stock.surplus.goods',
+        ],
+    ];
+
+    public function __construct(
+        private readonly Connection $db,
+        private readonly PostingRuleRepository $rules,
+        private readonly Config $config,
+    ) {}
+
+    /**
+     * Krok „Zásoby" je povinný jen pro firmu se zapnutým skladem A podvojným
+     * účetnictvím (SKLAD §3.4) — jinak se v gatingu close_books nevyžaduje.
+     * Na instalaci bez modulu Sklad (MyEET) krok udělat nejde, takže ho neblokuje
+     * ani starý příznak stock_enabled uložený u firmy.
+     */
+    public function stepRequired(int $supplierId): bool
+    {
+        $row = $this->supplierStock($supplierId);
+        return $row !== null
+            && (int) ($row['stock_enabled'] ?? 0) === 1
+            && (string) ($row['accounting_mode'] ?? '') === 'double_entry';
+    }
+
+    /**
+     * Firma, které se krok týká ({@see stepRequired()}) a která účtuje zásoby způsobem B
+     * (ČÚS 015): pořízení jde rovnou do 501/504, účty zásob nese až krok. Jen u ní má smysl
+     * ukazovat ve výkazech stav, jako by krok proběhl k jinému dni.
+     */
+    public function methodBApplies(int $supplierId): bool
+    {
+        $row = $this->supplierStock($supplierId);
+        return $row !== null
+            && (int) ($row['stock_enabled'] ?? 0) === 1
+            && (string) ($row['accounting_mode'] ?? '') === 'double_entry'
+            && (string) ($row['stock_method'] ?? 'B') === 'B';
+    }
+
+    /**
+     * Běží převzetí skladové historie, její vrácení nebo import počátečních stavů? Skladová
+     * kniha je pak neúplná a ocenění k datu z ní nejde spočítat.
+     */
+    public function importRunning(int $supplierId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1 FROM catalog_jobs
+              WHERE supplier_id = ? AND status IN ('queued','running') AND kind IN (?, ?, ?)
+              LIMIT 1"
+        );
+        $stmt->execute([
+            $supplierId,
+            StockHistoryImportService::APPLY_KIND,
+            StockHistoryImportService::ROLLBACK_KIND,
+            OpeningStockImportService::APPLY_KIND,
+        ]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /** @return array<string,mixed>|null */
+    private function supplierStock(int $supplierId): ?array
+    {
+        if (!StockInstanceAvailability::allows($this->config)) {
+            return null;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT stock_enabled, accounting_mode, stock_method FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    /**
+     * Řádky zápisů kroku po slotech z podkladů {@see totals()}: closing = MD 112/132/123
+     * / D 501/504/583 konečným stavem, shortage = MD 549 / D 501|504, surplus = MD 501|504
+     * / D 648. Prázdný slot = prázdný seznam.
+     *
+     * @param array{closing: array<string,float>, shortage: array<string,float>, surplus: array<string,float>} $totals
+     * @return array{closing: list<array{account_code:string, side:'debit'|'credit', amount:float}>,
+     *   shortage: list<array{account_code:string, side:'debit'|'credit', amount:float}>,
+     *   surplus: list<array{account_code:string, side:'debit'|'credit', amount:float}>}
+     */
+    public function slotLines(int $supplierId, array $totals): array
+    {
+        $out = ['closing' => [], 'shortage' => [], 'surplus' => []];
+        foreach (self::SLOT_RULES as $slot => $rules) {
+            foreach ($rules as $kind => $ruleKey) {
+                array_push($out[$slot], ...$this->ruleLines($supplierId, $ruleKey, (float) ($totals[$slot][$kind] ?? 0.0)));
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * MD/D pár řádků dle kontace pro nenulovou částku (haléřové porovnání);
+     * nula → žádné řádky (prázdné zápisy se neúčtují). Záporná hodnota = rozbitá
+     * skladová evidence (non-negative invariant A3) → 500, nic se nezapisuje.
+     *
+     * @return list<array{account_code:string, side:'debit'|'credit', amount:float}>
+     */
+    public function ruleLines(int $supplierId, string $ruleKey, float $amount): array
+    {
+        $cents = (int) round($amount * 100.0);
+        if ($cents < 0) {
+            throw new ClosingException(
+                'stock_negative_value',
+                'Záporná hodnota zásob pro kontaci "' . $ruleKey . '" (' . $amount . ' Kč) — skladová evidence není konzistentní.',
+                500,
+            );
+        }
+        if ($cents === 0) {
+            return [];
+        }
+        [$debit, $credit] = $this->ruleAccounts($supplierId, $ruleKey);
+        $amt = $cents / 100;
+        return [
+            ['account_code' => $debit, 'side' => 'debit', 'amount' => $amt],
+            ['account_code' => $credit, 'side' => 'credit', 'amount' => $amt],
+        ];
+    }
+
+    /**
+     * Pevný pár účtů MD/D kontace kroku.
+     *
+     * @return array{0:string, 1:string}
+     */
+    public function ruleAccounts(int $supplierId, string $ruleKey): array
+    {
+        $rule = $this->rules->resolve($supplierId, $ruleKey);
+        if ($rule === null) {
+            throw new ClosingException('posting_rule_missing', 'Kontace "' . $ruleKey . '" není naseedovaná v posting_rules.');
+        }
+        $debit = $rule['debit_account_code'] ?? null;
+        $credit = $rule['credit_account_code'] ?? null;
+        if ($debit === null || $credit === null) {
+            throw new ClosingException(
+                'posting_rule_missing',
+                'Kontace "' . $ruleKey . '" nemá pevný pár MD/D — uzávěrka zásob vyžaduje obě strany.',
+            );
+        }
+        return [(string) $debit, (string) $credit];
+    }
 
     /**
      * @return array{

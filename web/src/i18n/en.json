@@ -6442,7 +6442,7 @@
         "bulk": {
           "statutory_defaults": "Fill in default statutory data from {period} ({count})",
           "tax_declaration_signed_on": "Fill in declaration signature dates ({count})",
-        "declaration_signed": "Signed declarations in bulk",
+          "declaration_signed": "Signed declarations in bulk",
           "health_insurer": "Health insurers in bulk ({count})",
           "workplace": "Fill in place of work ({count})",
           "closure": "End finished agreements ({count})",
@@ -23303,6 +23303,21 @@
       "note_later_dated": "Of which elapsed parts of entries posted with a date after the reporting date (entries: {entries}): release of deferred revenue {deferred}, release of prepaid expenses {prepaid}, depreciation {depreciation}.",
       "note_vh_effect": "This changes the profit or loss by {amount}."
     },
+    "inventory_valuation": {
+      "toggle": "Interim inventory valuation",
+      "toggle_hint": "Values inventory from the stock records as of the reporting date, as if the Inventory year-end closing step ran on that day: materials, goods and finished products go to accounts 112, 132 and 123 against 501, 504 and 583, stocktaking shortages and surpluses are reclassified to 549 and 648. Nothing is posted to the journal.",
+      "note_title": "Interim inventory valuation outside the journal.",
+      "note": "Inventory is valued from the stock records as of the reporting date, as if the Inventory closing step ran on that day: materials {material}, goods {goods}, finished products {product}. The adjustment is not posted to the journal; the Inventory step of the year-end closing posts it.",
+      "note_fifo": "Valued by accounting FIFO since {date}.",
+      "note_differences": "Stocktaking shortages {shortage} are reclassified to 549, surpluses {surplus} to 648.",
+      "note_vh_effect": "This changes the profit or loss by {amount}.",
+      "unavailable_title": "Interim inventory valuation is not available.",
+      "unavailable_stock_import_running": "A stock history or opening stock import is running, so the stock records as of the reporting date are incomplete. The statement shows the journal without inventory valuation; try again once the import finishes.",
+      "unavailable_stock_negative_value": "The stock records show a negative inventory value as of the reporting date. The statement shows the journal without inventory valuation; correct the stock documents.",
+      "unavailable_posting_rule_missing": "The posting rules of the Inventory closing step (stock.closing.*) are missing. The statement shows the journal without inventory valuation; add them in the posting settings.",
+      "skipped_posted": "The Inventory closing step has already run for this period, the journal carries the inventory and the statement is not adjusted.",
+      "skipped_dimension": "A statement filtered by a dimension value does not apply interim inventory valuation and shows the journal balances."
+    },
     "balance_sheet": {
       "title": "Balance sheet",
       "subtitle": "Balance sheet in the structure of annex 1 of decree no. 500/2002 Coll.",
@@ -23450,8 +23465,8 @@
       "total_revenues_all": "Total revenues, all activities",
       "open_inventory": "Open account inventory",
       "sign_hint": "Sign by account type: assets and expenses debit − credit, liabilities and revenues credit − debit. For every account, opening balance + turnover from the start of the period = closing balance. An unusual side is in red; accumulated depreciation is negative in assets and is not unusual.",
-      "spread_mark": "Includes an interim accruals and depreciation adjustment: {amount} (not in the journal)",
-      "spread_note": "Marked accounts include an interim accruals and depreciation adjustment. It is not posted to the journal; turnovers and closing balances show it as if it were posted as of the reporting date.",
+      "spread_mark": "Includes an adjustment outside the journal (interim accruals and depreciation, interim inventory valuation): {amount}",
+      "spread_note": "Marked accounts include an interim accruals and depreciation or interim inventory valuation adjustment. It is not posted to the journal; turnovers and closing balances show it as if it were posted as of the reporting date.",
       "profit_row_as_of": "Profit or loss as of {date}",
       "profit_later_posted": "Posted with a date after {date}",
       "profit_period": "Profit or loss up to {date}",
@@ -51860,7 +51875,9 @@
     "estimate_open": "Expand the year-end estimate breakdown",
     "estimate_open_hint": "The Year-end estimate block in statements shows the detailed breakdown right away.",
     "statement_accrual_spread": "Interim accruals and depreciation",
-    "statement_accrual_spread_hint": "Default state of the toggle in the statement and the By accounts view until you switch it on the statement yourself."
+    "statement_accrual_spread_hint": "Default state of the toggle in the statement and the By accounts view until you switch it on the statement yourself.",
+    "statement_inventory_valuation": "Interim inventory valuation",
+    "statement_inventory_valuation_hint": "Default state of the switch in the statement and the By accounts view for a company with stock accounted by method B, until you switch it on the statement yourself."
   },
   "pos": {
     "terminal_reversal": {

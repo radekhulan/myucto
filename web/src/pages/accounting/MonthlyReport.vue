@@ -18,12 +18,17 @@ import MonthlyReportOpenItemsTable from '@/components/accounting/MonthlyReportOp
 import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue'
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
+import InventoryValuationToggle from '@/components/accounting/InventoryValuationToggle.vue'
+import InventoryValuationNote from '@/components/accounting/InventoryValuationNote.vue'
+import { useInventoryValuation } from '@/composables/useInventoryValuation'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
 const accrualSpread = useAccrualSpread()
 const accrualSpreadOn = accrualSpread.enabled
+const inventoryValuation = useInventoryValuation()
+const inventoryValuationOn = inventoryValuation.enabled
 
 const today = new Date()
 const period = ref(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`)
@@ -50,7 +55,7 @@ async function loadPreview() {
   loading.value = true
   error.value = ''
   try {
-    report.value = await monthlyReportApi.preview(year, month, comment.value || undefined, accrualSpread.param())
+    report.value = await monthlyReportApi.preview(year, month, comment.value || undefined, { ...accrualSpread.param(), ...inventoryValuation.param() })
   } catch (e) {
     error.value = apiErrorMessage(e)
     report.value = null
@@ -75,15 +80,25 @@ function onAccrualSpread(value: boolean) {
   void loadPreview()
 }
 
+function onInventoryValuation(value: boolean) {
+  inventoryValuation.set(value)
+  void loadPreview()
+}
+
 // Rámec 504 volbu neuplatní, stejně jako na samostatných výkazech.
 const accrualSpreadAvailable = computed(() => report.value?.accounting_framework !== 'cz_504')
 const accrualSpreadNote = computed(() => {
   const r = report.value
   return r && r.accounting_framework !== 'cz_504' ? r.income_statement_ytd.accrual_spread : undefined
 })
+// Průběžné ocenění zásob: jen u firmy, které ho výkaz nabízí (sklad způsobem B).
+const inventoryValuationInfo = computed(() => {
+  const r = report.value
+  return r && r.accounting_framework !== 'cz_504' ? r.income_statement_ytd.inventory_valuation : undefined
+})
 
 onMounted(async () => {
-  await accrualSpread.restore()
+  await Promise.all([accrualSpread.restore(), inventoryValuation.restore()])
   await loadPreview()
   loadHistory()
 })
@@ -94,7 +109,7 @@ async function downloadPdf() {
   if (!year || !month) return
   downloading.value = true
   try {
-    const r = await monthlyReportApi.exportPdf(year, month, comment.value || undefined, accrualSpread.param())
+    const r = await monthlyReportApi.exportPdf(year, month, comment.value || undefined, { ...accrualSpread.param(), ...inventoryValuation.param() })
     downloadBlob(r.data as unknown as Blob, `mesicni-prehled-${period.value}.pdf`)
   } catch (e) {
     toast.error(apiErrorMessage(e))
@@ -141,6 +156,7 @@ async function sendToClient() {
       to,
       cc: splitEmails(sendCc.value),
       ...accrualSpread.param(),
+      ...inventoryValuation.param(),
     })
     toast.success(t('monthly_report.sent', { n: res.sent_to.length }))
     sendPanelOpen.value = false
@@ -190,6 +206,7 @@ function historyPeriodLabel(item: MonthlyReportSendHistoryItem): string {
       </div>
 
       <AccrualSpreadToggle v-if="accrualSpreadAvailable" :model-value="accrualSpreadOn" @update:model-value="onAccrualSpread" />
+      <InventoryValuationToggle v-if="inventoryValuationInfo" :model-value="inventoryValuationOn" @update:model-value="onInventoryValuation" />
 
       <div class="flex items-center gap-2 flex-wrap">
         <button type="button" @click="loadPreview" :disabled="loading" :class="btnOutline('neutral')">
@@ -244,6 +261,7 @@ function historyPeriodLabel(item: MonthlyReportSendHistoryItem): string {
 
     <template v-else-if="report">
       <AccrualSpreadNote v-if="accrualSpreadNote" :spread="accrualSpreadNote" :format="format504" />
+      <InventoryValuationNote v-if="inventoryValuationInfo" :valuation="inventoryValuationInfo" :format="format504" />
 
       <!-- KPI dlaždice -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">

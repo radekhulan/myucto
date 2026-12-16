@@ -461,6 +461,11 @@ přebytky na **648**. Při otevření dalšího roku se konečný stav zrcadlov�
 dokladů a inventur, ale účetní musí před spuštěním doložit fyzickou inventuru, ocenění, neidentifikované doklady
 a posouzení mank a přebytků.
 
+Během roku, ještě před uzávěrkou, ukáže stejný konečný stav zásob výsledovka a rozvaha s volbou
+**Průběžné ocenění zásob** ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)). Počítá se ze stejných podkladů
+a kontací jako tento krok, ale jen ve výkazu, do deníku nic nezapisuje. Po provedení kroku výkaz
+zásoby za toto období neupravuje.
+
 ### 72.4.9 Krok 9a: Převod podílu společníkům
 
 Krok mají jen **veřejná obchodní společnost** a **komanditní společnost** (právní forma v nastavení firmy). Při

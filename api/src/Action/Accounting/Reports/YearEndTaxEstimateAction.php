@@ -19,11 +19,12 @@ use Psr\Log\LoggerInterface;
  * Odhad do konce roku k výsledovce po účtech (interní, načítá se zvlášť, protože
  * přepočítává náhled DPPO).
  *
- *   GET /api/accounting/reports/statement-accounts/tax-estimate?period_id=&as_of=[&accrual_spread=1]
+ *   GET /api/accounting/reports/statement-accounts/tax-estimate?period_id=&as_of=[&accrual_spread=1][&inventory_valuation=1]
  *
  * `as_of` = den výkazu tabulky výsledovky (stejný význam jako u statement-accounts);
  * s ním odpověď nese můstek od VH k tomu dni k zaúčtovanému VH celého období.
- * `accrual_spread=1` = tabulka je s průběžným rozlišením, můstek začíná VH k datu s ním.
+ * `accrual_spread=1` = tabulka je s průběžným rozlišením, můstek začíná VH k datu s ním;
+ * `inventory_valuation=1` totéž pro průběžné ocenění zásob.
  */
 final class YearEndTaxEstimateAction
 {
@@ -55,9 +56,13 @@ final class YearEndTaxEstimateAction
         if (!in_array($spread, ['', '0', '1'], true)) {
             return Json::error($response, 'validation_failed', 'accrual_spread musí být 0 nebo 1.', 422);
         }
+        $inventory = trim((string) ($request->getQueryParams()['inventory_valuation'] ?? '0'));
+        if (!in_array($inventory, ['', '0', '1'], true)) {
+            return Json::error($response, 'validation_failed', 'inventory_valuation musí být 0 nebo 1.', 422);
+        }
 
         try {
-            $data = $this->estimates->estimate($supplierId, $periodId, $asOf !== '' ? $asOf : null, $spread === '1');
+            $data = $this->estimates->estimate($supplierId, $periodId, $asOf !== '' ? $asOf : null, $spread === '1', $inventory === '1');
         } catch (ReportException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {

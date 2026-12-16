@@ -915,7 +915,13 @@ final class ReportXlsxExporter
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $this->entityHeader($sheet, $data);
         $sheet->setCellValue('A5', 'Zůstatky účtů před uzavřením účetních knih (bez uzávěrkového zápisu), se znaménkem podle typu účtu. Červeně = neobvyklá strana.'
-            . (!empty($data['accrual_spread']['applied']) ? ' Žlutě a hvězdičkou = účet obsahuje úpravu průběžného časového rozlišení a odpisů, která není v deníku.' : ''));
+            . (!empty($data['accrual_spread']['applied']) || !empty($data['inventory_valuation']['applied'])
+                ? ' Žlutě a hvězdičkou = účet obsahuje úpravu mimo deník ('
+                    . implode(', ', array_filter([
+                        !empty($data['accrual_spread']['applied']) ? 'průběžné časové rozlišení a odpisy' : null,
+                        !empty($data['inventory_valuation']['applied']) ? 'průběžné ocenění zásob' : null,
+                    ])) . ').'
+                : ''));
         $sheet->getStyle('A5')->getFont()->setSize(9)->setItalic(true);
         $this->dimensionLine($sheet, 'A6', $data);
         $this->accrualSpreadLine($sheet, 'A6', $data);
@@ -2136,15 +2142,21 @@ final class ReportXlsxExporter
     }
 
     /**
-     * Poznámka výkazu s průběžným časovým rozlišením mimo deník. Výkaz za hodnotu dimenze
-     * volbu neuplatní, takže řádek dimenze a tahle poznámka se v buňce nepotkají.
+     * Poznámka výkazu s průběžným časovým rozlišením a průběžným oceněním zásob mimo deník
+     * (obě volby do jedné buňky). Výkaz za hodnotu dimenze volby neuplatní, takže řádek
+     * dimenze a tahle poznámka se v buňce nepotkají.
      *
      * @param array<string,mixed> $data
      */
     private function accrualSpreadLine(Worksheet $sheet, string $cell, array $data): void
     {
         $spread = $data['accrual_spread'] ?? null;
+        $inventory = self::inventoryValuationText($data);
         if (!is_array($spread) || empty($spread['applied'])) {
+            if ($inventory !== null) {
+                $sheet->setCellValueExplicit($cell, $inventory, DataType::TYPE_STRING);
+                $sheet->getStyle($cell)->getFont()->setBold(true);
+            }
             return;
         }
         $money = static fn (mixed $v): string => number_format((float) $v, 2, ',', ' ') . ' Kč';
@@ -2162,8 +2174,36 @@ final class ReportXlsxExporter
                     . ', odpisy ' . $money($later['depreciation'] ?? 0) . '.'
                 : '')
             . (isset($spread['vh_effect']) ? ' Výsledek hospodaření se úpravou mění o ' . $money($spread['vh_effect']) . '.' : '')
-            . ' Úprava není zaúčtovaná v deníku, nejde o výkaz účetní závěrky.', DataType::TYPE_STRING);
+            . ' Úprava není zaúčtovaná v deníku, nejde o výkaz účetní závěrky.'
+            . ($inventory !== null ? ' ' . $inventory : ''), DataType::TYPE_STRING);
         $sheet->getStyle($cell)->getFont()->setBold(true);
+    }
+
+    /**
+     * Text poznámky průběžného ocenění zásob ({@see InterimInventoryAdjustment}); null, když
+     * volba není zapnutá. Stejné sdělení jako PDF (`_inventory_valuation_note.twig`).
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function inventoryValuationText(array $data): ?string
+    {
+        $iv = $data['inventory_valuation'] ?? null;
+        if (!is_array($iv) || empty($iv['requested'])) {
+            return null;
+        }
+        $money = static fn (mixed $v): string => number_format((float) $v, 2, ',', ' ') . ' Kč';
+        return match ((string) ($iv['status'] ?? '')) {
+            'applied' => 'Průběžné ocenění zásob mimo deník: zásoby ze skladové evidence k datu výkazu, jako by proběhl krok uzávěrky Zásoby'
+                . ' (materiál ' . $money($iv['closing']['material'] ?? 0) . ', zboží ' . $money($iv['closing']['goods'] ?? 0)
+                . ', výrobky ' . $money($iv['closing']['product'] ?? 0) . ').'
+                . ((int) round(((float) ($iv['shortage'] ?? 0)) * 100) !== 0 || (int) round(((float) ($iv['surplus'] ?? 0)) * 100) !== 0
+                    ? ' Inventurní manka ' . $money($iv['shortage'] ?? 0) . ' na 549, přebytky ' . $money($iv['surplus'] ?? 0) . ' na 648.'
+                    : '')
+                . ' Výsledek hospodaření se úpravou mění o ' . $money($iv['vh_effect'] ?? 0) . '. Úprava není zaúčtovaná v deníku.',
+            'unavailable' => 'Průběžné ocenění zásob není k dispozici: skladová evidence k datu výkazu není úplná. Výkaz je bez ocenění zásob.',
+            'posted' => 'Krok uzávěrky Zásoby za toto období už proběhl, zásoby nese deník a výkaz je neupravuje.',
+            default => null,
+        };
     }
 
     /**

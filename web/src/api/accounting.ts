@@ -1742,6 +1742,30 @@ export interface StatementParams {
   analytics?: 0 | 1
   /** Průběžné časové rozlišení (381/384) a odpisy k rozvahovému dni mimo deník (výkaz i pohled po účtech, včetně exportu). */
   accrual_spread?: 0 | 1
+  /** Průběžné ocenění zásob (sklad způsobem B) k rozvahovému dni mimo deník; nezávislé na `accrual_spread`. */
+  inventory_valuation?: 0 | 1
+}
+
+/** Stav zásob po druzích (materiál, zboží, výrobky). */
+export interface StockKindAmounts { material: number; goods: number; product: number }
+
+/**
+ * Průběžné ocenění zásob. Klíč je ve výkazu jen u firmy, které se volba nabízí (sklad způsobem B),
+ * i s vypnutou volbou (`requested: false`), aby stránka věděla, že má ukázat přepínač.
+ */
+export interface StatementInventoryValuation {
+  offered: true
+  requested: boolean
+  applied: boolean
+  /** `posted` = krok Zásoby za období už proběhl, `unavailable` = ocenění k datu není k dispozici. */
+  status: 'off' | 'applied' | 'posted' | 'unavailable' | 'dimension'
+  reason: 'stock_import_running' | 'stock_negative_value' | 'posting_rule_missing' | null
+  closing?: StockKindAmounts
+  booked?: StockKindAmounts
+  shortage?: number
+  surplus?: number
+  vh_effect?: number
+  valuation_method?: { method: 'fifo' | 'mixed'; fifo_from: string | null }
 }
 
 /** Souhrn průběžného časového rozlišení; ve výkazu i pohledu po účtech jen při `accrual_spread=1`. */
@@ -1890,6 +1914,7 @@ export interface BalanceSheetReport {
   assets: BalanceSheetAssetRow[]
   liabilities: StatementRow[]
   accrual_spread?: StatementAccrualSpread
+  inventory_valuation?: StatementInventoryValuation
   checks: StatementCompletenessChecks & {
     assets_net: number
     liabilities_total: number
@@ -2080,6 +2105,7 @@ export interface IncomeStatementReport {
   prev_period: ReportPeriod | null
   rows: StatementRow[]
   accrual_spread?: StatementAccrualSpread
+  inventory_valuation?: StatementInventoryValuation
   checks: StatementCompletenessChecks & {
     profit_current: number
     net_turnover: number
@@ -2190,6 +2216,8 @@ export interface StatementAccountsReport {
   columns?: StatementAccountColumns
   /** Jen při `accrual_spread=1`: úpravy jsou přímo v obratech a KS účtů. */
   accrual_spread?: StatementAccrualSpread
+  /** Průběžné ocenění zásob; s `inventory_valuation=1` jsou úpravy také v obratech a KS účtů (klíč `spread`). */
+  inventory_valuation?: StatementInventoryValuation
 }
 
 /** Nezaúčtovaná uzávěrková operace z projekce náhledu DPPO (ClosingProjectionCalculator). */
@@ -2241,6 +2269,8 @@ export interface YearEndProfitBridge {
   vh_as_of_posted?: number
   /** Dopad úprav průběžného rozlišení na VH; null bez volby. */
   accrual_spread?: number | null
+  /** Dopad průběžného ocenění zásob na VH; null bez volby. */
+  inventory_valuation?: number | null
   /** `amount` je bez části, kterou už započetlo průběžné rozlišení (`spread`). */
   groups: { key: YearEndBridgeGroupKey; amount: number; spread?: number }[]
   vh_posted: number
@@ -3223,9 +3253,9 @@ export const accountingApi = {
   getStatementAccounts: (params: Omit<StatementParams, 'scope'>) =>
     api.get<StatementAccountsReport | Statement504Report>('/accounting/reports/statement-accounts', { params }).then(r => r.data),
   /** Odhad do konce otevřeného roku (náhled DPPO, uzávěrka, odpisy, zálohy) — samostatný request. */
-  getYearEndTaxEstimate: (periodId: number, asOf?: string, accrualSpread = false) =>
+  getYearEndTaxEstimate: (periodId: number, asOf?: string, accrualSpread = false, inventoryValuation = false) =>
     api.get<YearEndTaxEstimate>('/accounting/reports/statement-accounts/tax-estimate',
-      { params: { period_id: periodId, as_of: asOf || undefined, ...(accrualSpread ? { accrual_spread: 1 } : {}) } }).then(r => r.data),
+      { params: { period_id: periodId, as_of: asOf || undefined, ...(accrualSpread ? { accrual_spread: 1 } : {}), ...(inventoryValuation ? { inventory_valuation: 1 } : {}) } }).then(r => r.data),
   /**
    * VZZ v ÚČELOVÉM členění. Bez úplné mapy funkcí backend výkaz NESESTAVÍ a vrátí
    * `function_map_incomplete` s výčtem nepřiřazených účtů — nepřiřazený náklad by z výkazu

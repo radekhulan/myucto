@@ -54,6 +54,8 @@ export interface DisplayPrefs {
   estimate_open?: boolean
   /** Výkazy: průběžné časové rozlišení a odpisy zapnuté, dokud ho uživatel na výkazu sám nepřepne. */
   statement_accrual_spread?: boolean
+  /** Výkazy: průběžné ocenění zásob (sklad způsobem B) zapnuté, dokud ho uživatel na výkazu sám nepřepne. */
+  statement_inventory_valuation?: boolean
 }
 
 export const preferencesApi = {

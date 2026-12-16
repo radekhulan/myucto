@@ -31,8 +31,11 @@ import DimensionReportFilters from '@/components/dimensions/DimensionReportFilte
 import { dimensionValueIdsParam } from '@/utils/dimensionFilter'
 import AccrualSpreadToggle from '@/components/accounting/AccrualSpreadToggle.vue'
 import AccrualSpreadNote from '@/components/accounting/AccrualSpreadNote.vue'
+import InventoryValuationToggle from '@/components/accounting/InventoryValuationToggle.vue'
+import InventoryValuationNote from '@/components/accounting/InventoryValuationNote.vue'
 import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
+import { useInventoryValuation } from '@/composables/useInventoryValuation'
 import { useDisplayDefault } from '@/composables/useDisplayPrefs'
 
 const { t, locale } = useI18n()
@@ -44,6 +47,13 @@ const accrualSpreadOn = accrualSpread.enabled
 
 function onAccrualSpread(value: boolean) {
   accrualSpread.set(value)
+  void load()
+}
+
+const inventoryValuation = useInventoryValuation()
+const inventoryValuationOn = inventoryValuation.enabled
+function onInventoryValuation(value: boolean) {
+  inventoryValuation.set(value)
   void load()
 }
 
@@ -78,6 +88,8 @@ const shownChecks = computed(() => {
   if (view.value === 'statement' && report.value) return report.value.checks
   return { later_entries: shownReport.value.checks.later_entries }
 })
+// Průběžné ocenění zásob: přepínač jen u firmy, které ho výkaz nabízí (sklad způsobem B).
+const shownInventory = computed(() => view.value === 'accounts' ? accountsReport.value?.inventory_valuation : report.value?.inventory_valuation)
 const category = ref<EntityCategory | null>(null)
 const loading = ref(false)
 
@@ -98,6 +110,7 @@ function queryParams() {
       ? { dimension_value_id: dimensionValueIdsParam(filters.dimension_value_ids), dimension_descendants: (filters.dimension_descendants ? 1 : 0) as 0 | 1 }
       : {}),
     ...accrualSpread.param(),
+    ...inventoryValuation.param(),
   }
 }
 
@@ -114,6 +127,7 @@ function accountsParams(): Omit<StatementParams, 'scope'> {
     period_id, as_of, dimension_value_id, dimension_descendants,
     columns: 1, hide_zero: hideZero.value ? 1 : 0, analytics: showAnalytics.value ? 1 : 0,
     ...accrualSpread.param(),
+    ...inventoryValuation.param(),
   }
 }
 
@@ -237,7 +251,7 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 onMounted(async () => {
-  await accrualSpread.restore()
+  await Promise.all([accrualSpread.restore(), inventoryValuation.restore()])
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
   const open = periods.value.filter(p => p.status === 'open')
   const def = open.length
@@ -329,6 +343,9 @@ onMounted(async () => {
         <div v-if="view === 'statement' ? !report504 : !accounts504" class="flex items-end pb-2">
           <AccrualSpreadToggle :model-value="accrualSpreadOn" @update:model-value="onAccrualSpread" />
         </div>
+        <div v-if="shownInventory" class="flex items-end pb-2">
+          <InventoryValuationToggle :model-value="inventoryValuationOn" @update:model-value="onInventoryValuation" />
+        </div>
       </div>
       <DimensionReportFilters class="mt-3"
         :value-ids="filters.dimension_value_ids" :descendants="filters.dimension_descendants"
@@ -340,6 +357,7 @@ onMounted(async () => {
     </p>
     <AccrualSpreadNote v-if="view === 'statement' && report?.accrual_spread" :spread="report.accrual_spread" :format="fm" />
     <AccrualSpreadNote v-else-if="view === 'accounts' && accountsReport?.accrual_spread" :spread="accountsReport.accrual_spread" :format="fm" />
+    <InventoryValuationNote v-if="shownInventory" :valuation="shownInventory" :format="fm" />
 
     <StatementChecksNote v-if="!loading && shownReport && shownChecks" :checks="shownChecks" :as-of="shownReport.as_of"
       :period-id="shownReport.period.id" statement-type="income_statement" :format="fm" @show-period-end="showAsOf" />
@@ -359,12 +377,12 @@ onMounted(async () => {
       </div>
       <StatementAccountsSummary v-if="yearEstimate && !accountsReport.closed && !accountsReport.dimension" :estimate="yearEstimate"
         :as-of="accountsReport.as_of" :vh-table="accountsReport.profit_loss.profit_before_tax"
-        :accrual-applied="!!accountsReport.accrual_spread?.applied" :format="fm" />
+        :accrual-applied="!!accountsReport.accrual_spread?.applied || !!accountsReport.inventory_valuation?.applied" :format="fm" />
       <StatementAccountsTable :report="accountsReport" part="profit_loss" :format="fm"
         :hide-zero="hideZero" :show-analytics="showAnalytics" :bridge="yearEstimate?.bridge ?? null"
         @update:hide-zero="onHideZero" @update:show-analytics="onShowAnalytics" />
       <YearEndTaxEstimate v-if="!accountsReport.closed && !accountsReport.dimension" :period-id="accountsReport.period.id" :as-of="accountsReport.as_of" :format="fm"
-        :accrual-spread="!!accountsReport.accrual_spread?.applied" @loaded="yearEstimate = $event" />
+        :accrual-spread="!!accountsReport.accrual_spread?.applied" :inventory-valuation="!!accountsReport.inventory_valuation?.applied" @loaded="yearEstimate = $event" />
     </template>
 
     <template v-else-if="report">

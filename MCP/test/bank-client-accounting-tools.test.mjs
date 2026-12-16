@@ -182,6 +182,7 @@ test('čtení účetnictví volá správné cesty', async () => {
     ['small_assets_report', { kind: 'movements', from: '2026-01-01', to: '2026-01-31' }, '/accounting/reports/small-assets/movements', { from: '2026-01-01', to: '2026-01-31' }],
     ['asset_purchase_candidates', {}, '/accounting/assets/purchase-candidates', null],
     ['monthly_report_preview', { year: 2026, month: 3, accrual_spread: false }, '/accounting/reports/monthly-report/preview', { year: 2026, month: 3, accrual_spread: 0 }],
+    ['monthly_report_preview', { year: 2026, month: 3, inventory_valuation: true }, '/accounting/reports/monthly-report/preview', { year: 2026, month: 3, inventory_valuation: 1 }],
     ['vat_filing_checks', { check: 'post_filing_changes', year: 2026, month: 3, period: 'quarterly', as_of: '2026-01-01' }, '/reports/dphdp3/post-filing-changes', { year: 2026, month: 3, period: 'quarterly' }],
     ['vat_filing_checks', { check: 's46_candidates', as_of: '2026-06-30', year: 2026 }, '/reports/s46/candidates', { as_of: '2026-06-30' }],
     ['vat_filing_checks', { check: 'dph_settings' }, '/reports/dphdp3/settings', null],

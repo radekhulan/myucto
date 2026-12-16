@@ -52,6 +52,7 @@
 </table>
 
 {% include '_accrual_spread_note.twig' with { accrual_spread: income_statement_ytd.accrual_spread|default(null) } only %}
+{% include '_inventory_valuation_note.twig' with { inventory_valuation: income_statement_ytd.inventory_valuation|default(null), as_of: period.as_of } only %}
 
 <div class="section-title">Výsledovka — {{ period.month|cz_month }} {{ period.year }}</div>
 <table class="statement">

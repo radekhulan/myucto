@@ -19,6 +19,9 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true })
 vi.mock('@/composables/useAccrualSpread', () => ({
   useAccrualSpread: () => ({ enabled: { value: false }, restore: () => Promise.resolve(), set: vi.fn(), param: () => ({}) }),
 }))
+vi.mock('@/composables/useInventoryValuation', () => ({
+  useInventoryValuation: () => ({ enabled: { value: false }, restore: () => Promise.resolve(), set: vi.fn(), param: () => ({}) }),
+}))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({ formatMoney: (v: number) => `${v} Kč` }))
@@ -30,6 +33,8 @@ const stubs = {
   EmptyState: { template: '<div />' },
   AccrualSpreadToggle: { template: '<div />' },
   AccrualSpreadNote: { template: '<div />' },
+  InventoryValuationToggle: { template: '<div />' },
+  InventoryValuationNote: { template: '<div />' },
   YearEndTaxEstimate: { name: 'YearEndTaxEstimate', props: ['periodId', 'asOf', 'format'], template: '<div data-test="estimate" />' },
 }
 

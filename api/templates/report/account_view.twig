@@ -75,6 +75,7 @@
 </table>
 <div class="note">Zůstatky účtů před uzavřením účetních knih (bez uzávěrkového zápisu), se znaménkem podle typu účtu. Červeně = neobvyklá strana.{% if not columns.hide_zero %} Včetně nulových účtů.{% endif %}{% if not columns.analytics %} Bez analytických účtů.{% endif %}{% if dimension is defined and dimension and dimension.label %} Dimenze: {{ dimension.label }}.{% endif %}</div>
 {% include '_accrual_spread_note.twig' %}
+{% include '_inventory_valuation_note.twig' %}
 {% set spreadOn = accrual_spread is defined and accrual_spread and accrual_spread.applied %}
 {% set hasEstimate = estimate is defined and estimate and estimate.applicable %}
 {% set bridge = hasEstimate ? estimate.bridge|default(null) : null %}
@@ -122,7 +123,8 @@
     </tbody>
 </table>
 
-{% if spreadOn %}<div class="note">* Žlutě označený účet obsahuje úpravu průběžného časového rozlišení a odpisů k {{ as_of|cz_date }}, jako by byla zaúčtovaná k tomu dni. V deníku není.</div>{% endif %}
+{% set inventoryOn = inventory_valuation is defined and inventory_valuation and inventory_valuation.applied %}
+{% if spreadOn or inventoryOn %}<div class="note">* Žlutě označený účet obsahuje úpravu {% if spreadOn and inventoryOn %}průběžného časového rozlišení a odpisů a průběžného ocenění zásob{% elseif spreadOn %}průběžného časového rozlišení a odpisů{% else %}průběžného ocenění zásob{% endif %} k {{ as_of|cz_date }}, jako by byla zaúčtovaná k tomu dni. V deníku není.</div>{% endif %}
 
 {% if hasEstimate %}{% include '_year_end_estimate.twig' %}{% endif %}
 

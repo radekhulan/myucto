@@ -33,7 +33,7 @@ Rozvaha je dostupná jen pro podvojné účetnictví.
 3. V poli **Rozvahový den** zvolte datum uvnitř období. Prázdná hodnota znamená u uzavřeného období jeho poslední den, u otevřeného dřívější z posledního dne období a dneška. Pole po načtení ukáže den, ke kterému je výkaz sestavený.
 4. V poli **Rozsah** ponechte **Automaticky (dle kategorie ÚJ)**, nebo zvolte **Plný rozsah**, **Zkrácený - malá ÚJ** či **Zkrácený - mikro ÚJ**.
 5. Podle potřeby přepněte **Kč / tis. Kč**. Mění jen zobrazení, výpočet i export zůstávají v korunách.
-6. Pro průběžnou rozvahu ke klientské výsledovce zaškrtněte **Průběžné časové rozlišení a odpisy**. Přesah dokladů s obdobím od–do za rozvahovým dnem se ukáže na 381 a 384, oprávky majetku zahrnou odpisy za uplynulé měsíce a výsledek běžného období se upraví stejně jako ve výsledovce ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)).
+6. Pro průběžnou rozvahu ke klientské výsledovce zaškrtněte **Průběžné časové rozlišení a odpisy**. Přesah dokladů s obdobím od–do za rozvahovým dnem se ukáže na 381 a 384, oprávky majetku zahrnou odpisy za uplynulé měsíce a výsledek běžného období se upraví stejně jako ve výsledovce ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)). Firma se skladem účtovaným způsobem B může zaškrtnout i **Průběžné ocenění zásob**: zásoby pak odpovídají skladové evidenci k rozvahovému dni ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
 7. Zkontrolujte kontrolu **Aktiva = Pasiva** (porovnává **Aktiva netto** a **Pasiva celkem** na haléře).
 8. Podezřelý řádek rozbalte kliknutím. Uvidíte **Účty řádku**, částku a u aktiv cíl Brutto nebo korekce. Kód účtu otevře opis od začátku období do rozvahového dne.
 9. Klikněte na **Export PDF** nebo **Export XLSX**.
@@ -117,6 +117,10 @@ a používá členění tohoto rámce.
   [§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy), včetně rozpuštění
   a odpisů zaúčtovaných s datem po rozvahovém dni. Výchozí je vypnuté (lze změnit
   v Předvolbách zobrazení) a volba platí společně s výsledovkou i se záložkou **Účet 702 (po účtech)**.
+- **Průběžné ocenění zásob** (jen firma se skladem účtovaným způsobem B) ukáže na účtech zásob
+  112, 132 a 123 stav ze skladové evidence k rozvahovému dni, jako by proběhl krok uzávěrky
+  Zásoby, a výsledek běžného období upraví o totéž; pravidla popisuje
+  [§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob). Je nezávislé na předchozí volbě a výchozí vypnuté.
 
 Systém vybere verzi definice výkazu platnou k rozvahovému dni. Její kód se
 zobrazuje v záhlaví. Minulé období se sestaví z předchozího fiskálního období

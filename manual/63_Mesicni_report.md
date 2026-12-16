@@ -34,7 +34,7 @@ Kapitolu otevřete, když:
 1. Otevřete `Účetnictví → Měsíční přehled`.
 2. V poli **Období** zvolte rok a měsíc.
 3. Ověřte v náhledu měsíc a rozhodné datum (dřívější z posledního dne měsíce a dnešního dne).
-4. Volitelně doplňte **Komentář účetní**. Zobrazí se v PDF i v e-mailu. Mají-li doklady období od–do a chcete je rozložit do měsíců nebo mít ve výsledku měsíční odpisy majetku, zaškrtněte **Průběžné časové rozlišení a odpisy** ([§ 63.6.2.1](#63621-vysledovka-za-mesic)).
+4. Volitelně doplňte **Komentář účetní**. Zobrazí se v PDF i v e-mailu. Mají-li doklady období od–do a chcete je rozložit do měsíců nebo mít ve výsledku měsíční odpisy majetku, zaškrtněte **Průběžné časové rozlišení a odpisy** ([§ 63.6.2.1](#63621-vysledovka-za-mesic)). Firma se skladem účtovaným způsobem B může zaškrtnout i **Průběžné ocenění zásob**, aby zboží a materiál na skladě nebyly ve výsledku jako náklad.
 5. Klikněte na **Obnovit náhled** a zkontrolujte KPI: **Výsledek hospodaření (YTD)**, **DPH k úhradě** (nebo **Nadměrný odpočet**) s termínem podání, **Pohledávky po splatnosti** a **Závazky po splatnosti**.
 6. Ověřte výsledovku, rozvahu, saldokonto a DPH v jejich samostatných sestavách.
 7. Klikněte na **Stáhnout PDF** a projděte i sekce, které webový náhled nezobrazuje celé (plná rozvaha, kumulovaná výsledovka, nadcházející termíny).
@@ -114,6 +114,11 @@ i rozvahu stejně jako samostatné výkazy ([§ 58.7.7](58_Vysledovka_druhova.md
 Oba kumulované snímky se počítají s rozlišením ke svému dni, takže v měsíci je jen poměrná
 část dokladu připadající na tento měsíc a odpis majetku za tento měsíc. Úprava není zaúčtovaná v deníku a PDF na ni
 upozorňuje. Rámec 504 volbu nenabízí. Zapamatovaná volba je společná s Výsledovkou a Rozvahou.
+
+Volba **Průběžné ocenění zásob** (jen firma se skladem účtovaným způsobem B) platí stejně pro
+náhled, PDF i odeslání ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)). Oba kumulované snímky mají
+zásoby oceněné ke svému dni, takže výsledovka za měsíc nese změnu stavu zásob za tento měsíc.
+Rozvaha ukazuje zásoby ze skladové evidence k rozhodnému dni.
 
 #### 63.6.2.2 Rozvaha
 
