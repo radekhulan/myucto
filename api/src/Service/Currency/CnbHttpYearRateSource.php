@@ -25,7 +25,7 @@ final class CnbHttpYearRateSource implements CnbYearRateSource
 
     public function fetchYear(int $year): ?string
     {
-        $api = $this->http->get(CnbOutage::API, CnbHttp::API_BASE . 'daily-year?year=' . $year . '&lang=EN', self::TIMEOUT_SEC);
+        $api = $this->http->get(CnbOutage::API, CnbHttp::API_BASE . 'daily-year?year=' . $year . '&lang=EN', self::TIMEOUT_SEC, CnbHttp::isJsonObject(...));
         if ($api !== null && $api['status'] === 200) {
             $text = self::apiYearToText($api['body']);
             if ($text !== null) {

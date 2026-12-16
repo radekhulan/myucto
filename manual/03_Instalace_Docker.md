@@ -662,6 +662,31 @@ cmd/docker-prune-images.sh             # smaže zastaralé (běžící a compose
 
 GHCR image má vygenerovaný HTML manuál (`tools/generateManualHtml.php` se volá při buildu image). Adresa `http://localhost:8080/manual` proto funguje bez dalších kroků. Tlačítko **Stáhnout PDF** v postranním panelu odkazuje na zveřejněné PDF na myucto.cz; PDF není součástí image. Nový HTML obsah získáte aktualizací (`cmd/docker-update.{sh,ps1}` stáhne novější image i s novými kapitolami). Při chybě 503 viz [§ 3.11](#311-kdyz-neco-nejde).
 
+### 3.12.12 Sdílená cache kurzů ČNB a ARES
+
+Hosting s mnoha instancemi může před ČNB a ARES postavit jednu cachující reverzní proxy, aby se každá instance neptala zdrojů sama. Instance ji zapne proměnnou prostředí nebo klíčem v `cfg.php`:
+
+```bash
+MYINVOICE_PUBLIC_DATA_PROXY=http://127.0.0.1:8090   # public_data.proxy; prázdné = vypnuto (výchozí)
+MYINVOICE_PUBLIC_DATA_PROXY_TIMEOUT=2               # public_data.proxy_timeout; timeout spojení na proxy v sekundách (celý požadavek nejvýš 15 s)
+```
+
+Požadavek na zdroj se přepíše na `{proxy}/{host}{cesta}?{dotaz}`, například `https://api.cnb.cz/cnbapi/exrates/daily?date=2026-12-16&lang=EN` na `http://127.0.0.1:8090/api.cnb.cz/cnbapi/exrates/daily?date=2026-12-16&lang=EN`. Přes proxy jdou jen tyto dotazy GET:
+
+| Server | Cesta | Použití |
+|---|---|---|
+| `api.cnb.cz` | `/cnbapi/exrates/daily?date=…&lang=EN` | denní kurzy |
+| `api.cnb.cz` | `/cnbapi/exrates/daily-year?year=…&lang=EN` | kurzy za celý rok |
+| `www.cnb.cz` | `/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt?date=…` | záložní denní kurzy |
+| `www.cnb.cz` | `/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/rok.txt?rok=…` | záložní roční kurzy |
+| `ares.gov.cz` | `/ekonomicke-subjekty-v-be/rest/ekonomicke-subjekty/{IČO}` | údaje firmy podle IČO |
+
+Registr plátců DPH (CRPDPH), VIES, podání EPO a číselník kódů bank jdou vždy přímo na zdroj.
+
+Když proxy selže, aplikace se ve stejném volání zeptá zdroje přímo a proxy pak na 10 minut vynechá pro všechny procesy instance (web, cron, CLI). Za selhání se považuje chyba spojení, překročení timeoutu, HTTP 5xx, HTTP 403 a další kódy 4xx kromě 400 a 404, přesměrování a prázdná nebo nečitelná odpověď. HTTP 404 je platná odpověď zdroje, například neexistující IČO v ARES. Výpadek ČNB se eviduje zvlášť: během něj se aplikace dál ptá proxy, která může vrátit uloženou kopii, jen přímý dotaz na ČNB se na 10 minut vynechá.
+
+Ukázková konfigurace nginx je v repozitáři v souboru `docker/public-data-proxy.nginx.conf.example`. Aplikace ji nepoužívá, je to vzor pro provozovatele. Pouští jen vyjmenované cesty (ostatní dostanou 403), denní kurzy drží 15 minut, roční kurzy 1 hodinu, údaje z ARES 24 hodin a neexistující IČO 1 hodinu. Při nedostupném zdroji vrací starší kopii (`proxy_cache_use_stale`) a souběžné dotazy na stejnou adresu posílá na zdroj jen jednou (`proxy_cache_lock`).
+
 ## 3.13 Související kapitoly
 
 - [1. Úvod](01_Uvod.md)

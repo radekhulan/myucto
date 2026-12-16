@@ -121,7 +121,11 @@ if ($ic !== '') {
         echo "    🔍 Hledám v ARES…\n";
         $logger = new Logger('setup');
         $conn   = new Connection($config);
-        $ares   = new AresClient($config, $conn, $logger);
+        $ares   = new AresClient($config, $conn, $logger, new \MyInvoice\Service\PublicData\PublicDataProxy(
+            $config,
+            new \MyInvoice\Service\PublicData\PublicDataProxyOutage(),
+            $logger,
+        ));
         $result = $ares->lookup($ic);
         if ($result && !empty($result['found']) && !empty($result['data'])) {
             $d = $result['data'];
