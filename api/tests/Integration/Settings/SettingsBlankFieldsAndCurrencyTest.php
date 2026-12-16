@@ -236,6 +236,24 @@ final class SettingsBlankFieldsAndCurrencyTest extends TestCase
         self::assertSame('BUKBGB22', $saved['bic']);
     }
 
+    /** IBAN a BIC uložené před zavedením kontroly nebrání uložení jiné změny účtu, když se posílají beze změny. */
+    public function testStoredInvalidIbanAndBicDoNotBlockOtherChanges(): void
+    {
+        $this->db->pdo()->prepare('UPDATE currencies SET iban = ?, bic = ? WHERE id = ?')
+            ->execute(['GB34 BUKB 2020 1555 5555 55', 'BUKBGB2', $this->currencyId]);
+
+        $update = $this->action->updateCurrency($this->request('PUT', '/api/settings/currencies/' . $this->currencyId, [
+            'label' => '__TEST přejmenovaný', 'iban' => 'GB34 BUKB 2020 1555 5555 55', 'bic' => 'bukbgb2',
+        ]), new Response(), ['id' => (string) $this->currencyId]);
+        self::assertSame(200, $update->getStatusCode(), (string) $update->getBody());
+        self::assertSame('__TEST přejmenovaný', $this->currencyLabel());
+
+        $changed = $this->action->updateCurrency($this->request('PUT', '/api/settings/currencies/' . $this->currencyId, [
+            'iban' => 'GB35BUKB20201555555555',
+        ]), new Response(), ['id' => (string) $this->currencyId]);
+        self::assertSame(422, $changed->getStatusCode(), 'Změněný IBAN se ověří vždy.');
+    }
+
     public function testDeleteCurrencyUsedAsClientDefaultIsConflict(): void
     {
         $this->insertClient($this->currencyId);

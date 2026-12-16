@@ -885,7 +885,8 @@ final class InvoicePdfRenderer
                 // Název banky je jen popisek bankovního kódu, takže ho doplníme z live JEN když
                 // jde o stejný účet (shodný bank_code) — jinak by mohl popisovat jiný účet.
                 $sameAccount = (string) ($snap['bank_code'] ?? '') === (string) ($live['bank_code'] ?? '')
-                    && (string) ($snap['iban'] ?? '') === (string) ($live['iban'] ?? '');
+                    && \MyInvoice\Service\Bank\CurrencyBankAccountFields::normalizedField('iban', $snap['iban'] ?? null)
+                        === \MyInvoice\Service\Bank\CurrencyBankAccountFields::normalizedField('iban', $live['iban'] ?? null);
                 if ($sameAccount) {
                     foreach (['bank_name', 'bic'] as $k) {
                         if (empty($row[$k]) && !empty($live[$k])) {

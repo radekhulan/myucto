@@ -1926,7 +1926,7 @@ final class SettingsAction
 
         $sid = (int) $request->getAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 0);
         $pdo = $this->db->pdo();
-        $stmt = $pdo->prepare('SELECT code, supplier_id FROM currencies WHERE id = ?');
+        $stmt = $pdo->prepare('SELECT code, supplier_id, account_number, bank_code, bank_name, iban, bic FROM currencies WHERE id = ?');
         $stmt->execute([$id]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         if (!$row) return Json::error($response, 'not_found', 'Měna nenalezena.', 404);
@@ -1944,7 +1944,7 @@ final class SettingsAction
             return Json::error($response, 'validation_failed', 'Název účtu je povinný.', 400,
                 ['fields' => ['label' => ['Název účtu je povinný.']]]);
         }
-        if (($fieldErrors = self::currencyFieldErrors($body)) !== []) {
+        if (($fieldErrors = self::currencyFieldErrors($body, $row)) !== []) {
             return Json::error($response, 'validation_failed', (string) reset($fieldErrors)[0], 422, ['fields' => $fieldErrors]);
         }
         $allowed = ['label', 'symbol', 'decimals', 'is_active', 'is_default', 'account_number', 'bank_code', 'bank_name', 'iban', 'bic'];
@@ -2018,11 +2018,12 @@ final class SettingsAction
      * delší než sloupec `currencies` jsou chyba zadání (422), ne chyba databáze.
      *
      * @param array<string,mixed> $body
+     * @param array<string,mixed> $stored uložené hodnoty upravovaného účtu
      * @return array<string,list<string>>
      */
-    private static function currencyFieldErrors(array $body): array
+    private static function currencyFieldErrors(array $body, array $stored = []): array
     {
-        $errors = CurrencyBankAccountFields::validationErrors($body);
+        $errors = CurrencyBankAccountFields::validationErrors($body, $stored);
         foreach (self::CURRENCY_TEXT_LIMITS as $field => [$label, $limit]) {
             if (is_scalar($body[$field] ?? null) && mb_strlen((string) $body[$field]) > $limit) {
                 $errors[$field] = [sprintf('%s může mít nejvýše %d znaků.', $label, $limit)];

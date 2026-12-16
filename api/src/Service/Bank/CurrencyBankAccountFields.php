@@ -35,10 +35,14 @@ final class CurrencyBankAccountFields
      * se, ověří se tvar (IBAN i kontrolní číslice mod 97) po odstranění mezer, ve kterém se
      * i uloží ({@see normalizedField()}).
      *
+     * `$stored` nese uložené hodnoty upravovaného účtu: pole, které se oproti nim nemění,
+     * se nekontroluje, aby údaj zadaný dřív bez kontroly nebránil uložení jiné změny.
+     *
      * @param array<string,mixed> $body
+     * @param array<string,mixed> $stored
      * @return array<string,list<string>>
      */
-    public static function validationErrors(array $body): array
+    public static function validationErrors(array $body, array $stored = []): array
     {
         $errors = [];
         $validator = new IbanValidator();
@@ -50,6 +54,8 @@ final class CurrencyBankAccountFields
             }
             $value = self::normalizedField($field, $body[$field]);
             if ($value === null) continue;
+            if (array_key_exists($field, $stored) && is_scalar($stored[$field])
+                && self::normalizedField($field, $stored[$field]) === $value) continue;
             if ($field === 'iban' && !$validator->isValid($value)) {
                 $errors[$field] = ['IBAN není platný. Zkontrolujte kód země, kontrolní číslice a délku (nejvýše 34 znaků, např. CZ65 0800 0000 1920 0014 5399).'];
             } elseif ($field === 'bic' && !$validator->isValidBic($value)) {
@@ -80,13 +86,20 @@ final class CurrencyBankAccountFields
         return $value;
     }
 
-    /** IBAN pro tisk po čtveřicích (CZ65 0800 0000 …); ukládá se a do QR platby jde bez mezer. */
+    /**
+     * IBAN pro tisk po čtveřicích (CZ65 0800 0000 …); ukládá se a do QR platby jde bez mezer.
+     * Hodnota, která tvarem není IBAN (starší záznam s domácím číslem účtu), se tiskne beze změny.
+     */
     public static function displayIban(?string $iban): ?string
     {
         if ($iban === null || trim($iban) === '') {
             return $iban;
         }
-        return trim(chunk_split(strtoupper((string) preg_replace('/\s+/', '', $iban)), 4, ' '));
+        $compact = strtoupper((string) preg_replace('/\s+/', '', $iban));
+        if (preg_match('/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/D', $compact) !== 1) {
+            return trim($iban);
+        }
+        return trim(chunk_split($compact, 4, ' '));
     }
 
     /**

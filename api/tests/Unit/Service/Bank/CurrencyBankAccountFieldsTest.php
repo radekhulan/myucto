@@ -61,4 +61,10 @@ final class CurrencyBankAccountFieldsTest extends TestCase
         self::assertSame('CZ65 0800 0000 1920 0014 5399', CurrencyBankAccountFields::displayIban('cz65 0800 0000 1920 0014 5399'));
         self::assertNull(CurrencyBankAccountFields::displayIban(null));
     }
+
+    public function testValueThatIsNotIbanIsPrintedUnchanged(): void
+    {
+        self::assertSame('1000000005/0100', CurrencyBankAccountFields::displayIban(' 1000000005/0100 '));
+        self::assertSame('CZ65-0800-0000-1920', CurrencyBankAccountFields::displayIban('CZ65-0800-0000-1920'));
+    }
 }
