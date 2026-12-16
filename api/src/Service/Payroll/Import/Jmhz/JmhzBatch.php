@@ -53,14 +53,22 @@ final class JmhzBatch
     {
         $batch = new self();
         $groups = [];
+        $formCancellations = [];
+        $submissionCancellations = [];
         foreach ($items as $item) {
             $batch->items[$item->key] = $item;
-            $packageKey = $item->file->period() . '|' . $item->file->submissionGuid . '|' . $item->file->submissionType;
+            $packageKey = $item->file->batchSubmissionKey();
             $batch->packages[$packageKey]['count'] = $item->file->packageCount;
             $batch->packages[$packageKey]['ordinals'][$item->file->packageOrdinal ?? 1] = true;
             if ($item->form->formType === 'S') {
                 $batch->states[$item->key] = self::CANCELLATION;
                 $batch->notes[$item->key] = 'Storno součásti — z formuláře se nic nepřebírá.';
+                $key = $item->period() . '|' . $item->form->formGuid;
+                if (!isset($formCancellations[$key])
+                    || $item->file->filledAtInstant >= $formCancellations[$key]->file->filledAtInstant
+                ) {
+                    $formCancellations[$key] = $item;
+                }
                 continue;
             }
             if (!$item->form->hasBody()) {
@@ -71,11 +79,21 @@ final class JmhzBatch
             $groups[$item->period() . '|' . $item->form->formGuid][] = $item;
         }
 
-        foreach ($groups as $group) {
+        foreach ($stornos as $storno) {
+            $file = $storno['file'];
+            $key = $file->period() . '|' . $file->submissionGuid;
+            if (!isset($submissionCancellations[$key])
+                || $file->filledAtInstant >= $submissionCancellations[$key]['file']->filledAtInstant
+            ) {
+                $submissionCancellations[$key] = $storno;
+            }
+        }
+
+        foreach ($groups as $formKey => $group) {
             usort($group, static fn (JmhzBatchItem $a, JmhzBatchItem $b): int => [
-                $b->file->filledAt, $b->fileIndex, $b->form->position,
+                $b->file->filledAtInstant, $b->fileIndex, $b->form->position,
             ] <=> [
-                $a->file->filledAt, $a->fileIndex, $a->form->position,
+                $a->file->filledAtInstant, $a->fileIndex, $a->form->position,
             ]);
             $winner = array_shift($group);
             $batch->states[$winner->key] = self::EFFECTIVE;
@@ -84,26 +102,19 @@ final class JmhzBatch
                 $batch->notes[$older->key] = 'Formulář nahradilo pozdější podání v souboru „'
                     . $winner->fileName . '“; nic se z něj nepřebírá.';
             }
-            foreach ($items as $candidate) {
-                if ($candidate->form->formType === 'S'
-                    && $candidate->period() === $winner->period()
-                    && $candidate->form->formGuid === $winner->form->formGuid
-                    && $candidate->file->filledAt >= $winner->file->filledAt
-                ) {
-                    $batch->states[$winner->key] = self::CANCELLED;
-                    $batch->notes[$winner->key] = 'Formulář stornovalo podání v souboru „'
-                        . $candidate->fileName . '“; nic se z něj nepřebírá.';
-                }
+            $cancelledForm = $formCancellations[$formKey] ?? null;
+            if ($cancelledForm !== null && $cancelledForm->file->filledAtInstant >= $winner->file->filledAtInstant) {
+                $batch->states[$winner->key] = self::CANCELLED;
+                $batch->notes[$winner->key] = 'Formulář stornovalo podání v souboru „'
+                    . $cancelledForm->fileName . '“; nic se z něj nepřebírá.';
             }
-            foreach ($stornos as $storno) {
-                if ($storno['file']->submissionGuid === $winner->file->submissionGuid
-                    && $storno['file']->period() === $winner->period()
-                    && $storno['file']->filledAt >= $winner->file->filledAt
-                ) {
-                    $batch->states[$winner->key] = self::CANCELLED;
-                    $batch->notes[$winner->key] = 'Celé hlášení stornovalo podání v souboru „'
-                        . $storno['name'] . '“; nic se z něj nepřebírá.';
-                }
+            $cancelledSubmission = $submissionCancellations[$winner->period() . '|' . $winner->file->submissionGuid] ?? null;
+            if ($cancelledSubmission !== null
+                && $cancelledSubmission['file']->filledAtInstant >= $winner->file->filledAtInstant
+            ) {
+                $batch->states[$winner->key] = self::CANCELLED;
+                $batch->notes[$winner->key] = 'Celé hlášení stornovalo podání v souboru „'
+                    . $cancelledSubmission['name'] . '“; nic se z něj nepřebírá.';
             }
         }
 
@@ -208,7 +219,7 @@ final class JmhzBatch
     /** Má dávka všechny dílčí balíky podání, ze kterého formulář pochází? */
     public function packageComplete(JmhzBatchItem $item): bool
     {
-        $package = $this->packages[$item->period() . '|' . $item->file->submissionGuid . '|' . $item->file->submissionType] ?? null;
+        $package = $this->packages[$item->file->batchSubmissionKey()] ?? null;
         if ($package === null || $package['count'] === null || $package['count'] <= 1) {
             return true;
         }

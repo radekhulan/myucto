@@ -119,6 +119,132 @@ final class JmhzReportImportServiceTest extends TestCase
         }
     }
 
+    public function test2027CorrectionDoesNotReplaceNewerDataWhenItsLocalClockIsAhead(): void
+    {
+        [$employeeId] = $this->registerEmployee(withIdentifiers: true);
+        $xml = str_replace(
+            '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
+            '<form:prohlaseniPoplatnika>true</form:prohlaseniPoplatnika>'
+                . '<form:prohlaseniPoplatnikaDane><form:datumPodpisu>2027-03-26</form:datumPodpisu>'
+                . '<form:zakladniSleva>2570</form:zakladniSleva></form:prohlaseniPoplatnikaDane>',
+            $this->xml2027(),
+        );
+        $older = str_replace(
+            ['<typPodani>R</typPodani>', '<form:typFormulare>R</form:typFormulare>', '2027-05-05T09:30:00Z', '2027-03-26'],
+            ['<typPodani>O</typPodani>', '<form:typFormulare>O</form:typFormulare>', '2027-05-05T10:00:00+02:00', '2027-03-29'],
+            $xml,
+        );
+        $files = [$this->file('radne-2027.xml', $xml), $this->file('opravne-2027.xml', $older)];
+        $preview = $this->imports->preview($this->supplierId, 'test', $files);
+        self::assertSame(['2027-04', '2027-04'], array_column($preview['files'], 'period'));
+        [$ordinary, $correction] = $preview['records'];
+        self::assertTrue($ordinary['selectable'], $this->dump($ordinary));
+        self::assertSame('2027-03-26', array_column($ordinary['changes'], 'imported', 'field')['tax_declaration_signed_on']);
+        self::assertFalse($correction['selectable'], $this->dump($correction));
+
+        $applied = $this->apply($files, array_column($preview['records'], 'key'));
+        self::assertSame(['applied', 'skipped'], array_column($applied['results'], 'status'));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT signed_on FROM payroll_person_tax_declarations WHERE supplier_id = ? AND employee_id = ?'
+        );
+        $stmt->execute([$this->supplierId, $employeeId]);
+        self::assertSame('2027-03-26', $stmt->fetchColumn());
+        $credits = $this->db->pdo()->prepare(
+            'SELECT credit_kind FROM payroll_person_tax_credit_claims WHERE supplier_id = ? AND employee_id = ?'
+        );
+        $credits->execute([$this->supplierId, $employeeId]);
+        self::assertSame(['taxpayer'], $credits->fetchAll(\PDO::FETCH_COLUMN));
+
+        $this->apply($files, array_column($preview['records'], 'key'));
+        $stmt->execute([$this->supplierId, $employeeId]);
+        self::assertSame(['2027-03-26'], $stmt->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    public function testConflictingVersionsOfTheSameArchivePackageCannotBeApplied(): void
+    {
+        $this->registerEmployee(withIdentifiers: true);
+        $xml = $this->xml2027();
+        $files = [
+            $this->file('opakovany-balik1.xml', $xml),
+            $this->file('opakovany-balik2.xml', str_replace('Brno', 'Brno-střed', $xml)),
+        ];
+        $preview = $this->imports->preview($this->supplierId, 'test', $files);
+        self::assertSame([], $preview['records']);
+        foreach ($preview['files'] as $file) {
+            self::assertStringContainsString('má v dávce různý obsah', (string) $file['error']);
+        }
+    }
+
+    public function testTwoSuccessive2027CorrectionsOfTheSameGuidStayArchivedIndividually(): void
+    {
+        $this->registerEmployee(withIdentifiers: true);
+        $older = str_replace(
+            ['<typPodani>R</typPodani>', '<form:typFormulare>R</form:typFormulare>'],
+            ['<typPodani>O</typPodani>', '<form:typFormulare>O</form:typFormulare>'],
+            $this->xml2027(),
+        );
+        $newer = str_replace(
+            ['2027-05-05T09:30:00Z', '<form:zalohaPar38>false'],
+            ['2027-05-06T09:30:00Z', '<form:zalohaPar38>true'],
+            $older,
+        );
+        $files = [$this->file('oprava-1.xml', $older), $this->file('oprava-2.xml', $newer)];
+        $preview = $this->imports->preview($this->supplierId, 'test', $files);
+        self::assertSame([null, null], array_column($preview['files'], 'error'));
+        self::assertStringContainsString('10579', implode(' ', $preview['files'][1]['warnings']));
+        [$first, $second] = $preview['records'];
+        self::assertFalse($first['selectable']);
+        self::assertTrue($second['selectable']);
+        self::assertSame(15_000, $second['history']['advance_tax_minor']);
+        $this->apply($files, [$second['key']]);
+        $this->apply([$files[1]], [$second['key']]);
+
+        $query = $this->db->pdo()->prepare(
+            "SELECT file_name FROM payroll_external_jmhz_submissions
+              WHERE supplier_id = ? AND environment = 'test' AND submission_type = 'O' ORDER BY filled_at",
+        );
+        $query->execute([$this->supplierId]);
+        self::assertSame(['oprava-1.xml', 'oprava-2.xml'], $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    public function test2027PackageTotalsMustMatchAcrossPartsOfTheSameSubmission(): void
+    {
+        $first = str_replace(
+            ['<balikyPocet>1', '<formularePocetCelkem>3'],
+            ['<balikyPocet>2', '<formularePocetCelkem>4'],
+            $this->xml2027(),
+        );
+        $second = str_replace(
+            ['<balikPoradi>1', '<formularePocetVBaliku>3', '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E10', $this->idPpv],
+            ['<balikPoradi>2', '<formularePocetVBaliku>1', '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E11', '2000000000000000000009'],
+            $first,
+        );
+        $second = (string) preg_replace('#<so:souhrn>.*?</so:souhrn>|<pvpoj:PVPOJ>.*?</pvpoj:PVPOJ>#s', '', $second);
+        $valid = $this->imports->preview($this->supplierId, 'test', [
+            $this->file('balik1.xml', $first), $this->file('balik2.xml', $second),
+        ]);
+        self::assertSame([null, null], array_column($valid['files'], 'error'), $this->dump($valid['files']));
+        self::assertCount(2, array_filter($valid['records'], static fn (array $record): bool => $record['document_type'] === 'JMHZ'));
+
+        $invalid = $this->imports->preview($this->supplierId, 'test', [
+            $this->file('balik1.xml', str_replace('<formularePocetCelkem>4', '<formularePocetCelkem>5', $first)),
+            $this->file('balik2.xml', str_replace('<formularePocetCelkem>4', '<formularePocetCelkem>5', $second)),
+        ]);
+        self::assertSame([], $invalid['records']);
+        foreach ($invalid['files'] as $file) {
+            self::assertStringContainsString('uvádějí neslučitelné počty', (string) $file['error']);
+        }
+    }
+
+    private function xml2027(): string
+    {
+        return str_replace(
+            ['1000000001', '2000000000000000000001'],
+            [$this->oic, $this->idPpv],
+            (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/jmhz/report-2027.xml'),
+        );
+    }
+
     /**
      * Kruh: syntetický zdroj → skutečný serializér → import → evidence.
      * Převzaté hodnoty musí odpovídat zdroji a opakovaný import nesmí nic

@@ -128,12 +128,25 @@ final class JmhzOpeningBalancePlanner
         $social = 0;
         $taxable = 0;
         $taxablePresent = false;
+        $paragraph6Income = 0;
+        $paragraph6Relationships = 0;
         foreach ($items as $item) {
+            if (($item->form->paragraph6Income ?? 0) > 0) {
+                $paragraph6Income += $item->form->paragraph6Income;
+                $paragraph6Relationships++;
+            }
             $social += $item->form->socialBase ?? 0;
             if ($item->form->taxableIncome !== null) {
                 $taxable += $item->form->taxableIncome;
                 $taxablePresent = true;
             }
+        }
+        if (JmhzSpecVersion::forPeriod($items[0]->file->year, $month) === JmhzSpecVersion::V2027
+            && (abs(($summary->withholding['base'] ?? 0) - $paragraph6Income) > $paragraph6Relationships
+                || ($paragraph6Income > 0 && ($summary->withholding['base'] ?? null) === null))
+        ) {
+            return ['row' => null, 'reason' => "Hlášení za {$period} má rozpor mezi příjmy jednotlivých vztahů podle § 6 odst. 4 "
+                . '(10555) a samostatným základem zálohy za osobu (10307). Počáteční stav nejde doložit.'];
         }
         $advanceBase = 0;
         $computed = 0;

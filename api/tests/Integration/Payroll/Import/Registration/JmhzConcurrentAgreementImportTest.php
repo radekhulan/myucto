@@ -146,6 +146,91 @@ final class JmhzConcurrentAgreementImportTest extends TestCase
         );
     }
 
+    public function test2027ConcurrentSeparateAdvanceReachesTheCorrectRelationshipAndThePersonTaxIsCountedOnce(): void
+    {
+        [$employeeId, $hppId] = $this->registerEmployee();
+        $registration = [$this->file('dpp.xml', RegistrationXmlFixtures::regzecA1([
+            'start' => '2026-01-01', 'rel' => 'T', 'ikmpsv' => $this->oic, 'oid' => self::PPV_DPP,
+        ]))];
+        $selection = $this->imports->preview($this->supplierId, 'test', $registration)['records'][0];
+        $registered = $this->apply($registration, [$selection['key']])['results'][0];
+        self::assertSame('applied', $registered['status'], $this->dump($registered));
+        self::assertSame($employeeId, (int) $registered['employee_id']);
+        $dppId = (int) $registered['employment_id'];
+        self::assertNotSame($hppId, $dppId);
+        $this->db->pdo()->prepare("UPDATE payroll_module_state SET start_period = '2027-05-01' WHERE supplier_id = ?")
+            ->execute([$this->supplierId]);
+
+        $xml = $this->mixedTaxReport2027();
+        $files = [$this->file('soubeh-2027.xml', $xml)];
+        $preview = $this->imports->preview($this->supplierId, 'test', $files);
+        self::assertNull($preview['files'][0]['error'], $this->dump($preview['files']));
+        $month = $preview['takeover']['months'][0];
+        self::assertSame('ready', $month['status'], $this->dump($month));
+        self::assertSame(2, $month['ready_count']);
+        self::assertSame(4_300_000, $month['gross_minor']);
+        self::assertSame(645_000, $month['advance_tax_minor']);
+        $keys = array_column(array_filter($preview['records'], static fn (array $r): bool => $r['selectable']), 'key');
+        $applied = $this->apply($files, $keys, takeover: true);
+        self::assertSame('complete', $applied['outcome'], $this->dump($applied['unresolved']));
+        $this->apply($files, $keys, takeover: true);
+
+        self::assertSame([
+            [(string) $hppId, '4000000', '600000', '45000'],
+            [(string) $dppId, '300000', '0', '0'],
+        ], $this->fetch(
+            'SELECT employment_id, gross_minor, advance_tax_minor, withholding_tax_minor
+               FROM payroll_migration_reference_totals WHERE supplier_id = ? AND period_start = "2027-04-01" ORDER BY employment_id',
+        ));
+    }
+
+    private function mixedTaxReport2027(): string
+    {
+        $xml = (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/jmhz/report-2027.xml');
+        $xml = str_replace(
+            ['1000000001', '2000000000000000000001', '<formularePocetVBaliku>3', '<formularePocetCelkem>3'],
+            [$this->oic, self::PPV_HPP, '<formularePocetVBaliku>4', '<formularePocetCelkem>4'],
+            $xml,
+        );
+        preg_match('#<form:formularZamestnani .*?</form:formularZamestnani>#s', $xml, $matches);
+        self::assertNotEmpty($matches);
+        $hpp = str_replace(
+            [
+                '<form:zuctovanoCelkem>1000', '<form:prijem>1000', '<form:zakladDane>1000', '<form:vypoctenaZaloha>150',
+                '<form:danZalohaPoSleve>150</form:danZalohaPoSleve>',
+            ],
+            [
+                '<form:zuctovanoCelkem>43000', '<form:prijem>40000', '<form:zakladDane>40000', '<form:vypoctenaZaloha>6000',
+                '<form:danZalohaPoSleve>6000</form:danZalohaPoSleve><form:zakladDanePar6>3000</form:zakladDanePar6>'
+                    . '<form:srazenaDanPar6>450</form:srazenaDanPar6>',
+            ],
+            $matches[0],
+        );
+        $dpp = str_replace(
+            [
+                self::PPV_HPP, '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E10', '<form:primarniPpv>true',
+                '<form:prijem>1000</form:prijem>', '<form:prijemPar6>0</form:prijemPar6>',
+            ],
+            [
+                self::PPV_DPP, '0195E2C4-1A2B-7C3D-8E4F-5A6B7C8D9E11', '<form:primarniPpv>false',
+                '<form:prijem>0</form:prijem>', '<form:prijemPar6>3000</form:prijemPar6>',
+            ],
+            $matches[0],
+        );
+        $dpp = (string) preg_replace(
+            '#<form:(souhrnDataZec|vymerovaciZakladParagraf5|pojisteniZamestnanec|pojisteniZamestnavatel)>.*?</form:\1>#s',
+            '',
+            $dpp,
+        );
+        $dpp = str_replace(
+            ['<form:kod>1++</form:kod>', '<form:pocetDnu>30', '<form:vymerovaciZaklad>1000', '<form:mzdaZuctovana>1000'],
+            ['', '<form:pocetDnu>0', '<form:vymerovaciZaklad>0', '<form:mzdaZuctovana>3000'],
+            $dpp,
+        );
+
+        return str_replace($matches[0], $hpp . "\n" . $dpp, $xml);
+    }
+
     public function testManualPairToEmploymentWithAnotherIdPpvIsRefused(): void
     {
         [, $hppId] = $this->registerEmployee();

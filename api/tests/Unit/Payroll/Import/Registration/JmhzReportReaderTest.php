@@ -198,6 +198,68 @@ final class JmhzReportReaderTest extends TestCase
         $this->reader->read($xml);
     }
 
+    public function test2027FileRejectsIncorrectPackageInventory(): void
+    {
+        $xml = str_replace('<formularePocetVBaliku>3</formularePocetVBaliku>', '<formularePocetVBaliku>2</formularePocetVBaliku>', self::xml2027());
+        $this->expectException(RegistrationImportFileException::class);
+        $this->expectExceptionMessage('Počet formulářů nebo pořadí balíku');
+        $this->reader->read($xml);
+    }
+
+    public function test2027FileReportsRiskShiftCountAsArchivedWithoutMakingTheFileLenient(): void
+    {
+        $xml = str_replace(
+            '</form:rozpad>',
+            '<form:riziko><form:hodinyOdpracovanePocet>16</form:hodinyOdpracovanePocet>'
+                . '<form:smenyOdpracovanePocet>2</form:smenyOdpracovanePocet>'
+                . '<form:kategorizaceRizika>4</form:kategorizaceRizika></form:riziko></form:rozpad>',
+            self::xml2027(),
+        );
+        $report = $this->reader->read($xml);
+        self::assertFalse($report->lenient);
+        self::assertCount(1, $report->warnings);
+        self::assertStringContainsString('Počet směn při rizikové práci (10580) zůstane v archivovaném XML', $report->warnings[0]);
+    }
+
+    public function test2027OpeningBalanceRejectsADisagreementBetweenTheReportedSeparateBaseAndRelationshipIncome(): void
+    {
+        $xml = (string) preg_replace(
+            '#<form:zakladDane>1000</form:zakladDane>\s*<form:vypoctenaZaloha>150</form:vypoctenaZaloha>\s*<form:danZalohaPoSleve>150</form:danZalohaPoSleve>#',
+            '<form:zakladDanePar6>900</form:zakladDanePar6><form:srazenaDanPar6>135</form:srazenaDanPar6>',
+            self::xml2027(),
+        );
+        $xml = str_replace(
+            ['<form:prijem>1000</form:prijem>', '<form:prijemPar6>0</form:prijemPar6>'],
+            ['<form:prijem>0</form:prijem>', '<form:prijemPar6>1000</form:prijemPar6>'],
+            $xml,
+        );
+        $file = $this->reader->read($xml);
+        $item = new JmhzBatchItem('separate', $file, $file->forms[0], 'synteticky.xml', hash('sha256', $xml), 0);
+        $month = JmhzOpeningBalancePlanner::monthRow(4, [$item]);
+        self::assertNull($month['row']);
+        self::assertStringContainsString('10555', $month['reason']);
+    }
+
+    public function test2027FileRejectsAFormWithBothTypesOfRelationshipIncome(): void
+    {
+        $xml = str_replace('<form:prijemPar6>0</form:prijemPar6>', '<form:prijemPar6>1000</form:prijemPar6>', self::xml2027());
+        $this->expectException(RegistrationImportFileException::class);
+        $this->expectExceptionMessage('10535 a 10555');
+        $this->reader->read($xml);
+    }
+
+    public function test2027FileRejectsSignedDeclarationWithout10575(): void
+    {
+        $xml = str_replace(
+            '<form:prohlaseniPoplatnika>false</form:prohlaseniPoplatnika>',
+            '<form:prohlaseniPoplatnika>true</form:prohlaseniPoplatnika>',
+            self::xml2027(),
+        );
+        $this->expectException(RegistrationImportFileException::class);
+        $this->expectExceptionMessage('10575');
+        $this->reader->read($xml);
+    }
+
     private static function xml2027(): string
     {
         return (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/jmhz/report-2027.xml');

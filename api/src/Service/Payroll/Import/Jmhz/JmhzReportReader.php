@@ -13,6 +13,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzMonthlyXmlLayout;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSchemaCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
+use MyInvoice\Service\Payroll\Submission\Jmhz\Xml2027\Jmhz2027Schema;
 
 /**
  * Čtení měsíčního hlášení JMHZ vytvořeného jiným mzdovým programem.
@@ -174,7 +175,11 @@ final class JmhzReportReader
             libxml_use_internal_errors($previous);
         }
 
-        return $this->parse($document, $layout, $warnings);
+        try {
+            return $this->parse($document, $layout, $warnings);
+        } catch (\DateMalformedStringException $exception) {
+            throw new RegistrationImportFileException('Hlášení nemá platný čas vyplnění.', 0, $exception);
+        }
     }
 
     /**
@@ -310,10 +315,64 @@ final class JmhzReportReader
         }
 
         $forms = [];
+        $formGuids = [];
         $position = 0;
+        $version2027 = $layout->version === JmhzSpecVersion::V2027;
+        $period = sprintf('%04d-%02d', $year, $month);
         foreach ($xpath->query($layout->formsPath, $root) ?: [] as $node) {
             if ($node instanceof DOMElement) {
-                $forms[] = $this->form($xpath, $layout, $node, ++$position);
+                $form = $this->form($xpath, $layout, $node, ++$position);
+                if ($version2027) {
+                    if (isset($formGuids[$form->formGuid])) {
+                        throw new RegistrationImportFileException(
+                            "V balíku JMHZ za {$period} je opakované ID formuláře {$form->formGuid}.",
+                        );
+                    }
+                    $formGuids[$form->formGuid] = true;
+                    if ($form->hasBody()) {
+                        $this->assert2027SourceValues($form, $period);
+                    }
+                }
+                $forms[] = $form;
+            }
+        }
+
+        $packageOrdinal = $this->int($this->text($xpath, 'p:hlavicka/p:balikPoradi', $root), 'balikPoradi');
+        $packageCount = $this->int($this->text($xpath, 'p:hlavicka/p:balikyPocet', $root), 'balikyPocet');
+        $componentCount = null;
+        $total = null;
+        $lenient = $warnings !== [];
+        if ($version2027) {
+            $xpath->registerNamespace('so', Jmhz2027Schema::NS_SOUHRN);
+            $xpath->registerNamespace('pvpoj', Jmhz2027Schema::NS_PVPOJ);
+            $componentCount = count($forms)
+                + (int) ($this->element($xpath, 'so:souhrn', $root) !== null)
+                + (int) ($this->element($xpath, 'pvpoj:PVPOJ', $root) !== null);
+            $count = $this->int($this->text($xpath, 'p:hlavicka/p:formularePocetVBaliku', $root), 'formularePocetVBaliku');
+            $total = $this->int($this->text($xpath, 'p:hlavicka/p:formularePocetCelkem', $root), 'formularePocetCelkem');
+            if (($count !== null && $count !== $componentCount)
+                || ($total !== null && (($packageCount ?? 1) === 1 ? $total !== $componentCount : $total < $componentCount))
+                || ($packageOrdinal !== null && ($packageOrdinal < 1 || $packageOrdinal > ($packageCount ?? 1)))
+                || ($packageCount !== null && ($packageCount < 1 || ($packageCount > 1 && $packageOrdinal === null)))
+            ) {
+                throw new RegistrationImportFileException(
+                    'Počet formulářů nebo pořadí balíku v hlavičce JMHZ neodpovídá obsahu souboru.',
+                );
+            }
+            if ($this->element($xpath, './/f:riziko/f:smenyOdpracovanePocet', $root) !== null) {
+                $warnings[] = 'Počet směn při rizikové práci (10580) zůstane v archivovaném XML. Import z něj nezakládá směny ani odpracované hodiny.';
+            }
+            if ($this->element($xpath, './/f:mzdaOzpUhradaDatum', $root) !== null) {
+                $warnings[] = 'Data výplat a odvodů u osob OZP (10589, 10570, 10571) zůstanou v archivovaném XML. Import z nich nezakládá úhrady.';
+            }
+            if ($this->element($xpath, './/f:rocniUhrny/f:uhrnBonusu', $root) !== null) {
+                $warnings[] = 'Roční úhrn daňových bonusů (10577) zůstane v archivovaném XML. K měsíčním bonusům se nepřičítá.';
+            }
+            if ($this->element($xpath, './/f:zalohaPar38[normalize-space(.) = "true" or normalize-space(.) = "1"]', $root) !== null) {
+                $warnings[] = 'Údaj o záloze vypočtené za více měsíců (10579) zůstane v archivovaném XML. Vykázaná částka se převezme jednou do vykazovaného měsíce.';
+            }
+            if ($this->element($xpath, './/f:statniZastupce[normalize-space(.) = "true" or normalize-space(.) = "1"]', $root) !== null) {
+                $warnings[] = 'Příznak státního zástupce (10587) zůstane v archivovaném XML. Druh pracovního vztahu se z něj nemění.';
             }
         }
 
@@ -323,14 +382,37 @@ final class JmhzReportReader
             year: $year,
             month: $month,
             filledAt: $filledAt,
-            packageOrdinal: $this->int($this->text($xpath, 'p:hlavicka/p:balikPoradi', $root), 'balikPoradi'),
-            packageCount: $this->int($this->text($xpath, 'p:hlavicka/p:balikyPocet', $root), 'balikyPocet'),
+            packageOrdinal: $packageOrdinal,
+            packageCount: $packageCount,
             vendor: $vendor,
-            lenient: $warnings !== [],
+            lenient: $lenient,
             warnings: $warnings,
             forms: $forms,
             variableSymbol: $this->text($xpath, 'p:hlavicka/p:variabilniSymbol', $root),
+            componentCount: $componentCount,
+            totalComponents: $total,
         );
+    }
+
+    private function assert2027SourceValues(JmhzReportForm $form, string $period): void
+    {
+        if (($form->taxableIncome ?? 0) > 0 && ($form->paragraph6Income ?? 0) > 0) {
+            throw new RegistrationImportFileException(
+                "Formulář {$form->position} za {$period} vykazuje u téhož vztahu kladný příjem v 10535 a 10555.",
+            );
+        }
+        if ($form->declarationSigned === true
+            && ($form->declarationSignedOn === null || substr($form->declarationSignedOn, 0, 7) > $period)
+        ) {
+            throw new RegistrationImportFileException(
+                "Formulář {$form->position} za {$period} vyžaduje datum podpisu prohlášení (10575) nejpozději do konce vykazovaného měsíce.",
+            );
+        }
+        if ($form->declarationSigned !== true && $form->declarationSignedOn !== null) {
+            throw new RegistrationImportFileException(
+                "Formulář {$form->position} za {$period} uvádí 10575 i bez podepsaného prohlášení.",
+            );
+        }
     }
 
     private function form(DOMXPath $xpath, JmhzMonthlyXmlLayout $layout, DOMElement $node, int $position): JmhzReportForm
