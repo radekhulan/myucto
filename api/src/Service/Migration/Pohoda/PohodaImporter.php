@@ -320,6 +320,16 @@ final class PohodaImporter
     }
 
     /**
+     * Firma převedená z POHODY v účetnictví ({@see hasConversion()}) nebo v daňové evidenci,
+     * která deník nemá ({@see PohodaTaxEvidenceImporter::hasConversion()}). Podle toho průvodce
+     * nabízí opravný převod vazeb; jeho kontrolu pak dělá převod podle druhu agendy.
+     */
+    public function hasAnyConversion(int $supplierId): bool
+    {
+        return $this->hasConversion($supplierId) || $this->taxEvidence->hasConversion($supplierId);
+    }
+
+    /**
      * Agenda v daňové evidenci: typ účetní jednotky z přehledu jednotek, nebo účetní deník,
      * který POHODA nevydala (stav jiný než `ok`) a nemá ani jeden zápis. Na export deníku
      * taková agenda často odpoví jen prázdným seznamem se stavem `ok`, pak ji pozná jen

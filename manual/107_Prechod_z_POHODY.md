@@ -1148,7 +1148,9 @@ o daňové doklady k přijatým platbám navázané na zálohu. Požádejte klie
 export aktuální verzí exportního nástroje ([§ 107.9.1.1](#107911-exportni-nastroj))
 a nahrajte ho do průvodce. Ve 2. kroku zaškrtněte **Opravit vazby už převedené firmy
 (nový export do vedeného účetnictví)**. Volba se nabízí jen firmě, která už převod
-účetnictví z POHODY má.
+z POHODY má, v podvojném účetnictví i v daňové evidenci. U daňové evidence převod
+navíc doplní pokladnu a pokladní doklady, které dřívější převod nepřevzal (od prvního
+pokladního dokladu zadaného v MyÚčtu už ne).
 
 Co opravný převod dělá:
 

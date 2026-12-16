@@ -160,6 +160,20 @@ final class PohodaRelinkJobTest extends TestCase
         self::assertSame([], array_filter($after['relink_preflight'][$year], static fn (array $m): bool => $m['level'] === 'error'));
     }
 
+    /**
+     * Firma převedená z POHODY jako daňová evidence nemá deník převodu, přesto má průvodce
+     * opravný převod vazeb nabídnout (převedené doklady a pohyby v mapě převodu).
+     */
+    public function testPreviewOffersRelinkForTaxEvidenceConversion(): void
+    {
+        $token = $this->upload();
+        self::assertFalse($this->show($token)['pohoda_converted']);
+
+        $this->db->pdo()->prepare('INSERT INTO pohoda_import_map (supplier_id, kind, pohoda_key, target_id) VALUES (?, ?, ?, ?)')
+            ->execute([$this->supplierId, 'invoice', 'synthetic-de-1', 1]);
+        self::assertTrue($this->show($token)['pohoda_converted']);
+    }
+
     /** Spuštění průvodce: opravný převod u mezd a neplatná hodnota volby skončí 422 dřív, než vznikne job. */
     public function testStartRejectsInvalidRelinkOnly(): void
     {

@@ -46,7 +46,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET  /api/admin/imports/pohoda/uploads/{token}
  *   POST /api/admin/imports/pohoda/uploads/{token}/start          {mode, years: int[] (nebo year), kind: accounting|payroll,
  *                                                                  stock?: {warehouses: {kód skladu: goods|material|skip}},
- *                                                                  relink_only?: bool (opravný převod vazeb, jen účetnictví)}
+ *                                                                  relink_only?: bool (opravný převod vazeb účetnictví i daňové evidence, ne mezd)}
  *   GET  /api/admin/imports/pohoda/runs
  *   GET  /api/admin/imports/pohoda/runs/{id}
  *   DELETE /api/admin/imports/pohoda/runs/{id}                    jen zkouška nanečisto
@@ -149,7 +149,7 @@ final class PohodaMigrationAction extends AbstractMigrationAction
         // pod rokem firmy. Kalendářní firma dostane náhled beze změny.
         $calendar = $this->importer->companyCalendar($supplierId);
         // Firma už převedená z POHODY: průvodce nabídne opravný převod vazeb a ukáže jeho kontrolu.
-        $converted = $this->importer->hasConversion($supplierId);
+        $converted = $this->importer->hasAnyConversion($supplierId);
         $relinkPreflight = [];
         $companyYears = [];
         $payrollSummaries = [];
