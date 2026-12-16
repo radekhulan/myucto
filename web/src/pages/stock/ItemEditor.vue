@@ -52,6 +52,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import ClientSearchSelect from '@/components/ui/ClientSearchSelect.vue'
 import { formatUnitPrice } from '@/composables/useFormat'
 import { roundDerivedPrice, unitPriceText } from '@/utils/unitPrice'
+import { grossFromNet, netFromGross } from '@/utils/stockSalePrice'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
@@ -193,6 +194,7 @@ const form = ref<StockItemPayload>({
   ean: null,
   vat_rate_id: null,
   sale_price_without_vat: null,
+  sale_price_with_vat: null,
   min_qty: null,
   intrastat_cn8_code: null,
   intrastat_country_of_origin: null,
@@ -201,6 +203,51 @@ const form = ref<StockItemPayload>({
   intrastat_supplementary_unit_coefficient: null,
   is_active: true,
   note: null,
+})
+
+// ── Prodejní cena s DPH a bez DPH ───────────────────────────────────────
+// Obě pole jdou upravit a dopočítávají se podle sazby karty. Zdrojem pravdy je ta cena,
+// kterou uživatel zadal naposledy: zadaná cena s DPH se ukládá přesně (sale_price_with_vat)
+// a server z ní dopočte cenu bez DPH, aby doklad s cenami včetně DPH dostal právě ji.
+// U ceny bez DPH se posílá sale_price_with_vat = null (dosavadní chování karty).
+const salePriceSource = ref<'net' | 'gross'>('net')
+const showGrossSalePrice = computed(() => supplierStore.currentSupplier?.is_vat_payer ?? true)
+const grossSalePriceFirst = computed(() => showGrossSalePrice.value && !!supplierStore.currentSupplier?.default_prices_include_vat)
+const salePriceFields = computed<('net' | 'gross')[]>(() => !showGrossSalePrice.value ? ['net'] : grossSalePriceFirst.value ? ['gross', 'net'] : ['net', 'gross'])
+const cardVatRatePercent = computed(() => Number(vatRates.value.find(r => r.id === form.value.vat_rate_id)?.rate_percent ?? 0))
+function priceNumber(value: unknown): number | null {
+  const text = normalizeDecimal(value as string | number | null | undefined)
+  if (text === '') return null
+  const number = Number(text)
+  return Number.isFinite(number) ? number : null
+}
+const grossSalePriceValue = computed(() => {
+  if (salePriceSource.value === 'gross') return form.value.sale_price_with_vat ?? ''
+  const net = priceNumber(form.value.sale_price_without_vat)
+  return net === null ? '' : unitPriceText(grossFromNet(net, cardVatRatePercent.value))
+})
+function onNetSalePriceInput() {
+  salePriceSource.value = 'net'
+  form.value.sale_price_with_vat = null
+}
+function onGrossSalePriceInput(event: Event) {
+  const raw = (event.target as HTMLInputElement).value
+  salePriceSource.value = 'gross'
+  form.value.sale_price_with_vat = raw === '' ? null : raw
+  syncNetFromGross()
+}
+/** Cena bez DPH z ceny s DPH; mění pole jen při jiné hodnotě, ať načtená karta nevypadá upravená. */
+function syncNetFromGross() {
+  const gross = priceNumber(form.value.sale_price_with_vat)
+  if (gross === null) {
+    form.value.sale_price_without_vat = null
+    return
+  }
+  const net = netFromGross(gross, cardVatRatePercent.value)
+  if (priceNumber(form.value.sale_price_without_vat) !== net) form.value.sale_price_without_vat = unitPriceText(net)
+}
+watch(cardVatRatePercent, () => {
+  if (salePriceSource.value === 'gross') syncNetFromGross()
 })
 
 // ── E-shopová pole (agregát) ────────────────────────────────────────────
@@ -1172,6 +1219,7 @@ async function loadProduct(id: number) {
     ean: p.ean,
     vat_rate_id: p.vat_rate_id,
     sale_price_without_vat: unitPriceText(p.sale_price_without_vat),
+    sale_price_with_vat: unitPriceText(p.sale_price_with_vat ?? null),
     min_qty: p.min_qty,
     intrastat_cn8_code: p.intrastat_cn8_code,
     intrastat_country_of_origin: p.intrastat_country_of_origin,
@@ -1181,6 +1229,7 @@ async function loadProduct(id: number) {
     is_active: p.is_active,
     note: p.note,
   }
+  salePriceSource.value = p.sale_price_with_vat != null && p.sale_price_with_vat !== '' ? 'gross' : 'net'
   skuTouched.value = true
   // e-shopová pole
   eshop.value = {
@@ -1747,11 +1796,21 @@ function onImgError(e: Event) {
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" data-density-grid>
-            <div data-density-field>
-              <label :for="`${pageId}-stock-price`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('stock.items.field_sale_price') }}</label>
-              <input :id="`${pageId}-stock-price`" v-model="form.sale_price_without_vat" type="number" step="any" min="0"
-                class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
-            </div>
+            <template v-for="field in salePriceFields" :key="field">
+              <div v-if="field === 'net'" data-density-field data-test="sale-price-net-field">
+                <label :for="`${pageId}-stock-price`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('stock.items.field_sale_price') }}</label>
+                <input :id="`${pageId}-stock-price`" v-model="form.sale_price_without_vat" type="number" step="any" min="0" data-test="sale-price-net"
+                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none"
+                  @input="onNetSalePriceInput" />
+              </div>
+              <div v-else data-density-field data-test="sale-price-gross-field">
+                <label :for="`${pageId}-stock-price-gross`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('stock.items.field_sale_price_with_vat') }}</label>
+                <input :id="`${pageId}-stock-price-gross`" :value="grossSalePriceValue" type="number" step="any" min="0" data-test="sale-price-gross"
+                  class="w-full h-10 px-3 border border-neutral-300 rounded-md font-mono text-right focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none"
+                  @input="onGrossSalePriceInput" />
+              </div>
+            </template>
+            <p v-if="showGrossSalePrice" class="sm:col-span-2 -mt-1 text-xs text-neutral-500" data-test="sale-price-hint">{{ t('stock.items.field_sale_price_pair_hint') }}</p>
             <div v-if="form.item_type !== 'service'" data-density-field>
               <label :for="`${pageId}-stock-min-qty`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('stock.items.field_min_qty') }}</label>
               <input :id="`${pageId}-stock-min-qty`" v-model="form.min_qty" type="number" step="0.001" min="0"

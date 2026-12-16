@@ -55,13 +55,39 @@ final class StockItemRepository
 
     private const COLUMNS =
         'id, supplier_id, sku, name, item_type, eet_item_kind, manufacturer_id, unit, default_sale_unit, tracking_mode, ean, vat_rate_id,
-         sale_price_without_vat, min_qty, warranty_months, delivery_days, export_eshop,
+         sale_price_without_vat, sale_price_with_vat, min_qty, warranty_months, delivery_days, export_eshop,
          is_stocked, weight_g, intrastat_cn8_code, intrastat_country_of_origin, intrastat_net_mass_kg,
          intrastat_supplementary_unit, intrastat_supplementary_unit_coefficient,
          pricing_base, revenue_account_code, expense_account_code,
          is_active, lifecycle_status, retired_at, note, row_version, created_at, updated_at';
 
+    /**
+     * Cena s DPH při úpravě karty (migrace 2470), musí stát v SET PŘED cenou bez DPH
+     * a sazbou: MariaDB vyhodnocuje přiřazení zleva, takže porovnává původní hodnoty.
+     * Volající s klíčem `sale_price_with_vat` ji nastaví (NULL = zadaná bez DPH).
+     * Bez klíče zůstane jen tehdy, když se cena bez DPH ani sazba nemění; jinak
+     * se zruší, protože by už neodpovídala ceně bez DPH ({@see \MyInvoice\Service\Stock\StockSalePrice}).
+     */
+    private const SALE_PRICE_WITH_VAT_SQL =
+        'sale_price_with_vat = CASE WHEN ? THEN ?
+            WHEN sale_price_without_vat <=> CAST(? AS DECIMAL(16,6)) AND vat_rate_id <=> ? THEN sale_price_with_vat
+            ELSE NULL END';
+
     public function __construct(private readonly Connection $db) {}
+
+    /**
+     * @param array<string,mixed> $data
+     * @return list<mixed>
+     */
+    private static function salePriceWithVatParams(array $data): array
+    {
+        return [
+            (int) array_key_exists('sale_price_with_vat', $data),
+            isset($data['sale_price_with_vat']) ? (string) $data['sale_price_with_vat'] : null,
+            isset($data['sale_price_without_vat']) ? (string) $data['sale_price_without_vat'] : null,
+            isset($data['vat_rate_id']) ? (int) $data['vat_rate_id'] : null,
+        ];
+    }
 
     public function find(int $supplierId, int $id): ?array
     {
@@ -570,7 +596,7 @@ final class StockItemRepository
             array_push($params, $like, $like, $like, $q, ...($identifiers ? [$like, $like, $like] : []));
         }
         $stmt = $this->db->pdo()->prepare(
-            'SELECT si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.is_stocked, si.item_type
+            'SELECT si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.sale_price_with_vat, si.is_stocked, si.item_type
                FROM stock_items si WHERE ' . implode(' AND ', $where) . '
               ORDER BY si.name ASC, si.id ASC
               LIMIT ' . $lim
@@ -594,7 +620,7 @@ final class StockItemRepository
         if ($code === '') {
             return [];
         }
-        $columns = 'si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.is_stocked, si.item_type';
+        $columns = 'si.id, si.sku, si.name, si.unit, si.default_sale_unit, si.tracking_mode, si.vat_rate_id, si.sale_price_without_vat, si.sale_price_with_vat, si.is_stocked, si.item_type';
         $noTracking = 'NULL AS t_type, NULL AS t_serial, NULL AS t_lot, NULL AS t_expires';
         $tracking = 'stu.tracking_type AS t_type, stu.serial_number AS t_serial, stu.lot_code AS t_lot, stu.expires_on AS t_expires';
         $active = "si.is_active = 1 AND si.lifecycle_status = 'ready'";
@@ -630,7 +656,7 @@ final class StockItemRepository
     public function searchRowById(int $supplierId, int $id): ?array
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT id, sku, name, unit, default_sale_unit, tracking_mode, vat_rate_id, sale_price_without_vat, is_stocked, item_type
+            "SELECT id, sku, name, unit, default_sale_unit, tracking_mode, vat_rate_id, sale_price_without_vat, sale_price_with_vat, is_stocked, item_type
              FROM stock_items WHERE supplier_id = ? AND id = ? AND is_active = 1 AND lifecycle_status = 'ready'",
         );
         $stmt->execute([$supplierId, $id]);
@@ -653,6 +679,7 @@ final class StockItemRepository
             'tracking_mode'          => (string) $r['tracking_mode'],
             'vat_rate_id'            => $r['vat_rate_id'] !== null ? (int) $r['vat_rate_id'] : null,
             'sale_price_without_vat' => UnitPricePrecision::toDecimalString($r['sale_price_without_vat']),
+            'sale_price_with_vat'    => UnitPricePrecision::toDecimalString($r['sale_price_with_vat'] ?? null),
             'is_stocked'             => (bool) $r['is_stocked'],
             'item_type'              => (string) $r['item_type'],
         ];
@@ -693,10 +720,10 @@ final class StockItemRepository
         $pdo->prepare(
             'INSERT INTO stock_items
                 (supplier_id, sku, name, item_type, unit, tracking_mode, ean, vat_rate_id,
-                 sale_price_without_vat, min_qty, intrastat_cn8_code, intrastat_country_of_origin,
+                 sale_price_without_vat, sale_price_with_vat, min_qty, intrastat_cn8_code, intrastat_country_of_origin,
                  intrastat_net_mass_kg, intrastat_supplementary_unit,
                  intrastat_supplementary_unit_coefficient, is_active, note, is_stocked)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $supplierId,
             (string) $data['sku'],
@@ -707,6 +734,7 @@ final class StockItemRepository
             $data['ean'] ?? null,
             isset($data['vat_rate_id']) ? (int) $data['vat_rate_id'] : null,
             isset($data['sale_price_without_vat']) ? (string) $data['sale_price_without_vat'] : null,
+            isset($data['sale_price_with_vat']) ? (string) $data['sale_price_with_vat'] : null,
             isset($data['min_qty']) ? (string) $data['min_qty'] : null,
             $data['intrastat_cn8_code'] ?? null,
             $data['intrastat_country_of_origin'] ?? null,
@@ -731,6 +759,7 @@ final class StockItemRepository
         $stmt = $this->db->pdo()->prepare(
             'UPDATE stock_items SET
                 is_stocked = ' . self::IS_STOCKED_BY_TYPE_SQL . ',
+                ' . self::SALE_PRICE_WITH_VAT_SQL . ',
                 sku = ?, name = ?, item_type = ?, unit = ?, tracking_mode = COALESCE(?, tracking_mode), ean = ?, vat_rate_id = ?,
                 sale_price_without_vat = ?, min_qty = ?,
                 intrastat_cn8_code = CASE WHEN ? THEN ? ELSE intrastat_cn8_code END,
@@ -744,6 +773,7 @@ final class StockItemRepository
         );
         $stmt->execute([
             (string) ($data['item_type'] ?? 'goods'),
+            ...self::salePriceWithVatParams($data),
             (string) $data['sku'],
             (string) $data['name'],
             (string) ($data['item_type'] ?? 'goods'),
@@ -812,6 +842,7 @@ final class StockItemRepository
         $stmt = $this->db->pdo()->prepare(
             'UPDATE stock_items SET
                 is_stocked = ' . self::IS_STOCKED_BY_TYPE_SQL . ',
+                ' . self::SALE_PRICE_WITH_VAT_SQL . ',
                 sku = ?, name = ?, item_type = ?, unit = ?, tracking_mode = COALESCE(?, tracking_mode), ean = ?, vat_rate_id = ?,
                 sale_price_without_vat = ?, min_qty = ?,
                 intrastat_cn8_code = CASE WHEN ? THEN ? ELSE intrastat_cn8_code END,
@@ -825,6 +856,7 @@ final class StockItemRepository
         );
         $stmt->execute([
             (string) ($data['item_type'] ?? 'goods'),
+            ...self::salePriceWithVatParams($data),
             (string) $data['sku'],
             (string) $data['name'],
             (string) ($data['item_type'] ?? 'goods'),
@@ -930,11 +962,15 @@ final class StockItemRepository
      */
     public function setSalePrice(int $supplierId, int $id, ?string $price): bool
     {
+        // Cena s DPH zůstává jen u nezměněné ceny bez DPH (pořadí SET: porovnává se původní hodnota).
         $stmt = $this->db->pdo()->prepare(
-            'UPDATE stock_items SET sale_price_without_vat = ?, row_version = row_version + 1
+            'UPDATE stock_items SET
+                sale_price_with_vat = IF(sale_price_without_vat <=> CAST(? AS DECIMAL(16,6)), sale_price_with_vat, NULL),
+                sale_price_without_vat = ?, row_version = row_version + 1
               WHERE id = ? AND supplier_id = ?'
         );
-        $stmt->execute([$price !== null ? (string) $price : null, $id, $supplierId]);
+        $value = $price !== null ? (string) $price : null;
+        $stmt->execute([$value, $value, $id, $supplierId]);
         return $stmt->rowCount() > 0;
     }
 
@@ -994,8 +1030,10 @@ final class StockItemRepository
         $r['supplier_id'] = (int) $r['supplier_id'];
         $r['vat_rate_id'] = $r['vat_rate_id'] !== null ? (int) $r['vat_rate_id'] : null;
         $r['is_active'] = (bool) $r['is_active'];
-        if (array_key_exists('sale_price_without_vat', $r)) {
-            $r['sale_price_without_vat'] = UnitPricePrecision::toDecimalString($r['sale_price_without_vat']);
+        foreach (['sale_price_without_vat', 'sale_price_with_vat'] as $priceColumn) {
+            if (array_key_exists($priceColumn, $r)) {
+                $r[$priceColumn] = UnitPricePrecision::toDecimalString($r[$priceColumn]);
+            }
         }
         if (array_key_exists('row_version', $r)) {
             $r['row_version'] = (int) $r['row_version'];

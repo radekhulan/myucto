@@ -2132,6 +2132,31 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(1, $this->rows('payment_events'));
     }
 
+    public function testPosPriceLevelKeepsCardGrossPriceExact(): void
+    {
+        [$item, $level, $warehouse] = $this->posPricingFixture();
+        $this->assignPosWarehouse($warehouse);
+        // Karta se zadanou cenou s DPH 149,90 (bez DPH dopočet 123,884298, zpět by vyšlo 149,900001).
+        $this->db->pdo()->prepare('UPDATE stock_items SET sale_price_without_vat = ?, sale_price_with_vat = ? WHERE supplier_id = ? AND id = ?')
+            ->execute(['123.884298', '149.90', $this->supplierId, $item]);
+        $this->db->pdo()->prepare('UPDATE stock_price_levels SET default_discount_pct = 0 WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $level]);
+        $action = $this->container->get(\MyInvoice\Action\Mobile\PosPriceQuotesAction::class);
+        $quoteResponse = $action->quote($this->request('POST', [
+            'price_level_id' => $level,
+            'items' => [['stock_item_id' => $item, 'quantity' => '1.000', 'key' => 'exact']],
+        ]), new Psr7Response());
+        self::assertSame(201, $quoteResponse->getStatusCode(), (string) $quoteResponse->getBody());
+        $quote = $this->json($quoteResponse);
+        self::assertSame('149.90', $quote['items'][0]['unit_price']);
+        self::assertSame('149.90', $quote['items'][0]['list_unit_price']);
+
+        $authorized = $action->authorize($this->request('POST', ['channel' => 'card_terminal', 'device_id' => $this->deviceId]),
+            new Psr7Response(), ['quote' => $quote['token']]);
+        self::assertSame(200, $authorized->getStatusCode(), (string) $authorized->getBody());
+        self::assertSame('149.90', $this->json($authorized)['amount']);
+    }
+
     public function testPosPriceLevelFreezesQuantityPriceAndOriginalVatForPartialReturn(): void
     {
         [$item, $level, $warehouse] = $this->posPricingFixture();

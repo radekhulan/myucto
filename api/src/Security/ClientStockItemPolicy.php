@@ -9,7 +9,7 @@ final class ClientStockItemPolicy
 {
     public const EDITABLE_FIELDS = [
         'sku', 'name', 'item_type', 'unit', 'tracking_mode', 'ean', 'vat_rate_id',
-        'sale_price_without_vat', 'min_qty', 'is_active', 'note', 'row_version',
+        'sale_price_without_vat', 'sale_price_with_vat', 'min_qty', 'is_active', 'note', 'row_version',
     ];
 
     public static function forbiddenFields(array $body): array

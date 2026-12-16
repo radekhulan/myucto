@@ -317,6 +317,8 @@ export interface Product {
   ean: string | null
   vat_rate_id: number | null
   sale_price_without_vat: string | null
+  /** Prodejní cena zadaná s DPH (zdroj pravdy pro doklady s cenami včetně DPH); null = zadaná bez DPH. */
+  sale_price_with_vat?: string | null
   min_qty: string | null
   intrastat_cn8_code?: string | null
   intrastat_country_of_origin?: string | null

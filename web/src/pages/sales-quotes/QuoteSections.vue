@@ -10,6 +10,7 @@ import { formatMoney, formatNumber } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
 import { appIsoDate } from '@/utils/date'
 import { isTimeItem } from '@/utils/timeBilling'
+import { enteredGrossPrice } from '@/utils/stockSalePrice'
 import QuoteMarkdownEditor from './QuoteMarkdownEditor.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import StockDescriptionField from '@/components/ui/StockDescriptionField.vue'
@@ -133,8 +134,10 @@ async function selectStock(item: QuoteItem, id: number | null) {
       toast.warning(t('sales_quotes.catalog_price_missing'))
       return
     }
+    // Zadaná cena s DPH karty jde do nabídky s cenami včetně DPH přesně (bez přepočtu ze šesti míst).
+    const entered = props.pricesIncludeVat && props.currency === 'CZK' ? enteredGrossPrice(card, Number(price), item.vat_rate_id) : null
     const multiplier = props.pricesIncludeVat ? 1 + Number(item.vat_rate) / 100 : 1
-    item.unit_price = (Number(price) * multiplier).toFixed(6)
+    item.unit_price = (entered ?? Number(price) * multiplier).toFixed(6)
   } catch (e) {
     if (stockSelections.value.get(item.id) === key) toast.error(apiErrorMessage(e))
   } finally {

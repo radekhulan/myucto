@@ -12,6 +12,7 @@ use MyInvoice\Repository\StockItemVendorRepository;
 use MyInvoice\Service\Eshop\Pricing\PriceWriteService;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
 use MyInvoice\Service\Stock\StockItemIntrastatValidator;
+use MyInvoice\Service\Stock\StockSalePrice;
 use MyInvoice\Support\Slugifier;
 
 final class ProductEditorService
@@ -164,7 +165,7 @@ final class ProductEditorService
             }
         }
 
-        return [
+        $item = [
             'sku' => $sku,
             'name' => $name,
             'item_type' => $itemType,
@@ -178,6 +179,11 @@ final class ProductEditorService
             'is_active' => (bool) (array_key_exists('is_active', $input) ? ($input['is_active'] ?? true) : ($existing['is_active'] ?? true)),
             'note' => $this->stringOrNull($pick('note')),
         ];
+        try {
+            return StockSalePrice::apply($this->db, $item, $input);
+        } catch (\InvalidArgumentException $e) {
+            throw new EshopException('validation_failed', $e->getMessage(), 400);
+        }
     }
 
     private function stringOrNull(mixed $value): ?string

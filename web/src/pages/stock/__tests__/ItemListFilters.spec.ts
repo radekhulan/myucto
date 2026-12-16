@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   canWrite: vi.fn(),
   savedConfig: undefined as any,
   tableOptions: {} as Record<string, unknown>,
+  supplier: { is_vat_payer: true, default_prices_include_vat: false },
 }))
 
 vi.mock('@/api/stock', () => ({
@@ -33,7 +34,11 @@ vi.mock('@/api/eshop', () => ({
 vi.mock('@/api/clients', () => ({ clientsApi: { list: m.listClients, get: m.getClient } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: m.canWrite }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn() }) }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: string) => value }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: string) => value, formatUnitPrice: (value: number) => value.toFixed(2) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: m.supplier }) }))
+vi.mock('@/api/codebooks', () => ({
+  codebooksApi: { vatRates: vi.fn(async () => [{ id: 1, rate_percent: 21, is_reverse_charge: false }]) },
+}))
 vi.mock('@/composables/useRowLink', () => ({ useRowLink: () => vi.fn() }))
 vi.mock('@/composables/useTablePrefs', () => ({
   useTablePrefs: () => {
@@ -63,6 +68,7 @@ const filterBar = { template: '<div><slot name="primary" /><slot /><slot name="a
 describe('ItemList catalog filters', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    m.supplier = { is_vat_payer: true, default_prices_include_vat: false }
     for (const key of Object.keys(m.tableOptions)) delete m.tableOptions[key]
     m.canWrite.mockReturnValue(false)
     m.listItems.mockResolvedValue({ data: [], meta: { total: 0, pages: 1 } })
@@ -245,5 +251,26 @@ describe('ItemList catalog filters', () => {
 
     expect(wrapper.findComponent(quickDrawer).props('itemId')).toBe(31)
     expect(wrapper.findComponent(quickDrawer).props('neighbors')).toEqual(expect.objectContaining({ ids: [31], active: true }))
+  })
+  it('shows the sale price with VAT prominently for a company invoicing with prices including VAT', async () => {
+    const row = {
+      id: 1, sku: 'A', name: 'Gross card', item_type: 'goods', unit: 'ks', vat_rate_id: 1, is_active: true,
+      sale_price_without_vat: '123.884298', sale_price_with_vat: '149.90', effective_price: '123.884298', promo_price: null,
+    }
+    m.listItems.mockResolvedValue({ data: [row], meta: { total: 1, pages: 1 } })
+    const stubs = { FilterBar: filterBar, SavedFiltersMenu: true, ColumnPicker: true, DensityToggle: true, SortableTh: true, EmptyState: true, RouterLink: true }
+
+    const plain = mount(ItemList, { global: { stubs } })
+    await flushPromises()
+    expect(plain.find('[data-test="sale-price-gross-primary"]').exists()).toBe(false)
+    plain.unmount()
+
+    m.supplier = { is_vat_payer: true, default_prices_include_vat: true }
+    const gross = mount(ItemList, { global: { stubs } })
+    await flushPromises()
+    const cell = gross.get('[data-test="sale-price-gross-primary"]')
+    expect(cell.find('div').text()).toBe('149.90')
+    expect(cell.find('.text-xs').text()).toBe('stock.item_detail.price_without_vat')
+    gross.unmount()
   })
 })

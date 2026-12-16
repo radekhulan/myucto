@@ -104,8 +104,9 @@ hodnota** zásob. Výchozí sklad se předvyplňuje do nových skladových dokla
 2. Vyplňte **Název** (povinný). **SKU** můžete nechat prázdné, doplní se z názvu.
 3. Zvolte **Typ karty**: **Materiál**, **Zboží**, **Výrobek** nebo **Služba**. Typ
    určuje, na které účty se v uzávěrce zaúčtuje stav zásob. **Služba** zásobu nevede.
-4. Vyplňte měrnou jednotku, EAN, sazbu DPH, prodejní cenu bez DPH a **minimální
-   zásobu** (pod ní se karta zvýrazní a navrhuje se k doobjednání).
+4. Vyplňte měrnou jednotku, EAN, sazbu DPH, prodejní cenu (bez DPH, nebo u plátce
+   DPH s DPH) a **minimální zásobu** (pod ní se karta zvýrazní a navrhuje se
+   k doobjednání).
 5. Chcete-li kartu prodávat v e-shopu, zapněte **Exportovat do e-shopu**.
 6. Uložte.
 
@@ -851,6 +852,17 @@ Pole editoru nové karty:
 - **Měrná jednotka** (výchozí „ks“), **EAN**, **sazba DPH** (výchozí do řádku
   faktury), **prodejní cena bez DPH** (výchozí do řádku faktury) a **minimální
   zásoba**. Klesne-li stav pod ni, karta se v seznamu i sestavách zvýrazní.
+- **Prodejní cena s DPH** (jen u plátce DPH). Vyplňte jednu z obou cen, druhá se
+  dopočte podle sazby DPH karty. Změna sazby přepočte druhou cenu z té, kterou jste
+  zadali naposledy. Má-li firma v nastavení zapnuté **Nové faktury s cenami včetně
+  DPH**, je cena s DPH v editoru první.
+  Zadaná cena s DPH se uloží přesně a cena bez DPH se z ní dopočte na šest desetinných
+  míst (149,90 Kč při sazbě 21 % je 123,884298 Kč bez DPH). Faktura, nabídka
+  a pokladna s cenami včetně DPH pak převezmou přesně 149,90 Kč. Platí to pro
+  standardní cenu karty v korunách se sazbou karty. Akční cena, sleva cenové hladiny
+  nebo zákaznická cena, cena balení a cena v cizí měně se dál počítají z ceny bez DPH.
+  Když cenu bez DPH později přepíše jiná cesta (cenotvorba e-shopu, import, převod
+  dat) nebo se změní sazba bez nové ceny s DPH, karta se vrátí k ceně zadané bez DPH.
   Prodejní cenu, stejně jako zákaznické, akční a nákupní ceny a ceny cenových hladin,
   lze zadat až na šest desetinných míst (například 0,004 Kč za kus). Cena v haléřích
   se ukazuje na dvě místa, přesnější na tolik míst, kolik jich má.
@@ -921,8 +933,10 @@ Kliknutím na řádek v seznamu otevřete **detail karty**: dlaždice s počáte
 stavem, prodejní cenou, minimální zásobou a EAN. U plátce DPH má dlaždice prodejní
 ceny druhý řádek s **cenou s DPH** podle sazby karty, zaokrouhlenou stejně jako řádek
 faktury (DPH na haléře, pak součet). Cena pod haléř se s DPH počítá na šest desetinných
-míst, aby se nevynulovala. Bez sazby na kartě nebo u neplátce se cena s DPH
-neukazuje.
+míst, aby se nevynulovala. Karta se zadanou cenou s DPH ukazuje přesně ji. Bez sazby
+na kartě nebo u neplátce se cena s DPH neukazuje. Má-li firma zapnuté **Nové faktury
+s cenami včetně DPH**, je velkým písmem cena s DPH a menším cena bez DPH. Stejně se
+pak ukazuje i volitelný sloupec **Prodejní cena** v seznamu karet.
 
 Pod dlaždicemi je tabulka **Stav po skladech**: pro každý sklad s nenulovým stavem
 množství, průměrná nákupní (skladová) cena a hodnota zásoby, při více skladech

@@ -2,6 +2,7 @@ import type { PriceListItem } from '@/api/priceList'
 import type { StockItemSearchResult } from '@/api/stock'
 import type { VatRate } from '@/api/codebooks'
 import { grossUnitCents, storeUnitPrice, type PosProduct } from './posModel'
+import { enteredGrossPrice } from '@/utils/stockSalePrice'
 
 export function stockProduct(item: StockItemSearchResult, isVatPayer: boolean, vatRates: readonly VatRate[]): PosProduct | null {
   const price = item.effective_price ?? item.sale_price_without_vat
@@ -10,9 +11,13 @@ export function stockProduct(item: StockItemSearchResult, isVatPayer: boolean, v
       || (item.matched_unit && item.matched_unit !== item.unit) || price === null
       || (isVatPayer && vatRate === undefined)) return null
   const rate = isVatPayer ? (vatRate ?? 0) : 0
-  const pricing = item.scan_quantity === undefined
-    ? { unitCents: grossUnitCents(price, rate, false) }
-    : storeUnitPrice(Number(price) * (1 + rate / 100))
+  // Zadaná cena s DPH karty platí na pokladně přesně (i u vážené položky na šest míst).
+  const entered = isVatPayer ? enteredGrossPrice(item, Number(price), item.vat_rate_id) : null
+  const pricing = entered !== null
+    ? storeUnitPrice(entered)
+    : item.scan_quantity === undefined
+      ? { unitCents: grossUnitCents(price, rate, false) }
+      : storeUnitPrice(Number(price) * (1 + rate / 100))
   return { key: `stock:${item.id}`, code: item.sku, description: item.name, stockId: item.id,
     stockIsStocked: item.is_stocked, unit: item.unit, vatRate: rate, ...pricing }
 }

@@ -1372,7 +1372,8 @@
         "2466_payroll_meal_entitlement_terms.sql",
         "2467_payroll_attendance_apply_report.sql",
         "2468_payroll_monthly_wage_holiday_compensation.sql",
-        "2469_payroll_run_employment_repairs.sql"
+        "2469_payroll_run_employment_repairs.sql",
+        "2470_stock_items_sale_price_with_vat.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -29016,6 +29017,7 @@
                 "retired_at": "timestamp NULL DEFAULT NULL",
                 "revenue_account_code": "varchar(10) NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "sale_price_with_vat": "decimal(16,6) NULL DEFAULT NULL",
                 "sale_price_without_vat": "decimal(16,6) NULL DEFAULT NULL",
                 "sku": "varchar(50) NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",

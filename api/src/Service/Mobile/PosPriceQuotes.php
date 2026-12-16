@@ -11,6 +11,7 @@ use MyInvoice\Repository\StockPriceLevelRepository;
 use MyInvoice\Service\Eet\EetValues;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
 use MyInvoice\Service\Stock\StockItemQuoteService;
+use MyInvoice\Service\Stock\StockSalePrice;
 use PDO;
 use Psr\Clock\ClockInterface;
 
@@ -73,8 +74,8 @@ final class PosPriceQuotes
             $priced[] = $item + [
                 'description' => $card['name'],
                 'unit' => $card['unit'],
-                'unit_price' => self::gross((string) $line['unit_price'], (string) $rate),
-                'list_unit_price' => $line['list_unit_price'] === null ? null : self::gross((string) $line['list_unit_price'], (string) $rate),
+                'unit_price' => self::cardGross($card, (string) $line['unit_price'], (string) $rate),
+                'list_unit_price' => $line['list_unit_price'] === null ? null : self::cardGross($card, (string) $line['list_unit_price'], (string) $rate),
                 'vat_rate' => (string) $rate,
                 'prices_include_vat' => true,
                 'price_source' => $line['price_source'],
@@ -237,7 +238,7 @@ final class PosPriceQuotes
     {
         $in = implode(', ', array_fill(0, count($ids), '?'));
         $stmt = $this->db->pdo()->prepare(
-            "SELECT si.id, si.name, si.unit, v.rate_percent, s.is_vat_payer
+            "SELECT si.id, si.name, si.unit, si.sale_price_without_vat, si.sale_price_with_vat, v.rate_percent, s.is_vat_payer
                FROM stock_items si
                JOIN supplier s ON s.id = si.supplier_id AND s.stock_enabled = 1
                LEFT JOIN vat_rates v ON v.id = si.vat_rate_id AND v.country = 'CZ' AND v.valid_from <= ?
@@ -280,6 +281,18 @@ final class PosPriceQuotes
             throw QuickReceiptException::validation('Vyberte platnou hodnotu.', $field);
         }
         return $value;
+    }
+
+    /**
+     * Cena s DPH řádku: standardní cena karty se zadanou cenou s DPH jde přesně
+     * ({@see StockSalePrice::enteredGross()}), jinak přepočet z ceny bez DPH.
+     *
+     * @param array<string,mixed> $card
+     */
+    private static function cardGross(array $card, string $net, string $rate): string
+    {
+        $entered = $card['is_vat_payer'] ? StockSalePrice::enteredGross($card, $net) : null;
+        return $entered !== null ? (string) UnitPricePrecision::toDecimalString($entered) : self::gross($net, $rate);
     }
 
     private static function gross(string $net, string $rate): string
