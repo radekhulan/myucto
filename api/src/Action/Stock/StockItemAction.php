@@ -36,6 +36,7 @@ use MyInvoice\Service\Stock\StockItemDuplicationService;
 use MyInvoice\Service\Stock\StockItemIntrastatValidator;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockItemTemplateService;
+use MyInvoice\Service\Stock\StockSalePrice;
 use MyInvoice\Support\Pagination;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -944,6 +945,11 @@ final class StockItemAction
                 ? (trim((string) $body['note']) !== '' ? trim((string) $body['note']) : null)
                 : ($existing['note'] ?? null),
         ];
+        try {
+            $data = StockSalePrice::apply($this->db, $data, $body);
+        } catch (\InvalidArgumentException $e) {
+            return [[], Json::error($response, 'validation_failed', $e->getMessage(), 400)];
+        }
         return [$data, null];
     }
 

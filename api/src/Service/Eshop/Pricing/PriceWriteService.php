@@ -214,7 +214,7 @@ final class PriceWriteService
 
     private function clearBasePrice(int $supplierId, int $itemId): void
     {
-        $this->db->pdo()->prepare('UPDATE stock_items SET sale_price_without_vat = NULL WHERE supplier_id = ? AND id = ?')
+        $this->db->pdo()->prepare('UPDATE stock_items SET sale_price_without_vat = NULL, sale_price_with_vat = NULL WHERE supplier_id = ? AND id = ?')
             ->execute([$supplierId, $itemId]);
     }
 
