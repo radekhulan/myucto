@@ -207,6 +207,28 @@ final class PayrollTakeoverTabularImportTest extends TestCase
         self::assertSame(0, $this->storedCount(), 'Vadný soubor nesmí zapsat ani platné řádky.');
     }
 
+    /**
+     * Kód činnosti delší než sloupec (32 znaků) je chyba řádku s hláškou. Dřív kontrola
+     * pouštěla až 64 znaků a zápis skončil chybou databáze 1406.
+     */
+    public function testOverlongActivityCodeIsRowErrorNotDatabaseError(): void
+    {
+        $row = $this->row('2026-06');
+        $row['activity_code'] = str_repeat('A', 33);
+        $csv = $this->csv([$row]);
+
+        $preview = $this->imports->preview($this->supplierId, 'other', 'csv', 'prevzate.csv', $csv);
+        self::assertCount(1, $preview['errors']);
+        self::assertStringContainsString('nejvýše 32 znaků', $preview['errors'][0]['error_message']);
+        try {
+            $this->imports->apply($this->supplierId, 'other', 'csv', 'prevzate.csv', $csv);
+            self::fail('Řádek s příliš dlouhým kódem činnosti se nesmí zapsat.');
+        } catch (\InvalidArgumentException) {
+            self::addToAssertionCount(1);
+        }
+        self::assertSame(0, $this->storedCount());
+    }
+
     /** Označení vztahu je párovací pojistka proti přepsanému id. */
     public function testEmploymentCodeMustMatchTheEmployee(): void
     {

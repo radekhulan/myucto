@@ -135,7 +135,9 @@ final class PaymentQrAction
                     'bank_code'       => $parsedA['bank_code'] ?? null,
                     'iban'            => $parsedA['iban'] ?? ($parsedB['iban'] ?? null),
                     'bic'             => null,
-                    'variable_symbol' => $ai['variable_symbol'] ?? null,
+                    'variable_symbol' => VariableSymbolNormalizer::importedPurchaseSymbol(
+                        is_scalar($ai['variable_symbol'] ?? null) ? (string) $ai['variable_symbol'] : null,
+                    ),
                 ]);
                 if ($exampleDropped) {
                     $this->repo->appendExtractionWarning($id, $supplierId, AiPromptExampleAccount::WARNING);

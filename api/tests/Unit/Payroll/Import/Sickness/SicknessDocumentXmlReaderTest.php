@@ -190,6 +190,27 @@ final class SicknessDocumentXmlReaderTest extends TestCase
         self::assertSame('ucetni@example.invalid', $record->caseFields['contact_worker_email']);
     }
 
+    /**
+     * NEMPRI 2020 se čte bez schématu: číslo rozhodnutí delší než nejdelší platné (18 znaků)
+     * se nezkracuje a nepřevezme, telefon a e-mail delší než sloupce se vynechají. Dřív
+     * zápis případu skončil chybou databáze 1406.
+     */
+    public function testOldNempri20OverlongTextsDoNotReachTheDatabase(): void
+    {
+        $xml = str_replace(
+            ['<kontaktniTelefon>111222333</kontaktniTelefon>', '<kontaktniEmail>ucetni@example.invalid</kontaktniEmail>'],
+            ['<kontaktniTelefon>' . str_repeat('111 222 333 ', 4) . '</kontaktniTelefon>',
+                '<kontaktniEmail>' . str_repeat('u', 250) . '@example.invalid</kontaktniEmail>'],
+            SicknessImportXmlFixtures::nempri20(self::BIRTH_NUMBER, ['decision' => '1036000000000000019999']),
+        );
+        $record = (new SicknessDocumentXmlReader())->read($xml)['records'][0];
+
+        self::assertNull($record->decisionNumber);
+        self::assertArrayNotHasKey('decision_number', $record->caseFields);
+        self::assertArrayNotHasKey('contact_worker_phone', $record->caseFields);
+        self::assertArrayNotHasKey('contact_worker_email', $record->caseFields);
+    }
+
     public function testFileThatDoesNotMatchTheSchemaIsRefusedWhole(): void
     {
         $this->expectException(RegistrationImportFileException::class);

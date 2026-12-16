@@ -10,6 +10,7 @@ use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Migration\OssMigrationPolicy;
 use MyInvoice\Service\Migration\Pohoda\PartnerImporter as PohodaPartners;
+use MyInvoice\Service\Migration\Shared\BankSymbols;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyDecision;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyTakeover;
 use MyInvoice\Service\Migration\Shared\MigratedClientCountry;
@@ -244,7 +245,9 @@ final class InvoiceImporter
         $status = $review ? 'draft' : ($doc['settled'] ? 'paid' : 'sent');
         $booked = !$review && $type !== 'proforma' && $doc['booked'];
         $codes = array_values(array_unique(array_filter(array_column($items, 'target_code'))));
-        $vs = preg_replace('/\D/', '', $doc['variable_symbol']) ?? '';
+        // Číslice VS nejvýš na 10 míst (nadbytečné vodicí nuly pryč): delší symbol se nezkracuje,
+        // není to VS a do sloupce by se nevešel.
+        $vs = BankSymbols::digitsSymbol($doc['variable_symbol'], VariableSymbolNormalizer::MAX_LENGTH) ?? '';
         $reverse = VatReturnLineClassifier::isDomesticReverseSale($codes);
         $advance = (float) ($doc['advance_deducted'] ?? 0.0);
         $amounts = ['items' => $items, 'base' => (float) $doc['base'], 'vat' => (float) $doc['vat'],
@@ -279,7 +282,7 @@ final class InvoiceImporter
                 rounding: $amounts['rounding'],
                 status: $status,
                 createdBy: $ctx->userOrNull(),
-                paymentVariableSymbol: $vs !== '' && strlen(ltrim($vs, '0')) <= VariableSymbolNormalizer::MAX_LENGTH && $vs !== VariableSymbolNormalizer::forPayment((string) $number['number']) ? $vs : null,
+                paymentVariableSymbol: $vs !== '' && $vs !== VariableSymbolNormalizer::forPayment((string) $number['number']) ? $vs : null,
                 advancePaidAmount: $fx->inForeignCurrency() ? 0.0 : (float) ($doc['advance_deducted'] ?? 0.0),
                 paidTotal: $amounts['paid'],
                 paidAt: $doc['settled'] ? ($doc['paid_at'] ?? $doc['issue']) : null,
@@ -448,7 +451,9 @@ final class InvoiceImporter
         $codes = array_values(array_unique(array_filter(array_column($items, 'target_code'),
             static fn (?string $c): bool => $c !== null && $c !== VatReturnLineClassifier::PURCHASE_OUTSIDE_SCOPE_CODE)));
         [$accountNo, $bankCode] = self::bankAccount($doc['account_no']);
-        $vs = preg_replace('/\D/', '', $doc['variable_symbol']) ?? '';
+        // Číslice VS nejvýš na 10 míst (nadbytečné vodicí nuly pryč): delší symbol se nezkracuje,
+        // není to VS a do sloupce by se nevešel.
+        $vs = BankSymbols::digitsSymbol($doc['variable_symbol'], VariableSymbolNormalizer::MAX_LENGTH) ?? '';
         // Přijatý doklad úhradu v částce nevede (jen stav), částečná úhrada ho proto neblokuje.
         [$fx, $items, $amounts] = $this->takeOverCurrency($ctx, $doc, $items, abs((float) ($doc['advance_deducted'] ?? 0.0)) >= 0.005 ? ForeignCurrencyTakeover::paymentBlock((float) $doc['advance_deducted'], 0.0, 0.0) : ForeignCurrencyTakeover::purchaseBlock($reverse, $deduction));
         try {
@@ -480,7 +485,7 @@ final class InvoiceImporter
                 noteBelowItems: self::note($label, $reasons, $doc, $fx),
                 createdBy: $ctx->userId,
                 advancePaidAmount: $fx->inForeignCurrency() ? 0.0 : (float) ($doc['advance_deducted'] ?? 0.0),
-                paymentVariableSymbol: $vs !== '' && strlen(ltrim($vs, '0')) <= VariableSymbolNormalizer::MAX_LENGTH && ltrim($vs, '0') !== '' ? $vs : null,
+                paymentVariableSymbol: $vs !== '' ? $vs : null,
                 paymentConstantSymbol: preg_match('/^\d{1,4}$/', $doc['constant_symbol']) === 1 ? $doc['constant_symbol'] : null,
                 paymentAccountNumber: $accountNo,
                 paymentBankCode: $bankCode,
@@ -703,10 +708,10 @@ final class InvoiceImporter
     private static function bankAccount(string $value): array
     {
         $value = str_replace(' ', '', $value);
-        if (preg_match('/^([0-9-]{1,40})\/(\d{4})$/', $value, $m) === 1) {
+        if (preg_match('/^([0-9-]{1,34})\/(\d{4})$/', $value, $m) === 1) {
             return [$m[1], $m[2]];
         }
-        return [$value !== '' ? mb_substr($value, 0, 34) : null, null];
+        return [MigratedPurchaseDocument::paymentIdentifier($value, MigratedPurchaseDocument::PAYMENT_ACCOUNT_LENGTH), null];
     }
 
     private function stmt(string $key, string $sql): \PDOStatement

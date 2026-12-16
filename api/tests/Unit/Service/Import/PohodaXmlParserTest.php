@@ -96,6 +96,16 @@ XML;
         }
     }
 
+    /** Jednotka řádku z cizího XML delší než sloupec `unit` (VARCHAR(20)) se zkrátí, prázdná je „ks". */
+    public function testOverlongItemUnitFitsColumn(): void
+    {
+        $long = str_replace('<inv:unit>hod</inv:unit>', '<inv:unit>balení po dvanácti kusech</inv:unit>', $this->minimalPohoda());
+        self::assertSame('balení po dvanácti…', $this->parser->parse($long)['invoices'][0]['items'][0]['unit']);
+
+        $empty = str_replace('<inv:unit>hod</inv:unit>', '<inv:unit> </inv:unit>', $this->minimalPohoda());
+        self::assertSame('ks', $this->parser->parse($empty)['invoices'][0]['items'][0]['unit']);
+    }
+
     public function testHappyPath(): void
     {
         $result = $this->parser->parse($this->minimalPohoda());

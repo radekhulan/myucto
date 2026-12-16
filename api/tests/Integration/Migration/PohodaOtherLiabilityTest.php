@@ -200,6 +200,24 @@ final class PohodaOtherLiabilityTest extends TestCase
             $this->rows('other_item_allocations', $supplierId), $this->rows('purchase_invoices', $supplierId), $this->rows('journal_entries', $supplierId)]);
     }
 
+    /**
+     * Přijatá faktura nese kód banky až o 10 znacích, ostatní závazek jen o 4. Dřív ho oprava
+     * usekla na 10 a INSERT do `other_items` skončil chybou databáze 1406.
+     */
+    public function testRepairDropsBankCodeLongerThanOtherItemColumn(): void
+    {
+        [$supplierId] = $this->importPayroll();
+        $wage = $this->legacy($supplierId, SyntheticPohodaExport::PAYROLL_WAGE);
+        $this->db->pdo()->exec("UPDATE purchase_invoices SET payment_account_number = '1000000005', payment_bank_code = 'GB12CODE'
+            WHERE id = {$wage}");
+
+        $done = $this->repair->run([$supplierId], true)[0];
+        self::assertSame('repaired', $done['status'], json_encode($done, JSON_UNESCAPED_UNICODE));
+        $row = $this->db->pdo()->query("SELECT counterparty_account, counterparty_bank_code FROM other_items
+            WHERE supplier_id = {$supplierId} AND document_no = '" . SyntheticPohodaExport::PAYROLL_WAGE . "'")->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame(['1000000005', null], [$row['counterparty_account'], $row['counterparty_bank_code']]);
+    }
+
     /** Doklad za zámkem účtování a doklad s víc možnými zápisy se nemění, jen se ohlásí. */
     public function testRepairRefusesLockedAndAmbiguousDocuments(): void
     {

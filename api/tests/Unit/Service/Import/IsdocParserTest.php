@@ -353,6 +353,37 @@ XML;
         self::assertSame('2605002', $inv['payment']['variable_symbol']);
     }
 
+    /**
+     * Platební údaje a jednotka z cizího ISDOC delší než sloupce `purchase_invoices.payment_*`
+     * a `*_items.unit` nesmí shodit zápis dokladu (MariaDB 1406). Identifikátory se
+     * nezkracují (zahodí se), jednotka se zkrátí.
+     */
+    public function testOverlongPaymentDetailsAndUnitFitColumns(): void
+    {
+        $xml = str_replace(
+            [
+                '<PaymentDueDate>2026-05-15</PaymentDueDate>',
+                'unitCode="hod"',
+            ],
+            [
+                '<PaymentDueDate>2026-05-15</PaymentDueDate>'
+                    . '<ID>' . str_repeat('1', 40) . '</ID><BankCode>01000000000</BankCode>'
+                    . '<IBAN>CZ65 0800 0000 1920 0014 5399 0000 0000 0000</IBAN><BIC>GIBACZPXXXXX</BIC>'
+                    . '<VariableSymbol>B12345678901234567890123</VariableSymbol>',
+                'unitCode="balení po dvanácti kusech"',
+            ],
+            $this->minimalIsdoc(),
+        );
+        $inv = $this->parser->parse($xml)['invoices'][0];
+
+        self::assertNull($inv['payment']['variable_symbol'], 'reference platby není variabilní symbol');
+        self::assertNull($inv['payment']['account_number']);
+        self::assertNull($inv['payment']['bank_code']);
+        self::assertNull($inv['payment']['iban']);
+        self::assertNull($inv['payment']['bic']);
+        self::assertSame('balení po dvanácti…', $inv['items'][0]['unit']);
+    }
+
     public function testRejectsDoctypeBecauseOfXxe(): void
     {
         $xml = <<<'XML'

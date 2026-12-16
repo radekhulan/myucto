@@ -410,11 +410,6 @@ final class IsdocToPurchaseInvoiceMapper
      */
     private function safeVarsymbol(string $vs): string
     {
-        $vs = trim($vs);
-        if ($vs === '') $vs = 'ISDOC-import';
-        // Remove control chars
-        $vs = (string) preg_replace('/[\x00-\x1F\x7F]/', '', $vs);
-        if (strlen($vs) > 50) $vs = substr($vs, 0, 50);
-        return $vs;
+        return ImportedVendorNumber::sanitize($vs, 'ISDOC-import');
     }
 }

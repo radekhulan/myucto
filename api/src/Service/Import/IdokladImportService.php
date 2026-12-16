@@ -21,6 +21,7 @@ use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\Oss\OssItemPlanner;
 use MyInvoice\Service\Stats\StatsRecomputer;
 use Psr\Log\LoggerInterface;
+use MyInvoice\Support\ColumnText;
 
 /**
  * iDoklad import orchestrátor.
@@ -43,6 +44,9 @@ use Psr\Log\LoggerInterface;
 final class IdokladImportService
 {
     private const PROGRESS_FLUSH_EVERY = 10;
+    /** Šířky `external_bank_account_mappings.name` a `.account_number`/`.iban` (db/schema.snapshot.json). */
+    private const BANK_ACCOUNT_NAME_LENGTH = 100;
+    private const BANK_ACCOUNT_IDENTIFIER_LENGTH = 50;
 
     public function __construct(
         private readonly Connection $db,
@@ -259,9 +263,7 @@ final class IdokladImportService
             $upsert->execute([
                 $supplierId, (string) $externalId, $selection['currency_id'],
                 (string) ($external['CurrencyId'] ?? ''), (string) ($external['BankId'] ?? ''),
-                self::nullableString($external['AccountNumber'] ?? null),
-                self::nullableString($external['Iban'] ?? null),
-                self::nullableString($external['Name'] ?? null),
+                ...array_values(self::bankAccountMappingTexts($external)),
                 !empty($external['IsDefault']) ? 1 : 0, $selection['status'],
             ]);
         }
@@ -296,6 +298,29 @@ final class IdokladImportService
         if (count($matches) === 1) return ['currency_id' => $matches[0], 'status' => 'matched'];
         if (count($matches) > 1) return ['currency_id' => null, 'status' => 'ambiguous'];
         return ['currency_id' => null, 'status' => 'unmatched'];
+    }
+
+    /**
+     * Texty účtu z iDokladu pro `external_bank_account_mappings`. Název účtu je volný text
+     * uživatele iDokladu a zkrátí se na šířku sloupce. Číslo účtu a IBAN se nezkracují:
+     * delší než sloupec není platný účet a uloží se bez něj (párování na účet firmy
+     * běží nad původními hodnotami v {@see matchExternalBankAccount()}).
+     *
+     * @param array<string,mixed> $external
+     * @return array{account_number:?string,iban:?string,name:?string}
+     */
+    public static function bankAccountMappingTexts(array $external): array
+    {
+        $identifier = static function (mixed $value): ?string {
+            $value = self::nullableString(is_scalar($value) ? $value : null);
+            return $value !== null && mb_strlen($value) <= self::BANK_ACCOUNT_IDENTIFIER_LENGTH ? $value : null;
+        };
+        $name = $external['Name'] ?? null;
+        return [
+            'account_number' => $identifier($external['AccountNumber'] ?? null),
+            'iban'           => $identifier($external['Iban'] ?? null),
+            'name'           => ColumnText::fit(is_scalar($name) ? (string) $name : null, self::BANK_ACCOUNT_NAME_LENGTH),
+        ];
     }
 
     private static function nullableString(mixed $value): ?string
@@ -514,7 +539,7 @@ final class IdokladImportService
                     $line['Amount'] ?? 1,
                     $line['Unit'] ?? 'ks',
                 ),
-                'unit'                   => (string) ($line['Unit'] ?? 'ks'),
+                'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
                 'unit_price_without_vat' => self::idokladNetUnitPrice($line, $rate),
                 'vat_rate'               => $rate,
                 'order_index'            => $idx,
@@ -702,7 +727,7 @@ final class IdokladImportService
                 'description'            => (string) ($line['Name'] ?? $line['Description'] ?? ''),
                 'quantity'               => $qty,
                 'duration_minutes'       => $durationMinutes,
-                'unit'                   => (string) ($line['Unit'] ?? 'ks'),
+                'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
                 'unit_price_without_vat' => $unitPrice,
                 'vat_rate_id'            => $vatRateId,
                 'order_index'            => $idx,
@@ -949,7 +974,7 @@ final class IdokladImportService
                     $line['Amount'] ?? 1,
                     $line['Unit'] ?? 'ks',
                 ),
-                'unit'                   => (string) ($line['Unit'] ?? 'ks'),
+                'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
                 'unit_price_without_vat' => self::idokladNetUnitPrice($line, $rate),
                 'vat_rate_id'            => $vatRateId,
                 'order_index'            => $idx,
@@ -1396,10 +1421,7 @@ final class IdokladImportService
 
     private function sanitizeVendorNumber(string $vn): string
     {
-        $vn = trim($vn);
-        if ($vn === '') $vn = 'IDOKLAD-import';
-        $vn = (string) preg_replace('/[\x00-\x1F\x7F]/', '', $vn);
-        return strlen($vn) > 50 ? substr($vn, 0, 50) : $vn;
+        return ImportedVendorNumber::sanitize($vn, 'IDOKLAD-import');
     }
 
     /**
@@ -1486,7 +1508,7 @@ final class IdokladImportService
                             $line['Amount'] ?? 1,
                             $line['Unit'] ?? 'ks',
                         ),
-                        'unit'                   => (string) ($line['Unit'] ?? 'ks'),
+                        'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
                         'unit_price_without_vat' => self::idokladNetUnitPrice($line, $rate),
                         'vat_rate'               => $rate,
                         'order_index'            => $idx,

@@ -50,4 +50,23 @@ final class IdokladBankAccountMappingTest extends TestCase
             ),
         );
     }
+
+    /**
+     * Název účtu z iDokladu je volný text bez délky; zápis do `external_bank_account_mappings`
+     * (name VARCHAR(100), account_number/iban VARCHAR(50)) nesmí skončit chybou 1406.
+     */
+    public function testMappingTextsFitColumnsWithoutTruncatingIdentifiers(): void
+    {
+        $texts = IdokladImportService::bankAccountMappingTexts([
+            'Name' => 'Provozní účet ' . str_repeat('pro platby dodavatelům ', 10),
+            'AccountNumber' => str_repeat('1', 51),
+            'Iban' => ' CZ0001000000001000000005 ',
+        ]);
+
+        self::assertSame(100, mb_strlen((string) $texts['name']));
+        self::assertStringStartsWith('Provozní účet pro platby', (string) $texts['name']);
+        self::assertNull($texts['account_number'], 'useknuté číslo účtu by patřilo jinému účtu');
+        self::assertSame('CZ0001000000001000000005', $texts['iban']);
+        self::assertSame(['account_number' => null, 'iban' => null, 'name' => null], IdokladImportService::bankAccountMappingTexts([]));
+    }
 }

@@ -62,6 +62,9 @@ use PDO;
  */
 final class PohodaOtherLiabilityRepair
 {
+    /** Šířka `other_items.counterparty_bank_code` (db/schema.snapshot.json). */
+    private const COUNTERPARTY_BANK_CODE_LENGTH = 4;
+
     public const AUDIT_ACTION = 'purchase_invoice.pohoda_other_liability_repaired';
 
     /** Saldokontní účty, jejichž rozdíl proti hlavní knize výpis ukazuje. */
@@ -466,7 +469,7 @@ final class PohodaOtherLiabilityRepair
             $c['due_date'] ?? $c['issue_date'], number_format($plan['amount'], 2, '.', ''), number_format($plan['amount'], 2, '.', ''),
             preg_match('/^\d{1,20}$/', $symbol) === 1 ? $symbol : null,
             ($c['payment_account_number'] ?? '') !== '' ? mb_substr((string) $c['payment_account_number'], 0, 34) : null,
-            ($c['payment_bank_code'] ?? '') !== '' ? mb_substr((string) $c['payment_bank_code'], 0, 10) : null,
+            self::counterpartyBankCode($c['payment_bank_code'] ?? null),
             $plan['account'], $posting !== null && count($posting['lines']) === 1 ? $posting['lines'][0]['account_code'] : null,
             $note, $entryId !== null ? 'posted' : 'confirmed', mb_substr($number, 0, 50), $entryId,
             $entryId !== null ? $this->postedAt($supplierId, $entryId) : null, $userId, $userId,
@@ -887,5 +890,15 @@ final class PohodaOtherLiabilityRepair
             }
         }
         return $out;
+    }
+
+    /**
+     * Kód banky z přijaté faktury (`payment_bank_code`, až 10 znaků) pro ostatní závazek, který
+     * pojme jen tuzemský čtyřmístný kód. Kód se nezkracuje, delší se nepřevezme.
+     */
+    private static function counterpartyBankCode(mixed $code): ?string
+    {
+        $code = trim((string) $code);
+        return $code !== '' && mb_strlen($code) <= self::COUNTERPARTY_BANK_CODE_LENGTH ? $code : null;
     }
 }

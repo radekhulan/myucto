@@ -22,8 +22,24 @@ final class SicknessDecisionNumber
     private const ICPE_LENGTH = 8;
     private const SERIAL_LENGTH = 10;
 
+    /** Nejdelší platné číslo (IČPE + PČ) = šířka `payroll_sickness_cases.decision_number`. */
+    public const MAX_LENGTH = self::ICPE_LENGTH + self::SERIAL_LENGTH;
+
     /** První pořadové číslo formátu od r. 2020 (kontrola 33 LK). */
     private const FIRST_SERIAL_SINCE_2020 = 2001010000;
+
+    /**
+     * Číslo převzaté z podání bez ověření proti schématu nebo z jiného mzdového programu.
+     * Delší než nejdelší platné číslo není číslo rozhodnutí: nezkracuje se (zkrácené by
+     * ukazovalo na jiné rozhodnutí) a vrací se `null`, takže ho účetní doplní. Tvar
+     * podle druhu dávky ověří až kontrola podání.
+     */
+    public static function imported(?string $number): ?string
+    {
+        $number = trim((string) $number);
+
+        return $number === '' || mb_strlen($number) > self::MAX_LENGTH ? null : $number;
+    }
 
     /** IČPE, je-li číslo ve tvaru IČPE + PČ (18 znaků), jinak `null`. */
     public static function icpe(string $number): ?string

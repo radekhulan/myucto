@@ -1457,7 +1457,7 @@ final class PohodaXmlParser
         $blockName = $foreign ? 'inv:foreignCurrency' : 'inv:homeCurrency';
 
         $quantity = (float) ($this->text($xpath, 'inv:quantity', $itemEl) ?: '1');
-        $unit = $this->text($xpath, 'inv:unit', $itemEl) ?: 'ks';
+        $unit = ImportedItemUnit::fit($this->text($xpath, 'inv:unit', $itemEl));
         $durationMinutes = TimeBilling::inferDurationMinutes($quantity, $unit);
 
         $rateEl = $xpath->query('inv:rateVAT', $itemEl)->item(0);

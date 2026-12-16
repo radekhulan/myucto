@@ -10,7 +10,9 @@ use MyInvoice\Repository\MovementClassificationRepository;
 use MyInvoice\Repository\SupplierBankAccountRepository;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\OssMigrationPolicy;
+use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Migration\Shared\BankAccountRegistrar;
+use MyInvoice\Service\Migration\Shared\BankSymbols;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyTakeover;
 use MyInvoice\Service\Migration\Shared\MigrationHomeCurrency;
 use MyInvoice\Service\Migration\Shared\MigratedPaymentWriter;
@@ -905,7 +907,7 @@ final class StereoNxImporter
             $ctx['ico'] . '|' . $ctx['company_index'] . '|' . $key, [
                 'source_ref' => mb_substr($key, 0, 190), 'posted_at' => $date,
                 'amount' => number_format($amount, 2, '.', ''), 'currency' => (string) ($record['currency'] ?? 'CZK'),
-                'variable_symbol' => mb_substr((string) ($record['variable_symbol'] ?? ''), 0, 10) ?: null,
+                'variable_symbol' => BankSymbols::digitsSymbol((string) ($record['variable_symbol'] ?? ''), VariableSymbolNormalizer::MAX_LENGTH),
                 'constant_symbol' => mb_substr((string) ($record['constant_symbol'] ?? ''), 0, 10) ?: null,
                 'specific_symbol' => mb_substr((string) ($record['specific_symbol'] ?? ''), 0, 10) ?: null,
                 'counterparty_account' => mb_substr((string) ($record['counterparty_account'] ?? ''), 0, 40) ?: null,

@@ -11,7 +11,9 @@ use DOMXPath;
 use MyInvoice\Service\Payroll\Cssz\CsszSchemaCatalog;
 use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportFileException;
 use MyInvoice\Service\Payroll\Submission\Sickness\SicknessBenefitKind;
+use MyInvoice\Service\Payroll\Submission\Sickness\SicknessDecisionNumber;
 use MyInvoice\Service\Payroll\Submission\Sickness\SicknessDocumentKind;
+use MyInvoice\Support\ColumnText;
 
 /**
  * Čtení NEMPRI (25 i starého formátu 20 od Money S3) a HZUPN20, které podal
@@ -33,6 +35,8 @@ use MyInvoice\Service\Payroll\Submission\Sickness\SicknessDocumentKind;
 final class SicknessDocumentXmlReader
 {
     private const NS_NEMPRI25 = 'http://schemas.cssz.cz/nem/NEMPRI25';
+    /** Šířky kontaktu v `payroll_sickness_cases` (db/schema.snapshot.json). */
+    private const CONTACT_LENGTHS = ['contact_worker_name' => 100, 'contact_worker_phone' => 33, 'contact_worker_email' => 250];
     private const NS_NEMPRI20 = 'http://schemas.cssz.cz/nem/NEMPRI20';
     private const NS_HZUPN20 = 'http://schemas.cssz.cz/nem/HZUPN20';
 
@@ -189,7 +193,9 @@ final class SicknessDocumentXmlReader
         $incapacityFrom = null;
         $incapacityTo = null;
 
-        $decision = $this->text($xpath, $node, $old ? 'n:dokument/n:cisloPotvrzeni' : 'n:dokument/n:cisloRozhodnuti');
+        $decision = SicknessDecisionNumber::imported(
+            $this->text($xpath, $node, $old ? 'n:dokument/n:cisloPotvrzeni' : 'n:dokument/n:cisloRozhodnuti'),
+        );
         $decision = $decision === null ? null : strtoupper($decision);
         $ossz = $this->text($xpath, $node, 'n:dokument/n:kodOSSZ');
         $correction = $this->flag($this->text($xpath, $node, 'n:dokument/n:opravnePodani')) === true;
@@ -368,15 +374,20 @@ final class SicknessDocumentXmlReader
      */
     private function contact(DOMXPath $xpath, DOMNode $node, array &$fields, bool $old): void
     {
+        // NEMPRI 2020 se čte bez schématu, délku tu nic nehlídá. Jméno se zkrátí, telefon
+        // a e-mail delší než sloupec nejsou použitelný kontakt a vynechají se.
+        $contact = static fn (string $column, ?string $value): ?string => $column === 'contact_worker_name'
+            ? ColumnText::fit($value, self::CONTACT_LENGTHS[$column])
+            : ($value !== null && mb_strlen($value) <= self::CONTACT_LENGTHS[$column] ? $value : null);
         if ($old) {
-            $this->put($fields, 'contact_worker_phone', $this->text($xpath, $node, 'n:prilohaStrana2/n:kontaktniTelefon'));
-            $this->put($fields, 'contact_worker_email', $this->text($xpath, $node, 'n:prilohaStrana2/n:kontaktniEmail'));
+            $this->put($fields, 'contact_worker_phone', $contact('contact_worker_phone', $this->text($xpath, $node, 'n:prilohaStrana2/n:kontaktniTelefon')));
+            $this->put($fields, 'contact_worker_email', $contact('contact_worker_email', $this->text($xpath, $node, 'n:prilohaStrana2/n:kontaktniEmail')));
 
             return;
         }
-        $this->put($fields, 'contact_worker_name', $this->text($xpath, $node, 'n:kontaktPracovnik/n:kontaktniPracovnik'));
-        $this->put($fields, 'contact_worker_phone', $this->text($xpath, $node, 'n:kontaktPracovnik/n:telefon'));
-        $this->put($fields, 'contact_worker_email', $this->text($xpath, $node, 'n:kontaktPracovnik/n:email'));
+        $this->put($fields, 'contact_worker_name', $contact('contact_worker_name', $this->text($xpath, $node, 'n:kontaktPracovnik/n:kontaktniPracovnik')));
+        $this->put($fields, 'contact_worker_phone', $contact('contact_worker_phone', $this->text($xpath, $node, 'n:kontaktPracovnik/n:telefon')));
+        $this->put($fields, 'contact_worker_email', $contact('contact_worker_email', $this->text($xpath, $node, 'n:kontaktPracovnik/n:email')));
     }
 
     /**
@@ -497,7 +508,7 @@ final class SicknessDocumentXmlReader
         $employerReport = $this->flag($text('n:dokument/n:hlasZamest')) !== false;
         $personReport = $this->flag($text('n:dokument/n:hlasOsoby')) === true || !$employerReport;
         $ossz = $text('n:dokument/n:kodOSSZ');
-        $decision = $text('n:dokument/n:cisloPotvrzeni');
+        $decision = SicknessDecisionNumber::imported($text('n:dokument/n:cisloPotvrzeni'));
         $decision = $decision === null ? null : strtoupper($decision);
         $issued = $this->date($text('n:dokument/n:datumVystaveni'));
         $fields['foreign_case'] = $this->flag($text('n:dokument/n:zahranicni')) === true ? 1 : 0;
