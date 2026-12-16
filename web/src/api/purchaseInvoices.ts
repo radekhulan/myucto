@@ -860,6 +860,22 @@ export interface PurchaseAdvanceDeductionLine {
   gross: number
 }
 
+/**
+ * Odečtení zálohy konečnou fakturou (GET /purchase-invoices/advance-deduction-lines). Zálohu
+ * s DDKP může odečítat víc konečných faktur postupně: `total` = DDKP s DPH, `drawn` = odpočet
+ * ostatních faktur, `remaining` = zbytek, `lines` = řádky za `amount` (bez ní celý zbytek).
+ */
+export interface PurchaseAdvanceDeduction {
+  advance_id: number
+  opening_balance: boolean
+  tax_document: boolean
+  total: number
+  drawn: number
+  remaining: number
+  amount: number
+  lines: PurchaseAdvanceDeductionLine[]
+}
+
 export interface PurchaseListFilters extends DocumentListFilterParams {
   has_visual_document?: '0' | '1'
   has_structured_source?: '0' | '1'
@@ -1177,10 +1193,17 @@ export const purchaseInvoicesApi = {
   newInvoiceAdvanceCandidates: (params: { vendor_id: number; currency_id: number; total?: number }) =>
     api.get<{ candidates: PurchaseInvoiceBrief[] }>('/purchase-invoices/advance-candidates', { params })
       .then(r => r.data.candidates),
-  // Řádky odpočtu zálohy podle jejích DDKP (prázdné = záloha bez DDKP).
-  advanceDeductionLines: (advanceId: number) =>
-    api.get<{ advance_id: number; lines: PurchaseAdvanceDeductionLine[] }>('/purchase-invoices/advance-deduction-lines', { params: { advance_id: advanceId } })
-      .then(r => r.data.lines),
+  // Řádky odpočtu zálohy podle jejích DDKP (prázdné = záloha bez DDKP). `final_id` = uložená
+  // konečná faktura (její odpočty se do čerpání ostatních nepočítají), `amount` = odečítaná
+  // část zálohy s DPH (bez ní celý zbytek).
+  advanceDeduction: (advanceId: number, opts: { final_id?: number | null; amount?: number | null } = {}) =>
+    api.get<PurchaseAdvanceDeduction>('/purchase-invoices/advance-deduction-lines', {
+      params: {
+        advance_id: advanceId,
+        ...(opts.final_id ? { final_id: opts.final_id } : {}),
+        ...(opts.amount !== undefined && opts.amount !== null ? { amount: opts.amount } : {}),
+      },
+    }).then(r => r.data),
 
   uploadPdf: (id: number, file: File) => {
     const fd = new FormData()

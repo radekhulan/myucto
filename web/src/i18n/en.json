@@ -26607,7 +26607,12 @@
       "line_description_opening": "Deduction of advance {number} from opening balances",
       "opening_hint": "Advance from opening balances: its VAT was claimed in the previous system, the invoice deducts it with a line whose VAT is calculated from the advance amount.",
       "badge": "Advance deduction",
-      "badge_hint": "The line deducts an advance with a tax document on payment. It is not an expense, it settles the advance on 314."
+      "badge_hint": "The line deducts an advance with a tax document on payment. It is not an expense, it settles the advance on 314.",
+      "amount": "Deduct incl. VAT",
+      "amount_hint": "Defaults to the remaining advance, at most the invoice total. The base and VAT of the deduction are split in the ratio of the tax documents on payment. If the vendor settles the whole advance with an overpayment, enter the whole remaining advance.",
+      "amount_invalid": "Enter a positive amount up to the remaining advance {remaining}.",
+      "remaining": "Tax documents on payment {total}, other invoices deduct {drawn}, {remaining} remains.",
+      "exhausted": "The advance is already fully deducted by other final invoices. Unlink it, or change the deduction on another invoice."
     },
     "bank_payment": {
       "title": "Bank payment",

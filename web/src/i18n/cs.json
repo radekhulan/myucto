@@ -26607,7 +26607,12 @@
       "line_description_opening": "Odpočet zálohy {number} z počátečních stavů",
       "opening_hint": "Záloha z počátečních stavů: DPH z ní byla uplatněná v předchozím programu, faktura ji odečte řádkem s DPH dopočtenou z částky zálohy.",
       "badge": "Odpočet zálohy",
-      "badge_hint": "Řádek odečítá zálohu s daňovým dokladem k platbě. Nejde na náklad, zúčtuje zálohu na 314."
+      "badge_hint": "Řádek odečítá zálohu s daňovým dokladem k platbě. Nejde na náklad, zúčtuje zálohu na 314.",
+      "amount": "Odečíst s DPH",
+      "amount_hint": "Výchozí je zbytek zálohy, nejvýš částka faktury. Základ a DPH odpočtu se rozdělí v poměru daňových dokladů k platbě. Vyúčtuje-li dodavatel celou zálohu s přeplatkem, zadejte celý zbytek zálohy.",
+      "amount_invalid": "Zadejte kladnou částku nejvýš do zbytku zálohy {remaining}.",
+      "remaining": "Daňové doklady k platbě {total}, jiné faktury odečítají {drawn}, zbývá {remaining}.",
+      "exhausted": "Záloha je už celá odečtená jinými konečnými fakturami. Odpojte ji, nebo upravte odpočet na jiné faktuře."
     },
     "bank_payment": {
       "title": "Úhrada v bance",
