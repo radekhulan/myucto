@@ -871,9 +871,10 @@ final class NonprofitTaxSnapshotBatchReader
     private static function jointFundReleaseRefusal(array $period, array $refused): NonprofitTaxAssessmentException
     {
         $date = static fn (string $value): string => (new \DateTimeImmutable($value))->format('j. n. Y');
-        $what = sprintf('Zúčtování fondu (648) ze zápisu %s ze dne %s je rozdělené dřívější společnou alokací',
-            (string) ($refused['source']['document_no'] ?? '') !== '' ? $refused['source']['document_no'] : '#' . $refused['source']['entry_id'],
-            $date($refused['source']['entry_date']));
+        $number = (string) ($refused['source']['document_no'] ?? '');
+        $what = sprintf('Zúčtování fondu (648) ze zápisu %sze dne %s na %s Kč je rozdělené dřívější společnou alokací',
+            $number !== '' ? $number . ' ' : '', $date($refused['source']['entry_date']),
+            number_format(abs((float) $refused['source']['signed_amount']), 2, ',', ' '));
         $span = $date($period['starts_on']) . ' – ' . $date($period['ends_on']);
         return new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $refused['cancelled']
             ? sprintf('%s zrušenou v jiném období, než ve kterém se zaúčtovala. Rozdělení ani jeho zrušení nejde navázat na přijetí daru '

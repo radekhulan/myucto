@@ -251,6 +251,36 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertCount(2, array_filter($rows, static fn (array $row): bool => ($row['allocation']['role'] ?? null) === 'target'));
     }
 
+    /**
+     * Pojistka u dalších tvarů dřívějšího zúčtování fondu podle sdíleného kritéria: storno zúčtování (D 648 / C 911)
+     * a alokovaná dvojice fondu ve složeném zápisu (druhá dvojice je jiný výnos na 648).
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('earlierFundReleaseShapes')]
+    public function testEarlierJointAllocationOfOtherFundReleaseShapesIsRefused(string $shape): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
+        $lines = $shape === 'storno' ? [['648', 'debit', '300.00'], ['221', 'credit', '300.00']]
+            : [['221', 'debit', '300.00'], ['648', 'credit', '300.00'], ['221', 'debit', '200.00'], ['648', 'credit', '200.00']];
+        $entry = $this->entryOf($this->post('2026-04-01', $lines));
+        if ($shape !== 'storno') $this->pairs($entry, [['221', 'debit', 1], ['648', 'credit', 1], ['221', 'debit', 2], ['648', 'credit', 2]]);
+        $stmt = $this->pdo->prepare("SELECT l.id, l.pair_no FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE l.supplier_id=? AND l.entry_id=? AND a.account_code=? ORDER BY l.id");
+        $stmt->execute([$this->supplier, $entry, '648']);
+        $release = (int) $stmt->fetchColumn();
+        $this->allocateJointly($release);
+        $stmt->execute([$this->supplier, $entry, '221']);
+        $counter = (int) $stmt->fetchColumn();
+        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
+            WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->supplier, $counter]);
+        $this->assertJointReleaseRefused(2026, 'určete přímo na zápisu zúčtování');
+    }
+
+    public static function earlierFundReleaseShapes(): array
+    {
+        return ['storno zúčtování' => ['storno'], 'dvojice fondu ve složeném zápisu' => ['pair']];
+    }
+
     /** Složený zápis: dvojice zúčtování fondu (D 911 / C 648) a dvojice jiného výnosu na 648; alokace jiného výnosu projde. */
     public function testJointAllocationOfNonFundPairInCompositeFundEntryIsCaptured(): void
     {
@@ -273,7 +303,8 @@ final class J6FundGiftReceiptTest extends TestCase
             self::assertSame(['nonprofit_tax_facts_incomplete', 422], [$failure->errorCode, $failure->httpStatus]);
             self::assertStringContainsString('1. 1. ' . $year . ' – 31. 12. ' . $year, $failure->getMessage(), 'Hláška uvádí období.');
             self::assertStringContainsString($advice, $failure->getMessage());
-            self::assertMatchesRegularExpression('/ze zápisu \S+ ze dne \d/', $failure->getMessage(), 'Hláška uvádí zápis zdroje.');
+            self::assertMatchesRegularExpression('/ze zápisu (\S+ )?ze dne \d+\. \d+\. \d{4} na 300,00 Kč/u', $failure->getMessage(), 'Hláška uvádí zápis zdroje.');
+            self::assertStringNotContainsString('#', $failure->getMessage(), 'Bez interního id.');
         }
     }
 
