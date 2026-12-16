@@ -22,6 +22,20 @@ final class ForeignKeyConflictHandlerTest extends TestCase
         self::assertSame('referenced_record', $body['error']['code']);
     }
 
+    public function testDataTooLongBecomesValidationErrorWithColumn(): void
+    {
+        $e = self::pdoError('22001', 1406);
+        $e->errorInfo[2] = "Data too long for column 'description_contains' at row 1";
+        $response = $this->handle($e);
+
+        self::assertSame(422, $response->getStatusCode());
+        $response->getBody()->rewind();
+        $body = json_decode((string) $response->getBody(), true);
+        self::assertSame('value_too_long', $body['error']['code']);
+        self::assertSame('description_contains', $body['error']['field']);
+        self::assertStringContainsString('description_contains', $body['error']['message']);
+    }
+
     public function testOtherDatabaseErrorsGoToDefaultHandler(): void
     {
         self::assertSame(500, $this->handle(self::pdoError('23000', 1062))->getStatusCode(), 'Duplicita není vazba.');

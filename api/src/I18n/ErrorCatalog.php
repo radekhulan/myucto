@@ -18,6 +18,7 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Některý text je delší, než pole dovoluje. Zkraťte ho a uložte znovu.' => 'Some text is longer than the field allows. Shorten it and save again.',
         'Období musí být ve formátu RRRR-MM.' => 'Use the YYYY-MM format for the period.',
         'Zkontrolujte období a stránkování seznamu prohlášení.' => 'Check the period and pagination for the declaration list.',
         'Požadavek musí obsahovat seznam prohlášení k doplnění data.' => 'Supply the list of declarations whose signature dates you want to enter.',

@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\Expense\PurchaseDiscountAllocation;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Invoice\UnitPricePrecision;
+use MyInvoice\Support\ColumnText;
 use PDO;
 
 /**
@@ -601,13 +602,9 @@ final class SmallAssetService
         ];
     }
 
-    /** Text z dokladu zkrácený na šířku sloupce karty; zkrácený končí „…“. */
+    /** Text z dokladu zkrácený na šířku sloupce karty ({@see ColumnText::fit()}). */
     public static function fit(?string $value, string $column): ?string
     {
-        if ($value === null) {
-            return null;
-        }
-        $limit = self::TEXT_LIMITS[$column];
-        return mb_strlen($value) <= $limit ? $value : rtrim(mb_substr($value, 0, $limit - 1)) . '…';
+        return ColumnText::fit($value, self::TEXT_LIMITS[$column]);
     }
 }
