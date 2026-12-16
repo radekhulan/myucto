@@ -708,10 +708,10 @@ final class InvoiceImporter
     private static function bankAccount(string $value): array
     {
         $value = str_replace(' ', '', $value);
-        if (preg_match('/^([0-9-]{1,40})\/(\d{4})$/', $value, $m) === 1) {
+        if (preg_match('/^([0-9-]{1,34})\/(\d{4})$/', $value, $m) === 1) {
             return [$m[1], $m[2]];
         }
-        return [$value !== '' ? mb_substr($value, 0, 34) : null, null];
+        return [MigratedPurchaseDocument::paymentIdentifier($value, MigratedPurchaseDocument::PAYMENT_ACCOUNT_LENGTH), null];
     }
 
     private function stmt(string $key, string $sql): \PDOStatement

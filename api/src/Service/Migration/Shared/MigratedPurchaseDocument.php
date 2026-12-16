@@ -14,6 +14,20 @@ namespace MyInvoice\Service\Migration\Shared;
  */
 final class MigratedPurchaseDocument
 {
+    /** Šířky `purchase_invoices.payment_account_number` / `.payment_bank_code` (db/schema.snapshot.json). */
+    public const PAYMENT_ACCOUNT_LENGTH = 34;
+    public const PAYMENT_BANK_CODE_LENGTH = 10;
+
+    /**
+     * Číslo účtu nebo kód banky dodavatele ze zdroje. Identifikátor se nezkracuje: useknutý
+     * by vedl platbu na jiný účet. Delší než sloupec se nepřevezme.
+     */
+    public static function paymentIdentifier(?string $value, int $length): ?string
+    {
+        $value = trim((string) $value);
+        return $value !== '' && mb_strlen($value) <= $length ? $value : null;
+    }
+
     public function __construct(
         public readonly int $supplierId,
         public readonly int $vendorId,
