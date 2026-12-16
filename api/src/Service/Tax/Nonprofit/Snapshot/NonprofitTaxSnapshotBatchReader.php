@@ -879,10 +879,10 @@ final class NonprofitTaxSnapshotBatchReader
             number_format(abs((float) $refused['source']['signed_amount']), 2, ',', ' '));
         $span = $date($period['starts_on']) . ' – ' . $date($period['ends_on']);
         return new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $refused['cancelled']
-            ? sprintf('%s zrušenou dříve v jiném období, než ve kterém se zaúčtovala. Rozdělení ani jeho zrušení nejde navázat na přijetí daru '
+            ? sprintf('%s zrušenou v jiném období, než je období alokace. Rozdělení ani jeho zrušení nejde navázat na přijetí daru '
                 . 'a podklady za období %s nelze zachytit.', $what, $span)
-            : sprintf('%s a posouzení ho nemůže navázat na přijetí daru. Alokaci zrušte ke dni v období %s (uzavřené období nejdřív '
-                . 'znovu otevřete) a činnost a předběžné daňové zařazení určete přímo na zápisu zúčtování.', $what, $span), 422);
+            : sprintf('%s a posouzení ho nemůže navázat na přijetí daru. Alokaci zrušte ke dni v období %s (uzavřené období, které ještě '
+                . 'není schválené ani uzamčené, nejdřív znovu otevřete) a činnost a předběžné daňové zařazení určete přímo na zápisu zúčtování.', $what, $span), 422);
     }
 
     /** @param list<int> $batchIds @return array<int,array<int,array<string,mixed>>> */

@@ -235,8 +235,8 @@ final class J6FundGiftReceiptTest extends TestCase
             $switch->execute([$this->supplier, '221', $this->supplier, $counter]);
             $cancel();
             $switch->execute([$this->supplier, '911', $this->supplier, $counter]);
-            $this->assertJointReleaseRefused(2026, 'zrušenou dříve v jiném období');
-            $this->assertJointReleaseRefused(2027, 'zrušenou dříve v jiném období');
+            $this->assertJointReleaseRefused(2026, 'zrušenou v jiném období, než je období alokace');
+            $this->assertJointReleaseRefused(2027, 'zrušenou v jiném období, než je období alokace');
             return;
         }
         $cancel();
@@ -253,7 +253,8 @@ final class J6FundGiftReceiptTest extends TestCase
     {
         return ['platná alokace' => [null, '2026-04-01'], 'zrušení v témže roce' => ['2026-07-01', '2026-04-01'],
             'zrušení v dalším roce' => ['2027-02-01', '2026-04-01'], 'loňské zúčtování' => [null, '2025-04-01'],
-            'loňské zúčtování zrušené v témže roce' => ['2026-07-01', '2025-04-01']];
+            'loňské zúčtování zrušené v témže roce' => ['2026-07-01', '2025-04-01'],
+            'loňské zúčtování zrušené v dalším roce' => ['2027-02-01', '2025-04-01']];
     }
 
     /** Alokace výnosu 648 bez řádku fondu (jiný výnos) zůstává běžným výnosem: pojistka ji neodmítne. */
