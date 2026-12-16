@@ -152,6 +152,20 @@ describe('nabídka akcí detailu vydané faktury', () => {
     expect(inline).toEqual(expected)
   })
 
+  // Párování s bankou nesmí u neuhrazeného dokladu spadnout do „…“ za Upravit vystavenou a Odeslat.
+  it.each([
+    ['sent', '2099-12-31', ['invoice.mark_paid', 'bank.invoice_match.action', 'invoice.edit_admin', '']],
+    ['sent', '2020-01-01', ['invoice.send_reminder', 'invoice.mark_paid', 'bank.invoice_match.action', '']],
+    ['paid', '2099-12-31', ['invoice.edit_admin', 'invoice.send_to_client', 'bank.invoice_match.action', '']],
+  ])('Spárovat s bankou stojí hned za úhradou (%s, splatnost %s)', async (status, due, expected) => {
+    m.writable.add('bank.match')
+    m.writable.add('invoices.reminder')
+    m.invoice.status = status
+    m.invoice.due_date = due
+    const { inline } = await renderedMenu(await invoiceActions())
+    expect(inline).toEqual(expected)
+  })
+
   it.each([true, false])('deník je vidět jen s právem čtení účetnictví %s', async allowed => {
     m.invoice.locked = { journal_entry_id: 3 }
     m.doubleEntry = true
