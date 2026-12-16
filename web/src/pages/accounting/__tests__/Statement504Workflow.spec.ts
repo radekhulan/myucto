@@ -15,6 +15,9 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn() }) 
 vi.mock('@/composables/useAccrualSpread', () => ({
   useAccrualSpread: () => ({ enabled: ref(false), restore: () => Promise.resolve(), set: vi.fn(), param: () => ({}) }),
 }))
+vi.mock('@/composables/useInventoryValuation', () => ({
+  useInventoryValuation: () => ({ enabled: ref(false), restore: () => Promise.resolve(), set: vi.fn(), param: () => ({}) }),
+}))
 vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number | null) => value === null ? '' : String(value), formatDate: (value: string) => value }))
 
 import BalanceSheet from '../BalanceSheet.vue'
