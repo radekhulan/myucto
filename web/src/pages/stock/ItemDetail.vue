@@ -10,7 +10,7 @@ import { purchaseOrdersApi, type StockQuantityRow } from '@/api/purchaseOrders'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatMoney, formatDate, formatUnitPrice } from '@/composables/useFormat'
-import { hasSubCentPrice, roundUnitPrice } from '@/utils/unitPrice'
+import { cardGrossPrice } from '@/utils/stockSalePrice'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
@@ -152,6 +152,7 @@ const warehouseTotals = computed(() => {
 // Prodejní cena s DPH podle sazby karty, jen u plátce. Zaokrouhlení stejně jako
 // řádek faktury (InvoiceMath): DPH = round2(základ × sazba / 100), cena = základ + DPH.
 // Cena pod haléř (0,004 Kč/ks) by se tak vynulovala, ta se počítá na šest míst.
+// Karta se zadanou cenou s DPH ukazuje u standardní ceny přesně ji (cardGrossPrice).
 const vatRates = ref<VatRate[]>([])
 async function loadVatRates() {
   try {
@@ -160,20 +161,19 @@ async function loadVatRates() {
     vatRates.value = []
   }
 }
-const round2 = (n: number) => Math.round(n * 100) / 100
 // U přenesené daňové povinnosti DPH odvádí odběratel, cena „s DPH“ by klamala.
-const salePriceWithVat = computed<number | null>(() => {
+function grossOf(net: string | null | undefined): number | null {
   const current = item.value
   if (!current || !(supplier.currentSupplier?.is_vat_payer ?? true) || current.vat_rate_id == null) return null
-  const net = current.effective_price ?? current.sale_price_without_vat
   if (net == null || net === '') return null
   const vatRate = vatRates.value.find(r => r.id === current.vat_rate_id)
   if (!vatRate || vatRate.is_reverse_charge) return null
-  const rate = vatRate.rate_percent
-  if (hasSubCentPrice(net)) return roundUnitPrice(Number(net) * (1 + Number(rate) / 100))
-  const base = round2(Number(net))
-  return round2(base + round2(base * Number(rate) / 100))
-})
+  return cardGrossPrice(current, Number(net), Number(vatRate.rate_percent))
+}
+const salePriceWithVat = computed<number | null>(() => grossOf(item.value?.effective_price ?? item.value?.sale_price_without_vat))
+// Firma s novými fakturami v cenách včetně DPH: výrazně cena s DPH, menším bez DPH.
+const salePriceGrossPrimary = computed(() => !!supplier.currentSupplier?.default_prices_include_vat && salePriceWithVat.value != null)
+const regularSalePriceWithVat = computed<number | null>(() => grossOf(item.value?.sale_price_without_vat))
 
 // Odvozené kvantity (Epic SKLAD, fáze 4) — skladem/rezervováno/na cestě/u dodavatele.
 // BE vrací řádek se samými nulami i pro kartu bez jediného pohybu/objednávky — nikdy
@@ -468,16 +468,30 @@ const openingBalanceNum = 0
         <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3">
           <div class="text-xs text-neutral-500">{{ t('stock.items.col_sale_price') }}</div>
           <!-- Platná cena = effective_price; při akci je původní hladina přeškrtnutá. -->
-          <div class="text-lg font-semibold font-mono" :class="item.promo_price != null ? 'text-success-600' : ''">
-            {{ item.effective_price != null ? formatUnitPrice(Number(item.effective_price)) : (item.sale_price_without_vat != null ? formatUnitPrice(Number(item.sale_price_without_vat)) : '—') }}
-          </div>
-          <div v-if="item.promo_price != null" class="text-xs text-neutral-500 mt-0.5">
-            <span class="line-through">{{ item.sale_price_without_vat != null ? formatUnitPrice(Number(item.sale_price_without_vat)) : '—' }}</span>
-            <span class="ml-1">{{ item.promo_label ?? t('eshop.promo.title') }}</span>
-          </div>
-          <div v-if="salePriceWithVat != null" data-test="sale-price-with-vat" class="text-xs text-neutral-500 mt-0.5">
-            {{ t('stock.item_detail.price_with_vat', { price: formatUnitPrice(salePriceWithVat) }) }}
-          </div>
+          <template v-if="salePriceGrossPrimary">
+            <div data-test="sale-price-with-vat" class="text-lg font-semibold font-mono" :class="item.promo_price != null ? 'text-success-600' : ''">
+              {{ t('stock.item_detail.price_with_vat', { price: formatUnitPrice(salePriceWithVat!) }) }}
+            </div>
+            <div v-if="item.promo_price != null" class="text-xs text-neutral-500 mt-0.5">
+              <span class="line-through">{{ regularSalePriceWithVat != null ? formatUnitPrice(regularSalePriceWithVat) : '—' }}</span>
+              <span class="ml-1">{{ item.promo_label ?? t('eshop.promo.title') }}</span>
+            </div>
+            <div data-test="sale-price-without-vat" class="text-xs text-neutral-500 mt-0.5">
+              {{ t('stock.item_detail.price_without_vat', { price: formatUnitPrice(Number(item.effective_price ?? item.sale_price_without_vat)) }) }}
+            </div>
+          </template>
+          <template v-else>
+            <div class="text-lg font-semibold font-mono" :class="item.promo_price != null ? 'text-success-600' : ''">
+              {{ item.effective_price != null ? formatUnitPrice(Number(item.effective_price)) : (item.sale_price_without_vat != null ? formatUnitPrice(Number(item.sale_price_without_vat)) : '—') }}
+            </div>
+            <div v-if="item.promo_price != null" class="text-xs text-neutral-500 mt-0.5">
+              <span class="line-through">{{ item.sale_price_without_vat != null ? formatUnitPrice(Number(item.sale_price_without_vat)) : '—' }}</span>
+              <span class="ml-1">{{ item.promo_label ?? t('eshop.promo.title') }}</span>
+            </div>
+            <div v-if="salePriceWithVat != null" data-test="sale-price-with-vat" class="text-xs text-neutral-500 mt-0.5">
+              {{ t('stock.item_detail.price_with_vat', { price: formatUnitPrice(salePriceWithVat) }) }}
+            </div>
+          </template>
         </div>
         <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3">
           <div class="text-xs text-neutral-500">{{ t('stock.items.col_min_qty') }}</div>

@@ -46,6 +46,7 @@ import { vatClassificationsApi, type VatClassification } from '@/api/vatClassifi
 import { revenueCategoriesApi, type RevenueCategory } from '@/api/revenueCategories'
 import { formatDate, formatMoney, formatNumber, formatPercent, formatUnitPrice } from '@/composables/useFormat'
 import { hasSubCentPrice, roundUnitPrice, unitPriceDecimals, unitPriceText } from '@/utils/unitPrice'
+import { enteredGrossPrice } from '@/utils/stockSalePrice'
 import { formatAdjustment } from '@/pages/eshop/priceAdjustment'
 import { evalMath } from '@/directives/vMath'
 import { apiErrorMessage, numberingSettingsTarget } from '@/api/errors'
@@ -603,6 +604,11 @@ function stockPriceForRow(item: InvoiceItem, net: number): number
 function stockPriceForRow(item: InvoiceItem, net: number | null): number | null
 function stockPriceForRow(item: InvoiceItem, net: number | null): number | null {
   if (net === null || !form.value.prices_include_vat || !supplierIsVatPayer.value || form.value.reverse_charge) return net
+  // Karta se zadanou cenou s DPH: standardní cena jde na řádek přesně, jak ji uživatel zadal
+  // (přepočet z ceny bez DPH na šest míst by z 149,90 udělal 149,900001).
+  const card = form.value.currency === 'CZK' && item.stock_item_id != null ? stockItemsCache.get(item.stock_item_id) : null
+  const entered = enteredGrossPrice(card, net, item.vat_rate_id)
+  if (entered !== null) return entered
   const rate = vatRates.value.find(v => v.id === item.vat_rate_id)?.rate_percent ?? 0
   const gross = net * (100 + rate) / 100
   return hasSubCentPrice(net) ? roundUnitPrice(gross) : round2(gross)
@@ -1043,7 +1049,7 @@ async function hydrateStockSelections() {
       ])
       stockItemsCache.set(si.id, {
         id: si.id, sku: si.sku, name: si.name, unit: si.unit, vat_rate_id: si.vat_rate_id,
-        sale_price_without_vat: si.sale_price_without_vat,
+        sale_price_without_vat: si.sale_price_without_vat, sale_price_with_vat: si.sale_price_with_vat ?? null,
         effective_price: si.effective_price, promo_price: si.promo_price,
         promo_label: si.promo_label, promo_qty_available: si.promo_qty_available,
         units: pack?.units, default_sale_unit: pack?.default_sale_unit ?? si.default_sale_unit ?? null,

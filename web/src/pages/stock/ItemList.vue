@@ -28,6 +28,9 @@ import CatalogExportDialog from '@/components/stock/CatalogExportDialog.vue'
 import PriceMatrixDialog from '@/components/stock/PriceMatrixDialog.vue'
 import ItemQuickDetailDrawer from '@/components/stock/ItemQuickDetailDrawer.vue'
 import type { CatalogBulkFilters, CatalogBulkSelection } from '@/api/catalogBulk'
+import { codebooksApi, type VatRate } from '@/api/codebooks'
+import { useSupplierStore } from '@/stores/supplier'
+import { cardGrossPrice } from '@/utils/stockSalePrice'
 
 const { t } = useI18n()
 const bulkT = (key: string, params?: Record<string, unknown>) => t(`stock.items.bulk.${key}`, params ?? {})
@@ -523,8 +526,22 @@ function loadAttributes(): Promise<void> {
   }).catch(() => undefined)
 }
 
+// Firma s novými fakturami v cenách včetně DPH vidí ve sloupci prodejní ceny výrazně cenu
+// s DPH a menším bez DPH. Karta se zadanou cenou s DPH ukazuje přesně ji (cardGrossPrice).
+const supplierStore = useSupplierStore()
+const vatRates = ref<VatRate[]>([])
+const salePriceGrossPrimary = computed(() => !!supplierStore.currentSupplier?.default_prices_include_vat
+  && (supplierStore.currentSupplier?.is_vat_payer ?? true))
+function listGross(i: StockItem, net: string | null | undefined): number | null {
+  if (!salePriceGrossPrimary.value || i.vat_rate_id == null || net == null || net === '') return null
+  const rate = vatRates.value.find(r => r.id === i.vat_rate_id)
+  if (!rate || rate.is_reverse_charge) return null
+  return cardGrossPrice(i, Number(net), Number(rate.rate_percent))
+}
+
 onMounted(async () => {
   if (auth.isClientRole) return
+  if (salePriceGrossPrimary.value) void codebooksApi.vatRates('CZ').then(rows => { vatRates.value = rows }).catch(() => undefined)
   const hasDefault = Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()
   if (unmounted) return
   initialized = true
@@ -801,7 +818,14 @@ onBeforeUnmount(() => {
               <td v-if="tbl.isVisible('value')" class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatMoney(value(i)) }}</td>
               <td v-if="tbl.isVisible('avg_cost')" class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatMoney(avgCost(i)) }}</td>
               <!-- Platná cena = effective_price (akční cena nad cenotvorbou); původní hladina se ukáže přeškrtnutá. -->
-              <td v-if="tbl.isVisible('sale_price')" class="px-3 py-2 text-right font-mono whitespace-nowrap">
+              <td v-if="tbl.isVisible('sale_price') && listGross(i, i.effective_price ?? i.sale_price_without_vat) != null" class="px-3 py-2 text-right font-mono whitespace-nowrap" data-test="sale-price-gross-primary">
+                <div>
+                  <span v-if="i.promo_price != null" class="line-through text-neutral-400 mr-1">{{ formatUnitPrice(listGross(i, i.sale_price_without_vat) ?? 0) }}</span>
+                  <span :class="i.promo_price != null ? 'text-success-600 font-semibold' : ''" :title="i.promo_price != null ? (i.promo_label ?? t('eshop.promo.title')) : undefined">{{ formatUnitPrice(listGross(i, i.effective_price ?? i.sale_price_without_vat)!) }}</span>
+                </div>
+                <div class="text-xs text-neutral-500">{{ t('stock.item_detail.price_without_vat', { price: formatUnitPrice(Number(i.effective_price ?? i.sale_price_without_vat)) }) }}</div>
+              </td>
+              <td v-else-if="tbl.isVisible('sale_price')" class="px-3 py-2 text-right font-mono whitespace-nowrap">
                 <template v-if="i.promo_price != null">
                   <span class="line-through text-neutral-400 mr-1">{{ i.sale_price_without_vat != null ? formatUnitPrice(Number(i.sale_price_without_vat)) : '—' }}</span>
                   <span class="text-success-600 font-semibold" :title="i.promo_label ?? t('eshop.promo.title')">{{ formatUnitPrice(Number(i.promo_price)) }}</span>

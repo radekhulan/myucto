@@ -88,6 +88,25 @@ final class StockSalePrice
         return $data;
     }
 
+    /**
+     * Zadaná cena s DPH karty pro řádek s cenou bez DPH `$net` (CZK, sazba karty).
+     * Jen když řádek nese přesně standardní cenu karty; akce, sleva hladiny, balení
+     * nebo cizí měna cenu mění, ty se dál přepočítávají z ceny bez DPH. NULL = nelze.
+     *
+     * @param array<string,mixed> $card řádek stock_items se sale_price_without_vat a sale_price_with_vat
+     */
+    public static function enteredGross(array $card, string $net): ?string
+    {
+        $gross = $card['sale_price_with_vat'] ?? null;
+        $cardNet = $card['sale_price_without_vat'] ?? null;
+        if ($gross === null || $gross === '' || $cardNet === null || $cardNet === '' || !is_numeric($net)) {
+            return null;
+        }
+        return bccomp(self::round(self::decimal($net)), self::round(self::decimal((string) $cardNet)), self::SCALE) === 0
+            ? self::round(self::decimal((string) $gross))
+            : null;
+    }
+
     private static function decimal(string $value): string
     {
         $value = str_replace(',', '.', trim($value));

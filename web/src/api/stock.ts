@@ -54,6 +54,8 @@ export interface StockItem extends StockItemEffectivePrice {
   ean: string | null
   vat_rate_id: number | null
   sale_price_without_vat: string | null
+  /** Prodejní cena zadaná s DPH (zdroj pravdy pro doklady s cenami včetně DPH); null = zadaná bez DPH. */
+  sale_price_with_vat?: string | null
   min_qty: string | null
   intrastat_cn8_code?: string | null
   intrastat_country_of_origin?: string | null
@@ -93,6 +95,8 @@ export interface StockItemPayload {
   ean?: string | null
   vat_rate_id?: number | null
   sale_price_without_vat?: string | number | null
+  /** Zadaná cena s DPH; server z ní dopočte cenu bez DPH. null = zadaná je cena bez DPH. */
+  sale_price_with_vat?: string | number | null
   min_qty?: string | number | null
   intrastat_cn8_code?: string | null
   intrastat_country_of_origin?: string | null
@@ -225,6 +229,8 @@ export interface StockItemSearchResult extends StockItemEffectivePrice {
   tracking_mode?: StockTrackingMode
   vat_rate_id: number | null
   sale_price_without_vat: string | null
+  /** Prodejní cena zadaná s DPH (zdroj pravdy pro doklady s cenami včetně DPH); null = zadaná bez DPH. */
+  sale_price_with_vat?: string | null
   /** Balení karty (nadřazené jednotky) s poměrem k základní jednotce `unit`. */
   units?: StockItemPackagingUnit[]
   /** Výchozí prodejní jednotka; null = základní jednotka. */
