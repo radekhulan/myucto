@@ -39,10 +39,12 @@ use PDO;
  *     jako záporná částka k úhradě a pohledávka na 321, stejně jako u zálohy s DDKP.
  * Přepočítá ho {@see sync()} po uložení řádků, propojení a změně úhrady zálohy.
  *
- * Jednu zálohu bez odpočtových řádků může čerpat i víc konečných faktur (předplacený kredit
- * čerpaný měsíčními fakturami): první ji drží hlavičkou, každá další řádkem document, i když
- * jinou zálohu nemá. Každá čerpá nejvýš zbytek zálohy po ostatních a nejvýš svou částku
- * ({@see PurchaseAdvanceDraw}); řádek nese čerpání v Kč i v měně zálohy. Konečné faktury
+ * Jednu zálohovou fakturu může čerpat i víc konečných faktur (předplacený kredit čerpaný
+ * měsíčními fakturami): první ji drží hlavičkou, každá další řádkem document, i když jinou
+ * zálohu nemá. Každá čerpá nejvýš zbytek zálohy po ostatních ({@see PurchaseAdvanceDraw}):
+ * záloha bez DDKP nejvýš svou částkou (řádek nese čerpání v Kč i v měně zálohy), záloha
+ * s DDKP svými odpočtovými řádky za část DDKP ({@see PurchaseAdvanceDeduction::drawdown()}).
+ * Zálohu z počátečních stavů a samostatný DDKP vyúčtuje jediná faktura. Konečné faktury
  * převzaté z účetních programů s čerpáním zaúčtovaným v deníku dál páruje saldokonto (Vyrovnat).
  */
 final class PurchaseAdvanceLinks
@@ -263,12 +265,15 @@ final class PurchaseAdvanceLinks
     /**
      * Přepočítá faktuře s víc zálohami částky řádků document a uhrazenou zálohu v hlavičce
      * (součet záloh bez DDKP). Faktuře s jedinou zálohou nic nemění (vazba hlavičkou má
-     * vlastní pravidla v {@see LinkedAdvanceAmount}). Běží v transakci volajícího.
+     * vlastní pravidla v {@see LinkedAdvanceAmount}). Každé faktuře ale ověří, že odpočty
+     * záloh s DDKP spolu s ostatními konečnými fakturami nepřevyšují DDKP
+     * ({@see PurchaseAdvanceDeduction::assertDrawsWithinTaxDocuments()}). Běží v transakci volajícího.
      *
-     * @throws PurchaseAdvanceLinkException odpočet zálohy nad její částku
+     * @throws PurchaseAdvanceLinkException odpočet zálohy nad její částku nebo nad zbytek DDKP
      */
     public function sync(int $supplierId, int $finalId): void
     {
+        (new PurchaseAdvanceDeduction($this->db))->assertDrawsWithinTaxDocuments($supplierId, $finalId);
         $advanceIds = $this->documentAdvanceIds($supplierId, $finalId);
         if ($advanceIds === []) {
             return;
@@ -450,8 +455,11 @@ final class PurchaseAdvanceLinks
 
     /**
      * Zálohu, kterou už vyúčtovává jiná faktura, smí čerpat další faktura jen ze zbytku:
-     * celá vyčerpaná záloha se odmítne s čísly, záloha s odpočtovými řádky (DDKP, počáteční
-     * stavy) se mezi faktury nedělí, protože odpočet DPH zálohy nese jediná konečná faktura.
+     * celá vyčerpaná záloha se odmítne s čísly. Zálohová faktura s DDKP se dělí po částech
+     * DDKP (zbytek = DDKP minus odpočty ostatních faktur, {@see PurchaseAdvanceDraw::balance()}).
+     * Záloha z počátečních stavů a samostatný DDKP se mezi faktury nedělí: odpočet zálohy
+     * z počátečních stavů zaúčtování porovnává s celou zálohou a samostatný DDKP nahrazuje
+     * jednu platbu kartou.
      *
      * @param array<string,mixed> $advance řádek z {@see document()}
      * @throws PurchaseAdvanceLinkException
@@ -459,15 +467,19 @@ final class PurchaseAdvanceLinks
     private function assertShareable(int $supplierId, array $advance, int $finalId): void
     {
         $advanceId = (int) $advance['id'];
-        if ((new PurchaseAdvanceDeduction($this->db))->requiresDeductionLine($supplierId, $advanceId)) {
+        $deduction = new PurchaseAdvanceDeduction($this->db);
+        $hasTaxDocument = $deduction->taxDocuments($supplierId, $advanceId) !== [];
+        if ($deduction->isOpeningAdvance($supplierId, $advanceId) || ($hasTaxDocument && (string) $advance['document_kind'] !== 'advance')) {
             throw new PurchaseAdvanceLinkException(
                 'advance_settled',
-                'Záloha ' . $advance['doc_no'] . ' je už vyúčtovaná jinou fakturou. Zálohu s daňovým dokladem k platbě '
-                    . 'vyúčtuje jen jedna konečná faktura, která odečítá její DPH.',
+                'Záloha ' . $advance['doc_no'] . ' je už vyúčtovaná jinou fakturou. Zálohu z počátečních stavů '
+                    . 'a samostatný daňový doklad k platbě vyúčtuje jen jedna konečná faktura.',
                 409,
             );
         }
-        $remaining = (new LinkedAdvanceAmount($this->db))->forFinal($supplierId, $advance, PHP_FLOAT_MAX, $finalId);
+        $remaining = $hasTaxDocument
+            ? (new PurchaseAdvanceDraw($this->db))->balance($supplierId, $advance, $finalId)['remaining']
+            : (new LinkedAdvanceAmount($this->db))->forFinal($supplierId, $advance, PHP_FLOAT_MAX, $finalId);
         if ($remaining <= self::TOLERANCE) {
             $drawn = (new PurchaseAdvanceDraw($this->db))->drawnByOthers($supplierId, $advanceId, $finalId);
             throw new PurchaseAdvanceLinkException(

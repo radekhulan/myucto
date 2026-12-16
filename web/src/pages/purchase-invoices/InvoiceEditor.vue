@@ -28,8 +28,9 @@ import {
   type AiPostingSuggestion,
   type PurchaseForceMode,
   type PurchaseInvoiceBrief,
-  type PurchaseAdvanceDeductionLine,
+  type PurchaseAdvanceDeduction,
 } from '@/api/purchaseInvoices'
+import { cachedLinesCover, deductionAmountValid, deductionExceedsInvoice, deductionExhausted, deductsByLines, defaultDeductionAmount } from './purchaseAdvanceDeduction'
 import AdvancePickerModal from '@/components/purchase/AdvancePickerModal.vue'
 import {
   portalPurchaseInvoiceSubmissionsApi,
@@ -497,10 +498,13 @@ watch(
 // („Doplnit odpočet zálohy z DDKP"), jinak by se DPH zálohy uplatnila podruhé.
 // Konečná faktura může vyúčtovat víc záloh téhož dodavatele; odpočtové řádky se vkládají
 // za každou zálohu zvlášť a nesou id své zálohy. Záloha bez DDKP se odečte v hlavičce.
+// Zálohu s DDKP může odečítat víc konečných faktur postupně: faktura odečte zadanou část
+// (výchozí zbytek zálohy, nejvýš částka faktury), řádky po sazbách spočítá server.
 const linkedAdvances = ref<PurchaseInvoiceBrief[]>([])
 const advancePickerOpen = ref(false)
 const advanceBusy = ref(false)
-const advanceDeductionLines = ref<Record<number, PurchaseAdvanceDeductionLine[]>>({})
+const advanceDeductionInfo = ref<Record<number, PurchaseAdvanceDeduction>>({})
+const advanceDeductionAmount = ref<Record<number, number | null>>({})
 const advanceLinkDisabledReason = computed(() =>
   !form.value.vendor_id || !form.value.currency_id ? t('purchase_invoice.advance_deduction.pick_vendor') : null)
 let autoAddAdvanceDeduction = route.query.advance_deduction === '1'
@@ -512,25 +516,34 @@ function hasAdvanceDeductionLine(advanceId: number): boolean {
   return form.value.items.some(it => it.advance_purchase_invoice_id === advanceId)
 }
 function advanceHasDdkp(advanceId: number): boolean {
-  return (advanceDeductionLines.value[advanceId]?.length ?? 0) > 0
+  return deductsByLines(advanceDeductionInfo.value[advanceId])
+}
+function advanceDeductionExhausted(advanceId: number): boolean {
+  return deductionExhausted(advanceDeductionInfo.value[advanceId])
 }
 const advancesMissingDeduction = computed(() =>
-  linkedAdvances.value.filter(a => advanceHasDdkp(a.id) && !hasAdvanceDeductionLine(a.id)))
+  linkedAdvances.value.filter(a => advanceHasDdkp(a.id) && !hasAdvanceDeductionLine(a.id) && !advanceDeductionExhausted(a.id)))
+
+// Odečítaná částka zálohy s DDKP: zadaná uživatelem, jinak zbytek zálohy nejvýš do částky faktury.
+function deductionAmountFor(advanceId: number): number {
+  const typed = advanceDeductionAmount.value[advanceId]
+  return typed !== null && typed !== undefined ? Number(typed) : defaultDeductionAmount(advanceDeductionInfo.value[advanceId], totals.value.with_vat)
+}
 
 watch(() => linkedAdvances.value.map(a => a.id).join(','), async () => {
   const ids = linkedAdvances.value.map(a => a.id)
-  const known = advanceDeductionLines.value
-  const next: Record<number, PurchaseAdvanceDeductionLine[]> = {}
+  const known = advanceDeductionInfo.value
+  const next: Record<number, PurchaseAdvanceDeduction> = {}
   for (const id of ids) if (known[id]) next[id] = known[id]
   const missing = ids.filter(id => !next[id])
   try {
-    const loaded = await Promise.all(missing.map(id => purchaseInvoicesApi.advanceDeductionLines(id)))
+    const loaded = await Promise.all(missing.map(id => purchaseInvoicesApi.advanceDeduction(id, { final_id: invoiceId.value })))
     missing.forEach((id, i) => { next[id] = loaded[i] })
   } catch (e) {
     toast.error(apiErrorMessage(e))
   }
-  advanceDeductionLines.value = next
-  if (autoAddAdvanceDeduction && ids.length > 0) addAllAdvanceDeductionLines()
+  advanceDeductionInfo.value = next
+  if (autoAddAdvanceDeduction && ids.length > 0) await addAllAdvanceDeductionLines()
   if (ids.length > 0) autoAddAdvanceDeduction = false
 })
 
@@ -595,15 +608,35 @@ async function unlinkAdvanceInEditor(advance: PurchaseInvoiceBrief) {
   }
 }
 
-function addAllAdvanceDeductionLines() {
-  for (const advance of advancesMissingDeduction.value) addAdvanceDeductionLines(advance)
+async function addAllAdvanceDeductionLines() {
+  for (const advance of [...advancesMissingDeduction.value]) await addAdvanceDeductionLines(advance)
 }
 
-// Odpočtový řádek za každý DDKP a sazbu: základ a daň DDKP se znaménkem minus. Hlavička
-// tuto zálohu pak neodečítá (server Uhrazenou zálohu u odečtené zálohy nepočítá); zálohy
-// bez DDKP v hlavičce zůstávají.
-function addAdvanceDeductionLines(advance: PurchaseInvoiceBrief) {
-  const lines = advanceDeductionLines.value[advance.id] ?? []
+// Odpočtový řádek za každý DDKP (při postupném čerpání za sazbu): základ a daň se znaménkem
+// minus. Hlavička tuto zálohu pak neodečítá (server Uhrazenou zálohu u odečtené zálohy
+// nepočítá); zálohy bez DDKP v hlavičce zůstávají.
+async function addAdvanceDeductionLines(advance: PurchaseInvoiceBrief) {
+  const info = advanceDeductionInfo.value[advance.id]
+  if (!info || hasAdvanceDeductionLine(advance.id) || deductionExhausted(info)) return
+  const amount = deductionAmountFor(advance.id)
+  if (!deductionAmountValid(info, amount)) {
+    toast.error(t('purchase_invoice.advance_deduction.amount_invalid', { remaining: formatMoney(info.remaining, advance.currency) }))
+    return
+  }
+  const invoiceTotal = totals.value.with_vat
+  if (deductionExceedsInvoice(info, amount, invoiceTotal)) {
+    toast.error(t('purchase_invoice.advance_deduction.amount_over_invoice', { total: formatMoney(invoiceTotal, advance.currency) }))
+    return
+  }
+  let lines = info.lines
+  if (!cachedLinesCover(info, amount)) {
+    try {
+      lines = (await purchaseInvoicesApi.advanceDeduction(advance.id, { final_id: invoiceId.value, amount, invoice_total: invoiceTotal })).lines
+    } catch (e) {
+      toast.error(apiErrorMessage(e))
+      return
+    }
+  }
   if (lines.length === 0 || hasAdvanceDeductionLine(advance.id)) return
   const unit = units.value.find(u => u.is_default)?.code || 'ks'
   for (const line of lines) {
@@ -2719,8 +2752,16 @@ const tipDismissed = ref(false)
                   <span class="font-mono font-medium">{{ advanceLabel(adv) }}</span>
                   <span class="text-neutral-500 font-mono ml-1">({{ formatMoney(adv.total_with_vat, adv.currency) }})</span>
                 </span>
-                <div class="flex flex-wrap gap-2">
-                  <button v-if="advanceHasDdkp(adv.id) && !hasAdvanceDeductionLine(adv.id)" type="button" :class="btnFilledSm('warning')"
+                <div class="flex flex-wrap items-center gap-2">
+                  <label v-if="advanceDeductionInfo[adv.id]?.tax_document && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)"
+                    class="flex items-center gap-1.5 text-xs text-neutral-600 whitespace-nowrap">
+                    {{ t('purchase_invoice.advance_deduction.amount') }}
+                    <input type="number" step="0.01" min="0.01" :max="advanceDeductionInfo[adv.id]?.remaining"
+                      class="w-32 h-8 px-2 border border-neutral-300 rounded-md text-sm font-mono text-right"
+                      :value="deductionAmountFor(adv.id)" data-test="advance-deduction-amount"
+                      @input="advanceDeductionAmount[adv.id] = ($event.target as HTMLInputElement).value === '' ? null : Number(($event.target as HTMLInputElement).value)" />
+                  </label>
+                  <button v-if="advanceHasDdkp(adv.id) && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)" type="button" :class="btnFilledSm('warning')"
                     @click="addAdvanceDeductionLines(adv)" data-test="add-advance-deduction">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
                     {{ t('purchase_invoice.advance_deduction.add') }}
@@ -2732,10 +2773,22 @@ const tipDismissed = ref(false)
                   </button>
                 </div>
               </div>
-              <p v-if="advanceHasDdkp(adv.id) && !hasAdvanceDeductionLine(adv.id)" class="text-xs text-warning-700">{{ t('purchase_invoice.advance_deduction.missing') }}</p>
+              <p v-if="advanceDeductionExhausted(adv.id) && !hasAdvanceDeductionLine(adv.id)" class="text-xs text-warning-700"
+                data-test="advance-deduction-exhausted">{{ t('purchase_invoice.advance_deduction.exhausted') }}</p>
+              <p v-else-if="advanceHasDdkp(adv.id) && !hasAdvanceDeductionLine(adv.id)" class="text-xs text-warning-700">{{ t('purchase_invoice.advance_deduction.missing') }}</p>
               <p v-else-if="hasAdvanceDeductionLine(adv.id)" class="text-xs text-neutral-600">{{ t('purchase_invoice.advance_deduction.present') }}</p>
-              <p v-else-if="advanceDeductionLines[adv.id]" class="text-xs text-neutral-600">{{ t('purchase_invoice.advance_deduction.no_ddkp') }}</p>
-              <p v-if="advanceDeductionLines[adv.id]?.some(l => l.opening_balance)" class="text-xs text-neutral-600"
+              <p v-else-if="advanceDeductionInfo[adv.id]" class="text-xs text-neutral-600">{{ t('purchase_invoice.advance_deduction.no_ddkp') }}</p>
+              <p v-if="advanceDeductionInfo[adv.id]?.tax_document && !hasAdvanceDeductionLine(adv.id) && Number(advanceDeductionInfo[adv.id]?.drawn) > 0.005"
+                class="text-xs text-neutral-600" data-test="advance-deduction-remaining">
+                {{ t('purchase_invoice.advance_deduction.remaining', {
+                  total: formatMoney(advanceDeductionInfo[adv.id]?.total ?? 0, adv.currency),
+                  drawn: formatMoney(advanceDeductionInfo[adv.id]?.drawn ?? 0, adv.currency),
+                  remaining: formatMoney(advanceDeductionInfo[adv.id]?.remaining ?? 0, adv.currency),
+                }) }}
+              </p>
+              <p v-if="advanceDeductionInfo[adv.id]?.tax_document && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)"
+                class="text-xs text-neutral-500">{{ t('purchase_invoice.advance_deduction.amount_hint') }}</p>
+              <p v-if="advanceDeductionInfo[adv.id]?.lines.some(l => l.opening_balance)" class="text-xs text-neutral-600"
                 data-test="advance-opening-hint">{{ t('purchase_invoice.advance_deduction.opening_hint') }}</p>
             </li>
           </ul>

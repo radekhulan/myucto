@@ -16826,9 +16826,12 @@ paths:
     get:
       tags: [Purchase invoices]
       summary: Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě
-      description: Za každý živý DDKP zálohy a sazbu DPH jeden řádek se základem a daní DDKP se znaménkem minus (v měně dokladu). Záloha bez DDKP vrací prázdný seznam, kromě zálohy převzaté v počátečních stavech (`opening_balance`); ta dostane jeden navržený řádek s částkou zálohy, sazbou z řádků zálohy nebo základní sazbou k jejímu datu a DPH dopočtenou shora. Řádek vložený na konečnou fakturu nese `advance_purchase_invoice_id` zálohy.
+      description: "Za každý živý DDKP zálohy a sazbu DPH jeden řádek se základem a daní DDKP se znaménkem minus (v měně dokladu). Zálohovou fakturu s DDKP může odečítat víc konečných faktur postupně: `drawn` je odpočet ostatních konečných faktur (bez `final_id`, bez storna), `remaining` zbytek DDKP. S `amount` (s DPH, nejvýš zbytek) jsou řádky jen za tuto část, rozdělenou po sazbách v poměru zbytku; čerpání, které zálohu vyčerpá, bere přesný zbytek každé sazby a DDKP téže sazby se sčítají. Záloha bez DDKP vrací prázdný seznam, kromě zálohy převzaté v počátečních stavech (`opening_balance`); ta dostane jeden navržený řádek s částkou zálohy, sazbou z řádků zálohy nebo základní sazbou k jejímu datu a DPH dopočtenou shora. Řádek vložený na konečnou fakturu nese `advance_purchase_invoice_id` zálohy."
       parameters:
         - { in: query, name: advance_id, required: true, schema: { type: integer, format: int64 } }
+        - { in: query, name: final_id, required: false, schema: { type: integer, format: int64 }, description: "Uložená konečná faktura, jejíž vlastní odpočty se do čerpání ostatních nepočítají." }
+        - { in: query, name: amount, required: false, schema: { type: number }, description: "Odečítaná část zálohy s DDKP s DPH. Bez ní celý zbytek." }
+        - { in: query, name: invoice_total, required: false, schema: { type: number }, description: "Částka konečné faktury s DPH před odpočtem téhle zálohy (neuložený stav editoru). Bez ní se u `final_id` vezme z dokladu." }
       responses:
         '200':
           description: OK
@@ -16839,6 +16842,11 @@ paths:
                 properties:
                   advance_id: { type: integer, format: int64 }
                   opening_balance: { type: boolean, description: "Záloha převzatá v počátečních stavech bez DDKP v systému, řádek je navržený z její částky." }
+                  tax_document: { type: boolean, description: "Záloha má živý daňový doklad k platbě." }
+                  total: { type: number, description: "DDKP zálohy s DPH (0 bez DDKP)." }
+                  drawn: { type: number, description: "Odpočet zálohy s DPH na ostatních konečných fakturách." }
+                  remaining: { type: number, description: "Zbytek DDKP s DPH k odečtení." }
+                  amount: { type: number, description: "Odpočet s DPH, za který jsou řádky." }
                   lines:
                     type: array
                     items:
@@ -16853,7 +16861,8 @@ paths:
                         base: { type: number, description: "Základ odpočtu (záporný)." }
                         vat: { type: number, description: "Daň odpočtu (záporná)." }
                         gross: { type: number, description: "Odpočet s DPH (záporný)." }
-        '400': { description: Chybí advance_id }
+        '400': { description: Chybí advance_id nebo neplatná částka }
+        '422': { description: "Částka není kladná nebo převyšuje zbytek zálohy (`advance_overdrawn`), část zálohy převyšuje částku faktury a zálohu nevyčerpá (`advance_exceeds_invoice`), nebo DDKP má v jedné sazbě různé klasifikace (`advance_partial_unsupported`)" }
 
   /api/v1/purchase-invoices/{id}/settlement-candidates:
     parameters:
@@ -16885,7 +16894,7 @@ paths:
     post:
       tags: [Purchase invoices]
       summary: Propojí finální přijatou fakturu se zálohovou (proti dvojímu nákladu)
-      description: "Konečná faktura může vyúčtovat víc záloh téhož dodavatele ve stejné měně: `append: true` přidá zálohu k zálohám, které už vyúčtovává. Zálohu bez daňového dokladu k platbě může čerpat i víc konečných faktur: faktura navázaná na zálohu, kterou už vyúčtovává jiná, čerpá jen zbytek zálohy (nejvýš do své částky), v cizí měně s kurzovým rozdílem při zaúčtování. Vyčerpaná záloha vrátí 409 `advance_settled`; koncept, storno, záloha jiného dodavatele nebo v jiné měně a zaúčtovaná faktura vrátí 4xx s hláškou."
+      description: "Konečná faktura může vyúčtovat víc záloh téhož dodavatele ve stejné měně: `append: true` přidá zálohu k zálohám, které už vyúčtovává. Zálohovou fakturu může čerpat i víc konečných faktur: faktura navázaná na zálohu, kterou už vyúčtovává jiná, čerpá jen zbytek zálohy. Záloha bez daňového dokladu k platbě nejvýš do částky faktury, v cizí měně s kurzovým rozdílem při zaúčtování; záloha s DDKP odpočtovými řádky za část DDKP (`advance-deduction-lines` s `amount`). Zálohu z počátečních stavů a samostatný DDKP vyúčtuje jediná faktura. Vyčerpaná záloha vrátí 409 `advance_settled`; koncept, storno, záloha jiného dodavatele nebo v jiné měně a zaúčtovaná faktura vrátí 4xx s hláškou."
       requestBody:
         required: true
         content:
