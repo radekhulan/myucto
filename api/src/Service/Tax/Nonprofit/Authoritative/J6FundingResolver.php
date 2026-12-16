@@ -20,11 +20,45 @@ final readonly class J6FundingResolver
 
     public function __construct(private J6WorkingStore $store) {}
 
+    /**
+     * Čerpání modulu fondů na náklad (`fund_release.mode` = `capital`, `cost_line_id`), jehož režim určí teprve roční test
+     * tohoto posouzení (čerpání v testu, `pending`). Krátí náklad (§ 25 odst. 1 písm. i) ZDP) ve stejném pořadí jako vazba
+     * financování z přímého daru v testu: je hranou činností ({@see testDependentLinksSql()}), náklad jiné činnosti se krátí
+     * před jejím testem, náklad téže činnosti přes podmíněné řešení kruhové závislosti. Krácení v testu počítá
+     * {@see testCostSql()} stejně jako výpočet po testu (J6AuthoritativeCalculator::exemptFundedCost: uznatelná část nejvýše
+     * náklad bez čerpání). Volá se před {@see prepare()}.
+     *
+     * @param array<string,array{cost:string, amount:int, base:int}> $releases čerpání => náklad, částka čerpání a náklad
+     *        bez čerpání známého předem
+     */
+    public function deferCapitalReleases(array $releases): void
+    {
+        $this->capitalTables();
+        $link = $this->store->prepare('INSERT INTO {capital_links}(release_id,cost_id,amount_cents) VALUES(?,?,?)');
+        $cost = $this->store->prepare('INSERT IGNORE INTO {capital_costs}(cost_id,base_cents) VALUES(?,?)');
+        foreach ($releases as $release => $item) {
+            $link->execute([(string) $release, $item['cost'], $item['amount']]);
+            $cost->execute([$item['cost'], $item['base']]);
+        }
+    }
+
+    private function capitalTables(): void
+    {
+        $id = self::ID;
+        $this->store->exec("CREATE TEMPORARY TABLE IF NOT EXISTS {capital_links} (release_id $id PRIMARY KEY, cost_id $id,
+            amount_cents BIGINT NOT NULL, KEY ix_j6_capital_cost(cost_id,release_id)) ENGINE=InnoDB");
+        $this->store->exec("CREATE TEMPORARY TABLE IF NOT EXISTS {capital_costs} (cost_id $id PRIMARY KEY, base_cents BIGINT NOT NULL) ENGINE=InnoDB");
+    }
+
     private function label(): string
     {
         return J6WorkingStore::LABEL;
     }
 
+    /**
+     * Bez financování ($hasFunding = false) zůstanou fondy a vazby prázdné: resolver pak řeší jen roční test činností
+     * s čerpáním modulu fondů v testu ({@see deferCapitalReleases()}).
+     */
     public function prepare(bool $hasFunding): void
     {
         $id = self::ID;
@@ -58,6 +92,7 @@ final readonly class J6FundingResolver
             KEY ix_j6_eval_cost(cost_id,source_anchor),
             KEY ix_j6_eval_pool(cost_anchor,source_anchor,cost_id)
         ) ENGINE=InnoDB");
+        if (!$hasFunding) return;
         $this->declaredPools();
         $this->implicitPools($hasFunding);
         $this->history();
@@ -68,6 +103,7 @@ final readonly class J6FundingResolver
     public function resolveActivities(): int
     {
         $id = self::ID;
+        $this->capitalTables();
         $this->store->exec("CREATE TEMPORARY TABLE {activity_nodes} (
             activity_kind_id $id PRIMARY KEY,
             resolved TINYINT NOT NULL DEFAULT 0 CHECK(resolved IN (0,1))
@@ -81,10 +117,9 @@ final readonly class J6FundingResolver
             KEY ix_j6_edges_child(child_activity,parent_activity)
         ) ENGINE=InnoDB");
         $this->store->exec("INSERT IGNORE INTO {activity_edges}(parent_activity,child_activity)
-            SELECT src.activity_kind_id,cost.activity_kind_id
-            FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
-            JOIN {sources} cost ON cost.source_id=e.cost_id
-            WHERE src.regime='pending' AND cost.regime='pending' AND cost.deductible_cents<>0");
+            SELECT d.activity_kind_id,cost.activity_kind_id
+            FROM (" . $this->testDependentLinksSql() . ") d JOIN {sources} cost ON cost.source_id=d.cost_id AND cost.current_row=1
+            WHERE cost.regime='pending' AND cost.deductible_cents<>0");
         $this->store->exec("CREATE TEMPORARY TABLE {activity_group_results} (
             group_id {$this->label()} PRIMARY KEY,
             activity_kind_id $id,
@@ -96,20 +131,79 @@ final readonly class J6FundingResolver
         ) ENGINE=InnoDB");
         $groups = 0;
         $markResolved = $this->store->prepare('UPDATE {activity_nodes} SET resolved=1 WHERE activity_kind_id=?');
-        while ((int) $this->store->scalar('SELECT COUNT(*) FROM {activity_nodes} WHERE resolved=0') > 0) {
+        while (($unresolved = (int) $this->store->scalar('SELECT COUNT(*) FROM {activity_nodes} WHERE resolved=0')) > 0) {
             $activity = $this->store->scalar("SELECT n.activity_kind_id FROM {activity_nodes} n WHERE n.resolved=0
                 AND NOT EXISTS(SELECT 1 FROM {activity_edges} e JOIN {activity_nodes} p ON p.activity_kind_id=e.parent_activity
                     WHERE e.child_activity=n.activity_kind_id AND p.resolved=0)
                 ORDER BY n.activity_kind_id LIMIT 1");
             if (!is_string($activity)) {
+                // Po vyřešení kruhové závislosti se pokračuje činnostmi, které na ní závisejí; kruh bez postupu = posouzení.
                 $groups += $this->resolveConditionalCycle();
-                break;
+                if ((int) $this->store->scalar('SELECT COUNT(*) FROM {activity_nodes} WHERE resolved=0') >= $unresolved) $this->cycleReview();
+                continue;
             }
             $groups += $this->resolveActivity($activity);
             $markResolved->execute([$activity]);
         }
+        // Každá skupina v testu dostane výsledek s celou svou činností (test činnosti i kruhová závislost řeší všechny
+        // skupiny činnosti, {@see resolveConditionalCycle()}). Skupina bez výsledku je pojistka proti chybě sestavení:
+        // samostatné posouzení, ne chybějící výsledek při sestavení řádků.
+        if ($this->store->scalar("SELECT 1 FROM {sources} s LEFT JOIN {activity_group_results} g ON g.group_id=s.group_id
+            WHERE s.current_row=1 AND s.regime='pending' AND g.group_id IS NULL LIMIT 1") !== false) {
+            $this->review('Roční test činnosti nedal výsledek všem skupinám a vyžaduje samostatné posouzení.');
+        }
         $this->resolvedFunding();
         return $groups;
+    }
+
+    /**
+     * Krácení nákladů ze zdrojů, jejichž režim určí teprve roční test tohoto posouzení: vazba financování z přímého daru
+     * v testu (`pending`) a čerpání modulu fondů na náklad v testu ({@see deferCapitalReleases()}). Jediné místo pro
+     * závislosti činností i pro skupiny kruhové závislosti, aby se obě cesty chovaly stejně (včetně nákladu téže činnosti).
+     * Sloupce: cost_id, activity_kind_id a group_id rozhodující činnosti.
+     */
+    private function testDependentLinksSql(): string
+    {
+        return "SELECT e.cost_id,src.activity_kind_id,src.group_id
+                FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
+                WHERE src.current_row=1 AND src.kind='revenue' AND src.regime='pending'
+            UNION ALL
+            SELECT c.cost_id,src.activity_kind_id,src.group_id
+                FROM {capital_links} c JOIN {sources} src ON src.source_id=c.release_id
+                WHERE src.current_row=1 AND src.regime='pending'";
+    }
+
+    /**
+     * Čerpání modulu fondů na náklad, jehož zdroj má teď režim krátící náklad ({@see NonprofitTaxRules::COST_RESTRICTING_REGIMES}):
+     * náklad => součet čerpání a náklad bez čerpání známého předem.
+     */
+    private function materializeCapital(string $table): void
+    {
+        $id = self::ID;
+        $this->store->dropTable($table);
+        $this->store->exec("CREATE TEMPORARY TABLE {" . $table . "} (cost_id $id PRIMARY KEY, base_cents BIGINT NOT NULL, funded_cents BIGINT NOT NULL) ENGINE=InnoDB");
+        $this->store->exec("INSERT INTO {" . $table . "}(cost_id,base_cents,funded_cents)
+            SELECT c.cost_id,b.base_cents,SUM(c.amount_cents)
+            FROM {capital_links} c JOIN {capital_costs} b ON b.cost_id=c.cost_id
+            JOIN {sources} src ON src.source_id=c.release_id AND src.current_row=1
+            WHERE src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") GROUP BY c.cost_id,b.base_cents");
+    }
+
+    /**
+     * Uznatelná část nákladu `s` v ročním testu: krácení čerpáním modulu fondů `k` ({@see materializeCapital()}, uznatelná
+     * část nejvýše náklad bez čerpání jako J6AuthoritativeCalculator::exemptFundedCost) a překryvem vazeb financování `x`.
+     * Výpočet po testu (krácení čerpáním v J6AuthoritativeCalculator::applyLateFunded, překryv ve {@see finalRows()}) dává
+     * pro týž režim zdrojů touž částku. Čerpání nad náklad odmítne výpočet předem (J6AuthoritativeCalculator), krácení čerpáním proto nemění
+     * znaménko. Čerpání spolu s překryvem financování ale náklad přesáhnout může: v testu se pak náklad počítá nulou (nesmí
+     * činnosti přidat přebytek) a po testu takový stav odmítne J6AuthoritativeCalculator::applyLateFunded, pokud náklad
+     * zůstane uznatelný (v kruhu i mimo něj stejně).
+     */
+    private static function testCostSql(): string
+    {
+        $cost = "CASE WHEN k.cost_id IS NULL OR ABS(s.deductible_cents)<=ABS(k.base_cents-k.funded_cents) THEN s.deductible_cents
+                    ELSE k.base_cents-k.funded_cents END - COALESCE(x.excluded_cents,0)";
+        return "CASE WHEN s.kind<>'expense' THEN 0 WHEN k.cost_id IS NOT NULL AND SIGN($cost)=-SIGN(s.deductible_cents) THEN 0
+            ELSE $cost END";
     }
 
     public function activityRows(): iterable
@@ -380,10 +474,12 @@ final readonly class J6FundingResolver
     private function resolveActivity(string $activity): int
     {
         $this->materializeExclusions('activity_exclusions');
+        $this->materializeCapital('activity_capital');
         $stmt = $this->store->prepare("SELECT s.group_id,s.cohort,
                 SUM(CASE WHEN s.kind IN ('revenue','receipt') THEN s.amount_cents ELSE 0 END) AS revenue_cents,
-                SUM(CASE WHEN s.kind='expense' THEN s.deductible_cents-COALESCE(x.excluded_cents,0) ELSE 0 END) AS cost_cents
+                SUM(" . self::testCostSql() . ") AS cost_cents
             FROM {sources} s LEFT JOIN {activity_exclusions} x ON x.cost_id=s.source_id
+            LEFT JOIN {activity_capital} k ON k.cost_id=s.source_id
             WHERE s.current_row=1 AND s.activity_kind_id=? AND s.regime='pending'
             GROUP BY s.group_id,s.cohort ORDER BY s.group_id");
         $stmt->execute([$activity]);
@@ -412,19 +508,32 @@ final readonly class J6FundingResolver
         return $count;
     }
 
+    /**
+     * Podmíněné řešení jedné kruhové závislosti: kruh činností, který sám nezávisí na žádné jiné nevyřešené činnosti
+     * ({@see cycleActivities()}). Předpokládá se režim skupin, které uvnitř kruhu krátí náklad (zdroje hran kruhu,
+     * nejvýše 10), a výsledek se přijme, jen když test všech skupin činností kruhu (i skupin bez zdroje, s pravidlem
+     * smíšených kohort přes celou činnost) předpoklad potvrdí právě jednou. Činnosti pod kruhem se řeší až po něm.
+     */
     private function resolveConditionalCycle(): int
     {
         $id = self::ID;
+        foreach (['cycle_activities', 'cycle_groups', 'cycle_revenues', 'cycle_solution'] as $table) $this->store->dropTable($table);
+        $this->store->exec("CREATE TEMPORARY TABLE {cycle_activities} (activity_kind_id $id PRIMARY KEY) ENGINE=InnoDB");
+        $insertActivity = $this->store->prepare('INSERT INTO {cycle_activities}(activity_kind_id) VALUES(?)');
+        foreach ($this->cycleActivities() as $activity) $insertActivity->execute([$activity]);
         $this->store->exec("CREATE TEMPORARY TABLE {cycle_groups} (
             group_id {$this->label()} PRIMARY KEY,
             bit INT NOT NULL CHECK(bit>=0),
             UNIQUE KEY uq_j6_cycle_bit(bit)
         ) ENGINE=InnoDB");
+        // Předpoklad jen u skupin, které krátí náklad činnosti téhož kruhu (hrany kruhu, {@see testDependentLinksSql()}).
         $this->store->exec("INSERT INTO {cycle_groups}(group_id,bit)
             SELECT d.group_id,ROW_NUMBER() OVER(ORDER BY d.group_id)-1 FROM (
-                SELECT DISTINCT src.group_id FROM {funding_link_eval} e
-                JOIN {sources} src ON src.source_id=e.source_anchor
-                WHERE src.current_row=1 AND src.kind='revenue' AND src.regime='pending'
+                SELECT DISTINCT f.group_id FROM (" . $this->testDependentLinksSql() . ") f
+                JOIN {sources} cost ON cost.source_id=f.cost_id AND cost.current_row=1
+                JOIN {cycle_activities} a ON a.activity_kind_id=f.activity_kind_id
+                JOIN {cycle_activities} b ON b.activity_kind_id=cost.activity_kind_id
+                WHERE cost.regime='pending' AND cost.deductible_cents<>0
             ) d");
         $this->store->exec("CREATE TEMPORARY TABLE {cycle_revenues} (source_id $id PRIMARY KEY, group_id {$this->label()}) ENGINE=InnoDB");
         $this->store->exec("INSERT INTO {cycle_revenues}(source_id,group_id)
@@ -440,7 +549,9 @@ final readonly class J6FundingResolver
         $groups->closeCursor();
         $reset = $this->store->prepare("UPDATE {sources} s JOIN {cycle_revenues} c ON c.source_id=s.source_id
             SET s.regime='pending',s.method='return'");
-        $assume = $this->store->prepare("UPDATE {sources} SET regime=?,method=? WHERE current_row=1 AND kind IN ('revenue','receipt') AND group_id=?");
+        // Předpoklad i návrat platí jen pro výnosy skupiny v testu; výnos s pevným zařazením se nepřepisuje.
+        $assume = $this->store->prepare("UPDATE {sources} s JOIN {cycle_revenues} c ON c.source_id=s.source_id
+            SET s.regime=?,s.method=? WHERE c.group_id=?");
         $solution = false;
         $uncertain = false;
         for ($state = 0; $state < (1 << $count); ++$state) {
@@ -481,10 +592,93 @@ final readonly class J6FundingResolver
         $this->store->exec("UPDATE {sources} s JOIN {cycle_solution} c ON c.group_id=s.group_id
             SET s.regime=c.regime,s.method=CASE c.regime WHEN 'subject' THEN 'return' ELSE 'none' END
             WHERE s.current_row=1 AND s.kind IN ('revenue','receipt') AND s.regime='pending'");
-        $this->store->exec('UPDATE {activity_nodes} n JOIN (SELECT DISTINCT activity_kind_id FROM {cycle_solution}) c
-            ON c.activity_kind_id=n.activity_kind_id SET n.resolved=1');
+        $this->store->exec('UPDATE {activity_nodes} n JOIN {cycle_activities} c ON c.activity_kind_id=n.activity_kind_id SET n.resolved=1');
         $this->resolvedFunding();
         return (int) $this->store->scalar('SELECT COUNT(*) FROM {cycle_solution}');
+    }
+
+    /**
+     * Činnosti jednoho kruhu závislostí mezi nevyřešenými činnostmi: silně souvislá komponenta grafu hran ({@see activity_edges}),
+     * do které nevede hrana z jiné nevyřešené činnosti (z té, která nemá nevyřešeného rodiče mimo sebe). Volá se, když
+     * žádná činnost nemá všechny rodiče vyřešené; taková komponenta pak vždy obsahuje kruh. Činností je málo (číselník
+     * druhů činnosti), graf se proto skládá v paměti. Více takových kruhů se řeší postupně, první podle id činnosti.
+     *
+     * @return list<string>
+     */
+    private function cycleActivities(): array
+    {
+        $nodes = [];
+        foreach ($this->store->stream('SELECT activity_kind_id FROM {activity_nodes} WHERE resolved=0', [], 'activity_kind_id') as $row) {
+            $nodes[(string) $row['activity_kind_id']] = [];
+        }
+        foreach ($this->store->stream('SELECT e.parent_activity,e.child_activity FROM {activity_edges} e
+                JOIN {activity_nodes} p ON p.activity_kind_id=e.parent_activity AND p.resolved=0
+                JOIN {activity_nodes} c ON c.activity_kind_id=e.child_activity AND c.resolved=0', [], 'parent_activity,child_activity') as $edge) {
+            $nodes[(string) $edge['parent_activity']][] = (string) $edge['child_activity'];
+        }
+        $components = self::components($nodes);
+        $incoming = [];
+        foreach ($nodes as $parent => $children) {
+            foreach ($children as $child) if ($components[$parent] !== $components[$child]) $incoming[$components[$child]] = true;
+        }
+        $members = [];
+        foreach ($components as $node => $component) if (!isset($incoming[$component])) $members[$component][] = (string) $node;
+        if ($members === []) $this->cycleReview();
+        foreach ($members as &$list) sort($list, SORT_STRING);
+        unset($list);
+        uasort($members, static fn (array $a, array $b): int => strcmp($a[0], $b[0]));
+        return reset($members);
+    }
+
+    /**
+     * Silně souvislé komponenty (Tarjan, iterativně): uzel => číslo komponenty.
+     *
+     * @param array<string,list<string>> $graph
+     * @return array<string,int>
+     */
+    private static function components(array $graph): array
+    {
+        $index = $low = $component = [];
+        $onStack = [];
+        $stack = [];
+        $next = $count = 0;
+        foreach (array_keys($graph) as $root) {
+            $root = (string) $root;
+            if (isset($index[$root])) continue;
+            $work = [[$root, 0]];
+            while ($work !== []) {
+                [$node, $edge] = array_pop($work);
+                if ($edge === 0) {
+                    $index[$node] = $low[$node] = $next++;
+                    $stack[] = $node;
+                    $onStack[$node] = true;
+                }
+                $children = $graph[$node] ?? [];
+                if ($edge < count($children)) {
+                    $child = $children[$edge];
+                    $work[] = [$node, $edge + 1];
+                    if (!isset($index[$child])) {
+                        $work[] = [$child, 0];
+                    } elseif (isset($onStack[$child])) {
+                        $low[$node] = min($low[$node], $index[$child]);
+                    }
+                    continue;
+                }
+                if ($work !== []) {
+                    $parent = $work[array_key_last($work)][0];
+                    $low[$parent] = min($low[$parent], $low[$node]);
+                }
+                if ($low[$node] === $index[$node]) {
+                    do {
+                        $member = array_pop($stack);
+                        unset($onStack[$member]);
+                        $component[$member] = $count;
+                    } while ($member !== $node);
+                    ++$count;
+                }
+            }
+        }
+        return $component;
     }
 
     private function groupResultSchema(string $table): string
@@ -508,6 +702,7 @@ final readonly class J6FundingResolver
         $this->store->dropTable('candidate_group_totals');
         $this->store->dropTable('candidate_activity_mix');
         $this->materializeExclusions('candidate_exclusions');
+        $this->materializeCapital('candidate_capital');
         $this->store->exec("CREATE TEMPORARY TABLE {candidate_group_totals} (
             group_id {$this->label()} PRIMARY KEY,
             activity_kind_id $id,
@@ -516,12 +711,17 @@ final readonly class J6FundingResolver
             cost_cents BIGINT NOT NULL,
             KEY ix_j6_candidate_activity(activity_kind_id)
         ) ENGINE=InnoDB");
+        // Tytéž řádky jako v testu činnosti ({@see resolveActivity()}): všechny skupiny činností kruhu, řádky v testu
+        // a výnosy s předpokládaným režimem; pravidlo smíšených kohort tak vidí celou činnost.
         $this->store->exec("INSERT INTO {candidate_group_totals}(group_id,activity_kind_id,cohort,revenue_cents,cost_cents)
             SELECT s.group_id,s.activity_kind_id,s.cohort,
                 SUM(CASE WHEN s.kind IN ('revenue','receipt') THEN s.amount_cents ELSE 0 END),
-                SUM(CASE WHEN s.kind='expense' THEN s.deductible_cents-COALESCE(x.excluded_cents,0) ELSE 0 END)
+                SUM(" . self::testCostSql() . ")
             FROM {sources} s LEFT JOIN {candidate_exclusions} x ON x.cost_id=s.source_id
-            WHERE s.current_row=1 AND EXISTS(SELECT 1 FROM {cycle_groups} c WHERE c.group_id=s.group_id)
+            LEFT JOIN {candidate_capital} k ON k.cost_id=s.source_id
+            LEFT JOIN {cycle_revenues} r ON r.source_id=s.source_id
+            WHERE s.current_row=1 AND EXISTS(SELECT 1 FROM {cycle_activities} c WHERE c.activity_kind_id=s.activity_kind_id)
+                AND (s.regime='pending' OR r.source_id IS NOT NULL)
             GROUP BY s.group_id,s.activity_kind_id,s.cohort");
         $this->store->exec("CREATE TEMPORARY TABLE {candidate_activity_mix} (
             activity_kind_id $id PRIMARY KEY,
@@ -577,7 +777,7 @@ final readonly class J6FundingResolver
 
     private function cycleReview(): never
     {
-        $this->review('Kruhová závislost financování a ročního testu nemá doložené jediné řešení a vyžaduje samostatné posouzení.');
+        $this->review('Kruhová závislost financování nebo čerpání fondu a ročního testu nemá doložené jediné řešení a vyžaduje samostatné posouzení.');
     }
 
     private function review(string $message): never

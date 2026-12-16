@@ -182,7 +182,8 @@ final class J6AuthoritativeCalculator
             $classified = $queues[] = new J6ExternalSortQueue();
             $receipts = $queues[] = new J6ExternalSortQueue();
             $exemptFunded = [];
-            // Čerpání fondu v ročním testu činnosti: náklad se krátí až podle výsledku testu (čerpání => [náklad, částka]).
+            // Čerpání modulu fondů, jehož režim určí roční test činnosti (čerpání => [náklad, částka, skupina]): krátí náklad
+            // ve stejném pořadí jako přímý dar v testu (J6FundingResolver::deferCapitalReleases()).
             $pendingFunded = [];
             $sourceRows = $sourceQueue->records();
             $decisionRows = $decisionQueue->records();
@@ -272,7 +273,30 @@ final class J6AuthoritativeCalculator
                 $working->replaceCurrentSource(self::exemptFundedCost($cost, $funded));
             }
 
-            if ($hasFunding) {
+            // Roční test (§ 18a odst. 1 písm. a), odst. 3 ZDP) porovnává příjmy činnosti s výdaji vynaloženými „podle tohoto
+            // zákona“, takže náklad hrazený čerpáním daru mimo předmět daně (§ 25 odst. 1 písm. i)) se krátí před testem.
+            // Čerpání modulu fondů v testu se proto řadí přesně jako vazba financování z přímého daru v testu (sdílený kód
+            // J6FundingResolver::testDependentLinksSql()): náklad jiné činnosti se krátí před jejím testem podle výsledku
+            // testu činnosti čerpání, náklad téže činnosti přes podmíněné řešení kruhové závislosti s krácením v testu; kruh
+            // bez jediného řešení je samostatné posouzení. Jde proto výpočtem resolveru i bez financování. Po testu se
+            // krácení uplatní na řádek nákladu (applyLateFunded) touž částkou. Krácení v testu se počítá z nákladu bez
+            // čerpání známého předem.
+            $capitalReleases = $pendingByCost = $capitalCosts = [];
+            foreach ($pendingFunded as $releaseId => $pending) {
+                $cost = $capitalCosts[$pending['cost']] ??= $working->currentSource($pending['cost']);
+                if ($cost === null || $cost['kind'] !== 'expense') continue;
+                $capitalReleases[$releaseId] = ['cost' => $pending['cost'], 'amount' => $pending['amount'],
+                    'base' => $cost['amount_cents'] - (int) ($cost['fund_exempt_cents'] ?? 0)];
+                $pendingByCost[$pending['cost']] = ($pendingByCost[$pending['cost']] ?? 0) + $pending['amount'];
+            }
+            // Čerpání nad náklad odmítne výpočet hned, nezávisle na výsledku testu: v kruhové závislosti by jinak podle
+            // předpokladu dalo samostatné posouzení místo téže chyby jako mimo kruh (exemptFundedCost po testu).
+            foreach ($pendingByCost as $costId => $funded) {
+                if ($funded === 0) continue;
+                $cost = $capitalCosts[$costId];
+                self::exemptFundedCost($cost, (int) ($cost['fund_exempt_cents'] ?? 0) + $funded);
+            }
+            if ($hasFunding || $pendingFunded !== []) {
                 $fundingDecisionPage = [];
                 foreach ($working->fundingDecisionRecords() as $record) {
                     $fundingDecisionPage[] = $record;
@@ -285,7 +309,8 @@ final class J6AuthoritativeCalculator
                 if ($fundingDecisionPage !== []) $sink->appendDecisionPage($fundingDecisionPage);
 
                 $resolver = new J6FundingResolver($working);
-                $resolver->prepare(true);
+                $resolver->deferCapitalReleases($capitalReleases);
+                $resolver->prepare($hasFunding);
                 $groupCount = $resolver->resolveActivities();
                 $lateFunded = [];
                 foreach ($resolver->resolvedRegimes(array_keys($pendingFunded)) as $releaseId => $regime) {
@@ -376,10 +401,8 @@ final class J6AuthoritativeCalculator
             if ($activity !== null) $activityStates->append($activity, ['activity_kind_id' => $activity,
                 'mixed' => $positive && $nonpositive]);
 
+            // Bez financování a bez čerpání modulu fondů v testu (to jde výpočtem resolveru výše).
             $resolutions = $queues[] = new J6ExternalSortQueue();
-            $lateFunded = [];
-            $pendingByGroup = [];
-            foreach ($pendingFunded as $pending) $pendingByGroup[$pending['group']][] = $pending;
             $states = $activityStates->records();
             $states->rewind();
             $currentState = $states->valid() ? $states->current() : null;
@@ -395,9 +418,6 @@ final class J6AuthoritativeCalculator
                 }
                 $out = $currentState['mixed'] ? $item['revenue_cents'] <= $item['cost_cents'] : $item['revenue_cents'] < $item['cost_cents'];
                 $item['regime'] = $out ? 'out_of_scope' : 'subject';
-                if (NonprofitTaxRules::restrictsFundedCost($item['regime'])) {
-                    foreach ($pendingByGroup[$item['group']] ?? [] as $pending) self::addLateFunded($lateFunded, $pending);
-                }
                 $item['contribution_cents'] = $out ? 0 : $item['revenue_cents'] - $item['cost_cents'];
                 $resolutions->append((string) $item['group'], $item);
                 if ($sink instanceof J6LegacyProjectionSink) {
@@ -428,7 +448,6 @@ final class J6AuthoritativeCalculator
                     $row['classification']['method'] = $resolution['regime'] === 'subject' ? 'return' : 'none';
                     if ($row['kind'] === 'expense' && $resolution['regime'] === 'out_of_scope') $row['deductible_cents'] = 0;
                 }
-                $row = self::applyLateFunded($row, $lateFunded);
                 $row['funded_excluded_cents'] = 0;
                 [$result, $coverage, $accountingDelta, $excludedDelta, $addedBackDelta] = self::finishRow($row);
                 $accounting += $accountingDelta;
@@ -437,7 +456,6 @@ final class J6AuthoritativeCalculator
                 $finalRows->append((string) $row['id'], ['result' => $result, 'coverage' => $coverage]);
             }
             while ($resolutionRows->valid()) $resolutionRows->next();
-            self::assertLateFundedApplied($lateFunded);
 
             $resultPage = $coveragePage = [];
             foreach ($finalRows->records() as $pair) {
@@ -556,7 +574,7 @@ final class J6AuthoritativeCalculator
         $amount = $row['amount_cents'];
         $remaining = $amount - $funded;
         if (($funded <=> 0) !== ($amount <=> 0) || ($remaining !== 0 && ($remaining <=> 0) !== ($amount <=> 0))) {
-            NonprofitTaxRules::invalid('Čerpání osvobozeného daru z fondu přesahuje náklad, ke kterému patří.');
+            NonprofitTaxRules::invalid('Čerpání daru z fondu přesahuje náklad, ke kterému patří.');
         }
         if (abs($row['deductible_cents']) > abs($remaining)) $row['deductible_cents'] = $remaining;
         $row['fund_exempt_cents'] = $funded;
