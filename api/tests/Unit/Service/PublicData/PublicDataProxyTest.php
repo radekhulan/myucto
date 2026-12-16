@@ -59,7 +59,7 @@ final class PublicDataProxyTest extends TestCase
         $http = new RecordingHttpHandler([[200, '{"rates":[]}']]);
 
         self::assertSame(['status' => 200, 'body' => '{"rates":[]}'], $this->proxy($http)->fetch(self::ORIGIN));
-        self::assertSame([['url' => self::PROXIED, 'connect_timeout' => 2.0, 'timeout' => 2.0]], $http->requests);
+        self::assertSame([['url' => self::PROXIED, 'connect_timeout' => 2.0, 'timeout' => 15.0]], $http->requests);
     }
 
     public function testTimeoutIsConfigurable(): void
@@ -67,7 +67,7 @@ final class PublicDataProxyTest extends TestCase
         $http = new RecordingHttpHandler([[200, 'x']]);
         $this->proxy($http, ['proxy' => self::BASE, 'proxy_timeout' => 0.5])->fetch(self::ORIGIN);
 
-        self::assertSame(0.5, $http->requests[0]['timeout']);
+        self::assertSame(15.0, $http->requests[0]['timeout'], 'celý požadavek smí čekat na zdroj přes prázdnou cache');
         self::assertSame(0.5, $http->requests[0]['connect_timeout']);
     }
 

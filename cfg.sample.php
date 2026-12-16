@@ -503,7 +503,7 @@ return [
     // nginx: docker/public-data-proxy.nginx.conf.example. ENV: MYINVOICE_PUBLIC_DATA_PROXY.
     'public_data' => [
         'proxy'         => '',                       // základ URL proxy bez lomítka na konci; '' = vypnuto
-        'proxy_timeout' => 2,                        // timeout spojení i celého požadavku na proxy (s)
+        'proxy_timeout' => 2,                        // timeout spojení na proxy (s), celý požadavek nejvýš 15 s
     ],
     'vies' => [
         // REST API (preferováno, jednodušší než SOAP). Pattern: /ms/{COUNTRY}/vat/{VAT_NUMBER_BEZ_PREFIXU}

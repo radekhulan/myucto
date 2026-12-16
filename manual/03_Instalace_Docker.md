@@ -668,7 +668,7 @@ Hosting s mnoha instancemi může před ČNB a ARES postavit jednu cachující r
 
 ```bash
 MYINVOICE_PUBLIC_DATA_PROXY=http://127.0.0.1:8090   # public_data.proxy; prázdné = vypnuto (výchozí)
-MYINVOICE_PUBLIC_DATA_PROXY_TIMEOUT=2               # public_data.proxy_timeout; timeout spojení i celého požadavku v sekundách
+MYINVOICE_PUBLIC_DATA_PROXY_TIMEOUT=2               # public_data.proxy_timeout; timeout spojení na proxy v sekundách (celý požadavek nejvýš 15 s)
 ```
 
 Požadavek na zdroj se přepíše na `{proxy}/{host}{cesta}?{dotaz}`, například `https://api.cnb.cz/cnbapi/exrates/daily?date=2026-12-16&lang=EN` na `http://127.0.0.1:8090/api.cnb.cz/cnbapi/exrates/daily?date=2026-12-16&lang=EN`. Přes proxy jdou jen tyto dotazy GET:

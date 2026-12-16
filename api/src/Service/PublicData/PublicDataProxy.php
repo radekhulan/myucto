@@ -28,12 +28,15 @@ use Psr\Log\LoggerInterface;
  * HTTP 400 a 404 jsou platná odpověď zdroje (neexistující IČO v ARES, chybějící den
  * ve feedu ČNB), cache je tedy v pořádku a volající je zpracuje jako odpověď zdroje.
  *
- * Timeout cache je krátký (`public_data.proxy_timeout`, výchozí 2 s na spojení i celý
- * požadavek): nefunkční cache smí volání zdržet jen o něj, pak jde požadavek na zdroj.
+ * Spojení na cache má krátký timeout (`public_data.proxy_timeout`, výchozí 2 s): nedostupná
+ * cache smí volání zdržet jen o něj, pak jde požadavek na zdroj. Celý požadavek smí trvat
+ * déle ({@see self::TOTAL_TIMEOUT_SEC}): při prázdné cache proxy čeká na zdroj (spojení 3 s,
+ * odpověď 10 s ve vzorové konfiguraci) a pomalý první dotaz nemá vypnout cache celé instance.
  */
 final class PublicDataProxy
 {
     public const DEFAULT_TIMEOUT_SEC = 2.0;
+    public const TOTAL_TIMEOUT_SEC = 15.0;
 
     private readonly PublicDataUrl $url;
 
@@ -73,7 +76,7 @@ final class PublicDataProxy
         try {
             $resp = $this->client()->get($proxied, [
                 'connect_timeout' => $timeout,
-                'timeout' => $timeout,
+                'timeout' => max($timeout, self::TOTAL_TIMEOUT_SEC),
                 'http_errors' => false,
                 'allow_redirects' => false,
                 'headers' => $headers,
