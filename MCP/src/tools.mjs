@@ -4050,6 +4050,7 @@ export const TOOLS = [
       ean: str('Čárový kód EAN.'),
       vat_rate_id: int('ID sazby DPH — číselník vrací `list_vat_rates`.'),
       sale_price_without_vat: num('Základní prodejní cena bez DPH.', { minimum: 0 }),
+      sale_price_with_vat: num('Prodejní cena s DPH. Uloží se přesně a cenu bez DPH server dopočte podle sazby karty; má přednost před `sale_price_without_vat`.', { minimum: 0 }),
       min_qty: num('Minimální zásoba pro hlídání podlimitních položek.', { minimum: 0 }),
       is_active: bool('Aktivní karta (výchozí ano).'),
       note: str('Interní poznámka.'),
@@ -4057,7 +4058,7 @@ export const TOOLS = [
     write: true,
     run: (c, a, tool) => c.post('/stock/items', changed(a, [
       'name', 'sku', 'item_type', 'unit', 'ean', 'vat_rate_id',
-      'sale_price_without_vat', 'min_qty', 'is_active', 'note',
+      'sale_price_without_vat', 'sale_price_with_vat', 'min_qty', 'is_active', 'note',
     ]), tool),
   },
   {
@@ -4080,6 +4081,7 @@ export const TOOLS = [
       ean: str('Čárový kód EAN.'),
       vat_rate_id: int('ID sazby DPH.'),
       sale_price_without_vat: num('Základní prodejní cena bez DPH.', { minimum: 0 }),
+      sale_price_with_vat: num('Prodejní cena s DPH. Uloží se přesně a cenu bez DPH server dopočte podle sazby karty; má přednost před `sale_price_without_vat`.', { minimum: 0 }),
       min_qty: num('Minimální zásoba.', { minimum: 0 }),
       is_active: bool('Aktivní karta. `false` kartu skryje, aniž by přišla o historii pohybů — '
         + 'tohle je náhrada za mazání u zboží, se kterým se už obchodovalo.'),
@@ -4088,7 +4090,7 @@ export const TOOLS = [
     write: true,
     run: (c, a, tool) => c.put(`/stock/items/${seg(a.id)}`, changed(a, [
       'name', 'sku', 'item_type', 'unit', 'ean', 'vat_rate_id',
-      'sale_price_without_vat', 'min_qty', 'is_active', 'note',
+      'sale_price_without_vat', 'sale_price_with_vat', 'min_qty', 'is_active', 'note',
     ]), tool),
   },
   {
