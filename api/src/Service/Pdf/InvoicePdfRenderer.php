@@ -459,7 +459,9 @@ final class InvoicePdfRenderer
             'client'            => $clientData,
             // Zjednodušený doklad s volbou „netisknout odběratele" (migrace 2037).
             'hide_customer'     => SimplifiedDocumentPolicy::hidesCustomer($invoice, $supplierData),
-            'bank'              => $bankData,
+            // IBAN se ukládá bez mezer (QR platba výše ho tak potřebuje), na dokladu se tiskne po čtveřicích.
+            'bank'              => $bankData === null ? null : ['iban' => \MyInvoice\Service\Bank\CurrencyBankAccountFields::displayIban(
+                isset($bankData['iban']) ? (string) $bankData['iban'] : null)] + $bankData,
             'qr_data_uri'       => $qrUri,
             // Platební VS = samostatný payment_variable_symbol, jinak číslice z čísla
             // dokladu (max 10). Velký titulek dokladu zůstává s pomlčkou, do platebního

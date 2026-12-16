@@ -80,6 +80,15 @@ final class CurrencyBankAccountFields
         return $value;
     }
 
+    /** IBAN pro tisk po čtveřicích (CZ65 0800 0000 …); ukládá se a do QR platby jde bez mezer. */
+    public static function displayIban(?string $iban): ?string
+    {
+        if ($iban === null || trim($iban) === '') {
+            return $iban;
+        }
+        return trim(chunk_split(strtoupper((string) preg_replace('/\s+/', '', $iban)), 4, ' '));
+    }
+
     /**
      * Zahraniční kód banky pro doklad: `label` je `sort_code` nebo `bank_code`.
      * Zadaný kód, který není český, má přednost; bez něj se britský sort code

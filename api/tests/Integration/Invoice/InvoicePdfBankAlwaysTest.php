@@ -34,7 +34,7 @@ final class InvoicePdfBankAlwaysTest extends TestCase
 {
     use IsolatedSupplierTrait;
 
-    private const BANK_ROW = '~<td class="meta-label">Bankovní spojení(?: \(informativně\))?</td>\s*<td class="meta-value" colspan="3" style="white-space:normal;">1000000005 / 0100 · IBAN: CZ6501000000001000000005 · BIC: KOMBCZPP · Testovací banka</td>~u';
+    private const BANK_ROW = '~<td class="meta-label">Bankovní spojení(?: \(informativně\))?</td>\s*<td class="meta-value" colspan="3" style="white-space:normal;">1000000005 / 0100 · IBAN: CZ65 0100 0000 0010 0000 0005 · BIC: KOMBCZPP · Testovací banka</td>~u';
 
     private InvoicePdfRenderer $renderer;
 
@@ -122,7 +122,7 @@ final class InvoicePdfBankAlwaysTest extends TestCase
         $html = $this->render($state + $this->invoice(['invoice_pdf_bank_always' => 1, 'invoice_pdf_bank_in_footer' => 1]));
 
         self::assertStringContainsString(
-            'Bankovní spojení (informativně): 1000000005 / 0100 · IBAN: CZ6501000000001000000005 · BIC: KOMBCZPP · Testovací banka',
+            'Bankovní spojení (informativně): 1000000005 / 0100 · IBAN: CZ65 0100 0000 0010 0000 0005 · BIC: KOMBCZPP · Testovací banka',
             $this->pageFooter($html),
         );
         self::assertDoesNotMatchRegularExpression(self::BANK_ROW, $html, 'S patičkou se v údajích dokladu neopakuje.');
@@ -154,7 +154,7 @@ final class InvoicePdfBankAlwaysTest extends TestCase
         self::assertMatchesRegularExpression($this->methodPanel('Bankovní převod'), $html);
         self::assertStringContainsString('<div class="bank-meta-line">Var. symbol: <span style="font-family:\'geistmono\',monospace;color:#15131D;">2026000123</span></div>', $html);
         self::assertStringNotContainsString('<div class="bank-label">Bankovní spojení</div>', $html);
-        self::assertStringNotContainsString('IBAN: CZ6501000000001000000005</div>', $html);
+        self::assertStringNotContainsString('IBAN: CZ65 0100 0000 0010 0000 0005</div>', $html);
     }
 
     public function testBankTransferToBePaidWithFooterStaysAsBefore(): void
@@ -215,7 +215,7 @@ final class InvoicePdfBankAlwaysTest extends TestCase
         $html = $this->render($british + $this->invoice(['invoice_pdf_bank_always' => 1]));
 
         self::assertStringContainsString(
-            '<td class="meta-value" colspan="3" style="white-space:normal;">12345678 · Sort code: 60-84-64 · IBAN: GB33BUKB20201555555555'
+            '<td class="meta-value" colspan="3" style="white-space:normal;">12345678 · Sort code: 60-84-64 · IBAN: GB33 BUKB 2020 1555 5555 55'
             . ' · BIC: BUKBGB22 · Československá obchodní banka, a. s., pobočka zahraničních plateb</td>',
             $html,
         );
