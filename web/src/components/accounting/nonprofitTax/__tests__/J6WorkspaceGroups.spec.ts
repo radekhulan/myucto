@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
+
+const api = vi.hoisted(() => ({
+  periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(),
+}))
+const router = vi.hoisted(() => ({ replace: vi.fn() }))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
+vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: { tab: 'j6' }, name: 'j6' }), useRouter: () => router }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({
+  t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: () => false, locale: { value: 'cs' },
+}) }))
+// Souhrn skupin má vlastní spec; plocha jen předává stav a reaguje na jeho události.
+vi.mock('../J6SourceGroups.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({
+    name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken'], emits: ['changed', 'failed', 'running', 'show-rows'],
+    setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
+  }) }
+})
+
+const RouterLink = { props: ['to'], template: '<a><slot /></a>' }
+const ActionBar = { props: ['actions'], template: '<div />' }
+const period = { id: 7, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' }
+const draft = { id: 11, supplier_id: 1, period_id: 7, revision_no: 3, source_manifest_id: 5, source_input_hash: 'a'.repeat(64),
+  header: { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } }, created_by: 1, created_at: '2026-12-01', updated_at: '2026-12-01' }
+const capabilities = { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null }
+const legal = { state: 'manual', current: null, pinned: null, pinnable: false }
+
+function render() {
+  return mount(J6AssessmentWorkspace, { props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
+    global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  router.replace.mockResolvedValue(undefined)
+  api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 }, latest: null })
+  api.history.mockResolvedValue({ head: { assessment_id: null, revision_no: 0, status: null }, rows: [], after: null })
+  api.currentDraft.mockResolvedValue({ draft, capabilities, legal_profile: legal, decision_schema: {} })
+  api.activities.mockResolvedValue({ rows: [], after: null })
+  api.draftSource.mockResolvedValue({ draft, rows: [], findings: [], after: null, entries: [], activity_kinds: [], decisions: [] })
+  api.decisions.mockResolvedValue({ draft, rows: [], after: null })
+})
+
+describe('J6 workspace source groups', () => {
+  it('switches the source between rows and groups', async () => {
+    const w = render()
+    await flushPromises()
+    expect(w.find('[data-test=j6-source-table]').exists()).toBe(true)
+    expect(w.find('[data-test=groups-stub]').exists()).toBe(false)
+    await w.get('[data-test=source-mode-groups]').trigger('click')
+    expect(w.find('[data-test=j6-source-table]').exists()).toBe(false)
+    expect(w.get('[data-test=source-mode-groups]').attributes('aria-pressed')).toBe('true')
+    const stub = w.getComponent({ name: 'GroupsStub' })
+    expect(stub.props('capabilities')).toEqual(capabilities)
+    expect(stub.props('editable')).toBe(true)
+  })
+
+  it('opens the rows of a group in the source table filtered through the URL', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-mode-groups]').trigger('click')
+    w.getComponent({ name: 'GroupsStub' }).vm.$emit('show-rows', { account_id: 41, kind: 'expense', activity_kind_id: 77 })
+    await flushPromises()
+    expect(router.replace).toHaveBeenCalledWith({ query: { tab: 'j6', j6_account: '41', j6_kind: 'expense', j6_activity: '77' } })
+    expect(w.find('[data-test=j6-source-table]').exists()).toBe(true)
+    expect(w.find('[data-test=groups-stub]').exists()).toBe(false)
+  })
+
+  it('adopts the draft after a group write and reloads the summary through the reload token', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-mode-groups]').trigger('click')
+    const before = Number(w.get('[data-test=groups-stub]').attributes('data-token'))
+    w.getComponent({ name: 'GroupsStub' }).vm.$emit('changed', { draft: { ...draft, revision_no: 8 }, capabilities, legal_profile: legal })
+    await flushPromises()
+    expect(w.get('[data-test=groups-stub]').attributes('data-revision')).toBe('8')
+    expect(Number(w.get('[data-test=groups-stub]').attributes('data-token'))).toBeGreaterThan(before)
+  })
+
+  it('keeps the tab and postpones the overview reload while a group write runs', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=source-mode-groups]').trigger('click')
+    const stub = w.getComponent({ name: 'GroupsStub' })
+    stub.vm.$emit('running', true)
+    await flushPromises()
+    expect(stub.props('busy')).toBe(true)
+    expect(w.get('[data-test=source-mode-rows]').attributes('disabled')).toBeDefined()
+    await w.get('[data-test=tab-decisions]').trigger('click')
+    expect(w.get('[data-test=tab-source]').attributes('aria-selected')).toBe('true')
+
+    const loads = api.currentDraft.mock.calls.length
+    await w.setProps({ reloadKey: 1 })
+    await flushPromises()
+    expect(api.currentDraft.mock.calls.length).toBe(loads)
+    stub.vm.$emit('running', false)
+    await flushPromises()
+    expect(api.currentDraft.mock.calls.length).toBe(loads + 1)
+  })
+})

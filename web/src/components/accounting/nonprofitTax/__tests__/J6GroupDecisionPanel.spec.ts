@@ -1,0 +1,200 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import type { J6DecisionSchema, J6DecisionTitleFields } from '@/api/nonprofitTaxJ6Types'
+import J6GroupDecisionPanel from '../J6GroupDecisionPanel.vue'
+import type { J6MergedGroup } from '../j6SourceGroups'
+
+const mocks = vi.hoisted(() => ({ sourceGroupRows: vi.fn(), sourceGroupCheck: vi.fn(), patchDecisions: vi.fn(), getDraft: vi.fn(), draftSource: vi.fn() }))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: () => false, locale: ref('cs') }) }))
+vi.mock('@/components/ui/Drawer.vue', () => ({ default: defineComponent({
+  props: ['title', 'subtitle', 'widthClass'], emits: ['close'],
+  setup: (_, { slots }) => () => h('div', { 'data-test': 'drawer' }, [slots.default?.(), slots.footer?.()]),
+}) }))
+
+const text = { required: true, allowed: true, type: 'text' as const }
+const off = { required: false, allowed: false, type: 'text' as const }
+const top = { evidence: text, legal_basis: off, cohort: { required: false, allowed: true, type: 'text' as const, control: 'cohort' as const, required_when_declared: true },
+  deductible_cents: { required: true, allowed: true, type: 'cents' as const }, final_regime: { ...off, type: 'enum' as const }, final_method: { ...off, type: 'enum' as const } }
+const cost: J6DecisionTitleFields = { top, facts: [] }
+const excluded: J6DecisionTitleFields = { top: { ...top, deductible_cents: { required: true, allowed: true, type: 'cents', values: [0] } }, facts: [] }
+const interest: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' } }, facts: [
+  { key: 'gross_interest_cents', type: 'cents', required: true }, { key: 'withholding_cents', type: 'cents', required: true }] }
+const membership: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' } }, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true }] }
+const kindSchema = (titles: string[], fields: Record<string, J6DecisionTitleFields>) => ({ titles, title_fields: fields })
+const schema = {
+  revenue: kindSchema(['membership', 'bank_interest'], { membership, bank_interest: interest }),
+  expense: kindSchema(['cost', 'excluded_cost'], { cost, excluded_cost: excluded }),
+  fund_release: kindSchema([], {}), receipt: kindSchema([], {}), fund_decrease: kindSchema([], {}), svj_owner: { ...kindSchema([], {}), by_legal_basis: {} },
+} as J6DecisionSchema
+
+function group(extra: Partial<J6MergedGroup> = {}): J6MergedGroup {
+  return { key: 'expense|41|main|77|subject', branch: 'expense', account_id: 41, activity: 'main', activity_kind_id: 77, tax_regime: 'subject',
+    account_code: '501000', rows: 3, amount_cents: -300, decided: 0, writable: 3, exceptions: {}, titles: {}, cohorts: {}, ...extra }
+}
+function render(extra: Record<string, unknown> = {}) {
+  return mount(J6GroupDecisionPanel, { props: { supplierId: 22, periodId: 7, draft: { id: 11, revision_no: 4 }, schema, group: group(), declaredCohorts: [],
+    label: '501000', editable: true, busy: false, ...extra } as never })
+}
+const find = (wrapper: ReturnType<typeof render>, name: string) => wrapper.find(`[data-test="${name}"]`)
+async function fill(wrapper: ReturnType<typeof render>, title = 'cost') {
+  await find(wrapper, 'group-title').setValue(title)
+  await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+}
+const decision = (id: string) => ({ source_id: id, payload: { title: 'cost', evidence: 'Synthetic evidence', deductible_cents: -100 } })
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  mocks.sourceGroupRows.mockResolvedValue({ revision: 4, rows: [{ source_id: 'line:1', decision_hash: null, exception: null },
+    { source_id: 'line:2', decision_hash: null, exception: null }], after: null })
+  mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 0, errors: [], decisions: [decision('line:1'), decision('line:2')] })
+  mocks.patchDecisions.mockResolvedValue({ draft: { id: 11, revision_no: 5 } })
+})
+
+describe('J6GroupDecisionPanel', () => {
+  it('sends the template without a deductible amount and writes exactly the decisions the check returned', async () => {
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+
+    expect(mocks.sourceGroupCheck.mock.calls[0]![3]).toEqual({ revision: 4, group: 'expense|41|main|77|subject',
+      template: { title: 'cost', evidence: 'Synthetic evidence', facts: {} }, deductible: 'full', source_ids: ['line:1', 'line:2'] })
+    expect(find(wrapper, 'group-check-counts').text()).toContain('"writable":2')
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+
+    expect(mocks.patchDecisions.mock.calls[0]![3]).toEqual({ expected_revision: 4, upserts: [decision('line:1'), decision('line:2')], deletes: [] })
+    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, true]])
+  })
+
+  it('sends the zero choice for the deductible part when chosen', async () => {
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-deductible-none').trigger('change')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls[0]![3].deductible).toBe('none')
+  })
+
+  it('locks the deductible part at zero for a mandatorily non-deductible group and for a title allowing only zero', async () => {
+    const wrapper = render({ group: group({ branch: 'expense:zero', key: 'expense:zero|41|main|77|subject' }) })
+    await fill(wrapper)
+    expect(find(wrapper, 'group-deductible-locked').exists()).toBe(true)
+    expect((find(wrapper, 'group-deductible-none').element as HTMLInputElement).checked).toBe(true)
+    expect(find(wrapper, 'group-deductible-full').attributes('disabled')).toBeDefined()
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls[0]![3].deductible).toBe('none')
+
+    const titled = render()
+    await fill(titled, 'excluded_cost')
+    expect(find(titled, 'group-deductible-locked').exists()).toBe(true)
+    await find(titled, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls[1]![3].deductible).toBe('none')
+  })
+
+  it('sends no deductible choice for a revenue group', async () => {
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await find(wrapper, 'group-title').setValue('membership')
+    await find(wrapper, 'fact-qualifying_membership').setValue('true')
+    await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+    expect(find(wrapper, 'group-deductible-full').exists()).toBe(false)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls[0]![3]).toMatchObject({ deductible: null, template: { title: 'membership', facts: { qualifying_membership: true } } })
+  })
+
+  it('offers no per-row fields: a title that needs them cannot be checked for the group', async () => {
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await find(wrapper, 'group-title').setValue('bank_interest')
+    expect(find(wrapper, 'group-per-row').exists()).toBe(true)
+    expect(find(wrapper, 'fact-gross_interest_cents').exists()).toBe(false)
+    expect(find(wrapper, 'fact-withholding_cents').exists()).toBe(false)
+    expect(find(wrapper, 'group-check').attributes('disabled')).toBeDefined()
+  })
+
+  it('requires one of the declared cohorts of the activity before the check', async () => {
+    const wrapper = render({ declaredCohorts: ['members', 'public'] })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupRows).not.toHaveBeenCalled()
+    expect(find(wrapper, 'group-cohort').attributes('aria-invalid')).toBe('true')
+    await find(wrapper, 'group-cohort').setValue('members')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls[0]![3].template.cohort).toBe('members')
+  })
+
+  it('shows refused rows with their field and forbids writing', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 1,
+      errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')] })
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    // Výsledek ověření se posune do viditelné části panelu.
+    expect(scroll.mock.contexts).toEqual([find(wrapper, 'group-check-result').element])
+    expect(find(wrapper, 'group-check-error').text()).toContain('Synthetic refusal')
+    expect(find(wrapper, 'group-check-error').text()).toContain('nonprofitTaxJ6.titleField')
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
+  })
+
+  it('drops the previous check when the template changes', async () => {
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-write').exists()).toBe(true)
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    await flushPromises()
+    expect(find(wrapper, 'group-write').exists()).toBe(false)
+    expect(find(wrapper, 'group-check-result').exists()).toBe(false)
+  })
+
+  it('after a conflict reloads the draft and checks again only the undecided rows from the new revision', async () => {
+    mocks.sourceGroupRows
+      .mockResolvedValueOnce({ revision: 4, rows: [{ source_id: 'line:1', decision_hash: null, exception: null }], after: 'c1' })
+      .mockResolvedValueOnce({ revision: 4, rows: [{ source_id: 'line:2', decision_hash: null, exception: null }], after: null })
+    mocks.sourceGroupCheck
+      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')] })
+      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:2')] })
+    mocks.patchDecisions.mockResolvedValueOnce({ draft: { id: 11, revision_no: 5 } })
+      .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 9 }, capabilities: {} })
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
+    // První dávka je zapsaná: plocha převezme koncept, panel zůstane otevřený.
+    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, false]])
+    expect(find(wrapper, 'group-progress').text()).toContain('"done":1,"total":2')
+
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 9, rows: [{ source_id: 'line:2', decision_hash: null, exception: null }], after: null })
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 9, checked: 1, refused: 0, errors: [], decisions: [decision('line:2')] })
+    await find(wrapper, 'group-resume').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('changed')).toEqual([[{ draft: { id: 11, revision_no: 9 }, capabilities: {} }]])
+    expect(mocks.sourceGroupRows.mock.calls.at(-1)![4]).toBe(true)
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ revision: 9, source_ids: ['line:2'] })
+    expect(find(wrapper, 'group-write').exists()).toBe(true)
+  })
+
+  it('reports a stale source to the workspace', async () => {
+    const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale' } } } }
+    mocks.sourceGroupRows.mockRejectedValue(stale)
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('failed')).toEqual([[stale]])
+  })
+})

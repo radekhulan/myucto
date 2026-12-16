@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { DimensionValue } from '@/api/dimensions'
@@ -8,6 +9,7 @@ import type {
   J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6LineContext, J6DraftEnvelope,
   J6DraftOpenRequest, J6LegalProfileStatus, J6PreviewKind,
   J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6TaxDecision, J6CurrentDraft, J6DraftAction, J6JointChange,
+  J6SourceFilter,
 } from '@/api/nonprofitTaxJ6Types'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
@@ -26,10 +28,11 @@ import J6JointChangeNotice from './J6JointChangeNotice.vue'
 import { useTabList } from '@/composables/useTabList'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
+import J6SourceGroups from './J6SourceGroups.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
 import { dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
-import { contextMap, type J6SourceView } from './j6SourceView'
+import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
 const { t, te, locale } = useI18n()
@@ -76,6 +79,13 @@ const sourceViewList = ref<J6SourceView[]>([])
 /** Změna klíče tabulku podkladů znovu připojí: nová stránka od začátku se stejným filtrem z URL. */
 const sourceKey = ref(0)
 const sourceTable = ref<InstanceType<typeof J6SourceTable> | null>(null)
+/** Podklad po řádcích, nebo po skupinách (rozhodnutí skupiny jednou šablonou). */
+const sourceMode = ref<'rows' | 'groups'>('rows')
+/** Probíhá ověření nebo zápis skupiny: obnova přehledu (návrat do záložky) počká na jeho konec. */
+const groupRunning = ref(false)
+let overviewPending = false
+const route = useRoute()
+const router = useRouter()
 const decisions = ref<J6DecisionRow[]>([])
 /** Doklad a popis řádků seznamu rozhodnutí podle současného deníku (ze stránky rozhodnutí). */
 const decisionLines = ref<Record<string, J6LineContext>>({})
@@ -532,7 +542,28 @@ function adoptPanel(next: J6DraftEnvelope) {
   adopt(next)
 }
 
+/** Zapsané dávky skupiny nebo koncept obnovený po souběžné změně: převzít obálku, souhrn skupin se načte znovu. */
+function adoptGroups(next: J6DraftEnvelope) {
+  clearError()
+  adopt(next)
+}
+function groupRunningChanged(value: boolean) {
+  groupRunning.value = value
+  busy.value = value
+  if (!value && overviewPending) {
+    overviewPending = false
+    void loadOverview()
+  }
+}
+/** „Zobrazit řádky“ skupiny: tabulka podkladu s filtrem skupiny (filtr tabulky žije v URL). */
+async function showGroupRows(filter: J6SourceFilter) {
+  await router.replace({ query: sourceFilterToQuery(route.query, filter) }).catch(() => {})
+  sourceMode.value = 'rows'
+}
+
 async function selectTab(tab: Tab) {
+  // Záložka podkladů drží panel skupiny: přepnutím během zápisu by se smyčka zápisu přerušila uprostřed.
+  if (groupRunning.value && tab !== active.value) return
   active.value = tab
   collectionCursor.value = null
   collectionBack.value = []
@@ -695,7 +726,10 @@ watch(manualMethod, () => {
   // Bez konceptu nebo se zamčeným profilem ukáže výběr, co převezme založení nebo reset s ruční metodou.
   if (!draft.value || profileLocked.value) syncProfileFields()
 })
-watch(() => props.reloadKey, () => { void loadOverview() })
+watch(() => props.reloadKey, () => {
+  if (groupRunning.value) overviewPending = true
+  else void loadOverview()
+})
 // Volba „zdaněno“ storna daru na majetek se po změně faktů (osvobození, jiný účel) nesmí odeslat skrytě.
 onMounted(() => {
   void loadOverview()
@@ -816,7 +850,17 @@ onMounted(() => {
       </div>
 
       <div v-if="active !== 'history'" v-bind="mainTabs.panel(active)">
-      <J6SourceTable v-if="active === 'source' && !stale" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
+      <div v-if="active === 'source' && !stale" role="group" class="mb-3 inline-flex rounded-lg border border-neutral-200 bg-surface p-0.5" :aria-label="t('nonprofitTaxJ6.groups.view')">
+        <button v-for="mode in (['rows', 'groups'] as const)" :key="mode" type="button" :data-test="'source-mode-' + mode" :aria-pressed="sourceMode === mode"
+          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm" :class="sourceMode === mode ? 'bg-primary-50 font-medium text-primary-700' : 'text-neutral-600 hover:bg-neutral-50'"
+          :disabled="groupRunning" @click="sourceMode = mode">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="mode === 'rows' ? ICONS.list : ICONS.table" /></svg>{{ t('nonprofitTaxJ6.groups.modes.' + mode) }}
+        </button>
+      </div>
+      <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :reload-token="sourceKey"
+        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @show-rows="showGroupRows" />
+      <J6SourceTable v-else-if="active === 'source' && !stale" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
       <section v-else-if="active === 'decisions'" class="space-y-4">

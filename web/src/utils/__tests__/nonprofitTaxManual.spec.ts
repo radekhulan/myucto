@@ -1,9 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
-import { assessmentDraft, assessmentPayload, validateManualAssessment, type DecisionDraft } from '@/utils/nonprofitTaxDraft'
+import { describe, expect, it } from 'vitest'
+import { assessmentDraft, assessmentPayload, validateManualAssessment } from '@/utils/nonprofitTaxDraft'
 import type { TaxSnapshot } from '@/api/nonprofitTax'
-import Editor from '@/components/accounting/nonprofitTax/SourceDecisionEditor.vue'
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 const snapshot = { period: { id: 7, fiscal_year: 2027, starts_on: '2027-01-01', ends_on: '2027-12-31' }, assessment_support: { automatic: false, documented_manual: true, automatic_from: '2024-01-01', automatic_to: '2026-12-31' }, input_hash: 'h', findings: [], accounting_result_cents: 7900, funding_reference_sources: {}, sources: [{ id: 'line:1', line_id: 1, account_code: '644', date: '2027-01-01', kind: 'revenue', amount_cents: 7900, activity_kind_id: 3, activity: 'main', tax_regime: 'subject', mandatory_non_deductible: false, axes: {}, origin: { line_id: 1, type: 'manual', id: null } }] } as TaxSnapshot
 
 describe('documented manual assessment', () => {
@@ -14,15 +11,6 @@ describe('documented manual assessment', () => {
     expect(draft.activities).toEqual({ '3': { evidence: '', cohorts: [] } })
     expect(draft.decisions['line:1']).toHaveProperty('final_regime', '')
     expect(draft.decisions['line:1']).toHaveProperty('final_method', '')
-  })
-  it('offers final classification and withholding without automatic bank or membership facts', () => {
-    const model: DecisionDraft = { title: 'bank_interest', evidence: '', legal_basis: '', deductible: '', facts: {}, final_regime: '', final_method: 'final_withholding' }
-    const wrapper = mount(Editor, { props: { source: snapshot.sources[0]!, cohorts: [], manual: true, modelValue: model } })
-    expect(wrapper.find('[data-test="final-regime"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="final-method"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('nonprofitTax.facts.gross_interest_cents')
-    expect(wrapper.text()).not.toContain('nonprofitTax.facts.domestic_bank_account')
-    expect(wrapper.text()).not.toContain('nonprofitTax.facts.foundation_endowment')
   })
   it('preserves final choices, exact withholding and a false gift election through serialization', () => {
     const draft = assessmentDraft(snapshot)

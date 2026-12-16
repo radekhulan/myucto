@@ -1,0 +1,158 @@
+import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
+import type { J6DraftEnvelope, J6SourceGroupCheckError, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
+
+/** Nejvýše tolik chyb pravidel ukáže panel skupiny (server vrací prvních 20 z každé dávky). */
+export const GROUP_ERROR_LIMIT = 20
+
+export type J6GroupWritePhase = 'idle' | 'checking' | 'checked' | 'writing' | 'done' | 'stopped'
+
+/** Výsledek ověření šablony nad celou skupinou: dávky k zápisu (po stránkách seznamu skupiny) a odmítnuté řádky. */
+export interface J6GroupCheckResult {
+  /** Revize konceptu, ze které se řádky načetly a ověřily; zápis začíná právě od ní. */
+  revision: number
+  batches: { source_id: string; payload: J6TaxDecision }[][]
+  /** Řádky, které se zapíší (součet dávek). */
+  writable: number
+  refused: number
+  errors: J6SourceGroupCheckError[]
+  /** Nerozhodnuté řádky skupiny, které zůstávají na rozhodnutí po řádku (zjištění, větev po řádku). */
+  exceptions: number
+  /** Nerozhodnuté řádky bez výjimky, které uživatel do výběru nezahrnul. */
+  unselected: number
+}
+
+export interface J6GroupTemplate {
+  group: string
+  template: J6TaxDecision
+  deductible: 'full' | 'none' | null
+  /** Vybrané řádky (výběr řádků v panelu skupiny); null = všechny nerozhodnuté bez výjimky. */
+  selected: ReadonlySet<string> | null
+}
+
+/**
+ * Skupinový zápis rozhodnutí: 1) nerozhodnuté řádky skupiny po stránkách (nejvýš 500) při revizi R, 2) ověření šablony
+ * nad každou stránkou (server vrátí přesná rozhodnutí přijatých řádků), 3) PATCH rozhodnutí po dávkách se zřetězenou
+ * revizí od R. Rozhodnutí z ověření se zapisují beze změny; zápis jde jen při nule odmítnutých. Chyba nebo 409 zápis
+ * zastaví („Zapsáno X z Y“), pokračování ověří znovu jen nerozhodnuté řádky, takže se nic nezapíše dvakrát.
+ * Zrušení a odpojení komponenty ukončí smyčku mezi požadavky.
+ */
+export function useJ6GroupWrite(context: { supplierId: () => number; periodId: () => number; draftId: () => number }) {
+  const phase = ref<J6GroupWritePhase>('idle')
+  const result = shallowRef<J6GroupCheckResult | null>(null)
+  /** Průběh: ověřené řádky při ověření, zapsané řádky při zápisu. */
+  const done = ref(0)
+  const written = ref(0)
+  const failure = shallowRef<unknown>(null)
+  let generation = 0
+  let cancelled = false
+
+  function active(current: number) { return current === generation && !cancelled }
+
+  /**
+   * Načte nerozhodnuté řádky skupiny a ověří šablonu po stránkách. Stránka seznamu nese revizi konceptu: jiná než `revision`
+   * znamená souběžnou změnu (jako 409), ověření se zastaví.
+   * @returns výsledek, nebo null po zrušení či chybě (chyba v `failure`)
+   */
+  async function check(request: J6GroupTemplate, revision: number): Promise<J6GroupCheckResult | null> {
+    const current = ++generation
+    cancelled = false
+    phase.value = 'checking'
+    result.value = null
+    failure.value = null
+    done.value = 0
+    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], exceptions: 0, unselected: 0 }
+    try {
+      let after: string | null = null
+      do {
+        const page = await nonprofitTaxJ6Api.sourceGroupRows(context.supplierId(), context.periodId(), context.draftId(), request.group, true, after)
+        if (!active(current)) return null
+        if (page.revision !== revision) throw new Error('nonprofitTaxJ6.groupRevisionChanged')
+        const ids: string[] = []
+        for (const row of page.rows) {
+          if (row.exception !== null) out.exceptions++
+          else if (request.selected && !request.selected.has(row.source_id)) out.unselected++
+          else ids.push(row.source_id)
+        }
+        if (ids.length) {
+          const checked = await nonprofitTaxJ6Api.sourceGroupCheck(context.supplierId(), context.periodId(), context.draftId(),
+            { revision, group: request.group, template: request.template, deductible: request.deductible, source_ids: ids })
+          if (!active(current)) return null
+          out.refused += checked.refused
+          out.errors.push(...checked.errors.slice(0, GROUP_ERROR_LIMIT - out.errors.length))
+          if (checked.decisions.length) out.batches.push(checked.decisions)
+          out.writable += checked.decisions.length
+          done.value += checked.checked
+        }
+        // Stejný kurzor znovu by znamenal zacyklení.
+        after = page.after !== after ? page.after : null
+      } while (after)
+      result.value = out
+      phase.value = 'checked'
+      return out
+    } catch (value) {
+      if (!active(current)) return null
+      failure.value = value
+      phase.value = 'stopped'
+      return null
+    }
+  }
+
+  /**
+   * Zapíše ověřené dávky. Každá dávka nese revizi z odpovědi předchozí (první revizi ověření); chyba zápis zastaví.
+   * @returns obálka konceptu po poslední zapsané dávce (i při zastavení), null = nezapsalo se nic
+   */
+  async function write(): Promise<J6DraftEnvelope | null> {
+    const plan = result.value
+    if (!plan || phase.value !== 'checked' || plan.refused > 0 || !plan.writable) return null
+    const current = ++generation
+    cancelled = false
+    phase.value = 'writing'
+    written.value = 0
+    failure.value = null
+    let revision = plan.revision
+    let envelope: J6DraftEnvelope | null = null
+    try {
+      for (const batch of plan.batches) {
+        if (!active(current)) break
+        envelope = await nonprofitTaxJ6Api.patchDecisions(context.supplierId(), context.periodId(), context.draftId(),
+          { expected_revision: revision, upserts: batch, deletes: [] })
+        revision = envelope.draft.revision_no
+        written.value += batch.length
+      }
+      if (current === generation) phase.value = cancelled || written.value < plan.writable ? 'stopped' : 'done'
+    } catch (value) {
+      if (current === generation) {
+        failure.value = value
+        phase.value = 'stopped'
+      }
+    }
+    return envelope
+  }
+
+  /** Zastaví ověření nebo zápis po rozpracovaném požadavku. */
+  function cancel() {
+    cancelled = true
+    if (phase.value === 'checking') {
+      ++generation
+      phase.value = 'idle'
+    }
+  }
+
+  function reset() {
+    ++generation
+    cancelled = false
+    phase.value = 'idle'
+    result.value = null
+    failure.value = null
+    done.value = 0
+    written.value = 0
+  }
+
+  onBeforeUnmount(() => {
+    cancelled = true
+    ++generation
+  })
+
+  return { phase, result, done, written, failure, check, write, cancel, reset }
+}

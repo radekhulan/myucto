@@ -46146,7 +46146,9 @@
       "nonprofit_tax_draft_proposal_not_applicable": "The proposal row is no longer in the sources; the proposal can only be discarded.",
       "nonprofit_tax_draft_proposal_not_found": "The carry-over proposal no longer exists. Reload the overview.",
       "nonprofit_tax_draft_proposal_conflict": "You edited the record after the restore; the proposal would overwrite your change. Discard the proposal or revert the change.",
-      "nonprofit_tax_draft_proposals_none": "The draft has no unresolved carry-over proposals."
+      "nonprofit_tax_draft_proposals_none": "The draft has no unresolved carry-over proposals.",
+      "group_template_per_row": "The template needs a value that belongs to a single row. Decide these rows one by one.",
+      "nonprofit_tax_group_rows_invalid": "The batch rows no longer match the group. Reload the group summary and try again."
     },
     "sourceFindings": {
       "title": "Source findings",
@@ -46550,7 +46552,96 @@
       "rebook": "Repost back to account {account}",
       "openEntry": "Open source entry",
       "openAllocation": "Open allocation"
-    }
+    },
+    "groups": {
+      "view": "Source view",
+      "modes": {
+        "rows": "Rows",
+        "groups": "Groups"
+      },
+      "branch": "Branch",
+      "branches": {
+        "revenue": "Revenue",
+        "expense": "Expense",
+        "expense_zero": "Mandatorily non-deductible expense",
+        "fund_release": "Fund release",
+        "svj_owner": "Unit owner payment",
+        "receipt": "Fund receipt",
+        "fund_decrease": "Fund decrease",
+        "unknown": "Unknown row kind"
+      },
+      "onlyOpen": "Undecided only",
+      "loading": "Loading group summary… (parts loaded: {count})",
+      "failed": "The group summary could not be loaded.",
+      "noMatch": "No group matches the filter.",
+      "rowsColumn": "Decided",
+      "decidedOf": "{decided} of {rows}",
+      "states": {
+        "decided": "Decided",
+        "partial": "Partly",
+        "open": "Undecided",
+        "rowOnly": "Row by row"
+      },
+      "otherCount": "other: {count}",
+      "exceptions": {
+        "finding": "source finding",
+        "fund_release": "fund release",
+        "svj_owner": "unit owner payment",
+        "receipt": "fund receipt",
+        "fund_decrease": "fund decrease",
+        "unknown": "unknown row kind"
+      },
+      "decide": "Decide group",
+      "showRows": "Show rows",
+      "blocked": {
+        "readOnly": "Group decisions are only available in a draft you may edit.",
+        "sourceIncomplete": "The draft source is incomplete. Resolve the source findings first, then you can decide by groups.",
+        "proposals": "The draft has pending restore proposals. Apply or dismiss them first, then you can decide by groups.",
+        "sourceStale": "The source has changed since the draft was opened. Restore the draft first.",
+        "rulesChanged": "The calculation rules have changed since the draft was opened. Restore the draft first.",
+        "noSchema": "Choose the taxpayer's tax posture first."
+      },
+      "writtenAll": "The group decisions have been saved.",
+      "panelTitle": "Group decision {group}",
+      "panelSubtitle": "Rows: {rows}, decided: {decided}, total {amount}",
+      "panelHint": "The template applies to all undecided rows of the group without an exception (or only to the selected ones). Before saving, the server checks it with the calculation rules on every row; links between rows (funding, the annual activity test) are checked by the preview.",
+      "perRow": "This title needs a value that belongs to a single row ({fields}). Decide the rows of this group one by one in the source table.",
+      "deductibleFull": "Full row amount",
+      "deductibleNone": "Zero",
+      "deductibleLocked": "The deductible part of these rows is always zero.",
+      "cohortSplit": "Split rows of different price cohorts by selecting rows and decide the group in parts.",
+      "selectedRows": "Selected rows: {count}",
+      "allRows": "All undecided rows without an exception: {count}",
+      "useAll": "Use all",
+      "pickRows": "Select rows",
+      "checking": "Checking the template… (rows checked: {count})",
+      "checkCounts": "To be saved: {writable}, refused: {refused}",
+      "checkExceptions": "Exceptions left for row-by-row decisions: {count}",
+      "checkUnselected": "Rows not selected (will not be saved): {count}",
+      "refusedHint": "The template cannot be saved while the rules refuse it for some row. Change the template or leave the refused rows out of the selection.",
+      "moreErrors": "More refused rows: {count}",
+      "written": "Saved {done} of {total}",
+      "stop": "Stop",
+      "resume": "Continue",
+      "write": "Save decisions ({count})",
+      "check": "Check template",
+      "conflict": "The draft has changed in the meantime (another tab or a restore). Continuing loads the current state and checks only the rows that are still undecided.",
+      "pickHint": "Tick the rows the template applies to. Only undecided rows of the group without an exception are offered.",
+      "pickCount": "Selected {count} of {total}",
+      "sort": "Sort on page",
+      "sorts": {
+        "date": "Date",
+        "document": "Document",
+        "partner": "Counterparty",
+        "amount": "Amount"
+      },
+      "pagePick": "Select on page",
+      "pageUnpick": "Clear on page",
+      "unpickAll": "Clear whole selection",
+      "pickEmpty": "There is no undecided row of the group on this page.",
+      "pickDone": "Use selection"
+    },
+    "groupRevisionChanged": "The draft has changed in the meantime."
   },
   "propertyPayments": {
     "abo": {
@@ -48675,11 +48766,7 @@
     "activitiesHint": "Document the substantive scope of each activity. Use price cohorts only for actual different conditions, not to optimize the result. A loss from one activity is not offset against another.",
     "activity": "Activity",
     "addCohort": "Add evidenced price cohort",
-    "addFunding": "Add funding link",
-    "addPool": "Add related-line group",
     "bridge": "Accounting result bridge",
-    "choose": "Choose an evidenced option",
-    "cohort": "Price cohort",
     "cohortEvidence": "Documented price conditions",
     "confirm": "Confirm assessment",
     "confirmHint": "Enter a reason and acknowledge review of the evidence. Changed facts require a new preview.",
@@ -48687,21 +48774,14 @@
     "confirmedBy": "User {actor}, decision {date}",
     "contribution": "Contribution CZK",
     "cost": "Deductible costs CZK",
-    "costPools": "Original costs and corrections",
     "currentConfirmation": "Current confirmed assessment",
-    "czk": "CZK",
     "deductible": "Deductible cost in CZK (signed)",
     "deductibleAfterFunding": "The resulting deductible amount already includes the funding exclusion exactly once. Enter deductibility before that exclusion in the editor.",
-    "deductibleBeforeFunding": "Deductible amount BEFORE the special funding exclusion (CZK)",
-    "documentedAdjustment": "Separately documented amount in CZK",
     "download": {
       "pdf": "Download PDF evidence",
       "xlsx": "Download XLSX evidence"
     },
-    "drawdown": "Drawdown in CZK",
-    "evidence": "Facts and supporting evidence",
     "externalAdjustments": "Separate evidence for earlier-period adjustments",
-    "externalHint": "These documented amounts are shown separately. They are excluded from the classification result and the system does not infer a section23 adjustment.",
     "facts": {
       "claim_exemption": "Claim gift exemption",
       "domestic_bank_account": "Is this an account or deposit at a domestic bank?",
@@ -48716,7 +48796,6 @@
       "qualifying_purpose": "Is the statutory exempt purpose met?",
       "withholding_cents": "Withheld tax in CZK"
     },
-    "finalRegime": "Assessed treatment",
     "findings": {
       "fund_debit_requires_paged": "Fund decrease outside a release on 648 or a class 9 transfer: assess the period with the paged tax assessment.",
       "fund_entry_ambiguous": "Compound fund entry without pairs combining a fund receipt or decrease with a transfer, release or another account: reverse it and post each movement separately or with numbered pairs.",
@@ -48733,26 +48812,17 @@
       "unknown_activity_origin": "Activity provenance is not evidenced.",
       "unknown_tax_regime_origin": "Tax-treatment provenance is not evidenced."
     },
-    "fundedCost": "Funded cost",
-    "funding": "Cost funding",
-    "fundingHint": "Document actual use of gifts and grants. Link refunds and cost credits to the original source. Prior drawdowns use the latest current assessment of each earlier period.",
-    "fundingSource": "Funding source",
-    "giftHint": "A confirmed exemption election cannot be changed retroactively. Funding linkage alone does not determine which activity the gift income belongs to.",
     "historicalNotice": "Historical or outdated revision. The export preserves the original evidenced result.",
     "history": "History and downloadable evidence",
     "invalidAmount": "Enter an exact supported amount with at most two decimal places.",
     "invalidCohort": "Each price cohort needs its own nonempty name.",
-    "legalBasis": "Legal basis",
-    "legalTitle": "Legal title of income or purpose of cost",
     "line": "line",
     "loading": "Loading sources…",
-    "mandatoryExcluded": "The original document or account excludes deductibility. The deductible amount must be CZK0.",
     "manual": {
       "activitiesHint": "Keep evidence for activities and declared cohorts. Manual assessment does not automatically perform the annual activity test.",
       "classificationError": "Choose a final regime and a corresponding taxation method for every revenue row.",
       "deductibleError": "The deductible amount must have the cost’s sign and remain within its amount. Enter zero for exempt, out-of-scope or mandatorily non-deductible costs.",
       "evidenceError": "Provide legal basis and evidence for the method, profile, activities and individual rows.",
-      "finalMethod": "Final revenue taxation method",
       "giftError": "Explicitly decide whether to claim the gift exemption. An exemption needs election evidence; a declined exemption cannot use the exempt regime.",
       "intervalError": "The legal basis must apply throughout the entire accounting period.",
       "invalidForm": "Complete or correct the highlighted form fields.",
@@ -48770,18 +48840,10 @@
       "validTo": "Legal basis applicable until",
       "withholdingError": "Gross interest minus withholding tax must exactly equal net revenue."
     },
-    "no": "No",
-    "nonbusinessAttribution": "Income belongs to an evidenced nonbusiness activity",
-    "overlap": "Funded deductible portion in CZK (for partial deductibility)",
     "ownDecision": "Documented decision",
     "periodFrom": "Period start",
     "periodTo": "Period end",
-    "poolAnchor": "Original positive line",
-    "poolEvidence": "Evidence linking every member",
-    "poolMembers": "Related lines including the original and corrections",
-    "preliminaryRegime": "Preliminary classification",
     "preview": "Check and calculate",
-    "priorReview": "Documented assessment of earlier-period effects",
     "profile": "Taxpayer status",
     "profileHint": "Choose a regime based on documented statutory conditions, not legal form alone. Your own reasoned decision can provide the evidence.",
     "profiles": {
@@ -48798,15 +48860,11 @@
       "subject": "Subject to tax",
       "unknown": "Not evidenced"
     },
-    "remove": "Remove",
     "revenue": "Income CZK",
     "revision": "Revision",
     "scopeHint": "An evidenced bridge from the accounting result to the classified result before general tax-base adjustments. This evidence package is not a completed corporate income tax return.",
-    "separateAttribution": "Separate taxable income",
     "sourceDecisions": "Accounting line decisions",
     "sourceHint": "Main activity and preliminary tax dimensions do not determine tax treatment. Document each line’s title, conditions and deductibility.",
-    "sourcePools": "Original sources and refunds",
-    "sourceReference": "Line {line}, original line {origin}",
     "sourcesIncomplete": "Complete the accounting evidence first",
     "status": {
       "confirmed": "Confirmed",
@@ -48848,8 +48906,7 @@
       "remaining_cents": "Remaining"
     },
     "withdraw": "Withdraw current assessment",
-    "withdrawn": "Assessment withdrawn.",
-    "yes": "Yes"
+    "withdrawn": "Assessment withdrawn."
   },
   "securitiesDebt": {
     "title": "Debt securities",
@@ -49110,8 +49167,6 @@
     "underlyingIdentity": "Documented legal status for manual assessment",
     "profileConflict": "The selected status conflicts with the confirmed legal profile for this period.",
     "profileRequired": "Select the documented legal status for the manual assessment.",
-    "ownerEvidence": "The title is supported by a native service allocation or use of owner contributions. Apply the same treatment to related costs.",
-    "qualifiedPurpose": "Documented cost purpose for use of the tax saving",
     "titles": {
       "svj_service_payment": "SVJ owner payments for services (Income Tax Act section 18(2)(f))",
       "svj_management_payment": "Owner contributions to building and land administration (section 18(2)(f))"

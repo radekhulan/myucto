@@ -70,6 +70,28 @@ describe('bounded nonprofit J6 HTTP v2 client', () => {
     ])
   })
 
+  it('reads the group summary and group rows with opaque cursors and checks one batch of a group', async () => {
+    calls.get.mockClear(); calls.post.mockClear()
+    await nonprofitTaxJ6Api.sourceGroups(4, 7, 11)
+    await nonprofitTaxJ6Api.sourceGroups(4, 7, 11, 'opaque-part')
+    await nonprofitTaxJ6Api.sourceGroupRows(4, 7, 11, 'expense|41|main|77|subject', true)
+    await nonprofitTaxJ6Api.sourceGroupRows(4, 7, 11, 'expense|41|main|77|subject', false, 'opaque-rows')
+    const body = { revision: 4, group: 'expense|41|main|77|subject', template: { title: 'cost', evidence: 'Synthetic' }, deductible: 'full' as const, source_ids: ['line:1'] }
+    await nonprofitTaxJ6Api.sourceGroupCheck(4, 7, 11, body)
+    expect(calls.get.mock.calls.map(call => [call[0], call[1]?.params, call[1]?.headers])).toEqual([
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/source-groups', {}, { 'X-Supplier-Id': '4' }],
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/source-groups', { after: 'opaque-part' }, { 'X-Supplier-Id': '4' }],
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/source-groups/rows', { group: 'expense|41|main|77|subject', undecided: '1' }, { 'X-Supplier-Id': '4' }],
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/source-groups/rows', { group: 'expense|41|main|77|subject', after: 'opaque-rows' }, { 'X-Supplier-Id': '4' }],
+    ])
+    expect(calls.post.mock.calls).toEqual([['/accounting/periods/7/nonprofit-tax/drafts/11/source-groups/check', body, { headers: { 'X-Supplier-Id': '4' } }]])
+    // Dávka ověření = nejvýš jedna stránka seznamu skupiny (500 řádků) a aspoň jeden řádek.
+    expect(() => nonprofitTaxJ6Api.sourceGroupCheck(4, 7, 11, { ...body, source_ids: Array.from({ length: 501 }, (_, index) => `line:${index + 1}`) })).toThrow('nonprofitTaxJ6.batchLimit')
+    expect(() => nonprofitTaxJ6Api.sourceGroupCheck(4, 7, 11, { ...body, source_ids: [] })).toThrow('nonprofitTaxJ6.batchLimit')
+    expect(() => nonprofitTaxJ6Api.sourceGroupCheck(4, 7, 11, { ...body, revision: 0 })).toThrow('nonprofitTaxJ6.batchLimit')
+    expect(calls.post).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects an edit batch over 500 before HTTP', async () => {
     const before = calls.patch.mock.calls.length
     expect(() => nonprofitTaxJ6Api.patchDecisions(4, 7, 11, {

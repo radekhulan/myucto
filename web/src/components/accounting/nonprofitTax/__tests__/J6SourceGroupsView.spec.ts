@@ -1,0 +1,118 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import type { J6Capabilities, J6SourceGroup } from '@/api/nonprofitTaxJ6Types'
+import J6SourceGroups from '../J6SourceGroups.vue'
+
+const mocks = vi.hoisted(() => ({ sourceGroups: vi.fn(), toast: vi.fn() }))
+vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toast }) }))
+vi.mock('../j6Labels', async original => ({ ...(await original<typeof import('../j6Labels')>()), loadActivityKinds: () => Promise.resolve([]) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: (key: string) => key.startsWith('dimensions.system_values.activity.'), locale: ref('cs') }) }))
+// Panel skupiny má vlastní spec; tady jen jeho události.
+vi.mock('../J6GroupDecisionPanel.vue', async () => {
+  const { defineComponent: define, h: render } = await import('vue')
+  return { default: define({
+    name: 'PanelStub',
+    props: ['group', 'declaredCohorts', 'editable', 'busy'], emits: ['close', 'written', 'changed', 'failed', 'running'],
+    setup: props => () => render('div', { 'data-test': 'panel-stub', 'data-group': (props.group as { key: string }).key, 'data-rows': (props.group as { rows: number }).rows,
+      'data-cohorts': JSON.stringify(props.declaredCohorts) }),
+  }) }
+})
+
+function group(extra: Partial<J6SourceGroup> = {}): J6SourceGroup {
+  return { key: 'expense|41|main|77|subject', branch: 'expense', account_id: 41, activity: 'main', activity_kind_id: 77, tax_regime: 'subject',
+    account_code: '501000', rows: 0, amount_cents: 0, decided: 0, writable: 0, exceptions: [], titles: [], cohorts: [], ...extra }
+}
+const capabilities = (extra: Partial<J6Capabilities> = {}): J6Capabilities => ({
+  can_edit: true, can_preview: true, can_confirm: false, source_complete: true, source_stale: false, pending_proposals: 0, reason_code: null, ...extra })
+function render(extra: Record<string, unknown> = {}) {
+  return mount(J6SourceGroups, { props: { supplierId: 22, periodId: 7, draft: { id: 11, revision_no: 4 }, capabilities: capabilities(), schema: {},
+    editable: true, busy: false, reloadToken: 0, ...extra } as never })
+}
+const all = (wrapper: ReturnType<typeof render>, name: string) => wrapper.findAll(`[data-test="${name}"]`)
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  mocks.sourceGroups
+    .mockResolvedValueOnce({ revision: 4, groups: [group({ rows: 2, writable: 2, amount_cents: -200 }),
+      group({ key: 'expense|42|main|77|subject', account_id: 42, account_code: '502000', rows: 1, exceptions: { finding: 1 } }), group({ key: 'fund_release|64|main|77|subject', branch: 'fund_release', account_id: 64, account_code: '648000', rows: 1, exceptions: { fund_release: 1 } })], declared_cohorts: [], after: 'part-1' })
+    .mockResolvedValueOnce({ revision: 4, groups: [group({ rows: 3, decided: 1, writable: 1, amount_cents: -300, exceptions: { finding: 1 } })], declared_cohorts: { 77: ['members'] }, after: null })
+})
+
+describe('J6SourceGroups', () => {
+  it('loads the summary part by part and adds the parts of a group together', async () => {
+    const wrapper = render()
+    await flushPromises()
+    expect(mocks.sourceGroups.mock.calls.map(call => call[3])).toEqual([null, 'part-1'])
+    const rows = all(wrapper, 'group-row')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]!.text()).toContain('"decided":1,"rows":5')
+    // Činnost skupiny se ukazuje popiskem, ne kódem dimenze.
+    expect(rows[0]!.text()).toContain('dimensions.system_values.activity.main')
+    expect(rows[0]!.find('[data-test="group-exceptions"]').text()).toContain('nonprofitTaxJ6.groups.exceptions.finding (1)')
+  })
+
+  it('offers a group decision only for groups decided as a whole and with rows to write', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const rows = all(wrapper, 'group-row')
+    expect(rows[0]!.find('[data-test="group-decide"]').attributes('disabled')).toBeUndefined()
+    // Skupina, jejíž nerozhodnuté řádky jsou jen výjimky, nemá co zapsat.
+    expect(rows[1]!.find('[data-test="group-decide"]').attributes('disabled')).toBeDefined()
+    // Zúčtování fondu se rozhoduje po řádku: skupina je jen přehled s odkazem na řádky.
+    expect(rows[2]!.find('[data-test="group-decide"]').exists()).toBe(false)
+    expect(rows[2]!.find('[data-test="group-show-rows"]').exists()).toBe(true)
+    await rows[0]!.find('[data-test="group-decide"]').trigger('click')
+    const panel = wrapper.find('[data-test="panel-stub"]')
+    expect(panel.attributes('data-group')).toBe('expense|41|main|77|subject')
+    expect(panel.attributes('data-cohorts')).toBe('["members"]')
+  })
+
+  it('explains why group decisions are off and disables them', async () => {
+    const wrapper = render({ capabilities: capabilities({ pending_proposals: 3 }) })
+    await flushPromises()
+    expect(wrapper.find('[data-test="groups-blocked"]').text()).toBe('nonprofitTaxJ6.groups.blocked.proposals')
+    expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('filters groups to undecided ones and opens the rows of a group in the source table', async () => {
+    mocks.sourceGroups.mockReset()
+    mocks.sourceGroups.mockResolvedValueOnce({ revision: 4, groups: [group({ rows: 2, decided: 2 }), group({ key: 'revenue|60|main|77|subject', branch: 'revenue', account_id: 60, account_code: '602000', rows: 1 })], declared_cohorts: [], after: null })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.find('[data-test="groups-filter-open"]').setValue(true)
+    const rows = all(wrapper, 'group-row')
+    expect(rows).toHaveLength(1)
+    await rows[0]!.find('[data-test="group-show-rows"]').trigger('click')
+    expect(wrapper.emitted('show-rows')).toEqual([[{ account_id: 60, kind: 'revenue', activity_kind_id: 77 }]])
+  })
+
+  it('reloads the summary when the draft changes, but only after a running group write ends', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').trigger('click')
+    mocks.sourceGroups.mockResolvedValue({ revision: 5, groups: [group({ rows: 7, decided: 7 })], declared_cohorts: [], after: null })
+    const panel = wrapper.findComponent({ name: 'PanelStub' })
+    panel.vm.$emit('running', true)
+    await wrapper.setProps({ reloadToken: 1 } as never)
+    await flushPromises()
+    expect(mocks.sourceGroups).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('running')).toEqual([[true]])
+
+    // Konec běhu: odložené načtení proběhne a otevřený panel dostane skupinu z nového souhrnu.
+    panel.vm.$emit('written', { draft: { id: 11, revision_no: 5 } }, false)
+    panel.vm.$emit('running', false)
+    await flushPromises()
+    expect(mocks.sourceGroups).toHaveBeenCalledTimes(3)
+    expect(wrapper.emitted('changed')).toEqual([[{ draft: { id: 11, revision_no: 5 } }]])
+    expect(wrapper.find('[data-test="panel-stub"]').attributes('data-rows')).toBe('7')
+    expect(mocks.toast).not.toHaveBeenCalled()
+
+    panel.vm.$emit('written', { draft: { id: 11, revision_no: 6 } }, true)
+    await flushPromises()
+    expect(mocks.toast).toHaveBeenCalledWith('nonprofitTaxJ6.groups.writtenAll')
+    expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(false)
+    expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-state"]').text()).toBe('nonprofitTaxJ6.groups.states.decided')
+  })
+})
